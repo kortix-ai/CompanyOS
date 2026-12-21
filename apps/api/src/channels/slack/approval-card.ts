@@ -355,7 +355,7 @@ async function applySlackApprovalDecision(input: SlackDecisionInput): Promise<vo
     type: 'message',
     user: input.slackUserId,
     channel: input.channelId,
-    text: approvalResumeText(result.row.actionPath, input.decision, input.note),
+    text: approvalResumeText(result.row, input.decision, input.note),
     ts: input.messageTs,
     thread_ts: input.threadTs,
     team: input.teamId,

@@ -136,10 +136,11 @@ describe('agentGrantAllowsRepository — repository bytes follow the agent grant
 });
 
 describe('grant maps of a manifest text (the shared builder the grant ceiling diffs)', () => {
-  test('a text that does not parse: governed, no agent grant, the default session denied', async () => {
+  test('a text that is not YAML: governed, no workspace agent grant, the default session denied, and My Kortix on its platform grant (repair mode, as the runtime runs it)', async () => {
     const { grantsOfManifestText } = await import('./agents/grants');
     const grants = grantsOfManifestText('agents: [\n');
-    expect([...grants.keys()]).toEqual([]);
+    expect([...grants.keys()]).toEqual(['mykortix']);
+    expect(grants.get('mykortix')).toMatchObject({ permissions: 'all', connectors: 'all', env: 'all' });
     expect(grants.governance).toMatchObject({
       governed: true,
       defaultGrant: { agent: DEFAULT_AGENT_SENTINEL, permissions: [], connectors: [], env: [] },

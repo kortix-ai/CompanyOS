@@ -3,8 +3,17 @@
 import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, usePrefetchBot } from '@kortix/sdk/react';
-import { MagnifyingGlassIcon, PlusIcon, SquaresFourIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
+import {
+  DotsThreeIcon,
+  LinkIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  PushPinIcon,
+  PushPinSlashIcon,
+  SlidersHorizontalIcon,
+  SquaresFourIcon,
+} from '@phosphor-icons/react';
+import { Fragment, lazy, Suspense, useEffect, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
@@ -15,15 +24,33 @@ import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { Skeleton } from '../../primitives/skeleton';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../../primitives/dropdown-menu';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem, useOptionalSidebar } from '../../primitives/sidebar';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { successToast } from '../../primitives/toast';
+import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
+import { UiLink as Link, useUiPathname } from '../../providers/ui-provider';
 import { createSessionOpenIntent } from '../sidebar/session-open-intent';
+import { AgentSectionRows } from './agent-section-nav';
+import { agentSectionFromPath } from './agent-sections';
 import { botMatches } from './bot-nav-model';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { isMyKortixBot } from '../../lib/bot-identity';
 import { BotRowState, useBotRowPreview } from './bot-status';
+import { MyKortixHoverCard } from './my-kortix-hover-card';
+import { pinnedFirst, useBotPins } from './bot-pins';
+import { RailPinIcon } from './rail-pin-icon';
 
-const CreateBotDialog = lazy(() =>
-  import('./create-bot-dialog').then((m) => ({ default: m.CreateBotDialog })),
+const AgentEditorDialog = lazy(() =>
+  import('../../customize/agents/agent-editor-dialog').then((m) => ({ default: m.AgentEditorDialog })),
+);
+
+const QuickAgentDialog = lazy(() =>
+  import('../../customize/agents/quick-agent-dialog').then((m) => ({ default: m.QuickAgentDialog })),
 );
 
 const BOT_LIST_SKELETON_ROWS = [
@@ -101,9 +128,14 @@ export function BotSidebarList({
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
   const pathname = useUiPathname();
   const openBotId = botIdFromPath(projectId, pathname);
+  const openSection = agentSectionFromPath(projectId, pathname);
   const [query, setQuery] = useState('');
+  const pins = useBotPins(projectId);
 
-  const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
+  const all = pinnedFirst(
+    (bots.data ?? []).filter((bot) => !bot.archived_at),
+    pins.top,
+  );
   const needle = query.trim().toLowerCase();
   const shown = all.filter((bot) => botMatches(bot, needle));
 
@@ -143,14 +175,18 @@ export function BotSidebarList({
   } else if (shown.length === 0) {
     body = <li className="text-muted-foreground px-2 py-1.5 text-sm">{t('sidebar.noMatch')}</li>;
   } else {
-    body = shown.map((bot) => (
-      <BotSidebarRow
-        key={bot.bot_id}
-        projectId={projectId}
-        bot={bot}
-        open={bot.bot_id === openBotId}
-      />
-    ));
+    // The open Agent: its chat row, then its sections under it (as `project-bots-nav.tsx`).
+    // The list draws only with `kortix_v2_ux` on, so the sections do too.
+    body = shown.map((bot) =>
+      bot.bot_id === openBotId ? (
+        <Fragment key={bot.bot_id}>
+          <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} />
+          <AgentSectionRows projectId={projectId} bot={bot} />
+        </Fragment>
+      ) : (
+        <BotSidebarRow key={bot.bot_id} projectId={projectId} bot={bot} open={false} />
+      ),
+    );
   }
 
   return (
@@ -194,64 +230,169 @@ export function BotSidebarList({
  * Bots section): the 18px mark on the nav icons' lane, the name, the same
  * trailing lane. No second line.
  */
+/** A row's preview as plain words: the markdown marks of a reply (`**`, backticks, `#`, `>`, list dashes) are not text to read. */
+function plainPreview(text: string): string {
+  return text
+    .replace(/```[\s\S]*?(```|$)/g, ' ')
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__|~~|`)/g, '')
+    .replace(/^\s{0,3}(#{1,6}|>|[-*+]|\d+\.)\s+/gm, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 export function BotSidebarRow({
   projectId,
   bot,
   open,
   compact = false,
+  dense = false,
 }: {
   projectId: string;
   bot: Bot;
   open: boolean;
   compact?: boolean;
+  /** The rail panel's row: 44px, a 28px mark, the name in 14px medium over a 13px muted line. */
+  dense?: boolean;
 }) {
   const sidebar = useOptionalSidebar();
-  const preview = useBotRowPreview(bot);
+  const rawPreview = useBotRowPreview(bot);
+  const preview = rawPreview ? plainPreview(rawPreview) : null;
   const intent = useBotOpenIntent(projectId, bot.bot_id);
   const href = uiRoutes().bots?.(projectId, bot.bot_id);
   if (!href) return null;
+  const myKortix = isMyKortixBot(bot);
+  const button = (
+    <SidebarMenuButton
+      asChild
+      isActive={open}
+      tooltip={compact && !myKortix ? bot.name : undefined}
+      className={cn(
+        'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
+        compact ? 'gap-2' : dense ? 'h-12 gap-3 px-2' : 'h-13 gap-3 rounded-xl px-2',
+      )}
+    >
+      <HoverPrefetchLink
+        {...intent}
+        href={href}
+        prefetch
+        data-bot-row=""
+        aria-current={open ? 'page' : undefined}
+        onClick={() => {
+          if (sidebar?.isMobile) sidebar.setOpenMobile(false);
+        }}
+      >
+        {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
+        {compact ? (
+          <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" />
+        ) : dense ? (
+          <BotMarkTile bot={bot} size={21} tile={28} />
+        ) : (
+          <BotMarkTile bot={bot} size={21} tile={32} />
+        )}
+        {compact ? (
+          <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+        ) : (
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
+            {preview ? (
+              <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
+            ) : null}
+          </span>
+        )}
+        {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
+            state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
+            fixed lane clipped the count's left edge. */}
+        <span className="flex min-w-6 shrink-0 items-center justify-end group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0">
+          <BotRowState projectId={projectId} bot={bot} />
+        </span>
+      </HoverPrefetchLink>
+    </SidebarMenuButton>
+  );
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        asChild
-        isActive={open}
-        tooltip={compact ? bot.name : undefined}
-        className={cn(
-          'text-sidebar-foreground [&_[data-slot=agent-mark]>svg]:size-auto!',
-          compact ? 'gap-2' : 'h-13 gap-3 rounded-xl px-2',
-        )}
-      >
-        <HoverPrefetchLink
-          {...intent}
-          href={href}
-          prefetch
-          data-bot-row=""
-          aria-current={open ? 'page' : undefined}
-          onClick={() => {
-            if (sidebar?.isMobile) sidebar.setOpenMobile(false);
-          }}
-        >
-          {/* The nav icons above are `size-4`: the tile is 2px wider, and `-mx-px` puts it on the same 1rem lane, so marks and names line up. */}
-          {compact ? <BotMarkTile bot={bot} tile={18} className="-mx-px size-[calc(var(--spacing)*4+2px)]!" /> : <BotMarkTile bot={bot} size={21} tile={32} />}
-          {compact ? (
-            <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-          ) : (
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-              <span className="text-foreground truncate text-sm leading-tight font-medium">{bot.name}</span>
-              {preview ? (
-                <span className="text-muted-foreground truncate text-xs leading-tight font-normal">{preview}</span>
-              ) : null}
-            </span>
-          )}
-          {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
-              state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
-              fixed lane clipped the count's left edge. */}
-          <span className="flex min-w-6 shrink-0 items-center justify-end">
-            <BotRowState projectId={projectId} bot={bot} />
-          </span>
-        </HoverPrefetchLink>
-      </SidebarMenuButton>
+      {myKortix ? (
+        <MyKortixHoverCard projectId={projectId} botId={bot.bot_id} side="right" align="start">
+          {button}
+        </MyKortixHoverCard>
+      ) : (
+        button
+      )}
+      <BotRowMenu projectId={projectId} bot={bot} href={href} compact={compact} />
     </SidebarMenuItem>
+  );
+}
+
+/**
+ * The row's ⋯ menu, on hover or focus: Copy link, Pin to top, Pin to left
+ * rail and Chat settings (the agent editor on General). The
+ * pins are this person's, kept in this browser (`bot-pins.ts`). The settings
+ * rows open the agent editor here, for a viewer who may configure the Agent.
+ */
+function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: string; bot: Bot; href: string; compact?: boolean }) {
+  const pins = useBotPins(projectId);
+  const [editorRow, setEditorRow] = useState<AgentEditorRow | null>(null);
+  const editorMounted = useMountAfterOpen(editorRow !== null);
+  const pinnedTop = pins.top.includes(bot.bot_id);
+  const pinnedRail = pins.rail.includes(bot.bot_id);
+  const canConfigure = bot.access.configure;
+
+  const copyLink = () => {
+    const url = typeof window === 'undefined' ? href : new URL(href, window.location.origin).toString();
+    void navigator.clipboard?.writeText(url).then(() => successToast('Link copied'));
+  };
+
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          {/* A plain <button> child: the trigger's native-button check sees it on the first render. */}
+          <button
+            type="button"
+            aria-label={`${bot.name} options`}
+            className={cn(
+              'text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:ring-sidebar-ring absolute right-1.5 flex',
+              // A one-line compact row centres the button; a two-line row keeps it on the name's line.
+              compact ? 'top-1/2 -translate-y-1/2' : 'top-1.5',
+              ' size-6 items-center justify-center rounded-lg outline-hidden transition-[opacity,color] duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0 [&>svg]:size-4',
+            )}
+          >
+            <DotsThreeIcon weight="bold" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="right" align="start" className="min-w-52">
+          <DropdownMenuItem onSelect={copyLink}>
+            <LinkIcon />
+            Copy link
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => pins.toggle('top', bot.bot_id)}>
+            {pinnedTop ? <PushPinSlashIcon /> : <PushPinIcon />}
+            {pinnedTop ? 'Unpin from top' : 'Pin to top'}
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => pins.toggle('rail', bot.bot_id)}>
+            <RailPinIcon />
+            {pinnedRail ? 'Unpin from left rail' : 'Pin to left rail'}
+          </DropdownMenuItem>
+          {canConfigure ? (
+            <DropdownMenuItem onSelect={() => setEditorRow('general')}>
+              <SlidersHorizontalIcon />
+              Chat settings
+            </DropdownMenuItem>
+          ) : null}
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {canConfigure && editorMounted ? (
+        <Suspense fallback={null}>
+          <AgentEditorDialog
+            projectId={projectId}
+            bot={bot}
+            row={editorRow}
+            onRowChange={setEditorRow}
+            onOpenChange={(open) => setEditorRow(open ? (editorRow ?? 'general') : null)}
+          />
+        </Suspense>
+      ) : null}
+    </>
   );
 }
 
@@ -263,9 +404,20 @@ export function BotSidebarRow({
  * `onCreate`: the host's own create dialog (the Bots page). Without it, +
  * opens a dialog here and then the new Bot.
  */
-export function BotRailActions({ projectId, onCreate }: { projectId: string; onCreate?: () => void }) {
+export function BotRailActions({
+  projectId,
+  onCreate,
+  leading,
+  allAgents = true,
+}: {
+  projectId: string;
+  onCreate?: () => void;
+  /** A control before + (the rail panel's Agents filter). */
+  leading?: ReactNode;
+  /** False in the rail panel: the rail's own button already opens the Agents page. */
+  allAgents?: boolean;
+}) {
   const t = useTranslations('botPage');
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const createMounted = useMountAfterOpen(creating);
   const href = uiRoutes().bots?.(projectId);
@@ -273,7 +425,10 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
   const control = 'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground';
   return (
     // `-mr-1.75` cancels the `icon` button's inset: the last glyph ends on the row's edge.
-    <div className="-mr-1.75 flex shrink-0 items-center gap-0.5">
+    // In the rail panel the + sits on the axis of the rows' state dots and the list's scroll hint:
+    // its centre is 22px from the panel edge, as theirs.
+    <div className={cn('flex shrink-0 items-center gap-0.5', allAgents ? '-mr-1.75' : '-mr-3')}>
+      {leading}
       <Hint label={t('newBot')} side="bottom">
         <Button
           variant="ghost"
@@ -285,24 +440,18 @@ export function BotRailActions({ projectId, onCreate }: { projectId: string; onC
           <PlusIcon />
         </Button>
       </Hint>
-      <Hint label={t('sidebar.allBots')} side="bottom">
-        <Button asChild variant="ghost" size="icon" className={control}>
-          <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
-            <SquaresFourIcon />
-          </Link>
-        </Button>
-      </Hint>
+      {allAgents ? (
+        <Hint label={t('sidebar.allBots')} side="bottom">
+          <Button asChild variant="ghost" size="icon" className={control}>
+            <Link href={href} prefetch aria-label={t('sidebar.allBots')}>
+              <SquaresFourIcon />
+            </Link>
+          </Button>
+        </Hint>
+      ) : null}
       {onCreate || !createMounted ? null : (
         <Suspense fallback={null}>
-          <CreateBotDialog
-            projectId={projectId}
-            open={creating}
-            onOpenChange={setCreating}
-            onCreated={(bot) => {
-              const to = uiRoutes().bots?.(projectId, bot.bot_id);
-              if (to) router.push(to);
-            }}
-          />
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
         </Suspense>
       )}
     </div>

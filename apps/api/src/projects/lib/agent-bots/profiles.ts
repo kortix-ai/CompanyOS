@@ -5,7 +5,7 @@
  * its capability list. A missing row means the defaults: no owner, Drive
  * folder on, no per-agent capability list (`capabilities` null).
  */
-import { BOT_CAPABILITIES, type BotCapability } from '@kortix/api-contract';
+import { AgentReviewPolicySchema, type BotUpdateInput, BOT_CAPABILITIES, type BotCapability } from '@kortix/api-contract';
 import { agentProfiles, roleAssignments } from '@kortix/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AGENT_CAPABILITY_FLAGS } from '../../../connectors/kortix-agent/agent-capabilities';
@@ -14,6 +14,7 @@ import { objectGrantScoped } from '../../../iam/workspace-scope';
 import { db } from '../../../shared/db';
 
 export interface AgentProfile {
+  reviewPolicy?: BotUpdateInput['review_policy'];
   ownerUserId: string | null;
   driveEnabled: boolean;
   /** Null: no per-agent list (every capability whose workspace flag is on). */
@@ -32,6 +33,7 @@ export async function loadAgentProfiles(projectId: string, agentNames: readonly 
   const rows = await db
     .select({
       agentName: agentProfiles.agentName,
+      reviewPolicy: agentProfiles.reviewPolicy,
       ownerUserId: agentProfiles.ownerUserId,
       driveEnabled: agentProfiles.driveEnabled,
       capabilities: agentProfiles.capabilities,
@@ -42,6 +44,7 @@ export async function loadAgentProfiles(projectId: string, agentNames: readonly 
     .where(and(eq(agentProfiles.projectId, projectId), inArray(agentProfiles.agentName, [...agentNames])));
   for (const row of rows) {
     profiles.set(row.agentName, {
+      reviewPolicy: AgentReviewPolicySchema.safeParse(row.reviewPolicy).data,
       ownerUserId: row.ownerUserId,
       driveEnabled: row.driveEnabled,
       capabilities: Array.isArray(row.capabilities) ? row.capabilities.filter((value): value is string => typeof value === 'string') : null,
@@ -64,10 +67,11 @@ export function profileOf(profiles: ReadonlyMap<string, AgentProfile>, agentName
 export async function upsertAgentProfileSwitches(
   projectId: string,
   agentName: string,
-  input: { driveEnabled?: boolean; capabilities?: string[] },
+  input: { reviewPolicy?: AgentProfile['reviewPolicy']; driveEnabled?: boolean; capabilities?: string[] },
 ): Promise<void> {
-  if (input.driveEnabled === undefined && input.capabilities === undefined) return;
+  if (input.driveEnabled === undefined && input.capabilities === undefined && input.reviewPolicy === undefined) return;
   const set: Partial<typeof agentProfiles.$inferInsert> = { updatedAt: new Date() };
+  if (input.reviewPolicy !== undefined) set.reviewPolicy = input.reviewPolicy;
   if (input.driveEnabled !== undefined) set.driveEnabled = input.driveEnabled;
   if (input.capabilities !== undefined) set.capabilities = [...input.capabilities];
   await db
@@ -76,6 +80,7 @@ export async function upsertAgentProfileSwitches(
       projectId,
       agentName,
       driveEnabled: input.driveEnabled ?? true,
+      reviewPolicy: input.reviewPolicy,
       // No row before this write: no per-agent list unless this write sets one.
       capabilities: input.capabilities === undefined ? null : [...input.capabilities],
     })

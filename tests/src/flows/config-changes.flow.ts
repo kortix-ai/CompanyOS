@@ -33,6 +33,8 @@ import { join } from "node:path";
 const CHANGES = "/v1/workspaces/:projectId/config/changes";
 const VERSIONS = "/v1/workspaces/:projectId/config/versions";
 const VERSION = "/v1/workspaces/:projectId/config/versions/:versionId";
+/** Every file of a version, a page at a time: `kortix config pull` reads it. */
+const VERSION_FILES = "/v1/workspaces/:projectId/config/versions/:versionId/files";
 const RESTORE = "/v1/workspaces/:projectId/config/restore";
 const REVERT = "/v1/workspaces/:projectId/config/versions/:versionId/revert";
 const CONTENT = "/v1/workspaces/:projectId/files/content";
@@ -40,6 +42,9 @@ const CHANGE_REQUEST = "/v1/workspaces/:projectId/change-requests/:crId";
 const IMPORT = "/v1/admin/api/projects/:id/config-volume/import";
 const EXPORT = "/v1/workspaces/:projectId/config/export";
 const EXPORT_RUN = "/v1/workspaces/:projectId/config/export/run";
+const SYNC = "/v1/workspaces/:projectId/git/sync";
+const SYNC_RUN = "/v1/workspaces/:projectId/git/sync/run";
+const SYNC_DELETES = "/v1/workspaces/:projectId/git/sync/deletes/confirm";
 const FEATURES = "/v1/admin/api/projects/:id/features";
 
 const KORTIX_RULES = "/v1/connectors/projects/:projectId/connectors/:slug/policies";
@@ -801,6 +806,71 @@ flow(
   },
 );
 
+// ─── CFGV-13: the GitHub sync setting ────────────────────────────────────────
+
+flow(
+  "CFGV-13",
+  {
+    domain: "config-versions",
+    requires: ["database", "configVolume"],
+    timeoutMs: 180_000,
+    routes: [`GET ${SYNC}`, `PUT ${SYNC}`, `POST ${SYNC_RUN}`, `POST ${SYNC_DELETES}`, `GET ${EXPORT}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+  },
+  async (ctx) => {
+    const w = await configWorld(ctx);
+    const owner = w.owner;
+    const params = w.params;
+    const cli = new CliSandbox("cfgv13");
+    const at = ["--workspace", w.projectId];
+    try {
+      await ctx.step("OWNER reads the sync → 200 off, on no branch but main; sync now → 409 git_sync_off; NONMEMBER → 403 or 404", async () => {
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false).has("$.status", "off").has("$.branch", "main").has("$.can_manage", true);
+        (await owner.post(SYNC_RUN, undefined, { params })).status(409).body().has("$.code", "git_sync_off").has("$.status", "refused");
+        (await ctx.client.as(ctx.P.NONMEMBER).get(SYNC, { params })).status([403, 404]);
+      });
+
+      await ctx.step("OWNER turns it on → 200 on; sync now → 202 due; the export names main, the branch the sync writes", async () => {
+        const on = await owner.put(SYNC, { enabled: true }, { params });
+        on.status(200).body().has("$.enabled", true);
+        check(typeof on.json<{ enabled_at: unknown }>().enabled_at === "string", "enabled_at is a time", on.json());
+        (await owner.post(SYNC_RUN, undefined, { params })).status(202).body().has("$.status", "due");
+        (await owner.get(EXPORT, { params })).status(200).body().has("$.branch", "main");
+      });
+
+      await ctx.step("a delete nobody saw is never confirmed → 409 git_sync_deletes_changed; a body that is no setting → 400", async () => {
+        (await owner.post(SYNC_DELETES, { digest: "synthetic-digest" }, { params })).status(409).body().has("$.code", "git_sync_deletes_changed");
+        (await owner.put(SYNC, { enabled: "yes" }, { params })).status(400);
+      });
+
+      await ctx.step("kortix sync off → exit 0, and the API reads off; kortix sync on without --yes → exit 2 with the warning, and it stays off", async () => {
+        const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-cfgv13") });
+        const login = await cli.login(pat, { noProject: true });
+        check(login.exitCode === 0, "kortix login", login.all);
+        const off = await cli.run(["sync", "off", ...at]);
+        check(off.exitCode === 0 && off.all.includes("GitHub sync is off"), "kortix sync off", off.all);
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false).has("$.status", "off");
+        const asked = await cli.run(["sync", "on", ...at]);
+        check(asked.exitCode === 2 && asked.all.includes("anyone who can push to the repository"), "kortix sync on asks first", asked.all);
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false);
+      });
+
+      await ctx.step("with the sync on, the operator clears config_volume → each route answers 409 config_volume_off; on again, the sync is off", async () => {
+        (await owner.put(SYNC, { enabled: true }, { params })).status(200);
+        await setFeatureAsOperator(ctx, w.projectId, "config_volume", null);
+        (await owner.get(SYNC, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.put(SYNC, { enabled: true }, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.post(SYNC_RUN, undefined, { params })).status(409).body().has("$.code", "config_volume_off");
+        (await owner.post(SYNC_DELETES, { digest: "synthetic-digest" }, { params })).status(409).body().has("$.code", "config_volume_off");
+        await setFeatureAsOperator(ctx, w.projectId, "config_volume", true);
+        (await owner.get(SYNC, { params })).status(200).body().has("$.enabled", false);
+      });
+    } finally {
+      cli.dispose();
+      await w.close();
+    }
+  },
+);
+
 // ─── CFGV-8 and CFGV-9: kortix config, the real CLI ──────────────────────────
 
 const RAW = "/v1/workspaces/:projectId/files/raw";
@@ -812,7 +882,7 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${VERSION_FILES}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
   },
   async (ctx) => {
     const w = await configWorld(ctx);
@@ -940,9 +1010,11 @@ const SPLIT_START: Record<string, string> = {
 
 /** An agent config read without `block.file`, the prompt file it names: the split moves the prompt inline and nothing else. */
 // `access` (the reader's level on the agent's file) is served only with path_access on: it is read apart.
+// `block.kortix_permissions` is read apart too: after the split the permissions are rules (AD95), served in their workspace spelling.
 const withoutPromptFile = (read: Record<string, unknown>): string => {
   const block = { ...(read.block as Record<string, unknown>) };
   delete block.file;
+  delete block.kortix_permissions;
   const { access: _access, ...rest } = read;
   return JSON.stringify({ ...rest, block });
 };
@@ -1019,7 +1091,14 @@ flow(
         const alpha = (await w.content("agents/alpha.yaml")) ?? "";
         check(alpha.startsWith("agents:\n  alpha:\n"), "agents/alpha.yaml declares alpha", alpha);
         check(alpha.includes("prompt: |") && alpha.includes("      You are alpha.\n") && alpha.includes("      Answer in one line.\n"), "the prompt is a literal block", alpha);
-        check(!alpha.includes("prompt_file") && alpha.includes("kortix_permissions: all"), "no prompt_file, the permissions kept", alpha);
+        // AD95: the split writes `kortix_permissions: all` as the `kortix` policy set, every action allowed.
+        check(
+          !alpha.includes("prompt_file") &&
+            !alpha.includes("kortix_permissions") &&
+            alpha.includes("    policy_sets:\n      kortix:\n        policies:\n          - match: workspace.*\n            action: always_run\n"),
+          "no prompt_file, the permissions kept as the kortix policy set",
+          alpha,
+        );
         const beta = (await w.content("agents/beta.yaml")) ?? "";
         check(beta.startsWith("agents:\n  beta:\n") && beta.includes("      You are beta.\n") && !beta.includes("prompt_file"), "agents/beta.yaml declares beta, prompt inline", beta);
         const root = (await w.content("kortix.yaml")) ?? "";
@@ -1028,9 +1107,16 @@ flow(
         check((await w.content("agents/alpha.md")) === null && (await w.content("prompts/beta.md")) === null, "the old prompt files are gone", null);
       });
 
-      await ctx.step("OWNER reads alpha's and beta's config again → the same answer as before the split, but `block.file` (the prompt file) is gone and `access` names the owner's level, manage", async () => {
+      await ctx.step("OWNER reads alpha's and beta's config again → the same answer as before the split, but `block.file` (the prompt file) is gone, the same permissions read in their workspace spelling, and `access` names the owner's level, manage", async () => {
+        const permissions = {
+          alpha: { before: "all", after: "all" },
+          beta: { before: ["project.read", "project.file.read"], after: ["workspace.read", "workspace.file.read"] },
+        };
+        const permissionsOf = (read: unknown) => JSON.stringify((read as { block: { kortix_permissions?: unknown } }).block.kortix_permissions);
         for (const [name, file] of [["alpha", "agents/alpha.md"], ["beta", "prompts/beta.md"]] as const) {
           const after = await agentConfig(name);
+          check(permissionsOf(before[name]) === JSON.stringify(permissions[name].before), `${name}'s permissions before`, before[name]);
+          check(permissionsOf(after) === JSON.stringify(permissions[name].after), `${name}'s permissions after, the same in their workspace spelling`, after);
           check((before[name] as { block: { file?: string } }).block.file === file, `${name}'s config named ${file} before`, before[name]);
           check((after as { block: { file?: string } }).block.file === undefined, `${name}'s config names no prompt file after`, after);
           const a = withoutPromptFile(before[name] as Record<string, unknown>);
@@ -1230,7 +1316,7 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${RAW}`, `POST ${IMPORT}`, `PUT ${FEATURES}`, "POST /v1/accounts/tokens", "POST /v1/workspaces/:projectId/resource-grants"],
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${VERSION_FILES}`, `GET ${RAW}`, `POST ${IMPORT}`, `PUT ${FEATURES}`, "POST /v1/accounts/tokens", "POST /v1/workspaces/:projectId/resource-grants"],
   },
   async (ctx) => {
     const { team, project, world } = await openWorld(ctx);

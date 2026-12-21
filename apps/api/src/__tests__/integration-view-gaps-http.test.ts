@@ -35,6 +35,7 @@ const { config } = await import('../config');
 const { setNoticeBatchHoldForTests } = await import('../projects/session-notice-batch');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
+const { agentDefaultLikeTheSwitch } = await import('./helpers/agent-default-like-the-switch');
 const { tokenCredential } = await import('../iam/actor');
 const { upsertResourceGrant } = await import('../iam');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
@@ -81,7 +82,8 @@ function heldOf(r: { status: number; body: Record<string, unknown> }) {
  * (accounts/core/workspace-keys.ts): the agent's service account as the token's user, the grant, the project.
  */
 async function agentKey(w: Workspace, permissions: string[]): Promise<string> {
-  const serviceAccountId = await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' });
+  // The role the path_access switch gives an agent with no role: this workspace stores the flag without it.
+  const serviceAccountId = await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: 'worker' }));
   const token = await createAccountToken({
     accountId: w.accountId,
     userId: serviceAccountId,

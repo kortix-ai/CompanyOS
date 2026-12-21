@@ -27,7 +27,6 @@ import { Badge } from '../../../primitives/badge';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { Switch } from '../../../primitives/switch';
-import { Skeleton } from '../../../primitives/skeleton';
 import { TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE, triggerVariants } from '../../../primitives/trigger-variants';
 import { errorToast, infoToast, successToast } from '../../../primitives/toast';
 import { Github as GithubIcon } from '../../../internal/icons/github';
@@ -49,6 +48,8 @@ import { PROVIDER_LABEL, availableGitProviders } from '../../../workspace/git/gi
 import { useGitHostingProviders } from '../../../workspace/git/git-destination-fields';
 import { MigrateGitDialog } from '../../../workspace/git/migrate-git-dialog';
 import { cn } from '../../../internal/lib/utils';
+import { Skeleton } from '../../../primitives/skeleton';
+import { SettingsRowsSkeleton, useLoadReveal } from '../../shared/capability-skeleton';
 import {
   getProjectDetail,
   inviteRepoCollaborator,
@@ -62,7 +63,7 @@ import {
   platformConfig,
   stripTrailingSlashes,
 } from '@kortix/sdk';
-import { contract, qk, useConfigExport } from '@kortix/sdk/react';
+import { contract, qk, useConfigExport, useGitSync } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -78,6 +79,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 
 import { CopyButton } from '../../../markdown/copy-button';
 import { RepositoryDisconnectedBanner, repositoryDisconnectOf } from '../../../internal/components/repository-disconnected';
+import { GitSyncSection } from './git-sync-section';
 import {
   configExportReason,
   configExportStatus,
@@ -812,6 +814,23 @@ function ConfigExportSection({
 }
 
 /**
+ * GitHub sync, and the one-way export under it while the sync is off: the
+ * sync writes the same versions itself. Nothing is drawn until the sync is
+ * read, so the export never shows and then goes away. A workspace that keeps
+ * its config in git refuses both reads, and shows neither.
+ */
+function RepositorySync({ projectId, canRun, canPause }: { projectId: string; canRun: boolean; canPause: boolean }) {
+  const sync = useGitSync(projectId);
+  if (sync.isPending) return null;
+  return (
+    <>
+      {sync.data ? <GitSyncSection sync={sync} state={sync.data} canRun={canRun} /> : null}
+      {sync.data?.enabled ? null : <ConfigExportSection projectId={projectId} canRun={canRun} canPause={canPause} />}
+    </>
+  );
+}
+
+/**
  * One numbered step — a row in the steps group, not a card.
  *
  * The badge is `size-5`, which is exactly `text-sm`'s 20px line box, so it
@@ -1119,6 +1138,33 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
   );
 }
 
+/**
+ * The loaded Git tab's frame: the repository card (repository, status, base
+ * branch, manifest), Change repository (two rows) and People with access
+ * (the invite row), each section a heading over its keyline card.
+ */
+function GitViewSkeleton() {
+  const heading = (
+    <div className="space-y-1.5" aria-hidden>
+      <Skeleton className="h-3.5 w-36 rounded-md py-0" />
+      <Skeleton className="h-3 w-56 rounded-md py-0" />
+    </div>
+  );
+  return (
+    <div className="space-y-8" aria-busy data-slot="git-view-skeleton">
+      <SettingsRowsSkeleton rows={4} />
+      <div className="space-y-3 pt-5">
+        {heading}
+        <SettingsRowsSkeleton rows={2} />
+      </div>
+      <div className="space-y-3">
+        {heading}
+        <SettingsRowsSkeleton rows={1} />
+      </div>
+    </div>
+  );
+}
+
 export function GitView({ projectId }: { projectId: string }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const detail = useQuery({
@@ -1142,6 +1188,10 @@ export function GitView({ projectId }: { projectId: string }) {
   const canManageMembers = cans[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed === true;
   const canRunExport = cans[PROJECT_ACTIONS.PROJECT_GITOPS_PUSH]?.allowed === true;
   const canPauseExport = cans[PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE]?.allowed === true;
+  // The sections a permission gates (Change repository, People with access)
+  // would appear one by one after the rest painted: the frame waits for both.
+  const loading = detail.isLoading || Object.values(cans).some((can) => can.isLoading);
+  const reveal = useLoadReveal(loading);
   // Managed = Kortix created this repository, so the managed-org admin
   // credential has repo-admin scope on it. False for a BYO repo and for a
   // repository on any provider other than GitHub.
@@ -1167,12 +1217,7 @@ export function GitView({ projectId }: { projectId: string }) {
           section since 2026-09-03, and the section pane already carries that
           title (`project-settings-page.tsx`). */}
 
-      {detail.isLoading ? (
-        <div className="space-y-5">
-          <Skeleton className="h-44 rounded-lg" />
-          <Skeleton className="h-56 rounded-lg" />
-        </div>
-      ) : null}
+      {loading && !detail.isError ? <GitViewSkeleton /> : null}
 
       {detail.isError ? (
         <ErrorState
@@ -1188,17 +1233,17 @@ export function GitView({ projectId }: { projectId: string }) {
         />
       ) : null}
 
-      {project ? (
-        <>
+      {project && !loading ? (
+        <div className={cn('space-y-8', reveal)}>
           <RepositoryGroup
             project={project}
             connection={detail.data?.git_connection}
             canManage={canEdit}
             managed={managed}
           />
-          {/* The export writes each config version into the repository above,
-              so it sits right under it. */}
-          <ConfigExportSection projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
+          {/* Both write the config into the repository above, so they sit
+              right under it. */}
+          <RepositorySync projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
           {/* Who can reach the repo comes before how to work on it locally:
               access is the decision, the local setup is the how-to. */}
           <RepoAccessSection
@@ -1211,7 +1256,7 @@ export function GitView({ projectId }: { projectId: string }) {
           {/* Plain `git` is the alternative to the Kortix command line, so it
               follows the supported path instead of interrupting it. */}
           <OwnGitClient project={project as ProjectWithOrigin} />
-        </>
+        </div>
       ) : null}
     </div>
   );

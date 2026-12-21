@@ -1,11 +1,5 @@
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-
-// SandBandHero reads the demo-dialog opener from its provider. The hero never
-// renders inside it in this test, so the collaborator is stubbed.
-mock.module('@/features/contact/request-demo-provider', () => ({
-  useRequestDemo: () => () => {},
-}));
 
 const { SandBandHero } = await import('./sand-band-hero');
 
@@ -30,15 +24,16 @@ describe('SandBandHero characterization', () => {
 
   test('the hero keeps its CTAs and the band with the session window', () => {
     const html = renderToStaticMarkup(<SandBandHero />);
-    expect(html).toContain('Talk to sales');
-    expect(html).toContain('Sign up');
+    expect(html).toContain('Book a working session');
+    expect(html).toContain('type="email"');
+    expect(html).toContain('Get started');
     expect(html).toContain('id="demo"');
   });
 
   test('the hero offers the coding-agent setup as a second way in (KRTX-5433)', () => {
     const html = renderToStaticMarkup(<SandBandHero />);
     expect(html).toContain('Set up with your coding agent');
-    // Sign-up stays the primary button; the setup link comes after it.
-    expect(html.indexOf('Sign up')).toBeLessThan(html.indexOf('Set up with your coding agent'));
+    // The setup link follows self-serve signup.
+    expect(html.indexOf('Get started')).toBeLessThan(html.indexOf('Set up with your coding agent'));
   });
 });

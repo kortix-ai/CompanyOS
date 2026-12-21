@@ -23,12 +23,15 @@
 import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckIcon, KeyIcon, ShieldWarningIcon } from '@phosphor-icons/react';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { CheckIcon, KeyIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
+import { reviewItemLink, uiRoutes } from '../../lib/routes';
+import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
+import { getFileCategory } from '../../files/viewer/preview-policy';
 import { Button } from '../../primitives/button';
 import { EmptyState } from '../../primitives/empty-state';
 import { Kbd } from '../../primitives/kbd';
@@ -40,6 +43,10 @@ import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
 export { DECK_KINDS, deckOrder } from './ask-deck-model';
+
+const WorkPreview = lazy(async () => ({
+  default: (await import('../../workspace/review/work-preview')).WorkPreview,
+}));
 
 /** How long a decision waits for Undo before it is sent. */
 const UNDO_MS = 5_000;
@@ -70,12 +77,15 @@ export function AskDeck({
   empty,
   paused = false,
   selectedAskId,
+  visibleAskIds,
   onClearSelection,
   onHiddenAskIdsChange,
   onCurrentAskChange,
 }: {
   projectId: string;
   selectedAskId?: string | null;
+  /** A host with its own queue supplies the visible IDs in display order. */
+  visibleAskIds?: readonly string[];
   onClearSelection?: () => void;
   onHiddenAskIdsChange?: (ids: ReadonlySet<string>) => void;
   onCurrentAskChange?: (id: string | null) => void;
@@ -101,10 +111,22 @@ export function AskDeck({
 
   // Connector approvals keep the full parameter review in the inbox list below.
   const deck = useMemo(
-    () => deckOrder((data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), skipped, hidden),
-    [data, skipped, hidden],
+    () => deckOrder((data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), skipped, hidden, visibleAskIds),
+    [data, skipped, hidden, visibleAskIds],
   );
-  const current = deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null;
+  // The linked ask decided here, while the host clears its link
+  // (`onClearSelection`): the deck moves on to the next card meanwhile. Only
+  // until the link changes: the same link opened again later is gone like
+  // any other.
+  const [leaving, setLeaving] = useState<string | null>(null);
+  if (leaving !== null && leaving !== selectedAskId) setLeaving(null);
+  // A Review link names one exact ask. Once that ask is answered elsewhere,
+  // expired or out of the viewer's reach, say so: never draw another ask in
+  // its place.
+  const linkGone = Boolean(selectedAskId && selectedAskId !== leaving && !deck.some((ask) => ask.id === selectedAskId));
+  const current = linkGone ? null : (deck.find((ask) => ask.id === selectedAskId) ?? deck[0] ?? null);
+  // A host that serves no Review page offers no link.
+  const reviewPath = uiRoutes().review?.(projectId) ?? null;
   useEffect(() => {
     onCurrentAskChange?.(paused ? null : current?.id ?? null);
   }, [current?.id, paused, onCurrentAskChange]);
@@ -209,6 +231,22 @@ export function AskDeck({
       />
     );
   }
+  if (linkGone) {
+    return (
+      <EmptyState
+        icon={LinkBreakIcon}
+        title={t('unavailableTitle')}
+        description={t('unavailableDescription')}
+        action={
+          onClearSelection ? (
+            <Button variant="outline" onClick={onClearSelection}>
+              {t('showAll')}
+            </Button>
+          ) : undefined
+        }
+      />
+    );
+  }
   if (!current) {
     if (empty !== undefined) return empty;
     return <EmptyState icon={CheckIcon} title={t('emptyTitle')} description={t('emptyDescription')} />;
@@ -225,8 +263,10 @@ export function AskDeck({
       </div>
       <AskCard
         key={current.id}
+        projectId={projectId}
         ask={current}
         onDecide={(verdict, answers) => {
+          if (onClearSelection && current.id === selectedAskId) setLeaving(current.id);
           onClearSelection?.();
           decide(current, verdict, answers);
         }}
@@ -235,6 +275,7 @@ export function AskDeck({
           skip(current);
         }}
         onOpenSession={onOpenSession}
+        link={reviewPath ? reviewItemLink(reviewPath, current.id) : null}
       />
     </section>
   );
@@ -248,15 +289,20 @@ export function AskDeck({
  * chosen answer, so only a yes/no card takes the swipe and the yes/no keys.
  */
 function AskCard({
+  projectId,
   ask,
   onDecide,
   onSkip,
   onOpenSession,
+  link,
 }: {
+  projectId: string;
   ask: SessionAsk;
   onDecide: (verdict: Verdict, answers?: string[][]) => void;
   onSkip: () => void;
   onOpenSession?: (sessionId: string) => void;
+  /** The ask's Review link, to pass to whoever decides it; null when the host has no Review page. */
+  link: string | null;
 }) {
   const t = useTranslations('hardcodedUi.askDeck');
   const tCommon = useTranslations('common');
@@ -293,7 +339,7 @@ function AskCard({
     const onKey = (event: KeyboardEvent) => {
       if (event.metaKey || event.ctrlKey || event.altKey) return;
       const target = event.target as HTMLElement | null;
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
+      if (target && (target.tagName === 'VIDEO' || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return;
       const key = event.key.toLowerCase();
       if (key === 's') onSkip();
       else if (!yesNo) return;
@@ -340,6 +386,15 @@ function AskCard({
           <QuestionPrompt
             key={question.id}
             request={question}
+            renderPreview={(file) => {
+              const kind = getFileCategory(file.path);
+              if (kind !== 'image' && kind !== 'video') return null;
+              return (
+                <Suspense fallback={<Skeleton className="aspect-video w-full rounded-lg" />}>
+                  <WorkPreview projectId={projectId} file={file} />
+                </Suspense>
+              );
+            }}
             onReply={(_id, answers) => onDecide('yes', answers)}
             onReject={() => onDecide('no')}
           />
@@ -402,7 +457,8 @@ function AskCard({
         <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
         {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
         {/* A question's own Skip lets the agent decide: this one only moves the card back. */}
-        <Button variant="ghost" className="text-muted-foreground ml-auto" onClick={onSkip}>
+        {link ? <CopyButton code={link} label={t('copyLink')} size="sm" hintSide="top" className="text-muted-foreground ml-auto" /> : null}
+        <Button variant="ghost" className={cn('text-muted-foreground', !link && 'ml-auto')} onClick={onSkip}>
           {question ? tCommon('next') : t('skip')}
           <Kbd className="ml-1">S</Kbd>
         </Button>

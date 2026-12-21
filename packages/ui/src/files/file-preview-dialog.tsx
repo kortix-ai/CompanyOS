@@ -15,6 +15,7 @@
  */
 
 import { useTranslations } from '../i18n';
+
 import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
@@ -59,6 +60,7 @@ function Preview({ path: filePath, onClose: closePreview, source }: { path: stri
   const lineNumber = useFilePreviewStore((s) => s.lineNumber);
   return (
     <FilePreviewModal
+      docMarkdown
       selectedFilePath={filePath}
       panelMode="viewer"
       // One file: prev/next stay hidden (the modal derives that from the list length).

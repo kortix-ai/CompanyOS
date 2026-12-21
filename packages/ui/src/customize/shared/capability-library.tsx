@@ -48,6 +48,7 @@ import { cn } from '../../internal/lib/utils';
 import { BuiltinSkillModal } from '../skills/builtin-skill-modal';
 import { CatalogCard } from './catalog/catalog-card';
 import { CatalogGridSkeleton } from './catalog/catalog-grid';
+import { useLoadReveal } from './capability-skeleton';
 import { GRID_CLASSNAME } from './catalog/catalog-grid-tokens';
 import { AccessGroup, type AccessItem, AccessList, BuiltinGroup } from './access-list';
 import type { AgentDraft } from '../sections/view/agent-editor';
@@ -225,6 +226,7 @@ export function CapabilityLibrary({
   const tTabs = useI18nTranslations('agentEditor.tabs');
   const embed = useCapabilityShellEmbed();
   const query = useProjectCapabilities(projectId);
+  const reveal = useLoadReveal(query.isLoading);
   const catalog = query.data;
   const [search, setSearch] = useState('');
   const deferredSearch = useDeferredValue(search);
@@ -275,9 +277,17 @@ export function CapabilityLibrary({
   const agentEditor = agent?.editor;
   const { project, builtin } = useMemo(() => {
     if (!agentEditor || !catalog) return { project: filteredProject, builtin: filteredBuiltin };
+    // An agent's list names each item in the body font. Skills show the name only:
+    // their routing text is written for the model, not for the person switching
+    // them. A skill whose flag is off keeps the line that says so.
+    const agentRow = (row: AccessItem): AccessItem => ({
+      ...row,
+      title: row.title ?? row.id,
+      description: view === 'skills' && !row.disabled ? undefined : row.description,
+    });
     return {
-      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor),
-      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor),
+      project: withSwitches(view, filteredProject, toolsById, extensionsById, agentEditor).map(agentRow),
+      builtin: withSwitches(view, filteredBuiltin, toolsById, extensionsById, agentEditor).map(agentRow),
     };
   }, [agentEditor, catalog, view, filteredProject, filteredBuiltin, toolsById, extensionsById]);
 
@@ -300,7 +310,7 @@ export function CapabilityLibrary({
   const cardRows = railCard
     ? [...project, ...builtin].map((row) =>
         view === 'tools' && agent
-          ? { ...row, control: row.checked ? ruleLabel(toolRule(agent.editor.oc.permission, row.id)) : '—' }
+          ? { ...row, control: row.checked ? ruleLabel(toolRule(agent.editor.oc.tool_permissions, row.id)) : '—' }
           : row,
       )
     : [];
@@ -323,7 +333,7 @@ export function CapabilityLibrary({
         {items.map((row) => (
           <CatalogCard
             key={row.id}
-            title={row.title ?? <span className="font-mono !tracking-normal">{row.id}</span>}
+            title={row.title ?? row.id}
             description={row.disabled && openBuiltin ? t('flagOff') : typeof row.description === 'string' ? row.description : undefined}
             badges={row.status}
             className={cn(row.disabled && 'opacity-60')}
@@ -367,7 +377,7 @@ export function CapabilityLibrary({
       )}
     </div>
   ) : catalog ? (
-    <div className="space-y-6" data-testid={`capability-library-${view}`} data-grant={agent ? JSON.stringify(agent.editor.draft[view] ?? null) : undefined}>
+    <div className={cn('space-y-6', !agent && reveal)} data-testid={`capability-library-${view}`} data-grant={agent ? JSON.stringify(agent.editor.draft[view] ?? null) : undefined}>
       {agent ? agentSections : projectSections}
     </div>
   ) : query.isError ? (

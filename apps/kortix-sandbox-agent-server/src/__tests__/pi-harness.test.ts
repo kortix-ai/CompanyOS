@@ -387,17 +387,18 @@ const prompt = (r: Rig, root: string, body: Record<string, unknown>) =>
   r.user(`/session/${root}/prompt_async`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
 
 describe('pi harness', () => {
-  test('a silent model stall ends with a visible error and a failed turn', async () => {
-    const r = await boot({ script: [{ stall: true }], env: { KORTIX_PI_NO_PROGRESS_MS: '100' } })
+  // A prod session: one model call got no byte for 10 min, and the turn ended
+  // with "The session made no progress. Please try again." and no retry.
+  test('a silent model stall is retried and the turn completes', async () => {
+    const r = await boot({ script: [{ stall: true }, { text: 'recovered' }], env: { KORTIX_PI_NO_PROGRESS_MS: '100', KORTIX_PI_TURN_RETRY_BASE_MS: '5' } })
     const root = r.service.runtime()!.rootId
     const messageID = 'msg_0198e2a4b0f0ABCDEFGHIJKLMN'
-    const events = await r.bearer('/kortix/runtime/events?since=0')
     expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'answer me' }] })).status).toBe(204)
     await waitFor(() => !r.service.runtime()!.busy(), 3_000)
     const probe = (await r.bearer(`/kortix/health?turn=1&turn_message_id=${messageID}`).then((res) => res.json())) as Record<string, unknown>
-    expect(probe.turn_end).toBe('failed')
-    const text = await readSse(events, (value) => value.includes('event: session.error') && value.includes('event: session.idle'))
-    expect(text).toContain('The session made no progress')
+    expect(probe.turn_end).not.toBe('failed')
+    const messages = (await r.user(`/session/${root}/message`).then((res) => res.json())) as Array<{ parts: Array<{ type: string; text?: string }> }>
+    expect(messages.flatMap((m) => m.parts).some((p) => p.type === 'text' && p.text === 'recovered')).toBe(true)
   })
   test('a synthetic prompt part reaches the transcript as harness context (KRTX-2597)', async () => {
     const r = await boot({ script: [{ text: 'done' }] })
@@ -1415,6 +1416,42 @@ describe('pi harness', () => {
     const after = (await restarted.user(`/session/${root}/message`).then((res) => res.json())) as Array<{ info: { id: string } }>
     const newest = before.map((m) => m.info.id).sort().at(-1)!
     for (const m of after.slice(before.length)) expect(m.info.id > newest).toBe(true)
+  })
+
+  test('a turn the box died in reads as over once the log is restored, so apps/api can close it', async () => {
+    // The box hung mid-turn and rebooted; the new daemon restored the session log, which holds the
+    // prompt and the partial reply but not the run. Reporting that turn in flight renewed it on every
+    // reaper pass, and Stop had nothing to abort, so the session stayed "working" until the 24 h ceiling.
+    const r = await boot({ script: [{ tool: 'bash', args: { command: 'true' } }, { hold: 'starting the render' }] })
+    const root = r.service.runtime()!.rootId
+    const messageID = 'msg_0198e2a4b0c7DEADTURNPROBEX'
+    expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'render the film' }] })).status).toBe(204)
+    await waitFor(() => JSON.stringify(r.service.runtime()!.sessionLogSnapshot() ?? null).includes('starting the render'))
+    expect(r.service.runtime()!.turnProbe(messageID)).toEqual({ inFlight: true, end: null, orphanedPrompt: false })
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [{ text: 'after restart' }], workspace })
+    const rt = fresh.service.runtime()!
+    expect(rt.busy()).toBe(false)
+    expect(rt.transcript.messageById(messageID)).not.toBeNull()
+    const probe = (await fresh.bearer(`/kortix/health?turn=1&turn_message_id=${messageID}`).then((res) => res.json())) as Record<string, unknown>
+    expect(probe).toMatchObject({ turn_in_flight: false, turn_end: 'failed', turn_orphaned_prompt: false })
+  })
+
+  test('a prompt the box died on before any reply reads as stranded once the log is restored, so apps/api redelivers it', async () => {
+    const r = await boot({ script: [{ stall: true }] })
+    const root = r.service.runtime()!.rootId
+    const messageID = 'msg_0198e2a4b0c8DEADTURNPROBEX'
+    expect((await prompt(r, root, { messageID, parts: [{ type: 'text', text: 'render the film' }] })).status).toBe(204)
+    await waitFor(() => JSON.stringify(r.service.runtime()!.sessionLogSnapshot() ?? null).includes('render the film'))
+    const { log } = piSessionLog(r.service.runtime()!.sessionLogSnapshot()!)
+
+    const workspace = mkdtempSync(join(tmpdir(), 'pi-harness-'))
+    await restorePiSessionLog(log, { stateDir: join(workspace, '.state'), sessionId: log.session_id, cwd: workspace })
+    const fresh = await boot({ script: [], workspace })
+    expect(fresh.service.runtime()!.turnProbe(messageID)).toEqual({ inFlight: false, end: 'abandoned', orphanedPrompt: true })
   })
 
   test('a managed-skill overlay that lands after start reaches the running pi', async () => {
@@ -7043,7 +7080,8 @@ describe('session-log actions (runtime.actions.v1)', () => {
   })
 
   test('a question is answered, or dismissed, through the question routes', async () => {
-    const ask = { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a' }] }] } }
+    const preview = { path: 'layout.png', ref: 'a'.repeat(40) }
+    const ask = { tool: 'question', args: { questions: [{ question: 'Which way?', header: 'Pick', options: [{ label: 'A', description: 'a', preview }] }] } }
     const r = await boot({ script: [ask, { text: 'went A' }, ask, { text: 'went on' }] })
     const rt = r.service.runtime()!
     for (const [route, body, outcome] of [
@@ -7053,7 +7091,7 @@ describe('session-log actions (runtime.actions.v1)', () => {
       expect((await prompt(r, rt.rootId, { parts: [{ type: 'text', text: route }] })).status).toBe(204)
       await waitFor(() => rt.questions.list().length === 1)
       const [pending] = piSessionLog(rt.sessionLogSnapshot()!).log.pending.questions
-      expect(pending).toMatchObject({ thread_id: rt.rootId, payload: { questions: [{ question: 'Which way?' }] } })
+      expect(pending).toMatchObject({ thread_id: rt.rootId, payload: { questions: [{ question: 'Which way?', options: [{ label: 'A', preview }] }] } })
       expect((await call(r, `/questions/${pending!.id}/${route}`, body)).status).toBe(200)
       expect((await call(r, `/questions/${pending!.id}/${route}`, body)).status).toBe(404)
       await waitFor(() => !rt.busy())

@@ -19,7 +19,7 @@
 // module filters grants for a session itself.
 
 import type { Actor } from '../iam/actor';
-import { configPrincipalKind } from '../iam/path-access';
+import { configPrincipalKind, configPrincipalKindOf } from '../iam/path-access';
 import { type FolderGrant, grantReachesSessions, pathWithinFolder } from './folders';
 import { fileScopeOfSession } from './own-file-defaults';
 import { narrowOwnFolderGrants } from './own-files';
@@ -69,10 +69,22 @@ export async function callerGrants(stored: readonly FolderGrant[], caller: Grant
  * session that acts as its agent: it sees the agent's view plus its person's
  * own folder (AD12), so a folder nobody shared with the agent stays closed to
  * it, whoever started it. My Kortix, and a session of a workspace with no
- * agents, act as their person (`borrowed`, AD26) and keep the person's reach.
+ * agents, act as their person (`borrowed`, AD85) and keep the person's reach.
  * Flag off: as before, everyone's own private session has it.
  */
 export function adminRuleReaches(caller: { actor: Actor | null; bound: string | null; pathAccess: boolean }): boolean {
   if (!caller.pathAccess || !caller.bound || !caller.actor) return true;
   return configPrincipalKind(caller.actor.credential, null) !== 'agent';
+}
+
+/**
+ * A token that acts for an agent grant with no session to scope it (a
+ * personal token whose row carries an agent grant and no session id, as
+ * iam/path-access.ts `configPrincipalKindOf` reads it): it is not its person
+ * and no session plans its folders, so Files and its search give it nothing.
+ * A session-bound credential (`bound`) answers false: its session decides.
+ */
+export async function agentGrantWithoutSession(actor: Actor | null, bound: string | null): Promise<boolean> {
+  if (bound !== null || !actor || actor.credential.kind !== 'pat') return false;
+  return (await configPrincipalKindOf(actor)) === 'borrowed';
 }

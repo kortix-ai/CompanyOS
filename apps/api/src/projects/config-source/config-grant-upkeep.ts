@@ -35,12 +35,18 @@
  *   flag on (drives/agent-shares.ts): a deleted agent's shares end, a new
  *   agent starts with none, and a renamed one keeps them when its writer is
  *   an owner or admin, who may share every folder (AD18).
+ * - Roles (AD86), with the flag on: a new agent starts as `member`, its
+ *   name's earlier roles gone, and a renamed agent keeps its roles
+ *   (iam/agent-default-role.ts).
  * - A stored general access row (A2.12, AD40: everyone in the workspace, or
  *   a role's holders) stands on its path as a grant does, and goes when and
  *   as a grant there goes: on a removed path with the flag on, on a path the
  *   change adds that held no file (T16), and with the old file of a rename
  *   unless it moves to the new file. A top folder's row never goes: the
  *   top folders are never cleared.
+ *
+ * A change GitHub sync brings in ends no share of anyone else (`keepsShares`):
+ * a push deletes the file, and who has access to its path is decided in Kortix.
  *
  * Runs while `path_access` is on, and on a seeded workspace while it is off
  * (apply-change.ts `pathAccessState`): the grants stay in line for the day
@@ -57,6 +63,7 @@ import {
   type ConfigGrantRow,
   configGrantsOf,
   type GeneralAccessRow,
+  type GeneralListRow,
   levelTreeSources,
   listConfigGrants,
   listConfigRows,
@@ -68,6 +75,7 @@ import {
   withConfigGrantLock,
 } from '../../iam/path-access';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { agentHoldsRole, moveAgentRoles, startNewAgentRole } from '../../iam/agent-default-role';
 import { type FolderPrincipalType, pathWithinFolder } from '../../drives/folders';
 import { agentFilesFolder } from '../agent-files';
 import type { ProjectRow } from '../lib/serializers';
@@ -105,6 +113,11 @@ export interface ConfigGrantUpkeepInput {
   /** `path_access` is on. Off (a seeded workspace): a removal takes no grant of anyone but the removed agent (G2). */
   on: boolean;
   /**
+   * The change came from a push (GitHub sync): it names nobody who may end a share (AD37), so a removed path keeps
+   * every grant but the removed agent's own, and they hold again when a push brings the path back.
+   */
+  keepsShares?: boolean;
+  /**
    * The tree paths of `trees` the writer may share (AD18; config-share.ts
    * `shareableTrees`): a renamed agent's grants move only there. Null: Kortix
    * itself saved the change, and every grant moves.
@@ -112,12 +125,26 @@ export interface ConfigGrantUpkeepInput {
   mayShare: ((trees: readonly string[]) => Promise<ReadonlySet<string>>) | null;
   /** Whether the writer shares every Files folder (an owner or admin, AD18): a renamed agent then keeps its folders. Null: Kortix itself. */
   sharesAllFiles: (() => Promise<boolean>) | null;
+  /**
+   * Whether the base declares the agent `name`, enabled or disabled. A name it
+   * declares is no new agent, and no rename target: its roles stay (AD86).
+   * `grantsBefore` holds only the enabled agents. False when the base does
+   * not confirm the name (fail closed): a base that does not compile
+   * confirms only what its root text declares.
+   */
+  declaredBefore: (name: string) => boolean;
+  /**
+   * Whether the writer may change every role the given agent identities hold
+   * (iam/assignments.ts `writerMayChangeRolesOf`): a renamed agent's roles
+   * move only then. Null: Kortix itself, which may.
+   */
+  mayChangeRoles: ((serviceAccountIds: readonly string[]) => Promise<boolean>) | null;
 }
 
 const sourceOf = (g: { source: string }): 'manual' | 'system' | 'seed' => (g.source === 'seed' || g.source === 'system' ? g.source : 'manual');
 
 /** The principal a general access row names in the grant store (AD40): the workspace (`project`, its id the project's) or a role. */
-const generalPrincipal = (r: GeneralAccessRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
+const generalPrincipal = (r: GeneralAccessRow | GeneralListRow, projectId: string): { type: ConfigGeneralPrincipalType; id: string } =>
   r.audience === 'workspace' ? { type: 'project', id: projectId } : { type: 'role', id: r.roleId! };
 
 /** Keep the config grants in line with a saved change (module doc). */
@@ -141,7 +168,8 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
   // config path of the same level tree path held a file already (beside a root in a folder, `skills/<s>` and `config/skills/<s>`).
   const added = new Set(input.added);
   const leftovers = new Set<string>();
-  for (const path of input.added) {
+  const endsShares = input.on && !input.keepsShares;
+  for (const path of input.keepsShares ? [] : input.added) {
     const tree = ownLevelTreePath(path, root);
     if (tree === null || leftovers.has(tree)) continue;
     let heldBefore = false;
@@ -174,9 +202,37 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
       // A new agent: declared after and not before. An agent that only moved into its own file keeps its grants.
       const created = grant !== null && !input.grantsBefore.has(name);
       const renamedTo = path === rename?.to;
-      return { tree: treePath(path, root), grant, created, renamedTo, serviceAccountId: renamedTo ? renamed!.to : grant ? await ensureAgentServiceAccount(ids(name)) : null };
+      return { name, tree: treePath(path, root), grant, created, renamedTo, serviceAccountId: renamedTo ? renamed!.to : grant ? await ensureAgentServiceAccount(ids(name)) : null };
     }),
   );
+  // AD86, with the flag on: a new agent starts as member (before its seed, which its role caps), and a renamed one keeps
+  // its role. With it off, roles stay as they are: a new agent holds none, which reads as `agent-default`.
+  // A name the base declares (a disabled agent too) is no new agent and no rename target: its roles stay. A role row
+  // changes only for a writer who may change it (`mayChangeRoles`, the authority IAM asks to assign each one). A rename
+  // moves roles when the old identity holds one (`agentHoldsRole`) and the writer may change those of both identities;
+  // else the new name starts as a new agent. A new agent's identity drops an earlier agent's roles only for such a
+  // writer, else it keeps them and gets none added. An identity with no role row always starts as member: a narrower
+  // reach than no row.
+  if (input.on) {
+    const mayChange = async (accounts: ReadonlyArray<string | null>) => {
+      const held = accounts.filter((id): id is string => id !== null);
+      return !input.mayChangeRoles || (await input.mayChangeRoles(held));
+    };
+    const roleRename = renamed && rename && !input.declaredBefore(stemOf(rename.to)!) ? renamed : null;
+    // Only a role moves: an old identity with none (or no identity) leaves the new name to start as member.
+    const movesRoles =
+      roleRename !== null &&
+      roleRename.from !== null &&
+      (await agentHoldsRole(project.accountId, roleRename.from)) &&
+      (await mayChange([roleRename.from, roleRename.to]));
+    for (const f of fresh) {
+      const startsNew = f.renamedTo ? roleRename !== null && !movesRoles : f.created && !input.declaredBefore(f.name);
+      if (startsNew && f.serviceAccountId && (await mayChange([f.serviceAccountId]))) {
+        await startNewAgentRole({ ...ids(f.name), serviceAccountId: f.serviceAccountId });
+      }
+    }
+    if (roleRename && movesRoles) await moveAgentRoles({ accountId: project.accountId, projectId: project.projectId, from: roleRename.from, to: roleRename.to });
+  }
   const seedLevels =
     SEED_NEW_AGENTS_READ_ONLY && input.seeded
       ? await Promise.all(
@@ -192,22 +248,24 @@ export async function keepConfigGrantsInLine(input: ConfigGrantUpkeepInput): Pro
     const set = (
       path: string,
       principal: { type: FolderPrincipalType | ConfigGeneralPrincipalType; id: string },
-      level: 'read' | 'write' | 'manage',
+      level: 'list' | 'read' | 'write' | 'manage',
       source: 'manual' | 'system' | 'seed',
       grantedBy: string | null = null,
     ) =>
       setConfigGrant({ accountId: project.accountId, projectId: project.projectId, path, principal, level, source, grantedBy });
     const remove = (g: ConfigGrantRow) => removeConfigGrant(project.accountId, g.grantId);
     // T16: what the change removed takes its grants with it; with the flag off, only the removed agents' own (G2).
-    for (const g of await configGrantsOf(project.projectId, { paths: input.on ? gone : [], principals: goneAccounts })) await remove(g);
+    for (const g of await configGrantsOf(project.projectId, { paths: endsShares ? gone : [], principals: goneAccounts })) await remove(g);
     const rows = await listConfigRows(project.projectId);
     for (const g of rows.grants.filter((g): g is ConfigGrantRow => !!g.grantId && !!g.source && leftovers.has(g.path))) await remove(g);
     // A general access row goes as a grant on its path goes (module doc): a leftover, or on a removed path with the flag on.
     // The area folders and the rest's fixed trees hold the seed's per-area levels (AD81): never stale.
     const tops = new Set<string>([...Object.values(CONFIG_TREE), ...configRestTrees(root)]);
-    const stale = (r: GeneralAccessRow) => !tops.has(r.path) && (leftovers.has(r.path) || (input.on && gone.some((p) => pathWithinFolder(r.path, p))));
-    for (const r of rows.general.filter(stale)) await removeConfigGrant(project.accountId, r.grantId);
-    const general = rows.general.filter((r) => !stale(r));
+    // A "Can list" row (AD82) is a general access row too: it goes and moves as they do.
+    const generalRows = [...rows.general, ...rows.listed];
+    const stale = (r: GeneralAccessRow | GeneralListRow) => !tops.has(r.path) && (leftovers.has(r.path) || (endsShares && gone.some((p) => pathWithinFolder(r.path, p))));
+    for (const r of generalRows.filter(stale)) await removeConfigGrant(project.accountId, r.grantId);
+    const general = generalRows.filter((r) => !stale(r));
     if (rename) {
       const { fromTree: from, toTree: to } = rename;
       // T16: the new name's service account (kept for the name) may still hold grants from an earlier use of it. The

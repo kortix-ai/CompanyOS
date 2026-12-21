@@ -241,6 +241,7 @@ const COMMAND_HANDLERS: Record<string, RootCommandHandler> = {
   'system-skills': (rest, invoked) => import('./commands/system-skills.ts').then((m) => m.runSystemSkills(rest, invoked)),
   skills: (rest, invoked) => import('./commands/system-skills.ts').then((m) => m.runSystemSkills(rest, invoked)),
   agents: (rest) => import('./commands/agents.ts').then((m) => m.runAgents(rest)),
+  sync: (rest) => import('./commands/sync.ts').then((m) => m.runSync(rest)),
   tools: (rest) => import('./commands/tools.ts').then((m) => m.runTools(rest)),
   models: (rest) => import('./commands/models.ts').then((m) => m.runModels(rest)),
   access: (rest) => import('./commands/access.ts').then((m) => m.runAccess(rest)),

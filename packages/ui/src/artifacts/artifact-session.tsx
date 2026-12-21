@@ -12,9 +12,10 @@ import Hint from '../primitives/hint';
 import { KIND_GLYPH, artifactKindOf } from '../primitives/kind-glyphs';
 import { Skeleton } from '../primitives/skeleton';
 import { useUiComponents, useUiRouter } from '../providers/ui-provider';
-import { ChatOutcomeCard, ChatOutcomeCopyAction } from '../internal/components/chat-outcome-card';
+import { ChatOutcomeAction, ChatOutcomeCard, ChatOutcomeCopyAction } from '../internal/components/chat-outcome-card';
+import { Download } from '../internal/icons/download';
 import { pruneFrames, useFrameStatus } from '../apps/app-preview-pool';
-import { ArtifactFileThumbnail, ArtifactFileView } from './artifact-file-view';
+import { ArtifactFileThumbnail, ArtifactFileView, downloadArtifactFile } from './artifact-file-view';
 import { ArtifactFrame, SLIDE_STAGE } from './artifact-frame';
 import { artifactFrameKey, parseArtifactUrl } from './frame-policy';
 
@@ -41,7 +42,7 @@ interface ShownArtifact {
 }
 
 /** The artifact a URL names, as the caller may see it: a project artifact, or a public one. */
-function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed: boolean } {
+export function useShownArtifact(url: string): { artifact: ShownArtifact | null; failed: boolean } {
   const ref = parseArtifactUrl(url);
   const inProject = useArtifact(ref?.projectId ?? null, ref?.projectId ? ref.artifactId : null);
   const [shared, setShared] = useState<{ artifact: ShownArtifact | null; failed: boolean }>({ artifact: null, failed: false });
@@ -152,6 +153,7 @@ export function ArtifactChatCard({ url, shape, className }: { url: string; shape
   if (page === 'loaded' && !drawn) setDrawn(true);
   if (failed) return null;
   const framed = !!artifact && !(artifact.type === 'file' && artifact.entry);
+  const entry = artifact?.entry;
   const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : 'doc'];
   return (
     <ChatOutcomeCard
@@ -161,7 +163,16 @@ export function ArtifactChatCard({ url, shape, className }: { url: string; shape
       glyph={artifact ? <Glyph /> : <Skeleton className="size-4 shrink-0" />}
       title={artifact ? artifact.title : <Skeleton className="h-3.5 w-32" />}
       titleText={artifact?.title}
-      action={<ChatOutcomeCopyAction label={t('copyLink')} copiedLabel={t('copied')} text={() => new URL(url, window.location.href).href} />}
+      // Download the artifact's own file. Until its record loads (or with no file to save): the link.
+      action={
+        entry ? (
+          <ChatOutcomeAction label={t('download')} onClick={() => downloadArtifactFile(artifact!.src, entry)}>
+            <Download />
+          </ChatOutcomeAction>
+        ) : (
+          <ChatOutcomeCopyAction label={t('copyLink')} copiedLabel={t('copied')} text={() => new URL(url, window.location.href).href} />
+        )
+      }
       state={!artifact ? 'loading' : !framed || drawn ? 'ready' : page === 'failed' ? 'failed' : 'loading'}
       fallback={<Glyph className="text-muted-foreground size-8" />}
     >
@@ -232,22 +243,29 @@ function ArtifactPagePreview({ url, onClose }: { url: string; onClose: () => voi
         </Hint>
       </div>
       <div className="bg-muted relative min-h-0 flex-1">
-        {artifact?.type === 'file' && artifact.entry ? (
-          <div className="absolute inset-0">
-            <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
-          </div>
-        ) : artifact ? (
-          <ArtifactFrame
-            frameKey={artifact.frameKey}
-            src={artifact.src}
-            title={artifact.title}
-            stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
-            className="absolute inset-0 size-full border-0"
-          />
+        {artifact ? (
+          <ArtifactPreviewBody artifact={artifact} />
         ) : failed ? (
           <p className="text-muted-foreground p-6 text-sm">{copy.unavailable}</p>
         ) : null}
       </div>
     </div>
+  );
+}
+
+/** A read-only preview inside a positioned container. */
+export function ArtifactPreviewBody({ artifact }: { artifact: ShownArtifact }) {
+  return artifact.type === 'file' && artifact.entry ? (
+    <div className="absolute inset-0">
+      <ArtifactFileView viewUrl={artifact.src} entry={artifact.entry} revision={artifact.revision} />
+    </div>
+  ) : (
+    <ArtifactFrame
+      frameKey={artifact.frameKey}
+      src={artifact.src}
+      title={artifact.title}
+      stage={artifact.kind === 'slides' ? SLIDE_STAGE : undefined}
+      className="absolute inset-0 size-full border-0"
+    />
   );
 }

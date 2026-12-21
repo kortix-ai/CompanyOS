@@ -377,6 +377,7 @@ async function speak(run: Run, input: Extract<Input, { operation: 'speech' }>): 
     return refuse(run, stopped(run, AUDIO_STOP) ?? upstreamError(`${run.model} stopped before any audio.`));
   }
   if (first.done) return refuse(run, upstreamError(`${run.model} returned no audio.`));
+  run.emit.mark('first_audio');
   void recordUsage(run, cost);
   let ended = false;
   const end = (fields: TraceFields) => {

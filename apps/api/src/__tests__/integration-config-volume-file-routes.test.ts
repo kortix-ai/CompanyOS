@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (the app over HTTP, real Postgres, a real local git
  * upstream, Platinum faked at `fetch`): the file routes on a workspace served
@@ -819,6 +820,7 @@ describe('file routes on a workspace served from its config volume', () => {
 
   test('storage down or the volume gone answers 503 config_volume_unavailable, never 500', async () => {
     const sleep = spyOn(Bun, 'sleep').mockImplementation(async () => {});
+    const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     const unavailable = { error: expect.any(String), code: 'config_volume_unavailable' };
     try {
       // Platinum answers 503 to the read and both resends of it.
@@ -868,6 +870,7 @@ describe('file routes on a workspace served from its config volume', () => {
       }
     } finally {
       sleep.mockRestore();
+      storageSleep.mockRestore();
     }
   });
 });

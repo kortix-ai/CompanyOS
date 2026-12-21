@@ -126,7 +126,65 @@ export const BotAccessSchema = z.object({
 });
 export type BotAccess = z.infer<typeof BotAccessSchema>;
 
+const reviewRule = z.object({
+  mode: z.enum(['human', 'agent', 'automatic']),
+  reviewer: z.string().trim().min(1).max(128).optional(),
+  instructions: z.string().trim().max(4000).optional(),
+}).strict();
+
+export const AgentReviewPolicySchema = reviewRule.partial({ mode: true }).extend({
+  workflows: z.record(z.string().regex(/^[a-z0-9][a-z0-9._-]{0,127}$/i), reviewRule)
+    .refine((rules) => Object.keys(rules).length <= 50).optional(),
+});
+
+export const BOT_AVATAR_SHAPES = [
+  'soft-pod', 'studio-pod', 'halo-crown', 'vinyl-neko', 'sprout-dome',
+  'fluted-arch', 'faceted-gem', 'puffy-pillow', 'astro-helmet', 'wavy-toy',
+  'jelly-frame', 'cloud-clover', 'crest-badge', 'stacked-totem', 'soft-diamond',
+  'aero-capsule', 'bear-vinyl', 'aero-wings', 'crown-crest', 'hex-pill',
+  'bunny-pod', 'fox-ears', 'dino-crest', 'owl-tuft', 'frog-dome',
+  'retro-tv', 'pocket-egg', 'deep-diver', 'cozy-beanie', 'boombox-pod',
+  'saturn-orb', 'crescent-moon', 'samurai-crest', 'star-plush', 'mecha-visor',
+  'wave-lantern', 'lotus-bloom', 'acorn-cap', 'ribbon-bow', 'twin-antenna',
+] as const;
+
+export const BOT_AVATAR_FINISHES = ['ceramic', 'voxel', 'dither', 'metal', 'stealth', 'flat2d'] as const;
+export const BOT_AVATAR_GRID_SIZES = [20, 24, 28, 32, 36] as const;
+export const BOT_AVATAR_DISPLAY_MODES = ['eyes', 'icon'] as const;
+export const BOT_AVATAR_EYE_STYLES = ['blocks', 'ovals', 'wink', 'happy', 'hearts', 'cat', 'visor', 'chill'] as const;
+export const BOT_AVATAR_WORK_STYLES = ['scan', 'wave', 'bounce', 'sweep'] as const;
+export const BOT_AVATAR_LED_PRESETS = ['cyan', 'amber', 'mint', 'rose', 'white', 'match'] as const;
+
+const BOT_AVATAR_HEX_RE = /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i;
+const BOT_AVATAR_ICON_NAME_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
+
+/** Sculptured Pixel Bot avatar customization stored in `kortix.yaml` (`agents.<slug>.avatar`). */
+export const BotAvatarSchema = z.object({
+  kind: z.literal('pixel-bot').optional(),
+  shape: z.enum(BOT_AVATAR_SHAPES).optional(),
+  color: z.string().regex(BOT_AVATAR_HEX_RE, 'a hex color').optional(),
+  finish: z.enum(BOT_AVATAR_FINISHES).optional(),
+  grid_size: z
+    .union([
+      z.literal(BOT_AVATAR_GRID_SIZES[0]),
+      z.literal(BOT_AVATAR_GRID_SIZES[1]),
+      z.literal(BOT_AVATAR_GRID_SIZES[2]),
+      z.literal(BOT_AVATAR_GRID_SIZES[3]),
+      z.literal(BOT_AVATAR_GRID_SIZES[4]),
+    ])
+    .optional(),
+  led_color: z
+    .union([z.enum(BOT_AVATAR_LED_PRESETS), z.string().regex(BOT_AVATAR_HEX_RE, 'a hex color')])
+    .optional(),
+  display_mode: z.enum(BOT_AVATAR_DISPLAY_MODES).optional(),
+  eye_style: z.enum(BOT_AVATAR_EYE_STYLES).optional(),
+  work_style: z.enum(BOT_AVATAR_WORK_STYLES).optional(),
+  icon_name: z.string().regex(BOT_AVATAR_ICON_NAME_RE, 'an icon name').optional(),
+});
+export type BotAvatar = z.infer<typeof BotAvatarSchema>;
+
 export const BotSchema = z.object({
+  review_policy: AgentReviewPolicySchema.optional(),
   bot_id: z.string(),
   project_id: z.string(),
   name: z.string(),
@@ -163,6 +221,8 @@ export const BotSchema = z.object({
   // ── v1 (Bots = Agents). Optional on the wire type so older readers keep compiling; the v1 API always sends them. ──
   /** The agent's color from kortix.yaml, for its mark. */
   color: z.string().nullable().optional(),
+  /** The agent's Sculptured Pixel Bot avatar customization from kortix.yaml. */
+  avatar: BotAvatarSchema.nullable().optional(),
   /** My Kortix: the platform's own agent, listed first, not editable. */
   builtin: z.boolean().optional(),
   /** The caller created it as a Personal Bot. */
@@ -203,6 +263,8 @@ export const BotCreateInputSchema = z.object({
   visibility: BotVisibilitySchema.optional(),
   /** v1: the agent's color. */
   color: z.string().max(32).nullable().optional(),
+  /** v1: the agent's Sculptured Pixel Bot avatar customization. */
+  avatar: BotAvatarSchema.nullable().optional(),
   /** v1: the agent's model pin; null = the workspace default. */
   model: z.string().max(200).nullable().optional(),
 });
@@ -211,6 +273,7 @@ export type BotCreateInput = z.infer<typeof BotCreateInputSchema>;
 const ConnectorSlugSchema = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,127}$/, 'a connector slug');
 
 export const BotUpdateInputSchema = BotCreateInputSchema.partial().extend({
+  review_policy: AgentReviewPolicySchema.optional(),
   /** The full new list (replaces the old one). Needs `configure`. */
   blocked_connectors: z.array(ConnectorSlugSchema).max(BOT_LIMITS.blocked_connectors_max).optional(),
   /** v1: mount the Bot's own Drive folder in its sessions. Needs `configure`. */
@@ -833,8 +896,9 @@ export const PostPersonMessageBodySchema = z.object({
   /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread, or with `continue_thread` the chat's last thread. */
   thread_root_id: z.string().uuid().optional(),
   /**
-   * True, with no `thread_root_id`: the message continues the chat's last thread when that thread can take it
-   * (its worker has not started, or it is idle and recent), and starts a new thread otherwise. The stored
+   * True, with no `thread_root_id`: the server picks the thread. The message continues the chat's last thread
+   * when that thread can take it (its worker has not started, or it is idle and recent), and starts a new
+   * thread otherwise; where a thread router is set up, a follow-up joins the recent thread it is about. The stored
    * message's `thread_root_id` says where it went. Absent: a message with no `thread_root_id` always starts a new thread.
    */
   continue_thread: z.boolean().optional(),

@@ -187,6 +187,8 @@ const ignoredPathParts = [
   // files, so the rest of the marketing tree stays audited. Move the copy into
   // i18n keys and delete each line when its page is translated.
   '/src/app/[locale]/(public)/(marketing)/contact/page.tsx',
+  // The /contact booking copy (#14584), English like the page that renders it.
+  '/src/features/contact/working-session-copy.ts',
   '/src/app/[locale]/(public)/(marketing)/enterprise/page.tsx',
   '/src/app/[locale]/(public)/(marketing)/pricing/page.tsx',
   '/src/app/[locale]/(public)/(marketing)/security/page.tsx',
@@ -210,6 +212,7 @@ const ignoredPathParts = [
   // Stashed from the home page by founder call (2026-10-27); the component stays.
   '/src/features/marketing/landing-sections/problem-solution.tsx',
   '/src/features/marketing/landing-sections/trust-band.tsx',
+  '/src/features/marketing/landing-sections/unified-platform.tsx',
   '/src/features/marketing/landing-sections/use-case-teams.ts',
   '/src/features/marketing/landing-sections/works-with-strip.tsx',
   // The /pricing compare table, moved out of pricing/page.tsx (#12072); it renders for `en` alone.
@@ -1121,6 +1124,8 @@ function scanFile(file) {
           catalogRoot === 'FORMAT_OF') ||
         (file === path.join(uiSrcDir, 'internal/lib/attachment-mime.ts') &&
           catalogRoot === 'MIME_BY_EXTENSION') ||
+        // Agent action → stored connector-rule action (`ask: 'require_approval'`): codes, never shown.
+        (file === path.join(uiSrcDir, 'customize/shared/tool-rules.ts') && catalogRoot === 'CHOICE_OF') ||
         // File extension → icon family (`markdown: 'text'`): an internal kind, never shown.
         (file === path.join(uiSrcDir, 'icons/file-type-icon.tsx') &&
           catalogRoot === 'KIND_BY_EXTENSION') ||
@@ -1157,8 +1162,7 @@ function scanFile(file) {
           catalogRoot === 'STEPS') ||
         (file === path.join(uiSrcDir, 'session/tool/shared/patch-helpers.tsx') &&
           catalogRoot === 'PATCH_TYPE_STYLE') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/connectors/tools/tool-policy-labels.ts') &&
+        (file === path.join(uiSrcDir, 'customize/shared/allow-ask-block-labels.ts') &&
           catalogRoot === 'POLICY_SEGMENTS') ||
         (file === path.join(srcDir, 'features/workspace/command-palette.tsx') &&
           catalogRoot === 'DENSITY_PAGE_OPTIONS') ||

@@ -5279,6 +5279,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/files",
+    "typed": true,
+    "operation_id": "config.versions.files",
+    "action": "project.file.read",
+    "exposure": "agent",
+    "summary": "List every file of one config version, a page at a time",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/connections",
     "typed": true,
     "operation_id": "connections.list",
@@ -5861,6 +5873,18 @@
     "action": "project.settings.write",
     "exposure": "human",
     "summary": "List repositories the Git hosting connection can reach",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read GitHub sync",
     "tags": [
       "workspaces"
     ]
@@ -7381,6 +7405,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+    "typed": true,
+    "operation_id": "triggers.runs.outcome",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read one trigger execution outcome",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/triggers/all",
     "typed": true,
     "operation_id": "triggers.list_all",
@@ -8388,6 +8424,16 @@
   {
     "method": "POST",
     "path": "/internal/gateway/claude-refused",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
+    "path": "/internal/gateway/codex-model-refused",
     "typed": false,
     "operation_id": null,
     "action": null,
@@ -12197,6 +12243,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm",
+    "typed": true,
+    "operation_id": "git.sync.deletes.confirm",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Confirm a large delete in GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/run",
+    "typed": true,
+    "operation_id": "git.sync.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Run GitHub sync now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.create",
@@ -12669,6 +12739,18 @@
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "Create a memory page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/oauth/:provider/complete",
+    "typed": true,
+    "operation_id": "oauth.provider_logins.complete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Complete an LLM provider OAuth login with the pasted redirect",
     "tags": [
       "workspaces"
     ]
@@ -14535,6 +14617,18 @@
     "action": "project.settings.write",
     "exposure": "agent",
     "summary": "Replace the Git repository for an existing workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Turn GitHub sync on or off",
     "tags": [
       "workspaces"
     ]

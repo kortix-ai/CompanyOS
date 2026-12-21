@@ -2229,6 +2229,7 @@ flow(
       'POST /v1/workspaces/:projectId/triggers',
       'POST /v1/workspaces/:projectId/triggers/:slug/fire',
       'GET /v1/workspaces/:projectId/triggers/:slug/runs',
+      'GET /v1/workspaces/:projectId/triggers/:slug/runs/:run_id/outcome',
       'GET /v1/workspaces/:projectId/trigger-runs',
     ],
   },
@@ -2257,6 +2258,18 @@ flow(
       if (run.session_id !== null || run.cost_usd !== null || run.payload_verified !== true || run.payload.source !== 'manual') {
         throw new Error(`run fields are wrong: ${JSON.stringify(run)}`);
       }
+    });
+
+    await ctx.step('the exact failed receipt carries no payload or cost; invalid IDs and wrong slugs reveal nothing', async () => {
+      const route = '/v1/workspaces/:projectId/triggers/:slug/runs/:run_id/outcome';
+      const runParams = { ...params, slug: 'digest', run_id: runId };
+      const receipt = (await owner.get(route, { params: runParams })).status(200).json<Record<string, unknown>>();
+      if (receipt.run_id !== runId || receipt.outcome !== 'failed' || !receipt.error || receipt.cleanup_session_id !== null || 'payload' in receipt || 'cost_usd' in receipt) {
+        throw new Error(`unexpected exact receipt: ${JSON.stringify(receipt)}`);
+      }
+      (await owner.get(route, { params: { ...runParams, slug: 'wrong-slug' } })).status(404);
+      (await owner.get(route, { params: { ...runParams, run_id: 'invalid' } })).status(404);
+      (await ctx.client.as(ctx.P.ANON).get(route, { params: runParams })).status(401);
     });
 
     await ctx.step('the project runs list it under ?status=failed with its slug, not under ?status=fired', async () => {

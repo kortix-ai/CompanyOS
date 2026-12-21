@@ -44,7 +44,7 @@ The agent slug is the Bot's id. A non-primary agent (a helper such as a viewer) 
 
 | Concept | Lives in | Notes |
 |---|---|---|
-| Identity: name, description, color, mark | `kortix.yaml` `title`, `description`, `color`; `AgentMark` pixel tile from the slug | No uploaded avatars: an agent is a pixel mark everywhere. |
+| Identity: name, description, color, avatar | `kortix.yaml` `title`, `description`, `color`, `avatar`; `BotMarkTile` (`PixelBotAvatar`) with deterministic slug fallback | No uploaded avatars: every Bot renders a procedural Sculptured Pixel Bot (40 shapes, 2D/3D finishes, live eyes/working/icons). My Kortix keeps `KortixLogo`. |
 | Instructions | the agent's own prompt (`prompt` / `prompt_file`) | No second prompt. The chat behavior is a short platform note added after it. |
 | Model, skills, tools, apps, secrets, subagents | the agent block, unchanged | The Bot modal edits these through the existing agent config routes. |
 | Who may use it | agent IAM object grants (Share dialog) | Replaces `visibility` + `bot_members`. |
@@ -150,7 +150,10 @@ where no equivalent exists. iMessage keeps working only where v0 data exists, an
 3. **Bot page** = the DM: the v0 chat stack (`BotView`, `BotConversation`, `BotComposer`, task cards, right panel).
 4. **Bot modal** (agent-first config): General (name, description, color, instructions, model), Access (share),
    Apps, Drive, Capabilities, Advanced (opens the full agent page). Workspace settings stay where they are.
-5. **Create Bot**: template gallery + blank; optimistic row; lands in the DM with the template's starters.
+5. **New agent** (sidebar +, agent rail, All agents page, Customize → Agents): one field, the name
+   (`QuickAgentDialog`). `POST /bots` creates the Agent, the new row joins every cached list, and the dialog itself
+   opens its DM (`/bot/<slug>`), where the person onboards it by chatting. No My Kortix session stands in between.
+   A failed create keeps the dialog and the name. Flag off: the change-request modal (`CreateAgentModal`).
 
 ## 9. Not in this branch
 

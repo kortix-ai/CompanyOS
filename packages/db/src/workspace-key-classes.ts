@@ -80,6 +80,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'feedback',
     'chrome_connections',
     'free_credit_claims',
+    // Signup trial reminder emails (2026-12-17): the account's one trial, short-lived.
+    'signup_trial_reminders',
     // Records that outlive the workspace.
     'workspace_name_backups',
     'retention_erasures',
@@ -258,6 +260,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'project_trigger_session_access_grants',
     'project_user_marks',
     'project_user_provider_connections',
+    // GitHub sync of a workspace (2026-12-19): the link carries project_id only; its files and conflicts carry link_id.
+    'repo_sync_links',
     'room_members',
     'session_peer_messages',
     'session_tasks',

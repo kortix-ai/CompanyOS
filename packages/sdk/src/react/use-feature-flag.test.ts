@@ -250,6 +250,17 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag(null, 'desktop_tabs').enabled).toBe(true);
   });
 
+  test('artifact_feature_flag graduated: the artifact editors are on for every project', () => {
+    // 2026-12-21. A stored `artifact_feature_flag: false` from the flag era is inert.
+    withDetail({ artifact_feature_flag: false });
+    expect(useFeatureFlag('p', 'artifact_feature_flag').enabled).toBe(true);
+
+    withDetail(undefined);
+    expect(useFeatureFlag('p', 'artifact_feature_flag').enabled).toBe(true);
+
+    expect(useFeatureFlag(null, 'artifact_feature_flag').enabled).toBe(true);
+  });
+
   test('desktop_toolbar graduated: the desktop title-bar toolbar is on for every project', () => {
     // 2026-12-07. A stored `desktop_toolbar: false` from the flag era is inert.
     withDetail({ desktop_toolbar: false });
@@ -259,6 +270,12 @@ describe('useFeatureFlag', () => {
     expect(useFeatureFlag('p', 'desktop_toolbar').enabled).toBe(true);
 
     expect(useFeatureFlag(null, 'desktop_toolbar').enabled).toBe(true);
+  });
+
+  test('workspace settings stay on even with an old opt-out or no project data', () => {
+    withDetail({ simple_workspace: false });
+    expect(useFeatureFlag('p', 'simple_workspace').enabled).toBe(true);
+    expect(useFeatureFlag(null, 'simple_workspace').enabled).toBe(true);
   });
 
   test('review_home graduated: Review is the workspace home for every project', () => {
@@ -387,9 +404,9 @@ describe('useFeatureFlags', () => {
     'chrome',
     'session_log',
     'untrusted_sessions',
-    'artifact_feature_flag',
     'canvas',
     'review_automation',
+    'google_ai_ultra',
   ] as const;
 
   test('reads the ONE bare project row, never the detail', () => {

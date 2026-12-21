@@ -1,5 +1,7 @@
 'use client';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { reviewArtifactUrl, ReviewArtifact } from './review-artifact';
 import { createPortal } from 'react-dom';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { useTranslations } from '../../i18n';
@@ -71,6 +73,8 @@ import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix
 import Loading from '../../primitives/loading';
 import { DiffStat } from '../../primitives/status';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { WorkPreview } from './work-preview';
+import { WorkReview } from './work-review';
 import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
@@ -84,7 +88,7 @@ import { formatItemAgeLong } from './review-actions';
 import { ReviewChoices } from './review-choices';
 import { KeyCap, ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH, ROW_TILE } from './review-meta';
-import { ReviewOutputsSkeleton } from './review-skeleton';
+import { REVIEW_BAR, ReviewOutputsSkeleton } from './review-skeleton';
 import {
   askedAnchorLine,
   canReplyOn,
@@ -216,6 +220,7 @@ function ChangeBody({
   nothingToMerge,
   mergeLine,
   talk,
+  embedded = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
@@ -224,6 +229,7 @@ function ChangeBody({
   /** How the merge landed, for a merged change ("Merged into main"). */
   mergeLine: string | null;
   talk?: ChangeTalk;
+  embedded?: boolean;
 }) {
   const tComments = useTranslations('hardcodedUi.reviewV2.comments');
   const comments = useOutputComments();
@@ -518,7 +524,7 @@ function ChangeBody({
           <div data-pane-part="changes">{diffNode}</div>
         ) : null}
 
-        {previewUrl ? (
+        {previewUrl && !embedded ? (
           <a
             href={previewUrl}
             target="_blank"
@@ -869,6 +875,7 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
   const projectId = useProjectContext()?.projectId;
   const sessionId = item.sessionId;
   const d = item.detail;
+  if (d.work && projectId && d.work.files[0]) return <WorkPreview projectId={projectId} file={d.work.files[0]} />;
   const files = d.files ?? [];
   const readable = (path: string) =>
     !!projectId && !!sessionId && sessionDriveMountPath(path) !== null;
@@ -1118,7 +1125,7 @@ function ActionBar({
         {tI18nComplete.raw('textb205bb47f81a')}
       </Button>
     ) : null;
-  const overflow = item.kind === 'change' ? <ChangeOverflowMenu item={item} actions={actions} /> : null;
+  const overflow = item.kind === 'change' ? <ReviewOverflowMenu item={item} actions={actions} /> : null;
   if (item.status !== 'needs_you') {
     // A change names its state in the body's property row.
     return (
@@ -1211,16 +1218,12 @@ function ActionBar({
   );
 }
 
-/**
- * A change's quiet actions, in the bar's ⋯ menu: open what it points at
- * (its session, its preview), then copy what people share (a link to this
- * change, its branch). Verdicts and Dismiss live in the action pill.
- */
-function ChangeOverflowMenu({
+// Keep session and sharing actions in the header. Verdicts stay in the action pill.
+function ReviewOverflowMenu({
   item,
   actions,
 }: {
-  item: Extract<ReviewItem, { kind: 'change' }>;
+  item: Extract<ReviewItem, { kind: 'change' | 'output' }>;
   actions: ReviewActions;
 }) {
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
@@ -1229,7 +1232,7 @@ function ChangeOverflowMenu({
   const previewUrl = httpUrl(item.detail.previewUrl);
   // A git branch to copy; a person's suggestion (`held:…`) has none.
   const branch =
-    item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
+    item.kind === 'change' && item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
       ? item.detail.advanced.headRef
       : null;
   const copy = (text: string, done: string) =>
@@ -1638,16 +1641,17 @@ export function ClosePaneButton({
   );
 }
 
-/** The Review page's top bar: where you are on the left, the item's controls on the right. */
-export const REVIEW_BAR =
-  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3';
+/** The Review page's top bar (review-skeleton.tsx holds it, so the route skeleton draws the same bar). */
+export { REVIEW_BAR };
 
 /** "Review / <view> / #145 Title": the trail of the open item. */
 export function ReviewCrumb({
+  inSidebar,
   viewMenu,
   number,
   title,
 }: {
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   number?: number | null;
   title?: string;
@@ -1662,25 +1666,25 @@ export function ReviewCrumb({
     <nav
       data-testid="pane-crumb"
       aria-label={tPage('breadcrumb')}
-      className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm"
+      className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0"
     >
-      <span className="text-muted-foreground shrink-0">{tPage('review')}</span>
-      {viewMenu ? (
-        <>
-          {slash}
-          {viewMenu}
-        </>
+      {!inSidebar ? (
+        <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
+          {tPage('review')}
+          {viewMenu && slash}
+        </span>
       ) : null}
+      {viewMenu}
       {title ? (
-        <>
-          {slash}
+        <span className={cn('min-w-0 items-center gap-1.5', inSidebar ? 'flex' : 'hidden @[16rem]/crumb:flex')}>
+          {!inSidebar && slash}
           {number != null ? (
             <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span>
           ) : null}
           <span className="text-foreground min-w-0 truncate" title={title}>
             {title}
           </span>
-        </>
+        </span>
       ) : null}
     </nav>
   );
@@ -1705,6 +1709,7 @@ export function ReviewDetail({
   onPrev,
   onNext,
   stepper = true,
+  inSidebar,
   viewMenu,
   tools,
   lead,
@@ -1716,6 +1721,7 @@ export function ReviewDetail({
   onBack: () => void;
   onResolved: () => void;
   /** The view switcher between "Review" and the item in the breadcrumb (the Review page). */
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   /** False on the Review page, where an item is always open: no back or close. */
   closable?: boolean;
@@ -1788,6 +1794,10 @@ export function ReviewDetail({
                 : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
+  // The artifact panel beside a change is part of Review outcomes (flag review_outcome).
+  const outcomeOn = useFeatureFlag(composerProjectId, 'review_outcome').enabled === true;
+  const artifactUrl = outcomeOn && change ? reviewArtifactUrl(change.detail.previewUrl, composerProjectId) : null;
+  const versioned = item.kind === 'output' && item.detail.work;
 
   // ── Review v2: reply, choices, risk, Dismiss with a reason ──
   // The server answered 409 CR_NO_SESSION: the change has no session to reply to.
@@ -1972,7 +1982,7 @@ export function ReviewDetail({
                 }
               : null
             : {
-                label: tPage('mergeIt'),
+                label: tV2('mergeConfirm.merge'),
                 onClick: () => void merge(),
                 keyshortcuts: 'M',
               }
@@ -1993,7 +2003,7 @@ export function ReviewDetail({
           {!closable || barTarget ? <SidebarToggle /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
-          <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
+          <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />
           <div className="flex shrink-0 items-center gap-0.5">
             {tools ? (
               <>
@@ -2031,8 +2041,8 @@ export function ReviewDetail({
                 </Hint>
               </>
             ) : null}
-            {change ? (
-              <ChangeOverflowMenu item={change} actions={actions} />
+            {item.kind === 'change' || (item.kind === 'output' && versioned) ? (
+              <ReviewOverflowMenu item={item} actions={actions} />
             ) : (
               <ActionBar
                 item={item}
@@ -2057,58 +2067,70 @@ export function ReviewDetail({
   );
 
   return (
-    <article className="flex min-h-full w-full flex-col">
+    <article className={cn('flex w-full flex-col', artifactUrl ? 'h-full min-h-0' : 'min-h-full')}>
       {/* The bar: back, where this is, then previous / next and the quiet
           actions. Verdicts live in the pill at the bottom. */}
       {barTarget ? createPortal(bar, barTarget) : bar}
 
-      <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
-        <div className="space-y-3">
-          <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
-            {item.title}
-          </h1>
-          {change ? (
-            <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
-          ) : (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-              <AgentMark slug={item.agent} hint={false} />
-              <span className="text-foreground font-medium">{item.agent}</span>
-              <span>{formatItemAgeLong(item.createdAt)}</span>
+      {versioned && item.kind === 'output' ? (
+        <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} />
+      ) : (
+        <ReviewArtifact
+          key={artifactUrl || item.id}
+          url={artifactUrl}
+          risk={change ? <RiskMenu item={shownChange ?? change} onSetRisk={setRisk} /> : null}
+        >
+          <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
+            <div className="space-y-3">
+              <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
+                {item.title}
+              </h1>
+              {change ? (
+                <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
+              ) : (
+                <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                  <AgentMark slug={item.agent} hint={false} />
+                  <span className="text-foreground font-medium">{item.agent}</span>
+                  <span>{formatItemAgeLong(item.createdAt)}</span>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="mt-8 space-y-6">
-          {composing && secondaryLabel && item.kind !== 'approval' && (
-            <ChangesComposer
-              item={item}
-              actions={actions}
-              onCancel={() => setComposing(false)}
-              onSent={onResolved}
-            />
-          )}
-          {change ? (
-            <>
-              {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
-              <ChangeBody
-                item={change}
-                actions={actions}
-                conflicts={conflicts}
-                nothingToMerge={nothingToMerge}
-                mergeLine={change.detail.revertedAt ? null : merged}
-                talk={talk}
-              />
-            </>
-          ) : (
-            <div className="space-y-4">
-              <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+            <div className="mt-8 space-y-6">
+              {composing && secondaryLabel && item.kind !== 'approval' && (
+                <ChangesComposer
+                  item={item}
+                  actions={actions}
+                  onCancel={() => setComposing(false)}
+                  onSent={onResolved}
+                />
+              )}
+              {change ? (
+                <>
+                  {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
+                  <ChangeBody
+                    item={change}
+                    actions={actions}
+                    conflicts={conflicts}
+                    nothingToMerge={nothingToMerge}
+                    mergeLine={change.detail.revertedAt ? null : merged}
+                    embedded={!!artifactUrl}
+                    talk={talk}
+                  />
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </ReviewArtifact>
+      )}
 
       {change ? (
         <ReviewActionPill
+          docked={!!artifactUrl}
           primary={primary}
           onReply={replyAvailable ? openReply : undefined}
           dismiss={

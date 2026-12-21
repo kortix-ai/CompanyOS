@@ -1,6 +1,5 @@
 import { createContext, Fragment, useContext, useState } from 'react';
-import { Pressable, View } from 'react-native';
-import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
+import { Pressable, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { GenuiComponentProps } from '@kortix/sdk/genui/react';
 
@@ -13,7 +12,7 @@ import { TYPE } from '@/lib/markdown/markdown-layout';
 import { tableColumnWidths } from '@/lib/markdown/table-layout';
 
 import { GenuiImageView } from './inline';
-import { kids, THUMB } from './layout';
+import { kids, THUMB, TRANSCRIPT_EDGE } from './layout';
 import { openGenuiLink } from './open-link';
 
 // As on web: the glyph and the color follow the trend; with no trend, the delta's leading sign. The sign and
@@ -112,40 +111,69 @@ function columnBases(columns: string[], rows: unknown[][]): number[] {
   ).map(Math.ceil);
 }
 
+/** A blank cell reads as a dash, as in a markdown table, so its header never labels nothing. */
+const cellText = (value: unknown) => (value == null || value === '' ? '—' : String(value));
+
+/**
+ * The transcript never scrolls sideways (KRTX-5792). Columns that fit the text column stay aligned; past it,
+ * each row becomes a block of `Column: value` lines, the markdown table's rule (KRTX-5563), so the rightmost
+ * field is read with its header instead of hidden off the card's edge.
+ */
 export function GenuiTable({ props }: GenuiComponentProps) {
   const columns = props.columns as string[];
   const rows = props.rows as unknown[][];
+  const screen = useWindowDimensions();
+  const [width, setWidth] = useState(0);
   const numeric = numericColumns(columns, rows);
   const bases = columnBases(columns, rows);
+  // Before the card is measured: the window less the transcript's edges. The estimate grows with the text size.
+  // With no rows there is nothing to stack, so the header row stays and its cells wrap to the card.
+  const fits =
+    rows.length === 0 ||
+    bases.reduce((sum, basis) => sum + basis, 0) * screen.fontScale <= (width || screen.width - 2 * TRANSCRIPT_EDGE);
   // 14/20 like a markdown table (markdown-table.tsx), through the token rather than a text-sm class.
-  const cellStyle = (c: number) => ({ flexBasis: bases[c], flexGrow: 1, flexShrink: 0, ...TYPE.sm });
+  // A cell may still shrink and wrap: the bases are an estimate.
+  const cellStyle = (c: number) => ({ flexBasis: bases[c], flexGrow: 1, flexShrink: 1, minWidth: 0, ...TYPE.sm });
   const align = (c: number) => (numeric[c] ? 'text-right' : '');
-  // As web's aria-label: the caption names the table for a screen reader.
-  const table = (
-    <View className="overflow-hidden rounded-2xl bg-card" accessibilityLabel={props.caption ? String(props.caption) : undefined}>
-      <GHScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ flexGrow: 1 }}>
-        <View className="grow">
-          <View className="flex-row bg-secondary">
-            {columns.map((column, c) => (
-              <Text key={c} style={cellStyle(c)} variant="small" className={`${CELL} leading-5 ${align(c)}`}>
-                {column}
-              </Text>
-            ))}
-          </View>
-          {rows.map((row, r) => (
-            <Fragment key={r}>
-              {r > 0 ? <Separator /> : null}
-              <View className="flex-row">
-                {columns.map((_, c) => (
-                  <Text key={c} style={cellStyle(c)} className={`${CELL} ${numeric[c] ? 'text-right tabular-nums' : ''}`}>
-                    {String(row[c] ?? '')}
-                  </Text>
-                ))}
-              </View>
-            </Fragment>
+  const body = rows.map((row, r) => (
+    <Fragment key={r}>
+      {r > 0 ? <Separator /> : null}
+      {fits ? (
+        <View className="flex-row">
+          {columns.map((_, c) => (
+            <Text key={c} style={cellStyle(c)} className={`${CELL} ${numeric[c] ? 'text-right tabular-nums' : ''}`}>
+              {cellText(row[c])}
+            </Text>
           ))}
         </View>
-      </GHScrollView>
+      ) : (
+        <View className={`${CELL} gap-1`}>
+          {columns.map((column, c) => (
+            <Text key={c} style={TYPE.sm} className={c === 0 ? 'font-medium' : undefined}>
+              <Text variant="muted">{column}: </Text>
+              {cellText(row[c])}
+            </Text>
+          ))}
+        </View>
+      )}
+    </Fragment>
+  ));
+  // As web's aria-label: the caption names the table for a screen reader.
+  const table = (
+    <View
+      className="overflow-hidden rounded-2xl bg-card"
+      accessibilityLabel={props.caption ? String(props.caption) : undefined}
+      onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      {fits ? (
+        <View className="flex-row bg-secondary">
+          {columns.map((column, c) => (
+            <Text key={c} style={cellStyle(c)} variant="small" className={`${CELL} leading-5 ${align(c)}`}>
+              {column}
+            </Text>
+          ))}
+        </View>
+      ) : null}
+      {body}
     </View>
   );
   if (!props.caption) return table;

@@ -12,13 +12,13 @@ import { HTTPException } from 'hono/http-exception';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { combinedAuth } from '../middleware/auth';
 import { callerKortixSessionId } from '../middleware/caller-session';
-import { gateConfigTreeWrite } from '../middleware/agent-operation-gate';
+import { configBoundaryHold, gateConfigTreeWrite } from '../middleware/agent-operation-gate';
 import { getAgentGrant, isProjectSessionPrincipal } from '../middleware/agent-scope';
 import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request-deadline';
 import { isHumanCaller } from '../connectors/share';
 import { actorFor } from '../middleware/actor';
 import { usableDriveAgents } from './agent-drives';
-import { adminRuleReaches } from './caller-grants';
+import { adminRuleReaches, agentGrantWithoutSession } from './caller-grants';
 import { agentOwnFolder } from './agent-folder';
 import { featureDisabledBody } from '../feature-flags/gate';
 import { pathAccessSwitch } from '../feature-flags/registry';
@@ -39,7 +39,9 @@ import {
   configGrantById,
   configGranteeInWorkspace,
   configShareView,
+  configTreeListedFile,
   configTreeShown,
+  GENERAL_WORKSPACE_LABEL,
   configTreeTopEntries,
   configTreeWriter,
   isVolumeVersion,
@@ -64,7 +66,7 @@ import {
   type ConfigTreeWriter,
   whileIndexPending,
 } from '../projects/surface';
-import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, mayWriteConfigPath, pathLevel } from '../iam/path-access';
+import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFolderOf, configTreeSource, isConfigTreePath, isGeneralRoleTree, levelTreeOf, mayWriteConfigPath, pathLevel } from '../iam/path-access';
 import {
   FILES_RESERVED_NAME_CODE,
   reservedDriveName,
@@ -85,8 +87,10 @@ import {
   shareablePrincipals,
 } from './queries';
 import { normalizeDrivePath } from './access';
+import { requestAccessFields } from '../iam/request-access';
 import { listAdminFolderReads, noteAdminFolderAccess } from './admin-access';
 import { noteDriveWrite } from './conflicts';
+import { DrivePathBusyError, withDrivePathLease, writeOutsideDrivePathLeases } from './path-leases';
 import {
   type FolderAccess,
   type FolderGrant,
@@ -99,8 +103,12 @@ import {
   adminOnlyPersonalFolder,
   folderAccess,
   folderAccessAtLeast,
+  folderListed,
   folderVisible,
+  generalListFolder,
   grantableFolder,
+  type ListedAccess,
+  listedAccess,
   grantCounts,
   grantReaches,
   grantsCovering,
@@ -125,16 +133,20 @@ import {
   enforceProjectMounts,
   ensureProjectDrive,
   getDrive,
+  type FolderListRow,
   listFolderGrants,
-  moveDriveFolder,
+  listFolderListRows,
+  moveFolderAndSharing,
   openConflictRows,
   readDriveVolume,
   removeFolderGrant,
+  removeFolderListRowsUnder,
   type SessionFacts,
   planSessionDrives,
   projectPrivateChannelFolders,
   sessionFilesScopeFor,
   setFolderGrant,
+  setFolderListRow,
   shareFolderWithPeople,
   toDriveJson,
   userEmails,
@@ -157,6 +169,7 @@ import {
   DriveStorageError,
   type DriveStorageStatus,
   commitVolumeUpload,
+  driveStorageAvailable,
   planVolumeUpload,
   putVolumeUploadBlock,
   listVolumeCommits,
@@ -178,8 +191,11 @@ export const MAX_DRIVE_UPLOAD_BYTES = MAX_DRIVE_REQUEST_BYTES;
 const UPLOAD_BLOCK_BYTES = 1024 * 1024;
 type DriveContext = Context<AppEnv>;
 
-const AccessSchema = z.enum(['none', 'read', 'write', 'manage']);
+/** What the caller may do (decision AD82): `list` shows the name only, with `path_access` on; flag off it never shows. */
+const AccessSchema = z.enum(['none', 'list', 'read', 'write', 'manage']);
 const LevelSchema = z.enum(['read', 'write', 'manage']);
+/** A general access row's level: `list` ("Can list", AD82) or a content level. */
+const GeneralLevelSchema = z.enum(['list', 'read', 'write', 'manage']);
 
 const DriveSchema = z
   .object({
@@ -243,8 +259,9 @@ const FolderGeneralAccessRowSchema = z
     principalId: z.string().nullable(),
     /** "Everyone in the workspace", or the role's name. */
     label: z.string(),
-    level: LevelSchema,
-    /** Written by the switch from the roles of that day (`seed`), or set by a person (`manual`). */
+    /** `list` ("Can list", AD82): the names only. A Files folder holds only the workspace's row at `list`. */
+    level: GeneralLevelSchema,
+    /** Written by Kortix (the switch, a new folder, the one-time step: `seed`), or set by a person (`manual`). */
     source: z.enum(['seed', 'manual']),
   })
   .openapi('FolderGeneralAccessRow');
@@ -299,7 +316,7 @@ function fail(
   status: DriveStorageStatus,
   message: string,
   code?: string,
-  detail?: DriveLimitDetail | { folders: string[] },
+  detail?: DriveLimitDetail | { folders: string[] } | ReturnType<typeof requestAccessFields>,
   retryAfterSeconds?: number,
 ): never {
   const headers: Record<string, string> = { 'content-type': 'application/json' };
@@ -348,6 +365,12 @@ interface Caller {
   personalFolder: string | null;
   /** Set for a session token outside its person's own private session (`sessionCallerOn`). */
   session?: { principalId: string; agentName: string };
+  /**
+   * The general access rows at "Can list" (decision AD82), read with
+   * `path_access` on only: they reach everyone in the workspace, a session
+   * too, and show names, never content ({@link listedAt}). Empty flag off.
+   */
+  listRows: FolderListRow[];
 }
 
 // replica-local: one entry per in-flight request, dropped with the request.
@@ -383,21 +406,24 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   if (scoped) return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
+  if (await agentGrantWithoutSession(actor ?? null, bound)) fail(404, 'Files not found');
   const human = isHumanCaller({ credentialKind: actor?.credential.kind, boundSessionId: bound });
   // The project folder follows the rights the repository routes ask of this credential.
   const projectRights = (action: ProjectFolderRight) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action);
   // A session that acts as its agent has no admin reach while `path_access` is on (AD12).
-  const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess: resolveFeatureFlag(project.row.metadata, 'path_access') });
+  const pathAccess = resolveFeatureFlag(project.row.metadata, 'path_access');
+  const adminRule = adminRuleReaches({ actor: actor ?? null, bound, pathAccess });
   return {
     drive,
     project,
+    listRows: pathAccess ? await listFolderListRows(drive) : [],
     ...(await driveSubjectFor(
       drive,
       userId,
       async (action) => (action === 'session' || adminRule) && mayUseProject(c, projectId, action),
       bound,
       human,
-      () => usableDriveAgents(actor ?? null, projectId),
+      (opts) => usableDriveAgents(actor ?? null, projectId, opts),
       projectRights,
       // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
       () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
@@ -416,7 +442,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
 async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
   const projectId = drive.projectId!;
   if (session.projectId !== projectId) fail(404, 'Files not found');
-  const [plan, grants, privateChannelFolders] = await Promise.all([
+  const [plan, grants, privateChannelFolders, listRows] = await Promise.all([
     planSessionDrives({
       accountId: drive.accountId,
       projectId,
@@ -427,6 +453,8 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     }),
     listFolderGrants(drive),
     projectPrivateChannelFolders(projectId),
+    // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
+    resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
   ]);
   const principalId = `session:${sessionId}`;
   const reach: FolderGrant[] = plan.mounts.map((m) => ({
@@ -444,6 +472,7 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     personalFolder: null,
     subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess },
     session: { principalId, agentName: session.agentName },
+    listRows,
   };
 }
 
@@ -475,6 +504,8 @@ async function loadDrive(c: DriveContext): Promise<Caller> {
 /** The caller's access at `path`; 404 for a path they may not see, 403 when they see it but need more. */
 function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   const access = folderAccess(path, caller.grants, caller.subject);
+  // AD82: an item at "Can list" is seen by name, so opening it answers 403 with the ask, never 404.
+  if (access === 'none' && folderListed(path, caller.listRows, caller.subject)) listOnly(caller, path, level);
   if (caller.session) needInSession(caller.session.agentName, path, access, level, folderVisible(path, caller.grants, caller.subject));
   if (!folderVisible(path, caller.grants, caller.subject)) fail(404, 'File or folder not found');
   if (!folderAccessAtLeast(access, level)) {
@@ -484,6 +515,35 @@ function need(caller: Caller, path: string, level: FolderLevel): FolderAccess {
   }
   noteAdminOpen(caller, path, level);
   return access;
+}
+
+/** The code of a refusal at "Can list" (AD82): the caller sees the name and may ask for access. */
+export const LIST_ONLY_CODE = 'list_only';
+
+/**
+ * The refusal at "Can list" (decision AD82): 403 with the access request to
+ * send (`request_access`, `ask`): read on the item for a read, the level asked
+ * for a write or a share. A session's agent sends the same request
+ * (`kortix access ask`), and a person who manages the folder decides it.
+ */
+function listOnly(caller: Caller, path: string, level: FolderLevel): never {
+  const ask = requestAccessFields('folder', `${caller.drive.driveId}:${path}`, level);
+  fail(403, `You can see ${path} in the list but not open it. Ask for access: ${ask.ask}`, LIST_ONLY_CODE, ask);
+}
+
+/**
+ * {@link listOnly} for a config tree path (AD82): the request names the path
+ * whose access decides it (an agent's folder: its file,
+ * `/Config/agents/<name>.yaml`), which a share takes. Read: a person
+ * reads and proposes changes there (AD96).
+ */
+function configListOnly(caller: Caller, tree: ConfigTree, path: string, level: FolderLevel): never {
+  return listOnly(caller, levelTreeOf(path, tree.access.root), level);
+}
+
+/** The level a listing shows at `path`: the caller's level, else `list` where a "Can list" row covers it (AD82). */
+function listedAt(caller: Caller, path: string): ListedAccess {
+  return listedAccess(path, caller.grants, caller.listRows, caller.subject);
 }
 
 /**
@@ -586,13 +646,6 @@ const PROJECT_FOLDER_NOT_SHAREABLE = 'project_folder_not_shareable';
  * `status`).
  */
 const SHARE_NEEDS_MANAGE = 'share_needs_manage';
-
-/**
- * 409: a person or a team named on `/Project` or a path in it while
- * `path_access` is on. Its people's access is their repository access
- * (A2.7); a share would outrank it. An agent is still shared there.
- */
-const PROJECT_FOLDER_FOLLOWS_REPOSITORY = 'project_folder_follows_repository';
 
 /**
  * 403: a Files write where the caller only reads (the name `@kortix/sdk`
@@ -741,7 +794,7 @@ interface FilesEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
-  access: FolderAccess;
+  access: ListedAccess;
   shared?: boolean;
 }
 
@@ -776,8 +829,9 @@ async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: Config
   const request = configPaths.every((path): path is string => !!path) ? { row, paths: configPaths } : undefined;
   // In view mode a session has no repository access and keeps the config at its level (M1), as on `/config/changes`.
   await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, request, CONFIG_VOLUME_ROUTE);
-  // An agent's rules on a config change (`config.changes.create`): the list, and whose config it may change.
-  await gateConfigTreeWrite(c);
+  // An agent's rules on a config change (`config.changes.create`): the list, and whose config it may change (in view
+  // mode, the agents its config paths configure).
+  await gateConfigTreeWrite(c, request ? request.paths.map((path) => ({ path })) : null);
   const gate = await configTreeWriter(tree, configTreeRequest(c));
   return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
 }
@@ -806,6 +860,7 @@ function configTreeRequest(c: DriveContext): ConfigTreeRequest {
     sessionId: callerKortixSessionId(c),
     onBehalfOfUserId: c.get('onBehalfOfUserId') as string | null | undefined,
     claimAnswer: () => claimRequestAnswer(c),
+    ...(configBoundaryHold(c) ? { needsPerson: configBoundaryHold(c) } : {}),
   };
 }
 
@@ -830,6 +885,8 @@ function configTreeAnswer(c: DriveContext, result: ConfigTreeWrite, saved: (vers
  * `config_conflict`), else on the head this request read.
  */
 async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigTree, path: string): Promise<Response> {
+  // AD82, AD96: a save asks for read, "Can view and propose changes": at read the save becomes a suggestion (AD2).
+  if (await configTreeListedFile(tree, path)) configListOnly(caller, tree, path, 'read');
   const writer = await configTreeWriterFor(c, caller, tree, [path]);
   if (writer instanceof Response) return writer;
   const declared = Number(c.req.header('content-length') ?? NaN);
@@ -1111,7 +1168,11 @@ drivesApp.openapi(
     'x-kortix-exposure': 'agent',
     tags: ['drives'],
     summary: 'List a folder',
-    description: 'Only what the caller may see. Folders shared with the caller appear even before anything was written to them.' + CONFIG_TREE_DOC,
+    description:
+      'Only what the caller may see. Folders shared with the caller appear even before anything was written to them. ' +
+      'With `path_access` on, an item that only a general access row at "Can list" reaches is listed by name with `access: \'list\'` (decision AD82): ' +
+      'a listing of a folder at `list` names its entries at `list`, and reading or downloading a file there answers 403 `list_only` with `request_access` and `ask`, the request to send for read.' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: { params: DriveParams, query: PathQuery },
     responses: { 200: json(z.object({ entries: z.array(DriveEntrySchema), access: AccessSchema }), 'Folder entries'), ...errors(400, 401, 404, 503) },
@@ -1133,7 +1194,8 @@ drivesApp.openapi(
     // without access of its own (`/Users` for someone with a share in another
     // person's folder). The visibility filter below lists only the entries on
     // that way, never the folder's other contents.
-    if (path !== '/' && !folderVisible(path, grants, subject)) notFound();
+    // AD82: a folder at "Can list" lists its entries by name, each at `list` (or the caller's own level).
+    if (path !== '/' && !folderVisible(path, grants, subject) && !folderListed(path, caller.listRows, subject)) notFound();
     noteAdminOpen(caller, path, 'read');
     const raw = await withStorage(() =>
       readDriveVolume(
@@ -1141,7 +1203,7 @@ drivesApp.openapi(
         (volume) =>
           listVolumeFiles(volume, path, false).catch((err) => {
             // A person's own folder, or a shared one, before its first write.
-            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && folderKnownToTree(path, counting)) {
+            if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found' && (folderKnownToTree(path, counting) || folderListed(path, caller.listRows, subject))) {
               return [];
             }
             throw err;
@@ -1159,7 +1221,9 @@ drivesApp.openapi(
     // Agent Drive before its first write): shown, so the tree can be walked to them.
     const seen = new Set(entries.map((e) => e.path));
     const virtual = new Set<string>();
-    for (const g of counting) {
+    // AD82: a folder at "Can list" shows like a shared one, before its first write too.
+    const listedRoots = subject.pathAccess ? caller.listRows.filter((r) => generalListFolder(r.path)).map((r) => ({ path: r.path })) : [];
+    for (const g of [...counting, ...listedRoots]) {
       if (!pathWithinFolder(g.path, path) || g.path === path) continue;
       const child = `${path === '/' ? '' : path}/${g.path.slice(path === '/' ? 1 : path.length + 1).split('/')[0]}`;
       if (!seen.has(child)) virtual.add(child);
@@ -1176,17 +1240,22 @@ drivesApp.openapi(
     // A space's folder is named by its id (`/Spaces/<group_id>`); it lists under the space's name.
     const spaceNames = path === SESSION_GROUPS_DIR ? await sessionGroupFolderNames(drive.projectId!) : null;
     const listed = entries
-      .filter((e) => folderVisible(e.path, grants, subject))
-      .map((e) => ({
-        ...e,
-        ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
-        ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
-        ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
-        access: folderAccess(e.path, grants, subject),
-        ...(e.type === 'dir' && sharedPaths.has(e.path) ? { shared: true } : {}),
-      }));
+      .filter((e) => folderVisible(e.path, grants, subject) || folderListed(e.path, caller.listRows, subject))
+      .map((e) => {
+        const access = listedAt(caller, e.path);
+        return {
+          ...e,
+          // AD82: an entry at "Can list" shows its name only, as the config tree lists one: no size, no time, no `shared`.
+          ...(access === 'list' ? { size: 0, mtime: 0 } : {}),
+          ...(channelNames?.has(e.path) ? { name: channelNames.get(e.path)! } : {}),
+          ...(spaceNames?.has(e.path) ? { name: spaceNames.get(e.path)! } : {}),
+          ...(personNames?.has(e.path) ? { name: personNames.get(e.path)! } : {}),
+          access,
+          ...(e.type === 'dir' && access !== 'list' && sharedPaths.has(e.path) ? { shared: true } : {}),
+        };
+      });
     return c.json({
-      access: folderAccess(path, grants, subject),
+      access: listedAt(caller, path),
       // `/Config` takes its name in the root: every route sends it to the config.
       entries: tree ? rootWithConfigTree(tree, listed) : listed,
     });
@@ -1223,6 +1292,7 @@ drivesApp.openapi(
     if (tree) {
       await configTreeReadGate(c, caller, tree);
       const bytes = await withStorage(() => readConfigTreeFile(tree, path));
+      if (!bytes && (await configTreeListedFile(tree, path))) configListOnly(caller, tree, path, 'read');
       if (!bytes) return notFound();
       // The whole file at the head this request read; the ETag names that version, a save's `If-Match`.
       const headers = new Headers({
@@ -1525,7 +1595,9 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Create a folder',
     description:
-      'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`).' + CONFIG_TREE_DOC,
+      'A new top-level folder needs a project admin; inside a folder, write access to it. A config folder holds files: save one in it instead (400 `config_tree_folder_needs_file`). ' +
+      'With `path_access` on, a new top-level folder made by a person who may manage it starts with general access "Can list" for everyone in the workspace (`general` of `GET access`): they see its names and open nothing until someone shares it. A folder made again by a person who may only write it, or by a session, keeps the general access it has. Under an act-as grant such a folder is refused (403 `impersonation_invalid`), as a share is: its "Can list" row would outlive the grant.' +
+      CONFIG_TREE_DOC,
     ...auth,
     request: {
       params: DriveParams,
@@ -1543,24 +1615,35 @@ drivesApp.openapi(
     }
     await refuseReservedName(caller, path);
     need(caller, path, 'write');
+    // AD82: a new top-level folder starts at "Can list" for everyone in the workspace; its manager may set "No access".
+    // Only a caller who may set its general access writes that row (manage, never a session), so a writer who makes a
+    // folder again (its marker gone) does not undo a manager's "No access". Decided before the write.
+    const lists =
+      caller.subject.pathAccess && parentOf(path) === '/' && generalListFolder(path) && !caller.session && !callerKortixSessionId(c) && levelAt(caller, path) === 'manage';
+    // That row outlives an act-as grant, as a share does (the access routes are refused, shared/impersonation.ts):
+    // under act-as no such folder is made, before the write, so no folder lands without the access it starts with.
+    if (lists && getImpersonationContext()) throw impersonationDeniedError();
     await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) =>
         writeVolumeFile(volume, `${path}/${FOLDER_MARKER}`, new Uint8Array(), { overwrite: false }),
       ),
     );
+    if (lists) await setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'seed' });
     return c.json({ path });
   },
 );
 
 /**
  * The stored grants at `path` and below, for a move or a delete, which takes
- * them along. With `path_access` on a session's caller holds only the grants
- * that reach a session (AD12): the shares with people are read here, so a
- * session that may only write a folder does not move or delete one a person
- * shared with another.
+ * them along. With `path_access` on they are read here, the shares with
+ * people included, for every caller: a session's caller or a session-bound
+ * key holds only the grants that reach it (AD12). Read under the move's or
+ * the delete's path lease (`withDrivePathLease`), so no share comes between
+ * this read and the rows the move takes along. A caller that may only write a
+ * folder does not move or delete one a person shared with another.
  */
-async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
-  const stored = caller.subject.pathAccess && callerKortixSessionId(c) ? await listFolderGrants(caller.drive, { people: true }) : caller.grants;
+async function grantsUnder(caller: Caller, path: string): Promise<FolderGrant[]> {
+  const stored = caller.subject.pathAccess ? await listFolderGrants(caller.drive, { people: true }) : caller.grants;
   return stored.filter((g) => g.grantId && pathWithinFolder(g.path, path));
 }
 
@@ -1568,15 +1651,18 @@ async function grantsUnder(c: DriveContext, caller: Caller, path: string): Promi
  * {@link grantsUnder} for a caller who may change that sharing: moving or
  * deleting a shared folder changes who reaches it. So it asks what the access
  * routes ask: manage, and with `path_access` on a person (AD57), as a session
- * holds `manage` on its person's own folder.
+ * holds `manage` on its person's own folder. A "Can list" row on the folder or
+ * below it (AD82, `listed`) is sharing too: its access route asks manage.
  */
-async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<FolderGrant[]> {
-  const shared = await grantsUnder(c, caller, path);
-  if (shared.some((g) => g.source !== 'system')) {
+async function sharingTakenAlong(c: DriveContext, caller: Caller, path: string): Promise<{ shared: FolderGrant[]; listed: boolean }> {
+  const shared = await grantsUnder(caller, path);
+  const listRows = caller.subject.pathAccess ? await listFolderListRows(caller.drive) : caller.listRows;
+  const listed = listRows.some((r) => pathWithinFolder(r.path, path));
+  if (listed || shared.some((g) => g.source !== 'system')) {
     need(caller, path, 'manage');
     await refuseSessionFileShare(c, caller);
   }
-  return shared;
+  return { shared, listed };
 }
 
 // POST /v1/drives/:driveId/files/move
@@ -1590,7 +1676,7 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Move or rename a file or folder',
     description:
-      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, so a shared folder never moves into the project folder (`/Project`): 409 `project_folder_not_shareable`. ' +
+      'Refuses to overwrite: an existing destination answers 409. A folder’s sharing moves with it, a "Can list" row included: a shared folder needs manage (403 otherwise) and never moves into the project folder (`/Project`) while `path_access` is off: 409 `project_folder_not_shareable`. With `path_access` on, it moves there only for a caller who manages the destination, as a share there asks (403 `share_needs_manage`), and never under an act-as grant (403 `impersonation_invalid`). With `path_access` on, a move holds its two paths while storage works: a share on them, or a move or a delete that overlaps them, answers 409 `folder_busy` (decision AD98). ' +
       '`/Project`, `/Project/Memory` and `/Project/Apps` are never moved or renamed once the project folder import made them (400).' +
       CONFIG_TREE_DOC,
     ...auth,
@@ -1630,16 +1716,29 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    const shared = await sharingTakenAlong(c, caller, from);
-    // Its sharing moves with it, and no stored grant lands in the project folder. Read only for a destination in it.
-    if (shared.length > 0 && (await projectFolderOwnsPath(caller.drive.projectId!, to))) {
-      fail(
-        409,
-        `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
-        PROJECT_FOLDER_NOT_SHAREABLE,
-      );
-    }
-    const pendingSessions = await withStorage(() => moveDriveFolder(caller.drive, from, to, notFound));
+    const intoProject = await projectFolderOwnsPath(caller.drive.projectId!, to);
+    // AD98: no share comes between the sharing read below and the rows the move takes along.
+    const moved = await withStorage(() =>
+      underPathLease(caller, [from, to], async () => {
+        const { shared, listed } = await sharingTakenAlong(c, caller, from);
+        // Its sharing moves with it. Into the project folder, it takes the authority the share routes ask there:
+        // a 409 while `path_access` is off (no stored grant lands there), manage with it on (AD98), never only write.
+        if ((shared.length > 0 || listed) && intoProject) {
+          if (!caller.subject.pathAccess) {
+            fail(
+              409,
+              `${from} is shared, and nothing in ${PROJECT_FOLDER_DIR} is shared: who reaches it follows repository access. Stop sharing ${from} first, or move it elsewhere.`,
+              PROJECT_FOLDER_NOT_SHAREABLE,
+            );
+          }
+          // Act-as writes no lasting sharing (the access routes are refused, shared/impersonation.ts): it carries none into /Project either.
+          if (getImpersonationContext()) throw impersonationDeniedError();
+          need(caller, to, 'manage');
+        }
+        return moveFolderAndSharing(caller.drive, from, to, notFound);
+      }),
+    );
+    const pendingSessions = moved ? await enforceProjectMounts(caller.drive) : 0;
     noteDriveWrite(caller.drive.driveId);
     return c.json({ from, to, ...(pendingSessions ? { pendingSessions } : {}) }, 200);
   },
@@ -1656,7 +1755,8 @@ drivesApp.openapi(
     tags: ['drives'],
     summary: 'Delete a file or folder',
     description:
-      'A folder with contents needs `recursive=true`. Its sharing goes with it. ' +
+      'A folder with contents needs `recursive=true`. Its sharing goes with it, a "Can list" row included, so a shared folder needs manage (403 otherwise). ' +
+      'With `path_access` on, a delete holds its path while storage works: a share there, or a move or a delete that overlaps it, answers 409 `folder_busy` (decision AD98). ' +
       '`/Project`, `/Project/Memory` and `/Project/Apps` are never deleted once the project folder import made them (400); what is in them is.' +
       CONFIG_TREE_DOC,
     ...auth,
@@ -1680,22 +1780,28 @@ drivesApp.openapi(
     }
     if (structural(path, caller)) fail(400, 'This folder cannot be deleted');
     need(caller, path, 'write');
-    const shared = await sharingTakenAlong(c, caller, path);
-    await withStorage(() =>
-      readDriveVolume(
-        caller.drive,
-        (volume) =>
-          removeVolumeFile(volume, path, recursive).catch((err) => {
-            if (!recursive && err instanceof DriveStorageError && err.status === 409 && err.code !== 'volume_busy') {
-              fail(409, 'This folder is not empty: delete it with everything in it');
-            }
-            throw err;
-          }),
-        notFound,
-      ),
-    );
-    for (const g of shared) await removeFolderGrant(caller.drive, g.grantId!);
-    const pendingSessions = shared.length ? await enforceProjectMounts(caller.drive) : 0;
+    // AD98: no share comes between the sharing read below and the rows the delete removes.
+    const removed = await underPathLease(caller, [path], async () => {
+      const { shared, listed } = await sharingTakenAlong(c, caller, path);
+      await withStorage(() =>
+        readDriveVolume(
+          caller.drive,
+          (volume) =>
+            removeVolumeFile(volume, path, recursive).catch((err) => {
+              if (!recursive && err instanceof DriveStorageError && err.status === 409 && err.code !== 'volume_busy') {
+                fail(409, 'This folder is not empty: delete it with everything in it');
+              }
+              throw err;
+            }),
+          notFound,
+        ),
+      );
+      for (const g of shared) await removeFolderGrant(caller.drive, g.grantId!);
+      // AD82: the folder's "Can list" rows go with it, so a folder made again later starts as a new one.
+      if (listed) await removeFolderListRowsUnder(caller.drive, path);
+      return shared.length;
+    });
+    const pendingSessions = removed ? await enforceProjectMounts(caller.drive) : 0;
     noteDriveWrite(caller.drive.driveId);
     forgetDriveUsage(caller.drive.platinumVolumeName);
     if (pendingSessions) return c.json({ pendingSessions }, 202);
@@ -1808,7 +1914,7 @@ async function shareConfig(c: DriveContext, caller: Caller, path: string, body: 
   } else {
     principal = await granteeInWorkspace(drive, { type: body.principalType, id });
   }
-  const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: body.level, grantedBy: caller.userId });
+  const grantId = await shareConfigPath({ accountId: drive.accountId, projectId, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
   return { grantId };
 }
 
@@ -1891,30 +1997,84 @@ async function granteeInWorkspace(drive: DriveRow, principal: { type: 'user' | '
  * PUT access naming a person or a team on a Files folder (`path_access` on,
  * Drive-style Access Plan A2.10): a Files grant, as for an agent. Never from
  * a session (403 `session_cannot_share`, as on a config path); a folder a
- * grant may name (400) outside a reserved name (409) and outside `/Project`
- * (409 `project_folder_follows_repository`); manage there (403
+ * grant may name (400) outside a reserved name (409); manage there (403
  * `share_needs_manage`; an owner or admin has it); a principal of the
  * workspace (400 `grantee_not_in_workspace`); never over the access Kortix
  * gave them there (409: their own folder). No running session changes:
- * a share with a person never reaches a session (AD12).
+ * a share with a person never reaches a session (AD12). `/Project` too
+ * (decision AD98): a share there raises the level a person's project rights
+ * give them, and never lowers it.
  */
+const FOLDER_BUSY = 'folder_busy';
+
+/** A path lease of another move or delete covers the path: 409 `folder_busy`. */
+function busyAnswer(err: unknown): never {
+  if (err instanceof DrivePathBusyError) fail(409, err.message, FOLDER_BUSY);
+  throw err;
+}
+
+/** AD98: with `path_access` on, a move or a delete runs under a lease on its paths ({@link withDrivePathLease}). */
+function underPathLease<T>(caller: Caller, paths: string[], run: () => Promise<T>): Promise<T> {
+  if (!caller.subject.pathAccess) return run();
+  return withDrivePathLease(caller.drive.driveId, paths, run).catch(busyAnswer);
+}
+
+/**
+ * With `path_access` on, a share names a file or folder that is there
+ * ({@link shareOnlyWhereFolderIs}), anywhere in Files. A drive whose volume
+ * was never opened holds no file or folder, so every share there answers 404.
+ * Only a Kortix with no Drive storage configured at all (no Platinum) asks
+ * nothing: no route there can make a file or a folder, since every storage
+ * call answers 503 `drive_storage_unavailable`.
+ */
+function sharingChecksPath(caller: Pick<Caller, 'subject'>): boolean {
+  return !!caller.subject.pathAccess && driveStorageAvailable();
+}
+
+/**
+ * AD98: with `path_access` on, a share never lands while a move or a delete
+ * of its path runs (409 `folder_busy`, {@link writeOutsideDrivePathLeases}),
+ * and it lands only on a file or folder that is there (404), as a config path
+ * must: no share waits on an empty path for a folder made or moved there
+ * later. Asked after the grant is written: a move or a delete that starts
+ * after the write reads it under its lease, and one that came before left no
+ * folder, so the share takes its grant back.
+ */
+async function shareOnlyWhereFolderIs(caller: Caller, path: string, write: () => Promise<string>): Promise<string> {
+  if (!caller.subject.pathAccess) return write();
+  const grantId = await writeOutsideDrivePathLeases(caller.drive.driveId, path, write).catch(busyAnswer);
+  if (!sharingChecksPath(caller)) return grantId;
+  const there = await readDriveVolume(
+    caller.drive,
+    (volume) =>
+      statVolumeFile(volume, path).then(
+        () => true,
+        (err) => {
+          if (err instanceof DriveStorageError && err.status === 404) return false;
+          throw err;
+        },
+      ),
+    () => false,
+  ).catch(async (err) => {
+    await removeFolderGrant(caller.drive, grantId);
+    return withStorage(() => Promise.reject(err));
+  });
+  if (there) return grantId;
+  await removeFolderGrant(caller.drive, grantId);
+  return notFound();
+}
+
 async function shareFolderWithPerson(c: DriveContext, caller: Caller, path: string, body: z.infer<typeof ShareBody>): Promise<{ grantId: string }> {
   await refuseSessionShare(c, caller);
   if (!grantableFolder(path, privateFolders(caller))) fail(400, 'Share a folder inside Files');
   await refuseReservedName(caller, path);
-  // `/Project` follows repository access (A2.7), made or not yet: a share would outrank a person's repository level there.
-  if (pathWithinFolder(path, PROJECT_FOLDER_DIR)) {
-    fail(
-      409,
-      `${PROJECT_FOLDER_DIR} follows repository access: a person or a team reaches it at their repository level. Share the folder with an agent, or change their repository access.`,
-      PROJECT_FOLDER_FOLLOWS_REPOSITORY,
-    );
-  }
   need(caller, path, 'manage');
   const principal = await granteeInWorkspace(caller.drive, { type: body.principalType as 'user' | 'group', id: (body.principalId ?? '').trim() });
-  const grantId = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: body.level, grantedBy: caller.userId });
-  // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
-  if (!grantId) fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
+  const grantId = await shareOnlyWhereFolderIs(caller, path, async () => {
+    const id = await shareFolderWithPeople({ drive: caller.drive, path, principal, level: contentLevel(body.level), grantedBy: caller.userId });
+    // Kortix gave them their access here (a `system` row: their own folder): a share would replace it.
+    return id ?? fail(409, `Kortix gives ${principal.type === 'user' ? 'this person' : 'this team'} their access to ${path}, and a share does not change it.`);
+  });
   return { grantId };
 }
 
@@ -1936,7 +2096,7 @@ drivesApp.openapi(
     summary: 'Who has access to a folder',
     description:
       'The grants on the folder and the ones it inherits from folders above it. ' +
-      'A grant Kortix derives on each request has `grantId: null`: no stored row, so `DELETE` cannot remove it. It is the caller\'s own level on `/Project` (it follows repository access), on a Space\'s folder, a Bot\'s folder or an agent\'s own folder. ' +
+      'A grant Kortix derives on each request has `grantId: null`: no stored row, so `DELETE` cannot remove it. It is the caller\'s own level on `/Project` (from their project rights; a session\'s on `/Project/Memory` too), on a Space\'s folder, a Bot\'s folder or an agent\'s own folder. ' +
       '`grantable` is false for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on, unless `path_access` is on. ' +
       'With `path_access` on, a path of the config tree (`/Config` and below) lists its config grants, and `generalAccess` names the role rule: ' +
       'who holds `action` has `level`; everyone else with project access (a plain member) has `others`: `read` in `/Config/agents`, `none` elsewhere in `/Config`. ' +
@@ -1977,6 +2137,8 @@ drivesApp.openapi(
       path,
       access,
       grantable,
+      // AD82: a folder that takes general access lists its "Can list" rows (none: "No access"). Flag off: absent, as before.
+      ...(caller.subject.pathAccess && path !== '/' && generalListFolder(path) ? { general: filesGeneralRows(caller, path) } : {}),
       grants: covering.map((g) => ({
         // A grant Kortix derives per request (`/Project`, a Space, a Bot, an agent's own folder) has no row.
         grantId: g.grantId ?? null,
@@ -2047,7 +2209,8 @@ const ShareBodyFields = z.object({
   principalType: z.enum(['user', 'group', 'agent', 'workspace', 'role']),
   /** The agent's name; a person's user id; a team's group id; a role's id or key (`manager`, a custom role's key). None for `workspace`. */
   principalId: z.string().min(1).max(128).optional(),
-  level: LevelSchema,
+  /** `list` ("Can list", AD82): general access only (`workspace`, `role`); a person, a team or an agent answers 400 `list_level_general_only`. */
+  level: GeneralLevelSchema,
 });
 
 const ShareBody = ShareBodyFields.superRefine((body, ctx) => {
@@ -2055,7 +2218,7 @@ const ShareBody = ShareBodyFields.superRefine((body, ctx) => {
 });
 
 /** The body a share takes with `path_access` off (an agent only): the route's whole schema before config shares. */
-const FolderShareBody = ShareBodyFields.extend({ principalType: z.literal('agent'), principalId: z.string().min(1).max(128) });
+const FolderShareBody = ShareBodyFields.extend({ principalType: z.literal('agent'), principalId: z.string().min(1).max(128), level: LevelSchema });
 
 /**
  * The validation of `PUT access`. The schema names every principal a share
@@ -2098,9 +2261,10 @@ async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Pr
   const folderOnly = () => new HTTPException(400, { res: defaultHook(FolderShareBody.safeParse(body), c) });
   const clientError = (err: unknown) => err instanceof HTTPException && err.status < 500;
   const configPath = isConfigTreePath(normalizeDrivePath(body.path) ?? '');
-  // General access (A2.12) is a config path's only: on a Files folder the body answers as before, with no read.
+  // General access (A2.12) on a Files folder: only the workspace's "Can list" row (AD82), with `path_access` on. Any other
+  // general body on a Files folder answers as before, with no read.
   const general = body.principalType === 'workspace' || body.principalType === 'role';
-  if (general && !configPath) throw folderOnly();
+  if (general && !configPath && !(body.principalType === 'workspace' && body.level === 'list')) throw folderOnly();
   if (!configPath && !(await folderPeopleSharesOn(c))) throw folderOnly();
   let caller: Caller;
   let path: string;
@@ -2111,8 +2275,62 @@ async function sharePerson(c: DriveContext, body: z.infer<typeof ShareBody>): Pr
     throw clientError(err) ? folderOnly() : err;
   }
   if (configSharePath(caller, path)) return shareConfig(c, caller, path, body);
-  if (caller.subject.pathAccess !== true || general) throw folderOnly();
+  if (caller.subject.pathAccess !== true) throw folderOnly();
+  if (general) return shareFolderGeneral(c, caller, path);
   return shareFolderWithPerson(c, caller, path, body);
+}
+
+/** The general access rows of Files folder `path` for `GET access` (AD82): the "Can list" rows on it and above it. */
+function filesGeneralRows(caller: Caller, path: string) {
+  return caller.listRows
+    .filter((r) => pathWithinFolder(path, r.path))
+    .map((r) => ({
+      grantId: r.grantId,
+      path: r.path,
+      inherited: r.path !== path,
+      principalType: 'workspace' as const,
+      principalId: null,
+      label: GENERAL_WORKSPACE_LABEL,
+      level: 'list' as const,
+      source: r.source === 'seed' ? ('seed' as const) : ('manual' as const),
+    }));
+}
+
+/** The code of a share at "Can list" with a person, a team or an agent: "Can list" is general access only (AD82). */
+const LIST_LEVEL_GENERAL_ONLY = 'list_level_general_only';
+
+/** The code of "Can list" on a Files folder that takes no general access row (a person's own folder, `/Project`, `/Company`, a Space's, an agent's, a Bot's). */
+const GENERAL_LIST_NOT_HERE = 'general_list_not_here';
+
+/** A share's level as a content level: "Can list" never reaches here ({@link refuseListToOne} refused it first). */
+function contentLevel(level: z.infer<typeof GeneralLevelSchema>): FolderLevel {
+  if (level === 'list') fail(400, '"Can list" is general access only', LIST_LEVEL_GENERAL_ONLY);
+  return level;
+}
+
+/** Refuse a share at "Can list" with one principal (AD82): it shows names to everyone or no one. */
+function refuseListToOne(body: { level: string; principalType: string }): void {
+  if (body.level === 'list' && body.principalType !== 'workspace' && body.principalType !== 'role') {
+    fail(400, '"Can list" is general access: set it for everyone in the workspace. Share with a person, a team or an agent at read, write or manage.', LIST_LEVEL_GENERAL_ONLY);
+  }
+}
+
+/**
+ * PUT "Can list" for everyone in the workspace on Files folder `path`
+ * (`path_access` on, decision AD82): one `project` row, `folder-lister`.
+ * Its manager sets it, never a session (403 `session_cannot_share`); not on
+ * a folder that takes no general access row (400 `general_list_not_here`).
+ * "No access" is `DELETE …/access/{grantId}` of the row.
+ */
+async function shareFolderGeneral(c: DriveContext, caller: Caller, path: string): Promise<{ grantId: string }> {
+  await refuseSessionShare(c, caller);
+  if (!grantableFolder(path, privateFolders(caller)) || !generalListFolder(path)) {
+    fail(400, "General access is set on an ordinary folder in Files: not on a person's own folder, a Space's, an agent's or a Bot's.", GENERAL_LIST_NOT_HERE);
+  }
+  await refuseReservedName(caller, path);
+  need(caller, path, 'manage');
+  const grantId = await shareOnlyWhereFolderIs(caller, path, () => setFolderListRow(caller.drive, path, { grantedBy: caller.userId, source: 'manual' }));
+  return { grantId };
 }
 
 // PUT /v1/drives/:driveId/access
@@ -2128,17 +2346,18 @@ drivesApp.openapi(
     description:
       'Adds an agent to a shared Drive (a folder) at `read`, `write` or `manage`: every session of the agent mounts it, and everyone who may use the agent reaches it. The caller needs manage on the folder (403 `share_needs_manage`; moving or deleting a shared folder needs it too). 403 `feature_disabled` while `shared_drives` is off. ' +
       'Sharing again changes the level. Running sessions pick the change up at once. With `path_access` off a Files folder is not shared with a person, a team or the whole project (400); the whole project never is. ' +
-      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. ' +
+      '400 `project_folder_not_shareable` for the project folder (`/Project`) and every path in it while Kortix made it or `config_volume` is on and `path_access` is off: its access follows repository access. With `path_access` on it is shared like any folder (AD98). ' +
       'With `path_access` on, a path of the config tree (`/Config` and below) is shared with a person, a team or an agent: it must exist in the served config (404), ' +
       'the caller needs manage there or must be a workspace owner or admin (403 `share_needs_manage`, as on a Files folder), a workspace key shares only where its scope holds the path\'s write action (403 `key_scope_insufficient`), ' +
       'and a session never shares (403 `session_cannot_share`). A path of an agent or a skill the caller cannot see answers 404. ' +
       'A path in `/Config/agents` takes the access of its agent\'s file (`/Config/agents/<name>.yaml`): 400 `config_path_follows_agent` names it. ' +
       'Once the workspace stores its general access, the same caller sets a config path\'s general access: `principalType: \'workspace\'` (no `principalId`) sets the level of everyone in the workspace on any config path, ' +
       '`principalType: \'role\'` with a role id sets the level of whoever holds that role on `/Config`, `/Config/agents`, `/Config/skills` or a file or folder directly in `/Config` only (400 `general_role_top_folder_only` deeper). ' +
-      'The role is the project manager role or a custom role of the account (404 otherwise). Before the workspace stores it: 409 `general_access_not_stored`. On a Files folder either answers the 400 validation error. ' +
+      'The role is the project manager role or a custom role of the account (404 otherwise). Before the workspace stores it: 409 `general_access_not_stored`. On a Files folder either answers the 400 validation error, except "Can list" below. ' +
+      'With `path_access` on, `level: \'list\'` ("Can list") shows the names and opens nothing: general access only. `principalType: \'workspace\'` sets it on a config path or on an ordinary Files folder (400 `general_list_not_here` on a person\'s own folder, `/Company`, a Space\'s, an agent\'s or a Bot\'s); `role` on a config path. A person, a team or an agent at `list` answers 400 `list_level_general_only`. ' +
       'With `path_access` on, a Files folder (a Bot\'s folder `/Agents/<agent>` too) is also shared with a person or a team at `read`, `write` or `manage`: the caller needs manage there (403 `share_needs_manage`), a session never shares (403 `session_cannot_share`), ' +
       'and the share counts for its person or team at once but never reaches a session of theirs: a session sees its agent\'s folders and its person\'s own folder. ' +
-      'A share never replaces the access Kortix gives a person (their own folder): 409. `/Project` and every path in it follow repository access: a person or team share there answers 409 `project_folder_follows_repository`; share it with an agent instead. ' +
+      'A share never replaces the access Kortix gives a person (their own folder): 409. With `path_access` on, `/Project` and every path in it are shared like any Files folder (decision AD98): a share raises the level a person\'s project rights give them there, workspace owners and admins manage it, and an agent writes there only where a person shared it at `write`. With `path_access` on, a share names a file or folder that exists (404), in `/Project` and elsewhere in Files, as a config path must, and a share on a path a running move or delete holds answers 409 `folder_busy`. ' +
       'A person must reach the workspace (an account owner or admin, a member of an account whose one workspace this is, a project member, or a member of a team with a project grant) and a team must be one of the account: 400 `grantee_not_in_workspace` otherwise. An unknown agent name answers 404. ' +
       'With `path_access` off, a person or team share answers the 400 validation error, as a Files folder takes an agent only. ' +
       'With `path_access` on, a top-level Drive folder whose name looks like `Agents`, `Skills` or `Config` (another case, a lookalike) is the config tree\'s: 409 `files_reserved_name_taken`.',
@@ -2151,6 +2370,7 @@ drivesApp.openapi(
   }),
   async (c) => {
     const body = c.req.valid('json') as z.infer<typeof ShareBody>;
+    refuseListToOne(body);
     if (body.principalType !== 'agent') return c.json(await sharePerson(c, body));
     const caller = await loadDrive(c);
     const path = drivePath(body.path, { allowRoot: false });
@@ -2173,13 +2393,15 @@ drivesApp.openapi(
     if (!name) fail(400, 'Name the agent');
     // The agent must be one the project declares (or one that already ran), and one the caller sees.
     const principalId = (await shareAgentIdentity(caller, name)) ?? fail(404, 'No agent by that name in this project');
-    const grantId = await setFolderGrant({
-      drive,
-      path,
-      principal: { type: 'agent', id: principalId },
-      level: body.level,
-      grantedBy: caller.userId,
-    });
+    const grantId = await shareOnlyWhereFolderIs(caller, path, () =>
+      setFolderGrant({
+        drive,
+        path,
+        principal: { type: 'agent', id: principalId },
+        level: contentLevel(body.level),
+        grantedBy: caller.userId,
+      }),
+    );
     const pendingSessions = await enforceProjectMounts(drive);
     return c.json({ grantId, ...(pendingSessions ? { pendingSessions } : {}) });
   },
@@ -2214,6 +2436,14 @@ drivesApp.openapi(
     const grantId = c.req.param('grantId');
     const grant = isUuid(grantId) ? caller.grants.find((g) => g.grantId === grantId) : undefined;
     if (!grant && caller.subject.pathAccess && isUuid(grantId)) {
+      // AD82: a Files folder's "Can list" row: "No access" for everyone in the workspace there.
+      const listRow = caller.listRows.find((r) => r.grantId === grantId);
+      if (listRow) {
+        await refuseSessionShare(c, caller);
+        need(caller, listRow.path, 'manage');
+        await removeFolderGrant(caller.drive, grantId);
+        return c.body(null, 204);
+      }
       const config = (await configGrantById(caller.drive.projectId!, grantId)) ?? (await configGeneralRowById(caller.project.row, grantId));
       if (config) {
         await unshareConfig(c, caller, config);
@@ -2519,7 +2749,9 @@ function refuseRestoreAcrossProjectFolder(caller: Caller): void {
   if (folderAccessAtLeast(folderAccess(PROJECT_FOLDER_DIR, caller.grants, caller.subject), 'write')) return;
   fail(
     403,
-    `Restoring Files would rewrite ${PROJECT_FOLDER_DIR}, which you cannot write: it follows repository access. Ask someone who may push the workspace's repository.`,
+    caller.subject.pathAccess
+      ? `Restoring Files would rewrite ${PROJECT_FOLDER_DIR}, which you cannot write. Ask someone who may write all of it, a workspace owner or admin.`
+      : `Restoring Files would rewrite ${PROJECT_FOLDER_DIR}, which you cannot write: it follows repository access. Ask someone who may push the workspace's repository.`,
     'restore_crosses_project_folder',
   );
 }

@@ -38,7 +38,7 @@ function harness(foreground = true) {
 }
 
 describe('createStreamSignalBridge', () => {
-  test('connection signals become stream-health events, with the last frame time on a loss', () => {
+  test('connection signals become stream-health events, with the last frame time on a loss; a runtime event says the computer answers', () => {
     const h = harness();
     h.bridge({ type: 'connecting' });
     h.bridge({ type: 'open' });
@@ -50,6 +50,7 @@ describe('createStreamSignalBridge', () => {
     expect(h.health).toEqual([
       { type: 'connecting', at: 1_000 },
       { type: 'open', at: 1_000 },
+      { type: 'runtime-event' },
       { type: 'lost', at: 1_600, lastEventAt: 1_500 },
       { type: 'parked', at: 1_600, lastEventAt: 1_500 },
     ]);
@@ -75,7 +76,7 @@ describe('createStreamSignalBridge', () => {
     h.bridge(h.event('session.status', { sessionID: 's', status: { type: 'busy' } }));
     h.bridge({ type: 'closed' });
     h.flush();
-    expect(h.health).toEqual([{ type: 'stopped' }]);
+    expect(h.health).toEqual([{ type: 'runtime-event' }, { type: 'stopped' }]);
     // The next stream never saw this turn start: its end is history, not news.
     h.bridge(h.event('session.idle', { sessionID: 's' }));
     expect(h.cues).toEqual([]);
@@ -92,6 +93,7 @@ describe('createStreamSignalBridge', () => {
     h.flush();
     expect(h.health).toEqual([
       { type: 'open', at: 1_000 },
+      { type: 'runtime-event' },
       { type: 'lost', at: 1_050, lastEventAt: 1_000 },
       { type: 'connecting', at: 1_050 },
     ]);

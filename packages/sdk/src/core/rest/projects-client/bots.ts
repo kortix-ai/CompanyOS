@@ -58,7 +58,78 @@ export interface BotAccess {
   share: boolean;
 }
 
+interface ReviewRule {
+  mode: 'human' | 'agent' | 'automatic';
+  reviewer?: string;
+  instructions?: string;
+}
+
+/** Applies to future requests. Existing merge permissions remain in force. */
+export interface AgentReviewPolicy extends Partial<ReviewRule> {
+  /** An absent default preserves existing merge settings outside these workflows. */
+  workflows?: Record<string, ReviewRule>;
+}
+
+/**
+ * Sculptured Pixel Bot avatar configuration stored on `agents.<slug>.avatar`
+ * in `kortix.yaml`. Every field is optional and composes with deterministic
+ * defaults derived from the agent slug and `color`.
+ */
+export interface BotAvatar {
+  kind?: 'pixel-bot';
+  shape?:
+    | 'soft-pod'
+    | 'studio-pod'
+    | 'halo-crown'
+    | 'vinyl-neko'
+    | 'sprout-dome'
+    | 'fluted-arch'
+    | 'faceted-gem'
+    | 'puffy-pillow'
+    | 'astro-helmet'
+    | 'wavy-toy'
+    | 'jelly-frame'
+    | 'cloud-clover'
+    | 'crest-badge'
+    | 'stacked-totem'
+    | 'soft-diamond'
+    | 'aero-capsule'
+    | 'bear-vinyl'
+    | 'aero-wings'
+    | 'crown-crest'
+    | 'hex-pill'
+    | 'bunny-pod'
+    | 'fox-ears'
+    | 'dino-crest'
+    | 'owl-tuft'
+    | 'frog-dome'
+    | 'retro-tv'
+    | 'pocket-egg'
+    | 'deep-diver'
+    | 'cozy-beanie'
+    | 'boombox-pod'
+    | 'saturn-orb'
+    | 'crescent-moon'
+    | 'samurai-crest'
+    | 'star-plush'
+    | 'mecha-visor'
+    | 'wave-lantern'
+    | 'lotus-bloom'
+    | 'acorn-cap'
+    | 'ribbon-bow'
+    | 'twin-antenna';
+  color?: string;
+  finish?: 'ceramic' | 'voxel' | 'dither' | 'metal' | 'stealth' | 'flat2d';
+  grid_size?: 20 | 24 | 28 | 32 | 36;
+  led_color?: string;
+  display_mode?: 'eyes' | 'icon';
+  eye_style?: 'blocks' | 'ovals' | 'wink' | 'happy' | 'hearts' | 'cat' | 'visor' | 'chill';
+  work_style?: 'scan' | 'wave' | 'bounce' | 'sweep';
+  icon_name?: string;
+}
+
 export interface Bot {
+  review_policy?: AgentReviewPolicy;
   bot_id: string;
   project_id: string;
   name: string;
@@ -99,6 +170,8 @@ export interface Bot {
   // v1 (Bots = Agents): optional so a reader of an older server keeps compiling. A v1 server always sends them.
   /** The agent's color from kortix.yaml, for its mark. */
   color?: string | null;
+  /** The agent's Sculptured Pixel Bot avatar customization from kortix.yaml. */
+  avatar?: BotAvatar | null;
   /** My Kortix: the platform's own agent, listed first, not editable. */
   builtin?: boolean;
   /** The caller created it as a Personal Bot. */
@@ -141,12 +214,15 @@ export interface BotCreateInput {
   visibility?: BotVisibility;
   /** v1: the agent's color, at most 32 characters. */
   color?: string | null;
+  /** v1: the agent's Sculptured Pixel Bot avatar customization. */
+  avatar?: BotAvatar | null;
   /** v1: the agent's model pin; null = the workspace default. */
   model?: string | null;
 }
 
 /** Every field optional. `visibility` needs `access.share`. */
 export type BotUpdateInput = Partial<BotCreateInput> & {
+  review_policy?: AgentReviewPolicy;
   /** The full new list of connector slugs the Bot may not use (replaces the old one). */
   blocked_connectors?: string[];
   /** v1: mount the Bot's own Drive folder in its sessions. Needs `access.configure`. */
@@ -521,8 +597,9 @@ export interface BotMessageSendInput {
   /** Reply in this thread: the `message_id` of a top-level message of the same chat. Absent: a new thread, or with `continue_thread` the chat's last thread. */
   thread_root_id?: string;
   /**
-   * True, with no `thread_root_id`: the message continues the chat's last thread when that thread can take it,
-   * and starts a new thread otherwise. The stored message's `thread_root_id` says where it went.
+   * True, with no `thread_root_id`: the server picks the thread. The message continues the chat's last thread
+   * when that thread can take it, or a recent thread it follows up on, and starts a new thread otherwise.
+   * The stored message's `thread_root_id` says where it went.
    * Absent: a message with no `thread_root_id` always starts a new thread.
    */
   continue_thread?: boolean;

@@ -1,3 +1,4 @@
+import type { ApiReviewWork } from '@kortix/sdk';
 import { splitHelp } from '../command-argv.ts';
 import {
   emitJson,
@@ -36,6 +37,7 @@ const SEGMENTS = ['needs_you', 'waiting', 'done'] as const;
 const KINDS = ['change', 'approval', 'output', 'decision', 'batch'] as const;
 const SUBMIT_KINDS = ['output', 'decision', 'batch'] as const;
 const VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss'] as const;
+const WORK_ACTIONS = ['approve', 'reject', 'changes', 'comment', 'ask', 'takeover'] as const;
 const RISKS = ['none', 'low', 'medium', 'high'] as const;
 
 type Segment = (typeof SEGMENTS)[number];
@@ -46,6 +48,7 @@ const CR_PREFIX = 'cr:';
 const CALL_PREFIX = 'call:';
 
 interface ReviewItem {
+  metadata?: { work?: ApiReviewWork };
   review_item_id: string;
   project_id: string;
   origin_session_id: string | null;
@@ -83,6 +86,11 @@ Subcommands:
          [options]                  review. Needs project.review.submit.
 
 Verdicts: ${VERDICTS.join(', ')}.
+Versioned outputs: ${WORK_ACTIONS.join(', ')}.
+  Pass --revision <number> and --key <unique-id> with each work action.
+  Reuse that key only when retrying the same action. Use --message for
+  feedback. Attach --anchor '{"path":"cut.mp4","ms":8000}' to a note.
+  An ask or comment keeps the decision open. Approval accepts that version.
 Segments: ${SEGMENTS.join(', ')}.   Kinds: ${KINDS.join(', ')}.
 
 Where a verdict lands, by item id:
@@ -113,6 +121,10 @@ Submit options:
                      "note":"Final cut"}],"preview":"<text>"}. The inbox
                      plays the first image, video or audio file under
                      /drives and lists the rest.
+  --work <json>      Versioned output. Include key, next and files with workspace
+                     paths and full Git commit hashes. Requires a session.
+                     Set reviewer_id to assign a person. For a replacement, add
+                     review_item_id and expected_revision, and use a fresh key.
   --agent <name>     Which agent produced it.
   --session <id>     Originating session; it must be one of this
                      workspace's sessions. Inside a session it defaults to
@@ -132,6 +144,8 @@ Examples:
   kortix review show cr:4d5e…
   kortix review act cr:4d5e… changes --message "Rename the flag first"
   kortix review bulk dismiss rv_1 rv_2
+  kortix review submit --kind output --title "Review the cut" --work '{"key":"cut-v1","next":"Prepare a draft","files":[{"path":"cut.mp4","ref":"<commit>"}]}'
+  kortix review act rv_1 changes --revision 1 --key note-1 --message "Hold the price" --anchor '{"path":"cut.mp4","ms":8000}'
   kortix review submit --kind decision --title "Ship v2 pricing" --risk medium
 `;
 
@@ -157,8 +171,15 @@ export async function runReview(argv: string[]): Promise<number> {
     f.agent = takeFlagValue(rest, ['--agent']);
     f.session = takeFlagValue(rest, ['--session']);
     f.revision = takeFlagValue(rest, ['--revision']);
+    f.work = takeFlagValue(rest, ['--work']);
+    f.key = takeFlagValue(rest, ['--key']);
+    f.anchor = takeFlagValue(rest, ['--anchor']);
   } catch (err) {
     return fail((err as Error).message);
+  }
+  if (f.work !== undefined && sub !== 'submit' && sub !== 'new') return fail('--work requires submit.');
+  if (sub !== 'act' && (f.key !== undefined || f.anchor !== undefined || f.revision !== undefined)) {
+    return fail('--key, --revision and --anchor require act.');
   }
   const positional = rest.filter((a) => !a.startsWith('-'));
 
@@ -308,6 +329,16 @@ async function reviewShow(
   // A decided connector call says what the agent does next: read the run
   // outcome, or repeat the call when the gate held no input.
   if (typeof item.detail?.next_step === 'string') rows.push(['next', item.detail.next_step]);
+  const work = item.metadata?.work;
+  if (work) {
+    rows.push(['revision', String(work.revision)], ['next', terminalName(work.next)], ['reviewer', terminalName(work.reviewer_id)]);
+    for (const file of work.files) rows.push(['file', terminalName(file.path) + ' @ ' + terminalName(file.ref)]);
+    for (const event of work.events) {
+      const note = [event.at, 'v' + event.revision, event.agent_name ?? event.actor_id, event.kind, event.delivery,
+        event.anchor && JSON.stringify(event.anchor), event.feedback].filter(Boolean).join(' ');
+      rows.push(['event', terminalName(note)]);
+    }
+  }
   const labelW = Math.max(...rows.map(([label]) => label.length)) + 1;
 
   process.stdout.write(`\n  ${C.bold}${item.title}${C.reset}\n`);
@@ -325,8 +356,10 @@ async function reviewShow(
         .join('\n')}\n`,
     );
   }
+  if (work && !work.can_act) return 0;
+  const version = work ? ` --revision ${work.revision} --key ${crypto.randomUUID()}` : '';
   process.stdout.write(
-    `\n  ${C.dim}Decide it: ${C.reset}${C.cyan}kortix review act ${item.review_item_id} approve${C.reset}\n\n`,
+    `\n  ${C.dim}Decide it: ${C.reset}${C.cyan}kortix review act ${item.review_item_id} approve${version}${C.reset}\n\n`,
   );
   return 0;
 }
@@ -339,12 +372,34 @@ async function reviewAct(
 ): Promise<number> {
   if (!id) return missing('a review item id');
   if (!verdictArg) return missing(`a verdict: ${VERDICTS.join(' | ')}`);
-  const verdict = verdictArg as Verdict;
-  if (!(VERDICTS as readonly string[]).includes(verdict)) {
-    return fail(`verdict must be one of ${VERDICTS.join(', ')}`);
-  }
-  if (f.revision !== undefined && !(strip(id, CR_PREFIX) && verdict === 'approve')) {
-    return fail('--revision accepts a suggestion: use it with cr:<id> approve.');
+  const verdict = verdictArg;
+  const versioned = !adaptedSource(id) && (
+    f.revision !== undefined || f.key !== undefined || f.anchor !== undefined ||
+    verdict === 'ask' || verdict === 'comment' || verdict === 'takeover'
+  );
+  let workAction: Record<string, unknown> | undefined;
+  if (versioned) {
+    if (!(WORK_ACTIONS as readonly string[]).includes(verdict)) return fail(`Work takes ${WORK_ACTIONS.join(', ')}.`);
+    if (!f.key?.trim() || !f.revision || !/^[1-9]\d*$/.test(f.revision) || !Number.isSafeInteger(Number(f.revision))) {
+      return fail('Use --revision <positive number> and --key <unique-id> for versioned work.');
+    }
+    if (['changes', 'ask', 'comment'].includes(verdict) && !f.message?.trim()) return missing('--message "<text>"');
+    workAction = { revision: Number(f.revision), key: f.key };
+    if (f.anchor !== undefined) {
+      try {
+        const anchor = JSON.parse(f.anchor);
+        if (typeof anchor?.path !== 'string' || !anchor.path.trim()) return fail('--anchor requires a file path.');
+        workAction.anchor = anchor;
+      } catch {
+        return fail('--anchor must be valid JSON.');
+      }
+    }
+  } else {
+    if (f.key !== undefined || f.anchor !== undefined) return fail('--key and --anchor apply only to versioned outputs.');
+    if (!(VERDICTS as readonly string[]).includes(verdict)) return fail(`verdict must be one of ${VERDICTS.join(', ')}`);
+    if (f.revision !== undefined && !(strip(id, CR_PREFIX) && verdict === 'approve')) {
+      return fail('--revision requires a versioned output or cr:<id> approve.');
+    }
   }
   const ctx = await resolveProjectContext({ projectArg: f.project, hostArg: f.host });
   if (!ctx) return 1;
@@ -422,7 +477,7 @@ async function reviewAct(
     // ── A native row.
     const item = await ctx.client.post<ReviewItem>(
       `${base}/review/items/${encodeURIComponent(id)}/act`,
-      { verdict, ...(f.message ? { feedback: f.message } : {}) },
+      { verdict, ...workAction, ...(f.message ? { feedback: f.message } : {}) },
     );
     if (json) {
       emitJson(item);
@@ -613,6 +668,17 @@ async function reviewSubmit(f: Record<string, string | undefined>, json: boolean
   if (f.risk && !(RISKS as readonly string[]).includes(f.risk)) {
     return fail(`--risk must be one of ${RISKS.join(', ')}`);
   }
+  let work: Record<string, unknown> | undefined;
+  if (f.work !== undefined) {
+    if (f.kind !== 'output') return fail('--work requires --kind output.');
+    try {
+      const parsed = JSON.parse(f.work);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fail('--work must be a JSON object.');
+      work = parsed;
+    } catch {
+      return fail('--work must be valid JSON.');
+    }
+  }
   let detail: Record<string, unknown> | undefined;
   if (f.detail !== undefined) {
     try {
@@ -645,6 +711,7 @@ async function reviewSubmit(f: Record<string, string | undefined>, json: boolean
       );
   }
 
+  if (work && !sessionId) return missing('--session <id> for versioned work');
   let item: ReviewItem;
   try {
     item = await ctx.client.post<ReviewItem>(`/workspaces/${ctx.projectId}/review/items`, {
@@ -653,6 +720,7 @@ async function reviewSubmit(f: Record<string, string | undefined>, json: boolean
       ...(f.summary ? { summary: f.summary } : {}),
       ...(f.risk ? { risk: f.risk } : {}),
       ...(detail ? { detail } : {}),
+      ...(work ? { work } : {}),
       ...(f.agent ? { agent: f.agent } : {}),
       ...(sessionId ? { session_id: sessionId } : {}),
     });

@@ -1385,6 +1385,18 @@ the root barrel; `@kortix/sdk/react` re-exports them too). They're real classes:
   (`'no_workspace'`): the caller belongs to no workspace. Sign-up creates no
   account; show "Create a workspace or join one" and call `createWorkspace`.
 
+## Workspace event tails
+
+`kortix.workspace(id).events.tail({ after, types, sources, subject, sessionId, root, handled, signal })`
+yields authorized events in journal order. Without `after`, it anchors at the
+current head. It uses `GET /workspaces/:id/events/stream`, scans past hidden
+pages on the server, and resumes after the last delivered event on reconnect.
+`intervalMs` is the reconnect delay (default 2 seconds), not a quiet-log poll.
+Abort the signal or break iteration to close the connection. HTTP refusals,
+stream limits, and servers without the stream endpoint throw and reach the
+configured `onError`; they do not silently fall back to polling. Ordinary
+`events.list()` history pagination is unchanged.
+
 ## Workspaces
 
 A workspace is the one top-level Kortix entity, like a Slack workspace: one
@@ -1692,13 +1704,14 @@ try {
     the access of the agent's file `/Config/agents/<name>.yaml`. Share that
     file instead;
   - `project_folder_not_shareable` (400, or 409 on a move);
-  - `project_folder_follows_repository` (409): a person or a team named in
-    `/Project` while `path_access` is on. Their access there is their
-    repository access; share the folder with an agent instead;
+  - `project_folder_follows_repository` (409): from an API before
+    2026-12-18 only. The API now shares `/Project` like any Files folder;
   - `files_reserved_name_taken` (409): a top-level Drive folder whose name
     looks like `Config`; its `folders` names them. `Agents` and `Skills`
     are plain Drive names;
   - `files_move_crosses_config` (409);
+  - `folder_busy` (409): with `path_access` on, a move or a delete of the
+    path runs. Try again when it ends;
   - `agent_view_follows_release` (409) from an API before 2026-12-11 only:
     the API now removes an agent's config grant, and the agent's running
     sessions take their narrower view;
@@ -2348,6 +2361,17 @@ await config.revert(versions[0].id, { message: 'Undo the rename' });
   paused; `setConfigExportPaused` (`config.setExportPaused(paused)`) is a
   person's setting. React: `useConfigExport(workspaceId)` with `run` and
   `setPaused`.
+- GitHub sync: the repository's default branch, the config and `/Project`
+  stay in step, both ways. `getGitSync` (or `workspace(id).gitSync.get()`)
+  reads its `status`, `problem`, `conflicts` and `left_out`;
+  `setGitSyncEnabled` (`gitSync.setEnabled(on)`) is an owner's or admin's
+  setting; `runGitSync` (`gitSync.run()`) syncs within about 20 s, and
+  answers 409 `git_sync_off` while the sync is off; `confirmGitSyncDeletes`
+  (`gitSync.confirmDeletes(digest)`) lets a large delete through. While it is
+  on, anyone who can push to the repository can change agents, prompts and
+  permissions, except an agent's rights over who has access and the address a
+  connector sends its credential to (`problem.code` `access_change`). React: `useGitSync(workspaceId)` with `setEnabled`, `run` and
+  `confirmDeletes`.
 
 ### Durable session model controls
 

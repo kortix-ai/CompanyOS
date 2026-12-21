@@ -41,6 +41,7 @@ import type { AccountInviteDescribeRedacted, KortixAccount } from './core/rest/p
 import type { RoleAssignment } from './core/rest/projects-client/assignments';
 import type { ChangeRequest } from './core/rest/projects-client/change-requests';
 import type { ConfigExportRunResult, ConfigExportState } from './core/rest/projects-client/config-export';
+import type { GitSyncRunResult, GitSyncState } from './core/rest/projects-client/git-sync';
 import type {
   ConfigChangeInput,
   ConfigChangeApplied,
@@ -108,6 +109,7 @@ import type {
 import type { CaptureSearchHit, CaptureSearchResult, CaptureWorkspace } from './core/rest/platform-client/capture';
 import type {
   Bot,
+  BotAvatar,
   BotChannel,
   BotChat,
   BotChatWorker,
@@ -472,6 +474,10 @@ export function contractDrift(): void {
   noPhantom<NoPhantom<ConfigExportState, C.ConfigExportState>>();
   fits<ConfigExportRunResult>(wire<C.ConfigExportRunResult>());
   noPhantom<NoPhantom<ConfigExportRunResult, C.ConfigExportRunResult>>();
+  fits<GitSyncState>(wire<C.GitSyncState>());
+  noPhantom<NoPhantom<GitSyncState, C.GitSyncState>>();
+  fits<GitSyncRunResult>(wire<C.GitSyncRunResult>());
+  noPhantom<NoPhantom<GitSyncRunResult, C.GitSyncRunResult>>();
 
   fits<KortixAccount>(wire<C.AccountSummary>());
   noPhantom<NoPhantom<KortixAccount, C.AccountSummary>>();
@@ -482,6 +488,11 @@ export function contractDrift(): void {
   fits<CaptureSearchResult>(wire<C.CaptureSearchResult>());
   noPhantom<NoPhantom<CaptureSearchResult, C.CaptureSearchResult>>();
   noPhantom<NoPhantom<CaptureSearchHit, C.CaptureSearchHit>>();
+
+  fits<BotAvatar>(wire<C.BotAvatar>());
+  fits<C.BotAvatar>(wire<BotAvatar>());
+  noPhantom<NoPhantom<BotAvatar, C.BotAvatar>>();
+  noPhantom<NoPhantom<C.BotAvatar, BotAvatar>>();
 
   // GET .../log (P4.2). `SessionLogPage` is written out in the SDK (no zod). Its envelope is
   // checked both ways here; the records inside (`SessionLogMessage`, the thread and session

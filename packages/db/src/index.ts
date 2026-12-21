@@ -191,6 +191,7 @@ export {
   creditUsage,
   accountDeletionRequests,
   freeCreditClaims,
+  signupTrialReminders,
   retentionErasures,
   creditPurchases,
   // Mobile push notification device tokens
@@ -207,9 +208,14 @@ export {
   configCompiled,
   configVersionPaths,
   configGitExports,
+  repoSyncConflicts,
+  repoSyncFiles,
+  repoSyncLinks,
+  type RepoSyncDeletes,
   // The files of a held config change, one row per path (P4.4)
   configHeldFiles,
   driveMountRevocations,
+  drivePathLeases,
   driveConflicts,
   agentFileDefaults,
   driveIndexEntries,

@@ -188,8 +188,8 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       platinum_browser: false,
       phone_channel: false,
       untrusted_sessions: false,
-      artifact_feature_flag: false,
       canvas: false,
+      google_ai_ultra: false,
       review_automation: false,
     },
     experimental_features: [],
@@ -1007,8 +1007,8 @@ describe('envelopes', () => {
       'agent_payments',
       'platinum_browser',
       'untrusted_sessions',
-      'artifact_feature_flag',
       'canvas',
+      'google_ai_ultra',
       'review_automation',
     ]);
   });

@@ -84,6 +84,7 @@ export function ExplorerFilePreview({
       statusSlot={statusSlot}
       shareContext={shareContext}
       embedded={embedded}
+      docMarkdown
       historyLabel={tI18nHardcoded.raw(
         'autoFeaturesProjectFilesComponentsFilePreviewModalJsxAttrHistoryLabel0736a6ed',
       )}

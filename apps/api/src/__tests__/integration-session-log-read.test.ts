@@ -10,7 +10,8 @@
  * reference (F3, P2.3). The Storage bucket is `helpers/fake-session-storage.ts`.
  */
 import { afterAll, beforeAll, describe, expect, mock, test } from 'bun:test';
-import { fromV1, type SessionLogJournalRequest, type V1Row } from '@kortix/api-contract/session-log';
+import { findSessionAttachments } from '@kortix/sdk';
+import { fromV1, SessionLogPageSchema, type SessionLogJournalRequest, type V1Row } from '@kortix/api-contract/session-log';
 import { accountMembers, projectMembers, projectSessions, projects, sessionLogs, sessionSandboxes } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
@@ -68,6 +69,10 @@ function history(turns: number) {
 /** Store one synthetic session in the log: the ingest of fromV1 of its v1 rows. */
 async function storeInLog(sessionId: string, turns: number, options: { nativeThreads?: boolean } = {}) {
   const { root, child } = history(turns);
+  const childPrompt = child[0]?.parts[0];
+  if (options.nativeThreads && childPrompt) {
+    childPrompt.text = `${childPrompt.text} <file path="docs/kept.txt" attachment="kortix-attachment://${project.project_id}/${sessionId}/00000000-0000-4000-a000-000000000022" mime="text/plain"></file>`;
+  }
   await db.update(projectSessions).set({ runtimeSessionId: ROOT }).where(eq(projectSessions.sessionId, sessionId));
   const rows = [
     ...root.map((m) => ({ runtime_session_id: ROOT, info: m.info, parts: m.parts })),
@@ -87,7 +92,7 @@ async function storeInLog(sessionId: string, turns: number, options: { nativeThr
   const outcome = await ingestSessionLogJournal({ sessionId, projectId: project.project_id, accountId: project.account_id }, batch);
   expect(outcome.status).toBe(200);
   // F3: the log row holds a preview and a reference; the object holds the output.
-  const [offloaded] = await db.execute<{ n: number }>(sql`select count(*)::int as n from kortix.session_log_messages where session_id = ${sessionId} and record::text like '%kortix-attachment://%'`);
+  const [offloaded] = await db.execute<{ n: number }>(sql`select count(*)::int as n from kortix.session_log_messages where session_id = ${sessionId} and record::text like '%kortix-attachment://%' and record->>'thread_id' = ${ROOT}`);
   expect(offloaded!.n).toBe(1);
   expect([...bucket.objects.keys()].filter((k) => k.startsWith(`${project.project_id}/${sessionId}/`))).toHaveLength(1);
   return { rows: rows.length, messages: batch.puts.length };
@@ -195,6 +200,33 @@ describe('GET .../log', () => {
     expect(page.has_more).toBe(false);
   });
 
+  test('attachment discovery omits plain text without changing log windows or file-tag text', async () => {
+    const path = `${base(nativeSession)}/log?thread=${CHILD}&limit=2`;
+    const response = await get(path);
+    expect(response.status).toBe(200);
+    const original = await response.text();
+    const full = SessionLogPageSchema.parse(JSON.parse(original));
+    expect(full.messages).toHaveLength(2);
+    expect(findSessionAttachments(full.messages).map((file) => file.filename)).toEqual(['kept.txt']);
+    const optedIn = await get(`${path}&projection=attachments`);
+    expect(optedIn.status).toBe(200);
+    expect(optedIn.headers.get('Cache-Control')).toBe('private, no-store');
+    const projected = await optedIn.text();
+    const compact = SessionLogPageSchema.parse(JSON.parse(projected));
+    const { messages: fullMessages, ...fullWindow } = full;
+    const { messages: compactMessages, ...compactWindow } = compact;
+    expect(compactWindow).toEqual(fullWindow);
+    expect(compactMessages.map(({ message_id, seq }) => [message_id, seq])).toEqual(
+      fullMessages.map(({ message_id, seq }) => [message_id, seq]),
+    );
+    expect(JSON.stringify(fullMessages)).toContain('README.md');
+    expect(projected).not.toContain('README.md');
+    expect(projected.length).toBeLessThan(original.length);
+    expect(findSessionAttachments(compact.messages)).toEqual(findSessionAttachments(full.messages));
+    expect(await (await get(path)).text()).toBe(original);
+    expect(await (await get(`${path}&projection=unknown`)).text()).toBe(original);
+  });
+
   test('a session-bound token reads the log of its own session and its project siblings, and nowhere else', async () => {
     const other = await seedProject('session-log-read-other', { accountId: project.account_id });
     const otherSession = await seedSession(other, OWNER);
@@ -207,6 +239,8 @@ describe('GET .../log', () => {
       const own = (await (await get(`${base()}/log?limit=500`, sandboxToken)).json()) as Page;
       const owner = (await (await get(`${base()}/log?limit=500`)).json()) as Page;
       expect(own).toEqual(owner);
+      expect((await get(`${base()}/log?projection=attachments`, sandboxToken)).status).toBe(200);
+      expect((await get(`/v1/projects/${other.project_id}/sessions/${otherSession}/log?projection=attachments`, sandboxToken)).status).toBe(403);
     } finally {
       await db.delete(projects).where(eq(projects.projectId, other.project_id));
     }
@@ -237,6 +271,7 @@ describe('GET .../log', () => {
     expect(await status(backendB, ownerToken)).toBe(200);
     // Another user's private session: refused to the member and to the member's box; the owner reads it.
     expect(await status(session, memberToken)).toBe(404);
+    expect((await get(`${base()}/log?projection=attachments`, memberToken)).status).toBe(404);
     expect(await status(session, memberBox)).toBe(404);
     expect(await status(memberSession, memberBox)).toBe(200);
     expect(await status(session, ownerToken)).toBe(200);
@@ -294,6 +329,21 @@ describe('GET .../log?live=1: the running box answers, else the stored log', () 
     expect(body.source).toBe('box');
     expect(body.messages.map((m) => m.message_id)).toEqual(['msg_box_only']);
     expect(boxReads.slice(before)).toEqual([{ externalId: EXT, query: { thread: null, limit: 40 } }]);
+  });
+
+  test('a successful live page is not changed by the stored attachment projection', async () => {
+    boxAnswer = async () => ({
+      ok: true,
+      body: boxPage({ messages: [{ message_id: 'msg_box_only', thread_id: ROOT, seq: 10_000, blocks: [{ type: 'text', id: 'plain', text: 'live text stays' }] }] }),
+    });
+    const path = `${base(live)}/log?live=1`;
+    const liveResponse = await get(path);
+    expect(liveResponse.status).toBe(200);
+    const body = await liveResponse.text();
+    expect(body).toContain('live text stays');
+    const requestedProjection = await get(`${path}&projection=attachments`);
+    expect(requestedProjection.status).toBe(200);
+    expect(await requestedProjection.text()).toBe(body);
   });
 
   test('without live the stored log answers with source store, and the box is not asked', async () => {

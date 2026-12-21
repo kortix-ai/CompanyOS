@@ -22,16 +22,19 @@ let data = rows;
 const calls: string[] = [];
 const pending: (() => void)[] = [];
 const frames = new Set(['artifact:unknown:old', 'artifact:a0:2026-01-01', 'artifact:a0:historical']);
+/** Frames an open viewer shows: like the pool, only a forced prune removes them. */
+const claimed = new Set<string>();
 mock.module('@kortix/sdk/react', () => ({
+  qk,
   useFeatureFlag: () => ({ enabled: false }),
   useArtifacts: (id: string | null) => ({ data: id ? data : undefined }),
   prefetchArtifact: (_client: unknown, project: string, id: string) => { calls.push(`${project}/${id}`); return new Promise<void>((resolve) => pending.push(resolve)); },
 }));
-const { QueryClient } = await import('@tanstack/react-query');
+const { QueryClient, QueryObserver } = await import('@tanstack/react-query');
 const client = new QueryClient();
 const reloads: string[] = [];
 mock.module('@tanstack/react-query', () => ({ useQueryClient: () => client }));
-mock.module('@kortix/ui/apps', () => ({ reloadFrame: (key: string) => { reloads.push(key); }, framesKeepAlive: () => false, pruneFrames: (keep: Set<string>, owns: (key: string) => boolean) => { for (const key of frames) if (owns(key) && !keep.has(key)) frames.delete(key); } }));
+mock.module('@kortix/ui/apps', () => ({ reloadFrame: (key: string) => { reloads.push(key); }, framesKeepAlive: () => false, pruneFrames: (keep: Set<string>, owns: (key: string) => boolean, force = false) => { for (const key of frames) if (owns(key) && !keep.has(key) && (force || !claimed.has(key))) frames.delete(key); } }));
 mock.module('@kortix/ui/artifacts', () => ({ ARTIFACT_FRAME_PREFIX: 'artifact:', artifactFrameKey: (a: Artifact) => `artifact:${a.artifact_id}:${a.updated_at}`, ensureArtifactFrame: () => {} }));
 const { ArtifactFramePreloader } = await import('./artifact-frame-preloader');
 
@@ -69,4 +72,50 @@ test('graduated artifacts preload only first 3, two at a time, without repeat or
     await act(async () => render());
     expect(frames.has('artifact:a0:2026-02-01')).toBe(false);
   } finally { await act(async () => root.unmount()); client.clear(); }
+});
+
+test('an artifact that leaves the list keeps its open viewer until a re-read denies it', async () => {
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const render = () => root.render(<ArtifactFramePreloader projectId="q" />);
+  const open = { ...rows[0]!, artifact_id: 'b0', project_id: 'q', visibility: 'public' as const, updated_at: 'u1' };
+  const idle = { ...open, artifact_id: 'b1' };
+  const detail: ArtifactDetail = { ...open, type: 'html', can_edit: false, entry_version: 'entry', version: { id: null, view_url: 'signed', files: [] } };
+  let reads = 0;
+  let denied = false;
+  const viewer = new QueryObserver(client, {
+    queryKey: qk.project.artifact('q', 'b0'),
+    retry: false,
+    queryFn: async () => {
+      reads++;
+      if (denied) throw Object.assign(new Error('not found'), { status: 404 });
+      return detail;
+    },
+  });
+  const stopViewer = viewer.subscribe(() => {});
+  try {
+    await act(async () => { await viewer.refetch(); });
+    data = [open, idle];
+    await act(async () => render());
+    frames.add('artifact:b0:u1');
+    frames.add('artifact:b1:u1');
+    claimed.add('artifact:b0:u1');
+    const before = reads;
+    // Its creator takes it out of the folder: still public, no longer listed.
+    data = [];
+    await act(async () => render());
+    await act(async () => { await client.getQueryCache().find({ queryKey: qk.project.artifact('q', 'b0') })?.promise; });
+    expect(frames.has('artifact:b0:u1')).toBe(true);
+    expect(frames.has('artifact:b1:u1')).toBe(false);
+    expect(reads).toBe(before + 1);
+    // Listed again, then made private: the re-read is denied and the frame goes.
+    data = [open];
+    await act(async () => render());
+    denied = true;
+    data = [];
+    await act(async () => render());
+    await act(async () => { await client.getQueryCache().find({ queryKey: qk.project.artifact('q', 'b0') })?.promise?.catch(() => {}); });
+    expect(reads).toBe(before + 2);
+    expect(frames.has('artifact:b0:u1')).toBe(false);
+  } finally { stopViewer(); claimed.clear(); await act(async () => root.unmount()); client.clear(); }
 });

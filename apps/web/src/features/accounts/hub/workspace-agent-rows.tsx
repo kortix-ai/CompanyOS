@@ -4,7 +4,8 @@
  * The workspace's agents on Members, in the same table as the people: one row
  * each, with its role in the role column ("Default for agents" when none is
  * set). A person and an agent answer the same question there: the most they
- * can reach. Opening a row opens the agent; Change role sets its role.
+ * can reach (AD86: any role of the catalog but the owner). Opening a row opens
+ * the agent; Change role sets its role.
  *
  * Admin-only, like roles: the reads answer 403 for anyone without
  * `policy.read`, and then no agent row shows.
@@ -14,7 +15,7 @@ import type { IamRole } from '@kortix/sdk';
 import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import {
   AgentRoleDialog,
-  roleValueLabel,
+  agentRoleLabel,
   useAgentRoles,
   type AgentRole,
   type KebabItem,
@@ -27,7 +28,7 @@ import { useState } from 'react';
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { MemberTableRow, ROLE_TONE, type RoleTone } from './member-table';
+import { MemberTableRow, MemberTableSkeletonRows, ROLE_TONE, type RoleTone } from './member-table';
 
 /** The agents whose name matches the search, by name. */
 export function matchingAgents(roles: readonly AgentRole[], search: string): AgentRole[] {
@@ -61,10 +62,12 @@ export function WorkspaceAgentRows({
   const t = useTranslations('agentRole');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const router = useRouter();
-  const { roles, hidden, setRole } = useAgentRoles(accountId, workspaceId);
+  const { roles, catalog, hidden, isLoading, setRole } = useAgentRoles(accountId, workspaceId);
   const [target, setTarget] = useState<AgentRole | null>(null);
 
   if (hidden) return null;
+  // The agents load after the people: their rows hold the space they will take, so the table does not grow under the reader.
+  if (isLoading) return <MemberTableSkeletonRows rows={2} />;
   const rows = matchingAgents(roles, search);
   const open = (name: string) => router.push(`${workspaceSettingsPath(workspaceId, 'agents')}/${encodeURIComponent(name)}`);
 
@@ -85,7 +88,7 @@ export function WorkspaceAgentRows({
             avatar={<AgentMark slug={row.agentName} />}
             name={row.agentName}
             email={t('agentKind')}
-            role={row.value.kind === 'none' ? t('defaultRole') : roleValueLabel('project', row.value, iamRoles, tI18nComplete)}
+            role={agentRoleLabel(row.value, catalog ?? iamRoles, tI18nComplete) ?? t('defaultRole')}
             roleTone={agentRoleTone(row.value)}
             kebab={kebab}
             kebabLabel={tI18nComplete('text33da220b1a34', { value0: row.agentName })}

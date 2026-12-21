@@ -20,17 +20,17 @@ A flag-gated skill exists only while its flag is on.
 - A **session** is one unit of agent work: one sandbox and one Git branch,
   `$KORTIX_BRANCH_NAME`. Sessions run in parallel and share no sandbox.
 - An **agent** is one block under `agents:` in `kortix.yaml` or
-  `agents/<name>.yaml`: prompt, model, permission rules, and the things it may use.
+  `agents/<name>.yaml`: prompt, model, tool permissions, and the things it may use.
 - Every session starts from the current config. A change reaches other sessions only when it is saved: a new config version, or a merged CR.
 - `/workspace` starts empty: Kortix checks out the repository there only when
   your agent's environment declares a clone in `repos` (your prompt then names
   it and its setup progress). Otherwise `kortix workspaces clone` clones the
   repository onto your session branch. Send it with `kortix cr`; config: `<config>`.
 - Only your session branch accepts your push. The push needs
-  `workspace.gitops.read` in your agent's `kortix_permissions`.
+  `workspace.gitops.read` in your agent's Kortix permissions (`kortix_permissions`).
 - You hold your own access, like a person: never your person's private accounts, keys or secrets. Refused something a grant fixes (`403` with
   `request_access` and `ask`)? Run the `ask` line once: `kortix access ask <app|connector|secret|permission|skill|command|extension|tool|folder> <id> --reason "<why>"`
-  (a folder: `<drive id>:<path>`, `--level read|write|manage`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
+  (a folder: `<drive id>:<path>`, `--level read|write|manage`; also a name you see at `list`, `403 list_only`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
   A refusal with no `ask` (people-only, ceiling, a call to another agent) no grant fixes: tell the person.
 - Asked what Kortix can do: answer as `references/capabilities.md` says.
 </overview>
@@ -113,7 +113,7 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Post to and read your chat with a person (flag `kortix_bot`) | `kortix board post "…" [--file <path>]`, `kortix board history [--search …] [--thread <root_id>]`, `kortix board suggest "…" --detail "…"` (a task the person can start), `kortix board remind "…" --in 30m` (a reminder in this chat): `references/agent-chat.md` |
 | Hand a task to another agent | The `agent` tool (default `session: "separate"`: its own session). From a session a person started it runs in the background: the report arrives later as a message. Deeper, one call waits up to 30 min. A follow-up goes to the same agent: `send_message` to its name, or `agent` with its `task_id` or name; a new agent only for separate parallel work. Not `sessions new` + `wait-for` |
 | Tell another session something; a team's task list | `send_message` (`list_agents` lists who you can reach), `task_create`/`task_list`/`task_update` (flag `agent_teams`; a teammate starts with `agent({ name, team: true })`, its role is for its session only); from a shell `kortix sessions message <to> "…"`, `sessions reachable`, `sessions inbound <id> accept\|hold\|refuse`, `kortix tasks ls\|add\|claim\|done` |
-| Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls` |
+| Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls\|show\|submit\|act` |
 | Events: read, emit, claim (`<events>`) | `kortix events ls\|show\|types\|tail\|emit\|claim\|release\|watch` |
 | Triggers; loops on this session (`<scheduling>`) | `kortix triggers ls\|info\|fire\|add\|set\|enable\|disable`; `kortix loop "…" --in 24h`, `kortix loops ls\|pause\|resume\|rm` |
 | Secrets | `kortix secrets ls\|set\|request\|create-service-account\|sync`; create and store App service accounts directly after approval, without asking the person to paste a key |
@@ -126,6 +126,22 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | The manifest | `kortix validate [--scopes]`, `kortix schema` |
 | Score an agent on tasks (flag `evals`, `<evals>`) | `kortix evals datasets\|tasks\|run\|jobs\|show\|compare\|rerun\|judge` |
 | Kortix itself is broken, confusing or missing something | `kortix feedback "<what happened, what you expected>" --kind bug\|friction\|idea`: it reaches the Kortix team with this session's id. File it when it happens, once per problem, then continue with a workaround |
+
+### Review a deliverable (flag `review_outcome`)
+
+This needs the workspace flag `review_outcome`. When `kortix review submit --work` answers 403 `feature_disabled`, the flag is off: do not retry and do not wait for a review, finish the work and tell the person where the files are.
+
+When work needs review, self-check it and push the exact files to the workspace branch. Pick the most useful preview first, such as a video, image, document, or HTML demo. Keep simple questions in the question tool. Include a visual when it clarifies a choice.
+
+```sh
+ref=$(git rev-parse HEAD)
+work=$(jq -cn --arg ref "$ref" '{key:("reel-"+$ref),next:"Add the approved cut to the draft deck",files:[{path:"launch.mp4",ref:$ref}]}')
+kortix review submit --kind output --title "Is the launch reel ready?" --work "$work" --json
+```
+
+Use workspace-relative paths and full commit hashes. Submit from the originating session. The requester reviews by default. For scheduled work, include the assigned person's `reviewer_id` in `--work`. Retry with the same key and payload. Keep the returned `review_item_id`.
+
+Pause only dependent work. Inspect `kortix review show <id> --json` for the current revision, feedback and file locations. Answer questions with `kortix review act <id> comment --revision <n> --key <new-key> --message "…"`. After a change request, push the revision and submit again with a new key, the same `review_item_id` and the previous `expected_revision` in `--work`. Explain what changed in `--summary`. Never approve your own mandatory review. Acceptance applies to that version alone. Publishing, sending and merging require separate authorization.
 </cli>
 
 <credentials>
@@ -236,7 +252,7 @@ agents:
     description: Front-door agent.
     primary: true                         # shown up front (sidebar); leave it out otherwise
     prompt_file: agents/kortix.md         # or prompt: "…"
-    permission: { bash: { "git push --force *": ask, "*": allow } }
+    tool_permissions: { bash: { "git push --force *": ask, "*": allow } }
     tools: "*"                            # "*" is every name; `all` is the same
     skills: "*"                           # omitted = none, Kortix skills too
     commands: [standup]
@@ -274,10 +290,10 @@ triggers:
 - `tools`: set it on every agent: `all`, `none`, a list, or `{ exclude:
   [names] }`. Omitted, the agent gets every tool and `kortix validate` warns.
   A `tools:` registry entry with a Kortix tool's name replaces that tool.
-- `permission`: per key `allow | ask | deny`, or a pattern map where the
-  longest matching pattern wins. Omitted: `allow`.
-- `kortix_permissions`: what the agent may do to the workspace.
-  `kortix validate --scopes` lists the values. You grant only what you hold.
+- `tool_permissions` (old name `permission`): per key `allow | ask | deny`,
+  or a pattern map where the longest matching pattern wins. Omitted: `allow`.
+- `kortix_permissions`: what the agent may do to the workspace, within its role. With
+  Drive-style access: rules in `policy_sets.kortix` (`kortix-yaml.md`). `--scopes` lists values. You grant only what you hold.
 - `env.required`: a session starts without it; its prompt names a missing one (`<credentials>`).
 - A skill: `skills/<name>/SKILL.md`, the folder named like the skill, not
   `kortix-*`; frontmatter `name` and a quoted `description` that says when

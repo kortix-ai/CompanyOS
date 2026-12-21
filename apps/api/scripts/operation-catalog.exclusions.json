@@ -72,6 +72,7 @@
   "POST /internal/gateway/claude-credentials": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/claude-forbidden": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/claude-refused": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
+  "POST /internal/gateway/codex-model-refused": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/idempotency/get": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/idempotency/put": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",
   "POST /internal/gateway/models": "internal RPC between the LLM gateway and the API (bearer GATEWAY_INTERNAL_TOKEN, plain Hono, kept out of the published spec)",

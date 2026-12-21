@@ -14,6 +14,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Context } from 'hono';
 import { config } from '../config';
+import { getImpersonationContext, IMPERSONATION_INVALID_CODE, isImpersonationForbiddenPath } from './impersonation';
 
 const CALLER = Symbol('kortix.in-process-caller');
 
@@ -52,8 +53,26 @@ export async function runInProcess(request: Request, caller: InProcessCaller): P
  * (projects/lib/grant-requests.ts).
  */
 export async function requestInProcess(request: Request): Promise<Response> {
+  const refused = actAsInProcessRefusal(request);
+  if (refused) return refused;
   if (!executor) throw new Error('the operation executor is not installed');
   return executor(request);
+}
+
+/**
+ * The act-as route list for a replay in this process. A replay carries the
+ * person's credential without the act-as header, so the middleware that
+ * judges an HTTP request never sees it: under a live act-as context, a route
+ * the list forbids answers here what it answers over HTTP (403
+ * `impersonation_invalid`), before it runs. Null: the replay may run.
+ */
+export function actAsInProcessRefusal(request: Request): Response | null {
+  if (!getImpersonationContext()) return null;
+  if (!isImpersonationForbiddenPath(new URL(request.url).pathname, request.method)) return null;
+  return new Response(JSON.stringify({ error: 'Impersonation grant is not valid', code: IMPERSONATION_INVALID_CODE }), {
+    status: 403,
+    headers: { 'content-type': 'application/json' },
+  });
 }
 
 /** The in-process caller of this request, or null for every HTTP request. */

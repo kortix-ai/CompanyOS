@@ -218,6 +218,12 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(resolveFeatureFlag({ experimental: { sidebar_rail: false } }, 'sidebar_rail')).toBe(false);
   });
 
+  test('review_outcome is an experimental, explicit opt-in flag enforced on its routes: off by default, a stored true turns it on', () => {
+    expect(findCatalogFlag('review_outcome')).toMatchObject({ stability: 'experimental' });
+    expect(resolveFeatureFlag({}, 'review_outcome')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { review_outcome: true } }, 'review_outcome')).toBe(true);
+  });
+
   test('review_automation is an experimental, explicit opt-in flag enforced by its jobs: off by default, a stored true turns it on', () => {
     expect(findCatalogFlag('review_automation')).toMatchObject({
       name: 'Review reminders',
@@ -236,6 +242,11 @@ describe('resolveFeatureFlag — explicit override wins', () => {
   test('review_home graduated: it is no flag, and the project still sends true for older clients', () => {
     expect(buildFeatureFlagCatalog({}).some((f) => (f.key as string) === 'review_home')).toBe(false);
     expect(REGISTERED_FEATURE_FLAGS.some((f) => (f.key as string) === 'review_home')).toBe(false);
+  });
+
+  test('workspace settings no longer have a switch, even with an old opt-out', () => {
+    const catalog = buildFeatureFlagCatalog({ experimental: { simple_workspace: false } });
+    expect(catalog.some((flag) => (flag.key as string) === 'simple_workspace')).toBe(false);
   });
 
   test('agent_rail is an experimental, explicit opt-in flag: off by default, a stored true turns the agent rail on', () => {

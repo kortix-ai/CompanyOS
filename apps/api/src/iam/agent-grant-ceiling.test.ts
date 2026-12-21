@@ -4,7 +4,7 @@
  */
 import { describe, expect, test } from 'bun:test';
 import type { AgentGrant } from '@kortix/db';
-import { findGrantEscalation, grantAdditions } from './agent-grant-ceiling';
+import { findGrantEscalation, findPermissionBeyond, grantAdditions } from './agent-grant-ceiling';
 import { AgentGrantMap } from './agent-grant-map';
 
 const grant = (agent: string, over: Partial<AgentGrant> = {}): AgentGrant => ({
@@ -44,6 +44,12 @@ describe('grantAdditions', () => {
       secrets: ['B'],
       apps: ['y'],
     });
+  });
+
+  test('from all to a list: an admin write the list names is added, since all asks a person first and a list does not', () => {
+    const all = grant('a', { permissions: 'all' });
+    expect(grantAdditions(all, grant('a', { permissions: ['project.read', 'project.file.write', 'member.invite', 'workspace.members.manage'] })).permissions).toEqual(['member.invite', 'project.members.manage']);
+    expect(grantAdditions(all, grant('a', { permissions: ['project.read', 'project.trigger.create', 'role.read', 'member.read'] })).permissions).toEqual([]);
   });
 
   test('widening to all adds all; narrowing from all adds nothing', () => {
@@ -102,6 +108,22 @@ describe('findGrantEscalation', () => {
     expect(await escalation([writer, wide], [writer])).toBeNull();
   });
 
+  test('an agent holding all never moves itself to a list: it asks a person before an admin write, a list does not', async () => {
+    const full = grant('root', { permissions: 'all', connectors: 'all', env: 'all', apps: 'all' });
+    const by = (before: AgentGrant[], after: AgentGrant[]) =>
+      findGrantEscalation({ writer: full, writerMayPerform: async () => true, allPermissions: ALL, before: new Map(before.map((g) => [g.agent, g])), after: new Map(after.map((g) => [g.agent, g])) });
+    const listed = { ...full, permissions: ['project.read', 'member.invite'] };
+    expect(await by([full], [listed])).toEqual({ target: 'root', dimension: 'permissions', item: 'member.invite' });
+    expect(await by([], [listed])).toEqual({ target: 'root', dimension: 'permissions', item: 'member.invite' });
+    expect(await by([full], [full, grant('n', { permissions: ['member.invite'] })])).toBeNull();
+    // Every list runs project.write without naming it.
+    expect(await by([full], [{ ...full, permissions: ['project.read'] }])).toEqual({ target: 'root', dimension: 'permissions', item: 'project.write' });
+    expect(await by([full], [full, grant('n', { permissions: ['project.read'] })])).toBeNull();
+    // Already on a list (this session holds an older grant): only what the list gains counts.
+    expect(await by([{ ...full, permissions: ['project.read'] }], [{ ...full, permissions: ['project.read', 'project.file.write'] }])).toBeNull();
+    expect(await by([listed], [listed])).toBeNull();
+  });
+
   test('a writer holding all may grant all', async () => {
     const full = grant('root', { permissions: 'all', connectors: 'all', env: 'all', apps: 'all' });
     const result = await findGrantEscalation({
@@ -156,6 +178,12 @@ describe('findGrantEscalation: governance and the default agent (grant maps from
     expect(await verdict(governed([writer, narrow], writer), governed([writer, narrow], narrow))).toBeNull();
   });
 
+  test('default_agent named where none was: a default session moves onto that grant, so the writer must hold all of it', async () => {
+    expect(await verdict(governed([writer, wide], null), governed([writer, wide], wide))).toMatchObject({ target: 'default', dimension: 'permissions' });
+    expect(await verdict(governed([writer, narrow], null), governed([writer, narrow], narrow))).toBeNull();
+    expect(await verdict(governed([writer, wide], null), governed([writer, wide], null))).toBeNull();
+  });
+
   test('a writer that holds every grant may remove default_agent or point it anywhere', async () => {
     expect(await verdict(governed([full, wide], full), governed([full, wide], null), full, () => true)).toBeNull();
     expect(await verdict(governed([full, narrow], narrow), governed([full, narrow], full), full, () => true)).toBeNull();
@@ -173,5 +201,66 @@ describe('findGrantEscalation: governance and the default agent (grant maps from
     expect(await verdict(before, after)).toMatchObject({ target: 'mykortix', dimension: 'permissions' });
     expect(await verdict(before, after, full, () => true)).toBeNull();
     expect(await verdict(after, before)).toBeNull();
+  });
+});
+
+describe('findPermissionBeyond: a person gives an agent, or the default session, only the Kortix permissions it holds', () => {
+  const narrow = grant('n', { permissions: ['project.read'] });
+  const wide = grant('w', { permissions: ['project.read', 'project.delete'] });
+  const governed = (grants: AgentGrant[], defaultGrant: AgentGrant | null) => new AgentGrantMap(grants.map((g) => [g.agent, g]), { governed: true, defaultGrant });
+  const ungoverned = () => new AgentGrantMap([], { governed: false, defaultGrant: null });
+  const beyond = (before: Map<string, AgentGrant>, after: Map<string, AgentGrant>, may: (action: string) => boolean = (a) => holds.has(a)) =>
+    findPermissionBeyond({ mayGive: async (action) => may(action), allPermissions: ALL, before, after });
+
+  test('an action added to an agent that the writer lacks: refused, naming the agent and the action', async () => {
+    expect(await beyond(governed([narrow], narrow), governed([wide], narrow))).toEqual({ target: 'w', action: 'project.delete', governance: false });
+  });
+
+  test('the agents map removed (governed before, ungoverned after): every agent runs with no grant, so the writer must hold every action', async () => {
+    expect(await beyond(governed([narrow], null), ungoverned())).toEqual({ target: 'n', action: 'project.delete', governance: true });
+    expect(await beyond(governed([narrow], null), ungoverned(), () => true)).toBeNull();
+  });
+
+  test('default_agent removed while agents remain: the default session widens to no restriction, refused', async () => {
+    expect(await beyond(governed([narrow], narrow), governed([narrow], null))).toEqual({ target: 'default', action: 'project.delete', governance: false });
+  });
+
+  test('default_agent pointed at a wider agent: refused; at an agent whose grant the writer holds, or unchanged: passes', async () => {
+    expect(await beyond(governed([narrow, wide], narrow), governed([narrow, wide], wide))).toEqual({ target: 'default', action: 'project.delete', governance: false });
+    expect(await beyond(governed([narrow], null), governed([narrow], narrow))).toBeNull();
+    expect(await beyond(governed([narrow, wide], wide), governed([narrow, wide], wide))).toBeNull();
+  });
+
+  test('default_agent named where none was: a default session moves onto that grant, so the writer must hold all of it', async () => {
+    expect(await beyond(governed([narrow, wide], null), governed([narrow, wide], wide))).toEqual({ target: 'default', action: 'project.delete', governance: false });
+    expect(await beyond(governed([narrow, wide], null), governed([narrow, wide], null))).toBeNull();
+  });
+
+  test('ungoverned before and after, or an agent narrowed or removed: nothing widens', async () => {
+    expect(await beyond(ungoverned(), ungoverned())).toBeNull();
+    expect(await beyond(governed([wide], null), governed([narrow], null))).toBeNull();
+    expect(await beyond(governed([narrow, wide], narrow), governed([narrow], narrow))).toBeNull();
+  });
+
+  test('My Kortix turned on gives its platform grant (all): the writer must hold every action; left on, nothing is asked', async () => {
+    const myKortix = grant('mykortix', { permissions: 'all' });
+    expect(await beyond(governed([narrow], narrow), governed([narrow, myKortix], narrow))).toEqual({ target: 'mykortix', action: 'project.delete', governance: false });
+    expect(await beyond(governed([narrow], narrow), governed([narrow, myKortix], narrow), () => true)).toBeNull();
+    expect(await beyond(governed([narrow, myKortix], narrow), governed([narrow, myKortix], narrow))).toBeNull();
+  });
+
+  test('maps that do not come from the builder carry no governance: only the agents are compared', async () => {
+    expect(await beyond(new Map([['n', narrow]]), new Map())).toBeNull();
+  });
+
+  test('default_agent pointed at My Kortix (on): a default session runs its platform grant (all), so the writer must hold every action; left so, nothing is asked', async () => {
+    const { grantsOfManifestText } = await import('../projects/agents/grants');
+    // A governed workspace with no default_agent: a default session there is non-binding (null), as before.
+    const base = 'builtin_agents:\n  my_kortix: true\nagents:\n  n:\n    kortix_permissions: [project.read]\n';
+    const before = grantsOfManifestText(base);
+    const after = grantsOfManifestText(`default_agent: mykortix\n${base}`);
+    expect(await beyond(before, after)).toEqual({ target: 'default', action: 'project.delete', governance: false });
+    expect(await beyond(before, after, () => true)).toBeNull();
+    expect(await beyond(after, after)).toBeNull();
   });
 });

@@ -38,7 +38,14 @@ import {
 } from '../../internal/stores/workspace-settings-rail-store';
 import { prefetchAdminSection } from '../admin/admin-section-preload';
 import {
+  isSimpleSettingsPath,
+  parseSettingsSection,
+  resolveSettingsTarget,
+  settingsSegmentOf,
+} from '../admin/simple-settings';
+import {
   groupSettingsResults,
+  pageSearchInputs,
   searchSettings,
   settingsSearchHref,
   type SettingsSearchResult,
@@ -150,7 +157,16 @@ function SettingsSearchWithActive({
   // visit ended on. A segment the rail does not list (a legacy id, a link-out
   // row) falls back to the page's own pick.
   const pathname = useUiPathname();
-  const fromUrl = parseProjectAdminSection(pathname?.match(/\/admin\/([^/?#]+)/)?.[1]);
+  // `/settings/<section>` reads Personal slugs first.
+  const segment = settingsSegmentOf(pathname);
+  const simplePath = isSimpleSettingsPath(pathname);
+  // The Drill Rail lists pages: a page key names its row, an old section the page that hosts it.
+  const pageRail = rail.groups.some((g) => g.rows.some((r) => r.tabs));
+  const fromUrl = simplePath
+    ? pageRail
+      ? (resolveSettingsTarget(segment)?.page ?? null)
+      : parseSettingsSection(segment)
+    : parseProjectAdminSection(segment);
   const listed = !!fromUrl && rail.groups.some((g) => g.rows.some((r) => r.key === fromUrl && !r.linkOut));
   const active = (listed ? fromUrl : undefined) ?? rail.active;
   return (
@@ -316,21 +332,34 @@ function SettingsSearch({
     else writeTimer.current = setTimeout(write, delayMs);
   };
 
-  // Every section the caller may open, in rail order, with its glyph.
-  const { sections, icons } = useMemo(() => {
+  // Every section the caller may open, in rail order, with its glyph. The
+  // Drill Rail searches its pages and, inside each, the
+  // tabs and settings it hosts.
+  const { sections, entries, icons } = useMemo(() => {
     const rows = [...rail.groups, ...(rail.footer ? [rail.footer] : [])]
       .flatMap((group) => group.rows)
       .filter((row) => !row.linkOut);
+    const icons = new Map<string, Icon>(rows.map((row) => [row.key, row.icon]));
+    if (rows.some((row) => row.tabs)) {
+      return {
+        ...pageSearchInputs(rows.map((row) => ({ key: row.key, label: row.label, href: row.href, tabs: row.tabs ?? [] }))),
+        icons,
+      };
+    }
     return {
       sections: rows.map((row): SettingsSearchSection => ({
         key: row.key,
         label: row.label,
         href: row.href,
       })),
-      icons: new Map<string, Icon>(rows.map((row) => [row.key, row.icon])),
+      entries: undefined,
+      icons,
     };
   }, [rail]);
-  const results = useMemo(() => (query.trim() ? searchSettings(query, sections) : null), [query, sections]);
+  const results = useMemo(
+    () => (query.trim() ? searchSettings(query, sections, entries) : null),
+    [query, sections, entries],
+  );
   // One keyboard order for every layout: each section, then its matches.
   const { groups, items } = useMemo(() => {
     const grouped = results ? groupSettingsResults(results) : [];

@@ -751,10 +751,13 @@ async function cmdStart(a: Args) {
     if (a.flags['no-tunnel']) return;
     const localHealthy = () => tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000);
     let failuresMs: number[] = [];
+    // The current tunnel answered a probe once: only then can two failed probes mean it died.
+    let everAnswered = false;
     // KORTIX_URL is baked at spawn: a new tunnel needs a new API process.
     const adopt = async (next: Tunnel) => {
       tunnel = next;
       failuresMs = [];
+      everAnswered = false;
       apiRestarting = true;
       try { api.kill(); } catch {}
       await Promise.race([api.exited, Bun.sleep(4000)]);
@@ -779,10 +782,10 @@ async function cmdStart(a: Args) {
         const procExited = tunnel.proc.exitCode !== null;
         if (!procExited && tunnelInGrace(Date.now(), tunnel.mintedAtMs)) continue; // a new hostname can take ~80 s to resolve
         if (!procExited) {
-          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; continue; }
+          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; everAnswered = true; continue; }
           failuresMs.push(Date.now());
         }
-        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs });
+        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs, everAnswered });
         if (!reason) continue;
         const livedS = Math.round((Date.now() - tunnel.mintedAtMs) / 1000);
         warn(`tunnel ${tunnel.url} is DEAD after ${livedS}s (${reason}) — rotating + restarting the API…`);

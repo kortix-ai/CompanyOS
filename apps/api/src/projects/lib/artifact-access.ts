@@ -11,7 +11,7 @@
  * `path_access` on, for any other its publisher's read access to it: without
  * it only its publisher finds it, and only its metadata); `write`
  * needs write access to its path in Files, or a share to edit (`edit_user_ids`,
- * with `artifact_feature_flag` on, while its granter writes its path in Files); `manage` needs its creator or
+ * while its granter writes its path in Files); `manage` needs its creator or
  * project.artifact.manage. An Artifact the caller may not view answers 404,
  * never 403.
  */
@@ -22,7 +22,7 @@ import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { agentListAllows, getAgentGrant } from '../../iam/agent-scope';
 import { actorFor } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
-import { adminRuleReaches } from '../../drives/caller-grants';
+import { adminRuleReaches, agentGrantWithoutSession } from '../../drives/caller-grants';
 import { privateChannelFoldersFor, sessionPrivateChannelFolder } from '../../drives/service';
 import { driveStorageAvailable } from '../../drives/volumes';
 import { artifactSight, canManage, getArtifact, mayWrite, type Viewer } from '../../artifacts/service';
@@ -37,6 +37,10 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
   // project.session.start, which artifacts do not use).
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return { ok: false as const, response: c.json({ error: 'Not found' }, 404) };
+  // A token that acts for an agent grant with no session reaches no Files, so no artifact (they live in Files).
+  if (await agentGrantWithoutSession((await actorFor(c, loaded.row.accountId)) ?? null, callerKortixSessionId(c))) {
+    return { ok: false as const, response: c.json({ error: 'Not found' }, 404) };
+  }
   if (!driveStorageAvailable()) {
     return { ok: false as const, response: c.json({ error: 'Artifacts live in the Drive, and this Kortix stores no Drive.', code: 'feature_disabled', feature: 'artifacts' }, 403) };
   }
@@ -62,7 +66,8 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
     projectWrite: projectWrite && adminRuleReaches({ actor: await actorFor(c, loaded.row.accountId), bound, pathAccess: peopleGrants }),
     manageAny,
     artifactWrite,
-    editShares: resolveFeatureFlag(loaded.row.metadata, 'artifact_feature_flag'),
+    // Artifact editors graduated (2026-12-21): a share to edit always counts.
+    editShares: true,
     canvas: resolveFeatureFlag(loaded.row.metadata, 'canvas'),
     privateFolders: folders.visible,
     allPrivateFolders: folders.all,

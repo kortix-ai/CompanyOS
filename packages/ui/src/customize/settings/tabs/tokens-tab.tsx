@@ -71,7 +71,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../primitives/select';
-import { Skeleton } from '../../../primitives/skeleton';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty } from '../../../primitives/settings-row';
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { HubLink } from '../../../internal/account-hub/account-hub-location';
 import { MFA_REQUIRED_EVENT } from '../../../internal/auth/mfa-pending-action';
@@ -104,7 +105,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsTabHeader } from '../settings-tab-header';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { ConnectedApps } from './connected-apps';
-import { cn } from '../../../internal/lib/utils';
 
 /** Sentinel Select value for "not scoped to one project". */
 const WHOLE_WORKSPACE = '__workspace__';
@@ -134,7 +134,27 @@ const STATUS_BADGE: Record<ApiKeyStatus, { variant: 'success' | 'update' | 'mute
 /** The account can demand a second factor before any key is readable. */
 /** The settings card (fill, edge, radius, keyline hang) without the row
  *  hairlines: the header row and the list draw their own. */
-const KEY_CARD_CLASS = 'bg-popover border-border/60 overflow-hidden rounded-xl border sm:-mx-4';
+/** The loaded list's frame: the count above, then two key rows in the keyline card. */
+function KeyListSkeleton() {
+  return (
+    <div className="space-y-3" aria-hidden>
+      <div className="flex h-[29px] items-center">
+        <SkeletonText className="text-sm" barClassName="w-16" />
+      </div>
+      <div className={SETTINGS_ROW_GROUP_CLASS}>
+        {['w-36', 'w-28'].map((width) => (
+          <div key={width} className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="size-8 shrink-0 rounded-lg py-0" />
+            <div className="min-w-0 flex-1">
+              <SkeletonText className="text-sm" barClassName={width} />
+              <SkeletonText className="text-xs" barClassName="w-56" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function isMfaRequired(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === 'account_mfa_required';
@@ -344,25 +364,17 @@ export function TokensTab({
     // `max-w-2xl` — the form tier every person-scoped pane in this dialog
     // uses (`tab-content-width.test.ts`). The list is one card of flat rows, not a
     // table, so nothing here needs the wide tier.
-    <div className="mx-auto w-full max-w-2xl space-y-5">
+    <div className="mx-auto w-full max-w-2xl space-y-8">
       {mode === 'personal' ? (
-        <SettingsTabHeader tab="personal-keys" />
+        <SettingsTabHeader tab="personal-keys" hideDescription />
       ) : embedded ? (
         <SettingsSubsectionHeader title={tWorkspaces('personalKeysTitle')} description={tWorkspaces('personalKeysDescription')} />
       ) : (
         <SettingsTabHeader tab="tokens" hideDescription />
       )}
 
-      {mode !== 'personal' && !accountId ? (
-        <div className={cn(KEY_CARD_CLASS, 'divide-border/40 divide-y')}>
-          <Skeleton className="h-12 rounded-none" />
-          <Skeleton className="h-16 rounded-none opacity-60" />
-        </div>
-      ) : tokensQuery.isLoading ? (
-        <div className={cn(KEY_CARD_CLASS, 'divide-border/40 divide-y')}>
-          <Skeleton className="h-12 rounded-none" />
-          <Skeleton className="h-16 rounded-none opacity-60" />
-        </div>
+      {(mode !== 'personal' && !accountId) || tokensQuery.isLoading ? (
+        <KeyListSkeleton />
       ) : tokensQuery.isError ? (
         isMfaRequired(tokensQuery.error) ? (
           <BannerAlert variant="warning" ><BannerAlertTitle>{t('confirmIdentity')}</BannerAlertTitle><BannerAlertDescription>
@@ -386,18 +398,18 @@ export function TokensTab({
           />
         )
       ) : (
-        // One card whether or not there are keys: a header row with the count
-        // and the create action, then the keys. With none, the card keeps its
-        // header and holds one quiet line, so the first key changes a row, not
-        // the page. Hangs into the gutter like every settings card (keyline).
-        <div className={KEY_CARD_CLASS}>
-          <div className="border-border/40 flex h-12 items-center justify-between gap-3 border-b pr-2 pl-4">
+        // The count and the create action sit above the list, on the page's
+        // text edge; the keys are rows of one keyline card (it hangs into the
+        // gutter, its rows pad back to the same edge). With none, the card
+        // holds one quiet line, so the first key changes a row, not the page.
+        <div className="space-y-3">
+          <div className="flex h-[29px] items-center justify-between gap-3">
             <span className="text-foreground text-sm font-medium tabular-nums">
               {t('keyCount', { count: rows.length })}
             </span>
             {canCreate ? (
               <Button
-                variant="ghost"
+                variant="secondary"
                 className="gap-1.5"
                 onClick={() => setCreateOpen(true)}
               >
@@ -407,15 +419,15 @@ export function TokensTab({
             ) : null}
           </div>
           {rows.length === 0 ? (
-            <p className="text-muted-foreground flex min-h-14 items-center px-4 py-3 text-sm text-pretty">
+            <SettingsEmpty>
               {mode === 'personal'
                 ? tWorkspaces('personalKeysEmpty')
                 : canCreate
                   ? t('emptyCanCreate')
                   : t('emptyNoPermission')}
-            </p>
-          ) : null}
-          <ul className="divide-border/40 divide-y">
+            </SettingsEmpty>
+          ) : (
+          <ul className={SETTINGS_ROW_GROUP_CLASS}>
             {rows.map((row) => {
               // An active key's ⋯ revokes it. A revoked key has nothing left
               // to revoke — its ⋯ deletes it: the API keeps revoked rows as
@@ -469,7 +481,7 @@ export function TokensTab({
                         {row.name}
                       </span>
                       {row.status !== 'active' ? (
-                        <Badge variant={STATUS_BADGE[row.status].variant} size="sm">
+                        <Badge variant={STATUS_BADGE[row.status].variant}>
                           {t(`status.${row.status}`)}
                         </Badge>
                       ) : null}
@@ -487,6 +499,7 @@ export function TokensTab({
               );
             })}
           </ul>
+          )}
         </div>
       )}
 
@@ -627,7 +640,7 @@ function ApiKeyDetailModal({
         {
           label: t('statusLabel'),
           value: (
-            <Badge variant={STATUS_BADGE[row.status].variant} size="sm">
+            <Badge variant={STATUS_BADGE[row.status].variant}>
               {t(`status.${row.status}`)}
             </Badge>
           ),

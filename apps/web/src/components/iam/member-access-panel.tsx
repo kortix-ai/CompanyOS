@@ -998,7 +998,7 @@ function CapabilityRow({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const answer = isLoading ? (
-    <Skeleton className="h-4 w-16 rounded-md" />
+    <Skeleton className="h-4 w-16 rounded-md py-0" />
   ) : allowed ? (
     <span className="text-foreground inline-flex items-center gap-1.5">
       <Check className="text-kortix-green size-3.5 shrink-0" />

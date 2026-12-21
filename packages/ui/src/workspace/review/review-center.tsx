@@ -17,7 +17,6 @@ import { useTranslations } from '../../i18n';
  * Prototype: mock data, optimistic local actions.
  */
 
-import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../primitives/collapsible';
 import { Badge } from '../../primitives/badge';
 import { CopyButton } from '../../markdown/copy-button';
 import { Checkbox } from '../../primitives/checkbox';
@@ -82,7 +81,6 @@ import type {
 import {
   ArrowLeftIcon as ArrowLeft,
   CardsIcon as Cards,
-  CaretRightIcon,
   ChatsIcon as Chats,
   CheckCircleIcon as CheckCircleSolid,
   ClockCountdownIcon as ClockCountdown,
@@ -921,11 +919,6 @@ export function ReviewCenter({
   const panel = focus ? sidebar?.pagePanel : null;
   const railActive = !!panel && !!(sidebar?.open || sidebar?.peek);
   const [order, setOrder] = useState<ReviewOrder>('default');
-  // Rail list: the low-risk batch folds under its Merge all bar, closed by
-  // default, so the work that needs a decision leads the list.
-  const [lowRiskOpen, setLowRiskOpenState] = useState(false);
-  // The open (or focused) low-risk item already seen: folding over it stays folded.
-  const [lowRiskOpenedBy, setLowRiskOpenedBy] = useState<string | null>(null);
   const [dates, setDates] = useState(ALL_DATES);
   const cards = !focus && deckEnabled && view === 'cards' && segment === 'needs_you';
   // The Review page as cards: Needs you shows the swipe deck where the open
@@ -1027,38 +1020,20 @@ export function ReviewCenter({
   );
   const visible = useMemo(() => {
     if (order !== 'default') return orderReviews(matchingItems, order);
-    if (!easyApplyOn) return matchingItems;
-    const easy = matchingItems.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve'));
-    const ids = new Set(easy.map((i) => i.id));
-    const rest = matchingItems.filter((i) => !ids.has(i.id));
-    // A folded batch goes last: the first item opened, and ↓, reach a decision first.
-    return panel && !lowRiskOpen ? [...rest, ...easy] : [...easy, ...rest];
-  }, [matchingItems, easyApplyOn, verdictAllowed, order, panel, lowRiskOpen]);
+    let list = matchingItems;
+    if (easyApplyOn) {
+      const easy = matchingItems.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve'));
+      const ids = new Set(easy.map((i) => i.id));
+      list = [...easy, ...matchingItems.filter((i) => !ids.has(i.id))];
+    }
+    // The rail list shows everything, High risk on top; the rest keeps its order.
+    if (!panel) return list;
+    return [...list.filter((i) => i.risk === 'high'), ...list.filter((i) => i.risk !== 'high')];
+  }, [matchingItems, easyApplyOn, verdictAllowed, order, panel]);
   const easyApply = useMemo(
     () => (easyApplyOn ? visible.filter((i) => isEasyApply(i) && verdictAllowed(i, 'approve')) : []),
     [visible, easyApplyOn, verdictAllowed],
   );
-  const easyIds = useMemo(() => new Set(easyApply.map((i) => i.id)), [easyApply]);
-  // The folded batch hides its rows only while it holds nothing open.
-  const lowRiskFolded = !!panel && order === 'default' && !lowRiskOpen && easyApply.length > 0;
-  const cursorId = kbNav ? visible[focusedIdx]?.id : undefined;
-  // Opening or folding reorders the rail list; the keyboard cursor keeps its item.
-  const setLowRiskOpen = (open: boolean) => {
-    if (open === lowRiskOpen) return;
-    const restCount = visible.length - easyApply.length;
-    const easyNow = !open; // folded: [rest, easy]; open: [easy, rest]
-    setFocusedIdx((idx) => {
-      if (easyNow) return idx >= restCount ? idx - restCount : idx + easyApply.length;
-      return idx < easyApply.length ? idx + restCount : idx - easyApply.length;
-    });
-    setLowRiskOpenState(open);
-  };
-  const lowRiskTarget = [idParam, cursorId].find((id): id is string => !!id && easyIds.has(id)) ?? null;
-  // Only a newly opened (or newly focused) low-risk item unfolds the batch.
-  if (lowRiskTarget !== lowRiskOpenedBy) {
-    setLowRiskOpenedBy(lowRiskTarget);
-    if (lowRiskFolded && lowRiskTarget) setLowRiskOpen(true);
-  }
   const allPages = !filtersActive && listLowRiskReady;
   const lowRiskCount = allPages ? Math.max(easyApply.length, lowRiskReadyTotal ?? 0) : easyApply.length;
   const paneRef = useRef<PaneHandle | null>(null);
@@ -1813,7 +1788,7 @@ export function ReviewCenter({
   /* ── The Review page (`layout="focus"`): one item open at a time ── */
   // Nothing open: open the first item of the view. A `?id=` the list holds
   // wins; one it does not hold (gone, or another view's) yields to the first.
-  const matchingAsksFor = (session: string) => segment === 'needs_you' && riskFilter === 'all' && !facetCount(facets)
+  const matchingAsksFor = (session: string) => segment === 'needs_you' && riskFilter === 'all' && (showQuestions || !facetCount(facets))
     ? sessionAsks.filter((ask) =>
         (session === 'all' || ask.surface_session_id === session) &&
         (kindFilter === 'all' || kindFilter === (ask.kind === 'question' ? 'decision' : 'approval')) &&
@@ -1823,7 +1798,6 @@ export function ReviewCenter({
     : [];
   const visibleAsks = matchingAsksFor(sessionFilter);
   const groupQuestions = panel && !showQuestions && !filtersActive;
-  const questions = groupQuestions ? visibleAsks.filter((ask) => ask.kind === 'question') : [];
   const inlineAsks = groupQuestions ? visibleAsks.filter((ask) => ask.kind !== 'question') : visibleAsks;
 
   const showInboxAsk = segment === 'needs_you' && !selectedId && !!needsYouDeck &&
@@ -1914,20 +1888,7 @@ export function ReviewCenter({
         </>
       ) : (
         <>
-          {panel ? (
-            // Same row as the Questions group below it: caret, name, count.
-            <button
-              type="button"
-              aria-expanded={lowRiskOpen}
-              data-testid="review-low-risk-toggle"
-              onClick={() => setLowRiskOpen(!lowRiskOpen)}
-              className="text-muted-foreground hover:bg-accent hover:text-foreground group -ml-2 flex h-8 min-w-0 items-center gap-2 rounded-md px-2.5 text-sm font-medium select-none"
-            >
-              <CaretRightIcon className="size-3.5 shrink-0 group-aria-expanded:rotate-90" />
-              {tRisk('sectionTitle')}
-              <CountBadge count={lowRiskCount} />
-            </button>
-          ) : (
+          {panel ? null : (
             <>
               <span className={cn('text-sm font-medium', focus && !railActive && 'hidden @3xl/inbox:inline')}>
                 {tRisk('sectionTitle')}
@@ -2300,9 +2261,7 @@ export function ReviewCenter({
           {visible
             .slice(focus ? 0 : easyApply.length)
             .map((item, idx) =>
-              lowRiskFolded && easyIds.has(item.id)
-                ? null
-                : renderRow(item, focus ? idx : idx + easyApply.length, false),
+              renderRow(item, focus ? idx : idx + easyApply.length, false),
             )}
         </ul>
       </div>
@@ -2515,21 +2474,10 @@ export function ReviewCenter({
         setQuery(next);
         setFocusedIdx(0);
       }}
-      actions={panel && !showQuestions ? mergeControl : null}
     >
       {segment === 'needs_you' && !showQuestions && !filtersActive && needsYouRequests ? (
         <div className="px-1 pt-1 pb-3 empty:hidden">{needsYouRequests}</div>
       ) : null}
-      {questions.length > 0 && (
-        <Collapsible>
-          <CollapsibleTrigger className="text-muted-foreground hover:bg-accent hover:text-foreground group flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-sm font-medium">
-            <CaretRightIcon className="size-3.5 group-aria-expanded:rotate-90" />
-            {tPage('view.questions')}
-            <CountBadge count={questions.length} />
-          </CollapsibleTrigger>
-          <CollapsibleContent>{questions.map(renderAsk)}</CollapsibleContent>
-        </Collapsible>
-      )}
       {inlineAsks.map(renderAsk)}
       {showQuestions && visibleAsks.length === 0 ? (
         <p className="text-muted-foreground px-2 py-6 text-center text-sm">{tPage('filter.emptyTitle')}</p>
@@ -2544,7 +2492,7 @@ export function ReviewCenter({
     // panel. Below `@3xl` one pane shows at a time: the list, or the open item.
     <div ref={rootRef} className="@container/inbox relative flex h-full min-h-0">
       {panel && createPortal(reviewList, panel)}
-      {headerTools && createPortal(<>{viewSwitcher}{queueMenu}</>, headerTools)}
+      {headerTools && createPortal(<>{viewSwitcher}<span className="flex shrink-0 items-center gap-1">{mergeControl}{queueMenu}</span></>, headerTools)}
       {focus ? null : (
         <div
           className={cn(

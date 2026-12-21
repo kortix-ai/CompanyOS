@@ -105,7 +105,7 @@ const facetIcons = {
 
 function FacetIcon({ value }: { value: ReviewRiskFacet | ReviewOutputFacet | ReviewStateFacet }) {
   if (value === 'high' || value === 'medium' || value === 'low' || value === 'none') {
-    return <RiskGlyph level={value} className="size-4" />;
+    return <RiskGlyph level={value} className={value === 'high' ? 'text-kortix-red size-4' : 'size-4'} />;
   }
   const Icon = facetIcons[value];
   return <Icon />;

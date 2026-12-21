@@ -1035,7 +1035,7 @@ function RailedProjectSidebar({
 
                 <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
                   {onReview ? (
-                    <div ref={setPagePanel} className={cn('min-h-0 flex-1 flex-col', showingPage === 'review' ? 'flex' : 'hidden')} />
+                    <div ref={setPagePanel} className={cn('-mx-2 min-h-0 flex-1 flex-col', showingPage === 'review' ? 'flex' : 'hidden')} />
                   ) : null}
                   {showingPage === 'review' ? null : showingPage ? (
                     <RailPagePanel projectId={projectId} page={showingPage} />

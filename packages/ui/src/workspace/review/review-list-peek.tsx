@@ -54,7 +54,7 @@ export function ReviewListPane({
   const searchLabel = useTranslations('hardcodedUi.reviewPage.filter')('search');
   return (
     <section aria-label={t('title')} data-testid="review-peek" className="flex h-full min-h-0 flex-col">
-      <div className={rail ? 'shrink-0 px-2 py-2' : 'border-border flex h-12 shrink-0 items-center border-b pr-2 pl-11'}>
+      <div className={rail ? 'shrink-0 px-4 py-2' : 'border-border flex h-12 shrink-0 items-center border-b pr-2 pl-11'}>
         <InputGroupSearch className="w-full">
           <InputGroupSearchIcon>
             <Search />
@@ -77,8 +77,8 @@ export function ReviewListPane({
           />
         </InputGroupSearch>
       </div>
-      {actions && <div className="shrink-0 px-2 pb-2">{actions}</div>}
-      <div className={rail ? 'min-h-0 flex-1 overflow-y-auto' : 'min-h-0 flex-1 overflow-y-auto px-1.5 pt-1'}>{children}</div>
+      {actions && <div className={rail ? 'shrink-0 px-4 pb-2' : 'shrink-0 px-2 pb-2'}>{actions}</div>}
+      <div className={rail ? 'min-h-0 flex-1 overflow-y-auto px-2' : 'min-h-0 flex-1 overflow-y-auto px-1.5 pt-1'}>{children}</div>
     </section>
   );
 }

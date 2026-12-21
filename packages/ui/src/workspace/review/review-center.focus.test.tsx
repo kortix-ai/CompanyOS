@@ -231,59 +231,31 @@ test('Merge all closes without merging if no eligible changes remain', async () 
   }
 });
 
-test('the active Review sidebar owns the only list, search, filter and merge controls', async () => {
+test('the active Review sidebar owns one full list, High risk on top, with search, filter and Merge all in its header', async () => {
   const pagePanel = document.createElement('div');
   const pageTools = document.createElement('div');
   document.body.append(pagePanel, pageTools);
-  const { host, root } = await mount('id=cr%3Aone', undefined, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools }, [], [
+  const risky = { ...changeItem('cr:risky', 152, 'Rotate the billing keys'), risk: 'high' as const };
+  const { host, root } = await mount('', { deckEnabled: false, defaultView: 'list' }, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools }, [risky], [
     {
       id: 'question:q1', kind: 'question', title: 'Which format?',
       session_id: 's1', surface_session_id: 's1', session_title: null,
       request_id: 'q1', asked_at: '2026-01-01T00:00:00Z', expires_at: null,
     },
   ]);
+  const rows = () => [...pagePanel.querySelectorAll('[data-row-open]')].map((row) => row.textContent ?? '');
   try {
-    expect(host.querySelector('[data-testid="review-peek-open"]')).toBeNull();
     expect(host.querySelector('[data-testid="review-peek"]')).toBeNull();
     expect(pagePanel.querySelector('input')?.placeholder).toBe('Search reviews');
-    expect(pagePanel.textContent).toContain('Make the onboarding plan');
-    expect(pagePanel.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
     expect(pageTools.querySelector('[data-testid="review-filter"]')).toBeTruthy();
     expect(pageTools.querySelector('[data-testid="review-view-menu"]')?.textContent).toBe('Needs you');
-    expect(host.querySelector('[data-testid="pane-crumb"]')?.textContent).toStartWith('#145');
-    const toggle = pagePanel.querySelector<HTMLButtonElement>('[data-slot="collapsible-trigger"]')!;
-    expect(toggle.textContent).toContain('Questions');
-    expect(toggle.getAttribute('aria-expanded')).toBe('false');
-    await act(async () => toggle.click());
-    expect(pagePanel.querySelector('[data-testid="review-ask-row"]')?.textContent).toContain('Which format?');
-    expect(host.querySelector('[data-testid="review-filter"]')).toBeNull();
-  } finally {
-    act(() => root.unmount());
-    pagePanel.remove();
-    pageTools.remove();
-  }
-});
-
-test('the Review sidebar leads with a decision and folds the low-risk batch under Merge all', async () => {
-  const pagePanel = document.createElement('div');
-  const pageTools = document.createElement('div');
-  document.body.append(pagePanel, pageTools);
-  const risky = { ...changeItem('cr:risky', 152, 'Rotate the billing keys'), risk: 'high' as const };
-  const { root } = await mount('', { deckEnabled: false, defaultView: 'list' }, { onMergeLowRisk: async () => {} }, { pagePanel, pageTools }, [risky]);
-  const rows = () => [...pagePanel.querySelectorAll('[data-row-open]')].map((row) => row.textContent ?? '');
-  const toggle = () => pagePanel.querySelector<HTMLButtonElement>('[data-testid="review-low-risk-toggle"]')!;
-  try {
-    // The decision leads; the two low-risk changes wait behind one row.
-    expect(toggle().getAttribute('aria-expanded')).toBe('false');
-    expect(toggle().textContent).toContain('2');
-    expect(rows().length).toBe(1);
-    expect(rows()[0]).toContain('Rotate the billing keys');
-    expect(pagePanel.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
-    await act(async () => toggle().click());
-    expect(toggle().getAttribute('aria-expanded')).toBe('true');
+    // One full list, High risk first; no Low risk or Questions groups in it.
     expect(rows().length).toBe(3);
-    await act(async () => toggle().click());
-    expect(rows().length).toBe(1);
+    expect(rows()[0]).toContain('Rotate the billing keys');
+    expect(pageTools.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
+    expect(pagePanel.querySelector('[data-slot="collapsible-trigger"]')).toBeNull();
+    expect(pagePanel.textContent).not.toContain('Which format?');
+    expect(host.querySelector('[data-testid="review-filter"]')).toBeNull();
   } finally {
     act(() => root.unmount());
     pagePanel.remove();

@@ -13,7 +13,9 @@ import { MESSAGE_TEXT_CLASS, RowToolbar } from './message-row';
 import { TranscriptRowsContext } from '../thread/transcript-rows';
 import { errorToast } from '../../primitives/toast';
 import {
+  fetchAttachmentPart,
   fetchSessionAttachment,
+  isAttachmentPartRef,
   isSessionAttachmentRef,
   type SessionLogBlock,
   type SessionLogMessage,
@@ -60,6 +62,8 @@ import { useSandboxImageSrc } from '../media/sandbox-image';
 import { cn } from '../../lib/utils';
 import { getFilename } from '../../internal/lib/utils/file-utils';
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
+import { readOwnedAttachmentPart } from '../../files/runtime/session-file-source';
+import { useFilePreview } from '../../internal/stores/file-preview-store';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { openTabAndNavigate } from '../../internal/stores/tab-store';
 import { useUiShallowNavigate } from '../../providers/ui-provider';
@@ -563,11 +567,13 @@ export function normalizeAttachments(
           ? (block.data as MentionFileData)
           : undefined;
     if (file) {
+      const path = block.type === 'attachment' ? block.source_path : undefined;
       normalized.push({
         key: block.id,
         filename: file.filename || 'File',
         mime: file.mime,
-        src: file.url,
+        src: file.url || path,
+        ...(path ? { path } : {}),
       });
     }
     for (const { file, index } of uploadsByPart.get(sourcePartIndex) ?? []) {
@@ -774,19 +780,22 @@ export interface AttachmentUploadStatus {
 
 function StoredAttachmentFile({ file }: { file: NormalizedAttachment }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const { owner } = useFilePreview();
   const [previewOpen, setPreviewOpen] = useState(false);
   const category = getFileCategory(file.filename, attachmentMime(file.mime === 'application/octet-stream' ? undefined : file.mime, file.filename));
   const canPreview = ['text', 'code', 'html', 'csv', 'pdf'].includes(category);
+  const { src, id } = file;
   const load = useMemo(
     () => async () => {
-      if (isSessionAttachmentRef(file.src)) return fetchSessionAttachment(file.src!);
-      const url = sentAttachmentPreview(file.id);
+      if (src && isSessionAttachmentRef(src)) return fetchSessionAttachment(src);
+      if (src && isAttachmentPartRef(src)) return owner ? readOwnedAttachmentPart(owner, src) : fetchAttachmentPart(src);
+      const url = sentAttachmentPreview(id);
       if (!url) throw new Error('Attachment is unavailable');
       const response = await fetch(url);
       if (!response.ok) throw new Error('Could not load attachment');
       return response.blob();
     },
-    [file.src, file.id],
+    [src, id, owner],
   );
   const [downloading, setDownloading] = useState(false);
   const download = async () => {
@@ -795,11 +804,9 @@ function StoredAttachmentFile({ file }: { file: NormalizedAttachment }) {
     let objectUrl: string | null = null;
     let revokeScheduled = false;
     try {
-      const stored = isSessionAttachmentRef(file.src);
-      if (stored) {
-        objectUrl = URL.createObjectURL(await fetchSessionAttachment(file.src!));
-      }
-      const url = objectUrl ?? sentAttachmentPreview(file.id);
+      const remote = isSessionAttachmentRef(src) || isAttachmentPartRef(src);
+      if (remote) objectUrl = URL.createObjectURL(await load());
+      const url = objectUrl ?? sentAttachmentPreview(id);
       if (!url) return;
       const link = document.createElement('a');
       link.href = url;
@@ -853,6 +860,7 @@ export function MessageAttachments({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tComposerAttachments = useTranslations('hardcodedUi.composerAttachments');
   const openFileInComputer = useKortixComputerStore((s) => s.openFileInComputer);
+  const { embedded, openPreview } = useFilePreview();
   const [expanded, setExpanded] = useState(false);
 
   const { visible, hidden } = planAttachmentGrid(attachments, expanded);
@@ -924,16 +932,16 @@ export function MessageAttachments({
               );
             }
 
-            if (isSessionAttachmentRef(file.src) || sentAttachmentPreview(file.id)) {
+            if (isSessionAttachmentRef(file.src) || isAttachmentPartRef(file.src) || sentAttachmentPreview(file.id)) {
               return <li key={file.key} className="contents"><StoredAttachmentFile file={file} /></li>;
             }
-            const canOpen = Boolean(file.path);
+            const path = file.path;
             return (
               <li key={file.key} className="contents">
                 <AttachmentTile
                   filename={file.filename}
                   mime={file.mime}
-                  onOpen={canOpen ? () => openFileInComputer(file.path!) : undefined}
+                  onOpen={path ? () => (embedded ? openPreview(path) : openFileInComputer(path)) : undefined}
                 />
               </li>
             );
@@ -1615,6 +1623,7 @@ export function UserMessage({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const openFileInComputer = useKortixComputerStore((s) => s.openFileInComputer);
+  const { embedded, openPreview } = useFilePreview();
 
   // Extract visible text and file references in original block order. This must
   // keep the source block index because a later native file cannot move ahead
@@ -1942,7 +1951,11 @@ export function UserMessage({
           key={seg.key}
           kind="file"
           label={seg.text.replace(/^@/, '')}
-          onClick={() => openFileInComputer(seg.text.replace(/^@/, ''))}
+          onClick={() => {
+            const path = seg.text.replace(/^@/, '');
+            if (embedded) openPreview(path);
+            else openFileInComputer(path);
+          }}
         />
       ) : seg.type === 'session' ? (
         <MentionChip

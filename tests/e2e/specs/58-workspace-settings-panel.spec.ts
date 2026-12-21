@@ -6,7 +6,7 @@ import { createApiJsonClient } from '../helpers/http';
 import { createAuthUser, deleteAuthUser, installBrowserSessionDirect, signIn } from '../helpers/session-auth';
 import { dismissOnboarding, selectAccountForUi } from '../helpers/ui';
 import { ensureOwnedAccount } from '../helpers/accounts';
-import { expectSettingsLayout } from '../helpers/settings-layout';
+import { expectSettingsLayout, settingsLayout } from '../helpers/settings-layout';
 
 /**
  * One Settings panel per workspace (design.md §3.2 C7): one rail, no tab bar
@@ -155,6 +155,32 @@ test.describe('58 — Workspace settings is one panel', () => {
         // The one sidebar opens again and holds the settings nav.
         await page.getByRole('button', { name: 'Open sidebar' }).click();
         await expect(page.getByRole('navigation', { name: 'Workspace settings' })).toBeVisible();
+      });
+
+      await test.step('General, Models, API keys, Secrets and Sandbox: one column, the same width and left edge', async () => {
+        // Same pane, same free space on both sides: the same width and left edge on every page.
+        const column = async () => {
+          const { left, right } = await settingsLayout(page);
+          return { left, right };
+        };
+        let general: { left: number | null; right: number | null } | undefined;
+        for (const section of ['general', 'models', 'keys', 'secrets', 'sandbox']) {
+          await page.goto(`/workspaces/${project.id}/settings/${section}`, { waitUntil: 'domcontentloaded' });
+          await expect(page.locator('main h1')).toBeVisible({ timeout: 60_000 });
+          if (!general) {
+            await expect
+              .poll(
+                async () => {
+                  const { left, right } = await column();
+                  return left !== null && left === right;
+                },
+                { message: 'settings/general centers its column', timeout: 30_000 },
+              )
+              .toBe(true);
+            general = await column();
+          }
+          await expect.poll(column, { message: `settings/${section}`, timeout: 30_000 }).toEqual(general);
+        }
       });
 
       await test.step('Repository: the toolbar names the page, no second heading or opener', async () => {

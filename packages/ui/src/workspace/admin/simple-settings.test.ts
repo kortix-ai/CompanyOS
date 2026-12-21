@@ -312,11 +312,16 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
   });
 
-  test('Models, Workspaces, People, Audit log and Billing use the wide column; every other page the form column', () => {
+  test('Workspaces, People, Audit log and Billing use the wide column; every other page the form column', () => {
     const wide = SETTINGS_PAGES.map((page) => page.key).filter((key) => isWideSettingsPage(key));
-    expect(wide.sort()).toEqual(['audit', 'billing', 'models', 'people', 'workspaces']);
-    expect(isWideSettingsPage('keys')).toBe(false);
+    expect(wide.sort()).toEqual(['audit', 'billing', 'people', 'workspaces']);
     expect(isWideSettingsPage(undefined)).toBe(false);
+  });
+
+  test('General, Models, API keys, Secrets and Sandbox share one column: switching between them never moves the content', () => {
+    for (const page of ['general', 'models', 'keys', 'secrets', 'sandbox']) {
+      expect({ page, wide: isWideSettingsPage(page) }).toEqual({ page, wide: false });
+    }
   });
 
   test("a ?tab= that is not the page's belongs to the pane and opens the first tab", () => {

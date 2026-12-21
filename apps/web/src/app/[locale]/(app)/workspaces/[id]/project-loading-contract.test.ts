@@ -6,7 +6,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 const WEB_ROOT = resolve(import.meta.dir, '../../../../../..');
 const LOADING = resolve(WEB_ROOT, 'src/app/[locale]/(app)/workspaces/[id]/loading.tsx');
-const SESSION_LOADING = resolve(WEB_ROOT, 'src/app/[locale]/(app)/workspaces/[id]/sessions/[sessionId]/loading.tsx');
+const SESSION_LOADING = resolve(WEB_ROOT, 'src/app/[locale]/(app)/workspaces/[id]/sessions/(detail)/[sessionId]/loading.tsx');
 
 /**
  * Modules too heavy to sit in the loading boundary's payload. The workspace module (ProjectHome) is on
@@ -59,7 +59,7 @@ describe('project home loading boundary', () => {
     // boundary paints whatever LOADING paints.
     const source = readFileSync(SESSION_LOADING, 'utf8');
 
-    expect(importedSpecifiers(source)).toContain('../../loading');
+    expect(importedSpecifiers(source)).toContain('../../../loading');
     expect(source).toContain('return <ProjectHomeLoading />');
   });
 

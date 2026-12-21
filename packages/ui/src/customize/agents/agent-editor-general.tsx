@@ -289,12 +289,9 @@ export function IdentityHero({
 
   return (
     <div
-      className="bg-secondary relative flex flex-col items-center gap-5 rounded-2xl px-6 pt-10 pb-8"
+      className="bg-secondary flex flex-col items-center gap-5 rounded-2xl px-6 pt-10 pb-8"
       data-testid="agent-identity"
     >
-      {(['left-4 top-4', 'right-4 top-4', 'left-4 bottom-4', 'right-4 bottom-4'] as const).map((spot) => (
-        <span key={spot} aria-hidden className={cn('bg-background absolute size-2.5 rounded-full', spot)} />
-      ))}
       {canPickAvatar && onAvatar ? (
         <PixelBotPicker
           slug={slug}
@@ -316,7 +313,7 @@ export function IdentityHero({
       ) : (
         heroMark
       )}
-      <div className="flex max-w-full flex-col items-center gap-2">
+      <div className="flex max-w-full flex-col items-center">
         {editable ? (
           <button
             type="button"
@@ -330,10 +327,6 @@ export function IdentityHero({
         ) : (
           <h2 className="text-foreground truncate px-4 py-1.5 text-2xl font-medium">{name}</h2>
         )}
-        {description ? (
-          <p className="text-muted-foreground max-w-md text-center text-sm text-pretty">{description}</p>
-        ) : null}
-        {meta ? <p className="text-muted-foreground text-xs tabular-nums">{meta}</p> : null}
       </div>
     </div>
   );

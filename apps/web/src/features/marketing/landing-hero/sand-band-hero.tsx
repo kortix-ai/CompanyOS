@@ -20,6 +20,7 @@ import { WorkspaceFramework } from './workspace-framework';
  */
 export function SandBandHero() {
   const t = useTranslations('hardcodedUi.componentsHomeNavbar');
+  const tHome = useTranslations('home');
 
   return (
     <section id="hero" className="relative">
@@ -30,9 +31,7 @@ export function SandBandHero() {
             The CompanyOS
           </h1>
           <p className="text-muted-foreground max-w-2xl text-base text-pretty sm:text-lg md:text-xl">
-            The operating system for the AI-native company. Connect every data source, orchestrate
-            agents, and keep their skills, memory and connectors in one git repo you own. Open
-            source, any model, in our cloud or yours.
+            {tHome('heroDescription')}
           </p>
         </div>
 

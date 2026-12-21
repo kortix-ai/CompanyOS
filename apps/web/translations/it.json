@@ -31102,15 +31102,7 @@
       "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
     },
     "sections": {
-      "label": "Sezioni di {name}",
-      "automations": "Automazioni",
-      "knowledge": "Conoscenza",
-      "connections": "Connessioni",
-      "backToChat": "Torna alla chat",
-      "loadError": "Impossibile caricare questo agente",
-      "retry": "Riprova",
-      "emptyTitle": "Niente da impostare qui",
-      "emptyBody": "Non puoi modificare questa parte dell’agente."
+      "label": "Sezioni di {name}"
     },
     "myKortix": {
       "subtitle": "Il tuo agente personale",

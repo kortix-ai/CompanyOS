@@ -57,14 +57,14 @@ describe('v2AdminRedirectHref', () => {
     expect(v2AdminRedirectHref(PID, undefined, undefined, none)).toBeNull();
   });
 
-  test("one Agent opens the page or settings dialog for the row its old address named", () => {
+  test("one Agent opens the settings dialog on the row its old address named", () => {
     const href = (query: string) => v2AdminRedirectHref(PID, 'agents', 'support', new URLSearchParams(query));
     expect(href('')).toBe(`/workspaces/${PID}/bot/support?settings=general`);
-    expect(href('tab=triggers')).toBe(`/workspaces/${PID}/bot/support/automations`);
-    expect(href('tab=files')).toBe(`/workspaces/${PID}/bot/support/knowledge`);
-    expect(href('tab=access&view=connectors')).toBe(`/workspaces/${PID}/bot/support/connections`);
+    expect(href('tab=triggers')).toBe(`/workspaces/${PID}/bot/support?settings=triggers`);
+    expect(href('tab=files')).toBe(`/workspaces/${PID}/bot/support?settings=files`);
+    expect(href('tab=access&view=connectors')).toBe(`/workspaces/${PID}/bot/support?settings=connections`);
     // A legacy `?section=` names the row too, after `view` and `tab`.
-    expect(href('section=connectors')).toBe(`/workspaces/${PID}/bot/support/connections`);
+    expect(href('section=connectors')).toBe(`/workspaces/${PID}/bot/support?settings=connections`);
     expect(href('tab=model&section=connectors')).toBe(`/workspaces/${PID}/bot/support?settings=model`);
     expect(href('tab=model')).toBe(`/workspaces/${PID}/bot/support?settings=model`);
     // A row the simple nav folds into another opens the row that holds it.
@@ -75,7 +75,7 @@ describe('v2AdminRedirectHref', () => {
 
   test('a sub-section the old address named rides along as ?view=', () => {
     const href = (query: string) => v2AdminRedirectHref(PID, 'agents', 'support', new URLSearchParams(query));
-    expect(href('tab=files&view=drives')).toBe(`/workspaces/${PID}/bot/support/knowledge?view=drives`);
+    expect(href('tab=files&view=drives')).toBe(`/workspaces/${PID}/bot/support?settings=files&view=drives`);
     expect(href('tab=general&view=basics')).toBe(`/workspaces/${PID}/bot/support?settings=general&view=basics`);
     expect(href('view=agents')).toBe(`/workspaces/${PID}/bot/support?settings=kortix&view=agents`);
   });
@@ -97,7 +97,7 @@ describe('v2AdminRedirectHref', () => {
   test('a connector sign-in coming back keeps its grant', () => {
     const query = new URLSearchParams('tab=access&view=connectors&grant=gmail&level=read');
     expect(v2AdminRedirectHref(PID, 'agents', 'support', query)).toBe(
-      `/workspaces/${PID}/bot/support/connections?grant=gmail&level=read`,
+      `/workspaces/${PID}/bot/support?settings=connections&grant=gmail&level=read`,
     );
   });
 });

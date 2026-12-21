@@ -4,7 +4,9 @@ import { type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders, useUpdateBot } from '@kortix/sdk/react';
 import { useMemo } from 'react';
 
+import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
+import { useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { errorToast } from '../../primitives/toast';
 import { ModelSelector } from '../../session/models/model-selector';
 
@@ -15,6 +17,10 @@ import { ModelSelector } from '../../session/models/model-selector';
  * for every session the chat starts after it. With no pick the trigger names
  * the model the composer resolves for the Agent: its default, else the first
  * model the workspace can run.
+ *
+ * Thinking is the Agent's own level too (`behavior.variant` in its config, the
+ * Thinking effort of its Model settings): the popover's right-hand pane, shown
+ * when the model publishes levels. Auto clears it.
  *
  * A person who may not configure the Agent sees the model and cannot open it.
  */
@@ -33,6 +39,12 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       serverDefault: defaults.resolveDefaultFor(bot.bot_id),
       globalDefault: defaults.accountDefault,
     }).model ?? null;
+  const config = useAgentConfig(projectId, bot.bot_id);
+  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id);
+  const block = config.data?.block ? behaviorBlock(config.data.block) : undefined;
+  const picked = selected ? models.find((m) => m.providerID === selected.providerID && m.modelID === selected.modelID) : undefined;
+  const variants = picked?.variants ? Object.keys(picked.variants) : undefined;
+  const canSetThinking = !!block && bot.access.configure && config.data?.editable !== false;
 
   return (
     <ModelSelector
@@ -46,6 +58,19 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       triggerClassName="text-muted-foreground hover:text-foreground rounded-full"
       triggerLabelClassName="max-w-32"
       disabled={!bot.access.configure}
+      reasoning={{
+        variants,
+        selectedVariant: block?.behavior?.variant ?? null,
+        onVariantChange: canSetThinking
+          ? (variant) => {
+              if ((variant ?? null) === (block.behavior?.variant ?? null)) return;
+              const savedHadBehavior = block.behavior !== undefined;
+              saveConfig.mutate(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior), {
+                onError: () => errorToast(t('chat.modelSaveFailed')),
+              });
+            }
+          : undefined,
+      }}
       defaultControls={{ accountDefault: defaults.accountDefault ?? null, onSetAccountDefault: (model) => void defaults.setAccountDefault(model) }}
       onSelect={(model) => {
         const next = model ? modelKeyToWire(model) : null;

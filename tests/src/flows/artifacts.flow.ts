@@ -238,9 +238,10 @@ flow(
       (await asMember.patch(ONE, { visibility: 'public' }, one())).status(403);
     });
 
-    await ctx.step("artifact_feature_flag off: a new editor → 403 feature_disabled; on: OWNER naming themselves an editor → 400 self_edit_grant", async () => {
-      (await owner.patch(ONE, { shared_with_user_ids: [member.userId], edit_user_ids: [member.userId] }, one())).status(403).body().has('$.code', 'feature_disabled');
-      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: p })).status(200);
+    await ctx.step("artifact editors graduated: PATCH features with artifact_feature_flag → 400, the project serves experimental.artifact_feature_flag true; OWNER naming themselves an editor → 400 self_edit_grant", async () => {
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: p })).status(400);
+      const served = (await owner.get('/v1/workspaces/:projectId', { params: p })).status(200).json<{ experimental?: Record<string, unknown>; experimental_features?: Array<{ key: string }> }>();
+      if (served.experimental?.artifact_feature_flag !== true || served.experimental_features?.some((f) => f.key === 'artifact_feature_flag')) throw new Error(JSON.stringify(served.experimental));
       (await owner.patch(ONE, { shared_with_user_ids: [member.userId, ctx.P.OWNER.userId], edit_user_ids: [ctx.P.OWNER.userId] }, one())).status(400).body().has('$.code', 'self_edit_grant');
       const a = (await owner.get(ONE, one())).status(200).json<Detail>();
       if (!a.can_edit || a.can_edit_files !== true) throw new Error(JSON.stringify({ can_edit: a.can_edit, can_edit_files: a.can_edit_files }));
@@ -301,7 +302,6 @@ flow(
       // An agent's folder grant needs managed Git: a target without it skips this step (KE2E_CAP_MANAGED_GIT=0).
       if (!fp) return;
       const q = { projectId: fp.id };
-      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'artifact_feature_flag', enabled: true }, { params: q })).status(200);
       const driveId = (await owner.get('/v1/drives', { query: q })).status(200).json<{ drives: { driveId: string }[] }>().drives[0]!.driveId;
       const folderVolume = `kd-${driveId.replace(/-/g, '').slice(0, 20)}`;
       try {

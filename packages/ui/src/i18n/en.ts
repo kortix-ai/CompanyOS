@@ -910,10 +910,6 @@ const catalog = {
           "name": "Untrusted sessions",
           "description": "A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held."
         },
-        "artifact_feature_flag": {
-          "name": "Artifact editors",
-          "description": "Docs, sheets and slides open as editors, with a chat beside them, and Create makes a blank doc or sheet. Off, they open read-only."
-        },
         "canvas": {
           "name": "Canvas",
           "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."

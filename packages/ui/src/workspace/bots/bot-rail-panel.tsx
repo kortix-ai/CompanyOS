@@ -207,7 +207,7 @@ export function BotRailAgentFilter({ projectId }: { projectId: string }) {
 }
 
 /**
- * The Agents panel beside the rail (`sidebar_rail`): the Agents the person
+ * The Agents panel beside the rail (`kortix_v2_ux`): the Agents the person
  * keeps in the list (`BotRailAgentFilter`) and, with an Agent open, what
  * waits on the viewer there. Sessions have their own panel, whose filter
  * lists one Agent's sessions.

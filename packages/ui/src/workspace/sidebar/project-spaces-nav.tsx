@@ -60,7 +60,7 @@ export function ProjectSpacesNav({
   review = true,
 }: {
   projectId: string;
-  /** False: Review is a button on the panel's title row (the icon rail, `sidebar_rail`). */
+  /** False: Review is a button on the panel's title row (the icon rail, `kortix_v2_ux`). */
   review?: boolean;
 }) {
   const t = useTranslations('sidebar');

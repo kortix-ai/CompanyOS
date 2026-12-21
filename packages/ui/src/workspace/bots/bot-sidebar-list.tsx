@@ -303,7 +303,7 @@ export function BotSidebarRow({
         {/* A lane at the row's end, at least 22px, so every name ends on one x whether or not it has a
             state. It grows for a wide count ("99+"): the menu button truncates its last child, and a
             fixed lane clipped the count's left edge. */}
-        <span className={cn('flex min-w-6 shrink-0 items-center justify-end', !compact && 'group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0')}>
+        <span className="flex min-w-6 shrink-0 items-center justify-end group-focus-within/menu-item:opacity-0 group-hover/menu-item:opacity-0 group-has-[[aria-expanded=true]]/menu-item:opacity-0">
           <BotRowState projectId={projectId} bot={bot} />
         </span>
       </HoverPrefetchLink>
@@ -318,7 +318,7 @@ export function BotSidebarRow({
       ) : (
         button
       )}
-      {compact ? null : <BotRowMenu projectId={projectId} bot={bot} href={href} />}
+      <BotRowMenu projectId={projectId} bot={bot} href={href} compact={compact} />
     </SidebarMenuItem>
   );
 }
@@ -329,7 +329,7 @@ export function BotSidebarRow({
  * pins are this person's, kept in this browser (`bot-pins.ts`). The settings
  * rows open the agent editor here, for a viewer who may configure the Agent.
  */
-function BotRowMenu({ projectId, bot, href }: { projectId: string; bot: Bot; href: string }) {
+function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: string; bot: Bot; href: string; compact?: boolean }) {
   const pins = useBotPins(projectId);
   const [editorRow, setEditorRow] = useState<AgentEditorRow | null>(null);
   const editorMounted = useMountAfterOpen(editorRow !== null);
@@ -350,7 +350,12 @@ function BotRowMenu({ projectId, bot, href }: { projectId: string; bot: Bot; hre
           <button
             type="button"
             aria-label={`${bot.name} options`}
-            className="text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:ring-sidebar-ring absolute top-1.5 right-1.5 flex size-6 items-center justify-center rounded-lg outline-hidden transition-[opacity,color] duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0 [&>svg]:size-4"
+            className={cn(
+              'text-muted-foreground hover:text-foreground aria-expanded:text-foreground focus-visible:ring-sidebar-ring absolute right-1.5 flex',
+              // A one-line compact row centres the button; a two-line row keeps it on the name's line.
+              compact ? 'top-1/2 -translate-y-1/2' : 'top-1.5',
+              ' size-6 items-center justify-center rounded-lg outline-hidden transition-[opacity,color] duration-fast focus-visible:ring-2 group-focus-within/menu-item:opacity-100 group-hover/menu-item:opacity-100 aria-expanded:opacity-100 md:opacity-0 [&>svg]:size-4',
+            )}
           >
             <DotsThreeIcon weight="bold" />
           </button>

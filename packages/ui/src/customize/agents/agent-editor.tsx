@@ -312,6 +312,8 @@ function grantWord(value: Parameters<typeof grantCount>[0], t: (key: 'all' | 'no
 
 /** A screen stacked under a heading in a row: no gutter or bottom room of its own. */
 const STACKED_EMBED = 'px-0 pt-0 pb-0 md:px-0';
+/** Picks within this window write once, as the last pick. */
+const AVATAR_SAVE_DEBOUNCE_MS = 700;
 
 export interface AgentEditorProps {
   host: AgentEditorHost;
@@ -489,10 +491,22 @@ export function AgentEditor({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+  // A pick writes once the picks stop for AVATAR_SAVE_DEBOUNCE_MS. Writes run
+  // one at a time, and each one writes the newest pick: a burst of shuffles is
+  // one commit, not one commit per click.
   const avatarWrites = useRef<Promise<unknown>>(Promise.resolve());
-  const saveAvatarNow = useCallback(
-    (avatar: BotAvatar | undefined, color: string | undefined) => {
+  const avatarPending = useRef<{ avatar: BotAvatar | undefined; color: string | undefined } | null>(null);
+  const avatarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flushAvatar = useCallback(
+    () => {
+      if (avatarTimer.current) clearTimeout(avatarTimer.current);
+      avatarTimer.current = null;
       const write = async () => {
+        // Read the newest pick when this write starts, not when it was queued.
+        const next = avatarPending.current;
+        avatarPending.current = null;
+        if (!next) return;
+        const { avatar, color } = next;
         const current = editorRef.current;
         const behavior = { ...(current.baseline.behavior ?? {}) };
         if (avatar) behavior.avatar = avatar;
@@ -519,6 +533,20 @@ export function AgentEditor({
     },
     [mode, updateConfig, bot, updateBot, instructionsLocked, queryClient, projectId, agent.name, t, name],
   );
+  const saveAvatarNow = useCallback(
+    (avatar: BotAvatar | undefined, color: string | undefined) => {
+      avatarPending.current = { avatar, color };
+      if (avatarTimer.current) clearTimeout(avatarTimer.current);
+      avatarTimer.current = setTimeout(flushAvatar, AVATAR_SAVE_DEBOUNCE_MS);
+    },
+    [flushAvatar],
+  );
+  // Closing the editor writes a pick that is still waiting.
+  const flushAvatarRef = useRef(flushAvatar);
+  useEffect(() => {
+    flushAvatarRef.current = flushAvatar;
+  }, [flushAvatar]);
+  useEffect(() => () => flushAvatarRef.current(), []);
 
   // ── Save ───────────────────────────────────────────────────────────────
   const [saving, setSaving] = useState(false);
@@ -532,6 +560,10 @@ export function AgentEditor({
       return false;
     }
     setSaving(true);
+    // The draft holds the waiting avatar pick: this save writes it.
+    if (avatarTimer.current) clearTimeout(avatarTimer.current);
+    avatarTimer.current = null;
+    avatarPending.current = null;
     try {
       if (editor.isDirty && mode === 'config') {
         // The field keeps what is typed, a trailing space too; kortix.yaml gets the trimmed name.
@@ -807,7 +839,7 @@ export function AgentEditor({
             {drivesOn && mode === 'config' ? (
               <section data-editor-focus="drives" className="scroll-mt-6">
                 <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
-                  <AgentDrivesSection projectId={projectId} agentName={agent.name} />
+                  <AgentDrivesSection projectId={projectId} agentName={agent.name} ownPath={bot?.drive_path} />
                 </CapabilityShellEmbedProvider>
               </section>
             ) : null}

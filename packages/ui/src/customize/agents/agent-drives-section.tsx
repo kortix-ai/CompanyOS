@@ -49,10 +49,13 @@ import { FolderCrumbs, FolderTile } from './folder-crumbs';
 export function AgentDrivesSection({
   projectId,
   agentName,
+  ownPath,
 }: {
   projectId: string;
   /** Absent: the project's mounts (Project admin). */
   agentName?: string;
+  /** The agent's own folder. The page shows it above this list, so the list leaves it out. */
+  ownPath?: string;
 }) {
   const t = useTranslations('agentMounts');
   const drive = useProjectDrive(projectId);
@@ -65,6 +68,8 @@ export function AgentDrivesSection({
   const canMount = root.data?.access === 'manage';
   const [picking, setPicking] = useState(false);
 
+  const own = ownPath ? `/${ownPath.split('/').filter(Boolean).join('/')}` : null;
+  const mounts = (plan.data?.mounts ?? []).filter((mount) => mount.path !== own);
   const loading = drive.isLoading || plan.isLoading;
   const reveal = useLoadReveal(loading);
   let body;
@@ -86,9 +91,9 @@ export function AgentDrivesSection({
         }
       />
     );
-  } else if (plan.data.mounts.length === 0 && agentName) {
+  } else if (mounts.length === 0 && agentName) {
     body = <p className="text-muted-foreground text-sm">{t('emptyDescription')}</p>;
-  } else if (plan.data.mounts.length === 0) {
+  } else if (mounts.length === 0) {
     body = (
       <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={agentName ? t('emptyDescription') : t('projectEmptyDescription')} />
     );
@@ -96,7 +101,7 @@ export function AgentDrivesSection({
     body = (
       <div className={cn('space-y-3', reveal)}>
         <EditorList>
-          {plan.data.mounts.map((mount) => (
+          {mounts.map((mount) => (
             <MountRow key={mount.path} driveId={driveId} agentName={agentName} mount={mount} />
           ))}
         </EditorList>

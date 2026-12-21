@@ -788,3 +788,19 @@ test('Slack switch includes Slack in its own section, survives remount, and excl
   expect(labels().some((label: string) => label.startsWith('slack-opted, ') || label.startsWith('slack-page-two, '))).toBe(false);
   expect(labels()).toContain('Automated, expand');
 });
+
+test('enabling Slack reads past a page containing only scheduled rows', async () => {
+  let reads = 0;
+  paged.automated = {
+    ...page([row('scheduled-first-page')]), hasNextPage: true,
+    fetchNextPage: async () => {
+      reads++;
+      return { data: { pages: [{ items: [row('slack-next-page', { metadata: { source: 'slack' } })], next_cursor: null }] }, hasNextPage: false, isError: false };
+    },
+  };
+  await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'slack-page-project', ...handlers, open: true })); });
+  expect(reads).toBe(0);
+  const toggle = tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
+  await act(async () => toggle.props.onCheckedChange(true));
+  expect(reads).toBe(1);
+});

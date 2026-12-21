@@ -594,9 +594,11 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     const sides = [
       ['pinned', pinned],
       ['shared', shared],
+      ['slack', automated],
       ['automated', automated],
     ] as const;
     for (const [section, query] of sides) {
+      if (section === 'slack' && !showSlack) continue;
       const key = `${projectId}:${section}`;
       if (autoReadRef.current.has(key)) continue;
       if (!query.hasNextPage || query.isPending || query.isFetchingNextPage || query.isScanning) continue;
@@ -607,6 +609,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   }, [
     sessionsLoading,
     projectId,
+    showSlack,
     pinned.hasNextPage,
     pinned.isPending,
     pinned.isFetchingNextPage,

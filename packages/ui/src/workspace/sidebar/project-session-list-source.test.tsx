@@ -26,6 +26,7 @@ function session(id: string, extra: Partial<ProjectSession> = {}): ProjectSessio
 const slack = session('slack-1', { name: 'Slack conversation', metadata: { source: 'slack' }, initiator: { type: 'channel', id: 'slack', label: 'Slack' } });
 const scheduled = session('Scheduled run', { metadata: { trigger_source: 'cron' }, initiator: { type: 'trigger', id: 'nightly', label: 'nightly' } });
 let automated = [slack, scheduled];
+let hasMoreAutomated = false;
 const sdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...sdkReact,
@@ -38,7 +39,7 @@ mock.module('@kortix/sdk/react', () => ({
     const rows = options.view ? [] : options.startedBy === 'me' ? [session('In-app conversation')] : options.startedBy === 'automated' ? automated : [];
     return {
       sessions: rows, data: { pages: [{ items: rows, next_cursor: null }] },
-      isError: false, error: null, hasNextPage: false, isFetchingNextPage: false,
+      isError: false, error: null, hasNextPage: options.startedBy === 'automated' && hasMoreAutomated, isFetchingNextPage: false,
       isFetchNextPageError: false, isScanning: false, refetch: async () => undefined,
       fetchNextPage: async () => undefined,
     };
@@ -53,6 +54,7 @@ MotionGlobalConfig.skipAnimations = true;
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { SidebarProvider } = await import('../../primitives/sidebar');
 const { useSessionFilterStore } = await import('../../internal/stores/session-filter-store');
+const { useSessionExpandedStore } = await import('../../internal/stores/session-expanded-store');
 const { ProjectSessionList } = await import('./project-session-list');
 let root: Root | undefined;
 let client: QueryClient | undefined;
@@ -62,6 +64,8 @@ afterEach(async () => {
   client?.clear();
   useSessionFilterStore.getState().resetFilters('sidebar-sources');
   document.body.replaceChildren();
+  automated = [slack, scheduled];
+  hasMoreAutomated = false;
 });
 
 test('web sidebar defaults, additive opt-in, reset and later loaded rows use the real list caller', async () => {
@@ -75,13 +79,16 @@ test('web sidebar defaults, additive opt-in, reset and later loaded rows use the
       <IntlTestProvider><SidebarProvider><ProjectSessionList projectId="sidebar-sources" /></SidebarProvider></IntlTestProvider>
     </QueryClientProvider>,
   );
+  useSessionExpandedStore.getState().setExpanded('sidebar-sources', 'section:automated', true);
   await act(async () => render());
+  expect(host.textContent).toContain('Scheduled run');
   expect(host.textContent).toContain('In-app conversation');
   expect(host.textContent).not.toContain('Slack conversation');
   expect(host.textContent).toContain('Automated');
   await act(async () => useSessionFilterStore.getState().toggleSourceFilter('sidebar-sources', 'slack'));
   expect(host.textContent).toContain('In-app conversation');
   expect(host.textContent).toContain('Slack conversation');
+  expect(host.textContent).toContain('Scheduled run');
   const slackLink = [...host.querySelectorAll('a')].find((link) => link.textContent?.includes('Slack conversation'));
   expect(slackLink?.getAttribute('href')).toBe('/workspaces/sidebar-sources/sessions/slack-1');
   await act(async () => useSessionFilterStore.getState().resetFilters('sidebar-sources'));
@@ -89,8 +96,27 @@ test('web sidebar defaults, additive opt-in, reset and later loaded rows use the
   await act(async () => useSessionFilterStore.getState().resetFilters('sidebar-sources'));
   expect(host.textContent).not.toContain('Slack conversation');
   expect(host.textContent).not.toContain('Slack page two');
+  expect(host.textContent).toContain('Scheduled run');
   expect(host.textContent).toContain('In-app conversation');
   await act(async () => useSessionFilterStore.getState().toggleSourceFilter('sidebar-sources', 'slack'));
   expect(host.textContent).toContain('Slack page two');
   expect(host.textContent).toContain('In-app conversation');
+});
+
+test('Slack opt-in exposes its section and pagination before the first Slack row is loaded', async () => {
+  automated = [scheduled];
+  hasMoreAutomated = true;
+  useSessionFilterStore.getState().toggleSourceFilter('sidebar-sources', 'slack');
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+  client = queryClient;
+  await act(async () => root?.render(
+    <QueryClientProvider client={queryClient}>
+      <IntlTestProvider><SidebarProvider><ProjectSessionList projectId="sidebar-sources" /></SidebarProvider></IntlTestProvider>
+    </QueryClientProvider>,
+  ));
+  const slackSection = [...host.querySelectorAll('[class~="group/section"]')].find((node) => node.textContent?.startsWith('Slack'));
+  expect(slackSection?.textContent).toContain('Load more');
 });

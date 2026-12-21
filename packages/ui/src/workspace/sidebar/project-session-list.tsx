@@ -905,7 +905,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           onToggle={() => toggleExpanded(projectId, 'section:shared')}
           renderNode={(session) => renderSessionNode(session, false, true)}
         />
-        {visibleSlack.length > 0 && (
+        {sourceFilters.includes('slack') && (
           <StarterSection
             title={t('filter.section.slack')}
             query={automatedQuery}

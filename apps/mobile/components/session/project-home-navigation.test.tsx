@@ -22,7 +22,7 @@ mock.module('expo-router', () => ({ useLocalSearchParams: () => ({}) }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap() {} } }));
 const { ProjectHomeRoute, ProjectRouteProvider } = await import('./ProjectRoutes');
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 let tree: ReactTestRenderer | undefined;
 function Draft() {
   React.useEffect(() => {

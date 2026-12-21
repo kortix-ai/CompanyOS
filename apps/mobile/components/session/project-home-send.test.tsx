@@ -45,7 +45,7 @@ async function submit(input = prompt) {
   return accepted;
 }
 beforeEach(async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   requests.length = 0;
   moves.length = 0;
   errors.length = 0;

@@ -558,7 +558,39 @@
     "darkDescription": "常にダークテーマを使用",
     "systemDescription": "デバイス設定に従う",
     "lightMode": "ライトモード",
-    "darkMode": "ダークモード"
+    "darkMode": "ダークモード",
+    "accentTitle": "アクセントカラー",
+    "accent": {
+      "default": "デフォルト",
+      "blue": "ブルー",
+      "cyan": "シアン",
+      "green": "グリーン",
+      "yellow": "イエロー",
+      "orange": "オレンジ",
+      "pink": "ピンク",
+      "purple": "パープル"
+    }
+  },
+  "sidebar": {
+    "files": "ファイル",
+    "review": "レビュー",
+    "reviewPending": "レビュー、{{count}}件保留中",
+    "goals": "ゴール",
+    "explore": "探索",
+    "triggers": "トリガー",
+    "sessions": "セッション",
+    "shared": "共有",
+    "automated": "自動",
+    "newSession": "新しいセッション",
+    "search": "検索",
+    "account": "アカウント",
+    "accountPlan": "アカウント、{{plan}}プラン",
+    "loadErrorTitle": "セッションを読み込めませんでした",
+    "loadErrorSubtitle": "Kortixから応答がありませんでした。セッションは安全です。",
+    "tryAgain": "再試行",
+    "noSessions": "セッションはまだありません",
+    "showMore": "さらに表示",
+    "loading": "読み込み中…"
   },
   "language": {
     "title": "言語",

@@ -5,14 +5,13 @@
  * `children` render at the right end of the same row: the thread's
  * sub-agent chip and `···` (`ProjectHeaderActions`).
  *
- * `fade` adds a header strip behind the button, for a screen whose content
- * scrolls under it (the thread). The strip is the page background: solid from
- * the screen edge to the bottom of the button (the header row), then an
- * 18pt gradient to transparent below it, ending at `FLOATING_MENU_CLEARANCE`
+ * `fade` adds a header scrim behind the button, for a screen whose content
+ * scrolls under it (the thread). On iOS 26 Liquid Glass, it paints only a
+ * whisper-light status-bar edge fade so scrolling transcript text, headers,
+ * and cards pass directly behind the 44pt Liquid Glass buttons and refract
+ * live. On Android / pre-iOS 26 / Reduce Transparency, it stays an opaque
+ * page-background strip ending in an 18pt fade at `FLOATING_MENU_CLEARANCE`
  * (70pt below the safe-area edge on iOS, 66pt on Android).
- * Content that rests at that clearance is never dimmed; content that scrolls
- * above it fades out, then is hidden behind the header row and the status
- * bar. The mirror of the 18pt fade above the chat input.
  *
  * `title` (COR-140) is the thread's `SessionThreadTitle` (the session name),
  * centred on the SCREEN, not in the gap between the hamburger and `children`
@@ -49,8 +48,9 @@ const FADE_HEIGHT = 18;
 /** Minimum space between the title and the buttons at each end (Jay, 2026-10-20: was 4pt). */
 const TITLE_GAP = 12;
 /** Crisp floating session title capsule typography (16.5pt / 21pt Semibold, -0.25 tracking). */
-const TITLE_TEXT_CLASS = 'font-roobert-semibold text-[16.5px] leading-[21px] tracking-[-0.25px] text-foreground';
+const TITLE_TEXT_CLASS = 'font-roobert-semibold text-[16.5px] leading-[21px] tracking-[-0.25px] text-foreground'; // audit:allow mobile floating header title capsule scale (16.5/21/-0.25)
 const TITLE_TEXT_STYLE = { fontSize: 16.5, lineHeight: 21, letterSpacing: -0.25 } as const;
+const TITLE_MAX_FONT_SCALE = 1.25;
 
 /**
  * Space below the safe-area edge that the header strip takes: 8pt offset +
@@ -95,7 +95,6 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
 
   const statusClearStop = Math.min(0.54, Math.max(0.24, (insets.top - 4) / Math.max(fadeHeight, 1)));
   const pillTopStop = Math.min(0.72, Math.max(statusClearStop + 0.12, (insets.top + 16) / Math.max(fadeHeight, 1)));
-  const pillBottomStop = Math.min(0.92, Math.max(pillTopStop + 0.14, (insets.top + 48) / Math.max(fadeHeight, 1)));
   const solidEndStop = Math.min(0.86, Math.max(0.4, (fadeHeight - FADE_HEIGHT) / Math.max(fadeHeight, 1)));
   const featherMidStop = Math.min(0.95, solidEndStop + (1 - solidEndStop) * 0.45);
 
@@ -103,10 +102,9 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
     () =>
       glassy
         ? ([
-            withAlpha(background, 1),
-            withAlpha(background, 0.96),
-            withAlpha(background, 0.68),
-            withAlpha(background, 0.24),
+            withAlpha(background, 0.62),
+            withAlpha(background, 0.26),
+            withAlpha(background, 0.06),
             withAlpha(background, 0),
           ] as const)
         : ([
@@ -120,9 +118,9 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
   const scrimLocations = React.useMemo(
     () =>
       glassy
-        ? ([0, statusClearStop, pillTopStop, pillBottomStop, 1] as const)
+        ? ([0, statusClearStop, pillTopStop, 1] as const)
         : ([0, solidEndStop, featherMidStop, 1] as const),
-    [glassy, statusClearStop, pillTopStop, pillBottomStop, solidEndStop, featherMidStop],
+    [glassy, statusClearStop, pillTopStop, solidEndStop, featherMidStop],
   );
 
   const formattedTitle =
@@ -130,6 +128,7 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
       <Text
         accessibilityRole="header"
         numberOfLines={1}
+        maxFontSizeMultiplier={TITLE_MAX_FONT_SCALE}
         className="font-roobert-semibold text-foreground"
         style={TITLE_TEXT_STYLE}>
         {title}

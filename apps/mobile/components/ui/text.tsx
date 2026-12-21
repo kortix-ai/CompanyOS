@@ -7,34 +7,25 @@ import { Platform, StyleSheet, Text as RNText, type Role, type StyleProp, type T
 const ANDROID_TEXT_STYLE: TextStyle = { includeFontPadding: false };
 
 const ANDROID_WEIGHT_CLASS_MAP: Record<string, string> = {
-  'font-light': 'font-roobert',
   'font-medium': 'font-roobert-medium',
   'font-semibold': 'font-roobert-semibold',
-  'font-bold': 'font-roobert-semibold',
-  'font-extrabold': 'font-roobert-semibold',
 };
 
 const ANDROID_EXPLICIT_ROOBERT = new Set([
-  'font-roobert-light',
   'font-roobert-medium',
   'font-roobert-semibold',
-  'font-roobert-bold',
-  'font-roobert-heavy',
 ]);
 
 const ANDROID_STYLE_WEIGHT_MAP: Record<string, string> = {
-  '300': 'Roobert-Regular',
   '500': 'Roobert-Medium',
   '600': 'Roobert-SemiBold',
   '700': 'Roobert-SemiBold',
-  '800': 'Roobert-SemiBold',
-  bold: 'Roobert-SemiBold',
 };
 
 /**
- * Android loads each Roobert weight as a distinct font family (`Roobert-Medium`,
- * `Roobert-SemiBold`, `Roobert-Bold`, …). Leaving `font-roobert` + a Tailwind
- * `font-semibold`/`font-bold` class makes Android smear synthetic `FAKE_BOLD`
+ * Android loads each Roobert weight as a distinct font family (`Roobert-Regular`,
+ * `Roobert-Medium`, `Roobert-SemiBold`). Leaving `font-roobert` + a Tailwind
+ * `font-medium`/`font-semibold` class makes Android smear synthetic `FAKE_BOLD`
  * onto `Roobert-Regular` (or double-bold a weighted face). Map bare weight
  * classes to the loaded Roobert family and drop the synthetic weight class.
  */
@@ -84,24 +75,31 @@ const textVariants = cva(
       variant: {
         default: '',
         h1: cn(
-          'text-center text-4xl font-semibold tracking-tight',
+          'text-center font-roobert-semibold text-[28px] leading-[34px] tracking-[-0.6px]', // audit:allow mobile calibrated h1 scale (28/34/-0.6)
           Platform.select({ web: 'scroll-m-20 text-balance' })
         ),
         h2: cn(
-          'border-border border-b pb-2 text-3xl font-semibold tracking-tight',
+          'border-border border-b pb-2 font-roobert-semibold text-[22px] leading-[28px] tracking-[-0.4px]', // audit:allow mobile calibrated h2 scale (22/28/-0.4)
           Platform.select({ web: 'scroll-m-20 first:mt-0' })
         ),
-        h3: cn('text-2xl font-semibold tracking-tight', Platform.select({ web: 'scroll-m-20' })),
-        h4: cn('text-xl font-semibold tracking-tight', Platform.select({ web: 'scroll-m-20' })),
-        p: 'mt-3 leading-7 sm:mt-6',
+        h3: cn(
+          'font-roobert-semibold text-[19px] leading-[25px] tracking-[-0.25px]', // audit:allow mobile calibrated h3 scale (19/25/-0.25)
+          Platform.select({ web: 'scroll-m-20' })
+        ),
+        h4: cn('font-roobert-semibold text-xl tracking-tight', Platform.select({ web: 'scroll-m-20' })),
+        p: 'mt-3 text-[16px] leading-[23px] sm:mt-6', // audit:allow mobile calibrated body paragraph scale (16/23)
         blockquote: 'mt-4 border-l-2 pl-3 italic sm:mt-6 sm:pl-6',
         code: cn(
-          'bg-muted relative rounded px-[0.3rem] py-[0.2rem] font-mono text-sm font-semibold'
+          'bg-muted relative rounded-sm px-1.5 py-0.5 font-mono text-sm font-semibold'
         ),
         lead: 'text-muted-foreground text-xl',
-        large: 'text-[17px] leading-[22px] font-semibold tracking-[-0.25px]',
-        small: 'text-sm font-medium leading-none',
+        large: 'font-roobert-semibold text-[17px] leading-[22px] tracking-[-0.25px]', // audit:allow mobile sheet/emphasis heading scale (17/22/-0.25)
+        small: 'font-roobert-medium text-sm leading-none',
         muted: 'text-muted-foreground text-sm',
+        'drawer-title': 'font-roobert-semibold text-[21px] leading-[26px] tracking-[-0.45px] text-foreground', // audit:allow mobile drawer title role (21/26/-0.45)
+        'drawer-nav': 'font-roobert-medium text-[15.5px] leading-[21px] tracking-[-0.15px] text-foreground', // audit:allow mobile drawer nav role (15.5/21/-0.15)
+        'section-header': 'font-roobert-medium text-[13px] leading-[18px] tracking-[-0.05px] text-muted-foreground', // audit:allow mobile section header role (13/18/-0.05)
+        'turn-timestamp': 'font-roobert text-[13px] leading-[16px] text-muted-foreground', // audit:allow mobile turn timestamp role (13/16)
       },
     },
     defaultVariants: {
@@ -130,6 +128,13 @@ const ARIA_LEVEL: Partial<Record<TextVariant, string>> = {
   h4: '4',
 };
 
+const DEFAULT_MAX_FONT_SCALE: Partial<Record<TextVariant, number>> = {
+  'drawer-title': 1.35,
+  'drawer-nav': 1.35,
+  'section-header': 1.35,
+  'turn-timestamp': 1.35,
+};
+
 const TextClassContext = React.createContext<string | undefined>(undefined);
 
 function Text({
@@ -137,6 +142,7 @@ function Text({
   style,
   asChild = false,
   variant = 'default',
+  maxFontSizeMultiplier,
   ...props
 }: React.ComponentProps<typeof RNText> &
   React.RefAttributes<typeof RNText> &
@@ -148,10 +154,12 @@ function Text({
   const mergedClass = cn(textVariants({ variant }), textClass, className);
   const finalClass = Platform.OS === 'android' ? resolveAndroidTextClass(mergedClass) : mergedClass;
   const finalStyle = Platform.OS === 'android' ? resolveAndroidTextStyle(style) : style;
+  const resolvedMaxFontScale = maxFontSizeMultiplier ?? (variant ? DEFAULT_MAX_FONT_SCALE[variant] : undefined);
   return (
     <Component
       className={finalClass}
       style={finalStyle}
+      maxFontSizeMultiplier={resolvedMaxFontScale}
       role={variant ? ROLE[variant] : undefined}
       aria-level={variant ? ARIA_LEVEL[variant] : undefined}
       {...props}

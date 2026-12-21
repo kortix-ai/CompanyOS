@@ -28,6 +28,12 @@ export interface SplashGateInput {
   timedOut: boolean;
   fontsReady: boolean;
   authLoading: boolean;
+  /**
+   * Whether persisted theme preference and accent tint have loaded
+   * (`useThemeStore.isLoaded`). Optional so existing callers keep working;
+   * pass `false` to hold the splash until theme + tint hydrate with zero flash.
+   */
+  themeLoaded?: boolean;
   /** Signed in. Signed out, only the auth screen is a landing: a protected
    *  deep link must not flash before `AuthProtection` redirects to `/auth`. */
   authenticated: boolean;
@@ -40,7 +46,7 @@ export interface SplashGateInput {
 export function shouldHideSplash(input: SplashGateInput): boolean {
   if (input.splashHidden) return false;
   if (input.timedOut) return true;
-  if (!input.fontsReady || input.authLoading) return false;
+  if (!input.fontsReady || input.authLoading || input.themeLoaded === false) return false;
   if (!input.authenticated) return input.segment === 'auth';
   return !LANDING_SEGMENTS.has(input.segment) || input.landingSettled;
 }

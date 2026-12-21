@@ -185,15 +185,15 @@ describe('extractBlock parses distinct light/dark blocks', () => {
   it('light block does not include .dark:root declarations', () => {
     const lightBlock = extractBlock(':root');
     // --sidebar-border differs between light (210.1 6.7% 89.9%) and dark
-    // (211.1 5.6% 11.2%); if the parser bled into the dark block the light
+    // (239.8 2.5% 17.8%); if the parser bled into the dark block the light
     // block would contain the dark value instead of its own.
     expect(lightBlock).toContain('--sidebar-border: 210.1 6.7% 89.9%');
-    expect(lightBlock).not.toContain('--sidebar-border: 211.1 5.6% 11.2%');
+    expect(lightBlock).not.toContain('--sidebar-border: 239.8 2.5% 17.8%');
   });
 
   it('dark block does not include :root (light) declarations', () => {
     const darkBlock = extractBlock('.dark:root');
-    expect(darkBlock).toContain('--sidebar-border: 211.1 5.6% 11.2%');
+    expect(darkBlock).toContain('--sidebar-border: 239.8 2.5% 17.8%');
     expect(darkBlock).not.toContain('--sidebar-border: 210.1 6.7% 89.9%');
   });
 });

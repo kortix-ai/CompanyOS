@@ -30,7 +30,7 @@ import { markComposerFocus } from '@/lib/onboarding/composer-handoff';
 import { useProjectHomeSend } from '@/components/session/use-project-home-send';
 import { useProjectStack } from '@/components/session/use-project-stack';
 import { useLastViewedThread } from '@/components/session/use-last-viewed-thread';
-import { View, useWindowDimensions } from 'react-native';
+import { Keyboard, View, useWindowDimensions } from 'react-native';
 import { Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
 
 import { useSandboxContext } from '@/contexts/SandboxContext';
@@ -566,7 +566,9 @@ export function ProjectScreen() {
   const drawerSwapRef = useRef<string | null>(null);
   const viewKeyRef = useRef<string | null>(null);
   // A drawer swap recorded by an earlier tap never outlives the next open.
+  // Dismiss the keyboard so hamburger opens match swipe-open behavior cleanly.
   const openDrawer = useCallback(() => {
+    Keyboard.dismiss();
     drawerSwapRef.current = null;
     setDrawerOpen(true);
   }, []);
@@ -858,6 +860,7 @@ export function ProjectScreen() {
           onOpenSubsession={openSubsessionFromDrawer}
           onNavigateRoute={navigateDrawerRoute}
           onOpenPage={openDrawerPage}
+          onOpenSubPage={openSubPage}
           onSessionActions={openSessionActions}
           onOpenSwitcher={openSwitcher}
           onClose={closeDrawer}
@@ -882,6 +885,7 @@ export function ProjectScreen() {
       openSubsessionFromDrawer,
       navigateDrawerRoute,
       openDrawerPage,
+      openSubPage,
       openSessionActions,
       openSwitcher,
       closeDrawer,
@@ -1352,8 +1356,8 @@ export function ProjectScreen() {
         <Stack.Screen name={PROJECT_FILES_ROUTE} options={coveringRouteOptions} />
         <Stack.Screen name={PROJECT_ARTIFACTS_ROUTE} options={coveringRouteOptions} />
         {/* Settings: a page sheet over whatever is on top (iOS pageSheet:
-            rounded top, the page behind scales down; Android slides it up).
-            It has its own stack inside, so its pages push in the sheet. */}
+         * curved top, the page behind scales down; Android slides it up).
+         * It has its own stack inside, so its pages push in the sheet. */}
         <Stack.Screen name={PROJECT_ACCOUNT_ROUTE} options={SETTINGS_SHEET_OPTIONS} />
         <Stack.Screen name={PROJECT_INBOX_ROUTE} options={coveringRouteOptions} />
         <Stack.Screen name={PROJECT_NEEDS_YOU_ROUTE} options={coveringRouteOptions} />
@@ -1401,13 +1405,12 @@ export function ProjectScreen() {
         open={drawerOpen}
         onOpen={openDrawer}
         onClose={closeDrawer}
-        // The Claude / ChatGPT iOS sidebar (Jay, 2026-11-11, 2026-11-15): the
-        // sidebar, 82% of the window (max 360pt), lies still on the chrome
-        // surface BEHIND the page ("back"); the page slides over it by that
-        // width as a rounded card (DrawerPeekCard), and the sidebar darkens
-        // while the card covers it (DrawerSidebarDim). "slide" moved both
-        // together, one flat sheet. The overlay is transparent: a tap on the
-        // peek strip closes.
+        // Peek-card sidebar (Jay, 2026-11-11, 2026-11-15): the sidebar, 82% of
+        // the window (max 360pt), lies still on the chrome surface BEHIND the
+        // page ("back"); the page slides over it by that width as a curved card
+        // (DrawerPeekCard), and the sidebar darkens while the card covers it
+        // (DrawerSidebarDim). "slide" moved both together, one flat sheet. The
+        // overlay is transparent: a tap on the peek strip closes.
         drawerType="back"
         drawerStyle={drawerStyle}
         style={{ backgroundColor: drawerBackdrop }}
@@ -1423,10 +1426,11 @@ export function ProjectScreen() {
         swipeEdgeWidth={drawerSwipeEdgeWidth(topRouteName, windowWidth)}
         swipeMinDistance={30}
         configureGestureHandler={configureDrawerPan}
-        // A tap opens on the iOS sheet curve (420ms, 90% by ~154ms) and closes
-        // on ease-out-quad (320ms, 80% by ~170ms); a swipe release keeps a
-        // critically damped spring and its
-        // velocity (`lib/ui/drawer-springs.ts`). The props come from
+        // On iOS, taps and swipe releases share critically-damped springs
+        // (420/41 open ~260ms settle, 480/44 close ~220ms settle, zero bounce).
+        // On Android, taps run 250ms open / 200ms close timing and swipe
+        // releases keep the critically-damped spring with finger velocity
+        // (`lib/ui/drawer-springs.ts`). The props come from
         // `patches/react-native-drawer-layout+4.2.10.patch`; without the patch
         // applied (`npx patch-package`), `tsc` fails on them. Module-level
         // constants: the library lists them as `useCallback` dependencies, and

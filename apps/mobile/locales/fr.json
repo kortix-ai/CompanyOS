@@ -564,7 +564,39 @@
     "darkDescription": "Toujours utiliser le thème sombre",
     "systemDescription": "Suivre les paramètres de l'appareil",
     "lightMode": "Mode Clair",
-    "darkMode": "Mode Sombre"
+    "darkMode": "Mode Sombre",
+    "accentTitle": "Couleur d'accent",
+    "accent": {
+      "default": "Par défaut",
+      "blue": "Bleu",
+      "cyan": "Cyan",
+      "green": "Vert",
+      "yellow": "Jaune",
+      "orange": "Orange",
+      "pink": "Rose",
+      "purple": "Violet"
+    }
+  },
+  "sidebar": {
+    "files": "Fichiers",
+    "review": "Révision",
+    "reviewPending": "Révision, {{count}} en attente",
+    "goals": "Objectifs",
+    "explore": "Explorer",
+    "triggers": "Déclencheurs",
+    "sessions": "Sessions",
+    "shared": "Partagées",
+    "automated": "Automatisées",
+    "newSession": "Nouvelle session",
+    "search": "Rechercher",
+    "account": "Compte",
+    "accountPlan": "Compte, forfait {{plan}}",
+    "loadErrorTitle": "Impossible de charger les sessions",
+    "loadErrorSubtitle": "Kortix n'a pas répondu. Vos sessions sont en sécurité.",
+    "tryAgain": "Réessayer",
+    "noSessions": "Aucune session pour le moment",
+    "showMore": "Afficher plus",
+    "loading": "Chargement…"
   },
   "language": {
     "title": "Langue",

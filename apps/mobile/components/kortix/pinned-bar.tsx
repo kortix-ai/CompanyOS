@@ -16,9 +16,10 @@
  *
  * `blur` (iOS, where the binary has `ExpoBlur`) adds a progressive blur under
  * the fade: the system blur masked clear → full from the top of the bar
- * down, so the rows sliding under the controls soften before they fade (the
- * Claude iOS sidebar; Jay, 2026-11-11). The fade is lighter over the blur.
- * Android and older binaries keep the plain fade.
+ * down, so the rows sliding under the controls soften before they fade
+ * (Jay, 2026-11-11). On iOS 26 Liquid Glass, `blur` is skipped and `fade`
+ * paints a translucent scrim (0 → 0.35 → 0.72) so scrolling content refracts
+ * through the glass controls. Android and older binaries keep the opaque fade.
  */
 import * as React from 'react';
 import { Platform, StyleSheet, View, type ViewStyle } from 'react-native';
@@ -78,7 +79,7 @@ export function usePinnedBarInset(controlHeight: number, bottomGap: number = PIN
 }
 
 interface PinnedBarProps {
-  /** Height of the tallest control: 40 for `Button` default, 44 for `lg`. */
+  /** Height of the tallest control: 44 for `Button` default, 48 for `lg`. */
   controlHeight: number;
   /** The surface colour under the bar. */
   background: string;
@@ -126,10 +127,11 @@ export function PinnedBar({ controlHeight, background, className, fade: fadeProp
   const fade = fadeProp && !(nativeSheet && nativeSheet.surface === null);
   const shift = React.useContext(PinnedBarShiftContext);
   const barBottom = insets.bottom + bottomGap;
-  // On iOS 26 Liquid Glass, never stack MaskedView + BlurView(24) + 0.92 gradient
-  // behind Liquid Glass buttons: keep a subtle translucent scrim so lists refract cleanly at 120fps.
+  // On iOS 26 Liquid Glass, never stack MaskedView + BlurView(24) or an opaque
+  // 100% barrier behind Liquid Glass controls: keep a translucent scrim so
+  // scrolling rows refract cleanly through the glass at 120fps.
   const blurred = blur && fade && !glassy && BLUR != null;
-  const glassFade = blur && fade && glassy;
+  const glassFade = fade && glassy;
   // The blur starts higher than the fade: rows soften before they fade.
   const rootStyle = { height: barBottom + controlHeight + (blurred ? PINNED_BAR_BLUR_ABOVE : PINNED_BAR_FADE_ABOVE) };
 
@@ -155,7 +157,7 @@ export function PinnedBar({ controlHeight, background, className, fade: fadeProp
           pointerEvents="none"
           colors={
             glassFade
-              ? [withAlpha(background, 0), withAlpha(background, 0.25), withAlpha(background, 0.55)]
+              ? [withAlpha(background, 0), withAlpha(background, 0.35), withAlpha(background, 0.72)]
               : blurred
                 ? [withAlpha(background, 0), withAlpha(background, 0.5), withAlpha(background, 0.92)]
                 : [withAlpha(background, 0), withAlpha(background, 0.85), withAlpha(background, 1)]

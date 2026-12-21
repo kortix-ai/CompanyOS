@@ -1,13 +1,15 @@
 /**
- * The app icon registry — backed by baked single-weight Phosphor SVG paths in
- * `paths.generated.ts` (zero runtime imports from `phosphor-react-native`).
+ * The app icon registry — backed by baked Keyline Icons rounded stroke & fill
+ * SVG paths (with Phosphor fallback only for brand logos and unmapped
+ * file-extension glyphs) in `paths.generated.ts`, with zero runtime icon-pack
+ * imports.
  *
  * This list IS the icon bundle, and `icon-imports.test.ts` fails when an export
  * has no consumer. Every export is bound to `DEFAULT_ICON_WEIGHT` (see bind.tsx).
  *
  * To add an icon: add an `export const XIcon = withAppWeight('X', 'XIcon');`
- * line here (alphabetical), run `bun scripts/bake-icons.ts`, then import it
- * from `@/lib/icons` at the call site.
+ * line here (alphabetical), map it in `scripts/bake-icons.ts`, run
+ * `bun scripts/bake-icons.ts`, then import it from `@/lib/icons` at the call site.
  */
 import { withAppWeight, withFixedWeight } from './bind';
 
@@ -28,7 +30,7 @@ export const ArrowsOutSimpleIcon = withAppWeight('ArrowsOutSimple', 'ArrowsOutSi
 export const BellIcon = withAppWeight('Bell', 'BellIcon');
 export const BookOpenIcon = withAppWeight('BookOpen', 'BookOpenIcon');
 export const BooksIcon = withAppWeight('Books', 'BooksIcon');
-/** The drawer's Library row: regular, lighter than the app-wide bold, as on web's sidebar. */
+/** The drawer's Library row: pinned to regular Keyline stroke weight, matching web's sidebar. */
 export const BooksRegularIcon = withFixedWeight('Books', 'regular', 'BooksRegularIcon');
 export const BrainIcon = withAppWeight('Brain', 'BrainIcon');
 export const BrowserIcon = withAppWeight('Browser', 'BrowserIcon');

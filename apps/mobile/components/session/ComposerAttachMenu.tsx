@@ -1,5 +1,5 @@
 /**
- * ComposerAttachMenu — the composer's `+` pull-down menu (Claude iOS 26 style).
+ * ComposerAttachMenu — the composer's `+` pull-down menu (iOS 26 native style).
  *
  * - iOS (`NATIVE_MENU_AVAILABLE`): renders a SwiftUI `Menu` (`NativeMenuButton`,
  *   Liquid Glass on iOS 26) with `menuOrder="fixed"` so upward-opening menus
@@ -52,13 +52,12 @@ import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
 import { THEME, toHexColor, withAlpha } from '@/lib/utils/theme';
 import { cn } from '@/lib/utils/utils';
 
-const CONTROL_SIZE = 36;
-const CONTROL_ICON_SIZE = 18;
-const CONTROL_HIT_SLOP = 4;
+const CONTROL_SIZE = 40;
+const CONTROL_ICON_SIZE = 21;
+const CONTROL_HIT_SLOP = 2;
 const POPOVER_RADIUS = 22;
 const POPOVER_MIN_WIDTH = 216;
 const POPOVER_SIDE_OFFSET = 10;
-const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/[0.12] shadow-none';
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 const LIGHT_POPOVER_SHADOW = `0px 10px 28px ${withAlpha(THEME.light.foreground, 0.14)}`;
 
@@ -135,7 +134,7 @@ function IosAttachMenu({
 }) {
   const colors = THEME[isDark ? 'dark' : 'light'];
   const circleFillHex = isGlass
-    ? toHexColor(colors.foreground, isDark ? 0.12 : 0.08)
+    ? toHexColor(colors.foreground, isDark ? 0.13 : 0.08)
     : toHexColor(colors.secondary);
 
   const sections = React.useMemo<NativeMenuItem[][]>(() => {
@@ -310,13 +309,20 @@ function FallbackAttachPopoverInner({
     [runItem, onPickSource],
   );
 
+  const colors = THEME[isDark ? 'dark' : 'light'];
+  const glassSecondaryStyle = React.useMemo(
+    () => (isGlass ? { backgroundColor: withAlpha(colors.foreground, isDark ? 0.13 : 0.08) } : undefined),
+    [colors.foreground, isDark, isGlass],
+  );
+
   return (
     <>
       <View ref={anchorRef} collapsable={false}>
         <Button
           variant={isGlass ? 'ghost' : 'secondary'}
           size="icon-md"
-          className={cn('rounded-full', isGlass && GLASS_SECONDARY_FILL)}
+          className={cn('rounded-full', isGlass && 'shadow-none')}
+          style={glassSecondaryStyle}
           hitSlop={CONTROL_HIT_SLOP}
           onPress={toggleMenu}
           disabled={disabled}

@@ -558,7 +558,39 @@
     "darkDescription": "Usa sempre tema scuro",
     "systemDescription": "Segui impostazioni dispositivo",
     "lightMode": "Modalità Chiara",
-    "darkMode": "Modalità Scura"
+    "darkMode": "Modalità Scura",
+    "accentTitle": "Colore di accento",
+    "accent": {
+      "default": "Predefinito",
+      "blue": "Blu",
+      "cyan": "Ciano",
+      "green": "Verde",
+      "yellow": "Giallo",
+      "orange": "Arancione",
+      "pink": "Rosa",
+      "purple": "Viola"
+    }
+  },
+  "sidebar": {
+    "files": "File",
+    "review": "Revisione",
+    "reviewPending": "Revisione, {{count}} in attesa",
+    "goals": "Obiettivi",
+    "explore": "Esplora",
+    "triggers": "Trigger",
+    "sessions": "Sessioni",
+    "shared": "Condivise",
+    "automated": "Automatizzate",
+    "newSession": "Nuova sessione",
+    "search": "Cerca",
+    "account": "Account",
+    "accountPlan": "Account, piano {{plan}}",
+    "loadErrorTitle": "Impossibile caricare le sessioni",
+    "loadErrorSubtitle": "Kortix non ha risposto. Le tue sessioni sono al sicuro.",
+    "tryAgain": "Riprova",
+    "noSessions": "Nessuna sessione ancora",
+    "showMore": "Mostra di più",
+    "loading": "Caricamento…"
   },
   "language": {
     "title": "Lingua",

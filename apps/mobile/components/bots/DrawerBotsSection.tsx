@@ -43,7 +43,8 @@ const EMPTY_IDS: ReadonlySet<string> = new Set();
 /** The drawer's section headers grow their target 4pt up and down (ProjectLeftDrawer). */
 const SECTION_HEADER_HIT_SLOP = { top: 4, bottom: 4 } as const;
 const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
-const ROW_TITLE_STYLE = { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.1 } as const;
+const ROW_TITLE_STYLE = { fontSize: 16, lineHeight: 22, letterSpacing: -0.15 } as const;
+const ROW_RADIUS_STYLE = { borderRadius: 14, borderCurve: 'continuous' as const } as const;
 const ROW_HIT_SLOP = { top: 1, bottom: 1 } as const;
 
 export interface DrawerBotsSectionProps {
@@ -52,8 +53,10 @@ export interface DrawerBotsSectionProps {
   activeBotId?: string | null;
   /** The project session on screen: its ask row is highlighted. */
   activeSessionId?: string | null;
-  /** Sessions the drawer already lists under "Needs you": not repeated here. */
+  /** Sessions to omit from nested ask rows. */
   hideSessionIds?: ReadonlySet<string>;
+  /** Render Bot rows directly as first-class nav rows with no collapsible section header. */
+  inline?: boolean;
   onOpenBot: (bot: Bot) => void;
   onOpenSession: (sessionId: string) => void;
 }
@@ -63,6 +66,7 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
   activeBotId = null,
   activeSessionId = null,
   hideSessionIds = EMPTY_IDS,
+  inline = false,
   onOpenBot,
   onOpenSession,
 }: DrawerBotsSectionProps) {
@@ -84,25 +88,28 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
   }, [setChoice, openKey, open]);
   if (!botsEnabled || rows.length === 0) return null;
   const byBot = feed.data?.by_bot;
+  const visibleRows = inline || open ? rows : [];
 
   return (
     <View className={ROW_COLUMN}>
-      <Pressable
-        onPress={toggle}
-        accessibilityRole="button"
-        accessibilityLabel={`${t('bots.section')}, ${open ? 'collapse' : 'expand'}`}
-        accessibilityState={{ expanded: open }}
-        hitSlop={SECTION_HEADER_HIT_SLOP}
-        className="flex-row items-center justify-between px-4 pt-5 pb-1.5">
-        <Text
-          className="font-roobert-medium text-muted-foreground"
-          style={SECTION_HEADER_TEXT_STYLE}
-          numberOfLines={1}>
-          {t('bots.section')}
-        </Text>
-        <Icon as={open ? CaretDownIcon : CaretRightIcon} size={13} className="text-muted-foreground" />
-      </Pressable>
-      {(open ? rows : []).map((bot) => (
+      {inline ? null : (
+        <Pressable
+          onPress={toggle}
+          accessibilityRole="button"
+          accessibilityLabel={`${t('bots.section')}, ${open ? 'collapse' : 'expand'}`}
+          accessibilityState={{ expanded: open }}
+          hitSlop={SECTION_HEADER_HIT_SLOP}
+          className="flex-row items-center justify-between px-4 pt-5 pb-1.5">
+          <Text
+            className="font-roobert-medium text-muted-foreground"
+            style={SECTION_HEADER_TEXT_STYLE}
+            numberOfLines={1}>
+            {t('bots.section')}
+          </Text>
+          <Icon as={open ? CaretDownIcon : CaretRightIcon} size={13} className="text-muted-foreground" />
+        </Pressable>
+      )}
+      {visibleRows.map((bot) => (
         <React.Fragment key={bot.bot_id}>
           <BotRow
             bot={bot}
@@ -121,19 +128,22 @@ export const DrawerBotsSection = React.memo(function DrawerBotsSection({
                 accessibilityRole="button"
                 accessibilityLabel={t('bots.askLabel', { title: ask.title })}
                 accessibilityState={{ selected: askActive }}
-                style={{ marginLeft: NESTED_SESSION_INDENT }}
+                style={[ROW_RADIUS_STYLE, { marginLeft: NESTED_SESSION_INDENT }]}
                 className={cn(
-                  'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+                  'min-h-11 flex-row items-center gap-3.5 px-4 py-2.5 active:bg-sidebar-accent',
                   askActive && 'bg-sidebar-accent'
                 )}>
-                <SessionStatusMark status="needs-you" waitingOn="answer" />
+                <View className="w-6 shrink-0 items-center">
+                  <SessionStatusMark status="needs-you" waitingOn="answer" />
+                </View>
                 <Text
-                  className={cn('flex-1 text-foreground', askActive ? 'font-roobert-medium' : 'font-roobert')}
+                  className="flex-1 font-roobert-medium text-foreground"
                   style={ROW_TITLE_STYLE}
+                  maxFontSizeMultiplier={1.3}
                   numberOfLines={1}>
                   {ask.title}
                 </Text>
-                <View pointerEvents="none" accessible={false} className="h-2 w-2 shrink-0 rounded-full bg-kortix-base" />
+                <View pointerEvents="none" accessible={false} className="h-2 w-2 shrink-0 rounded-full bg-kortix-orange" />
               </Pressable>
             );
           })}
@@ -171,16 +181,18 @@ function BotRow({
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
+      style={ROW_RADIUS_STYLE}
       className={cn(
-        'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+        'flex-row items-center gap-3.5 px-4 py-3 active:bg-sidebar-accent',
         active && 'bg-sidebar-accent'
       )}>
-      <View className="w-5 shrink-0 items-center" pointerEvents="none">
+      <View className="w-6 shrink-0 items-center" pointerEvents="none">
         <AgentPixelMark slug={botMarkSlug(bot)} />
       </View>
       <Text
-        className={cn('flex-1 text-foreground', active ? 'font-roobert-medium' : 'font-roobert')}
+        className="flex-1 font-roobert-medium text-foreground"
         style={ROW_TITLE_STYLE}
+        maxFontSizeMultiplier={1.3}
         numberOfLines={1}>
         {bot.name}
       </Text>

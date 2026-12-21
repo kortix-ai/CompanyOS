@@ -1,0 +1,200 @@
+/**
+ * User-selectable accent tint palette for mobile (`@accent_tint` in `stores/theme-store.ts`).
+ *
+ * Every `(ctaFill, ctaOnFill)` and `(bubbleFill, bubbleText)` pair is calibrated
+ * for >= 4.5:1 WCAG AA contrast in both light and OLED dark mode (pinned by
+ * `lib/ui/accent-tint.test.ts`). Neutral `default` tokens and base brand inks
+ * derive directly from `THEME` / `THEME.accent` via `toHexColor`; calibrated
+ * fill tokens live only here as named constants so zero hex literals appear in TSX.
+ */
+import { useColorScheme } from 'nativewind';
+
+import { THEME, toHexColor } from '@/lib/utils/theme';
+import { useThemeStore } from '@/stores/theme-store';
+
+export type AccentTintId =
+  | 'default'
+  | 'blue'
+  | 'cyan'
+  | 'green'
+  | 'yellow'
+  | 'orange'
+  | 'pink'
+  | 'purple';
+
+export const DEFAULT_ACCENT_TINT: AccentTintId = 'default';
+
+export const ACCENT_TINT_OPTIONS: readonly {
+  id: AccentTintId;
+  labelKey: string;
+  fallback: string;
+}[] = [
+  { id: 'default', labelKey: 'theme.accent.default', fallback: 'Default' },
+  { id: 'blue', labelKey: 'theme.accent.blue', fallback: 'Blue' },
+  { id: 'cyan', labelKey: 'theme.accent.cyan', fallback: 'Cyan' },
+  { id: 'green', labelKey: 'theme.accent.green', fallback: 'Green' },
+  { id: 'yellow', labelKey: 'theme.accent.yellow', fallback: 'Yellow' },
+  { id: 'orange', labelKey: 'theme.accent.orange', fallback: 'Orange' },
+  { id: 'pink', labelKey: 'theme.accent.pink', fallback: 'Pink' },
+  { id: 'purple', labelKey: 'theme.accent.purple', fallback: 'Purple' },
+] as const;
+
+const VALID_TINT_IDS = new Set<string>(ACCENT_TINT_OPTIONS.map((option) => option.id));
+
+export function parseAccentTint(saved: string | null | undefined): AccentTintId {
+  return saved && VALID_TINT_IDS.has(saved) ? (saved as AccentTintId) : DEFAULT_ACCENT_TINT;
+}
+
+export interface ResolvedAccentTint {
+  id: AccentTintId;
+  isCustom: boolean;
+  ctaFill: string;
+  ctaOnFill: string;
+  bubbleFill: string;
+  bubbleText: string;
+  selection: string;
+  swatch: string;
+}
+
+// Calibrated high-contrast accent fills (WCAG AA >= 4.5:1 paired with white or dark ink).
+const TINT_BLUE_LIGHT = '#0066dc';
+const TINT_BLUE_DARK = '#1469db';
+const TINT_CYAN_LIGHT = '#22c4dc';
+const TINT_CYAN_LIGHT_SELECTION = '#0e9ab3';
+const TINT_CYAN_DARK = '#32d2eb';
+const TINT_GREEN_DARK = '#30d158';
+const TINT_YELLOW_LIGHT = '#eab308';
+const TINT_YELLOW_DARK = '#f5c400';
+const TINT_ORANGE_LIGHT = '#f97316';
+const TINT_ORANGE_DARK = '#ff9500';
+const TINT_PINK_LIGHT = '#c81e6b';
+const TINT_PINK_LIGHT_SWATCH = '#db2777';
+const TINT_PINK_DARK = '#d62872';
+const TINT_PINK_DARK_SWATCH = '#f472b6';
+const TINT_PURPLE_LIGHT = '#7535e0';
+const TINT_PURPLE_DARK = '#8246eb';
+
+export function resolveAccentTint(id: AccentTintId, isDark: boolean): ResolvedAccentTint {
+  const palette = isDark ? THEME.dark : THEME.light;
+  const accents = isDark ? THEME.accent.dark : THEME.accent.light;
+  const whiteInk = toHexColor(THEME.dark.primary);
+  const darkInk = isDark ? toHexColor(THEME.dark.primaryForeground) : toHexColor(THEME.light.foreground);
+
+  switch (id) {
+    case 'blue': {
+      const fill = isDark ? TINT_BLUE_DARK : TINT_BLUE_LIGHT;
+      const brandBlue = toHexColor(accents.blue);
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: whiteInk,
+        bubbleFill: fill,
+        bubbleText: whiteInk,
+        selection: brandBlue,
+        swatch: brandBlue,
+      };
+    }
+    case 'cyan': {
+      const fill = isDark ? TINT_CYAN_DARK : TINT_CYAN_LIGHT;
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: darkInk,
+        bubbleFill: fill,
+        bubbleText: darkInk,
+        selection: isDark ? TINT_CYAN_DARK : TINT_CYAN_LIGHT_SELECTION,
+        swatch: fill,
+      };
+    }
+    case 'green': {
+      const fill = isDark ? TINT_GREEN_DARK : toHexColor(THEME.accent.light.green);
+      const onFill = isDark ? darkInk : whiteInk;
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: onFill,
+        bubbleFill: fill,
+        bubbleText: onFill,
+        selection: fill,
+        swatch: fill,
+      };
+    }
+    case 'yellow': {
+      const fill = isDark ? TINT_YELLOW_DARK : TINT_YELLOW_LIGHT;
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: darkInk,
+        bubbleFill: fill,
+        bubbleText: darkInk,
+        selection: isDark ? TINT_YELLOW_DARK : toHexColor(THEME.accent.light.yellow),
+        swatch: fill,
+      };
+    }
+    case 'orange': {
+      const fill = isDark ? TINT_ORANGE_DARK : TINT_ORANGE_LIGHT;
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: darkInk,
+        bubbleFill: fill,
+        bubbleText: darkInk,
+        selection: isDark ? TINT_ORANGE_DARK : toHexColor(THEME.accent.light.orange),
+        swatch: fill,
+      };
+    }
+    case 'pink': {
+      const fill = isDark ? TINT_PINK_DARK : TINT_PINK_LIGHT;
+      const swatch = isDark ? TINT_PINK_DARK_SWATCH : TINT_PINK_LIGHT_SWATCH;
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: whiteInk,
+        bubbleFill: fill,
+        bubbleText: whiteInk,
+        selection: isDark ? TINT_PINK_DARK_SWATCH : TINT_PINK_LIGHT,
+        swatch,
+      };
+    }
+    case 'purple': {
+      const fill = isDark ? TINT_PURPLE_DARK : TINT_PURPLE_LIGHT;
+      const swatch = isDark ? toHexColor(THEME.accent.dark.purple) : TINT_PURPLE_LIGHT;
+      return {
+        id,
+        isCustom: true,
+        ctaFill: fill,
+        ctaOnFill: whiteInk,
+        bubbleFill: fill,
+        bubbleText: whiteInk,
+        selection: swatch,
+        swatch,
+      };
+    }
+    case 'default':
+    default: {
+      const ctaFill = toHexColor(palette.primary);
+      return {
+        id: 'default',
+        isCustom: false,
+        ctaFill,
+        ctaOnFill: toHexColor(palette.primaryForeground),
+        bubbleFill: toHexColor(palette.secondary),
+        bubbleText: toHexColor(palette.foreground),
+        selection: toHexColor(palette.ring),
+        swatch: ctaFill,
+      };
+    }
+  }
+}
+
+export function useAccentTint(): ResolvedAccentTint {
+  const tint = useThemeStore((s) => s.tint);
+  const { colorScheme } = useColorScheme();
+  return resolveAccentTint(tint, colorScheme === 'dark');
+}

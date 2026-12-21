@@ -558,7 +558,39 @@
     "darkDescription": "Sempre usar tema escuro",
     "systemDescription": "Seguir configurações do dispositivo",
     "lightMode": "Modo Claro",
-    "darkMode": "Modo Escuro"
+    "darkMode": "Modo Escuro",
+    "accentTitle": "Cor de destaque",
+    "accent": {
+      "default": "Padrão",
+      "blue": "Azul",
+      "cyan": "Ciano",
+      "green": "Verde",
+      "yellow": "Amarelo",
+      "orange": "Laranja",
+      "pink": "Rosa",
+      "purple": "Roxo"
+    }
+  },
+  "sidebar": {
+    "files": "Arquivos",
+    "review": "Revisão",
+    "reviewPending": "Revisão, {{count}} pendentes",
+    "goals": "Metas",
+    "explore": "Explorar",
+    "triggers": "Gatilhos",
+    "sessions": "Sessões",
+    "shared": "Compartilhadas",
+    "automated": "Automatizadas",
+    "newSession": "Nova sessão",
+    "search": "Buscar",
+    "account": "Conta",
+    "accountPlan": "Conta, plano {{plan}}",
+    "loadErrorTitle": "Não foi possível carregar as sessões",
+    "loadErrorSubtitle": "O Kortix não respondeu. Suas sessões estão seguras.",
+    "tryAgain": "Tentar de novo",
+    "noSessions": "Nenhuma sessão ainda",
+    "showMore": "Mostrar mais",
+    "loading": "Carregando…"
   },
   "language": {
     "title": "Idioma",

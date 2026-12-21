@@ -29,14 +29,12 @@ import { useTone } from '@/lib/utils/tone';
 /** Web ticks the relative "Finished" row every 15s while the panel is open. */
 const TICK_MS = 15_000;
 
-/** Web `size-[1.05rem]` = 16.8px. */
-export const TURN_ACTION_ICON_SIZE = 17;
+export const TURN_ACTION_ICON_SIZE = 18;
 /**
- * Turn action buttons are `Button size="icon-sm"` (28pt box). 8pt above and
- * below make the touch target 44pt tall; 4pt at the sides (36pt wide) stops
- * short of the neighbouring action, which sits 2pt away.
+ * Turn action buttons are `Button size="icon-md"` (40pt box). 2pt above and
+ * below reach the 44pt touch target without colliding with neighboring actions.
  */
-export const TURN_ACTION_HIT_SLOP = { top: 8, bottom: 8, left: 4, right: 4 } as const;
+export const TURN_ACTION_HIT_SLOP = { top: 2, bottom: 2, left: 2, right: 2 } as const;
 
 /** The Activity sheet's side padding and bottom clearance. */
 const PAD_X = 18;
@@ -80,7 +78,7 @@ export function SessionTurnMeta({
     <>
       <Button
         variant="ghost"
-        size="icon-sm"
+        size="icon-md"
         hitSlop={TURN_ACTION_HIT_SLOP}
         onPress={handleOpen}
         accessibilityLabel="Turn details"

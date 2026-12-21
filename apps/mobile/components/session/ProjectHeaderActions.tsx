@@ -51,13 +51,23 @@ export function ProjectHeaderActions({ onOpenMore, children }: ProjectHeaderActi
   const nativeItems = useNativeSessionMenu(!!onOpenMore);
   const buttonRadius = HEADER_BUTTON_PT / 2;
   return (
-    <View className="shrink flex-row items-center">
+    <View
+      className="shrink flex-row items-center gap-2"
+      style={{ minHeight: HEADER_BUTTON_PT }}>
       {children}
       {nativeItems ? (
-        // One glass capsule around the 44pt menu glyph: a circle.
-        <View className={glassy ? undefined : '-mr-2.5'}>
+        // One 44pt Liquid Glass capsule centered around the 22pt menu glyph.
+        <View
+          className={glassy ? undefined : '-mr-2.5'}
+          style={{ height: HEADER_BUTTON_PT, justifyContent: 'center', alignItems: 'center' }}>
           <GlassButtons shared radius={buttonRadius}>
-            <NativeMenuButton systemImage="ellipsis" accessibilityLabel="Session actions" items={nativeItems} />
+            <NativeMenuButton
+              systemImage="ellipsis"
+              accessibilityLabel="Session actions"
+              items={nativeItems}
+              size={HEADER_BUTTON_PT}
+              iconSize={HEADER_ICON_SIZE}
+            />
           </GlassButtons>
         </View>
       ) : onOpenMore ? (

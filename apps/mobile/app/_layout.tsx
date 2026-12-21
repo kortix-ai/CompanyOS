@@ -781,6 +781,7 @@ function SplashGate({ fontsReady }: { fontsReady: boolean }) {
   const landingSettled = useBootStore((s) => s.landingSettled);
   const timedOut = useBootStore((s) => s.timedOut);
   const splashHidden = useBootStore((s) => s.splashHidden);
+  const themeLoaded = useThemeStore((s) => s.isLoaded);
 
   useEffect(() => {
     if (
@@ -788,6 +789,7 @@ function SplashGate({ fontsReady }: { fontsReady: boolean }) {
         splashHidden,
         timedOut,
         fontsReady,
+        themeLoaded,
         authLoading,
         // A session that owes a TOTP code lands on /auth/mfa, like a signed-out one on /auth.
         authenticated: isAuthenticated && !mfaRequired,
@@ -797,7 +799,7 @@ function SplashGate({ fontsReady }: { fontsReady: boolean }) {
     ) {
       hideSplash();
     }
-  }, [splashHidden, timedOut, fontsReady, authLoading, isAuthenticated, mfaRequired, segment, landingSettled]);
+  }, [splashHidden, timedOut, fontsReady, themeLoaded, authLoading, isAuthenticated, mfaRequired, segment, landingSettled]);
 
   return null;
 }

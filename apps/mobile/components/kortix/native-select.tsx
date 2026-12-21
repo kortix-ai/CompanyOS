@@ -117,6 +117,8 @@ export interface NativeSelectOption<T extends string> {
   label: string;
   /** The row's glyph on iOS. */
   systemImage?: SFSymbol;
+  /** Optional color dot swatch (`#rrggbb`) shown in the trigger and option menu. */
+  tint?: string;
 }
 
 interface NativeSelectProps<T extends string> {
@@ -159,7 +161,9 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
   const ink = toHexColor(theme.foreground);
   const muted = toHexColor(theme.mutedForeground);
   const pillFill = toHexColor(theme.secondary);
-  const chosen = options.find((option) => option.value === value)?.label ?? '';
+  const chosenOption = options.find((option) => option.value === value);
+  const chosen = chosenOption?.label ?? '';
+  const chosenTint = chosenOption?.tint;
 
   const label =
     ios.kind === 'field' ? (
@@ -172,13 +176,21 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
           m.contentShape(m.shapes.rectangle()),
           m.foregroundStyle(toHexColor(theme.foreground)),
         ]}>
+        {chosenTint ? (
+          <Image
+            systemName="circle.fill"
+            size={10}
+            color={chosenTint}
+            modifiers={[m.foregroundStyle(chosenTint)]}
+          />
+        ) : null}
         <Text modifiers={[m.font({ family: 'Roobert-Regular', size: 16 }), m.lineLimit(1)]}>{ios.text}</Text>
         <Spacer />
         <Image systemName="chevron.up.chevron.down" size={12} modifiers={[m.foregroundStyle(muted)]} />
       </HStack>
     ) : ios.kind === 'value' ? (
       <HStack
-        spacing={5}
+        spacing={6}
         modifiers={[
           m.frame({ height: VALUE_TRIGGER_HEIGHT }),
           // The whole value takes the tap, not only the glyphs.
@@ -186,6 +198,14 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
           m.foregroundStyle(muted),
           m.accessibilityLabel(`${accessibilityLabel}, ${chosen}`),
         ]}>
+        {chosenTint ? (
+          <Image
+            systemName="circle.fill"
+            size={10}
+            color={chosenTint}
+            modifiers={[m.foregroundStyle(chosenTint)]}
+          />
+        ) : null}
         <Text modifiers={[m.font({ family: 'Roobert-Regular', size: 16 }), m.lineLimit(1)]}>{chosen}</Text>
         <Image systemName="chevron.up.chevron.down" size={12} />
       </HStack>
@@ -253,9 +273,29 @@ function IosSelect<T extends string>({ value, options, onChange, accessibilityLa
           if (typeof next === 'string') onChange(next as T);
         }}
         modifiers={[m.pickerStyle('inline'), m.labelsHidden()]}>
-        {options.map((option) => (
-          <Label key={option.value} title={option.label} systemImage={option.systemImage} modifiers={[m.tag(option.value)]} />
-        ))}
+        {options.map((option) =>
+          option.tint ? (
+            <Label
+              key={option.value}
+              title={option.label}
+              icon={
+                <Image
+                  systemName={option.systemImage ?? 'circle.fill'}
+                  color={option.tint}
+                  modifiers={[m.foregroundStyle(option.tint)]}
+                />
+              }
+              modifiers={[m.tag(option.value)]}
+            />
+          ) : (
+            <Label
+              key={option.value}
+              title={option.label}
+              systemImage={option.systemImage}
+              modifiers={[m.tag(option.value)]}
+            />
+          )
+        )}
       </Picker>
     </Menu>
   );
@@ -385,19 +425,35 @@ function AndroidSelect<T extends string>({
         sideOffset={6}
         insets={{ top: insets.top + 8, bottom: insets.bottom + 12, left: 16, right: 16 }}
         accessibilityLabel={accessibilityLabel}
-        className="min-w-[180px] max-w-[280px] rounded-2xl">
+        className="min-w-[180px] max-w-[280px]"
+        style={{ borderRadius: 16, borderCurve: 'continuous' }}>
         <ScrollView
           style={{ maxHeight: 320 }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}>
-          {options.map((option) => (
-            <SelectItem
-              key={option.value}
-              value={option.value}
-              label={option.label}
-              className="rounded-xl py-2.5 pl-3 pr-9"
-            />
-          ))}
+          {options.map((option) =>
+            option.tint ? (
+              <View key={option.value} className="relative justify-center">
+                <SelectItem
+                  value={option.value}
+                  label={option.label}
+                  className="rounded-xl py-2.5 pl-8 pr-9"
+                />
+                <View
+                  pointerEvents="none"
+                  className="size-2.5 rounded-full border border-border"
+                  style={{ position: 'absolute', left: 12, backgroundColor: option.tint }}
+                />
+              </View>
+            ) : (
+              <SelectItem
+                key={option.value}
+                value={option.value}
+                label={option.label}
+                className="rounded-xl py-2.5 pl-3 pr-9"
+              />
+            )
+          )}
         </ScrollView>
       </SelectContent>
     </Select>

@@ -38,6 +38,7 @@
 import React, { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { LoopMotionContext } from '@/components/kortix/text-shimmer';
+import { Text } from '@/components/ui/text';
 import { useColorScheme } from 'nativewind';
 import type { AvatarPerson } from '@/lib/session/participants';
 import {
@@ -119,6 +120,8 @@ const SEGMENT_STACK_GAP = webSpace(3);
 const HIDDEN = { display: 'none' as const };
 /** Web busy slot / answered-question list `space-y-2`. */
 const SMALL_STACK_GAP = webSpace(2);
+/** Centered date/time divider above a turn (12.5pt / 16pt, muted ink). */
+const TURN_TIMESTAMP_STYLE = { fontSize: 12.5, lineHeight: 16 } as const;
 
 /** One stable reference for every burst (`ActivityBurst` memo compares it). */
 const displayPath = (path: string) => toDisplayPath(path);
@@ -194,6 +197,10 @@ interface SessionTurnProps {
    * report and work, inside the run fold; `answer` is its answer and error, under the run row.
    */
   runMember?: 'work' | 'answer';
+  /** Centered date/time divider shown above this turn when a session day or 30m gap opens. */
+  timestampLabel?: string;
+  /** Full spoken date/time for VoiceOver / TalkBack when `timestampLabel` is shown. */
+  timestampA11yLabel?: string;
 }
 
 const EMPTY_QUESTIONS: QuestionRequest[] = Object.freeze([]) as unknown as QuestionRequest[];
@@ -301,6 +308,8 @@ function SessionTurnImpl({
   runHosted = false,
   foldStartedWork = false,
   runMember,
+  timestampLabel,
+  timestampA11yLabel,
 }: SessionTurnProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -485,11 +494,27 @@ function SessionTurnImpl({
     />
   );
 
+  const timestampDivider =
+    !runMember && timestampLabel ? (
+      <View className="items-center py-2">
+        <Text
+          accessibilityRole="header"
+          accessibilityLabel={timestampA11yLabel ?? timestampLabel}
+          className="font-roobert-medium text-muted-foreground"
+          style={TURN_TIMESTAMP_STYLE}
+          maxFontSizeMultiplier={1.25}
+        >
+          {timestampLabel}
+        </Text>
+      </View>
+    ) : null;
+
   // ── Shell mode: the one shell call is the whole answer ──
   const shellCall = turn.shell;
   if (shellCall) {
     return (
       <View style={{ gap: TURN_STACK_GAP }}>
+        {timestampDivider}
         {userMessage}
         <TurnLiveContext.Provider value={working}>
           <View className="px-4" style={{ gap: webSpace(1) }}>
@@ -804,6 +829,7 @@ function SessionTurnImpl({
     const end = body.filter(tail);
     return (
       <View style={{ gap: TURN_STACK_GAP }}>
+        {timestampDivider}
         {userMessage}
         {row}
         {own.length > 0 ? (
@@ -834,6 +860,7 @@ function SessionTurnImpl({
 
   return (
     <View style={{ gap: TURN_STACK_GAP }}>
+      {timestampDivider}
       {row}
       {noticeInFold ? null : userMessage}
       {answers}

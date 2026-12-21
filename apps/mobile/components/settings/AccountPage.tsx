@@ -37,6 +37,7 @@ import { Switch } from '@/components/kortix/switch';
 import { PendingConfirmDialog } from '@/components/kortix/pending-confirm-dialog';
 import { Text } from '@/components/ui/text';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
+import * as SettingsList from '@/components/kortix/settings-list';
 import {
   AppearanceRow,
   SettingsGroup,
@@ -192,6 +193,7 @@ export function AccountPage({
             them are the grouping. */}
         <SettingsGroup>
           <AppearanceRow />
+          {SettingsList.AccentTintRow ? <SettingsList.AccentTintRow /> : null}
           <SettingsRow icon={Volume2} label={t('account.sounds', 'Sounds')} onPress={() => go('sounds')} />
           <SettingsRow
             icon={SquaresFour}

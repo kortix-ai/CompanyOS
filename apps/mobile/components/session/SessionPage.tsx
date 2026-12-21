@@ -178,6 +178,11 @@ import { mintWireMessageId } from '@/lib/session/wire-message-id';
 import { TRANSCRIPT_LOAD_TIMEOUT_MS, transcriptPlaceholder } from '@/lib/session/transcript-placeholder';
 import { recordTimeMs } from '@/lib/session/turn-meta';
 import {
+  formatTurnTimestamp,
+  resolveTurnTimestampLocale,
+  shouldShowTurnTimestamp,
+} from '@/lib/session/turn-timestamps';
+import {
   sendIdsFor,
   serverHeldSendIds,
   threadWithFailedSends,
@@ -325,6 +330,14 @@ function emptyThread(threadId: string): SessionLogThread {
 /** A user bubble painted for a prompt the log does not hold yet: this device's optimistic send or the SDK's inbox copy. */
 function isPaintedPrompt(sessionId: string, message: SessionLogMessage): boolean {
   return isOptimisticMessage(sessionId, message.message_id) || sessionLogMessageDelivery(message) !== null;
+}
+
+/** First valid epoch ms for a turn: its user prompt time, else its first reply time. */
+function turnTimestampMs(turn: SessionLogTurn): number | null {
+  const userMs = recordTimeMs(turn.user.created_at);
+  if (userMs != null && userMs > 0) return userMs;
+  const assistantMs = recordTimeMs(turn.assistant[0]?.created_at);
+  return assistantMs != null && assistantMs > 0 ? assistantMs : null;
 }
 
 /** Returns the previous array while its elements are reference-equal to `next`. */
@@ -517,7 +530,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const { sandboxUrl } = useSandboxContext();
   // Declared early: `handleStop` (below) needs it for a failed-abort toast.
   const toast = useToast();
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const flatListRef = useRef<FlatList>(null);
   // Saved scroll offset: read once per session, not subscribed. Subscribing
   // re-rendered the whole thread on every persisted offset write.
@@ -1727,7 +1740,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   useEffect(() => {
     Animated.timing(heroOpacity, {
       toValue: showFreshHero ? 1 : 0,
-      duration: 220,
+      duration: HERO_FADE_MS,
       useNativeDriver: true,
     }).start(({ finished }) => {
       // An interrupted fade-out (the hero shows again) keeps it mounted.
@@ -2430,6 +2443,55 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     return map;
   }, [failedSends, handleRetrySend]);
 
+  // Keyed by content so streaming deltas never rebuild the timestamp map or
+  // invalidate `renderTurnBody` / `renderTurn`.
+  const turnTimestampsKey = useMemo(
+    () =>
+      turns
+        .map((turn, index) => {
+          const suppressed =
+            lastCompactionTurnIndex > index &&
+            isSuppressedFailedCompaction({
+              compaction: turn.compaction,
+              isTurnWorking: turn.live,
+              turnIndex: index,
+              lastCompactionTurnIndex,
+            });
+          if (suppressed || agentRunLayout.absorbed.has(turn.id) || turn.compaction || turn.internal) {
+            return '';
+          }
+          const ms = turnTimestampMs(turn);
+          return `${turn.id}@${ms ?? ''}`;
+        })
+        .join('\n'),
+    [turns, lastCompactionTurnIndex, agentRunLayout.absorbed],
+  );
+  const timestampLocale = resolveTurnTimestampLocale(i18n?.language) ?? undefined;
+  const timestampsByTurn = useMemo(() => {
+    const map = new Map<string, { display: string; accessibilityLabel: string }>();
+    if (!turnTimestampsKey) return map;
+    const nowMs = Date.now();
+    let previousMs: number | null = null;
+    for (const entry of turnTimestampsKey.split('\n')) {
+      if (!entry) continue;
+      const at = entry.lastIndexOf('@');
+      if (at < 0) continue;
+      const id = entry.slice(0, at);
+      const raw = entry.slice(at + 1);
+      const currentMs = raw ? Number(raw) : null;
+      if (currentMs !== null && Number.isFinite(currentMs) && currentMs > 0) {
+        if (shouldShowTurnTimestamp(currentMs, previousMs)) {
+          const formatted = formatTurnTimestamp(currentMs, { nowMs, locale: timestampLocale });
+          if (formatted?.display) {
+            map.set(id, formatted);
+          }
+        }
+        previousMs = currentMs;
+      }
+    }
+    return map;
+  }, [turnTimestampsKey, timestampLocale]);
+
   const renderTurnBody = useCallback<TurnBodyRender>(
     (item, index, runProps, absorbed, isWorkingTurn, status, onScreen) => {
       const id = item.id;
@@ -2447,6 +2509,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       // re-render every row on each stream delta.
       // An agent run's other turns draw nothing: the run's anchor folds them (KRTX-4732).
       const gap = suppressed || absorbed ? 0 : turnGapAt(turnsRef.current, index);
+      const timestamp = timestampsByTurn.get(id);
       return (
         <View style={gap > 0 ? { marginTop: gap } : undefined}>
           {suppressed || absorbed ? null : (
@@ -2478,12 +2541,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             changeRequests={changesByTurn.get(id)}
             changeRequestsOf={runProps.runTurns ? changeRequestsOf : undefined}
             onOpenChangeRequest={openChangeRequest}
+            timestampLabel={timestamp?.display}
+            timestampA11yLabel={timestamp?.accessibilityLabel}
           />
           )}
         </View>
       );
     },
-    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
+    [lastCompactionTurnIndex, suppressWorkingBusy, turnGapAt, timestampsByTurn, sessionId, pendingPermissions, pendingQuestions, handlePermissionReply, agentNames, handleFileMention, handleSessionMention, commands, rewindTarget, editPending, handleEditStart, handleEditCancel, handleEditSend, rewindDisabled, interruptedIds, uploadStatusByTurnId, senderOf, changesByTurn, changeRequestsOf, openChangeRequest, sessionAuthorOf, stoppedByOf],
   );
 
   const renderTurn = useCallback(
@@ -2728,8 +2793,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       />
       {projectId ? <ReviewDetailSheet ref={changeSheetRef} projectId={projectId} item={selectedChange} /> : null}
 
-      {/* Messages + Fresh Session Hero — flat continuation of the page
-          surface (the rounded "sheet" card treatment was removed app-wide). */}
+      {/* Messages + Fresh Session Hero — flat continuation of the page surface. */}
       <View style={{ flex: 1 }} className="bg-background">
         {/* iOS: the list's drag-to-dismiss starts at the top of the composer.
             Only the list sits inside: below Android 11 this renders its
@@ -3175,26 +3239,35 @@ const TurnRow = React.memo(function TurnRow({
 const SCROLL_BUTTON_EASING = ReanimatedEasing.bezier(0.23, 1, 0.32, 1);
 
 /**
- * ScrollToBottomButton — apps/web `session-chat.tsx`'s chevron: a round glass
- * button at the bottom-right corner, directly above the composer, shown once the reader is more than 120pt
- * of content away from the end. In: opacity + scale 0.94 → 1 on a ~200 ms
- * critically damped spring (no bounce). Out: `duration-fast` on the web
- * ease-out. Reduce Motion: opacity only, no scale. Tapping glides to the end
- * and follows from there.
+ * ScrollToBottomButton — a centred 40pt circular Liquid Glass lens directly
+ * above the composer, shown once the reader is more than 120pt of content away
+ * from the end. In: opacity + scale 0.94 → 1 on a 200ms critically damped
+ * spring (no bounce). Out: `duration-fast` on ease-out. Reduce Motion: opacity
+ * only, no scale. Tapping glides to the end and follows from there.
  *
  * `visible` (0 or 1) is a shared value the page writes when the button's
  * state flips. The animation runs on the UI thread; only this component
  * re-renders, for its touch and accessibility state.
  *
  * iOS 26+: the ghost button draws its caret inside the system glass
- * (`GlassButtons`, 40pt circle, system press response), the same recipe as every hamburger (`MenuButton`) and the
- * composer card it sits above (Jay, 2026-10-20). Android, older iOS and a
- * binary without `ExpoUI` keep the `secondary` round button with a 1pt
- * `border-border` ring (Jay, 2026-09-22), so it separates from the prose
- * scrolling under it.
+ * (`GlassButtons`, 40pt circle, system press response), mounted ONLY while
+ * visible or fading out so no idle `CADisplayLink` runs while hidden.
  */
+const HERO_FADE_MS = 220;
+const HERO_ENTER_MS = 200;
+const SCROLL_BUTTON_SPRING_MS = 200;
 /** The ↓ button's entrance: a short spring with no overshoot (damping ratio 1). */
-const SCROLL_BUTTON_SPRING = { duration: 200, dampingRatio: 1 } as const;
+const SCROLL_BUTTON_SPRING = { duration: SCROLL_BUTTON_SPRING_MS, dampingRatio: 1 } as const;
+const SCROLL_BUTTON_SIZE = { width: 40, height: 40 } as const;
+const SCROLL_BUTTON_WRAPPER = {
+  position: 'absolute',
+  left: 0,
+  right: 0,
+  bottom: '100%',
+  marginBottom: 10,
+  alignItems: 'center',
+  zIndex: 20,
+} as const;
 
 function ScrollToBottomButton({
   visible: visibleValue,
@@ -3254,27 +3327,27 @@ function ScrollToBottomButton({
   if (!mounted) return null;
 
   return (
-    <Reanimated.View
-      pointerEvents={visible ? 'box-none' : 'none'}
-      accessibilityElementsHidden={!visible}
-      importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
-      // Bottom-right, directly above the composer block: the 16pt project edge
-      // (`px-4`) on the right; 10pt above the composer's top edge, over the
-      // list (`zIndex`).
-      style={[{ position: 'absolute', right: 16, bottom: '100%', marginBottom: 10, zIndex: 20 }, style]}
-    >
-      <GlassButtons radius={20}>
-        <Button
-          variant={isLiquidGlass ? 'ghost' : 'secondary'}
-          size="icon"
-          className={isLiquidGlass ? 'rounded-full' : 'rounded-full border border-border'}
-          accessibilityLabel="Scroll to bottom"
-          onPress={onPress}
-        >
-          <Icon as={CaretDownIcon} size={20} className="text-foreground" />
-        </Button>
-      </GlassButtons>
-    </Reanimated.View>
+    <View pointerEvents="box-none" style={SCROLL_BUTTON_WRAPPER}>
+      <Reanimated.View
+        pointerEvents={visible ? 'box-none' : 'none'}
+        accessibilityElementsHidden={!visible}
+        importantForAccessibility={visible ? 'auto' : 'no-hide-descendants'}
+        style={style}
+      >
+        <GlassButtons radius={20}>
+          <Button
+            variant={isLiquidGlass ? 'ghost' : 'secondary'}
+            size="icon"
+            style={SCROLL_BUTTON_SIZE}
+            className={isLiquidGlass ? 'rounded-full' : 'rounded-full border border-border'}
+            accessibilityLabel="Scroll to bottom"
+            onPress={onPress}
+          >
+            <Icon as={CaretDownIcon} size={20} className="text-foreground" />
+          </Button>
+        </GlassButtons>
+      </Reanimated.View>
+    </View>
   );
 }
 
@@ -3336,7 +3409,7 @@ function FreshSessionHero({
     translateY.setValue(10);
     Animated.timing(translateY, {
       toValue: 0,
-      duration: 200,
+      duration: HERO_ENTER_MS,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: true,
     }).start();

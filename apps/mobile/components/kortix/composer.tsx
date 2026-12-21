@@ -14,10 +14,9 @@
  * go. Android and older iOS keep the frosted card.
  * No animation, a plain placeholder. Every control is a design-system
  * `Button`: secondary `rounded-full` for add, a `sm` chip with the agent name
- * (ghost; secondary for "Connect model", KRTX-247), and a round send button that fills with `primary` once
- * there is text, a paste or a file to send. The control row is 36pt (Jay, 2026-09-21:
- * 40pt read oversized): `icon-md` icon buttons with 18pt glyphs. Text is 16pt Roobert Regular
- * (design.md §3 Inputs).
+ * (ghost; secondary for "Connect model", KRTX-247), and a round send button that fills with the active accent tint once
+ * there is text, a paste or a file to send. The control row is 40pt: `icon-md` icon buttons with 20–21pt glyphs.
+ * Text is 16.5pt Roobert Regular (23pt line height, capped at 1.35x Dynamic Type).
  *
  * Dictation: a ghost mic button before Send, shown when the server serves
  * dictation for `projectId`. While recording the control row crossfades into
@@ -50,6 +49,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { INPUT_FONT_FAMILY } from '@/components/kortix/pill-input';
+import { useAccentTint } from '@/lib/ui/accent-tint';
 import mobileType from '@/lib/ui/type-scale.json';
 import type { PastedContent } from '@kortix/shared';
 import type { AttachedFile } from '@/lib/session/attachments';
@@ -68,8 +68,9 @@ import { haptics } from '@/lib/haptics';
 import { useConfirmDialog } from '@/components/kortix/confirm-dialog';
 
 /**
- * Added to each side of a 36pt `icon-md` control, so its touch target is 44pt.
- * The row's `gap-2` (8pt) keeps neighbouring targets from overlapping.
+ * Added to each side of a 40pt `icon-md` control, expanding its touch target
+ * to 48pt (>= 44pt HIG / 48dp Material). The row's `gap-2` (8pt) keeps
+ * neighbouring targets from overlapping.
  */
 export const COMPOSER_CONTROL_HIT_SLOP = 4;
 
@@ -77,27 +78,24 @@ export const COMPOSER_CONTROL_HIT_SLOP = 4;
 // pill that draw it, so the floating surfaces never drift from the composer.
 export { COMPOSER_CARD_CLASS } from './composer-card';
 
-/** The composer's 36pt round icon controls: `icon-md`, round, 44pt touch target. */
+/** The composer's 40pt round icon controls: `icon-md`, round, expanded touch target. */
 function ControlButton({ className, ...props }: React.ComponentProps<typeof Button>) {
   return <Button size="icon-md" className={cn('rounded-full', className)} hitSlop={COMPOSER_CONTROL_HIT_SLOP} {...props} />;
 }
-
-// Translucent button fill inside a Liquid Glass composer card: replaces opaque
-// `bg-secondary` + `shadow-sm` so inner controls refract harmoniously.
-const GLASS_SECONDARY_FILL = 'bg-foreground/[0.08] dark:bg-foreground/[0.12] shadow-none';
-// Disabled Send on glass keeps a legible circle fill instead of stacking
-// `opacity-50` over an 8% fill; only the arrow glyph mutes to `muted-foreground`.
-const GLASS_IDLE_SEND_FILL = 'bg-foreground/[0.10] dark:bg-foreground/[0.14] shadow-none opacity-100';
 
 // The frosted card (web `backdrop-blur-sm`): a blur of what scrolls under the
 // floating composer, under a page-colour tint that keeps the text legible.
 // iOS blurs natively (`UIVisualEffectView`). Android never loads `expo-blur`
 // and draws the tint only.
-const FROSTED_CARD_CLASS = 'overflow-hidden rounded-3xl border border-border p-2';
-// The Liquid Glass card: same corners and inset, no border (the glass has its
-// own rim). 24pt = `rounded-3xl` (1.5rem, NativeWind `inlineRem: 16`).
-const GLASS_CARD_CLASS = 'rounded-3xl p-2';
-const CARD_RADIUS = 24;
+const FROSTED_CARD_CLASS = 'overflow-hidden border border-border p-2';
+// The Liquid Glass card: same continuous 28pt capsule corners and inset, no
+// border (the glass draws its own rim).
+const GLASS_CARD_CLASS = 'p-2';
+const CARD_RADIUS = 28;
+const CARD_CORNER_STYLE = { borderRadius: CARD_RADIUS, borderCurve: 'continuous' as const } as const;
+const CONTROL_ROW_HEIGHT = 40;
+const INPUT_LINE_HEIGHT = 23;
+const INPUT_MAX_FONT_SCALE = 1.35;
 
 type BlurViewType = typeof import('expo-blur').BlurView;
 
@@ -132,7 +130,7 @@ const FROSTED = Platform.select({
 
 /**
  * The control row and the listening row swap with a crossfade in the same
- * 36pt slot: the new row fades in over 160 ms, the old one out in 120 ms.
+ * 40pt slot: the new row fades in over 160 ms, the old one out in 120 ms.
  */
 const ROW_IN = FadeIn.duration(160).easing(Easing.out(Easing.quad));
 const ROW_OUT = FadeOut.duration(120).easing(Easing.out(Easing.quad));
@@ -234,7 +232,22 @@ export const Composer = React.memo(function Composer({
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const glass = useLiquidGlassAvailable();
+  const accent = useAccentTint();
   const colors = THEME[isDark ? 'dark' : 'light'];
+  // Translucent secondary fill on glass (replaces opaque `bg-secondary` + shadow).
+  const glassSecondaryStyle = React.useMemo(
+    () => ({ backgroundColor: withAlpha(colors.foreground, isDark ? 0.13 : 0.08) }),
+    [colors.foreground, isDark],
+  );
+  // Disabled Send stays clearly legible on both light and OLED dark
+  // surfaces without double-fading through `opacity-50`.
+  const idleSendStyle = React.useMemo(
+    () => ({
+      opacity: 1,
+      backgroundColor: withAlpha(colors.foreground, isDark ? 0.16 : 0.1),
+    }),
+    [colors.foreground, isDark],
+  );
   const canSend = !disabled && (allowEmptySend || value.trim().length > 0 || attachments.length > 0 || pastes.length > 0);
   const handleRemoveAttachment = React.useCallback(
     (index: number) => onRemoveAttachment?.(index),
@@ -266,7 +279,7 @@ export const Composer = React.memo(function Composer({
     // tapping inside the text input to place the cursor does not bounce the
     // whole card. Elsewhere `LiquidGlass` is a no-op.
     <LiquidGlass radius={CARD_RADIUS} interactive={false}>
-      <View className={glass ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS}>
+      <View className={glass ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS} style={CARD_CORNER_STYLE}>
         {Platform.OS === 'ios' && !glass && BLUR_AVAILABLE && BlurView ? (
           <BlurView
             intensity={FROSTED[isDark ? 'dark' : 'light'].intensity}
@@ -310,7 +323,8 @@ export const Composer = React.memo(function Composer({
             <Button
               variant={glass ? 'ghost' : 'secondary'}
               size="sm"
-              className={glass ? cn('rounded-full', GLASS_SECONDARY_FILL) : 'rounded-full'}
+              className={glass ? 'rounded-full shadow-none' : 'rounded-full'}
+              style={glass ? glassSecondaryStyle : undefined}
               hitSlop={COMPOSER_CONTROL_HIT_SLOP}
               onPress={() => dictation.retry(keptClip)}
               disabled={disabled}
@@ -343,6 +357,8 @@ export const Composer = React.memo(function Composer({
           maxLength={maxLength}
           placeholder={placeholder}
           placeholderTextColor={colors.mutedForeground}
+          selectionColor={accent.selection}
+          maxFontSizeMultiplier={INPUT_MAX_FONT_SCALE}
           multiline
           // The words land when Done finishes; typing meanwhile would be overwritten.
           editable={!disabled && !dictation.active}
@@ -351,11 +367,12 @@ export const Composer = React.memo(function Composer({
           className="text-foreground"
           style={{
             fontFamily: INPUT_FONT_FAMILY,
-            ...mobileType.conversation,
+            fontSize: mobileType.conversation.fontSize,
+            lineHeight: INPUT_LINE_HEIGHT,
             // One line plus its vertical padding; multiline growth stays capped.
-            minHeight: mobileType.conversation.lineHeight + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM,
+            minHeight: INPUT_LINE_HEIGHT + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM,
             maxHeight: MAX_INPUT_HEIGHT,
-            paddingHorizontal: 8,
+            paddingHorizontal: 10,
             paddingTop: INPUT_PADDING_TOP,
             paddingBottom: INPUT_PADDING_BOTTOM,
             textAlignVertical: 'top',
@@ -364,7 +381,7 @@ export const Composer = React.memo(function Composer({
 
         {/* skipEntering: the row fades only when it swaps, not when the composer mounts. */}
         <LayoutAnimationConfig skipEntering>
-          <View style={{ height: 36 }}>
+          <View style={{ height: CONTROL_ROW_HEIGHT }}>
             {dictation.active ? (
               <Animated.View
                 key="listening"
@@ -374,10 +391,11 @@ export const Composer = React.memo(function Composer({
                 className="flex-row items-center gap-2">
                 <ControlButton
                   variant={glass ? 'ghost' : 'secondary'}
-                  className={glass ? GLASS_SECONDARY_FILL : undefined}
+                  className={glass ? 'shadow-none' : undefined}
+                  style={glass ? glassSecondaryStyle : undefined}
                   onPress={dictation.cancel}
                   accessibilityLabel="Cancel dictation">
-                  <Icon as={X} size={18} />
+                  <Icon as={X} size={20} />
                 </ControlButton>
                 <DictationWaveform
                   levels={dictation.levels}
@@ -391,7 +409,7 @@ export const Composer = React.memo(function Composer({
                   {dictation.state === 'stopping' ? (
                     <KortixLoader size="small" />
                   ) : (
-                    <Icon as={Check} size={18} />
+                    <Icon as={Check} size={20} />
                   )}
                 </ControlButton>
               </Animated.View>
@@ -407,18 +425,20 @@ export const Composer = React.memo(function Composer({
                 ) : onAttach ? (
                   <ControlButton
                     variant={glass ? 'ghost' : 'secondary'}
-                    className={glass ? GLASS_SECONDARY_FILL : undefined}
+                    className={glass ? 'shadow-none' : undefined}
+                    style={glass ? glassSecondaryStyle : undefined}
                     onPress={onAttach}
                     disabled={disabled}
                     accessibilityLabel={attachLabel}>
-                    <Icon as={Plus} size={18} />
+                    <Icon as={Plus} size={21} />
                   </ControlButton>
                 ) : null}
                 {chip ? (
                   <Button
                     variant={glass && chip.variant === 'secondary' ? 'ghost' : chip.variant}
                     size="sm"
-                    className={cn('shrink rounded-full', glass && chip.variant === 'secondary' && GLASS_SECONDARY_FILL)}
+                    className={cn('shrink rounded-full', glass && chip.variant === 'secondary' && 'shadow-none')}
+                    style={glass && chip.variant === 'secondary' ? glassSecondaryStyle : undefined}
                     hitSlop={COMPOSER_CONTROL_HIT_SLOP}
                     onPress={onChipPress}
                     disabled={disabled}
@@ -429,7 +449,7 @@ export const Composer = React.memo(function Composer({
                       className="shrink">
                       {chip.label}
                     </Text>
-                    <Icon as={CaretDown} size={14} className="text-muted-foreground" />
+                    <Icon as={CaretDown} size={15} className="text-muted-foreground" />
                   </Button>
                 ) : null}
                 {accessory}
@@ -440,19 +460,20 @@ export const Composer = React.memo(function Composer({
                     onPress={dictation.start}
                     disabled={disabled}
                     accessibilityLabel="Dictate">
-                    <Icon as={Microphone} size={18} />
+                    <Icon as={Microphone} size={20} />
                   </ControlButton>
                 ) : null}
                 {busy && onStop ? (
                   <ControlButton
                     variant={glass ? 'ghost' : 'secondary'}
-                    className={glass ? GLASS_SECONDARY_FILL : undefined}
+                    className={glass ? 'shadow-none' : undefined}
+                    style={glass ? glassSecondaryStyle : undefined}
                     onPress={() => {
                       haptics.medium();
                       onStop();
                     }}
                     accessibilityLabel="Stop">
-                    <StopIcon size={12} className="text-foreground" />
+                    <StopIcon size={13} className="text-foreground" />
                   </ControlButton>
                 ) : null}
                 {/* Stop takes Send's place until there is something to send. With no Stop, Send stays.
@@ -460,7 +481,8 @@ export const Composer = React.memo(function Composer({
                 {busy && onStop && !canSend && !sending ? null : (
                   <ControlButton
                     variant={canSend ? 'default' : glass ? 'ghost' : 'secondary'}
-                    className={!canSend && glass ? GLASS_IDLE_SEND_FILL : undefined}
+                    className={!canSend && glass ? 'shadow-none' : undefined}
+                    style={canSend ? { backgroundColor: accent.ctaFill } : idleSendStyle}
                     onPress={() => {
                       haptics.tap();
                       onSubmit();
@@ -472,8 +494,8 @@ export const Composer = React.memo(function Composer({
                     ) : (
                       <Icon
                         as={ArrowUp}
-                        size={18}
-                        className={!canSend && glass ? 'text-muted-foreground' : undefined}
+                        size={20}
+                        color={canSend ? accent.ctaOnFill : colors.mutedForeground}
                       />
                     )}
                   </ControlButton>

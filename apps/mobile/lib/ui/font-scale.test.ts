@@ -21,10 +21,10 @@ describe('maxFontScaleForBox', () => {
 
 describe('BUTTON_LABEL_MAX_FONT_SCALE', () => {
   test.each([
-    ['sm', 20, 1.8],
-    ['default', 20, 2],
-    ['lg', mobileType.body.lineHeight, 2],
-    ['xl', mobileType.body.lineHeight, 2.15],
+    ['sm', 20, 2],
+    ['default', 20, 2.2],
+    ['lg', mobileType.body.lineHeight, 2.05],
+    ['xl', mobileType.body.lineHeight, 2.25],
   ] as const)('%s keeps the largest supported scale that fits', (size, lineHeight, expected) => {
     const cap = BUTTON_LABEL_MAX_FONT_SCALE[size];
     const { height } = BUTTON_BOX[size];

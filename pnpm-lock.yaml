@@ -913,6 +913,9 @@ importers:
       '@babel/plugin-transform-unicode-regex':
         specifier: ^7.26.0
         version: 7.29.7(@babel/core@7.29.7)
+      '@iconify-json/keyline-icons':
+        specifier: ^1.2.31
+        version: 1.2.31
       '@types/react':
         specifier: 19.2.18
         version: 19.2.18
@@ -8080,6 +8083,12 @@ packages:
   /@humanwhocodes/retry@0.4.3:
     resolution: {integrity: sha512-bV0Tgo9K4hfPCek+aMAn81RppFKv2ySDQeMoSZuvTASywNTnVJCArCZE2FWqpvIatKu7VMRLWlR1EazvVhDyhQ==}
     engines: {node: '>=18.18'}
+
+  /@iconify-json/keyline-icons@1.2.31:
+    resolution: {integrity: sha512-YGtcHqdj1yQxJIQ2kZhXImWbsBfC78N4VLJ3MApmqkbEEA/SY9GrEM3/wZOWPI/MUFoLaUQw9IdPoCP224EnZg==}
+    dependencies:
+      '@iconify/types': 2.0.0
+    dev: true
 
   /@iconify-json/lucide@1.2.132:
     resolution: {integrity: sha512-YgblweuQSz0AVG+zPvfECiYrJeTEFSKEthFSfwVB3OMJrL3dJ6QS0gX2akImqg3IEMRK1wVooAEAPbd7Kzj4FA==}

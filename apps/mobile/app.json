@@ -149,7 +149,7 @@
           "resizeMode": "contain",
           "imageWidth": 80,
           "dark": {
-            "backgroundColor": "#0b0c0d"
+            "backgroundColor": "#000000"
           }
         }
       ],

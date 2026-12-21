@@ -28,7 +28,7 @@ import { turnDurationMs, turnEndedAt, type TurnMetaCost } from '@/lib/session/tu
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 
-import { SessionTurnMeta, TURN_ACTION_HIT_SLOP, TURN_ACTION_ICON_SIZE } from './session-turn-meta';
+import { SessionTurnMeta } from './session-turn-meta';
 import { TurnSources } from './turn-sources';
 
 // Resolve Reanimated's `useReducedMotion` once at module load so minimal bun
@@ -47,10 +47,14 @@ const NO_SOURCES: readonly TurnSource[] = [];
 
 /** How long the check stays before it swaps back to Copy (web: 2000ms). */
 const COPIED_MS = 2000;
-/** Web: `{ type: 'spring', duration: 0.3, bounce: 0 }`. */
-const SWAP_SPRING = { duration: 300, dampingRatio: 1 } as const;
+/** Spring duration for Copy → Check swap (300ms, critically damped). */
+const SWAP_SPRING_MS = 300;
+const SWAP_SPRING = { duration: SWAP_SPRING_MS, dampingRatio: 1 } as const;
 /** Web: `scale: 0.25` at the hidden end of the swap. */
 const HIDDEN_SCALE = 0.25;
+/** Crisp 18pt Keyline icon size inside a 36pt (`icon-md`) button with 44pt touch target. */
+const ACTION_ICON_SIZE = 18;
+const ACTION_HIT_SLOP = { top: 4, bottom: 4, left: 4, right: 4 } as const;
 
 interface TurnActionsProps {
   /** The response text Copy writes to the clipboard. Empty → no Copy button. */
@@ -65,10 +69,9 @@ interface TurnActionsProps {
 
 export function TurnActions({ response, turn, costInfo, sources = NO_SOURCES }: TurnActionsProps) {
   return (
-    // `icon-sm` buttons: a 28pt box (web: 26px), so the pressed highlight and
-    // the spacing between glyphs match web. `-ml-0.5` puts the first glyph
-    // ≈4pt in from the text edge, like web. Hit slop keeps a 44pt-tall target.
-    <View className="-ml-0.5 flex-row items-center gap-0.5" testID="session-turn-actions">
+    // `icon-md` (36pt) buttons with 18pt glyphs and `gap-2` spacing; `-ml-2`
+    // aligns the first glyph with the assistant prose edge.
+    <View className="-ml-2 flex-row items-center gap-2" testID="session-turn-actions">
       {response ? <CopyResponseButton response={response} /> : null}
       <TurnSources sources={sources} />
       <SessionTurnMeta endedAt={turnEndedAt(turn)} durationMs={turnDurationMs(turn)} cost={costInfo} />
@@ -117,17 +120,17 @@ function CopyResponseButton({ response }: { response: string }) {
   return (
     <Button
       variant="ghost"
-      size="icon-sm"
-      hitSlop={TURN_ACTION_HIT_SLOP}
+      size="icon-md"
+      hitSlop={ACTION_HIT_SLOP}
       onPress={handleCopy}
       accessibilityLabel={copied ? 'Copied' : 'Copy response'}
       testID="session-turn-copy">
-      <View style={{ width: TURN_ACTION_ICON_SIZE, height: TURN_ACTION_ICON_SIZE }}>
+      <View style={{ width: ACTION_ICON_SIZE, height: ACTION_ICON_SIZE }}>
         <Reanimated.View style={[ABSOLUTE_CENTER, copyStyle]}>
-          <Icon as={CopyIcon} size={TURN_ACTION_ICON_SIZE} color={color} />
+          <Icon as={CopyIcon} size={ACTION_ICON_SIZE} color={color} />
         </Reanimated.View>
         <Reanimated.View style={[ABSOLUTE_CENTER, checkStyle]}>
-          <Icon as={CheckIcon} size={TURN_ACTION_ICON_SIZE} color={color} />
+          <Icon as={CheckIcon} size={ACTION_ICON_SIZE} color={color} />
         </Reanimated.View>
       </View>
     </Button>

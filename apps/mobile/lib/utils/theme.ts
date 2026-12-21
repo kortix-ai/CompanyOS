@@ -176,40 +176,40 @@ export const THEME: {
     radius: '0.625rem', // --radius
   },
   dark: {
-    background: 'hsl(211.1 9.3% 4.6%)', // --background
-    foreground: 'hsl(210.1 67.9% 99.5%)', // --foreground
-    card: 'hsl(211.1 7% 8.3%)', // --card
-    cardForeground: 'hsl(210.1 67.9% 99.5%)', // --card-foreground
-    popover: 'hsl(211.1 7% 8.7%)', // --popover
-    popoverForeground: 'hsl(210.1 67.9% 99.5%)', // --popover-foreground
-    primary: 'hsl(210.1 67.9% 99.5%)', // --primary
-    primaryForeground: 'hsl(211.8 9.1% 3.8%)', // --primary-foreground
-    secondary: 'hsl(211.1 5.6% 12%)', // --secondary
-    secondaryForeground: 'hsl(210.1 67.9% 99.5%)', // --secondary-foreground
-    muted: 'hsl(211.1 5.6% 12%)', // --muted
-    mutedForeground: 'hsl(210.1 2% 60.5%)', // --muted-foreground
-    accent: 'hsl(211.1 6.1% 10.3%)', // --accent
-    accentForeground: 'hsl(210.1 67.9% 99.5%)', // --accent-foreground
+    background: 'hsl(0 0% 0%)', // --background
+    foreground: 'hsl(0 0% 100%)', // --foreground
+    card: 'hsl(239.9 3.6% 11.4%)', // --card
+    cardForeground: 'hsl(0 0% 100%)', // --card-foreground
+    popover: 'hsl(239.9 3.6% 11.4%)', // --popover
+    popoverForeground: 'hsl(0 0% 100%)', // --popover-foreground
+    primary: 'hsl(0 0% 100%)', // --primary
+    primaryForeground: 'hsl(0 0% 0%)', // --primary-foreground
+    secondary: 'hsl(239.8 2.9% 14.4%)', // --secondary
+    secondaryForeground: 'hsl(0 0% 100%)', // --secondary-foreground
+    muted: 'hsl(239.9 3.6% 11.4%)', // --muted
+    mutedForeground: 'hsl(239.8 2.7% 60.5%)', // --muted-foreground
+    accent: 'hsl(239.7 2.1% 15.6%)', // --accent
+    accentForeground: 'hsl(0 0% 100%)', // --accent-foreground
     destructive: 'hsl(358.8 100% 69.6%)', // --destructive
     destructiveForeground: 'hsl(0 0% 98%)', // --destructive-foreground
-    border: 'hsl(211.1 4.2% 17.9%)', // --border
-    input: 'hsl(211.1 5.6% 12%)', // --input
+    border: 'hsl(239.8 2.5% 17.8%)', // --border
+    input: 'hsl(239.8 2.5% 17.8%)', // --input
     ring: 'hsl(204 100% 50%)', // --ring
-    pane: 'hsl(211.1 9.1% 5.1%)', // --pane
-    surface: 'hsl(211.1 7.2% 8%)', // --surface
+    pane: 'hsl(0 0% 0%)', // --pane
+    surface: 'hsl(239.9 3.6% 11.4%)', // --surface
     hover: 'hsla(0, 0%, 100%, 0.06)', // --hover
     active: 'hsla(0, 0%, 100%, 0.1)', // --active
     focusRing: 'hsl(204 100% 50%)', // --focus-ring (= var(--ring))
-    chromeBackground: 'hsl(211.1 7.2% 7.5%)', // --chrome-background (= var(--sidebar))
-    foregroundStrong: 'hsl(210.1 67.9% 99.5%)', // --foreground-strong (= var(--foreground))
-    foregroundWeak: 'hsl(210.1 2% 60.5%)', // --foreground-weak (= var(--muted-foreground))
-    sidebar: 'hsl(211.1 7.2% 7.5%)', // --sidebar
-    sidebarForeground: 'hsl(210.1 67.9% 99.5%)', // --sidebar-foreground
-    sidebarPrimary: 'hsl(210.1 67.9% 99.5%)', // --sidebar-primary
-    sidebarPrimaryForeground: 'hsl(211.8 9.1% 3.8%)', // --sidebar-primary-foreground
-    sidebarAccent: 'hsl(211.1 5.6% 12%)', // --sidebar-accent
-    sidebarAccentForeground: 'hsl(210.1 67.9% 99.5%)', // --sidebar-accent-foreground
-    sidebarBorder: 'hsl(211.1 5.6% 11.2%)', // --sidebar-border
+    chromeBackground: 'hsl(0 0% 0%)', // --chrome-background (= var(--sidebar))
+    foregroundStrong: 'hsl(0 0% 100%)', // --foreground-strong (= var(--foreground))
+    foregroundWeak: 'hsl(239.8 2.7% 60.5%)', // --foreground-weak (= var(--muted-foreground))
+    sidebar: 'hsl(0 0% 0%)', // --sidebar
+    sidebarForeground: 'hsl(0 0% 100%)', // --sidebar-foreground
+    sidebarPrimary: 'hsl(0 0% 100%)', // --sidebar-primary
+    sidebarPrimaryForeground: 'hsl(0 0% 0%)', // --sidebar-primary-foreground
+    sidebarAccent: 'hsl(239.9 3.6% 11.4%)', // --sidebar-accent
+    sidebarAccentForeground: 'hsl(0 0% 100%)', // --sidebar-accent-foreground
+    sidebarBorder: 'hsl(239.8 2.5% 17.8%)', // --sidebar-border
     sidebarRing: 'hsl(204 100% 50%)', // --sidebar-ring
     success: 'hsl(135 70.5% 33.8%)', // --success
     warning: 'hsl(37.1 78.7% 45.9%)', // --warning

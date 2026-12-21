@@ -32,8 +32,8 @@ describe('web scale', () => {
 
 describe('mobile conversation type', () => {
   test('puts prose above app body and keeps every heading at least as large as prose', () => {
-    expect(mobileType.body).toEqual({ fontSize: 16, lineHeight: 22 });
-    expect(TYPE.body).toEqual({ fontSize: 16, lineHeight: 24 });
+    expect(mobileType.body).toEqual({ fontSize: 16, lineHeight: 23 });
+    expect(TYPE.body).toEqual({ fontSize: 16.5, lineHeight: 25 });
     expect(TYPE.body).toEqual(mobileType.conversation);
     expect(TYPE.xl.fontSize).toBeGreaterThan(TYPE.lg.fontSize);
     expect(TYPE.lg.fontSize).toBeGreaterThan(TYPE.base.fontSize);
@@ -103,8 +103,8 @@ describe('orderedListGutter', () => {
   });
 
   test('grows with Dynamic Type without consuming a narrow phone’s full nested column', () => {
-    expect(orderedListGutter(3, 98, 1.5)).toBe(62);
-    expect(orderedListGutter(3, 98, 2)).toBe(81);
+    expect(orderedListGutter(3, 98, 1.5)).toBe(63);
+    expect(orderedListGutter(3, 98, 2)).toBe(82);
     expect(orderedListGutter(9, 1, 2)).toBe(41);
     expect(orderedListGutter(3, 98, 2)).toBeLessThan((320 - 2 * 16 - 2 * web(6)) / 2);
   });
@@ -175,8 +175,11 @@ describe('inlineCodeAnchor', () => {
 
   test('iOS puts the view bottom on the line bottom minus a Helvetica 12 descender', () => {
     // Roobert: unitsPerEm 1000, hhea ascent 1018, descent 246. Helvetica 12 descender 2.76.
-    // body: -(3.936 + (24 - 20.224) / 2 - 2.76) + 4.06 = 0.996
-    expect(inlineCodeAnchor('ios', body).translateY).toBeCloseTo(-3.064 + hang, 2);
+    // body (16.5/25): -(4.059 + (25 - 20.856) / 2 - 2.76) + 4.06 = 0.689
+    const bodyMetrics = ((1018 + 246) / 1000) * body.fontSize;
+    const bodyDescent = (246 / 1000) * body.fontSize;
+    const bodyBaseline = bodyDescent + (body.lineHeight - bodyMetrics) / 2;
+    expect(inlineCodeAnchor('ios', body).translateY).toBeCloseTo(-(bodyBaseline - 2.76) + hang, 2);
     // table: -(3.444 + (20 - 17.696) / 2 - 2.76) + 4.06 = 2.223
     expect(inlineCodeAnchor('ios', table).translateY).toBeCloseTo(-1.836 + hang, 2);
     // No line height: TextKit adds no half-leading.

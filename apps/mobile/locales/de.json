@@ -558,7 +558,39 @@
     "darkDescription": "Immer dunkles Theme verwenden",
     "systemDescription": "Geräteeinstellungen folgen",
     "lightMode": "Heller Modus",
-    "darkMode": "Dunkler Modus"
+    "darkMode": "Dunkler Modus",
+    "accentTitle": "Akzentfarbe",
+    "accent": {
+      "default": "Standard",
+      "blue": "Blau",
+      "cyan": "Cyan",
+      "green": "Grün",
+      "yellow": "Gelb",
+      "orange": "Orange",
+      "pink": "Pink",
+      "purple": "Lila"
+    }
+  },
+  "sidebar": {
+    "files": "Dateien",
+    "review": "Prüfung",
+    "reviewPending": "Prüfung, {{count}} ausstehend",
+    "goals": "Ziele",
+    "explore": "Entdecken",
+    "triggers": "Auslöser",
+    "sessions": "Sitzungen",
+    "shared": "Geteilt",
+    "automated": "Automatisiert",
+    "newSession": "Neue Sitzung",
+    "search": "Suchen",
+    "account": "Konto",
+    "accountPlan": "Konto, {{plan}}-Tarif",
+    "loadErrorTitle": "Sitzungen konnten nicht geladen werden",
+    "loadErrorSubtitle": "Kortix hat nicht geantwortet. Deine Sitzungen sind sicher.",
+    "tryAgain": "Erneut versuchen",
+    "noSessions": "Noch keine Sitzungen",
+    "showMore": "Mehr anzeigen",
+    "loading": "Wird geladen…"
   },
   "language": {
     "title": "Sprache",

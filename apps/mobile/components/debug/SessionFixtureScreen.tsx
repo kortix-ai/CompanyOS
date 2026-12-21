@@ -28,6 +28,8 @@ import { SessionTurn } from '@/components/session/SessionTurn';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { usePendingPermissions, usePendingQuestions, useSessionStatus } from '@/lib/session/session-store';
 import { turnTopGap } from '@/lib/session/auto-scroll';
+import { formatTurnTimestamp, shouldShowTurnTimestamp } from '@/lib/session/turn-timestamps';
+import { recordTimeMs } from '@/lib/session/turn-meta';
 import {
   isSuppressedFailedCompaction,
   lastCompactionTurnIndex as findLastCompactionTurnIndex,
@@ -113,11 +115,22 @@ export function SessionFixtureScreen() {
             pending: PENDING_TURN_IDS.has(id),
             previousPending: index > 0 && PENDING_TURN_IDS.has(turns[index - 1]!.id),
           });
+      const turnMs = recordTimeMs(item.user?.created_at) ?? recordTimeMs(item.assistant?.[0]?.created_at);
+      const prevMs =
+        index > 0
+          ? recordTimeMs(turns[index - 1]?.user?.created_at) ?? recordTimeMs(turns[index - 1]?.assistant?.[0]?.created_at)
+          : null;
+      const ts =
+        !suppressed && turnMs !== null && shouldShowTurnTimestamp(turnMs, prevMs)
+          ? formatTurnTimestamp(turnMs)
+          : null;
       return (
         <View style={gap > 0 ? { marginTop: gap } : undefined}>
           {suppressed ? null : (
             <SessionTurn
               turn={item}
+              timestampLabel={ts?.display}
+              timestampA11yLabel={ts?.accessibilityLabel}
               sessionStatus={isWorkingTurn ? sessionStatus : undefined}
               suppressBusyIndicator={isWorkingTurn && suppressWorkingBusy}
               sessionId={SESSION_ID}

@@ -13,7 +13,7 @@
  * `lib/session/attachment-tile.ts`.
  */
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Keyboard, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -44,6 +44,7 @@ import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 import type { Command } from '@/lib/session/runtime-data';
 import type { SessionLogTurn } from '@kortix/sdk';
 import { recordTimeMs } from '@/lib/session/turn-meta';
+import { formatTurnTimestamp } from '@/lib/session/turn-timestamps';
 import { type ChannelPlatform, channelPromptTail, isChannelFileLabel, parseChannelMessage } from '@kortix/shared';
 import { parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
 import { agentNoticeOf } from '@/lib/session/agent-notice';
@@ -109,6 +110,61 @@ const useSafeReducedMotion: () => boolean = (() => {
   return () => false;
 })();
 
+import type { ResolvedAccentTint } from '@/lib/ui/accent-tint';
+
+const DEFAULT_ACCENT_TINT: ResolvedAccentTint = {
+  id: 'default',
+  isCustom: false,
+  ctaFill: '',
+  ctaOnFill: '',
+  bubbleFill: '',
+  bubbleText: '',
+  selection: '',
+  swatch: '',
+};
+
+// Resolve `useAccentTint` once at module load so minimal tests that omit or
+// stub `@/lib/ui/accent-tint` fall back cleanly to the default monochrome tint.
+const useSafeAccentTint: () => ResolvedAccentTint = (() => {
+  try {
+    const mod = require('@/lib/ui/accent-tint') as {
+      useAccentTint?: () => Partial<ResolvedAccentTint> | undefined;
+    };
+    if (typeof mod?.useAccentTint === 'function') {
+      const hook = mod.useAccentTint;
+      return () => {
+        const result = hook();
+        return result && typeof result === 'object' ? { ...DEFAULT_ACCENT_TINT, ...result } : DEFAULT_ACCENT_TINT;
+      };
+    }
+  } catch {
+    // Minimal test stub without accent-tint module.
+  }
+  return () => DEFAULT_ACCENT_TINT;
+})();
+
+interface BubbleTextContextValue {
+  textColor?: string;
+  selectionColor?: string;
+}
+
+const BubbleTextContext = createContext<BubbleTextContextValue>({});
+
+/** Zero-alpha version of a bubble fill (`hsl(...)` or `#rrggbb`) for clean gradient fades. */
+function transparentFadeOf(color: string): string {
+  const trimmed = color.trim();
+  if (trimmed.startsWith('hsl(')) {
+    try {
+      return withAlpha(trimmed, 0);
+    } catch {
+      return 'transparent';
+    }
+  }
+  if (/^#[0-9a-fA-F]{6}$/.test(trimmed)) return `${trimmed}00`;
+  if (/^#[0-9a-fA-F]{8}$/.test(trimmed)) return `${trimmed.slice(0, 7)}00`;
+  return 'transparent';
+}
+
 // ─── Values (web → rendered px) ──────────────────────────────────────────────
 
 /** Shared by the sent/pending bubble, its full-message sheet and the editor. */
@@ -142,12 +198,14 @@ const META_TEXT_STYLE = { fontSize: 13, lineHeight: 16 } as const;
 // Slack's wordmark, in the text color. Email is no brand: its envelope and its
 // label take the text color too.
 const TELEGRAM_BRAND_COLOR = 'hsl(198.7 91.9% 56.3%)'; // hex-allowlist: Telegram blue, web CHANNEL_BRAND_COLOR.Telegram hsl(198.7 91.9% 56.3%)
+const TEAMS_BRAND_COLOR = '#5B5FC7'; // hex-allowlist: Microsoft Teams purple #5B5FC7, web CHANNEL_BRAND_COLOR.Teams
+const DISCORD_BRAND_COLOR = '#5865F2'; // hex-allowlist: Discord blurple #5865F2, web CHANNEL_BRAND_COLOR.Discord
 const CHANNEL_LABEL_COLOR: Record<ChannelPlatform, string | undefined> = {
   Slack: undefined,
-  Teams: '#5B5FC7', // hex-allowlist: Microsoft Teams purple #5B5FC7, web CHANNEL_BRAND_COLOR.Teams
+  Teams: TEAMS_BRAND_COLOR,
   Telegram: TELEGRAM_BRAND_COLOR,
   Email: undefined,
-  Discord: '#5865F2', // hex-allowlist: Discord blurple #5865F2, web CHANNEL_BRAND_COLOR.Discord
+  Discord: DISCORD_BRAND_COLOR,
   Phone: undefined,
 };
 const CHANNEL_LABEL: Record<ChannelPlatform, string> = {
@@ -239,17 +297,26 @@ function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
   );
 }
 
+/** Plain text inside a user bubble that inherits the active accent bubble ink. */
+function BubblePlainText({ children }: { children: string }) {
+  const { textColor } = useContext(BubbleTextContext);
+  const style = textColor ? [BUBBLE_TEXT_STYLE, { color: textColor }] : BUBBLE_TEXT_STYLE;
+  return <Text style={style}>{children}</Text>;
+}
+
 /**
  * A channel message's words. Every `@name` (`@Kortix`, `@here`, people) is a
  * static chip, as web draws it; an email stays text (no `@` at a word start).
  */
 function ChannelMessageText({ text }: { text: string }) {
+  const { textColor } = useContext(BubbleTextContext);
+  const textStyle = textColor ? [BUBBLE_TEXT_STYLE, { color: textColor }] : BUBBLE_TEXT_STYLE;
   // No regex lookbehind: split on every `@name`, then keep a part a chip only
   // when it starts the text or follows whitespace.
   const parts = text.split(/(@[\w.-]+)/);
   let offset = 0;
   return (
-    <Text style={BUBBLE_TEXT_STYLE}>
+    <Text style={textStyle}>
       {parts.map((part, i) => {
         const key = `${offset}`;
         offset += part.length;
@@ -258,7 +325,7 @@ function ChannelMessageText({ text }: { text: string }) {
         return isMention ? (
           <MentionChip key={key} kind="agent" label={part.slice(1)} />
         ) : (
-          <Text key={key} style={BUBBLE_TEXT_STYLE}>{part}</Text>
+          <Text key={key} style={textStyle}>{part}</Text>
         );
       })}
     </Text>
@@ -561,7 +628,7 @@ function UserMessageImpl({
         subtitle={kind}
         rows={[{ label: 'ID', value: reminderInfo.id }]}
       />,
-      reminderInfo.prompt ? <Text style={BUBBLE_TEXT_STYLE}>{reminderInfo.prompt}</Text> : null,
+      reminderInfo.prompt ? <BubblePlainText>{reminderInfo.prompt}</BubblePlainText> : null,
       reminderInfo.prompt,
     );
   }
@@ -579,7 +646,7 @@ function UserMessageImpl({
         subtitle="Trigger"
         rows={[{ label: 'Run', value: manual ? 'Manual' : null }]}
       />,
-      triggerEventInfo.prompt ? <Text style={BUBBLE_TEXT_STYLE}>{triggerEventInfo.prompt}</Text> : null,
+      triggerEventInfo.prompt ? <BubblePlainText>{triggerEventInfo.prompt}</BubblePlainText> : null,
       triggerEventInfo.prompt,
     );
   }
@@ -680,7 +747,11 @@ function MessageMenu({
 }) {
   const toast = useToast();
   // Read when the menu renders its content (on open), so "Today" is current.
-  const sentLabel = userMessageSentLabel({ timestamp, now: Date.now() });
+  const now = Date.now();
+  const sentLabel =
+    timestamp !== null
+      ? formatTurnTimestamp(timestamp, { nowMs: now }).display || userMessageSentLabel({ timestamp, now })
+      : '';
   const copy = useCallback(async () => {
     await Clipboard.setStringAsync(text);
     haptics.success();
@@ -762,14 +833,22 @@ function MessageMenu({
 function SelectableMessageText({
   text,
   isDark,
+  textColor,
+  selectionColor,
 }: {
   text: string;
   isDark: boolean;
+  textColor?: string;
+  selectionColor?: string;
 }) {
+  const bubbleCtx = useContext(BubbleTextContext);
+  const color = textColor ?? bubbleCtx.textColor ?? paletteFor(isDark).foreground;
+  const resolvedSelection = selectionColor ?? bubbleCtx.selectionColor;
   return (
     <MarkdownText
       selectable
-      style={[BUBBLE_TEXT_STYLE, { color: paletteFor(isDark).foreground }]}
+      selectionColor={resolvedSelection}
+      style={[BUBBLE_TEXT_STYLE, { color }]}
     >
       {text}
     </MarkdownText>
@@ -799,6 +878,8 @@ export function MessageBody({
   onFileMention?: (path: string) => void;
   onSessionMention?: (sessionId: string) => void;
 }) {
+  const { textColor } = useContext(BubbleTextContext);
+  const textStyle = textColor ? [BUBBLE_TEXT_STYLE, { color: textColor }] : BUBBLE_TEXT_STYLE;
   const segments = useMemo(
     () =>
       buildMentionSegments({
@@ -811,7 +892,7 @@ export function MessageBody({
 
   let offset = 0;
   return (
-    <Text style={BUBBLE_TEXT_STYLE}>
+    <Text style={textStyle}>
       {command ? (
         <>
           <MentionChip kind="command" label={command} />
@@ -846,7 +927,7 @@ export function MessageBody({
         if (seg.type === 'agent') {
           return <MentionChip key={key} kind="agent" label={label} />;
         }
-        return <Text key={key} style={BUBBLE_TEXT_STYLE}>{seg.text}</Text>;
+        return <Text key={key} style={textStyle}>{seg.text}</Text>;
       })}
     </Text>
   );
@@ -855,13 +936,14 @@ export function MessageBody({
 // ─── Bubble ──────────────────────────────────────────────────────────────────
 
 /**
- * `bg-sidebar dark:bg-muted`, 12pt padding, 20pt corners, hugging its text. A
- * message over 300 characters that is taller than 200px clamps under a 36.8px
- * fade in the bubble colour, with a
- * "Show more" label (a label, not a control) at the bottom left. A tap on a
- * clamped bubble opens the whole message in a sheet with selectable text
- * (`FullMessageSheet`); it never expands in place. Long press still opens the
- * message menu.
+ * Monochrome by default (light sidebar / dark card surface, foreground ink), or
+ * tinted with the user's selected accent (`useAccentTint`) when `isCustom` is
+ * active. 12pt padding, 20pt corners, hugging its text. A message over 300
+ * characters that is taller than 200px clamps under a 36.8px fade in the
+ * bubble colour, with a "Show more" label (a label, not a control) at the
+ * bottom left. A tap on a clamped bubble opens the whole message in a sheet
+ * with selectable text (`FullMessageSheet`); it never expands in place. Long
+ * press still opens the message menu.
  */
 export function UserMessageBubble({
   isDark,
@@ -883,7 +965,17 @@ export function UserMessageBubble({
   fullText?: string;
 }) {
   const palette = paletteFor(isDark);
-  const surface = isDark ? palette.muted : palette.sidebar;
+  const accent = useSafeAccentTint();
+  const hasCustomAccent = Boolean(accent.isCustom && accent.bubbleFill && accent.bubbleText);
+  const surface = hasCustomAccent ? accent.bubbleFill : isDark ? palette.card : palette.sidebar;
+  const selectionColor = accent.selection || undefined;
+  const bubbleContext = useMemo<BubbleTextContextValue>(
+    () => ({
+      textColor: hasCustomAccent ? accent.bubbleText : undefined,
+      selectionColor,
+    }),
+    [hasCustomAccent, accent.bubbleText, selectionColor],
+  );
   const [contentHeight, setContentHeight] = useState(0);
   // Only a long message clamps: a short one with many lines shows whole.
   const long = (fullText?.length ?? 0) > SHOW_MORE_MIN_CHARS;
@@ -926,20 +1018,23 @@ export function UserMessageBubble({
           ? quotes.map((quote, i) => (
               <View
                 key={i}
-                className="border-border border-l-2"
+                className={hasCustomAccent ? 'border-l-2' : 'border-border border-l-2'}
                 style={{
                   paddingLeft: webSpace(2.5),
                   marginBottom: quoteMarginBottom(i, quotes.length, Boolean(children)),
+                  ...(hasCustomAccent ? { borderLeftColor: accent.bubbleText } : null),
                 }}
               >
                 <MarkdownText
                   selectable
+                  selectionColor={selectionColor}
                   numberOfLines={2}
                   style={{
                     fontFamily: 'Roobert-Regular',
                     fontSize: 14,
                     lineHeight: webSpace(5),
-                    color: palette.mutedForeground,
+                    color: hasCustomAccent ? accent.bubbleText : palette.mutedForeground,
+                    ...(hasCustomAccent ? { opacity: 0.85 } : null),
                   }}
                 >
                   {quote}
@@ -956,13 +1051,17 @@ export function UserMessageBubble({
                 'scroll' measures the full text and still clips it (no
                 ScrollView, nothing scrolls). */}
             <View style={long ? CLAMP_STYLE : undefined}>
-              <View onLayout={onContentLayout}>{children}</View>
+              <View onLayout={onContentLayout}>
+                <BubbleTextContext.Provider value={bubbleContext}>
+                  {children}
+                </BubbleTextContext.Provider>
+              </View>
             </View>
 
             {clamped ? (
               <LinearGradient
                 pointerEvents="none"
-                colors={[withAlpha(surface, 0), surface]}
+                colors={[transparentFadeOf(surface), surface]}
                 style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: FADE_HEIGHT }}
               />
             ) : null}
@@ -971,13 +1070,27 @@ export function UserMessageBubble({
 
         {/* A label, not a control: the whole bubble is the target. */}
         {children && clamped ? (
-          <Text variant="muted" style={[META_TEXT_STYLE, { fontFamily: 'Roobert-Medium', marginTop: webSpace(1.5) }]}>
+          <Text
+            variant="muted"
+            style={[
+              META_TEXT_STYLE,
+              { fontFamily: 'Roobert-Medium', marginTop: webSpace(1.5) },
+              hasCustomAccent ? { color: accent.bubbleText, opacity: 0.85 } : undefined,
+            ]}
+          >
             Show more
           </Text>
         ) : null}
       </Pressable>
 
-      {opensSheet ? <FullMessageSheet sheetRef={sheetRef} text={fullText!} isDark={isDark} /> : null}
+      {opensSheet ? (
+        <FullMessageSheet
+          sheetRef={sheetRef}
+          text={fullText!}
+          isDark={isDark}
+          selectionColor={selectionColor}
+        />
+      ) : null}
     </>
   );
 }
@@ -993,10 +1106,12 @@ function FullMessageSheet({
   sheetRef,
   text,
   isDark,
+  selectionColor,
 }: {
   sheetRef: React.RefObject<BottomSheetModal | null>;
   text: string;
   isDark: boolean;
+  selectionColor?: string;
 }) {
   const insets = useSafeAreaInsets();
   return (
@@ -1012,7 +1127,7 @@ function FullMessageSheet({
       <SheetScrollView
         contentContainerStyle={{ paddingHorizontal: 16, paddingBottom: Math.max(insets.bottom, 16) + 16 }}
       >
-        <SelectableMessageText text={text} isDark={isDark} />
+        <SelectableMessageText text={text} isDark={isDark} selectionColor={selectionColor} />
       </SheetScrollView>
     </KortixBottomSheetModal>
   );
@@ -1046,6 +1161,7 @@ export function UserMessageEditor({
   onSend: (text: string, kept: MessageAttachment[]) => void;
 }) {
   const palette = paletteFor(isDark);
+  const accent = useSafeAccentTint();
   const [draft, setDraft] = useState(initialText);
   const [kept, setKept] = useState(attachments);
   const [selection, setSelection] = useState<{ start: number; end: number } | undefined>({
@@ -1062,7 +1178,7 @@ export function UserMessageEditor({
       style={{
         width: '100%',
         gap: webSpace(2),
-        backgroundColor: isDark ? palette.muted : palette.sidebar,
+        backgroundColor: isDark ? palette.card : palette.sidebar,
         borderRadius: BUBBLE_RADIUS,
         paddingHorizontal: BUBBLE_PADDING_X,
         paddingVertical: webSpace(3),
@@ -1089,6 +1205,7 @@ export function UserMessageEditor({
         autoFocus
         editable={!pending}
         selection={selection}
+        selectionColor={accent.selection || undefined}
         onSelectionChange={() => setSelection(undefined)}
         accessibilityLabel="Edit message"
         placeholderTextColor={palette.mutedForeground}

@@ -14,14 +14,17 @@ export function web(steps: number): number {
   return Math.round(steps * WEB_SPACING_STEP * 100) / 100;
 }
 
-/** Message typography. Headings stay at or above the body size. */
+/** Message typography. Headings stay at or above the conversation body size (16.5/25). */
 export const TYPE = {
   body: mobileType.conversation,
   xs: { fontSize: 13, lineHeight: 16 },
   sm: { fontSize: 14, lineHeight: 20 },
   base: mobileType.conversation,
-  lg: { fontSize: 18, lineHeight: 26 },
-  xl: { fontSize: 20, lineHeight: 28 },
+  h3: { fontSize: 17, lineHeight: 23 },
+  h2: { fontSize: 19, lineHeight: 25 },
+  h1: { fontSize: 21, lineHeight: 27 },
+  lg: { fontSize: 19, lineHeight: 25 },
+  xl: { fontSize: 21, lineHeight: 27 },
 } as const;
 
 /** Web radii: `rounded-sm` 6, `rounded-md` 8, `rounded-lg` 10. */
@@ -33,7 +36,7 @@ export const MARKDOWN_BORDER_WIDTH = 0.5;
 /** Code block (web `code-block.tsx`). */
 export const CODE_BLOCK = {
   /**
-   * Header row, the Claude app's (Jay, 2026-10-20): 12pt sides, 6pt above and
+   * Header row (iOS native style; Jay, 2026-10-20): 12pt sides, 6pt above and
    * below, around 32pt round buttons. Web's caption is 29.5pt with 7.36pt sides.
    */
   captionMinHeight: 44,
@@ -128,7 +131,7 @@ const IOS_ATTACHMENT_DESCENDER = 2.76;
  * - Android: on the line baseline (`TextLayoutManager.kt`:
  *   `getLineBaseline(line) - placeholderHeight`). Shift down by the chip's own
  *   baseline offset (4.06px). The paragraph's fixed line height leaves room
- *   below the baseline (body: 24pt line, about 5.5pt below the baseline).
+ *   below the baseline (body: 25pt line, about 6pt below the baseline).
  * - iOS: `RCTTextLayoutManager.mm` sets the bottom to the line fragment's
  *   bottom plus the fragment font's descender. The glyph rect of an
  *   attachment is the whole line fragment, and the font is Helvetica 12.

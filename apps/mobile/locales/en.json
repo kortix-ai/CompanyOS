@@ -607,7 +607,39 @@
     "darkDescription": "Always use dark theme",
     "systemDescription": "Follow device settings",
     "lightMode": "Light Mode",
-    "darkMode": "Dark Mode"
+    "darkMode": "Dark Mode",
+    "accentTitle": "Accent color",
+    "accent": {
+      "default": "Default",
+      "blue": "Blue",
+      "cyan": "Cyan",
+      "green": "Green",
+      "yellow": "Yellow",
+      "orange": "Orange",
+      "pink": "Pink",
+      "purple": "Purple"
+    }
+  },
+  "sidebar": {
+    "files": "Files",
+    "review": "Review",
+    "reviewPending": "Review, {{count}} pending",
+    "goals": "Goals",
+    "explore": "Explore",
+    "triggers": "Triggers",
+    "sessions": "Sessions",
+    "shared": "Shared",
+    "automated": "Automated",
+    "newSession": "New session",
+    "search": "Search",
+    "account": "Account",
+    "accountPlan": "Account, {{plan}} plan",
+    "loadErrorTitle": "Couldn't load sessions",
+    "loadErrorSubtitle": "Kortix didn't respond. Your sessions are safe.",
+    "tryAgain": "Try again",
+    "noSessions": "No sessions yet",
+    "showMore": "Show more",
+    "loading": "Loading…"
   },
   "language": {
     "title": "Language",

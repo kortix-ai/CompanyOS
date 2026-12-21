@@ -33,9 +33,15 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { GUTTER_CLASS, type Gutter } from '@/lib/ui/gutter';
+import {
+  ACCENT_TINT_OPTIONS,
+  resolveAccentTint,
+  type AccentTintId,
+} from '@/lib/ui/accent-tint';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
+import { useColorScheme } from 'nativewind';
 import {
   ArrowUpRightIcon as ArrowUpRight,
   CheckIcon as Check,
@@ -122,7 +128,8 @@ export function SettingsHeader({
       </View>
       <Text
         accessibilityRole="header"
-        className="flex-1 text-center text-[17px] leading-[22px] font-roobert-semibold text-foreground"
+        className="flex-1 text-center font-roobert-semibold text-foreground"
+        style={HEADER_TITLE_STYLE}
         numberOfLines={1}>
         {title}
       </Text>
@@ -176,9 +183,12 @@ export function SettingsPage({
         className={cn(
           'pb-2 pt-1',
           GUTTER_CLASS[gutter],
-          hero && '-mt-6 flex-1 rounded-t-3xl bg-background pt-6'
+          hero && '-mt-6 flex-1 bg-background pt-6'
         )}
-        style={{ gap: GROUP_GAP }}>
+        style={{
+          gap: GROUP_GAP,
+          ...(hero ? { borderTopLeftRadius: 24, borderTopRightRadius: 24, borderCurve: 'continuous' } : undefined),
+        }}>
         {header}
         {children}
       </View>
@@ -188,8 +198,8 @@ export function SettingsPage({
 
 /** Space between two groups on a page. */
 const GROUP_GAP = 24;
-/** The card's corner radius (continuous curve on iOS). */
-const CARD_RADIUS = 24;
+/** The card's corner radius (20pt continuous inset card matching OLED dark mode). */
+const CARD_RADIUS = 20;
 /** Row insets inside the card: the leading edge, the trailing edge (the separator ends here too). */
 const ROW_PAD_START = 22;
 const ROW_PAD_END = 20;
@@ -200,8 +210,11 @@ const ROW_MIN_HEIGHT = 52;
 /** A `dense` row (the transcript) keeps the tighter 16pt insets and 12pt leading gap. */
 const DENSE_PAD = 16;
 const DENSE_LEADING_GAP = 12;
+const HEADER_TITLE_STYLE = { fontSize: 17, lineHeight: 22 } as const;
 const GROUP_TITLE_STYLE = { fontSize: 13, lineHeight: 18 } as const;
+const ROW_TEXT_STYLE = { fontSize: 16, lineHeight: 22 } as const;
 const TABULAR_NUMS_STYLE = { fontVariant: ['tabular-nums' as const] };
+const VALUE_TEXT_STYLE = { ...ROW_TEXT_STYLE, ...TABULAR_NUMS_STYLE } as const;
 
 /**
  * The row draws a hairline above itself (a row after the first in its card).
@@ -417,9 +430,19 @@ export interface SettingsRowProps {
 }
 
 /** Label and value type in a settings row: 16pt on a 22pt line. */
-const ROW_TEXT = 'text-[16px] leading-[22px]';
+const ROW_TEXT = 'text-base';
 const TRAILING_ICON_SIZE = 16;
 const ROW_ICON_SIZE = 22;
+
+function TintSwatchDot({ color, size = 12 }: { color: string; size?: number }) {
+  return (
+    <View
+      pointerEvents="none"
+      className="rounded-full border border-border"
+      style={{ width: size, height: size, backgroundColor: color }}
+    />
+  );
+}
 
 export function SettingsRow({
   icon,
@@ -557,6 +580,7 @@ export function SettingsRow({
                 labelAccessory != null && 'shrink',
                 labelClassName,
               )}
+              style={!dense ? ROW_TEXT_STYLE : undefined}
               numberOfLines={multiline ? undefined : 1}>
               {label}
             </Text>
@@ -578,7 +602,7 @@ export function SettingsRow({
           <Text
             variant="muted"
             className={cn('ml-3 max-w-[48%] shrink tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
-            style={TABULAR_NUMS_STYLE}
+            style={!dense ? VALUE_TEXT_STYLE : TABULAR_NUMS_STYLE}
             ellipsizeMode="tail"
             numberOfLines={1}>
             {value}
@@ -640,7 +664,9 @@ export function SettingsSelectRow<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
-  const chosen = options.find((option) => option.value === value)?.label ?? '';
+  const chosenOption = options.find((option) => option.value === value);
+  const chosen = chosenOption?.label ?? '';
+  const chosenTint = chosenOption?.tint;
   if (disabled) {
     return <SettingsRow icon={icon} leading={leading} label={label} value={chosen} />;
   }
@@ -653,6 +679,7 @@ export function SettingsSelectRow<T extends string>({
         {options.map((option) => (
           <RowSeparatorContext.Provider key={option.value} value>
             <SettingsRow
+              leading={option.tint ? <TintSwatchDot color={option.tint} size={14} /> : undefined}
               label={option.label}
               radio
               checked={option.value === value}
@@ -693,9 +720,10 @@ export function SettingsSelectRow<T extends string>({
                 }}
                 accessibilityRole="button"
                 accessibilityLabel={`${label}, ${chosen}`}
-                className="flex-row items-center gap-1 active:opacity-70"
+                className="flex-row items-center gap-1.5 active:opacity-70"
                 style={{ minHeight: VALUE_TRIGGER_HEIGHT }}>
-                <Text variant="muted" className={ROW_TEXT} numberOfLines={1}>
+                {chosenTint ? <TintSwatchDot color={chosenTint} size={10} /> : null}
+                <Text variant="muted" className={ROW_TEXT} style={ROW_TEXT_STYLE} numberOfLines={1}>
                   {chosen}
                 </Text>
                 <Icon as={CaretUpDown} size={TRAILING_ICON_SIZE} className="text-muted-foreground" />
@@ -729,13 +757,15 @@ const APPEARANCE_OPTIONS: {
 export function AppearanceRow() {
   const { t } = useTranslation();
   const preference = useThemeStore((s) => s.preference);
+  const resolvedTheme = useThemeStore((s) => s.resolvedTheme);
   const setPreference = useThemeStore((s) => s.setPreference);
   const title = t('theme.title', 'Appearance');
+  const appearanceIcon = resolvedTheme === 'dark' ? Moon : Sun;
 
   if (NATIVE_SELECT_AVAILABLE) {
     return (
       <SettingsSelectRow
-        icon={Palette}
+        icon={appearanceIcon}
         label={title}
         value={preference}
         options={APPEARANCE_OPTIONS.map((option) => ({
@@ -747,15 +777,24 @@ export function AppearanceRow() {
       />
     );
   }
-  return <AppearanceDialogRow title={title} preference={preference} setPreference={setPreference} />;
+  return (
+    <AppearanceDialogRow
+      icon={appearanceIcon}
+      title={title}
+      preference={preference}
+      setPreference={setPreference}
+    />
+  );
 }
 
 /** The Appearance row on a binary without `ExpoUI`: a dialog of the three modes. */
 function AppearanceDialogRow({
+  icon,
   title,
   preference,
   setPreference,
 }: {
+  icon: AppIcon;
   title: string;
   preference: ThemePreference;
   setPreference: (preference: ThemePreference) => unknown;
@@ -773,7 +812,7 @@ function AppearanceDialogRow({
   return (
     <>
       <SettingsRow
-        icon={Palette}
+        icon={icon}
         label={title}
         value={t(current.labelKey, current.fallback)}
         onPress={() => {
@@ -782,7 +821,7 @@ function AppearanceDialogRow({
         }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="rounded-3xl" style={{ width: dialogWidth }}>
+        <DialogContent style={{ width: dialogWidth, borderRadius: 24, borderCurve: 'continuous' }}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
@@ -809,7 +848,110 @@ function AppearanceDialogRow({
   );
 }
 
+/**
+ * The Accent Color row: Default, Blue, Cyan, Green, Yellow, Orange, Pink, Purple.
+ * Shows a colored circular swatch dot beside the current tint name and opens
+ * the platform's pull-down menu (with tinted swatch dots / `circle.fill`) or a
+ * dialog fallback when `NATIVE_SELECT_AVAILABLE` is false.
+ */
+export function AccentTintRow() {
+  const { t } = useTranslation();
+  const { colorScheme } = useColorScheme();
+  const isDark = colorScheme === 'dark';
+  const tint = useThemeStore((s) => s.tint);
+  const setTint = useThemeStore((s) => s.setTint);
+  const title = t('theme.accentColor', 'Accent color');
+
+  const options = React.useMemo<NativeSelectOption<AccentTintId>[]>(
+    () =>
+      ACCENT_TINT_OPTIONS.map((option) => ({
+        value: option.id,
+        label: t(option.labelKey, option.fallback),
+        systemImage: 'circle.fill',
+        tint: resolveAccentTint(option.id, isDark).swatch,
+      })),
+    [isDark, t],
+  );
+
+  if (NATIVE_SELECT_AVAILABLE) {
+    return (
+      <SettingsSelectRow
+        icon={Palette}
+        label={title}
+        value={tint}
+        options={options}
+        onChange={(next) => void setTint(next)}
+      />
+    );
+  }
+  return <AccentTintDialogRow title={title} tint={tint} options={options} setTint={setTint} />;
+}
+
+/** The Accent Color row without a native dropdown: opens a swatch picker dialog. */
+function AccentTintDialogRow({
+  title,
+  tint,
+  options,
+  setTint,
+}: {
+  title: string;
+  tint: AccentTintId;
+  options: readonly NativeSelectOption<AccentTintId>[];
+  setTint: (tint: AccentTintId) => unknown;
+}) {
+  const [open, setOpen] = React.useState(false);
+  const { width: windowWidth } = useWindowDimensions();
+  const dialogWidth = Math.min(windowWidth - 32, 420);
+  const current = options.find((o) => o.value === tint) ?? options[0];
+
+  return (
+    <>
+      <SettingsRow
+        icon={Palette}
+        label={title}
+        right={
+          <View className="flex-row items-center gap-2">
+            {current?.tint ? <TintSwatchDot color={current.tint} size={10} /> : null}
+            <Text variant="muted" className={ROW_TEXT} style={ROW_TEXT_STYLE} numberOfLines={1}>
+              {current?.label ?? ''}
+            </Text>
+            <Icon as={ChevronRight} className="text-muted-foreground" size={TRAILING_ICON_SIZE} />
+          </View>
+        }
+        onPress={() => {
+          haptics.tap();
+          setOpen(true);
+        }}
+      />
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent style={{ width: dialogWidth, borderRadius: 24, borderCurve: 'continuous' }}>
+          <DialogHeader>
+            <DialogTitle>{title}</DialogTitle>
+          </DialogHeader>
+          <SettingsGroup className={SHEET_ROW_SURFACE}>
+            {options.map((option) => (
+              <SettingsRow
+                key={option.value}
+                leading={option.tint ? <TintSwatchDot color={option.tint} size={16} /> : undefined}
+                label={option.label}
+                checked={option.value === tint}
+                right={null}
+                onPress={() => {
+                  haptics.selection();
+                  void setTint(option.value);
+                  setOpen(false);
+                }}
+              />
+            ))}
+          </SettingsGroup>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
 // The rows that draw their own hairline at the label edge (`ownsSeparator`).
 SettingsRow.ownsRowSeparator = true;
 SettingsSelectRow.ownsRowSeparator = true;
 AppearanceRow.ownsRowSeparator = true;
+AccentTintRow.ownsRowSeparator = true;

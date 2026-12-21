@@ -14,6 +14,7 @@ const host = (name: string) => ({ children, ...props }: HostProps) => React.crea
 const none = () => null;
 
 mock.module('react-native', () => ({ View: host('view') }));
+mock.module('@/components/ui/text', () => ({ Text: host('rn-text') }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('@kortix/sdk/react', () => ({ useSchedulingState: () => ({ data: undefined }) }));
 mock.module('@/components/kortix/text-shimmer', () => ({ LoopMotionContext: React.createContext(true) }));

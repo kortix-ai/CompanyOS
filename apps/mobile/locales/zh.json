@@ -558,7 +558,39 @@
     "darkDescription": "始终使用深色主题",
     "systemDescription": "跟随设备设置",
     "lightMode": "浅色模式",
-    "darkMode": "深色模式"
+    "darkMode": "深色模式",
+    "accentTitle": "强调色",
+    "accent": {
+      "default": "默认",
+      "blue": "蓝色",
+      "cyan": "青色",
+      "green": "绿色",
+      "yellow": "黄色",
+      "orange": "橙色",
+      "pink": "粉色",
+      "purple": "紫色"
+    }
+  },
+  "sidebar": {
+    "files": "文件",
+    "review": "审核",
+    "reviewPending": "审核，{{count}} 项待处理",
+    "goals": "目标",
+    "explore": "探索",
+    "triggers": "触发器",
+    "sessions": "会话",
+    "shared": "共享",
+    "automated": "自动",
+    "newSession": "新建会话",
+    "search": "搜索",
+    "account": "账户",
+    "accountPlan": "账户，{{plan}}方案",
+    "loadErrorTitle": "无法加载会话",
+    "loadErrorSubtitle": "Kortix 未响应。您的会话数据很安全。",
+    "tryAgain": "重试",
+    "noSessions": "暂无会话",
+    "showMore": "显示更多",
+    "loading": "加载中…"
   },
   "language": {
     "title": "语言",

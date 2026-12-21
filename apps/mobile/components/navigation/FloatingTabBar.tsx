@@ -41,7 +41,11 @@ import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { cn } from '@/lib/utils/utils';
-import { FLOATING_BAR_HEIGHT } from '@/components/navigation/tab-bar-layout';
+import {
+  FLOATING_BAR_HEIGHT,
+  FLOATING_TAB_MAX_FONT_SCALE,
+  floatingTabWidth,
+} from '@/components/navigation/tab-bar-layout';
 import {
   LiquidGlass,
   useLiquidGlassAvailable,
@@ -49,12 +53,12 @@ import {
 
 // House motion tokens: physics-driven spring on tab switch and drag release
 // (interruptible, carries finger velocity cleanly); press curves match press-scale.
-const TAB_SPRING = { duration: 280, dampingRatio: 0.88 };
-const PRESS_IN = { duration: 90, easing: Easing.out(Easing.quad) };
-const PRESS_OUT = { duration: 140, easing: Easing.out(Easing.quad) };
-const LIFT_SPRING = { duration: 260, dampingRatio: 0.8 };
+const TAB_SPRING = { duration: 280, dampingRatio: 0.88 }; // audit:allow Reanimated duration in ms (0.28s)
+const PRESS_IN = { duration: 90, easing: Easing.out(Easing.quad) }; // audit:allow Reanimated duration in ms (0.09s)
+const PRESS_OUT = { duration: 140, easing: Easing.out(Easing.quad) }; // audit:allow Reanimated duration in ms (0.14s)
+const LIFT_SPRING = { duration: 260, dampingRatio: 0.8 }; // audit:allow Reanimated duration in ms (0.26s)
 const LIFT_SCALE = 1.12;
-const INACTIVE_ICON_STYLE = { opacity: 0.72 } as const;
+const INACTIVE_ICON_STYLE = { opacity: 0.68 } as const;
 
 /** Soft shadow for a light floating surface, from the foreground token. The
  * composer does not use it (design.md §5). */
@@ -65,6 +69,7 @@ function TabItem({
   icon,
   focused,
   reduced,
+  width,
   onPress,
   onLongPress,
 }: {
@@ -72,6 +77,7 @@ function TabItem({
   icon: React.ReactNode;
   focused: boolean;
   reduced: boolean;
+  width: number;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -98,16 +104,18 @@ function TabItem({
       accessibilityState={{ selected: focused }}
       accessibilityLabel={label}
       hitSlop={{ top: 8, bottom: 8 }}
-      className="h-full w-24 items-center justify-center rounded-full">
+      style={{ width }}
+      className="h-full items-center justify-center rounded-full px-2">
       <Reanimated.View style={contentStyle} className="items-center justify-center gap-0.5">
         <View style={focused ? undefined : INACTIVE_ICON_STYLE}>{icon}</View>
-        {/* 13pt Medium label: leading 17px stays above Roobert's natural 1.264em
-            line box (16.4px at 13px) so descenders never push the label off center. */}
+        {/* 13.5pt Medium label with 18pt leading and 1.2x Dynamic Type cap so
+            descenders and enlarged text never clip inside the 60pt capsule. */}
         <Text
           className={cn(
-            'font-roobert-medium text-[13px] leading-[17px]',
+            'font-roobert-medium text-[13.5px] leading-[18px]', // audit:allow mobile floating tab capsule label (13.5/18)
             focused ? 'text-foreground' : 'text-muted-foreground',
           )}
+          maxFontSizeMultiplier={FLOATING_TAB_MAX_FONT_SCALE}
           numberOfLines={1}>
           {label}
         </Text>
@@ -231,7 +239,25 @@ export function FloatingTabCapsule({
   }));
 
   const glassy = glass && glassAvailable;
+  const tabWidth = floatingTabWidth(items.length);
   const surface = glassy ? '' : isDark ? 'border border-border bg-card' : 'bg-background';
+  const glassThumbStyle = React.useMemo(
+    () =>
+      glassy
+        ? {
+            backgroundColor: withAlpha(
+              isDark ? THEME.dark.foreground : THEME.light.foreground,
+              isDark ? 0.18 : 0.1,
+            ),
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: withAlpha(
+              isDark ? THEME.dark.foreground : THEME.light.background,
+              isDark ? 0.18 : 0.72,
+            ),
+          }
+        : undefined,
+    [glassy, isDark],
+  );
   const capsule = (
     <View
       className={`rounded-full p-1 ${surface}`}
@@ -245,22 +271,10 @@ export function FloatingTabCapsule({
           onLayout={(e) => setSegmentWidth(e.nativeEvent.layout.width / Math.max(items.length, 1))}>
           {segmentWidth > 0 ? (
             <Reanimated.View
-              style={[
-                thumbStyle,
-                { width: segmentWidth },
-                glassy
-                  ? {
-                      borderWidth: StyleSheet.hairlineWidth,
-                      borderColor: withAlpha(
-                        isDark ? THEME.dark.foreground : THEME.light.background,
-                        isDark ? 0.16 : 0.65,
-                      ),
-                    }
-                  : undefined,
-              ]}
+              style={[thumbStyle, { width: segmentWidth }, glassThumbStyle]}
               className={
                 glassy
-                  ? 'absolute bottom-0 left-0 top-0 rounded-full bg-foreground/[0.09] dark:bg-foreground/[0.16]'
+                  ? 'absolute bottom-0 left-0 top-0 rounded-full'
                   : 'absolute bottom-0 left-0 top-0 rounded-full bg-secondary'
               }
             />
@@ -272,6 +286,7 @@ export function FloatingTabCapsule({
               icon={item.icon}
               focused={index === activeIndex}
               reduced={reduced}
+              width={tabWidth}
               onPress={() => onSelect(index)}
               onLongPress={() => onLongPress?.(index)}
             />

@@ -10,11 +10,11 @@ import { cn } from '@/lib/utils/index';
 // ─── Nav pill ────────────────────────────────────────────────────────────────
 
 /**
- * One leading column for the drawer: nav pill icons sit in the same 20pt slot
- * as a session's `SessionStatusMark` (`h-5 min-w-5`), and both rows pad 16pt
- * (`px-4`), so every icon and status mark centres on one vertical line.
+ * One leading column for the drawer: nav pill icons, bot marks, and session
+ * status marks each sit in a 24pt slot (`w-6`), and rows pad 16pt (`px-4`),
+ * so every icon and status mark centres on one vertical line.
  */
-const LEADING_SLOT_CLASS = 'w-5 shrink-0 items-center';
+const LEADING_SLOT_CLASS = 'w-6 shrink-0 items-center';
 
 /**
  * One trailing column for the drawer's top rows: the switcher caret and the
@@ -23,9 +23,10 @@ const LEADING_SLOT_CLASS = 'w-5 shrink-0 items-center';
  */
 const TRAILING_SLOT_CLASS = 'min-w-7 shrink-0 items-center';
 
-const NAV_LABEL_STYLE = { fontSize: 15.5, lineHeight: 21, letterSpacing: -0.15 } as const;
+const NAV_LABEL_STYLE = { fontSize: 16, lineHeight: 22, letterSpacing: -0.15 } as const;
 const NAV_ROW_HIT_SLOP = { top: 1, bottom: 1 } as const;
-const SWITCHER_TITLE_STYLE = { fontSize: 21, lineHeight: 26, letterSpacing: -0.45 } as const;
+const ROW_RADIUS_STYLE = { borderRadius: 14, borderCurve: 'continuous' as const } as const;
+const SWITCHER_TITLE_STYLE = { fontSize: 22, lineHeight: 28, letterSpacing: -0.45 } as const;
 const SWITCHER_AVATAR_STYLE = { borderRadius: 12, borderCurve: 'continuous' as const } as const;
 
 export function NavPill({
@@ -53,14 +54,19 @@ export function NavPill({
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityState={active ? { selected: true } : undefined}
+      style={ROW_RADIUS_STYLE}
       className={cn(
-        'flex-row items-center gap-3 rounded-[14px] px-4 py-2.5 active:bg-sidebar-accent',
+        'flex-row items-center gap-3.5 px-4 py-3 active:bg-sidebar-accent',
         active && 'bg-sidebar-accent'
       )}>
       <View className={LEADING_SLOT_CLASS}>
-        <Icon as={icon} size={18} className="text-foreground" />
+        <Icon as={icon} size={20} className="text-foreground" />
       </View>
-      <Text className="flex-1 font-roobert-medium text-foreground" style={NAV_LABEL_STYLE} numberOfLines={1}>
+      <Text
+        className="flex-1 font-roobert-medium text-foreground"
+        style={NAV_LABEL_STYLE}
+        maxFontSizeMultiplier={1.3}
+        numberOfLines={1}>
         {label}
       </Text>
       {trailing ? <View className={TRAILING_SLOT_CLASS}>{trailing}</View> : null}
@@ -100,11 +106,12 @@ export function SwitcherRow({
         hitSlop={4}
         accessibilityRole="button"
         accessibilityLabel={label}
-        className="flex-row items-center gap-3 rounded-[14px] px-3 pt-2.5 pb-2 active:bg-sidebar-accent">
+        style={ROW_RADIUS_STYLE}
+        className="flex-row items-center gap-3 px-3 pt-2.5 pb-2 active:bg-sidebar-accent">
         <View pointerEvents="none">
           <Avatar
             chalk
-            size={32}
+            size={34}
             fallbackText={projectName}
             emoji={projectIcon}
             glyph={projectGlyph}
@@ -115,6 +122,7 @@ export function SwitcherRow({
           <Text
             className="font-roobert-semibold text-foreground"
             style={SWITCHER_TITLE_STYLE}
+            maxFontSizeMultiplier={1.25}
             numberOfLines={1}>
             {projectName}
           </Text>

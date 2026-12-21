@@ -32,7 +32,7 @@ const buttonVariants = cva(
           })
         ),
         outline: cn(
-          'border-border bg-background active:bg-accent dark:bg-card dark:border-border dark:active:bg-accent dark:shadow-none border',
+          'border-border bg-background active:bg-accent dark:bg-card dark:shadow-none border', // audit:allow mobile outline button dark card lift
           IOS_SHADOW,
           Platform.select({
             web: 'hover:bg-accent',
@@ -50,16 +50,16 @@ const buttonVariants = cva(
         link: '',
       },
       size: {
-        default: cn('h-10 px-4 py-2 sm:h-9', Platform.select({ web: 'has-[>svg]:px-3' })),
-        sm: cn('h-9 gap-1.5 rounded-md px-3 sm:h-8', Platform.select({ web: 'has-[>svg]:px-2.5' })),
-        lg: cn('h-11 rounded-md px-6 sm:h-10', Platform.select({ web: 'has-[>svg]:px-4' })),
-        xl: cn('h-12 rounded-md px-6 sm:h-11', Platform.select({ web: 'has-[>svg]:px-4' })),
-        icon: 'h-10 w-10 sm:h-9 sm:w-9',
+        default: cn('h-11 px-4 py-2', Platform.select({ web: 'has-[>svg]:px-3' })),
+        sm: cn('h-10 gap-1.5 rounded-md px-3.5', Platform.select({ web: 'has-[>svg]:px-2.5' })),
+        lg: cn('h-12 rounded-md px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
+        xl: cn('h-[52px] rounded-md px-6', Platform.select({ web: 'has-[>svg]:px-4' })),
+        icon: 'h-11 w-11',
         'icon-lg': 'h-11 w-11',
         /** The round 56pt actions of the Review deck. */
         'icon-xl': 'h-14 w-14',
-        'icon-md': 'h-9 w-9',
-        'icon-sm': 'h-7 w-7',
+        'icon-md': 'h-10 w-10',
+        'icon-sm': 'h-8 w-8',
       },
     },
     defaultVariants: {
@@ -71,7 +71,7 @@ const buttonVariants = cva(
 
 const buttonTextVariants = cva(
   cn(
-    'text-foreground text-sm font-medium',
+    'text-foreground text-[15.5px] font-roobert-medium', // audit:allow mobile iOS 26 button typography scale
     Platform.select({ web: 'pointer-events-none transition-colors' })
   ),
   {
@@ -91,10 +91,10 @@ const buttonTextVariants = cva(
         ),
       },
       size: {
-        default: '',
-        sm: '',
-        lg: 'text-base font-medium',
-        xl: 'text-base font-medium',
+        default: 'text-[15.5px] font-roobert-medium', // audit:allow mobile iOS 26 button typography scale
+        sm: 'text-[14.5px] font-roobert-medium', // audit:allow mobile iOS 26 button typography scale
+        lg: 'text-[16px] font-roobert-semibold', // audit:allow mobile iOS 26 button typography scale
+        xl: 'text-[17px] font-roobert-semibold', // audit:allow mobile iOS 26 button typography scale
         icon: '',
         'icon-lg': '',
         'icon-xl': '',

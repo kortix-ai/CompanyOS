@@ -74,6 +74,7 @@ const previousConfig = platformConfig();
 beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   childReads.push(url);
+  if (url.endsWith('/workspace-volume')) return Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
   if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
   if (!childReady && url.includes('/p/child-box/8000/file/')) return new Response('Sandbox not ready', { status: 503 });
   // A runaway reread loop stops here, so a test counts it instead of timing out.

@@ -85,12 +85,9 @@ describe('Needs you', () => {
 
 describe('Bots column host', () => {
   test('the plain sidebar and the icon rail list the Bots; the agent rail and a phone do not', () => {
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: true })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: true })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: false })).toBe(true);
+    expect(sidebarListsBots({ agentRail: true, mobile: false })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: true })).toBe(false);
   });
 });
 

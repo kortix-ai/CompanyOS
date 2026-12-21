@@ -3,7 +3,7 @@ import { MARKETING_RELEASE_TRANSLATION_KEYS } from '@/i18n/marketing-release-tra
 import { useTranslations } from '@/i18n/use-translations';
 import { localizeUiCatalog } from '@kortix/ui/i18n';
 
-import { useWorkingSessionCopy, WORKING_SESSION_PATH } from '@/features/contact/working-session-copy';
+import { useWorkingSessionCopy, useWorkingSessionHref } from '@/features/contact/working-session-copy';
 import { CaseStudies } from '@/features/marketing/case-studies/case-studies';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import { FeatureSplit } from '@/features/marketing/kit/feature-split';
@@ -45,6 +45,7 @@ function JoinButton({
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
 
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   if (!CHECKOUT_URL) {
     return (
       <MarketingButton
@@ -53,7 +54,7 @@ function JoinButton({
         className={className}
         asChild
       >
-        <a href={WORKING_SESSION_PATH}>{working('cta')}</a>
+        <a href={workingSessionHref}>{working('cta')}</a>
       </MarketingButton>
     );
   }
@@ -90,6 +91,7 @@ function IntroButton({
   className?: string;
 }) {
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   return (
     <MarketingButton
       size="md"
@@ -97,7 +99,7 @@ function IntroButton({
       className={className}
       asChild
     >
-      <a href={WORKING_SESSION_PATH}>{working('cta')}</a>
+      <a href={workingSessionHref}>{working('cta')}</a>
     </MarketingButton>
   );
 }

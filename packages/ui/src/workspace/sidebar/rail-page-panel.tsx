@@ -36,7 +36,7 @@ import { BotRailActions } from '../bots/bot-sidebar-list';
 import { ArtifactCreateMenu } from './footer/project-apps-nav';
 
 /**
- * The rail pages whose items the panel lists, as it lists the sessions and the spaces (`sidebar_rail`).
+ * The rail pages whose items the panel lists, as it lists the sessions and the spaces (`kortix_v2_ux`).
  * Apps lists the Apps, Artifacts the slides, sheets and docs: two pages, two lists.
  */
 export const RAIL_PANEL_PAGES = ['bots', 'apps', 'artifacts', 'goals'] as const;

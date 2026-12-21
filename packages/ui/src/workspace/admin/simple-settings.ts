@@ -150,9 +150,11 @@ export function settingsSectionForOverlayTab(tab: string | null | undefined): Se
  * `evals` lists only with the `evals` flag.
  * `capture` is a link out, `help` the rail's footer. Danger zone and Language
  * are no page's tab: they are parts of General and Appearance
- * (`FOLDED_SECTIONS`). `wide`: a data-heavy page (Models, Workspaces, People, Audit log,
- * Billing) uses the wide column (`SETTINGS_PAGE_WIDE_COLUMN`), every other
- * page the form column.
+ * (`FOLDED_SECTIONS`). `wide`: a page that is a wide table (Workspaces, People,
+ * Audit log, Billing) uses the wide column (`SETTINGS_PAGE_WIDE_COLUMN`), every
+ * other page the form column. Models is a list of rows like General, API keys,
+ * Secrets and Sandbox, so it shares their column: switching between them never
+ * moves the content.
  */
 export const SETTINGS_PAGES = [
   { key: 'account', group: 'personal', tabs: ['profile', 'security'] },
@@ -166,7 +168,7 @@ export const SETTINGS_PAGES = [
   { key: 'triggers', group: 'agents', tabs: ['triggers'] },
   { key: 'events', group: 'agents', tabs: ['events'] },
   { key: 'general', group: 'workspace', tabs: ['general', 'branding'] },
-  { key: 'models', group: 'workspace', tabs: ['models', 'apps'], wide: true },
+  { key: 'models', group: 'workspace', tabs: ['models', 'apps'] },
   // What the agents use inside the workspace: secrets, the folders they mount, the machine they run on.
   { key: 'secrets', group: 'workspace', tabs: ['secrets'] },
   { key: 'folders', group: 'workspace', tabs: ['drives'] },

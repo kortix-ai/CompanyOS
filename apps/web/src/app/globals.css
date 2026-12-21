@@ -964,7 +964,7 @@ html[data-desktop-titlebar='overlay'] .kx-project-sidebar-titlebar,
 html[data-desktop-platform='macos'] .kx-project-sidebar-titlebar {
   padding-left: var(--kx-titlebar-control-left);
 }
-/* With the icon rail (`sidebar_rail`) the panel starts right of the rail, which
+/* With the icon rail (`kortix_v2_ux` on desktop) the panel starts right of the rail, which
    already covers part of the window-control gap: clear only the rest. */
 html[data-desktop-titlebar='overlay'] [data-rail] .kx-project-sidebar-titlebar,
 html[data-desktop-platform='macos'] [data-rail] .kx-project-sidebar-titlebar {

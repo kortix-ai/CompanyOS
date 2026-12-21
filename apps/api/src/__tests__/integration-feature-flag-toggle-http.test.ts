@@ -194,6 +194,24 @@ describe('PATCH /v1/projects/:projectId/features', () => {
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 
+  test('sidebar_rail is withdrawn into kortix_v2_ux: a released client toggling it on, off and reset writes kortix_v2_ux (KRTX-5877)', async () => {
+    const on = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: true }));
+    expect(on.status).toBe(200);
+    const onBody = await on.json();
+    expect([onBody.experimental.kortix_v2_ux, onBody.experimental.sidebar_rail]).toEqual([true, true]);
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: true, kortix_bot: true });
+
+    const off = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: false }));
+    expect(off.status).toBe(200);
+    const offBody = await off.json();
+    expect([offBody.experimental.kortix_v2_ux, offBody.experimental.sidebar_rail]).toEqual([false, false]);
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: false, kortix_bot: false });
+
+    const reset = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: null }));
+    expect(reset.status).toBe(200);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
   test('platinum_browser: a write clears the earlier browser keys, so a reset returns it to its default', async () => {
     const platinum = config as { PLATINUM_API_URL?: string; PLATINUM_API_KEY?: string };
     const before = { url: platinum.PLATINUM_API_URL, key: platinum.PLATINUM_API_KEY };
@@ -475,6 +493,23 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
   test('a non-operator gets 403 and nothing is stored', async () => {
     const res = await put(PROJECT, { feature: 'review_swipe', enabled: true }, secret);
     expect(res.status).toBe(403);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
+  test('a withdrawn key writes the flag it is withdrawn into: sidebar_rail on, off and reset write kortix_v2_ux (KRTX-5877)', async () => {
+    const on = await put(PROJECT, { feature: 'sidebar_rail', enabled: true }, operatorSecret);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: true, enabled: true });
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: true, kortix_bot: true });
+
+    const off = await put(PROJECT, { feature: 'sidebar_rail', enabled: false }, operatorSecret);
+    expect(off.status).toBe(200);
+    expect(await off.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: false, enabled: false });
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: false, kortix_bot: false });
+
+    const reset = await put(PROJECT, { feature: 'sidebar_rail', enabled: null }, operatorSecret);
+    expect(reset.status).toBe(200);
+    expect(await reset.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: null, enabled: false });
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 

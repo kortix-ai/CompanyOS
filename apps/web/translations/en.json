@@ -1277,6 +1277,10 @@
         "review_automation": {
           "name": "Review reminders",
           "description": "People hear about proposed changes that wait for review: on the 2nd working day the person who started the session, on the 5th also the people who can merge. About a week after the last activity, and a day after the last reminder, a change still waiting is dismissed; its work is kept, and Reopen brings it back and starts the wait over. Nothing is ever merged because of its age."
+        },
+        "review_outcome": {
+          "name": "Review outcomes",
+          "description": "Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar."
         }
       },
       "channelsSwitch": {

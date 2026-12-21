@@ -8,6 +8,7 @@ let world: AutomergeWorld;
 let owner: string, manager: string, path: string, sessionId: string, ref: string;
 beforeAll(async () => {
   world = await createAutomergeWorld('work-review-authority');
+  await world.setFlag(true, 'review_outcome');
   const session = await world.session('builder', world.OWNER);
   sessionId = session.sessionId;
   owner = await world.personToken(world.OWNER);
@@ -128,5 +129,29 @@ test('handoff checks prompt access again and transfers decision rights exactly o
     expect((await reject(manager)).status).toBe(200);
   } finally {
     await share('private');
+  }
+});
+
+test('with review_outcome off, an output submission and a verdict on a submitted output answer 403 feature_disabled', async () => {
+  const item = await submit('notes.txt');
+  await world.setFlag(false, 'review_outcome');
+  try {
+    const submitted = await world.post(path, owner, {
+      kind: 'output',
+      title: 'Review the draft',
+      session_id: sessionId,
+      work: { key: crypto.randomUUID(), next: 'Update the draft', files: [{ path: 'notes.txt', ref }] },
+    });
+    expect(submitted.status).toBe(403);
+    expect(await submitted.json()).toMatchObject({ code: 'feature_disabled', feature: 'review_outcome' });
+    const acted = await world.post(path + '/' + item.review_item_id + '/act', owner, {
+      key: crypto.randomUUID(),
+      revision: 1,
+      verdict: 'approve',
+    });
+    expect(acted.status).toBe(403);
+    expect(await acted.json()).toMatchObject({ code: 'feature_disabled', feature: 'review_outcome' });
+  } finally {
+    await world.setFlag(true, 'review_outcome');
   }
 });

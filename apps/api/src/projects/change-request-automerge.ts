@@ -372,7 +372,10 @@ async function runOnce(input: RunInput): Promise<RunResult> {
       );
     }
     const { checkMergeReview } = await import('./review-automation');
-    const review = await checkMergeReview(project, session.sessionId, fresh.baseRef, fresh.headRef, expectedHeadSha, fresh.metadata);
+    // Off, an agent's review policy never holds a merge.
+    const review = resolveFeatureFlag(project.metadata, 'review_outcome')
+      ? await checkMergeReview(project, session.sessionId, fresh.baseRef, fresh.headRef, expectedHeadSha, fresh.metadata)
+      : null;
     if (typeof review === 'string') return await hold('CR_REVIEW_REQUIRED', review, gate.agent, expectedHeadSha);
     const merged = await mergeChangeRequest({
       caller: { actor: identity.actor, isSessionPrincipal: true, agentGrant: identity.agentGrant, sessionId: session.sessionId },

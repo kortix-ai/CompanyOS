@@ -24,6 +24,8 @@ import { actOnWork, humanReviewer, presentWork, WorkError, workAction, workAncho
 import { mayPromptSession } from '../lib/change-request-prompt';
 import { eligibleReviewers, promptableWorkSessions, reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
 import { isAdaptedId } from '../review-adapters';
+import { requireFeatureFlag } from '../../feature-flags/gate';
+import { logger } from '../../lib/logger';
 import {
   REVIEW_PAGE_DEFAULT_LIMIT,
   REVIEW_PAGE_MAX_LIMIT,
@@ -340,6 +342,8 @@ export function registerReviewItemsRoutes(): void {
       // against another member's private session would surface there.
       const originSessionId: string | null = normalizeString(body.session_id ?? body.sessionId);
       if (body.work !== undefined) {
+        const off = requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
+        if (off) return off;
         const parsed = workSubmission.safeParse(body.work);
         const origin = originSessionId ?? callerKortixSessionId(c);
         if (!parsed.success || !origin || kind !== 'output' || title.length > 500) {
@@ -384,7 +388,7 @@ export function registerReviewItemsRoutes(): void {
           if (!created && !await getReviewItemById(row.reviewItemId, projectId, await reviewReadView(c, loaded, row.reviewItemId))) {
             throw new WorkError(404, 'Review not found.');
           }
-          if (created) void import('../review-automation').then((m) => m.runWorkReview(row)).catch(console.error);
+          if (created) void import('../review-automation').then((m) => m.runWorkReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
           const item = serializeReviewItem(row);
           await presentWork(
             [item],
@@ -499,6 +503,8 @@ export function registerReviewItemsRoutes(): void {
         return c.json({ error: 'Review item not found' }, 404);
       }
       if (existing.metadata?.work) {
+        const off = requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
+        if (off) return off;
         const caller = await approvalCallerOf(c, loaded, projectId);
         const reply =
           verdict === 'comment' && !!caller.callerSessionId && caller.callerSessionId === existing.originSessionId;

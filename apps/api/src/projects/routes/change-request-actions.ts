@@ -1,4 +1,5 @@
 /** Change request resolution: merge, revert, close, and reopen. Each reads the request first, as GET does (`readableCr`). */
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { createRoute, z } from '@hono/zod-openapi';
 import { PROJECT_ACTIONS } from '../../iam';
 import { getAgentGrant, isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -156,7 +157,7 @@ export function registerChangeRequestActionsRoutes(): void {
         );
       }
 
-      if (!held && cr.originSessionId && (isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) {
+      if (!held && cr.originSessionId && resolveFeatureFlag(loaded.row.metadata, 'review_outcome') && (isProjectSessionPrincipal(c) || !actsAsPerson(await actorOf(c, loaded.row.accountId)))) {
         const { requiresMergeReview } = await import('../review-automation');
         if (await requiresMergeReview(projectId, cr.originSessionId, cr.metadata)) {
           return c.json({ code: 'CR_REVIEW_REQUIRED', error: 'This change needs review before it can merge.' }, 403);

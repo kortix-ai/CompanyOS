@@ -191,6 +191,8 @@ export type FeatureFlagKey =
   | 'google_ai_ultra'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
+  /** Review outcomes: agents submit outputs for review (versions, previews, reassign), per-agent review settings, question previews and the Review sidebar. Experimental, off by default. */
+  | 'review_outcome'
   /** @deprecated Settings is permanent. Older clients receive true. */
   | 'simple_workspace'
   /** @deprecated Graduated 2026-12-15 — Review sits first in the sidebar for every project. Since 2026-12-18 opening the workspace lands on the workspace home, not Review. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
@@ -283,6 +285,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'canvas',
   'google_ai_ultra',
   'review_automation',
+  'review_outcome',
 ] as const;
 
 /**

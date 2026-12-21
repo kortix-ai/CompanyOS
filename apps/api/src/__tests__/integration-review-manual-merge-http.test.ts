@@ -9,6 +9,7 @@ import { createAutomergeWorld } from './helpers/automerge-world';
 
 test('manual merge honors the origin review policy while a person can still decide', async () => {
   const world = await createAutomergeWorld('review-manual');
+  await world.setFlag(true, 'review_outcome');
   const projectId = world.project.project_id;
   const path = `/v1/projects/${projectId}/change-requests`;
   try {
@@ -67,6 +68,7 @@ test('switching the session agent keeps the review hold on the next push', async
   const projectId = world.project.project_id;
   try {
     await world.setFlag(true);
+    await world.setFlag(true, 'review_outcome');
     const author = await world.session('builder', world.MANAGER);
     await db.insert(agentProfiles).values({ projectId, agentName: 'builder', reviewPolicy: { mode: 'human' } });
     const before = world.tip('main');

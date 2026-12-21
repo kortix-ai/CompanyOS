@@ -1081,6 +1081,22 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BRANCHES: the head branch of an automatically dismissed change request is kept 90 days after it closed (maintenance.ts), flag on or off. ' +
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
+  {
+    key: 'review_outcome',
+    name: 'Review outcomes',
+    description:
+      'Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar.',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: POST /v1/workspaces/:id/review-items with `work`, and a verdict on a review item that holds `work`, answer 403 `feature_disabled` when off (projects/routes/review-items.ts). ' +
+      'PATCH of an agent with `review_policy` answers 403 `feature_disabled`, and a Bot read omits `review_policy` (projects/lib/agent-bots/service.ts). ' +
+      'BEHAVIORAL: off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'UI: off, the agent page hides Review settings and its suggestion, and the Review list stays in the page (no sidebar list). Stored policies and submitted outputs are kept.',
+  },
 ];
 
 const FLAG_BY_KEY: Record<FeatureFlagKey, FeatureFlagDef> = Object.fromEntries(

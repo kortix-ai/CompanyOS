@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "Las personas reciben aviso de los cambios propuestos que esperan revisión: el 2.º día laborable quien inició la sesión, el 5.º también quienes pueden fusionar. Aproximadamente una semana después de la última actividad, y un día después del último recordatorio, un cambio que sigue esperando se descarta; su trabajo se conserva y Reabrir lo recupera y reinicia la espera. Nada se fusiona nunca por su antigüedad.",
           "name": "Recordatorios de revisión"
+        },
+        "review_outcome": {
+          "name": "Resultados de revisión",
+          "description": "Los agentes envían su trabajo terminado a Revisión como resultados: cada nueva versión, su vista previa y su actividad quedan en una sola revisión, y una persona lo aprueba, pide cambios o lo pasa a otra persona. Cada agente tiene ajustes de revisión (revisión humana, revisión por agente o automática), las preguntas pueden mostrar una imagen de cada opción y, con la barra lateral activada, la lista de Revisión pasa a la barra lateral."
         }
       },
       "channelsSwitch": {

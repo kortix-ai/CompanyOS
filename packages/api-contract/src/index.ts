@@ -107,6 +107,8 @@ export const FeatureFlagMapSchema = z.object({
   google_ai_ultra: z.boolean(),
   /** Review reminders and the stale dismiss of waiting change requests. Off by default. */
   review_automation: z.boolean(),
+  /** Review outcomes: agents submit outputs for review (versions, previews, reassign), per-agent review settings, question previews and the Review sidebar. Off by default. */
+  review_outcome: z.boolean(),
 });
 export type FeatureFlagMap = z.infer<typeof FeatureFlagMapSchema>;
 

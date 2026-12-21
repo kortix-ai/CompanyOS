@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
+        },
+        "review_outcome": {
+          "name": "Review-Ergebnisse",
+          "description": "Agents senden ihre fertige Arbeit als Ergebnisse an Review: Jede neue Version, ihre Vorschau und ihr Verlauf bleiben in einem Review, und eine Person genehmigt sie, bittet um Änderungen oder übergibt sie an jemand anderen. Jeder Agent erhält Review-Einstellungen (Prüfung durch Menschen, durch einen Agent oder automatisch), Fragen können ein Bild zu jeder Option zeigen, und mit der Seitenleiste wandert die Review-Liste in die Seitenleiste."
         }
       },
       "channelsSwitch": {

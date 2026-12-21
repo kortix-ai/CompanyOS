@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "As pessoas são avisadas sobre alterações propostas que aguardam revisão: no 2.º dia útil quem iniciou a sessão, no 5.º também quem pode mesclar. Cerca de uma semana após a última atividade, e um dia após o último lembrete, uma alteração ainda pendente é descartada; o trabalho é mantido, e Reabrir a traz de volta e reinicia a espera. Nada é mesclado por causa da idade.",
           "name": "Lembretes de revisão"
+        },
+        "review_outcome": {
+          "name": "Resultados de revisão",
+          "description": "Os agentes enviam o trabalho terminado para Revisão como resultados: cada nova versão, a sua pré-visualização e a sua atividade ficam numa só revisão, e uma pessoa aprova, pede alterações ou passa a outra pessoa. Cada agente tem definições de revisão (revisão humana, revisão por agente ou automática), as perguntas podem mostrar uma imagem de cada opção e, com a barra lateral ativa, a lista de Revisão passa para a barra lateral."
         }
       },
       "channelsSwitch": {

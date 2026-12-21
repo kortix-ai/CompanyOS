@@ -15,6 +15,7 @@
  * facts). A per-Bot action (chat, read, runs, the checks
  * of an update) reads the access facts only.
  */
+import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import type {
   Bot,
   BotChat,
@@ -271,7 +272,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     capabilities: resolveAgentCapabilities(project.metadata, profile.capabilities),
     capabilities_limited: profile.capabilities !== null,
     model: bot.model,
-    review_policy: accessOf(bot, actor, facts).configure ? profile.reviewPolicy : undefined,
+    review_policy: resolveFeatureFlag(project.metadata, 'review_outcome') && accessOf(bot, actor, facts).configure ? profile.reviewPolicy : undefined,
   };
 }
 

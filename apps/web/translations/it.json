@@ -1462,6 +1462,10 @@
         "review_automation": {
           "description": "Le persone vengono avvisate delle modifiche proposte in attesa di revisione: il 2° giorno lavorativo chi ha avviato la sessione, il 5° anche chi può unire. Circa una settimana dopo l’ultima attività, e un giorno dopo l’ultimo promemoria, una modifica ancora in attesa viene ignorata; il suo lavoro resta e Riapri la riporta indietro e fa ripartire l’attesa. Nulla viene mai unito per la sua età.",
           "name": "Promemoria di revisione"
+        },
+        "review_outcome": {
+          "name": "Esiti della revisione",
+          "description": "Gli agenti inviano il lavoro finito a Revisione come risultati: ogni nuova versione, la sua anteprima e la sua attività restano in un'unica revisione, e una persona la approva, chiede modifiche o la passa a un'altra persona. Ogni agente ha impostazioni di revisione (revisione umana, revisione da agente o automatica), le domande possono mostrare un'immagine per ogni opzione e, con la barra laterale attiva, l'elenco Revisione passa nella barra laterale."
         }
       },
       "channelsSwitch": {

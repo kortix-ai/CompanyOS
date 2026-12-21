@@ -1,7 +1,7 @@
 'use client';
 
 import type { Bot } from '@kortix/sdk';
-import { useBots, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
 import { useEffect, useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
@@ -15,7 +15,12 @@ type Rule = NonNullable<Policy['workflows']>[string];
 const selectStyle =
   'h-10 w-full rounded-lg border border-border bg-popover px-3 text-base focus-visible:ring-2 focus-visible:ring-ring sm:text-sm';
 
-export function ReviewSettings({ projectId, bot, suggest = false }: Props & { suggest?: boolean }) {
+/** Review settings and their chat suggestion exist only while `review_outcome` is on. */
+export function ReviewSettings(props: Props & { suggest?: boolean }) {
+  return useFeatureFlag(props.projectId, 'review_outcome').enabled === true ? <AgentReviewSettings {...props} /> : null;
+}
+
+function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { suggest?: boolean }) {
   const t = useTranslations('botPage.reviewSettings');
   const [open, setOpen] = useState(false);
   const [show, setShow] = useState(false);

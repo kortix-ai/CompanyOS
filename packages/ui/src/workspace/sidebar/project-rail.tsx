@@ -107,6 +107,7 @@ export function ProjectRail({
   const settled = access.settled;
   // Agents: the v2 Agents page (`kortix_v2_ux`); without it, the agents settings page.
   const botOn = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
   const botHref = botOn ? (uiRoutes().bots?.(projectId) ?? null) : null;
   const agentsHref = botHref ?? (settled && access.tabs.includes('agent') ? adminPath(projectId, 'agents') : null);
   const onAgents = botHref ? under(pathname, botHref) : under(pathname, agentsHref);
@@ -151,7 +152,7 @@ export function ProjectRail({
           <CardsThreeIcon />
         </RailButton>
       ) : null}
-      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview ? hoverShows('review') : {})} /> : null}
+      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview && outcomeOn ? hoverShows('review') : {})} /> : null}
       {/* The pages pinned from More, in pin order. Review has its own button. */}
       {railPins.pins
         .filter((id) => id !== 'review')

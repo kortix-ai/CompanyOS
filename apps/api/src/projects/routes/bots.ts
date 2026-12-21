@@ -361,6 +361,10 @@ function registerBotWriteRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotUpdateInputSchema);
       if (body instanceof Response) return body;
+      if (body.review_policy !== undefined) {
+        const off = requireFeatureFlag(c, scope.project.metadata, 'review_outcome');
+        if (off) return off;
+      }
       return c.json(await bots.updateAgentBot(scope.project, scope.actor, param(c, 'botId'), body), 200);
     }),
   );

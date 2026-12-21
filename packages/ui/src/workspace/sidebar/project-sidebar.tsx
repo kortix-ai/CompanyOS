@@ -754,7 +754,9 @@ function RailedProjectSidebar({
   const spacesOpen = !!spacesHref && !!pathname && (pathname === spacesHref || pathname.startsWith(`${spacesHref}/`));
   const showingSpaces = !showingSettings && (peeking ? peekSection === 'spaces' : spacesOpen);
   const reviewPath = reviewHref(projectId)?.split('?')[0];
-  const onReview = !agentRail && !!reviewPath && pathname === reviewPath;
+  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
+  // The Review list moves into the sidebar only with Review outcomes on.
+  const onReview = outcomeOn && !agentRail && !!reviewPath && pathname === reviewPath;
   const showingPage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
       ? onReview && (!peeking || peekSection === 'review')

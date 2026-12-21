@@ -18,7 +18,7 @@ import { ProjectPendingScreen } from '@/components/projects/project-pending-scre
  * flashed on every sidebar click into an existing session, because
  * `sessions/[sessionId]/loading.tsx` fell back to this boundary, so grey
  * ProjectHome-shaped bars stood in front of a transcript. That boundary now
- * draws nothing; this mark stands only in front of the session list.
+ * draws nothing; the session list falls back to this mark.
  *
  * Deliberately imports no ProjectHome (composer + SessionWelcome + billing):
  * the prefetched payload must stay small. project-loading-contract.test.ts

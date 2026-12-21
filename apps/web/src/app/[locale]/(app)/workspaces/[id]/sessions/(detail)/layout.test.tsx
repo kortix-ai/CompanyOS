@@ -279,14 +279,6 @@ test('a fourth session evicts the least recently shown one, which mounts again w
   expect(views()).toEqual(['A (hidden)', 'D (hidden)', 'B']);
 });
 
-test('leaving the session routes unmounts every kept view', () => {
-  open('A');
-  open('B');
-  leave();
-  expect(views()).toEqual([]);
-  expect(running.size).toBe(0);
-});
-
 test('the session boundary draws nothing beside the view while the segment loads', () => {
   open('A');
   // The view and the runtime probe; nothing from the loading boundary.

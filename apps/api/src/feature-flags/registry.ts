@@ -219,6 +219,11 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // project. Since 2026-12-18 the workspace URL opens the workspace home, not
   // Review. A stored `experimental.review_home: false` is inert; the API still
   // sends `true` to older clients.
+  // `artifact_feature_flag` graduated (2026-12-21): docs, sheets and slides
+  // open as editors for every project, Create and the sidebar + make them, and
+  // a share to edit grants write (projects/lib/artifact-access.ts). A stored
+  // `experimental.artifact_feature_flag: false` is inert; the API still sends
+  // `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -1019,26 +1024,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BEHAVIORAL: channel delivery always marks the session untrusted (shared/session-trust.ts). While the flag is off the agent rule gate ' +
       '(middleware/agent-operation-gate.ts) and the connector gateway (connectors/db-deps-gateway.ts sessionTrust) read every session as a principal, ' +
       'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
-  },
-  {
-    key: 'artifact_feature_flag',
-    name: 'Artifact editors',
-    description:
-      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. A Markdown file in the file viewers reads and edits as the same doc. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-08): the doc page editor (#14056) and the sheet editor ship dark
-    // until they are tested further; slides join this flag when they are built.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
-      '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
-      'a .md file in the file viewers (the Files preview, the session panel, a space file tab) in the same doc editor, read-only where the viewer saves nothing, ' +
-      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page, a .md file in the Markdown renderer ' +
-      'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
-      'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
     key: 'canvas',

@@ -1415,10 +1415,6 @@
           "name": "Nicht vertrauenswürdige Sitzungen",
           "description": "Eine Sitzung, die eine Nachricht von außerhalb des Workspace gelesen hat (eine E-Mail, eine Telegram- oder Discord-Nachricht, ein Chat-Nutzer ohne Kortix-Identität), fragt vor jedem Schreibvorgang eine Person und erreicht keine Secrets, Schlüssel, Mitglieder oder Abrechnung. Die Nachricht könnte den Agenten kapern wollen. Aus: Sitzungen werden weiter markiert, nichts wird angehalten."
         },
-        "artifact_feature_flag": {
-          "name": "Artefakt-Editoren",
-          "description": "Dokumente, Tabellen und Folien öffnen sich als Editor mit einem Chat daneben, und Erstellen legt ein leeres Dokument oder eine Tabelle an. Aus: Sie öffnen sich schreibgeschützt."
-        },
         "canvas": {
           "name": "Canvas",
           "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."

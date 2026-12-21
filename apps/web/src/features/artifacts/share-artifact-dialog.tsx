@@ -1,7 +1,7 @@
 'use client';
 
 import { listProjectAccess, type Artifact, type ArtifactVisibility } from '@kortix/sdk';
-import { contract, qk, useArtifact, useArtifactMutations, useFeatureFlag } from '@kortix/sdk/react';
+import { contract, qk, useArtifact, useArtifactMutations } from '@kortix/sdk/react';
 import { ShareOption } from '@kortix/ui/access/sharing-picker';
 import { Button } from '@kortix/ui/button';
 import Hint from '@kortix/ui/hint';
@@ -69,13 +69,12 @@ export function ShareArtifactDialog({
   const modes = MODES.filter((value) => value !== 'public' || canPublic || saved.visibility === 'public');
   const [mode, setMode] = useState<ArtifactVisibility>(artifact.visibility);
   const [people, setPeople] = useState<string[]>(artifact.shared_with_user_ids);
-  // Can view / Can edit per person is part of `artifact_feature_flag`. The API also refuses a new
-  // editor from anyone without write access to the path in Files: the choice shows only for them
-  // (a list item has no `can_edit_files`: read the detail while the dialog is open).
-  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
+  // Can view / Can edit per person. The API refuses a new editor from anyone without write access
+  // to the path in Files: the choice shows only for them (a list item has no `can_edit_files`: read
+  // the detail while the dialog is open).
   const own = (artifact as Artifact & { can_edit_files?: boolean }).can_edit_files;
-  const detail = useArtifact(projectId, editorsOn && open && own === undefined ? artifact.artifact_id : null);
-  const canGrantEdit = editorsOn && (own ?? detail.data?.can_edit_files) === true;
+  const detail = useArtifact(projectId, open && own === undefined ? artifact.artifact_id : null);
+  const canGrantEdit = (own ?? detail.data?.can_edit_files) === true;
   // Of the people added, who may also edit (an older API sends no list: none).
   const savedEditors = saved.edit_user_ids ?? [];
   const [editors, setEditors] = useState<string[]>(savedEditors);

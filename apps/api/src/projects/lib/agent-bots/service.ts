@@ -28,6 +28,7 @@ import type {
   PostPersonMessageBody,
 } from '@kortix/api-contract';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
+import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
@@ -255,6 +256,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     updated_at: stamp,
     archived_at: bot.enabled ? null : stamp,
     color: bot.color,
+    avatar: bot.avatar,
     builtin: bot.builtin,
     personal: !bot.builtin && profile.ownerUserId !== null && profile.ownerUserId === actor.userId,
     last_message: tail?.lastMessage ?? null,
@@ -393,7 +395,14 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
       actor: actor.iam,
       slug,
       create: true,
-      block: { title: input.name.trim(), description: input.description ?? '', prompt: instructions, model: input.model ?? undefined, color: input.color ?? undefined },
+      block: {
+        title: input.name.trim(),
+        description: input.description ?? '',
+        prompt: instructions,
+        model: input.model ?? undefined,
+        color: input.color ?? undefined,
+        avatar: input.avatar ?? undefined,
+      },
     });
   }
   // The grant makes the Bot complete; a failure before it leaves a pending create the next try resumes.
@@ -417,6 +426,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
       title: input.name.trim(),
       description: input.description ?? '',
       color: input.color ?? null,
+      avatar: normalizeBotAvatar(input.avatar),
       model: input.model ?? null,
       enabled: true,
       builtin: false,
@@ -466,6 +476,7 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     prompt: await instructionsToWrite(project, actor, facts.roster, bot, input.instructions),
     model: input.model,
     color: input.color,
+    avatar: input.avatar,
   };
   if (Object.values(block).some((value) => value !== undefined)) {
     await writeBotBlock({ project, actor: actor.iam, slug: bot.slug, create: false, block });

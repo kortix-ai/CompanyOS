@@ -20,6 +20,8 @@ import { Switch } from '../../primitives/switch';
 import { errorToast } from '../../primitives/toast';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { driveFolderHref } from '../../files/drives/drive-path-param';
+import { ArrowUpRightIcon } from '@phosphor-icons/react';
+import { FolderCrumbs, FolderTile } from './folder-crumbs';
 import { FLUSH_ROW_GROUP_CLASS, InlineLink } from '../sections/view/agent-editor-primitives';
 
 /**
@@ -173,41 +175,34 @@ export function AgentFolderRows({
   const enabled = bot.drive_enabled !== false;
   const path = bot.drive_path ?? null;
   const href = path ? driveFolderHref(projectId, path) : null;
-  const pathLine = path ? <span className="font-mono">{path}</span> : null;
   return (
     <SettingsRowGroup className={simple ? FLUSH_ROW_GROUP_CLASS : undefined}>
-      <SettingsRow
-        label={t('title')}
-        description={
-          !pathLine ? (
-            t('hint')
-          ) : simple && href ? (
-            <>
-              {pathLine}
-              {' · '}
-              <InlineLink href={href} data-testid="agent-folder-open">
-                {t('open')}
-              </InlineLink>
-            </>
-          ) : (
-            pathLine
-          )
-        }
-      >
-        {href && !simple ? (
-          <Button asChild variant="ghost">
-            <Link href={href}>{t('open')}</Link>
-          </Button>
-        ) : null}
+      <div className="flex items-center gap-3 px-4 py-3">
+        <FolderTile />
+        <div className="min-w-0 flex-1">
+          <p className="text-foreground text-sm font-medium">{t('ownTitle')}</p>
+          <p className="text-muted-foreground text-xs text-pretty">{t('ownHint', { name: bot.name })}</p>
+          {path && href ? (
+            <Link
+              href={href}
+              data-testid="agent-folder-open"
+              className="hover:bg-hover -mx-1 mt-1 inline-flex max-w-full items-center gap-1.5 rounded-md px-1 py-0.5"
+              aria-label={`${t('open')} ${path}`}
+            >
+              <FolderCrumbs path={path} className="hover:text-foreground" />
+              <ArrowUpRightIcon aria-hidden className="text-muted-foreground size-3 shrink-0" />
+            </Link>
+          ) : null}
+        </div>
         <Switch
-          aria-label={t('title')}
+          aria-label={t('ownTitle')}
           checked={enabled}
           disabled={readOnly || update.isPending}
           onCheckedChange={(next) =>
             update.mutate({ botId: bot.bot_id, input: { drive_enabled: next } }, { onError: () => errorToast(t('failed')) })
           }
         />
-      </SettingsRow>
+      </div>
     </SettingsRowGroup>
   );
 }

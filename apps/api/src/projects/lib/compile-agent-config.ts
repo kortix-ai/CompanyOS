@@ -43,6 +43,7 @@
  */
 import { createHash } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
+import { BotAvatarSchema } from '@kortix/api-contract';
 import type { CompiledAgent, CompiledAgentSet } from '@kortix/api-contract/runtime-relay';
 import { orderPermissionRules } from '@kortix/api-contract/permission-rules';
 import {
@@ -150,6 +151,7 @@ export const AgentBehaviorConfigSchema = z
     hidden: z.boolean().optional(),
     options: z.record(z.string(), z.any()).optional(),
     color: z.string().max(64).optional(),
+    avatar: BotAvatarSchema.optional(),
     steps: z.number().optional(),
     /** The agent's tool permissions (`agents.<name>.tool_permissions`, AD93). */
     tool_permissions: z.any().optional(),

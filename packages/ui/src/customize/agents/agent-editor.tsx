@@ -101,6 +101,8 @@ import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
 import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
+import { isEqualBotAvatar } from '@kortix/shared/pixel-bot-avatar';
+import type { BotAvatar } from '@kortix/shared';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
@@ -219,6 +221,7 @@ export function botUpdateFromDraft(
   if (!instructionsUnavailable && (after.prompt ?? '') !== (before.prompt ?? '')) input.instructions = after.prompt ?? '';
   if ((after.model ?? null) !== (before.model ?? null)) input.model = after.model ?? null;
   if ((after.color ?? null) !== (before.color ?? null)) input.color = after.color ?? null;
+  if (!isEqualBotAvatar(before.avatar, after.avatar)) input.avatar = after.avatar ?? null;
   return input;
 }
 
@@ -230,7 +233,7 @@ export function botUpdateFromDraft(
  */
 export function blockWithBotFallback(
   block: AgentConfigBlock,
-  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color'>,
+  bot: Pick<Bot, 'name' | 'description' | 'instructions' | 'instructions_unavailable' | 'model' | 'color' | 'avatar'>,
 ): AgentConfigBlock {
   const behavior = { ...(block.behavior ?? {}) };
   if (bot.description) behavior.description = bot.description;
@@ -239,6 +242,7 @@ export function blockWithBotFallback(
     else delete behavior.model;
   }
   if (bot.color) behavior.color = bot.color;
+  if (bot.avatar) behavior.avatar = bot.avatar;
   if (!bot.instructions_unavailable && bot.instructions) behavior.prompt = bot.instructions;
   return { ...block, title: bot.name, behavior } as AgentConfigBlock;
 }
@@ -478,6 +482,44 @@ export function AgentEditor({
   const [rulesDraft, setRulesDraft] = useState<RulesDraftHost | null>(null);
   const onRulesDraft = useCallback((next: RulesDraftHost | null) => setRulesDraft(next), []);
 
+  // The avatar picker saves at once: only the avatar and its color go out, on
+  // the saved block, and the rest of the draft stays unsaved. Writes run in
+  // order, so the last pick is the one kept.
+  const editorRef = useRef(editor);
+  useEffect(() => {
+    editorRef.current = editor;
+  }, [editor]);
+  const avatarWrites = useRef<Promise<unknown>>(Promise.resolve());
+  const saveAvatarNow = useCallback(
+    (avatar: BotAvatar | undefined, color: string | undefined) => {
+      const write = async () => {
+        const current = editorRef.current;
+        const behavior = { ...(current.baseline.behavior ?? {}) };
+        if (avatar) behavior.avatar = avatar;
+        else delete behavior.avatar;
+        if (color) behavior.color = color;
+        else delete behavior.color;
+        const after = { ...current.baseline, behavior } as AgentConfigBlock;
+        try {
+          if (mode === 'config') {
+            const response = await updateConfig.mutateAsync(after);
+            editorRef.current.rebase(response.block ?? after);
+          } else if (mode === 'bot' && bot) {
+            const input = botUpdateFromDraft(current.baseline, after, { instructionsUnavailable: instructionsLocked });
+            if (Object.keys(input).length > 0) await updateBot.mutateAsync({ botId: bot.bot_id, input });
+            editorRef.current.rebase(after);
+            await queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+          }
+        } catch (error) {
+          // The pick stays in the draft: the Save bar offers it again.
+          errorToast((error as Error)?.message || t('dialog.saveFailed', { name }));
+        }
+      };
+      avatarWrites.current = avatarWrites.current.then(write, write);
+    },
+    [mode, updateConfig, bot, updateBot, instructionsLocked, queryClient, projectId, agent.name, t, name],
+  );
+
   // ── Save ───────────────────────────────────────────────────────────────
   const [saving, setSaving] = useState(false);
   const dirty = writes && (editor.isDirty || rulesDraft !== null);
@@ -649,6 +691,7 @@ export function AgentEditor({
             canEditIdentity={writes}
             canEditSettings={mode === 'config'}
             builtin={builtin}
+            onAvatarSave={writes ? saveAvatarNow : undefined}
             onDelete={mode === 'config' && !builtin ? () => configure.compose(tTabs('deletePrompt', { name: agent.name, path: agent.path })) : undefined}
             meta={metaLine}
             showSpace={spacesOn}
@@ -934,7 +977,7 @@ export function AgentEditor({
       heading={
         host === 'dialog' ? (
           <div className="flex h-8 min-w-0 items-center gap-2 px-2.5">
-            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, builtin }} />
+            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, avatar: editor.oc.avatar ?? null, builtin }} />
             <span className="text-foreground min-w-0 truncate text-sm font-medium">{name}</span>
           </div>
         ) : null

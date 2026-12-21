@@ -24,6 +24,7 @@ import { ManageButton } from '../sections/view/agent-editor-access-fields';
 import { EditorList } from '../sections/view/agent-editor-primitives';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
 import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
+import { FolderCrumbs, FolderTile } from './folder-crumbs';
 
 /**
  * Drives as mounts, ONE component in two modes (Marko, 2026-10-27: "folder
@@ -110,8 +111,8 @@ export function AgentDrivesSection({
 
   return (
     <CapabilityPageShell
-      title={t('title')}
-      description={agentName ? t('lead') : t('projectLead')}
+      title={agentName ? t('agentTitle') : t('title')}
+      description={agentName ? t('agentLead', { name: agentDisplayName(agentName) }) : t('projectLead')}
       action={
         <>
           {canMount && driveId ? (
@@ -170,12 +171,21 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
     }
   };
 
-  const who = mount.via === 'agent' ? t('viaAgent') : t('viaProject');
+  const who = mount.via === 'agent' ? t('whoAgent') : t('whoProject');
+  const segments = mount.path.split('/').filter(Boolean);
+  const name = segments.at(-1) ?? t('pickerRoot');
+  const parent = `/${segments.slice(0, -1).join('/')}`;
   return (
-    <li className="flex min-h-12 items-center gap-3 px-4 py-2">
-      <span className="min-w-0 flex-1">
-        <span className="text-foreground block truncate font-mono text-sm">{mount.mountPath}</span>
-        <span className="text-muted-foreground block truncate text-xs">{t('from', { path: mount.path, who })}</span>
+    <li className="flex min-h-14 items-center gap-3 px-4 py-2.5">
+      <FolderTile />
+      {/* The folder by name, where it sits in Files, and who it is shared through. The session path is for agents: in the tooltip. */}
+      <span className="min-w-0 flex-1" title={t('sessionPath', { path: mount.mountPath })}>
+        <span className="text-foreground block truncate text-sm font-medium">{name}</span>
+        <span className="flex min-w-0 items-center gap-1.5">
+          <FolderCrumbs path={parent} className="min-w-0" />
+          <span aria-hidden className="text-muted-foreground text-xs">·</span>
+          <span className="text-muted-foreground shrink-0 truncate text-xs">{who}</span>
+        </span>
       </span>
       {canChange ? (
         <>
@@ -184,8 +194,8 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
               <SelectValue />
             </SelectTrigger>
             <SelectContent align="end">
-              <SelectItem value="read">{t('readOnly')}</SelectItem>
-              <SelectItem value="write">{t('readWrite')}</SelectItem>
+              <SelectItem value="read">{t('canView')}</SelectItem>
+              <SelectItem value="write">{t('canEdit')}</SelectItem>
             </SelectContent>
           </Select>
           <Hint label={t('unmountLabel', { path: mount.path })}>
@@ -211,7 +221,7 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
           />
         </>
       ) : (
-        <span className="text-muted-foreground shrink-0 text-xs">{mount.readOnly ? t('readOnly') : t('readWrite')}</span>
+        <span className="text-muted-foreground shrink-0 text-sm">{mount.readOnly ? t('canView') : t('canEdit')}</span>
       )}
     </li>
   );
@@ -315,8 +325,8 @@ function FolderPicker({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="read">{t('readOnly')}</SelectItem>
-              <SelectItem value="write">{t('readWrite')}</SelectItem>
+              <SelectItem value="read">{t('canView')}</SelectItem>
+              <SelectItem value="write">{t('canEdit')}</SelectItem>
             </SelectContent>
           </Select>
           <Button onClick={() => void mount()} disabled={path === '/' || share.isPending} aria-busy={share.isPending}>

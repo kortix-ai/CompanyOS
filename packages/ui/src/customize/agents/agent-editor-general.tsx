@@ -17,16 +17,17 @@
  * so the Save bar saves them with everything else.
  */
 
-import type { AgentConfigBlock, ProjectConfigSummary } from '@kortix/sdk';
+import type { AgentConfigBlock, BotAvatar, ProjectConfigSummary } from '@kortix/sdk';
 import { isMyKortixAgentName } from '@kortix/shared';
+import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
-import { Button } from '../../primitives/button';
 import { Input } from '../../primitives/input';
 import { BotMarkTile } from '../../internal/components/bot-mark';
-import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primitives';
+import { PixelBotPicker } from '../../internal/components/pixel-bot';
+import { EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
 import type { AgentDraft } from '../sections/view/agent-editor';
 import { AgentColorField, OverviewSettings } from './agent-overview';
 import { AgentFileScopeSection } from './agent-file-scope-section';
@@ -54,8 +55,8 @@ export function AgentGeneral({
   canEditIdentity,
   canEditSettings,
   builtin,
+  onAvatarSave,
   onDelete,
-  meta,
   showSpace,
   sourcePath,
   simple = false,
@@ -75,10 +76,12 @@ export function AgentGeneral({
   /** Enabled, In sidebar and Space write the draft: only the kortix.yaml save carries them. */
   canEditSettings: boolean;
   builtin: boolean;
+  /** Save an avatar pick at once, without the Save bar. */
+  onAvatarSave?: (avatar: BotAvatar | undefined, color: string | undefined) => void;
   /** Ask for the agent to be deleted (a kortix.yaml writer, never a built-in agent). */
   onDelete?: () => void;
-  /** The one muted line under the description. */
-  meta: string;
+  /** Kept for callers; the General page no longer shows it. */
+  meta?: string;
   showSpace: boolean;
   sourcePath: string;
   /** The editor with `kortix_v2_ux` on: no card around a group. */
@@ -90,11 +93,35 @@ export function AgentGeneral({
   const t = useTranslations('agentSettings.general');
   const tSimple = useTranslations('sessionSimple');
   const tMyKortix = useTranslations('botPage.myKortix');
+  const tTabs = useTranslations('agentEditor.tabs');
   // My Kortix's page says what My Kortix is, in plain words, as its one description.
   const explainMyKortix = builtin && isMyKortixAgentName(agent.name);
   const showMyKortixInfo = explainMyKortix && simple;
   const description = editor.oc.description ?? block.behavior?.description ?? agent.description ?? '';
   const color = editor.oc.color ?? undefined;
+  const avatar = editor.oc.avatar ?? undefined;
+
+  const handleAvatarChange = (next: BotAvatar) => {
+    editor.setOc('avatar', next);
+    if (next.color) editor.setOc('color', next.color);
+    onAvatarSave?.(next, next.color ?? color);
+  };
+
+  const handleAvatarReset = () => {
+    editor.setOc('avatar', undefined);
+    editor.setOc('color', undefined);
+    onAvatarSave?.(undefined, undefined);
+  };
+
+  const handleColorChange = (nextColor: string | undefined) => {
+    editor.setOc('color', nextColor);
+    if (avatar) {
+      const updated: BotAvatar = { ...avatar };
+      if (nextColor) updated.color = nextColor;
+      else delete updated.color;
+      editor.setOc('avatar', updated);
+    }
+  };
 
   return (
     <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
@@ -103,19 +130,20 @@ export function AgentGeneral({
           slug={agent.name}
           name={name}
           nameValue={draftTitle(block) ?? name}
-          description={showMyKortixInfo ? tMyKortix('subtitle') : explainMyKortix ? tSimple('myKortixExplained') : description}
           color={color}
+          avatar={avatar}
           builtin={builtin}
-          meta={meta}
           editable={canEditIdentity}
           onName={(next) => editor.set('title' as keyof AgentConfigBlock, next as never)}
-          onDescription={(next) => editor.setOc('description', next || undefined)}
-          onColor={(next) => editor.setOc('color', next)}
+          onAvatar={handleAvatarChange}
+          onResetAvatar={handleAvatarReset}
         />
 
         {showMyKortixInfo ? (
           <MyKortixGeneralInfo projectId={projectId} />
-        ) : explainMyKortix ? null : builtin ? (
+        ) : explainMyKortix ? (
+          <p className="text-muted-foreground text-sm text-pretty">{tSimple('myKortixExplained')}</p>
+        ) : builtin ? (
           <p className="text-muted-foreground text-sm text-pretty">{t('builtinNote', { name })}</p>
         ) : (
           // A link to the old Workspace row (`?tab=workspace`) scrolls to the environment row.
@@ -130,6 +158,31 @@ export function AgentGeneral({
             identityElsewhere
             environment={environment}
             onDelete={onDelete}
+            identityRows={
+              <>
+                <SettingRow label={t('description')}>
+                  {canEditIdentity ? (
+                    <Input
+                      autoComplete="off"
+                      aria-label={t('description')}
+                      placeholder={t('descriptionPlaceholder')}
+                      value={description}
+                      maxLength={DESCRIPTION_MAX}
+                      onChange={(event) => editor.setOc('description', event.target.value.replace(/\n/g, ' ') || undefined)}
+                    />
+                  ) : (
+                    <p className={cn('text-sm text-pretty sm:text-right', description ? 'text-foreground' : 'text-muted-foreground')}>
+                      {description || t('noDescription')}
+                    </p>
+                  )}
+                </SettingRow>
+                {canEditIdentity ? (
+                  <SettingRow label={tTabs('color')} help={tTabs('colorHelp')}>
+                    <AgentColorField value={color} onChange={handleColorChange} />
+                  </SettingRow>
+                ) : null}
+              </>
+            }
           />
         )}
         {review}
@@ -140,98 +193,99 @@ export function AgentGeneral({
 }
 
 /**
- * The agent's face: its mark at 64px, its name, its description and one
- * line of fact. Edit opens the name, the description and the color as fields
- * in the same place; Done (or Escape in a field) closes them. The fields write
- * the draft at once, so nothing here saves on its own.
+ * The agent's face: its avatar large in a card, its name in a pill under it.
+ * A click on the avatar opens the avatar picker. A click on the name turns
+ * the pill into a field in place; Enter, Escape or a click away closes it.
+ * The field writes the draft at once, so nothing here saves on its own.
+ * Description and color are rows of Properties below.
  */
 export function IdentityHero({
   slug,
   name,
   nameValue,
-  description,
   color,
+  avatar,
   builtin,
-  meta,
   editable,
   onName,
-  onDescription,
-  onColor,
+  onAvatar,
+  onResetAvatar,
 }: {
   slug: string;
   /** The name to show: trimmed, never blank. */
   name: string;
   /** The name field's value: the draft as typed, so a space or an empty field stays. */
   nameValue: string;
-  description: string;
   color: string | undefined;
+  avatar?: BotAvatar | undefined;
   builtin: boolean;
-  meta: string;
   editable: boolean;
   onName: (next: string) => void;
-  onDescription: (next: string) => void;
-  onColor: (next: string | undefined) => void;
+  onAvatar?: (next: BotAvatar) => void;
+  onResetAvatar?: () => void;
 }) {
   const t = useTranslations('agentSettings.general');
   const [editing, setEditing] = useState(false);
-  const mark = <BotMarkTile bot={{ bot_id: slug, color: color ?? null, builtin }} size={42} tile={64} />;
-
-  if (editing) {
-    const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-      if (event.nativeEvent.isComposing) return;
-      if (event.key === 'Enter' || event.key === 'Escape') {
-        event.preventDefault();
-        setEditing(false);
-      }
-    };
-    return (
-      <div className="flex items-start gap-4" data-testid="agent-identity-edit">
-        {mark}
-        <div className="flex min-w-0 flex-1 flex-col gap-3">
-          <Input
-            autoFocus
-            autoComplete="off"
-            aria-label={t('name')}
-            placeholder={t('namePlaceholder')}
-            value={nameValue}
-            maxLength={NAME_MAX}
-            className="font-medium"
-            onChange={(event) => onName(event.target.value)}
-            onKeyDown={onKeyDown}
-          />
-          <Input
-            autoComplete="off"
-            aria-label={t('description')}
-            placeholder={t('descriptionPlaceholder')}
-            value={description}
-            maxLength={DESCRIPTION_MAX}
-            onChange={(event) => onDescription(event.target.value.replace(/\n/g, ' '))}
-            onKeyDown={onKeyDown}
-          />
-          <AgentColorField value={color} onChange={onColor} />
-        </div>
-        <Button variant="secondary" onClick={() => setEditing(false)}>
-          {t('done')}
-        </Button>
-      </div>
-    );
-  }
+  const heroMark = (
+    <BotMarkTile
+      bot={{ bot_id: slug, color: color ?? null, avatar: avatar ?? null, builtin }}
+      size={42}
+      tile={112}
+      interactive={!builtin}
+    />
+  );
+  const canPickAvatar = editable && !builtin && Boolean(onAvatar);
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      setEditing(false);
+    }
+  };
 
   return (
-    <div className="flex items-start gap-4" data-testid="agent-identity">
-      {mark}
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pt-1.5">
-        <h2 className="text-foreground truncate text-xl font-medium">{name}</h2>
-        <p className={cn('text-sm text-pretty', description ? 'text-foreground' : 'text-muted-foreground')}>
-          {description || (editable ? t('addDescription') : t('noDescription'))}
-        </p>
-        {meta ? <p className="text-muted-foreground text-xs tabular-nums">{meta}</p> : null}
-      </div>
-      {editable ? (
-        <Button variant="secondary" onClick={() => setEditing(true)}>
-          {t('edit')}
-        </Button>
-      ) : null}
+    <div className="bg-secondary flex flex-col items-center gap-4 rounded-xl px-6 pt-10 pb-8" data-testid="agent-identity">
+      {canPickAvatar && onAvatar ? (
+        <PixelBotPicker slug={slug} color={color} avatar={avatar} onChange={onAvatar} onReset={onResetAvatar} align="center">
+          <button
+            type="button"
+            aria-label="Change avatar"
+            title="Change avatar"
+            className="focus-visible:ring-ring cursor-pointer rounded-xl transition-transform duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 active:scale-[0.96]"
+          >
+            {heroMark}
+          </button>
+        </PixelBotPicker>
+      ) : (
+        heroMark
+      )}
+      {editing ? (
+        <input
+          autoFocus
+          autoComplete="off"
+          aria-label={t('name')}
+          placeholder={t('namePlaceholder')}
+          value={nameValue}
+          maxLength={NAME_MAX}
+          size={Math.max(8, nameValue.length + 1)}
+          onChange={(event) => onName(event.target.value)}
+          onKeyDown={onKeyDown}
+          onBlur={() => setEditing(false)}
+          className="bg-background text-foreground placeholder:text-muted-foreground focus-visible:ring-ring h-9 max-w-full rounded-lg px-3 text-center text-base font-medium outline-none focus-visible:ring-2"
+        />
+      ) : editable ? (
+        <button
+          type="button"
+          onClick={() => setEditing(true)}
+          aria-label={t('edit')}
+          className="group/name hover:bg-background/60 focus-visible:ring-ring flex h-9 max-w-full cursor-pointer items-center gap-1.5 rounded-lg px-3 transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2"
+        >
+          <span className="text-foreground truncate text-base font-medium">{name}</span>
+          <PencilSimpleIcon className="text-muted-foreground group-hover/name:text-foreground size-3.5 shrink-0 transition-colors duration-fast" />
+        </button>
+      ) : (
+        <h2 className="text-foreground truncate px-3 text-base font-medium">{name}</h2>
+      )}
     </div>
   );
 }

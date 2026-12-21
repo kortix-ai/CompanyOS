@@ -70,6 +70,64 @@ export interface AgentReviewPolicy extends Partial<ReviewRule> {
   workflows?: Record<string, ReviewRule>;
 }
 
+/**
+ * Sculptured Pixel Bot avatar configuration stored on `agents.<slug>.avatar`
+ * in `kortix.yaml`. Every field is optional and composes with deterministic
+ * defaults derived from the agent slug and `color`.
+ */
+export interface BotAvatar {
+  kind?: 'pixel-bot';
+  shape?:
+    | 'soft-pod'
+    | 'studio-pod'
+    | 'halo-crown'
+    | 'vinyl-neko'
+    | 'sprout-dome'
+    | 'fluted-arch'
+    | 'faceted-gem'
+    | 'puffy-pillow'
+    | 'astro-helmet'
+    | 'wavy-toy'
+    | 'jelly-frame'
+    | 'cloud-clover'
+    | 'crest-badge'
+    | 'stacked-totem'
+    | 'soft-diamond'
+    | 'aero-capsule'
+    | 'bear-vinyl'
+    | 'aero-wings'
+    | 'crown-crest'
+    | 'hex-pill'
+    | 'bunny-pod'
+    | 'fox-ears'
+    | 'dino-crest'
+    | 'owl-tuft'
+    | 'frog-dome'
+    | 'retro-tv'
+    | 'pocket-egg'
+    | 'deep-diver'
+    | 'cozy-beanie'
+    | 'boombox-pod'
+    | 'saturn-orb'
+    | 'crescent-moon'
+    | 'samurai-crest'
+    | 'star-plush'
+    | 'mecha-visor'
+    | 'wave-lantern'
+    | 'lotus-bloom'
+    | 'acorn-cap'
+    | 'ribbon-bow'
+    | 'twin-antenna';
+  color?: string;
+  finish?: 'ceramic' | 'voxel' | 'dither' | 'metal' | 'stealth' | 'flat2d';
+  grid_size?: 20 | 24 | 28 | 32 | 36;
+  led_color?: string;
+  display_mode?: 'eyes' | 'icon';
+  eye_style?: 'blocks' | 'ovals' | 'wink' | 'happy' | 'hearts' | 'cat' | 'visor' | 'chill';
+  work_style?: 'scan' | 'wave' | 'bounce' | 'sweep';
+  icon_name?: string;
+}
+
 export interface Bot {
   review_policy?: AgentReviewPolicy;
   bot_id: string;
@@ -112,6 +170,8 @@ export interface Bot {
   // v1 (Bots = Agents): optional so a reader of an older server keeps compiling. A v1 server always sends them.
   /** The agent's color from kortix.yaml, for its mark. */
   color?: string | null;
+  /** The agent's Sculptured Pixel Bot avatar customization from kortix.yaml. */
+  avatar?: BotAvatar | null;
   /** My Kortix: the platform's own agent, listed first, not editable. */
   builtin?: boolean;
   /** The caller created it as a Personal Bot. */
@@ -154,6 +214,8 @@ export interface BotCreateInput {
   visibility?: BotVisibility;
   /** v1: the agent's color, at most 32 characters. */
   color?: string | null;
+  /** v1: the agent's Sculptured Pixel Bot avatar customization. */
+  avatar?: BotAvatar | null;
   /** v1: the agent's model pin; null = the workspace default. */
   model?: string | null;
 }

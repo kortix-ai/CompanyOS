@@ -910,10 +910,6 @@ const catalog = {
           "name": "Untrusted sessions",
           "description": "A session that read a message from someone outside the workspace (an email, a Telegram or Discord message, a chat user with no Kortix identity) asks a person before every write and cannot reach secrets, keys, members or billing. The message may be written to hijack the agent. Off: sessions are still marked, and nothing is held."
         },
-        "artifact_feature_flag": {
-          "name": "Artifact editors",
-          "description": "Docs, sheets and slides open as editors, with a chat beside them, and Create makes a blank doc or sheet. Off, they open read-only."
-        },
         "canvas": {
           "name": "Canvas",
           "description": "Edit HTML artboards, sticky notes, shapes and tasks on an infinite canvas. Agents can update it with kortix canvas."
@@ -9792,7 +9788,9 @@ const catalog = {
       "ownedHint": "You own {name}. Everyone granted it can use it, each in their own chat.",
       "grantsTitle": "Who can use it",
       "grantsHint": "People granted {name} can use it, each in their own chat.",
-      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}."
+      "grantsCount": "Granted to {count, plural, =0 {no one yet} one {# person or group} other {# people or groups}}. Each gets their own chat with {name}.",
+      "accessTitle": "People with access",
+      "emptyHint": "No one has access yet. Each person you add gets their own chat with {name}."
     },
     "identity": {
       "failed": "Could not change the setting",
@@ -9819,7 +9817,9 @@ const catalog = {
       "hint": "Its files and notes. Its sessions see it at /drives/agent.",
       "pathHint": "Where the folder lives in Drive",
       "open": "Open",
-      "failed": "Could not change the folder setting"
+      "failed": "Could not change the folder setting",
+      "ownTitle": "Its own folder",
+      "ownHint": "Where {name} keeps its files and notes."
     },
     "linkOut": {
       "triggers": "The triggers that start {name} open on its full settings page.",
@@ -9840,6 +9840,18 @@ const catalog = {
       "discard": "Discard",
       "loadError": "Could not load the settings of {name}",
       "retry": "Try again"
+    },
+    "inherits": {
+      "missing": "This connector is no longer in the workspace.",
+      "noAccounts": "No account connected yet.",
+      "noAccountNeeded": "Works without an account.",
+      "personal": "Personal",
+      "shared": "Shared",
+      "state": {
+        "disabled": "Turned off",
+        "error": "Not working",
+        "needs_account": "Needs an account"
+      }
     }
   },
   "artifacts": {
@@ -12081,7 +12093,14 @@ const catalog = {
     "title": "Drives",
     "projectLead": "Files folders every new session mounts.",
     "unmountProjectDescription": "New sessions stop mounting this folder, and running ones lose it now. The files stay in Files.",
-    "pickerProjectDescription": "Pick a folder in Files. Every session of this workspace sees it under /drives."
+    "pickerProjectDescription": "Pick a folder in Files. Every session of this workspace sees it under /drives.",
+    "agentTitle": "Folders it can open",
+    "agentLead": "Folders from Files that {name} can open while it works.",
+    "canView": "Can view",
+    "canEdit": "Can edit",
+    "whoAgent": "Only this agent",
+    "whoProject": "Everyone in this workspace",
+    "sessionPath": "In its sessions: {path}"
   },
   "multiAgent": {
     "peer": {

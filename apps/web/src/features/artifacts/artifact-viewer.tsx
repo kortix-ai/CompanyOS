@@ -358,13 +358,9 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   const versions = useArtifactVersions(projectId, artifactId, historyOpen || !!version);
   const viewingOld = !!artifact?.version.id;
   const canEdit = !!artifact?.can_edit && !viewingOld;
-  // Docs and sheets open as editors only while `artifact_feature_flag` is on. Off, a doc opens as its
-  // rendered page and a sheet in the Files viewer, both read-only.
-  const editorsFlag = useFeatureFlag(projectId, 'artifact_feature_flag');
-  const editorsOn = editorsFlag.enabled === true;
   // A canvas opens in its editor only where the `canvas` flag is on.
   const canvasFlag = useFeatureFlag(projectId, 'canvas');
-  const isDoc = editorsOn && artifact?.type === 'doc';
+  const isDoc = artifact?.type === 'doc';
   // In the session that made it, that session's chat sits beside the panel: a Chat or Ask agent
   // here would open a second chat for the same work. Anywhere else it opens that session (AskAgentSheet).
   const inMakingSession = embedded && !!sessionId && artifact?.created_by_session_id === sessionId;
@@ -380,12 +376,12 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   const fileItem = artifact ?? (listed?.type === 'file' ? listed : undefined);
   const isFile = fileItem?.type === 'file';
   // A workbook (.xlsx, .csv, .tsv) opens in the sheet editor, laid out like a doc's page.
-  const isSheet = editorsOn && isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
+  const isSheet = isFile && !!fileItem && SHEET_ENTRY.test(fileItem.entry);
   // An HTML deck opens in the deck editor: kind `slides`, or an HTML entry that parses as a deck
   // and runs nothing (`deckProbe`, read once per artifact). A page with scripts or `on*` handlers
   // keeps its read-only view: a save would strip them. A `slides` deck with scripts still opens,
   // and the editor asks before its first save.
-  const htmlEntry = editorsOn && artifact?.type === 'html' && artifact.kind !== 'slides' && /\.html?$/i.test(artifact.entry);
+  const htmlEntry = artifact?.type === 'html' && artifact.kind !== 'slides' && /\.html?$/i.test(artifact.entry);
   const [deckProbe, setDeckProbe] = useState<Record<string, boolean>>({});
   const probeId = htmlEntry ? artifact.artifact_id : null;
   const probeVersion = artifact?.version.id ?? undefined;
@@ -405,7 +401,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   }, [projectId, probeId, probeVersion]);
   const probing = !!probeId && !(probeId in deckProbe);
   const isDeckEditor =
-    editorsOn && artifact?.type === 'html' && (artifact.kind === 'slides' || deckProbe[artifact.artifact_id] === true);
+    artifact?.type === 'html' && (artifact.kind === 'slides' || deckProbe[artifact.artifact_id] === true);
   // The deck editor's header controls render into this slot.
   const [deckSlot, setDeckSlot] = useState<HTMLDivElement | null>(null);
   // A canvas opens in the canvas editor; with the `canvas` flag off, as its read-only page (served by the API).
@@ -512,7 +508,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
   // A PowerPoint or Word file becomes a deck or a doc the editors open: converted here in the
   // browser into a new artifact beside it. A .ppt, or a .pptx the converter cannot read, goes to
   // Kortix, which rebuilds it in a session (the kortix-slides skill).
-  const canMakeEditable = editorsOn && isFile && !!artifact && /\.(pptx?|docx)$/i.test(artifact.entry) && canAsk;
+  const canMakeEditable = isFile && !!artifact && /\.(pptx?|docx)$/i.test(artifact.entry) && canAsk;
   const [makingEditable, setMakingEditable] = useState(false);
   const askRebuild = () => {
     if (artifact) askKortix(t('makeEditablePrompt', { path: `${artifact.path.replace(/\/+$/, '')}/${artifact.entry}`, title: artifact.title }));
@@ -1211,7 +1207,7 @@ function ArtifactViewerContent({ projectId, artifactId, onClose, sessionId, besi
           ) : null}
           <div className="flex min-h-0 min-w-0 flex-1">
             {/* Until the flag is read, neither the editor nor the read-only view flashes. */}
-            {(!artifact && !preview && !isFile) || editorsFlag.isLoading || canvasFlag.isLoading || probing ? (
+            {(!artifact && !preview && !isFile) || canvasFlag.isLoading || probing ? (
               <div className="grid flex-1 place-items-center">
                 <Loading className="size-4" />
               </div>

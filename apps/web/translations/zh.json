@@ -1415,10 +1415,6 @@
           "name": "不受信任的会话",
           "description": "读取过工作区外部人员消息（电子邮件、Telegram 或 Discord 消息、没有 Kortix 身份的聊天用户）的会话，在每次写入前都会询问人员，且无法访问密钥、令牌、成员或账单。该消息可能企图劫持智能体。关闭：会话仍会被标记，但不会被拦截。"
         },
-        "artifact_feature_flag": {
-          "name": "制品编辑器",
-          "description": "文档、表格和幻灯片以编辑器打开，旁边有聊天，“创建”可新建空白文档或表格。关闭时以只读方式打开。"
-        },
         "canvas": {
           "name": "画布",
           "description": "在无限画布上编辑 HTML 画板、便签、形状和任务。智能体可以通过 kortix canvas 更新画布。"
@@ -23145,9 +23141,13 @@
     "allLabel": "本工作区中的每个应用，包括之后新增的。",
     "needsGrant": "由授权决定",
     "openWithoutGrant": "无需授权",
-    "grantNote": "智能体的 Kortix 权限还需要包含 project.app.read。",
+    "grantNote": "智能体的 Kortix 权限还需要包含 <code>project.app.read</code>。",
     "emptyTitle": "尚无应用",
-    "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。"
+    "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。",
+    "viewLabel": "显示哪些应用",
+    "viewAll": "所有应用",
+    "mineEmptyTitle": "此智能体尚未创建应用",
+    "mineEmptyDescription": "此智能体部署的应用会显示在这里。打开“所有应用”可为它分配其他应用。"
   },
   "agentScope": {
     "modeAll": "全部",
@@ -26602,7 +26602,9 @@
       "ownedHint": "{name} 归你所有。被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
       "grantsTitle": "谁可以使用",
       "grantsHint": "被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
-      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。"
+      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。",
+      "accessTitle": "有权访问的人员",
+      "emptyHint": "还没有人有访问权限。你添加的每个人都会有与 {name} 的单独聊天。"
     },
     "identity": {
       "failed": "无法更改设置",
@@ -26629,7 +26631,9 @@
       "hint": "它的文件和笔记。它的会话在 /drives/agent 中看到它。",
       "pathHint": "文件夹在 Drive 中的位置",
       "open": "打开",
-      "failed": "无法更改文件夹设置"
+      "failed": "无法更改文件夹设置",
+      "ownTitle": "专属文件夹",
+      "ownHint": "{name} 保存文件和笔记的地方。"
     },
     "linkOut": {
       "triggers": "启动 {name} 的触发器会在它的完整设置页面中打开。",
@@ -26650,6 +26654,18 @@
       "discard": "放弃",
       "loadError": "无法加载 {name} 的设置",
       "retry": "重试"
+    },
+    "inherits": {
+      "missing": "此连接器已不在工作区中。",
+      "noAccounts": "尚未连接账户。",
+      "noAccountNeeded": "无需账户即可使用。",
+      "personal": "个人",
+      "shared": "共享",
+      "state": {
+        "disabled": "已关闭",
+        "error": "无法使用",
+        "needs_account": "需要账户"
+      }
     }
   },
   "turnShare": {
@@ -28996,7 +29012,14 @@
     "title": "Drives",
     "projectLead": "每个新会话挂载的 Files 文件夹。",
     "unmountProjectDescription": "新会话将不再挂载此文件夹，正在运行的会话会立即失去访问权限。文件仍保留在“文件”中。",
-    "pickerProjectDescription": "在文件中选择一个文件夹。此工作区的每个会话都会在 /drives 下看到它。"
+    "pickerProjectDescription": "在文件中选择一个文件夹。此工作区的每个会话都会在 /drives 下看到它。",
+    "agentTitle": "可打开的文件夹",
+    "agentLead": "{name} 工作时可以打开的文件中的文件夹。",
+    "canView": "可查看",
+    "canEdit": "可编辑",
+    "whoAgent": "仅此智能体",
+    "whoProject": "此工作区的所有人",
+    "sessionPath": "在其会话中：{path}"
   },
   "projectAdmin": {
     "tools": "Tools",

@@ -33,6 +33,7 @@ import {
   listBotMessages,
   sendBotMessage,
   type Bot,
+  type BotAvatar,
   type BotMessage,
   type BotMessagesResponse,
   type BotTask,
@@ -142,6 +143,31 @@ describe('bots client', () => {
       ['PATCH /workspaces/p1/bots/b1', { name: 'Ops bot', agent_name: null }],
       ['POST /workspaces/p1/bots/b1/archive', {}],
       ['POST /workspaces/p1/bots/b1/unarchive', {}],
+    ]);
+  });
+
+  test('create and update round-trip BotAvatar configuration and clear it with null', async () => {
+    const avatar: BotAvatar = {
+      kind: 'pixel-bot',
+      shape: 'vinyl-neko',
+      color: '#7c3aed',
+      finish: 'flat2d',
+      grid_size: 28,
+      led_color: 'mint',
+      display_mode: 'icon',
+      eye_style: 'blocks',
+      work_style: 'wave',
+      icon_name: 'Rocket',
+    };
+    routes['POST /workspaces/p1/bots'] = { status: 201, body: { ...BOT, avatar } };
+    routes['PATCH /workspaces/p1/bots/b1'] = { status: 200, body: { ...BOT, avatar: null } };
+    const created = await createBot('p1', { name: 'Ops', color: '#7c3aed', avatar });
+    expect(created.avatar).toEqual(avatar);
+    const cleared = await updateBot('p1', 'b1', { avatar: null });
+    expect(cleared.avatar).toBeNull();
+    expect(calls.map((c) => [c.key, c.body])).toEqual([
+      ['POST /workspaces/p1/bots', { name: 'Ops', color: '#7c3aed', avatar }],
+      ['PATCH /workspaces/p1/bots/b1', { avatar: null }],
     ]);
   });
 

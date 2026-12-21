@@ -1,6 +1,6 @@
 'use client';
 
-import { useFeatureFlag } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag } from '@kortix/sdk/react';
 import { CardsThreeIcon, CirclesThreePlusIcon, DotsThreeIcon, GearSixIcon, GitPullRequestIcon, MagnifyingGlassIcon, PushPinSlashIcon } from '@phosphor-icons/react';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 
@@ -26,6 +26,9 @@ import { ProjectNavItems } from './project-nav-items';
 import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
 import { AgentIcon } from '../../icons';
+import { BotMarkTile } from '../../internal/components/bot-mark';
+import { useBotPins } from '../bots/bot-pins';
+import { RailPinIcon } from '../bots/rail-pin-icon';
 import { settingsSectionHref } from '../admin/simple-settings';
 
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
@@ -156,6 +159,7 @@ export function ProjectRail({
           <PinnedRailPage key={id} projectId={projectId} id={id} onUnpin={() => railPins.toggle(id)} hoverShows={hoverShows} />
         ))}
       <RailMoreMenu projectId={projectId} onOpenSearch={onOpenSearch} pin={railPins} />
+      {botOn ? <PinnedRailBots projectId={projectId} /> : null}
 
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
@@ -185,6 +189,52 @@ export function ProjectRail({
         </RailButton>
       </div>
     </nav>
+  );
+}
+
+/**
+ * The Agents pinned to the rail from an Agent row's ⋯ menu (Pin to left
+ * rail), below More, behind a hairline: each is its mark, named on hover,
+ * opening the Agent's chat. Right-click or double-click unpins it.
+ */
+function PinnedRailBots({ projectId }: { projectId: string }) {
+  const pins = useBotPins(projectId);
+  const bots = useBots(pins.rail.length > 0 ? projectId : null, { archived: true });
+  const pathname = useUiPathname();
+  const byId = new Map((bots.data ?? []).filter((bot) => !bot.archived_at).map((bot) => [bot.bot_id, bot]));
+  const pinned = pins.rail.map((id) => byId.get(id)).filter((bot) => bot !== undefined);
+  if (pinned.length === 0) return null;
+  return (
+    <>
+      <div aria-hidden className="bg-border my-1 h-px w-5 shrink-0" />
+      {pinned.map((bot) => {
+        const href = uiRoutes().bots?.(projectId, bot.bot_id) ?? null;
+        return (
+          <ContextMenu key={bot.bot_id}>
+            <ContextMenuTrigger
+              asChild
+              onDoubleClick={(event) => {
+                event.currentTarget.dispatchEvent(
+                  new globalThis.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY }),
+                );
+              }}
+            >
+              <span className="flex">
+                <RailButton label={bot.name} href={href} current={under(pathname, href)} className="[&_svg]:size-auto!">
+                  <BotMarkTile bot={bot} size={21} tile={24} />
+                </RailButton>
+              </span>
+            </ContextMenuTrigger>
+            <ContextMenuContent>
+              <ContextMenuItem onClick={() => pins.toggle('rail', bot.bot_id)}>
+                <RailPinIcon />
+                Unpin from left rail
+              </ContextMenuItem>
+            </ContextMenuContent>
+          </ContextMenu>
+        );
+      })}
+    </>
   );
 }
 

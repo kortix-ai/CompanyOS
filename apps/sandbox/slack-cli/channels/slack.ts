@@ -585,7 +585,7 @@ async function main(): Promise<void> {
         if (flags.broadcast !== 'true') {
           throw new CliError('--broadcast takes no value: put it after the message text or before another flag');
         }
-        if (!flags.thread) throw new CliError('--broadcast needs --thread');
+        if (!flags.thread || !flags.channel) throw new CliError('--broadcast needs --thread and --channel');
         if (process.argv.includes('--file')) throw new CliError('--broadcast does not work with --file yet');
       }
       const text = readTextFlag(flags) ?? args[0];

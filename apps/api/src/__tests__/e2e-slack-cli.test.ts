@@ -540,6 +540,7 @@ describe('slack CLI', () => {
     writeFileSync(filePath, 'x');
     for (const [argv, error] of [
       [['send', '--channel', 'C1', '--text', 'hi', '--broadcast'], '--broadcast needs --thread'],
+      [['send', '--thread', '1.2', '--text', 'hi', '--broadcast'], '--broadcast needs --thread and --channel'],
       [['send', '--broadcast', 'hi'], '--broadcast takes no value'],
       [['send', '--channel', 'C1', '--thread', '1.2', '--file', filePath, '--broadcast'], '--broadcast does not work with --file yet'],
     ] as const) {

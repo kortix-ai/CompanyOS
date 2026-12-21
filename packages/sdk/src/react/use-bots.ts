@@ -397,6 +397,9 @@ export function useUpdateBot(projectId: string) {
  */
 export function setBotTabsMutation(queryClient: QueryClient, projectId: string) {
   return {
+    // One queue per workspace, shared by every hook: a later change waits for the earlier one,
+    // so an add then a remove can never land on the server in reverse order.
+    scope: { id: `bot-tabs:${projectId}` },
     mutationFn: (args: { botId: string; tabs: BotTab[] }) => setBotTabs(projectId, args.botId, args.tabs),
     onMutate: async (args: { botId: string; tabs: BotTab[] }) => {
       const seq = nextEdit(projectId, `${args.botId}#tabs`);

@@ -68,6 +68,26 @@ describe('setBotTabsMutation (useSetBotTabs)', () => {
     expect(tabsOf('b1')).toEqual({ entry: [stored], listed: [stored] });
   });
 
+  test('a second change from another hook waits for the first, so the server keeps the latest tabs', async () => {
+    const { queryClient } = seeded();
+    const sent: unknown[] = [];
+    let releaseFirst!: () => void;
+    const firstHeld = new Promise<void>((resolve) => (releaseFirst = resolve));
+    globalThis.fetch = mock(async (_url: unknown, init?: RequestInit) => {
+      const body = JSON.parse(String(init?.body)) as { tabs: BotTab[] };
+      // The add answers slowly; without the queue the remove would reach the server first.
+      if (body.tabs.length > 0) await firstHeld;
+      sent.push(body.tabs);
+      return new Response(JSON.stringify({ bot_id: 'b1', tabs: body.tabs, can_edit: true }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as unknown as typeof fetch;
+    const add = new MutationObserver(queryClient, setBotTabsMutation(queryClient, 'p1')).mutate({ botId: 'b1', tabs: [PLAN] });
+    const remove = new MutationObserver(queryClient, setBotTabsMutation(queryClient, 'p1')).mutate({ botId: 'b1', tabs: [] });
+    await Bun.sleep(0);
+    releaseFirst();
+    await Promise.all([add, remove]);
+    expect(sent).toEqual([[PLAN], []]);
+  });
+
   test('a refusal puts the earlier tabs back and rejects with the ApiError', async () => {
     const { queryClient, tabsOf } = seeded();
     answer = () => new Response(JSON.stringify({ error: 'Only the owner.', code: 'bot_forbidden' }), { status: 403, headers: { 'content-type': 'application/json' } });

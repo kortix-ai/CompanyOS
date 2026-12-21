@@ -30,6 +30,7 @@ const Pass = ({ children }: any) => children ?? null;
 let composer: any;
 let composerRenders = 0;
 const submitted: any[] = [];
+let acceptSubmission = true;
 const NO_FILES: any[] = [];
 const attachments = { files: NO_FILES, uploads: {}, add() {}, remove() {}, takeForSend: async () => ({ files: [], fileParts: [] }), clearAfterSend() {}, reclaim() {} };
 const toasts: string[] = [];
@@ -112,7 +113,7 @@ let ProjectHome: typeof import('./ProjectHome').ProjectHome;
 let tree: ReactTestRenderer | undefined;
 const onSubmitNewSession = async (input: any) => {
   submitted.push(input);
-  return true;
+  return acceptSubmission;
 };
 const onOpenDrawer = () => {};
 
@@ -124,6 +125,7 @@ beforeEach(() => {
   for (const key of Object.keys(renders)) delete renders[key];
   composerRenders = 0;
   submitted.length = 0;
+  acceptSubmission = true;
   screenFocused = true;
   toasts.length = 0;
   refetches = 0;
@@ -177,6 +179,20 @@ test('Send sends the typed text once per tap burst; the draft stays', async () =
   expect(submitted[0]).toMatchObject({ text: 'build a site', files: [], fileParts: [], agent: null });
   // Nothing is cleared on send: the parent remounts the screen once covered.
   expect(composer.value).toBe('  build a site  ');
+});
+
+test('a refused first submission preserves the typed draft and permits a retry', async () => {
+  acceptSubmission = false;
+  await mount();
+  await act(async () => composer.onChangeText('Synthetic retry draft'));
+  await act(async () => composer.onSubmit());
+  expect(composer.value).toBe('Synthetic retry draft');
+  expect(submitted).toHaveLength(1);
+  acceptSubmission = true;
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  await act(async () => composer.onSubmit());
+  expect(submitted).toHaveLength(2);
+  expect(submitted[1].text).toBe('Synthetic retry draft');
 });
 
 test('a handed-back draft seeds the composer', async () => {

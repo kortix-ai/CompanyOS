@@ -9,6 +9,8 @@ const session = {
 test('missing observations are unknown, never successful', () => {
   expect(canaryEvent(session).canary_outcome).toBe('unknown');
   expect(canaryEvent(session).canary_ok).toBe(false);
+  expect(canaryEvent(session).canary_cold_first_text_ms).toBeNull();
+  expect(canaryEvent(session).canary_first_text_ms).toBeNull();
 });
 
 test('terminal failures and deadlines remain distinct without free text inference', () => {
@@ -35,6 +37,18 @@ test('boot success does not imply prompt success; missing token is unknown', () 
   expect(complete.canary_region).toBe('unavailable');
 });
 
+
+test('failed or timed out text observations stay null without redefining historical clocks', () => {
+  const turn = { label: 'T1-chat', status: 202, postMs: 1, timing: {}, promptId: null,
+    busyMs: 1, firstTokenMs: 2, firstTextMs: 20, createToFirstTextMs: 1030, idleMs: 30, text: 'pong', model: 'synthetic-model' };
+  for (const failed of [{ ...turn, error: 'failed' }, { ...turn, timedOut: true }, { ...turn, idleMs: null }]) {
+    const event = canaryEvent({ ...session, readyMs: 10, turns: [failed] });
+    expect(event.canary_cold_ttft_ms).toBe(12);
+    expect(event.canary_cold_first_text_ms).toBeNull();
+    expect(event.canary_first_text_ms).toBeNull();
+  }
+  expect(canaryEvent({ ...session, readyMs: 10, timedOut: true, turns: [turn] }).canary_cold_first_text_ms).toBeNull();
+});
 
 test('telemetry failure cannot mutate results or call delivery/auth paths', async () => {
   const snapshot = JSON.stringify(session);

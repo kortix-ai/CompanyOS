@@ -28,7 +28,7 @@ import {
 } from '../core';
 import { PixelBotAvatar } from './PixelBotAvatar';
 
-type PickerTab = 'bots' | 'icons';
+type PickerTab = 'characters' | 'icons';
 
 const TILE_CLASS =
   'flex cursor-pointer items-center justify-center rounded-lg transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -36,7 +36,7 @@ const TILE_CLASS =
 /**
  * The avatar picker: two tabs and one color row.
  *
- * - `Bots`: all 40 pixel shells, each drawn in the current color.
+ * - `Characters`: all 40 pixel shells, each drawn in the current color.
  * - `Icons`: a searchable icon grid shown on one of 6 frame shells.
  * - The color row under both tabs, with a custom color well at its end.
  *
@@ -66,7 +66,7 @@ export function PixelBotCustomizer({
     [slug, color, avatar],
   );
 
-  const [tab, setTab] = useState<PickerTab>(resolved.displayMode === 'icon' ? 'icons' : 'bots');
+  const [tab, setTab] = useState<PickerTab>(resolved.displayMode === 'icon' ? 'icons' : 'characters');
   const [iconQuery, setIconQuery] = useState('');
   const [phosphorPaths, setPhosphorPaths] = useState<Readonly<Record<string, string>> | null>(null);
 
@@ -174,7 +174,7 @@ export function PixelBotCustomizer({
       <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2">
         <Tabs value={tab} onValueChange={(v) => setTab(v as PickerTab)}>
           <TabsList type="secondary" size="sm">
-            <TabsTrigger value="bots">Bots</TabsTrigger>
+            <TabsTrigger value="characters">Characters</TabsTrigger>
             <TabsTrigger value="icons">Icons</TabsTrigger>
           </TabsList>
         </Tabs>
@@ -190,11 +190,11 @@ export function PixelBotCustomizer({
         </div>
       </div>
 
-      {tab === 'bots' ? (
+      {tab === 'characters' ? (
         <div
           className="grid max-h-[232px] grid-cols-6 gap-1 overflow-y-auto px-3 pb-2"
           role="radiogroup"
-          aria-label="Bot shape"
+          aria-label="Character shape"
         >
           {PIXEL_BOT_SHELLS.map((sh) => {
             const selected = resolved.displayMode !== 'icon' && resolved.shape === sh.id;

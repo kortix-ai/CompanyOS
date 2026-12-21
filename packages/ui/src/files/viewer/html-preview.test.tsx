@@ -119,11 +119,7 @@ describe('HtmlPreview — host resolvePreviewUrl', () => {
 });
 
 // ── A Workspace Volume page with relative assets ───────────────────────────
-// `site/index.html` links `./style.css` and `app.js`. While the computer runs,
-// its static server serves the page and both assets (the host resolver is
-// asked, as for a session without a volume). While it does not run, the page
-// is framed from the volume's bytes with both assets read from the same
-// session's volume and inlined: nothing asks the computer's preview server.
+// The page, stylesheet and script must share a volume regardless of compute state.
 describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
   const PAGE = '<!DOCTYPE html><html><head><link rel="stylesheet" href="./style.css"></head><body><h1>Report</h1><p>Loading asset</p><script src="app.js"></script></body></html>';
   const ASSETS: Record<string, string> = {
@@ -132,7 +128,7 @@ describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
     '/workspace/site/app.js': 'document.querySelector("p").textContent = "Asset loaded";',
   };
 
-  async function open(box: 'stopped' | 'running') {
+  async function open(box: 'stopped' | 'running' | 'none') {
     const { act, create } = await import('react-test-renderer');
     const { Window } = await import('happy-dom');
     const { UiProvider } = await import('../../providers/ui-provider');
@@ -199,8 +195,8 @@ describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
     return match ? `${match[1]} ${Buffer.from(match[2], 'base64').toString()}` : null;
   };
 
-  test('a stopped computer: the page and both assets come from its volume, inlined into an opaque-origin frame', async () => {
-    const { frame, framed, asked, fetched } = await open('stopped');
+  test.each(['stopped', 'running', 'none'] as const)('box=%s: page and assets use the volume and an opaque-origin frame', async (box) => {
+    const { frame, framed, asked, fetched } = await open(box);
     expect(frame.sandbox).not.toContain('allow-same-origin');
     expect(decoded(framed?.querySelector('link[rel=stylesheet]')?.getAttribute('href'))).toBe('text/css h1 { color: green; }');
     expect(decoded(framed?.querySelector('script')?.getAttribute('src'))).toBe(`text/javascript ${ASSETS['/workspace/site/app.js']}`);
@@ -210,14 +206,4 @@ describe('HtmlPreview — a Workspace Volume page with relative assets', () => {
     expect(fetched.every((url) => url.includes('/workspaces/p1/sessions/s1/workspace-volume'))).toBe(true);
   });
 
-  test('a running computer: its static server serves the page, so the browser resolves both assets as before', async () => {
-    const { frame, asked, fetched } = await open('running');
-    expect(frame.src).toBe('https://host.example/frame?scoped=1');
-    expect(asked).toEqual([
-      { projectId: 'p1', sessionId: 's1', port: 3211, path: '/open?path=/workspace/site/index.html', url: 'http://localhost:3211/open?path=/workspace/site/index.html' },
-    ]);
-    // The SDK reaches only the volume lookup and the preview config: no file read, which would first commit the
-    // running computer's writes, and never the computer's files.
-    expect(fetched.every((url) => url.endsWith('/workspaces/p1/sessions/s1/workspace-volume') || url.endsWith('/p/config'))).toBe(true);
-  });
 });

@@ -1196,12 +1196,14 @@ export function ProjectScreen() {
     ]
   );
 
+  const isFirstMessage = !!connectingFirstPrompt;
   // Memoized: a new value re-renders every project route that reads it.
   const projectRoute = useMemo<ProjectRouteValue>(
     () => ({
       home: homeContent,
       view: viewContent,
       isHome,
+      isFirstMessage,
       viewKey,
       homeKey,
       goHome,
@@ -1221,6 +1223,7 @@ export function ProjectScreen() {
       homeContent,
       viewContent,
       isHome,
+      isFirstMessage,
       viewKey,
       homeKey,
       goHome,

@@ -11,7 +11,7 @@
  * and says so once in the log. The runtime never reads the view.
  */
 import { existsSync } from 'node:fs'
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { logger } from '@/lib/log/logger'
 import { applyViewScript, mountPointsUnder, viewScript } from './mount'
@@ -81,12 +81,18 @@ export function startWorkspaceView(options: WorkspaceViewOptions): WorkspaceView
     try {
       const mountinfo = (await readText('/proc/self/mountinfo')) ?? ''
       const live = mountPointsUnder(mountinfo, DRIVES_ROOT)
-      const plan = planWorkspaceView({
+      const base = {
         release: await options.releaseDir().catch(() => null),
         mounts: parseMountsFile(await readText(DRIVE_MOUNTS_FILE)),
         live: new Set(live.keys()),
-        exists: existsSync,
-      })
+      }
+      // Which config names `/Project` holds, asked without blocking: `/Project` is a network mount, and a
+      // synchronous call on a stalled one would stall the whole daemon. One check runs at a time (`running`).
+      const draft = planWorkspaceView(base)
+      const asked = draft?.project ? (base.mounts?.hide ?? []).map((name) => `${draft.project}/${name}`) : []
+      const found = await Promise.all(asked.map((path) => lstat(path).then(() => path, () => null)))
+      const present = new Set(found.filter((path) => path !== null))
+      const plan = asked.length ? planWorkspaceView({ ...base, exists: (path) => present.has(path) }) : draft
       // A view someone took down is mounted again.
       const mounted = mountPointsUnder(mountinfo, WORKSPACE_VIEW_PATH).has(WORKSPACE_VIEW_PATH)
       const key = JSON.stringify({ plan, live: [...live].sort() })

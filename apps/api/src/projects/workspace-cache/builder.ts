@@ -18,6 +18,7 @@
  * full REBUILD_AFTER_MS. Measured on CompanyOS (2026-11-26): a 14-day-old
  * workspace still installs in 8.3 s against 2.3 s fresh, so a day is plenty.
  */
+import { WORKSPACE_VIEW_DIR } from '@kortix/api-contract/sandbox-layout';
 import { projectSessions } from '@kortix/db';
 import { and, desc, eq, sql } from 'drizzle-orm';
 
@@ -46,8 +47,6 @@ export const WORKSPACE_CACHE_BUILD_KEY = 'workspace_cache_build';
 export const REBUILD_AFTER_MS = 24 * 3600_000;
 export const BUILD_TIMEOUT_MS = 45 * 60_000;
 const BUILDER = 'scripts/workspace-cache-build';
-/** Where kortixd mounts the workspace view: the session's config and files, laid out like the repository. */
-const WORKSPACE_VIEW_DIR = '/opt/kortix/workspace';
 /** The build's output, outside /tmp (tmpfs on Platinum). */
 const BUILD_OUTPUT = '/var/tmp/kortix-workspace-cache/build.out';
 /** The detached run's id for launch/poll: one per build session. */

@@ -104,10 +104,10 @@ import rules, and where new code goes; `bun run lint` enforces them.
   "repo": "https://github.com/owner/name.git",
   "branch": "main",
   "commit_sha": "abc123...",
-  "runtime": { "running": { "harness": "pi", "harness_version": "pi-agent-core@1.4.0", "…": "…" } },
+  "runtime": { "running": { "harness": "pi", "harness_version": "pi-agent-core@1.10.0", "…": "…" } },
   "harness": {
     "id": "pi",
-    "version": "pi-agent-core@1.4.0",
+    "version": "pi-agent-core@1.10.0",
     "state": "ok",
     "ready": true,
     "error": null,

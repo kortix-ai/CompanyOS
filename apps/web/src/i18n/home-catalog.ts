@@ -29,6 +29,7 @@ export function homeCatalog() {
   }
   const { common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, hardcodedUi } = en;
   return {
+    home: { heroDescription: en.home.heroDescription },
     sidebar: { openMenu: en.sidebar.openMenu, tasks: en.sidebar.tasks, spaces: { channels: en.sidebar.spaces.channels } },
     common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired,
     hardcodedUi: {

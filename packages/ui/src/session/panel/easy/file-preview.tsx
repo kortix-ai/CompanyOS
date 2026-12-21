@@ -46,7 +46,6 @@ import { saveFile } from '../../../internal/files/runtime-files';
 import {
   binaryBlobKeys,
   fileContentKeys,
-  useFeatureFlag,
   useRuntimeConnectionStore,
 } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
@@ -345,9 +344,8 @@ export function FilePreview({
   // from the category, not the extension, so `.PDF` and `.pdf` agree.
   const isPdf = getFileCategory(fileName) === 'pdf';
 
-  // With the artifact editors on, an .xlsx edits in place in the workbook grid the Spreadsheet Artifact
-  // uses, and Save writes its bytes over the file in the session's computer; a Markdown file reads as a doc.
-  const editorsOn = useFeatureFlag(shareContext?.projectId, 'artifact_feature_flag').enabled === true;
+  // An .xlsx edits in place in the workbook grid the Spreadsheet Artifact uses, and Save writes its
+  // bytes over the file in the session's computer; a Markdown file reads as a doc.
   // Save writes over the file itself: the daemon's upload never overwrites (it writes a suffixed copy), so the
   // workbook goes through the atomic overwrite (the Workspace Volume while the computer does not run). Save resolves
   // once this file's text and bytes are read again, so the viewer shows what was saved, never an older cached version.
@@ -377,7 +375,7 @@ export function FilePreview({
   // While the viewer holds unsaved edits, the source they were opened from stays (a computer that starts or stops
   // meanwhile would reload the bytes and change where Save writes).
   const { source: richSource, onUnsavedChange } = useHeldFileSource(
-    owner ? ownerSource : fromVolume ? volumeFileSource : editorsOn ? workbookFileSource : workspaceFileSource,
+    owner ? ownerSource : fromVolume ? volumeFileSource : workbookFileSource,
   );
 
   // The panel's width for this document. A renderer reports the intrinsic size
@@ -473,7 +471,7 @@ export function FilePreview({
               onStatusChange={handleStatusChange}
               onUnsavedChange={onUnsavedChange}
               readOnly={!!owner}
-              editWorkbook={editorsOn && !owner}
+              editWorkbook={!owner}
             />
           </PreviewFitProvider>
         </FileSourceProvider>
@@ -594,7 +592,7 @@ export function FilePreview({
       // A page of a computer that does not run uses the bytes it read (and its volume's assets), never the
       // sandbox preview server, which would wake it. A running computer's preview server serves the page.
       bytesOnly={volumeSource !== 'other' && volumeSource !== 'running-volume'}
-      docMarkdown={editorsOn}
+      docMarkdown
     />
   );
 }

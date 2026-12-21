@@ -29,10 +29,6 @@ mock.module('../../../files/viewer/file-viewer', () => ({
   },
 }));
 // A rich file (a database, a workbook) goes to the shared renderer: stubbed to see the source it reads and saves through.
-// The artifact editors flag: on, an .xlsx edits in the grid and saves through the panel's workbook source.
-let workbookFlag = false;
-const realSdkReact = await import('@kortix/sdk/react');
-mock.module('@kortix/sdk/react', () => ({ ...realSdkReact, useFeatureFlag: () => ({ enabled: workbookFlag }) }));
 const { useFileSource } = await import('../../../files/viewer/file-source');
 const realRenderer = await import('../../../files/viewer/file-content-renderer');
 const rich: Array<{ source: string; files: FileSource; onUnsavedChange?: (unsaved: boolean) => void }> = [];
@@ -126,7 +122,6 @@ test('a workbook opened while the computer ran, saved after it stopped: the save
   }, { preconnect: globalThis.fetch.preconnect }));
   const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false } } });
   const undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient });
-  workbookFlag = true;
   source = 'other';
   rich.length = 0;
   let view: ReturnType<typeof create> | null = null;
@@ -149,7 +144,6 @@ test('a workbook opened while the computer ran, saved after it stopped: the save
   } finally {
     await act(async () => view?.unmount());
     undo();
-    workbookFlag = false;
     fetchSpy.mockRestore();
   }
 });

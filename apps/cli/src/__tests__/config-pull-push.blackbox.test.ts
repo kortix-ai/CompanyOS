@@ -39,6 +39,14 @@ let hidden: Set<string>;
 let heldReason: { code: string; text: string } | null;
 /** Files per page of `GET /config/versions/:id/files`, as the API pages them; null: the API has no such route (an older one), only the detail of at most 1,000 files. */
 let filesPage: number | null;
+/**
+ * The 429s the fake API answers before it serves a request, as the API edge does past its budget: per key
+ * (`files`: the file list; `raw:<path>`: one file), how many more times, the `retry_after_seconds` it says, and
+ * whether it also sends `Retry-After`.
+ */
+let throttle: Map<string, { times: number; seconds: number; header?: boolean }>;
+/** When the fake API received each request, in ms. */
+let requestTimes: number[];
 
 const head = () => versions.at(-1)!;
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
@@ -66,7 +74,17 @@ function startApi() {
     async fetch(req) {
       const url = new URL(req.url);
       requests.push(`${req.method} ${url.pathname}`);
+      requestTimes.push(Date.now());
       if (req.headers.get('authorization') !== `Bearer ${TOKEN}`) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+      const throttleKey = url.pathname.endsWith('/files/raw') ? `raw:${url.searchParams.get('path')}` : /\/config\/versions\/[^/]+\/files$/.test(url.pathname) ? 'files' : null;
+      const throttled = throttleKey ? throttle.get(throttleKey) : undefined;
+      if (throttled && throttled.times > 0) {
+        throttled.times -= 1;
+        return Response.json(
+          { error: 'rate_limit_exceeded', retry_after_seconds: throttled.seconds },
+          { status: 429, headers: throttled.header ? { 'Retry-After': String(throttled.seconds) } : {} },
+        );
+      }
       if (url.pathname === '/v1/me') {
         return Response.json({ user_id: 'user-1', email: 'owner@example.test', token_context: { auth_type: 'pat', project_id: PROJECT_ID }, accounts: [{ account_id: ACCOUNT_ID, slug: 's', name: 'Synthetic', role: 'owner' }] });
       }
@@ -163,6 +181,8 @@ async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string
     KORTIX_TOKEN: TOKEN,
     KORTIX_PROJECT_ID: PROJECT_ID,
     KORTIX_SESSION_ID: SESSION_ID,
+    // The fake API has no edge budget: reads are not paced, but for the test of the pacing itself.
+    KORTIX_CONFIG_READS_PER_SECOND: '1000',
     GIT_AUTHOR_NAME: 'Synthetic',
     GIT_AUTHOR_EMAIL: 'synthetic@example.test',
     GIT_COMMITTER_NAME: 'Synthetic',
@@ -198,6 +218,8 @@ beforeEach(() => {
   hidden = new Set();
   heldReason = null;
   filesPage = 1000;
+  throttle = new Map();
+  requestTimes = [];
   server = startApi();
 });
 afterEach(() => {
@@ -239,7 +261,8 @@ describe('kortix config on a config volume', () => {
     for (let i = 0; i < 1144; i++) many[`skills/s${String(i).padStart(4, '0')}/SKILL.md`] = `skill ${i}\n`;
     save(many, 'a large config');
     const pulled = await runCli(['config', 'pull', 'cfg']);
-    expect([pulled.code, pulled.stderr]).toEqual([0, '']);
+    // A slow box may say how far it is (at most every 5 s): nothing else on stderr.
+    expect([pulled.code, pulled.stderr.replace(/^.*pulled \d+ of 1145 files\n/gm, '')]).toEqual([0, '']);
     expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 1145 written, 0 removed`);
     expect(Object.keys(state().files)).toHaveLength(1145);
     expect([read('skills', 's0000', 'SKILL.md'), read('skills', 's1143', 'SKILL.md')]).toEqual(['skill 0\n', 'skill 1143\n']);
@@ -252,6 +275,51 @@ describe('kortix config on a config volume', () => {
     expect(posted.map((p) => p.body)).toEqual([{ files: [{ path: 'skills/s0500/SKILL.md', content: 'edited\n' }], removes: [], base: V(2), message: 'synthetic: one edit' }]);
     expect(versions).toHaveLength(3);
   });
+
+  test('the API answers 429 (rate limited): pull waits as the API asks (Retry-After, retry_after_seconds), tries again and writes every file', async () => {
+    throttle.set('files', { times: 1, seconds: 1, header: true });
+    throttle.set('raw:agents/w.md', { times: 2, seconds: 1 });
+    const started = Date.now();
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    const took = Date.now() - started;
+    expect([pulled.code, pulled.stderr]).toEqual([0, '']);
+    expect(pulled.stdout).toContain(`Pulled version ${V(1)}: 3 written, 0 removed`);
+    expect([read('kortix.yaml'), read('agents', 'w.md'), read('prompts', 'old.md')]).toEqual(['a: 1\n', 'W1\n', 'old\n']);
+    expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
+    // The list asked twice (1 s after the first 429), the throttled file three times (1 s after each): at least 3 s.
+    expect(requests.filter((r) => r === `GET ${workspacePath}/config/versions/${V(1)}/files`)).toHaveLength(2);
+    expect(requests.filter((r) => r === `GET ${workspacePath}/files/raw`)).toHaveLength(5);
+    expect(took).toBeGreaterThanOrEqual(3_000);
+  });
+
+  test('a file the API keeps refusing (429): six tries, then exit 1 with the API\'s answer; nothing is recorded', async () => {
+    throttle.set('raw:agents/w.md', { times: 99, seconds: 0 });
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(1);
+    expect(pulled.stderr).toContain('rate_limit_exceeded');
+    expect(throttle.get('raw:agents/w.md')!.times).toBe(99 - 6);
+    expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  test('reads are paced to the API edge budget: 8 at once, then 4 a second; a pull past 5 s says how far it is on stderr', async () => {
+    const many: Files = { 'kortix.yaml': 'a: 1\n' };
+    for (let i = 0; i < 29; i++) many[`prompts/p${String(i).padStart(2, '0')}.md`] = `p${i}\n`;
+    save(many, 'thirty files');
+    const pulled = await runCli(['config', 'pull', 'cfg'], tmp, { KORTIX_CONFIG_READS_PER_SECOND: undefined });
+    expect(pulled.code).toBe(0);
+    expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 30 written, 0 removed`);
+    expect(pulled.stderr).toMatch(/pulled \d+ of 30 files\n/);
+    // 32 reads (the version, the list, 30 files). From any read to any later one, at most 8 + 4 a second start
+    // (a bucket of 8, refilled at 4 a second), with 50 ms for the clock of two processes.
+    const reads = requestTimes.slice(requests.findIndex((r) => r === `GET ${workspacePath}/config/versions`));
+    expect(reads).toHaveLength(32);
+    let worst = -Infinity;
+    for (let j = 0; j < reads.length; j++) {
+      for (let i = j + 1; i < reads.length; i++) worst = Math.max(worst, i - j + 1 - (8 + (4 * (reads[i]! - reads[j]! + 50)) / 1000));
+    }
+    expect(worst).toBeLessThanOrEqual(0);
+    expect(reads.at(-1)! - reads[0]!).toBeGreaterThanOrEqual(5_500);
+  }, 15_000);
 
   test('an API without the files route (older): pull reads the detail; more than 1,000 files exits 1 and says the API lists at most 1,000', async () => {
     filesPage = null;

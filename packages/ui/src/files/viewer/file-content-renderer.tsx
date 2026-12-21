@@ -232,8 +232,7 @@ export interface FileContentRendererProps {
   /**
    * An `.xlsx` opens editable in the workbook grid, and Save writes its bytes
    * through the source. Only for a host whose source keeps written bytes
-   * intact (a sandbox upload, not a text commit) and only while the artifact
-   * editors (`artifact_feature_flag`) are on. Never with `readOnly`; an `.xls`
+   * intact (a sandbox upload, not a text commit). Never with `readOnly`; an `.xls`
    * stays read-only (Save writes `.xlsx` bytes only).
    */
   editWorkbook?: boolean;

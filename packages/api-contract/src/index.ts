@@ -101,8 +101,6 @@ export const FeatureFlagMapSchema = z.object({
   platinum_browser: z.boolean(),
   /** Untrusted sessions: a session that read a message from outside the workspace asks a person before every write. Off by default. */
   untrusted_sessions: z.boolean(),
-  /** Artifact editors: docs, sheets and slides open as editors, and Create makes them. Off: they open read-only. Off by default. */
-  artifact_feature_flag: z.boolean(),
   /** Canvas: the canvas artifact type, its editor, its ops API, `kortix canvas` and the kortix-canvas skill. Off by default. */
   canvas: z.boolean(),
   /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan for Gemini models, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
@@ -265,6 +263,8 @@ export const ProjectSchema = z.object({
     secrets_egress: z.literal(true).optional(),
     /** Not a flag since 2026-12-07 (the desktop title-bar toolbar is on for every project); always `true` for older SDK and web clients. */
     desktop_toolbar: z.literal(true).optional(),
+    /** Not a flag since 2026-12-21 (docs, sheets and slides open as editors for every project); always `true` for older SDK and web clients. */
+    artifact_feature_flag: z.literal(true).optional(),
     /** Not a flag since 2026-12-15 (the desktop tab strip is on for every project; each person turns it off in Preferences); always `true` for older SDK and web clients. */
     desktop_tabs: z.literal(true).optional(),
     /** Not a flag since 2026-12-15 (Review is the workspace home for every project); always `true` for older SDK, web and mobile clients. */

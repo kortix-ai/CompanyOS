@@ -1415,10 +1415,6 @@
           "name": "Sessions non fiables",
           "description": "Une session qui a lu un message d'une personne extérieure à l'espace de travail (un e-mail, un message Telegram ou Discord, un utilisateur de chat sans identité Kortix) demande à une personne avant chaque écriture et n'accède ni aux secrets, ni aux clés, ni aux membres, ni à la facturation. Le message peut chercher à détourner l'agent. Désactivé : les sessions restent marquées et rien n'est retenu."
         },
-        "artifact_feature_flag": {
-          "name": "Éditeurs d’artefacts",
-          "description": "Les documents, feuilles et diapositives s’ouvrent dans un éditeur, avec un chat à côté, et Créer ajoute un document ou une feuille vide. Désactivé, ils s’ouvrent en lecture seule."
-        },
         "canvas": {
           "name": "Canevas",
           "description": "Modifiez des plans de travail HTML, des notes adhésives, des formes et des tâches sur un canevas infini. Les agents peuvent le mettre à jour avec kortix canvas."

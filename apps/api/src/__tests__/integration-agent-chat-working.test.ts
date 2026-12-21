@@ -1,11 +1,15 @@
 /** A confirmed computer stop must settle its chat worker even when no turn-end frame arrives. */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { accounts, projectSessions, projects, sessionSandboxes } from '@kortix/db';
+import { accounts, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import { agentChatRuns, agentChats } from '@kortix/db/schema';
 import { eq, sql } from 'drizzle-orm';
 import { openThreadedAgentChat } from '../projects/lib/agent-bots/chat';
 import { noteStoppedTurns } from '../projects/lib/agent-bots/messages';
-import { loadChildRunCounts, recordAgentChatSessionRun } from '../projects/lib/agent-bots/runs';
+import { finishAgentChatRun, loadChildRunCounts, recordAgentChatSessionRun, reopenAgentChatRun } from '../projects/lib/agent-bots/runs';
+import { enqueueContinueSessionCommand } from '../projects/session-lifecycle/enqueue-commands';
+import { holdInboxPrompts } from '../projects/session-lifecycle/inbox-rows';
+import { transitionRuntime } from '../projects/session-lifecycle/status-transitions';
+import { beginSandboxTurn } from '../projects/sandbox-turn-lifecycle';
 import { settleThreadWorkerTurn } from '../projects/lib/agent-bots/threads';
 import { readSessionsWorking } from '../projects/lib/session-working-read';
 import { db } from '../shared/db';
@@ -18,6 +22,7 @@ const RUNNING = crypto.randomUUID();
 const NO_FRAME = crypto.randomUUID();
 const COMPLETED = crypto.randomUUID();
 const RESUMED = crypto.randomUUID();
+const PENDING = ['queued', 'running', 'forwarded', 'delivered'].map((state) => ({ state, sessionId: crypto.randomUUID() }));
 const STOP_AT = new Date('2026-12-01T10:00:00Z');
 let chatId = '';
 
@@ -27,11 +32,11 @@ beforeAll(async () => {
   const [chat] = await db.insert(agentChats).values({ projectId: PROJECT, agentName: 'mykortix', userId: PERSON }).returning();
   if (!chat) throw new Error('chat fixture missing');
   chatId = chat.chatId;
-  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, COMPLETED, RESUMED]) {
+  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, COMPLETED, RESUMED, ...PENDING.map(({ sessionId }) => sessionId)]) {
     await db.insert(projectSessions).values({ sessionId, accountId: ACCOUNT, projectId: PROJECT, branchName: sessionId, agentName: 'mykortix', status: 'running', createdBy: PERSON, visibility: 'private' });
     await recordAgentChatSessionRun({ chatId, sessionId, userId: PERSON, title: 'Synthetic task', threadRootId: crypto.randomUUID() });
   }
-  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, RESUMED]) {
+  for (const sessionId of [STOPPED, RUNNING, NO_FRAME, RESUMED, ...PENDING.map(({ sessionId }) => sessionId)]) {
     await db.insert(sessionSandboxes).values({
       sandboxId: sessionId, sessionId, projectId: PROJECT, accountId: ACCOUNT, status: 'active',
       metadata: { activeTurns: { [`turn-${sessionId}`]: { token: `turn-${sessionId}`, state: 'active', startedAtMs: Date.now() } } },
@@ -106,6 +111,31 @@ describe('My Kortix chat working lifecycle', () => {
     expect(await stateOf(RESUMED)).toBe('done');
   });
 
+  test.each(PENDING)('a delayed stop preserves a $state reply accepted before the runtime wake', async ({ state, sessionId }) => {
+      await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, sessionId));
+      await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: STOP_AT.toISOString() } }).where(eq(sessionSandboxes.sessionId, sessionId));
+      await finishAgentChatRun(sessionId, 'done');
+      const { row } = await enqueueContinueSessionCommand({
+        source: 'bot', projectId: PROJECT, accountId: ACCOUNT, sessionId,
+        actorUserId: PERSON, text: 'Continue the synthetic task.', delivery: 'steer',
+        bindTurnIdentity: true, idempotencyKey: `agent-chat:msg:${crypto.randomUUID()}`,
+      });
+      await reopenAgentChatRun({ experimental: { kortix_v2_ux: true } }, sessionId);
+      if (state !== 'queued') {
+        await db.update(sessionLifecycleCommands).set({
+          status: state === 'running' ? 'running' : 'succeeded',
+          result: state === 'running' ? {} : { status: state }, updatedAt: new Date(),
+        }).where(eq(sessionLifecycleCommands.commandId, row.commandId));
+      }
+      await noteStoppedTurns(sessionId, {}, STOP_AT);
+      expect(await stateOf(sessionId)).toBe('running');
+      expect(await transitionRuntime({ sessionId, sandboxId: sessionId, session: 'wake', sandbox: 'wake', at: new Date() })).not.toBeNull();
+      const turn = { token: `reply-${state}`, runtimeSessionId: `runtime-${state}`, messageId: `message-${state}` };
+      expect(await beginSandboxTurn({ sandboxId: sessionId }, turn)).toBe('granted');
+      expect((await readSessionsWorking([sessionId])).get(sessionId)?.state).toBe('working');
+      expect(await stateOf(sessionId)).toBe('running');
+  });
+
   test('a stopped worker clears Working without its runtime end frame, also on a repeated stop and reopen', async () => {
     expect(await stateOf(STOPPED)).toBe('running');
     await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, STOPPED));
@@ -123,6 +153,22 @@ describe('My Kortix chat working lifecycle', () => {
   test('a stopped worker with no captured turn identity still settles its running row', async () => {
     await db.update(projectSessions).set({ status: 'stopped' }).where(eq(projectSessions.sessionId, NO_FRAME));
     await db.update(sessionSandboxes).set({ status: 'stopped', metadata: { stoppedAt: STOP_AT.toISOString() } }).where(eq(sessionSandboxes.sessionId, NO_FRAME));
+    await enqueueContinueSessionCommand({
+      source: 'ui', projectId: PROJECT, accountId: ACCOUNT, sessionId: NO_FRAME,
+      actorUserId: PERSON, text: 'Held before stop.', clientMessageId: crypto.randomUUID(),
+    });
+    await holdInboxPrompts(NO_FRAME, true);
+    // Each Stop mark excludes older work, including a delivery claimed before Stop.
+    for (const result of [{ held: true }, { stop_paused: true }, {}]) {
+      await db.update(sessionLifecycleCommands).set({ status: 'running', result, payload: Object.keys(result).length ? {} : { stopPausedOnDelivery: true } })
+        .where(eq(sessionLifecycleCommands.sessionId, NO_FRAME));
+      await noteStoppedTurns(NO_FRAME, {}, STOP_AT);
+      expect(await stateOf(NO_FRAME)).toBe('done');
+      await reopenAgentChatRun({ experimental: { kortix_v2_ux: true } }, NO_FRAME);
+    }
+    await db.update(sessionLifecycleCommands).set({ status: 'succeeded', result: { status: 'delivered' }, payload: {}, createdAt: new Date(STOP_AT.getTime() - 1), updatedAt: new Date() })
+      .where(eq(sessionLifecycleCommands.sessionId, NO_FRAME));
+    expect((await readSessionsWorking([NO_FRAME])).get(NO_FRAME)?.state).toBe('idle');
     await noteStoppedTurns(NO_FRAME, {}, STOP_AT);
     expect(await stateOf(NO_FRAME)).toBe('done');
     expect(await stateOf(RUNNING)).toBe('running');

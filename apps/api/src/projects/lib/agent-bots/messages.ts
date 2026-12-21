@@ -29,11 +29,11 @@
  */
 import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, PostChatMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
-import { sessionSandboxes, sessionTurns } from '@kortix/db';
+import { sessionLifecycleCommands, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, artifacts, projectSessions } from '@kortix/db/schema';
 import { parseArtifactUrl } from '@kortix/sdk';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
-import { and, asc, desc, eq, gte, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, ilike, inArray, lt, not, or, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
 import { getArtifact, mayView, type Viewer } from '../../../artifacts/service';
@@ -48,6 +48,7 @@ import type { ProjectRow } from '../serializers';
 import { turnPromptSource } from '../notification-recipients';
 import { readLastTurnAnswer } from '../session-last-answer';
 import type { SessionInvocationSource } from '../../session-lifecycle/types';
+import { stoppedByUserSql } from '../../session-lifecycle/delivery-state';
 import { storedSandboxTurns } from '../../session-turn-ledger';
 import { genuiPostProblem } from './post-genui';
 import { finishAgentChatRun } from './runs';
@@ -718,7 +719,17 @@ export async function noteStoppedTurns(sessionId: string, metadata: Record<strin
       const [sandbox] = await db.select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
         .from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).for('update');
       if (sandbox?.status !== 'stopped' || sandbox.metadata?.stoppedAt !== stoppedAt.toISOString() || sandbox.metadata?.runtimeWakeId) return false;
-      await finishAgentChatRun(sessionId, 'done');
+      // A reply reopens the run before claiming a wake. The session lock
+      // fences new enqueues through their FK; already accepted work must also
+      // survive this stop, unless Stop held it out of the delivery queue.
+      const [next] = await db.select({ commandId: sessionLifecycleCommands.commandId }).from(sessionLifecycleCommands).where(and(
+        eq(sessionLifecycleCommands.sessionId, sessionId),
+        eq(sessionLifecycleCommands.commandType, 'continue_session'),
+        not(stoppedByUserSql),
+        or(inArray(sessionLifecycleCommands.status, ['queued', 'running']),
+          and(eq(sessionLifecycleCommands.status, 'succeeded'), gte(sessionLifecycleCommands.createdAt, stoppedAt))),
+      )).limit(1);
+      if (!next) await finishAgentChatRun(sessionId, 'done');
       return true;
     });
     if (!stopped) return;

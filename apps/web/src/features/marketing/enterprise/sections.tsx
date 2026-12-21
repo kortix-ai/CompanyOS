@@ -1,5 +1,5 @@
 import { Band, Heading } from '@/features/marketing/kit/page-frame';
-import { Seal } from '@/features/marketing/kit/seal';
+import { TrustBadges } from '@/features/marketing/kit/trust-badges';
 import { CheckIcon } from '@phosphor-icons/react/dist/ssr';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -101,14 +101,8 @@ export function TrustBand({
               );
             })}
             <li className="bg-muted flex flex-col items-start justify-between gap-6 p-5 sm:col-span-2 sm:flex-row sm:items-center lg:col-span-4 lg:p-6">
-              <div className="flex items-center gap-5">
-                <Seal
-                  name="SOC 2"
-                  detail="Type I"
-                  note="Verified"
-                  ornament="double"
-                  className="text-foreground size-20 shrink-0"
-                />
+              <div className="flex min-w-0 flex-wrap items-center gap-4">
+                <TrustBadges />
                 <div>
                   <p className="text-base font-medium">{trust.seal}</p>
                   <p className="text-muted-foreground mt-1 text-sm">{trust.sealNote}</p>

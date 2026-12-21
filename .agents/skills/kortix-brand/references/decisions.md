@@ -305,13 +305,13 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 - **Supersedes:** nothing; it adds a layer to D10 and D16.
 - **Source:** the `services-page` branch.
 
-### D17 Compliance copy says "SOC 2 Type I verified" and never mentions Type II
-- **Date:** 2026-10-27
-- **Decision:** Every surface states SOC 2 as "SOC 2 Type I verified". Type II is not mentioned anywhere: no "in progress" seal, row, line or footnote. GDPR stays "a posture Kortix runs, not a certificate". No ISO, no HIPAA.
-- **Why:** founder, 2026-10-27: "no whether mention Type ii in progress, just say Soc 2 type 1 verified".
+### D17 State both SOC 2 reports and their status
+- **Date:** 2026-12-21
+- **Decision:** SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). SOC 2 Type I completed. GDPR operated, not certified. No ISO 27001, ISO 42001 or HIPAA certification.
+- **Why:** The Type II report was signed 18 Dec 2026, with final close-out on 21 Dec 2026. The opinion is unqualified; the report lists exceptions. Type I was completed 27 Aug 2026.
 - **Where:** [claims.md](verbal/claims.md) row "Compliance" and the SOC 2 rule; `/security`, `/enterprise`, `/contact`, `/services`, the home trust band, the a1o page, the README and the open-source blog post.
-- **Supersedes:** the "two facts" SOC 2 rule in claims.md (Type I held, Type II in progress).
-- **Source:** the `services-page` branch.
+- **Supersedes:** the previous Type I-only wording of D17 (2026-10-27).
+- **Source:** Prescient Assurance LLC SOC 2 reports.
 
 ### D16 The home hero says "The sovereign AI Operating System", and the home page leads with three pillars
 - **Date:** 2026-10-27

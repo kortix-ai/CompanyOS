@@ -4901,7 +4901,7 @@
       "gridInfraTitle": "专用、隔离的基础设施",
       "gridInfraDescription": "每个会话都在自己的临时沙箱中运行，容量可按需扩展。没有共享状态，也没有影响扩散。",
       "gridComplianceTitle": "合规与安全",
-      "gridComplianceDescription": "SOC 2 Type II 审计正在进行，支持 GDPR 和 DPA，全程加密密钥，并默认提供安全审查支持。",
+      "gridComplianceDescription": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。 按 GDPR 要求开展运营, 支持 DPA 并加密保护机密信息。 可应要求提供安全审查资料。",
       "gridConnectorsTitle": "自定义连接器",
       "gridConnectorsDescription": "连接任意内部工具或系统。在已支持的 3,000+ 工具之外，还可添加任何 MCP、OpenAPI 或 GraphQL 来源。",
       "gridSupportTitle": "企业级支持",
@@ -4943,7 +4943,7 @@
       "trustTitle": "为通过你的安全审查而构建。",
       "trustDescription": "先进的控制能力保护你的数据和智能体，防止被滥用。",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Type II 审计正在进行。",
+      "trustSoc2Description": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "可提供 DPA。",
       "trustEncryptedTitle": "已加密",
@@ -5304,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "全面审计",
       "enterpriseAccordionAuditTeaser": "日志、预算与 Git 历史",
       "enterpriseAccordionAuditBody": "每次模型调用经 LLM 网关 — 完整日志、成本追踪、团队预算。每次变更 — 人工或 agent — 落地为可审查、diff 和 revert 的 Git 提交。审计轨迹不是后装功能，就是仓库本身。",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — 进行中",
-      "enterpriseAccordionSocTeaserLabel": "审计进行中，控制已上线",
-      "enterpriseAccordionSocBody": "SOC 2 Type II 审计正在进行。其所衡量的控制 — 隔离执行、限定凭证、完整审计轨迹、访问管理 — 已是 Kortix 的构建方式，而非事后补丁。安全审查文档可应要求提供。",
+      "enterpriseAccordionSoc2Title": "已完成 SOC 2 Type II 鉴证",
+      "enterpriseAccordionSocTeaserLabel": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
+      "enterpriseAccordionSocBody": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。 可应要求提供安全审查资料。",
       "enterpriseAccordionSelfhostTitle": "一条命令自托管",
       "enterpriseAccordionSelfhostTeaser": "托管云 · VPC · 本地 · 离线隔离",
       "enterpriseAccordionSelfhostBody": "kortix self-host init 从 Docker 镜像运行整个平台 — 托管云、您的 VPC、本地部署，甚至完全离线。处处相同的产品，无需回传数据。您的数据、模型与密钥，尽在您掌控的基础设施上。",
@@ -5320,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "限定凭证",
       "enterpriseStageSoc2Control2": "完整审计轨迹",
       "enterpriseStageSoc2Control3": "访问管理",
-      "enterpriseStageSocBadge": "SOC 2 Type II · 进行中",
+      "enterpriseStageSocBadge": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
       "enterpriseStageSelfhostHost0": "kortix 托管云",
       "enterpriseStageSelfhostHost1": "你的 VPC",
       "enterpriseStageSelfhostHost2": "on-prem",
@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "一枚代币",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "您的 API 密钥永远不会进入沙箱。轮换一份凭证即可撤销所有内容。",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "每个模型调用都会记录成本；每次更改 git 提交都可以恢复。",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "自托管、VPC、本地或气隙。 SOC 2 Type II 正在进行中。",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "自托管、VPC 或本地部署。 已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "为谁而设",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "一个平台，四种进路。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "这如何成为一项业务",
@@ -11531,7 +11531,6 @@
       "text10a92a8ad3ee": "请求修改",
       "text10bf2c029ba5": "Kortix 蓝",
       "text10c837fe427c": "工作区中的每位成员都已加入此群组。",
-      "text10d206f6ba36": "SOC 2 Type II 认证进行中",
       "text10d33709a797": "{value0} 必需 {value1} 未设置",
       "text10d67f48de99": "工具调用",
       "text10d9cd688efc": "由你批准",
@@ -21921,7 +21920,15 @@
       "requestAccessSent": "已请求 — 由有权授予的人决定",
       "text6b6482a28be8": "搜索群组",
       "text848b9c5d2fbe": "搜索角色",
-      "textdf796c655f6f": "新建群组"
+      "textdf796c655f6f": "新建群组",
+      "text30af2b15b1e7": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
+      "textc387ca55e6a6": "Kortix 的 SOC 2 和 GDPR 状态如何？",
+      "text98a9f3ce9d21": "已完成 SOC 2 Type II 鉴证 (仅涵盖安全性，观察期为 2026 年 7 月 1 日至 10 月 31 日，Prescient Assurance LLC)。",
+      "text44a02a285f44": "已完成 SOC 2 Type I。按 GDPR 要求开展运营。 我们没有其他认证，也不暗示拥有任何其他认证。",
+      "textcc500d904624": "已完成 SOC 2 Type II 鉴证 (仅涵盖安全性，观察期为 2026 年 7 月 1 日至 10 月 31 日，Prescient Assurance LLC)。已完成 SOC 2 Type I。 我们在运营中落实 GDPR 要求，这并非认证。 我们没有其他认证，也不暗示拥有任何其他认证。",
+      "text683e4ccd1665": "开源 · 已完成 SOC 2 Type II 鉴证 · 已完成 SOC 2 Type I · SAML SSO 和 SCIM · 可使用任意模型及自己的密钥",
+      "text9a6fd40a5b7c": "按 GDPR 要求开展运营。 更多详情请参阅合规与安全页面。",
+      "text26b8b4cf916b": "按 GDPR 要求开展运营。 安全页面介绍了完整模型。"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -24170,7 +24177,7 @@
     "calendarLoading": "正在加载可预约时间…",
     "calendarUnavailable": "未能加载日历。请前往 Cal.com 选择时间。",
     "notes": "确认预约时，可以简要说明您的工作流程。请勿填写敏感信息。",
-    "proofSecurity": "已通过 SOC 2 Type I 审计",
+    "proofSecurity": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
     "proofDeployment": "支持云端、VPC 或本地部署",
     "proofStars": "GitHub 星标超过 2 万",
     "proofMicrosoft": "获 Microsoft 投资支持",
@@ -29400,7 +29407,7 @@
     },
     "compliance": {
       "label": "合规",
-      "description": "单点登录、目录同步、角色和审计日志。已通过 SOC 2 Type I 验证。"
+      "description": "单点登录、目录同步、角色和审计日志。已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。"
     },
     "imprint": {
       "label": "法律声明",
@@ -31978,5 +31985,15 @@
     "iconFrame": "图标边框",
     "color": "颜色",
     "customColor": "自定义颜色"
+  },
+  "trustBadges": {
+    "soc2TypeII": "已完成 SOC 2 Type II 鉴证",
+    "soc2TypeI": "已完成 SOC 2 Type I",
+    "gdpr": "按 GDPR 要求开展运营",
+    "summary": "已完成 SOC 2 Type II 鉴证。已完成 SOC 2 Type I。",
+    "soc2Mark": "SOC 2",
+    "typeMark": "TYPE {type}",
+    "gdprMark": "GDPR",
+    "homeNote": "按 GDPR 要求开展运营。代码开源，您的团队可以阅读每一行。"
   }
 }

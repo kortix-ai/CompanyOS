@@ -36,6 +36,8 @@ mock.module('@/lib/use-cases-source', () => ({
 // Dynamic imports, after the mocks: a static import is hoisted above
 // `mock.module`, so the real MDX content source loaded first and, under
 // `--isolate`, died on a circular import (`useCases` before initialization).
+const { default: Footer } = await import('@/components/home/footer');
+const { default: ContactPage } = await import('@/app/[locale]/(public)/(marketing)/contact/page');
 const { default: DesktopPage } = await import('@/app/[locale]/(public)/(marketing)/desktop/page');
 const { default: Home } = await import('@/app/[locale]/(public)/(marketing)/(home)/page');
 const { default: CompliancePage } = await import('@/app/[locale]/(public)/(marketing)/compliance/page');
@@ -47,6 +49,28 @@ const { default: SelfHostedPage } = await import('@/app/[locale]/(public)/(marke
 const { default: SovereignPage } = await import('@/app/[locale]/(public)/(marketing)/sovereign/page');
 const { TOPIC_PANELS: SelfHostedPanels } = await import('@/features/marketing/self-hosted/topic-panels');
 const { TOPIC_PANELS: SovereignPanels } = await import('@/features/marketing/sovereign/topic-panels');
+
+describe('public trust badges', () => {
+  for (const [name, Page, section] of [
+    ['footer', Footer, '#site-footer'],
+    ['home', Home, '#trust'],
+    ['security', SecurityPage, '#trust'],
+    ['compliance', CompliancePage, '#trust'],
+    ['enterprise', EnterprisePage, '#trust'],
+    ['contact', ContactPage, '#hero'],
+  ] as const) {
+    test(`${name} links to security with exactly three named badges`, () => {
+      const document = new Window().document;
+      document.body.innerHTML = renderToStaticMarkup(<Page />);
+      const badges = [...document.querySelectorAll(`${section} a[href="/security"][aria-label]`)];
+      expect(badges.map((badge) => badge.getAttribute('aria-label'))).toEqual([
+        'SOC 2 Type II attested',
+        'SOC 2 Type I completed',
+        'GDPR operated',
+      ]);
+    });
+  }
+});
 
 describe('shipped marketing route composition', () => {
   for (const [name, Page] of [['home', Home], ['security', SecurityPage]] as const) {

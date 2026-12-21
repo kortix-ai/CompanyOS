@@ -11,6 +11,7 @@ import { CopyRow, LinkRow } from '@/features/marketing/kit/copy-row';
 import { useEnglishOnly } from '@/features/marketing/kit/english-only';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { Band, PageFrame, PageHero } from '@/features/marketing/kit/page-frame';
+import { TrustBadges } from '@/features/marketing/kit/trust-badges';
 import { CONTACT_TRANSLATION_KEYS } from '@/i18n/contact-translation-keys.generated';
 import { localizeUiCatalog } from '@kortix/ui/i18n';
 
@@ -46,7 +47,8 @@ const VALUE_PROPS = [
   },
   {
     title: 'Compliance',
-    desc: 'SOC 2 Type I verified.',
+    showBadges: true,
+    desc: 'SOC 2 Type II attested. SOC 2 Type I completed.',
   },
   {
     title: 'Yours to own',
@@ -120,10 +122,11 @@ export default function ContactPage() {
               </p>
             </div>
             <ul className="bg-card divide-y border-t lg:border-t-0 lg:border-l">
-              {valueProps.map(({ title, desc }) => (
+              {valueProps.map(({ title, desc, showBadges }) => (
                 <li key={title} className="flex flex-col gap-2 px-6 py-6 lg:px-11">
                   <h2 className="text-foreground text-base font-medium">{title}</h2>
                   <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
+                  {showBadges ? <TrustBadges /> : null}
                 </li>
               ))}
             </ul>

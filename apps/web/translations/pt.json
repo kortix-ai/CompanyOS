@@ -4901,7 +4901,7 @@
       "gridInfraTitle": "Infraestrutura dedicada e isolada",
       "gridInfraDescription": "Cada sessão roda em seu próprio sandbox efêmero, com capacidade que escala conforme a demanda. Sem estado compartilhado, sem raio de impacto.",
       "gridComplianceTitle": "Compliance e segurança",
-      "gridComplianceDescription": "Auditoria SOC 2 Type II em andamento, pronto para GDPR com DPA, e segredos criptografados em todo o fluxo. Suporte para revisão de segurança vem por padrão.",
+      "gridComplianceDescription": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído. GDPR aplicado nas operações, com DPA e segredos criptografados. A documentação de revisão de segurança está disponível mediante solicitação.",
       "gridConnectorsTitle": "Conectores personalizadas",
       "gridConnectorsDescription": "Conecte qualquer ferramenta ou sistema interno. Adicione qualquer fonte MCP, OpenAPI ou GraphQL às mais de 3.000 já compatíveis.",
       "gridSupportTitle": "Suporte enterprise",
@@ -4943,7 +4943,7 @@
       "trustTitle": "Criado para passar pela sua revisão de segurança.",
       "trustDescription": "Controles de ponta protegem seus dados e seus agentes contra uso indevido.",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Auditoria Type II em andamento.",
+      "trustSoc2Description": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "DPA disponível.",
       "trustEncryptedTitle": "Criptografado",
@@ -5304,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "Auditar tudo",
       "enterpriseAccordionAuditTeaser": "Logs, orçamentos e histórico Git",
       "enterpriseAccordionAuditBody": "Cada chamada ao modelo passa pelo gateway LLM com logs completos, custos e orçamentos por equipa. Cada alteração — humana ou agente — aterra como commit Git que pode rever, diff e reverter. A trilha de auditoria não é um extra; é o próprio repo.",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — em progresso",
-      "enterpriseAccordionSocTeaserLabel": "Auditoria em curso, controlos já activos",
-      "enterpriseAccordionSocBody": "A nossa auditoria SOC 2 Type II está em curso. Os controlos que mede — execução isolada, credenciais com escopo, trilha de auditoria completa, gestão de acesso — já são como o Kortix é construído, não retrofits. Documentação de security review disponível a pedido.",
+      "enterpriseAccordionSoc2Title": "SOC 2 Tipo II atestado",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
+      "enterpriseAccordionSocBody": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído. A documentação de revisão de segurança está disponível mediante solicitação.",
       "enterpriseAccordionSelfhostTitle": "Self-host com um comando",
       "enterpriseAccordionSelfhostTeaser": "Cloud gerida · VPC · on-prem · air-gapped",
       "enterpriseAccordionSelfhostBody": "kortix self-host init corre toda a plataforma a partir de imagens Docker — cloud gerida, a sua VPC, on-prem, até air-gapped. O mesmo produto em todo o lado, nada faz phone home. Os seus dados, modelos e keys em infraestrutura que controla.",
@@ -5320,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "Credenciais com escopo",
       "enterpriseStageSoc2Control2": "Trilha de auditoria completa",
       "enterpriseStageSoc2Control3": "Gestão de acesso",
-      "enterpriseStageSocBadge": "SOC 2 Type II · em andamento",
+      "enterpriseStageSocBadge": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
       "enterpriseStageSelfhostHost0": "nuvem gerenciada Kortix",
       "enterpriseStageSelfhostHost1": "sua VPC",
       "enterpriseStageSelfhostHost2": "on-prem",
@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Um token",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Suas chaves de API nunca entram em uma sandbox. Gire uma credencial para revogar tudo.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Cada chamada de modelo registrada com custo; cada alteração é um commit do git que você pode reverter.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-host, VPC, local ou isolado. SOC 2 Tipo II em andamento.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Hospedagem própria, VPC ou infraestrutura local. SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Para quem é",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Uma plataforma, quatro entradas.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Como isso se torna um negócio",
@@ -11531,7 +11531,6 @@
       "text10a92a8ad3ee": "Alterações solicitadas",
       "text10bf2c029ba5": "Azul Kortix",
       "text10c837fe427c": "Todos os membros do espaço de trabalho já estão neste grupo.",
-      "text10d206f6ba36": "SOC 2 Type II em andamento",
       "text10d33709a797": "{value0} obrigatório {value1} não definido",
       "text10d67f48de99": "Chamada de ferramentas",
       "text10d9cd688efc": "Você aprova",
@@ -21921,7 +21920,15 @@
       "requestAccessSent": "Pedido — uma pessoa que pode concedê-lo decide",
       "text6b6482a28be8": "Pesquisar grupos",
       "text848b9c5d2fbe": "Pesquisar funções",
-      "textdf796c655f6f": "Novo grupo"
+      "textdf796c655f6f": "Novo grupo",
+      "text30af2b15b1e7": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
+      "textc387ca55e6a6": "Qual é a situação da Kortix em relação ao SOC 2 e ao GDPR?",
+      "text98a9f3ce9d21": "SOC 2 Tipo II atestado (apenas Segurança, de 1 de julho a 31 de outubro de 2026, Prescient Assurance LLC).",
+      "text44a02a285f44": "SOC 2 Tipo I concluído. GDPR aplicado nas operações. Não temos nenhuma outra certificação e não afirmamos o contrário.",
+      "textcc500d904624": "SOC 2 Tipo II atestado (apenas Segurança, de 1 de julho a 31 de outubro de 2026, Prescient Assurance LLC). SOC 2 Tipo I concluído. Aplicamos o GDPR em nossas operações. Isso não é uma certificação. Não temos nenhuma outra certificação e não afirmamos o contrário.",
+      "text683e4ccd1665": "Código aberto · SOC 2 Tipo II atestado · SOC 2 Tipo I concluído · SSO SAML e SCIM · Qualquer modelo, com suas chaves",
+      "text9a6fd40a5b7c": "GDPR aplicado nas operações. As páginas de conformidade e segurança trazem mais detalhes.",
+      "text26b8b4cf916b": "GDPR aplicado nas operações. A página de segurança explica o modelo completo."
     },
     "publicShareConfirm": {
       "title": "Criar um link público?",
@@ -24170,7 +24177,7 @@
     "calendarLoading": "Carregando horários disponíveis…",
     "calendarUnavailable": "O calendário não carregou. Abra o Cal.com para escolher um horário.",
     "notes": "Ao confirmar, você pode incluir uma nota sobre o processo. Não compartilhe informações confidenciais.",
-    "proofSecurity": "SOC 2 Tipo I verificado",
+    "proofSecurity": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
     "proofDeployment": "Nuvem, VPC ou infraestrutura própria",
     "proofStars": "Mais de 20 mil estrelas no GitHub",
     "proofMicrosoft": "Com investimento da Microsoft",
@@ -29400,7 +29407,7 @@
     },
     "compliance": {
       "label": "Conformidade",
-      "description": "Login único, sincronização de diretório, funções e log de auditoria. SOC 2 Tipo I."
+      "description": "Login único, sincronização de diretório, funções e log de auditoria. SOC 2 Tipo II atestado. SOC 2 Tipo I concluído."
     },
     "imprint": {
       "label": "Informações legais",
@@ -31978,5 +31985,15 @@
     "iconFrame": "Moldura do ícone",
     "color": "Cor",
     "customColor": "Cor personalizada"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Tipo II atestado",
+    "soc2TypeI": "SOC 2 Tipo I concluído",
+    "gdpr": "GDPR aplicado nas operações",
+    "summary": "SOC 2 Tipo II atestado. SOC 2 Tipo I concluído.",
+    "soc2Mark": "SOC 2",
+    "typeMark": "TYPE {type}",
+    "gdprMark": "GDPR",
+    "homeNote": "GDPR aplicado nas operações. O código é aberto para sua equipe poder ler cada linha."
   }
 }

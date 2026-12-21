@@ -306,7 +306,7 @@ for (const locale of [
     fallback: "Open in Cal.com",
     unavailable: "The calendar didn’t load.",
     agenda: "What we’ll cover",
-    security: "SOC 2 Type I verified",
+    security: "SOC 2 Type II attested. SOC 2 Type I completed",
     securityHref: "/security",
   },
   {
@@ -316,7 +316,7 @@ for (const locale of [
     fallback: "In Cal.com öffnen",
     unavailable: "Der Kalender konnte nicht geladen werden.",
     agenda: "Darüber sprechen wir",
-    security: "Nach SOC 2 Typ I geprüft",
+    security: "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen",
     securityHref: "/security",
   },
 ]) {

@@ -222,7 +222,7 @@ pulls its images from Docker Hub, so this is a self-hosted install, not a discon
 One isolated machine per session · per-resource permissions for people and agents · roles, groups
 and an audit trail · SAML 2.0 single sign-on and SCIM 2.0 · connector credentials held server-side
 · secrets encrypted at rest with a key per project · merge deny-by-default for agents · approval
-rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type I verified.**
+rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type II attested. SOC 2 Type I completed.**
 [Security →](https://kortix.com/security)
 
 ---

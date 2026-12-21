@@ -4901,7 +4901,7 @@
       "gridInfraTitle": "Infrastructure dédiée et isolée",
       "gridInfraDescription": "Chaque session s'exécute dans son propre sandbox éphémère, avec une capacité qui suit la demande. Aucun état partagé, aucun rayon d'impact.",
       "gridComplianceTitle": "Conformité et sécurité",
-      "gridComplianceDescription": "Audit SOC 2 Type II en cours, prêt pour le RGPD avec un DPA, et secrets chiffrés partout. L'accompagnement à la revue de sécurité est inclus.",
+      "gridComplianceDescription": "SOC 2 Type II attesté. SOC 2 Type I terminé. RGPD mis en pratique, avec un DPA et des secrets chiffrés. La documentation de revue de sécurité est disponible sur demande.",
       "gridConnectorsTitle": "Connecteurs personnalisées",
       "gridConnectorsDescription": "Connectez n'importe quel outil ou système interne. Ajoutez toute source MCP, OpenAPI ou GraphQL aux plus de 3 000 déjà prises en charge.",
       "gridSupportTitle": "Support de niveau entreprise",
@@ -4943,7 +4943,7 @@
       "trustTitle": "Conçu pour passer votre revue de sécurité.",
       "trustDescription": "Des contrôles de pointe protègent vos données et vos agents contre les usages abusifs.",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Audit Type II en cours.",
+      "trustSoc2Description": "SOC 2 Type II attesté. SOC 2 Type I terminé.",
       "trustGdprTitle": "RGPD",
       "trustGdprDescription": "DPA disponible.",
       "trustEncryptedTitle": "Chiffré",
@@ -5304,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "Tout auditer",
       "enterpriseAccordionAuditTeaser": "Logs, budgets et historique Git",
       "enterpriseAccordionAuditBody": "Chaque appel modèle passe par la passerelle LLM avec logs complets, suivi des coûts et budgets par équipe. Chaque changement — humain ou agent — devient un commit Git à revoir, diff et revert. La piste d'audit n'est pas une fonctionnalité ajoutée ; c'est le repo lui-même.",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — en cours",
-      "enterpriseAccordionSocTeaserLabel": "Audit en cours, contrôles déjà actifs",
-      "enterpriseAccordionSocBody": "Notre audit SOC 2 Type II est en cours. Les contrôles qu'il mesure — exécution isolée, credentials scoped, pistes d'audit complètes, gestion des accès — sont déjà la façon dont Kortix est construit, pas des rétrofits. Documentation security review disponible sur demande.",
+      "enterpriseAccordionSoc2Title": "SOC 2 Type II attesté",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Type II attesté. SOC 2 Type I terminé.",
+      "enterpriseAccordionSocBody": "SOC 2 Type II attesté. SOC 2 Type I terminé. La documentation de revue de sécurité est disponible sur demande.",
       "enterpriseAccordionSelfhostTitle": "Self-host en une commande",
       "enterpriseAccordionSelfhostTeaser": "Cloud managé · VPC · on-prem · air-gapped",
       "enterpriseAccordionSelfhostBody": "kortix self-host init lance toute la plateforme depuis des images Docker — cloud managé, votre VPC, on-prem, même air-gapped. Le même produit partout, rien ne phone home. Vos données, modèles et clés sur une infrastructure que vous contrôlez.",
@@ -5320,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "Credentials scoped",
       "enterpriseStageSoc2Control2": "Piste d'audit complète",
       "enterpriseStageSoc2Control3": "Gestion des accès",
-      "enterpriseStageSocBadge": "SOC 2 Type II · en cours",
+      "enterpriseStageSocBadge": "SOC 2 Type II attesté. SOC 2 Type I terminé.",
       "enterpriseStageSelfhostHost0": "cloud géré par kortix",
       "enterpriseStageSelfhostHost1": "votre VPC",
       "enterpriseStageSelfhostHost2": "sur site",
@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Un jeton",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Vos clés API n'entrent jamais dans un bac à sable. Faites pivoter un identifiant pour tout révoquer.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Chaque appel modèle enregistré avec coût ; chaque changement est un commit git que vous pouvez annuler.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-hébergé, VPC, sur site ou isolé. SOC 2 Type II en cours.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-hébergement, VPC ou sur site. SOC 2 Type II attesté. SOC 2 Type I terminé.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Pour qui c'est",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Une plateforme, quatre entrées.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Comment cela devient une entreprise",
@@ -11531,7 +11531,6 @@
       "text10a92a8ad3ee": "Modifications demandées",
       "text10bf2c029ba5": "Bleu Kortix",
       "text10c837fe427c": "Chaque membre de l’espace de travail appartient déjà à ce groupe.",
-      "text10d206f6ba36": "SOC 2 Type II en cours",
       "text10d33709a797": "{value0} requis {value1} non défini",
       "text10d67f48de99": "Appel d’outils",
       "text10d9cd688efc": "Vous l’approuvez",
@@ -21921,7 +21920,15 @@
       "requestAccessSent": "Demandé — une personne qui peut l'accorder décide",
       "text6b6482a28be8": "Rechercher des groupes",
       "text848b9c5d2fbe": "Rechercher des rôles",
-      "textdf796c655f6f": "Nouveau groupe"
+      "textdf796c655f6f": "Nouveau groupe",
+      "text30af2b15b1e7": "SOC 2 Type II attesté. SOC 2 Type I terminé.",
+      "textc387ca55e6a6": "Quel est le statut de Kortix au regard de SOC 2 et du RGPD ?",
+      "text98a9f3ce9d21": "SOC 2 Type II attesté (sécurité uniquement, période du 1er juillet au 31 octobre 2026, Prescient Assurance LLC).",
+      "text44a02a285f44": "SOC 2 Type I terminé. RGPD mis en pratique. Nous ne détenons aucune autre certification et ne prétendons pas en détenir.",
+      "textcc500d904624": "SOC 2 Type II attesté (sécurité uniquement, période du 1er juillet au 31 octobre 2026, Prescient Assurance LLC). SOC 2 Type I terminé. Nous appliquons le RGPD dans nos opérations. Ce n’est pas une certification. Nous ne détenons aucune autre certification et ne prétendons pas en détenir.",
+      "text683e4ccd1665": "Open source · SOC 2 Type II attesté · SOC 2 Type I terminé · SSO SAML et SCIM · Tout modèle, avec vos clés",
+      "text9a6fd40a5b7c": "RGPD mis en pratique. Les pages Conformité et Sécurité donnent plus de détails.",
+      "text26b8b4cf916b": "RGPD mis en pratique. La page Sécurité présente le modèle complet."
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -24170,7 +24177,7 @@
     "calendarLoading": "Chargement des créneaux disponibles…",
     "calendarUnavailable": "Le calendrier ne s’est pas chargé. Choisissez un créneau directement dans Cal.com.",
     "notes": "Vous pouvez décrire votre processus en quelques mots à la confirmation. N’incluez aucune information confidentielle.",
-    "proofSecurity": "Conformité SOC 2 Type I vérifiée",
+    "proofSecurity": "SOC 2 Type II attesté. SOC 2 Type I terminé.",
     "proofDeployment": "Cloud, VPC ou sur site",
     "proofStars": "Plus de 20 000 étoiles sur GitHub",
     "proofMicrosoft": "Soutenu par Microsoft",
@@ -29400,7 +29407,7 @@
     },
     "compliance": {
       "label": "Conformité",
-      "description": "SSO, synchronisation d'annuaire, rôles et journal d'audit. SOC 2 Type I vérifié."
+      "description": "SSO, synchronisation d'annuaire, rôles et journal d'audit. SOC 2 Type II attesté. SOC 2 Type I terminé."
     },
     "imprint": {
       "label": "Mentions légales",
@@ -31978,5 +31985,15 @@
     "iconFrame": "Cadre de l’icône",
     "color": "Couleur",
     "customColor": "Couleur personnalisée"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Type II attesté",
+    "soc2TypeI": "SOC 2 Type I terminé",
+    "gdpr": "RGPD mis en pratique",
+    "summary": "SOC 2 Type II attesté. SOC 2 Type I terminé.",
+    "soc2Mark": "SOC 2",
+    "typeMark": "TYPE {type}",
+    "gdprMark": "GDPR",
+    "homeNote": "RGPD mis en pratique. Le code est ouvert : votre équipe peut en lire chaque ligne."
   }
 }

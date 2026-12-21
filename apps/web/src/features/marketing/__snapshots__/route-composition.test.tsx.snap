@@ -109,6 +109,18 @@ exports[`shipped marketing route composition home retains its rendered sections,
       "/framework",
     ],
     [
+      "SOC 2TYPE II",
+      "/security",
+    ],
+    [
+      "SOC 2TYPE I",
+      "/security",
+    ],
+    [
+      "GDPR",
+      "/security",
+    ],
+    [
       "Security at Kortix",
       "/security",
     ],
@@ -196,11 +208,6 @@ exports[`shipped marketing route composition home retains its rendered sections,
       "/media/case-studies/asset-management.svg?v=54485925",
       "An asset management symbol",
       null,
-    ],
-    [
-      null,
-      null,
-      "SOC 2 Type I Verified",
     ],
   ],
 }

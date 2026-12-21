@@ -115,7 +115,7 @@ export const FAQ = [
   },
   {
     q: 'Is my code safe?',
-    a: 'Agents run in isolated cloud sandboxes and never verify against production. Secrets stay encrypted in your workspace and reach only the agents you grant. Kortix is SOC 2 Type I verified.',
+    a: 'Agents run in isolated cloud sandboxes and never verify against production. Secrets stay encrypted in your workspace and reach only the agents you grant. SOC 2 Type II attested. SOC 2 Type I completed.',
   },
   {
     q: 'What does it cost?',

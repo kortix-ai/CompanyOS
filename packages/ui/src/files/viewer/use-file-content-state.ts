@@ -51,14 +51,13 @@ function isNotFoundError(errorMsg: string): boolean {
 
 export function useFileContentState({
   filePath,
-  onUnsavedChange,
   onSaved,
   readOnly,
   markdownPreview,
   onMarkdownPreviewChange,
   onStatusChange,
   targetLine,
- }: Pick<FileContentRendererProps, 'filePath' | 'onUnsavedChange' | 'onSaved' | 'readOnly' | 'markdownPreview' | 'onMarkdownPreviewChange' | 'onStatusChange' | 'targetLine'> & { readOnly: boolean }) {
+ }: Pick<FileContentRendererProps, 'filePath' | 'onSaved' | 'readOnly' | 'markdownPreview' | 'onMarkdownPreviewChange' | 'onStatusChange' | 'targetLine'> & { readOnly: boolean }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
   const fileName = filePath.split('/').pop() || '';
@@ -251,11 +250,6 @@ export function useFileContentState({
     setHtmlPreviewChoice(null);
     latestContentRef.current = '';
   }, [filePath]);
-
-  // Notify parent of unsaved state changes
-  useEffect(() => {
-    onUnsavedChange?.(hasUnsavedChanges);
-  }, [hasUnsavedChanges, onUnsavedChange]);
 
   // Download handler
   const handleDownload = useCallback(async () => {

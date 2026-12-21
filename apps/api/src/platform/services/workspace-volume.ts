@@ -143,7 +143,7 @@ export function recordedWorkspaceVolume(sessionId: string, metadata: unknown): W
 }
 
 /** The control plane that owns the volume: the region's own, or the global origin for home. */
-function volumeOrigin(volume: WorkspaceVolume): string | undefined {
+export function volumeOrigin(volume: WorkspaceVolume): string | undefined {
   if (!volume.location) return undefined;
   const origin = platinumRegionControlPlane(volume.location);
   if (!origin) throw new Error(`[workspace] No Platinum control plane is known for region ${volume.location}.`);

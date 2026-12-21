@@ -1806,26 +1806,17 @@ export function UserMessage({
   const [canExpand, setCanExpand] = useState(false);
   const textRef = useRef<HTMLDivElement>(null);
 
-  // Use ResizeObserver + rAF to reliably detect overflow after layout settles
+  // Detect overflow from the ResizeObserver alone: its first callback comes right after the
+  // layout that placed the text (and again on font loads and container resizes), so the read
+  // finds layout done. A read from a frame callback forced it instead, and for a turn outside
+  // the viewport (`content-visibility: auto`) laid out a turn the reader cannot see: one forced
+  // layout per message when a kept session view is shown again (KRTX-5860).
   useEffect(() => {
     const el = textRef.current;
     if (!el || expanded) return;
-
-    const measure = () => {
-      setCanExpand(el.scrollHeight > el.clientHeight + 2);
-    };
-
-    // Measure after next frame to ensure layout is computed
-    const rafId = requestAnimationFrame(measure);
-
-    // Also observe resize changes (font loads, container resize, etc.)
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => setCanExpand(el.scrollHeight > el.clientHeight + 2));
     ro.observe(el);
-
-    return () => {
-      cancelAnimationFrame(rafId);
-      ro.disconnect();
-    };
+    return () => ro.disconnect();
   }, [bodyText, expanded]);
 
   /**

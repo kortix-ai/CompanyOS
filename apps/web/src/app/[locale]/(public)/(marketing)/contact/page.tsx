@@ -5,7 +5,7 @@ import { useTranslations } from '@/i18n/use-translations';
 import Link from '@/components/site-link';
 import {
   useWorkingSessionCopy,
-  WORKING_SESSION_PATH,
+  useWorkingSessionHref,
 } from '@/features/contact/working-session-copy';
 import { CopyRow, LinkRow } from '@/features/marketing/kit/copy-row';
 import { useEnglishOnly } from '@/features/marketing/kit/english-only';
@@ -74,6 +74,7 @@ export default function ContactPage() {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   const valueProps = localizeUiCatalog(VALUE_PROPS, tI18nComplete, CONTACT_TRANSLATION_KEYS);
   const englishOnly = useEnglishOnly();
   const translatedTitle = `${tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextSeeKortixRun82bdbdad')} ${tI18nHardcoded.raw('autoAppPublicMarketingContactPageJsxTextYourCompanyS9f04147b')}`;
@@ -93,7 +94,7 @@ export default function ContactPage() {
                 </a>
               </MarketingButton>
               <MarketingButton size="md" className="hit-area-y-1" asChild>
-                <Link href={WORKING_SESSION_PATH}>{working('cta')}</Link>
+                <Link href={workingSessionHref}>{working('cta')}</Link>
               </MarketingButton>
             </>
           }

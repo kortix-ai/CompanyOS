@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { act, useEffect } from 'react';
+import { Activity, act, useEffect } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Window } from 'happy-dom';
 import { useAutoScroll } from '@kortix/ui/internal/hooks/use-auto-scroll';
@@ -304,5 +304,83 @@ describe('a sent message sits at the top, its reply fills the page under it', ()
     act(() => autoRef?.anchorTurn('later'));
     runFrames(0, 450);
     expect((scroll as HTMLElement).scrollTop).toBe(0);
+  });
+});
+
+/**
+ * A session view kept mounted behind the visible one (KRTX-5860) is hidden by its `<Activity>`:
+ * `display: none` drops the scroll offset, and showing it again runs the layout effects anew.
+ */
+function keptView(heights: number[], viewport = 600) {
+  const rows = heights.map((height, i) => ({ id: `u${i}`, top: 0, height }));
+  const show = (mode: 'visible' | 'hidden') =>
+    act(() => {
+      root.render(
+        <Activity mode={mode}>
+          <Harness rows={rows} />
+        </Activity>,
+      );
+    });
+  show('visible');
+  const el = host.querySelector<HTMLElement>('[data-test="scroll"]')!;
+  const spacer = host.querySelector<HTMLElement>('[data-test="spacer"]')!;
+  let shown = true;
+  let top = 0;
+  const contentEnd = heights.reduce((sum, h) => sum + h, 0);
+  const room = () => parseFloat(spacer.style.height || '0');
+  const max = () => Math.max(0, contentEnd + room() - viewport);
+  Object.defineProperty(el, 'clientHeight', { get: () => (shown ? viewport : 0), configurable: true });
+  Object.defineProperty(el, 'scrollHeight', { get: () => (shown ? contentEnd + room() : 0), configurable: true });
+  Object.defineProperty(el, 'scrollTop', {
+    get: () => (shown ? top : 0),
+    set: (v: number) => {
+      if (shown) top = Math.min(Math.max(0, v), max());
+    },
+    configurable: true,
+  });
+  stubRect(spacer, { top: contentEnd, height: 0 });
+  // The first settle, the way the content observer drives one once layout exists.
+  act(() => autoRef?.scrollToBottom());
+  return {
+    el,
+    end: () => max(),
+    /** The reader scrolls up to `y`: the wheel says why, the scroll event follows the move. */
+    readTo: (y: number) => {
+      act(() => el.dispatchEvent(new window.WheelEvent('wheel', { deltaY: -1 })));
+      top = y;
+      act(() => el.dispatchEvent(new window.Event('scroll')));
+      runFrames(100);
+    },
+    hide: () => {
+      show('hidden');
+      shown = false;
+      top = 0;
+      runFrames(200);
+    },
+    show: () => {
+      shown = true;
+      show('visible');
+    },
+  };
+}
+
+describe('a session view shown again after its <Activity> hid it (KRTX-5860)', () => {
+  test('a reader above the end is put back where they were', () => {
+    const view = keptView([600, 600, 600]);
+    view.readTo(300);
+    expect(view.el.dataset.follow).toBe('false');
+    view.hide();
+    view.show();
+    expect(view.el.scrollTop).toBe(300);
+    expect(view.el.dataset.follow).toBe('false');
+  });
+
+  test('a reader at the end comes back at the end, still following', () => {
+    const view = keptView([600, 600, 600]);
+    expect(view.el.scrollTop).toBe(view.end());
+    view.hide();
+    view.show();
+    expect(view.el.scrollTop).toBe(view.end());
+    expect(view.el.dataset.follow).toBe('true');
   });
 });

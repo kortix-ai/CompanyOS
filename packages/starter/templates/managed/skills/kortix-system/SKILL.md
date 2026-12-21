@@ -121,7 +121,7 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Apps: sites, servers, backends | `kortix apps …` (the `kortix-apps` skill) |
 | Drive files and sharing | `kortix drive …` (the `kortix-drives` skill) |
 | Connect Slack or Teams | `kortix channels connect` (the `kortix-slack` skill) |
-| Agents and models | `kortix agents ls\|default\|config\|scope`, `kortix models ls\|default <model-id>` |
+| Agents and models | `kortix agents ls\|default\|config\|scope`, `kortix agents tabs [add\|rm\|move\|set]` (your own agent page's tabs), `kortix models ls\|default <model-id>` |
 | Tools, feature flags | `kortix tools ls\|eject <name>`, `kortix workspaces features [enable <flag>]` |
 | The manifest | `kortix validate [--scopes]`, `kortix schema` |
 | Score an agent on tasks (flag `evals`, `<evals>`) | `kortix evals datasets\|tasks\|run\|jobs\|show\|compare\|rerun\|judge` |

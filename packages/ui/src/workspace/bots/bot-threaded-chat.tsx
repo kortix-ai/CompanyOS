@@ -517,11 +517,12 @@ function ThreadedConversation({
       workHref: '',
       sessionId: '',
       botId: source.botId,
+      agentName,
       onReply: canChat ? startReply : undefined,
       senderName,
       onShowMessage: showMessage,
     }),
-    [enter, source.botId, canChat, startReply, senderName, showMessage],
+    [enter, source.botId, agentName, canChat, startReply, senderName, showMessage],
   );
   const resendIfAllowed = canChat && confirmed ? resend : undefined;
 

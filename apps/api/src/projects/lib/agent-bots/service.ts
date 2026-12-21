@@ -20,6 +20,8 @@ import type {
   Bot,
   BotChat,
   BotCreateInput,
+  BotTab,
+  BotTabsResponse,
   BotMessage,
   BotMessagesQuery,
   BotMessagesResponse,
@@ -28,7 +30,8 @@ import type {
   BotUpdateInput,
   PostPersonMessageBody,
 } from '@kortix/api-contract';
-import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
+import { agentChatRuns, agentChats, agentProfiles, projectSessions } from '@kortix/db/schema';
+import { canonicalAgentName } from '@kortix/shared';
 import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
@@ -54,6 +57,7 @@ import {
   reserveBotProfile,
   profileOf,
   setAgentProfileOwnerIfNone,
+  setAgentProfileTabs,
   upsertAgentProfileSwitches,
   type AgentProfile,
 } from './profiles';
@@ -273,6 +277,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     capabilities_limited: profile.capabilities !== null,
     model: bot.model,
     review_policy: resolveFeatureFlag(project.metadata, 'review_outcome') && accessOf(bot, actor, facts).configure ? profile.reviewPolicy : undefined,
+    tabs: profile.tabs,
   };
 }
 
@@ -437,7 +442,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
     const facts = await loadBotFacts(project, actor, { ...roster, bots: [bot] });
     facts.mayRun.add(slug);
     facts.grants.set(slug, visibility === 'workspace' ? [{ principalType: 'project', principalId: project.projectId }] : [{ principalType: 'user', principalId: actor.userId }]);
-    facts.profiles.set(slug, { ownerUserId: visibility === 'private' ? actor.userId : null, driveEnabled: true, capabilities: [...capabilities], createdAt: new Date(), updatedAt: new Date() });
+    facts.profiles.set(slug, { ownerUserId: visibility === 'private' ? actor.userId : null, driveEnabled: true, capabilities: [...capabilities], tabs: [], createdAt: new Date(), updatedAt: new Date() });
     facts.prompts.set(slug, instructions);
     return serializeBot(project, bot, actor, facts);
   }
@@ -504,6 +509,64 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     await onAgentDriveSwitch(project.projectId, bot.slug).catch(() => 0);
   }
   return getAgentBot(project, actor, bot.slug);
+}
+
+/**
+ * The agent a session runs (`project_sessions.agent_name`), as a Bot slug; null
+ * when the session is not one of this workspace's.
+ */
+async function sessionAgentSlug(projectId: string, sessionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ agentName: projectSessions.agentName })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, sessionId)))
+    .limit(1);
+  return row ? canonicalAgentName(row.agentName.toLowerCase()) : null;
+}
+
+/**
+ * Who may read and replace an Agent page's tabs. A session-bound credential
+ * (the agent in its sandbox) may replace its own agent's tabs, and reads them
+ * even when its credential may not run that agent: `kortix agents tabs` works
+ * inside the session. Any other agent's tabs it reads only when it may see
+ * that Bot, and never replaces. A person reads the tabs of a Bot they may
+ * use or configure, and replaces them with `configure` (the Personal Bot's
+ * owner, or `project.agent.write`), the same right as changing the agent.
+ */
+async function botTabsAccess(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot: BotAgent; profile: AgentProfile; canEdit: boolean }> {
+  if (actor.sessionId) {
+    const roster = await loadBotRoster(project);
+    const bot = roster.bots.find((entry) => entry.slug === botId);
+    if (bot && (await sessionAgentSlug(project.projectId, actor.sessionId)) === bot.slug) {
+      const profiles = await loadAgentProfiles(project.projectId, [bot.slug]);
+      return { bot, profile: profileOf(profiles, bot.slug), canEdit: true };
+    }
+  }
+  const { bot, facts } = await visibleAgentBot(project, actor, botId);
+  return { bot, profile: profileOf(facts.profiles, bot.slug), canEdit: accessOf(bot, actor, facts).configure };
+}
+
+/** The Agent page's tabs after Chat (`GET /bots/:botId/tabs`). */
+export async function getAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string): Promise<BotTabsResponse> {
+  const { bot, profile, canEdit } = await botTabsAccess(project, actor, botId);
+  return { bot_id: bot.slug, tabs: profile.tabs, can_edit: canEdit };
+}
+
+/**
+ * Replace the Agent page's tabs (`PUT /bots/:botId/tabs`): the whole ordered
+ * list, the same for every member. The rule is `botTabsAccess`;
+ * `403 bot_forbidden` for a caller who may only read them.
+ */
+export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[]): Promise<BotTabsResponse> {
+  const { bot, canEdit } = await botTabsAccess(project, actor, botId);
+  if (!canEdit) {
+    throw botForbidden(
+      actor.sessionBound
+        ? "A session changes the tabs of its own agent's page only."
+        : "Only the agent's owner or a person who may edit agents changes its tabs.",
+    );
+  }
+  return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, tabs), can_edit: true };
 }
 
 /**

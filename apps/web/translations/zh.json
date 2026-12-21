@@ -29684,7 +29684,6 @@
         "account": "账户",
         "preferences": "偏好设置",
         "connect": "连接",
-        "keys": "密钥和机密",
         "security": "安全"
       },
       "tabs": {
@@ -29692,8 +29691,7 @@
         "folders": "文件夹",
         "rules": "规则",
         "files": "文件",
-        "workspace": "工作区",
-        "templates": "模板"
+        "workspace": "工作区"
       }
     },
     "cli": {
@@ -30847,7 +30845,8 @@
       "review": "Review",
       "skills": "技能",
       "triggers": "触发器",
-      "connectors": "连接器"
+      "connectors": "连接器",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} 的详情",

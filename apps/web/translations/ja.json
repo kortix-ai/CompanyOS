@@ -29684,7 +29684,6 @@
         "account": "アカウント",
         "preferences": "環境設定",
         "connect": "接続",
-        "keys": "キーとシークレット",
         "security": "セキュリティ"
       },
       "tabs": {
@@ -29692,8 +29691,7 @@
         "folders": "フォルダー",
         "rules": "ルール",
         "files": "ファイル",
-        "workspace": "ワークスペース",
-        "templates": "テンプレート"
+        "workspace": "ワークスペース"
       }
     },
     "cli": {
@@ -30847,7 +30845,8 @@
       "review": "Review",
       "skills": "スキル",
       "triggers": "トリガー",
-      "connectors": "コネクタ"
+      "connectors": "コネクタ",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} の詳細",

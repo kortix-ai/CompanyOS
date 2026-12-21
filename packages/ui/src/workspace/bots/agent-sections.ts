@@ -4,9 +4,9 @@
  * open Agent (Triggers, Folders, Connections); each opens that row of the
  * dialog, the one the chat header's gear opens.
  *
- *   /bot/<id>                    → the chat
- *   /bot/<id>?settings=<row>     → the chat with the agent editor dialog open on <row>
- *   /bot/<id>/<section>          → an old section page address: it opens the dialog on its row
+ *   /agent/<id>                    → the chat
+ *   /agent/<id>?settings=<row>     → the chat with the agent editor dialog open on <row>
+ *   /agent/<id>/<section>          → an old section page address: it opens the dialog on its row
  *
  * Workspace Customize no longer lists Agents, Skills, Triggers or Connectors
  * with the flag on: they live here, one Agent at a time. Pure.

@@ -30,11 +30,11 @@ describe('agent sections', () => {
   });
 
   test('hrefs: the chat, and the chat with the settings dialog open on a row', () => {
-    expect(agentChatHref(P, 'product-designer')).toBe('/workspaces/p1/bot/product-designer');
-    expect(agentSettingsHref(P, 'a b')).toBe('/workspaces/p1/bot/a%20b?settings=general');
-    expect(agentSettingsHref(P, 'x', 'triggers')).toBe('/workspaces/p1/bot/x?settings=triggers');
-    expect(agentSettingsHref(P, 'x', 'files', 'drives')).toBe('/workspaces/p1/bot/x?settings=files&view=drives');
-    expect(agentSettingsHref(P, 'x', 'skills', 'commands')).toBe('/workspaces/p1/bot/x?settings=skills&view=commands');
+    expect(agentChatHref(P, 'product-designer')).toBe('/workspaces/p1/agent/product-designer');
+    expect(agentSettingsHref(P, 'a b')).toBe('/workspaces/p1/agent/a%20b?settings=general');
+    expect(agentSettingsHref(P, 'x', 'triggers')).toBe('/workspaces/p1/agent/x?settings=triggers');
+    expect(agentSettingsHref(P, 'x', 'files', 'drives')).toBe('/workspaces/p1/agent/x?settings=files&view=drives');
+    expect(agentSettingsHref(P, 'x', 'skills', 'commands')).toBe('/workspaces/p1/agent/x?settings=skills&view=commands');
     expect(agentSettingsFocusOf('drives')).toBe('drives');
     expect(agentSettingsFocusOf('model')).toBeUndefined();
     expect(agentSettingsFocusOf(null)).toBeUndefined();
@@ -57,9 +57,9 @@ describe('agent sections', () => {
 
 describe('keptPageTabHref', () => {
   test("a kept Skills, Triggers or Connectors tab opens the Agent's own row", () => {
-    expect(keptPageTabHref(P, 'support', 'skills')).toBe(`/workspaces/${P}/bot/support?settings=skills`);
-    expect(keptPageTabHref(P, 'support', 'triggers')).toBe(`/workspaces/${P}/bot/support?settings=triggers`);
-    expect(keptPageTabHref(P, 'support', 'connectors')).toBe(`/workspaces/${P}/bot/support?settings=connections`);
+    expect(keptPageTabHref(P, 'support', 'skills')).toBe(`/workspaces/${P}/agent/support?settings=skills`);
+    expect(keptPageTabHref(P, 'support', 'triggers')).toBe(`/workspaces/${P}/agent/support?settings=triggers`);
+    expect(keptPageTabHref(P, 'support', 'connectors')).toBe(`/workspaces/${P}/agent/support?settings=connections`);
   });
   test('any other kept page keeps its stored address', () => {
     expect(keptPageTabHref(P, 'support', 'drive')).toBeNull();

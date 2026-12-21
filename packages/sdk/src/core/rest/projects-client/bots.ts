@@ -202,6 +202,39 @@ export interface Bot {
   capabilities_limited?: boolean;
   /** The agent's model pin from kortix.yaml; null = the workspace default. */
   model?: string | null;
+  /**
+   * The Agent page's tabs after Chat, in order: the same for every member who
+   * opens the agent. Replace them with `setBotTabs`. Absent on older APIs (read it as `[]`).
+   */
+  tabs?: BotTab[];
+}
+
+/**
+ * What an Agent page's tab shows. `artifact`: an artifact id. `app`: an App
+ * id or slug. `goal`: a goal id. `page`: one of {@link BotTabPage}.
+ */
+export type BotTabKind = 'artifact' | 'app' | 'goal' | 'page';
+
+/** The workspace pages a `page` tab opens. */
+export type BotTabPage = 'drive' | 'review' | 'skills' | 'triggers' | 'connectors';
+
+/** One tab of an Agent page after Chat. Chat is always the first tab and is never listed. */
+export interface BotTab {
+  /** Stable; 1–64 of `A-Za-z0-9_-`, once per list. */
+  id: string;
+  /** 1–60 characters. */
+  title: string;
+  kind: BotTabKind;
+  /** The target, once per list with its `kind`. A `page` tab: a {@link BotTabPage}. */
+  ref: string;
+}
+
+/** The tabs of one Agent page (`setBotTabs`). */
+export interface BotTabsResponse {
+  bot_id: string;
+  tabs: BotTab[];
+  /** The caller may replace them: a person with `access.configure`, or the agent's own session. */
+  can_edit: boolean;
 }
 
 export interface BotCreateInput {
@@ -423,6 +456,17 @@ export async function getBot(projectId: string, botId: string): Promise<Bot> {
 /** Change a Bot (`access.configure`; `visibility` needs `access.share`). */
 export async function updateBot(projectId: string, botId: string, input: BotUpdateInput): Promise<Bot> {
   return unwrap(await backendApi.patch<Bot>(botPath(projectId, botId), input, { showErrors: false }), 'Bot update failed');
+}
+
+/**
+ * Replace the Agent page's tabs after Chat with `tabs`, in order: add, remove,
+ * rename and reorder in one call (at most 20). Needs `access.configure`; the
+ * agent's own session may too. A refusal (403 `bot_forbidden`, 400
+ * `bot_invalid`) rejects with an `ApiError` and never reaches the host error
+ * handler. Resolves the tabs as stored.
+ */
+export async function setBotTabs(projectId: string, botId: string, tabs: BotTab[]): Promise<BotTabsResponse> {
+  return unwrap(await backendApi.put<BotTabsResponse>(`${botPath(projectId, botId)}/tabs`, { tabs }, { showErrors: false }), 'Bot tabs update failed');
 }
 
 /**

@@ -61,7 +61,7 @@ const BOT_LIST_SKELETON_ROWS = [
 /** Above this many Bots the list gets a search field (the rail panel lists' threshold). */
 const SEARCH_THRESHOLD = 10;
 
-/** The Bot a `/bot/<botId>` route opens, or null on any other route. */
+/** The Bot an `/agent/<botId>` route opens, or null on any other route. */
 export function botIdFromPath(projectId: string, pathname: string | null | undefined): string | null {
   const base = uiRoutes().bots?.(projectId);
   if (!base || !pathname?.startsWith(`${base}/`)) return null;

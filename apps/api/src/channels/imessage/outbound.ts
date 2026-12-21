@@ -78,9 +78,9 @@ export async function sendImessageJob(job: Job): Promise<void> {
 
 registerJobHandler(IMESSAGE_OUTBOUND_QUEUE, sendImessageJob, 60_000);
 
-/** The Bot page in Kortix, for "the rest is in Kortix". */
+/** The Agent's page in Kortix, for "the rest is in Kortix". */
 function botPageUrl(projectId: string, botId: string): string {
-  return `${config.FRONTEND_URL.replace(/\/+$/, '')}/workspaces/${projectId}/bot/${botId}`;
+  return `${config.FRONTEND_URL.replace(/\/+$/, '')}/workspaces/${projectId}/agent/${encodeURIComponent(botId)}`;
 }
 
 /**

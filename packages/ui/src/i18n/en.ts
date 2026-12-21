@@ -12716,7 +12716,6 @@ const catalog = {
         "account": "Account",
         "preferences": "Preferences",
         "connect": "Connect",
-        "keys": "Keys and secrets",
         "security": "Security"
       },
       "tabs": {
@@ -12724,8 +12723,7 @@ const catalog = {
         "folders": "Folders",
         "rules": "Rules",
         "files": "Files",
-        "workspace": "Workspace",
-        "templates": "Templates"
+        "workspace": "Workspace"
       }
     },
     "models": {
@@ -13685,7 +13683,8 @@ const catalog = {
       "review": "Review",
       "skills": "Skills",
       "triggers": "Triggers",
-      "connectors": "Connectors"
+      "connectors": "Connectors",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} details",

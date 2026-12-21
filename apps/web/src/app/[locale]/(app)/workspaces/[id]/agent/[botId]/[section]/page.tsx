@@ -12,7 +12,7 @@ import {
 } from '@kortix/ui/workspace/bots/agent-sections';
 
 /**
- * /workspaces/[id]/bot/[botId]/[section] — an old address (flag `kortix_v2_ux`).
+ * /workspaces/[id]/agent/[botId]/[section] — an old address (flag `kortix_v2_ux`).
  * The Agent's Triggers, Folders and Connections open in its settings dialog
  * over the chat, so /automations, /knowledge and /connections, and the old
  * /settings page, all open the chat with the dialog on their row

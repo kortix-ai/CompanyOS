@@ -29684,7 +29684,6 @@
         "account": "Konto",
         "preferences": "Präferenzen",
         "connect": "Verbinden",
-        "keys": "Schlüssel und Secrets",
         "security": "Sicherheit"
       },
       "tabs": {
@@ -29692,8 +29691,7 @@
         "folders": "Ordner",
         "rules": "Regeln",
         "files": "Dateien",
-        "workspace": "Workspace",
-        "templates": "Vorlagen"
+        "workspace": "Workspace"
       }
     },
     "cli": {
@@ -30847,7 +30845,8 @@
       "review": "Review",
       "skills": "Skills",
       "triggers": "Trigger",
-      "connectors": "Connectoren"
+      "connectors": "Connectoren",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Details zu {name}",

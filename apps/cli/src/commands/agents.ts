@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
+import { canonicalAgentName, MY_KORTIX_DISPLAY_NAME } from '@kortix/shared';
 import {
   isPrimaryAgent,
   type AgentConfigBlock,
@@ -23,6 +23,7 @@ import {
   takeFlagValues,
 } from '../command-helpers.ts';
 import { surfacePolicySetError } from '../policy-set-errors.ts';
+import { editTabs, TAB_VERBS, type SpaceTab } from './spaces.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { C, help, pad, status } from '../style.ts';
 
@@ -63,6 +64,16 @@ Subcommands:
   config <agent> [--json]         Print the full agent config block.
   config <agent> --file <path>    Replace the block with a JSON file's contents.
   config <agent> --set k=v ...    Change single (dotted) keys, merged in.
+  tabs [<agent>]                  List the tabs after Chat on the agent's page.
+  tabs [<agent>] add <kind> <title> <ref>
+                                  Add a tab. kind: artifact | app | goal | page.
+                                  ref: an artifact id, an App id or slug, a goal
+                                  id, or a page: drive | review | skills |
+                                  triggers | connectors.
+  tabs [<agent>] rm <id|title>    Remove a tab.
+  tabs [<agent>] move <id|title> <position>
+                                  Move a tab (1 = first after Chat).
+  tabs [<agent>] set <json>       Replace every tab: a JSON array of {id,title,kind,ref}.
 
 Scope options (each replaces the field; --policy-set merges):
   --secrets all|none|A,B          Which workspace secrets reach the agent's env.
@@ -96,7 +107,11 @@ Global:
   -h, --help         Show this help.
 
 \`scope\`, \`default\` and \`config\` need \`project.agent.write\`; model pins
-need \`project.model.write\`. Model pins live in the gateway, not in the repo —
+need \`project.model.write\`. Every member who opens an agent sees the same
+tabs. Inside a session <agent> defaults to the session's own agent, and the
+session may change its own agent's tabs. A person changes them with
+\`project.agent.write\` or as the agent's owner. Anyone else gets 403.
+Needs the \`kortix_v2_ux\` feature flag on the workspace. Model pins live in the gateway, not in the repo —
 the declarative one is kortix.yaml's \`agents.<name>.model\`.
 `;
 
@@ -161,6 +176,8 @@ export async function runAgents(argv: string[]): Promise<number> {
         });
       case 'config':
         return await agentsConfig(ctx, positional[0], { file: fileFlag, sets: setFlags, json });
+      case 'tabs':
+        return await agentsTabs(ctx, positional, json);
       default:
         process.stderr.write(`${status.err(`unknown subcommand "${sub}"`)}\n\n${HELP}`);
         return 2;
@@ -168,6 +185,55 @@ export async function runAgents(argv: string[]): Promise<number> {
   } catch (err) {
     return surfaceApiError(err);
   }
+}
+
+// ── tabs ────────────────────────────────────────────────────────────────────
+
+/** GET/PUT /workspaces/:id/bots/:botId/tabs (projects/routes/bots.ts). */
+interface AgentTabsResponse {
+  bot_id: string;
+  tabs: SpaceTab[];
+  can_edit: boolean;
+}
+
+const AGENT_TAB_KINDS = ['artifact', 'app', 'goal', 'page'] as const;
+
+/**
+ * The agent a `tabs` call names and the verb after it (pure). A first word
+ * that is a verb leaves the agent to the session (`KORTIX_AGENT_NAME`).
+ */
+export function splitAgentTabsArgs(
+  args: readonly string[],
+  sessionAgent: string | undefined,
+): { agent: string | undefined; rest: string[] } {
+  const named = args.length >= 1 && !TAB_VERBS.has(args[0]!);
+  const agent = named ? args[0] : sessionAgent?.trim() ? canonicalAgentName(sessionAgent.trim().toLowerCase()) : undefined;
+  return { agent, rest: named ? args.slice(1) : [...args] };
+}
+
+function writeAgentTabs(agent: string, tabs: readonly SpaceTab[], canEdit: boolean): void {
+  process.stdout.write(`\n  ${C.bold}${agent}${C.reset}  ${C.dim}${canEdit ? 'you may edit the tabs' : 'read only'}${C.reset}\n`);
+  process.stdout.write(`  Tabs         Chat${tabs.length ? '' : ` ${C.dim}(no other tabs)${C.reset}`}\n`);
+  tabs.forEach((tab, i) => process.stdout.write(`    ${i + 1}. ${tab.title}  ${C.dim}${tab.kind} · ${tab.ref} · id ${tab.id}${C.reset}\n`));
+  process.stdout.write('\n');
+}
+
+async function agentsTabs(ctx: ProjectCtx, positional: readonly string[], json: boolean): Promise<number> {
+  const { agent, rest } = splitAgentTabsArgs(positional, process.env.KORTIX_AGENT_NAME);
+  if (!agent) return missing('the agent, e.g. kortix agents tabs worker (inside a session it defaults to the session\'s agent)');
+  const path = `/workspaces/${encodeURIComponent(ctx.projectId)}/bots/${encodeURIComponent(agent)}/tabs`;
+  const current = await ctx.client.get<AgentTabsResponse>(path);
+  if (rest.length === 0) {
+    if (json) return (emitJson(current), 0);
+    writeAgentTabs(current.bot_id, current.tabs, current.can_edit);
+    return 0;
+  }
+  const next = editTabs(current.tabs, rest[0]!, rest.slice(1), { kinds: AGENT_TAB_KINDS, where: `${agent}'s page` });
+  if (typeof next === 'string') return fail(next);
+  const updated = await ctx.client.put<AgentTabsResponse>(path, { tabs: next });
+  if (json) return (emitJson(updated), 0);
+  writeAgentTabs(updated.bot_id, updated.tabs, updated.can_edit);
+  return 0;
 }
 
 // ── model defaults ──────────────────────────────────────────────────────────

@@ -92,6 +92,8 @@ export function bindProjectOperationsReview(projectId: string) {
       create: (input: P.BotCreateInput) => P.createBot(projectId, input),
       get: (botId: string) => P.getBot(projectId, botId),
       update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
+      /** Replace the Agent page's tabs after Chat (the whole ordered list, at most 20) → `{ bot_id, tabs, can_edit }`. */
+      setTabs: (botId: string, tabs: P.BotTab[]) => P.setBotTabs(projectId, botId, tabs),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       archive: (botId: string) => P.archiveBot(projectId, botId),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */

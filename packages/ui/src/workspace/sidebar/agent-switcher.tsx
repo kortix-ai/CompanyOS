@@ -25,7 +25,7 @@ import { botIdFromPath } from '../bots/bot-sidebar-list';
 
 /**
  * The agent switcher (`?agent_switcher=1`, `kortix_v2_ux` on, no rail): the
- * header's first control names the open Agent (the `/bot/<id>` one, else
+ * header's first control names the open Agent (the `/agent/<id>` one, else
  * "Agents") in the workspace switcher's geometry. Its menu lists the Agents the
  * Agents block lists, then New agent. The workspace switcher moves to the footer.
  */

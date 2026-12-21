@@ -1,0 +1,130 @@
+/**
+ * The workspace view service (plan.ts says what the view is). It follows two
+ * inputs and rebuilds the view when either moves:
+ *   - the running config release (a convergence moves it),
+ *   - the session's folders: the API's list (`/drives/.kortix-mounts.json`)
+ *     and what `/proc/self/mountinfo` mounts under `/drives` right now.
+ * It checks every {@link POLL_MS}: a folder the box loses leaves the view
+ * within that time, and a new release or folder joins it.
+ *
+ * Best effort: a box without overlay, sudo or a release runs on with no view,
+ * and says so once in the log. The runtime never reads the view.
+ */
+import { existsSync } from 'node:fs'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
+import { logger } from '@/lib/log/logger'
+import { applyViewScript, mountPointsUnder, viewScript } from './mount'
+import { DRIVE_MOUNTS_FILE, parseMountsFile, planWorkspaceView, WORKSPACE_VIEW_PATH, type ViewPlan } from './plan'
+
+export { WORKSPACE_VIEW_PATH } from './plan'
+
+/** pi appends this file to the system prompt while the view is mounted (harness/pi/runtime.ts). */
+export const WORKSPACE_VIEW_NOTE_PATH = process.env.KORTIX_WORKSPACE_VIEW_NOTE_PATH?.trim() || '/tmp/kortix/workspace-view.md'
+
+const POLL_MS = 2_000
+/** After a failed mount, the same inputs are tried again this much later. */
+const RETRY_MS = 30_000
+const DRIVES_ROOT = '/drives'
+
+/** The note while `plan` is mounted. */
+export function workspaceViewNote(plan: ViewPlan): string {
+  const files = plan.project
+    ? 'its other files (`memory/`, `apps/` and the rest of `/Project`)'
+    : `the folders of \`/Project\` it mounts (${plan.binds.map((b) => `\`${b.target}/\``).join(', ')})`
+  const writable = plan.binds.filter((b) => !b.readOnly).map((b) => `\`${b.target}/\``)
+  return [
+    '## Workspace files',
+    '',
+    `\`${WORKSPACE_VIEW_PATH}\` holds the workspace's files this session may read, laid out like the workspace repository: its config (agents, skills, tools) and ${files}.`,
+    `It is read-only${writable.length ? `, except the folders shared with this agent at write: ${writable.join(', ')}` : ''}.`,
+    "Run the workspace's scripts from there. Change config with `kortix config pull` and `kortix config push`.",
+    '',
+  ].join('\n')
+}
+
+async function readText(path: string): Promise<string | null> {
+  return readFile(path, 'utf8').catch(() => null)
+}
+
+async function writeNote(text: string | null): Promise<void> {
+  if (text === null) {
+    await rm(WORKSPACE_VIEW_NOTE_PATH, { force: true })
+    return
+  }
+  await mkdir(dirname(WORKSPACE_VIEW_NOTE_PATH), { recursive: true })
+  const tmp = `${WORKSPACE_VIEW_NOTE_PATH}.tmp`
+  await writeFile(tmp, text)
+  await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
+}
+
+export interface WorkspaceViewOptions {
+  /** The running release's folder, or null while the runtime reads `/workspace`. */
+  releaseDir: () => Promise<string | null>
+}
+
+export interface WorkspaceView {
+  stop(): void
+}
+
+export function startWorkspaceView(options: WorkspaceViewOptions): WorkspaceView {
+  // Overlay and bind mounts are Linux's; a daemon on a laptop (scripts/local.ts) has no view.
+  if (process.platform !== 'linux') return { stop() {} }
+  let applied: string | null = null
+  let failedAt = 0
+  let running = false
+  let stopped = false
+
+  const tick = async () => {
+    if (running || stopped) return
+    running = true
+    try {
+      const mountinfo = (await readText('/proc/self/mountinfo')) ?? ''
+      const live = mountPointsUnder(mountinfo, DRIVES_ROOT)
+      const plan = planWorkspaceView({
+        release: await options.releaseDir().catch(() => null),
+        mounts: parseMountsFile(await readText(DRIVE_MOUNTS_FILE)),
+        live: new Set(live.keys()),
+        exists: existsSync,
+      })
+      // A view someone took down is mounted again.
+      const mounted = mountPointsUnder(mountinfo, WORKSPACE_VIEW_PATH).has(WORKSPACE_VIEW_PATH)
+      const key = JSON.stringify({ plan, live: [...live].sort() })
+      if (key === applied && mounted === (plan !== null)) return
+      if (key === applied && Date.now() - failedAt < RETRY_MS) return
+      if (!plan && !mounted && !existsSync(WORKSPACE_VIEW_NOTE_PATH)) {
+        applied = key
+        return
+      }
+      const result = await applyViewScript(viewScript(WORKSPACE_VIEW_PATH, plan))
+      applied = key
+      if (!result.ok) {
+        failedAt = Date.now()
+        await writeNote(null).catch(() => undefined)
+        logger.warn('[workspace-view] not mounted', { reason: result.reason })
+        return
+      }
+      failedAt = 0
+      // The view of a release alone adds nothing the config notice does not already say.
+      await writeNote(plan && (plan.project || plan.binds.length) ? workspaceViewNote(plan) : null)
+      logger.info(plan ? '[workspace-view] mounted' : '[workspace-view] taken down', {
+        path: WORKSPACE_VIEW_PATH,
+        ...(plan ? { release: plan.release, project: plan.project, binds: plan.binds.map((b) => `${b.target}${b.readOnly ? '' : ' (rw)'}`) } : {}),
+        ...(result.notes.length ? { notes: result.notes } : {}),
+      })
+    } catch (err) {
+      logger.warn('[workspace-view] check failed', { err: String(err) })
+    } finally {
+      running = false
+    }
+  }
+
+  const timer = setInterval(() => void tick(), POLL_MS)
+  void tick()
+  return {
+    stop() {
+      stopped = true
+      clearInterval(timer)
+    },
+  }
+}

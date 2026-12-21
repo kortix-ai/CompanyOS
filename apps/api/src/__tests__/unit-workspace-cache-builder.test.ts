@@ -22,7 +22,8 @@ describe('builderRunCommand', () => {
   // call that started it, so the first live build never ran (dev.kortix.com, 2026-11-26).
   const cmd = builderRunCommand(NS);
 
-  test('runs the newest served config builder as the runtime user, with the cache env', () => {
+  test('runs the builder from the workspace view, else the newest served config, as the runtime user, with the cache env', () => {
+    expect(cmd).toContain('b="/opt/kortix/workspace/scripts/workspace-cache-build"');
     expect(cmd).toContain('ls -dt /opt/kortix/config/*/');
     expect(cmd).toContain('scripts/workspace-cache-build');
     expect(cmd).toContain('exec runuser -u kortix -- env HOME=/home/kortix ');
@@ -42,11 +43,11 @@ describe('builderRunCommand', () => {
     expect(await Bun.spawn(['bash', '-n', '-c', cmd]).exited).toBe(0);
   });
 
-  test.skipIf(existsSync('/opt/kortix/config'))('without a served builder it says so and exits 127', async () => {
+  test.skipIf(existsSync('/opt/kortix/config') || existsSync('/opt/kortix/workspace'))('without a served builder it says so and exits 127', async () => {
     const proc = Bun.spawn(['bash', '-c', cmd], { stdout: 'pipe' });
     const out = await new Response(proc.stdout).text();
     expect(await proc.exited).toBe(127);
-    expect(out.trim()).toBe('no scripts/workspace-cache-build in the served config');
+    expect(out.trim()).toBe('no scripts/workspace-cache-build in the workspace view or the served config');
   });
 });
 

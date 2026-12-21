@@ -7,13 +7,15 @@ import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../primitives/dialog';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemTitle } from '../../primitives/item';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { Textarea } from '../../primitives/textarea';
 
 type Props = { projectId: string; bot: Bot };
 type Policy = NonNullable<Bot['review_policy']>;
 type Rule = NonNullable<Policy['workflows']>[string];
-const selectStyle =
-  'h-10 w-full rounded-lg border border-border bg-popover px-3 text-base focus-visible:ring-2 focus-visible:ring-ring sm:text-sm';
+// Select values cannot be empty: these stand for "no workflow override" and "the built-in reviewer".
+const AGENT_DEFAULT = '__agent_default__';
+const BUILTIN_REVIEWER = '__kortix_reviewer__';
 
 /** Review settings and their chat suggestion exist only while `review_outcome` is on. */
 export function ReviewSettings(props: Props & { suggest?: boolean }) {
@@ -117,64 +119,76 @@ function ReviewForm({ projectId, bot, close }: Props & { close: () => void }) {
         }}
       >
         {sources.size > 0 && (
-          <label className="grid min-w-0 gap-2">
-            {t('workflow')}
-            <select className={selectStyle} name="scope" value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="">{t('default')}</option>
-              {[...sources].map(([id, label]) => (
-                <option value={id} key={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="grid min-w-0 gap-2">
+            <span>{t('workflow')}</span>
+            <Select name="scope" value={scope || AGENT_DEFAULT} onValueChange={(v) => setScope(v === AGENT_DEFAULT ? '' : v)}>
+              <SelectTrigger aria-label={t('workflow')} className="w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={AGENT_DEFAULT}>{t('default')}</SelectItem>
+                {[...sources].map(([id, label]) => (
+                  <SelectItem value={id} key={id}>
+                    {label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
         )}
-        <label className="grid gap-2">
-          {t('mode')}
-          <select
-            className={selectStyle}
+        <div className="grid min-w-0 gap-2">
+          <span>{t('mode')}</span>
+          <Select
             name="mode"
             value={inherited ? 'inherit' : (mode ?? 'default')}
-            onChange={(e) => {
-              const value = e.target.value;
-              change(value === 'inherit' || value === 'default' ? undefined : { mode: value as Rule['mode'] });
-            }}
+            onValueChange={(value) =>
+              change(value === 'inherit' || value === 'default' ? undefined : { mode: value as Rule['mode'] })
+            }
           >
-            {scope ? (
-              <option value="inherit">{t('inherit', { name: draft.mode ? t(draft.mode) : t('defaultMode') })}</option>
-            ) : (
-              <option value="default">{t('defaultMode')}</option>
-            )}
-            {(['human', 'agent', 'automatic'] as const).map((m) => (
-              <option key={m} value={m}>
-                {t(m)}
-              </option>
-            ))}
-          </select>
-        </label>
+            <SelectTrigger aria-label={t('mode')} className="w-full min-w-0">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {scope ? (
+                <SelectItem value="inherit">{t('inherit', { name: draft.mode ? t(draft.mode) : t('human') })}</SelectItem>
+              ) : (
+                <SelectItem value="default">{t('default')}</SelectItem>
+              )}
+              {(['human', 'agent', 'automatic'] as const).map((m) => (
+                <SelectItem key={m} value={m}>
+                  {t(m)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
         {mode === 'agent' && !inherited && (
           <>
-            <label className="grid gap-2">
-              {t('reviewer')}
-              <select
+            <div className="grid min-w-0 gap-2">
+              <span>{t('reviewer')}</span>
+              <Select
                 name="reviewer"
-                className={selectStyle}
-                value={reviewer ?? ''}
-                onChange={(e) => change({ mode, instructions, reviewer: e.target.value || undefined })}
+                value={reviewer ?? BUILTIN_REVIEWER}
+                onValueChange={(v) => change({ mode, instructions, reviewer: v === BUILTIN_REVIEWER ? undefined : v })}
               >
-                <option value="">{t('builtin')}</option>
-                {missing && (
-                  <option disabled value={reviewer}>
-                    {t('unavailable')}
-                  </option>
-                )}
-                {candidates.map((b) => (
-                  <option key={b.bot_id} value={b.bot_id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                <SelectTrigger aria-label={t('reviewer')} className="w-full min-w-0">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={BUILTIN_REVIEWER}>{t('builtin')}</SelectItem>
+                  {missing && reviewer && (
+                    <SelectItem disabled value={reviewer}>
+                      {t('unavailable')}
+                    </SelectItem>
+                  )}
+                  {candidates.map((b) => (
+                    <SelectItem key={b.bot_id} value={b.bot_id}>
+                      {b.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
             <label className="grid gap-2">
               {t('instructions')}
               <Textarea

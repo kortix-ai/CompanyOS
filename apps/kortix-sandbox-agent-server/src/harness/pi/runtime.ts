@@ -33,6 +33,7 @@ import { logger } from '@/lib/log/logger'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { SECRET_CAPABILITIES_INSTRUCTION_PATH } from '@/services/sandbox-env/secret-capabilities'
 import { WORKSPACE_SETUP_NOTE_PATH, parseWorkspaceSetup } from '../shared/workspace-setup'
+import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { withheldManagedSkills } from '@/services/skills/managed-skills'
 import { loadTools } from '@/services/tools/host'
 import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
@@ -3104,6 +3105,9 @@ export class PiRuntime {
     if (releaseNotice) parts.push(releaseNotice)
     const workspaceSetup = this.readInstruction(WORKSPACE_SETUP_NOTE_PATH)
     if (workspaceSetup) parts.push(workspaceSetup)
+    // The workspace's files in one tree laid out like the repository, while it is mounted (services/workspace-view).
+    const workspaceView = this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
+    if (workspaceView) parts.push(workspaceView)
     // The session agent's network; a child shares this sandbox, so it is told the same.
     const network = networkSection(this.compiledAgent()?.network)
     if (network) parts.push(network)

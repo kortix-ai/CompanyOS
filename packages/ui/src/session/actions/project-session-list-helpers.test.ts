@@ -429,6 +429,12 @@ describe('resolveSessionListViewState', () => {
     ).toBe('more');
   });
 
+  test('filtered-out rows with a remaining cursor keep pagination available', () => {
+    expect(
+      resolveSessionListViewState({ hasData: true, isError: false, totalCount: 3, visibleCount: 0, hasMore: true }),
+    ).toBe('more');
+  });
+
   test('rows on screen decide the state as before, cursor or not', () => {
     expect(
       resolveSessionListViewState({ hasData: true, isError: false, totalCount: 3, visibleCount: 3, hasMore: true, scanning: true }),

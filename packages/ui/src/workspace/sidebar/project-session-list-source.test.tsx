@@ -25,8 +25,10 @@ function session(id: string, extra: Partial<ProjectSession> = {}): ProjectSessio
 }
 const slack = session('slack-1', { name: 'Slack conversation', metadata: { source: 'slack' }, initiator: { type: 'channel', id: 'slack', label: 'Slack' } });
 const scheduled = session('Scheduled run', { metadata: { trigger_source: 'cron' }, initiator: { type: 'trigger', id: 'nightly', label: 'nightly' } });
+let personal = [session('In-app conversation')];
 let automated = [slack, scheduled];
 let hasMoreAutomated = false;
+const fetchMoreAutomated = mock(async () => undefined);
 const sdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...sdkReact,
@@ -36,12 +38,12 @@ mock.module('@kortix/sdk/react', () => ({
   useProjectSession: () => ({ data: undefined }),
   useRuntimeSupports: () => false,
   useProjectSessions: (_id: string, options: { startedBy?: string; view?: string }) => {
-    const rows = options.view ? [] : options.startedBy === 'me' ? [session('In-app conversation')] : options.startedBy === 'automated' ? automated : [];
+    const rows = options.view ? [] : options.startedBy === 'me' ? personal : options.startedBy === 'automated' ? automated : [];
     return {
       sessions: rows, data: { pages: [{ items: rows, next_cursor: null }] },
       isError: false, error: null, hasNextPage: options.startedBy === 'automated' && hasMoreAutomated, isFetchingNextPage: false,
       isFetchNextPageError: false, isScanning: false, refetch: async () => undefined,
-      fetchNextPage: async () => undefined,
+      fetchNextPage: options.startedBy === 'automated' ? fetchMoreAutomated : async () => undefined,
     };
   },
 }));
@@ -64,8 +66,10 @@ afterEach(async () => {
   client?.clear();
   useSessionFilterStore.getState().resetFilters('sidebar-sources');
   document.body.replaceChildren();
+  personal = [session('In-app conversation')];
   automated = [slack, scheduled];
   hasMoreAutomated = false;
+  fetchMoreAutomated.mockClear();
 });
 
 test('web sidebar defaults, additive opt-in, reset and later loaded rows use the real list caller', async () => {
@@ -101,6 +105,39 @@ test('web sidebar defaults, additive opt-in, reset and later loaded rows use the
   await act(async () => useSessionFilterStore.getState().toggleSourceFilter('sidebar-sources', 'slack'));
   expect(host.textContent).toContain('Slack page two');
   expect(host.textContent).toContain('In-app conversation');
+});
+
+test.each([false, true])('a hidden-only page retains paging only when older rows remain: %s', async (hasMore) => {
+  personal = [];
+  automated = [slack];
+  hasMoreAutomated = hasMore;
+  useSessionExpandedStore.getState().setExpanded('sidebar-sources', 'section:automated', true);
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  root = createRoot(host);
+  const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+  client = queryClient;
+  const render = () => root?.render(
+    <QueryClientProvider client={queryClient}>
+      <IntlTestProvider><SidebarProvider><ProjectSessionList projectId="sidebar-sources" /></SidebarProvider></IntlTestProvider>
+    </QueryClientProvider>,
+  );
+  await act(async () => render());
+  expect(host.textContent).not.toContain('Slack conversation');
+  const loadMore = [...host.querySelectorAll('button')].find((button) => button.textContent?.includes('Load more'));
+  expect(Boolean(loadMore)).toBe(hasMore);
+  if (!hasMore) {
+    expect(host.textContent).toContain('No sessions match');
+    return;
+  }
+  await act(async () => loadMore?.click());
+  expect(fetchMoreAutomated).toHaveBeenCalledTimes(1);
+  automated = [slack, scheduled];
+  hasMoreAutomated = false;
+  await act(async () => useSessionFilterStore.getState().resetFilters('sidebar-sources'));
+  expect(host.textContent).toContain('Scheduled run');
+  expect(host.textContent).not.toContain('Slack conversation');
+  expect(host.textContent).not.toContain('Load more');
 });
 
 test('Slack opt-in exposes its section and pagination before the first Slack row is loaded', async () => {

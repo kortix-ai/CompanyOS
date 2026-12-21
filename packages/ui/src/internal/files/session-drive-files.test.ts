@@ -31,7 +31,7 @@ mock.module('@kortix/sdk', () => ({
 }));
 
 const { qk } = await import('@kortix/sdk/react');
-const { blobToFileContent, resolveSessionDriveFile, setSessionDriveFilesScope } = await import('./session-drive-files');
+const { blobToFileContent, resolveSessionDriveFile, sessionDriveFileFor, setSessionDriveFilesScope } = await import('./session-drive-files');
 const { readFile, readFileAsBlob } = await import('./runtime-files');
 
 const mounts = [
@@ -97,6 +97,14 @@ describe('session drive files', () => {
     undo = setSessionDriveFilesScope({ projectId: 'p1', sessionId: 's1', queryClient, knownMounts: () => Promise.reject(new Error('offline')) });
     await readFileAsBlob('/drives/me/c.gif');
     expect(driveReads.at(-1)).toEqual({ driveId: DRIVE, path: '/Users/ana/c.gif' });
+  });
+
+  test('the published one-argument call resolves against the open session', async () => {
+    expect(await sessionDriveFileFor('/drives/me/report.txt')).toBeNull();
+    openSession();
+    expect(await sessionDriveFileFor('/drives/me/report.txt')).toEqual({ driveId: DRIVE, path: '/Users/ana/report.txt' });
+    // An explicit owner still wins: a read that captured no session stays off the drive.
+    expect(await sessionDriveFileFor('/drives/me/report.txt', null)).toBeNull();
   });
 
   test("closing a scope opened over a session page restores the page's scope", async () => {

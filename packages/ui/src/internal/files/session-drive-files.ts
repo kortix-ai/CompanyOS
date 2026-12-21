@@ -161,11 +161,11 @@ export function SessionDriveFilesScope({ projectId, sessionId, knownMounts }: Pi
 }
 
 /**
- * The drive file behind `filePath` in `current` (the scope the read took at its start), or null when the path
- * is not under one of its mounts (or no session is open). Only a path under
+ * The drive file behind `filePath` in `current` (the scope the read took at its start; omitted: the open one),
+ * or null when the path is not under one of its mounts (or no session is open). Only a path under
  * `/drives` costs a lookup, and that one is the cached mounts query.
  */
-export async function sessionDriveFileFor(filePath: string, current: DriveFilesScope | null): Promise<SessionDriveFile | null> {
+export async function sessionDriveFileFor(filePath: string, current: DriveFilesScope | null = scope): Promise<SessionDriveFile | null> {
   if (!current || !sessionDriveMountPath(filePath)) return null;
   if (current.knownMounts) {
     const known = resolveSessionDriveFile(filePath, await current.knownMounts().catch(() => []));

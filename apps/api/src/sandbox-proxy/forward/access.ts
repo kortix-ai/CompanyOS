@@ -154,6 +154,8 @@ export async function refuseSessionOrControlAccess(input: {
   queryString: string;
   origin: string;
   method: string;
+  /** Only the API's admitted prompt materializer sets this target-bound authority. */
+  promptFileDeliverySessionId?: string;
 }): Promise<Response | null> {
   const { access, record, sandboxId, userId, callerSessionId, boundCredentialSessionId, upstreamPort, remainingPath, queryString, origin, method } = input;
   // A session token reads the session log and the workspace files of a session
@@ -216,7 +218,12 @@ export async function refuseSessionOrControlAccess(input: {
       message: 'Not authorized to access this session',
     });
   }
-  if (isWorkspaceFileWrite(upstreamPort, method, remainingPath)) {
+  const promptFileDelivery = input.promptFileDeliverySessionId === record.sessionId &&
+    access.kind === 'principal' && !access.sandboxAuthored && callerSessionId === record.sessionId;
+  if (isWorkspaceFileWrite(upstreamPort, method, remainingPath) && !promptFileDelivery) {
+    if (boundCredentialSessionId !== null && boundCredentialSessionId !== record.sessionId) {
+      return jsonProxyError({ error: 'A session can only change its own workspace files', code: 'session_read_only' }, 403, origin);
+    }
     const actor = access.kind === 'principal' ? await access.workspaceWriteActor?.(record.accountId) : null;
     const verdict = actor ? await authorize(actor, PROJECT_ACTIONS.PROJECT_SESSION_START, { type: 'project', id: record.projectId }) : null;
     if (!verdict?.allowed) {

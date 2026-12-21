@@ -98,6 +98,9 @@ beforeAll(async () => {
     if (url.origin === 'https://box.synthetic.test') {
       const method = init?.method ?? 'GET';
       calls.push({ method, origin: url.origin, path: url.pathname, query: url.search, headers: new Headers(init?.headers), body: '' });
+      if (url.pathname === '/kortix/health') return Response.json({ capabilities: ['file.import'] });
+      if (url.pathname === '/file/import') return Response.json({ path: '/workspace/uploads/.kortix-inbox/synthetic/1-note.txt', size: 4, sha256: 'a'.repeat(64) });
+      if (url.pathname === '/file/upload') return Response.json([{ path: '/workspace/uploads/.kortix-inbox/synthetic/.temporary', size: 4 }]);
       return Response.json({ ok: true });
     }
     if (url.origin !== PT && url.origin !== US) return realFetch(input, init);
@@ -236,6 +239,67 @@ describe('session workspace volume', () => {
     const legacyCookie = `__kortix_preview=${mintPreviewSession(legacy, 60)}`;
     const old = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: legacyCookie, Origin: url.origin }, body: '{}' }), url);
     expect(old?.status).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  test('workspace write actions: session credentials read sibling boxes but write only their own through either proxy door', async () => {
+    const own = await volumeSession();
+    const sibling = await volumeSession();
+    for (const sessionId of [own, sibling]) {
+      await db.update(projectSessions).set({ status: 'running' }).where(eq(projectSessions.sessionId, sessionId));
+      await box(sessionId, 'active');
+    }
+    const key = await createAccountToken({ accountId: project.account_id, userId: OWNER, projectId: project.project_id, sessionId: own, name: 'synthetic-bound-writer' });
+    minted.push(key.tokenId);
+    const request = (sessionId: string, method: string) => app.request(`/v1/p/sbx_${sessionId.slice(0, 8)}/8000/file`, {
+      method, headers: { Authorization: `Bearer ${key.secretKey}`, 'content-type': 'application/json' },
+      ...(method === 'GET' ? {} : { body: '{}' }),
+    });
+    expect((await request(sibling, 'GET')).status).toBe(200);
+    calls = [];
+    for (const method of ['POST', 'PUT', 'DELETE']) {
+      const denied = await request(sibling, method);
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ code: 'session_read_only' });
+    }
+    expect(calls).toEqual([]);
+    expect((await request(own, 'POST')).status).toBe(200);
+    const url = new URL(`http://p8000-sbx-${sibling.slice(0, 8)}.localhost/file`);
+    const first = await handlePreviewOriginRequest(new Request(url, { headers: { Authorization: `Bearer ${key.secretKey}` } }), url);
+    expect(first?.status).toBe(200);
+    const cookie = first?.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ') ?? '';
+    expect(cookie).not.toBe('');
+    calls = [];
+    const denied = await handlePreviewOriginRequest(new Request(url, { method: 'POST', headers: { Cookie: cookie, Origin: url.origin }, body: '{}' }), url);
+    expect(denied?.status).toBe(403);
+    expect(await denied?.json()).toMatchObject({ code: 'session_read_only' });
+    expect(calls).toEqual([]);
+  });
+
+  test('workspace write actions: admitted prompt files are target-bound and external callers cannot claim delivery', async () => {
+    const { writeRuntimePromptFile, importRuntimePromptAttachment } = await import('../projects/session-lifecycle/runtime-prompt-file');
+    const { forwardToSandbox } = await import('../sandbox-proxy/forward');
+    const s = await volumeSession();
+    await box(s, 'active');
+    const targetPath = '/workspace/uploads/.kortix-inbox/synthetic/1-note.txt';
+    await expect(writeRuntimePromptFile({
+      externalId: `sbx_${s.slice(0, 8)}`, sessionId: s, userId: OWNER,
+      targetPath, filename: 'note.txt', mime: 'text/plain', bytes: new TextEncoder().encode('note'),
+    })).resolves.toEqual({ path: targetPath, size: 4 });
+    expect(calls.filter((c) => c.origin === 'https://box.synthetic.test').map((c) => c.path)).toEqual(['/file/upload', '/file/rename']);
+    const parent = await volumeSession();
+    await writeRuntimePromptFile({
+      externalId: `sbx_${s.slice(0, 8)}`, sessionId: s, userId: OWNER, boundCredentialSessionId: parent,
+      targetPath, filename: 'note.txt', mime: 'text/plain', bytes: new TextEncoder().encode('note'),
+    });
+    expect(await importRuntimePromptAttachment({ externalId: `sbx_${s.slice(0, 8)}`, sessionId: s, userId: OWNER, commandId: crypto.randomUUID(), attachmentId: crypto.randomUUID(), partIndex: 1 })).toEqual({ path: targetPath, size: 4, sha256: 'a'.repeat(64) });
+    calls = [];
+    for (const [sandboxAuthored, deliverySession] of [[false, parent], [true, s]] as const) {
+      const denied = await forwardToSandbox(`sbx_${s.slice(0, 8)}`, 8000, {
+        kind: 'principal', userId: OWNER, callerSessionId: s, boundCredentialSessionId: null, sandboxAuthored,
+      }, 'POST', '/file/mkdir', '', new Headers(), new TextEncoder().encode('{}').buffer, '', undefined, undefined, { promptFileDeliverySessionId: deliverySession });
+      expect(denied.status).toBe(403);
+    }
     expect(calls).toEqual([]);
   });
 

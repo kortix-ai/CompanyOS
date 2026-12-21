@@ -118,6 +118,26 @@ describe('English copy says "workspace", not "project"', () => {
   });
 });
 
+// The product says "agent" everywhere: an Agent's pages, their sidebar entry
+// and their desktop tab never say "bot". The catalog keeps the old `bot` key
+// names, and a Slack, Telegram or Teams bot elsewhere in the copy is a real bot.
+const AGENT_SURFACES = [
+  'botPage.',
+  'bots.',
+  'botTasks.',
+  'sidebar.iconRail.bot',
+  'sidebar.botTemplates',
+  'desktopTabs.pages.bots',
+];
+
+test('the Agent surfaces say "agent", not "bot"', () => {
+  const values = [...english].filter(([key]) => AGENT_SURFACES.some((prefix) => key.startsWith(prefix)));
+  expect(values.length).toBeGreaterThan(50);
+  const offenders = values.filter(([, value]) => /\bbots?\b/i.test(withoutCode(value)));
+  expect(offenders.map(([key, value]) => `${key} = ${value}`)).toEqual([]);
+  expect(en.sidebar.iconRail.bot).toBe('Agents');
+});
+
 /**
  * Each locale's word for the old container. A value whose English says
  * "workspace" (and not "project") must not say it: a translation that kept

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import { markSessionFresh, type ProjectSession } from '@kortix/sdk';
+import { clearSessionFresh, markSessionFresh, type ProjectSession } from '@kortix/sdk';
 import { qk, writeStartStash } from '@kortix/sdk/react';
 import { useFirstPromptPreviewStore } from '@kortix/ui/composer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -54,7 +54,7 @@ const workspace = await import('@kortix/ui/workspace');
 mock.module('@kortix/ui/workspace', () => ({
   ...workspace,
   InstantSessionShell: ({ sessionId, boundAgentName }: { sessionId: string; boundAgentName?: string | null }) => (
-    <Probe frame={`${sessionId}: instant shell, prompt "${useFirstPromptPreviewStore.getState().previewBySession[sessionId]?.text ?? ''}", agent ${boundAgentName ?? 'none'}`} />
+    <Probe frame={`${sessionId}: instant shell, agent ${boundAgentName ?? 'none'}`} />
   ),
   SavedSessionSkeleton: ({ sessionId }: { sessionId: string }) => <Probe frame={`${sessionId}: saved-session skeleton`} />,
 }));
@@ -81,6 +81,8 @@ afterEach(() => {
   host.remove();
   queryClient.clear();
   useFirstPromptPreviewStore.setState({ previewBySession: {} });
+  sessionStorage.clear();
+  for (const id of ['new-1', 'new-2']) clearSessionFresh(id);
   reset();
 });
 afterAll(() => mock.restore());
@@ -104,20 +106,21 @@ function open(sessionId: string) {
 /** The project's pulsing mark: the frame a cold open must never show in front of the session. */
 const projectMark = () => host.querySelector('[data-slot="project-pending-screen"]');
 
-test('a session opened from the home composer draws the instant shell with the first prompt and its agent', () => {
-  // What the home composer leaves behind before it navigates.
+test('a session sent from the home composer draws the instant shell with its selected agent', () => {
+  // What the home composer leaves behind before it navigates: a fresh session,
+  // the picks (the prompt itself rode in the create), and the bubble's text.
   markSessionFresh('new-1');
-  writeStartStash('new-1', { prompt: 'Draft a note', agent: 'writer', model: null });
+  writeStartStash('new-1', { prompt: '', agent: 'writer', model: null, variant: null });
   useFirstPromptPreviewStore.getState().setFirstPromptPreview('new-1', 'Draft a note', []);
   open('new-1');
-  expect(frames.slice(0, 2)).toEqual(['new-1: instant shell, prompt "Draft a note", agent writer', 'commit']);
+  expect(frames.slice(0, 2)).toEqual(['new-1: instant shell, agent writer', 'commit']);
   expect(projectMark()).toBeNull();
 });
 
 test('a session this tab just created without a prompt draws the instant shell', () => {
   markSessionFresh('new-2');
   open('new-2');
-  expect(frames.slice(0, 2)).toEqual(['new-2: instant shell, prompt "", agent none', 'commit']);
+  expect(frames.slice(0, 2)).toEqual(['new-2: instant shell, agent none', 'commit']);
   expect(projectMark()).toBeNull();
 });
 

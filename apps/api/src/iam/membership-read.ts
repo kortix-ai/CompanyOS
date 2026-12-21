@@ -136,6 +136,34 @@ export async function workspaceMembersAmong(accountId: string, projectId: string
   ];
 }
 
+/**
+ * The account's members a git commit names: by a confirmed email, or by the
+ * GitHub account they connected. Both lists are lower case. Attribution only:
+ * a commit's author is whatever its writer typed.
+ */
+export async function accountMembersByCommitIdentity(
+  accountId: string,
+  emails: readonly string[],
+  githubLogins: readonly string[],
+): Promise<Array<{ kind: 'email' | 'login'; value: string; user_id: string }>> {
+  const list = (values: readonly string[]) => sql.join(values.map((value) => sql`${value}`), sql`, `);
+  const byEmail = emails.length
+    ? await db.execute<{ kind: 'email'; value: string; user_id: string }>(sql`
+        select 'email' as kind, lower(au.email) as value, am.user_id::text as user_id
+          from auth.users au
+          join kortix.account_members am on am.user_id = au.id and am.account_id = ${accountId}::uuid
+         where lower(au.email) in (${list(emails)}) and au.email_confirmed_at is not null`)
+    : [];
+  const byLogin = githubLogins.length
+    ? await db.execute<{ kind: 'login'; value: string; user_id: string }>(sql`
+        select 'login' as kind, lower(t.github_login) as value, am.user_id::text as user_id
+          from kortix.account_github_user_tokens t
+          join kortix.account_members am on am.user_id = t.user_id and am.account_id = t.account_id
+         where t.account_id = ${accountId}::uuid and lower(t.github_login) in (${list(githubLogins)})`)
+    : [];
+  return [...byEmail, ...byLogin];
+}
+
 /** The full `account_members` row when the user is in the account. */
 export function accountMemberRow(accountId: string, userId: string) {
   // A malformed account id (a slug, a truncated id, a stray path segment) is

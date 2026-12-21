@@ -14,8 +14,11 @@
  * - `files/search` (names and content) answers only config paths the
  *   session reads: never workspace content, a file the manifest does not
  *   name, or a path at none, whatever its config grants.
- * - Every other change request, the merge preview, and a search at an older
- *   version keep 403 `session_repository_access_denied` (`git_needs_manage`).
+ * - The merge preview of its own held change answers and names no path
+ *   (`conflicts: []`): the CLI reads it before `kortix cr merge`, whose
+ *   answer is that a person merges it (integration-view-session-agent-routes).
+ * - Every other change request and a search at an older version keep 403
+ *   `session_repository_access_denied` (`git_needs_manage`).
  *
  * Also pinned here (A3.1, decided by A8.3): an agent push at level none is
  * held (202), never 404, and its answer reads the same for a path the
@@ -83,7 +86,7 @@ async function diffOf(w: Workspace, token: string, crId: string) {
 }
 
 describe('view mode: a session reads its own held change requests at its level (A4.6)', () => {
-  test('list, show and diff answer its own held change request; a path at none is in none of them; another session\'s request and the merge preview stay refused', async () => {
+  test('list, show, diff and merge preview answer its own held change request; a path at none is in none of them; another session\'s request stays refused', async () => {
     const w = await workspace(true);
     const s = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
     const other = await fx.agentSession(w, w.owner, LIST, 'worker', VIEW_SESSION);
@@ -109,9 +112,14 @@ describe('view mode: a session reads its own held change requests at its level (
     expect([diff.status, diff.files]).toEqual([200, ['skills/triage/SKILL.md']]);
     expect([diff.text.includes('edited by the session'), diff.text.includes('daily'), diff.text.includes('# Daily'), diff.text.includes('Session edit')]).toEqual([true, false, false, false]);
 
-    // Another session's request, by id, and the merge preview of its own: refused as git.
+    // The merge preview of its own: version ids only, no path.
+    const preview = await get(w, s.bearer.token, `change-requests/${own.cr_id}/merge-preview`);
+    expect([preview.status, preview.body.conflicts]).toEqual([200, []]);
+    expect(JSON.stringify(preview.body).includes('skills/') || JSON.stringify(preview.body).includes('daily')).toBe(false);
+
+    // Another session's request, by id, and its merge preview: refused as git.
     const refused: Record<string, unknown> = {};
-    for (const path of [`change-requests/${theirs.cr_id}`, `change-requests/${theirs.cr_id}/diff`, `change-requests/${own.cr_id}/merge-preview`]) {
+    for (const path of [`change-requests/${theirs.cr_id}`, `change-requests/${theirs.cr_id}/diff`, `change-requests/${theirs.cr_id}/merge-preview`]) {
       refused[path] = await refusal(w, s.bearer.token, path);
     }
     expect(Object.values(refused)).toEqual([GIT_NEEDS_MANAGE, GIT_NEEDS_MANAGE, GIT_NEEDS_MANAGE]);

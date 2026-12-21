@@ -112,7 +112,7 @@ export function questionHeadline(questions: unknown): string | null {
 /** A Review inbox item (`listInboxItems`, `serializeReviewItem`, the adapters) in the fields Needs you reads. */
 export interface InboxItemFields {
   review_item_id: string;
-  kind: string;
+  kind?: string;
   title: string;
   summary: string;
   detail: unknown;

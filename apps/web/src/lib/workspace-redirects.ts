@@ -106,15 +106,29 @@ function workspaceRedirectTable(locales: readonly string[]): Redirect[] {
         permanent: false,
       },
       // Agents moved again on 2026-11-08, into Workspace settings
-      // (`/admin/agents`): Customize is that panel now.
+      // (`/admin/agents`): Customize is that panel now. The old top-level
+      // `/agent` is an Agent's own page again (2026-12-21, below).
       {
-        source: `${prefix}/:id/:old(agent|customize/agents)/:path*`,
+        source: `${prefix}/:id/customize/agents/:path*`,
         destination: '/workspaces/:id/admin/agents/:path*',
         permanent: false,
       },
       {
-        source: `${prefix}/:id/:old(agent|customize/agents)`,
+        source: `${prefix}/:id/customize/agents`,
         destination: '/workspaces/:id/admin/agents',
+        permanent: false,
+      },
+      // An Agent's page moved from `/bot` to `/agent` (2026-12-21): the
+      // product says Agent everywhere. Links in Slack, iMessage and email,
+      // bookmarks and open tabs keep working.
+      {
+        source: `${prefix}/:id/bot/:path*`,
+        destination: '/workspaces/:id/agent/:path*',
+        permanent: false,
+      },
+      {
+        source: `${prefix}/:id/bot`,
+        destination: '/workspaces/:id/agent',
         permanent: false,
       },
       // The project-wide libraries and settings have one home, Project admin

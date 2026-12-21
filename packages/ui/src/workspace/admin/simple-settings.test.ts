@@ -98,7 +98,7 @@ describe('hrefs', () => {
       `/workspaces/${PID}/settings/people?request=r1#x`,
     );
     expect(simpleSettingsHrefForAdminSection(PID, 'groups')).toBe(`/workspaces/${PID}/settings/people?tab=groups`);
-    expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/sandbox?tab=drives`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
   });
 
   test('an old /admin id keeps its anchor and never becomes a Personal section', () => {
@@ -217,10 +217,10 @@ describe('the Drill Rail: pages and their tabs', () => {
     models: ['models', 'models'],
     apps: ['models', 'apps'],
     'api-keys': ['keys', 'api-keys'],
-    secrets: ['keys', 'secrets'],
+    secrets: ['secrets', 'secrets'],
     oauth: ['keys', 'oauth'],
     sandbox: ['sandbox', 'sandbox'],
-    drives: ['sandbox', 'drives'],
+    drives: ['folders', 'drives'],
     repo: ['repository', 'repo'],
     git: ['repository', 'git'],
     versions: ['repository', 'versions'],
@@ -290,13 +290,26 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(resolveSettingsTarget('billing', 'transactions')).toEqual({ page: 'billing', tab: 'usage' });
   });
 
-  test('OAuth apps are a tab of Keys and secrets; old addresses land on it', () => {
-    expect(settingsPageTabs('keys')).toEqual(['api-keys', 'secrets', 'oauth']);
+  test('OAuth apps are a tab of API keys; old addresses land on it', () => {
+    expect(settingsPageTabs('keys')).toEqual(['api-keys', 'oauth']);
     expect(isSettingsPageKey('oauth')).toBe(false);
     expect(settingsSectionHref(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
     expect(resolveSettingsTarget('keys', 'oauth')).toEqual({ page: 'keys', tab: 'oauth' });
     expect(simpleSettingsHrefForAdminSection(PID, 'oauth-apps')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
     expect(simpleSettingsHrefForAdminSection(PID, 'oauth')).toBe(`/workspaces/${PID}/settings/keys?tab=oauth`);
+  });
+
+  test('Secrets and Folders are pages of their own; old tab addresses land on them', () => {
+    expect(settingsPageTabs('secrets')).toEqual(['secrets']);
+    expect(settingsPageTabs('folders')).toEqual(['drives']);
+    expect(settingsPageTabs('sandbox')).toEqual(['sandbox']);
+    expect(resolveSettingsTarget('keys', 'secrets')).toEqual({ page: 'secrets' });
+    expect(resolveSettingsTarget('sandbox', 'drives')).toEqual({ page: 'folders', tab: 'drives' });
+    expect(resolveSettingsTarget('drives')).toEqual({ page: 'folders', tab: 'drives' });
+    expect(settingsSectionHref(PID, 'secrets')).toBe(`/workspaces/${PID}/settings/secrets`);
+    expect(settingsSectionHref(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'secrets')).toBe(`/workspaces/${PID}/settings/secrets`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'drives')).toBe(`/workspaces/${PID}/settings/folders`);
   });
 
   test('Models, Workspaces, People, Audit log and Billing use the wide column; every other page the form column', () => {

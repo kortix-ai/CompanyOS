@@ -88,6 +88,7 @@ Every `Project*`/`Account*` name stays permanently; exact equivalents carry `@de
 | detail (config+agents+skills+files) | `GET /v1/projects/:id/detail` | ✅ |
 | config versions: save, list, read, restore, revert | `POST/GET /v1/workspaces/:id/config/{changes,versions,versions/:id,restore,versions/:id/revert}` | ✅ `saveConfigChange` … `revertConfigVersion`, `useConfigVersions`, `useConfigVersion` |
 | config git export: read, export now, pause or resume | `GET/PUT /v1/workspaces/:id/config/export`, `POST /v1/workspaces/:id/config/export/run` | ✅ `getConfigExport`, `runConfigExport`, `setConfigExportPaused`, `useConfigExport` |
+| GitHub sync: read, on or off, run now, confirm a large delete | `GET/PUT /v1/workspaces/:id/git/sync`, `POST /v1/workspaces/:id/git/sync/{run,deletes/confirm}` | ✅ `getGitSync`, `setGitSyncEnabled`, `runGitSync`, `confirmGitSyncDeletes`, `useGitSync` |
 | provision / import linked repo / create repo | `POST /v1/projects/{provision,link-repository,create-repo}` | ✅ |
 | create a workspace (account + project) | `POST /v1/projects/provision{,-stream}` with `new_workspace: true` | ✅ `createWorkspace` |
 | github installs / repos / repository branches / collaborators | `GET /v1/projects/github/*`, `/:id/git/collaborators` | ✅ |

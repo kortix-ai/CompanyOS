@@ -1,6 +1,7 @@
 // The storage behind a drive: one Platinum volume in drive sync mode. Every
 // call here speaks the Platinum volumes API; nothing above this file does.
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { drives } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -345,7 +346,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
         if (head.code !== 'unavailable') break;
       }
       await res.body?.cancel();
-      await Bun.sleep(delay);
+      await sleep(delay, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
       attempts++;
       res = await platinumFetch(path, init, origin);
@@ -362,7 +363,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
       const code = (head as { code?: string }).code;
       if (code !== 'transfer_limit_exceeded' && code !== 'rate_limited') break;
       await res.body?.cancel();
-      await Bun.sleep(wait);
+      await sleep(wait, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
       attempts++;
       res = await platinumFetch(path, init, origin);
@@ -730,6 +731,10 @@ export interface VolumeEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
+  /** The file's permission bits, when storage reports them. */
+  mode?: number;
+  /** The file's version, when a listing reports it (a shared volume): equal versions are the same file. */
+  version?: string | null;
 }
 
 /**
@@ -846,8 +851,6 @@ export async function listVolumeFilesPage(
 
 export interface VolumeFileStat extends VolumeEntry {
   version: string | null;
-  /** The file's permission bits, when storage reports them. */
-  mode?: number;
 }
 
 /** `signal` and a timeout of `ms`, whichever aborts first; the timeout alone without `signal`. */

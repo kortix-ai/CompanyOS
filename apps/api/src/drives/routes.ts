@@ -12,7 +12,7 @@ import { HTTPException } from 'hono/http-exception';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { combinedAuth } from '../middleware/auth';
 import { callerKortixSessionId } from '../middleware/caller-session';
-import { gateConfigTreeWrite } from '../middleware/agent-operation-gate';
+import { configBoundaryHold, gateConfigTreeWrite } from '../middleware/agent-operation-gate';
 import { getAgentGrant, isProjectSessionPrincipal } from '../middleware/agent-scope';
 import { claimRequestAnswer, requestDeadlineSignal } from '../middleware/request-deadline';
 import { isHumanCaller } from '../connectors/share';
@@ -829,8 +829,9 @@ async function configTreeWriterFor(c: DriveContext, caller: Caller, tree: Config
   const request = configPaths.every((path): path is string => !!path) ? { row, paths: configPaths } : undefined;
   // In view mode a session has no repository access and keeps the config at its level (M1), as on `/config/changes`.
   await assertProjectCapability(c, caller.userId, row.accountId, row.projectId, PROJECT_ACTIONS.PROJECT_FILE_READ, undefined, request, CONFIG_VOLUME_ROUTE);
-  // An agent's rules on a config change (`config.changes.create`): the list, and whose config it may change.
-  await gateConfigTreeWrite(c);
+  // An agent's rules on a config change (`config.changes.create`): the list, and whose config it may change (in view
+  // mode, the agents its config paths configure).
+  await gateConfigTreeWrite(c, request ? request.paths.map((path) => ({ path })) : null);
   const gate = await configTreeWriter(tree, configTreeRequest(c));
   return gate.ok ? gate.writer : configTreeAnswer(c, gate.refused, () => notFound());
 }
@@ -859,6 +860,7 @@ function configTreeRequest(c: DriveContext): ConfigTreeRequest {
     sessionId: callerKortixSessionId(c),
     onBehalfOfUserId: c.get('onBehalfOfUserId') as string | null | undefined,
     claimAnswer: () => claimRequestAnswer(c),
+    ...(configBoundaryHold(c) ? { needsPerson: configBoundaryHold(c) } : {}),
   };
 }
 

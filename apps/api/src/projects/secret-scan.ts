@@ -60,18 +60,45 @@ function isPlaceholder(token: string): boolean {
   return new Set(token).size < 8;
 }
 
+/** The credentials one rule finds in a text, placeholders left out. */
+function* tokensOf(rule: SecretRule, text: string): Generator<string> {
+  for (const [token] of text.matchAll(rule.pattern)) if (rule.fixedText || !isPlaceholder(token)) yield token;
+}
+
 /** The rules one line of text matches, each at most once. */
 export function secretRulesInLine(text: string): SecretRule[] {
-  const hits: SecretRule[] = [];
-  for (const rule of SECRET_RULES) {
-    for (const match of text.matchAll(rule.pattern)) {
-      if (rule.fixedText || !isPlaceholder(match[0])) {
-        hits.push(rule);
-        break;
-      }
+  return SECRET_RULES.filter((rule) => !tokensOf(rule, text).next().done);
+}
+
+/** Bytes one step of {@link bytesAddSecret} reads, and how many of them the next step reads again: longer than any credential, in UTF-16 too. */
+const WINDOW_BYTES = 1024 * 1024;
+const OVERLAP_BYTES = 4096;
+
+/** Every credential in `bytes`, whatever the encoding: each byte as one character, and once more without NUL bytes, which is how ASCII reads in UTF-16. */
+async function tokensInBytes(bytes: Uint8Array): Promise<Set<string>> {
+  const found = new Set<string>();
+  const all = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let at = 0; at < all.length; at += WINDOW_BYTES) {
+    const text = all.toString('latin1', at, at + WINDOW_BYTES + OVERLAP_BYTES);
+    for (const reading of text.includes('\0') ? [text, text.replaceAll('\0', '')] : [text]) {
+      for (const rule of SECRET_RULES) for (const token of tokensOf(rule, reading)) found.add(token);
     }
+    // A file may be large: other work runs between two steps.
+    await new Promise<void>((resolve) => setImmediate(resolve));
   }
-  return hits;
+  return found;
+}
+
+/**
+ * Whether `after` holds a credential that `before` does not: the scan for a
+ * file no line diff reads (binary, not UTF-8, or large). A compressed file is
+ * read as it is, not unpacked.
+ */
+export async function bytesAddSecret(before: Uint8Array | null, after: Uint8Array): Promise<boolean> {
+  const added = await tokensInBytes(after);
+  if (added.size === 0) return false;
+  const had = before ? await tokensInBytes(before) : new Set<string>();
+  return [...added].some((token) => !had.has(token));
 }
 
 export interface SecretFinding {

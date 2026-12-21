@@ -60,6 +60,21 @@ function importedFilePath(path: string): string | null {
 }
 
 /**
+ * The local copy of the repository file `repoRelative` in this session's mount
+ * of the project folder, or null: the path is config, leaves the repository,
+ * or no mount of `folder` holds it. Links resolve inside the mount only.
+ */
+export function projectFolderLocalFile(folder: ProjectFolderMount, repoRelative: string): { drivePath: string; path: string } | null {
+  const relative = posix.normalize(repoRelative).replace(/^\.\/+/, '');
+  if (relative === '.' || relative === '' || relative === '..' || relative.startsWith('../') || relative.startsWith('/')) return null;
+  const drivePath = importedFilePath(relative);
+  const mount = drivePath ? folder.parts.find((part) => within(drivePath, part.subdir)) : undefined;
+  if (!drivePath || !mount) return null;
+  const path = posix.join(mount.mountPath, drivePath.slice(mount.subdir.length));
+  return inside(realPath(mount.mountPath), realPath(path)) ? { drivePath, path } : null;
+}
+
+/**
  * Where the project folder holds an App's `path`: a folder, or an archive
  * (`.tar.gz`, `.tgz`; the deploy takes nothing else). A folder is where the
  * import puts the files in it. Null when the path is config: it stays in the

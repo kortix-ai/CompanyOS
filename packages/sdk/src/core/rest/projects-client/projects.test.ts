@@ -1082,10 +1082,10 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'agent_payments',
     'platinum_browser',
     'untrusted_sessions',
-    'artifact_feature_flag',
     'canvas',
     'google_ai_ultra',
     'review_automation',
+    'review_outcome',
   ];
   expect([...FEATURE_FLAG_KEYS].sort()).toEqual(expected.sort());
   expect(new Set(FEATURE_FLAG_KEYS).size).toBe(FEATURE_FLAG_KEYS.length);
@@ -1162,6 +1162,17 @@ test('desktop_toolbar graduated: the desktop title-bar toolbar needs no flag, th
   expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
   const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
   const sent: boolean | undefined = project.experimental?.desktop_toolbar;
+  expect(sent).toBeUndefined();
+});
+
+test('artifact_feature_flag graduated: the artifact editors need no flag, the key still typechecks', () => {
+  // Docs, sheets and slides open as editors for every project since 2026-12-21. The API sends
+  // `experimental.artifact_feature_flag: true` for older clients, but it no longer lists,
+  // resolves, or accepts the key.
+  const graduated: FeatureFlagKey = 'artifact_feature_flag';
+  expect(FEATURE_FLAG_KEYS).not.toContain(graduated);
+  const project = { experimental: {} } as Pick<KortixProject, 'experimental'>;
+  const sent: boolean | undefined = project.experimental?.artifact_feature_flag;
   expect(sent).toBeUndefined();
 });
 

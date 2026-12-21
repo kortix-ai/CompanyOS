@@ -46,8 +46,8 @@ export type PersonalSettingsSection = (typeof PERSONAL_SETTINGS_SECTIONS)[number
 export const SIGN_IN_SECTION = 'sign-in' as const;
 
 /**
- * API keys' OAuth apps as their own section: the OAuth apps tab of Keys and
- * secrets. Under `/admin` they stay a part of API keys.
+ * API keys' OAuth apps as their own section: the OAuth apps tab of API keys.
+ * Under `/admin` they stay a part of API keys.
  */
 export const OAUTH_SECTION = 'oauth' as const;
 
@@ -159,14 +159,18 @@ export const SETTINGS_PAGES = [
   { key: 'appearance', group: 'personal', tabs: ['appearance'] },
   { key: 'notifications', group: 'personal', tabs: ['notifications'] },
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
+  // How people and programs reach the workspace from outside: API keys and OAuth apps.
+  { key: 'keys', group: 'personal', tabs: ['api-keys', OAUTH_SECTION] },
   { key: 'agents', group: 'agents', tabs: ['agents', 'skills'] },
   { key: 'connectors', group: 'agents', tabs: ['connectors'] },
   { key: 'triggers', group: 'agents', tabs: ['triggers'] },
   { key: 'events', group: 'agents', tabs: ['events'] },
   { key: 'general', group: 'workspace', tabs: ['general', 'branding'] },
   { key: 'models', group: 'workspace', tabs: ['models', 'apps'], wide: true },
-  { key: 'keys', group: 'workspace', tabs: ['api-keys', 'secrets', OAUTH_SECTION] },
-  { key: 'sandbox', group: 'workspace', tabs: ['sandbox', 'drives'] },
+  // What the agents use inside the workspace: secrets, the folders they mount, the machine they run on.
+  { key: 'secrets', group: 'workspace', tabs: ['secrets'] },
+  { key: 'folders', group: 'workspace', tabs: ['drives'] },
+  { key: 'sandbox', group: 'workspace', tabs: ['sandbox'] },
   { key: 'repository', group: 'workspace', tabs: ['repo', 'git', 'versions'] },
   { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'], wide: true },
   { key: 'workspaces', group: 'workspace', tabs: [WORKSPACES_SECTION], wide: true },
@@ -224,6 +228,8 @@ const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   agents: ['connectors', 'triggers', 'events'],
   security: ['audit'],
   people: [WORKSPACES_SECTION],
+  keys: ['secrets'],
+  sandbox: ['drives'],
 };
 
 /** The anchor an old address of a folded section scrolls to (`danger-zone` → `general-danger-zone`). */

@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 import { afterAll, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { logger } from '../lib/logger';
 import { resetLogWindowsForTests } from '../shared/log-window';
@@ -25,7 +26,7 @@ mock.module('../config', () => ({ config: {
 const { DriveStorageError, deleteDriveVolume, getDriveVolume, statVolumeFile } = await import('./volumes');
 const volume = { name: 'synthetic-private-volume', region: null };
 const warn = spyOn(logger, 'warn').mockImplementation(() => {});
-const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 beforeEach(() => {
   status = 503; body = ''; calls = 0; recover = false; paths.length = 0;
   warn.mockClear(); sleep.mockClear(); resetLogWindowsForTests();
@@ -76,7 +77,9 @@ test('an opaque failed write is still sent once, with its own diagnostic route',
 test('the next log window reports suppressed refusals and total retry elapsed time', async () => {
   let now = 0;
   const clock = spyOn(Date, 'now').mockImplementation(() => now);
-  sleep.mockImplementation(async (ms) => { now += Number(ms); });
+  sleep.mockImplementation(new Proxy(timers.setTimeout, {
+    apply(_target, _self, args) { now += Number(args[0]); return Promise.resolve(); },
+  }));
   try {
     await expect(statVolumeFile(volume, '/Private/one.txt')).rejects.toMatchObject({ status: 503 });
     await expect(statVolumeFile(volume, '/Private/two.txt')).rejects.toMatchObject({ status: 503 });

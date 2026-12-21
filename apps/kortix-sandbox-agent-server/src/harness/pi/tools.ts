@@ -52,6 +52,10 @@ const questionSchema = Type.Object({
         Type.Object({
           label: Type.String({ description: 'Choice label (1-5 words)' }),
           description: Type.String({ description: 'What choosing this means' }),
+          preview: Type.Optional(Type.Object({
+            path: Type.String({ minLength: 1, maxLength: 1024, description: 'Project-relative image or video path' }),
+            ref: Type.String({ pattern: '^[0-9a-f]{40}$', description: 'Full commit SHA containing the file' }),
+          }, { description: 'Include only when a visual helps compare options in Review. Keep the label and description useful without it.' })),
         }),
         { minItems: 1 },
       ),

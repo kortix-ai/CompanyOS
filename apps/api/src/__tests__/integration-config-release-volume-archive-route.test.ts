@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, Platinum faked at `fetch`, git from a local
  * upstream): the config archive route of a release built from a config volume
@@ -222,6 +223,7 @@ describe('what the route remembers about a version', () => {
     __clearVolumeTreesForTests();
     // The read retries `index_pending` 5 times with waits: the waits take no time here.
     const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     try {
       fake.inject(/^list /, 409, 'index_pending', 6);
       await expect(serve(w.project, treeId, V(2))).rejects.toThrow();
@@ -235,6 +237,7 @@ describe('what the route remembers about a version', () => {
       expect((await serve(w.project, treeId, V(2))).status).toBe(200);
     } finally {
       sleep.mockRestore();
+      storageSleep.mockRestore();
     }
   });
 

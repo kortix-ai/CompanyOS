@@ -70,9 +70,9 @@ export function ReviewViewMenu({
           variant="ghost"
           size="sm"
           data-testid="review-view-menu"
-          className="text-foreground data-[state=open]:bg-accent -mx-1 shrink-0 text-sm font-normal select-none"
+          className="text-foreground data-[state=open]:bg-accent -mx-1 min-w-0 text-sm font-normal select-none"
         >
-          {t(`view.${view}`)}
+          <span className="truncate">{t(`view.${view}`)}</span>
           <CaretDown data-icon="inline-end" className="text-muted-foreground size-3" />
         </Button>
       </DropdownMenuTrigger>

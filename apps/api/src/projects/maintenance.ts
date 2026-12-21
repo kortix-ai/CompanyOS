@@ -14,6 +14,8 @@ import { sweepAppRetention } from '../apps/retention';
 import { sweepAppVolumes } from '../apps/volumes';
 import { reclaimAppSiteBlobs } from '../apps/static-site';
 import { type GitBackedProject, deleteRemoteSessionBranch } from './git';
+import { GitOperationError } from './git/mirror';
+import { HTTPException } from 'hono/http-exception';
 import { retireMonitorBoxes } from './lib/monitor-retire';
 import { SESSION_PUSHED_TIP_KEY } from './lib/session-foreign-push';
 import { purgeFiredAppRuns } from './lib/app-runs';
@@ -177,6 +179,7 @@ export async function selectExpiredSessionBranches(now: Date) {
       metadata: projectSessions.metadata,
       accountId: projectSessions.accountId,
       projectId: projectsView.projectId,
+      projectStatus: projectsView.status,
       repoUrl: projectsView.repoUrl,
       defaultBranch: projectsView.defaultBranch,
       manifestPath: projectsView.manifestPath,
@@ -285,6 +288,25 @@ export async function sweepExpiredSessionBranches(now = new Date()): Promise<{
       deleted += remoteDeleted ? 1 : 0;
       if (!remoteDeleted) skipped += 1;
     } catch (err) {
+      // Two failures no retry can fix; each is recorded once as done instead
+      // of an error every day. (1) A deleted project is archived after its
+      // managed repository is deleted and its Git sign-ins are purged: git
+      // cannot reach the branch (a timeout still retries). (2) A name git
+      // refuses (`validateRef`, 400) cannot exist on the remote.
+      const gitFailed = err instanceof GitOperationError && err.kind === 'failed';
+      if ((row.projectStatus === 'archived' && gitFailed) || (err instanceof HTTPException && err.status === 400)) {
+        skipped += 1;
+        await db
+          .update(projectSessions)
+          .set({
+            metadata: sql`coalesce(${projectSessions.metadata}, '{}'::jsonb) || ${JSON.stringify({
+              branch_gc: { deleted_at: now.toISOString(), branch_name: row.branchName, remote_deleted: false, unreachable: true },
+            })}::jsonb`,
+          })
+          .where(eq(projectSessions.sessionId, row.sessionId))
+          .catch(() => undefined);
+        continue;
+      }
       errors += 1;
       console.error(`[project-maintenance] Failed to GC branch ${row.branchName}:`, err);
       // Without a mark, a row that always fails heads every batch and starves the rest.

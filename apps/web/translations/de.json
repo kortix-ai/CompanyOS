@@ -90,6 +90,7 @@
     "reconnectDescription": "Melden Sie sich erneut bei ChatGPT an. Name, Zugriff und Sitzungsauswahl des Kontos bleiben erhalten.",
     "needsReconnection": "Neu verbinden erforderlich",
     "refusedByAnthropic": "Von Anthropic abgelehnt",
+    "refusedByOpenAi": "Von OpenAI abgelehnt",
     "accountLabelPlaceholder": "z. B. Mein ChatGPT-Konto",
     "chooseProvider": "Anbieter auswählen.",
     "saved": "Geheimnis gespeichert",
@@ -112,6 +113,7 @@
     "keyVerified": "Geprüft: {provider} hat diesen Schlüssel akzeptiert",
     "keyInvalid": "{provider} hat diesen Schlüssel abgelehnt: {message}",
     "loginForbidden": "Anthropic hat dieses Konto abgelehnt: {message} Kortix überspringt es nach jeder Ablehnung 15 Minuten lang.",
+    "loginModelRefused": "OpenAI hat ein Modell für dieses Konto abgelehnt: {message} Prüfen Sie, ob der ChatGPT-Plan aktiv ist. Kortix nutzt zuerst die anderen Konten.",
     "keyUnchecked": "Nicht geprüft: {message}",
     "checkKey": "Erneut prüfen",
     "savedVerified": "Schlüssel gespeichert und geprüft",
@@ -1413,10 +1415,6 @@
           "name": "Nicht vertrauenswürdige Sitzungen",
           "description": "Eine Sitzung, die eine Nachricht von außerhalb des Workspace gelesen hat (eine E-Mail, eine Telegram- oder Discord-Nachricht, ein Chat-Nutzer ohne Kortix-Identität), fragt vor jedem Schreibvorgang eine Person und erreicht keine Secrets, Schlüssel, Mitglieder oder Abrechnung. Die Nachricht könnte den Agenten kapern wollen. Aus: Sitzungen werden weiter markiert, nichts wird angehalten."
         },
-        "artifact_feature_flag": {
-          "name": "Artefakt-Editoren",
-          "description": "Dokumente, Tabellen und Folien öffnen sich als Editor mit einem Chat daneben, und Erstellen legt ein leeres Dokument oder eine Tabelle an. Aus: Sie öffnen sich schreibgeschützt."
-        },
         "canvas": {
           "name": "Canvas",
           "description": "Bearbeite HTML-Zeichenflächen, Haftnotizen, Formen und Aufgaben auf einer unbegrenzten Arbeitsfläche. Agenten können sie mit kortix canvas ändern."
@@ -1464,6 +1462,10 @@
         "review_automation": {
           "description": "Personen erfahren von vorgeschlagenen Änderungen, die auf Prüfung warten: am 2. Arbeitstag die Person, die die Sitzung gestartet hat, am 5. auch die Personen, die zusammenführen können. Etwa eine Woche nach der letzten Aktivität und einen Tag nach der letzten Erinnerung wird eine noch wartende Änderung verworfen; ihre Arbeit bleibt erhalten, und Wieder öffnen holt sie zurück und startet die Wartezeit neu. Nichts wird wegen seines Alters zusammengeführt.",
           "name": "Prüf-Erinnerungen"
+        },
+        "review_outcome": {
+          "name": "Review-Ergebnisse",
+          "description": "Agents senden ihre fertige Arbeit als Ergebnisse an Review: Jede neue Version, ihre Vorschau und ihr Verlauf bleiben in einem Review, und eine Person genehmigt sie, bittet um Änderungen oder übergibt sie an jemand anderen. Jeder Agent erhält Review-Einstellungen (Prüfung durch Menschen, durch einen Agent oder automatisch), Fragen können ein Bild zu jeder Option zeigen, und mit der Seitenleiste wandert die Review-Liste in die Seitenleiste."
         }
       },
       "channelsSwitch": {
@@ -11777,9 +11779,7 @@
       "text17e9f72b9ba8": "Fügt",
       "text17eb3c0168d0": "deaktiviert",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "Ändern Sie, was {value0} in {value1} tun kann.",
       "text1801bed8cea5": "Kopieren fehlgeschlagen – auswählen und manuell kopieren",
-      "text18038f7fc7e0": "Die Gewährung wird zu diesem Zeitpunkt automatisch entfernt.",
       "text1803aa5595d8": "Deine Workspaces werden geladen…",
       "text1806843c0554": "Das Open-Source-CompanyOS",
       "text18093cad2644": "Modal",
@@ -19102,7 +19102,6 @@
       "textec89d54062ea": "Leite die Anmeldungen deiner Domain über deinen Identitätsanbieter. „Konfigurieren“ führt dich Schritt für Schritt durch Entra, Okta, Google und weitere Anbieter – einschließlich aller Angaben, die dein IdP verlangt.",
       "textec9036582701": "Zugang aktualisiert",
       "textec90ac92e442": "Kortix für Data-Science-Teams",
-      "textec91fdd9256c": "optional",
       "textec963ffc911b": "Wird geprüft …",
       "textec9f8a9109ec": "Für Sitzung erlauben",
       "texteca0eeacbef7": "Setzen Sie im untenstehenden JSON-Objekt „Settings“ unterhalb des Callback-Felds ZWEI Werte: (1) „audience“ = die Entity ID von Kortix und (2) erzwingen Sie als NameID die E-Mail-Adresse des Benutzers – standardmäßig wird die undurchsichtige Auth0 user_id (auth0|…) verwendet, die Kortix nicht zuordnen kann. Fügen Sie Folgendes hinzu: „audience“: „…/saml/metadata“, „nameIdentifierFormat“: „urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress“, „nameIdentifierProbes“: [„http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress“]. Scrollen Sie anschließend nach unten und klicken Sie auf „Enable“.",
@@ -22410,6 +22409,78 @@
       "linkCopied": "Link kopiert",
       "copyFailed": "Kopieren fehlgeschlagen"
     },
+    "reviewWork": {
+      "closeActivity": "Aktivität schließen",
+      "reassign": "Neu zuweisen",
+      "reassignFailed": "Diese Prüfung konnte nicht neu zugewiesen werden. Versuche es erneut.",
+      "noReviewers": "Keine anderen Mitglieder können diese Arbeit prüfen.",
+      "checkingReviewers": "Zugriff wird geprüft…",
+      "waitingForChanges": "Warte auf eine überarbeitete Version vom Agenten.",
+      "waitingForReviewer": "Warte auf die zugewiesene prüfende Person.",
+      "autoMergedBy": "Automatisch zusammengeführt von {agent}",
+      "approvedBy": "Genehmigt von {agent}",
+      "rejectedBy": "Abgelehnt von {agent}",
+      "version": "Version {number}",
+      "latest": "Neueste Version öffnen (v{number})",
+      "draft": "Zurück zum Entwurf",
+      "you": "Du",
+      "reviewer": "Prüfer",
+      "unavailable": "Diese Version konnte nicht geladen werden.",
+      "retry": "Erneut versuchen",
+      "expand": "Vollbild",
+      "pin": "Markiere eine Stelle im Bild oder beschreibe die Position.",
+      "compare": "Vergleichen",
+      "hideComparison": "Vergleich ausblenden",
+      "newFile": "Diese Datei wurde in der nächsten Version hinzugefügt.",
+      "approve": "v{number} genehmigen",
+      "history": "Aktivität",
+      "allFiles": "Öffne jede Datei, bevor du diese Version genehmigst.",
+      "more": "Weitere Aktionen",
+      "takeover": "Prüfung übernehmen",
+      "failed": "Deine Antwort konnte nicht bestätigt werden. Prüfe die Aktivität, bevor du es erneut versuchst.",
+      "saving": "Wird gespeichert…",
+      "location": "Position",
+      "cancel": "Abbrechen",
+      "mode": {
+        "ask": "Agent fragen",
+        "changes": "Änderungen anfordern",
+        "reject": "Diese Version ablehnen",
+        "comment": "Kommentar hinzufügen"
+      },
+      "send": {
+        "ask": "Frage senden",
+        "changes": "Änderungen anfordern",
+        "reject": "Version ablehnen",
+        "comment": "Kommentar posten"
+      },
+      "event": {
+        "reassign": "hat neu zugewiesen",
+        "submitted": "hat eingereicht",
+        "ask": "hat gefragt zu",
+        "comment": "hat kommentiert",
+        "changes": "hat Änderungen angefordert für",
+        "approve": "hat genehmigt",
+        "reject": "hat abgelehnt",
+        "takeover": "hat die Prüfung übernommen für",
+        "escalate": "hat menschliche Prüfung angefordert für"
+      },
+      "delivery": {
+        "pending": "Warte auf den Agenten.",
+        "sent": "An den Agenten gesendet.",
+        "failed": "Gespeichert, aber der Agent hat es nicht erhalten."
+      },
+      "receipt": {
+        "reassign": "Prüfung neu zugewiesen.",
+        "submitted": "Neue Version eingereicht.",
+        "ask": "Frage gespeichert. Die Prüfung bleibt offen.",
+        "changes": "Änderungen angefordert.",
+        "approve": "Version genehmigt.",
+        "reject": "Version abgelehnt.",
+        "comment": "Kommentar gespeichert.",
+        "takeover": "Du prüfst diese Version.",
+        "escalate": "Eine Person muss diese Version prüfen."
+      }
+    },
     "reviewPage": {
       "review": "Prüfen",
       "breadcrumb": "Brotkrumen",
@@ -22483,12 +22554,24 @@
       },
       "filter": {
         "title": "Filtern",
+        "search": "Reviews durchsuchen",
+        "type": "Typ",
+        "sort": "Sortieren nach",
+        "default": "Empfohlen",
+        "newest": "Neueste zuerst",
+        "oldest": "Älteste zuerst",
+        "highest": "Höchstes Risiko zuerst",
+        "lowest": "Niedrigstes Risiko zuerst",
+        "dates": "Eigener Zeitraum",
+        "from": "Von",
+        "to": "Bis",
         "active": "{count, plural, one {# Filter aktiv} other {# Filter aktiv}}",
         "clear": "Filter löschen",
         "emptyTitle": "Keine Treffer",
         "emptyDescription": "Kein Eintrag in dieser Ansicht passt zu diesen Filtern.",
         "risk": {
           "title": "Risiko",
+          "none": "Kein Risiko",
           "high": "Hohes Risiko",
           "medium": "Mittleres Risiko",
           "low": "Niedriges Risiko"
@@ -23059,9 +23142,13 @@
     "allLabel": "Jede App in diesem Workspace, auch später hinzugefügte.",
     "needsGrant": "Freigabe entscheidet",
     "openWithoutGrant": "Keine Freigabe nötig",
-    "grantNote": "Der Agent benötigt außerdem project.app.read in seinen Kortix-Berechtigungen.",
+    "grantNote": "Der Agent benötigt außerdem <code>project.app.read</code> in seinen Kortix-Berechtigungen.",
     "emptyTitle": "Noch keine Apps",
-    "emptyDescription": "In diesem Workspace bereitgestellte Apps erscheinen hier zur Auswahl für den Agenten."
+    "emptyDescription": "In diesem Workspace bereitgestellte Apps erscheinen hier zur Auswahl für den Agenten.",
+    "viewLabel": "Welche Apps",
+    "viewAll": "Alle Apps",
+    "mineEmptyTitle": "Dieser Agent hat noch keine App erstellt",
+    "mineEmptyDescription": "Apps, die dieser Agent bereitstellt, erscheinen hier. Öffne Alle Apps, um ihm eine andere App zu geben."
   },
   "agentScope": {
     "modeAll": "Alle",
@@ -26451,7 +26538,7 @@
         "triggers": "Trigger",
         "connections": "Verbindungen",
         "apps": "Apps",
-        "files": "Dateien",
+        "files": "Ordner",
         "secrets": "Secrets",
         "identity": "Identität",
         "kortix": "In Kortix",
@@ -26516,7 +26603,9 @@
       "ownedHint": "{name} gehört dir. Alle, denen {name} freigegeben ist, können ihn nutzen, jede Person in ihrem eigenen Chat.",
       "grantsTitle": "Wer ihn nutzen kann",
       "grantsHint": "Personen, denen {name} freigegeben ist, können ihn nutzen, jede in ihrem eigenen Chat.",
-      "grantsCount": "Freigegeben für {count, plural, =0 {noch niemanden} one {# Person oder Gruppe} other {# Personen oder Gruppen}}. Jede Person bekommt ihren eigenen Chat mit {name}."
+      "grantsCount": "Freigegeben für {count, plural, =0 {noch niemanden} one {# Person oder Gruppe} other {# Personen oder Gruppen}}. Jede Person bekommt ihren eigenen Chat mit {name}.",
+      "accessTitle": "Personen mit Zugriff",
+      "emptyHint": "Noch niemand hat Zugriff. Jede Person, die du hinzufügst, bekommt ihren eigenen Chat mit {name}."
     },
     "identity": {
       "failed": "Die Einstellung wurde nicht geändert",
@@ -26543,7 +26632,9 @@
       "hint": "Seine Dateien und Notizen. Seine Sitzungen sehen ihn unter /drives/agent.",
       "pathHint": "Wo der Ordner in Drive liegt",
       "open": "Öffnen",
-      "failed": "Die Ordner-Einstellung wurde nicht geändert"
+      "failed": "Die Ordner-Einstellung wurde nicht geändert",
+      "ownTitle": "Eigener Ordner",
+      "ownHint": "Hier speichert {name} seine Dateien und Notizen."
     },
     "linkOut": {
       "triggers": "Die Trigger, die {name} starten, öffnen sich auf seiner vollständigen Einstellungsseite.",
@@ -26564,6 +26655,18 @@
       "discard": "Verwerfen",
       "loadError": "Die Einstellungen von {name} konnten nicht geladen werden",
       "retry": "Erneut versuchen"
+    },
+    "inherits": {
+      "missing": "Dieser Connector ist nicht mehr im Workspace.",
+      "noAccounts": "Noch kein Konto verbunden.",
+      "noAccountNeeded": "Funktioniert ohne Konto.",
+      "personal": "Persönlich",
+      "shared": "Geteilt",
+      "state": {
+        "disabled": "Ausgeschaltet",
+        "error": "Funktioniert nicht",
+        "needs_account": "Braucht ein Konto"
+      }
     }
   },
   "turnShare": {
@@ -28910,7 +29013,14 @@
     "title": "Drives",
     "projectLead": "Files-Ordner, die jede neue Sitzung einbindet.",
     "unmountProjectDescription": "Neue Sitzungen binden diesen Ordner nicht mehr ein; laufende verlieren ihn sofort. Die Dateien bleiben unter Dateien.",
-    "pickerProjectDescription": "Wähle einen Ordner in Files aus. Jede Sitzung dieses Workspace sieht ihn unter /drives."
+    "pickerProjectDescription": "Wähle einen Ordner in Files aus. Jede Sitzung dieses Workspace sieht ihn unter /drives.",
+    "agentTitle": "Ordner, die er öffnen kann",
+    "agentLead": "Ordner aus Dateien, die {name} bei der Arbeit öffnen kann.",
+    "canView": "Kann ansehen",
+    "canEdit": "Kann bearbeiten",
+    "whoAgent": "Nur dieser Agent",
+    "whoProject": "Alle in diesem Workspace",
+    "sessionPath": "In seinen Sitzungen: {path}"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -29574,7 +29684,6 @@
         "account": "Konto",
         "preferences": "Präferenzen",
         "connect": "Verbinden",
-        "keys": "Schlüssel und Secrets",
         "security": "Sicherheit"
       },
       "tabs": {
@@ -29582,8 +29691,7 @@
         "folders": "Ordner",
         "rules": "Regeln",
         "files": "Dateien",
-        "workspace": "Workspace",
-        "templates": "Vorlagen"
+        "workspace": "Workspace"
       }
     },
     "cli": {
@@ -30574,6 +30682,33 @@
     "trigger": "Trigger"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "Prüfung",
+      "edit": "Prüfeinstellungen",
+      "suggest": "Künftige Arbeit von einem Prüfer prüfen lassen",
+      "explain": "Ein zweiter Agent kann Korrekturen anfordern. Nur Änderungen, die deine Einstellungen für automatisches Zusammenführen erlauben, werden automatisch zusammengeführt.",
+      "dismiss": "Nicht jetzt",
+      "setup": "Prüfer einrichten",
+      "future": "Gilt für künftige Arbeit von {name}.",
+      "workflow": "Ablauf",
+      "default": "Agent-Standard",
+      "mode": "Prüfmodus",
+      "inherit": "Agent-Standard verwenden ({name})",
+      "human": "Menschliche Prüfung",
+      "agent": "Agent-Prüfung",
+      "automatic": "Automatisch",
+      "reviewer": "Prüfer",
+      "builtin": "Kortix-Prüfer",
+      "unavailable": "Prüfer nicht verfügbar",
+      "instructions": "Was soll der Prüfer kontrollieren?",
+      "humanHint": "Eine Person entscheidet, welche Versionen übernommen werden. Wenn du Menschliche Prüfung speicherst, wird auch das automatische Zusammenführen für diesen Agenten pausiert.",
+      "defaultMode": "Menschliche Prüfung für Arbeit. Bestehende Einstellungen für automatisches Zusammenführen gelten.",
+      "automaticHint": "Bestehende Berechtigungen und Regeln für automatisches Zusammenführen gelten. Arbeit, die eine Person braucht, bleibt in der Prüfung.",
+      "failed": "Prüfeinstellungen konnten nicht gespeichert werden. Prüfe den Prüfer und versuche es erneut.",
+      "cancel": "Abbrechen",
+      "saving": "Wird gespeichert…",
+      "save": "Änderungen speichern"
+    },
     "title": "Agenten",
     "description": "Ein Agent arbeitet im Hintergrund und bringt dir das Ergebnis.",
     "newBot": "Neuer Agent",
@@ -30710,7 +30845,8 @@
       "review": "Review",
       "skills": "Skills",
       "triggers": "Trigger",
-      "connectors": "Connectoren"
+      "connectors": "Connectoren",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Details zu {name}",
@@ -30965,15 +31101,7 @@
       "earlierSteps": "{count, plural, one {# früherer Schritt} other {# frühere Schritte}}"
     },
     "sections": {
-      "label": "Bereiche von {name}",
-      "automations": "Automationen",
-      "knowledge": "Wissen",
-      "connections": "Verbindungen",
-      "backToChat": "Zurück zum Chat",
-      "loadError": "Dieser Agent konnte nicht geladen werden",
-      "retry": "Erneut versuchen",
-      "emptyTitle": "Hier gibt es nichts einzustellen",
-      "emptyBody": "Du kannst diesen Teil des Agenten nicht ändern."
+      "label": "Bereiche von {name}"
     },
     "myKortix": {
       "subtitle": "Dein persönlicher Agent",
@@ -31213,6 +31341,86 @@
     "resumedToast": "Export fortgesetzt",
     "pauseFailed": "Export konnte nicht pausiert werden",
     "resumeFailed": "Export konnte nicht fortgesetzt werden"
+  },
+  "gitSync": {
+    "title": "GitHub-Sync",
+    "description": "Hält dieses Repository und den Workspace in beide Richtungen gleich.",
+    "switchLabel": "Mit GitHub synchronisieren",
+    "warning": "Solange dies an ist, kann jede Person mit Push-Zugriff auf das Repository Agents, ihre Prompts und ihre Berechtigungen ändern, auch ohne Zugriff in Kortix. Wer den Ordner „Project“ bearbeiten kann, ändert damit das Repository.",
+    "onTitle": "GitHub-Sync einschalten?",
+    "onDescription": "Änderungen in Kortix werden zu Commits auf <code>{branch}</code>. Pushes auf <code>{branch}</code> ändern die Konfiguration und den Ordner Project. Wenn beide Seiten dieselben Zeilen ändern, bleibt die neuere Änderung und die andere bleibt im Verlauf erhalten.",
+    "onAction": "Sync einschalten",
+    "onToast": "GitHub-Sync ist an",
+    "offToast": "GitHub-Sync ist aus",
+    "changeFailed": "GitHub-Sync konnte nicht geändert werden",
+    "statusLabel": "Status",
+    "status": {
+      "off": "Aus",
+      "starting": "Startet",
+      "inSync": "Synchron",
+      "syncing": "Synchronisiert",
+      "retrying": "Neuer Versuch",
+      "needsAttention": "Braucht Aufmerksamkeit"
+    },
+    "detail": {
+      "starting": "Der erste Sync vergleicht jede Datei.",
+      "syncing": "Änderungen sind unterwegs.",
+      "inSync": "Beide Seiten entsprechen Commit <code>{commit}</code> auf <code>{branch}</code>."
+    },
+    "askManager": "Owner oder Admins können das beheben.",
+    "problem": {
+      "configInvalid": "Die Konfiguration in GitHub ist ungültig, deshalb behält der Workspace seine letzte gültige Konfiguration. Behebe den Fehler in GitHub.",
+      "accessChange": "Ein Push ändert, wer Zugriff hat oder wohin ein Connector seine Zugangsdaten sendet, und bleibt deshalb draußen. Nimm die Änderung in Kortix vor, dann läuft die Synchronisierung weiter.",
+      "validator": "Die Konfiguration legt einen Validator fest, deshalb erreichen Konfigurationsänderungen aus Kortix GitHub nicht. Nimm sie im Repository vor.",
+      "pushRejected": "GitHub hat den Push abgelehnt. Erlaube der Kortix GitHub App, auf diesen Branch zu pushen, und synchronisiere dann erneut.",
+      "largeDelete": "Viele Dateien wurden auf einmal gelöscht. Sie bleiben auf der anderen Seite, bis eine Person bestätigt.",
+      "repositoryChanged": "Das Repository oder sein Standard-Branch hat sich geändert. Schalte den Sync aus und wieder ein, um ihm zu folgen.",
+      "repositoryMissing": "Dieser Workspace hat kein Repository. Verbinde eines und synchronisiere dann erneut.",
+      "branchMissing": "Der Standard-Branch existiert im Repository nicht. Erstelle ihn und synchronisiere dann erneut.",
+      "folderTaken": "In Dateien gibt es schon einen Ordner namens Project. Verschiebe seine Dateien und synchronisiere dann erneut.",
+      "storageFull": "Der Speicher für Dateien ist voll, deshalb wurden einige Dateien aus GitHub nicht kopiert. Schaffe Platz und synchronisiere dann erneut.",
+      "tooManyFiles": "Der Ordner Project enthält mehr Dateien, als der Sync unterstützt. Lösche einige und synchronisiere dann erneut.",
+      "other": "Der letzte Sync wurde nicht fertig. Er versucht es von selbst erneut."
+    },
+    "runAction": "Jetzt synchronisieren",
+    "runToast": "Sync eingeplant",
+    "runFailed": "Sync konnte nicht gestartet werden",
+    "deletesLabel": "Löschungen zu bestätigen",
+    "deletesFrom": {
+      "github": "{count} von {total} Dateien wurden in GitHub gelöscht. Sie bleiben in Kortix, bis du bestätigst.",
+      "kortix": "{count} von {total} Dateien wurden in Kortix gelöscht. Sie bleiben in GitHub, bis du bestätigst."
+    },
+    "deletesReview": "Löschungen prüfen",
+    "deletesTitle": {
+      "github": "Diese Dateien auch in Kortix löschen?",
+      "kortix": "Diese Dateien auch in GitHub löschen?"
+    },
+    "deletesKeep": {
+      "github": "Sie wurden in GitHub gelöscht. Um sie zu behalten, füge sie dort wieder hinzu. Im Verlauf des Repositorys bleiben sie in jedem Fall.",
+      "kortix": "Sie wurden in Kortix gelöscht. Um sie zu behalten, füge sie dort wieder hinzu. Im Verlauf des Repositorys bleiben sie in jedem Fall."
+    },
+    "deletesAction": "Dateien löschen",
+    "deletesToast": "Löschungen bestätigt",
+    "deletesFailed": "Löschungen konnten nicht bestätigt werden",
+    "conflictsLabel": "Auf beiden Seiten geändert",
+    "conflictsDescription": "Eine Kopie ist geblieben. Die andere bleibt im Verlauf erhalten.",
+    "kept": {
+      "github": "Die Kopie aus GitHub ist geblieben.",
+      "kortix": "Die Kopie aus Kortix ist geblieben."
+    },
+    "otherInVersions": "Die andere ist unter Versionen.",
+    "otherInCommit": "Die andere ist in Commit <code>{commit}</code>.",
+    "leftOutLabel": "Nicht synchronisiert",
+    "leftOutDescription": "Diese Dateien bleiben nur dort, wo sie sind.",
+    "leftOut": {
+      "secret": "Sie scheint ein Secret zu enthalten.",
+      "tooLarge": "Sie ist zu groß.",
+      "workflow": "GitHub-Actions-Dateien ändern sich nur in GitHub.",
+      "configPath": "Die Konfiguration hat schon eine Datei unter diesem Pfad.",
+      "link": "Links und Submodule werden nicht kopiert.",
+      "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten."
+    },
+    "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}"
   },
   "configVersions": {
     "title": "Versionen",
@@ -31529,7 +31737,7 @@
   "agentChannels": {
     "title": "Kanäle",
     "description": "Nummern, Postfächer und Threads, die als {agent} antworten.",
-    "manage": "Kanäle verwalten",
+    "platforms": "Plattformen",
     "empty": "Noch kein Kanal antwortet als {agent}.",
     "phoneNumbers": "Telefonnummern",
     "emailInboxes": "E-Mail-Postfächer",

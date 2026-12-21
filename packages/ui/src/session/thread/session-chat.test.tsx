@@ -1,6 +1,6 @@
 import { IntlTestProvider } from '../../test-utils/intl';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { describe, expect, mock, test } from 'bun:test';
+import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -1121,6 +1121,213 @@ test.each([
   }
 });
 
+/**
+ * Mounts the chat the way a navigation does, inside a transition, and reads what its
+ * first commit shows (what the reader sees after the click) and the settled DOM after.
+ */
+async function mountLikeANavigation(messages: unknown[]) {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  // happy-dom lays nothing out: the observers the transcript mounts see no change.
+  class Unobserved {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+    takeRecords() {
+      return [];
+    }
+  }
+  for (const name of ['ResizeObserver', 'IntersectionObserver']) {
+    Object.defineProperty(globalThis, name, { value: Unobserved, configurable: true, writable: true });
+  }
+  const { act, startTransition, useLayoutEffect } = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  fixtureMessages = messages;
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const turnsInDom = () => host.querySelectorAll('[data-turn-id]').length;
+  const first = { turns: -1, text: '' };
+  function FirstCommit() {
+    useLayoutEffect(() => {
+      first.turns = turnsInDom();
+      first.text = host.textContent ?? '';
+    }, []);
+    return null;
+  }
+  const client = new QueryClient();
+  const root = createRoot(host);
+  try {
+    await act(async () => {
+      startTransition(() => {
+        root.render(
+          <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><SidebarProvider>
+            <SessionChat sessionId="session-fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
+            <FirstCommit />
+          </SidebarProvider></TestUiHost></IntlTestProvider></QueryClientProvider>,
+        );
+      });
+    });
+    return { first, after: { turns: turnsInDom(), text: host.textContent ?? '' } };
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+    fixtureMessages = baseFixtureMessages;
+    client.clear();
+  }
+}
+
+const exchange = (id: string, at: number, question: string, answer: string, synthetic = false) => [
+  { info: { id, role: 'user', time: { created: at } }, parts: [{ id: `${id}-text`, type: 'text', text: question, ...(synthetic ? { synthetic } : {}) }] },
+  {
+    info: { id: `${id}-a`, role: 'assistant', parentID: id, agent: 'build', time: { created: at + 1, completed: at + 2 } },
+    parts: [{ id: `${id}-a-text`, type: 'text', text: answer }],
+  },
+];
+
+test('opening a session commits its newest turns first and renders the older ones right after (KRTX-5779)', async () => {
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  const TURNS = 30;
+  const { first, after } = await mountLikeANavigation(
+    Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+  );
+  // The newest settled turns plus the trailing one, never the whole history.
+  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 1);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  // The deferred pass brings every older turn, in order.
+  expect(after.turns).toBe(TURNS);
+  const answers = Array.from(after.text.matchAll(/synthetic answer (\d+)/g), (m) => Number(m[1]));
+  expect(answers).toEqual(Array.from({ length: TURNS }, (_, t) => t));
+});
+
+test('the first commit keeps the newest settled turns when turns with no reply trail the last answer (KRTX-5779)', async () => {
+  const { FIRST_PAINT_SETTLED_TURNS } = await import('./session-chat');
+  const TURNS = 30;
+  const unanswered = (id: string, at: number, text: string) => ({
+    info: { id, role: 'user', time: { created: at } },
+    parts: [{ id: `${id}-text`, type: 'text', text }],
+  });
+  const { first, after } = await mountLikeANavigation([
+    ...Array.from({ length: TURNS }, (_, t) => exchange(`user-${t}`, t * 10 + 1, `synthetic question ${t}`, `synthetic answer ${t}`)).flat(),
+    unanswered('pending-0', TURNS * 10 + 1, 'synthetic pending 0'),
+    unanswered('pending-1', TURNS * 10 + 11, 'synthetic pending 1'),
+  ]);
+  // The trailing turns (the last answer and both reply-less turns) plus the newest settled ones.
+  expect(first.turns).toBe(FIRST_PAINT_SETTLED_TURNS + 3);
+  expect(first.text).toContain('synthetic pending 1');
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1}`);
+  expect(first.text).toContain(`synthetic answer ${TURNS - 1 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(first.text).not.toContain(`synthetic answer ${TURNS - 2 - FIRST_PAINT_SETTLED_TURNS}`);
+  expect(after.turns).toBe(TURNS + 2);
+});
+
+test('the first commit keeps the person\'s turn that hosts the newest agent reports (KRTX-5779)', async () => {
+  // One prompt, then 29 sub-agent reports: every report folds into the prompt's row (`hostAgentRuns`).
+  const REPORTS = 29;
+  const notice = (n: number) =>
+    [
+      'A background subagent you started has finished. This message is from the platform, not from the user.',
+      `task_id: ${String(n).padStart(8, '0')}-0b7c-4000-8000-2f1e00000000`,
+      'status: completed',
+      '',
+      `<task_result>\nReport ${n}: synthetic result.\n</task_result>`,
+    ].join('\n');
+  const { first, after } = await mountLikeANavigation([
+    ...exchange('prompt', 1, 'synthetic prompt for the agents', 'synthetic kickoff'),
+    ...Array.from({ length: REPORTS }, (_, n) => exchange(`report-${n}`, n * 10 + 10, notice(n), `synthetic report answer ${n}`, true)).flat(),
+  ]);
+  // The host row draws the newest reports' answers in the first commit, not an empty fold.
+  expect(first.text).toContain('synthetic prompt for the agents');
+  expect(first.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+  expect(after.text).toContain(`synthetic report answer ${REPORTS - 1}`);
+});
+
+// A running session can stream a whole reply before its prompt POST answers.
+// The composer's send must still report the reply's first content, timed from
+// when it showed, once the POST accepts the prompt (KRTX-5844).
+test('a running-session reply shown in full before the prompt ACK is reported once, from when it showed', async () => {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  const { act, create } = await import('react-test-renderer');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  let clock = 50_000;
+  const now = spyOn(Date, 'now').mockImplementation(() => clock);
+  const timings: unknown[] = [];
+  const originalFetch = globalThis.fetch;
+  configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (new URL(request.url).pathname.endsWith('/prompt-timings')) timings.push(await request.json());
+    return Response.json({ ok: true, turns: {}, models: [], providers: [], sessions: [], prompts: [] });
+  }, { preconnect: originalFetch.preconnect });
+  const posted = Promise.withResolvers<CreateSessionPromptInput>();
+  const ack = Promise.withResolvers<void>();
+  enqueuePrompt = async (input) => {
+    posted.resolve(input);
+    await ack.promise;
+    return { state: 'pending', message_id: input.messageId };
+  };
+  busy = true;
+  const client = new QueryClient();
+  const tree = () => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  // The transcript in time order: the earlier turn, then the new prompt, then its reply.
+  const replyFixture = (to: string, text: string) => ({
+    info: { id: 'msg_zzzz_synthetic_reply', role: 'assistant', parentID: to, agent: 'build', time: { created: 4 } },
+    parts: [{ id: 'msg_zzzz_synthetic_reply-text', type: 'text', text }],
+  });
+  const earlierTurn = [
+    userFixture('msg_0000_synthetic_prompt', 'synthetic prompt'),
+    { ...baseFixtureMessages[1], info: { ...baseFixtureMessages[1].info, id: 'msg_0001_synthetic_answer', parentID: 'msg_0000_synthetic_prompt' } },
+  ];
+  const promptFixture = (id: string) => ({ ...userFixture(id, 'synthetic timed prompt'), info: { id, role: 'user', time: { created: 3 } } });
+  fixtureMessages = earlierTurn;
+  let mounted: ReturnType<typeof create> | undefined;
+  let sending: Promise<unknown> | undefined;
+  try {
+    await act(async () => { mounted = create(tree()); });
+    clock = 51_000; // Enter
+    await act(async () => { sending = Promise.resolve(composerProps?.onSend?.('synthetic timed prompt', [])); });
+    const wire = await posted.promise;
+    // The whole reply shows while the POST is still open.
+    clock = 51_400;
+    fixtureMessages = [...earlierTurn, promptFixture(wire.messageId), replyFixture(wire.messageId, 'synthetic early reply')];
+    await act(async () => { mounted?.update(tree()); });
+    expect(timings).toEqual([]);
+    // The ACK arrives; the transcript does not change again.
+    clock = 51_900;
+    await act(async () => { ack.resolve(); await sending; });
+    for (let i = 0; i < 50 && timings.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(timings).toEqual([{ message_id: wire.messageId, client_send_ms: 0, client_post_ms: 900, client_visible_ms: 400 }]);
+    // A later chunk neither replaces the first observation nor reports again.
+    clock = 52_500;
+    fixtureMessages = [...earlierTurn, promptFixture(wire.messageId), replyFixture(wire.messageId, 'synthetic early reply, continued')];
+    await act(async () => { mounted?.update(tree()); });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(timings).toHaveLength(1);
+  } finally {
+    ack.resolve();
+    await act(async () => mounted?.unmount());
+    now.mockRestore();
+    enqueuePrompt = async () => undefined;
+    busy = false;
+    client.clear();
+    globalThis.fetch = originalFetch;
+    fixtureMessages = baseFixtureMessages;
+  }
+});
+
 // While the trailing answer streams, the settled turns above it must not
 // render again: each frame used to hand `SettledTurnsList` a new empty prompt
 // lookup and a new retry sender, so every historical row reconciled per frame.
@@ -1281,6 +1488,27 @@ describe('SessionChat settled turns while the answer streams', () => {
       await chat.settle();
       for (let i = 1; i <= 9; i++) expect(chat.text()).toContain(`word${i}`);
       for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
+    } finally {
+      await chat.unmount();
+    }
+  });
+
+  // A send the log has not put (a retained failed send, a re-minted id not paired
+  // yet) is a v1 row: the thread draws it after the streaming answer.
+  test('with a v1 row the log does not hold, streaming renders no settled row again', async () => {
+    const chat = await mountStreaming([]);
+    try {
+      await chat.act(async () => realSdk.beginOptimisticSend(THREAD, 'msg-synthetic-unsent', 'synthetic unsent prompt'));
+      expect(chat.text()).toContain('synthetic unsent prompt');
+      rowRenders.clear();
+      await chat.stream(8);
+      expect(settledRenders()).toEqual([0, 0, 0]);
+      expect(rowRenders.get('user-fixture')).toBeGreaterThanOrEqual(8);
+      expect(JSON.stringify(lastRowProps.get('user-fixture')?.turn)).toContain('word9');
+      await chat.settle();
+      for (let i = 1; i <= 9; i++) expect(chat.text()).toContain(`word${i}`);
+      for (const id of HISTORY) expect(chat.text()).toContain(`synthetic answer ${id}`);
+      expect(chat.text()).toContain('synthetic unsent prompt');
     } finally {
       await chat.unmount();
     }

@@ -124,6 +124,7 @@ export interface Actor {
   userId: string;
   accountId: string;
   credential: Credential;
+  validatedBinding?: TokenBinding & { tokenId: string };
   ctx: RequestContext;
 }
 
@@ -167,7 +168,7 @@ export function actingPrincipal(actor: Actor): PrincipalRef {
  */
 export async function actingTokenBinding(actor: Actor): Promise<{ tokenId: string | undefined; binding: TokenBinding | null }> {
   const tokenId = actingTokenId(actor);
-  if (tokenId) return { tokenId, binding: await loadTokenBinding(tokenId) };
+  if (tokenId) return { tokenId, binding: actor.validatedBinding?.tokenId === tokenId ? actor.validatedBinding : await loadTokenBinding(tokenId) };
   const c = actor.credential;
   if (c.kind === 'jwt' && c.boundWorkspaceId) {
     return {

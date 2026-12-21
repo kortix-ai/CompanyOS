@@ -48,8 +48,16 @@ describe('check-installer-nsis', () => {
 
   it('rejects a file that is not a PE installer', () => {
     const text = path.join(dir, 'not-an-installer.exe');
-    fs.writeFileSync(text, 'synthetic payload, not an executable');
+    fs.writeFileSync(text, 'synthetic payload, not an executable\n'.repeat(16));
     expect(() => checkInstaller(text)).toThrow('not a PE file (no MZ header)');
+  });
+
+  it('rejects an MZ file without a PE signature', () => {
+    const file = fs.readFileSync(installer('dos.exe', NSIS_3_12_STUB));
+    file.write('PX', 0x80, 'latin1');
+    const dos = path.join(dir, 'dos.exe');
+    fs.writeFileSync(dos, file);
+    expect(() => checkInstaller(dos)).toThrow('not a PE file (no PE signature)');
   });
 
   it('rejects a truncated installer whose PE header is cut off', () => {

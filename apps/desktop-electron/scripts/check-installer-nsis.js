@@ -4,8 +4,7 @@
 // COFF link time is the stub's build time (Authenticode signing keeps it). The
 // official NSIS 3.12 stubs were linked on the 3.12 release day, 2026-04-19;
 // the stub of electron-builder's default toolset ("0.0.0", makensis 3.0.4.1)
-// was linked 2018-12-15, before the NSIS 3.11 and 3.12 security fixes.
-// electron-builder.yml pins toolsets.nsis.
+// was linked 2018-12-15. electron-builder.yml pins toolsets.nsis.
 //
 // Usage: node scripts/check-installer-nsis.js dist/Kortix-Setup-*.exe
 const fs = require('node:fs');

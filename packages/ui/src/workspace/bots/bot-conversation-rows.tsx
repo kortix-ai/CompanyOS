@@ -486,11 +486,12 @@ export function WorkingLine({ name, className }: { name?: string; className?: st
 function BackgroundWorkLine({ about }: { about: string }) {
   const t = useTranslations('botPage.chat');
   return (
-    <p className="text-muted-foreground flex max-w-full min-w-0 items-center gap-1.5 px-1 text-xs">
+    // A polite status region: the running mark is hidden from assistive tech, the words say it.
+    <p role="status" className="text-muted-foreground flex max-w-full min-w-0 items-center gap-1.5 px-1 text-xs">
       <ArrowBendDownRightIcon className="size-3.5 shrink-0" aria-hidden />
-      <span className="shrink-0">{t('startedWork')}</span>
-      <span className="text-foreground min-w-0 truncate" title={about}>
-        {about}
+      {/* One sentence per locale: the word order is the translation's. */}
+      <span className="min-w-0 truncate" title={about}>
+        {t.rich('startedWork', { title: about, b: (chunks) => <span className="text-foreground">{chunks}</span> })}
       </span>
       <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} />
     </p>

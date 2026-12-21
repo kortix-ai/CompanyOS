@@ -30817,7 +30817,7 @@
       "workingCount": "{count} у току",
       "waitingCount": "{count} на чекању",
       "viewWork": "Прикажи рад",
-      "startedWork": "Покренуто",
+      "startedWork": "Покренуто: <b>{title}</b>",
       "modelSaveFailed": "Model nije promenjen.",
       "threadLimit": "{name} већ ради на 25 задатака. Покушај поново када се неки заврши.",
       "driveFilesOnly": "Ова датотека се не може послати овде. Пошаљи датотеку са уређаја, из своје фасцикле или из фасцикле агента.",

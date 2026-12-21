@@ -13654,7 +13654,7 @@ const catalog = {
       "workingCount": "{count} working",
       "waitingCount": "{count} waiting",
       "viewWork": "View work",
-      "startedWork": "Started",
+      "startedWork": "Started <b>{title}</b>",
       "modelSaveFailed": "Could not change the model.",
       "threadLimit": "{name} is already working on 25 things. Try again when one finishes.",
       "driveFilesOnly": "This file can't be sent here. Send a file from your device, your folder, or the Agent's folder.",

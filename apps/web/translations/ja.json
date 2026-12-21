@@ -30817,7 +30817,7 @@
       "workingCount": "進行中 {count} 件",
       "waitingCount": "待機中 {count} 件",
       "viewWork": "作業を見る",
-      "startedWork": "開始",
+      "startedWork": "<b>{title}</b> を開始",
       "modelSaveFailed": "モデルを変更できませんでした。",
       "threadLimit": "{name} はすでに 25 件の作業中です。どれかが終わってから再試行してください。",
       "driveFilesOnly": "このファイルはここでは送信できません。デバイス、自分のフォルダ、またはエージェントのフォルダのファイルを送信してください。",

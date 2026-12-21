@@ -30817,7 +30817,7 @@
       "workingCount": "{count} 项进行中",
       "waitingCount": "{count} 项等待中",
       "viewWork": "查看工作",
-      "startedWork": "已开始",
+      "startedWork": "已开始 <b>{title}</b>",
       "modelSaveFailed": "无法更改模型。",
       "threadLimit": "{name} 已在处理 25 项任务。请等其中一项完成后再试。",
       "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",

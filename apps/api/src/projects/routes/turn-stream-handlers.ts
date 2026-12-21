@@ -691,7 +691,8 @@ export async function settleTurnEnd(
   trackDetached(refreshSessionListAtTurnEnd(ctx));
   const promotedPromptId = await promoteAfterTurnEnd(ctx, body, settled);
   const response = await publishTurnEnd(c, ctx, body, settled, promotedPromptId);
-  // THE TURN ENDED, SO A BACKGROUND SUBAGENT'S PARENT HEARS IT (subagent-notice.ts).
+  // THE TURN ENDED, SO A CHILD SETTLES ITS BOT RUN AND A BACKGROUND SUBAGENT'S
+  // PARENT HEARS IT (subagent-notice.ts).
   // After the promotion: a prompt queued for this child starts its next turn
   // first, so the child is not finished yet. Tracked, never awaited.
   // A teammate (agent teams: `team_lead`) always tells its lead. A foreground

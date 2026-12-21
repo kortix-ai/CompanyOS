@@ -6,7 +6,7 @@ import { InstantSessionShell, SavedSessionSkeleton } from '@kortix/ui/workspace'
 import { useFirstPromptPreviewStore } from '@kortix/ui/composer';
 import { isSessionFresh } from '@kortix/sdk';
 import { readStartStash } from '@kortix/sdk/react';
-import ProjectHomeLoading from '../../loading';
+import ProjectHomeLoading from '../../../loading';
 
 /**
  * Navigation Suspense boundary for /workspaces/[id]/sessions/[sessionId].
@@ -14,7 +14,7 @@ import ProjectHomeLoading from '../../loading';
  * The session layout is dynamic (it resolves the tab title on the server), so
  * every navigation into a session paints a loading boundary for the length of
  * that round-trip (~60–100 ms). Without a boundary of its own this segment
- * inherited ../../loading.tsx — ProjectHome's skeleton — which, on the one
+ * inherited ../../../loading.tsx — ProjectHome's skeleton — which, on the one
  * navigation people make most (home composer → brand-new session), put a
  * centered skeleton BETWEEN the home page and the instant session shell: two
  * frames of grey bars flashing where the user's own message was about to be.

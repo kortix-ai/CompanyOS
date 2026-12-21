@@ -114,7 +114,8 @@ async function openVolume(fresh: boolean, current: DriveFilesScope | null) {
 /**
  * A preview can use the box only if it is out of volume scope or the API
  * explicitly says the session has no volume (`other`). Pending or failed
- * lookups stay on the file-client path, which surfaces the refusal. The box
+ * lookups stay on the file-client path, which surfaces the refusal; so does a
+ * cached running box no lookup since mount has confirmed. The box
  * state of a confirmed volume still selects the write adapter. A null path
  * disables the lookup; an omitted path asks about the workspace as a whole.
  */
@@ -137,8 +138,11 @@ export function useWorkspaceVolumeSource(
     if (asks) void refetch();
   }, [asks, parked, refetch]);
   if (!asks || (!query.isError && query.data === null)) return 'other';
-  if (query.data) return offline(query.data.box) ? 'volume' : 'running-volume';
-  return query.isError ? 'unavailable' : 'pending';
+  if (query.data && offline(query.data.box)) return 'volume';
+  if (query.isError) return 'unavailable';
+  // A cached "running" can be old (the computer stopped since): it opens the computer's preview only once a
+  // lookup since mount confirmed it, and never after the latest lookup failed.
+  return query.data && query.isFetchedAfterMount ? 'running-volume' : 'pending';
 }
 
 /** `current`'s /workspace uses its volume even while the computer runs. A lookup failure is not a fallback. */

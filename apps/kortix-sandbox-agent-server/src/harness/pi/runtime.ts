@@ -1157,6 +1157,11 @@ export class PiRuntime {
     await this.pi?.applyCompaction((floor) => this.compactionFor(floor))
   }
 
+  /** Re-read the system prompt's notes (the workspace view changed): the next model request carries them. */
+  refreshSystemPrompt(): void {
+    this.rebuildSystemPrompt()
+  }
+
   /** Reload skills and the root AGENTS.md from disk (after a repo refresh). */
   async reloadSkills(): Promise<number> {
     if (!this.agent) return 0

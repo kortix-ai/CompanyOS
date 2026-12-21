@@ -255,7 +255,28 @@ describe('GET /secret/:token', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.fields).toEqual([{ name: 'DRATA_API_KEY', label: null, description: null }]);
-    expect(body.expires_at).toBe(new Date(T0.getTime() + 7 * 24 * 60 * 60_000).toISOString());
+    expect(body.expires_at).toBe(new Date(T0.getTime() + 30 * 24 * 60 * 60_000).toISOString());
+  });
+
+  test.each(['runtime', 'connector'] as const)('%s intake remains open after day 7 and closes after day 30 plus skew', async (scope) => {
+    const token = mintToken({ scope });
+    setSystemTime(new Date(T0.getTime() + 8 * 24 * 60 * 60_000));
+    expect((await setupLinksPublicApp.request(`/secret/${token}`)).status).toBe(200);
+    setSystemTime(new Date(T0.getTime() + 30 * 24 * 60 * 60_000 + 60_001));
+    expect((await setupLinksPublicApp.request(`/secret/${token}`)).status).toBe(410);
+    expect((await setupLinksPublicApp.request(`/secret/${token}`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values: { DRATA_API_KEY: 'synthetic-value' } }),
+    })).status).toBe(410);
+    expect(writes).toEqual([]);
+  });
+
+  test('a former 7-day link stays expired for both resolve and submit', async () => {
+    const token = mintToken({ expiresInMinutes: 7 * 24 * 60 });
+    setSystemTime(new Date(T0.getTime() + 7 * 24 * 60 * 60_000 + 60_001));
+    expect((await setupLinksPublicApp.request(`/secret/${token}`)).status).toBe(410);
+    expect((await setupLinksPublicApp.request(`/secret/${token}`, { method: 'POST' })).status).toBe(410);
+    expect(writes).toEqual([]);
   });
 
   test('an expired token returns 410 with expiry wording, not a generic 404', async () => {

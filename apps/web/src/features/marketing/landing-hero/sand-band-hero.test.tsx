@@ -1,5 +1,9 @@
 import { describe, expect, test } from 'bun:test';
+import { NextIntlClientProvider } from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
+import de from '../../../../translations/de.json';
+
+import { homeCatalog } from '@/i18n/home-catalog';
 
 const { SandBandHero } = await import('./sand-band-hero');
 
@@ -9,10 +13,26 @@ const TRAIT_LABELS = ['Open Source', 'Extensible', 'Multiplayer', 'Sovereign'];
 
 describe('SandBandHero characterization', () => {
   test('renders the headline and subcopy without a trait block', () => {
-    const html = renderToStaticMarkup(<SandBandHero />);
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={homeCatalog()} timeZone="UTC">
+        <SandBandHero />
+      </NextIntlClientProvider>,
+    );
     expect(html).toContain('id="hero"');
     expect(html).toContain('The CompanyOS');
-    expect(html).toContain('The operating system for the AI-native company.');
+    expect(html).toContain(
+      'The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one place, shared across your whole team. Open source, any model (BYOK), managed in our cloud or self-hosted on your infra.',
+    );
+  });
+
+  test('renders the German hero for German visitors', () => {
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="de" messages={de} timeZone="UTC">
+        <SandBandHero />
+      </NextIntlClientProvider>,
+    );
+    expect(html).toContain('Das Betriebssystem für KI-native Unternehmen.');
+    expect(html).not.toContain('The operating system for the AI-native company.');
   });
 
   test('the removed trait labels and their icon list are gone', () => {

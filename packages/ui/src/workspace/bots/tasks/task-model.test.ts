@@ -207,9 +207,9 @@ describe('URL state', () => {
     expect(tasksUrl('/workspaces/p/tasks', { taskId: 't1', tab: 'scheduled', botId: 'ledger' })).toBe(
       '/workspaces/p/tasks?task=t1&view=scheduled&bot=ledger',
     );
-    expect(tasksUrl('/workspaces/p/bot/ledger?pane=tasks&task=old', { taskId: 'new' })).toBe('/workspaces/p/bot/ledger?pane=tasks&task=new');
+    expect(tasksUrl('/workspaces/p/agent/ledger?pane=tasks&task=old', { taskId: 'new' })).toBe('/workspaces/p/agent/ledger?pane=tasks&task=new');
     expect(tasksUrl('/workspaces/p/tasks?task=t1', { doneOpen: true })).toBe('/workspaces/p/tasks?view=done');
-    expect(tasksUrl('/workspaces/p/bot/ledger?pane=tasks&view=scheduled', { tab: 'suggested' })).toBe('/workspaces/p/bot/ledger?pane=tasks&view=suggested');
+    expect(tasksUrl('/workspaces/p/agent/ledger?pane=tasks&view=scheduled', { tab: 'suggested' })).toBe('/workspaces/p/agent/ledger?pane=tasks&view=suggested');
   });
 
   test('a URL read back gives the same state', () => {

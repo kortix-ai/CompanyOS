@@ -47,9 +47,9 @@ function renderRow(row: SecretRow, canManage = true): string {
 }
 
 describe('SecretTableRow: a secret with no value', () => {
-  test('shows a visible Set value button beside Not set', () => {
+  test('shows a Set value button, not the words Not set', () => {
     const out = renderRow(unset);
-    expect(out).toContain('Not set');
+    expect(out).not.toContain('Not set');
     expect(out).toMatch(/<button[^>]*>Set value<\/button>/);
   });
 
@@ -89,11 +89,11 @@ describe('SecretTableRow: in the settings page one column', () => {
         </ul>
       </SettingsPageColumnProvider>,
     );
-    // A list item, not a table row: identifier (with its value and delivery line), who can use it, the menu.
+    // A list item, not a table row: identifier (with its delivery line), Set value on the row's end, the menu.
     expect(out).toMatch(/^<ul><li data-slot="secret-row"/);
     expect(out).not.toMatch(/<t[rd]\b/);
     expect(out.match(/data-slot="secret-cell"/g)).toHaveLength(3);
-    expect(out).toContain('Not set');
+    expect(out).not.toContain('Not set');
     expect(out).toMatch(/<button[^>]*>Set value<\/button>/);
   });
 

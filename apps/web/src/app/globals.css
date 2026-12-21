@@ -964,6 +964,83 @@ html[data-desktop-titlebar='overlay'] .kx-project-sidebar-titlebar,
 html[data-desktop-platform='macos'] .kx-project-sidebar-titlebar {
   padding-left: var(--kx-titlebar-control-left);
 }
+/* With the icon rail (`sidebar_rail`) the panel starts right of the rail, which
+   already covers part of the window-control gap: clear only the rest. */
+html[data-desktop-titlebar='overlay'] [data-rail] .kx-project-sidebar-titlebar,
+html[data-desktop-platform='macos'] [data-rail] .kx-project-sidebar-titlebar {
+  padding-left: max(0.5rem, calc(var(--kx-titlebar-control-left) - var(--sidebar-rail-width)));
+}
+/* With the icon rail, the rail and the window-control band make one L-shaped
+   frame, and the panel or page sits inside it: a hairline under the band and
+   one beside the rail, joined by a corner with the default button radius
+   (`rounded-lg`). Every line is a 1px BORDER, never a 1px background: at the
+   shell's 0.94 zoom one CSS pixel is 1.88 device pixels, a background fills
+   two device rows (a darker, double line) while a border snaps to one. The
+   panel's line copies the tab strip's geometry (the bottom border of a
+   band-height box), so the two land on the same device row at any zoom. */
+.kx-rail-corner {
+  display: none;
+}
+html[data-desktop-titlebar='overlay']:not([data-desktop-fullscreen='true']) [data-rail] .kx-project-sidebar-header,
+html[data-desktop-platform='macos']:not([data-desktop-fullscreen='true']) [data-rail] .kx-project-sidebar-header {
+  position: relative;
+}
+html[data-desktop-titlebar='overlay']:not([data-desktop-fullscreen='true']) [data-rail] .kx-project-sidebar-header::after,
+html[data-desktop-platform='macos']:not([data-desktop-fullscreen='true']) [data-rail] .kx-project-sidebar-header::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  box-sizing: border-box;
+  height: var(--kx-titlebar-inset);
+  border-bottom: 1px solid var(--border);
+  pointer-events: none;
+}
+/* The corner: an invisible box over the rail's band whose right and bottom
+   borders sit on the rail's hairline and the band's hairline. Its child starts
+   at that box's inner corner, so the arc meets both lines on their own device
+   pixels whatever the zoom. */
+html[data-desktop-titlebar='overlay']:not([data-desktop-fullscreen='true']) .kx-rail-corner,
+html[data-desktop-platform='macos']:not([data-desktop-fullscreen='true']) .kx-rail-corner {
+  --kx-rail-corner-radius: var(--radius-lg);
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  left: 0;
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--kx-titlebar-inset);
+  border-right: 1px solid transparent;
+  border-bottom: 1px solid transparent;
+  pointer-events: none;
+}
+html[data-desktop-titlebar='overlay']:not([data-desktop-fullscreen='true']) .kx-rail-corner > span,
+html[data-desktop-platform='macos']:not([data-desktop-fullscreen='true']) .kx-rail-corner > span {
+  position: absolute;
+  top: 100%;
+  left: 100%;
+  overflow: hidden;
+  width: var(--kx-rail-corner-radius);
+  height: var(--kx-rail-corner-radius);
+}
+/* A rounded box twice the corner's size, clipped to its top-left quarter: its
+   border is the arc, and its spread shadow paints the frame's colour over the
+   straight hairlines outside the arc. */
+html[data-desktop-titlebar='overlay']:not([data-desktop-fullscreen='true']) .kx-rail-corner > span::before,
+html[data-desktop-platform='macos']:not([data-desktop-fullscreen='true']) .kx-rail-corner > span::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: calc(2 * var(--kx-rail-corner-radius));
+  height: calc(2 * var(--kx-rail-corner-radius));
+  border-top: 1px solid var(--border);
+  border-left: 1px solid var(--border);
+  border-top-left-radius: var(--kx-rail-corner-radius);
+  box-shadow: 0 0 0 var(--kx-rail-corner-radius) var(--background);
+}
 /* Zoomed out on a narrow panel, the toolbar is wider than the room after the
    window controls: `safe` keeps it from sliding under them. Only the
    desktop toolbar row carries `.kx-project-sidebar-toolbar`. */
@@ -1491,6 +1568,12 @@ html[data-desktop='true'] .kx-titlebar-row[data-sidebar-collapsed] {
    order at equal specificity. */
 html[data-desktop='true'] [data-kx-titlebar-nav] .kx-titlebar-row[data-sidebar-collapsed] {
   padding-left: calc(var(--kx-titlebar-content-left) + 2 * var(--kx-titlebar-control-size) + 4px);
+}
+/* With the icon rail there is no toggle, Back or Forward in the band: a
+   collapsed row starts one gutter clear of the window controls. The page
+   starts at the rail's edge (3rem). */
+html[data-desktop='true'] [data-kx-titlebar-rail] .kx-titlebar-row[data-sidebar-collapsed] {
+  padding-left: max(0.5rem, calc(var(--kx-titlebar-control-left) - 3rem));
 }
 /* Keep collapsed capability rows draggable. The fixed shell opener paints
    above page headers and has its own no-drag region; disabling the entire row

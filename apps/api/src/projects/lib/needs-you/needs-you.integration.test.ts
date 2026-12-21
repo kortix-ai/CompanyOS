@@ -205,12 +205,35 @@ describe('review store', () => {
   });
 
   test('the needs_you segment lists open native items to a caller who may act', async () => {
-    const reviewer = { ...caller(null), reviewView: FULL_VIEW, reviewAct: true };
+    const reviewer: NeedsYouCaller = {
+      ...caller(null), reviewView: FULL_VIEW, reviewAct: true,
+      approvalCaller: async () => ({
+        callerUserId: PERSON, callerAuthType: 'supabase', callerSessionId: null,
+        callerCredentialKind: 'jwt', isManager: false,
+      }),
+    };
     const items = await readOpenReview(reviewer);
     expect(items.map((i) => i.id)).toEqual([`review:${open}`]);
     expect(items[0]).toMatchObject({ kind: 'review', title: 'Read the draft', detail: 'Two pages', href: `/review?id=${open}` });
     expect(await readOpenReview({ ...reviewer, reviewAct: false })).toEqual([]);
     expect(await readOpenReview({ ...reviewer, reviewView: null })).toEqual([]);
+  });
+
+  test('the feed includes pending items past the first Review page', async () => {
+    const reviewer: NeedsYouCaller = {
+      ...caller(null), reviewView: FULL_VIEW, reviewAct: true,
+      approvalCaller: async () => ({
+        callerUserId: PERSON, callerAuthType: 'supabase', callerSessionId: null,
+        callerCredentialKind: 'jwt', isManager: false,
+      }),
+    };
+    await db.insert(reviewItems).values(Array.from({ length: 201 }, (_, index) => ({
+      accountId: project.account_id, projectId: project.project_id, kind: 'output' as const,
+      status: 'needs_you' as const, title: `Draft ${index}`, createdBy: PERSON,
+    })));
+    const items = await readOpenReview(reviewer);
+    expect(items).toHaveLength(202);
+    expect(items.some(item => item.id === `review:${open}`)).toBe(true);
   });
 
   test('an item acted on today is resolved today; change requests and calls read without error', async () => {

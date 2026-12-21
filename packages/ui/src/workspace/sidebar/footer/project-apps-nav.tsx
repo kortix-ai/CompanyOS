@@ -137,8 +137,6 @@ export function ProjectArtifactsNavItem({ projectId }: { projectId: string }) {
 export function useArtifactCreate(projectId: string, go: (to: string) => void) {
   const tArtifacts = useTranslations('artifacts');
   const { create } = useArtifactMutations(projectId);
-  // A blank doc or sheet opens in its editor: they are made only while the editors are on.
-  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_ARTIFACT_WRITE).allowed === true;
   const newDoc = async () => {
     try {
@@ -161,7 +159,7 @@ export function useArtifactCreate(projectId: string, go: (to: string) => void) {
       errorToast(tArtifacts('sheetCreateFailed'));
     }
   };
-  return { allowed: editorsOn && canWrite, pending: create.isPending, newDoc, newSheet };
+  return { allowed: canWrite, pending: create.isPending, newDoc, newSheet };
 }
 
 /**

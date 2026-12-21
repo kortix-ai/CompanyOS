@@ -14,7 +14,7 @@ import { newConfigPrompt, splitPastedContent } from '@kortix/shared';
 import { useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import type React from 'react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 /**
  * The project-home send flow (the dashboard send), lifted out of ProjectScreen:
@@ -52,6 +52,7 @@ export function useProjectHomeSend(
   // once the session exists, `false` on any failure (ProjectHome then keeps
   // the draft and hands its uploads back to the composer).
   const [isDashboardSending, setIsDashboardSending] = useState(false);
+  const sendingRef = useRef(false);
   const createProjectSession = useCreateProjectSession(projectId);
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -66,9 +67,10 @@ export function useProjectHomeSend(
       agent,
       artifact,
     }: ProjectHomeSubmit): Promise<boolean> => {
-      if (!projectId || isDashboardSending) return false;
+      if (!projectId || sendingRef.current) return false;
       if (!text.trim() && files.length === 0) return false;
 
+      sendingRef.current = true;
       setIsDashboardSending(true);
       try {
         // Files are already uploaded (ProjectHome's `useComposerAttachments`)
@@ -133,24 +135,30 @@ export function useProjectHomeSend(
         // The first send asks for notification permission, once per install.
         void requestPushPermissionOnce();
         return true;
-      } catch (err: any) {
+      } catch (err) {
         if (showUpgradeForError(err)) return false;
-        log.error('❌ [Project] Home send failed:', err?.message || err);
-        toast.error(err?.message || 'Failed to start session');
+        const message = err instanceof Error ? err.message : 'Failed to start session';
+        log.error('❌ [Project] Home send failed:', message);
+        toast.error(message);
         return false;
       } finally {
+        sendingRef.current = false;
         setIsDashboardSending(false);
       }
     },
     [
       projectId,
-      isDashboardSending,
       createProjectSession,
       queryClient,
       navigateToSession,
       showUpgradeForError,
       toast,
       refreshSessionLists,
+      firstPromptRef,
+      setConnectError,
+      erroredSessionRef,
+      freshSessionIdRef,
+      setConnectingProjectSessionId,
     ],
   );
 

@@ -19,7 +19,14 @@
  * pieces on one line read as one chip, and a chip cut by a line break is open
  * at the cut — web's default `box-decoration-break: slice`.
  *
- * Cost: the chip's text is its own selectable `Text`. Selecting or copying
+ * iOS with the `UITextView` (`IOS_TEXT_VIEW`): the code is a `MarkdownText`
+ * span of the paragraph instead, mono on the chip fill, without the border,
+ * radius, padding and hex swatch. The native view turns every child that is
+ * not one of its spans into an image attachment, so a long press on a chip
+ * offered Copy Image and a selection copied U+FFFC instead of the code
+ * (KRTX-5873). As a span, the code selects and copies with the text around it.
+ *
+ * Elsewhere the chip's text is its own selectable `Text`: selecting or copying
  * the surrounding paragraph does not include the code.
  */
 import { createContext, useContext } from 'react';
@@ -130,6 +137,27 @@ export function InlineCode({
   } else if (!insideLink && kind === 'path' && onOpenFile) {
     onPress = () => onOpenFile(text);
   }
+  const accessibilityRole = onPress ? (kind === 'url' ? 'link' : 'button') : undefined;
+
+  if (IOS_TEXT_VIEW) {
+    // The line height and the press of a surrounding link come from the parent span.
+    return (
+      <MarkdownText
+        onPress={onPress}
+        accessibilityRole={accessibilityRole}
+        style={{
+          fontFamily: MONO_FONT,
+          fontSize: INLINE_CODE.fontSize,
+          fontWeight: '500',
+          letterSpacing: INLINE_CODE.letterSpacing,
+          color: palette.text,
+          backgroundColor: palette.inlineCodeBg,
+        }}
+      >
+        {code}
+      </MarkdownText>
+    );
+  }
 
   const anchor = inlineCodeAnchor(Platform.OS, line, fontScale);
   const textBaseline = INLINE_CODE.textBaselineFromBottom * fontScale;
@@ -229,7 +257,7 @@ export function InlineCode({
                 selectable={!insideLink}
                 numberOfLines={1}
                 onPress={onPress}
-                accessibilityRole={onPress ? (kind === 'url' ? 'link' : 'button') : undefined}
+                accessibilityRole={accessibilityRole}
                 accessibilityLabel={isFirst && last > 0 ? code : undefined}
                 style={{
                   fontFamily: MONO_FONT,

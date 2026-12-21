@@ -1284,6 +1284,7 @@ export function ProjectScreen() {
     ]
   );
 
+  const isFirstMessage = !!connectingFirstPrompt;
   // Memoized: navigation state & callbacks only — `homeContent` and
   // `viewContent` flow through separate split contexts so inbox unread count
   // updates on `home` do not re-render `view` (and view updates do not
@@ -1291,6 +1292,7 @@ export function ProjectScreen() {
   const projectRoute = useMemo<ProjectRouteValue>(
     () => ({
       isHome,
+      isFirstMessage,
       viewKey,
       homeKey: 0,
       goHome,
@@ -1308,6 +1310,7 @@ export function ProjectScreen() {
     }),
     [
       isHome,
+      isFirstMessage,
       viewKey,
       goHome,
       startNewSession,

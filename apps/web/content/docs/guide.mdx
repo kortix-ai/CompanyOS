@@ -3,7 +3,9 @@ title: Guide
 description: "What each part of Kortix CompanyOS does, how it works, and how to set it up."
 ---
 
-Kortix is an open-source CompanyOS: the cloud-native agent harness for companies. Your agents, their skills and what they may access are files in one git repository. Kortix runs the agents in the cloud, each session on its own cloud computer, and your team works with them from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
+Kortix is the open-source CompanyOS for AI-native companies. Connect your data sources, orchestrate agents, and share their skills, memory and connectors across your team. Bring your own model keys and run Kortix in our managed cloud or on your own infrastructure.
+
+Your agents, their skills and what they may access are files in one git repository. Each session runs on its own cloud computer. Your team works with agents from the web, desktop and mobile apps, or from Slack, Microsoft Teams, Telegram and Discord.
 
 This guide explains each part of Kortix in the order you meet it, and how to set it up in the web app. To build on Kortix from code or run it on your own servers, read [Developers](/docs/developers).
 
@@ -613,11 +615,11 @@ Artifacts are on in every project.
 - **A doc** is a folder in Drive with an `index.md`. It opens in an editor. It saves itself 2 seconds after you stop typing, and every save is a version. When someone else saves the doc while you edit it, autosave stops and you pick **Reload** or **Keep mine**. **Export as PDF** prints it.
 - **A page** is a folder with an `index.html` and its files: styles, scripts, images. It opens in a sandbox: its scripts run, but they cannot reach Kortix or your account.
 - **Where it lives.** A new Artifact is a folder under `Artifacts` in **My files**. An agent can also share a folder that is already in Drive. **Stop sharing** removes the Artifact and its links. Its files stay in Drive.
-- **Who sees it.** **Private** (only you and the people you add), **Workspace** (everyone in the workspace) or **Public** (anyone with the link, without signing in). Its creator and workspace managers change it with **Share**. To edit an Artifact, you need write access to its folder in Drive.
+- **Who sees it.** **Private** (only you and the people you add), **Workspace** (everyone in the workspace) or **Public** (anyone with the link, without signing in). A public link does not list the Artifact for anyone else: it shows in other people's **Artifacts** only after it is moved to a folder. Its creator and workspace managers change it with **Share**. To edit an Artifact, you need write access to its folder in Drive.
 - **Versions.** **History**, the clock button in the header, lists the saves by day. Saves less than 5 minutes apart show as one row. Open a save to read it. **Restore** writes it back as a new save.
 - **Ask AI** in the header opens a chat beside the Artifact. Your first message starts a session that edits it, and you see the edits as they land.
 
-Open **Artifacts** in the sidebar to see every Artifact you can open. Filter by **All**, **Yours**, **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
+Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. Filter by **All**, **Yours**, **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
 
 ### Organize Artifacts in folders
 
@@ -1024,6 +1026,7 @@ Connect a Claude Pro or Max plan, and Claude models run on it: **Claude Opus 5.5
 - Set a **Usage limit** to keep part of an account's plan for yourself: open its menu and choose **Usage limit** → **Stop at 80%** (50% to 90%). When its 5-hour or weekly window reaches that share, Kortix stops using the account and moves sessions to another account. The account serves again when that window resets. Its usage bar marks the limit. From a terminal, run `kortix providers limit "<label>" 80`, or `off` to remove it.
 - When every account a session may use is paused or at its usage limit, the workspace's [fallback models](/docs/guide#fallback-models) take over the turn. Without them, the turn ends with a message that says the accounts are paused, or when the first one is back.
 - Anthropic can refuse a Claude account, for example when the Claude organization it belongs to turned Claude Code off. The request then moves to the next Claude account the session may use, and Kortix skips the refused account for 15 minutes at a time. Under **Models** → **Anthropic**, the account shows Anthropic's reason. When no account is left, the turn ends with a message that names the refused accounts and the fix. The account works again on its own once Anthropic accepts it: you do not reconnect it.
+- OpenAI can refuse a model on a ChatGPT account, for example when its paid plan ended. The request then moves to the next ChatGPT account the session may use, and Kortix uses the refused account last for 15 minutes at a time. Under **Models** → **OpenAI**, the account shows OpenAI's reason. Check the account's plan on ChatGPT: once OpenAI serves the model again, the reason goes away on its own.
 - Claude Code features that Kortix has no version of do not apply: plan usage (`/usage`), auto mode and Claude Code's own skills.
 
 **A ChatGPT subscription also generates images.** With a connected ChatGPT account, the `image_gen` tool can use `gpt-image-2` on your plan. ChatGPT sets its own image limit, separate from the chat limit, and reaching it does not pause the account for chat. An OpenAI, Google, xAI or OpenRouter key also generates images. Kortix-managed models do not generate images. See [Generate images](/docs/developers#generate-images).

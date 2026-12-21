@@ -3,7 +3,7 @@
 import type { Bot, BotRun } from '@kortix/sdk';
 import { useAllBotRuns, useBots, useFeatureFlag, useNeedsYou } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 
 import { projectAdminHref } from '../../customize/project-settings/project-admin-sections';
 import { CatalogNoMatch } from '../../customize/shared/catalog/catalog-empty-state';
@@ -48,11 +48,11 @@ const EMPTY_RUNS: BotRun[] = [];
 export { TasksPage } from './tasks/tasks-page';
 
 /**
- * `/workspaces/<id>/bot[/<botId>]` (flag `kortix_v2_ux`). A Bot is a primary
+ * `/workspaces/<id>/agent[/<botId>]` (flag `kortix_v2_ux`). A Bot is a primary
  * agent the person chats with one to one; it does the work in the
  * background and brings back the result.
  *
- * `/bot`: the Agents page, one grid of Agent cards. `/bot/<botId>`:
+ * `/agent`: the Agents page, one grid of Agent cards. `/agent/<botId>`:
  * the Bot's chat, alone: the sidebar lists the Bots (the plain sidebar under
  * its Bots row, the icon rail in its Bots panel). Only the agent rail, which
  * takes over the sidebar, leaves the page its own resizable Bots column, the
@@ -66,13 +66,18 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   const isMobile = useIsMobile();
   // Archived Bots come too: the API adds only the ones the viewer can configure (and so unarchive).
   const bots = useBots(flag.enabled ? projectId : null, { archived: true });
-  const router = useUiRouter();
   const [creating, setCreating] = useState(false);
   const startCreating = useCallback(() => setCreating(true), []);
   const activeBots = useMemo(
     () => (bots.data ?? []).filter((bot) => !bot.archived_at),
     [bots.data],
   );
+  // With the flag off, an Agent's address (`/agent/<slug>`, also an old Customize link) opens its settings page.
+  const router = useUiRouter();
+  const settingsHref = !flag.isLoading && !flag.enabled && botId ? uiRoutes().admin(projectId, `agents/${encodeURIComponent(botId)}`) : null;
+  useEffect(() => {
+    if (settingsHref) router.replace(settingsHref);
+  }, [settingsHref, router]);
 
   // While the flag loads, the page's own shell: the header and the one spinner, never a blank page.
   if (flag.isLoading) {
@@ -94,21 +99,20 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
       </div>
     );
   }
+  if (settingsHref) {
+    return (
+      <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 flex-col overflow-clip">
+        <BotLoadingShell />
+      </div>
+    );
+  }
   if (!flag.enabled) {
     return <FeatureGateScreen featureKey="kortix_v2_ux" featureName={t('title')} description={t('description')} />;
   }
 
   const dialog = creating ? (
     <Suspense fallback={null}>
-      <QuickAgentDialog
-        projectId={projectId}
-        open={creating}
-        onOpenChange={setCreating}
-        onCreated={(bot) => {
-          const href = uiRoutes().bots?.(projectId, bot.bot_id);
-          if (href) router.push(href);
-        }}
-      />
+      <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
     </Suspense>
   ) : null;
 
@@ -188,7 +192,7 @@ function BotsColumnHeader({ projectId, onCreate }: { projectId: string; onCreate
 }
 
 /**
- * `/bot` with no Bot open: the Agents page, in the shape of the Artifacts
+ * `/agent` with no Bot open: the Agents page, in the shape of the Artifacts
  * page. No header bar: the title is the page heading, and the sidebar opener
  * floats in the top corner while the sidebar is hidden. Under the title one
  * row: on the left, while any of the caller's tasks needs them, "N tasks need

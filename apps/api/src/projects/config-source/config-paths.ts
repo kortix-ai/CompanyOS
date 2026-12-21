@@ -34,7 +34,7 @@
  */
 
 import { isCanonicalRepoPath, walkRepositoryPaths } from '@kortix/manifest-schema';
-import { CONFIG_FOLDERS, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreePath, configFolderOf, openedPath, configRelativePath as relative } from '../../shared/config-folders';
+import { CONFIG_FOLDERS, CONFIG_ROOT_FILES, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreePath, configFolderOf, manifestNames, openedPath, configRelativePath as relative } from '../../shared/config-folders';
 
 /**
  * The fixed config folders ({@link CONFIG_FOLDERS}) and the folder a path is
@@ -44,7 +44,7 @@ import { CONFIG_FOLDERS, type ConfigFolder, URI_SCHEME as SCHEME, canonicalTreeP
  */
 export { CONFIG_FOLDERS, type ConfigFolder, configFolderOf };
 
-const ROOT_FILES = new Set(['AGENTS.md', 'CLAUDE.md']);
+const ROOT_FILES = new Set(CONFIG_ROOT_FILES);
 
 /** Why a path is config. */
 export type ConfigPathClass = 'manifest' | 'convention' | 'reference' | 'closure';
@@ -66,12 +66,6 @@ export interface ConfigPathRules {
   references?: ConfigReferences;
   /** The files the release builder lists for any agent (`agentReleaseFiles`). */
   closure?: ReadonlySet<string>;
-}
-
-/** The manifest names: `<stem>.yaml`, `<stem>.yml`, `<stem>.toml` of `manifestPath`, and the root `kortix.yaml` / `kortix.yml`. */
-function manifestNames(manifestPath: string | null | undefined): string[] {
-  const stem = (relative(manifestPath?.trim() || 'kortix.yaml') ?? 'kortix.yaml').replace(/\.(toml|ya?ml)$/i, '');
-  return [`${stem}.yaml`, `${stem}.yml`, `${stem}.toml`, 'kortix.yaml', 'kortix.yml'];
 }
 
 /**

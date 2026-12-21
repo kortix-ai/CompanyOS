@@ -8,7 +8,7 @@ import type { HarnessBootContext } from '@/harness/harness'
  * faster than the whole graph.
  */
 async function loadDaemon() {
-  const [git, harness, eventBus, log, staticWeb, server, shutdown, runtimeAssets, computerLink, computerLinkService] = await Promise.all([
+  const [git, harness, eventBus, log, staticWeb, server, shutdown, runtimeAssets, computerLink, computerLinkService, workspaceView, bootConfig] = await Promise.all([
     import('@/lib/git/git'),
     import('@/harness/harness'),
     import('@/services/event-bus/kortix-event-bus'),
@@ -19,6 +19,8 @@ async function loadDaemon() {
     import('@/services/runtime-assets/runtime-assets'),
     import('@/services/computer-link'),
     import('@/services/computer-link/service'),
+    import('@/services/workspace-view'),
+    import('@/services/config-provider/boot-config'),
   ])
   return {
     ...git,
@@ -31,6 +33,8 @@ async function loadDaemon() {
     ...runtimeAssets,
     ...computerLink,
     ...computerLinkService,
+    ...workspaceView,
+    readBootConfigPointer: bootConfig.readBootConfigPointer,
   }
 }
 
@@ -50,6 +54,8 @@ async function main() {
     startProxy,
     daemonPorts,
     installShutdownHandlers,
+    startWorkspaceView,
+    readBootConfigPointer,
   } = await loadDaemon()
   registerHarnessAssets((cfg) => resolveHarness(cfg).assets)
   const cfg = loadConfig()
@@ -78,6 +84,9 @@ async function main() {
   // link, so that the first access asks for one. Shims and `kortixd local` too.
   const computer = createComputerLinkService(cfg, { excludedPorts: () => daemonPorts(cfg) })
   const computerLink = startComputerLink(computer)
+  // The workspace's files the session may read, in one tree laid out like the repository
+  // (`/opt/kortix/workspace`): the running release and the session's Files folders.
+  startWorkspaceView({ releaseDir: async () => (await readBootConfigPointer())?.dir ?? null })
   const serve: HarnessBootContext['serve'] = (harness, projectEnv) => {
     const proxy = startProxy(cfg, harness, bootTime, bootState, projectEnv, staticWeb.port, computer)
     // The proxy's stop is the shutdown's first step: the mount goes with it.

@@ -18,10 +18,9 @@ import { CountBadge } from '../../../primitives/count-badge';
 import Hint from '../../../primitives/hint';
 import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
-import { UiLink as Link, useUiPathname, useUiRouter } from '../../../providers/ui-provider';
+import { UiLink as Link, useUiPathname } from '../../../providers/ui-provider';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { AgentSectionRows } from '../../bots/agent-section-nav';
-import { agentSectionFromPath } from '../../bots/agent-sections';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
 import { AgentIcon } from '../../../icons';
 
@@ -102,7 +101,6 @@ export function ProjectBotsNavItem({
   const t = useTranslations('sidebar.iconRail');
   const tBot = useTranslations('botPage');
   const pathname = useUiPathname();
-  const router = useUiRouter();
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
   // The headless New agent row shows to the people the switcher shows it to (`agent-switcher.tsx`).
   const canCreate = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_AGENT_WRITE).allowed === true;
@@ -121,7 +119,6 @@ export function ProjectBotsNavItem({
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
-  const openSection = agentSectionFromPath(projectId, pathname);
   const { rows, more } = sidebarBotRows(all, openBotId, SIDEBAR_BOTS);
   const loaded = flag.enabled && !!bots.data;
   // Headless (the Spaces tab) has no heading row to open the Agents page: All agents always shows.
@@ -231,7 +228,7 @@ export function ProjectBotsNavItem({
             bot.bot_id === openBotId ? (
               // The open Agent: its chat row, then its sections under it.
               <Fragment key={bot.bot_id}>
-                <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} compact />
+                <BotSidebarRow projectId={projectId} bot={bot} open compact />
                 <AgentSectionRows projectId={projectId} bot={bot} />
               </Fragment>
             ) : (
@@ -262,15 +259,7 @@ export function ProjectBotsNavItem({
       )}
       {flag.enabled && createMounted ? (
         <Suspense fallback={null}>
-          <QuickAgentDialog
-            projectId={projectId}
-            open={creating}
-            onOpenChange={setCreating}
-            onCreated={(bot) => {
-              const to = uiRoutes().bots?.(projectId, bot.bot_id);
-              if (to) router.push(to);
-            }}
-          />
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
         </Suspense>
       ) : null}
     </>

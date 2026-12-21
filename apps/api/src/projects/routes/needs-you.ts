@@ -16,7 +16,7 @@ import { auth, errors, json, queryText } from '../../openapi';
 import { workspaceIdParam } from '../../shared/route-params';
 import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { projectsApp } from '../lib/app';
-import { isMobileClient, isTimeZone, startOfDay, withoutTaskItems } from '../lib/needs-you/map';
+import { decodeNeedsYouCursor, isMobileClient, isTimeZone, startOfDay, withoutTaskItems } from '../lib/needs-you/map';
 import { listNeedsYou } from '../lib/needs-you/service';
 import { needsYouCallerOf } from '../lib/http-needs-you-caller';
 
@@ -41,6 +41,7 @@ export function registerNeedsYouRoutes(): void {
         params: z.object({ workspaceId: z.string() }),
         query: z
           .object({
+            cursor: queryText('Open items after the previous page. Use next_cursor with the same Bot filter.'),
             bot: queryText('Only the items of this Bot (a primary agent slug).'),
             tz: queryText('An IANA time zone for the start of the day of `resolved_today`. Default UTC. An unknown zone is a 400.'),
           })
@@ -55,6 +56,9 @@ export function registerNeedsYouRoutes(): void {
       const gate = requireFeatureFlag(c, loaded.row.metadata, 'kortix_v2_ux');
       if (gate) return gate;
 
+      const cursor = c.req.query('cursor');
+      const after = cursor ? decodeNeedsYouCursor(cursor) : null;
+      if (cursor && !after) return c.json({ error: 'Invalid page cursor.', code: 'needs_you_invalid' }, 400);
       const tz = c.req.query('tz')?.trim() || null;
       if (tz && !isTimeZone(tz)) return c.json({ error: `"${tz.slice(0, 64)}" is not an IANA time zone.`, code: 'needs_you_invalid' }, 400);
       const rawBot = c.req.query('bot')?.trim() || null;
@@ -64,6 +68,7 @@ export function registerNeedsYouRoutes(): void {
       const [caller, actor] = await Promise.all([needsYouCallerOf(c, loaded), actorOf(c, loaded.row.accountId)]);
       const body = await listNeedsYou({
         project: loaded.row,
+        after,
         dayStart: startOfDay(new Date(), tz),
         bot,
         // The request's own actor gates which Bots an item may name (a session credential's agent scope included).

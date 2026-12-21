@@ -441,7 +441,8 @@ function SettingsSearch({
 
   return (
     <>
-      <div className="shrink-0 px-2">
+      {/* `pt-2`: the panel's inset above the search, and room for its focus ring, which the clipped panel would cut. */}
+      <div className="shrink-0 px-2 pt-2">
         <InputGroupSearch>
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />

@@ -129,6 +129,7 @@ export function tabRoute(path: string, projectId: string): TabRoute | null {
     case 'change-requests':
       return { kind: 'page', page: 'review' };
     // A Bot and the template library open in the one Bots tab, as an App opens in Apps.
+    case 'agent':
     case 'bot':
     case 'bot-templates':
       return { kind: 'page', page: 'bots' };

@@ -53,6 +53,7 @@ const MARKETING_ROUTES = [
   '/blog',
   '/careers',
   '/changelog',
+  '/working-session',
   '/contact',
   '/design-system',
   '/developers',
@@ -105,6 +106,7 @@ const SELF_HOST_MARKETING_ONLY = [
   '/self-hosted',
   '/careers',
   '/changelog',
+  '/working-session',
   '/contact',
   '/developers',
   '/loopmaxxing',
@@ -211,6 +213,7 @@ const PUBLIC_ROUTES = [
   '/stories', // Scroll stories, one campaign page each (/stories/<slug>), public, unauthenticated
 
   '/rauch', // Rauch-style particle rendering of the Kortix symbol — public, unauthenticated
+  '/working-session',
   '/contact', // Request-a-demo / contact page should be public
   '/developers', // Developer walkthrough landing page should be public
   '/loopmaxxing', // The developer landing loopmaxxing.sh serves at its root

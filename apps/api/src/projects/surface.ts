@@ -66,7 +66,7 @@ export { recordChangeRequestLifecycleOn, runChangeRequestExpiryTick } from './ch
 // A My Kortix session's grant, with the list a person allowed a colleague (consumed by platform/services/session-sandbox).
 export { myKortixSessionGrant } from './lib/colleague-access';
 // The agents a write configures, for the agent boundary (consumed by middleware/agent-operation-gate).
-export { AGENT_BOUNDARY_OPERATIONS, AGENT_CALL_OPERATIONS, agentBoundaryKind, agentBoundaryTargets } from './lib/agent-boundary-targets';
+export { AGENT_BOUNDARY_OPERATIONS, AGENT_CALL_OPERATIONS, agentBoundaryKind, agentBoundaryTargets, configWriteAgents, type ConfigPathChange } from './lib/agent-boundary-targets';
 
 // A session's repository access, decided again from the current kortix.yaml (consumed by config-releases/routes).
 export { refreshSessionRepositoryAccess } from './lib/session-repository-access';
@@ -121,6 +121,17 @@ export async function runEvalRunnerTick(now?: Date): Promise<number> {
 export async function runConfigGitExportTick(now?: Date): Promise<number> {
   const { runConfigGitExportTick: tick } = await import('./config-git-export/export');
   return tick(now);
+}
+
+// GitHub sync's tick (consumed by worker/jobs/repo-sync), loaded on the first one, as the export's.
+export async function runRepoSyncTick(): Promise<number> {
+  const { runRepoSyncTick: tick } = await import('./repo-sync/tick');
+  return tick();
+}
+/** Turn GitHub sync off: it works only on a workspace served from its config volume (consumed by feature-flags). */
+export async function turnRepoSyncOff(projectId: string): Promise<void> {
+  const { disableSyncLink } = await import('./repo-sync/store');
+  await disableSyncLink(projectId);
 }
 
 // The `config_volume` switch (consumed by feature-flags): on, the export is

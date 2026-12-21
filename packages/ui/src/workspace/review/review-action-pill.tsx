@@ -46,7 +46,9 @@ export function ReviewActionPill({
   onPrev,
   onNext,
   tray,
+  docked = false,
 }: {
+  docked?: boolean;
   /** Docked above the pill while it is closed: the agent's choices. */
   tray?: React.ReactNode;
   /** The item before and after this one. Absent: that arrow is disabled. Both absent: no arrows. */
@@ -114,10 +116,12 @@ export function ReviewActionPill({
   ) : null;
   return (
     <div data-pane-part="pill" className="pointer-events-none sticky bottom-0 z-10 mt-auto">
-      <div
-        aria-hidden
-        className="from-background via-background/90 absolute inset-x-0 -top-10 bottom-0 bg-linear-to-t to-transparent"
-      />
+      {!docked && (
+        <div
+          aria-hidden
+          className="from-background via-background/90 absolute inset-x-0 -top-10 bottom-0 bg-linear-to-t to-transparent"
+        />
+      )}
       <div className="relative flex flex-col items-center gap-2 px-6 pt-2 pb-5">
         {!open && tray ? tray : null}
         {open ? (

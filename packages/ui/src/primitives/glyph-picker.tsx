@@ -42,7 +42,7 @@ export interface GlyphSelection {
  */
 
 /** The preset dots: solid, the same token the glyph paints in. */
-const SWATCH: Record<ProjectGlyphPaletteColor, string> = {
+export const SWATCH: Record<ProjectGlyphPaletteColor, string> = {
   grey: 'bg-glyph-solid-grey',
   red: 'bg-glyph-solid-red',
   orange: 'bg-glyph-solid-orange',
@@ -60,7 +60,7 @@ export const COLOR_DOT = cn(
 );
 
 /** Selected dot: a ring one gap away, in the dot's own colour. */
-const DOT_SELECTED = 'ring-[1.5px] ring-offset-2 ring-offset-popover ring-[color:var(--glyph)]';
+export const DOT_SELECTED = 'ring-[1.5px] ring-offset-2 ring-offset-popover ring-[color:var(--glyph)]';
 
 export const COLOR_DOT_RAINBOW =
   'bg-[conic-gradient(from_180deg,#f25f5c,#f7b32b,#a6d96a,#4fc3f7,#7e57c2,#e05fbf,#f25f5c)]';
@@ -208,7 +208,7 @@ export function GlyphPicker({
 
 /** Each preset's dark-theme solid value, so the custom field opens on the
  *  colour the user already sees. Mirrors `--glyph-solid-*` in theme.css. */
-const PRESET_HEX: Record<ProjectGlyphPaletteColor, string> = {
+export const PRESET_HEX: Record<ProjectGlyphPaletteColor, string> = {
   grey: '#a3a6ad',
   red: '#ec5f5f',
   orange: '#f29b4d',

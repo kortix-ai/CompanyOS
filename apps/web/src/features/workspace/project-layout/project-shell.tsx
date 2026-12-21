@@ -357,6 +357,8 @@ const ProjectSheelLayout = ({
       // The toggle below is followed by Back and Forward: a collapsed view's
       // title-bar row clears all three (globals.css, `[data-kx-titlebar-nav]`).
       data-kx-titlebar-nav={desktopShell && !rail ? '' : undefined}
+      // With the icon rail the band holds none of those: a collapsed row clears the window controls only.
+      data-kx-titlebar-rail={desktopShell && rail ? '' : undefined}
     >
       {/* Collapsed: an invisible strip on the viewport's left edge summons
           the sidebar as a hover flyout; it self-hides while docked open. With

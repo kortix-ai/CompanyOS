@@ -172,6 +172,13 @@ beforeEach(() => {
           headers: { 'content-type': 'application/json' },
         });
       }
+      // GitHub sync is off: the section shows its switch and nothing else.
+      if (method === 'GET' && path.endsWith('/v1/workspaces/proj-1/git/sync')) {
+        return new Response(
+          JSON.stringify({ enabled: false, status: 'off', conflicts: [], left_out: { total: 0, files: [] }, can_manage: true }),
+          { status: 200, headers: { 'content-type': 'application/json' } },
+        );
+      }
       return new Response(JSON.stringify([]), {
         status: 200,
         headers: { 'content-type': 'application/json' },

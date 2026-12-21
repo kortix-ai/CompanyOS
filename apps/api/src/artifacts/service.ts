@@ -10,6 +10,9 @@
 //   view   the creator, anyone in shared_with_user_ids, every project member
 //          when visibility is `project` or `public`, anyone with the link
 //          when `public` (the content server)
+//   list   who may view it, except another person's `public` artifact: a
+//          public link lists only once filed in a Library folder, or for
+//          a viewer who pinned it (`listArtifacts`)
 //   edit   who may write the path in Files (the folder rules of the drive),
 //          and a person in edit_user_ids who may view it (never a session),
 //          while the person who granted it (`edit_granted_by`) is still in the
@@ -71,7 +74,7 @@ import {
   onlyVisiblePrivateGrants,
   personalFolderFor,
   privateChannelFoldersFor,
-  projectFolderGrantFor,
+  projectFolderGrantsFor,
   projectPrivateChannelFolders,
   readDriveVolume,
   readOnlyOutside,
@@ -240,7 +243,7 @@ export interface Viewer {
   manageAny: boolean;
   /** project.artifact.write, for the role and an agent's grant: without it no save passes the route. Absent: yes. */
   artifactWrite?: boolean;
-  /** `artifact_feature_flag` resolves on: a share to edit (`edit_user_ids`) counts and may be granted. Absent: off. */
+  /** A share to edit (`edit_user_ids`) counts and may be granted: every person's viewer (artifact-access.ts). Absent: off. */
   editShares?: boolean;
   /** The `canvas` flag resolves on: canvas artifacts may be published, shared and saved. Absent: off. */
   canvas?: boolean;
@@ -305,8 +308,7 @@ async function levelAt(drive: DriveRow, path: string, viewer: Viewer, keep: stri
   // once the import made it, the admin rule stops there and only the grant Kortix
   // computes reaches it. Both cover `/Project` alone, so another path reads nothing more.
   const state = pathWithinFolder(path, PROJECT_FOLDER_DIR) ? await projectDriveState(drive.projectId!) : null;
-  const projectFolder = state ? await projectFolderGrantFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights) : null;
-  if (projectFolder) grants = [...grants, projectFolder];
+  if (state) grants = [...grants, ...(await projectFolderGrantsFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights))];
   if (viewer.channelFolder) grants = readOnlyOutside(grants, viewer.channelFolder);
   return pathLevel(
     {
@@ -919,21 +921,28 @@ export async function getArtifactById(artifactId: string): Promise<ArtifactRow |
 
 export type ListScope = 'all' | 'mine' | 'shared' | 'pinned';
 
-/** The artifacts of a project the viewer may view (`mayView`), newest change first. */
+/**
+ * The artifacts of a project listed for the viewer, newest change first: those they may
+ * view (`mayView`), except another person's public link. A public link opens the
+ * artifact for anyone who has it, but lists it for others only once someone files it in
+ * a Library folder, or the viewer pinned it. Its creator and the people it is shared
+ * with always list it; a `project` artifact lists for every member.
+ */
 export async function listArtifacts(
   projectId: string,
   viewer: Viewer,
   opts: { scope: ListScope; type?: string; q?: string; limit: number; space?: string; agents?: string[]; unbound?: boolean; folder_id?: string; session_id?: string },
 ) {
   const userId = viewer.userId;
-  const visible = sql`(${artifacts.visibility} <> 'private' or ${artifacts.createdByUserId} = ${userId} or ${userId}::uuid = any(${artifacts.sharedWithUserIds}))`;
+  const listed = sql`(${artifacts.visibility} = 'project' or ${artifacts.createdByUserId} = ${userId} or ${userId}::uuid = any(${artifacts.sharedWithUserIds})
+    or (${artifacts.visibility} = 'public' and (${artifacts.galleryFolderId} is not null or ${userId}::uuid = any(${artifacts.pinnedByUserIds}))))`;
   // A private channel's artifacts only for its members (the twin of canView):
   // none rooted in a private channel folder the viewer may not see.
   const hidden = [...viewer.allPrivateFolders].filter((folder) => !viewer.privateFolders.has(folder));
   // Qualified: inside the subquery a bare `root` must bind to the outer artifacts row.
   const root = qualifiedColumn(artifacts.root);
   const inChannel = sql`not exists (select 1 from unnest(${`{${hidden.join(',')}}`}::text[]) f where ${root} = f or ${root} like f || '/%')`;
-  const filters = [eq(artifacts.projectId, projectId), visible, inChannel];
+  const filters = [eq(artifacts.projectId, projectId), listed, inChannel];
   // A space: rows bound to it, plus rows with no space owned by one of its
   // agents (the caller passes them, so the server needs no manifest).
   if (opts.space) {
@@ -952,7 +961,7 @@ export async function listArtifacts(
   if (opts.type) filters.push(eq(artifacts.type, opts.type));
   if (opts.q?.trim()) filters.push(sql`(${artifacts.title} ilike ${`%${opts.q.trim()}%`} or ${artifacts.description} ilike ${`%${opts.q.trim()}%`})`);
   const rows = await db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
-  // The filters above are `canView`; `mayView` adds the project folder's rule, and reads nothing for a row outside it
+  // `listed` lists nothing `canView` refuses; `mayView` adds the project folder's rule, and reads nothing for a row outside it
   // (with `path_access` on, the publisher's level: the grants and each publisher read once for the list).
   const publishers = publisherReads();
   const shown = await Promise.all(rows.map((row) => mayView(row, viewer, publishers)));

@@ -33,7 +33,7 @@ export type EditGrantRefusal = { status: 400 | 403; code: 'feature_disabled' | '
 
 /**
  * May the caller name these editors? Only new editors need a right: removing one always passes.
- * - The share-to-edit is part of `artifact_feature_flag`: off, no editor is added.
+ * - A viewer without edit shares (`flagOn` false: not a person's request through artifact-access.ts) adds no editor.
  * - Nobody names themselves or the creator: an edit share never widens its granter's own rights.
  * - The granter must hold write access to the artifact's path in Files: a share passes on only
  *   what its granter has.

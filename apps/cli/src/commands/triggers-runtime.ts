@@ -114,10 +114,14 @@ export function describeTarget(target: TriggerTarget): string {
   return `session ${target.session_name || target.session_id.slice(0, 8)}`;
 }
 
-/** The runtime rows of `GET /triggers/all`, or null when the server has no such route. */
+/**
+ * The runtime rows of `GET /triggers/all?origin=runtime` (no second kortix.yaml read),
+ * or null when the request fails. An older API ignores the query and returns the
+ * declared rows too: the filter drops them.
+ */
 export async function listRuntimeTriggers(client: ApiClient, projectId: string): Promise<UnifiedTrigger[] | null> {
   try {
-    const list = await client.get<UnifiedTriggerList>(`/workspaces/${projectId}/triggers/all`);
+    const list = await client.get<Pick<UnifiedTriggerList, 'triggers'>>(`/workspaces/${projectId}/triggers/all?origin=runtime`);
     return list.triggers.filter((t) => t.origin === 'runtime');
   } catch {
     // ponytail: an older API has no /triggers/all; `ls` then shows kortix.yaml only.

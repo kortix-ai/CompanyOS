@@ -41,6 +41,7 @@ mock.module('expo-file-system/legacy', () => ({
 }));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
@@ -137,14 +138,25 @@ mock.module('@/components/kortix/sheet', () => ({
   CopyContentButton: none,
   KortixBottomSheetModal: host('sheet'),
 }));
+/** Every toast the sheet showed, as `success: …` / `error: …`. */
+const toasts: string[] = [];
 mock.module('@/components/kortix/toast-provider', () => ({
-  useToast: () => ({ success: none, error: none }),
+  useToast: () => ({
+    success: (text: string) => toasts.push(`success: ${text}`),
+    error: (text: string) => toasts.push(`error: ${text}`),
+  }),
 }));
 mock.module('@/components/session/tool/shared/tool-icons', () => ({
   showFileTypeIcon: () => none,
 }));
+/** What the device save answers next (`lib/files/save-to-device`); saved when empty. */
+const saveAnswers: Array<() => Promise<unknown>> = [];
+const saves: Array<{ uri: string; name: string }> = [];
 mock.module('@/lib/files/save-to-device', () => ({
-  saveFileToDevice: async () => ({ status: 'saved', folder: 'Downloads' }),
+  saveFileToDevice: async (uri: string, name: string) => {
+    saves.push({ uri, name });
+    return (await saveAnswers.shift()?.()) ?? { status: 'saved', name, folder: 'Downloads' };
+  },
 }));
 mock.module('@/lib/haptics', () => ({
   haptics: { tap: none, selection: none, success: none, warning: none },
@@ -169,6 +181,9 @@ afterEach(async () => {
   deleted.length = 0;
   downloadFails = undefined;
   blobBase64 = undefined;
+  toasts.length = 0;
+  saveAnswers.length = 0;
+  saves.length = 0;
 });
 
 async function open(path: string) {
@@ -235,6 +250,42 @@ test('an MP4 streams to a cache file and plays in the native player, with no tex
   expect(frame?.props.style.aspectRatio).toBe(720 / 1280);
   // Download and Add to chat stay.
   expect(button('Download').props.disabled).toBe(false);
+  expect(button('Add to chat').props.disabled).toBe(false);
+});
+
+test('Download saves the MP4: a cancel or a failure releases the button, and a retry saves', async () => {
+  await open('/workspace/out/demo.mp4');
+  const press = () => act(async () => (button('Download').props.onPress as () => void)());
+
+  // The export panel is open: Download waits with a loader, and a second tap does nothing.
+  let closePanel: (answer: unknown) => void = none;
+  saveAnswers.push(
+    () =>
+      new Promise((resolve) => {
+        closePanel = resolve;
+      }),
+  );
+  await press();
+  expect(button('Download').props.disabled).toBe(true);
+  expect(button('Download').props.accessibilityLabel).toBe('Downloading');
+  // Cancel: no false success, Download is usable again.
+  await act(async () => closePanel({ status: 'cancelled' }));
+  expect(button('Download').props.disabled).toBe(false);
+  expect(toasts).toEqual([]);
+
+  // A failed save shows the error and releases the button.
+  saveAnswers.push(async () => {
+    throw new Error('ERR_EXPORT_FAILED');
+  });
+  await press();
+  expect(toasts).toEqual(['error: Unable to download the file. Try again.']);
+  expect(button('Download').props.disabled).toBe(false);
+
+  // The retry saves the file under its own name.
+  await press();
+  expect(toasts.at(-1)).toBe('success: Saved to Downloads');
+  expect(saves).toEqual(Array(3).fill({ uri: 'file:///cache/download', name: 'demo.mp4' }));
+  // Add to chat is untouched throughout.
   expect(button('Add to chat').props.disabled).toBe(false);
 });
 

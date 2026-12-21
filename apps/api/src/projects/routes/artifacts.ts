@@ -124,7 +124,7 @@ const PatchBody = z.object({
   visibility: VisibilityEnum.optional(),
   kind: KindInput,
   shared_with_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'People who may view a private artifact. Replaces the list.' }),
-  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs artifact_feature_flag (403 feature_disabled), your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each editor you send records you as their granter when you write its path in Files (so sending an editor whose grant lapsed grants it again): their edit holds only while you write its path in Files.' }),
+  edit_user_ids: z.array(z.string().uuid()).max(200).optional().openapi({ description: 'The people in shared_with_user_ids who may also edit it (a private artifact). Replaces the list; others are dropped. Adding one needs your write access to its path in Files (403 edit_grant_needs_files_write), and never names you or its creator (400 self_edit_grant). Each editor you send records you as their granter when you write its path in Files (so sending an editor whose grant lapsed grants it again): their edit holds only while you write its path in Files.' }),
   ...BindingFields,
 });
 
@@ -175,7 +175,7 @@ const ArtifactDetailSchema = ArtifactSchema.extend({
   can_edit: z.boolean().openapi({ description: 'May write its files: project.artifact.write, and write access to its path in Files or a share to edit (edit_user_ids). A share to edit holds only while the person who granted it is in the project and writes its path in Files.' }),
   can_edit_files: z.boolean().openapi({ description: 'can_edit through write access to its path in Files, not only through the share. A session the person starts writes only what Files lets it.' }),
   entry_version: z.string().nullable().openapi({ description: 'The entry file version now. Pass it as base_version when you save.' }),
-  lapsed_edit_user_ids: z.array(z.string()).openapi({ description: 'The people in edit_user_ids who cannot edit now: the person who granted it left the project or lost write access to its path in Files. They keep view. Listed only for a caller who may manage it, with artifact_feature_flag on; empty otherwise. Sending them again in edit_user_ids, as someone who writes the path in Files, grants the edit again.' }),
+  lapsed_edit_user_ids: z.array(z.string()).openapi({ description: 'The people in edit_user_ids who cannot edit now: the person who granted it left the project or lost write access to its path in Files. They keep view. Listed only for a caller who may manage it; empty otherwise. Sending them again in edit_user_ids, as someone who writes the path in Files, grants the edit again.' }),
   version: z.object({
     id: z.string().nullable().openapi({ description: 'The commit shown, null for the current state.' }),
     files: z.array(z.object({ path: z.string(), size: z.number(), content_type: z.string(), revision: z.string().optional() })),
@@ -325,6 +325,7 @@ export function registerArtifactRoutes(): void {
     summary: "List the project's artifacts you may view",
     description:
       '`scope`: all (default), mine (you shared), shared (others shared), pinned (you pinned). Newest change first. ' +
+      "Another person's public artifact lists only when it is in a folder or you pinned it: a public link alone opens it but does not list it. " +
       '`space`: only artifacts bound to that space; with `agent` (repeatable, the agents of that space) also those with no space owned by one of them. ' +
       '`agent` alone: owned by one of them. `unbound=1`: no space and no agent (project-wide). `session_id`: only what that session published.',
     ...auth,

@@ -214,6 +214,8 @@ const ACTION_VERBS: Record<string, string> = {
   'project.delete': 'delete this workspace',
   // Workspace members
   'project.members.manage': 'manage workspace members',
+  // Agents
+  'project.agent.write': 'create or change agents',
   // Account
   'account.write': 'change workspace settings',
   'account.delete': 'delete this workspace',

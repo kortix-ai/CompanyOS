@@ -26,17 +26,16 @@ import { getPostHog } from './posthog-client';
  * - No PostHog on the host (local, self-host) and nothing forced: no arm.
  */
 export const EXPERIMENTS = {
-  /**
-   * 2026-12-16. Does asking for the workspace's name right before the signup
-   * trial's card change how many people add the card? `name_step` adds the
-   * setup wizard's `name` step; `control` keeps the setup as it was. Metric:
-   * `subscription_activated` with `signup_trial`.
-   */
-  workspaceNameStep: { flag: 'signup-workspace-name-step', variants: ['control', 'name_step'] },
-} as const;
+  // None runs now. One line each: `exampleStep: { flag: 'example-step', variants: ['control', 'step'] }`.
+} as const satisfies Record<string, Experiment>;
 
+type Experiment = { flag: string; variants: readonly string[] };
 export type ExperimentKey = keyof typeof EXPERIMENTS;
-export type ExperimentVariant<K extends ExperimentKey> = (typeof EXPERIMENTS)[K]['variants'][number];
+export type ExperimentVariant<K extends ExperimentKey> = (typeof EXPERIMENTS)[K] extends {
+  variants: readonly (infer V)[];
+}
+  ? V
+  : never;
 
 /** The `localStorage` key prefix that forces a variant in one browser. */
 export const EXPERIMENT_OVERRIDE_PREFIX = 'kortix:experiment:';
@@ -123,7 +122,7 @@ export function useExperimentVariant<K extends ExperimentKey>(
   key: K,
   { enabled = true }: { enabled?: boolean } = {},
 ): ExperimentVariant<K> | null {
-  const { flag, variants } = EXPERIMENTS[key];
+  const { flag, variants }: Experiment = EXPERIMENTS[key];
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [variant, setVariant] = useState<string | null>(() => (enabled ? (decided.get(flag) ?? null) : null));
@@ -140,5 +139,5 @@ export function useExperimentVariant<K extends ExperimentKey>(
   }, [enabled, flag, userId]);
 
   if (!enabled) return null;
-  return (variants as readonly string[]).includes(variant ?? '') ? (variant as ExperimentVariant<K>) : null;
+  return variants.includes(variant ?? '') ? (variant as ExperimentVariant<K>) : null;
 }

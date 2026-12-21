@@ -36,6 +36,7 @@ import { createPiTurnService } from '@/harness/pi/turns'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { createEnvRouter } from '@/routes/kortix/env'
 import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime'
+import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
 import { permissionArgsHash } from '@/harness/pi/interactions'
 import { PARKED_QUESTION_RESULT } from '@/harness/pi/tools'
@@ -2104,6 +2105,25 @@ describe('pi extensions', () => {
       expect(prompt).toContain(`- web link: https://kortix.com/workspaces/project-1/sessions/${session} (this session in the Kortix web app; build every Kortix web link from https://kortix.com, never another host)`)
       expect(prompt).not.toContain('app.kortix.com')
     }
+  })
+
+  test('a workspace view note that appears after the runtime started reaches the next model request, and leaves it when removed', async () => {
+    const r = await boot({ script: [{ text: 'a' }, { text: 'b' }, { text: 'c' }] })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    writeFileSync(WORKSPACE_VIEW_NOTE_PATH, '## Workspace files\n\n`/opt/kortix/workspace` holds the files.')
+    try {
+      r.service.runtime()!.refreshSystemPrompt()
+      await promptAndSettle(r, 'two')
+    } finally {
+      rmSync(WORKSPACE_VIEW_NOTE_PATH, { force: true })
+    }
+    r.service.runtime()!.refreshSystemPrompt()
+    await promptAndSettle(r, 'three')
+    const [one, two, three] = gateway.sent.slice(sentBefore).map(systemSent)
+    expect(one).not.toContain('## Workspace files')
+    expect(two).toContain('## Workspace files\n\n`/opt/kortix/workspace` holds the files.')
+    expect(three).not.toContain('## Workspace files')
   })
 
   test('a box with no web origin gets no web link line, so it never names a host it was not given', async () => {

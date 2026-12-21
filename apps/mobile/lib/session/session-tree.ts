@@ -25,13 +25,12 @@ export const SESSION_SCOPES: readonly { value: SessionScope; label: string }[] =
 
 export type SessionStartedBy = 'me' | 'others' | 'automated' | 'humans';
 
-/** The `started_by` query param a scope maps to. All = every person-started
- *  session (KRTX-4705): the machine runs keep the Automated chip. */
-export function startedByForScope(scope: SessionScope): SessionStartedBy {
+/** All sessions includes every source; the drawer's source preference never narrows it. */
+export function startedByForScope(scope: SessionScope): SessionStartedBy | undefined {
   if (scope === 'mine') return 'me';
   if (scope === 'shared') return 'others';
   if (scope === 'automated') return 'automated';
-  return 'humans';
+  return undefined;
 }
 
 /** The viewer's own pinned or archived sessions (KRTX-2418): `pinned=only` / `archived=only`. */
@@ -184,7 +183,7 @@ export function sessionStarter(session: ProjectSession, viewerId: string | null 
 
 // ── Drawer list ─────────────────────────────────────────────────────────────
 
-export type DrawerSectionId = 'pinned' | 'sessions' | 'shared' | 'automated';
+export type DrawerSectionId = 'pinned' | 'sessions' | 'shared' | 'slack' | 'automated';
 
 /** One drawer section as `buildDrawerItems` takes it. */
 export interface DrawerSectionInput {

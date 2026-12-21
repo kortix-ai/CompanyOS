@@ -62,6 +62,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
   '@/components/ui/text': { Text: host('Text') },
   '@/components/ui/button': { Button: host('Button') },
+  '@/components/kortix/switch': { Switch: host('Switch') },
   '@/components/kortix/kortix-loader': { KortixLoader: host('Loader') },
   './DrawerNavRows': { NavPill: (props: any) => { navPills.push(props); return null; } },
   '@/components/session/SessionStatusMark': { SessionStatusMark: () => { renders.mark++; return null; } },
@@ -122,6 +123,7 @@ const real = new Set([
   '@/lib/session/project-stack',
   '@/lib/session/nav-access',
   '@/stores/session-tree-store',
+  '@kortix/shared/session/session-starter',
   '@/components/session/SessionSubsessionTree',
 ]);
 const named = new Map<string, Set<string>>();
@@ -743,4 +745,46 @@ describe('ProjectLeftDrawer past page one', () => {
     expect(labels.some((label: string) => label.startsWith('sessions.pinnedSection'))).toBe(false);
     expect(labels.filter((label: string) => label.startsWith('s-1, '))).toHaveLength(1);
   });
+});
+
+
+describe('sidebar Slack visibility (KRTX-5892)', () => {
+  test('default hides Slack even when pinned; in-app and automated rows remain', async () => {
+    const slack = row('slack-chat', { metadata: { source: 'slack' }, initiator: { type: 'channel', id: 'slack', label: 'Slack' } });
+    paged.me = page([row('in-app'), slack]);
+    paged.pinned = page([{ ...slack, pinned_at: at }]);
+    paged.automated = page([slack, row('scheduled')]);
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, {
+        projectId: 'slack-default', ...handlers, open: true,
+        needsYouBySession: new Map(),
+      }));
+    });
+    const labels = tree.root.findAll((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Pressable').map((node: { type: unknown; props: { accessibilityLabel?: string } }) => String(node.props.accessibilityLabel));
+    expect(labels.some((label: string) => label.startsWith('in-app, '))).toBe(true);
+    expect(labels.some((label: string) => label.startsWith('slack-chat, '))).toBe(false);
+    expect(labels).toContain('Automated, expand');
+  });
+});
+
+
+test('Slack switch includes Slack in its own section, survives remount, and excludes later pages when off', async () => {
+  const slack = row('slack-opted', { metadata: { source: 'slack' } });
+  paged.automated = page([slack, row('cron-opted')]);
+  const props = { projectId: 'slack-opted-project', ...handlers, open: true };
+  await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
+  const toggle = () => tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
+  const labels = () => tree.root.findAll((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Pressable').map((node: { type: unknown; props: { accessibilityLabel?: string } }) => String(node.props.accessibilityLabel));
+  expect(toggle().props.checked).toBe(false);
+  await act(async () => toggle().props.onCheckedChange(true));
+  expect(labels()).toContain('Slack, collapse');
+  expect(labels().some((label: string) => label.startsWith('slack-opted, '))).toBe(true);
+  await act(async () => tree.unmount());
+  await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
+  expect(toggle().props.checked).toBe(true);
+  await act(async () => toggle().props.onCheckedChange(false));
+  paged.automated = page([slack, row('slack-page-two', { metadata: { source: 'slack' } }), row('cron-opted')]);
+  await act(async () => tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props, open: false })));
+  expect(labels().some((label: string) => label.startsWith('slack-opted, ') || label.startsWith('slack-page-two, '))).toBe(false);
+  expect(labels()).toContain('Automated, expand');
 });

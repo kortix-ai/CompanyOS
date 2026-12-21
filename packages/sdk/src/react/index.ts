@@ -229,6 +229,7 @@ export {
   useRemoveBotImessageHandle,
   useRemoveBotMember,
   useResolveBotInboxItem,
+  useSetBotTabs,
   useUnarchiveBot,
   useUpdateBot,
 } from './use-bots';

@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { SessionLogPageSchema } from './session-log/wire';
 import { SessionAttentionSchema, SessionBoardStateSchema, SessionInboundSchema, SessionWorkStateSchema } from './multi-agent';
 import { SESSION_PROMPT_REASONS } from './wire-values';
+import { SPACE_TABS_MAX, TabIdSchema, TabRefSchema, TabTitleSchema, uniqueTabIds } from './tab-fields';
 
 export * from './memory';
 export * from './goals';
@@ -1471,9 +1472,7 @@ export const SPACE_VISIBILITIES = ['public', 'private'] as const;
  * 2026-11-04; a stored row with one is dropped on read (no migration).
  */
 export const SPACE_TAB_KINDS = ['file', 'folder', 'artifact', 'app', 'link'] as const;
-/** At most this many stored tabs per space (Chat not counted). */
-export const SPACE_TABS_MAX = 20;
-export const SPACE_TAB_TITLE_MAX = 60;
+export { SPACE_TABS_MAX, SPACE_TAB_TITLE_MAX } from './tab-fields';
 
 /**
  * One stored tab of a space, after Chat. `ref` (required): a Drive file path
@@ -1485,10 +1484,10 @@ export const SPACE_TAB_TITLE_MAX = 60;
 export const SpaceTabSchema = z
   .object({
     /** Stable: the client's `?tab=` key. 1–64 of `A-Za-z0-9_-`. */
-    id: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/),
-    title: z.string().trim().min(1).max(SPACE_TAB_TITLE_MAX),
+    id: TabIdSchema,
+    title: TabTitleSchema,
     kind: z.enum(SPACE_TAB_KINDS),
-    ref: z.string().trim().min(1).max(2_048),
+    ref: TabRefSchema,
     /**
      * A `link` tab: the page lets the web app frame it (no `X-Frame-Options`
      * DENY/SAMEORIGIN, a `frame-ancestors` that allows it) and the server
@@ -1516,13 +1515,7 @@ export const SpaceTabsInputSchema = z
     tabs: z
       .array(SpaceTabSchema)
       .max(SPACE_TABS_MAX)
-      .superRefine((tabs, ctx) => {
-        const seen = new Set<string>();
-        tabs.forEach((tab, index) => {
-          if (seen.has(tab.id)) ctx.addIssue({ code: 'custom', path: [index, 'id'], message: `Tab id "${tab.id}" is in the list twice.` });
-          seen.add(tab.id);
-        });
-      }),
+      .superRefine(uniqueTabIds),
   })
   .strict();
 export type SpaceTabsInput = z.infer<typeof SpaceTabsInputSchema>;

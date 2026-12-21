@@ -1,7 +1,7 @@
 'use client';
 
-import type { Artifact, ProjectGoal } from '@kortix/sdk';
-import { useAppAccess, useArtifact, useArtifacts, useFeatureFlag, useProjectApps, useProjectGoals } from '@kortix/sdk/react';
+import type { App, Artifact, BotTab as StoredBotTab, BotTabKind, ProjectGoal } from '@kortix/sdk';
+import { useAppAccess, useArtifact, useArtifacts, useBot, useFeatureFlag, useProjectApps, useProjectGoals, useSetBotTabs } from '@kortix/sdk/react';
 import {
   CardsThreeIcon,
   GitPullRequestIcon,
@@ -17,7 +17,7 @@ import {
   XIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useCallback, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { AppIcon } from '../../apps/app-icon';
 import { AppPreview } from '../../apps/app-preview';
@@ -44,6 +44,7 @@ import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
+import { errorToast } from '../../primitives/toast';
 import { useUiRouter } from '../../providers/ui-provider';
 import { useArtifactCreate } from '../sidebar/footer/project-apps-nav';
 import { keptPageTabHref } from './agent-sections';
@@ -51,81 +52,168 @@ import { keptPageTabHref } from './agent-sections';
 /** How many existing items one submenu lists: the newest. The rest are one row away ("All …"). */
 const LISTED = 6;
 
-/** A thing kept beside Chat in the Agent's bar. `href` is the page that shows it. */
+/**
+ * A tab beside Chat in the Agent's bar: one of the Agent's stored tabs (`Bot.tabs`), with the page
+ * that shows it. `id` is the thing it keeps (an artifact, App or goal id, or a page id); `tabId`
+ * is the stored tab's own id.
+ */
 export interface BotTab {
-  kind: 'artifact' | 'app' | 'goal' | 'page';
+  tabId: string;
+  kind: BotTabKind;
   id: string;
   label: string;
   href: string;
 }
 
-const tabsKey = (projectId: string, botId: string) => `kortix:bot-tabs:${projectId}:${botId}`;
-const TABS_EVENT = 'kortix:bot-tabs';
-const NO_TABS: readonly BotTab[] = [];
-/** The parsed list per stored string: `useSyncExternalStore` needs one stable value per state. */
-const parsed = new Map<string, readonly BotTab[]>(); // replica-local: a parse cache of this tab's own localStorage.
+/** What the "+" menu keeps: a tab before it has a stored id. */
+type NewBotTab = Omit<BotTab, 'tabId'>;
 
-function readTabs(key: string): readonly BotTab[] {
-  let raw: string | null = null;
-  try {
-    raw = window.localStorage.getItem(key);
-  } catch {
-    return NO_TABS;
+/** The most tabs an Agent keeps (`SPACE_TABS_MAX` in @kortix/api-contract). */
+const TABS_MAX = 20;
+/** The workspace pages a `page` tab opens (`BOT_TAB_PAGES` in @kortix/api-contract). */
+const TAB_PAGES: ReadonlySet<string> = new Set(['drive', 'review', 'skills', 'triggers', 'connectors']);
+const TAB_KINDS: ReadonlySet<string> = new Set<BotTabKind>(['artifact', 'app', 'goal', 'page']);
+const NO_STORED: readonly StoredBotTab[] = [];
+
+/** The page a stored tab opens, or null when this host has no such page. */
+function botTabHref(projectId: string, kind: BotTabKind, ref: string): string | null {
+  const routes = uiRoutes();
+  if (kind === 'artifact') {
+    const list = routes.artifacts(projectId);
+    return list ? `${list}/${encodeURIComponent(ref)}` : null;
   }
-  if (!raw) return NO_TABS;
-  const known = parsed.get(raw);
-  if (known) return known;
-  let tabs: readonly BotTab[] = NO_TABS;
-  try {
-    const value: unknown = JSON.parse(raw);
-    if (Array.isArray(value)) tabs = value.filter((tab): tab is BotTab => !!tab && typeof tab.id === 'string' && typeof tab.label === 'string' && typeof tab.href === 'string');
-  } catch {
-    // A value this version did not write reads as no tabs.
+  if (kind === 'app') {
+    const list = routes.apps(projectId);
+    return list ? `${list}?app=${encodeURIComponent(ref)}` : null;
   }
-  parsed.set(raw, tabs);
-  return tabs;
+  if (kind === 'goal') {
+    const list = routes.goals(projectId);
+    return list ? `${list}/${encodeURIComponent(ref)}` : null;
+  }
+  if (ref === 'drive') return routes.drive?.(projectId) ?? null;
+  if (ref === 'review') return routes.review?.(projectId) ?? null;
+  if (ref === 'skills' || ref === 'triggers' || ref === 'connectors') return adminPath(projectId, ref);
+  return null;
 }
 
-function subscribeTabs(onChange: () => void) {
-  window.addEventListener(TABS_EVENT, onChange);
-  window.addEventListener('storage', onChange);
-  return () => {
-    window.removeEventListener(TABS_EVENT, onChange);
-    window.removeEventListener('storage', onChange);
-  };
+/** A new stored tab id for `tab`: its kind and target, unique in `list` (pure). */
+function newTabId(tab: Pick<NewBotTab, 'kind' | 'id'>, list: readonly StoredBotTab[]): string {
+  const base = `${tab.kind}-${tab.id}`.replace(/[^A-Za-z0-9_-]+/g, '-').slice(0, 60);
+  const taken = new Set(list.map((kept) => kept.id));
+  let id = base;
+  for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+  return id;
+}
+
+/** The stored form of a tab the menu keeps (pure). An empty label keeps its target as the title. */
+function storedTab(tab: NewBotTab, list: readonly StoredBotTab[]): StoredBotTab {
+  return { id: newTabId(tab, list), title: (tab.label.trim() || tab.id).slice(0, 60), kind: tab.kind, ref: tab.id };
 }
 
 /**
- * The things a person keeps beside Chat for one Agent. Kept in this browser, per Agent: the
- * Agent has no stored field for them yet.
+ * The tabs an Agent keeps beside Chat: stored on the Agent, the same for every member who opens
+ * it. A change shows at once and goes back, with a toast, when the server refuses it.
  */
 export function useBotTabs(projectId: string, botId: string) {
-  const key = tabsKey(projectId, botId);
-  const tabs = useSyncExternalStore(
-    subscribeTabs,
-    () => readTabs(key),
-    () => NO_TABS,
+  const t = useTranslations('botPage.add');
+  const bot = useBot(projectId, botId);
+  const setTabs = useSetBotTabs(projectId);
+  const stored = bot.data?.tabs ?? NO_STORED;
+  const tabs = useMemo(
+    () =>
+      stored.flatMap((tab): BotTab[] => {
+        const href = botTabHref(projectId, tab.kind, tab.ref);
+        return href ? [{ tabId: tab.id, kind: tab.kind, id: tab.ref, label: tab.title, href }] : [];
+      }),
+    [stored, projectId],
   );
   const write = useCallback(
-    (next: readonly BotTab[]) => {
-      try {
-        window.localStorage.setItem(key, JSON.stringify(next));
-      } catch {
-        // Storage off: nothing is kept.
-      }
-      window.dispatchEvent(new Event(TABS_EVENT));
-    },
-    [key],
+    (next: StoredBotTab[]) => setTabs.mutate({ botId, tabs: next }, { onError: () => errorToast(t('saveFailed')) }),
+    [setTabs, botId, t],
   );
   const add = useCallback(
-    (tab: BotTab) => {
-      const current = readTabs(key);
-      if (!current.some((kept) => kept.kind === tab.kind && kept.id === tab.id)) write([...current, tab]);
+    (tab: NewBotTab) => {
+      if (stored.some((kept) => kept.kind === tab.kind && kept.ref === tab.id)) return;
+      write([...stored, storedTab(tab, stored)]);
     },
-    [key, write],
+    [stored, write],
   );
-  const remove = useCallback((tab: Pick<BotTab, 'kind' | 'id'>) => write(readTabs(key).filter((kept) => kept.kind !== tab.kind || kept.id !== tab.id)), [key, write]);
+  const remove = useCallback(
+    (tab: Pick<BotTab, 'kind' | 'id'>) => write(stored.filter((kept) => kept.kind !== tab.kind || kept.ref !== tab.id)),
+    [stored, write],
+  );
   return { tabs, add, remove };
+}
+
+/** Where this browser kept an Agent's tabs before they were stored on the Agent. */
+const browserTabsKey = (projectId: string, botId: string) => `kortix:bot-tabs:${projectId}:${botId}`;
+/** The Agents whose browser-kept tabs this page load has handled. */
+const movedBrowserTabs = new Set<string>(); // replica-local: a once-per-page-load guard for this browser's own localStorage.
+
+/** The tabs this browser kept, as stored tabs: known kinds and pages only, each target once, at most 20 (pure). */
+export function browserTabsToStored(raw: string): StoredBotTab[] {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(value)) return [];
+  const out: StoredBotTab[] = [];
+  for (const item of value as Array<Record<string, unknown> | null>) {
+    if (out.length >= TABS_MAX) break;
+    if (!item || typeof item.kind !== 'string' || typeof item.id !== 'string' || typeof item.label !== 'string') continue;
+    const kind = item.kind as BotTabKind;
+    const ref = item.id.trim();
+    if (!TAB_KINDS.has(kind) || !ref || ref.length > 2_048 || (kind === 'page' && !TAB_PAGES.has(ref))) continue;
+    if (out.some((kept) => kept.kind === kind && kept.ref === ref)) continue;
+    out.push(storedTab({ kind, id: ref, label: item.label, href: '' }, out));
+  }
+  return out;
+}
+
+/**
+ * Moves the tabs this browser kept for an Agent (before tabs were stored on the Agent) onto the
+ * Agent, once: when the Agent has no tabs yet and the viewer may change them. The browser's copy is
+ * deleted once stored, or at once when the Agent already has tabs. A viewer who may not change
+ * them keeps the browser's copy for someone who may.
+ */
+function useMoveBrowserTabs(projectId: string, botId: string, canEdit: boolean) {
+  const bot = useBot(projectId, botId);
+  const setTabs = useSetBotTabs(projectId);
+  const stored = bot.data?.tabs;
+  const { mutate } = setTabs;
+  useEffect(() => {
+    // Not loaded, or a server that stores no tabs: nothing to compare with.
+    if (stored === undefined) return;
+    const key = browserTabsKey(projectId, botId);
+    if (movedBrowserTabs.has(key)) return;
+    let raw: string | null;
+    try {
+      raw = window.localStorage.getItem(key);
+    } catch {
+      return;
+    }
+    if (raw === null) return;
+    const forget = () => {
+      try {
+        window.localStorage.removeItem(key);
+      } catch {
+        // Storage off: nothing to delete.
+      }
+    };
+    if (stored.length > 0) {
+      movedBrowserTabs.add(key);
+      forget();
+      return;
+    }
+    if (!canEdit) return;
+    movedBrowserTabs.add(key);
+    const local = browserTabsToStored(raw);
+    if (local.length === 0) return forget();
+    // A refusal keeps the browser's copy: the next page load tries again.
+    mutate({ botId, tabs: local }, { onSuccess: forget, onError: () => movedBrowserTabs.delete(key) });
+  }, [stored, projectId, botId, canEdit, mutate]);
 }
 
 /**
@@ -145,14 +233,14 @@ const showsInFrame = (tab: BotTab) => tab.kind === 'artifact' || tab.kind === 'a
 
 /** The kept thing the Agent's frame shows in place of the chat, and how to change it. `null`: the chat. */
 export function useOpenBotTab(projectId: string, botId: string) {
-  const key = tabsKey(projectId, botId);
+  const key = `${projectId}:${botId}`;
   const { tabs } = useBotTabs(projectId, botId);
   const chosen = useSyncExternalStore(
     subscribeOpen,
     () => openTabs.get(key) ?? null,
     () => null,
   );
-  // A tab the person removed (here or in another window) no longer shows.
+  // A tab removed (here, in another window, or by someone else) no longer shows.
   const open = chosen && tabs.some((tab) => tab.kind === chosen.kind && tab.id === chosen.id) ? chosen : null;
   const setOpen = useCallback(
     (tab: BotTab | null) => {
@@ -184,10 +272,13 @@ function ArtifactTabGlyph({ projectId, id }: { projectId: string; id: string }) 
   return <Glyph />;
 }
 
+/** The App a tab keeps: by its id, or by its slug (the agent may store either). */
+const appOf = (apps: readonly App[] | undefined, ref: string) => apps?.find((candidate) => candidate.app_id === ref) ?? apps?.find((candidate) => candidate.slug === ref);
+
 /** A kept App's own icon. A globe until the Apps load, or for an App that is gone. */
 function AppTabGlyph({ projectId, id }: { projectId: string; id: string }) {
   const apps = useProjectApps(projectId);
-  const app = apps.data?.find((candidate) => candidate.app_id === id);
+  const app = appOf(apps.data, id);
   return app ? <AppIcon app={app} /> : <GlobeSimpleIcon />;
 }
 
@@ -200,17 +291,19 @@ function TabGlyph({ projectId, tab }: { projectId: string; tab: BotTab }) {
 }
 
 /**
- * Chat and the kept things, as tabs after the Agent's name. A kept artifact or App shows in the
- * chat's frame (`BotTabFrame`), and Chat brings the chat back; a goal or a workspace page opens
- * its own page. Each tab leads with its glyph. On hover the glyph's slot holds the remove
- * button, so a tab never changes width and the "+" after the tabs never moves. Drawn only once
- * something is kept: Chat alone is not a choice.
+ * Chat and the kept things, as tabs after the Agent's name: the Agent's own tabs, the same for
+ * every member. A kept artifact or App shows in the chat's frame (`BotTabFrame`), and Chat brings
+ * the chat back; a goal or a workspace page opens its own page. Each tab leads with its glyph. For
+ * a viewer who may change the tabs, hover puts the remove button in the glyph's slot, so a tab
+ * never changes width and the "+" after the tabs never moves. Drawn only once something is kept:
+ * Chat alone is not a choice.
  */
-export function BotTabs({ projectId, botId }: { projectId: string; botId: string }) {
+export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botId: string; /** The viewer may change the Agent's tabs (`access.configure`). */ canEdit: boolean }) {
   const t = useTranslations('botPage.add');
   const router = useUiRouter();
   const { tabs, remove } = useBotTabs(projectId, botId);
   const { open, setOpen } = useOpenBotTab(projectId, botId);
+  useMoveBrowserTabs(projectId, botId, canEdit);
   if (tabs.length === 0) return null;
   return (
     <nav aria-label={t('tabsLabel')} className="flex min-w-0 items-center gap-0.5">
@@ -220,7 +313,7 @@ export function BotTabs({ projectId, botId }: { projectId: string; botId: string
       {tabs.map((tab) => {
         const on = open?.kind === tab.kind && open.id === tab.id;
         return (
-          <span key={`${tab.kind}:${tab.id}`} className="group/tab relative flex min-w-0 items-center">
+          <span key={tab.tabId} className="group/tab relative flex min-w-0 items-center">
             <button
               type="button"
               title={tab.label}
@@ -234,24 +327,31 @@ export function BotTabs({ projectId, botId }: { projectId: string; botId: string
               className={cn(TAB, 'max-w-44', on ? TAB_ON : TAB_OFF)}
             >
               {/* The glyph's 16px slot. It fades out while the remove button shows over it. */}
-              <span className="text-muted-foreground flex size-4 shrink-0 items-center justify-center group-focus-within/tab:opacity-0 group-hover/tab:opacity-0 [&_svg]:size-4">
+              <span
+                className={cn(
+                  'text-muted-foreground flex size-4 shrink-0 items-center justify-center [&_svg]:size-4',
+                  canEdit && 'group-focus-within/tab:opacity-0 group-hover/tab:opacity-0',
+                )}
+              >
                 <TabGlyph projectId={projectId} tab={tab} />
               </span>
               <span className="truncate">{tab.label}</span>
             </button>
             {/* Over the glyph's slot: the tab keeps its width, so nothing after it shifts. */}
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t('remove', { name: tab.label })}
-              onClick={() => {
-                if (on) setOpen(null);
-                remove(tab);
-              }}
-              className="text-muted-foreground hover:text-foreground absolute start-1 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"
-            >
-              <XIcon />
-            </Button>
+            {canEdit ? (
+              <Button
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('remove', { name: tab.label })}
+                onClick={() => {
+                  if (on) setOpen(null);
+                  remove(tab);
+                }}
+                className="text-muted-foreground hover:text-foreground absolute start-1 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"
+              >
+                <XIcon />
+              </Button>
+            ) : null}
           </span>
         );
       })}
@@ -262,7 +362,7 @@ export function BotTabs({ projectId, botId }: { projectId: string; botId: string
 /** A kept App, live, filling the frame. */
 function AppFrame({ projectId, appId }: { projectId: string; appId: string }) {
   const apps = useProjectApps(projectId);
-  const app = apps.data?.find((candidate) => candidate.app_id === appId);
+  const app = appOf(apps.data, appId);
   const live = !!app && !!app.active_deployment_id && appCan(app, 'preview') && app.viewer_can_access !== false;
   const access = useAppAccess(projectId, live && app ? app.app_id : null, { policy: false, session: live });
   if (!app) return apps.isLoading ? <Skeleton className="m-4 min-h-0 flex-1 rounded-lg" /> : null;
@@ -287,9 +387,9 @@ export function BotTabFrame({ projectId, tab, onClose }: { projectId: string; ta
   return (
     <div className="bg-background flex min-h-0 flex-1 flex-col">
       {tab.kind === 'app' ? (
-        <AppFrame key={tab.id} projectId={projectId} appId={tab.id} />
+        <AppFrame key={tab.tabId} projectId={projectId} appId={tab.id} />
       ) : (
-        <ArtifactPanelPreview key={tab.id} url={tab.href} onClose={onClose} besideChat />
+        <ArtifactPanelPreview key={tab.tabId} url={tab.href} onClose={onClose} besideChat />
       )}
     </div>
   );
@@ -298,9 +398,15 @@ export function BotTabFrame({ projectId, tab, onClose }: { projectId: string; ta
 /**
  * The "+" after the Agent's name: Artifacts, Apps and Goals in one menu. Each opens a list:
  * make a new one, keep an existing one as a tab beside Chat, or open the whole page. Only what
- * the workspace has and the viewer may do is listed.
+ * the workspace has and the viewer may do is listed. Drawn only for a viewer who may change the
+ * Agent: its tabs are the same for every member.
  */
-export function BotAddMenu({ projectId, botId, canConfigure }: { projectId: string; botId: string; /** The viewer may change this Agent: its Skills, Triggers and Connectors pages are offered. */ canConfigure: boolean }) {
+export function BotAddMenu({ projectId, botId, canConfigure }: { projectId: string; botId: string; /** The viewer may change this Agent, so its tabs. */ canConfigure: boolean }) {
+  if (!canConfigure) return null;
+  return <AddMenu projectId={projectId} botId={botId} />;
+}
+
+function AddMenu({ projectId, botId }: { projectId: string; botId: string }) {
   const t = useTranslations('botPage.add');
   const tApps = useTranslations('appsList');
   const tGoals = useTranslations('goals');
@@ -315,13 +421,9 @@ export function BotAddMenu({ projectId, botId, canConfigure }: { projectId: stri
   const pages: { id: string; label: string; href: string | null; icon: Icon }[] = [
     { id: 'drive', label: t('drive'), href: uiRoutes().drive?.(projectId) ?? null, icon: HardDrivesIcon },
     { id: 'review', label: t('review'), href: uiRoutes().review?.(projectId) ?? null, icon: GitPullRequestIcon },
-    ...(canConfigure
-      ? [
-          { id: 'skills', label: t('skills'), href: adminPath(projectId, 'skills'), icon: LightningIcon },
-          { id: 'triggers', label: t('triggers'), href: adminPath(projectId, 'triggers'), icon: TimerIcon },
-          { id: 'connectors', label: t('connectors'), href: adminPath(projectId, 'connectors'), icon: PlugsConnectedIcon },
-        ]
-      : []),
+    { id: 'skills', label: t('skills'), href: adminPath(projectId, 'skills'), icon: LightningIcon },
+    { id: 'triggers', label: t('triggers'), href: adminPath(projectId, 'triggers'), icon: TimerIcon },
+    { id: 'connectors', label: t('connectors'), href: adminPath(projectId, 'connectors'), icon: PlugsConnectedIcon },
   ];
   return (
     <DropdownMenu>
@@ -381,7 +483,7 @@ interface RowsProps {
   /** The page that lists them all. */
   href: string;
   go: (to: string) => void;
-  onKeep: (tab: BotTab) => void;
+  onKeep: (tab: NewBotTab) => void;
 }
 
 /** A submenu's existing items, between its create rows and its "All …" row. Nothing while it loads or is empty. */

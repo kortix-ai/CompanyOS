@@ -419,7 +419,7 @@ export type { AgentConnectorAccessEntry, AgentGrant, StoredAgentGrant, StoredKey
 export { readStoredAgentGrant } from './schema/kortix';
 export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';
-export type { ProjectSpaceTabRecord } from './schema/kortix';
+export type { AgentProfileTabRecord, ProjectSpaceTabRecord } from './schema/kortix';
 export type { ProjectGoalCriterion, ProjectGoalSessionRef, ProjectGoalVerification } from './schema/kortix';
 export type { SecretEgressPolicy, SecretEgressRule, SecretInjectionSlot } from './schema/kortix';
 

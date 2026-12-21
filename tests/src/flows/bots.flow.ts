@@ -33,6 +33,7 @@ import {
   BotRunSchema,
   BotSchema,
   BotSuggestionCreateResponseSchema,
+  BotTabsResponseSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
   BotTaskSchema,
@@ -58,6 +59,8 @@ const ROUTES = [
   'POST /v1/projects/:projectId/bots/:botId/chat',
   'POST /v1/projects/:projectId/bots/:botId/read',
   'GET /v1/projects/:projectId/bots/:botId/runs',
+  'GET /v1/projects/:projectId/bots/:botId/tabs',
+  'PUT /v1/projects/:projectId/bots/:botId/tabs',
   'GET /v1/projects/:projectId/bot-runs',
   'PUT /v1/projects/:projectId/sessions/:sessionId/plan',
   'POST /v1/projects/:projectId/bots/:botId/tasks',
@@ -101,6 +104,7 @@ const TASKS = '/v1/workspaces/:projectId/bot-tasks';
 const TASK = `${TASKS}/:taskId`;
 const BOT_TASKS = `${BOT}/tasks`;
 const BOT_MESSAGES = `${BOT}/messages`;
+const BOT_TABS = `${BOT}/tabs`;
 const CHAT_MESSAGES = '/v1/workspaces/:projectId/sessions/:sessionId/chat-messages';
 const BOT_SUGGESTIONS = `${BOT}/suggestions`;
 const CHAT_SUGGESTIONS = '/v1/workspaces/:projectId/sessions/:sessionId/chat-suggestions';
@@ -260,6 +264,24 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (all.map((run) => run.session_id).join(',') !== task.sessionId) throw new Error(`all runs ${JSON.stringify(all)}`);
       (await world.owner.get(ALL_RUNS, { params })).status(200).body().has('$.runs', []);
       (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.working_count', 1).has('$.sessions_count', 1).has('$.status', 'working');
+    });
+
+    await ctx.step("tabs: the owner PUTs → 200 and every member reads them; a member with use only → 403; bad input → 400 bot_invalid; the agent's own session → 200; its session on another agent's page writes nothing", async () => {
+      const plan = { id: 'plan', title: 'Plan', kind: 'artifact', ref: 'a1' };
+      const drive = { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' };
+      (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', []).has('$.can_edit', true);
+      (await world.owner.put(BOT_TABS, { tabs: [plan, drive] }, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', [plan, drive]);
+      (await asMember.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]).has('$.can_edit', false);
+      (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]);
+      (await asMember.put(BOT_TABS, { tabs: [] }, { params: ledger })).status(403).body().has('$.code', 'bot_forbidden');
+      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind: 'page', ref: 'settings' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await world.owner.put(BOT_TABS, { tabs: [plan, { ...drive, id: 'plan' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await task.client.put(BOT_TABS, { tabs: [drive] }, { params: ledger })).status(200).body().has('$.tabs', [drive]).has('$.can_edit', true);
+      // Another agent's page: 403 when the session may see that Bot, 404 when it may not; never written.
+      const desk = { ...params, botId: 'team-desk' };
+      (await task.client.put(BOT_TABS, { tabs: [plan] }, { params: desk })).status([403, 404]);
+      (await world.owner.get(BOT_TABS, { params: desk })).status(200).body().has('$.tabs', []);
+      (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [drive]);
     });
 
     const steps = [

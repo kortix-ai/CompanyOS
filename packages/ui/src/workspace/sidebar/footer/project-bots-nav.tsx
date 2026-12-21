@@ -21,7 +21,6 @@ import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar'
 import { UiLink as Link, useUiPathname } from '../../../providers/ui-provider';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { AgentSectionRows } from '../../bots/agent-section-nav';
-import { agentSectionFromPath } from '../../bots/agent-sections';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
 import { AgentIcon } from '../../../icons';
 
@@ -120,7 +119,6 @@ export function ProjectBotsNavItem({
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
-  const openSection = agentSectionFromPath(projectId, pathname);
   const { rows, more } = sidebarBotRows(all, openBotId, SIDEBAR_BOTS);
   const loaded = flag.enabled && !!bots.data;
   // Headless (the Spaces tab) has no heading row to open the Agents page: All agents always shows.
@@ -230,7 +228,7 @@ export function ProjectBotsNavItem({
             bot.bot_id === openBotId ? (
               // The open Agent: its chat row, then its sections under it.
               <Fragment key={bot.bot_id}>
-                <BotSidebarRow projectId={projectId} bot={bot} open={openSection === null} compact />
+                <BotSidebarRow projectId={projectId} bot={bot} open compact />
                 <AgentSectionRows projectId={projectId} bot={bot} />
               </Fragment>
             ) : (

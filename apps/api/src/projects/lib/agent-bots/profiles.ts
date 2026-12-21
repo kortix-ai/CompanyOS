@@ -3,9 +3,11 @@
  * agent and the agent may never write itself (kortix.yaml is
  * agent-writable): the Personal Bot's owner, its own Drive folder switch and
  * its capability list. A missing row means the defaults: no owner, Drive
- * folder on, no per-agent capability list (`capabilities` null).
+ * folder on, no per-agent capability list (`capabilities` null), no tabs.
+ * `tabs` (the Agent page's tabs) is the one field the agent's own session may
+ * also write (`setAgentProfileTabs`).
  */
-import { AgentReviewPolicySchema, type BotUpdateInput, BOT_CAPABILITIES, type BotCapability } from '@kortix/api-contract';
+import { AgentReviewPolicySchema, type BotTab, BotTabSchema, type BotUpdateInput, BOT_CAPABILITIES, type BotCapability } from '@kortix/api-contract';
 import { agentProfiles, roleAssignments } from '@kortix/db/schema';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { AGENT_CAPABILITY_FLAGS } from '../../../connectors/kortix-agent/agent-capabilities';
@@ -19,12 +21,23 @@ export interface AgentProfile {
   driveEnabled: boolean;
   /** Null: no per-agent list (every capability whose workspace flag is on). */
   capabilities: string[] | null;
+  /** The Agent page's tabs after Chat, in order. A stored tab `BotTabSchema` refuses is dropped. */
+  tabs: BotTab[];
   /** Null when no row exists. */
   createdAt: Date | null;
   updatedAt: Date | null;
 }
 
-export const DEFAULT_AGENT_PROFILE: AgentProfile = { ownerUserId: null, driveEnabled: true, capabilities: null, createdAt: null, updatedAt: null };
+export const DEFAULT_AGENT_PROFILE: AgentProfile = { ownerUserId: null, driveEnabled: true, capabilities: null, tabs: [], createdAt: null, updatedAt: null };
+
+/** The stored tabs `BotTabSchema` still accepts, in order (a kind or a page from another version is dropped). */
+export function storedBotTabs(value: unknown): BotTab[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((tab) => {
+    const parsed = BotTabSchema.safeParse(tab);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
 
 /** The profiles of `agentNames` in one query; a missing row is {@link DEFAULT_AGENT_PROFILE}. */
 export async function loadAgentProfiles(projectId: string, agentNames: readonly string[]): Promise<Map<string, AgentProfile>> {
@@ -37,6 +50,7 @@ export async function loadAgentProfiles(projectId: string, agentNames: readonly 
       ownerUserId: agentProfiles.ownerUserId,
       driveEnabled: agentProfiles.driveEnabled,
       capabilities: agentProfiles.capabilities,
+      tabs: agentProfiles.tabs,
       createdAt: agentProfiles.createdAt,
       updatedAt: agentProfiles.updatedAt,
     })
@@ -48,6 +62,7 @@ export async function loadAgentProfiles(projectId: string, agentNames: readonly 
       ownerUserId: row.ownerUserId,
       driveEnabled: row.driveEnabled,
       capabilities: Array.isArray(row.capabilities) ? row.capabilities.filter((value): value is string => typeof value === 'string') : null,
+      tabs: storedBotTabs(row.tabs),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     });
@@ -211,4 +226,20 @@ export async function setAgentProfileOwnerIfNone(projectId: string, agentName: s
       set: { ownerUserId, updatedAt: new Date() },
       setWhere: isNull(agentProfiles.ownerUserId),
     });
+}
+
+/**
+ * Replace the Agent page's tabs (the whole ordered list; an empty list stores
+ * null). Creates the row with the defaults when none exists: no owner, Drive
+ * folder on, no per-agent capability list. The other fields are kept.
+ * Returns the stored list.
+ */
+export async function setAgentProfileTabs(projectId: string, agentName: string, tabs: readonly BotTab[]): Promise<BotTab[]> {
+  const stored = tabs.map((tab) => ({ id: tab.id, title: tab.title, kind: tab.kind, ref: tab.ref }));
+  const value = stored.length > 0 ? stored : null;
+  await db
+    .insert(agentProfiles)
+    .values({ projectId, agentName, driveEnabled: true, capabilities: null, tabs: value })
+    .onConflictDoUpdate({ target: [agentProfiles.projectId, agentProfiles.agentName], set: { tabs: value, updatedAt: new Date() } });
+  return stored;
 }

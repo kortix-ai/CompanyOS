@@ -2626,17 +2626,6 @@ const catalog = {
       "heldMeta": "Gets an email once your trial starts",
       "added": "Added"
     },
-    "name": {
-      "title": "Name your workspace",
-      "description": "Your team sees this name. You can change it later in Settings.",
-      "label": "Workspace name",
-      "saveFailed": "Could not rename the workspace. {reason}",
-      "validation": {
-        "nameRequired": "Name is required",
-        "nameCharacters": "Use only letters, numbers, spaces, hyphens, underscores or dots",
-        "nameTooLong": "Name must be {max} characters or fewer"
-      }
-    },
     "finish": {
       "cta": "Open workspace",
       "failed": "Setup could not be finished. {reason}",
@@ -3641,7 +3630,7 @@ const catalog = {
       "text2bcb43cbc8f6": "view",
       "text2bd873d6c734": "Breadcrumb",
       "text2bdb956493fd": "Read the webhook handler",
-      "text2bf70270bfde": "Open-source CompanyOS: your agents, skills, memory, and connectors in one repo you own. Any model. Self-host or cloud.",
+      "text2bf70270bfde": "Open-source CompanyOS: connect data, orchestrate agents and share skills, memory and connectors as a team. Any model (BYOK). Managed cloud or self-hosted.",
       "text2bfc3471571e": "Approvals",
       "text2c014f8f8986": "Cursor",
       "text2c063e7ab5f6": "The machine every session runs on.",
@@ -12716,7 +12705,6 @@ const catalog = {
         "account": "Account",
         "preferences": "Preferences",
         "connect": "Connect",
-        "keys": "Keys and secrets",
         "security": "Security"
       },
       "tabs": {
@@ -12724,8 +12712,7 @@ const catalog = {
         "folders": "Folders",
         "rules": "Rules",
         "files": "Files",
-        "workspace": "Workspace",
-        "templates": "Templates"
+        "workspace": "Workspace"
       }
     },
     "models": {
@@ -13685,7 +13672,8 @@ const catalog = {
       "review": "Review",
       "skills": "Skills",
       "triggers": "Triggers",
-      "connectors": "Connectors"
+      "connectors": "Connectors",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "{name} details",
@@ -13940,15 +13928,7 @@ const catalog = {
       "earlierSteps": "{count, plural, one {# earlier step} other {# earlier steps}}"
     },
     "sections": {
-      "label": "{name} sections",
-      "automations": "Automations",
-      "knowledge": "Knowledge",
-      "connections": "Connections",
-      "backToChat": "Back to chat",
-      "loadError": "This Agent could not load",
-      "retry": "Try again",
-      "emptyTitle": "Nothing to set here",
-      "emptyBody": "You cannot change this part of the Agent."
+      "label": "{name} sections"
     },
     "myKortix": {
       "subtitle": "Your personal agent",

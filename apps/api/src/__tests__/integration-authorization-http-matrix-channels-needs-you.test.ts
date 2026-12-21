@@ -23,7 +23,7 @@ registerAuthorizationMatrix('channels-needs-you', {
       const allowed = cell.role !== 'none' || cell.caller === 'service-account';
       expect(response.status).toBe(allowed ? 200 : 403);
       const body = await response.json();
-      if (allowed) expect(body).toEqual({ items: [], resolved_today: [], by_bot: {}, failed_sources: [] });
+      if (allowed) expect(body).toEqual({ items: [], next_cursor: null, total: 0, review_total: 0, oldest_open_at: null, resolved_today: [], by_bot: {}, failed_sources: [] });
       else expect(body.message ?? body.error).toBe('You do not have access to this workspace');
     }
   },

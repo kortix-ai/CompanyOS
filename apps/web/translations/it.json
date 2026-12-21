@@ -2552,7 +2552,8 @@
     }
   },
   "home": {
-    "heroPlaceholder": "Descrivi il compito che vuoi che il tuo Worker completi..."
+    "heroPlaceholder": "Descrivi il compito che vuoi che il tuo Worker completi...",
+    "heroDescription": "Il sistema operativo per le aziende native dell’IA. Collega ogni fonte di dati, orchestra gli agenti e riunisci le loro competenze, la memoria e i connettori in un unico posto condiviso da tutto il team. Open source, qualunque modello (BYOK), sul nostro cloud gestito o in self-hosting sulla tua infrastruttura."
   },
   "showcase": {
     "title": "Kortix: Il Tuo Worker IA Autonomo",
@@ -4363,17 +4364,6 @@
       "trialDescription": "I colleghi condividono agenti, skill e memoria di questo workspace. Ognuno riceve un'email quando inizia la tua prova gratuita.",
       "heldMeta": "Riceve un'email quando inizia la prova",
       "added": "Aggiunto"
-    },
-    "name": {
-      "title": "Dai un nome al tuo workspace",
-      "description": "Il tuo team vede questo nome. Puoi cambiarlo più tardi nelle impostazioni.",
-      "label": "Nome del workspace",
-      "saveFailed": "Impossibile rinominare il workspace. {reason}",
-      "validation": {
-        "nameRequired": "Il nome è obbligatorio",
-        "nameCharacters": "Usa solo lettere, numeri, spazi, trattini, trattini bassi o punti",
-        "nameTooLong": "Il nome deve contenere al massimo {max} caratteri"
-      }
     },
     "finish": {
       "cta": "Apri il workspace",
@@ -12451,7 +12441,7 @@
       "text2bde665563d3": "Assegnagli il ticket che nessuno ha preso in carico.",
       "text2bf4ee86ea70": "Testa il single sign-on",
       "text2bf623481fd8": "Imposta il valore predefinito che vuoi",
-      "text2bf70270bfde": "CompanyOS open-source: i tuoi agenti, skill, memoria e connettori in un repository che è tuo. Qualsiasi modello. Self-host o cloud.",
+      "text2bf70270bfde": "CompanyOS open source: collega i dati, orchestra gli agenti e condividi risorse con il team. Qualunque modello (BYOK). Cloud gestito o self-hosting.",
       "text2bfc3471571e": "Approvazioni",
       "text2c014f8f8986": "Cursore",
       "text2c063e7ab5f6": "La ricetta per la macchina su cui viene eseguita una sessione e il record di ogni volta che Kortix ne ha preparata una.",
@@ -29684,7 +29674,6 @@
         "account": "Account",
         "preferences": "Preferenze",
         "connect": "Connetti",
-        "keys": "Chiavi e segreti",
         "security": "Sicurezza"
       },
       "tabs": {
@@ -29692,8 +29681,7 @@
         "folders": "Cartelle",
         "rules": "Regole",
         "files": "File",
-        "workspace": "Workspace",
-        "templates": "Modelli"
+        "workspace": "Workspace"
       }
     },
     "cli": {
@@ -30847,7 +30835,8 @@
       "review": "Review",
       "skills": "Skill",
       "triggers": "Trigger",
-      "connectors": "Connettori"
+      "connectors": "Connettori",
+      "saveFailed": "The tabs were not saved. Try again."
     },
     "panel": {
       "label": "Dettagli di {name}",
@@ -31102,15 +31091,7 @@
       "earlierSteps": "{count, plural, one {# passaggio precedente} other {# passaggi precedenti}}"
     },
     "sections": {
-      "label": "Sezioni di {name}",
-      "automations": "Automazioni",
-      "knowledge": "Conoscenza",
-      "connections": "Connessioni",
-      "backToChat": "Torna alla chat",
-      "loadError": "Impossibile caricare questo agente",
-      "retry": "Riprova",
-      "emptyTitle": "Niente da impostare qui",
-      "emptyBody": "Non puoi modificare questa parte dell’agente."
+      "label": "Sezioni di {name}"
     },
     "myKortix": {
       "subtitle": "Il tuo agente personale",

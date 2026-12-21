@@ -42,6 +42,7 @@
 import { z } from 'zod';
 
 import { BotRunStepSchema } from './multi-agent';
+import { SPACE_TABS_MAX, TabIdSchema, TabRefSchema, TabTitleSchema, uniqueTabIds } from './tab-fields';
 
 export const BOT_LIMITS = {
   name_chars: 80,
@@ -183,6 +184,70 @@ export const BotAvatarSchema = z.object({
 });
 export type BotAvatar = z.infer<typeof BotAvatarSchema>;
 
+/**
+ * What an Agent page's tab shows, after Chat. Chat is not a kind: it is
+ * always the first tab and is never stored. `ref` names the target: an
+ * artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or
+ * one of {@link BOT_TAB_PAGES} (`page`).
+ */
+export const BOT_TAB_KINDS = ['artifact', 'app', 'goal', 'page'] as const;
+/** The workspace pages a `page` tab opens. */
+export const BOT_TAB_PAGES = ['drive', 'review', 'skills', 'triggers', 'connectors'] as const;
+
+/**
+ * One stored tab of an Agent page (`agent_profiles.tabs`): the same shape as
+ * a channel's tab (`SpaceTabSchema`), with the Agent page's own kinds. Every
+ * member who opens the Agent sees the same tabs.
+ */
+export const BotTabSchema = z
+  .object({
+    /** Stable: the client's key for the tab. 1–64 of `A-Za-z0-9_-`. */
+    id: TabIdSchema,
+    title: TabTitleSchema,
+    kind: z.enum(BOT_TAB_KINDS),
+    ref: TabRefSchema,
+  })
+  .strict()
+  .superRefine((tab, ctx) => {
+    if (tab.kind === 'page' && !(BOT_TAB_PAGES as readonly string[]).includes(tab.ref)) {
+      ctx.addIssue({ code: 'custom', path: ['ref'], message: `A page tab names one of: ${BOT_TAB_PAGES.join(', ')}.` });
+    }
+  });
+export type BotTab = z.infer<typeof BotTabSchema>;
+
+/**
+ * `PUT /workspaces/:id/bots/:botId/tabs`: the whole ordered list, replacing
+ * the stored one (add, remove, rename and reorder in one call). Ids are
+ * unique, and so is each target (`kind` + `ref`).
+ */
+export const BotTabsInputSchema = z
+  .object({
+    tabs: z
+      .array(BotTabSchema)
+      .max(SPACE_TABS_MAX)
+      .superRefine(uniqueTabIds)
+      .superRefine((tabs, ctx) => {
+        const seen = new Set<string>();
+        tabs.forEach((tab, index) => {
+          const target = `${tab.kind}:${tab.ref}`;
+          if (seen.has(target)) ctx.addIssue({ code: 'custom', path: [index, 'ref'], message: `The ${tab.kind} "${tab.ref}" is in the list twice.` });
+          seen.add(target);
+        });
+      }),
+  })
+  .strict();
+export type BotTabsInput = z.infer<typeof BotTabsInputSchema>;
+
+/** `GET` and `PUT /workspaces/:id/bots/:botId/tabs`. */
+export const BotTabsResponseSchema = z.object({
+  bot_id: z.string(),
+  /** The tabs after Chat, in order. */
+  tabs: z.array(BotTabSchema),
+  /** The caller may replace them: a person who may configure the Agent, or the Agent's own session. */
+  can_edit: z.boolean(),
+});
+export type BotTabsResponse = z.infer<typeof BotTabsResponseSchema>;
+
 export const BotSchema = z.object({
   review_policy: AgentReviewPolicySchema.optional(),
   bot_id: z.string(),
@@ -249,6 +314,8 @@ export const BotSchema = z.object({
   capabilities_limited: z.boolean().optional(),
   /** The agent's model pin from kortix.yaml; null = the workspace default. */
   model: z.string().nullable().optional(),
+  /** The Agent page's tabs after Chat, in order, the same for every member (`PUT …/bots/:botId/tabs`). */
+  tabs: z.array(BotTabSchema).optional(),
 });
 export type Bot = z.infer<typeof BotSchema>;
 

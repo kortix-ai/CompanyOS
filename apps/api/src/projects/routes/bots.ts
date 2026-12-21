@@ -9,6 +9,9 @@
  * plan, and never configures a Bot.
  *
  * Bot tasks (`/bot-tasks`, `/bots/:botId/tasks`): projects/lib/agent-bots/tasks.ts.
+ * The Agent page's tabs (`/bots/:botId/tabs`): `getAgentBotTabs` and
+ * `setAgentBotTabs` in projects/lib/agent-bots/service.ts. The agent's own
+ * session may replace them, so the routes ask only `project.read` (`read` tier).
  * Suggestions (`/bots/:botId/suggestions`, `/sessions/:sessionId/chat-suggestions`): a Bot
  * proposes tasks and the person starts or dismisses them: projects/lib/agent-bots/suggestions.ts.
  *
@@ -40,6 +43,8 @@ import {
   BotSuggestionCreateInputSchema,
   BotSuggestionCreateResponseSchema,
   BotSuggestionsRequestResponseSchema,
+  BotTabsInputSchema,
+  BotTabsResponseSchema,
   BotTaskCreateInputSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
@@ -451,6 +456,59 @@ const BOT_SLUG_MAX = 64;
  * `404 bot_task_not_found` (no such task, or another person's), `409 bot_task_limit` (`retry_at`),
  * `409 bot_task_exists`, `409 bot_suggestion_limit`, `400 bot_invalid`, `404 bot_not_found`, `403 bot_forbidden`.
  */
+/**
+ * The Agent page's tabs after Chat, the same for every member who opens the
+ * Agent. Tier `read`: the agent's own session sets them (`kortix agents tabs`)
+ * even when its `kortix_permissions` grant no session start. The service
+ * decides who may write (`botTabsAccess`).
+ */
+function registerBotTabRoutes(): void {
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bots/{botId}/tabs',
+      operationId: 'bots.tabs.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Read the tabs of an agent's page",
+      description:
+        "The tabs after Chat on the agent's page, in order, and `can_edit`: the caller may replace them. A person reads them when they may use or " +
+        "configure the agent; a session token reads its own agent's tabs, or another agent's it may see. Flag `kortix_v2_ux`.",
+      ...auth,
+      request: { params: botParams },
+      responses: { 200: json(BotTabsResponseSchema, 'The tabs'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => c.json(await bots.getAgentBotTabs(scope.project, scope.actor, param(c, 'botId')), 200), 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/bots/{botId}/tabs',
+      operationId: 'bots.tabs.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'agent',
+      tags: ['bots'],
+      summary: "Replace the tabs of an agent's page",
+      description:
+        "The whole ordered list after Chat (Chat is always first and is never stored): add, remove, rename and reorder in one call. Every member " +
+        'who opens the agent sees the same tabs. At most 20 tabs, titles 1–60 characters, ids 1–64 of `A-Za-z0-9_-`, each id and each target once. ' +
+        "`ref`: an artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or `drive`, `review`, `skills`, `triggers` or `connectors` (`page`). " +
+        "A person needs `configure` (the agent's owner, or `project.agent.write`). A session token may for its own agent only. Anyone else who " +
+        'sees the agent gets `403 bot_forbidden`. Flag `kortix_v2_ux`.',
+      ...auth,
+      request: { params: botParams, body: { content: { 'application/json': { schema: lenientBody(BotTabsInputSchema.shape) } } } },
+      responses: { 200: json(BotTabsResponseSchema, 'The tabs as stored'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const body = await parseBody(c, BotTabsInputSchema);
+      if (body instanceof Response) return body;
+      return c.json(await bots.setAgentBotTabs(scope.project, scope.actor, param(c, 'botId'), body.tabs), 200);
+    }, 'read'),
+  );
+}
+
 function registerBotTaskRoutes(): void {
   projectsApp.openapi(
     createRoute({
@@ -903,6 +961,7 @@ function registerBotReminderRoutes(): void {
 export function registerBotRoutes(): void {
   registerBotReadRoutes();
   registerBotWriteRoutes();
+  registerBotTabRoutes();
   registerBotTaskRoutes();
   registerBotMessageRoutes();
   registerBotReminderRoutes();

@@ -66,6 +66,14 @@ function click(href: string, attrs: Record<string, string> = {}): MouseEvent {
   return event as unknown as MouseEvent;
 }
 
+test('an embedded session’s preview link is not rewritten into the active session panel', () => {
+  useSessionBrowserStore.getState().setActiveSessionId(PANEL_SESSION);
+  host.setAttribute('data-embedded-session', '');
+  const childPreview = 'https://api.example.test/v1/p/child-box/3001/demo';
+  expect(click(childPreview).defaultPrevented).toBe(false);
+  expect(useTabStore.getState().tabs[sessionPreviewTabId(PANEL_SESSION)]).toBeUndefined();
+});
+
 describe('LocalhostLinkInterceptor — Kortix App links', () => {
   test('on a session page, an App link opens in the session browser on its own origin', () => {
     useSessionBrowserStore.getState().setActiveSessionId(PANEL_SESSION);

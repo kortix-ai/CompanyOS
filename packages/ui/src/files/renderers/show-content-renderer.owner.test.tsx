@@ -61,8 +61,8 @@ beforeEach(() => {
 /** Every query key the page invalidated (the card's Refresh). */
 const invalidated: unknown[] = [];
 
-/** Mounts `node` in a transcript of `sessionId` while `ses_parent` is the active session. */
-async function mount(sessionId: string, node: ReactNode, run: (container: HTMLElement) => Promise<void>) {
+/** Mounts `node` in a transcript while the parent computer is active or still attaching. */
+async function mount(sessionId: string, node: ReactNode, run: (container: HTMLElement) => Promise<void>, embedded = false) {
   const win = new Window();
   const globals: Record<string, unknown> = {
     window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement,
@@ -72,7 +72,7 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
   const saved = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   const previous = useKortixComputerStore.getState();
-  useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+  useKortixComputerStore.setState({ _activeProjectSessionId: embedded ? null : 'ses_parent' });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -87,7 +87,7 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
       <IntlTestProvider locale="en" onError={() => {}}>
         <QueryClientProvider client={client}>
           <TooltipProvider>
-            <SessionIdsProvider projectId="proj_synthetic" sessionId={sessionId}>
+            <SessionIdsProvider projectId="proj_synthetic" sessionId={sessionId} embedded={embedded}>
               {node}
             </SessionIdsProvider>
           </TooltipProvider>
@@ -163,6 +163,16 @@ describe('ShowContentRenderer — an embedded child card reads its own session',
     });
     expect(activeTextReads).toEqual([]);
     expect(activeBlobReads).toEqual([]);
+  });
+
+  test('an inline report loads from the embedded child before the main runtime attaches', async () => {
+    await mount('ses_child', <ShowContentRenderer type="markdown" path="/workspace/output/report.md" />, async (container) => {
+      await until(() => !!container.textContent?.includes('child'));
+      expect(container.textContent).toContain('child');
+      expect(container.textContent).not.toContain('parent');
+    }, true);
+    expect(activeTextReads).toEqual([]);
+    expect(childRawReads().some((url) => url.endsWith('output%2Freport.md'))).toBe(true);
   });
 
   test('a stored attachment copy keeps its platform read', async () => {

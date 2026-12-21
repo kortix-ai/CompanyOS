@@ -17,7 +17,7 @@ import { projectSessionStartSeed } from '@kortix/sdk';
 // `useSession` then handed straight to the page.
 
 const pageSource = readFileSync(
-  join(import.meta.dir, '../../app/[locale]/(app)/workspaces/[id]/sessions/[sessionId]/project-session-view.tsx'),
+  join(import.meta.dir, '../../app/[locale]/(app)/workspaces/[id]/sessions/(detail)/[sessionId]/project-session-view.tsx'),
   'utf8',
 );
 

@@ -25,8 +25,10 @@ import { type KeptSessionViews, showSessionView } from './kept-session-views';
  * its session's mounts before any of its file reads, even while the `[sessionId]`
  * segment still loads; hidden, it resolves against none.
  *
- * `children` is the `[sessionId]` segment (its layout owns the tab title), or
- * the session list at `/sessions`, where every kept view is hidden.
+ * `children` is the `[sessionId]` segment (its layout owns the tab title). This
+ * layout sits in the URL-neutral `(detail)` group, so the session list at
+ * `/sessions` never loads the view's code; leaving the session routes unmounts
+ * every kept view.
  */
 export default function SessionsLayout({ children }: { children: ReactNode }) {
   const { id: projectId, sessionId } = useParams<{ id: string; sessionId?: string }>();

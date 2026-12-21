@@ -27,7 +27,7 @@ import { createRoot, type Root } from 'react-dom/client';
 
 const golden: SessionLog = JSON.parse(
   readFileSync(
-    join(import.meta.dir, '../../../../../../../../../packages/api-contract/src/__tests__/fixtures/session-log/golden21.v2.json'),
+    join(import.meta.dir, '../../../../../../../../../../packages/api-contract/src/__tests__/fixtures/session-log/golden21.v2.json'),
     'utf8',
   ),
 );
@@ -35,7 +35,7 @@ const golden: SessionLog = JSON.parse(
 const win = new Window();
 Object.assign(globalThis, { window: win, document: win.document, IS_REACT_ACT_ENVIRONMENT: true });
 
-let params: { id: string; sessionId?: string } = { id: 'workspace-1' };
+let params: { id: string; sessionId: string } = { id: 'workspace-1', sessionId: 'A' };
 mock.module('next/navigation', () => ({ useParams: () => params }));
 
 const mounts: string[] = [];
@@ -84,8 +84,6 @@ function ProbeView({ projectId, sessionId }: { projectId: string; sessionId: str
 mock.module('./[sessionId]/project-session-view', () => ({ ProjectSessionRoute: ProbeView }));
 
 const { default: SessionsLayout } = await import('./layout');
-// The session list's boundary paints the project mark, which reads the signed-in user.
-const { AuthProvider } = await import('@/features/providers/auth-provider');
 const { default: SessionLoading } = await import('./[sessionId]/loading');
 
 /** Reads the tab's runtime the way the computer, files, terminal and git panels do. */
@@ -123,17 +121,26 @@ let host: HTMLElement;
 let root: Root;
 let queryClient: QueryClient;
 
-function open(sessionId?: string) {
+function open(sessionId: string) {
   params = { id: 'workspace-1', sessionId };
   act(() => {
     root.render(
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <SessionsLayout>
-            <SessionLoading />
-          </SessionsLayout>
-          <RuntimeProbe />
-        </AuthProvider>
+        <SessionsLayout>
+          <SessionLoading />
+        </SessionsLayout>
+        <RuntimeProbe />
+      </QueryClientProvider>,
+    );
+  });
+}
+
+/** A navigation out of the session routes (the session list, the project home): the layout unmounts. */
+function leave() {
+  act(() => {
+    root.render(
+      <QueryClientProvider client={queryClient}>
+        <RuntimeProbe />
       </QueryClientProvider>,
     );
   });
@@ -203,7 +210,7 @@ test('the shown view binds the tab to its own computer, also when it was kept hi
   expect(runtime()).toContain('/p/sbx_B/');
   open('A');
   expect(runtime()).toContain('/p/sbx_A/');
-  open(undefined);
+  leave();
   expect(runtime()).not.toContain('/p/sbx_');
 });
 
@@ -227,8 +234,8 @@ test("a view's drive files resolve against its own session's mounts while its ro
   open('A');
   await settle();
   expect(driveReads).toEqual(['A:drive_A', 'B:drive_B', 'A:drive_A']);
-  // The session list opens no session: a drive path resolves against none.
-  open(undefined);
+  // Out of the session routes no session is open: a drive path resolves against none.
+  leave();
   expect(await sessionDriveFileFor('/drives/me/notes.md')).toBeNull();
 });
 
@@ -272,16 +279,17 @@ test('a fourth session evicts the least recently shown one, which mounts again w
   expect(views()).toEqual(['A (hidden)', 'D (hidden)', 'B']);
 });
 
-test('the session list hides every kept view and its boundary paints the project mark', () => {
+test('leaving the session routes unmounts every kept view', () => {
   open('A');
-  open(undefined);
-  expect(views()).toEqual(['A (hidden)']);
+  open('B');
+  leave();
+  expect(views()).toEqual([]);
   expect(running.size).toBe(0);
-  expect(host.querySelector('[data-slot="project-pending-screen"]')).not.toBeNull();
 });
 
 test('the session boundary draws nothing beside the view while the segment loads', () => {
   open('A');
-  expect(host.querySelector('[data-slot="project-pending-screen"]')).toBeNull();
+  // The view and the runtime probe; nothing from the loading boundary.
+  expect([...host.children].map((el) => el.tagName)).toEqual(['P', 'OUTPUT']);
   expect(views()).toEqual(['A']);
 });

@@ -362,7 +362,7 @@ const ProjectSheelLayout = ({
     >
       {/* Collapsed: an invisible strip on the viewport's left edge summons
           the sidebar as a hover flyout; it self-hides while docked open. With
-          the icon rail (`sidebar_rail`), the rail's hover does that instead. */}
+          the icon rail (`kortix_v2_ux` on desktop), the rail's hover does that instead. */}
       {rail ? null : <SidebarEdgePeek />}
       {/* Some project views start with content instead of a titlebar row. Give
           those views the same native drag band without covering controls on

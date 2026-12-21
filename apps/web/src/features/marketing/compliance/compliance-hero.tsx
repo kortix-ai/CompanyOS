@@ -3,7 +3,7 @@
 import { useTranslations } from '@/i18n/use-translations';
 
 import Link from '@/components/site-link';
-import { useWorkingSessionCopy, WORKING_SESSION_PATH } from '@/features/contact/working-session-copy';
+import { useWorkingSessionCopy, useWorkingSessionHref } from '@/features/contact/working-session-copy';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { HeroBand, PageHero } from '@/features/marketing/kit/page-frame';
 import { useWalkthrough, WalkPanel, WalkTabs } from '@/features/marketing/kit/walkthrough';
@@ -231,6 +231,7 @@ export function ComplianceHero() {
   const { hero } = localizeContent(tMarketing);
 
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
   return (
     <section id="hero" className="relative">
       <PageHero
@@ -247,7 +248,7 @@ export function ComplianceHero() {
               className="hit-area-y-1"
               asChild
             >
-              <Link href={WORKING_SESSION_PATH}>{working('cta')}</Link>
+              <Link href={workingSessionHref}>{working('cta')}</Link>
             </MarketingButton>
           </>
         }

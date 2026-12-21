@@ -5,6 +5,7 @@ import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import Link from '@/components/site-link';
 import {
   useWorkingSessionCopy,
+  useWorkingSessionHref,
   WORKING_SESSION_PATH,
 } from '@/features/contact/working-session-copy';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
@@ -104,6 +105,8 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
   const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
+  const onWorkingSessionPage = pathname === workingSessionHref;
   const { stars, formattedStars, loading: starsLoading } = useGitHubStars('kortix-ai', 'kortix');
 
   const [scrolled, setScrolled] = useState(false);
@@ -153,7 +156,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
           ...group,
           links: group.links
             .map((link) =>
-              link.href === WORKING_SESSION_PATH ? { ...link, label: working('cta') } : link,
+              link.href === WORKING_SESSION_PATH ? { ...link, href: workingSessionHref, label: working('cta') } : link,
             )
             .filter(
               (link) =>
@@ -610,9 +613,11 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   </MarketingButton>
                 </>
               )}
-              <MarketingButton asChild className="hit-area-y-3">
-                <Link href={WORKING_SESSION_PATH}>{working('cta')}</Link>
-              </MarketingButton>
+              {!onWorkingSessionPage && (
+                <MarketingButton asChild className="hit-area-y-3">
+                  <Link href={workingSessionHref}>{working('cta')}</Link>
+                </MarketingButton>
+              )}
               <button
                 ref={drawerTriggerRef}
                 type="button"
@@ -772,15 +777,17 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                 </MarketingButton>
               </>
             )}
-            <MarketingButton size="md" asChild className="col-span-2">
-              <Link
-                href={WORKING_SESSION_PATH}
-                onClick={handleDrawerNavClick(WORKING_SESSION_PATH)}
-              >
-                {working('cta')}
-                {isPending(WORKING_SESSION_PATH) && <Loading variant="spokes" />}
-              </Link>
-            </MarketingButton>
+            {!onWorkingSessionPage && (
+              <MarketingButton size="md" asChild className="col-span-2">
+                <Link
+                  href={workingSessionHref}
+                  onClick={handleDrawerNavClick(workingSessionHref)}
+                >
+                  {working('cta')}
+                  {isPending(workingSessionHref) && <Loading variant="spokes" />}
+                </Link>
+              </MarketingButton>
+            )}
           </div>
         </div>
       )}

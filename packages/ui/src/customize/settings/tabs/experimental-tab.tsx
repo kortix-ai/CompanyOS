@@ -226,7 +226,6 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   kortix_v2_ux: 'experience',
   review_swipe: 'experience',
   session_groups: 'experience',
-  sidebar_rail: 'experience',
   voice_call: 'experience',
   agent_payments: 'identity',
   agent_vault: 'identity',

@@ -1,6 +1,7 @@
 /** One public sales event, used by the embed and its direct fallback. */
 export const SALES_BOOKING_URL = 'https://cal.com/team/kortix/intro';
 export const SALES_BOOKING_LINK = new URL(SALES_BOOKING_URL).pathname.slice(1);
+export const WORKING_SESSION_BOOKING_URL = 'https://cal.com/marko-kraemer/meet';
 
 /** The address check the email step and the intake form share. */
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;

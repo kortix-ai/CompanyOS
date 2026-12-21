@@ -61,7 +61,6 @@ export { TasksPage } from './tasks/tasks-page';
 export function BotsPage({ projectId, botId = null }: { projectId: string; botId?: string | null }) {
   const t = useTranslations('botPage');
   const flag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const railFlag = useFeatureFlag(projectId, 'sidebar_rail').enabled;
   const agentRailFlag = useFeatureFlag(projectId, 'agent_rail').enabled;
   const isMobile = useIsMobile();
   // Archived Bots come too: the API adds only the ones the viewer can configure (and so unarchive).
@@ -137,7 +136,7 @@ export function BotsPage({ projectId, botId = null }: { projectId: string; botId
   // second column here. Only with the agent rail, whose panel shows an agent,
   // do the Bots column and the chat share one resizable group; the width is
   // saved per browser (`autoSaveId`). Below `md` the chat stands alone, its header links back.
-  if (isMobile || sidebarListsBots({ sidebarRail: railFlag, agentRail: agentRailFlag, mobile: isMobile })) {
+  if (isMobile || sidebarListsBots({ agentRail: agentRailFlag, mobile: isMobile })) {
     return (
       <div className="bg-background flex h-svh max-h-svh min-h-0 flex-1 overflow-clip">
         <div className="flex min-w-0 flex-1 flex-col">

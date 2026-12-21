@@ -10984,6 +10984,8 @@
       "driveFilePending": "Warte, bis die Drive-Datei angehängt ist, und sende dann."
     },
     "i18nComplete": {
+      "text930fe3879674": "Ihr erstes KI-Pilotprojekt planen",
+      "text47343a95c240": "Planen Sie in 20 Minuten mit Kortix-Gründer Marko und dem Team ein KI-Pilotprojekt für einen konkreten Arbeitsablauf.",
       "noModelAddProviderKey": "Anbieter-Schlüssel hinzufügen",
       "noModelUpgradePlan": "Plan upgraden",
       "authEmailRateLimit": "Die E-Mail konnte nicht gesendet werden. Versuche es in etwa einer Stunde erneut.",
@@ -24156,8 +24158,37 @@
     "more": "{count} weitere können diese Sitzung öffnen"
   },
   "workingSession": {
-    "cta": "Arbeitssitzung buchen",
+    "cta": "Termin vereinbaren",
     "solutions": "Lösungen"
+  },
+  "workingSessionPage": {
+    "title": "Ihr erstes KI-Pilotprojekt.",
+    "subtitle": "20 Minuten mit Kortix-Gründer Marko und seinem Team. Bringen Sie einen Arbeitsablauf mit und gehen Sie mit einem konkreten Plan für den Pilotversuch.",
+    "bookingTitle": "Termin auswählen",
+    "openCalendar": "In Cal.com öffnen",
+    "calendarLoading": "Verfügbare Termine werden geladen …",
+    "calendarUnavailable": "Der Kalender konnte nicht geladen werden. Wählen Sie Ihren Termin direkt in Cal.com.",
+    "notes": "Bei der Buchung können Sie Ihren Arbeitsablauf kurz beschreiben. Bitte geben Sie keine vertraulichen Daten an.",
+    "proofSecurity": "Nach SOC 2 Typ I geprüft",
+    "proofDeployment": "Cloud, VPC oder vor Ort",
+    "proofStars": "Über 20.000 Sterne auf GitHub",
+    "proofMicrosoft": "Microsoft als Investor",
+    "processTitle": "Darüber sprechen wir",
+    "step1Title": "Einen Arbeitsablauf auswählen",
+    "step1Body": "Wir klären, welche Schritte ein Agent übernehmen kann und welche Werkzeuge er dafür braucht.",
+    "step2Title": "Zugriffe und Freigaben klären",
+    "step2Body": "Wir legen fest, worauf der Agent zugreifen darf, wo er läuft und wer seine Arbeit freigibt.",
+    "step3Title": "Das Pilotprojekt abstecken",
+    "step3Body": "Wir einigen uns auf den Umfang, die Zuständigkeit und die Erfolgskriterien.",
+    "faqTitle": "Vor dem Gespräch",
+    "faq1": "Muss ich meine Werkzeuge vorher verbinden?",
+    "answer1": "Nein. Eine kurze Beschreibung oder ein Beispiel ohne vertrauliche Daten reicht aus.",
+    "faq2": "Wer sollte teilnehmen?",
+    "answer2": "Am besten jemand, der den Arbeitsablauf gut kennt. Geht es vor allem um Zugriff oder Bereitstellung, holen Sie Ihre IT dazu.",
+    "faq3": "Können wir über Bereitstellung oder Preise sprechen?",
+    "answer3": "Ja. Sagen Sie uns, was für Ihr Team wichtig ist. Wir nehmen uns im Gespräch Zeit dafür.",
+    "contact": "Sie brauchen Hilfe bei einem anderen Thema?",
+    "contactLink": "Kortix kontaktieren"
   },
   "demoBooking": {
     "meetingTitle": "Kortix-Demo",

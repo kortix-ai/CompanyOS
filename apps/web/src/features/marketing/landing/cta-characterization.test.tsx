@@ -16,7 +16,7 @@ let user: { id: string } | null = null;
 let tracked = 0;
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
 mock.module('next/navigation', () => ({ usePathname: () => pathname }));
-mock.module('@/i18n/use-translations', () => ({ useTranslations: () => translate }));
+mock.module('@/i18n/use-translations', () => ({ useLocale: () => pathname.split('/')[1] === 'de' ? 'de' : 'en', useTranslations: () => translate }));
 mock.module('@/features/providers/auth-provider', () => ({ useAuth: () => ({ user }) }));
 mock.module('@/lib/analytics/gtm', () => ({ trackCtaSignup: () => { tracked++; } }));
 mock.module('@kortix/ui/internal/lib/onboarding/last-project-cookie', () => ({ latestProjectPath: (id: string) => `/projects/${id}` }));
@@ -65,4 +65,11 @@ test('default SSR anchor hydrates to remembered project and retains signup track
 test('signed-out default is a /signup anchor: the explanation before the account', () => {
   const host = mount();
   expect(host.querySelector('a[href="/signup"]')).not.toBeNull();
+});
+
+test('booking links retain German, and the calendar page skips the repeat CTA', () => {
+  pathname = '/de';
+  expect(mount().querySelector('a[href="/de/working-session"]')).not.toBeNull();
+  pathname = '/de/working-session';
+  expect(renderToStaticMarkup(<CtaSection />)).toBe('');
 });

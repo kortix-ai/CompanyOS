@@ -52,11 +52,6 @@ import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
 import { THEME, toHexColor, withAlpha } from '@/lib/utils/theme';
 import { cn } from '@/lib/utils/utils';
 
-/**
- * The iOS 26 SwiftUI menu blanks the composer and the rows beside it while it
- * is open (the input looked gone). The popover keeps the composer visible.
- */
-const USE_NATIVE_ATTACH_MENU = false;
 const CONTROL_SIZE = 40;
 const CONTROL_ICON_SIZE = 21;
 const CONTROL_HIT_SLOP = 2;
@@ -97,7 +92,7 @@ export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
   const liquidGlass = useLiquidGlassAvailable();
   const isGlass = glassy ?? liquidGlass;
 
-  if (NATIVE_MENU_AVAILABLE && USE_NATIVE_ATTACH_MENU) {
+  if (NATIVE_MENU_AVAILABLE) {
     return (
       <IosAttachMenu
         isDark={isDark}

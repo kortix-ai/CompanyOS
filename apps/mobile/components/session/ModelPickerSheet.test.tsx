@@ -44,12 +44,18 @@ mock.module('react-native-gesture-handler', () => ({
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated-view') },
   useAnimatedStyle: () => ({}),
+  useDerivedValue: (fn: () => unknown) => ({ value: fn() }),
   useReducedMotion: () => false,
   useSharedValue: (v: unknown) => ({ value: v }),
   withSpring: (v: unknown) => v,
   withTiming: (v: unknown) => v,
   Easing: { bezier: () => [], out: (e: unknown) => e, cubic: () => 0 },
   FadeInDown: { duration: () => ({ easing: () => ({ withInitialValues: () => ({}) }) }) },
+}));
+mock.module('@/components/session/ThinkingPixels', () => ({ ThinkingPixels: host('thinking-pixels') }));
+mock.module('@/lib/utils/theme', () => ({
+  THEME: { light: { foreground: 'hsl(0 0% 10%)' }, dark: { foreground: 'hsl(0 0% 95%)' } },
+  toHexColor: () => '#1a1a1a',
 }));
 mock.module('@/lib/ui/accent-tint', () => ({ useAccentTint: () => ({ ctaFill: '#1f6feb' }) }));
 mock.module('react-native-worklets', () => ({

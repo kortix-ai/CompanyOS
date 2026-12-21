@@ -28,12 +28,14 @@ import Reanimated, {
   Easing,
   FadeInDown,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useColorScheme } from 'nativewind';
 
 import type { SheetRef } from '@/components/kortix/sheet';
 import { useControlFill } from '@/components/kortix/surface-context';
@@ -43,6 +45,8 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { cn } from '@/lib/utils/utils';
 import { useAccentTint } from '@/lib/ui/accent-tint';
+import { THEME, toHexColor } from '@/lib/utils/theme';
+import { ThinkingPixels } from '@/components/session/ThinkingPixels';
 import { isSelectableAgent } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
@@ -238,8 +242,9 @@ function isMaxStop(index: number, count: number): boolean {
  * A stepped slider: Default, then each level, left to right. The thumb follows
  * the finger 1:1, the header names the stop under it, and a release snaps to
  * the nearest stop and applies it. A tap on the track jumps there. Only
- * `transform` animates (thumb and fill). Reduced motion: the thumb snaps with
- * no spring. Vertical drags fail the pan, so the sheet still scrolls and closes.
+ * `transform` animates on the thumb; the fill is a dithered pixel shader
+ * (`ThinkingPixels`) that follows it and shimmers. Reduced motion: the thumb
+ * snaps with no spring and the pixels stand still. Vertical drags fail the pan, so the sheet still scrolls and closes.
  */
 function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
   const stops = React.useMemo<(string | null)[]>(() => [null, ...levels], [levels]);
@@ -276,7 +281,6 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
     maxness.value = reducedMotion ? (liveIsMax ? 1 : 0) : withTiming(liveIsMax ? 1 : 0, MAX_EASE);
   }, [liveIsMax, reducedMotion, maxness]);
   const accentLayerStyle = useAnimatedStyle(() => ({ opacity: maxness.value }));
-  const accentWashStyle = useAnimatedStyle(() => ({ opacity: maxness.value * 0.28 }));
 
   const hover = React.useCallback((index: number) => {
     haptics.selection();
@@ -324,10 +328,10 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
   // `bg-secondary`, or the glass fill on the iOS 26 sheet (no grey patch on the glass).
   const trackFill = useControlFill();
   const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
-  // Full-width fill, slid left so its right edge ends at the thumb's right edge.
-  const fillStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: offset.value + THUMB_SIZE + TRACK_PAD * 2 - trackWidth }],
-  }));
+  // The pixel fill ends under the thumb's centre.
+  const pixelEdge = useDerivedValue(() => offset.value + TRACK_PAD + THUMB_SIZE / 2);
+  const { colorScheme } = useColorScheme();
+  const ink = toHexColor(THEME[colorScheme === 'dark' ? 'dark' : 'light'].foreground);
 
   const step = (delta: number) => {
     const index = Math.min(count - 1, Math.max(0, selectedIndex + delta));
@@ -358,20 +362,20 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
           accessibilityValue={{ text: variantDisplayName(selected) }}
           accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
           onAccessibilityAction={(e) => step(e.nativeEvent.actionName === 'increment' ? 1 : -1)}>
-          <Reanimated.View
-            pointerEvents="none"
-            className="absolute inset-y-0 left-0 overflow-hidden rounded-full bg-foreground/10"
-            style={[{ width: trackWidth }, fillStyle]}>
-            <Reanimated.View
-              className="absolute inset-0"
-              style={[{ backgroundColor: accent.ctaFill }, accentWashStyle]}
-            />
-          </Reanimated.View>
+          <ThinkingPixels
+            width={trackWidth}
+            height={TRACK_HEIGHT}
+            edge={pixelEdge}
+            maxness={maxness}
+            ink={ink}
+            accent={accent.ctaFill}
+            still={reducedMotion}
+          />
           {stops.map((level, index) => (
             <View
               key={level ?? DEFAULT_LEVEL}
               pointerEvents="none"
-              className="absolute size-1.5 rounded-full bg-muted-foreground/50"
+              className="absolute size-1.5 bg-muted-foreground/50"
               style={{ left: TRACK_PAD + THUMB_SIZE / 2 + stopOffset(index, travel, count) - 3 }}
             />
           ))}

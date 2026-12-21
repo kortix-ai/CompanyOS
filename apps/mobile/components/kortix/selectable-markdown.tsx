@@ -287,6 +287,13 @@ const listRule =
     </View>
   );
 
+/** The merged prose's bullet: semibold glyph, left-aligned, its own width. */
+const BULLET_MARKER_STYLE = { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', textAlign: 'left' } as const;
+
+function bulletGlyph(depth: number): string {
+  return depth <= 0 ? '•' : depth === 1 ? '◦' : '▪';
+}
+
 function ListMarker({ count, start, color, style, text }: {
   count: number | null;
   start: number;
@@ -295,9 +302,14 @@ function ListMarker({ count, start, color, style, text }: {
   text: string;
 }) {
   const { fontScale } = useWindowDimensions();
-  const width = count !== null ? orderedListGutter(count, start, fontScale) : web(6);
+  // A bullet takes its own width: the same ` •  ` run the merged prose draws,
+  // so a list with a link looks the same as one without (Jay, 2026-12-21).
+  const width = count !== null ? orderedListGutter(count, start, fontScale) : undefined;
   return (
-    <RNText accessible={false} numberOfLines={1} style={[style, { width, color }]}>
+    <RNText
+      accessible={false}
+      numberOfLines={1}
+      style={[style, { color }, width !== undefined ? { width } : BULLET_MARKER_STYLE]}>
       {text}
     </RNText>
   );
@@ -401,6 +413,7 @@ const createMarkdownRules = (isDark: boolean) => {
     list_item: (node: AstNode, children: React.ReactNode[], parent: AstNode[], styles: any) => {
       const ordered = parent[0]?.type === 'ordered_list';
       const list = parent[0];
+      const depth = parent.filter((p) => p.type === 'bullet_list' || p.type === 'ordered_list').length - 1;
       const rawStart = Number(list?.attributes?.start);
       const start = Number.isFinite(rawStart) ? rawStart : 1;
       return (
@@ -410,7 +423,7 @@ const createMarkdownRules = (isDark: boolean) => {
             start={start}
             color={ordered ? palette.orderedMarker : palette.bulletMarker}
             style={ordered ? [styles.list_item_marker, styles.ordered_list_marker] : styles.list_item_marker}
-            text={ordered ? `${start + node.index}${node.markup ?? '.'}` : '•'}
+            text={ordered ? `${start + node.index}${node.markup ?? '.'}` : ` ${bulletGlyph(depth)}  `}
           />
           <View style={{ flex: 1, minWidth: 0 }}>{stack(node.children, children, 'list')}</View>
         </View>

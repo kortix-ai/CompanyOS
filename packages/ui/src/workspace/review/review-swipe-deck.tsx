@@ -603,8 +603,8 @@ function CardBody({ item }: { item: ReviewItem }) {
  */
 function ChangeDetail({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }) {
   const t = useTranslations('hardcodedUi.reviewDeck');
-  const diff = useChangeRequestDiff(crChangeRequestId(item.id)).data;
   const { advanced } = item.detail;
+  const diff = useChangeRequestDiff(crChangeRequestId(item.id), advanced.headRef).data;
   const files = diff ? diff.files_changed : advanced.files.length;
   const additions = diff ? diff.additions : advanced.additions;
   const deletions = diff ? diff.deletions : advanced.deletions;

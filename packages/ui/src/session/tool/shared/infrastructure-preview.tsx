@@ -252,7 +252,8 @@ export function useServicePreview(url: string, label?: string, sessionId?: strin
      *  yet, or the frame has not loaded), plus the proxy page while the app
      *  is still building (`PREVIEW_BUILDING_STATES`). */
     appStarting:
-      !!(proxy || externalUrl) &&
+      // A local port whose computer has not resolved yet is starting too, unless it is known unavailable.
+      !!(proxy || externalUrl || (local && !targetUnavailable)) &&
       !prefersPreviewLink(previewUrl) &&
       (isLoading || !previewUrl || appWaiting),
     /** Seeds the dot-matrix glyph, so one preview keeps one glyph. */

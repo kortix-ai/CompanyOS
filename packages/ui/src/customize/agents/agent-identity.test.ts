@@ -35,13 +35,13 @@ describe('the folder row: the switch alone in the control slot', () => {
       renderToStaticMarkup(
         createElement(QueryClientProvider, { client: new QueryClient() }, createElement(AgentFolderRows, { projectId: 'synthetic-project', bot, simple })),
       );
-    // Flag off: the earlier row, "Open" a button beside the switch.
-    expect(render(false)).toContain('data-slot="button"');
-    const markup = render(true);
-    // One control in the row: the switch. The link sits in the description with the path.
-    expect(markup.match(/role="switch"/g)?.length).toBe(1);
-    expect(markup).not.toContain('data-slot="button"');
-    expect(markup).toMatch(/<a [^>]*data-testid="agent-folder-open"/);
-    expect(markup).toContain('/Agents/scout');
+    // Simple or not (#14747): one control in the row, the switch. The link sits in the description with the path.
+    for (const simple of [false, true]) {
+      const markup = render(simple);
+      expect(markup.match(/role="switch"/g)?.length).toBe(1);
+      expect(markup).not.toContain('data-slot="button"');
+      expect(markup).toMatch(/<a [^>]*data-testid="agent-folder-open"/);
+      expect(markup).toContain('/Agents/scout');
+    }
   });
 });

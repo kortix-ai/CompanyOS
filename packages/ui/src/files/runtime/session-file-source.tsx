@@ -1,6 +1,6 @@
 'use client';
 
-import { authenticatedFetch, findFiles, getProjectSession, getSandboxUrlForExternalId, isAttachmentPartRef, isSandboxNotReadyError, listFiles, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
+import { fetchAttachmentPart, findFiles, getProjectSession, getSandboxUrlForExternalId, isSandboxNotReadyError, listFiles, readBlob, readFile, startWorkspaceSession } from '@kortix/sdk';
 import { createWorkspaceSearchClient } from '@kortix/sdk/workspace-search';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -34,15 +34,9 @@ async function ownerRuntimeUrl({ projectId, sessionId }: FileOwner): Promise<str
   return getSandboxUrlForExternalId(externalId);
 }
 
-/** A transcript part is served by its daemon, not by the workspace file API. */
+/** A transcript part is served by its owner's daemon, not by the workspace file API. */
 export async function readOwnedAttachmentPart(owner: FileOwner, ref: string, signal?: AbortSignal): Promise<Blob> {
-  if (!isAttachmentPartRef(ref)) throw new Error('Invalid attachment part reference.');
-  const base = await ownerRuntimeUrl(owner);
-  const url = new URL(`${base}${ref}`);
-  if (!url.href.startsWith(`${base}/kortix/part/`)) throw new Error('Invalid attachment part reference.');
-  const response = await authenticatedFetch(url, { signal });
-  if (!response.ok) throw new Error(`Attachment part fetch failed: ${response.status}`);
-  return response.blob();
+  return fetchAttachmentPart(ref, { baseUrl: await ownerRuntimeUrl(owner), signal });
 }
 
 /** One search client, and so one cached index, per owner and the place its files are read from. */

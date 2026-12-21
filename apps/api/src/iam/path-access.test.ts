@@ -1114,7 +1114,7 @@ describe('PR4 agentPermissionLinesChanged (AD13, T19): the raw block per file of
     // Content only: the prompt, the description, the title, the model and its tuning.
     const content = file('    prompt: changed\n    description: After\n    title: Alpha\n    model: synthetic/model\n    temperature: 0.2\n    color: blue\n    primary: true\n');
     expect(agentPermissionLinesChanged(before, content)).toBe(false);
-    expect([...AGENT_CONTENT_KEYS].sort()).toEqual(['color', 'context', 'description', 'hidden', 'mode', 'model', 'primary', 'prompt', 'steps', 'temperature', 'title', 'top_p', 'variant']);
+    expect([...AGENT_CONTENT_KEYS].sort()).toEqual(['avatar', 'color', 'context', 'description', 'hidden', 'mode', 'model', 'primary', 'prompt', 'steps', 'temperature', 'title', 'top_p', 'variant']);
   });
 });
 

@@ -39,6 +39,7 @@ import {
   deleteFile as deleteSandboxFile,
   FileExistsError,
   type FileNode,
+  findFiles as findSandboxFiles,
   isInternalLocalhostUrl,
   listFiles as listSandboxFiles,
   mkdir as mkdirSandbox,
@@ -155,6 +156,15 @@ export function listFiles(dirPath: string, baseUrl?: string): Promise<FileNode[]
 /** One folder level of `owner`'s workspace (the scope an operation took at its start). */
 export function listFilesOf(owner: DriveFilesScope | null, dirPath: string, baseUrl?: string): Promise<FileNode[]> {
   return readVia(dirPath, baseUrl, owner, (v) => listVolumeFolder(v, dirPath), (base) => listSandboxFiles(dirPath, base));
+}
+
+/**
+ * Paths whose names match `query` in `owner`'s workspace, from its computer's
+ * find. A Workspace Volume has no find: its search reads the volume's
+ * listings, and the runtime can be another session's computer.
+ */
+export function findFilesOf(owner: DriveFilesScope | null, query: string, options?: { type?: 'file' | 'directory'; limit?: number }): Promise<string[]> {
+  return readVia('/workspace', undefined, owner, async () => [], (base) => findSandboxFiles(query, options, base));
 }
 
 /** Read a file's content (text, or base64 for binaries). */

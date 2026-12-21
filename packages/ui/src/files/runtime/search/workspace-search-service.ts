@@ -1,28 +1,24 @@
 import { createWorkspaceSearchClient } from '@kortix/sdk/workspace-search';
 import { getRuntimeCacheKey } from '@kortix/sdk/react';
-import { findFiles, listFilesOf } from '../../../internal/files/runtime-files';
-import { assertFilesScope, currentFilesScope, type DriveFilesScope, filesScopeId } from '../../../internal/files/session-drive-files';
+import { findFilesOf, listFilesOf } from '../../../internal/files/runtime-files';
+import { currentFilesScope, type DriveFilesScope, filesScopeId } from '../../../internal/files/session-drive-files';
 import { filesScopeKey } from '../hooks/use-files-scope';
 
 type SearchClient = ReturnType<typeof createWorkspaceSearchClient>;
 
 /**
  * A search client whose index is cached under `key` and reads only `owner`'s
- * workspace: a session switch mid-search stops its reads there instead of
- * adding another session's paths. `bind` swaps in the scope the page opened
- * under the same key since.
+ * workspace: a Workspace Volume never asks the runtime, which can be another
+ * session's computer, and a session switch mid-search stops its reads there
+ * instead of adding another session's paths. `bind` swaps in the scope the
+ * page opened under the same key since.
  */
 function boundSearch(key: string) {
   let owner: DriveFilesScope | null = null;
   const search = createWorkspaceSearchClient(
     {
       listFiles: (path) => listFilesOf(owner, path),
-      findFiles: async (query, options) => {
-        assertFilesScope(owner);
-        const found = await findFiles(query, options);
-        assertFilesScope(owner);
-        return found;
-      },
+      findFiles: (query, options) => findFilesOf(owner, query, options),
     },
     () => key,
   );

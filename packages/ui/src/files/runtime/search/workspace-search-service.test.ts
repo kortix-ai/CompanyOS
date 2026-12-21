@@ -1,7 +1,7 @@
 import { expect, test, mock } from 'bun:test';
 
 mock.module('../../../internal/files/runtime-files', () => ({
-  findFiles: async () => [],
+  findFilesOf: async () => [],
   listFilesOf: async (_owner: unknown, path: string) => path === '/workspace'
     ? [{ path: '/workspace/src', type: 'directory' }]
     : [{ path: '/workspace/src/app.ts', type: 'file' }, { path: '/workspace/src/app.test.ts', type: 'file' }],

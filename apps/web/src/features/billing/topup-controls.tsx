@@ -32,6 +32,7 @@ export function TopupControls({
   heading,
   fallback = null,
   variant = 'card',
+  autoTopupOpen = false,
 }: {
   state: AccountState | null | undefined;
   heading?: ReactNode;
@@ -43,6 +44,9 @@ export function TopupControls({
    * surface and its padding.
    */
   variant?: 'card' | 'hero';
+  /** Start with the auto top-up settings open: the out-of-credits card's
+   *  Enable auto top-up lands here. */
+  autoTopupOpen?: boolean;
 }) {
   const t = useTranslations('billing.topup');
   const tRedeem = useTranslations('billing.redeem');
@@ -65,7 +69,7 @@ export function TopupControls({
         {heading ? <h3 className="text-foreground text-sm font-medium">{heading}</h3> : null}
         <CreditTopupSection variant={hero ? 'hero' : 'row'} />
       </section>
-      <Collapsible className="group/auto border-t">
+      <Collapsible defaultOpen={autoTopupOpen} className="group/auto border-t">
         <CollapsibleTrigger
           className={cn(
             'text-muted-foreground hover:text-foreground focus-visible:ring-kortix-base flex w-full cursor-pointer items-center gap-1.5 py-3 text-left text-xs transition-colors outline-none focus-visible:ring-[0.6px]',

@@ -284,6 +284,19 @@ describe('handleImageRequest', () => {
     expect(body.provider).toBe('xai');
   });
 
+  test('a Google AI Ultra plan login is an OAuth bearer, not an API key; a 401 refreshes it once', async () => {
+    const planLogin: UpstreamDescriptor = { ...google, apiKey: 'ya29.plan-access-1', refreshableCredential: true };
+    let n = 0;
+    const { calls, run } = setup(
+      { resolveUpstream: async () => [planLogin], refreshCredential: async (_p, d) => ({ ...d, apiKey: 'ya29.plan-access-2' }) },
+      async () => (n++ === 0 ? new Response('expired', { status: 401 }) : geminiImage()),
+    );
+    const response = await run({ model: 'google/gemini-2.5-flash-image', prompt: 'a red cube' });
+    expect(response.status).toBe(200);
+    expect(calls.map((call) => header(call, 'authorization'))).toEqual(['Bearer ya29.plan-access-1', 'Bearer ya29.plan-access-2']);
+    expect(calls.map((call) => header(call, 'x-goog-api-key'))).toEqual([null, null]);
+  });
+
   test('gemini native generate with aspect ratio and an edit with inlineData', async () => {
     const { calls, run } = setup({ resolveUpstream: async () => [google] }, async () => geminiImage());
     const generated = await run({ model: 'google/gemini-2.5-flash-image', prompt: 'a red cube', aspect_ratio: '16:9' });
@@ -751,6 +764,19 @@ describe('handleImageRequest', () => {
     expect(body.provider).toBe('openai-codex');
     expect(body.requested_model).toBe('codex/gpt-image-2');
     expect(body.resolved_model).toBe('gpt-image-2');
+  });
+
+  test('a pooled account that does not run the model moves to the next; any other 400 is final', async () => {
+    const pooled = async () => [codex, { ...codex, apiKey: 'access-b', poolSecretId: 'secret-2' }];
+    const answer = (detail: string) => async (_url: string, init?: RequestInit) =>
+      new Headers(init?.headers).get('authorization') === 'Bearer access-b' ? okImage() : json({ detail }, 400);
+    const refused = setup({ resolveUpstream: pooled }, answer("The 'gpt-image-2' model is not supported when using Codex with a ChatGPT account."));
+    expect((await refused.run({ model: 'codex/gpt-image-2', prompt: 'a red cube' })).status).toBe(200);
+    expect(refused.calls).toHaveLength(2);
+
+    const invalid = setup({ resolveUpstream: pooled }, answer('Invalid size.'));
+    expect((await invalid.run({ model: 'codex/gpt-image-2', prompt: 'a red cube' })).status).toBe(400);
+    expect(invalid.calls).toHaveLength(1);
   });
 
   test('a 429 on one pooled account moves to the next without a cooldown', async () => {

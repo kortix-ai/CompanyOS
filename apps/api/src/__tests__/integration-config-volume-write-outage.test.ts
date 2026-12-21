@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
  * a config write route reads the manifest before it writes. On a workspace
@@ -28,6 +29,7 @@ const { encryptProjectSecret } = await import('../projects/secrets');
 const fake = fakePlatinum();
 const fx = readerFixtures(fake, 'kortix-cv-write-outage-');
 const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-write-outage');
@@ -36,6 +38,7 @@ beforeAll(() => {
 afterEach(() => fake.clearFaults());
 afterAll(() => {
   sleep.mockRestore();
+  storageSleep.mockRestore();
   fx.remove();
 });
 

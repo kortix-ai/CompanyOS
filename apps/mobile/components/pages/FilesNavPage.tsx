@@ -48,7 +48,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, View, type FlatList, type ListRenderItem } from 'react-native';
 import { useFocusEffect } from 'expo-router/react-navigation';
-import * as FileSystem from 'expo-file-system/legacy';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useColorScheme } from 'nativewind';
@@ -81,8 +80,7 @@ import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
 import { FileGlyph } from '@/components/files/file-icons';
-import { downloadFailureMessage } from '@/lib/files/download-status';
-import { saveFileToDevice, type SaveToDeviceResult } from '@/lib/files/save-to-device';
+import { downloadToDevice } from '@/lib/files/save-to-device';
 import { buildFilesListItems, type FilesListItem } from '@/lib/files/files-list-items';
 import { directoryChildren, isCutDirectory, searchFileTree, searchResultLocation, type TreeSearchEntry } from '@/lib/files/tree-search';
 import { folderTone } from '@/lib/files/folder-tone';
@@ -108,7 +106,7 @@ import {
   useProjectFileSearch,
 } from '@/lib/projects/hooks';
 import { orderVersions, versionLabel } from '@/lib/projects/version-label';
-import { projectArchiveRequest } from '@/lib/projects/projects-client';
+import { projectArchiveRequest, workspaceFileRawRequest } from '@/lib/projects/projects-client';
 import type { ProjectBranch, ProjectCommit } from '@/lib/projects/projects-client';
 import { relativeTime } from '@/lib/projects/triggers-format';
 import { THEME } from '@/lib/utils/theme';
@@ -164,39 +162,6 @@ const NO_ENTRIES: TreeSearchEntry[] = [];
 const NO_CHILDREN: { dirs: string[]; files: TreeSearchEntry[] } = { dirs: [], files: [] };
 /** A keystroke waits this long before it becomes a server search. */
 const SEARCH_DEBOUNCE_MS = 200;
-
-/**
- * `downloadAsync` writes the body whatever the status: a 401 or 404 body used
- * to be saved as `name.zip` (COR-155). A non-2xx status deletes the temp
- * file and throws the message; the caller toasts it. A good body is saved on
- * the device (`saveFileToDevice`), never shared. `request` is the SDK's
- * `{ url, headers }` for the download.
- */
-async function downloadAndSave(
-  request: { url: string; headers: Record<string, string> },
-  filename: string,
-): Promise<SaveToDeviceResult> {
-  const target = `${FileSystem.cacheDirectory}${filename}`;
-  let status: number | undefined;
-  try {
-    status = (await FileSystem.downloadAsync(request.url, target, { headers: request.headers })).status;
-  } catch (error) {
-    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
-    throw error;
-  }
-  const failure = downloadFailureMessage(status);
-  if (failure) {
-    await FileSystem.deleteAsync(target, { idempotent: true }).catch(() => {});
-    throw new Error(failure);
-  }
-  return saveFileToDevice(target, filename);
-}
-
-async function saveTextToDevice(content: string, filename: string): Promise<SaveToDeviceResult> {
-  const target = `${FileSystem.cacheDirectory}${filename}`;
-  await FileSystem.writeAsStringAsync(target, content);
-  return saveFileToDevice(target, filename);
-}
 
 /**
  * A folder is a filled folder glyph in the folder's own tone. A file is its
@@ -273,22 +238,24 @@ function VersionSheet({
 // ─── File sheet: preview · history · checkpoint diff ─────────────────────────
 
 type FileSheetView = { kind: 'preview' } | { kind: 'history' } | { kind: 'commit'; commit: ProjectCommit };
+const DEFAULT_FILE_SHEET_VIEW: FileSheetView = { kind: 'preview' };
+const NOOP_FILE_SHEET_NAVIGATE = (_next: FileSheetView, _back: boolean) => {};
 
-function FileSheetBody({
+export function FileSheetBody({
   projectId,
   ref_,
   file,
-  view,
-  returning,
-  onNavigate,
+  view = DEFAULT_FILE_SHEET_VIEW,
+  returning = false,
+  onNavigate = NOOP_FILE_SHEET_NAVIGATE,
   onCopyTextChange,
 }: {
   projectId: string;
   ref_: string;
   file: { name: string; path: string };
-  view: FileSheetView;
-  returning: boolean;
-  onNavigate: (next: FileSheetView, back: boolean) => void;
+  view?: FileSheetView;
+  returning?: boolean;
+  onNavigate?: (next: FileSheetView, back: boolean) => void;
   /** The file's text once it has loaded, else ''. */
   onCopyTextChange: (text: string) => void;
 }) {
@@ -311,7 +278,8 @@ function FileSheetBody({
     haptics.tap();
     setDownloading(true);
     try {
-      const result = await saveTextToDevice(content.data?.content ?? '', basename(file.name));
+      // The file's raw bytes, never the text read above: that read is UTF-8 text, which corrupts or drops a binary file.
+      const result = await downloadToDevice(await workspaceFileRawRequest(projectId, file.path, ref_), basename(file.name));
       if (result.status === 'saved') {
         haptics.success();
         toast.success(`Saved to ${result.folder}`);
@@ -411,7 +379,7 @@ function FileSheetBody({
           variant="secondary"
           className="flex-1 rounded-full"
           onPress={() => void download()}
-          disabled={downloading || content.isLoading}>
+          disabled={downloading}>
           <Icon as={DownloadSimpleIcon} size={18} className="text-foreground" />
           <Text>{downloading ? 'Downloading…' : 'Download'}</Text>
         </Button>
@@ -704,7 +672,7 @@ export function FilesNavPage({
     try {
       const name = (path ? basename(path) : 'workspace') || 'workspace';
       const request = await projectArchiveRequest(projectId, ref_, path || undefined);
-      const result = await downloadAndSave(request, `${name}.zip`);
+      const result = await downloadToDevice(request, `${name}.zip`);
       if (result.status === 'saved') {
         haptics.success();
         toast.success(`Saved to ${result.folder}`);

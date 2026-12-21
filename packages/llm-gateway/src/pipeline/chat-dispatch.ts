@@ -105,6 +105,9 @@ export async function dispatchChat(
       notePoolUsage: hooks.notePoolUsage
         ? (secretId, usage) => hooks.notePoolUsage!(routed.principal, secretId, usage)
         : undefined,
+      noteModelRefused: hooks.noteModelRefused
+        ? (descriptor, message) => hooks.noteModelRefused!(routed.principal, descriptor, message)
+        : undefined,
       refreshCredential: hooks.refreshCredential
         ? (descriptor) => hooks.refreshCredential!(routed.principal, descriptor)
         : undefined,

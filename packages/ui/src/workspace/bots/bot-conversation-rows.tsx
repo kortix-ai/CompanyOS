@@ -3,7 +3,7 @@
 import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
-import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -252,51 +252,6 @@ function AnswersLine({ answers, onShow, align }: { answers: AnswersMessage; onSh
   );
 }
 
-// The one message whose time is shown. One at a time: showing another message's time hides this one.
-let shownTimeKey: string | null = null;
-const shownTimeListeners = new Set<() => void>();
-function subscribeShownTime(listener: () => void) {
-  shownTimeListeners.add(listener);
-  return () => void shownTimeListeners.delete(listener);
-}
-
-/** Whether this message shows its time, and the toggle a double click on its row calls. */
-function useShownTime(key: string): [boolean, () => void] {
-  const shown = useSyncExternalStore(
-    subscribeShownTime,
-    () => shownTimeKey === key,
-    () => false,
-  );
-  const toggle = useCallback(() => {
-    shownTimeKey = shownTimeKey === key ? null : key;
-    shownTimeListeners.forEach((listener) => listener());
-  }, [key]);
-  return [shown, toggle];
-}
-
-/**
- * A message's time, centred over it like the time over a run (`TimeLine`). A double click
- * anywhere on the message's row opens it and closes it: the row grows, the line fades in.
- */
-function MessageTime({ at, shown }: { at: string; shown: boolean }) {
-  return (
-    <div
-      inert={!shown}
-      className={cn(
-        // `-mb-1` takes back the column gap, so a closed line adds no height.
-        '-mb-1 grid w-full motion-safe:transition-[grid-template-rows,opacity] motion-safe:duration-(--duration-normal) motion-safe:ease-out',
-        shown ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0',
-      )}
-    >
-      <div className="min-h-0 overflow-hidden">
-        <div className="pt-1 pb-2">
-          <TimeLine at={at} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 function BotItem({
   item,
   shapes,
@@ -319,7 +274,6 @@ function BotItem({
 }) {
   const t = useTranslations('botPage');
   const { projectId } = useSessionIds();
-  const [timeShown, toggleTime] = useShownTime(item.key);
   const shape = shapes[0] ?? '';
   if (item.kind === 'result') {
     // Files and links the Bot handed over: one compact card each (icon, title, kind, Preview),
@@ -416,10 +370,8 @@ function BotItem({
     parts.length > 0 ? (
       <div
         data-item-key={item.key}
-        onDoubleClick={toggleTime}
         className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
       >
-        <MessageTime at={item.at} shown={timeShown} />
         {parts.map(draw)}
       </div>
     ) : null;
@@ -633,14 +585,11 @@ function PersonItem({
   const workHref = debugWorkLinks() && item.workSessionId && projectId ? uiRoutes().session(projectId, item.workSessionId) : undefined;
   const actions = <BotMessageActions text={text} onReply={onReply ? () => onReply(item) : undefined} time={<FullTime at={item.at} />} side={own ? 'end' : 'start'} workHref={workHref} />;
   const bubble = quote || text;
-  const [timeShown, toggleTime] = useShownTime(item.key);
   return (
     <div
       data-item-key={item.key}
-      onDoubleClick={toggleTime}
       className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
     >
-      <MessageTime at={item.at} shown={timeShown} />
       {/* The actions stand at the bubble's bottom edge, beside its last line. */}
       <div className={cn('flex w-full items-end gap-1', own && 'justify-end')}>
         {own ? actions : null}

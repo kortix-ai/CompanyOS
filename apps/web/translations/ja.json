@@ -90,6 +90,7 @@
     "reconnectDescription": "ChatGPT にもう一度サインインしてください。アカウントの名前、アクセス、セッションの選択はそのまま維持されます。",
     "needsReconnection": "再接続が必要です",
     "refusedByAnthropic": "Anthropic が拒否",
+    "refusedByOpenAi": "OpenAI が拒否",
     "accountLabelPlaceholder": "例: 自分の ChatGPT アカウント",
     "chooseProvider": "プロバイダーを選択してください。",
     "saved": "シークレットを保存しました",
@@ -112,6 +113,7 @@
     "keyVerified": "確認済み: {provider} がこのキーを受け付けました",
     "keyInvalid": "{provider} がこのキーを拒否しました: {message}",
     "loginForbidden": "Anthropic がこのアカウントを拒否しました: {message} Kortix は拒否のたびに 15 分間このアカウントをスキップします。",
+    "loginModelRefused": "OpenAI がこのアカウントでのモデルの使用を拒否しました: {message} ChatGPT プランが有効か確認してください。Kortix は他のアカウントを先に使用します。",
     "keyUnchecked": "未確認: {message}",
     "checkKey": "再確認",
     "savedVerified": "キーを保存して確認しました",
@@ -1420,6 +1422,10 @@
         "canvas": {
           "name": "キャンバス",
           "description": "無限のキャンバスで HTML アートボード、付箋、図形、タスクを編集できます。エージェントは kortix canvas で内容を更新できます。"
+        },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra サインイン",
+          "description": "メンバーはプロバイダー → Google で個人の Google AI Ultra プランを接続し、Gemini API キーなしで Gemini モデルを実行します。"
         },
         "change_request_lifecycle": {
           "name": "変更リクエストのライフサイクル",
@@ -7471,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": "シンボルをダウンロード",
       "line239JsxTextDownloadWordmark": "ワードマークをダウンロード",
       "line259JsxTextDesignSystem": "デザインシステム",
+      "mainNavLabel": "メイン",
       "line301JsxTextRequestDemo": "デモをリクエスト",
       "line312JsxTextGetStarted": "始める",
       "line322JsxAttrAriaLabelOpenMenu": "メニューを開く",
@@ -22017,6 +22024,10 @@
     "askDeck": {
       "label": "あなたの対応待ち",
       "remaining": "{count, plural, other {# 件が対応待ち}}",
+      "copyLink": "リンクをコピー",
+      "unavailableTitle": "このリクエストはもう開いていません",
+      "unavailableDescription": "回答済み、期限切れ、またはあなたが判断するものではありません。",
+      "showAll": "あなたを待っているものを表示",
       "yes": "はい",
       "no": "いいえ",
       "skip": "スキップ",
@@ -24069,6 +24080,10 @@
     "peopleMore": "このセッションの参加者: {names} ほか{count}人",
     "more": "ほか{count}人がこのセッションを開けます"
   },
+  "workingSession": {
+    "cta": "ワーキングセッションを予約",
+    "solutions": "ソリューション"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix デモ",
     "stepDetails": "お客様情報",
@@ -24304,7 +24319,7 @@
     "followsRepository": "リポジトリのアクセス権に従います",
     "givenByKortix": "Kortix が付与",
     "projectFolderNotGrantable": "このフォルダーはリポジトリのアクセス権に従います。ワークスペースのリポジトリを読める人が開け、プッシュできる人が編集できます。ここでは共有できません。",
-    "audienceRepositoryDescription": "リポジトリを読める人が開けます。エージェントを追加するまで、どのエージェントも受け取りません。",
+    "audienceRepositoryDescription": "ワークスペースのロールでファイルを読めるユーザーとエージェントが開けます。このフォルダを変更させるには、エージェントを「編集可」で追加してください。",
     "resultRepository": "ワークスペースのリポジトリを読める人がこのフォルダーを開けます。",
     "audienceDerivedDescription": "誰が開けるかは Kortix が決めます。エージェントを追加するまで、どのエージェントも受け取りません。",
     "resultDerived": "このフォルダーを開ける人は Kortix が決めます。",
@@ -24469,7 +24484,8 @@
       "config_tree_folder_needs_file": "ワークスペース設定のフォルダーは、ファイルを含むと表示されます。その中にファイルを保存してください。",
       "config_tree_block_upload": "ワークスペース設定のファイルは全体で保存されます。アップロードせずに、開いて保存してください。",
       "general_access_not_stored": "このワークスペースは一般アクセスをまだ保存していません。ワークスペースのオーナーに、パスアクセスをオフにしてから再びオンにするよう依頼してください。",
-      "general_role_top_folder_only": "ロールのアクセス権は /Config、または /Config の直下のファイルやフォルダーでのみ設定できます。"
+      "general_role_top_folder_only": "ロールのアクセス権は /Config、または /Config の直下のファイルやフォルダーでのみ設定できます。",
+      "folder_busy": "このフォルダーは移動中または削除中です。しばらくしてからもう一度お試しください。"
     },
     "suggestion": {
       "sent": "提案として送信しました",
@@ -26638,7 +26654,7 @@
     "visibilityHint": {
       "private": "あなたと、追加したメンバーのみ。",
       "project": "このワークスペースの全員。",
-      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。"
+      "public": "リンクを知っている人なら誰でも、サインインなしで開けます。他のメンバーのアーティファクトには、フォルダーに入れた場合のみ表示されます。"
     },
     "actions": "アクション",
     "actionsFor": "{name} の操作",
@@ -26673,6 +26689,9 @@
     "bulletList": "箇条書き",
     "link": "リンク",
     "linkPrompt": "リンクURL",
+    "openLink": "リンクを開く",
+    "editLink": "リンクを編集",
+    "removeLink": "リンクを削除",
     "fullScreen": "全画面",
     "exitFullScreen": "全画面を終了",
     "askAgent": "Kortix に聞く",
@@ -26689,8 +26708,16 @@
       "conflict": "別の場所で変更されました",
       "tooLarge": "保存されていません。サイズが大きすぎます",
       "storageFull": "保存されていません。ファイルの容量がいっぱいです",
+      "storageCapacity": "保存されていません。ストレージが上限です",
       "denied": "保存されていません。編集権限がありません"
     },
+    "storageFullTitle": "ファイルの容量がいっぱいです",
+    "storageFullHint": "このワークスペースのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageFullAccountHint": "アカウントのファイルは {limit} 中 {used} を使用しています。空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageFullHintNoNumbers": "ファイルの空き容量を作ると、このタブの変更は自動で保存されます。",
+    "storageCapacityTitle": "Kortix のストレージが上限に達しています",
+    "storageCapacityHint": "プランのファイル上限ではありません。変更はこのタブに残り、空きができると自動で保存されます。",
+    "storageRetry": "再試行",
     "placeholder": "入力するか、/ でブロックを挿入",
     "placeholderHeading": "タイトル",
     "strike": "取り消し線",
@@ -29188,6 +29215,27 @@
     "connectClaude": "Claude を接続",
     "reconnectClaude": "Claude を再接続"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra プラン",
+    "description": "Gemini API キーの代わりに、個人の Google AI Ultra プランで Gemini モデルを実行します。この接続はあなただけが使えます。",
+    "signIn": "Google でサインイン",
+    "cancel": "キャンセル",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "Google AI Ultra プランを接続しました",
+    "expired": "サインインの有効期限が切れました。もう一度サインインしてください。",
+    "startError": "Google のサインインを開始できませんでした。もう一度お試しください。",
+    "starting": "Google を開いています…",
+    "stepApproveTitle": "Google で承認する",
+    "stepApproveDescription": "Google AI Ultra プランのある個人の Google アカウントを選びます。「Use your Google Account to access generative AI capabilities」はオンのままにします。",
+    "stepCopyTitle": "読み込まれないページのアドレスをコピーする",
+    "stepCopyDescription": "承認すると、Google は読み込まれない 127.0.0.1 のページを開きます。これは想定どおりです。そのアドレス全体をコピーします。",
+    "stepPasteTitle": "ここにアドレスを貼り付ける",
+    "stepPasteDescription": "アドレスを貼り付けるまで Google AI Ultra は接続されません。サインインは 15 分間有効です。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google が開いたページのアドレス",
+    "connect": "接続",
+    "connecting": "接続しています…"
+  },
   "chatgptDeviceCode": {
     "title": "先に ChatGPT でデバイスコードを許可してください",
     "description": "デバイスコードでのサインインを有効にするまで、ChatGPT はこのコードを受け付けません。ChatGPT で Settings → Security and login を開き、「Enable device code sign-in for Codex」をオンにしてください。設定は一度だけで済みます。",
@@ -29572,19 +29620,25 @@
       "count": "{count, plural, other {# 件のロール}}",
       "owner": {
         "label": "オーナー",
-        "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。"
+        "blurb": "すべての操作: 請求、メンバー、ワークスペースの削除。",
+        "agents": "エージェントを作成・変更できます。"
       },
       "admin": {
         "label": "管理者",
-        "blurb": "請求とメンバー。ワークスペースの削除とオーナー権限の移譲以外のすべて。"
+        "blurb": "請求とメンバー。ワークスペースの削除とオーナー権限の移譲以外のすべて。",
+        "agents": "エージェントを作成・変更できます。"
       },
       "manager": {
         "label": "マネージャー",
-        "blurb": "カスタマイズとそのすべて: すべてのエージェント、スキル、コネクター、シークレット、トリガー。"
+        "blurb": "カスタマイズとそのすべて: すべてのエージェント、スキル、コネクター、シークレット、トリガー。",
+        "agents": "エージェントを作成・変更できます。",
+        "agentsFolder": "マネージャーのロールではエージェントを作成・変更できます。ファイルの /Config/agents フォルダーへのアクセスによって制限される場合があります。"
       },
       "member": {
         "label": "メンバー",
-        "blurb": "付与されたエージェントでセッションを利用します。"
+        "blurb": "付与されたエージェントでセッションを利用します。",
+        "agents": "エージェントは作成できません。許可するにはマネージャーを選んでください。",
+        "agentsFolder": "メンバーのロールではエージェントを作成できません。ファイルの /Config/agents フォルダーへのアクセス、カスタムロール、またはグループで許可されている場合は作成できます。"
       }
     },
     "invite": {
@@ -29613,7 +29667,9 @@
       "cancel": "キャンセル",
       "save": "保存",
       "savedToast": "{name} は {role} になりました",
-      "saveFailed": "ロールを変更できませんでした。"
+      "saveFailed": "ロールを変更できませんでした。",
+      "agentsByGrant": "カスタムロールまたはグループによってエージェントを作成できます。メンバーのロールによるものではありません。",
+      "agentsMemberBaseline": "メンバーのロールではエージェントを作成できません。カスタムロールまたはグループで許可されている場合は作成できます。"
     },
     "splitNotice": {
       "movedTitle": "独立したワークスペースになりました",
@@ -30653,7 +30709,10 @@
       "all": "View all",
       "remove": "Remove {name}",
       "drive": "Drive",
-      "review": "Review"
+      "review": "Review",
+      "skills": "スキル",
+      "triggers": "トリガー",
+      "connectors": "コネクタ"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -30917,6 +30976,22 @@
       "retry": "再試行",
       "emptyTitle": "ここで設定する項目はありません",
       "emptyBody": "エージェントのこの部分は変更できません。"
+    },
+    "myKortix": {
+      "subtitle": "あなた専用のエージェント",
+      "title": "My Kortix はあなた専用のエージェントです。",
+      "worksAsYou": "あなたの代わりに動作します。接続済みアカウント、ファイル、アプリ、キーなど、あなたが使えるすべてを利用できます。",
+      "showsAsYou": "実行した操作はあなたが行ったものとして記録されます。",
+      "personalOnly": "他の人は使えません。作業を共有するには別のエージェントを作成してください。",
+      "whatCanItReach": "アクセスできる対象は？",
+      "aboutTitle": "My Kortix の仕組み",
+      "reachTitle": "アクセスできる対象",
+      "reach": {
+        "connectedAccounts": "接続済みアカウント",
+        "apps": "アプリ",
+        "files": "ファイル",
+        "keys": "キー"
+      }
     }
   },
   "botTasks": {
@@ -31140,6 +31215,86 @@
     "resumedToast": "エクスポートを再開しました",
     "pauseFailed": "エクスポートを一時停止できませんでした",
     "resumeFailed": "エクスポートを再開できませんでした"
+  },
+  "gitSync": {
+    "title": "GitHub 同期",
+    "description": "このリポジトリとワークスペースを双方向で同じ状態に保ちます。",
+    "switchLabel": "GitHub と同期",
+    "warning": "オンの間は、リポジトリにプッシュできる人なら誰でも、Kortix のアクセス権がなくてもエージェントとそのプロンプトや権限を変更できます。Project フォルダを編集できる人は、リポジトリも変更できます。",
+    "onTitle": "GitHub 同期をオンにしますか？",
+    "onDescription": "Kortix での変更は <code>{branch}</code> へのコミットになります。<code>{branch}</code> へのプッシュは設定と Project フォルダーを変更します。両側が同じ行を変更した場合は新しい変更が残り、もう一方は履歴に残ります。",
+    "onAction": "同期をオンにする",
+    "onToast": "GitHub 同期をオンにしました",
+    "offToast": "GitHub 同期をオフにしました",
+    "changeFailed": "GitHub 同期を変更できませんでした",
+    "statusLabel": "ステータス",
+    "status": {
+      "off": "オフ",
+      "starting": "開始中",
+      "inSync": "同期済み",
+      "syncing": "同期中",
+      "retrying": "再試行中",
+      "needsAttention": "対応が必要"
+    },
+    "detail": {
+      "starting": "最初の同期ではすべてのファイルを比較します。",
+      "syncing": "変更を反映しています。",
+      "inSync": "両側は <code>{branch}</code> のコミット <code>{commit}</code> と一致しています。"
+    },
+    "askManager": "オーナーまたは管理者が解決できます。",
+    "problem": {
+      "configInvalid": "GitHub の設定が無効なため、ワークスペースは最後の有効な設定を使い続けます。GitHub で修正してください。",
+      "accessChange": "プッシュがアクセスできる人、またはコネクタが認証情報を送る宛先を変更するため、反映されません。その変更を Kortix で行うと、同期が再開します。",
+      "validator": "設定でバリデーターが宣言されているため、Kortix で行った設定の変更は GitHub に反映されません。リポジトリで変更してください。",
+      "pushRejected": "GitHub がプッシュを拒否しました。Kortix GitHub App にこのブランチへのプッシュを許可してから、もう一度同期してください。",
+      "largeDelete": "多くのファイルが一度に削除されました。確認されるまで、もう一方の側には残ります。",
+      "repositoryChanged": "リポジトリまたはデフォルトブランチが変わりました。追従するには同期をオフにしてからもう一度オンにしてください。",
+      "repositoryMissing": "このワークスペースにはリポジトリがありません。接続してから、もう一度同期してください。",
+      "branchMissing": "デフォルトブランチがリポジトリに存在しません。作成してから、もう一度同期してください。",
+      "folderTaken": "ファイルには既に Project という名前のフォルダーがあります。中のファイルを移動してから、もう一度同期してください。",
+      "storageFull": "ファイルの容量がいっぱいのため、GitHub の一部のファイルをコピーできませんでした。空きを増やしてから、もう一度同期してください。",
+      "tooManyFiles": "Project フォルダーのファイル数が同期の上限を超えています。いくつか削除してから、もう一度同期してください。",
+      "other": "前回の同期は完了しませんでした。自動的に再試行します。"
+    },
+    "runAction": "今すぐ同期",
+    "runToast": "同期をキューに追加しました",
+    "runFailed": "同期を開始できませんでした",
+    "deletesLabel": "確認が必要な削除",
+    "deletesFrom": {
+      "github": "{total} 件中 {count} 件のファイルが GitHub で削除されました。確認するまで Kortix に残ります。",
+      "kortix": "{total} 件中 {count} 件のファイルが Kortix で削除されました。確認するまで GitHub に残ります。"
+    },
+    "deletesReview": "削除を確認",
+    "deletesTitle": {
+      "github": "これらのファイルを Kortix でも削除しますか？",
+      "kortix": "これらのファイルを GitHub でも削除しますか？"
+    },
+    "deletesKeep": {
+      "github": "GitHub で削除されました。残すには、GitHub でもう一度追加してください。どちらの場合もリポジトリの履歴には残ります。",
+      "kortix": "Kortix で削除されました。残すには、Kortix でもう一度追加してください。どちらの場合もリポジトリの履歴には残ります。"
+    },
+    "deletesAction": "ファイルを削除",
+    "deletesToast": "削除を確認しました",
+    "deletesFailed": "削除を確認できませんでした",
+    "conflictsLabel": "両側で変更",
+    "conflictsDescription": "片方のコピーが残りました。もう一方は履歴に残ります。",
+    "kept": {
+      "github": "GitHub のコピーが残りました。",
+      "kortix": "Kortix のコピーが残りました。"
+    },
+    "otherInVersions": "もう一方は「バージョン」にあります。",
+    "otherInCommit": "もう一方はコミット <code>{commit}</code> にあります。",
+    "leftOutLabel": "未同期",
+    "leftOutDescription": "これらのファイルは今ある場所にのみ残ります。",
+    "leftOut": {
+      "secret": "シークレットを含んでいるようです。",
+      "tooLarge": "サイズが大きすぎます。",
+      "workflow": "GitHub Actions のファイルは GitHub でのみ変更できます。",
+      "configPath": "設定のこのパスには既にファイルがあります。",
+      "link": "リンクとサブモジュールはコピーされません。",
+      "name": "名前またはフォルダーが両側で使えません。"
+    },
+    "more": "{count, plural, other {他 # 件のファイル}}"
   },
   "configVersions": {
     "title": "バージョン",
@@ -31466,14 +31621,7 @@
     "nav": {
       "you": "あなた: {text}",
       "unread": "未読",
-      "working": "作業中",
-      "workingFor": "作業中 · {duration}",
-      "minutes": "{minutes}分",
-      "hours": "{hours}時間{minutes}分",
-      "done": "完了",
-      "failed": "失敗",
-      "progress": "{total}件中{done}件",
-      "untitledTask": "無題のタスク"
+      "working": "作業中"
     },
     "home": {
       "title": "すべてのエージェント",

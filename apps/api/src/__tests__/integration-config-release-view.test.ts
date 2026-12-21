@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (in-process app, real Postgres, Platinum faked at `fetch`):
  * a session's view release in view mode (Drive-style Access Plan A5.1,
@@ -817,6 +818,7 @@ describe("view mode, a roster read that fails (an outage): today's answer, never
       __clearConfigReleaseCachesForTests();
       // Every config volume call fails, the roster's read first (Platinum faked at `fetch`); the client's waits between retries are skipped.
       const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+      const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
       fake.inject(/./, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
       try {
         const res = await postDescriptor(w, w.alpha.sessionId, w.alpha.token);
@@ -825,6 +827,7 @@ describe("view mode, a roster read that fails (an outage): today's answer, never
       } finally {
         fake.clearFaults();
         sleep.mockRestore();
+        storageSleep.mockRestore();
       }
     };
     const [seeded, today] = [await ask(on), await ask(off)];

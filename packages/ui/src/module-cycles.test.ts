@@ -104,6 +104,8 @@ const KNOWN_UPWARD: string[] = [
   // Migrate repository (KRTX-5409) is one dialog for General › Compliance › Data boundary
   // and Workspace settings › Git; it composes the workspace repository picker.
   'access/iam/data-boundary-card.tsx -> workspace/git/migrate-git-dialog.tsx',
+  // My Kortix › General links to the settings section it explains (#14744).
+  'customize/agents/my-kortix-general-info.tsx -> workspace/admin/simple-settings.ts',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination-fields.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination.ts',

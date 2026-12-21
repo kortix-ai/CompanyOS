@@ -60,6 +60,8 @@ let bots: Array<{
 }> = [];
 /** The caller's open task counts (`useBotTaskCounts`), per test. */
 let taskCounts = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
+/** How many times a component read a session list (`useProjectSessions`). */
+let sessionListReads = 0;
 let allowed = new Set<string>();
 // App read and artifact read are separate rights: either list can be refused (403) while the other loads.
 type Read = 'ok' | 'loading' | 'denied';
@@ -84,6 +86,11 @@ mock.module('@kortix/sdk/react', () => ({
   useBots: (projectId: string | null) => (projectId ? query('ok', bots) : query('ok', undefined)),
   usePrefetchBot: () => () => {},
   useBotTaskCounts: (projectId: string | null) => (projectId ? query('ok', taskCounts) : query('ok', undefined)),
+  // Counted: the Agent navigation lists Agents, and the Sessions list is a place of its own (KRTX-5853).
+  useProjectSessions: () => {
+    sessionListReads += 1;
+    return { sessions: [], data: undefined, isLoading: false, isError: false, error: null, hasNextPage: false, isFetchingNextPage: false, isFetchNextPageError: false, isScanning: false, fetchNextPage: async () => undefined, refetch: async () => undefined };
+  },
 }));
 const realCan = await import('../../internal/lib/use-project-can');
 mock.module('../../internal/lib/use-project-can', () => ({
@@ -108,7 +115,6 @@ const { PROJECT_ACTIONS } = await import('../../internal/lib/project-actions');
 const { SidebarProvider } = await import('../../primitives/sidebar');
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { ProjectBotNavItems, ProjectNavItems } = await import('./project-nav-items');
-const { NewAgentContext } = await import('../../internal/layout/project-capability-nav');
 const { ProjectBotsNavItem } = await import('./footer/project-bots-nav');
 const { RailPagePanel, railPanelPageOf } = await import('./rail-page-panel');
 const { useRailPins } = await import('./rail-pins');
@@ -129,6 +135,8 @@ afterEach(async () => {
   capabilityAccess = { settled: false, tabs: [] };
   bots = [];
   taskCounts = { needs_you: 0, ready: 0, working: 0, scheduled: 0 };
+  sessionListReads = 0;
+  window.history.replaceState(null, '', '/workspaces/p1/sessions');
 });
 
 async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" review={false} customize={false} />) {
@@ -149,8 +157,8 @@ async function mountNav(nav: React.ReactNode = <ProjectNavItems projectId="p1" r
   return host;
 }
 
-/** The `sidebar_rail` panel of the Apps or the Artifacts page: its row links. */
-async function mountRailPanel(page: 'apps' | 'artifacts' = 'apps') {
+/** The `sidebar_rail` panel of the Apps, the Artifacts or the Agents page: its row links. */
+async function mountRailPanel(page: 'apps' | 'artifacts' | 'bots' = 'apps') {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const mounted = createRoot(host);
@@ -364,27 +372,26 @@ test('kortix_v2_ux off: no Bots row and no spinner', async () => {
   expect(host.querySelector('[aria-busy]')).toBeNull();
 });
 
-test('Customize opens Agents with a New agent + while kortix_v2_ux is off; on, it opens Workspace settings with no +', async () => {
-  capabilityAccess = { settled: true, tabs: ['agent', 'skills'] };
-  allowed = new Set([PROJECT_ACTIONS.PROJECT_AGENT_WRITE]);
-  const nav = (
-    <NewAgentContext.Provider value={() => {}}>
-      <ProjectNavItems projectId="p1" review={false} />
-    </NewAgentContext.Provider>
-  );
-  // The Customize row: its link and the + beside it share one list item.
-  const customizeRow = (host: Element) => host.querySelector('a[data-kx-settings-entry]')?.closest('li') ?? null;
-  const off = await mountNav(nav);
-  expect(customizeRow(off)?.querySelector('a')?.getAttribute('href')).toBe('/workspaces/p1/admin/agents');
-  expect(customizeRow(off)?.querySelector('button[aria-label="New agent"]')).not.toBeNull();
-  await act(async () => root?.unmount());
-  root = undefined;
-  document.body.replaceChildren();
-
+test('kortix_v2_ux on, an Agent open: the sidebar Agents and the rail Agents panel list Agents only, no session list', async () => {
   botFlag = true;
-  const on = await mountNav(nav);
-  expect(customizeRow(on)?.querySelector('a')?.getAttribute('href')).toBe('/workspaces/p1/admin');
-  expect(on.querySelector('a[href^="/workspaces/p1/admin/agents"]')).toBeNull();
-  // New agent stays on the Agents row, not here.
-  expect(customizeRow(on)?.querySelector('button[aria-label="New agent"]')).toBeNull();
+  const access = { use: true, configure: true, share: true };
+  bots = [
+    { bot_id: 'kortix', name: 'My Kortix', builtin: true, access },
+    { bot_id: 'scout', name: 'Scout', access },
+    { bot_id: 'ledger', name: 'Ledger', access },
+  ];
+  window.history.replaceState(null, '', '/workspaces/p1/bot/scout');
+  const sidebar = await mountNav(<ProjectBotsNavItem projectId="p1" />);
+  expect(panelLinks(sidebar)).toEqual(['/workspaces/p1/bot', '/workspaces/p1/bot', '/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout', '/workspaces/p1/bot/ledger']);
+  expect(sidebar.querySelector('a[href="/workspaces/p1/bot/scout"]')?.getAttribute('aria-current')).toBe('page');
+  const plain = root;
+  root = undefined;
+  if (plain) await act(async () => plain.unmount());
+  document.body.replaceChildren();
+  // The `sidebar_rail` Agents panel: the Agents, and no Sessions tab or section under the open one.
+  const panel = await mountRailPanel('bots');
+  expect(panelLinks(panel)).toEqual(['/workspaces/p1/bot/kortix', '/workspaces/p1/bot/scout', '/workspaces/p1/bot/ledger']);
+  expect(panel.querySelector('[role="tab"]')).toBeNull();
+  expect(panel.textContent).not.toContain('Sessions');
+  expect(sessionListReads).toBe(0);
 });

@@ -14,7 +14,7 @@
  * finished child as a follow-up to that same child, and
  * `task_stop` by id and by name (`cloudStopChild`). No real time, no network.
  */
-import { describe, expect, test } from 'bun:test'
+import { describe, expect, spyOn, test } from 'bun:test'
 import { FRONT_TOOLS, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
 import { FORK_PROMPT } from '@/harness/pi/extensions/subagents'
 import {
@@ -427,6 +427,31 @@ describe('cloudSpawnSession — guardrails', () => {
     )
     expect(result).toMatchObject({ sessionId: 'child-1', status: 'aborted' })
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sessions/child-1/stop'))).toBe(true)
+  })
+
+  test.each([false, true])('aborting inside a detail read skips the next delay (read fails: %s)', async (readFails) => {
+    const abort = new AbortController()
+    const { impl, calls } = fakeApi({
+      rows: [WORKING],
+      onRow: () => {
+        abort.abort()
+        if (readFails) throw new Error('detail read failed')
+      },
+    })
+    const timer = spyOn(globalThis, 'setTimeout')
+    try {
+      const result = await cloudSpawnSession(
+        api(impl),
+        { title: 'a', agent: 'general', systemPrompt: '', prompt: 'go', signal: abort.signal },
+        fast,
+      )
+      expect(result).toMatchObject({ sessionId: 'child-1', status: 'aborted', text: '' })
+      expect(calls.filter((c) => c.method === 'GET' && c.url.endsWith('/sessions/child-1'))).toHaveLength(1)
+      expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions/child-1/stop'))).toHaveLength(1)
+      expect(timer).not.toHaveBeenCalledWith(expect.any(Function), fast.pollIntervalMs)
+    } finally {
+      timer.mockRestore()
+    }
   })
 
   // Each row poll moves the clock 30 s: the stall watch reads the log tail at most once a minute.

@@ -6,7 +6,7 @@ import {
 } from '../../shared/dead-credential-log';
 import { logWindowDecision, logWindowWarnDecision } from '../../shared/log-window';
 import { PROJECT_ACTIONS, authorize } from '../../iam';
-import { actorForUser } from '../../iam/actor';
+import { actorForUser, type Actor } from '../../iam/actor';
 import { logger } from '../../lib/logger';
 import { setContextField } from '../../lib/request-context';
 import {
@@ -30,6 +30,9 @@ import { viewModeOn } from '../../config-releases/view-mode';
 export type PreviewProxyAccess =
   | {
       kind: 'principal';
+      /** Resolve the credential-bearing actor only for workspace file mutations.
+       * Absent fails closed; preview cookies minted before it existed stay read-only. */
+      workspaceWriteActor?: (accountId: string) => Promise<Actor | null>;
       userId: string;
       /** The caller's own session when the credential is bound to one (a sandbox
        *  token). Kortix-as-a-Backend shares ONE userId across every end-user, so
@@ -213,6 +216,13 @@ export async function refuseSessionOrControlAccess(input: {
       message: 'Not authorized to access this session',
     });
   }
+  if (isWorkspaceFileWrite(upstreamPort, method, remainingPath)) {
+    const actor = access.kind === 'principal' ? await access.workspaceWriteActor?.(record.accountId) : null;
+    const verdict = actor ? await authorize(actor, PROJECT_ACTIONS.PROJECT_SESSION_START, { type: 'project', id: record.projectId }) : null;
+    if (!verdict?.allowed) {
+      return jsonProxyError({ error: 'Not authorized to change workspace files', code: verdict?.reason ?? 'workspace_write_forbidden' }, 403, origin);
+    }
+  }
   // /kortix/env is a platform-only control endpoint that writes the sandbox's
   // live secret env. The API reaches it server-to-server (postEnvToDaemon),
   // never through this user-facing proxy — block it so an account member can't
@@ -282,6 +292,15 @@ export function isWorkspaceFileRead(upstreamPort: number, method: string, remain
 export function isSessionLogRead(upstreamPort: number, method: string, remainingPath: string): boolean {
   if (method !== 'GET' || upstreamPort !== 8000) return false;
   return /^\/kortix\/runtime\/log(?:\/messages\/[^/?#]+)?\/?$/.test(remainingPath);
+}
+
+/** A mutation of the daemon's file routes, including its in-box proxy spelling. */
+export function isWorkspaceFileWrite(upstreamPort: number, method: string, remainingPath: string): boolean {
+  if (!carriesSessionData(upstreamPort) || ['GET', 'HEAD', 'OPTIONS'].includes(method.toUpperCase())) return false;
+  // A nested daemon port has the same authority; an app port serves arbitrary user code.
+  const nested = /^\/proxy\/(\d+)(?=\/)/.exec(remainingPath);
+  if (nested && !carriesSessionData(Number(nested[1]))) return false;
+  return /^\/file(?:\/|$)/.test(stripInBoxProxyPrefix(remainingPath));
 }
 
 /**

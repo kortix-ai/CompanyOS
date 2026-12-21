@@ -1,6 +1,7 @@
 'use client';
 
 import { useRetainSessionLog } from '@kortix/sdk/react';
+import { SessionDriveFilesScope } from '@kortix/ui/internal/files/session-drive-files';
 import { useParams } from 'next/navigation';
 import { Activity, Fragment, type ReactNode, useState } from 'react';
 
@@ -19,7 +20,10 @@ import { type KeptSessionViews, showSessionView } from './kept-session-views';
  * no stream, presence or polling, and does not claim the tab's runtime; showing
  * it runs them again. Its transcript is held from outside the `<Activity>`
  * (`KeptSessionLog`), so every page it had read is still there when it is shown;
- * the log goes when the view is dropped from the kept ones.
+ * the log goes when the view is dropped from the kept ones. Its drive scope sits
+ * inside the `<Activity>`, before the view: shown, a drive path resolves against
+ * its session's mounts before any of its file reads, even while the `[sessionId]`
+ * segment still loads; hidden, it resolves against none.
  *
  * `children` is the `[sessionId]` segment (its layout owns the tab title), or
  * the session list at `/sessions`, where every kept view is hidden.
@@ -37,6 +41,7 @@ export default function SessionsLayout({ children }: { children: ReactNode }) {
         <Fragment key={id}>
           <KeptSessionLog sessionId={id} />
           <Activity mode={id === sessionId ? 'visible' : 'hidden'}>
+            <SessionDriveFilesScope projectId={projectId} sessionId={id} />
             <ProjectSessionRoute projectId={projectId} sessionId={id} />
           </Activity>
         </Fragment>

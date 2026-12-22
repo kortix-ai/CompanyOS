@@ -462,9 +462,9 @@ export function ShowContentRenderer({
   // sha256 when another surface already loaded those bytes, else read once.
   const sharedImage = useSharedImage(isImage && !isHeic ? blobFilePath : null, isImage && !isHeic ? sha256 : null, { owner: blobOwner });
   // A saved copy always wins: its stream and its Blob fallback both read
-  // private storage, never the stopped computer. Live media keeps its daemon stream.
+  // private storage, never the stopped computer. Live workspace media follows its owning session.
   const storedStream = useStoredMediaStream(isVideo || isAudio ? storedCopy : null);
-  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy && !owner ? sandboxPath : null);
+  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy ? sandboxPath : null, owner ?? undefined);
   const mediaStream = storedCopy ? storedStream : liveStream;
   const binaryPath = mediaStream.active || (isImage && !isHeic) ? null : blobFilePath;
   const activeBinary = useBinaryBlob(blobOwner ? null : binaryPath);

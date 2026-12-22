@@ -127,6 +127,10 @@ const KNOWN_UPWARD: string[] = [
   'customize/settings/tabs/general-tab.tsx -> workspace/settings/use-leave-workspace.tsx',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-alert-state.ts',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-health.ts',
+  // A settings page's skeleton takes its shape from the page it stands for: the settings
+  // target rules, and the Code page's own skeleton (#14915).
+  'customize/shared/capability-skeleton.tsx -> workspace/admin/simple-settings.ts',
+  'customize/shared/capability-skeleton.tsx -> workspace/layout/project-files-skeleton.tsx',
   // The `simple_workspace` and `kortix_v2_ux` flags (#14703, #14705) decide which
   // Customize tabs and schedule links show. The decision lives beside the workspace
   // admin routes it rewrites, which read `workspace/bots`, so it cannot move down.

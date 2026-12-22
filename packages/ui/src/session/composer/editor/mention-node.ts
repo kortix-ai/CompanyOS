@@ -11,8 +11,12 @@ export function reviewText(number: unknown, title: unknown): string {
   return `change request #${String(number ?? '')} (${String(title ?? '')})`;
 }
 
-/** An agent's pixel mark as DOM: the same figure `AgentMarkGlyph` draws, 14px. */
-function agentMarkSpec(slug: string) {
+/** An agent's face as DOM, 14px: its image, else (My Kortix, no canvas) the figure `AgentMarkGlyph` draws. */
+function agentMarkSpec(slug: string, faceImage: string | null) {
+  if (faceImage) {
+    // `data-agent-face`: `repaintAgentFaces` finds the image by it.
+    return ['img', { src: faceImage, alt: '', 'aria-hidden': 'true', draggable: 'false', 'data-agent-face': slug, class: 'size-3.5 shrink-0 self-center [image-rendering:pixelated]' }];
+  }
   const mark = pixelMark(slug);
   const cell = mark.width === 7 ? 2 : 1;
   const vars = Object.entries(agentMarkVars(slug)).map(([key, value]) => `${key}: ${value}`).join('; ');
@@ -30,6 +34,11 @@ function agentMarkSpec(slug: string) {
   ];
 }
 import type { ChipKind } from '../types';
+
+export interface MentionNodeOptions {
+  /** An agent's face as an image URL (`agentFaceImage`); null keeps its pixel mark. */
+  agentFaceImage: (slug: string) => string | null;
+}
 
 export interface MentionAttrs {
   kind: ChipKind;
@@ -60,13 +69,17 @@ export { chipAriaLabel, chipClass, chipPrefix, chipText } from '../../thread/men
  * failed-send recovery and the question lock depend on, for free. What
  * separates the two kinds is `kind`, read at render and at serialize time.
  */
-export const MentionNode = Node.create({
+export const MentionNode = Node.create<MentionNodeOptions>({
   name: 'mention',
   group: 'inline',
   inline: true,
   atom: true,
   selectable: true,
   draggable: false,
+
+  addOptions() {
+    return { agentFaceImage: () => null };
+  },
 
   // Each attribute renders to (and parses back from) its own `data-*`
   // attribute. Without this, TipTap's default per-attribute fallback would
@@ -113,7 +126,7 @@ export const MentionNode = Node.create({
     if (kind === 'review') {
       return ['span', attrs, ['span', { class: 'truncate' }, chipText(kind, label, String(node.attrs.value ?? ''))]];
     }
-    if (visual.agentSlug) return ['span', attrs, agentMarkSpec(visual.agentSlug), chipText(kind, label)];
+    if (visual.agentSlug) return ['span', attrs, agentMarkSpec(visual.agentSlug, this.options.agentFaceImage(visual.agentSlug)), chipText(kind, label)];
     if (!visual.iconPath) return ['span', attrs, chipText(kind, label)];
     return [
       'span',

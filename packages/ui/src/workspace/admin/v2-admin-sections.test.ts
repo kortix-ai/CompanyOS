@@ -7,6 +7,7 @@ import {
   v2AdminRedirectHref,
   v2AgentIsBot,
   v2AgentPageMoves,
+  v2AgentsLinkRow,
 } from './v2-admin-sections';
 
 const PID = 'project-test-1';
@@ -24,6 +25,13 @@ describe('Workspace settings with kortix_v2_ux', () => {
   test('off: every row as before', () => {
     const off = listed(false);
     for (const key of ['agents', 'skills', 'triggers', 'events', 'connectors', 'models']) expect(off).toContain(key);
+  });
+});
+
+describe('v2AgentsLinkRow', () => {
+  test('Agents stays in Workspace settings as a link to the Agents page, for who may open it', () => {
+    expect(v2AgentsLinkRow(PID, { key: 'agents' } as { key: string; href?: string })).toEqual({ key: 'agents', href: `/workspaces/${PID}/agent` });
+    expect(v2AgentsLinkRow(PID, null)).toBeNull();
   });
 });
 

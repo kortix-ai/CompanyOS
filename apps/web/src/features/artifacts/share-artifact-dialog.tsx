@@ -2,7 +2,7 @@
 
 import { listProjectAccess, type Artifact, type ArtifactVisibility } from '@kortix/sdk';
 import { contract, qk, useArtifact, useArtifactMutations } from '@kortix/sdk/react';
-import { ShareOption } from '@kortix/ui/access/sharing-picker';
+import { AudienceChoice } from '@kortix/ui/access';
 import { Button } from '@kortix/ui/button';
 import Hint from '@kortix/ui/hint';
 import { Input } from '@kortix/ui/input';
@@ -10,9 +10,8 @@ import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '@
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import { menuRow } from '@kortix/ui/menu-recipe';
-import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@kortix/ui/modal';
+import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@kortix/ui/modal';
 import { Popover, PopoverAnchor, PopoverContent } from '@kortix/ui/popover';
-import { RadioGroup } from '@kortix/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
@@ -41,6 +40,7 @@ export function ShareArtifactDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations('artifacts');
+  const tSharing = useTranslations('accessSharing');
   const { update } = useArtifactMutations(projectId);
   // Focus goes back to the Share button only when the keyboard closed the dialog (Esc, Enter): there
   // it shows its focus ring. After a click (Cancel, ✕, Done, outside) focus stays off the button: the
@@ -187,22 +187,20 @@ export function ShareArtifactDialog({
       >
         <ModalHeader>
           <ModalTitle>{t('shareTitle', { title: artifact.title })}</ModalTitle>
-          <ModalDescription>{t('shareHint')}</ModalDescription>
         </ModalHeader>
         <ModalBody className="max-h-[65vh] space-y-4 overflow-y-auto">
-          <div className="space-y-2">
-            <Label>{t('generalAccess')}</Label>
-            <RadioGroup value={mode} onValueChange={(v) => setMode(v as ArtifactVisibility)} className="space-y-2">
-              {modes.map((value) => (
-                <ShareOption key={value} value={value} label={t(`visibility.${value}`)} desc={t(`visibilityHint.${value}`)} />
-              ))}
-            </RadioGroup>
-            {dropsPeople ? (
-              <p className="text-muted-foreground text-xs">
-                {t('shareDropsPeople', { count: people.length })}
-              </p>
-            ) : null}
-          </div>
+          <AudienceChoice<ArtifactVisibility>
+            label={tSharing('whoCanOpen')}
+            value={mode}
+            onChange={setMode}
+            disabled={update.isPending}
+            note={dropsPeople ? t('shareDropsPeople', { count: people.length }) : undefined}
+            options={modes.map((value) => ({
+              value,
+              label: t(`visibility.${value}`),
+              description: t(`visibilityHint.${value}`),
+            }))}
+          />
           {mode === 'private' ? (
             <div className="space-y-2">
               <Label htmlFor="artifact-share-add">{t('people')}</Label>

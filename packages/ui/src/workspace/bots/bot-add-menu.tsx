@@ -14,10 +14,11 @@ import {
   TargetIcon,
   TimerIcon,
   UploadSimpleIcon,
-  XIcon,
+  TrashIcon,
+  DotsThreeIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { AppIcon } from '../../apps/app-icon';
 import { AppPreview } from '../../apps/app-preview';
@@ -44,7 +45,7 @@ import Hint from '../../primitives/hint';
 import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
-import { errorToast } from '../../primitives/toast';
+import { errorToast, undoToast } from '../../primitives/toast';
 import { useUiRouter } from '../../providers/ui-provider';
 import { useArtifactCreate } from '../sidebar/footer/project-apps-nav';
 import { keptPageTabHref } from './agent-sections';
@@ -73,6 +74,8 @@ const TABS_MAX = 20;
 /** The workspace pages a `page` tab opens (`BOT_TAB_PAGES` in @kortix/api-contract). */
 const TAB_PAGES: ReadonlySet<string> = new Set(['drive', 'review', 'skills', 'triggers', 'connectors']);
 const TAB_KINDS: ReadonlySet<string> = new Set<BotTabKind>(['artifact', 'app', 'goal', 'page']);
+/** How long a removed tab can be brought back (ms). */
+const TAB_UNDO_MS = 8_000;
 const NO_STORED: readonly StoredBotTab[] = [];
 
 /** The page a stored tab opens, or null when this host has no such page. */
@@ -119,6 +122,11 @@ export function useBotTabs(projectId: string, botId: string) {
   const bot = useBot(projectId, botId);
   const setTabs = useSetBotTabs(projectId);
   const stored = bot.data?.tabs ?? NO_STORED;
+  // What the Agent keeps when Undo is pressed, seconds after the removal.
+  const latest = useRef(stored);
+  useEffect(() => {
+    latest.current = stored;
+  }, [stored]);
   const tabs = useMemo(
     () =>
       stored.flatMap((tab): BotTab[] => {
@@ -139,8 +147,24 @@ export function useBotTabs(projectId: string, botId: string) {
     [stored, write],
   );
   const remove = useCallback(
-    (tab: Pick<BotTab, 'kind' | 'id'>) => write(stored.filter((kept) => kept.kind !== tab.kind || kept.ref !== tab.id)),
-    [stored, write],
+    (tab: BotTab) => {
+      const at = stored.findIndex((kept) => kept.id === tab.tabId);
+      const gone = stored[at];
+      if (!gone) return;
+      write(stored.filter((kept) => kept !== gone));
+      // The tab goes for every member, so a slip is one click to take back, into its old place.
+      undoToast(t('removed', { name: tab.label }), {
+        id: `agent-tab-removed-${gone.id}`,
+        duration: TAB_UNDO_MS,
+        undoLabel: t('undo'),
+        onUndo: () => {
+          const now = latest.current;
+          if (now.some((kept) => kept.kind === gone.kind && kept.ref === gone.ref)) return;
+          write([...now.slice(0, at), gone, ...now.slice(at)]);
+        },
+      });
+    },
+    [stored, write, t],
   );
   return { tabs, add, remove };
 }
@@ -294,8 +318,9 @@ function TabGlyph({ projectId, tab }: { projectId: string; tab: BotTab }) {
  * Chat and the kept things, as tabs after the Agent's name: the Agent's own tabs, the same for
  * every member. A kept artifact or App shows in the chat's frame (`BotTabFrame`), and Chat brings
  * the chat back; a goal or a workspace page opens its own page. Each tab leads with its glyph. For
- * a viewer who may change the tabs, hover puts the remove button in the glyph's slot, so a tab
- * never changes width and the "+" after the tabs never moves. Drawn only once something is kept:
+ * a viewer who may change the tabs, hover puts a ⋯ menu in the glyph's slot, so a tab never
+ * changes width and the "+" after the tabs never moves. Tabs stay until someone removes them in
+ * that menu, and Undo brings one back: no single click loses a tab. Drawn only once something is kept:
  * Chat alone is not a choice.
  */
 export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botId: string; /** The viewer may change the Agent's tabs (`access.configure`). */ canEdit: boolean }) {
@@ -330,7 +355,7 @@ export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botI
               <span
                 className={cn(
                   'text-muted-foreground flex size-4 shrink-0 items-center justify-center [&_svg]:size-4',
-                  canEdit && 'group-focus-within/tab:opacity-0 group-hover/tab:opacity-0',
+                  canEdit && 'group-focus-within/tab:opacity-0 group-hover/tab:opacity-0 group-has-data-[state=open]/tab:opacity-0',
                 )}
               >
                 <TabGlyph projectId={projectId} tab={tab} />
@@ -339,18 +364,28 @@ export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botI
             </button>
             {/* Over the glyph's slot: the tab keeps its width, so nothing after it shifts. */}
             {canEdit ? (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                aria-label={t('remove', { name: tab.label })}
-                onClick={() => {
-                  if (on) setOpen(null);
-                  remove(tab);
-                }}
-                className="text-muted-foreground hover:text-foreground absolute start-1 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100"
-              >
-                <XIcon />
-              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={t('options', { name: tab.label })}
+                    className="text-muted-foreground hover:text-foreground absolute start-1 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+                  >
+                    <DotsThreeIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start">
+                  <DropdownMenuItem
+                    onSelect={() => {
+                      if (on) setOpen(null);
+                      remove(tab);
+                    }}
+                  >
+                    <TrashIcon /> {t('removeTab')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             ) : null}
           </span>
         );

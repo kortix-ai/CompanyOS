@@ -441,7 +441,7 @@ function ThreadWorkingItem({
   const about = item.about;
   const workSessionId = item.workSessionId;
   const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
-  const line = about ? <BackgroundWorkLine about={about} onOpen={open} /> : <WorkingLine name={agentName} />;
+  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -466,7 +466,7 @@ function ThreadWorkingItem({
 }
 
 /**
- * The Agent works and writes no text yet: a bubble on its side with three
+ * The Agent works on its first answer: a bubble on its side with three
  * dots that pulse one after another, the way a person's chat shows typing. It
  * never names a step: what the Agent does stays in its session.
  */
@@ -493,15 +493,16 @@ export function WorkingLine({ name, className }: { name?: string; className?: st
  * quiet meta line, "↳ Started <title>" with the task's running mark. It is
  * no typing bubble: the Agent writes nothing here, the work runs in another
  * session. The line goes when the run settles (`finishAgentChatRun`).
+ * `goesOn`: the thread's own worker, still at it after its answer: "Working on <ask>".
  */
-function BackgroundWorkLine({ about, onOpen }: { about: string; onOpen?: () => void }) {
+function BackgroundWorkLine({ about, goesOn = false, onOpen }: { about: string; goesOn?: boolean; onOpen?: () => void }) {
   const t = useTranslations('botPage.chat');
   const body = (
     <>
       <ArrowBendDownRightIcon className="size-3.5 shrink-0" aria-hidden />
       {/* One sentence per locale: the word order is the translation's. */}
       <span className="min-w-0 truncate" title={about}>
-        {t.rich('startedWork', { title: about, b: (chunks) => <span className="text-foreground underline-offset-2 group-hover:underline">{chunks}</span> })}
+        {t.rich(goesOn ? 'workingOn' : 'startedWork', { title: about, b: (chunks) => <span className="text-foreground underline-offset-2 group-hover:underline">{chunks}</span> })}
       </span>
       {/* The arrow's size, so the mark sits in the meta line and does not lead it. */}
       <TaskStatusGlyph task={{ kind: 'task', status: 'working' }} className="size-3 [&_svg]:size-3" />

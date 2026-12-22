@@ -219,10 +219,10 @@ export function changedItems(draft: object, baseline: object): AgentRailKey[] {
 //
 // With `kortix_v2_ux` on, the workspace settings agent page and the chat's
 // settings dialog render ONE editor (`agent-editor.tsx`). Its nav is three
-// plain groups (`AGENT_EDITOR_GROUPS_SIMPLE`): Agent, Access and Work, fifteen
+// plain groups (`AGENT_EDITOR_GROUPS_SIMPLE`): Agent, Access and Work, sixteen
 // rows. Rules lives in In Kortix, Commands in Skills, Workspace in General
 // (`MERGED_EDITOR_ROW`). `AGENT_EDITOR_GROUPS` is the earlier five-group nav
-// (eighteen rows); the editor draws it only while the flag reads off. A row
+// (nineteen rows); the editor draws it only while the flag reads off. A row
 // holds every sub-section that used to be its own rail row, under section
 // headings. The address is `?tab=<row>[&view=<focus>]`: `view` names the
 // sub-section a link points at. Every old `?tab=` / `?view=` / `?section=`
@@ -241,6 +241,7 @@ export const AGENT_EDITOR_ROWS = [
   'files',
   'secrets',
   'identity',
+  'browser',
   'kortix',
   'rules',
   'skills',
@@ -255,7 +256,7 @@ export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
 export const AGENT_EDITOR_GROUPS = [
   { key: 'agent', rows: ['general', 'instructions', 'model'] },
   { key: 'reach', rows: ['people', 'channels', 'triggers'] },
-  { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity'] },
+  { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity', 'browser'] },
   { key: 'boundary', rows: ['kortix', 'rules'] },
   { key: 'build', rows: ['skills', 'tools', 'extensions', 'commands', 'workspace'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
@@ -267,7 +268,7 @@ export const AGENT_EDITOR_GROUPS = [
  */
 export const AGENT_EDITOR_GROUPS_SIMPLE = [
   { key: 'agent', rows: ['general', 'instructions', 'model', 'identity'] },
-  { key: 'access', rows: ['people', 'connections', 'apps', 'files', 'secrets', 'kortix'] },
+  { key: 'access', rows: ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix'] },
   { key: 'work', rows: ['triggers', 'channels', 'skills', 'extensions', 'tools'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 
@@ -353,9 +354,10 @@ const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   extensions: { row: 'extensions' },
   tools: { row: 'tools' },
   workspace: { row: 'workspace' },
-  // The Bot modal's Capabilities pane, and the row's first name.
-  capabilities: { row: 'identity' },
-  abilities: { row: 'identity' },
+  browser: { row: 'browser' },
+  // The Bot modal's Capabilities pane: its logins, cards and browsers.
+  capabilities: { row: 'browser' },
+  abilities: { row: 'browser' },
 };
 
 /** The location one word names, or null for a word no link ever carried. */
@@ -519,8 +521,9 @@ export function agentEditorMode({
  *    Workspace write kortix.yaml: `config` only.
  *    Apps also needs the host's Kortix Apps screen (`appsScreen`).
  *  - Files is the agent's own folder (a Bot) and its drive grants (`drives`, `config`).
- *  - Identity is a Bot's built-ins: its folder, and each capability on in the workspace.
- *  - My Kortix (`builtin`): General, and Identity while a capability is on; Kortix owns the rest.
+ *  - Identity is where people reach a Bot: its email, phone and Slack.
+ *  - Browser is what a Bot signs in and pays with: shown while a capability is on in the workspace.
+ *  - My Kortix (`builtin`): General, and Browser while a capability is on; Kortix owns the rest.
  *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
  *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Commands or Workspace.
  */
@@ -544,7 +547,7 @@ export function agentEditorRows({
   /** The simple nav (`kortix_v2_ux` on). */
   simple?: boolean;
 }): AgentEditorRow[] {
-  if (builtin) return capabilities ? ['general', 'identity'] : ['general'];
+  if (builtin) return capabilities ? ['general', 'browser'] : ['general'];
   const offered = (row: AgentEditorRow): boolean => {
     switch (row) {
       case 'connections':
@@ -560,6 +563,8 @@ export function agentEditorRows({
       case 'files':
         return isBot || (drivesOn && mode === 'config');
       case 'identity':
+        return isBot;
+      case 'browser':
         return isBot && capabilities;
       default:
         return true;

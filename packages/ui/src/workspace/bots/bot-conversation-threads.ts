@@ -82,6 +82,9 @@ export function anyThreadWaits(messages: readonly BotMessage[], now: number): bo
   return false;
 }
 
+/** A worker that goes on this long after its answer gets the "Working on" line; most end their turn sooner (ms). */
+export const WORK_LINE_AFTER_MS = 5_000;
+
 /** A thread with no worker this long after its last ask says its start takes longer than usual; a shorter wait is a normal start (ms). */
 export const START_GRACE_MS = 15_000;
 
@@ -132,10 +135,11 @@ function aboutText(message: BotMessage): string {
  *   notice    a thread's notice (it could not start, it stopped) shows while
  *             it is the thread's last word; an answer after it replaces it.
  *   working   last, ONE row however many things work, never a list of
- *             threads or sessions: the running thread written to last, else
- *             the thread that waits, else the newest session the Agent
- *             started that still runs (`background`), by its title, with its
- *             plan (`steps`). A thread with no worker `START_GRACE_MS` after
+ *             threads or sessions: the running thread written to last that
+ *             has no answer yet, else the thread that waits, else the newest
+ *             session the Agent started that still runs (`background`), by
+ *             its title, with its plan (`steps`), else a running thread that
+ *             answered `WORK_LINE_AFTER_MS` ago (`answered`), by its ask. A thread with no worker `START_GRACE_MS` after
  *             its last ask is `slowStart`. How many things work is the page
  *             header's count, not this row's.
  *
@@ -185,9 +189,20 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   for (const [id, root] of rootsById) if (!running.has(id) && threadWaits(replies.get(id) ?? [], root, now)) waiting.add(id);
   // The newest message's time: work that goes on is no quiet gap, so it starts no time line of its own.
   const at = out.at(-1)?.at ?? new Date(now).toISOString();
-  const rootId = lastWritten(running) ?? lastWritten(waiting);
+  // An answered thread shows no typing dots: its worker may still finish something, but nobody waits for a first word.
+  const answered = new Set([...running].filter((id) => newestOf.get(id)?.author === 'agent'));
+  const rootId = lastWritten([...running].filter((id) => !answered.has(id))) ?? lastWritten(waiting);
   const started = rootId === null ? background[0] : undefined;
-  if (rootId === null && !started) return out;
+  if (rootId === null && !started) {
+    const goesOn = lastWritten([...answered].filter((id) => now - Date.parse(newestOf.get(id)!.created_at) >= WORK_LINE_AFTER_MS));
+    const ask = goesOn === null ? undefined : messages.findLast((message) => threadOf(message) === goesOn && message.author === 'person');
+    const about = ask ? aboutText(ask) : '';
+    const session = goesOn === null ? null : runningWorker(workers, goesOn);
+    // An ask on an older page has no words to name the work by: no line.
+    if (goesOn === null || !about) return out;
+    out.push({ kind: 'working', key: 'working', at: out.at(-1)?.at ?? new Date(now).toISOString(), rootId: goesOn, sessionId: session, about, answered: true, ...(session ? { workSessionId: session } : {}) });
+    return out;
+  }
   // One key for the row: it stays in place when what it shows changes.
   const row = { kind: 'working' as const, key: 'working', at, rootId, sessionId: rootId === null ? null : runningWorker(workers, rootId) };
   if (started) {

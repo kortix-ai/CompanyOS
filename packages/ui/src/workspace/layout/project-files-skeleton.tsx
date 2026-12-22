@@ -7,7 +7,7 @@ import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { useSettingsPageTitle } from '../../primitives/settings-section-header';
 import { Skeleton, SkeletonText } from '../../primitives/skeleton';
 
-import { DriveGridSkeleton } from './drive-grid-skeleton';
+import { DriveGridSkeleton } from '../../internal/components/drive-grid-skeleton';
 
 const BAR = 'py-0 motion-reduce:animate-none';
 

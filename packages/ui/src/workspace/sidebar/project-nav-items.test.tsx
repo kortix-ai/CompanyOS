@@ -382,7 +382,9 @@ test('kortix_v2_ux on, an Agent open: the sidebar Agents and the rail Agents pan
   ];
   window.history.replaceState(null, '', '/workspaces/p1/agent/scout');
   const sidebar = await mountNav(<ProjectBotsNavItem projectId="p1" />);
-  expect(panelLinks(sidebar)).toEqual(['/workspaces/p1/agent', '/workspaces/p1/agent', '/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
+  // The open Agent's settings rows (`?settings=`) show once its config read settles: not part of this check.
+  const agentLinks = panelLinks(sidebar).filter((href) => !href?.includes('?settings='));
+  expect(agentLinks).toEqual(['/workspaces/p1/agent', '/workspaces/p1/agent', '/workspaces/p1/agent/kortix', '/workspaces/p1/agent/scout', '/workspaces/p1/agent/ledger']);
   expect(sidebar.querySelector('a[href="/workspaces/p1/agent/scout"]')?.getAttribute('aria-current')).toBe('page');
   const plain = root;
   root = undefined;

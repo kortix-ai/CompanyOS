@@ -62,7 +62,7 @@ import { humanizeToolName } from '../connectors/tools/tool-groups';
 import { agentBlockFile, isAgentOwnStoredSet } from '../connectors/tools/policy-sets';
 import { declaredAccessRows, type DeclaredRules } from './declared-access';
 import { useConnectorLogos } from './use-connector-logos';
-import { useAgentConnections, useConnectorAgents, type ConnectionRow, type ConnectorAccount, type LevelPick } from './use-agent-connections';
+import { useAgentConnections, useConnectorAgents, type ConnectionRow, type ConnectorAccount, type LevelPick, type RowSaving } from './use-agent-connections';
 import { useHiddenDefaultConnectors } from './use-connector-access';
 
 type Preset = Exclude<AccessLevel, 'custom'> | 'base';
@@ -162,6 +162,7 @@ export function AgentConnections({
               secondary={secondaryOf(row, t('runsAs', { agent: agentLabel }), row.connectorName)}
               kortixHref={kortixHref}
               canEdit={editable}
+              saving={data.savingOf(row)}
               onPick={(level) => void pick(row, level, false)}
               onCustomize={() => openCustomize(row, false)}
               onDefault={() => data.makeDefault.mutateAsync(row).catch(fail)}
@@ -195,6 +196,7 @@ export function AgentConnections({
           projectId={projectId}
           agentLabel={agentLabel}
           available={data.available}
+          savingOf={data.savingOf}
           logoOf={logoOf}
           onGive={(row, level) => void pick(row, level, true)}
           onCustomize={(row) => openCustomize(row, true)}
@@ -302,6 +304,12 @@ function ReachLabel({ row }: { row: ConnectionRow }) {
   );
 }
 
+/** The level a pick reads as in the menu; null: the workspace's rules. */
+function shownLevel(pick: LevelPick): AccessLevel | null {
+  if (pick === 'base') return null;
+  return typeof pick === 'string' ? pick : 'custom';
+}
+
 function GivenRow({
   projectId,
   row,
@@ -311,6 +319,7 @@ function GivenRow({
   showReach = true,
   kortixHref,
   canEdit,
+  saving,
   onPick,
   onCustomize,
   onDefault,
@@ -328,6 +337,8 @@ function GivenRow({
   /** The row's agent's Kortix view: its switch, role and rules. */
   kortixHref: string;
   canEdit: boolean;
+  /** A save of this agent's connector is running. */
+  saving: RowSaving | null;
   onPick: (level: Preset) => void;
   onCustomize: () => void;
   onDefault: () => void;
@@ -362,10 +373,12 @@ function GivenRow({
           </Button>
         ) : (
           <AccessLevelMenu
-            value={row.level}
-            ruleSet={row.policySet}
+            // The pick shows at once; the server's answer replaces it.
+            value={saving?.level ? shownLevel(saving.level) : row.level}
+            ruleSet={saving?.level ? null : row.policySet}
             label={row.label}
-            disabled={!canEdit}
+            disabled={!canEdit || saving !== null}
+            saving={!!saving?.here}
             onPick={onPick}
             onCustomize={onCustomize}
           />
@@ -380,8 +393,8 @@ function GivenRow({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-48">
-              {canEdit && !isKortix ? <DropdownMenuItem onSelect={onCustomize}>{t('customize')}</DropdownMenuItem> : null}
-              {canEdit && row.siblings > 0 && !row.isDefault ? <DropdownMenuItem onSelect={onDefault}>{t('makeDefault')}</DropdownMenuItem> : null}
+              {canEdit && !isKortix ? <DropdownMenuItem disabled={saving !== null} onSelect={onCustomize}>{t('customize')}</DropdownMenuItem> : null}
+              {canEdit && row.siblings > 0 && !row.isDefault ? <DropdownMenuItem disabled={saving !== null} onSelect={onDefault}>{t('makeDefault')}</DropdownMenuItem> : null}
               {isKortix ? (
                 <DropdownMenuItem asChild>
                   <Link href={kortixHref}>{t('kortixSettings')}</Link>
@@ -394,7 +407,7 @@ function GivenRow({
               {canEdit && !row.builtIn ? (
                 <>
                   <DropdownMenuSeparator />
-                  <DropdownMenuItem variant="destructive" onSelect={onRemove}>
+                  <DropdownMenuItem variant="destructive" disabled={saving !== null} onSelect={onRemove}>
                     {t('removeAccess')}
                   </DropdownMenuItem>
                 </>
@@ -411,6 +424,7 @@ function AddConnectionDialog({
   projectId,
   agentLabel,
   available,
+  savingOf,
   logoOf,
   onGive,
   onCustomize,
@@ -421,6 +435,7 @@ function AddConnectionDialog({
   projectId: string;
   agentLabel: string;
   available: ConnectionRow[];
+  savingOf: (row: ConnectionRow) => RowSaving | null;
   logoOf: ReturnType<typeof useConnectorLogos>;
   onGive: (row: ConnectionRow, level: Preset) => void;
   onCustomize: (row: ConnectionRow) => void;
@@ -467,7 +482,7 @@ function AddConnectionDialog({
                   <span className="hidden w-48 shrink-0 sm:block">
                     <ReachLabel row={row} />
                   </span>
-                  <GiveAccessButton label={row.label} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
+                  <GiveAccessButton label={row.label} disabled={savingOf(row) !== null} saving={!!savingOf(row)?.here} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
                 </li>
               ))}
             </ul>
@@ -706,6 +721,7 @@ export function ConnectorAgents({ projectId, slug, canEdit: canEditAccess }: { p
       showReach={!grouped}
       kortixHref={kortixHrefOf(row.agent)}
       canEdit={canEdit}
+      saving={data.savingOf(row)}
       onPick={(level) => void pick(row, level, false)}
       onCustomize={() => openCustomize(row, false)}
       onDefault={() => data.makeDefault.mutateAsync(row).catch(fail)}
@@ -790,6 +806,7 @@ export function ConnectorAgents({ projectId, slug, canEdit: canEditAccess }: { p
               <GiveList
                 rows={data.available.filter((row) => row.connectionId === giving.connectionId)}
                 empty={t('giveAgentNoneAccount', { account: giving.label })}
+                savingOf={data.savingOf}
                 onGive={(row, level) => void pick(row, level, true)}
                 onCustomize={(row) => openCustomize(row, true)}
               />
@@ -898,11 +915,13 @@ function useShareTarget(projectId: string) {
 function GiveList({
   rows,
   empty,
+  savingOf,
   onGive,
   onCustomize,
 }: {
   rows: ConnectionRow[];
   empty: string;
+  savingOf: (row: ConnectionRow) => RowSaving | null;
   onGive: (row: ConnectionRow, level: Preset) => void;
   onCustomize: (row: ConnectionRow) => void;
 }) {
@@ -915,7 +934,7 @@ function GiveList({
             <AgentMark slug={row.agent} />
           </LeadSlot>
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{agentDisplayName(row.agent)}</span>
-          <GiveAccessButton label={`${agentDisplayName(row.agent)} · ${row.label}`} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
+          <GiveAccessButton label={`${agentDisplayName(row.agent)} · ${row.label}`} disabled={savingOf(row) !== null} saving={!!savingOf(row)?.here} onPick={(level) => onGive(row, level)} onCustomize={() => onCustomize(row)} />
         </li>
       ))}
     </ul>

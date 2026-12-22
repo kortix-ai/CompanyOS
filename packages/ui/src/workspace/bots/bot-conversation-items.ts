@@ -93,6 +93,8 @@ export type ConversationItem =
       rootId: string | null;
       sessionId: string | null;
       about?: string;
+      /** The thread's worker goes on after it answered: `about` is the ask it works on. No typing dots then. */
+      answered?: true;
       /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
       slowStart?: true;
       /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */

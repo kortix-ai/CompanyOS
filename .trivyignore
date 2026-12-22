@@ -47,6 +47,15 @@ CVE-2026-93748
 # zod 4.
 CVE-2023-54404
 
+# CVE-2026-124078 / GHSA-rwwr-mcmf-whxp (plist < 5.0.1, unbounded recursion on a
+# crafted binary property list): plist runs only at build time, on our own files:
+# electron-builder signs and packs the desktop app, and Expo's config plugins
+# (xcode > simple-plist) write the iOS Info.plist. No shipped app or server parses
+# a plist. The only fix, 5.0.1, is ESM-only and a new major that app-builder-lib
+# and simple-plist cannot require(). Same exception as scripts/ghsa-audit.mjs.
+# Remove when electron-builder and simple-plist ship on plist 5.
+CVE-2026-124078
+
 # CVE-2026-93753 (deepmerge 4.3.1): no fixed release exists (4.3.1 is the newest).
 # Only the mobile app pulls it, through expo and @expo/ui. Remove when a fix ships.
 CVE-2026-93753

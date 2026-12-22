@@ -65,7 +65,7 @@ import { SessionStarterMark, useSessionStarter } from './session-starter-mark';
  * columns drop cleanly so the session title keeps at least half the row.
  */
 export const SESSION_TABLE_GRID =
-  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center pr-1 @2xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
+  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @max-sm/sessions:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem] @max-sm/sessions:px-0 @2xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
 
 export function SessionTableHead({
   selectedCount,
@@ -89,7 +89,7 @@ export function SessionTableHead({
   return (
     <div
       role="row"
-      className={cn(SESSION_TABLE_GRID, 'group/head border-border h-9 border-b px-2')}
+      className={cn(SESSION_TABLE_GRID, 'group/head border-border h-9 border-b px-2 @max-sm/sessions:h-12')}
     >
       <span role="cell" className="relative z-10 flex items-center justify-center">
         {selectableCount > 0 ? (
@@ -98,8 +98,8 @@ export function SessionTableHead({
             onCheckedChange={onToggleSelectAll}
             aria-label={allSelected ? 'Clear selection' : 'Select all sessions'}
             className={cn(
-              "relative after:absolute after:-inset-2 after:content-['']",
-              !hasSelection && 'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100',
+              "relative max-sm:size-5 after:absolute after:-inset-2 max-sm:after:-inset-3.5 after:content-['']",
+              !hasSelection && '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100',
             )}
           />
         ) : null}
@@ -116,7 +116,7 @@ export function SessionTableHead({
       <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
         Owner
       </span>
-      <span role="columnheader" className={cn(head, 'pr-1 text-right')}>
+      <span role="columnheader" className={cn(head, 'justify-self-end whitespace-nowrap pr-1 text-right overflow-visible')}>
         Updated
       </span>
       <span aria-hidden />
@@ -357,7 +357,7 @@ function SessionRowImpl({
           })}
           className={cn(
             SESSION_TABLE_GRID,
-            'group/row h-11 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
+            'group/row min-h-11 @max-sm/sessions:min-h-14 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
             selected || open ? 'bg-active' : 'hover:bg-hover',
           )}
         >
@@ -374,19 +374,19 @@ function SessionRowImpl({
                 onCheckedChange={() => onToggleSelect(session.session_id)}
                 aria-label={title}
                 className={cn(
-                  "relative after:absolute after:-inset-2 after:content-['']",
+                  "relative max-sm:size-5 after:absolute after:-inset-2 max-sm:after:-inset-3.5 after:content-['']",
                   !hasSelection &&
-                    'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
+                    '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
                 )}
               />
             ) : null}
           </span>
 
           {/* Session title + status mark + child count + human labels */}
-          <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3">
+          <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3 @max-sm/sessions:gap-1.5 @max-sm/sessions:pr-1">
             <span
               className={cn(
-                'flex size-7 shrink-0 items-center justify-center rounded-md',
+                'flex size-7 shrink-0 items-center justify-center rounded-md @max-[21rem]/sessions:hidden',
                 statusTile.tile,
               )}
               title={statusTile.label}
@@ -394,7 +394,7 @@ function SessionRowImpl({
             >
               <SourceIcon className={cn('size-3.5', statusTile.icon)} />
             </span>
-            <span className="text-foreground min-w-0 truncate text-sm">
+            <span className="text-foreground min-w-0 truncate text-sm @max-sm/sessions:line-clamp-2 @max-sm/sessions:whitespace-normal @max-sm/sessions:wrap-anywhere @max-sm/sessions:text-base">
               <TypedTitle text={title} />
               {source.triggerSlug ? (
                 <span className="text-muted-foreground"> · {source.triggerSlug}</span>
@@ -414,7 +414,7 @@ function SessionRowImpl({
                 onToggle={() => onToggleChildren(session.session_id)}
               />
             ) : null}
-            <SessionLabelBadges session={session} max={2} className="max-sm:hidden" />
+            <SessionLabelBadges session={session} max={2} className="@max-xl/sessions:hidden" />
           </span>
 
           {/* Agent column: real agent icon + human name */}
@@ -479,8 +479,8 @@ function SessionRowImpl({
                     aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
                     className={cn(
                       'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
-                      'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
-                      '[@media(hover:none)]:opacity-100',
+                      '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+                      '@max-sm/sessions:size-12',
                     )}
                     onClick={(event) => {
                       event.preventDefault();

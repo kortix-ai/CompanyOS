@@ -71,12 +71,13 @@ export function SessionsToolbar({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <InputGroupSearch className="w-full sm:max-w-80">
+        <InputGroupSearch className="min-w-0 flex-1 @max-md/sessions:basis-full @lg/sessions:max-w-80 max-sm:min-h-12">
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             ref={searchInputRef}
+            className="max-sm:min-h-12 max-sm:text-base"
             size="sm"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
@@ -104,7 +105,7 @@ export function SessionsToolbar({
                   type="button"
                   variant="outline"
                   aria-label={tI18nComplete.raw('text6c03b504d991')}
-                  className="transition-[scale] duration-normal active:scale-[0.96]"
+                  className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
                 >
                   <FunnelSimpleIcon />
                   {tI18nComplete.raw('text638e249f4a15')}
@@ -129,7 +130,7 @@ export function SessionsToolbar({
               <Button
                 type="button"
                 variant="secondary"
-                className="transition-[scale] duration-normal active:scale-[0.96]"
+                className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
                 disabled
                 aria-busy
               >
@@ -140,7 +141,7 @@ export function SessionsToolbar({
               <Button
                 asChild
                 variant="secondary"
-                className="transition-[scale] duration-normal active:scale-[0.96]"
+                className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
               >
                 <Link href={newSessionHref(projectId)} prefetch onClick={onNewSession}>
                   <PlusIcon />

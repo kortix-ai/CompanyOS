@@ -189,7 +189,7 @@ function SessionsSection({
       transition={{ duration: 0.15, ease: 'easeOut' }}
     >
       <DisclosureTrigger>
-        <div className="group/section-header text-muted-foreground flex h-8 cursor-pointer items-center gap-1.5 pl-9 pr-2 text-xs font-medium">
+        <div className="group/section-header text-muted-foreground flex h-8 cursor-pointer items-center gap-1.5 pl-9 pr-2 @max-sm/sessions:pl-10 text-xs font-medium">
           <span className="truncate">{section.label}</span>
           <span className="text-muted-foreground text-xs tabular-nums">
             {section.sessions.length}
@@ -882,7 +882,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     <>
       <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
         <SidebarToggle placement="floating" />
-        <header className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between gap-3 px-6 pt-6 pb-3">
+        <header className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between gap-3 px-4 pt-2 pb-3 max-md:pl-14 sm:px-6 md:pt-6">
           <h2 className="text-foreground text-xl font-medium">
             {tI18nComplete.raw('text6fa3cbf451b2')}
           </h2>
@@ -890,6 +890,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
             <Button
               type="button"
               variant={layout === 'list' ? 'secondary' : 'outline'}
+              className="max-sm:min-h-12"
               aria-pressed={layout === 'list'}
               onClick={() => selectLayout('list')}
             >
@@ -899,6 +900,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
             <Button
               type="button"
               variant={layout === 'board' ? 'secondary' : 'outline'}
+              className="max-sm:min-h-12"
               aria-pressed={layout === 'board'}
               onClick={() => selectLayout('board')}
             >
@@ -908,7 +910,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           </ButtonGroup>
         </header>
 
-        <div className="@container/sessions mx-auto flex min-h-0 w-full max-w-5xl flex-1 flex-col px-6 pb-4">
+        <div className="@container/sessions mx-auto flex min-h-0 w-full min-w-0 max-w-5xl flex-1 flex-col px-4 pb-4 sm:px-6">
           {layout === 'board' ? (
             <Suspense fallback={<SessionListSkeleton />}>
               <SessionsBoard projectId={projectId} />
@@ -923,18 +925,18 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
               >
                 <TabsList
                   type="underline"
-                  className="w-full justify-start gap-4"
+                  className="w-full min-w-0 justify-start gap-4 overflow-x-auto overscroll-x-contain whitespace-nowrap max-sm:h-12"
                   aria-label={tSidebar('startedBy.label')}
                 >
                   {STARTED_BY_FILTERS.map((value) => (
-                    <TabsTrigger key={value} value={value} className="w-fit flex-none px-0">
+                    <TabsTrigger key={value} value={value} className="w-fit flex-none px-0 max-sm:h-12">
                       {tSidebar(`startedBy.${value}`)}
                     </TabsTrigger>
                   ))}
-                  <TabsTrigger value="archived" className="w-fit flex-none px-0">
+                  <TabsTrigger value="archived" className="w-fit flex-none px-0 max-sm:h-12">
                     {tPinArchive('view')}
                   </TabsTrigger>
-                  <TabsTrigger value="deleted" className="w-fit flex-none px-0">
+                  <TabsTrigger value="deleted" className="w-fit flex-none px-0 max-sm:h-12">
                     {tDeleted('view')}
                   </TabsTrigger>
                 </TabsList>
@@ -1031,7 +1033,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
                         role="table"
                         aria-label={tI18nComplete.raw('text6fa3cbf451b2')}
                         className={cn(
-                          '-ml-7 pb-16 transition-opacity duration-fast',
+                          'min-w-0 pb-16 transition-opacity duration-fast',
                           sessionsQuery.isPlaceholderData && 'opacity-70',
                         )}
                         aria-live="polite"

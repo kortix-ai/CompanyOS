@@ -27,7 +27,7 @@ Local, synthetic, **not** a production claim. Base `e30f245d`; Bun 1.4.4, Postgr
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
 
-**Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row: 16 to 9 and 26 to 7 queries, but no p99 gain at 8 templates and 20 secrets.
+**Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 
 **Contract.** 6,794 paired requests over every GET and HEAD route, legacy aliases included: owner, second tenant, anonymous, bad credential, unknown id, bad query, gzip. The only differences were fields on which the base revision also differs from itself (clocks, ids it creates on first read). Streams are not covered.
 

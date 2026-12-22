@@ -31,8 +31,13 @@ import { shouldSuppressRequestLog } from './sandbox-proxy/request-log-suppressio
 import { PROXY_HOP_HEADER, PROXY_UPSTREAM_STATUS_HEADER } from './sandbox-proxy/proxy-hop';
 import { upstreamTiming } from './middleware/upstream-timing';
 import { auditApiRequest } from './middleware/audit';
+import { matchedEndpointRoute } from './middleware/endpoint-route';
 import { isUuid } from './shared/validate';
 import { aliasForHost, configuredCorsOrigins, DOMAIN_ALIAS_CONTEXT_FIELD } from './shared/domain-aliases';
+
+const HEALTH_PATHS = new Set([
+  '/health', '/health/live', '/health/ready', '/v1/health', '/v1/health/live', '/v1/health/ready',
+]);
 
 // The global middleware chain, in the registration order the request sees it.
 // The lines inside installHttpMiddleware come from the former index.ts, except
@@ -57,11 +62,10 @@ app.use('*', async (c, next) => {
 });
 app.use('*', async (c, next) => {
   const path = c.req.path;
-  if (path === '/metrics' || path.startsWith('/health') || path.startsWith('/v1/health')) {
-    return next();
-  }
+  if (path === '/metrics') return next();
+  const probe = HEALTH_PATHS.has(path);
   const start = performance.now();
-  incInFlight();
+  if (!probe) incInFlight();
   let status = 0;
   try {
     await next();
@@ -72,11 +76,12 @@ app.use('*', async (c, next) => {
     status = err instanceof HTTPException ? err.status : 500;
     throw err;
   } finally {
-    decInFlight();
+    if (!probe) decInFlight();
     recordHttpRequest({
       method: c.req.method,
-      route: c.req.routePath || path,
+      route: matchedEndpointRoute(c) ?? '__unmatched__',
       status: status || c.res.status,
+      probe,
       durationSeconds: (performance.now() - start) / 1000,
     });
   }
@@ -119,16 +124,26 @@ const UNLIMITED_BODY_PREFIXES = ['/v1/git', '/v1/p/', '/v1/llm', '/v1/sandbox'];
 
 app.use('*', async (c, next) => {
   if (Number.isFinite(REQUEST_BODY_LIMIT_BYTES) && REQUEST_BODY_LIMIT_BYTES > 0) {
+    const start = performance.now();
     const contentLength = Number(c.req.header('content-length') ?? NaN);
     const exempt = UNLIMITED_BODY_PREFIXES.some((prefix) => c.req.path.startsWith(prefix));
     if (!exempt && Number.isFinite(contentLength) && contentLength > REQUEST_BODY_LIMIT_BYTES) {
-      return c.json(
+      // This return precedes the normal completion logger. Only use the route
+      // template; don't read the body or echo the submitted URL or its length.
+      const route = matchedEndpointRoute(c) ?? '__unmatched__';
+      const response = c.json(
         {
           error: 'payload_too_large',
           message: `Request body exceeds ${REQUEST_BODY_LIMIT_BYTES} bytes.`,
         },
         413,
       );
+      const duration = Math.round(performance.now() - start);
+      appLogger.info(`Request completed: ${c.req.method} ${route} 413 ${duration}ms`, {
+        event: 'http_request_completed', method: c.req.method, path: route,
+        http_route: route, http_status: 413, status: 413, duration,
+      });
+      return response;
     }
   }
   await next();
@@ -240,11 +255,14 @@ function parseUpstreamStatusHeader(value: string | null): number | null {
 // 52x status and gets relayed onward. No Kortix handler ever returns 52x, so
 // normalizing them is unambiguous.
 const EDGE_REWRITTEN_STATUSES = new Set([502, 504, 520, 521, 522, 523, 524]);
+function responseStatus(res: Response): number {
+  return EDGE_REWRITTEN_STATUSES.has(res.status) && !(res as { webSocket?: unknown }).webSocket
+    ? 503 : res.status;
+}
 app.use('*', async (c, next) => {
   await next();
   const res = c.res;
-  if (!res || !EDGE_REWRITTEN_STATUSES.has(res.status)) return;
-  if (res.status === 101 || (res as { webSocket?: unknown }).webSocket) return;
+  if (!res || responseStatus(res) === res.status) return;
   const headers = new Headers(res.headers);
   headers.set('x-kortix-upstream-status', String(res.status));
   if (!headers.has('retry-after')) headers.set('retry-after', '5');
@@ -285,11 +303,7 @@ app.use('*', async (c, next) => {
   // every pod — by far the highest-volume request. A healthy probe carries no
   // signal, and shipping one log line per probe is what feeds the Better Stack
   // queue toward overflow.
-  const isHealthProbe =
-    path === '/health' ||
-    path === '/v1/health' ||
-    path.endsWith('/health/live') ||
-    path.endsWith('/health/ready');
+  const isHealthProbe = HEALTH_PATHS.has(path);
   const suppressLog =
     // Expected sandbox proxy noise we intentionally suppress: the designed
     // answers of the parked/booting window — see shouldSuppressRequestLog.
@@ -311,12 +325,20 @@ app.use('*', async (c, next) => {
     // one read route, none 5xx). Latency regressions stay covered by the
     // infra-sweep's p95 detector, and the line still carries `duration`.
     const level = requestLogLevel(status);
+    // Match the registration, not auth middleware or a caller-controlled path.
+    const route = matchedEndpointRoute(c) ?? '__unmatched__';
+    // The outer middleware rewrites these responses after this line is logged.
+    // Keep status and the original message for existing log filters.
+    const wireStatus = responseStatus(c.res);
     // On the slow or failed tail, log the per-stage wall-time breakdown the
     // `Server-Timing` header already computes (lib/server-timing.ts), so the
     // next p95 anomaly answers "DB stretch or app-side work" from this line
     // instead of a post-hoc reconstruction (KRTX-468).
     const serverTiming = requestTimingLogField(duration, status);
     appLogger[level](`Request completed: ${method} ${loggedPath} ${status} ${duration}ms`, {
+      event: 'http_request_completed',
+      http_route: route,
+      http_status: wireStatus,
       status,
       duration,
       // Allowlisted, non-identifying only — see getDiagnosticFields. This is what
@@ -339,14 +361,14 @@ app.use('*', async (c, next) => {
         : {}),
     });
     void emitOtelSpan({
-      name: `${method} ${path}`,
+      name: `${method} ${route}`,
       kind: 'SERVER',
       startTimeMs: start,
       endTimeMs: Date.now(),
       attributes: {
         'http.method': method,
-        'http.route': path,
-        'http.status_code': status,
+        'http.route': route,
+        'http.status_code': wireStatus,
         'http.response.duration_ms': duration,
       },
     });

@@ -59,7 +59,7 @@ export function SidebarDrill({
   /** The swap has no slide or fade (the icon rail: its buttons pick the list, so there is no drill to show). */
   instant?: boolean;
   projectId: string;
-  /** Set: show this layer whatever the route says (the icon rail's hover, `kortix_v2_ux`). */
+  /** Set: show this layer whatever the route says (the icon rail's hover, `sidebar_rail`). */
   drilledOverride?: boolean;
   /** The settings layer has no Back row (the icon rail is the way out). */
   hideBack?: boolean;

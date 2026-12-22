@@ -173,7 +173,9 @@ export const SETTINGS_PAGES = [
   { key: 'secrets', group: 'workspace', tabs: ['secrets'] },
   { key: 'folders', group: 'workspace', tabs: ['drives'] },
   { key: 'sandbox', group: 'workspace', tabs: ['sandbox'] },
-  { key: 'repository', group: 'workspace', tabs: ['repo', 'git', 'versions'] },
+  // The files behind the workspace, and the Git connection that hosts them: a page each.
+  { key: 'code', group: 'workspace', tabs: ['repo'] },
+  { key: 'git', group: 'workspace', tabs: ['git', 'versions'] },
   { key: 'people', group: 'workspace', tabs: ['members', 'groups', 'roles'], wide: true },
   { key: 'workspaces', group: 'workspace', tabs: [WORKSPACES_SECTION], wide: true },
   { key: 'security', group: 'workspace', tabs: [SIGN_IN_SECTION, 'identity'] },
@@ -232,6 +234,8 @@ const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   people: [WORKSPACES_SECTION],
   keys: ['secrets'],
   sandbox: ['drives'],
+  // One page with Files and Git tabs until 2026-12-22; `repository` itself opens Code.
+  repository: ['git', 'versions'],
 };
 
 /** The anchor an old address of a folded section scrolls to (`danger-zone` → `general-danger-zone`). */

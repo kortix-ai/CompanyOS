@@ -1,6 +1,6 @@
 import {
   type Icon,
-  ChatCircleIcon as ChatCircle,
+  BellIcon as Bell,
   CoinsIcon as Coins,
   ShippingContainerIcon as Container,
   CreditCardIcon as CreditCard,
@@ -81,7 +81,7 @@ const STATIC_GROUPS: readonly RailGroupDefinition[] = [
         // are the sidebar. The id stays `sessions` (it is the URL segment).
         label: 'Notifications',
         description: 'How a running session gets your attention.',
-        icon: ChatCircle,
+        icon: Bell,
       },
       {
         tab: 'preferences',

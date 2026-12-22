@@ -57,6 +57,7 @@ import { Skeleton } from '../../primitives/skeleton';
 import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { UiLink as Link, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { CapabilitiesSkeleton, SettingsRowsSkeleton } from '../../customize/shared/capability-skeleton';
+import { ProjectFilesSkeleton } from '../layout/project-files-skeleton';
 
 import { EmbeddedAccountHubProvider } from '../../internal/account-hub/account-hub-location';
 import { AccountHubSheetProvider } from '../../internal/account-hub/hub-sheet';
@@ -657,7 +658,9 @@ export function ProjectAdminDashboard({
               <Suspense
                 key={active}
                 fallback={
-                  pageMode && activePage ? (
+                  active === 'repo' ? (
+                    <ProjectFilesSkeleton settings />
+                  ) : pageMode && activePage ? (
                     <SettingsPageLoading title={activePage.label} columnClass={columnClass} />
                   ) : (
                     <CapabilitiesSkeleton />

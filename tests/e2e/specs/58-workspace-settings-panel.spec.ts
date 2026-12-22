@@ -183,10 +183,10 @@ test.describe('58 — Workspace settings is one panel', () => {
         }
       });
 
-      await test.step('Repository: the toolbar names the page, no second heading or opener', async () => {
+      await test.step('Code: the toolbar names the page, no second heading or opener', async () => {
         await page.goto(`/workspaces/${project.id}/admin/repo`, { waitUntil: 'domcontentloaded' });
         const toolbarTitle = page.locator('main .kx-titlebar-row h1');
-        await expect(toolbarTitle).toHaveText('Repository', { timeout: 60_000 });
+        await expect(toolbarTitle).toHaveText('Code', { timeout: 60_000 });
         await expect(page.locator('main h1')).toHaveCount(1);
         await page.getByRole('button', { name: 'Collapse sidebar' }).click();
         await expect(page.getByRole('button', { name: 'Open sidebar' })).toHaveCount(1);

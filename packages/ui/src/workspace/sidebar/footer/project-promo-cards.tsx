@@ -12,8 +12,8 @@ import type { ReactNode } from 'react';
 import { useTranslations } from '../../../i18n';
 
 /**
- * The workspace's one promo card: in the sidebar on a phone, floating in the
- * window's bottom-right corner on desktop. Every way to reach Kortix from somewhere else
+ * The workspace's one promo card, in the sidebar on a phone. Desktop does not
+ * mount it for now (the TODO in `project-sidebar.tsx`). Every way to reach Kortix from somewhere else
  * is a slide, in this order: the chat apps people already use (MCP), their
  * own computer, Chrome, the desktop app, the phone app. Each slide is
  * dismissed on its own and leaves once it is done (a paired computer, a

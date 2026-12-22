@@ -51,13 +51,13 @@ const { TOPIC_PANELS: SelfHostedPanels } = await import('@/features/marketing/se
 const { TOPIC_PANELS: SovereignPanels } = await import('@/features/marketing/sovereign/topic-panels');
 
 describe('public trust badges', () => {
-  for (const [name, Page, section] of [
-    ['footer', Footer, '#site-footer'],
-    ['home', Home, '#trust'],
-    ['security', SecurityPage, '#trust'],
-    ['compliance', CompliancePage, '#trust'],
-    ['enterprise', EnterprisePage, '#trust'],
-    ['contact', ContactPage, '#hero'],
+  for (const [name, Page, section, diameter] of [
+    ['footer', Footer, '#site-footer', 56],
+    ['home', Home, '#trust', 64],
+    ['security', SecurityPage, '#trust', 96],
+    ['compliance', CompliancePage, '#trust', 64],
+    ['enterprise', EnterprisePage, '#trust', 64],
+    ['contact', ContactPage, '#hero', 64],
   ] as const) {
     test(`${name} links the official SOC 2 seal to AICPA and the GDPR badge to security`, () => {
       const document = new Window().document;
@@ -71,10 +71,13 @@ describe('public trust badges', () => {
       expect(seal?.getAttribute('target')).toBe('_blank');
       expect(seal?.getAttribute('rel')).toBe('noopener noreferrer');
       const image = seal?.querySelector('img');
-      expect(image?.getAttribute('src')).toBe('/marketing/trust/aicpa-soc2-seal-black.png');
+      expect(image?.getAttribute('src')).toBe('/marketing/trust/aicpa-soc2-seal.png');
       expect(image?.getAttribute('alt')).toBe('SOC 2 Type II verified');
+      expect(image?.getAttribute('width')).toBe(String(diameter));
+      expect(image?.getAttribute('height')).toBe(String(diameter));
       const securityBadges = trustSection.querySelectorAll('a[href="/security"][aria-label]');
       expect([...securityBadges].map((badge) => badge.getAttribute('aria-label'))).toEqual(['GDPR operated']);
+      expect(securityBadges[0]?.querySelector('svg')?.getAttribute('width')).toBe(String(diameter));
       expect(trustSection.textContent?.match(/SOC 2 Type II verified/g) ?? []).toHaveLength(name === 'security' ? 1 : 0);
       expect(trustSection.textContent).not.toMatch(/Prescient Assurance|31 Oct 2026|Security only|out of scope/i);
     });

@@ -2,12 +2,11 @@ import Link from '@/components/site-link';
 import { useTranslations } from '@/i18n/use-translations';
 import Image from 'next/image';
 
-const LINK_CLASS = 'outline-ring block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2';
-const SVG_CLASS = 'text-foreground size-14';
+const LINK_CLASS = 'outline-ring block rounded-full focus-visible:outline-2 focus-visible:outline-offset-2';
 const OUTLINE_CLASS = 'fill-foreground/5 stroke-muted-foreground';
-const SEAL_TILE = 'bg-white';
+const SEAL_BACKING = 'bg-white before:bg-white';
 
-export function TrustBadges({ linkOrigin = '' }: { linkOrigin?: string } = {}) {
+export function TrustBadges({ linkOrigin = '', diameter = 64 }: { linkOrigin?: string; diameter?: 56 | 64 | 96 } = {}) {
   const t = useTranslations('trustBadges');
   const href = `${linkOrigin}/security`;
 
@@ -15,24 +14,27 @@ export function TrustBadges({ linkOrigin = '' }: { linkOrigin?: string } = {}) {
     <ul className="flex shrink-0 flex-wrap items-center gap-2">
       <li>
         {/* The AICPA seal authorization expires 18 Dec 2027. Renew or remove it by then.
-            The official PNG must be served unchanged and link directly to AICPA. */}
-        <a href="https://www.aicpa.org/soc4so" target="_blank" rel="noopener noreferrer" className={`${LINK_CLASS} grid size-14 place-items-center`}>
-          {/* The square fits inside the circle without clipping the registration mark. */}
-          <span className={`grid size-12 place-items-center rounded-full ${SEAL_TILE}`}>
-            <Image
-              src="/marketing/trust/aicpa-soc2-seal-black.png"
-              alt={t('soc2TypeII')}
-              width={32}
-              height={32}
-              className="size-8"
-              unoptimized
-            />
-          </span>
+            The PNG is a direct rasterization of the supplied EPS, including its transparency.
+            Back the disc and the off-disc ® separately; neither backing clips the artwork. */}
+        <a
+          href="https://www.aicpa.org/soc4so"
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`${LINK_CLASS} ${SEAL_BACKING} relative before:absolute before:left-[91%] before:top-[90%] before:size-[4%] before:-translate-1/2 before:rounded-full`}
+        >
+          <Image
+            src="/marketing/trust/aicpa-soc2-seal.png"
+            alt={t('soc2TypeII')}
+            width={diameter}
+            height={diameter}
+            className="relative"
+            unoptimized
+          />
         </a>
       </li>
       <li>
         <Link href={href} aria-label={t('gdpr')} className={LINK_CLASS}>
-          <svg viewBox="0 0 56 56" aria-hidden className={SVG_CLASS}>
+          <svg viewBox="3.5 3.5 49 49" width={diameter} height={diameter} aria-hidden className="text-foreground">
             <circle cx="28" cy="28" r="24" className={OUTLINE_CLASS} />
             {Array.from({ length: 12 }, (_, index) => (
               <path

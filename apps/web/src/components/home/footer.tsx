@@ -122,7 +122,7 @@ const Footer = ({ cta, linkOrigin = '', themeToggle = true, footerContent }: { c
               >
                 <KortixLogo size={22} variant="logomark" />
               </Link>
-              <TrustBadges linkOrigin={linkOrigin} />
+              <TrustBadges linkOrigin={linkOrigin} diameter={56} />
             </div>
 
             <div className="flex items-center gap-4">

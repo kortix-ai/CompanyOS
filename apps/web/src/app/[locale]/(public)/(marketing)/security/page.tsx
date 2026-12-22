@@ -180,7 +180,7 @@ function Trust() {
             })}
             <li className="bg-muted flex flex-col items-start justify-between gap-6 p-5 sm:col-span-2 sm:flex-row sm:items-center lg:col-span-3 lg:p-6">
               <div className="flex min-w-0 flex-wrap items-center gap-4">
-                <TrustBadges />
+                <TrustBadges diameter={96} />
                 <p className="text-base font-medium">{tBadges('soc2TypeII')}</p>
               </div>
               <MarketingButton size="md" className="hit-area-y-1 shrink-0" asChild>

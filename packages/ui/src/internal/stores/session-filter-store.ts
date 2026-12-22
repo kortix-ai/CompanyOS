@@ -178,8 +178,7 @@ export const selectOrderMode = makeScopedSelector('orderByProject', 'activity');
 
 export const selectStatusFilters = makeScopedSelector('statusFiltersByProject', EMPTY_LIST);
 
-// All sessions must not inherit the sidebar's source visibility choices.
-export const selectSourceFilters = makeScopedSelector('sourceFiltersByProject', EMPTY_LIST, false);
+export const selectSourceFilters = makeScopedSelector('sourceFiltersByProject', EMPTY_LIST);
 
 export const selectOwnerFilters = makeScopedSelector('ownerFiltersByProject', EMPTY_LIST);
 
@@ -196,7 +195,7 @@ export const selectAgentFilter =
     s.agentFilterByProject[scopeKey(projectId, surface)] || null;
 
 /**
- * Collapse is surface-local, as source visibility is: every section starts
+ * The ONE piece of state a surface does not inherit: every section starts
  * expanded, and a fold only applies where it was made.
  *
  * Grouping, ordering and the filters are preferences — how you want sessions
@@ -247,7 +246,7 @@ export const useSessionFilterStore = create<State & Actions>()(
       toggleStatusFilter: toggleScoped('statusFiltersByProject'),
 
       sourceFiltersByProject: {},
-      toggleSourceFilter: toggleScoped('sourceFiltersByProject', false),
+      toggleSourceFilter: toggleScoped('sourceFiltersByProject'),
 
       ownerFiltersByProject: {},
       toggleOwnerFilter: toggleScoped('ownerFiltersByProject'),

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { classifySessionStarter, isSlackSession } from './session-starter';
+import { classifySessionStarter } from './session-starter';
 
 /**
  * Pins the shared session-starter classification (KRTX-4772): the same
@@ -81,15 +81,4 @@ describe('classifySessionStarter', () => {
     expect(classifySessionStarter(row({ created_by: 'u1' }), null).isViewer).toBe(false);
     expect(classifySessionStarter(row({ created_by: 'u1' }), undefined).isViewer).toBe(false);
   });
-});
-
-
-test('Slack source recognizes server attribution and legacy metadata, not schedules or other channels', () => {
-  expect(isSlackSession({})).toBe(false);
-  expect(isSlackSession({ metadata: null })).toBe(false);
-  expect(isSlackSession({ metadata: { source: 'slack' } })).toBe(true);
-  expect(isSlackSession({ initiator: { type: 'channel', id: 'slack', label: null } })).toBe(true);
-  expect(isSlackSession({ initiator: { type: 'trigger', id: 'slack', label: null } })).toBe(false);
-  expect(isSlackSession({ metadata: { source: 'trigger:cron' } })).toBe(false);
-  expect(isSlackSession({ initiator: { type: 'channel', id: 'teams', label: null } })).toBe(false);
 });

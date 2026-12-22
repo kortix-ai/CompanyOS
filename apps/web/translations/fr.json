@@ -698,7 +698,7 @@
         "toggleRightSidebar": "Basculer la barre latérale droite",
         "toggleSessionActionPanel": "Basculer le panneau d'action de la session"
       },
-      "contextRingTitle": "Afficher la mémoire du chat",
+      "contextRingTitle": "Afficher l’utilisation de la fenêtre de contexte",
       "contextRingDescription": "Un anneau à côté de la zone de message indique quelle part du chat l’agent peut garder en tête."
     },
     "profile": {
@@ -1822,7 +1822,8 @@
       "loadError": "Impossible de charger cette liste",
       "searchGoals": "Rechercher des objectifs",
       "noMatches": "Aucun résultat",
-      "bot": "Agents"
+      "bot": "Agents",
+      "unpinBot": "Désépingler de la barre de gauche"
     },
     "customize": "Personnaliser",
     "sessions": "Sessions",
@@ -4900,7 +4901,7 @@
       "gridInfraTitle": "Infrastructure dédiée et isolée",
       "gridInfraDescription": "Chaque session s'exécute dans son propre sandbox éphémère, avec une capacité qui suit la demande. Aucun état partagé, aucun rayon d'impact.",
       "gridComplianceTitle": "Conformité et sécurité",
-      "gridComplianceDescription": "Audit SOC 2 Type II en cours, prêt pour le RGPD avec un DPA, et secrets chiffrés partout. L'accompagnement à la revue de sécurité est inclus.",
+      "gridComplianceDescription": "SOC 2 Type II vérifié. RGPD mis en pratique, avec un DPA et des secrets chiffrés. La documentation de revue de sécurité est disponible sur demande.",
       "gridConnectorsTitle": "Connecteurs personnalisées",
       "gridConnectorsDescription": "Connectez n'importe quel outil ou système interne. Ajoutez toute source MCP, OpenAPI ou GraphQL aux plus de 3 000 déjà prises en charge.",
       "gridSupportTitle": "Support de niveau entreprise",
@@ -4942,7 +4943,7 @@
       "trustTitle": "Conçu pour passer votre revue de sécurité.",
       "trustDescription": "Des contrôles de pointe protègent vos données et vos agents contre les usages abusifs.",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Audit Type II en cours.",
+      "trustSoc2Description": "SOC 2 Type II vérifié",
       "trustGdprTitle": "RGPD",
       "trustGdprDescription": "DPA disponible.",
       "trustEncryptedTitle": "Chiffré",
@@ -5303,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "Tout auditer",
       "enterpriseAccordionAuditTeaser": "Logs, budgets et historique Git",
       "enterpriseAccordionAuditBody": "Chaque appel modèle passe par la passerelle LLM avec logs complets, suivi des coûts et budgets par équipe. Chaque changement — humain ou agent — devient un commit Git à revoir, diff et revert. La piste d'audit n'est pas une fonctionnalité ajoutée ; c'est le repo lui-même.",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — en cours",
-      "enterpriseAccordionSocTeaserLabel": "Audit en cours, contrôles déjà actifs",
-      "enterpriseAccordionSocBody": "Notre audit SOC 2 Type II est en cours. Les contrôles qu'il mesure — exécution isolée, credentials scoped, pistes d'audit complètes, gestion des accès — sont déjà la façon dont Kortix est construit, pas des rétrofits. Documentation security review disponible sur demande.",
+      "enterpriseAccordionSoc2Title": "SOC 2 Type II vérifié",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Type II vérifié",
+      "enterpriseAccordionSocBody": "SOC 2 Type II vérifié. La documentation de revue de sécurité est disponible sur demande.",
       "enterpriseAccordionSelfhostTitle": "Self-host en une commande",
       "enterpriseAccordionSelfhostTeaser": "Cloud managé · VPC · on-prem · air-gapped",
       "enterpriseAccordionSelfhostBody": "kortix self-host init lance toute la plateforme depuis des images Docker — cloud managé, votre VPC, on-prem, même air-gapped. Le même produit partout, rien ne phone home. Vos données, modèles et clés sur une infrastructure que vous contrôlez.",
@@ -5319,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "Credentials scoped",
       "enterpriseStageSoc2Control2": "Piste d'audit complète",
       "enterpriseStageSoc2Control3": "Gestion des accès",
-      "enterpriseStageSocBadge": "SOC 2 Type II · en cours",
+      "enterpriseStageSocBadge": "SOC 2 Type II vérifié",
       "enterpriseStageSelfhostHost0": "cloud géré par kortix",
       "enterpriseStageSelfhostHost1": "votre VPC",
       "enterpriseStageSelfhostHost2": "sur site",
@@ -10389,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Un jeton",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Vos clés API n'entrent jamais dans un bac à sable. Faites pivoter un identifiant pour tout révoquer.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Chaque appel modèle enregistré avec coût ; chaque changement est un commit git que vous pouvez annuler.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-hébergé, VPC, sur site ou isolé. SOC 2 Type II en cours.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Auto-hébergement, VPC ou sur site. SOC 2 Type II vérifié.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Pour qui c'est",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Une plateforme, quatre entrées.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Comment cela devient une entreprise",
@@ -11530,7 +11531,6 @@
       "text10a92a8ad3ee": "Modifications demandées",
       "text10bf2c029ba5": "Bleu Kortix",
       "text10c837fe427c": "Chaque membre de l’espace de travail appartient déjà à ce groupe.",
-      "text10d206f6ba36": "SOC 2 Type II en cours",
       "text10d33709a797": "{value0} requis {value1} non défini",
       "text10d67f48de99": "Appel d’outils",
       "text10d9cd688efc": "Vous l’approuvez",
@@ -21920,7 +21920,11 @@
       "requestAccessSent": "Demandé — une personne qui peut l'accorder décide",
       "text6b6482a28be8": "Rechercher des groupes",
       "text848b9c5d2fbe": "Rechercher des rôles",
-      "textdf796c655f6f": "Nouveau groupe"
+      "textdf796c655f6f": "Nouveau groupe",
+      "textc387ca55e6a6": "Quel est le statut de Kortix au regard de SOC 2 et du RGPD ?",
+      "text47e279aa3086": "SOC 2 Type II vérifié. Nous appliquons le RGPD dans nos opérations. Ce n’est pas une certification. Nous ne détenons aucune autre certification.",
+      "text62527ba1ce9a": "Open source · SOC 2 Type II vérifié · SOC 2 de type I · SSO SAML et SCIM · Tout modèle, avec vos clés",
+      "texta91d166b8b9d": "Kortix est open source. SOC 2 Type II vérifié. Vous choisissez où Kortix s’exécute : Kortix Cloud, votre VPC ou votre propre infrastructure."
     },
     "publicShareConfirm": {
       "title": "Créer un lien public ?",
@@ -24169,7 +24173,7 @@
     "calendarLoading": "Chargement des créneaux disponibles…",
     "calendarUnavailable": "Le calendrier ne s’est pas chargé. Choisissez un créneau directement dans Cal.com.",
     "notes": "Vous pouvez décrire votre processus en quelques mots à la confirmation. N’incluez aucune information confidentielle.",
-    "proofSecurity": "Conformité SOC 2 Type I vérifiée",
+    "proofSecurity": "SOC 2 Type II vérifié",
     "proofDeployment": "Cloud, VPC ou sur site",
     "proofStars": "Plus de 20 000 étoiles sur GitHub",
     "proofMicrosoft": "Soutenu par Microsoft",
@@ -26607,7 +26611,8 @@
       "instructionsTitle": "Instructions",
       "noInstructions": "Aucune instruction pour l’instant",
       "instructionsUnavailable": "Impossible de lire le fichier d'instructions. Réessayez plus tard.",
-      "usesTitle": "Ce qu’il peut utiliser"
+      "usesTitle": "Ce qu’il peut utiliser",
+      "changeAvatar": "Changer d’avatar"
     },
     "people": {
       "manage": "Gérer l’accès",
@@ -29398,7 +29403,7 @@
     },
     "compliance": {
       "label": "Conformité",
-      "description": "SSO, synchronisation d'annuaire, rôles et journal d'audit. SOC 2 Type I vérifié."
+      "description": "SSO, synchronisation d'annuaire, rôles et journal d'audit. SOC 2 Type II vérifié."
     },
     "imprint": {
       "label": "Mentions légales",
@@ -30783,7 +30788,8 @@
         "operations": "Opérations"
       },
       "showAll": "Afficher tous les modèles",
-      "customTitle": "Un agent à vous"
+      "customTitle": "Un agent à vous",
+      "customizeAvatar": "Personnaliser l’avatar de l’agent"
     },
     "chat": {
       "privateHint": "Chat privé. Vous seul le voyez.",
@@ -30856,20 +30862,20 @@
       "uploadFailed": "Le fichier n'a pas été envoyé. Réessayez."
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
+      "label": "Ajouter",
+      "tabsLabel": "Onglets de l’agent",
       "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
+      "new": "Nouveau : {kind}",
+      "newGoal": "Nouvel objectif",
+      "import": "Importer",
+      "all": "Tout afficher",
+      "remove": "Retirer {name}",
       "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
+      "review": "Revue",
+      "skills": "Compétences",
       "triggers": "Déclencheurs",
       "connectors": "Connecteurs",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "Les onglets n’ont pas été enregistrés. Réessaie."
     },
     "panel": {
       "label": "Détails de {name}",
@@ -31007,7 +31013,14 @@
       "showBots": "Afficher les agents",
       "hideBots": "Masquer les agents",
       "showArchived": "Afficher les archivés",
-      "compactView": "Vue compacte"
+      "compactView": "Vue compacte",
+      "copyLink": "Copier le lien",
+      "linkCopied": "Lien copié",
+      "pinTop": "Épingler en haut",
+      "unpinTop": "Désépingler du haut",
+      "pinRail": "Épingler à la barre de gauche",
+      "unpinRail": "Désépingler de la barre de gauche",
+      "chatSettings": "Paramètres du chat"
     },
     "home": {
       "templates": "Partir d’un modèle",
@@ -31946,7 +31959,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Mémoire du chat",
+    "memoryTitle": "Fenêtre de contexte",
     "memoryDescription": "La part de ce chat que l’agent peut garder en tête en même temps.",
     "showEarlierMessages": "Afficher les messages précédents",
     "reloadAgentSettings": "Recharger les réglages de l’agent",
@@ -31955,5 +31968,23 @@
     "startFreshDescription": "L’agent vide sa mémoire de ce chat et recommence. Il peut toujours consulter les messages précédents quand il a besoin d’un détail, et le chat reste ici tel quel.",
     "myKortixExplained": "My Kortix est votre propre assistant dans Kortix. Il agit en votre nom, avec vos accès, et peut donc faire ce que vous pouvez faire : lire vos fichiers, utiliser vos apps connectées, lancer vos autres agents, et inviter des personnes ou modifier des réglages si vous en avez le droit. Un administrateur peut le désactiver dans le fichier de réglages de l’espace de travail.",
     "usage": "Utilisation"
+  },
+  "pixelBot": {
+    "characters": "Personnages",
+    "icons": "Icônes",
+    "shuffle": "Aléatoire",
+    "close": "Fermer",
+    "characterShape": "Forme du personnage",
+    "searchIcons": "Rechercher des icônes",
+    "loadingIcons": "Chargement des icônes…",
+    "noIcons": "Aucune icône pour « {query} »",
+    "iconFrame": "Cadre de l’icône",
+    "color": "Couleur",
+    "customColor": "Couleur personnalisée"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Type II vérifié",
+    "gdpr": "RGPD mis en pratique",
+    "gdprMark": "GDPR"
   }
 }

@@ -109,7 +109,7 @@ export function SessionPeek({
           <EmptyState size="sm" icon={ChatsCircleIcon} title={t('emptyTitle')} description={t('emptyDescription')} />
         </div>
       ) : (
-        <ProjectScope projectId={projectId} sessionId={sessionId}>
+        <ProjectScope key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} embedded>
           <div
             ref={scrollRef}
             onScroll={(event) => {
@@ -119,6 +119,7 @@ export function SessionPeek({
               setAway(gap > node.clientHeight / 2);
             }}
             data-testid="session-peek-scroll"
+            data-embedded-session=""
             // \`relative\`: an absolute node deep in the transcript (an \`sr-only\` label) scrolls with it, never spills out of it.
             className="relative min-h-0 flex-1 overflow-y-auto"
           >

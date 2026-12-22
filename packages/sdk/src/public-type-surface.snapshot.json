@@ -788,6 +788,7 @@
     "FeatureFlags",
     "FeaturedMarketplacesResponse",
     "FetchAccountStateWithTokenOptions",
+    "FetchAttachmentPartOptions",
     "FileAction",
     "FileContent",
     "FileDiff",

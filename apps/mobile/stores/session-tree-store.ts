@@ -4,7 +4,7 @@
  * active session's parent opens, a child search match opens) is computed on
  * render (`isParentExpanded`, lib/session/session-tree). Persisted via
  * AsyncStorage so sidebar section states (including Explore) survive app
- * restarts. Sign-out resets it (`resetUserStores` in hooks/useAuth.ts).
+ * restarts, with the per-project Slack visibility. Sign-out resets it (`resetUserStores` in hooks/useAuth.ts).
  */
 
 import { create } from 'zustand';
@@ -65,7 +65,7 @@ const safeStorage: StateStorage = {
   },
 };
 
-function sanitizeChoices(value: unknown): Record<string, boolean> {
+function sanitizeFlags(value: unknown): Record<string, boolean> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
   const next: Record<string, boolean> = {};
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
@@ -84,6 +84,9 @@ export const exploreKey = (projectId: string) => `${projectId}:section:explore`;
 interface SessionTreeState {
   /** key → the user's explicit open (true) or closed (false) choice. */
   choices: Record<string, boolean>;
+  /** Sidebar-only source preference, persisted across app relaunches. */
+  showSlackByProject: Record<string, boolean>;
+  setShowSlack: (projectId: string, show: boolean) => void;
   setChoice: (key: string, open: boolean) => void;
   reset: () => void;
 }
@@ -92,20 +95,28 @@ export const useSessionTreeStore = create<SessionTreeState>()(
   persist(
     (set) => ({
       choices: {},
+      showSlackByProject: {},
+      setShowSlack: (projectId, show) =>
+        set((state) => ({ showSlackByProject: { ...state.showSlackByProject, [projectId]: show } })),
       setChoice: (key, open) =>
         set((state) => (state.choices[key] === open ? state : { choices: { ...state.choices, [key]: open } })),
       reset: () => {
         void safeStorage.removeItem(STORAGE_KEY);
-        set((state) => (Object.keys(state.choices).length === 0 ? state : { choices: {} }));
+        set((state) =>
+          Object.keys(state.choices).length === 0 && Object.keys(state.showSlackByProject).length === 0
+            ? state
+            : { choices: {}, showSlackByProject: {} }
+        );
       },
     }),
     {
       name: STORAGE_KEY,
       storage: createJSONStorage(() => safeStorage),
-      partialize: (state) => ({ choices: state.choices }),
+      partialize: (state) => ({ choices: state.choices, showSlackByProject: state.showSlackByProject }),
       onRehydrateStorage: () => (state) => {
         if (!state) return;
-        state.choices = sanitizeChoices(state.choices);
+        state.choices = sanitizeFlags(state.choices);
+        state.showSlackByProject = sanitizeFlags(state.showSlackByProject);
       },
     },
   ),

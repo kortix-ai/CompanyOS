@@ -350,7 +350,7 @@ test('kortix_v2_ux on: every row shown, no More menu and no Customize sidebar, n
   const offHrefs = Array.from(off.querySelectorAll('a[href]')).map((a) => a.getAttribute('href'));
   // Every row the flag-off sidebar draws is a visible row here.
   for (const href of offHrefs.filter((h) => !h?.startsWith('/workspaces/p1/agent'))) expect(hrefs).toContain(href);
-  // No Tasks row: an Agent's tasks open from its chat header.
+  // No Tasks row.
   expect(host.querySelector('a[href^="/workspaces/p1/tasks"]')).toBeNull();
   // No More menu, so nothing hides behind it and "Customize sidebar" is gone.
   const mores = Array.from(host.querySelectorAll('button')).filter((button) => button.textContent?.includes('More'));

@@ -629,6 +629,8 @@
     "triggers": "Triggers",
     "sessions": "Sessions",
     "shared": "Shared",
+    "slack": "Slack",
+    "showSlack": "Show Slack sessions",
     "automated": "Automated",
     "newSession": "New session",
     "search": "Search",

@@ -1,6 +1,8 @@
 'use client';
 
 import { useFileContent } from '../../files/runtime/hooks/use-file-content';
+import { NO_OWNER, readOwnedAttachmentPart, useSessionFileSource } from '../../files/runtime/session-file-source';
+import { type FileOwner, useFilePreview } from '../../internal/stores/file-preview-store';
 import {
   fetchAttachmentPart,
   fetchSessionAttachment,
@@ -30,38 +32,39 @@ function isLocalSandboxFilePath(value: string): boolean {
  * SandboxImage's markup, which hardcodes an 80px minimum on its loading and
  * error states and so cannot be used at thumbnail size.
  */
-function useAttachmentPartBlobUrl(src: string): { url: string | null; loading: boolean } {
+function useAttachmentPartBlobUrl(src: string, owner?: FileOwner): { url: string | null; loading: boolean } {
   const isRef = isAttachmentPartRef(src) || isSessionAttachmentRef(src);
-  const [state, setState] = useState<{ src: string; url: string | null; loading: boolean }>({
-    src: '',
+  const key = owner ? JSON.stringify([owner.projectId, owner.sessionId, src]) : src;
+  const [state, setState] = useState<{ key: string; url: string | null; loading: boolean }>({
+    key: '',
     url: null,
     loading: false,
   });
 
   useEffect(() => {
     if (!isRef) return;
-    let cancelled = false;
+    const abort = new AbortController();
     let objectUrl: string | null = null;
     void (async () => {
       try {
         const blob = await (isSessionAttachmentRef(src)
           ? fetchSessionAttachment(src)
-          : fetchAttachmentPart(src));
-        if (cancelled) return;
+          : owner ? readOwnedAttachmentPart(owner, src, abort.signal) : fetchAttachmentPart(src));
+        if (abort.signal.aborted) return;
         objectUrl = URL.createObjectURL(blob);
-        setState({ src, url: objectUrl, loading: false });
+        setState({ key, url: objectUrl, loading: false });
       } catch {
-        if (!cancelled) setState({ src, url: null, loading: false });
+        if (!abort.signal.aborted) setState({ key, url: null, loading: false });
       }
     })();
     return () => {
-      cancelled = true;
+      abort.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [isRef, src]);
+  }, [isRef, key, src, owner]);
 
   if (!isRef) return { url: null, loading: false };
-  return state.src === src
+  return state.key === key
     ? { url: state.url, loading: state.loading }
     : { url: null, loading: true };
 }
@@ -70,16 +73,18 @@ export function useSandboxImageSrc(src: string): {
   resolvedSrc: string | null;
   isLoading: boolean;
 } {
-  const partRef = useAttachmentPartBlobUrl(src);
+  const { owner } = useFilePreview();
+  const partRef = useAttachmentPartBlobUrl(src, isAttachmentPartRef(src) ? owner : undefined);
   // A part reference is a daemon path, so it must be answered before the
   // workspace-path branch below claims it.
   const isLocalPath = !isAttachmentPartRef(src) && isLocalSandboxFilePath(src);
+  const ownFile = useSessionFileSource(owner ?? NO_OWNER).useBinaryBlob(owner && isLocalPath ? src : null);
 
   // Strip /workspace/ prefix since the SDK expects paths relative to project root
   const fileContentPath = useMemo(() => {
-    if (!isLocalPath) return null;
+    if (owner || !isLocalPath) return null;
     return src.replace(/^\/workspace\//, '');
-  }, [isLocalPath, src]);
+  }, [owner, isLocalPath, src]);
 
   const {
     data: fileContentData,
@@ -111,6 +116,8 @@ export function useSandboxImageSrc(src: string): {
   if (isAttachmentPartRef(src) || isSessionAttachmentRef(src)) {
     return { resolvedSrc: partRef.url, isLoading: partRef.loading };
   }
+
+  if (owner && isLocalPath) return { resolvedSrc: ownFile.blobUrl, isLoading: ownFile.isLoading };
 
   return {
     resolvedSrc: isLocalPath ? blobUrl : src,

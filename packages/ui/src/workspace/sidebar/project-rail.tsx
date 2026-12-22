@@ -199,6 +199,7 @@ export function ProjectRail({
  * opening the Agent's chat. Right-click or double-click unpins it.
  */
 function PinnedRailBots({ projectId }: { projectId: string }) {
+  const tRail = useTranslations('sidebar.iconRail');
   const pins = useBotPins(projectId);
   const bots = useBots(pins.rail.length > 0 ? projectId : null, { archived: true });
   const pathname = useUiPathname();
@@ -229,7 +230,7 @@ function PinnedRailBots({ projectId }: { projectId: string }) {
             <ContextMenuContent>
               <ContextMenuItem onClick={() => pins.toggle('rail', bot.bot_id)}>
                 <RailPinIcon />
-                Unpin from left rail
+                {tRail('unpinBot')}
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>

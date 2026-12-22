@@ -580,6 +580,8 @@
     "triggers": "Gatilhos",
     "sessions": "Sessões",
     "shared": "Compartilhadas",
+    "slack": "Slack",
+    "showSlack": "Mostrar sessões do Slack",
     "automated": "Automatizadas",
     "newSession": "Nova sessão",
     "search": "Buscar",

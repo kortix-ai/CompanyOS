@@ -483,7 +483,7 @@ describe('kortix review act cr:<id> approve of a suggestion (Drive-style Access 
     const git = await runCli(['review', 'act', `cr:${GIT_CR}`, 'approve', '--revision', '1']);
     expect([git.code, errors(git.stderr)]).toEqual([2, '✗  #10 has no revision: approve it without --revision.']);
     const reject = await runCli(['review', 'act', ID, 'reject', '--revision', '2']);
-    expect([reject.code, errors(reject.stderr)]).toEqual([2, '✗  --revision accepts a suggestion: use it with cr:<id> approve.']);
+    expect([reject.code, errors(reject.stderr)]).toEqual([2, '✗  --revision requires a versioned output or cr:<id> approve.']);
     expect(merges).toEqual([]);
   });
 

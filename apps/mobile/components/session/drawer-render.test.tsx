@@ -80,6 +80,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/ui/text': { Text: host('Text') },
   '@/components/ui/icon': { Icon: host('Icon') },
   '@/components/ui/button': { Button: host('Button') },
+  '@/components/kortix/switch': { Switch: host('Switch') },
   '@/components/kortix/kortix-loader': { KortixLoader: host('Loader') },
   '@/components/kortix/pinned-bar': { PinnedBar: host('PinnedBar'), usePinnedBarInset: () => 0 },
   '@/components/kortix/liquid-glass': {
@@ -170,6 +171,7 @@ const real = new Set([
   '@/lib/session/project-stack',
   '@/lib/session/nav-access',
   '@/stores/session-tree-store',
+  '@kortix/shared/session/session-starter',
   '@/components/session/SessionSubsessionTree',
 ]);
 const named = new Map<string, Set<string>>();
@@ -711,30 +713,30 @@ describe('ProjectLeftDrawer past page one', () => {
     });
   };
 
-  test('Shared with no row has no header, also with a next page', async () => {
+  test('Shared with no row retains a collapsed paging section while a next page remains', async () => {
+    const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
+    useSessionTreeStore.getState().setChoice(sectionKey('proj', 'shared'), false);
     paged.others = { ...page([]), hasNextPage: true };
     await mount();
-    expect(header('Shared')).toHaveLength(0);
+    expect(header('Shared')).toHaveLength(1);
     expect(buttons('Show more')).toHaveLength(0);
   });
 
-  test('Automated shows its header only while it has a row', async () => {
+  test('Automated retains its header with a cursor or a row', async () => {
     paged.automated = { ...page([]), hasNextPage: true };
     await mount();
-    expect(header('Automated')).toHaveLength(0);
+    expect(header('Automated')).toHaveLength(1);
     await act(async () => tree.unmount());
     paged.automated = page([row('a-1', { initiator: { type: 'trigger', id: 't', label: 'nightly' } })]);
     await mount();
     expect(header('Automated')).toHaveLength(1);
   });
 
-  // The reported bug: Pinned showed its header and a Show more over no row,
-  // and the press loaded pages whose rows the section drops.
-  test('Pinned with no shown row has no header and no Show more, also with a next page', async () => {
+  test('Pinned with no shown row retains Show more while a next page remains', async () => {
     paged.pinned = { ...page([row('x-1')]), hasNextPage: true };
     await mount();
-    expect(tree.root.findAll((node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith('sessions.pinnedSection'))).toHaveLength(0);
-    expect(buttons('Show more')).toHaveLength(0);
+    expect(tree.root.findAll((node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith('sessions.pinnedSection'))).toHaveLength(1);
+    expect(buttons('Show more')).toHaveLength(1);
   });
 
   test('a Pinned Show more reads past pages it does not show until a pinned row arrives', async () => {
@@ -831,11 +833,12 @@ describe('ProjectLeftDrawer past page one', () => {
     paged.others = page([]);
     await mount();
     expect(emptyFlower()).toHaveLength(1);
-    // A scan paused offline does not hold it.
+    // A scan paused offline retains its manual paging section.
     await act(async () => tree.unmount());
     paged.others = { ...page([]), hasNextPage: true, isScanning: true, fetchStatus: 'paused' };
     await mount();
-    expect(emptyFlower()).toHaveLength(1);
+    expect(emptyFlower()).toHaveLength(0);
+    expect(header('Shared')).toHaveLength(1);
   });
 
   test('no own row: an Automated first read paused offline does not hold the flower', async () => {
@@ -901,15 +904,15 @@ describe('ProjectLeftDrawer past page one', () => {
     expect(emptyFlower()).toHaveLength(0);
   });
 
-  test('no row anywhere, and only Shared has a next page: the empty flower, no Shared header, no error', async () => {
+  test('no row anywhere, and only Shared has a next page: retain its header, no empty flower or error', async () => {
     paged = {
       me: page([]),
       others: { ...page([]), hasNextPage: true },
       automated: page([]),
     };
     await mount();
-    expect(emptyFlower()).toHaveLength(1);
-    expect(header('Shared')).toHaveLength(0);
+    expect(emptyFlower()).toHaveLength(0);
+    expect(header('Shared')).toHaveLength(1);
     expect(buttons('Try again')).toHaveLength(0);
   });
 
@@ -917,6 +920,54 @@ describe('ProjectLeftDrawer past page one', () => {
     paged = { me: page([]), others: page([]), automated: page([]) };
     await mount();
     expect(emptyFlower()).toHaveLength(1);
+  });
+
+  test.each([
+    ['automated', false, true], ['others', false, true], ['pinned', false, true],
+    ['automated', true, true], ['automated', false, false],
+  ] as const)('%s retains manual paging after hidden-only reads', async (section, failScan, matchingRow) => {
+    const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
+    const sectionId = section === 'others' ? 'shared' : section;
+    const title = section === 'others' ? 'Shared' : section === 'pinned' ? 'sessions.pinnedSection' : 'Automated';
+    const projectId = `hidden-pages-${section}-${failScan}-${matchingRow}`;
+    useSessionTreeStore.getState().setChoice(sectionKey(projectId, sectionId), section !== 'automated');
+    const slack = row('hidden-slack', { metadata: { source: 'slack' }, pinned_at: at });
+    const scheduled = row('older-scheduled', { initiator: { type: 'trigger', id: 'nightly' }, pinned_at: at });
+    const pages: { items: ReturnType<typeof row>[]; next_cursor: string | null }[] = [{ items: [slack], next_cursor: 'cursor-0' }];
+    let reads = 0;
+    const props = { projectId, ...handlers, open: true };
+    const fetchNextPage = async () => {
+      reads++;
+      if (failScan && reads === 3) return { data: { pages: [...pages] }, hasNextPage: true, isError: true };
+      const hasNextPage = reads < 6;
+      pages.push({ items: [hasNextPage || !matchingRow ? { ...slack, session_id: `hidden-slack-${reads}` } : scheduled], next_cursor: hasNextPage ? `cursor-${reads}` : null });
+      paged[section] = { ...paged[section], sessions: pages.flatMap((page) => page.items), hasNextPage };
+      tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props }));
+      return { data: { pages: [...pages] }, hasNextPage, isError: false };
+    };
+    paged = { me: page([]), others: page([]), automated: page([]), pinned: page([]), [section]: { ...page([slack]), hasNextPage: true, fetchNextPage } };
+    await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
+    const toggle = () => tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
+    const labels = () => tree.root.findAll((node: { type: unknown }) => node.type === 'Pressable').map((node: { props: { accessibilityLabel?: string } }) => node.props.accessibilityLabel ?? '');
+    expect(reads).toBe(failScan ? 3 : 5);
+    expect(toggle().props.checked).toBe(false);
+    expect(header(title)).toHaveLength(1);
+    expect(header('Slack')).toHaveLength(0);
+    expect(emptyFlower()).toHaveLength(0);
+    if (section === 'automated') {
+      expect(header(title)[0].props.accessibilityState.expanded).toBe(false);
+      expect(buttons('Show more')).toHaveLength(0);
+      await act(async () => header(title)[0].props.onPress());
+    }
+    expect(buttons('Show more')).toHaveLength(1);
+    await act(async () => buttons('Show more')[0].props.onPress());
+    expect(reads).toBe(6);
+    expect(labels().some((label: string) => label.startsWith('older-scheduled, '))).toBe(matchingRow);
+    expect(labels().some((label: string) => label.startsWith('hidden-slack'))).toBe(false);
+    expect(toggle().props.checked).toBe(false);
+    expect(buttons('Show more')).toHaveLength(0);
+    expect(emptyFlower()).toHaveLength(matchingRow ? 0 : 1);
+    expect(header(title)).toHaveLength(matchingRow ? 1 : 0);
   });
 
   // KRTX-2418: the viewer's pinned sessions, above the three sections.
@@ -973,6 +1024,8 @@ describe('sidebar and accent locale parity', () => {
     'triggers',
     'sessions',
     'shared',
+    'slack',
+    'showSlack',
     'automated',
     'newSession',
     'search',
@@ -1010,4 +1063,61 @@ describe('sidebar and accent locale parity', () => {
       }
     });
   }
+});
+
+describe('sidebar Slack visibility (KRTX-5892)', () => {
+  test('default hides Slack even when pinned; in-app and automated rows remain', async () => {
+    const slack = row('slack-chat', { metadata: { source: 'slack' }, initiator: { type: 'channel', id: 'slack', label: 'Slack' } });
+    paged.me = page([row('in-app'), slack]);
+    paged.pinned = page([{ ...slack, pinned_at: at }]);
+    paged.automated = page([slack, row('scheduled')]);
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, {
+        projectId: 'slack-default', ...handlers, open: true,
+        needsYouBySession: new Map(),
+      }));
+    });
+    const labels = tree.root.findAll((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Pressable').map((node: { type: unknown; props: { accessibilityLabel?: string } }) => String(node.props.accessibilityLabel));
+    expect(labels.some((label: string) => label.startsWith('in-app, '))).toBe(true);
+    expect(labels.some((label: string) => label.startsWith('slack-chat, '))).toBe(false);
+    expect(labels).toContain('Automated, expand');
+  });
+});
+
+
+test('Slack switch includes Slack in its own section, survives remount, and excludes later pages when off', async () => {
+  const slack = row('slack-opted', { metadata: { source: 'slack' } });
+  paged.automated = page([slack, row('cron-opted')]);
+  const props = { projectId: 'slack-opted-project', ...handlers, open: true };
+  await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
+  const toggle = () => tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
+  const labels = () => tree.root.findAll((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Pressable').map((node: { type: unknown; props: { accessibilityLabel?: string } }) => String(node.props.accessibilityLabel));
+  expect(toggle().props.checked).toBe(false);
+  await act(async () => toggle().props.onCheckedChange(true));
+  expect(labels()).toContain('Slack, collapse');
+  expect(labels().some((label: string) => label.startsWith('slack-opted, '))).toBe(true);
+  await act(async () => tree.unmount());
+  await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
+  expect(toggle().props.checked).toBe(true);
+  await act(async () => toggle().props.onCheckedChange(false));
+  paged.automated = page([slack, row('slack-page-two', { metadata: { source: 'slack' } }), row('cron-opted')]);
+  await act(async () => tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props, open: false })));
+  expect(labels().some((label: string) => label.startsWith('slack-opted, ') || label.startsWith('slack-page-two, '))).toBe(false);
+  expect(labels()).toContain('Automated, expand');
+});
+
+test('enabling Slack reads past a page containing only scheduled rows', async () => {
+  let reads = 0;
+  paged.automated = {
+    ...page([row('scheduled-first-page')]), hasNextPage: true,
+    fetchNextPage: async () => {
+      reads++;
+      return { data: { pages: [{ items: [row('slack-next-page', { metadata: { source: 'slack' } })], next_cursor: null }] }, hasNextPage: false, isError: false };
+    },
+  };
+  await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'slack-page-project', ...handlers, open: true })); });
+  expect(reads).toBe(0);
+  const toggle = tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
+  await act(async () => toggle.props.onCheckedChange(true));
+  expect(reads).toBe(1);
 });

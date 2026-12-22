@@ -698,7 +698,7 @@
         "toggleRightSidebar": "右サイドバーを切り替えます",
         "toggleSessionActionPanel": "セッションアクションパネルの切り替え"
       },
-      "contextRingTitle": "チャットの記憶を表示",
+      "contextRingTitle": "コンテキストウィンドウの使用量を表示",
       "contextRingDescription": "メッセージ入力欄の横のリングに、エージェントがチャットをどれだけ覚えておけるかが表示されます。"
     },
     "profile": {
@@ -1822,7 +1822,8 @@
       "loadError": "このリストを読み込めませんでした",
       "searchGoals": "目標を検索",
       "noMatches": "一致するものはありません",
-      "bot": "エージェント"
+      "bot": "エージェント",
+      "unpinBot": "左のレールから固定を解除"
     },
     "customize": "カスタマイズ",
     "sessions": "セッション",
@@ -4900,7 +4901,7 @@
       "gridInfraTitle": "専用の分離インフラ",
       "gridInfraDescription": "各セッションは独自の一時サンドボックスで実行され、需要に応じて容量が拡張されます。共有状態も影響範囲の拡大もありません。",
       "gridComplianceTitle": "コンプライアンス & セキュリティ",
-      "gridComplianceDescription": "SOC 2 Type II監査は進行中。DPAによりGDPR対応済みで、シークレットは全体で暗号化されます。セキュリティレビュー支援も標準で含まれます。",
+      "gridComplianceDescription": "SOC 2 Type II 検証済み。 GDPRに沿った運用, DPAと暗号化されたシークレット。 セキュリティレビュー資料はご要望に応じて提供します。",
       "gridConnectorsTitle": "カスタム連携",
       "gridConnectorsDescription": "任意の社内ツールやシステムを接続できます。すでに対応している3,000以上の連携に、任意のMCP、OpenAPI、GraphQLソースを追加できます。",
       "gridSupportTitle": "エンタープライズ級サポート",
@@ -4942,7 +4943,7 @@
       "trustTitle": "セキュリティレビューを通過できるように構築されています。",
       "trustDescription": "最新の管理機能により、データとエージェントを誤用から守ります。",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Type II監査が進行中です。",
+      "trustSoc2Description": "SOC 2 Type II 検証済み",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "DPAを提供できます。",
       "trustEncryptedTitle": "暗号化",
@@ -5303,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "すべてを監査",
       "enterpriseAccordionAuditTeaser": "ログ、予算、Git履歴",
       "enterpriseAccordionAuditBody": "すべてのモデル呼び出しはLLMゲートウェイを通過 — 完全なログ、コスト追跡、チームごとの予算。すべての変更 — 人間またはエージェント — はレビュー、diff、revert可能なGitコミット。監査証跡は後付け機能ではなく、リポジトリそのもの。",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — 進行中",
-      "enterpriseAccordionSocTeaserLabel": "監査進行中、コントロールは既に稼働",
-      "enterpriseAccordionSocBody": "SOC 2 Type II監査は進行中です。測定対象のコントロール — 分離実行、スコープ付き資格情報、完全な監査証跡、アクセス管理 — はKortixの設計そのものであり、後付けではありません。セキュリティレビュー資料はリクエストに応じて提供。",
+      "enterpriseAccordionSoc2Title": "SOC 2 Type II 検証済み",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Type II 検証済み",
+      "enterpriseAccordionSocBody": "SOC 2 Type II 検証済み。 セキュリティレビュー資料はご要望に応じて提供します。",
       "enterpriseAccordionSelfhostTitle": "1コマンドでセルフホスト",
       "enterpriseAccordionSelfhostTeaser": "マネージドクラウド · VPC · オンプレ · エアギャップ",
       "enterpriseAccordionSelfhostBody": "kortix self-host initでDockerイメージからプラットフォーム全体を実行 — マネージドクラウド、お客様のVPC、オンプレ、エアギャップも。どこでも同じ製品、phone homeなし。お客様のデータ、モデル、キーを管理するインフラ上で。",
@@ -5319,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "スコープ付き資格情報",
       "enterpriseStageSoc2Control2": "完全な監査証跡",
       "enterpriseStageSoc2Control3": "アクセス管理",
-      "enterpriseStageSocBadge": "SOC 2 Type II · 進行中",
+      "enterpriseStageSocBadge": "SOC 2 Type II 検証済み",
       "enterpriseStageSelfhostHost0": "Kortixマネージドクラウド",
       "enterpriseStageSelfhostHost1": "自社VPC",
       "enterpriseStageSelfhostHost2": "オンプレミス",
@@ -10389,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "トークン 1 つ",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "API キーがサンドボックスに入ることはありません。 1 つの資格情報をローテーションして、すべてを取り消します。",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "すべてのモデル呼び出しはコストとともに記録されます。すべての変更を Git コミットに戻すことができます。",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "セルフホスト、VPC、オンプレミス、またはエアギャップ。 SOC 2 タイプ II が進行中。",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "セルフホスト、VPC、オンプレミス。 SOC 2 Type II 検証済み。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "誰のためのものか",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "1つのプラットフォーム、4つの利用方法。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "これがどのようにしてビジネスになるのか",
@@ -11530,7 +11531,6 @@
       "text10a92a8ad3ee": "変更をリクエスト済み",
       "text10bf2c029ba5": "Kortix blue",
       "text10c837fe427c": "ワークスペースの全メンバーがすでにこのグループに所属しています。",
-      "text10d206f6ba36": "SOC 2 Type II 対応中",
       "text10d33709a797": "{value0} が必要です {value1} が設定されていません",
       "text10d67f48de99": "ツール呼び出し",
       "text10d9cd688efc": "承認する",
@@ -21920,7 +21920,11 @@
       "requestAccessSent": "リクエスト済み — 付与できる人が決定します",
       "text6b6482a28be8": "グループを検索",
       "text848b9c5d2fbe": "ロールを検索",
-      "textdf796c655f6f": "新しいグループ"
+      "textdf796c655f6f": "新しいグループ",
+      "textc387ca55e6a6": "KortixのSOC 2およびGDPRの状況は？",
+      "text47e279aa3086": "SOC 2 Type II 検証済み。GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得していません。",
+      "text62527ba1ce9a": "オープンソース · SOC 2 Type II 検証済み · SOC 2 タイプ I · SAML SSOとSCIM · 任意のモデルを自分のキーで利用",
+      "texta91d166b8b9d": "Kortixはオープンソースです。SOC 2 Type II 検証済み。実行環境はKortix Cloud、VPC、オンプレミスから選べます。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -24169,7 +24173,7 @@
     "calendarLoading": "空き時間を読み込み中…",
     "calendarUnavailable": "カレンダーを読み込めませんでした。Cal.comで日時を選んでください。",
     "notes": "予約時に、相談したい業務をメモに記入できます。機密情報は記載しないでください。",
-    "proofSecurity": "SOC 2 Type I検証済み",
+    "proofSecurity": "SOC 2 Type II 検証済み",
     "proofDeployment": "クラウド、VPC、オンプレミス対応",
     "proofStars": "GitHubスター2万件以上",
     "proofMicrosoft": "Microsoftの出資を受けています",
@@ -26607,7 +26611,8 @@
       "instructionsTitle": "指示",
       "noInstructions": "指示はまだありません",
       "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
-      "usesTitle": "使えるもの"
+      "usesTitle": "使えるもの",
+      "changeAvatar": "アバターを変更"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -29398,7 +29403,7 @@
     },
     "compliance": {
       "label": "コンプライアンス",
-      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type I 検証済み。"
+      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type II 検証済み。"
     },
     "imprint": {
       "label": "運営者情報",
@@ -30783,7 +30788,8 @@
         "operations": "オペレーション"
       },
       "showAll": "すべてのテンプレートを表示",
-      "customTitle": "自分だけのエージェント"
+      "customTitle": "自分だけのエージェント",
+      "customizeAvatar": "エージェントのアバターをカスタマイズ"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",
@@ -30856,20 +30862,20 @@
       "uploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。"
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
-      "drive": "Drive",
-      "review": "Review",
+      "label": "追加",
+      "tabsLabel": "エージェントのタブ",
+      "chat": "チャット",
+      "new": "新規{kind}",
+      "newGoal": "新しい目標",
+      "import": "インポート",
+      "all": "すべて表示",
+      "remove": "{name}を削除",
+      "drive": "ドライブ",
+      "review": "レビュー",
       "skills": "スキル",
       "triggers": "トリガー",
       "connectors": "コネクタ",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "タブを保存できませんでした。もう一度お試しください。"
     },
     "panel": {
       "label": "{name} の詳細",
@@ -31007,7 +31013,14 @@
       "showBots": "エージェントを表示",
       "hideBots": "エージェントを非表示",
       "showArchived": "アーカイブ済みを表示",
-      "compactView": "コンパクト表示"
+      "compactView": "コンパクト表示",
+      "copyLink": "リンクをコピー",
+      "linkCopied": "リンクをコピーしました",
+      "pinTop": "上部に固定",
+      "unpinTop": "上部への固定を解除",
+      "pinRail": "左のレールに固定",
+      "unpinRail": "左のレールから固定を解除",
+      "chatSettings": "チャット設定"
     },
     "home": {
       "templates": "テンプレートから始める",
@@ -31946,7 +31959,7 @@
     }
   },
   "sessionSimple": {
-    "memoryTitle": "チャットの記憶",
+    "memoryTitle": "コンテキストウィンドウ",
     "memoryDescription": "このチャットのうち、エージェントが一度に覚えておける量です。",
     "showEarlierMessages": "以前のメッセージを表示",
     "reloadAgentSettings": "エージェント設定を再読み込み",
@@ -31955,5 +31968,23 @@
     "startFreshDescription": "エージェントはこのチャットの記憶をリセットして、最初からやり直します。詳細が必要なときは以前のメッセージを見返せます。チャットはこのまま残ります。",
     "myKortixExplained": "My Kortix は Kortix の中のあなた専用のアシスタントです。あなたとして、あなたのアクセス権で動くので、あなたにできることができます。ファイルを読む、接続済みのアプリを使う、ほかのエージェントを実行する、許可があればメンバーを招待したり設定を変えたりする、などです。管理者はワークスペースの設定ファイルでオフにできます。",
     "usage": "使用状況"
+  },
+  "pixelBot": {
+    "characters": "キャラクター",
+    "icons": "アイコン",
+    "shuffle": "ランダム",
+    "close": "閉じる",
+    "characterShape": "キャラクターの形",
+    "searchIcons": "アイコンを検索",
+    "loadingIcons": "アイコンを読み込み中…",
+    "noIcons": "「{query}」のアイコンはありません",
+    "iconFrame": "アイコンの枠",
+    "color": "色",
+    "customColor": "カスタムカラー"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Type II 検証済み",
+    "gdpr": "GDPRに沿った運用",
+    "gdprMark": "GDPR"
   }
 }

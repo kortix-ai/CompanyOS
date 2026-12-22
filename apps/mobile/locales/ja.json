@@ -580,6 +580,8 @@
     "triggers": "トリガー",
     "sessions": "セッション",
     "shared": "共有",
+    "slack": "Slack",
+    "showSlack": "Slackのセッションを表示",
     "automated": "自動",
     "newSession": "新しいセッション",
     "search": "検索",

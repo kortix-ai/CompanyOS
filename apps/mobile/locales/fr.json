@@ -586,6 +586,8 @@
     "triggers": "Déclencheurs",
     "sessions": "Sessions",
     "shared": "Partagées",
+    "slack": "Slack",
+    "showSlack": "Afficher les sessions Slack",
     "automated": "Automatisées",
     "newSession": "Nouvelle session",
     "search": "Rechercher",

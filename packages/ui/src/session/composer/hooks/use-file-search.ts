@@ -4,6 +4,9 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { searchWorkspaceFiles } from '../../../files/runtime';
 import { filesScopeKey } from '../../../files/runtime/hooks/use-files-scope';
+import { searchOwnedFiles } from '../../../files/runtime/session-file-source';
+import { fileOwnerScope } from '../../../internal/stores/file-preview-store';
+import { useSessionIds } from '../../../providers/session-ids';
 import { useSessionFilesScopeId } from '../../../internal/files/session-drive-files';
 import { listWorkspaceFiles, searchWorkspaceFiles as searchWorkspaceRepoFiles } from '@kortix/sdk';
 import { qk, runtimeKeys, useActiveSandboxProxyContext, useKortixRouteWorkspaceId } from '@kortix/sdk/react';
@@ -142,9 +145,13 @@ export function useFileSearch(query: string, enabled: boolean) {
   // (session switch), so `server` and the sandbox `searchWorkspaceFiles`
   // actually calls never drift apart.
   const { serverUrl } = useActiveSandboxProxyContext();
+  // A composer that writes to an embedded session (a sub-agent beside the chat) lists that session's files.
+  const { projectId, sessionId, embedded } = useSessionIds();
+  const owner = embedded && projectId && sessionId ? { projectId, sessionId } : null;
   // The open session wins over the runtime: two sessions can share one runtime
   // URL, and a stopped session's rows come from its own Workspace Volume.
-  const server = filesScopeKey(serverUrl || UNBOUND_SERVER, useSessionFilesScopeId());
+  const openScope = useSessionFilesScopeId();
+  const server = owner ? fileOwnerScope(owner) : filesScopeKey(serverUrl || UNBOUND_SERVER, openScope);
   // The workspace on screen: its repo is the second source of file rows.
   const workspaceId = useKortixRouteWorkspaceId();
 
@@ -152,7 +159,7 @@ export function useFileSearch(query: string, enabled: boolean) {
   // arrive and never wait on the git-backed repo search.
   const runtime = useQuery({
     queryKey: composerFileSearchKey(server, debounced),
-    queryFn: () => searchWorkspaceFiles(debounced),
+    queryFn: () => (owner ? searchOwnedFiles(owner, debounced) : searchWorkspaceFiles(debounced)),
     enabled,
     staleTime: 30_000,
     gcTime: 5 * 60_000,

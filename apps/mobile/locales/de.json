@@ -580,6 +580,8 @@
     "triggers": "Auslöser",
     "sessions": "Sitzungen",
     "shared": "Geteilt",
+    "slack": "Slack",
+    "showSlack": "Slack-Sitzungen anzeigen",
     "automated": "Automatisiert",
     "newSession": "Neue Sitzung",
     "search": "Suchen",

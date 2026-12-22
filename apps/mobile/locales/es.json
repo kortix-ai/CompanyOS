@@ -586,6 +586,8 @@
     "triggers": "Disparadores",
     "sessions": "Sesiones",
     "shared": "Compartidas",
+    "slack": "Slack",
+    "showSlack": "Mostrar sesiones de Slack",
     "automated": "Automatizadas",
     "newSession": "Nueva sesión",
     "search": "Buscar",

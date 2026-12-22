@@ -117,7 +117,7 @@ export function QuickAgentDialog({
               >
                 <button
                   type="button"
-                  aria-label="Customize agent avatar"
+                  aria-label={t('customizeAvatar')}
                   className="bg-secondary hover:bg-hover focus-visible:ring-ring mt-5 inline-flex size-12 shrink-0 cursor-pointer items-center justify-center rounded-xl transition-colors duration-fast focus-visible:outline-none focus-visible:ring-2"
                 >
                   <PixelBotAvatar slug={previewSlug} color={avatar?.color} avatar={avatar} size={40} interactive />

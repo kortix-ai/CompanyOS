@@ -96,6 +96,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/projects/:workspaceId/bots/:botId/imessage/handles': { action: 'bot.imessage.handle.list', title: 'Listed paired iMessage numbers' },
   'DELETE /v1/projects/:workspaceId/bots/:botId/imessage/handles/:handle': { action: 'bot.imessage.handle.remove', title: 'Unpaired iMessage number' },
   'POST /v1/projects/:workspaceId/bots/:botId/read': { action: 'bot.read_mark', title: 'Marked agent chat read' },
+  'GET /v1/projects/:workspaceId/bots/:botId/tabs': { action: 'bot.tabs.read', title: 'Viewed agent page tabs' },
+  'PUT /v1/projects/:workspaceId/bots/:botId/tabs': { action: 'bot.tabs.update', title: 'Updated agent page tabs' },
   'GET /v1/projects/:workspaceId/bot-runs': { action: 'bot.run.list_all', title: 'Listed working sessions of all agents' },
   'GET /v1/projects/:workspaceId/needs-you': { action: 'needs_you.list', title: 'Listed what needs you' },
   'POST /v1/qualiloop/chat': { action: 'qualiloop.chat.create', title: 'Started a QualiLoop turn' },

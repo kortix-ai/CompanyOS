@@ -666,7 +666,8 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
 
 /**
  * Writes under `project.session.start` that run no agent: they change a
- * session, space, goal, memory or upload without starting a turn. Each was
+ * session, its workspace volume files, a space, goal, memory or upload
+ * without starting a turn or waking a computer. Each was
  * read; a new operation under the action is classified in one of the two lists.
  */
 export const AGENT_CALL_EXEMPT: ReadonlySet<string> = new Set([
@@ -692,6 +693,10 @@ export const AGENT_CALL_EXEMPT: ReadonlySet<string> = new Set([
   'sessions.group.set',
   'sessions.prompts.delete',
   'sessions.update',
+  'sessions.workspace_volume.files.content.put',
+  'sessions.workspace_volume.files.delete',
+  'sessions.workspace_volume.files.mkdir',
+  'sessions.workspace_volume.files.move',
   'spaces.dm.open',
   'spaces.links.create',
   'spaces.links.delete',

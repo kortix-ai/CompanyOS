@@ -580,6 +580,8 @@
     "triggers": "触发器",
     "sessions": "会话",
     "shared": "共享",
+    "slack": "Slack",
+    "showSlack": "显示 Slack 会话",
     "automated": "自动",
     "newSession": "新建会话",
     "search": "搜索",

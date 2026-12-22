@@ -1285,7 +1285,8 @@ const catalog = {
       "loadError": "Could not load this list",
       "searchGoals": "Search goals",
       "noMatches": "No matches",
-      "bot": "Agents"
+      "bot": "Agents",
+      "unpinBot": "Unpin from left rail"
     },
     "customize": "Customize",
     "sessions": "Sessions",
@@ -9761,7 +9762,8 @@ const catalog = {
       "instructionsTitle": "Instructions",
       "noInstructions": "No instructions yet",
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
-      "usesTitle": "What it can use"
+      "usesTitle": "What it can use",
+      "changeAvatar": "Change avatar"
     },
     "people": {
       "manage": "Manage access",
@@ -13589,7 +13591,8 @@ const catalog = {
         "operations": "Operations"
       },
       "showAll": "Show all templates",
-      "customTitle": "An agent of your own"
+      "customTitle": "An agent of your own",
+      "customizeAvatar": "Customize agent avatar"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",
@@ -13813,7 +13816,14 @@ const catalog = {
       "showBots": "Show agents",
       "hideBots": "Hide agents",
       "showArchived": "Show archived",
-      "compactView": "Compact view"
+      "compactView": "Compact view",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied",
+      "pinTop": "Pin to top",
+      "unpinTop": "Unpin from top",
+      "pinRail": "Pin to left rail",
+      "unpinRail": "Unpin from left rail",
+      "chatSettings": "Chat settings"
     },
     "home": {
       "templates": "Start from a template",
@@ -13950,23 +13960,6 @@ const catalog = {
     }
   },
   "botTasks": {
-    "title": "Tasks",
-    "planning": "Planning the steps…",
-    "tabsLabel": "Task views",
-    "tabs": {
-      "all": "All",
-      "suggested": "Suggested",
-      "scheduled": "Scheduled"
-    },
-    "groups": {
-      "needs_you": "Needs you",
-      "failed": "Failed",
-      "ready": "Ready for review",
-      "working": "Working",
-      "scheduled": "Scheduled",
-      "suggested": "Suggested",
-      "done": "Done"
-    },
     "status": {
       "suggested": "Suggested",
       "needs_you": "Needs you",
@@ -13981,108 +13974,6 @@ const catalog = {
       "today": "{time}",
       "tomorrow": "Tomorrow {time}",
       "weekday": "{day} {time}"
-    },
-    "row": {
-      "markDone": "Mark “{title}” as done",
-      "more": "More actions for “{title}”",
-      "open": "Open",
-      "waiting": "Waiting for your answer",
-      "cancelReminder": "Cancel reminder",
-      "cancelReminderOf": "Cancel the reminder “{title}”"
-    },
-    "add": {
-      "label": "Add a task",
-      "placeholder": "Add a task and {bot} starts on it",
-      "yourBot": "your agent",
-      "botPicker": "Choose the agent",
-      "botPicked": "Agent: {bot}. Choose another",
-      "botSearch": "Search agents"
-    },
-    "filter": {
-      "label": "Show the tasks of one agent",
-      "all": "All agents"
-    },
-    "empty": {
-      "title": "No tasks yet",
-      "description": "Add a task above, or start from a suggestion.",
-      "viewSuggestions": "View suggestions",
-      "nothingOpen": "Nothing open."
-    },
-    "emptyScheduled": {
-      "title": "Nothing scheduled",
-      "description": "Timed tasks and reminders show up here."
-    },
-    "suggested": {
-      "ask": "Suggest tasks",
-      "askBot": "Suggest more tasks",
-      "looking": "{bot} is looking for tasks…",
-      "lookingIn": "{bot} is looking through {apps}…",
-      "emptyTitle": "No suggestions yet",
-      "emptyDescription": "Ask {bot} to look for work in your connected apps.",
-      "noneTitle": "Nothing to suggest right now",
-      "noneDescription": "{bot} says why in the chat.",
-      "noAppsTitle": "No app connected",
-      "noAppsDescription": "Connect an app so {bot} can find work for you.",
-      "connect": "Connect an app",
-      "start": "Start",
-      "startTask": "Start “{title}”",
-      "dismiss": "Dismiss “{title}”"
-    },
-    "loadFailed": "Tasks did not load",
-    "loadFailedDescription": "Check the connection, then try again.",
-    "tryAgain": "Try again",
-    "detail": {
-      "back": "Back to tasks",
-      "pager": "{index} of {total}",
-      "prev": "Previous task",
-      "next": "Next task",
-      "more": "Task actions",
-      "markDone": "Mark as done",
-      "rename": "Rename",
-      "renameLabel": "Task title",
-      "reopen": "Reopen",
-      "archive": "Archive",
-      "remindMe": "Remind me",
-      "remind": {
-        "hour": "In 1 hour",
-        "later": "Later today",
-        "tomorrow": "Tomorrow"
-      },
-      "remindPrompt": "Remind me about: {title}",
-      "updated": "Updated {time}",
-      "openInChat": "Open in chat",
-      "outputs": "Files from this task",
-      "reply": "Reply to task",
-      "starting": "The task is starting…",
-      "send": "Send",
-      "select": "Select a task to see its work.",
-      "notFound": "This task is not here",
-      "notFoundDescription": "It was archived, or it belongs to someone else.",
-      "loadFailed": "This task did not load",
-      "startTask": "Start task"
-    },
-    "toast": {
-      "done": "Marked as done",
-      "undo": "Undo",
-      "retry": "Retry",
-      "doneFailed": "The task was not marked as done",
-      "archived": "Task archived",
-      "archiveFailed": "The task was not archived",
-      "addFailed": "The task was not added",
-      "limit": "Too many tasks started. Try again at {time}.",
-      "renameFailed": "The task was not renamed",
-      "reopenFailed": "The task was not reopened",
-      "replyFailed": "The reply was not sent",
-      "reminderSet": "Reminder set for {time}",
-      "reminderFailed": "The reminder was not set",
-      "started": "Task started",
-      "startFailed": "The task was not started",
-      "dismissFailed": "The suggestion was not dismissed",
-      "dismissed": "Suggestion dismissed",
-      "suggestFailed": "The request did not reach {bot}",
-      "suggestLimit": "Start or dismiss a suggestion first",
-      "reminderCancelled": "Reminder cancelled",
-      "reminderNotCancelled": "Couldn't cancel the reminder. Try again."
     }
   },
   "gitHosting": {
@@ -14646,7 +14537,7 @@ const catalog = {
     }
   },
   "sessionSimple": {
-    "memoryTitle": "Chat memory",
+    "memoryTitle": "Context window",
     "memoryDescription": "How much of this chat the agent can keep in mind at once.",
     "showEarlierMessages": "Show earlier messages",
     "reloadAgentSettings": "Reload agent settings",
@@ -14655,6 +14546,19 @@ const catalog = {
     "startFreshDescription": "The agent clears its memory of this chat and starts over. It can still look up earlier messages when it needs a detail, and the chat stays here as it is.",
     "myKortixExplained": "My Kortix is your own assistant in Kortix. It works as you, with your access, so it can do what you can: read your files, use your connected apps, run your other agents, and invite people or change settings if you are allowed to. An admin can turn it off in the workspace settings file.",
     "usage": "Usage"
+  },
+  "pixelBot": {
+    "characters": "Characters",
+    "icons": "Icons",
+    "shuffle": "Shuffle",
+    "close": "Close",
+    "characterShape": "Character shape",
+    "searchIcons": "Search icons",
+    "loadingIcons": "Loading icons…",
+    "noIcons": "No icons for “{query}”",
+    "iconFrame": "Icon frame",
+    "color": "Color",
+    "customColor": "Custom color"
   }
 };
 

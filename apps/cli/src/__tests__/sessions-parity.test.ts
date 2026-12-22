@@ -9,13 +9,30 @@
  * assertion is on the exact method + path + body that left the CLI.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
+// Build the real entrypoint once, but keep a fresh process for every invocation.
+const buildDir = mkdtempSync(join(tmpdir(), 'kortix-sessions-build-'));
+const executable = join(buildDir, 'kortix');
+
+beforeAll(async () => {
+  await Bun.build({
+    entrypoints: [CLI_ENTRY],
+    target: 'bun',
+    compile: { outfile: executable },
+    bytecode: true,
+    format: 'esm',
+    minify: { whitespace: true },
+  });
+});
+
+afterAll(() => rmSync(buildDir, { recursive: true, force: true }));
+
 const ORIGINAL_ENV = { ...process.env };
 
 const PROJECT = '00000000-0000-4000-a000-000000000301';
@@ -514,6 +531,7 @@ async function runCli(
   args: string[],
   configFile?: string,
   stdin?: Blob,
+  command = [executable],
 ): Promise<{ code: number; stdout: string; stderr: string }> {
   const env: Record<string, string | undefined> = {
     ...process.env,
@@ -534,7 +552,7 @@ async function runCli(
     delete env[key];
   }
   const proc = Bun.spawn({
-    cmd: [process.execPath, CLI_ENTRY, ...args],
+    cmd: [...command, ...args],
     cwd: tmp,
     env,
     stdin: stdin ?? 'ignore',
@@ -595,6 +613,13 @@ afterEach(() => {
 const P = ['--project', PROJECT];
 
 describe('kortix sessions — help', () => {
+  test('compiled and source entrypoints agree on a missing session id', async () => {
+    const args = ['sessions', 'start', ...P];
+    const source = await runCli(args, config, undefined, [process.execPath, CLI_ENTRY]);
+    expect(source.code).toBe(2);
+    expect(await runCli(args, config)).toEqual(source);
+  });
+
   test('documents every new subcommand', async () => {
     const r = await runCli(['sessions', '--help']);
     expect(r.code).toBe(0);
@@ -1038,7 +1063,7 @@ describe('kortix sessions compact', () => {
     const env = { ...process.env };
     for (const key of ['KORTIX_API_URL', 'KORTIX_CLI_TOKEN', 'KORTIX_FRONTEND_URL', 'KORTIX_PROJECT_ID', 'KORTIX_TOKEN', 'BASH_ENV']) delete env[key];
     const proc = Bun.spawn({
-      cmd: [process.execPath, CLI_ENTRY, 'sessions', 'compact', SESSION, '--json', ...P],
+      cmd: [executable, 'sessions', 'compact', SESSION, '--json', ...P],
       cwd: tmp,
       env: { ...env, KORTIX_CONFIG_FILE: config, KORTIX_NO_UPDATE_CHECK: '1',
         KORTIX_DISABLE_SANDBOX_ENV_FILE: '1', NO_COLOR: '1' },

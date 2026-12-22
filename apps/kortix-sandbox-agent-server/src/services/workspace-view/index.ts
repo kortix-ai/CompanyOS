@@ -7,12 +7,17 @@
  * It checks every {@link POLL_MS}: a folder the box loses leaves the view
  * within that time, and a new release or folder joins it.
  *
+ * The overlay keeps what it once looked up in `/Project`: a name looked up
+ * before the file existed stays missing, and a file made executable later is
+ * still refused. A new turn mounts the view again ({@link refreshWorkspaceView}),
+ * so each turn reads `/Project` as it is when the turn starts.
+ *
  * Best effort: a box without overlay, sudo or a release runs on with no view,
  * and says so once in the log. The runtime never reads the view.
  */
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { logger } from '@/lib/log/logger'
 import { applyViewScript, mountPointsUnder, viewScript } from './mount'
 import { DRIVE_MOUNTS_FILE, parseMountsFile, planWorkspaceView, WORKSPACE_VIEW_PATH, type ViewPlan } from './plan'
@@ -25,6 +30,8 @@ export const WORKSPACE_VIEW_NOTE_PATH = process.env.KORTIX_WORKSPACE_VIEW_NOTE_P
 const POLL_MS = 2_000
 /** After a failed mount, the same inputs are tried again this much later. */
 const RETRY_MS = 30_000
+/** A turn mounts the view again only when the last mount is at least this old. */
+const REFRESH_MIN_AGE_MS = 20_000
 const DRIVES_ROOT = '/drives'
 
 /** A folder path the note may quote: anything else could end its code span and read as instructions. */
@@ -74,9 +81,17 @@ async function writeNote(text: string | null): Promise<void> {
     await rm(WORKSPACE_VIEW_NOTE_PATH, { force: true })
   } else {
     await mkdir(dirname(WORKSPACE_VIEW_NOTE_PATH), { recursive: true })
-    const tmp = `${WORKSPACE_VIEW_NOTE_PATH}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
+    // A fresh private directory, never a fixed name: another process in the box
+    // cannot plant the temp file (or a link at it) first. rename() replaces the
+    // note itself without following a link there.
+    const dir = await mkdtemp(join(dirname(WORKSPACE_VIEW_NOTE_PATH), '.note-'))
+    try {
+      const tmp = join(dir, 'note.md')
+      await writeFile(tmp, text, { flag: 'wx', mode: 0o644 })
+      await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
   if (text === lastNote) return
   lastNote = text
@@ -87,6 +102,20 @@ async function writeNote(text: string | null): Promise<void> {
       logger.warn('[workspace-view] note listener failed', { err: String(err) })
     }
   }
+}
+
+/** The running view service's check, or null while none runs. */
+let requestRefresh: (() => void) | null = null
+
+/**
+ * Mounts the view again, in the background, when it holds `/Project` or a
+ * shared folder and its last mount is {@link REFRESH_MIN_AGE_MS} old or more.
+ * The runtime calls it when it admits a prompt: the model answers before the
+ * turn's first tool runs, and the remount (well under a second) is done by then.
+ * A process that runs from the old view keeps it until it exits.
+ */
+export function refreshWorkspaceView(): void {
+  requestRefresh?.()
 }
 
 export interface WorkspaceViewOptions {
@@ -103,6 +132,8 @@ export function startWorkspaceView(options: WorkspaceViewOptions): WorkspaceView
   if (process.platform !== 'linux') return { stop() {} }
   let applied: string | null = null
   let failedAt = 0
+  let mountedAt = 0
+  let refreshWanted = false
   let running = false
   let stopped = false
 
@@ -127,7 +158,10 @@ export function startWorkspaceView(options: WorkspaceViewOptions): WorkspaceView
       // A view someone took down is mounted again.
       const mounted = mountPointsUnder(mountinfo, WORKSPACE_VIEW_PATH).has(WORKSPACE_VIEW_PATH)
       const key = JSON.stringify({ plan, live: [...live].sort() })
-      if (key === applied && mounted === (plan !== null)) return
+      // A turn asked for a fresh view of the folders it holds (refreshWorkspaceView).
+      const refresh = refreshWanted && mounted && plan !== null && (!!plan.project || plan.binds.length > 0) && Date.now() - mountedAt >= REFRESH_MIN_AGE_MS
+      refreshWanted = false
+      if (key === applied && mounted === (plan !== null) && !refresh) return
       if (key === applied && Date.now() - failedAt < RETRY_MS) return
       if (!plan && !mounted && !existsSync(WORKSPACE_VIEW_NOTE_PATH)) {
         applied = key
@@ -142,9 +176,10 @@ export function startWorkspaceView(options: WorkspaceViewOptions): WorkspaceView
         return
       }
       failedAt = 0
+      mountedAt = Date.now()
       // The view of a release alone adds nothing the config notice does not already say.
       await writeNote(plan && (plan.project || plan.binds.length) ? workspaceViewNote(plan) : null)
-      logger.info(plan ? '[workspace-view] mounted' : '[workspace-view] taken down', {
+      logger.info(plan ? (refresh ? '[workspace-view] mounted again for a new turn' : '[workspace-view] mounted') : '[workspace-view] taken down', {
         path: WORKSPACE_VIEW_PATH,
         ...(plan ? { release: plan.release, project: plan.project, binds: plan.binds.map((b) => `${b.target}${b.readOnly ? '' : ' (rw)'}`) } : {}),
         ...(result.notes.length ? { notes: result.notes } : {}),
@@ -158,10 +193,16 @@ export function startWorkspaceView(options: WorkspaceViewOptions): WorkspaceView
 
   const timer = setInterval(() => void tick(), POLL_MS)
   void tick()
+  const refresh = () => {
+    refreshWanted = true
+    void tick()
+  }
+  requestRefresh = refresh
   return {
     stop() {
       stopped = true
       clearInterval(timer)
+      if (requestRefresh === refresh) requestRefresh = null
     },
   }
 }

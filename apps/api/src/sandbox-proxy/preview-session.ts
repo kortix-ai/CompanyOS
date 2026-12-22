@@ -31,6 +31,7 @@
  * rejected on another even if a browser were to send it there.
  */
 import { createHmac, timingSafeEqual } from 'crypto';
+import type { Credential } from '../iam/actor';
 import { config } from '../config';
 
 export const PREVIEW_COOKIE = '__kortix_preview';
@@ -72,6 +73,8 @@ export type PreviewSession =
   | (PreviewSessionBase & {
       kind: 'principal';
       userId: string;
+      /** Original credential reference for live write-action checks; absent on old cookies. */
+      credential?: Credential;
       /**
        * What `userId` is: a user, a service account, or an account (a Kortix
        * API key). Recorded so an audit row never writes an account id as a

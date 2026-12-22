@@ -6,7 +6,6 @@ import { ProjectGoalsNavItem } from './footer/project-goals-nav';
 import { ProjectMemoryNavItem } from './footer/project-memory-nav';
 import { ProjectFilesNavItem } from './footer/project-files-nav';
 import { ProjectReviewNavItem } from './footer/project-review-nav';
-import { ProjectTasksNavItem } from './footer/project-tasks-nav';
 import { PinnableRow, type PinnablePage } from './rail-pins';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { useDrawerViewport } from '../../primitives/drawer';
@@ -53,8 +52,8 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  * never push the fixed rows down. The icon rail (`kortix_v2_ux`) draws its own
  * Bots button, so its More menu leaves it out.
  */
-/** The customizable rows, Bots and Tasks (`ProjectBotNavItems`). */
-type NavRowId = SidebarNavEntry['id'] | 'bots' | 'tasks';
+/** The customizable rows and Bots (`ProjectBotNavItems`). */
+type NavRowId = SidebarNavEntry['id'] | 'bots';
 
 const subscribeNoop = () => () => {};
 
@@ -107,7 +106,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   return (
     <>
       {rows.filter((id) => !omit.includes(id) && (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
-        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' && id !== 'tasks' ? (
+        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' ? (
           <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
           </PinnableRow>
@@ -248,8 +247,6 @@ function ReviewNavEntry({ projectId, counts }: { projectId: string; counts: bool
 
 function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; counts: boolean }) {
   switch (id) {
-    case 'tasks':
-      return <ProjectTasksNavItem projectId={projectId} bare={!counts} />;
     case 'bots':
       return <ProjectBotsNavItem projectId={projectId} />;
     case 'review':
@@ -278,8 +275,7 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
 /**
  * The nav rows with `kortix_v2_ux` on: every row, always, in the default
  * order with Review first. No More menu and no "Customize sidebar": a saved
- * layout from before is ignored, so no page hides behind a menu. No Tasks row
- * (an Agent's tasks open from its chat header). The Bots block is not here:
+ * layout from before is ignored, so no page hides behind a menu. The Bots block is not here:
  * the host draws it after these rows, before Pinned and Sessions.
  */
 export const ProjectBotNavItems = memo(function ProjectBotNavItems({ projectId }: { projectId: string }) {

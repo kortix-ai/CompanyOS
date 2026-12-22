@@ -50,13 +50,13 @@ describe('useIsNeedsInputPoller: one 30 s poll per project, however many lists m
   });
 });
 
-// Bot tasks (§7.3, count in both): a task ready for review is also in Review.
+// A Bot task waits on nobody: its Bot reports the result in the chat, so Review counts no ready task.
 describe('reviewNeedsYouTotal', () => {
-  test('adds the open asks that are not approvals and the ready Bot tasks to the review needs-you', () => {
-    expect(reviewNeedsYouTotal(2, [{ kind: 'question' }, { kind: 'approval' }, { kind: 'permission' }], 3)).toBe(7);
+  test('adds the open asks that are not approvals to the review needs-you', () => {
+    expect(reviewNeedsYouTotal(2, [{ kind: 'question' }, { kind: 'approval' }, { kind: 'permission' }])).toBe(4);
   });
 
-  test('no asks yet and no task counts (flag off) leave the review needs-you as it is', () => {
-    expect(reviewNeedsYouTotal(2, undefined, undefined)).toBe(2);
+  test('no asks yet leave the review needs-you as it is', () => {
+    expect(reviewNeedsYouTotal(2, undefined)).toBe(2);
   });
 });

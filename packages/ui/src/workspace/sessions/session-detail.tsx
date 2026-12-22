@@ -1,5 +1,6 @@
 'use client';
 
+import { Copy } from '../../icons/copy';
 import { uiRoutes } from '../../lib/routes';
 import { AgentInlineMark, agentDisplayName } from '../../internal/components/agent-mark';
 import { Button } from '../../primitives/button';
@@ -19,7 +20,6 @@ import {
   CaretDownIcon,
   ChatTeardropTextIcon,
   CheckIcon,
-  CopyIcon,
   WarningIcon,
 } from '@phosphor-icons/react';
 import { useState } from 'react';
@@ -54,7 +54,7 @@ function CopyableMonoValue({ value, label }: { value: string; label: string }) {
         aria-label={`Copy ${label}`}
         onClick={copy}
       >
-        {copied ? <CheckIcon /> : <CopyIcon />}
+        {copied ? <CheckIcon /> : <Copy />}
       </Button>
     </span>
   );

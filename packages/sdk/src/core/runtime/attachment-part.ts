@@ -46,7 +46,11 @@ export async function fetchAttachmentPart(ref: string, options: FetchAttachmentP
   if (!isAttachmentPartRef(ref)) {
     throw new Error(`not an attachment part reference: ${ref}`);
   }
-  const base = (options.baseUrl ?? getActiveRuntimeUrl())?.replace(/\/+$/, '');
+  const raw = options.baseUrl ?? getActiveRuntimeUrl() ?? '';
+  // Trailing slashes off, in one pass (a regex here backtracks on a long run of them).
+  let end = raw.length;
+  while (end > 0 && raw[end - 1] === '/') end--;
+  const base = raw.slice(0, end);
   if (!base) throw new Error('runtime url not bound');
   // A `..` segment would leave the part endpoint once the URL is resolved.
   const url = new URL(`${base}${ref}`);

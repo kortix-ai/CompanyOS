@@ -25,6 +25,12 @@ export interface SessionModelSelection extends RuntimeLocal {
   };
 }
 
+/** An agent name, or null for none (`default` is the workspace default, not a name). */
+function namedAgent(name: string | null | undefined): string | null {
+  const trimmed = name?.trim();
+  return trimmed && trimmed !== 'default' ? trimmed : null;
+}
+
 /**
  * Project-aware model and agent selection.
  *
@@ -39,12 +45,6 @@ export interface SessionModelSelection extends RuntimeLocal {
  * reload show, and what the next prompt runs. A refused switch toasts the
  * server's reason and changes nothing.
  */
-/** An agent name, or null for none (`default` is the workspace default, not a name). */
-function namedAgent(name: string | null | undefined): string | null {
-  const trimmed = name?.trim();
-  return trimmed && trimmed !== 'default' ? trimmed : null;
-}
-
 export function useSessionModelSelection(
   options: UseRuntimeLocalOptions & { projectSessionId?: string; onModelChanged?: (pickedAtMs: number) => void },
 ): SessionModelSelection {

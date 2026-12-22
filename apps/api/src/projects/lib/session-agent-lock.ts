@@ -10,18 +10,23 @@
  *
  * A switch of a running box is not over when the row moves: the box still has
  * to load the agent, and a box that refuses puts the old agent back. Until
- * then the row carries `metadata.agent_switch`, a lease, and a prompt waits it
- * out: it is never accepted under an agent that may be taken back.
+ * then the row carries `metadata.agent_switch`, a lease. A prompt waits it out
+ * before it is accepted (`withSessionAgent`), and a message any other producer
+ * queued waits before it is delivered (`executeQueuedContinue`): none runs an
+ * agent that may be taken back.
  */
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { and, eq, sql } from 'drizzle-orm';
+import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
+import { errorMessage } from '../../shared/error-message';
 import type { SERVER_MANAGED_SESSION_METADATA_KEYS } from './session-metadata-keys';
 import { projectSessionMetadataMerge } from './session-metadata-merge';
 
 const SWITCH_KEY = 'agent_switch' satisfies (typeof SERVER_MANAGED_SESSION_METADATA_KEYS)[number];
-/** Outlives one runtime reload. It only ends a switch whose API process died. */
-const SWITCH_LEASE_MS = 4 * 60_000;
+/** Renewed while the switch runs, so it only ends one whose API process died. */
+const SWITCH_LEASE_MS = 60_000;
+const SWITCH_RENEW_MS = 15_000;
 /** Below the 25 s request deadline: the caller gets a reason, not a 503. */
 const SETTLE_WAIT_MS = 15_000;
 const SETTLE_POLL_MS = 250;
@@ -48,6 +53,21 @@ export function agentSwitchInProgress(metadata: unknown): boolean {
 const lease = (id: string) => projectSessionMetadataMerge({ [SWITCH_KEY]: { id, until: Date.now() + SWITCH_LEASE_MS } });
 const holdsLease = (sessionId: string, id: string) =>
   and(eq(projectSessions.sessionId, sessionId), sql`${projectSessions.metadata}->${SWITCH_KEY}->>'id' = ${id}`);
+
+/** `agentSwitchInProgress`, read now. */
+export async function sessionIsSwitchingAgent(sessionId: string): Promise<boolean> {
+  const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return agentSwitchInProgress(row?.metadata);
+}
+
+/** Renew the lease until the returned function is called: a reload can outlast any fixed one. */
+export function keepAgentSwitch(sessionId: string, switchId: string, everyMs = SWITCH_RENEW_MS): () => void {
+  const timer = setInterval(() => {
+    void db.update(projectSessions).set({ metadata: lease(switchId) }).where(holdsLease(sessionId, switchId))
+      .catch((error) => logger.warn('[sessions] agent switch lease not renewed', { session_id: sessionId, error: errorMessage(error) }));
+  }, everyMs);
+  return () => clearInterval(timer);
+}
 
 /**
  * Run `work` in a transaction that holds the session's row. `work` returns
@@ -91,11 +111,11 @@ export async function moveAgent(tx: SessionAgentTx, sessionId: string, to: strin
     .where(eq(projectSessions.sessionId, sessionId));
 }
 
-/** Put the agent back and renew the lease: the box may still have to load it. False when another writer moved it. */
+/** Put the agent back; the switch keeps its lease, as the box may still have to load it. False when another writer moved it. */
 export async function restoreAgent(sessionId: string, switchId: string, moved: string, back: string): Promise<boolean> {
   const restored = await db
     .update(projectSessions)
-    .set({ agentName: back, metadata: lease(switchId) })
+    .set({ agentName: back })
     .where(and(holdsLease(sessionId, switchId), eq(projectSessions.agentName, moved)))
     .returning({ sessionId: projectSessions.sessionId });
   return restored.length > 0;

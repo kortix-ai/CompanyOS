@@ -178,6 +178,8 @@ describe('Switch agent', () => {
   });
 });
 
+type ModalView = { private_metadata: string; blocks: Array<{ accessory?: { action_id: string } }> };
+
 describe("Switch agent in a thread switches that thread's session, not the channel (KRTX-5912)", () => {
   const threadPick = (agent: string) =>
     handleBlockAction({
@@ -186,17 +188,17 @@ describe("Switch agent in a thread switches that thread's session, not the chann
       user: { id: 'U1' },
       view: { id: 'V1', callback_id: 'switch_agent', private_metadata: `D0DM1:${THREAD_TS}` },
       actions: [{ action_id: `set_agent_${agent}`, value: JSON.stringify({ c: 'D0DM1', a: agent }) }],
-    } as any);
+    });
 
   test("a click under an answer in a thread opens that thread's picker: its agent, named agents only", async () => {
     thread = { projectId: 'proj-1', sessionId: 'sess-1' };
     await click({ message: { ts: '1797900000.000900', thread_ts: THREAD_TS } });
     expect(calls.map((c) => c.fn)).toEqual(['openModal', 'updateModal']);
-    for (const call of calls) expect((call.args[2] as any).private_metadata).toBe(`D0DM1:${THREAD_TS}`);
-    const picker = calls[1]!.args[2] as any;
+    for (const call of calls) expect((call.args[2] as ModalView).private_metadata).toBe(`D0DM1:${THREAD_TS}`);
+    const picker = calls[1]!.args[2] as ModalView;
     expect(texts(picker)).toContain('This thread runs *kortix*');
     expect(texts(picker)).toContain("keep the channel's agent");
-    const buttons = picker.blocks.filter((b: any) => b.accessory).map((b: any) => b.accessory.action_id);
+    const buttons = picker.blocks.flatMap((block) => (block.accessory ? [block.accessory.action_id] : []));
     expect(buttons).toEqual(['set_agent_session-reviewer']);
   });
 
@@ -206,7 +208,7 @@ describe("Switch agent in a thread switches that thread's session, not the chann
     expect(switches).toEqual([{ userId: 'user-1', projectId: 'proj-1', sessionId: 'sess-1', to: 'session-reviewer' }]);
     expect(changes).toEqual([]);
     expect(calls.map((c) => c.fn)).toEqual(['updateModal']);
-    expect((calls[0]!.args[2] as any).private_metadata).toBe(`D0DM1:${THREAD_TS}`);
+    expect((calls[0]!.args[2] as ModalView).private_metadata).toBe(`D0DM1:${THREAD_TS}`);
     expect(texts(calls[0]!.args[2])).toContain('This thread now runs *session-reviewer*');
   });
 

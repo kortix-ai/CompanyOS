@@ -18,13 +18,13 @@ import { randomUUID } from 'node:crypto';
 import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
-import { inboxSendState } from '../session-lifecycle/inbox-rows';
+import { sessionHasWaitingMessage } from '../session-lifecycle/inbox-rows';
 import { resolveAndAuthorizeAgentAs } from './agent-access';
 import { loadProjectRow } from './project-access';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
 import { agentLaunchableInProject } from './session-token-grant';
 import { mayChangeSessionModel } from './session-model-change';
-import { agentSwitchInProgress, moveAgent, promptAccepted, restoreAgent, SessionAgentMoved, settleAgentSwitch, SWITCH_IN_PROGRESS, withSessionAgent } from './session-agent-lock';
+import { agentSwitchInProgress, keepAgentSwitch, moveAgent, promptAccepted, restoreAgent, SessionAgentMoved, settleAgentSwitch, SWITCH_IN_PROGRESS, withSessionAgent } from './session-agent-lock';
 import { readSandboxConfigState, reloadDetail, reloadSessionConfig, type SessionReloadResult } from './session-reload';
 import { noteAgentSwitched, ownerMayUseAgent } from '../../config-releases/repoint';
 import { viewAgentSwitchRefusal } from '../../config-releases/view';
@@ -67,9 +67,7 @@ function claimSwitch(input: { sessionId: string; from: string; to: string; live:
     if (session.switching) return SWITCH_IN_PROGRESS;
     if (session.agentName === to) return { outcome: 'already' };
     if (session.agentName !== from) return { outcome: 'changed' };
-    // `held`: a prompt a Stop took back, which the hold's release sends again.
-    const inbox = await inboxSendState(sessionId, tx);
-    if (inbox.pending || inbox.held) return { outcome: 'waiting' };
+    if (await sessionHasWaitingMessage(sessionId, tx)) return { outcome: 'waiting' };
     const switchId = input.live ? randomUUID() : null;
     await moveAgent(tx, sessionId, to, switchId);
     return { outcome: 'moved', switchId };
@@ -165,6 +163,7 @@ export async function switchSessionAgentInPlace(input: {
       );
     }
   };
+  const stopKeeping = keepAgentSwitch(sessionId, switchId);
   try {
     const result = await reload();
     if (agentLoaded(result)) {
@@ -180,6 +179,7 @@ export async function switchSessionAgentInPlace(input: {
     await putBack(true);
     throw error;
   } finally {
+    stopKeeping();
     await settleAgentSwitch(sessionId, switchId);
   }
 }

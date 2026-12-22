@@ -843,8 +843,8 @@ export async function sessionHasHoldMark(sessionId: string): Promise<boolean> {
  * so this send may be one of a burst and its drain collects the stragglers
  * (see `drainSessionLifecycleQueue`).
  */
-export async function inboxSendState(sessionId: string, reader: Pick<typeof db, 'select'> = db): Promise<{ held: boolean; pending: boolean }> {
-  const [row] = await reader
+export async function inboxSendState(sessionId: string): Promise<{ held: boolean; pending: boolean }> {
+  const [row] = await db
     .select({
       held: sql<boolean>`COALESCE(bool_or(${holdMarked()}), false)`,
       pending: sql<boolean>`COALESCE(bool_or(${sessionLifecycleCommands.status} IN ('queued', 'running')), false)`,
@@ -852,6 +852,24 @@ export async function inboxSendState(sessionId: string, reader: Pick<typeof db, 
     .from(sessionLifecycleCommands)
     .where(inboxScope(sessionId));
   return { held: row?.held === true, pending: row?.pending === true };
+}
+
+/**
+ * Does any message of this session still have to run: a person's prompt, a
+ * Slack follow-up, a trigger, or a prompt a Stop took back (its hold's release
+ * sends it again)? `reader`: the transaction that holds the session's row.
+ */
+export async function sessionHasWaitingMessage(sessionId: string, reader: Pick<typeof db, 'select'>): Promise<boolean> {
+  const [waiting] = await reader
+    .select({ commandId: sessionLifecycleCommands.commandId })
+    .from(sessionLifecycleCommands)
+    .where(and(
+      eq(sessionLifecycleCommands.sessionId, sessionId),
+      eq(sessionLifecycleCommands.commandType, 'continue_session'),
+      or(inArray(sessionLifecycleCommands.status, ['queued', 'running']), and(inboxScope(sessionId), holdMarked())),
+    ))
+    .limit(1);
+  return !!waiting;
 }
 
 /**

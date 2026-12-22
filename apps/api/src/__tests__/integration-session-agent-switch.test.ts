@@ -44,8 +44,9 @@ const realView = await import('../config-releases/view');
 mock.module('../config-releases/view', () => ({ ...realView, viewAgentSwitchRefusal: async () => null }));
 
 const { switchSessionAgentInPlace } = await import('../projects/lib/session-agent-switch');
-const { SessionAgentMoved } = await import('../projects/lib/session-agent-lock');
+const { keepAgentSwitch, SessionAgentMoved } = await import('../projects/lib/session-agent-lock');
 const { enqueueContinueSessionCommand } = await import('../projects/session-lifecycle/store');
+const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle/drain');
 const { retryInboxPrompt } = await import('../projects/session-lifecycle/inbox-rows');
 
 const ACCOUNT = crypto.randomUUID();
@@ -80,6 +81,12 @@ function send(runsAgent: string, key: string = crypto.randomUUID()) {
   return enqueueContinueSessionCommand({
     source: 'ui', projectId: PROJECT, accountId: ACCOUNT, sessionId: SESSION, actorUserId: PERSON,
     text: 'say hi', idempotencyKey: key, clientMessageId: key, parts: [{ type: 'text', text: 'say hi' }], runsAgent,
+  });
+}
+/** A message no composer sent (a Slack follow-up, a trigger): it names no agent and no client id. */
+function automation(key: string) {
+  return enqueueContinueSessionCommand({
+    source: 'trigger', projectId: PROJECT, accountId: ACCOUNT, sessionId: SESSION, actorUserId: PERSON, text: 'the report is due', idempotencyKey: key,
   });
 }
 const delivered = () => db.update(sessionLifecycleCommands).set({ status: 'succeeded' }).where(eq(sessionLifecycleCommands.sessionId, SESSION));
@@ -154,6 +161,30 @@ describe('a switch and a prompt keep one order', () => {
     expect(await savedAgent()).toBe('kortix');
   });
 
+  test('a message no composer sent refuses the switch too, queued or on its way', async () => {
+    await automation(crypto.randomUUID());
+    expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+    await db.update(sessionLifecycleCommands).set({ status: 'running' }).where(eq(sessionLifecycleCommands.sessionId, SESSION));
+    expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+    await delivered();
+    expect(await switchTo('reviewer')).toMatchObject({ ok: true });
+  });
+
+  test('one that arrives while the box loads the agent is not delivered until the switch settled', async () => {
+    const box = Promise.withResolvers<void>();
+    const loading = Promise.withResolvers<void>();
+    reloads = [async () => { loading.resolve(); await box.promise; return keptOld(); }, applied];
+    const switched = switchTo('reviewer');
+    await loading.promise;
+    const key = crypto.randomUUID();
+    await automation(key);
+    await drainSessionLifecycleQueue({ idempotencyKey: key, coalesce: false });
+    expect((await accepted())[0]).toMatchObject({ status: 'queued', attempts: 0, result: { admission_reason: 'turn_active' } });
+    box.resolve();
+    expect((await switched).ok).toBe(false);
+    expect(await savedAgent()).toBe('kortix');
+  });
+
   test('a prompt that is being written when the switch asks: the switch waits for it, then refuses', async () => {
     let commit = () => {};
     const inserted = Promise.withResolvers<void>();
@@ -161,7 +192,7 @@ describe('a switch and a prompt keep one order', () => {
       // Any producer: the lock is the insert's own foreign key, not something it opts into.
       await tx.insert(sessionLifecycleCommands).values({
         commandType: 'continue_session', source: 'ui', status: 'queued', projectId: PROJECT, accountId: ACCOUNT,
-        actorUserId: PERSON, sessionId: SESSION, payload: { text: 'say hi', clientMessageId: 'q_racing' },
+        actorUserId: PERSON, sessionId: SESSION, payload: { text: 'say hi' },
       });
       inserted.resolve();
       await new Promise<void>((resolve) => { commit = resolve; });
@@ -241,6 +272,20 @@ describe('a switch and a prompt keep one order', () => {
   test('a switch whose API process died stops holding prompts when its lease ends', async () => {
     await db.update(projectSessions).set({ metadata: { agent_switch: { id: 'dead', until: Date.now() - 1 } } }).where(eq(projectSessions.sessionId, SESSION));
     expect((await send('kortix')).deduped).toBe(false);
+  });
+
+  test('a running switch renews its lease, and only its own', async () => {
+    const until = async () => (await row()).metadata?.agent_switch as { id: string; until: number };
+    const mark = { id: 'mine', until: Date.now() + 500 };
+    await db.update(projectSessions).set({ metadata: { agent_switch: mark } }).where(eq(projectSessions.sessionId, SESSION));
+    const stopOther = keepAgentSwitch(SESSION, 'another', 20);
+    await settle(80);
+    stopOther();
+    expect(await until()).toEqual(mark);
+    const stop = keepAgentSwitch(SESSION, 'mine', 20);
+    await settle(80);
+    stop();
+    expect((await until()).until).toBeGreaterThan(mark.until);
   });
 });
 

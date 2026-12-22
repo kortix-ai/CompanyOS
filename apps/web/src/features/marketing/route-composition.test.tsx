@@ -88,6 +88,18 @@ describe('shipped marketing route composition', () => {
       if (name === 'security') return;
       const document = new Window().document;
       document.body.innerHTML = html;
+      expect([...document.querySelectorAll('main > section')].map((node) => node.id)).toEqual([
+        'hero',
+        'works-with',
+        'platform',
+        'case-studies',
+        'use-cases',
+        'pillars',
+        'how-it-works',
+        'framework',
+        'trust',
+        'faq',
+      ]);
       expect({
         sections: [...document.querySelectorAll('section')].map((node) => node.id),
         securityContent: undefined,

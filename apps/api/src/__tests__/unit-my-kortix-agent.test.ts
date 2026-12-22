@@ -86,6 +86,7 @@ describe('My Kortix agent', () => {
     const { prompt } = agent.mykortix;
     const rule = prompt.slice(prompt.indexOf('## Who does the work'), prompt.indexOf('## Rules that always hold'));
     expect(rule).toContain('"Agents you can hand work to"');
+    expect(rule).toContain('the person names one, or only one has the access the work needs');
     expect(rule).toContain('before you do any of the work');
     expect(rule).toContain('Answer it yourself and start no agent.');
     expect(rule).toContain('ask first, and tell the agent exactly what the person approved');

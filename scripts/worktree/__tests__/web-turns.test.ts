@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { webLimits, webTurns } from '../lib/web-turns';
@@ -7,7 +7,7 @@ import { webLimits, webTurns } from '../lib/web-turns';
 let dir = '';
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'web-turns-')); });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
-const turns = (port: number, max = 1, patienceMs?: number) => webTurns({ dir, port, limits: { awake: max, compiling: max }, log: () => {}, patienceMs });
+const turns = (port: number, max = 1, patienceMs?: number) => webTurns({ dir, port, limits: { awake: max, compiling: 9 }, log: () => {}, patienceMs });
 const never = () => false;
 
 test('the limit follows the memory of the machine', () => {
@@ -49,7 +49,7 @@ test('a slot left by a dead or silent process is free', async () => {
   writeFileSync(join(dir, 'awake-0'), '999999');
   await turns(1).take(never);
   const old = new Date(Date.now() - 120_000);
-  for (const slot of ['awake-0', 'compile-0']) utimesSync(join(dir, slot), old, old);
+  utimesSync(join(dir, 'awake-0'), old, old);
   await turns(2).take(never);
 });
 
@@ -66,7 +66,7 @@ test('compiles take turns while settled servers stay awake', async () => {
   let got = false;
   const waiting = b.take(never).then(() => { got = true; });
   await Bun.sleep(300);
-  expect([got, a.wanted()]).toEqual([false, false]); // it waits for the compile, not for a's server to sleep
+  expect([got, a.wanted(), readdirSync(dir)]).toEqual([false, false, ['awake-0', 'compile-0']]); // it holds nothing and waits for the compile, not for a's server to sleep
   a.settled();
   await waiting;
 });

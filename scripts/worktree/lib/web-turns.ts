@@ -75,11 +75,12 @@ export function webTurns(opts: { dir: string; port: number; limits: WebLimits; l
           await Bun.sleep(250);
         }
       };
+      // The compile turn first: a page that only queues must not hold an awake slot and push a warm server to sleep.
+      await until(() => claim('compile', limits.compiling), 'web: another worktree compiles its first page; this one waits its turn', () => {});
       try {
         await until(() => claim('awake', limits.awake), `web: ${limits.awake} other web servers are awake; this page waits until one is quiet (KORTIX_WORKTREE_WEB_MAX)`,
-          () => writeFileSync(waiter, String(process.pid)));
+          () => { writeFileSync(waiter, String(process.pid)); beat(); });
       } finally { rmSync(waiter, { force: true }); }
-      await until(() => claim('compile', limits.compiling), 'web: another worktree compiles its first page; this one is next', beat);
     },
     beat,
     settled: () => drop('compile'),

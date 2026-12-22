@@ -199,20 +199,20 @@ function SessionChildrenToggle({
   const t = useTranslations('sidebar.sessionList');
   const label = open ? t('collapseChildren') : t('expandChildren', { count });
   return (
-    <span onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-      <Button
-        type="button"
-        variant="ghost"
-        size="xs"
-        aria-expanded={open}
-        aria-label={label}
-        data-session-children-toggle="true"
-        className="text-muted-foreground"
-        onClick={onToggle}
-      >
-        <CountBadge count={count} className={cn(open && 'bg-foreground/12')} />
-      </Button>
-    </span>
+    <button
+      type="button"
+      aria-expanded={open}
+      aria-label={label}
+      data-session-children-toggle="true"
+      className="group/count focus-visible:ring-ring inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-transparent focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-11"
+      onClick={(event) => {
+        event.stopPropagation();
+        onToggle();
+      }}
+      onKeyDown={(event) => event.stopPropagation()}
+    >
+      <CountBadge count={count} className="group-hover/count:bg-foreground/12 group-aria-expanded/count:bg-foreground/12" />
+    </button>
   );
 }
 

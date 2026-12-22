@@ -209,19 +209,22 @@ export function startDocsBuild(worktreePath: string, logPath: string): boolean {
 }
 
 /**
- * Native packages for this Mac that pnpm recorded as skipped. An optional dependency whose download fails is
- * dropped with exit code 0, stays in `skipped`, and no later `pnpm install` retries it: 3 of 7 checkouts on one Mac
- * had no Tailwind native, so every page answered 500 (2026-12-22). `--force` refetches them.
- * macOS only: on Linux the list legitimately holds the other libc's builds.
+ * Native packages for this Mac that pnpm skipped and that are not on disk. An optional dependency whose download
+ * fails is dropped with exit code 0, stays in `skipped`, and no later `pnpm install` retries it: without Tailwind's
+ * native every page answers 500 (2026-12-22). `--force` refetches them. pnpm also lists packages that ARE installed,
+ * so the list alone proves nothing. macOS only: on Linux it legitimately holds the other libc's builds.
  */
 export function skippedNativePackages(worktreePath: string, platform: string = process.platform, arch: string = process.arch): string[] {
   if (platform !== 'darwin') return [];
+  const modules = join(worktreePath, 'node_modules');
   let yaml: string;
-  try { yaml = readFileSync(join(worktreePath, 'node_modules', '.modules.yaml'), 'utf8'); } catch { return []; }
+  try { yaml = readFileSync(join(modules, '.modules.yaml'), 'utf8'); } catch { return []; }
   const from = yaml.search(/^\s*"?skipped"?:/m);
   if (from < 0) return [];
-  const names = yaml.slice(from).match(new RegExp(`/?(@[\\w.-]+/)?[\\w.-]+-darwin-${arch}(?=[/@])`, 'g')) ?? [];
-  return [...new Set(names.map((n) => n.replace(/^\//, '')))];
+  const entries = yaml.slice(from).matchAll(new RegExp(`/((?:@[\\w.-]+/)?[\\w.-]+-darwin-${arch})/([\\w.-]+)`, 'g'));
+  const missing = [...entries].filter(([, name, version]) =>
+    !existsSync(join(modules, '.pnpm', `${name!.replace('/', '+')}@${version}`, 'node_modules', name!)));
+  return [...new Set(missing.map(([, name]) => name!))];
 }
 
 const TURBOPACK_CACHE = join('apps', 'web', '.next', 'dev', 'cache');

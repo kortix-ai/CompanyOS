@@ -21,8 +21,12 @@ skipped:
   - /@tailwindcss/oxide-darwin-x64/4.3.3
 `;
 
-test('names the natives of this Mac that pnpm skipped, once each', () => {
-  expect(skippedNativePackages(checkout(yaml), 'darwin', 'arm64')).toEqual(['@tailwindcss/oxide-darwin-arm64', '@rolldown/binding-darwin-arm64']);
+test('names the natives of this Mac that pnpm skipped and that are missing, once each', () => {
+  const dir = checkout(yaml);
+  expect(skippedNativePackages(dir, 'darwin', 'arm64')).toEqual(['@tailwindcss/oxide-darwin-arm64', '@rolldown/binding-darwin-arm64']);
+  // pnpm keeps an installed package in the list too.
+  mkdirSync(join(dir, 'node_modules/.pnpm/@tailwindcss+oxide-darwin-arm64@4.3.3/node_modules/@tailwindcss/oxide-darwin-arm64'), { recursive: true });
+  expect(skippedNativePackages(dir, 'darwin', 'arm64')).toEqual(['@rolldown/binding-darwin-arm64']);
 });
 test('a healthy checkout, a checkout with no install, and Linux need no repair', () => {
   expect(skippedNativePackages(checkout(yaml.slice(0, yaml.indexOf('  - /')) + '  - /@tailwindcss/oxide-linux-x64-gnu/4.3.3\n'), 'darwin', 'arm64')).toEqual([]);

@@ -228,18 +228,19 @@ describe('Sessions page list', () => {
     expect(items.map((node: any) => [node.props.index, node.props.count])).toEqual([[0, 1], [0, 1], [0, 1], [0, 2], [1, 2]]);
   });
 
-  // KRTX-4705: the default list is the sessions a person started; the machine's
-  // runs keep their own chip, so they stay reachable without flooding the list.
-  test('the default list asks for person-started sessions; the Automated chip asks for the machine runs', async () => {
-    paged = pagedOf([session('a', Date.now())]);
+  // KRTX-5918: the drawer leaves Slack-started sessions out, so All must not.
+  test('All asks for every session, a Slack-started one shows; the Automated chip narrows the list', async () => {
+    paged = pagedOf([{ ...session('slack-chat', Date.now()), metadata: { source: 'slack' } }]);
     await render(React.createElement(Page.ProjectSessionsPage));
-    expect(pagedOptions).toMatchObject({ parent: 'root', startedBy: 'humans' });
+    expect(pagedOptions.parent).toBe('root');
+    expect(pagedOptions.startedBy).toBeUndefined();
+    expect(tree.root.findAll((node: any) => node.type === 'Row' && node.props.label === 'slack-chat')).toHaveLength(1);
     const chip = (label: string) =>
       tree.root.findAll((node: any) => node.type === 'Button' && textOf(node) === label);
     await act(async () => chip('Automated')[0].props.onPress());
     expect(pagedOptions).toMatchObject({ parent: 'root', startedBy: 'automated' });
     await act(async () => chip('All')[0].props.onPress());
-    expect(pagedOptions).toMatchObject({ parent: 'root', startedBy: 'humans' });
+    expect(pagedOptions.startedBy).toBeUndefined();
   });
 
   test('iOS native menu: the row keeps its actions for VoiceOver as named actions', async () => {

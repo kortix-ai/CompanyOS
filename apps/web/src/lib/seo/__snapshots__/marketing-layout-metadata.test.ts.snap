@@ -251,7 +251,7 @@ exports[`public marketing layouts resolve their route metadata working-session r
       "zh": "https://kortix.com/zh/working-session",
     },
   },
-  "description": "Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.",
+  "description": "Book a 30-minute video call with the Kortix team. See the platform and discuss deployment, security and pricing.",
   "openGraph": {
     "alternateLocale": [
       "de_DE",
@@ -263,7 +263,7 @@ exports[`public marketing layouts resolve their route metadata working-session r
       "es_ES",
       "sr_RS",
     ],
-    "description": "Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.",
+    "description": "Book a 30-minute video call with the Kortix team. See the platform and discuss deployment, security and pricing.",
     "images": [
       {
         "alt": "Kortix CompanyOS – the open-source operating system for your company",
@@ -274,20 +274,20 @@ exports[`public marketing layouts resolve their route metadata working-session r
     ],
     "locale": "en_US",
     "siteName": "Kortix CompanyOS",
-    "title": "Plan your first AI pilot",
+    "title": "Book a call with our team",
     "type": "website",
     "url": "https://kortix.com/working-session",
   },
-  "title": "Plan your first AI pilot",
+  "title": "Book a call with our team",
   "twitter": {
     "card": "summary_large_image",
     "creator": "@kortix",
-    "description": "Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.",
+    "description": "Book a 30-minute video call with the Kortix team. See the platform and discuss deployment, security and pricing.",
     "images": [
       "/banner.png",
     ],
     "site": "@kortix",
-    "title": "Plan your first AI pilot",
+    "title": "Book a call with our team",
   },
 }
 `;

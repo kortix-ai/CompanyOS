@@ -21,8 +21,9 @@ export function TrustBadges({ linkOrigin = '' }: { linkOrigin?: string } = {}) {
             <Image
               src="/marketing/trust/aicpa-soc2-seal-black.png"
               alt={t('soc2TypeII')}
-              width={33}
-              height={33}
+              width={32}
+              height={32}
+              className="size-8"
               unoptimized
             />
           </span>

@@ -817,6 +817,15 @@ describe('Slack-started sessions in the sidebar (KRTX-5918)', () => {
     expect(showMore()).toHaveLength(0);
   });
 
+  test('Sessions collapsed over a Slack-only page keeps its header, so it can open again', async () => {
+    const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
+    useSessionTreeStore.getState().setChoice(sectionKey('slack-collapsed', 'sessions'), false);
+    paged.me = { ...page([linked('slack-1')]), hasNextPage: true };
+    await mount('slack-collapsed');
+    expect(labels()).toContain('Sessions, expand');
+    expect(shows('slack-1')).toBe(false);
+  });
+
   test('only Slack sessions and no next page: the empty sidebar, no bare section header', async () => {
     paged = { me: page([linked('slack-1')]), others: page([]), automated: page([channel('slack-2')]), pinned: page([]) };
     await mount('slack-only');

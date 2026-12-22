@@ -640,6 +640,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 // own list, and Needs you for rows that wait on the user.
                 open: sectionOpen('sessions'),
                 hasMore: hasNextPage,
+                hidSlack: mine.sessions.some(isSlackSession),
               },
               {
                 id: 'shared',

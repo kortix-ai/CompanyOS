@@ -3,7 +3,6 @@
 import { ProjectAppsNavItem, ProjectArtifactsNavItem } from './footer/project-apps-nav';
 import { ProjectBotsNavItem } from './footer/project-bots-nav';
 import { ProjectGoalsNavItem } from './footer/project-goals-nav';
-import { ProjectMemoryNavItem } from './footer/project-memory-nav';
 import { ProjectFilesNavItem } from './footer/project-files-nav';
 import { ProjectReviewNavItem } from './footer/project-review-nav';
 import { PinnableRow, type PinnablePage } from './rail-pins';
@@ -43,9 +42,6 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
  * list and a top row of the mobile drawer.
  *
  * `apps` is the Apps row and `artifacts` the Artifacts row.
- *
- * `memory` (`config_volume`) is not pinnable. It is the only entry to
- * workspace memory when `chat` is off.
  *
  * `bots` (`kortix_v2_ux`) is last: a section, the Bots row and one row per Bot
  * (`ProjectBotsNavItem`), right above the session list. Last, so its rows
@@ -106,7 +102,7 @@ export const ProjectNavItems = memo(function ProjectNavItems({
   return (
     <>
       {rows.filter((id) => !omit.includes(id) && (review || id !== 'review') && (customize || id !== 'customize') && (bots && !pin ? true : id !== 'bots')).map((id) =>
-        pin && id !== 'customize' && id !== 'bots' && id !== 'memory' && id !== 'artifacts' ? (
+        pin && id !== 'customize' && id !== 'bots' && id !== 'artifacts' ? (
           <PinnableRow key={id} pinned={pin.pins.includes(id)} onToggle={() => pin.toggle(id)}>
             <NavItem id={id} projectId={projectId} counts={counts} />
           </PinnableRow>
@@ -267,8 +263,6 @@ function NavItem({ id, projectId, counts }: { id: NavRowId; projectId: string; c
       return <ProjectFilesNavItem projectId={projectId} showCount={false} />;
     case 'goals':
       return <ProjectGoalsNavItem projectId={projectId} />;
-    case 'memory':
-      return <ProjectMemoryNavItem projectId={projectId} />;
   }
 }
 

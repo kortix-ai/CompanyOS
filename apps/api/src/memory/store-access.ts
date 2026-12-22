@@ -5,7 +5,7 @@ import { canonicalAgentName } from '@kortix/shared';
 import { slackChannelIsDm } from '../channels/slack/util';
 import { config } from '../config';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { personProjectFolderLevel, projectFolderMade } from '../drives/project-folder';
+import { projectFolderMade } from '../drives/project-folder';
 import { ensurePersonalFolder, ensureProjectDrive, findProjectDrive, listFolderGrants, memberPersonalFolder, type DriveRow } from '../drives/service';
 import { sessionIsPersonsAlone, OUTSIDE_SENDER_SOURCES } from '../drives/session-reach';
 import { actorForToken, actorForUser, type Actor, authorize, PROJECT_ACTIONS } from '../iam';
@@ -83,10 +83,7 @@ async function sharedRights(project: Project, caller: StoreCaller): Promise<{ re
   if (delegated) {
     return curatedMemoryRights(async (action) => (await Promise.all([may(actor, action), may(delegated, action)])).every(Boolean));
   }
-  if (person) {
-    const level = await personProjectFolderLevel((action) => may(actor, action));
-    return { read: level !== null, write: level === 'write' };
-  }
+  if (person) return curatedMemoryRights((action) => may(actor, action));
   const grant = actor.credential.kind === 'agent_session' ? actor.credential.agentGrant : null;
   const [read, write] = await Promise.all([may(actor, FILE_READ), grant && agentListAllows(grant, MEMORY_WRITE) ? may(actor, MEMORY_WRITE) : false]);
   return { read, write: read && write };

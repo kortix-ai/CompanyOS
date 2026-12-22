@@ -22,7 +22,7 @@ Their `/workspace` files are not visible in Drive or other sessions.
 | --- | --- | --- |
 | `/drives/me` (and `~/Desktop`) | the user's own folder, `Users/<name>` in Drive. With Drive-style access, only the files the user added to this session (often none; My Kortix sees all) | read-write |
 | `/drives/me/Memory` | what you keep about this user across sessions (the `kortix-user-memory` skill) | read-write |
-| `/drives/project` | the workspace's project folder: workspace memory in `Memory/`, app sources in `Apps/<name>/`, the other workspace files | read-write or read-only, as `/drives/README.md` says |
+| `/drives/project` | **Workspace** in Files: workspace memory in `Memory/`, app sources in `Apps/<name>/`, the other workspace files | read-write or read-only, as `/drives/README.md` says |
 | the private channel's folder | in a private channel's thread only: its files and `Memory/`, at the path `/drives/README.md` names | read-write |
 | the space's folder | in a thread of a channel or DM (with Spaces on): its files, `Memory/`, `context.md` and `threads/` | read-write |
 | `/drives/agent` | this agent's own folder, `Agents/<agent>` in Drive (a primary agent when the `kortix_bot` flag is on): shared by all its sessions and the work its chats start; everyone who may use the agent reads it | read-write (read-only in a private channel's thread) |

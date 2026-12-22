@@ -28,7 +28,7 @@ const usage: SessionMemoryUsage = {
       scope: 'company',
       name: 'Engineering memory',
       store: { kind: 'agent', agent: 'engineering' },
-      pages: [{ page_id: 'p-gotcha', type: 'gotcha' as never, title: 'Flaky DB suite', name: 'flaky-db-suite' }],
+      pages: [{ page_id: 'p-gotcha', type: 'gotcha' as never, title: 'Flaky DB suite', name: 'flaky-db-suite', path: '/Project/Memory/agents/engineering/notes/Flaky DB.md' }],
     },
     { layer_key: 'company', scope: 'company', name: 'Company', pages: [{ page_id: 'p-1', type: 'decisions', title: 'Trunk branch' }] },
   ],
@@ -63,7 +63,7 @@ afterAll(async () => {
   }
 });
 
-test('a Memory v2 store page links by name to the Memory page and reads no legacy list', async () => {
+test('a Memory v2 store page links to the exact Markdown file in Files and reads no legacy list', async () => {
   await act(async () =>
     root.render(
       <IntlTestProvider locale="en" messages={defaultUiMessages} onError={() => {}}>
@@ -78,7 +78,7 @@ test('a Memory v2 store page links by name to the Memory page and reads no legac
   await act(async () => trigger?.click());
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   const links = Array.from(document.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]);
-  expect(links).toContainEqual(['Flaky DB suite', '/workspaces/p-1/memory?store=agent&agent=engineering&page=flaky-db-suite']);
+  expect(links).toContainEqual(['Flaky DB suite', '/workspaces/p-1/drive?path=Project/Memory/agents/engineering/notes&file=Flaky+DB.md']);
   expect(links).toContainEqual(['Trunk branch', '/legacy/p-1']);
   expect(listReads.filter((read) => read.key === 'agent:engineering' && read.enabled)).toEqual([]);
   expect(listReads.some((read) => read.key === 'company' && read.enabled)).toBe(true);

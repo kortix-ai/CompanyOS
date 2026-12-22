@@ -6,7 +6,7 @@ import { CaretRightIcon, FileTextIcon, SunDimIcon } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
-import { uiRoutes } from '../../lib/routes';
+import { driveFileHref } from '../../files/drives/drive-path-param';
 import { cn } from '../../lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import { UiLink as Link } from '../../providers/ui-provider';
@@ -33,16 +33,6 @@ function useLayerName(): (layer: UsageLayer) => string {
   const t = useTranslations('spaces.memory.used');
   return (layer) =>
     layer.store ? layer.name : layer.scope === 'company' ? t('company') : layer.scope === 'dm' ? agentLabel(layer.name) : layer.name;
-}
-
-/** A Memory v2 page on the Memory page: `?store=…&agent=…&page=…`; null where the host has no Memory page. */
-function storePageHref(projectId: string, store: NonNullable<UsageLayer['store']>, name: string): string | null {
-  const base = uiRoutes().memory(projectId);
-  if (!base) return null;
-  const params = new URLSearchParams({ store: store.kind });
-  if (store.agent) params.set('agent', store.agent);
-  params.set('page', name);
-  return `${base}?${params}`;
 }
 
 /**
@@ -99,7 +89,7 @@ export function UsedMemoryChip({
  * One layer's pages. A page deleted since the thread started is shown as
  * removed, read from the layer's live list (the one the Memory tab shares).
  * No page request per row: a deleted page never reaches a 404. A Memory v2
- * store layer reads no list: its pages link by name to the Memory page.
+ * store layer reads no list: each entry already carries its file path.
  */
 function UsedLayer({
   projectId,
@@ -130,14 +120,11 @@ function UsedLayer({
       {layer.pages.map((page) => {
         // A v2 page type (decision, gotcha, …) has no v1 glyph.
         const Glyph = MEMORY_TYPE_ICON[page.type as ProjectMemoryPageType] ?? FileTextIcon;
-        const removed = !store && !!live.data && !live.data.some((candidate) => candidate.page_id === page.page_id);
-        const target = store
-          ? page.name
-            ? storePageHref(projectId, store, page.name)
-            : null
-          : removed
-            ? null
-            : href({ scope: layer.scope, key: layer.layer_key }, page.page_id);
+        const legacy = store ? undefined : live.data?.find((candidate) => candidate.page_id === page.page_id);
+        const removed = !store && !!live.data && !legacy;
+        const file = store ? page.path : layer.scope === 'company' ? legacy?.path : undefined;
+        const target = file ? driveFileHref(projectId, file)
+          : store || removed ? null : href({ scope: layer.scope, key: layer.layer_key }, page.page_id);
         const body = (
           <>
             <Glyph aria-hidden className="text-muted-foreground size-3.5 shrink-0" />

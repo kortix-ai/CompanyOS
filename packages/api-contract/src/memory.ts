@@ -307,7 +307,7 @@ export const MemoryUsageSchema = z
           store: z.object({ kind: MemoryStoreSchema, agent: z.string().nullable() }).optional(),
           scope: MemoryLayerScopeSchema,
           name: z.string(),
-          pages: z.array(z.object({ page_id: z.string(), name: z.string().optional(), type: MemoryPageTypeSchema, title: z.string() }).strict()),
+          pages: z.array(z.object({ page_id: z.string(), name: z.string().optional(), path: z.string().optional(), type: MemoryPageTypeSchema, title: z.string() }).strict()),
         })
         .strict(),
     ),

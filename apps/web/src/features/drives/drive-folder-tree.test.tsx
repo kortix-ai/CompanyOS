@@ -10,12 +10,15 @@ import { act } from 'react';
 const win = new Window();
 Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
 Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true });
+Object.defineProperty(globalThis, 'getComputedStyle', { value: win.getComputedStyle.bind(win), configurable: true });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
 // The request-access dialog reads the DOM's classes (MutationObserver, …) from the global scope.
 for (const key of Object.getOwnPropertyNames(win)) {
   if (/^[A-Z]/.test(key) && !(key in globalThis)) Reflect.set(globalThis, key, Reflect.get(win, key));
 }
 let entries: DriveEntry[] = [];
+let memoryFlag = false;
+const readableMemory = new Set<string>();
 const folderEntries = new Map<string, DriveEntry[]>();
 let status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
 const { getFileIcon } =
@@ -25,9 +28,13 @@ const { getFileIcon } =
 // export shape at the first `mock.module` in the process, so the first
 // registrant must spread the real barrel for later graphs to link.
 const files = await import('@kortix/ui/files');
+const sdkReact = await import('@kortix/sdk/react');
+const useFeatureFlag = sdkReact.useFeatureFlag;
+mock.module('@kortix/sdk/react', () => ({ ...sdkReact, useFeatureFlag: (id: string, key: Parameters<typeof useFeatureFlag>[1]) => key === 'memory_v2' ? { enabled: memoryFlag } : useFeatureFlag(id, key) }));
 mock.module('@kortix/ui/files', () => ({
   ...files,
   getFileIcon,
+  useFolderAccess: (_: string, path: string, enabled: boolean) => ({ isSuccess: enabled && readableMemory.has(path) }),
   useDriveFolder: (_: string, path: string) => ({ data: { entries: path === '/' ? entries : folderEntries.get(path) ?? [] }, ...status, refetch: () => {} }),
 }));
 const store = createFilesStore();
@@ -54,13 +61,15 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   document.body.innerHTML = '';
   folderEntries.clear();
+  readableMemory.clear();
+  memoryFlag = false;
   status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
   store.getState().goBackToBrowser();
 });
 function entry(name: string, type: DriveEntry['type']): DriveEntry {
   return { name, path: `/${name}`, type, size: 0, mtime: 0, access: 'manage' };
 }
-async function render(items: DriveEntry[], state = status, client = new QueryClient(), currentDrive = drive, repo?: ComponentProps<typeof DriveFolderTree>['repo']) {
+async function render(items: DriveEntry[], state = status, client = new QueryClient(), currentDrive = drive, repo?: ComponentProps<typeof DriveFolderTree>['repo'], onOpen = (_: string) => {}) {
   status = state;
   entries = items;
   const host = document.createElement('div');
@@ -70,7 +79,7 @@ async function render(items: DriveEntry[], state = status, client = new QueryCli
     root?.render(
       <QueryClientProvider client={client}>
         <FilesStoreProvider store={store}>
-          <DriveFolderTree drive={currentDrive} path="/" onOpen={() => {}} repo={repo} />
+          <DriveFolderTree drive={currentDrive} path="/" onOpen={onOpen} repo={repo} />
         </FilesStoreProvider>
       </QueryClientProvider>,
     ),
@@ -99,6 +108,33 @@ test('mixed directories show folders before alphabetically ordered visible files
   );
   expect(names).toEqual(['Folder', 'a.txt', 'z.txt']);
 });
+test('Workspace and a user-made Workspace folder keep distinct labels', async () => {
+  await render([entry('Project', 'dir'), entry('Workspace', 'dir')]);
+  expect(document.querySelector('button[title="Workspace"]')).not.toBeNull();
+  expect(document.querySelector('button[title="Workspace (folder)"]')).not.toBeNull();
+  expect(document.querySelector('button[title="Project"]')).toBeNull();
+});
+
+test('Files Memory is flag gated and only offers readable folders', async () => {
+  const mine = { ...drive, personalFolder: '/Users/synthetic' };
+  readableMemory.add('/Project/Memory');
+  readableMemory.add('/Users/synthetic/Memory');
+  const open = mock(() => {});
+  await render([], status, new QueryClient(), mine, undefined, open);
+  const buttons = () => [...document.querySelectorAll('button')];
+  expect(buttons().find((button) => button.textContent === 'Memory')).toBeUndefined();
+  await act(async () => root?.unmount());
+  memoryFlag = true;
+  await render([], status, new QueryClient(), mine, undefined, open);
+  const trigger = buttons().find((button) => button.textContent === 'Memory');
+  expect(trigger).toBeDefined();
+  await act(async () => trigger?.click());
+  expect(buttons().find((button) => button.textContent === 'Agents')).toBeUndefined();
+  expect(buttons().find((button) => button.textContent === 'Wiki')).toBeDefined();
+  await act(async () => buttons().find((button) => button.textContent === 'Only me')?.click());
+  expect(open).toHaveBeenCalledWith('/Users/synthetic/Memory');
+});
+
 test('empty directories do not claim they can expand', async () => {
   await render([]);
   expect(document.querySelector('button[aria-expanded]')).toBeNull();

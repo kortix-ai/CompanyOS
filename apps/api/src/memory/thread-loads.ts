@@ -52,7 +52,7 @@ export async function threadStoreUsage(sessionId: string, viewerUserId: string, 
           if (error instanceof MemoryError && error.status === 404) return null;
           throw error;
         });
-        if (page) pages.push({ page_id: pageIdOf(target.key, page.path.slice(target.root.length + 1)), name: page.name,
+        if (page) pages.push({ page_id: pageIdOf(target.key, page.path.slice(target.root.length + 1)), name: page.name, path: page.path,
           type: typeOf(page.type, page.path, null), title: page.title });
       }
       if (!pages.length) return null;

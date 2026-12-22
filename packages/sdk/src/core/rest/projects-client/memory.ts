@@ -349,7 +349,7 @@ export interface SessionMemoryUsageLayer {
   scope: ProjectMemoryLayerScope;
   store?: { kind: MemoryStore; agent: string | null };
   name: string;
-  pages: { page_id: string; name?: string; type: ProjectMemoryPageType; title: string }[];
+  pages: { page_id: string; name?: string; path?: string; type: ProjectMemoryPageType; title: string }[];
 }
 
 /** What `getSessionMemoryUsage` resolves. */

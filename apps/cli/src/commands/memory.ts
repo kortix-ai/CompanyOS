@@ -18,6 +18,7 @@ set: --description <line> --type <type> --body <Markdown|-> [--title <title>]
 rm:  [--etag <etag>]
 migrate [--apply]: preview or copy your legacy personal pages; no originals are removed.
 
+People can browse these Markdown files in Files → Memory.
 Use --body - to read the page from stdin. See the kortix-memory skill for store types.`;
 
 function sourceOf(value: string): MemoryStoreSource {

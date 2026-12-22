@@ -873,7 +873,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     requires: 'config_volume',
     catalogHidden: true,
     enforcement: 'behavioral',
-    enforcementNote: 'BEHAVIORAL: enables the Drive-backed memory stores API, workspace Memory tabs, and turn indexes. ' + GENERIC_SURFACES_NOTE,
+    enforcementNote: 'BEHAVIORAL: enables the Drive-backed memory stores API, the Memory shortcut in Files, and turn indexes. ' + GENERIC_SURFACES_NOTE,
   },
   {
     key: 'change_request_automerge',

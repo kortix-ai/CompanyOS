@@ -32,6 +32,7 @@ import {
 } from '@kortix/sdk';
 import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
+import { isMemoryShortcut } from './drive-memory';
 import { CONFIG_TREE_ROOT, isConfigTreePath, listedDecidingPath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
@@ -197,7 +198,7 @@ const idle = <T,>(): ExplorerQueryResult<T> => ({
 });
 
 function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
-  const { driveId, userId, personalFolder } = useDriveFilesContext();
+  const { driveId, projectId, userId, personalFolder } = useDriveFilesContext();
   const t = useTranslations('drives');
   const path = toDrivePath(dirPath);
   const scope = userId ? `${userId}:${driveId}:${path}` : null;
@@ -212,6 +213,9 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (!scope || !query.data || query.dataUpdatedAt === 0) return;
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
+  const memoryOn = useFeatureFlag(projectId, 'memory_v2').enabled;
+  const missingMemory = memoryOn && isMemoryShortcut(path, personalFolder) && (query.error as { status?: number } | null)?.status === 404;
+  const memoryAccess = useFolderAccess(driveId, path, missingMemory);
   const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined);
   const listed = path === '/' ? held.entries : query.data?.entries;
   const entries = useMemo(() => path === '/Users' && listed ? distinguishPeople(listed) : listed, [path, listed]);
@@ -231,10 +235,10 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     [entries, personalFolder, t],
   );
   return {
-    data,
-    isLoading: query.isLoading || (!!query.data && !entries && !held.error),
+    data: missingMemory && memoryAccess.isSuccess ? [] : data,
+    isLoading: (missingMemory && memoryAccess.isPending) || query.isLoading || (!!query.data && !entries && !held.error),
     isFetching: query.isFetching,
-    error: query.error ?? held.error,
+    error: missingMemory && memoryAccess.isSuccess ? null : query.error ?? held.error,
     refetch: () => Promise.all([query.refetch(), held.retry()]),
   };
 }

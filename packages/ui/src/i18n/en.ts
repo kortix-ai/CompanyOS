@@ -899,7 +899,7 @@ const catalog = {
         },
         "memory_v2": {
           "name": "Memory v2",
-          "description": "Memory is three stores: the Wiki, one memory per agent and Only me. Agents see each index on every turn and open the pages they need. Needs Config volume. Kortix turns it on, one workspace at a time."
+          "description": "Files → Memory opens the Wiki, Agents, and Only me folders. They hold plain Markdown. Agents get an index of the memory they can read each turn. Requires Config volume."
         },
         "change_request_automerge": {
           "name": "Change request auto-merge",
@@ -9047,6 +9047,14 @@ const catalog = {
     "manageFolderAccess": "Manage access",
     "viewFolderAccess": "See access",
     "myDrive": "My files",
+    "workspaceFolder": "Workspace",
+    "namedFolder": "{name} (folder)",
+    "memory": {
+      "title": "Memory",
+      "wiki": "Wiki",
+      "agents": "Agents",
+      "onlyMe": "Only me"
+    },
     "allFiles": "All files",
     "users": "Users",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -9141,8 +9149,8 @@ const catalog = {
       "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
       "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
       "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Config/agents instead.",
-      "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
-      "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
+      "project_folder_not_shareable": "Workspace follows repository access and can't be shared here.",
+      "project_folder_follows_repository": "Workspace follows repository access. Share it with an agent, or change the person's repository access.",
       "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
       "files_reserved_name_taken": "A top folder already uses a reserved name: {folders}. Rename it, then try again.",
       "files_move_crosses_config": "Nothing moves between Files and the workspace setup.",
@@ -11224,12 +11232,6 @@ const catalog = {
       "palette": {
         "heading": "Memory"
       },
-      "company": {
-        "subtitle": "What every agent in this workspace knows.",
-        "title": "Workspace memory",
-        "place": "Workspace",
-        "unavailable": "Not available in this workspace yet."
-      },
       "rememberThis": {
         "label": "Remember this",
         "saved": "Saved to memory",
@@ -11254,75 +11256,6 @@ const catalog = {
         "workstreams": "Projects",
         "playbooks": "How we work",
         "note": "Notes"
-      },
-      "stores": {
-        "subtitle": "Agents see this index on every turn and open the pages they need.",
-        "tab": {
-          "workspace": "Wiki",
-          "agent": "Agents",
-          "me": "Only me"
-        },
-        "visibility": {
-          "workspace": "Everyone in this workspace can read the wiki. Every agent sees its index.",
-          "agent": "Everyone in this workspace can read these. Each agent sees only its own index.",
-          "me": "Only you can see these. Agents see them only when you are the one asking."
-        },
-        "count": "{count, plural, one {# page} other {# pages}}",
-        "new": "New page",
-        "newFor": "New page for {agent}",
-        "empty": "No pages yet.",
-        "noAgents": "This workspace has no agents yet.",
-        "pick": "Open a page to read it.",
-        "truncated": "Only the newest pages are listed.",
-        "pinned": "Pinned",
-        "pinnedFirst": "Pinned, listed first",
-        "superseded": "Superseded",
-        "supersededBy": "Superseded by {name}",
-        "updatedBy": "{time} by {author}",
-        "session": "Session",
-        "meta": {
-          "description": "Description",
-          "type": "Type",
-          "updated": "Updated",
-          "file": "File",
-          "pin": "Index",
-          "status": "Status",
-          "sources": "Sources"
-        },
-        "field": {
-          "title": "Title",
-          "description": "Description",
-          "pin": "Pin to the top of the index",
-          "superseded": "Superseded by a newer page",
-          "supersededBy": "Newer page name"
-        },
-        "type": {
-          "company": "Company",
-          "person": "Person",
-          "customer": "Customer",
-          "decision": "Decision",
-          "playbook": "Playbook",
-          "workstream": "Workstream",
-          "reference": "Reference",
-          "note": "Note",
-          "gotcha": "Gotcha",
-          "profile": "Profile",
-          "preferences": "Preferences",
-          "feedback": "Feedback",
-          "work": "Work"
-        },
-        "error": {
-          "conflict": "Someone changed this page. Reload to see it.",
-          "secret": "That looks like a secret. Keep secrets in Secrets.",
-          "tooLarge": "This page is too long. Make it shorter.",
-          "full": "This memory is full. Delete or merge pages first.",
-          "notImported": "The wiki can be changed once the workspace folder is set up.",
-          "forbidden": "You can't change this memory.",
-          "invalid": "Check the fields and try again.",
-          "failed": "Could not save the page. Try again.",
-          "name": "Give the page a title with letters or digits.",
-          "taken": "A page named {name} exists. Pick another title."
-        }
       }
     },
     "tabs": {

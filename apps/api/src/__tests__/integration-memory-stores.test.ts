@@ -1,14 +1,15 @@
 /** Real membership, turn bindings and permissions; synthetic Drive pages. */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { MemoryUsageSchema } from '@kortix/api-contract';
-import { accountMembers, accountTokens, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { accountMembers, accountTokens, iamRoleActions, iamRoles, roleAssignments, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { ensurePersonalFolder, ensureProjectDrive } from '../drives/service';
-import { actorForUser } from '../iam';
+import { actorForUser, authorize } from '../iam';
+import { personProjectFolderLevel } from '../drives/project-folder';
 import { memoryTurnCaller, storeAccess } from '../memory/store-access';
 import { memoryStoreTurn, prewarmMemoryTurn } from '../memory/store-turn';
-import { getStorePage, searchStores, storePageHistory } from '../memory/stores';
+import { getStorePage, listStore, saveStorePage, searchStores, storePageHistory } from '../memory/stores';
 import { recordStoreRead, threadStoreUsage } from '../memory/thread-loads';
 import { setVolumeOpsForTests } from '../memory/volume-ops';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
@@ -132,10 +133,60 @@ test('explicit and implicit agent stores accept manifest names, including unders
     const usage = MemoryUsageSchema.parse(await threadStoreUsage(session.sessionId, A, human.resolve));
     expect(usage.mode).toBe('reads');
     expect(usage.layers[0]).toMatchObject({ layer_key: `memory-agent:${agent}`, store: { kind: 'agent', agent } });
-    expect(usage.layers[0]?.pages.map(({ name }) => name)).toEqual(['playbook', 'lesson']);
+    expect(usage.layers[0]?.pages.map(({ name, path }) => [name, path])).toEqual([
+      ['playbook', `/Project/Memory/agents/${agent}/playbook.md`],
+      ['lesson', `/Project/Memory/agents/${agent}/lesson.md`],
+    ]);
   }
   expect(await human.agentNames()).toEqual(expect.arrayContaining(names));
   await expect(human.resolve('agent', '../other')).rejects.toMatchObject({ status: 404 });
+});
+
+test('a person and their agent can save curated pages with file write but without Git push', async () => {
+  for (const [label, canWrite] of [['editor', true], ['reader', false]] as const) {
+    const userId = crypto.randomUUID();
+    const roleId = crypto.randomUUID();
+    await db.execute(sql`insert into auth.users (id, email) values (${userId}::uuid, ${`memory-${userId}@example.test`})`);
+    try {
+      await insertIntoView(db, accountMembers, { userId, accountId: project.accountId, accountRole: 'member' });
+      await db.insert(iamRoles).values({ roleId, accountId: project.accountId, key: roleId, name: label, scopeType: 'project' });
+      await db.insert(iamRoleActions).values(['project.read', 'project.file.read', ...(canWrite ? ['project.file.write'] : [])].map((action) => ({ roleId, action })));
+      await db.insert(roleAssignments).values({ accountId: project.accountId, roleId, principalType: 'user', principalId: userId, scopeType: 'project', scopeId: project.projectId });
+      const actor = actorForUser(userId, project.accountId);
+      const may = async (action: string) => (await authorize(actor, action, { type: 'project', id: project.projectId })).allowed;
+      expect(await may('project.gitops.push')).toBe(false);
+      expect(await personProjectFolderLevel(may)).toBe('read');
+      const run = await box('writer', userId);
+      for (const [origin, caller] of [['person', { actor, person: userId, agent: null, session: null }], ['agent', run.caller]] as const) {
+        const access = await storeAccess(project, caller, 'api');
+        for (const store of ['workspace', 'agent'] as const) {
+          const layer = await access.resolve(store, 'writer');
+          const name = `${label}-${origin}-${store}`;
+          const save = saveStorePage(layer, name, userId, { type: 'note', description: 'Synthetic note', body: 'Synthetic note' });
+          if (canWrite) {
+            expect((await save).created).toBe(true);
+            expect((await getStorePage(layer, name)).body).toBe('Synthetic note');
+          } else {
+            await expect(save).rejects.toMatchObject({ status: 403 });
+            await expect(getStorePage(layer, name)).rejects.toMatchObject({ status: 404 });
+          }
+        }
+      }
+      expect(await may('project.gitops.push')).toBe(false);
+      expect(await personProjectFolderLevel(may)).toBe('read');
+    } finally {
+      await db.execute(sql`delete from auth.users where id = ${userId}::uuid`);
+    }
+  }
+});
+
+test('plain Markdown is listed and indexed on the next turn', async () => {
+  const run = await box('writer', A);
+  expect(await rendered(run.sessionId, A, 'writer')).not.toContain('manual-checklist');
+  volume.put('/Project/Memory/manual-checklist.md', '# Manual checklist\n\nKeep the gate clear.');
+  const access = await storeAccess(project, run.caller, 'api');
+  expect((await listStore(await access.resolve('workspace'))).entries).toContainEqual(expect.objectContaining({ name: 'manual-checklist', title: 'Manual checklist', type: 'note' }));
+  expect(await rendered(run.sessionId, A, 'writer')).toContain('manual-checklist');
 });
 
 test('automation has no personal access and must have the memory-write grant to edit the wiki', async () => {

@@ -77,20 +77,23 @@ let busy = false;
 /** Overrides the busy/idle status the session store reports. */
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
-type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown }) => Promise<void>; onAgentChange: (name: string) => void };
+type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
 let composer: ComposerProps | undefined;
 const posted: unknown[] = [];
 const picks: string[] = [];
+const errors: string[] = [];
 let pendingSwitch: Promise<boolean> | null = null;
 let resolvedModel: { providerID: string; modelID: string } | null = null;
 let resolvedAgent: { name: string } | null = null;
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
+  'expo-crypto': { randomUUID: () => crypto.randomUUID() },
+  '@/lib/session/wire-message-id': { mintWireMessageId: () => 'msg_test' },
   "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { posted.push(input.overrides); return { state: 'queued' }; } },
   '@/components/ui/button': { Button: host('queue-button') },
   '@/components/ui/text': { Text: host('text') },
-  '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot, onSend, onAgentChange }: { inputSlot?: React.ReactNode; onSend: ComposerProps['onSend']; onAgentChange: ComposerProps['onAgentChange'] }) => { composer = { onSend, onAgentChange }; return React.createElement('composer', null, inputSlot); } },
+  '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot, ...props }: ComposerProps & { inputSlot?: React.ReactNode }) => { composer = props; return React.createElement('composer', null, inputSlot); } },
   'react-native': {
     View: host('view'),
     ScrollView: host('scroll-view'),
@@ -124,7 +127,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
-  '@/components/kortix/toast-provider': { useToast: () => ({ error: noop, info: noop }) },
+  '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
   '@/hooks/useLiveUpdates': { useLiveUpdates: () => ({ paused: false, statusLabel: null }) },
   '@/lib/session/first-prompt-seed': { useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
   '@/lib/session/failed-sends': {
@@ -479,6 +482,13 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   expect(posted).toHaveLength(2);
   // Kept in the thread as "Not sent · Try again".
   expect(calls).toEqual(['failed msg_test']);
+  // Into a running turn: the composer keeps the draft, and the refusal's own toast is the only one.
+  let refusal = '';
+  await act(async () => { await composer?.onEnqueue?.('not for the old agent either', { model: resolvedModel }).catch((error: Error) => { refusal = error.message; }); });
+  expect(refusal).toContain('switch was refused');
+  expect(errors).toEqual([]);
+  // A `/` command stays in the composer while a pick switches the session.
+  expect(composer?.onCommand?.({ name: 'review' })).toBe(false);
 
   // The person opens another thread while the switch runs: its model is never sent to this session.
   const moved = Promise.withResolvers<boolean>();
@@ -488,6 +498,17 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   await act(async () => { tree?.update(<SessionPage sessionId="ses_other" projectId="project" projectSessionId="other-session" onBack={noop} onOpenDrawer={noop} />); });
   await act(async () => { moved.resolve(true); await settled(); });
   expect(posted.at(-1)).toEqual({ agent: null, model: null, variant: null });
+
+  // The person leaves the thread during the wait: the same.
+  const left = Promise.withResolvers<boolean>();
+  pendingSwitch = left.promise;
+  await act(async () => { void composer?.onSend('sent before leaving', { model: resolvedModel }); await settled(); });
+  const before = posted.length;
+  await act(async () => { tree?.unmount(); });
+  left.resolve(true);
+  await settled();
+  expect(posted.slice(before)).toEqual([{ agent: null, model: null, variant: null }]);
+  tree = undefined;
   pendingSwitch = null;
   resolvedModel = null;
 });

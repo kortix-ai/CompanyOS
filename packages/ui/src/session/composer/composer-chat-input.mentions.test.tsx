@@ -105,6 +105,16 @@ describe('ComposerChatInput, a send right after an agent pick', () => {
     pendingSwitch = null;
     inner.onCommand?.(review);
     expect(sent).toHaveLength(2);
+
+    // The composer leaves the screen during the wait: the old agent's model is not named.
+    const left = Promise.withResolvers<boolean>();
+    pendingSwitch = left.promise;
+    const leaving = inner.onSend('sent before leaving');
+    await act(async () => { tree?.unmount(); });
+    left.resolve(true);
+    await leaving;
+    expect(sent.slice(2)).toEqual([undefined]);
+    pendingSwitch = null;
     currentKey = undefined;
   });
 });

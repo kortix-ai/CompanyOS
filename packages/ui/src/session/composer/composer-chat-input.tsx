@@ -359,6 +359,14 @@ export function ComposerChatInput({
   // The newest render's selections: after a pick settled, the picked agent's model.
   const optionsRef = useRef(options);
   optionsRef.current = options;
+  // A composer that left the screen meanwhile renders no newer ones: the session decides.
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   return (
     <SessionChatInput
@@ -366,7 +374,7 @@ export function ComposerChatInput({
       // (`session-chat.tsx` `handleSend`), so they go into the text here.
       onSend={(text, files, mentions, attachments, placement) => {
         const send = () =>
-          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...optionsRef.current(), placement }, attachments);
+          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...(mountedRef.current ? optionsRef.current() : {}), placement }, attachments);
         // A pick that is still switching the session runs this message, or keeps it as the draft.
         const picked = local.agent.pendingSwitch();
         if (!picked) return send();

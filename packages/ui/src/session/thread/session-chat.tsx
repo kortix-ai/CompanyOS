@@ -38,6 +38,7 @@ import {
   sessionLogWithFullTexts,
 } from '@kortix/sdk';
 import {
+  qk,
   useProjectSession,
   useSessionLogOlder,
   useSessionLogRecord,
@@ -50,6 +51,7 @@ import {
   ArrowBendUpLeftIcon,
   StackIcon as Layers,
 } from '@phosphor-icons/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { m } from 'motion/react';
 import { jumpToOutcome } from '../outcomes/jump-to-outcome';
 import { useIsMobile, useIsPhone } from '../../hooks/use-mobile';
@@ -113,6 +115,7 @@ import {
   turnRendersQueued,
   workingTurnDrawsBusyRow,
   type WorkingTurnResolution,
+  type ProjectSession,
   type SessionMessageAuthor,
   type SessionTurnOutcome,
 } from '@kortix/sdk';
@@ -3577,12 +3580,26 @@ export function SessionChat({
     if (!picked) return;
     setAwaitsAgentSwitch(true);
     const ran = await picked.finally(() => setAwaitsAgentSwitch(false));
-    if (!ran) throw new Error('The agent switch was refused');
+    if (!ran) throw new Error('Not sent, because the agent switch was refused');
   }, [pendingAgentSwitch]);
 
-  // The newest render's selections, for a send that waits on its uploads.
-  const selectionRef = useRef({ agent: composerAgentName, model: local.model.sendKey, variant: local.model.variant.current });
-  selectionRef.current = { agent: composerAgentName, model: local.model.sendKey, variant: local.model.variant.current };
+  // The newest render's model, for a send that waited. A thread that left the
+  // screen renders no newer one: its send names none and the session decides.
+  const selectionRef = useRef<{ model?: ModelKey; variant?: string }>({});
+  selectionRef.current = { model: local.model.sendKey, variant: local.model.variant.current };
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const selectionNow = () => (mountedRef.current ? selectionRef.current : {});
+  const queryClient = useQueryClient();
+  const savedAgent = () =>
+    projectId && projectSessionId
+      ? queryClient.getQueryData<ProjectSession>(qk.project.session(projectId, projectSessionId))?.agent_name
+      : undefined;
 
   const sendNow = useCallback(
     async (
@@ -3772,15 +3789,17 @@ export function SessionChat({
       // saves, which a pick switches first (`useSessionModelSelection`,
       // KRTX-5912). A stale picker can never move the session back.
       if (overrides?.agent) options.agent = overrides.agent;
+      const agentAtSend = savedAgent();
+      const selected = selectionNow();
       if (overrideModel !== undefined) {
         if (overrideModel) options.model = overrideModel;
-      } else if (local.model.sendKey) {
-        options.model = local.model.sendKey;
+      } else if (selected.model) {
+        options.model = selected.model;
       }
       if (overrideVariant !== undefined) {
         if (overrideVariant) options.variant = overrideVariant;
-      } else if (local.model.variant.current) {
-        options.variant = local.model.variant.current;
+      } else if (selected.variant) {
+        options.variant = selected.variant;
       }
 
       // Parts: the text first, then each attachment as a handle-only file part
@@ -3844,8 +3863,8 @@ export function SessionChat({
         // the session first, so the message runs that agent: with its model, not
         // the one the old agent had at Send. A refused pick leaves the send as it was.
         await pendingAgentSwitch();
-        const now = selectionRef.current;
-        if (now.agent !== composerAgentName) {
+        if (savedAgent() !== agentAtSend) {
+          const now = selectionNow();
           if (overrideModel === undefined) options.model = now.model;
           if (overrideVariant === undefined) options.variant = now.variant;
         }
@@ -4219,9 +4238,12 @@ export function SessionChat({
   const handleEditSend = useCallback(
     async (messageId: string, text: string, kept: NormalizedAttachment[] = []) => {
       if (!sessionState) return;
-      // Before the rewind: a refused switch leaves the editor open and nothing staged.
-      if (!(await agentPickSettled().then(() => true, () => false))) return;
       setEditSendPending(true);
+      // Before the rewind: a refused switch leaves the editor open and nothing staged.
+      if (!(await agentPickSettled().then(() => true, () => false))) {
+        setEditSendPending(false);
+        return;
+      }
       try {
         await sessionState.rewind(messageId);
         // THE QUEUED ROWS GO, and this is not a preference.

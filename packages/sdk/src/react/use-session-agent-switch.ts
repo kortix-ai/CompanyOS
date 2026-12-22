@@ -19,6 +19,13 @@ export interface SessionAgentSwitch {
 }
 
 /**
+ * The last pick of each session (by durable session id) that is still
+ * switching. Outside the hook: a thread that is closed and opened again still
+ * waits for the pick made before.
+ */
+const pending = new Map<string, Promise<boolean>>();
+
+/**
  * Switch a durable session's agent through the server's one contract
  * (`PUT …/sessions/:id/agent`, KRTX-5912): the agent pickers of the web and
  * the mobile thread.
@@ -29,8 +36,6 @@ export function useSessionAgentSwitch(
   onRefused: (error: Error) => void,
 ): SessionAgentSwitch {
   const queryClient = useQueryClient();
-  /** The last pick of each session that is still switching. */
-  const pending = useRef(new Map<string, Promise<boolean>>());
   const refused = useRef(onRefused);
   refused.current = onRefused;
   const { mutateAsync } = useMutation({
@@ -61,17 +66,17 @@ export function useSessionAgentSwitch(
         );
         // The query cache notifies on a timer: let the readers of the row render first.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        if (pending.current.get(projectSessionId) === pick) pending.current.delete(projectSessionId);
+        if (pending.get(projectSessionId) === pick) pending.delete(projectSessionId);
         return ran;
       };
       const pick = settle();
-      pending.current.set(projectSessionId, pick);
+      pending.set(projectSessionId, pick);
     },
     [projectId, projectSessionId, mutateAsync],
   );
   const pendingSwitch = useCallback(
     () => {
-      const last = () => (projectSessionId ? pending.current.get(projectSessionId) : undefined);
+      const last = () => (projectSessionId ? pending.get(projectSessionId) : undefined);
       const settled = async (pick: Promise<boolean>): Promise<boolean> => {
         const ran = await pick;
         const next = last();

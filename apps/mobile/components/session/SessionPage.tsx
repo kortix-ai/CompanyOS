@@ -707,10 +707,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // is not sent. The row names the agent, so the send names none.
   const shownSessionRef = useRef(sessionId);
   shownSessionRef.current = sessionId;
+  useEffect(() => {
+    shownSessionRef.current = sessionId;
+    return () => { shownSessionRef.current = ''; };
+  }, [sessionId]);
   const promptOverrides = useCallback(async (options: PromptOptions) => {
     const picked = pendingSwitch();
     if (picked && !(await picked)) throw new Error('The agent switch was refused');
-    // The page shows another thread by now: its model is not this session's.
+    // The page is closed or shows another thread by now: its model is not this session's.
     if (shownSessionRef.current !== sessionId) return { agent: null, model: null, variant: null };
     // Also a pick that settled while this send's uploads ran.
     const switched = picked || (options.agent && options.agent !== resolvedRef.current.agent?.name);
@@ -741,11 +745,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const finalText = sessionMentions?.length
       ? `${text}\n\n${buildSessionRefsBlock(sessionMentions.map((m) => ({ id: m.value ?? '', title: m.label })))}`
       : text;
+    // Outside the `try`: a refused pick says why in its own toast.
+    const overrides = await promptOverrides(options);
     try {
       const result = await createSessionPrompt(projectId, projectSessionId, {
         clientMessageId, messageId, parts: [{ type: 'text', text: finalText }],
         delivery, clientSentAtMs: nowMs,
-        overrides: await promptOverrides(options),
+        overrides,
       });
       if (result.state === 'failed') throw new Error('Prompt delivery was refused');
       void refreshQueue();
@@ -2103,22 +2109,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const handleCommand = useCallback(
     async (cmd: Command, args?: string) => {
       if (!runtimeReady) return;
-      const picked = pendingSwitch();
-      if (picked && !(await picked)) return;
       // A command creates its turn through the stream, not optimistically, so
       // it has no send scroll: show the result by sticking to the end.
       stickToEnd();
       setLocalSessionStatus(sessionId, { type: 'busy' });
       try {
-        // Null: the page moved to another thread during the wait, and this one's picks are not shown.
-        const current = shownSessionRef.current === sessionId ? resolvedRef.current : null;
+        const current = resolvedRef.current;
         await executeRuntimeCommand({
           sessionId,
           command: cmd.name,
           args: args || '',
-          ...(current?.agent?.name ? { agent: current.agent.name } : {}),
-          ...(current?.modelKey ? { model: `${current.modelKey.providerID}/${current.modelKey.modelID}` } : {}),
-          ...(current?.variant ? { variant: current.variant } : {}),
+          ...(current.agent?.name ? { agent: current.agent.name } : {}),
+          ...(current.modelKey ? { model: `${current.modelKey.providerID}/${current.modelKey.modelID}` } : {}),
+          ...(current.variant ? { variant: current.variant } : {}),
         });
       } catch (err: any) {
         log.error('[SessionPage] Command failed:', err?.message || err);
@@ -2128,7 +2131,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         if (unsupported) toast.error(unsupported);
       }
     },
-    [runtimeReady, sessionId, stickToEnd, pendingSwitch, toast],
+    [runtimeReady, sessionId, stickToEnd, toast],
+  );
+
+  // A pick that is still switching the session keeps a command in the composer.
+  const handleComposerCommand = useCallback(
+    (cmd: Command, args?: string) => {
+      if (pendingSwitch()) {
+        toast.info('The agent is switching. Send the command again in a moment.');
+        return false;
+      }
+      void handleCommand(cmd, args);
+    },
+    [handleCommand, pendingSwitch, toast],
   );
 
   // Only the working turn (`SessionLogTurn.live`) receives the status;
@@ -2623,7 +2638,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             }
             onEnqueue={hasQuestion ? undefined : handleEnqueue}
             commands={hasQuestion ? undefined : composerCommands}
-            onCommand={hasQuestion ? undefined : handleCommand}
+            onCommand={hasQuestion ? undefined : handleComposerCommand}
             inputSlot={inputSlot}
           />
         </View>

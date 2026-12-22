@@ -5,7 +5,7 @@ import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { SidebarProvider } from '../../primitives/sidebar';
-import type { ChangeRequest, CreateSessionPromptInput, SessionLogMessage, SessionLogPage, SessionPrompt, SessionSentPrompt, SessionTurnOutcome } from '@kortix/sdk';
+import type { ChangeRequest, CreateSessionPromptInput, SessionLogMessage, SessionLogPage, SessionLogThread, SessionPrompt, SessionSentPrompt, SessionTurnOutcome } from '@kortix/sdk';
 import { defaultUiMessages as enMessages } from '../../i18n';
 import { TestUiHost } from '../../test-utils/ui-host';
 import { sessionAuditKey } from '../panel/session-audit-shared';
@@ -13,6 +13,7 @@ import { sessionAuditKey } from '../panel/session-audit-shared';
 const ROUTE = { id: 'project-fixture', sessionId: 'project-session-fixture' };
 import { TurnErrorDisplay } from '../status/session-error-banner';
 import type { SessionChatInputProps } from '../composer/composer';
+import type { UseSessionResult } from '@kortix/sdk/react';
 
 const realSdk = await import('@kortix/sdk/react');
 const { KortixWorkspaceProvider } = realSdk;
@@ -43,6 +44,9 @@ let inboxPrompts: SessionPrompt[] = [];
 let realInbox = false;
 // Kept before `mock.module` below rewrites the namespace in place.
 const realUseSessionPrompts = realSdk.useSessionPrompts;
+const realUseSessionLogThread = realSdk.useSessionLogThread;
+/** The thread a chat with a `sessionState` draws. */
+let logThread: SessionLogThread | null = null;
 let runtimeSession: { data: { id: string; directory?: string }; isFetched: boolean } = { data: { id: 'session-fixture' }, isFetched: true };
 let enqueuePrompt = async (_input: CreateSessionPromptInput): Promise<unknown> => undefined;
 let readInboxPrompts = async (): Promise<{ prompts: SessionPrompt[]; sent?: SessionSentPrompt[] }> => ({ prompts: [] });
@@ -69,6 +73,10 @@ mock.module('@kortix/sdk/react', () => ({
   ...realSdk,
   useSessionTurnOutcome: () => persistedOutcome,
   useSessionMessages: () => fixtureMessages,
+  useSessionLogThread: (...args: Parameters<typeof realUseSessionLogThread>) => {
+    const read = realUseSessionLogThread(...args);
+    return logThread ?? read;
+  },
   useSessionSync: () => ({
     messages: fixtureMessages,
     freshness: 'fresh',
@@ -1047,7 +1055,7 @@ test('a message sent right after an agent pick waits for the switch: it is poste
   // A cache change renders before the next timer, as in react-dom. This renderer alone schedules the render as a task of its own.
   notifyManager.setNotifyFunction((notify) => { act(notify); });
   const until = async (ready: () => boolean) => {
-    for (const deadline = Date.now() + 4_000; !ready() && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 2));
+    for (const deadline = Date.now() + 2_000; !ready() && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 2));
   };
   /** A send waits for a pick: the composer shows it as sending. */
   const sendWaits = () => until(() => composerProps?.isSending === true);
@@ -1060,7 +1068,7 @@ test('a message sent right after an agent pick waits for the switch: it is poste
   const posted: CreateSessionPromptInput[] = [];
   enqueuePrompt = async (input) => { posted.push(input); return { state: 'queued' }; };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const tree = <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  const tree = (sessionState?: UseSessionResult) => <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" sessionState={sessionState} /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
   let mounted: ReturnType<typeof create> | undefined;
   const { useChatSendStore } = await import('../../internal/stores/chat-send-store');
   const composerSend = (text: string): unknown => composerProps?.onSend?.(text, []);
@@ -1086,7 +1094,7 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     };
   };
   try {
-    await act(async () => { mounted = create(tree); });
+    await act(async () => { mounted = create(tree()); });
     const refused = await pickAndSend('not for the old agent');
     expect(await refused(Response.json({ error: 'This session is working.', code: 'SESSION_BUSY' }, { status: 409 }))).toBe('kept');
     expect(posted).toEqual([]);
@@ -1135,8 +1143,41 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     answer.resolve(Response.json({ agent_name: 'review', previous_agent: 'build', applied_live: true }));
     await until(() => posted.length > 2);
     expect(posted.map((input) => input.overrides?.model)).toEqual(['generic-model', 'generic-model', 'review-model'].map((modelID) => ({ providerID: 'kortix', modelID })));
+
+    // An inline edit is pending from Send on, also while it waits for a pick: no second Send, no Cancel. A refusal gives the editor back.
+    const rewinds: string[] = [];
+    const editable = { rewind: async (id: string) => { rewinds.push(id); }, status: { type: 'idle' }, permissions: [], questions: [] } as unknown as UseSessionResult;
+    logThread = rootSdk.sessionLogOfV1Rows('ses_runtime_fixture', 'ses_runtime_fixture', baseFixtureMessages as never).threads[0] ?? null;
+    await act(async () => { mounted?.update(tree(editable)); });
+    answer = Promise.withResolvers<Response>();
+    await act(async () => {
+      composerProps?.onAgentChange?.('build');
+      lastRowProps.get('user-fixture')?.onEditSend?.('user-fixture', 'edited', []);
+    });
+    await until(() => lastRowProps.get('user-fixture')?.editPending === true);
+    expect(lastRowProps.get('user-fixture')?.editPending).toBe(true);
+    await sendWaits();
+    answer.resolve(Response.json({ error: 'This session is working.', code: 'SESSION_BUSY' }, { status: 409 }));
+    await until(() => lastRowProps.get('user-fixture')?.editPending === false);
+    expect(lastRowProps.get('user-fixture')?.editPending).toBe(false);
+    expect(rewinds).toEqual([]);
+    expect(posted).toHaveLength(3);
+
+    // The thread leaves the screen during the wait: the message names no model of the old agent.
+    answer = Promise.withResolvers<Response>();
+    await act(async () => {
+      composerProps?.onAgentChange?.('build');
+      void composerSend('sent before leaving the thread');
+    });
+    await sendWaits();
+    await act(async () => mounted?.unmount());
+    answer.resolve(Response.json({ agent_name: 'build', previous_agent: 'review', applied_live: true }));
+    await until(() => posted.length > 3);
+    expect(posted.at(-1)?.parts).toEqual([{ type: 'text', text: 'sent before leaving the thread' }]);
+    expect(posted.at(-1)?.overrides?.model).toBeUndefined();
   } finally {
     RUNTIME_PROVIDERS.data = [];
+    logThread = null;
     notifyManager.setNotifyFunction((notify) => { notify(); });
     await act(async () => mounted?.unmount());
     enqueuePrompt = async () => undefined;

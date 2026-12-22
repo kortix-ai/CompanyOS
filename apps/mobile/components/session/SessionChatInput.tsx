@@ -157,7 +157,8 @@ interface SessionChatInputProps {
   /** Slash commands fetched from server */
   commands?: Command[];
   /** Called when a command is submitted (staged command + optional args) */
-  onCommand?: (command: Command, args?: string) => void;
+  /** `false`: the host did not take the command, and the draft stays. */
+  onCommand?: (command: Command, args?: string) => boolean | void;
   /** Initial text to populate the input with (e.g. restored after question prompt). Its `<pasted_content>` blocks become tiles again. */
   initialText?: string;
   /** Called whenever the input text or its paste tiles change, with the tiles inline (`serializePromptWithPastes`) — used to track current text externally */
@@ -443,7 +444,7 @@ function SessionChatInputImpl({
 
     // Staged command — execute it with args
     if (stagedCommand) {
-      onCommand?.(stagedCommand, draftWithPastes || undefined);
+      if (onCommand?.(stagedCommand, draftWithPastes || undefined) === false) return;
       setText('');
       pasted.clear();
       setStagedCommand(null);
@@ -476,7 +477,7 @@ function SessionChatInputImpl({
         fileCount > 0 || pastes.length > 0 || mention.mentions.length > 0,
       );
       if (skillPlan.kind === 'command') {
-        onCommand?.(skillPlan.command, skillPlan.args);
+        if (onCommand?.(skillPlan.command, skillPlan.args) === false) return;
         setText('');
         attachments.clearAfterSend();
         mention.reset();
@@ -489,7 +490,9 @@ function SessionChatInputImpl({
     // Built once: the send, the queue, and a failed send's retry all carry it.
     const outgoing = serializePromptWithPastes(trimmed, pastes);
 
-    if (auto.dispatch(outgoing)) {
+    const dispatched = auto.dispatch(outgoing);
+    if (dispatched === 'kept') return;
+    if (dispatched) {
       setText('');
       pasted.clear();
       setSlashFilter(null);

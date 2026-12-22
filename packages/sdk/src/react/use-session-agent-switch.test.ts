@@ -276,6 +276,26 @@ test('a send waits for every pick made before the session settles, and the last 
   client.clear();
 });
 
+test('a send in a thread closed and opened again still waits for the pick made before', async () => {
+  mockApi();
+  const client = await mount();
+  const request = Promise.withResolvers<void>();
+  hold = request.promise;
+  await act(async () => { selection?.agent.set('reviewer'); });
+  act(() => root?.unmount());
+  await act(async () => { root = create(tree(client)); });
+  let ran: boolean | null = null;
+  const send = selection?.agent.pendingSwitch()?.then((result) => { ran = result; });
+  expect(send).toBeDefined();
+  expect(ran).toBeNull();
+  request.resolve();
+  await send;
+  expect(ran).toBe(true);
+  expect(selection?.agent.current?.name).toBe('reviewer');
+  expect(selection?.agent.pendingSwitch()).toBeNull();
+  client.clear();
+});
+
 test('after a failed request the composer reads the session again: it shows the agent the session runs', async () => {
   mockApi();
   refuse = { status: 503, body: { error: 'The request took too long.', code: 'request_deadline' } };

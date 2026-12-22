@@ -339,10 +339,10 @@ export function mountOpenApiDocs(app: OpenAPIHono<any, any, any>, version: strin
   let cachedSpec: { document: EncodedDocument; etag: string } | undefined;
   app.get('/v1/openapi.json', async (c) => {
     if (!cachedSpec) {
-      const body = JSON.stringify(
+      const document = encodedDocument(
         markPublicOperations(restoreLegacyParamNames(markWorkspaceAliases(filterSpecPaths(buildSpec(version))))),
       );
-      cachedSpec = { document: encodedDocument(body), etag: computeEtag(body) };
+      cachedSpec = { document, etag: computeEtag(document.body) };
     }
     c.header('ETag', cachedSpec.etag);
     c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=86400');

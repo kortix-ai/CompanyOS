@@ -6,6 +6,21 @@ import { join } from 'node:path';
 const [before, after] = process.argv.slice(2);
 const single = ['spec', 'docs', 'live', 'v1live'];
 let failed = false;
+
+// The candidate answers what the base answers. The spec describes the API's own
+// routes, so a change that adds one changes its bytes: only those may differ.
+// contract.mjs already held every encoding of it to one body per revision.
+const [expected, actual] = [before, after].map(dir => JSON.parse(readFileSync(join(dir, 'contract.json'))));
+if (expected['/v1/openapi.json anonymous'].body !== actual['/v1/openapi.json anonymous'].body) {
+  console.log('NOTE the OpenAPI document differs from the base: expected only when this change edits the API');
+  for (const snapshots of [expected, actual]) for (const [name, item] of Object.entries(snapshots)) {
+    if (!name.startsWith('/v1/openapi.json')) continue;
+    delete item.body, delete item.wire, delete item.headers.etag, delete item.headers['content-length'];
+  }
+}
+assert.deepEqual(actual, expected);
+console.log(`Candidate matches ${Object.keys(expected).length} base response contracts`);
+
 for (const workload of [...single, 'mixed']) {
   const runs = [before, after].map(dir => [1, 2].map(n => {
     const { metrics: m } = JSON.parse(readFileSync(join(dir, `${n}-${workload}.json`)));

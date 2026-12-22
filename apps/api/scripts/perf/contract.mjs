@@ -1,3 +1,7 @@
+// `contract.mjs record <file>` writes one revision's responses; `check <file>`
+// holds later responses of the same revision to them, also under load.
+// compare.mjs then holds the candidate's file to the base's.
+//
 // Handlers here are public: the two fixture callers exercise credential-bearing
 // privacy headers, NOT authentication. Never use a real credential or remote host.
 import { createHash } from 'node:crypto';
@@ -6,7 +10,8 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { gunzipSync, inflateSync } from 'node:zlib';
 
-const lock = new URL('./public.lock.json', import.meta.url);
+const [mode, file] = process.argv.slice(2);
+assert.ok(['record', 'check'].includes(mode) && file, 'usage: contract.mjs record|check <file>');
 const digest = value => createHash('sha256').update(value).digest('hex');
 const paths = ['/v1/openapi.json', '/v1/docs', '/health/live', '/v1/health/live'];
 const cases = {
@@ -44,6 +49,6 @@ for (const path of paths) {
     snapshots[`${path} ${name}`] = { status, headers: response, body: digest(body), wire: digest(wire) };
   }
 }
-if (process.argv[2] === '--record-once') writeFileSync(lock, JSON.stringify(snapshots, null, 2) + '\n', { flag: 'wx' });
-assert.deepEqual(snapshots, JSON.parse(readFileSync(lock)));
-console.log(`Matched ${Object.keys(snapshots).length} public response contracts`);
+if (mode === 'record') writeFileSync(file, JSON.stringify(snapshots, null, 2) + '\n', { flag: 'wx' });
+else assert.deepEqual(snapshots, JSON.parse(readFileSync(file)));
+console.log(`${mode === 'record' ? 'Recorded' : 'Matched'} ${Object.keys(snapshots).length} public response contracts`);

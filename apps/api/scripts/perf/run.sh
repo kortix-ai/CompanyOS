@@ -25,9 +25,9 @@ done
 grep -q '^Loopback performance fixture ready' "$out/server.log"
 check() {
   kill -0 "$server"
-  env -i PATH="$PATH" node scripts/perf/contract.mjs
+  env -i PATH="$PATH" node scripts/perf/contract.mjs "${1:-check}" "$out/contract.json"
 }
-check
+check record
 for round in 1 2; do
   for route in spec docs live v1live mixed; do
     file="$out/$round-$route"

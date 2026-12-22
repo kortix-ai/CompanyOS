@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { Hono } from 'hono';
 import { compressResponse } from '../middleware/compress';
-import { documentOf, sendDocument } from './encoded-document';
+import { documentsOf, sendDocument } from './encoded-document';
 
 const gunzip = (res: Response) => new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).text();
 
@@ -11,11 +11,12 @@ afterEach(() => { globalThis.CompressionStream = RealCompressionStream; });
 test('a document is serialized and compressed once, and goes away with its source', async () => {
   let catalog = { models: 'a'.repeat(4096) };
   let serialized = 0;
+  const document = documentsOf((source: typeof catalog) => (serialized++, source));
   const app = new Hono();
   app.use('*', compressResponse);
   app.get('/catalog', (c) => {
     c.header('Cache-Control', `private, max-age=${c.req.query('age')}`);
-    return sendDocument(c, documentOf(catalog, () => (serialized++, JSON.stringify(catalog))));
+    return sendDocument(c, document(catalog));
   });
   let compressed = 0;
   globalThis.CompressionStream = class extends RealCompressionStream {
@@ -47,8 +48,9 @@ test('a document is serialized and compressed once, and goes away with its sourc
 });
 
 test('a document under the compression floor keeps the normal path', async () => {
+  const document = documentsOf((source: { ok: boolean }) => source)({ ok: true });
   const app = new Hono();
-  app.get('/', (c) => sendDocument(c, documentOf({}, () => '{"ok":true}')));
+  app.get('/', (c) => sendDocument(c, document));
   const res = await app.request('/', { headers: { 'accept-encoding': 'gzip' } });
   expect(res.headers.has('content-encoding')).toBe(false);
   expect(await res.text()).toBe('{"ok":true}');

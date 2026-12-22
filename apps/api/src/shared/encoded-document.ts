@@ -1,4 +1,4 @@
-import type { Context } from 'hono';
+import type { Context, TypedResponse } from 'hono';
 import { COMPRESSION_MIN_BYTES, negotiateEncoding } from './response-encoding';
 
 /**
@@ -10,27 +10,35 @@ import { COMPRESSION_MIN_BYTES, negotiateEncoding } from './response-encoding';
  * Only for a body with no caller data in it. It holds bytes, never a
  * response: status, cookies, cache policy, ETag and CORS stay per request.
  */
-export interface EncodedDocument {
+export interface EncodedDocument<T = unknown> {
+  /** Phantom: the value `body` is the JSON of. */
+  readonly value?: T;
   readonly body: string;
   readonly encoded: Map<'gzip' | 'deflate', Promise<Blob>>;
 }
 
-export const encodedDocument = (body: string): EncodedDocument => ({ body, encoded: new Map() });
-
-const documents = new WeakMap<object, EncodedDocument>();
+export const encodedDocument = <T>(value: T): EncodedDocument<T> => ({ body: JSON.stringify(value), encoded: new Map() });
 
 /**
- * The document of an object that is replaced, never edited, when its content
- * changes. A replaced source takes its document with it.
+ * Documents of objects that are replaced, never edited, when their content
+ * changes: one per object, built on first use. A replaced object takes its
+ * document with it.
  */
-export function documentOf(source: object, serialize: () => string): EncodedDocument {
-  let document = documents.get(source);
-  if (!document) documents.set(source, (document = encodedDocument(serialize())));
-  return document;
+export function documentsOf<S extends object, T>(content: (source: S) => T): (source: S) => EncodedDocument<T> {
+  const documents = new WeakMap<S, EncodedDocument<T>>();
+  return (source) => {
+    let document = documents.get(source);
+    if (!document) documents.set(source, (document = encodedDocument(content(source))));
+    return document;
+  };
 }
 
 /** Answer 200 with the document, compressed as the client asked. */
-export async function sendDocument(c: Context, { body, encoded }: EncodedDocument): Promise<Response> {
+export async function sendDocument<T>(c: Context, document: EncodedDocument<T>): Promise<Response & TypedResponse<T, 200, 'json'>> {
+  return (await documentResponse(c, document)) as Response & TypedResponse<T, 200, 'json'>;
+}
+
+async function documentResponse(c: Context, { body, encoded }: EncodedDocument): Promise<Response> {
   const encoding = negotiateEncoding(c.req.header('accept-encoding'));
   // HEAD, a small body and the dev pretty-printer keep the normal path.
   if (!encoding || c.req.method !== 'GET' || body.length < COMPRESSION_MIN_BYTES || c.req.query('pretty') !== undefined) {

@@ -4901,7 +4901,7 @@
       "gridInfraTitle": "Dedizierte, isolierte Infrastruktur",
       "gridInfraDescription": "Jede Session läuft in ihrer eigenen kurzlebigen Sandbox, mit Kapazität, die nach Bedarf skaliert. Kein geteilter Zustand, kein Blast Radius.",
       "gridComplianceTitle": "Compliance & Sicherheit",
-      "gridComplianceDescription": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen. DSGVO in der Praxis umgesetzt, mit Auftragsverarbeitungsvertrag und verschlüsselten Geheimnissen. Unterlagen zur Sicherheitsprüfung sind auf Anfrage erhältlich.",
+      "gridComplianceDescription": "SOC 2 Typ II geprüft. DSGVO in der Praxis umgesetzt, mit Auftragsverarbeitungsvertrag und verschlüsselten Geheimnissen. Unterlagen zur Sicherheitsprüfung sind auf Anfrage erhältlich.",
       "gridConnectorsTitle": "Eigene Connectoren",
       "gridConnectorsDescription": "Verbinde jedes interne Tool oder System. Ergänze jede MCP-, OpenAPI- oder GraphQL-Quelle zu den bereits 3.000+ unterstützten Tools.",
       "gridSupportTitle": "Enterprise-Support",
@@ -4943,7 +4943,7 @@
       "trustTitle": "Gebaut, um deine Sicherheitsprüfung zu bestehen.",
       "trustDescription": "Moderne Kontrollen schützen deine Daten und deine Agenten vor Missbrauch.",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen.",
+      "trustSoc2Description": "SOC 2 Typ II geprüft",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "DPA verfügbar.",
       "trustEncryptedTitle": "Verschlüsselt",
@@ -5304,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "Alles auditieren",
       "enterpriseAccordionAuditTeaser": "Logs, Budgets und Git-Historie",
       "enterpriseAccordionAuditBody": "Jeder Modellaufruf läuft über das LLM-Gateway mit vollständigen Logs, Kostenverfolgung und Budgets pro Team. Jede Änderung — menschlich oder Agent — landet als Git-Commit zum Review, Diff und Revert. Der Audit-Trail ist kein nachträgliches Feature — es ist das Repo selbst.",
-      "enterpriseAccordionSoc2Title": "SOC 2 Typ II attestiert",
-      "enterpriseAccordionSocTeaserLabel": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen.",
-      "enterpriseAccordionSocBody": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen. Unterlagen zur Sicherheitsprüfung sind auf Anfrage erhältlich.",
+      "enterpriseAccordionSoc2Title": "SOC 2 Typ II geprüft",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Typ II geprüft",
+      "enterpriseAccordionSocBody": "SOC 2 Typ II geprüft. Unterlagen zur Sicherheitsprüfung sind auf Anfrage erhältlich.",
       "enterpriseAccordionSelfhostTitle": "Self-Host mit einem Befehl",
       "enterpriseAccordionSelfhostTeaser": "Managed Cloud · VPC · on-prem · air-gapped",
       "enterpriseAccordionSelfhostBody": "kortix self-host init startet die gesamte Plattform aus Docker-Images — Managed Cloud, Ihre VPC, on-prem, sogar air-gapped. Dasselbe Produkt überall, nichts phone home. Ihre Daten, Modelle und Keys auf Infrastruktur, die Sie kontrollieren.",
@@ -5320,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "Scoped Credentials",
       "enterpriseStageSoc2Control2": "Vollständiger Audit-Trail",
       "enterpriseStageSoc2Control3": "Access Management",
-      "enterpriseStageSocBadge": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen.",
+      "enterpriseStageSocBadge": "SOC 2 Typ II geprüft",
       "enterpriseStageSelfhostHost0": "Kortix Managed Cloud",
       "enterpriseStageSelfhostHost1": "deine VPC",
       "enterpriseStageSelfhostHost2": "on-prem",
@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "Ein Token",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "Ihre API-Schlüssel gelangen niemals in eine Sandbox. Tauschen Sie einen Berechtigungsnachweis aus, um alles zu widerrufen.",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Jeder Modellanruf wird mit Kosten protokolliert; Jede Änderung ist ein Git-Commit, den Sie rückgängig machen können.",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-Hosting, VPC oder On-Premises. SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen. Die Typ-II-Attestierung deckt die von Kortix verwaltete Cloud und Platinum ab. Kundenseitig betriebenes Self-Hosting liegt außerhalb des Geltungsbereichs.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Self-Hosting, VPC oder On-Premises. SOC 2 Typ II geprüft.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "Für wen es ist",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Eine Plattform, vier Wege hinein.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Wie daraus ein Geschäft wird",
@@ -21921,14 +21921,10 @@
       "text6b6482a28be8": "Gruppen suchen",
       "text848b9c5d2fbe": "Rollen suchen",
       "textdf796c655f6f": "Neue Gruppe",
-      "text30af2b15b1e7": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen.",
       "textc387ca55e6a6": "Wie ist der Stand bei Kortix zu SOC 2 und DSGVO?",
-      "text98a9f3ce9d21": "SOC 2 Typ II attestiert (nur Sicherheitskriterien, Zeitraum 1. Juli bis 31. Oktober 2026, Prescient Assurance LLC).",
-      "text44a02a285f44": "SOC 2 Typ I abgeschlossen. DSGVO in der Praxis umgesetzt. Wir haben keine weiteren Zertifizierungen und erheben auch keinen solchen Anspruch.",
-      "text683e4ccd1665": "Open Source · SOC 2 Typ II attestiert · SOC 2 Typ I abgeschlossen · SAML-SSO und SCIM · Beliebige Modelle mit eigenen Schlüsseln",
-      "text9a6fd40a5b7c": "DSGVO in der Praxis umgesetzt. Die Seiten zu Compliance und Sicherheit enthalten weitere Details.",
-      "text26b8b4cf916b": "DSGVO in der Praxis umgesetzt. Die Sicherheitsseite erklärt das Modell vollständig.",
-      "textf0e04ddff054": "SOC 2 Typ II attestiert (nur Sicherheitskriterien, Zeitraum 1. Juli bis 31. Oktober 2026, Prescient Assurance LLC). Die Typ-II-Attestierung deckt die von Kortix verwaltete Cloud und Platinum ab. Kundenseitig betriebenes Self-Hosting liegt außerhalb des Geltungsbereichs. SOC 2 Typ I abgeschlossen. Wir setzen die DSGVO praktisch um. Das ist keine Zertifizierung. Wir haben keine weiteren Zertifizierungen."
+      "text47e279aa3086": "SOC 2 Typ II geprüft. Wir setzen die DSGVO praktisch um. Das ist keine Zertifizierung. Wir haben keine weiteren Zertifizierungen.",
+      "text62527ba1ce9a": "Open Source · SOC 2 Typ II geprüft · SOC 2 Typ I · SAML-SSO und SCIM · Beliebige Modelle mit eigenen Schlüsseln",
+      "texta91d166b8b9d": "Kortix ist Open Source. SOC 2 Typ II geprüft. Sie haben die Wahl: Kortix Cloud, Ihre VPC oder Ihre eigene Infrastruktur."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",
@@ -24177,7 +24173,7 @@
     "calendarLoading": "Verfügbare Termine werden geladen …",
     "calendarUnavailable": "Der Kalender konnte nicht geladen werden. Wählen Sie Ihren Termin direkt in Cal.com.",
     "notes": "Bei der Buchung können Sie Ihren Arbeitsablauf kurz beschreiben. Bitte geben Sie keine vertraulichen Daten an.",
-    "proofSecurity": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen.",
+    "proofSecurity": "SOC 2 Typ II geprüft",
     "proofDeployment": "Cloud, VPC oder vor Ort",
     "proofStars": "Über 20.000 Sterne auf GitHub",
     "proofMicrosoft": "Microsoft als Investor",
@@ -29407,7 +29403,7 @@
     },
     "compliance": {
       "label": "Compliance",
-      "description": "Single Sign-on, Verzeichnissync, Rollen und ein Audit-Log. SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen."
+      "description": "Single Sign-on, Verzeichnissync, Rollen und ein Audit-Log. SOC 2 Typ II geprüft."
     },
     "imprint": {
       "label": "Impressum",
@@ -31987,14 +31983,8 @@
     "customColor": "Eigene Farbe"
   },
   "trustBadges": {
-    "soc2TypeII": "SOC 2 Typ II attestiert",
-    "soc2TypeI": "SOC 2 Typ I abgeschlossen",
+    "soc2TypeII": "SOC 2 Typ II geprüft",
     "gdpr": "DSGVO in der Praxis umgesetzt",
-    "summary": "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen.",
-    "soc2Mark": "SOC 2",
-    "typeMark": "TYPE {type}",
-    "gdprMark": "GDPR",
-    "homeNote": "DSGVO in der Praxis umgesetzt. Der Code ist offen, damit Ihr Team jede Zeile lesen kann.",
-    "scope": "Die Typ-II-Attestierung deckt die von Kortix verwaltete Cloud und Platinum ab. Kundenseitig betriebenes Self-Hosting liegt außerhalb des Geltungsbereichs."
+    "gdprMark": "GDPR"
   }
 }

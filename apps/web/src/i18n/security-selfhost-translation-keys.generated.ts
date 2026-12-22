@@ -356,5 +356,4 @@ export const SECURITY_SELFHOST_TRANSLATION_KEYS: Readonly<Record<string, string>
   'Your provider, your keys': 'text48d12c2f0363',
   'Your sandbox provider and its key': 'text6b23ec7fdf98',
   'Your VPC or on-prem': 'textfbc1c4745323',
-  'SOC 2 Type I completed. GDPR operated. We hold no other certification and imply none.': 'text44a02a285f44',
 };

@@ -93,8 +93,13 @@ const launchKey = (request: ClaudeRequest, env: NodeJS.ProcessEnv | undefined) =
  * file it then refuses to resume ("No conversation found"). Reads up to the first message only.
  */
 export function hasConversation(file: string): boolean {
-  if (!existsSync(file)) return false
-  const fd = openSync(file, 'r')
+  let fd: number
+  try {
+    fd = openSync(file, 'r')
+  } catch {
+    // No transcript in this directory.
+    return false
+  }
   try {
     const chunk = Buffer.alloc(64 * 1024)
     let tail = ''

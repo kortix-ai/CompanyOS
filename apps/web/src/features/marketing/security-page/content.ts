@@ -13,7 +13,7 @@ import type { UiTranslator } from '@/i18n/translator';
  * every line below traces to shipped code, and the citation is in the comment
  * above it. This is the page an enterprise reviewer will hold us to.
  *
- *  - SOC 2 Type II attested. SOC 2 Type I completed.
+ *  - SOC 2 Type II verified.
  *    No ISO or HIPAA certification. GDPR is a posture we run,
  *    not a third-party certificate, so it carries no "in progress" state.
  *  - Never name a licence — "open source" and stop.
@@ -381,7 +381,7 @@ export const audit = {
 } as const;
 
 /* ── 7 · deployment + posture ──────────────────────────────────────────────
-   HONESTY GATE. SOC 2 Type II attested. SOC 2 Type I completed.
+   HONESTY GATE. SOC 2 Type II verified.
    GDPR is a posture, not a certificate. Do not add a badge without a report. */
 export const posture = {
   eyebrow: 'Deployment & posture',
@@ -409,7 +409,7 @@ export const posture = {
     label: 'Where we actually stand',
     /** Add an item only with its report in hand. */
     items: [
-      { k: 'SOC 2 Type II', v: 'Attested' },
+      { k: 'SOC 2 Type II', v: 'Verified' },
       { k: 'SOC 2 Type I', v: 'Completed' },
       { k: 'GDPR', v: 'Operated' },
     ],

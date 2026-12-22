@@ -51,13 +51,13 @@ export const cta = {
   subtitle: 'Start today, in our cloud or yours.',
   ctaPrimary: 'Sign up',
   ctaSecondary: 'Talk to sales',
-  trust: 'Open source · SOC 2 Type II attested · Type I completed · SAML SSO and SCIM · Any model, your keys',
+  trust: 'Open source · SOC 2 Type II verified · SOC 2 Type I · SAML SSO and SCIM · Any model, your keys',
 } as const;
 
 /**
  * Trust / security block.
  *
- * SOC 2 Type II is attested and Type I is completed. GDPR is a posture, not a certification.
+ * SOC 2 Type II verified. GDPR is a posture, not a certification.
  */
 export const trust = {
   eyebrow: 'Security & trust',

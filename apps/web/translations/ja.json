@@ -4901,7 +4901,7 @@
       "gridInfraTitle": "専用の分離インフラ",
       "gridInfraDescription": "各セッションは独自の一時サンドボックスで実行され、需要に応じて容量が拡張されます。共有状態も影響範囲の拡大もありません。",
       "gridComplianceTitle": "コンプライアンス & セキュリティ",
-      "gridComplianceDescription": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。 GDPRに沿った運用, DPAと暗号化されたシークレット。 セキュリティレビュー資料はご要望に応じて提供します。",
+      "gridComplianceDescription": "SOC 2 Type II 検証済み。 GDPRに沿った運用, DPAと暗号化されたシークレット。 セキュリティレビュー資料はご要望に応じて提供します。",
       "gridConnectorsTitle": "カスタム連携",
       "gridConnectorsDescription": "任意の社内ツールやシステムを接続できます。すでに対応している3,000以上の連携に、任意のMCP、OpenAPI、GraphQLソースを追加できます。",
       "gridSupportTitle": "エンタープライズ級サポート",
@@ -4943,7 +4943,7 @@
       "trustTitle": "セキュリティレビューを通過できるように構築されています。",
       "trustDescription": "最新の管理機能により、データとエージェントを誤用から守ります。",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
+      "trustSoc2Description": "SOC 2 Type II 検証済み",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "DPAを提供できます。",
       "trustEncryptedTitle": "暗号化",
@@ -5304,9 +5304,9 @@
       "enterpriseAccordionAuditTitle": "すべてを監査",
       "enterpriseAccordionAuditTeaser": "ログ、予算、Git履歴",
       "enterpriseAccordionAuditBody": "すべてのモデル呼び出しはLLMゲートウェイを通過 — 完全なログ、コスト追跡、チームごとの予算。すべての変更 — 人間またはエージェント — はレビュー、diff、revert可能なGitコミット。監査証跡は後付け機能ではなく、リポジトリそのもの。",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type IIの保証報告書を取得",
-      "enterpriseAccordionSocTeaserLabel": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
-      "enterpriseAccordionSocBody": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。 セキュリティレビュー資料はご要望に応じて提供します。",
+      "enterpriseAccordionSoc2Title": "SOC 2 Type II 検証済み",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Type II 検証済み",
+      "enterpriseAccordionSocBody": "SOC 2 Type II 検証済み。 セキュリティレビュー資料はご要望に応じて提供します。",
       "enterpriseAccordionSelfhostTitle": "1コマンドでセルフホスト",
       "enterpriseAccordionSelfhostTeaser": "マネージドクラウド · VPC · オンプレ · エアギャップ",
       "enterpriseAccordionSelfhostBody": "kortix self-host initでDockerイメージからプラットフォーム全体を実行 — マネージドクラウド、お客様のVPC、オンプレ、エアギャップも。どこでも同じ製品、phone homeなし。お客様のデータ、モデル、キーを管理するインフラ上で。",
@@ -5320,7 +5320,7 @@
       "enterpriseStageSoc2Control1": "スコープ付き資格情報",
       "enterpriseStageSoc2Control2": "完全な監査証跡",
       "enterpriseStageSoc2Control3": "アクセス管理",
-      "enterpriseStageSocBadge": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
+      "enterpriseStageSocBadge": "SOC 2 Type II 検証済み",
       "enterpriseStageSelfhostHost0": "Kortixマネージドクラウド",
       "enterpriseStageSelfhostHost1": "自社VPC",
       "enterpriseStageSelfhostHost2": "オンプレミス",
@@ -10390,7 +10390,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "トークン 1 つ",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "API キーがサンドボックスに入ることはありません。 1 つの資格情報をローテーションして、すべてを取り消します。",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "すべてのモデル呼び出しはコストとともに記録されます。すべての変更を Git コミットに戻すことができます。",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "セルフホスト、VPC、オンプレミス。 SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。 Type IIの保証範囲は、Kortixが管理するクラウドとPlatinumです。お客様が運用するセルフホスト環境は対象外です。",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "セルフホスト、VPC、オンプレミス。 SOC 2 Type II 検証済み。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "誰のためのものか",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "1つのプラットフォーム、4つの利用方法。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "これがどのようにしてビジネスになるのか",
@@ -21921,14 +21921,10 @@
       "text6b6482a28be8": "グループを検索",
       "text848b9c5d2fbe": "ロールを検索",
       "textdf796c655f6f": "新しいグループ",
-      "text30af2b15b1e7": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
       "textc387ca55e6a6": "KortixのSOC 2およびGDPRの状況は？",
-      "text98a9f3ce9d21": "SOC 2 Type IIの保証報告書を取得 (対象はセキュリティのみ、対象期間：2026年7月1日～10月31日、Prescient Assurance LLC)。",
-      "text44a02a285f44": "SOC 2 Type Iを完了。GDPRに沿った運用。 その他の認証は取得しておらず、取得を示唆するものでもありません。",
-      "text683e4ccd1665": "オープンソース · SOC 2 Type IIの保証報告書を取得 · SOC 2 Type Iを完了 · SAML SSOとSCIM · 任意のモデルを自分のキーで利用",
-      "text9a6fd40a5b7c": "GDPRに沿った運用。 詳しくはコンプライアンスおよびセキュリティページをご覧ください。",
-      "text26b8b4cf916b": "GDPRに沿った運用。 セキュリティページではモデル全体を説明しています。",
-      "textf0e04ddff054": "SOC 2 Type IIの保証報告書を取得 (対象はセキュリティのみ、対象期間：2026年7月1日～10月31日、Prescient Assurance LLC)。 Type IIの保証範囲は、Kortixが管理するクラウドとPlatinumです。お客様が運用するセルフホスト環境は対象外です。 SOC 2 Type Iを完了。 GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得していません。"
+      "text47e279aa3086": "SOC 2 Type II 検証済み。GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得していません。",
+      "text62527ba1ce9a": "オープンソース · SOC 2 Type II 検証済み · SOC 2 タイプ I · SAML SSOとSCIM · 任意のモデルを自分のキーで利用",
+      "texta91d166b8b9d": "Kortixはオープンソースです。SOC 2 Type II 検証済み。実行環境はKortix Cloud、VPC、オンプレミスから選べます。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",
@@ -24177,7 +24173,7 @@
     "calendarLoading": "空き時間を読み込み中…",
     "calendarUnavailable": "カレンダーを読み込めませんでした。Cal.comで日時を選んでください。",
     "notes": "予約時に、相談したい業務をメモに記入できます。機密情報は記載しないでください。",
-    "proofSecurity": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
+    "proofSecurity": "SOC 2 Type II 検証済み",
     "proofDeployment": "クラウド、VPC、オンプレミス対応",
     "proofStars": "GitHubスター2万件以上",
     "proofMicrosoft": "Microsoftの出資を受けています",
@@ -29407,7 +29403,7 @@
     },
     "compliance": {
       "label": "コンプライアンス",
-      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。"
+      "description": "シングルサインオン、ディレクトリ同期、ロール、監査ログ。SOC 2 Type II 検証済み。"
     },
     "imprint": {
       "label": "運営者情報",
@@ -31987,14 +31983,8 @@
     "customColor": "カスタムカラー"
   },
   "trustBadges": {
-    "soc2TypeII": "SOC 2 Type IIの保証報告書を取得",
-    "soc2TypeI": "SOC 2 Type Iを完了",
+    "soc2TypeII": "SOC 2 Type II 検証済み",
     "gdpr": "GDPRに沿った運用",
-    "summary": "SOC 2 Type IIの保証報告書を取得。SOC 2 Type Iを完了。",
-    "soc2Mark": "SOC 2",
-    "typeMark": "TYPE {type}",
-    "gdprMark": "GDPR",
-    "homeNote": "GDPRに沿った運用。オープンソースなので、チームでコードを一行ずつ確認できます。",
-    "scope": "Type IIの保証範囲は、Kortixが管理するクラウドとPlatinumです。お客様が運用するセルフホスト環境は対象外です。"
+    "gdprMark": "GDPR"
   }
 }

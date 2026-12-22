@@ -48,7 +48,6 @@ const VALUE_PROPS = [
   {
     title: 'Compliance',
     showBadges: true,
-    desc: 'SOC 2 Type II attested. SOC 2 Type I completed.',
   },
   {
     title: 'Yours to own',
@@ -75,7 +74,6 @@ const CHANNELS = [
 export default function ContactPage() {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tTrust = useTranslations('trustBadges');
   const working = useWorkingSessionCopy();
   const workingSessionHref = useWorkingSessionHref();
   const valueProps = localizeUiCatalog(VALUE_PROPS, tI18nComplete, CONTACT_TRANSLATION_KEYS);
@@ -126,13 +124,9 @@ export default function ContactPage() {
               {valueProps.map(({ title, desc, showBadges }) => (
                 <li key={title} className="flex flex-col gap-2 px-6 py-6 lg:px-11">
                   <h2 className="text-foreground text-base font-medium">{title}</h2>
-                  <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
-                  {showBadges ? (
-                    <>
-                      <p className="text-muted-foreground text-sm text-pretty">{tTrust('scope')}</p>
-                      <TrustBadges />
-                    </>
-                  ) : null}
+                  {showBadges ? <TrustBadges /> : (
+                    <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
+                  )}
                 </li>
               ))}
             </ul>

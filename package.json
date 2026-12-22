@@ -76,6 +76,7 @@
     "overrides": {
       "@convex-dev/better-auth>convex-helpers": "0.1.132",
       "shell-quote@<1.11.0": "1.11.0",
+      "plist@<5.0.1": "5.0.1",
       "re2js@>=2.2.0 <2.8.7": "2.8.7",
       "systeminformation@<5.33.16": "5.33.16",
       "@icons-pack/react-simple-icons@>=13.11.2 <14": "13.11.1",

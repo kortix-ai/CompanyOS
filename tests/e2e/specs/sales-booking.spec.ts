@@ -306,7 +306,7 @@ for (const locale of [
     fallback: "Open in Cal.com",
     unavailable: "The calendar didn’t load.",
     agenda: "What we’ll cover",
-    security: "SOC 2 Type II attested. SOC 2 Type I completed",
+    security: "SOC 2 Type II verified",
     securityHref: "/security",
   },
   {
@@ -316,7 +316,7 @@ for (const locale of [
     fallback: "In Cal.com öffnen",
     unavailable: "Der Kalender konnte nicht geladen werden.",
     agenda: "Darüber sprechen wir",
-    security: "SOC 2 Typ II attestiert. SOC 2 Typ I abgeschlossen",
+    security: "SOC 2 Typ II geprüft",
     securityHref: "/security",
   },
 ]) {
@@ -339,7 +339,7 @@ for (const locale of [
         page.getByRole("heading", { name: locale.agenda }),
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: locale.security }),
+        page.getByRole("main").getByRole("link", { name: locale.security }),
       ).toHaveAttribute("href", locale.securityHref);
       const calendar = page.getByRole("region", { name: locale.calendar });
       const frame = calendar.locator("iframe");

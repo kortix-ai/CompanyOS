@@ -62,7 +62,7 @@ async function listed(): Promise<ClaudeAgentModel[]> {
 
 function render(models: ClaudeAgentModel[]): string {
   const row = (m: ClaudeAgentModel) =>
-    `  { id: '${m.id}', name: '${m.name}', resolved: '${m.resolved}', description: '${m.description.replace(/'/g, "\\'")}', context: ${m.context.toLocaleString('en-US').replace(/,/g, '_')}, output: ${m.output.toLocaleString('en-US').replace(/,/g, '_')} },`
+    `  { id: '${m.id}', name: '${m.name}', resolved: '${m.resolved}', description: '${m.description.replace(/[\\']/g, '\\$&')}', context: ${m.context.toLocaleString('en-US').replace(/,/g, '_')}, output: ${m.output.toLocaleString('en-US').replace(/,/g, '_')} },`
   return `export const CLAUDE_AGENT_MODELS: readonly ClaudeAgentModel[] = [\n${models.map(row).join('\n')}\n]`
 }
 

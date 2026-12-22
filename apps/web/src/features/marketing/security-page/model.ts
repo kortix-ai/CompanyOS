@@ -20,7 +20,7 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
  *  - Connector approval rules are off until you set them (`default_mode`
  *    defaults to `allow_all`).
  *  - Merge is default-deny for agents, except the built-in `kortix` agent.
- *  - SOC 2 Type II attested. SOC 2 Type I completed. SAML 2.0 only.
+ *  - SOC 2 Type II verified. SAML 2.0 only.
  *  - "cloud computer" or "sandbox", never "container". No customer names;
  *    sample data uses the fictional Arcadia.
  */
@@ -330,8 +330,6 @@ export const trust = {
     { k: 'SAML 2.0 and SCIM 2.0', v: 'Your identity provider decides who gets in.' },
     { k: 'Any model', v: 'Your own provider keys, or Kortix-managed.' },
   ],
-  seal: 'SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC).',
-  sealNote: 'SOC 2 Type I completed. GDPR operated. We hold no other certification and imply none.',
 } as const;
 
 /* FAQ. Sources per answer: developers.mdx token table and status codes;

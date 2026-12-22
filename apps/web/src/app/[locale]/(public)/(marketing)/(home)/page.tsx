@@ -37,10 +37,10 @@ export default function Home() {
     <LandingAuthGate>
       <PageFrame>
         <SandBandHero />
-        <UseCasesBand />
         <WorksWithStrip />
         <UnifiedPlatform />
         <CaseStudies />
+        <UseCasesBand />
         <PillarsBand />
         <HowItWorksTabs />
         <FrameworkBand />

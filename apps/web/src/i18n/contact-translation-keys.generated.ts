@@ -10,5 +10,4 @@ export const CONTACT_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Self-host, bring your own models, no vendor lock-in.': 'textef33ff6fa4c6',
   'SSO, RBAC, audit logs, secrets manager — and open to audit.': 'text8ebe73f4611c',
   'Yours to own': 'text08ddd9df26cc',
-  'SOC 2 Type II attested. SOC 2 Type I completed.': 'text30af2b15b1e7',
 };

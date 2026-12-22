@@ -499,19 +499,22 @@ export async function agentsOwnReads(
   }
   const grants = grantsByAgent(loaded);
   const on = new Set(loaded.specs.filter((s) => s.enabled).map((s) => s.name));
-  const { CONFIG_FILE_READ, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
-  await Promise.all(
-    wanted.map(async ({ agent, serviceAccountId, shared, files }) => {
-      const grant = grants.get(agent);
-      if (!grant || !on.has(agent)) return;
-      if (!shared) return void out.set(agent, { shared: false, files: false });
-      const [runs, iam] = await Promise.all([
-        agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: CONFIG_FILE_READ, agentName: agent }),
-        files ? grantReadsFiles(row.accountId, projectId, serviceAccountId, grant) : false,
-      ]);
-      out.set(agent, { shared: runs, files: runs && iam });
-    }),
-  );
+  const { CONFIG_FILE_READ, agentOperationsRunAhead } = await import('../iam/agent-rules-ahead');
+  const asked = wanted.flatMap((want) => {
+    const grant = grants.get(want.agent);
+    if (!grant || !on.has(want.agent)) return [];
+    if (!want.shared) {
+      out.set(want.agent, { shared: false, files: false });
+      return [];
+    }
+    return [{ ...want, grant }];
+  });
+  // The rules of every asked agent in one read (never three statements per agent), with IAM's file read beside it.
+  const [runs, iam] = await Promise.all([
+    agentOperationsRunAhead({ projectId, agents: asked.map(({ agent, grant }) => ({ agentName: agent, grant })), operation: CONFIG_FILE_READ }),
+    Promise.all(asked.map(({ files, grant, serviceAccountId }) => (files ? grantReadsFiles(row.accountId, projectId, serviceAccountId, grant) : false))),
+  ]);
+  asked.forEach(({ agent }, i) => out.set(agent, { shared: runs[i]!, files: runs[i]! && iam[i]! }));
   return out;
 }
 

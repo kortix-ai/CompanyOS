@@ -77,18 +77,13 @@ function findByName(rows: Hit[], name: string): Hit | undefined {
 
 /**
  * Every page of a store, before anyone's view of it. `cacheWithoutVersion`: a turn's index accepts an unchanged mtime and size as an
- * unchanged header where storage lists no version (a Disk). A shared view shows a personal page by its type, so a page such a header
- * would show is read again; one it hides stays hidden.
+ * unchanged header where storage lists no version (a Disk); a shared personal view confirms those (`confirmShared`).
  */
 export async function collect(layer: StoreLayer, cacheWithoutVersion = false): Promise<Hit[]> {
   // List live files: edits through Files, another replica, or a mount do not go through this service.
   const { pages } = await layerFiles(layer);
   const files = layer.store === 'me' ? pages.filter(({ rel }) => isFlat(rel) || legacyPersonalPage(rel)) : pages;
-  const rows = await mapWithConcurrency(files, 8, async (file) => {
-    const page = await headOf(layer, file, cacheWithoutVersion);
-    const confirm = cacheWithoutVersion && !file.version && layer.personal === 'shared' && shareable(page);
-    return hitOf(layer.store, file, confirm ? await headOf(layer, file, false) : page);
-  });
+  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file, cacheWithoutVersion)));
   const copied = new Set(rows.filter(({ file, migratedFrom }) => isFlat(file.rel) && migratedFrom).map(({ migratedFrom }) => migratedFrom));
   const visible = rows.filter(({ entry, file }) => entry.name && (layer.store !== 'me' || !copied.has(file.rel)));
   // Use the source path for a copy so a pre-migration My Kortix address keeps
@@ -109,7 +104,20 @@ export async function collect(layer: StoreLayer, cacheWithoutVersion = false): P
     }
     seen.add(entry.name);
   }
-  return visible.sort((a, b) => Number(b.entry.pin) - Number(a.entry.pin) || b.entry.updated_at.localeCompare(a.entry.updated_at) || a.file.rel.localeCompare(b.file.rel));
+  const hits = visible.sort((a, b) => Number(b.entry.pin) - Number(a.entry.pin) || b.entry.updated_at.localeCompare(a.entry.updated_at) || a.file.rel.localeCompare(b.file.rel));
+  return cacheWithoutVersion && layer.personal === 'shared' ? confirmShared(layer, hits) : hits;
+}
+
+/**
+ * A shared view shows a personal page by its type, and a header of a file without a version may be old: read again
+ * each page such a header would show. One it hides stays hidden.
+ */
+export function confirmShared(layer: StoreLayer, hits: Hit[]): Promise<Hit[]> {
+  return mapWithConcurrency(hits, 8, async (hit) => {
+    if (hit.file.version || !hit.shareable) return hit;
+    const fresh = hitOf(layer.store, hit.file, await headOf(layer, hit.file, false));
+    return { ...fresh, entry: { ...fresh.entry, name: hit.entry.name } };
+  });
 }
 
 export async function listStore(layer: StoreLayer, pages = collect(layer)): Promise<MemoryStoreIndex> {

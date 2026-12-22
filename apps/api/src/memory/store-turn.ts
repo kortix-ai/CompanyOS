@@ -6,7 +6,7 @@ import { findProjectDrive, listFolderGrants, memberPersonalFolder } from '../dri
 import { logger } from '../lib/logger';
 import { authorName, MemoryError, type Project } from './layers';
 import { memoryTurnCaller, personLayer, sharedLayer, storeAccess } from './store-access';
-import { collect, listStore, type StoreLayer } from './stores';
+import { collect, confirmShared, listStore, type StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
 const DIRECTIONS = [
@@ -69,7 +69,7 @@ async function turnAccess(project: Project, sessionId: string, deliveryPerson: s
 
 /** Pages by the folder they were listed from. The turn takes them only for a layer its own access resolved. */
 export type StartedListings = Map<string, ReturnType<typeof collect>>;
-const listingKey = ({ drive, root, notImported }: StoreLayer) => JSON.stringify([drive.driveId, root, notImported]);
+const listingKey = ({ drive, root, notImported, personal }: StoreLayer) => JSON.stringify([drive.driveId, root, notImported, personal]);
 
 /**
  * List a turn's folders before its admission settles: one storage listing takes
@@ -80,10 +80,10 @@ const listingKey = ({ drive, root, notImported }: StoreLayer) => JSON.stringify(
  */
 export async function prewarmMemoryTurn(project: Project, agentName: string | null | undefined, person: string | null): Promise<StartedListings> {
   const started: StartedListings = new Map();
-  const start = (layer: StoreLayer) => {
-    const pages = collect(layer, true);
+  const start = (layer: StoreLayer, pages = collect(layer, true)) => {
     pages.catch(() => undefined); // The turn that takes them reports the failure.
     started.set(listingKey(layer), pages);
+    return pages;
   };
   try {
     const drive = volumeOps().available() ? await findProjectDrive(project.projectId) : null;
@@ -92,7 +92,12 @@ export async function prewarmMemoryTurn(project: Project, agentName: string | nu
     const agent = canonicalAgentName(agentName);
     if (agent && SLUG_RE.test(agent)) start(sharedLayer(project, drive, agent, false));
     const folder = person ? await memberPersonalFolder(drive, await listFolderGrants(drive), person) : null;
-    if (folder) start(personLayer(project, drive, folder, 'shared'));
+    if (folder) {
+      // Private or shared is known only after admission: a private turn never waits for the pages a shared one confirms.
+      const own = start(personLayer(project, drive, folder, 'private'));
+      const shared = personLayer(project, drive, folder, 'shared');
+      start(shared, own.then((hits) => confirmShared(shared, hits)));
+    }
   } catch (error) {
     logger.warn('memory.v2.prewarm_unavailable', { project_id: project.projectId, error: String(error) });
   }

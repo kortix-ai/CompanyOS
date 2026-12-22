@@ -280,6 +280,31 @@ test('shared turns hide reclassified personal pages after same-size unversioned 
   }
 });
 
+test('only a shared turn waits for the personal pages it reads again', async () => {
+  const alone = await box('writer', A);
+  const shared = await box('writer', A, { shared: true });
+  await rendered(alone.sessionId, A, 'writer');
+  const read = volume.read.bind(volume);
+  const gate = Promise.withResolvers<void>();
+  volume.read = async (drive, path, opts) => { if (path.endsWith('/a-profile.md')) await gate.promise; return read(drive, path, opts); };
+  try {
+    const started = prewarmMemoryTurn(project, 'writer', A);
+    const own = (await memoryStoreTurn(project, alone.sessionId, A, 'writer', started, 1_000)).join('\n');
+    expect(own).toContain('a-profile');
+    expect(own).toContain('a-private');
+    const waiting = (await memoryStoreTurn(project, shared.sessionId, A, 'writer', started, 1_000)).join('\n');
+    expect(waiting).not.toContain('a-profile');
+    expect(waiting).toContain('kortix memory ls --store me');
+    gate.resolve();
+    const confirmed = (await memoryStoreTurn(project, shared.sessionId, A, 'writer', started, 5_000)).join('\n');
+    expect(confirmed).toContain('a-profile');
+    expect(confirmed).not.toContain('a-private');
+  } finally {
+    gate.resolve();
+    volume.read = read;
+  }
+});
+
 test('unversioned headers are reused, except the personal pages a shared view would show', async () => {
   const run = await box('writer', A);
   await rendered(run.sessionId, A, 'writer');

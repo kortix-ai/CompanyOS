@@ -210,10 +210,9 @@ export function resolveStatusFacetOptions(
   statusFilters: readonly SessionStatusFilter[],
   sourceFilters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
-  sidebar = false,
 ): SessionFilterFacetOption<SessionStatusFilter>[] {
   const passingSource = sessions.filter((session) =>
-    matchesSourceFilters(session, sourceFilters, tI18nComplete, sidebar),
+    matchesSourceFilters(session, sourceFilters, tI18nComplete),
   );
   return buildFacetOptions(
     localizeUiCatalog(SESSION_STATUS_FILTERS, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS),
@@ -422,22 +421,17 @@ export function SessionFilterMenu({
     statusFilters,
     sourceFilters,
     tI18nComplete,
-    surface === 'sidebar',
   );
-  const availableSources = resolveSourceFacetOptions(
+  const sourceOptions = resolveSourceFacetOptions(
     passingOwnerAndAccess,
     statusFilters,
     sourceFilters,
     tI18nComplete,
   );
-  // Slack remains opt-in even when no Slack row is loaded on this page yet.
-  const sourceOptions = surface === 'sidebar' && !availableSources.some((option) => option.value === 'slack')
-    ? [...availableSources, { value: 'slack' as const, label: sourceLabels.slack, count: 0 }]
-    : availableSources;
   const passingStatusAndSource = sessions.filter(
     (session) =>
       matchesStatusFilters(session, statusFilters) &&
-      matchesSourceFilters(session, sourceFilters, tI18nComplete, surface === 'sidebar'),
+      matchesSourceFilters(session, sourceFilters, tI18nComplete),
   );
   const ownerOptions = pageFacets
     ? resolveOwnerFacetOptions(

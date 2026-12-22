@@ -55,25 +55,35 @@ export function estimateLlmValue(row: {
 // heap-fetches every aggregated row and the dashboard polls cross the 25 s
 // statement timeout as 5xx. NULL (rows written before the promotion) reads as
 // not-estimated, exactly as a missing metadata key does.
+//
+// Rates go in as whole nano-USD per token, so a row's value is bigint
+// arithmetic and a window's value is one exact sum, scaled once. The same
+// digits as summing `numeric` dollars, at a fraction of the cost: these
+// aggregates read every request of the window (100k+ rows on a busy project).
+const nanoUsd = (usdPerMillion: number) => sql`${Math.round(usdPerMillion * 1000)}::bigint`;
 const rate = (base: number, long: number | undefined) => long === undefined
-  ? sql`${base}::numeric`
-  : sql`case when ${logs.inputTokens} > 272000 then ${long}::numeric else ${base}::numeric end`;
-const modelValues = prices.map((p) => sql`when ${logs.provider} in (${sql.join(p.providers.map((provider) => sql`${provider}`), sql`, `)}) and ${logs.resolvedModel} = ${p.model}
-  then ((${logs.inputTokens} - ${logs.cachedTokens} - ${logs.cacheWriteTokens}) * ${rate(p.base.input, p.long?.input)}
+  ? nanoUsd(base)
+  : sql`case when ${logs.inputTokens} > 272000 then ${nanoUsd(long)} else ${nanoUsd(base)} end`;
+const textList = (values: string[]) => sql.join(values.map((value) => sql`${value}`), sql`, `);
+const isModel = (p: (typeof prices)[number]) => sql`${logs.resolvedModel} = ${p.model} and ${logs.provider} in (${textList(p.providers)})`;
+const rowNanoUsd = sql`case ${sql.join(prices.map((p) => sql`when ${isModel(p)}
+  then (${logs.inputTokens} - ${logs.cachedTokens} - ${logs.cacheWriteTokens}) * ${rate(p.base.input, p.long?.input)}
     + ${logs.cachedTokens} * ${rate(p.base.cached, p.long?.cached)}
     + ${logs.cacheWriteTokens} * ${rate(p.base.write, p.long?.write)}
-    + ${logs.outputTokens} * ${rate(p.base.output, p.long?.output)}) / 1000000`);
-export const rowLlmValueSql = sql<number | null>`case when
-  ${logs.ok} and not coalesce(${logs.usageEstimated}, false)
+    + ${logs.outputTokens} * ${rate(p.base.output, p.long?.output)}`), sql` `)} end`;
+
+// Whether a request has a value, without computing it: the two counts need
+// only this, and the sum computes a value for these rows only.
+const rowIsPriced = sql`(${logs.ok} and not coalesce(${logs.usageEstimated}, false)
   and ${logs.inputTokens} >= 0 and ${logs.outputTokens} >= 0
   and ${logs.cachedTokens} >= 0 and ${logs.cacheWriteTokens} >= 0
   and ${logs.cachedTokens} + ${logs.cacheWriteTokens} <= ${logs.inputTokens}
-  then case ${sql.join(modelValues, sql` `)} end end`;
+  and (${sql.join(prices.map(isModel), sql` or `)}))`;
 
 export const llmValueFields = {
-  estimated_usage_value: sql<number | null>`sum(${rowLlmValueSql})::float8`,
-  priced_requests: sql<number>`count(${rowLlmValueSql})::int`,
-  unpriced_requests: sql<number>`count(*) filter (where ${logs.ok} and ${rowLlmValueSql} is null)::int`,
+  estimated_usage_value: sql<number | null>`(sum(${rowNanoUsd}) filter (where ${rowIsPriced}) * 0.000000001)::float8`,
+  priced_requests: sql<number>`(count(*) filter (where ${rowIsPriced}))::int`,
+  unpriced_requests: sql<number>`(count(*) filter (where ${logs.ok} and not ${rowIsPriced}))::int`,
 };
 export const llmValueBasis = {
   rate_version: LLM_VALUE_VERSION,

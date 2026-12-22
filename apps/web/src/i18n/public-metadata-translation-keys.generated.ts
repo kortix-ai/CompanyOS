@@ -3,6 +3,9 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'A Kortix agent is a markdown persona with a deny-by-default reach into connectors, secrets and skills. A skill is the markdown that encodes how your company does one job. Both are files in your repo, versioned and reviewed.':
     'texte436179861c8',
   'About Kortix': 'text56d4e6956bc3',
+  'Book a 30-minute video call with the Kortix team. See the platform and discuss deployment, security and pricing.':
+    'textfdfba0e36067',
+  'Book a call with our team': 'text73c2c404f25d',
   'Browse skills, agents, and commands from every source. Add them to a Kortix workspace in one click.':
     'text3d41d76bb5fb',
   'Build with Kortix from the terminal: drive workspaces, sessions, and agents through the CLI and SDK, wire triggers and connectors, and land every change through a reviewed change request.':
@@ -95,6 +98,4 @@ export const PUBLIC_METADATA_TRANSLATION_KEYS: Readonly<Record<string, string>> 
   'White-label: your AI product on Platinum.dev compute': 'texta0990a4a86dc',
   'Fork Kortix, put your brand on it, and sell it as your own product. The license is free. It requires that your compute runs on Platinum.dev.':
     'text189a80625f24',
-  'Plan your first AI pilot': 'text930fe3879674',
-  'Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.': 'text47343a95c240',
 };

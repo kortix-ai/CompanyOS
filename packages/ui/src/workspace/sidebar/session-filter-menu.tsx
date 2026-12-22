@@ -4,7 +4,8 @@ import { uiRoutes } from '../../lib/routes';
 import { resolveSectionLabels } from './session-section-labels';
 
 import { useTranslations } from '../../i18n';
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
+import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { UiLink as Link } from '../../providers/ui-provider';
 
 import {
@@ -71,6 +72,7 @@ import {
   GlobeIcon,
   ListBulletsIcon,
   LockSimpleIcon,
+  MagnifyingGlassIcon,
   SquaresFourIcon,
   TagIcon,
   TrashIcon,
@@ -576,35 +578,25 @@ export function SessionFilterMenu({
                   {activeAgent && <FacetActiveDot />}
                 </>
               }
-              className="max-h-80 w-56 overflow-y-auto p-1"
+              className="w-56 p-1"
             >
-              <DropdownMenuRadioGroup
+              <AgentFilterOptions
                 value={activeAgent ?? ''}
-                onValueChange={(value) => setAgentFilter(projectId, value || null, surface)}
-              >
-                <FilterRadioItem value="">
-                  {/* The same 18px slot as an Agent's mark, so the names share one x. */}
-                  <span className="flex size-4.5 shrink-0 items-center justify-center">
-                    <AgentIcon />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{tI18nComplete.raw('text54c32d3e2cfa')}</span>
-                </FilterRadioItem>
-                {sidebarAgentFacet
-                  ? sidebarAgents.map((bot) => (
-                      <FilterRadioItem key={bot.bot_id} value={bot.bot_id}>
-                        <BotMarkTile bot={bot} tile={18} />
-                        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                      </FilterRadioItem>
-                    ))
-                  : pageAgents.map((agent) => (
-                      <FilterRadioItem key={agent.slug} value={agent.slug}>
-                        <span className="flex size-4.5 shrink-0 items-center justify-center">
-                          <AgentInlineMark slug={agent.slug} size={14} known />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">{agent.label}</span>
-                      </FilterRadioItem>
-                    ))}
-              </DropdownMenuRadioGroup>
+                onChange={(value) => setAgentFilter(projectId, value || null, surface)}
+                allLabel={tI18nComplete.raw('text54c32d3e2cfa')}
+                options={sidebarAgentFacet
+                  ? sidebarAgents.map((bot) => ({
+                      value: bot.bot_id,
+                      label: bot.name,
+                      icon: <BotMarkTile bot={bot} tile={18} />,
+                    }))
+                  : pageAgents.map(({ slug, label }) => ({
+                      value: slug,
+                      label,
+                      slug,
+                      icon: <AgentInlineMark slug={slug} size={14} known />,
+                    }))}
+              />
             </FilterSubmenu>
           )}
           {statusOptions.length > 0 && (
@@ -802,6 +794,71 @@ export function SessionFilterMenu({
         </>
       )}
     </DropdownMenuContent>
+  );
+}
+
+function AgentFilterOptions({
+  options,
+  value,
+  onChange,
+  allLabel,
+}: {
+  options: { value: string; label: string; slug?: string; icon: React.ReactNode }[];
+  value: string;
+  onChange: (value: string) => void;
+  allLabel: string;
+}) {
+  const t = useTranslations('botPage.sidebar');
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = options.filter(({ label, slug }) =>
+    label.toLowerCase().includes(term) || slug?.toLowerCase().includes(term),
+  );
+
+  return (
+    <>
+      <div className="p-0.5">
+        <InputGroupSearch>
+          <InputGroupSearchIcon>
+            <MagnifyingGlassIcon />
+          </InputGroupSearchIcon>
+          <InputGroupSearchInput
+            size="sm"
+            placeholder={t('search')}
+            aria-label={t('search')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              // Keep text editing out of menu typeahead. Up, Down and Escape still navigate.
+              if (!['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) {
+                event.stopPropagation();
+              }
+            }}
+          />
+        </InputGroupSearch>
+      </div>
+      <DropdownMenuRadioGroup value={value} onValueChange={onChange} className="max-h-64 overflow-y-auto">
+        {!term && (
+          <FilterRadioItem value="">
+            <span className="flex size-4.5 shrink-0 items-center justify-center">
+              <AgentIcon />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{allLabel}</span>
+          </FilterRadioItem>
+        )}
+        {matches.map((option) => (
+          <FilterRadioItem key={option.value} value={option.value}>
+            <span className="flex size-4.5 shrink-0 items-center justify-center">{option.icon}</span>
+            <span className="min-w-0 flex-1 truncate">{option.label}</span>
+          </FilterRadioItem>
+        ))}
+        {term && matches.length === 0 && (
+          <div role="status" className="text-muted-foreground px-2 py-1.5 text-sm">
+            {t('noMatch')}
+          </div>
+        )}
+      </DropdownMenuRadioGroup>
+    </>
   );
 }
 

@@ -284,16 +284,29 @@ test('a send in a thread closed and opened again still waits for the pick made b
   await act(async () => { selection?.agent.set('reviewer'); });
   act(() => root?.unmount());
   await act(async () => { root = create(tree(client)); });
-  let ran: boolean | null = null;
-  const send = selection?.agent.pendingSwitch()?.then((result) => { ran = result; });
+  const ran: boolean[] = [];
+  const send = selection?.agent.pendingSwitch()?.then((result) => { ran.push(result); });
   expect(send).toBeDefined();
-  expect(ran).toBeNull();
+  expect(ran).toEqual([]);
   request.resolve();
   await send;
-  expect(ran).toBe(true);
+  expect(ran).toEqual([true]);
   expect(selection?.agent.current?.name).toBe('reviewer');
   expect(selection?.agent.pendingSwitch()).toBeNull();
   client.clear();
+});
+
+test('sign-out forgets a pick that will never settle', async () => {
+  mockApi();
+  const client = await mount();
+  hold = new Promise(() => {});
+  await act(async () => { selection?.agent.set('reviewer'); selection?.agent.set('kortix'); });
+  act(() => root?.unmount());
+  client.clear();
+  runIdentityResets();
+  const next = await mount();
+  expect(selection?.agent.pendingSwitch()).toBeNull();
+  next.clear();
 });
 
 test('after a failed request the composer reads the session again: it shows the agent the session runs', async () => {

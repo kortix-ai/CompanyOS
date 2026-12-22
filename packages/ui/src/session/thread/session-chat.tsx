@@ -3596,10 +3596,12 @@ export function SessionChat({
   }, []);
   const selectionNow = () => (mountedRef.current ? selectionRef.current : {});
   const queryClient = useQueryClient();
-  const savedAgent = () =>
-    projectId && projectSessionId
-      ? queryClient.getQueryData<ProjectSession>(qk.project.session(projectId, projectSessionId))?.agent_name
-      : undefined;
+  /** The agent the session row names; undefined: no row yet, or the workspace default. */
+  const savedAgent = () => {
+    if (!projectId || !projectSessionId) return undefined;
+    const name = queryClient.getQueryData<ProjectSession>(qk.project.session(projectId, projectSessionId))?.agent_name;
+    return name && name !== 'default' ? name : undefined;
+  };
 
   const sendNow = useCallback(
     async (
@@ -3789,7 +3791,7 @@ export function SessionChat({
       // saves, which a pick switches first (`useSessionModelSelection`,
       // KRTX-5912). A stale picker can never move the session back.
       if (overrides?.agent) options.agent = overrides.agent;
-      const agentAtSend = savedAgent();
+      const agentAtSend = savedAgent() ?? composerAgentName;
       const selected = selectionNow();
       if (overrideModel !== undefined) {
         if (overrideModel) options.model = overrideModel;
@@ -3863,7 +3865,8 @@ export function SessionChat({
         // the session first, so the message runs that agent: with its model, not
         // the one the old agent had at Send. A refused pick leaves the send as it was.
         await pendingAgentSwitch();
-        if (savedAgent() !== agentAtSend) {
+        const agentNow = savedAgent();
+        if (agentNow && agentNow !== agentAtSend) {
           const now = selectionNow();
           if (overrideModel === undefined) options.model = now.model;
           if (overrideVariant === undefined) options.variant = now.variant;
@@ -4291,7 +4294,8 @@ export function SessionChat({
         // The kept attachments go again: a saved copy as a URL part, a path-only upload as its ref.
         const { files, text: sendText } = editResendAttachments(kept, text);
         const resend = files.length ? files : undefined;
-        await handleSend(sendText, resend, undefined, undefined, editSend).catch(() => {
+        // Not `handleSend`: the rewind is staged, so a pick refused by now must not drop the edited text.
+        await sendNowRef.current(sendText, resend, undefined, undefined, editSend).catch(() => {
           sendOk = false;
         });
         // Mirror the SDK's own send path (`use-session.ts` `sendParts`, which
@@ -4319,7 +4323,7 @@ export function SessionChat({
         setEditSendPending(false);
       }
     },
-    [sessionState, promptInbox.prompts, promptInbox.remove, handleSend, agentPickSettled, tHardcodedUi],
+    [sessionState, promptInbox.prompts, promptInbox.remove, agentPickSettled, tHardcodedUi],
   );
 
   // One Stop = one inbox hold + one abort. `runStopSequence` (stop-sequence.ts)

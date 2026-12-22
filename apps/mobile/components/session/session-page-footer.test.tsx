@@ -82,6 +82,7 @@ let composer: ComposerProps | undefined;
 const posted: unknown[] = [];
 const picks: string[] = [];
 const errors: string[] = [];
+let pendingQuestions: unknown[] = [];
 let pendingSwitch: Promise<boolean> | null = null;
 let resolvedModel: { providerID: string; modelID: string } | null = null;
 let resolvedAgent: { name: string } | null = null;
@@ -114,6 +115,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     // The pre-fix page subscribed to keyboard motion; kept so this file runs against it.
     KeyboardEvents: { addListener: () => ({ remove: noop }) },
     KeyboardGestureArea: Pass,
+    KeyboardController: { isVisible: () => false, dismiss: noop },
     useKeyboardHandler: noop,
     useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 }, height: { value: 0 } }),
   },
@@ -163,7 +165,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/session/session-store': {
     useSessionStatus: () => statusOverride ?? (busy ? BUSY : IDLE),
     isOptimisticMessage: () => optimistic,
-    usePendingQuestions: () => [],
+    usePendingQuestions: () => pendingQuestions,
     usePendingPermissions: () => [],
   },
   '@kortix/sdk/react': {
@@ -487,6 +489,15 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   await act(async () => { await composer?.onEnqueue?.('not for the old agent either', { model: resolvedModel }).catch((error: Error) => { refusal = error.message; }); });
   expect(refusal).toContain('switch was refused');
   expect(errors).toEqual([]);
+  // A clarification of an open question has no draft to go back to: it stays in the thread as "Not sent · Try again".
+  calls.length = 0;
+  pendingQuestions = [{ id: 'question_test', sessionID: 'ses_test', questions: [{ question: 'Which one?', header: 'Pick', options: [] }] }];
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { void composer?.onSend('what do you mean?', { model: resolvedModel }); await settled(); });
+  expect(calls).toEqual(['failed msg_test']);
+  expect(posted).toHaveLength(2);
+  pendingQuestions = [];
+  await act(async () => { tree?.update(page()); });
   // A `/` command stays in the composer while a pick switches the session.
   expect(composer?.onCommand?.({ name: 'review' })).toBe(false);
 

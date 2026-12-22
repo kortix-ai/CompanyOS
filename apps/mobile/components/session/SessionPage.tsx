@@ -730,6 +730,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     options: PromptOptions,
     mentions?: TrackedMention[],
     delivery: SessionPromptDelivery = 'steer',
+    // False: the caller holds no draft, so a message that was not queued stays
+    // in the thread with "Not sent · Try again".
+    draftKept = true,
   ) => {
     if (!projectId || !projectSessionId) {
       toast.error('No session to queue a prompt');
@@ -745,8 +748,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const finalText = sessionMentions?.length
       ? `${text}\n\n${buildSessionRefsBlock(sessionMentions.map((m) => ({ id: m.value ?? '', title: m.label })))}`
       : text;
+    const keep = () => {
+      if (draftKept) return;
+      useFailedSendStore.getState().markFailed(sessionId, messageId, { text, options, mentions, clientMessageId, messageId, failedAtMs: nowMs });
+    };
     // Outside the `try`: a refused pick says why in its own toast.
-    const overrides = await promptOverrides(options);
+    const overrides = await promptOverrides(options).catch((error) => { keep(); throw error; });
     try {
       const result = await createSessionPrompt(projectId, projectSessionId, {
         clientMessageId, messageId, parts: [{ type: 'text', text: finalText }],
@@ -758,6 +765,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     } catch (error) {
       log.error('[SessionPage] Could not queue prompt:', error);
       toast.error('Could not queue the message. Try again.');
+      keep();
       throw error;
     }
   }, [projectId, projectSessionId, sessionId, refreshQueue, toast, promptOverrides]);
@@ -1135,7 +1143,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const request = store.take(sessionId) ?? (projectSessionId ? store.take(projectSessionId) : null);
     if (!request) return;
     if (isBusy || hasQuestion) {
-      void handleEnqueue(request.text, {}, undefined, 'steer').catch(() => {});
+      void handleEnqueue(request.text, {}, undefined, 'steer', false).catch(() => {});
       return;
     }
     const { agent, modelKey, variant } = resolvedRef.current;
@@ -2098,6 +2106,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         options,
         undefined,
         'steer',
+        false,
       )
         .then(() => void refetchAsks())
         .catch(() => setHeldQuestion(null));

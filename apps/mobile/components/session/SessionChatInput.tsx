@@ -156,8 +156,7 @@ interface SessionChatInputProps {
   onDraftChange?: (hasText: boolean) => void;
   /** Slash commands fetched from server */
   commands?: Command[];
-  /** Called when a command is submitted (staged command + optional args) */
-  /** `false`: the host did not take the command, and the draft stays. */
+  /** Called when a command is submitted (staged command + optional args). `false`: the host did not take it, and the draft stays. */
   onCommand?: (command: Command, args?: string) => boolean | void;
   /** Initial text to populate the input with (e.g. restored after question prompt). Its `<pasted_content>` blocks become tiles again. */
   initialText?: string;

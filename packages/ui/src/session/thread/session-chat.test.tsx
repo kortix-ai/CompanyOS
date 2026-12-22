@@ -65,7 +65,7 @@ let agentCommandsData: { name: string }[] | undefined = [];
 /** The options the last render passed to `useRuntimeAgents`. */
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
-let composerProps: { commandsResolved?: boolean; isSending?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand'] } | undefined;
+let composerProps: { commandsResolved?: boolean; isSending?: boolean; selectedAgent?: string | null; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand'] } | undefined;
 // Query data keeps its reference between renders, as react-query's does.
 const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
 const RUNTIME_PROVIDERS: { data: unknown; isLoading: boolean } = { data: [], isLoading: false };
@@ -129,6 +129,7 @@ mock.module('../composer/composer', () => ({
     lockForApproval?: boolean;
     commandsResolved?: boolean;
     isSending?: boolean;
+    selectedAgent?: string | null;
     onSend?: SessionChatInputProps['onSend'];
     onModelChange?: SessionChatInputProps['onModelChange'];
     onAgentChange?: SessionChatInputProps['onAgentChange'];
@@ -1146,7 +1147,9 @@ test('a message sent right after an agent pick waits for the switch: it is poste
 
     // An inline edit is pending from Send on, also while it waits for a pick: no second Send, no Cancel. A refusal gives the editor back.
     const rewinds: string[] = [];
-    const editable = { rewind: async (id: string) => { rewinds.push(id); }, status: { type: 'idle' }, permissions: [], questions: [] } as unknown as UseSessionResult;
+    let onRewind = () => {};
+    const beforeEdit = switches;
+    const editable = { rewind: async (id: string) => { rewinds.push(id); onRewind(); }, status: { type: 'idle' }, permissions: [], questions: [] } as unknown as UseSessionResult;
     logThread = rootSdk.sessionLogOfV1Rows('ses_runtime_fixture', 'ses_runtime_fixture', baseFixtureMessages as never).threads[0] ?? null;
     await act(async () => { mounted?.update(tree(editable)); });
     answer = Promise.withResolvers<Response>();
@@ -1163,6 +1166,17 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     expect(rewinds).toEqual([]);
     expect(posted).toHaveLength(3);
 
+    // A pick refused after the rewind does not drop the edited text: it runs the agent the session keeps.
+    answer = Promise.withResolvers<Response>();
+    onRewind = () => { composerProps?.onAgentChange?.('build'); };
+    await act(async () => { lastRowProps.get('user-fixture')?.onEditSend?.('user-fixture', 'edited', []); });
+    await until(() => switches > beforeEdit + 1);
+    answer.resolve(Response.json({ error: 'This session is working.', code: 'SESSION_BUSY' }, { status: 409 }));
+    await until(() => posted.length > 3);
+    expect(rewinds).toEqual(['user-fixture']);
+    expect(posted.at(-1)?.parts).toEqual([{ type: 'text', text: 'edited' }]);
+    await until(() => lastRowProps.get('user-fixture')?.editPending === false);
+
     // The thread leaves the screen during the wait: the message names no model of the old agent.
     answer = Promise.withResolvers<Response>();
     await act(async () => {
@@ -1172,9 +1186,24 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     await sendWaits();
     await act(async () => mounted?.unmount());
     answer.resolve(Response.json({ agent_name: 'build', previous_agent: 'review', applied_live: true }));
-    await until(() => posted.length > 3);
+    await until(() => posted.length > 4);
     expect(posted.at(-1)?.parts).toEqual([{ type: 'text', text: 'sent before leaving the thread' }]);
     expect(posted.at(-1)?.overrides?.model).toBeUndefined();
+
+    // No switch: a session row that loads after Send is not one. The message keeps the model it was sent with.
+    await act(async () => { mounted = create(tree()); });
+    await until(() => composerProps?.selectedAgent === 'review');
+    const rowKey = realSdk.qk.project.session('project-fixture', 'project-session-fixture');
+    client.removeQueries({ queryKey: rowKey });
+    const slow = Promise.withResolvers<[]>();
+    uploading = false;
+    await act(async () => { void composerProps?.onSend?.('no switch', [], undefined, { submittedIds: ['upload-2'], readyAtSend: false, whenReady: () => { uploading = true; return slow.promise; }, retry: noop, resubmit: noop, release: noop }); });
+    await until(() => uploading);
+    await act(async () => mounted?.unmount());
+    client.setQueryData(rowKey, { agent_name: 'review' });
+    slow.resolve([]);
+    await until(() => posted.length > 5);
+    expect(posted.at(-1)?.overrides?.model).toEqual({ providerID: 'kortix', modelID: 'review-model' });
   } finally {
     RUNTIME_PROVIDERS.data = [];
     logThread = null;

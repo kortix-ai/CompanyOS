@@ -3,6 +3,7 @@
 import { useCallback, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { switchWorkspaceSessionAgent, type ProjectSession } from '../core/rest/projects-client/sessions';
+import { registerIdentityReset } from './identity-reset-registry';
 import { qk } from './query-keys';
 
 export interface SessionAgentSwitch {
@@ -24,6 +25,8 @@ export interface SessionAgentSwitch {
  * waits for the pick made before.
  */
 const pending = new Map<string, Promise<boolean>>();
+// Sign-out clears the query client: a pick queued behind another then never settles.
+registerIdentityReset(() => pending.clear());
 
 /**
  * Switch a durable session's agent through the server's one contract

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -79,10 +79,28 @@ describe('startSleepyWeb: one port, handed between the holder and next dev', () 
     expect(r.status).toBe(503);
   });
 
+  test('a source edit wakes a sleeping server only while a tab is open', async () => {
+    const src = mkdtempSync(join(tmpdir(), 'web-src-'));
+    const port = await freePort();
+    web = await startSleepyWeb({ port, spawn: fakeNext(port), idleMs: 600_000, log: () => {}, sources: [src] });
+    try {
+      writeFileSync(join(src, 'page.tsx'), '1');
+      await Bun.sleep(400);
+      expect(web.state()).toBe('asleep');
+      const ws = new WebSocket(`ws://localhost:${port}/_next/hmr?id=1`);
+      const closed = new Promise((resolve) => { ws.onclose = resolve; });
+      await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+      await Bun.sleep(300);
+      writeFileSync(join(src, 'page.tsx'), '2');
+      await closed; // Next's client reconnects to the real server and reloads
+      expect(web.state()).toBe('awake');
+    } finally { rmSync(src, { recursive: true, force: true }); }
+  });
+
   test('with one turn for two worktrees, the second page is served once the first server sleeps', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'web-sleep-'));
     const [one, two] = [await freePort(), await freePort()];
-    const turned = (port: number, body: string) => startSleepyWeb({ port, spawn: fakeNext(port, body), idleMs: 600_000, log: () => {}, turns: webTurns({ dir, port, max: 1, log: () => {} }) });
+    const turned = (port: number, body: string) => startSleepyWeb({ port, spawn: fakeNext(port, body), idleMs: 600_000, log: () => {}, turns: webTurns({ dir, port, limits: { awake: 1, compiling: 1 }, log: () => {} }) });
     const first = await turned(one, 'one');
     web = await turned(two, 'two');
     try {

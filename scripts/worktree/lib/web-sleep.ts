@@ -9,7 +9,7 @@
  * connections for the 2-3 s in which `next dev` binds it, as it always did after `worktree start`. The request that
  * woke it is already accepted and waits.
  */
-import { readFileSync } from 'node:fs';
+import { readFileSync, watch, type FSWatcher } from 'node:fs';
 import http from 'node:http';
 import { sh } from './exec';
 import { expandTree, killTree, psTable, type KillResult } from './procs';
@@ -38,6 +38,9 @@ const YIELD_IDLE_MS = 15_000;
 const BOOT_TIMEOUT_MS = 180_000;
 /** Below this share of one core the server is idle. An open tab's 60 s maintenance poll stays under it. */
 const IDLE_CPU_SHARE = 0.03;
+
+/** Not the files `next dev` or its scripts write into a source folder. */
+const SOURCE_FILE = /^(?!.*(?:content-timestamps\.json|\.test\.)).*\.(?:tsx?|jsx?|mjs|css|mdx?|json)$/;
 
 /** What an open page calls on this server by itself: the 60 s maintenance poll (hooks/edge-flags) and the telemetry proxies. */
 const BACKGROUND_PATHS = /^\/(api\/maintenance$|monitoring|_betterstack|ingest\/)/;
@@ -105,8 +108,8 @@ async function portAnswers(port: number): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void; turns?: WebTurns }): Promise<SleepyWeb> {
-  const { port, spawn, idleMs, log, turns } = opts;
+export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void; turns?: WebTurns; sources?: string[] }): Promise<SleepyWeb> {
+  const { port, spawn, idleMs, log, turns, sources = [] } = opts;
   // Bun answers 431 above 16 KB of headers. Cookies are shared by every localhost port, so they pass that.
   (http as { maxHeaderSize: number }).maxHeaderSize = 65_536; // typed read-only; Bun honours the write
 
@@ -126,6 +129,20 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
     return new Response(null, { status: 307, headers: { location: pathname + search, 'cache-control': 'no-store', connection: 'close' } });
   };
 
+  // An open tab keeps hot reload while its server sleeps: a source edit wakes the server, the held HMR socket closes,
+  // and Next's client reloads the page because the server's session id changed.
+  let tabs = 0;
+  let watchers: FSWatcher[] = [];
+  const unwatch = () => { for (const w of watchers.splice(0)) w.close(); };
+  const watchSources = () => {
+    if (watchers.length || state !== 'asleep') return;
+    watchers = sources.map((dir) => watch(dir, { recursive: true }, (_event, file) => {
+      if (state !== 'asleep' || tabs === 0 || !file || !SOURCE_FILE.test(String(file))) return;
+      log(`web: ${file} changed and a tab is open`);
+      wake().catch((error) => log(`web: ${(error as Error).message}`));
+    }));
+  };
+
   const hold = async (): Promise<void> => {
     for (let attempt = 0; !stopped; attempt++) {
       try {
@@ -136,7 +153,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
             if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') return server.upgrade(req, { data: undefined }) ? undefined : new Response(null, { status: 400 });
             return answer(req);
           },
-          websocket: { message() {} },
+          websocket: { message() {}, open() { tabs++; watchSources(); }, close() { tabs--; } },
         });
         return;
       } catch (error) {
@@ -157,15 +174,16 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
   };
 
   const watchIdle = () => {
-    let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now();
+    let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now(), compiled = false;
     sampler = setInterval(() => {
       if (!child) return;
       turns?.beat();
       const now = Date.now(), wanted = turns?.wanted() ?? false;
-      if (!wanted && now - lastAt < SAMPLE_MS) return;
+      if (!wanted && compiled && now - lastAt < SAMPLE_MS) return;
       const cpu = sampleCpu();
       const used = treeCpuDelta(expandTree([child.pid], psTable()), last, cpu);
       if (used / ((now - lastAt) / 1000) > IDLE_CPU_SHARE) busyAt = now;
+      else if (!compiled) { compiled = true; turns?.settled(); }
       last = cpu; lastAt = now;
       if (now - busyAt >= idleWindowMs(idleMs, underMemoryPressure(), wanted)) void sleep();
     }, TICK_MS);
@@ -174,6 +192,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
 
   const boot = async (): Promise<void> => {
     state = 'waking';
+    unwatch();
     log('web: waking for a page request');
     await turns?.take(() => stopped); // the port stays held, so the requests that woke us wait here
     if (stopped) { turns?.release(); return; }
@@ -229,6 +248,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
 
   const stop = async (): Promise<KillResult> => {
     stopped = true;
+    unwatch();
     const res = await reap();
     await holder?.stop(true);
     holder = null;

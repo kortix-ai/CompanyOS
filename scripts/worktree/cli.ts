@@ -31,7 +31,7 @@ import {
   pickSlot, sh, run, which, portInUse, repoRoot, defaultWorktreePath, branchExists, freshBase, worktreeAddArgs, removeWorktree,
   renderSupabaseProject, runMigrate, supa, supaStatusEnv, slotCredsFromStatus, apiLaunchEnv, webLaunchEnv, gatewayLaunchEnv,
   writeMarker, ensureDeps, checkDeps, supaWorkdir, slotDir, startTunnel, tunnelAnswers, tunnelInGrace, tunnelDeadReason, startStripeListen, WT_HOME, REGISTRY_PATH,
-  startSupabaseDb, startSupabaseFullStack, hasKortixSchema, ensureRuntimeArtifacts, startDocsBuild, seedTurbopackCache, skippedNativePackages, startSleepyWeb, parseIdleMs, webTurns, maxAwake, dbModeOf,
+  startSupabaseDb, startSupabaseFullStack, hasKortixSchema, ensureRuntimeArtifacts, startDocsBuild, seedTurbopackCache, skippedNativePackages, startSleepyWeb, parseIdleMs, webTurns, webLimits, devCommand, devPath, dbModeOf,
   ensurePrimarySupabase, prewarmPrimarySupabase, PREWARM_LOG, primaryCredsFromStatus, primarySupabaseStatusEnv, SHARED_SUPABASE_PORTS, supabaseBin,
   branchDbName, primaryDb, branchDbExists, createBranchDb, syncBranchUsers, dropBranchDb, withDatabase,
   killTree, stackRoots, stackPids, listenersOn, psTable, cwdTable,
@@ -54,9 +54,6 @@ import { probeCheckout, findIn, artifactDirs, recentWrite, duKb, primaryRoot, wi
 import * as clack from '@clack/prompts';
 import pc from 'picocolors';
 
-const API_FILTER = 'kortix-api';
-const WEB_FILTER = 'Kortix-Computer-Frontend';
-const GATEWAY_FILTER = '@kortix/llm-gateway-server';
 // Per-port clash lines `create` prints before it summarises the rest.
 const CLASH_LOG_LIMIT = 5;
 
@@ -736,12 +733,12 @@ async function cmdStart(a: Args) {
   // The API's KORTIX_URL is baked at spawn, so a tunnel rotation has to
   // respawn it — keep the spawn in a function and the handle mutable.
   const spawnApi = (kortixUrl: string | undefined) =>
-    Bun.spawn(['pnpm', '--filter', API_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...apiLaunchEnv(e.ports, creds, { kortixUrl, stripeWebhookSecret: stripe?.secret, billing, instanceId: name, dbMode }) }, stdout: 'inherit', stderr: 'inherit' });
+    Bun.spawn(devCommand(e.path, 'apps/api'), { cwd: joinPath(e.path, 'apps/api'), env: { ...process.env, ...devPath(e.path, 'apps/api'), ...apiLaunchEnv(e.ports, creds, { kortixUrl, stripeWebhookSecret: stripe?.secret, billing, instanceId: name, dbMode }) }, stdout: 'inherit', stderr: 'inherit' });
   let api = spawnApi(tunnel?.url);
   let apiRestarting = false;
-  const gateway = Bun.spawn(['pnpm', '--filter', GATEWAY_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...gatewayLaunchEnv(e.ports) }, stdout: 'inherit', stderr: 'inherit' });
-  const spawnWeb = () => Bun.spawn(['pnpm', '--filter', WEB_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...webLaunchEnv(e.ports, creds, { billing }) }, stdout: 'inherit', stderr: 'inherit' });
-  const sleepyWeb = noWeb || webIdleMs === null ? null : await startSleepyWeb({ port: e.ports.web, spawn: spawnWeb, idleMs: webIdleMs, log: sub, turns: turnsFor(e.ports.web) });
+  const gateway = Bun.spawn(devCommand(e.path, 'apps/llm-gateway'), { cwd: joinPath(e.path, 'apps/llm-gateway'), env: { ...process.env, ...devPath(e.path, 'apps/llm-gateway'), ...gatewayLaunchEnv(e.ports) }, stdout: 'inherit', stderr: 'inherit' });
+  const spawnWeb = () => Bun.spawn(devCommand(e.path, 'apps/web'), { cwd: joinPath(e.path, 'apps/web'), env: { ...process.env, ...devPath(e.path, 'apps/web'), ...webLaunchEnv(e.ports, creds, { billing }) }, stdout: 'inherit', stderr: 'inherit' });
+  const sleepyWeb = noWeb || webIdleMs === null ? null : await startSleepyWeb({ port: e.ports.web, spawn: spawnWeb, idleMs: webIdleMs, log: sub, turns: turnsFor(e.ports.web), sources: WEB_SOURCES.map((d) => joinPath(e.path, d)) });
   const web = noWeb || sleepyWeb ? null : spawnWeb();
   void waitForGateway(e.ports.gateway, gateway);
   let stopping = false;
@@ -861,10 +858,13 @@ const RESTART_REQUEST = 'restart-api';
 function webIdle(): number | null {
   try { return parseIdleMs(process.env.KORTIX_WORKTREE_WEB_IDLE); } catch (error) { return die((error as Error).message); }
 }
+/** What the web app compiles: an edit here reloads an open tab. */
+const WEB_SOURCES = ['apps/web/src', 'apps/web/content', 'packages/ui/src', 'packages/sdk/src'];
+
 /** One directory for every worktree of this machine; a worktree name cannot start with a dot. */
 function turnsFor(port: number) {
   try {
-    return webTurns({ dir: joinPath(WT_HOME, '.web-turns'), port, max: maxAwake(process.env.KORTIX_WORKTREE_WEB_MAX), log: sub });
+    return webTurns({ dir: joinPath(WT_HOME, '.web-turns'), port, limits: webLimits(process.env.KORTIX_WORKTREE_WEB_MAX), log: sub });
   } catch (error) { return die((error as Error).message); }
 }
 const webSleepNote = (idleMs: number) => `web sleeps until the first page request, and again after ${idleMs / 60_000} min idle (KORTIX_WORKTREE_WEB_IDLE=off keeps it running)`;
@@ -890,8 +890,8 @@ async function cmdWeb(a: Args) {
     : primaryCredsFromStatus(await ensurePrimarySupabase(repoRoot()));
   console.log(`\n${pc.green('🚀')} ${pc.bold(name)}   web ${url('http://localhost:' + e.ports.web)}  ${pc.dim('(Ctrl+C stops the web server only)')}\n`);
   const idleMs = webIdle();
-  const spawnWeb = () => Bun.spawn(['pnpm', '--filter', WEB_FILTER, 'dev'], { cwd: e.path, env: { ...process.env, ...webLaunchEnv(e.ports, creds, { billing: !!a.flags.billing }) }, stdout: 'inherit', stderr: 'inherit' });
-  const sleepyWeb = idleMs === null ? null : await startSleepyWeb({ port: e.ports.web, spawn: spawnWeb, idleMs, log: sub, turns: turnsFor(e.ports.web) });
+  const spawnWeb = () => Bun.spawn(devCommand(e.path, 'apps/web'), { cwd: joinPath(e.path, 'apps/web'), env: { ...process.env, ...devPath(e.path, 'apps/web'), ...webLaunchEnv(e.ports, creds, { billing: !!a.flags.billing }) }, stdout: 'inherit', stderr: 'inherit' });
+  const sleepyWeb = idleMs === null ? null : await startSleepyWeb({ port: e.ports.web, spawn: spawnWeb, idleMs, log: sub, turns: turnsFor(e.ports.web), sources: WEB_SOURCES.map((d) => joinPath(e.path, d)) });
   const web = sleepyWeb ? null : spawnWeb();
   if (idleMs !== null) sub(webSleepNote(idleMs));
   let stopping = false;

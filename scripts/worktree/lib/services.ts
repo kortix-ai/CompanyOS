@@ -227,6 +227,15 @@ export function skippedNativePackages(worktreePath: string, platform: string = p
   return [...new Set(missing.map(([, name]) => name!))];
 }
 
+/** A package's own `dev` script without `pnpm run` around it: pnpm keeps three processes and ~65 MB alive per server. */
+export function devCommand(checkout: string, pkg: string): string[] {
+  return ['sh', '-c', JSON.parse(readFileSync(join(checkout, pkg, 'package.json'), 'utf8')).scripts.dev];
+}
+
+export function devPath(checkout: string, pkg: string): { PATH: string } {
+  return { PATH: [join(checkout, pkg, 'node_modules', '.bin'), join(checkout, 'node_modules', '.bin'), process.env.PATH].join(':') };
+}
+
 const TURBOPACK_CACHE = join('apps', 'web', '.next', 'dev', 'cache');
 
 /**

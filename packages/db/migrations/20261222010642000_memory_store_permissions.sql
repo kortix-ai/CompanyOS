@@ -6,7 +6,7 @@ INSERT INTO kortix.permissions
   (action, scope_type, resource_type, delegable, description, area, level, implies)
 VALUES
   ('project.memory.read', 'project', 'project', true, 'Read workspace memory.', 'files', 'view', '{}'::text[]),
-  ('project.memory.write', 'project', 'project', true, 'Write workspace memory.', 'files', 'edit', '{project.memory.read}'::text[])
+  ('project.memory.write', 'project', 'project', true, 'Write workspace memory.', 'files', 'edit', ARRAY['project.memory.read']::text[])
 ON CONFLICT (action) DO NOTHING;
 
 INSERT INTO kortix.role_permissions (role_id, action)

@@ -768,7 +768,7 @@ function PageForm({
             autoFocus
             onChange={(event) => setTitle(event.target.value)}
           />
-          {!page && name ? <p className="text-muted-foreground font-mono text-xs">{name}.md</p> : null}
+          {!page && name ? <p className="text-muted-foreground font-mono text-xs">{`${name}.md`}</p> : null}
         </Field>
         <Field>
           <FieldLabel htmlFor="memory-page-description">{t('stores.field.description')}</FieldLabel>

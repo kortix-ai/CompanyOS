@@ -1137,6 +1137,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'DELETE /v1/projects/:workspaceId/memory/stores/:store/pages/:name': { action: 'project.memory.store.delete', title: 'Deleted memory store page' },
   'GET /v1/projects/:workspaceId/memory/stores/:store/search': { action: 'project.memory.store.search', title: 'Searched memory pages' },
   'GET /v1/projects/:workspaceId/memory/stores/:store/pages/:name/history': { action: 'project.memory.store.history', title: 'Viewed memory store page history' },
+  'POST /v1/projects/:workspaceId/memory/stores/me/migrate': { action: 'project.memory.store.migrate', title: 'Checked personal memory migration' },
   'GET /v1/projects/:workspaceId/memory/layers/:layerKey': { action: 'project.memory.layer.read', title: 'Viewed memory' },
   'GET /v1/projects/:workspaceId/memory/layers/:layerKey/pages': { action: 'project.memory.page.list', title: 'Listed memory pages' },
   'POST /v1/projects/:workspaceId/memory/layers/:layerKey/pages': { action: 'project.memory.page.create', title: 'Created memory page' },

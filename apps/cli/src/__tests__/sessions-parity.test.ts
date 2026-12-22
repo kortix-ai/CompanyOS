@@ -964,6 +964,15 @@ describe('kortix sessions chat --queue', () => {
     expect(JSON.parse(r.stdout).prompt_id).toBe(PROMPT_ROW);
   });
 
+  test('--agent rides the queued prompt, so the server switches the session first (KRTX-5912)', async () => {
+    const r = await runCli(['sessions', 'chat', SESSION, '-p', 'review it', '--queue', '--agent', 'reviewer', '--json', ...P], config);
+    expect(r.code).toBe(0);
+    const post = calls('POST', `/v1/workspaces/${PROJECT}/sessions/${SESSION}/prompts`)[0];
+    expect(post?.body).toMatchObject({
+      overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3-flash' }, agent: 'reviewer' },
+    });
+  });
+
   test('--queue never touches the runtime (no /start, no daemon call)', async () => {
     await runCli(['sessions', 'chat', SESSION, '-p', 'x', '--queue', ...P], config);
     expect(calls('POST', `/v1/workspaces/${PROJECT}/sessions/${SESSION}/start`)).toEqual([]);

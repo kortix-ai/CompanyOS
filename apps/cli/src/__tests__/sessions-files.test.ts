@@ -180,7 +180,8 @@ describe('buildSpawnPrompt', () => {
 
 describe('sessionPromptDefaults', () => {
   test('resolves the persisted model from the session row, never the agent (a named agent is a switch, KRTX-5912)', () => {
-    expect(sessionPromptDefaults({ metadata: { model: 'kortix/glm-5.3-flash' } })).toEqual({
+    const row = { agent_name: 'kortix', metadata: { model: 'kortix/glm-5.3-flash' } };
+    expect(sessionPromptDefaults(row)).toEqual({
       model: { providerID: 'kortix', modelID: 'glm-5.3-flash' },
     });
   });

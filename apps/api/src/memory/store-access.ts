@@ -1,5 +1,6 @@
-import { MyKortixMemoryNameSchema, type MemoryStore } from '@kortix/api-contract';
+import type { MemoryStore } from '@kortix/api-contract';
 import { accountTokens, projectSessions, projectSpaces, readStoredAgentGrant, sessionSandboxes } from '@kortix/db';
+import { SLUG_RE } from '@kortix/manifest-schema';
 import { canonicalAgentName } from '@kortix/shared';
 import { slackChannelIsDm } from '../channels/slack/util';
 import { config } from '../config';
@@ -107,7 +108,7 @@ export async function storeAccess(project: Project, caller: StoreCaller, mode: '
     const rights = await forShared();
     if (!rights.read) throw notFound();
     const agent = store === 'agent' ? canonicalAgentName(requestedAgent ?? caller.agent) : null;
-    if (store === 'agent' && !MyKortixMemoryNameSchema.safeParse(agent).success) throw notFound();
+    if (store === 'agent' && (!agent || !SLUG_RE.test(agent))) throw notFound();
     return {
       ...base, store, agent, personal: 'none', key: agent ? `memory-agent:${agent}` : WORKSPACE_MEMORY_LAYER_KEY,
       name: agent ?? 'Workspace wiki', scope: 'company', spaceId: null, agentFolder: null, isDefault: false,
@@ -120,7 +121,7 @@ export async function storeAccess(project: Project, caller: StoreCaller, mode: '
     const files = await volumeOps().list(drive, AGENTS_ROOT);
     return Array.from(new Set(files.flatMap((file) => {
       const name = file.path.startsWith(`${AGENTS_ROOT}/`) ? file.path.slice(AGENTS_ROOT.length + 1).split('/')[0] : undefined;
-      return name && MyKortixMemoryNameSchema.safeParse(name).success ? [name] : [];
+      return name && SLUG_RE.test(name) ? [name] : [];
     })));
   };
   return { resolve, agentNames };

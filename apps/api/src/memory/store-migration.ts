@@ -6,7 +6,7 @@ import { isPageRel, layerFiles, parsePage, slugOf } from './files';
 import { joinFrontMatter, setFrontMatter } from './front-matter';
 import { assertWrites, notFound } from './layers';
 import { nameOf, pageString } from './page-names';
-import { invalidateStore, legacyPersonalPage, type StoreLayer } from './stores';
+import { invalidateStore, isPersonalMigrationReceipt, legacyPersonalPage, type StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -21,17 +21,18 @@ export async function migratePersonalStore(layer: StoreLayer, dryRun: boolean) {
     .sort((a, b) => a.rel.localeCompare(b.rel));
   const occupied = new Set(roots.map(({ rel }) => slugOf(rel.slice(0, -3))));
   const copied = new Set<string>();
+  let count = roots.length;
   // Read the explicit receipts rather than assuming a same-named page is ours.
   for (const root of roots) {
     const read = await volumeOps().read(layer.drive, root.path);
     if (!read) continue;
     const page = parsePage(read.text, root.rel, null);
+    if (isPersonalMigrationReceipt(page)) count--;
     occupied.add(nameOf(page, root.rel));
     const from = pageString(page, 'migrated_from');
     if (from) copied.add(from);
   }
   const report: { source: string; destination: string | null; sha256: string; outcome: 'copy' | 'copied' | 'already_copied' | 'full' | 'conflict' }[] = [];
-  let count = roots.length;
   for (const file of legacy) {
     const read = await volumeOps().read(layer.drive, file.path);
     if (!read) continue;

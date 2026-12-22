@@ -113,6 +113,21 @@ test('a person can open only their own memory; a shared agent can open profiles 
   await expect(access.resolve('me')).rejects.toMatchObject({ status: 404 });
 });
 
+test('explicit and implicit agent stores accept manifest names, including underscores and longer names', async () => {
+  const names = ['data_writer', 'data--writer', `agent-${'a'.repeat(65)}`];
+  const human = await storeAccess(project, { actor: actorForUser(A, project.accountId), person: A, agent: null, session: null }, 'api');
+  for (const agent of names) {
+    volume.put(`/Project/Memory/agents/${agent}/playbook.md`, page('playbook', `canary for ${agent}`));
+    const layer = await human.resolve('agent', agent);
+    expect((await getStorePage(layer, 'playbook')).body).toBe(`canary for ${agent}`);
+    const session = await box(agent, A);
+    const access = await storeAccess(project, session.caller, 'api');
+    expect((await access.resolve('agent')).agent).toBe(agent);
+  }
+  expect(await human.agentNames()).toEqual(expect.arrayContaining(names));
+  await expect(human.resolve('agent', '../other')).rejects.toMatchObject({ status: 404 });
+});
+
 test('automation has no personal access and must have the memory-write grant to edit the wiki', async () => {
   const denied = await box('writer', null);
   const allowed = await box('writer', null, { mayWrite: true });

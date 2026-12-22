@@ -4,6 +4,7 @@ import {
   MemoryStorePageInputSchema, MemoryStoreSearchResultSchema, MemoryStoreDeleteResultSchema, MemoryVersionListSchema,
   MyKortixMemoryNameSchema,
 } from '@kortix/api-contract';
+import { SLUG_RE } from '@kortix/manifest-schema';
 import { canonicalAgentName } from '@kortix/shared';
 import type { Context } from 'hono';
 import { DriveStorageError, legacyDriveStatus } from '../../drives/volumes';
@@ -27,7 +28,7 @@ import { memoryValidationHook } from './project-memory';
 const path = '/{workspaceId}/memory/stores/{store}' as const;
 const params = z.object({ workspaceId: z.string(), store: MemoryStoreSchema });
 const pages = params.extend({ name: MyKortixMemoryNameSchema });
-const agentQuery = z.object({ agent: MyKortixMemoryNameSchema.optional() });
+const agentQuery = z.object({ agent: z.string().regex(SLUG_RE).optional() });
 const ERRORS = errors(400, 403, 404, 409, 413, 422, 503);
 const tags = ['memory'];
 const base = { ...auth, 'x-kortix-action': 'none', 'x-kortix-exposure': 'agent', tags } as const;

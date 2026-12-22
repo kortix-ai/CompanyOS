@@ -24,12 +24,12 @@ export interface StoreLayer extends Layer {
 
 type Entry = MemoryStoreEntry;
 type Page = MemoryStorePage;
-type Hit = { file: PageFile; entry: Entry; shareable: boolean; declaredName: string; migratedFrom: string };
+type Hit = { file: PageFile; entry: Entry; shareable: boolean; declaredName: string; migratedFrom: string; deleted: boolean };
 const cap = (store: MemoryStore) => store === 'me' ? MY_KORTIX_MEMORY_LIMITS.pages : MEMORY_LIMITS.pages_per_layer;
 const keyOf = (layer: StoreLayer) => `${layer.drive.driveId}\n${layer.store}\n${layer.root}`;
 const safeSharedType = (type: string) => type === 'profile' || type === 'preferences';
 const shareable = (page: ParsedPage) => safeSharedType(pageString(page, 'type'));
-const canSee = (layer: StoreLayer, hit: Hit) => layer.personal !== 'shared' || hit.shareable;
+const canSee = (layer: StoreLayer, hit: Hit) => !hit.deleted && (layer.personal !== 'shared' || hit.shareable);
 
 const legacyTypes: Partial<Record<MemoryStore, Record<string, Entry['type']>>> = {
   workspace: { people: 'person', decisions: 'decision', playbooks: 'playbook', workstreams: 'workstream', customers: 'customer' },
@@ -57,9 +57,13 @@ export const legacyPersonalPage = (rel: string) => rel.includes('/') && rel.spli
 
 const isFlat = (rel: string) => !rel.includes('/');
 
+export const isPersonalMigrationReceipt = (page: ParsedPage) => legacyPersonalPage(pageString(page, 'migrated_from')) && pageString(page, 'memory_deleted') === 'true';
+
 function hitOf(store: MemoryStore, file: PageFile, page: ParsedPage): Hit {
   const entry = entryOf(store, file, page);
-  return { file, entry, shareable: shareable(page), declaredName: entry.name, migratedFrom: pageString(page, 'migrated_from') };
+  const migratedFrom = pageString(page, 'migrated_from');
+  return { file, entry, shareable: shareable(page), declaredName: entry.name, migratedFrom,
+    deleted: store === 'me' && isFlat(file.rel) && isPersonalMigrationReceipt(page) };
 }
 
 async function collect(layer: StoreLayer): Promise<Hit[]> {
@@ -113,7 +117,8 @@ async function readHit(layer: StoreLayer, hit: Hit) {
   if (!read) throw notFound();
   const parsed = parsePage(read.text, hit.file.rel, null);
   const entry = entryOf(layer.store, hit.file, parsed);
-  if (entry.name !== hit.declaredName || (layer.personal === 'shared' && !shareable(parsed))) throw notFound();
+  if (entry.name !== hit.declaredName || hit.deleted !== (layer.store === 'me' && isFlat(hit.file.rel) && isPersonalMigrationReceipt(parsed)) ||
+    (layer.personal === 'shared' && !shareable(parsed))) throw notFound();
   return { parsed, page: withBody({ ...entry, name: hit.entry.name }, parsed, read.etag) };
 }
 
@@ -149,8 +154,10 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
   for (let attempt = 0; ; attempt++) {
     const rows = await collect(layer);
     const hit = rows.find(({ entry }) => entry.name === name);
-    if (!hit && input.etag) throw versionConflict();
-    if (!hit && rows.length >= cap(layer.store)) throw new MemoryError(409, 'memory_full', 'This store has reached its page limit.');
+    const creating = !hit || hit.deleted;
+    if (hit?.deleted && layer.personal === 'shared') throw notFound();
+    if (creating && input.etag) throw versionConflict();
+    if (creating && rows.filter((row) => !row.deleted).length >= cap(layer.store)) throw new MemoryError(409, 'memory_full', 'This store has reached its page limit.');
     const rel = hit?.file.rel ?? `${input.folder ? `${input.folder}/` : ''}${name}.md`;
     if (!hit && layer.store === 'workspace' && input.folder?.split('/')[0] === 'agents') {
       throw new MemoryError(400, 'invalid_input', 'Use the agent store for the reserved agents folder.');
@@ -160,13 +167,14 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     const previous = hit ? await readHit(layer, hit) : null;
     if (input.etag && input.etag !== previous?.page.etag) throw versionConflict();
     if (previous && !previous.page.etag) throw versionConflict();
-    const title = oneLine(input.title ?? previous?.page.title ?? titleOfName(name));
+    const title = oneLine(input.title ?? (creating ? titleOfName(name) : previous?.page.title ?? titleOfName(name)));
     const stamp = {
       name, description: input.description, type: input.type,
       pin: input.pin === undefined ? previous?.page.pin ? 'true' : undefined : String(input.pin),
       status: input.status ?? previous?.page.status ?? 'current',
       superseded_by: input.status === 'current' ? undefined : input.superseded_by ?? previous?.page.superseded_by,
       updated_by: oneLine(author), updated_at: new Date().toISOString(),
+      ...(hit?.deleted ? { memory_deleted: undefined } : {}),
       ...(input.sources === undefined ? {} : { sources: input.sources.map((source): FrontMatterItem => ({ ...source })) }),
     };
     const text = joinFrontMatter(setFrontMatter(previous?.parsed.split.entries ?? null, stamp), `# ${title}\n\n${input.body.trimEnd()}\n`);
@@ -180,7 +188,7 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     invalidateStore(layer);
     const file = { path, rel, mtime: Date.now(), size: Buffer.byteLength(text, 'utf8') };
     const parsed = parsePage(text, rel, null);
-    return { created: !hit, page: (await readHit(layer, hitOf(layer.store, file, parsed))).page };
+    return { created: creating, page: (await readHit(layer, hitOf(layer.store, file, parsed))).page };
   }
 }
 
@@ -191,14 +199,20 @@ export async function deleteStorePage(layer: StoreLayer, name: string, etag?: st
   if (etag && etag !== page.etag) throw versionConflict();
   if (layer.store === 'me' && isFlat(hit.file.rel) && legacyPersonalPage(hit.migratedFrom)) {
     if (layer.personal === 'shared') throw notFound();
-    // Deleting a migrated page also removes its old source; otherwise the
-    // compatibility reader would bring the page back on the next list.
-    await volumeOps().remove(layer.drive, pagePath(layer, hit.migratedFrom)).catch((error: unknown) => {
-      if (!(error instanceof DriveStorageError && error.status === 404)) throw error;
-    });
+    // Keep only the receipt: it hides the legacy source in v2 without touching
+    // the original, which the flag-off reader still serves.
+    if (!page.etag) throw versionConflict();
+    const receipt = joinFrontMatter(setFrontMatter(null, { name, migrated_from: hit.migratedFrom, memory_deleted: 'true' }), '');
+    try {
+      await volumeOps().write(layer.drive, hit.file.path, receipt, { overwrite: true, ifMatch: page.etag });
+    } catch (error) {
+      if (storageConflict(error)) throw versionConflict();
+      throw error;
+    }
+  } else {
+    // The Drive DELETE contract has no conditional delete. The read above checks the caller's version.
+    await volumeOps().remove(layer.drive, hit.file.path);
   }
-  // The Drive DELETE contract has no conditional delete. The read above checks the caller's version.
-  await volumeOps().remove(layer.drive, hit.file.path);
   invalidateStore(layer);
   return { ok: true, name };
 }

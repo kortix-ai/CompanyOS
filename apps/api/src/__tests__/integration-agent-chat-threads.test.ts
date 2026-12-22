@@ -572,6 +572,8 @@ describe('the worker answers in its thread', () => {
 describe('artifacts on replies', () => {
   test("a worker's reply carries the artifacts its session made and the ones its text links, each once per chat; a named one that is unknown, foreign or malformed is one 400", async () => {
     const { artifacts, drives } = await import('@kortix/db');
+    const { config } = await import('../config');
+    const platinumKey = config.PLATINUM_API_KEY;
     const driveId = crypto.randomUUID();
     await db.insert(drives).values({ driveId, accountId: ACCOUNT, projectId: PROJECT, kind: 'project', name: 'Chat threads drive', platinumVolumeName: `chat-threads-${driveId.slice(0, 8)}` });
     const artifact = async (title: string, projectId: string, sessionId: string | null) =>
@@ -626,8 +628,38 @@ describe('artifacts on replies', () => {
         expect([res.status, res.body.code]).toEqual([400, 'bot_invalid']);
         expect(res.body.error.replace(refs[i]!, '<ref>')).toBe(refusals[0]!.body.error.replace(refs[0]!, '<ref>'));
       });
+      // A page posted as a lone .html file: refused, also beside its artifact.
+      for (const named of [[], [notes.artifactId]]) {
+        const page = await req('POST', `/sessions/${workerA}/chat-messages`, token, { text: 'The site.', files: [{ path: '/workspace/site/index.html' }], artifacts: named });
+        expect([page.status, page.body.code]).toEqual([400, 'bot_invalid']);
+        expect(page.body.error).toContain('kortix artifacts publish');
+      }
       expect((await messagesOf()).length).toBe(before);
+
+      // The agent adds an artifact to its page's tabs. An `@` mention names it by its path: stored as its id.
+      // Artifacts are readable only where a Drive is stored; no request leaves the test.
+      config.PLATINUM_API_KEY = 'not-a-real-platinum-key-agent-tabs';
+      const shared = `/Users/a/Artifacts/${crypto.randomUUID()}`;
+      const [factory] = await db
+        .insert(artifacts)
+        .values({ projectId: PROJECT, accountId: ACCOUNT, driveId, root: shared, entry: 'index.html', folder: true, title: 'Factory', type: 'html', createdByUserId: A })
+        .returning();
+      const tab = (ref: string, id = 'factory') => ({ id, title: 'Factory', kind: 'artifact', ref });
+      const put = (tabs: unknown[]) => req('PUT', '/bots/ledger/tabs', token, { tabs });
+      for (const ref of [shared, `${shared}/index.html`, url(factory!.artifactId), factory!.artifactId]) {
+        expect((await put([])).status).toBe(200);
+        const added = await put([tab(ref)]);
+        expect([added.status, added.body.tabs ?? added.body.error]).toEqual([200, [tab(factory!.artifactId)]]);
+      }
+      const twice = await put([tab(factory!.artifactId), tab(shared, 'again')]);
+      expect([twice.status, twice.body.error]).toEqual([400, 'This page already has that artifact as the tab "Factory".']);
+      for (const ref of ['/Users/a/Artifacts/none', foreign.artifactId, 'Factory']) expect((await put([tab(ref)])).status).toBe(400);
+      // A tab whose artifact is gone stays, and never blocks the others.
+      await db.delete(artifacts).where(eq(artifacts.artifactId, factory!.artifactId));
+      expect((await put([tab(factory!.artifactId), { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' }])).status).toBe(200);
+      expect((await put([])).status).toBe(200);
     } finally {
+      config.PLATINUM_API_KEY = platinumKey;
       await db.delete(artifacts).where(eq(artifacts.driveId, driveId));
       await db.delete(drives).where(eq(drives.driveId, driveId));
     }

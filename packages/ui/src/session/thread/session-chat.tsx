@@ -218,6 +218,7 @@ import {
   buildAgentRefsBlock,
   buildFileRefsBlock,
   driveRefsOf,
+  mentionFileRef,
 } from '../../internal/lib/project-preamble';
 import { playSound } from '../../internal/lib/sounds';
 import { driveUploadsOf } from '../composer/drive-mentions';
@@ -3648,7 +3649,7 @@ export function SessionChat({
       const agentMentionRefs: AgentRefLike[] = [];
       for (const m of mentions ?? []) {
         if (!m.label) continue;
-        if (m.kind === 'file') fileMentionRefs.push({ path: m.label, name: m.label });
+        if (m.kind === 'file') fileMentionRefs.push(mentionFileRef(m));
         else if (m.kind === 'agent') agentMentionRefs.push({ name: m.label });
       }
       const driveMentionRefs = driveRefsOf(mentions, driveUploadsOf(files));

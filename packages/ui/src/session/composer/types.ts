@@ -73,4 +73,6 @@ export interface TrackedMention {
   kind: MentionKind;
   label: string;
   value?: string; // session ID for session mentions, Drive path for drive mentions
+  /** A `file` mention that is an artifact: its id and title (`label` is its Files path). */
+  artifact?: { id: string; title: string };
 }

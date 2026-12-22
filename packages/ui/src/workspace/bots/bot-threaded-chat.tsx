@@ -11,6 +11,7 @@ import {
   type NeedsYouItem,
 } from '@kortix/sdk';
 import {
+  qk,
   classifySendError,
   projectDriveQueryOptions,
   useBotMessages,
@@ -351,6 +352,15 @@ export function BotThreadedChat({
   const agentFolder = bot.drive_enabled === false ? null : (bot.drive_path ?? null);
   const viewerId = useUiViewerId();
   const queryClient = useQueryClient();
+  // An answer can come with a change to the Agent's page ("Added it as a tab"): read the Agent with it, not at its next poll.
+  const lastAnswerId = useMemo(() => dm.messages.findLast((message) => message.author === 'agent')?.message_id, [dm.messages]);
+  const seenAnswerId = useRef(lastAnswerId);
+  useEffect(() => {
+    if (seenAnswerId.current === lastAnswerId) return;
+    const first = seenAnswerId.current === undefined;
+    seenAnswerId.current = lastAnswerId;
+    if (!first) void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
+  }, [lastAnswerId, queryClient, projectId, bot.bot_id]);
   // A 1:1 has two folders, the viewer's and the Agent's: a file in them opens before any session starts.
   const knownMounts = useCallback(async () => {
     const drive = await queryClient.fetchQuery(projectDriveQueryOptions(projectId, viewerId));

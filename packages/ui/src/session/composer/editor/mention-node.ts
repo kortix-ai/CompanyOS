@@ -44,6 +44,8 @@ export interface MentionAttrs {
   kind: ChipKind;
   label: string;
   value: string;
+  /** An artifact chip: the artifact's id (`value` is its Files path). */
+  artifactId?: string | null;
 }
 
 // `chipPrefix` / `chipText` / `chipClass` / `chipAriaLabel` used to live here.
@@ -104,6 +106,11 @@ export const MentionNode = Node.create<MentionNodeOptions>({
         default: '',
         parseHTML: (element) => element.getAttribute('data-mention-value'),
         renderHTML: (attrs) => ({ 'data-mention-value': attrs.value }),
+      },
+      artifactId: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-mention-artifact'),
+        renderHTML: (attrs) => (attrs.artifactId ? { 'data-mention-artifact': attrs.artifactId } : {}),
       },
     };
   },

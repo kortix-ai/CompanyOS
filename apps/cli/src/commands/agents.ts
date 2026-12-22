@@ -67,8 +67,9 @@ Subcommands:
   tabs [<agent>]                  List the tabs after Chat on the agent's page.
   tabs [<agent>] add <kind> <title> <ref>
                                   Add a tab. kind: artifact | app | goal | page.
-                                  ref: an artifact id, an App id or slug, a goal
-                                  id, or a page: drive | review | skills |
+                                  ref: an artifact id, link or Files path (kortix
+                                  artifacts ls --search <title>), an App id or
+                                  slug, a goal id, or a page: drive | review | skills |
                                   triggers | connectors.
   tabs [<agent>] rm <id|title>    Remove a tab.
   tabs [<agent>] move <id|title> <position>

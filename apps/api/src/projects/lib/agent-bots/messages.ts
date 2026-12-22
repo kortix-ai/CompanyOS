@@ -27,7 +27,7 @@
  * The chat is found from the session (`agent_chat_runs.session_id`, else
  * `agent_chats.current_session_id`), never from the request body.
  */
-import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, PostChatMessageBody } from '@kortix/api-contract';
+import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, BotTab, PostChatMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { sessionLifecycleCommands, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, artifacts, projectSessions } from '@kortix/db/schema';
@@ -36,7 +36,7 @@ import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { and, asc, desc, eq, gte, ilike, inArray, lt, not, or, sql } from 'drizzle-orm';
 import { createHash, randomUUID } from 'node:crypto';
 import { posix } from 'node:path';
-import { getArtifact, mayView, type Viewer } from '../../../artifacts/service';
+import { artifactsAtPath, getArtifact, mayView, type Viewer } from '../../../artifacts/service';
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
 import { logger } from '../../../lib/logger';
 import { db, withDbTransaction } from '../../../shared/db';
@@ -115,6 +115,17 @@ export function postedFilePath(raw: string): string | null {
   const normal = posix.normalize(path);
   return FILE_ROOTS.some((root) => normal.startsWith(root) && normal.length > root.length) ? normal : null;
 }
+
+/**
+ * Why a posted file cannot go out as it is, or null: a page shown as a lone
+ * `.html` file has no styles, images or link, so it goes out as an artifact.
+ * The server refuses it too, for a sandbox with an older CLI. Pure.
+ */
+export function postedPageProblem(path: string): string | null {
+  if (!/\.html?$/i.test(path)) return null;
+  return `${posix.basename(path).slice(0, 200)}: a page goes out as an artifact, never as an .html file. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`;
+}
+
 /**
  * Prompts that only report to the agent: such a turn may end with nothing to
  * say. Every other prompt continues what the person asked for, also one the
@@ -481,15 +492,42 @@ export async function listSessionChatMessages(project: ProjectRow, actor: BotAct
 export async function namedArtifacts(projectId: string, refs: readonly string[], viewer: Viewer | null): Promise<string[]> {
   const ids: string[] = [];
   for (const raw of refs) {
-    const unavailable = () => botInvalid(`No artifact ${raw.trim().slice(0, 200)} is available to this session in this workspace. Pass the id or URL of an artifact of this workspace.`);
-    const ref = artifactRefOf(raw);
-    if (!ref || (ref.projectId && ref.projectId !== projectId.toLowerCase()) || !viewer) throw unavailable();
-    if (ids.includes(ref.artifactId)) continue;
-    const row = await getArtifact(projectId, ref.artifactId);
-    if (!row || !(await mayView(row, viewer))) throw unavailable();
-    ids.push(ref.artifactId);
+    const id = await availableArtifactId(projectId, raw, viewer);
+    if (!ids.includes(id)) ids.push(id);
   }
   return ids;
+}
+
+/** The id of the artifact `raw` names (its id, its URL, or its path in Files), when `viewer` may view it; else `400 bot_invalid`. */
+async function availableArtifactId(projectId: string, raw: string, viewer: Viewer | null): Promise<string> {
+  const ref = artifactRefOf(raw);
+  if (viewer && ref && (!ref.projectId || ref.projectId === projectId.toLowerCase())) {
+    const row = await getArtifact(projectId, ref.artifactId);
+    if (row && (await mayView(row, viewer))) return ref.artifactId;
+  } else if (viewer && !ref && raw.trim().startsWith('/')) {
+    for (const row of await artifactsAtPath(projectId, posix.normalize(raw.trim()))) {
+      if (await mayView(row, viewer)) return row.artifactId.toLowerCase();
+    }
+  }
+  throw botInvalid(`No artifact ${raw.trim().slice(0, 200)} is available here in this workspace. Pass the id or URL of an artifact of this workspace: kortix artifacts ls --search <title> lists them.`);
+}
+
+/**
+ * The tabs as they are stored: each new `artifact` tab holds the artifact's id,
+ * also when it was named by URL or by its path in Files. A target the page
+ * already has (`stored`) is kept as it is, so a tab of a deleted artifact never
+ * blocks a change to the others. `viewer` is read only for a new one.
+ */
+export async function resolvedTabs(projectId: string, tabs: readonly BotTab[], stored: readonly BotTab[], viewer: () => Promise<Viewer | null>): Promise<BotTab[]> {
+  const kept = new Set(stored.filter((tab) => tab.kind === 'artifact').map((tab) => tab.ref));
+  const out: BotTab[] = [];
+  for (const tab of tabs) {
+    const ref = tab.kind === 'artifact' && !kept.has(tab.ref) ? await availableArtifactId(projectId, tab.ref, await viewer()) : tab.ref;
+    const twin = tabs.find((other) => other !== tab && other.kind === tab.kind && other.ref === ref) ?? out.find((other) => other.kind === tab.kind && other.ref === ref);
+    if (twin) throw botInvalid(`This page already has that ${tab.kind} as the tab "${twin.title}".`);
+    out.push({ ...tab, ref });
+  }
+  return out;
 }
 
 /** No earlier message of `chatId` carries the outer `artifacts` row (one jsonb containment probe). */
@@ -563,6 +601,8 @@ export async function postAgentMessage(
     if (!file.path.trim() || file.path.length > FILE_PATH_MAX) throw botInvalid(`A file path is 1-${FILE_PATH_MAX} characters.`);
     const path = postedFilePath(file.path);
     if (!path) throw botInvalid(`A posted file lies under ${FILE_ROOTS.join(' or ')}: ${file.path.slice(0, 200)}`);
+    const pageProblem = postedPageProblem(path);
+    if (pageProblem) throw botInvalid(pageProblem);
     files.push({ path, kind: fileKindOf(path) });
   }
   const named = await namedArtifacts(chat.projectId, body.artifacts ?? [], opts.artifactViewer ?? null);

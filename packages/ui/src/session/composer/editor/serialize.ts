@@ -10,7 +10,7 @@ import { reviewText } from './mention-node';
 export interface SerializableNode {
   type: string;
   text?: string;
-  attrs?: { kind?: string; label?: string; value?: string };
+  attrs?: { kind?: string; label?: string; value?: string; artifactId?: string | null };
 }
 
 /**
@@ -36,10 +36,11 @@ export function collectMentions(nodes: SerializableNode[]): TrackedMention[] {
     if (node.attrs?.kind === 'command') continue;
     // A person, an App or a change request is plain text, not a reference block.
     if (node.attrs?.kind === 'person' || node.attrs?.kind === 'app' || node.attrs?.kind === 'review') continue;
-    // An artifact chip shows its title and is a file reference to its Files path (`value`).
+    // An artifact chip shows its title and is a file reference to its Files path (`value`), with the artifact's id.
     if (node.attrs?.kind === 'artifact') {
       const path = node.attrs?.value ?? '';
-      if (path) mentions.push({ kind: 'file', label: path });
+      const id = node.attrs?.artifactId;
+      if (path) mentions.push({ kind: 'file', label: path, ...(id ? { artifact: { id, title: node.attrs?.label || path } } : {}) });
       continue;
     }
     const kind = (node.attrs?.kind ?? 'file') as MentionKind;

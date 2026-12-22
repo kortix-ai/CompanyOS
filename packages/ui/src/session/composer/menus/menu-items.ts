@@ -31,6 +31,8 @@ export interface MenuRow {
   detail?: string;
   /** An artifact row's kind (doc, sheet, slides, …): the row shows that kind's glyph. */
   artifactKind?: ArtifactKind;
+  /** An artifact row's id: the message names it, so the agent can open, post or pin the artifact. */
+  artifactId?: string;
 }
 
 export interface MentionSection {
@@ -98,6 +100,7 @@ export interface SkillSource {
 }
 
 export interface ArtifactSource {
+  artifact_id?: string;
   title: string;
   path: string;
   description?: string | null;
@@ -287,6 +290,7 @@ export function buildMentionSections({
       kind: 'artifact',
       label: artifact.title || artifact.path,
       value: artifact.path,
+      artifactId: artifact.artifact_id,
       detail: artifact.description || artifact.path,
       artifactKind: artifactKindOf({ kind: artifact.kind, type: artifact.type ?? '', entry: artifact.entry }),
     });

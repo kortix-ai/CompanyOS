@@ -87,10 +87,19 @@ describe('artifact and App chips on the wire', () => {
   test('an artifact chip shows its title and sends its path as a file reference; an App sends no reference', async () => {
     const { collectMentions } = await import('../editor/serialize');
     const mentions = collectMentions([
-      { type: 'mention', attrs: { kind: 'artifact', label: 'Q3 report', value: 'reports/q3' } },
+      { type: 'mention', attrs: { kind: 'artifact', label: 'Q3 report', value: 'reports/q3', artifactId: 'a1' } },
       { type: 'mention', attrs: { kind: 'app', label: 'Tracker', value: 'Tracker (https://tracker.example.test)' } },
     ]);
-    expect(mentions).toEqual([{ kind: 'file', label: 'reports/q3' }]);
+    expect(mentions).toEqual([{ kind: 'file', label: 'reports/q3', artifact: { id: 'a1', title: 'Q3 report' } }]);
+
+    // The agent gets the id: a tab, a post and `kortix artifacts` all need it. The header still strips.
+    const { appendMentionRefs } = await import('../../../internal/lib/project-preamble');
+    const sent = appendMentionRefs('add @Q3 report to the tabs', mentions);
+    expect(sent).toContain('<file_ref path="reports/q3" name="Q3 report" artifact="a1" />');
+    expect(sent).toContain('`kortix artifacts cat <id>`');
+    const { parseReply } = await import('../../../workspace/bots/bot-conversation-items');
+    expect(parseReply(sent)).toEqual({ quote: null, text: 'add @Q3 report to the tabs' });
+    expect(parseReply(`<reply_context>The page</reply_context>\n${sent}`)).toEqual({ quote: 'The page', text: 'add @Q3 report to the tabs' });
   });
 });
 

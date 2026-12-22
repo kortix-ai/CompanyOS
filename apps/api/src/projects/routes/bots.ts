@@ -494,7 +494,7 @@ function registerBotTabRoutes(): void {
       description:
         "The whole ordered list after Chat (Chat is always first and is never stored): add, remove, rename and reorder in one call. Every member " +
         'who opens the agent sees the same tabs. At most 20 tabs, titles 1–60 characters, ids 1–64 of `A-Za-z0-9_-`, each id and each target once. ' +
-        "`ref`: an artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or `drive`, `review`, `skills`, `triggers` or `connectors` (`page`). " +
+        "`ref`: an artifact id, URL or path in Files, stored as its id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or `drive`, `review`, `skills`, `triggers` or `connectors` (`page`). " +
         "A person needs `configure` (the agent's owner, or `project.agent.write`). A session token may for its own agent only. Anyone else who " +
         'sees the agent gets `403 bot_forbidden`. Flag `kortix_v2_ux`.',
       ...auth,
@@ -504,7 +504,7 @@ function registerBotTabRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotTabsInputSchema);
       if (body instanceof Response) return body;
-      return c.json(await bots.setAgentBotTabs(scope.project, scope.actor, param(c, 'botId'), body.tabs), 200);
+      return c.json(await bots.setAgentBotTabs(scope.project, scope.actor, param(c, 'botId'), body.tabs, () => artifactReaderOf(c, scope.project.projectId)), 200);
     }, 'read'),
   );
 }

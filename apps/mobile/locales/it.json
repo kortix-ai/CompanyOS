@@ -580,8 +580,6 @@
     "triggers": "Trigger",
     "sessions": "Sessioni",
     "shared": "Condivise",
-    "slack": "Slack",
-    "showSlack": "Mostra sessioni Slack",
     "automated": "Automatizzate",
     "newSession": "Nuova sessione",
     "search": "Cerca",
@@ -1351,7 +1349,6 @@
     }
   },
   "workspace": {
-    "sidebar": "Barra laterale",
     "switcherTitle": "Workspace",
     "create": "Crea workspace",
     "newWorkspace": "Nuovo workspace",
@@ -1763,7 +1760,7 @@
       "message": "La conversazione è al sicuro. Le modifiche ai file non salvate potrebbero mancare."
     },
     "repository": {
-      "title": "Impossibile aprire i file del progetto",
+      "title": "Impossibile aprire i file dello spazio di lavoro",
       "message": "Kortix non è riuscito a raggiungere il repository del codice. Controlla la connessione nelle impostazioni dello spazio di lavoro, poi riprova."
     },
     "missing": {

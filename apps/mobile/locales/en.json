@@ -629,8 +629,6 @@
     "triggers": "Triggers",
     "sessions": "Sessions",
     "shared": "Shared",
-    "slack": "Slack",
-    "showSlack": "Show Slack sessions",
     "automated": "Automated",
     "newSession": "New session",
     "search": "Search",
@@ -1352,7 +1350,6 @@
     }
   },
   "workspace": {
-    "sidebar": "Sidebar",
     "switcherTitle": "Workspaces",
     "create": "Create workspace",
     "newWorkspace": "New workspace",
@@ -1764,7 +1761,7 @@
       "message": "Your conversation is safe. File changes that weren't saved may be missing."
     },
     "repository": {
-      "title": "Can't open your project files",
+      "title": "Can't open your workspace files",
       "message": "Kortix couldn't reach your code repository. Check its connection in the workspace settings, then try again."
     },
     "missing": {

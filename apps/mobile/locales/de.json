@@ -580,8 +580,6 @@
     "triggers": "Auslöser",
     "sessions": "Sitzungen",
     "shared": "Geteilt",
-    "slack": "Slack",
-    "showSlack": "Slack-Sitzungen anzeigen",
     "automated": "Automatisiert",
     "newSession": "Neue Sitzung",
     "search": "Suchen",
@@ -1351,7 +1349,6 @@
     }
   },
   "workspace": {
-    "sidebar": "Seitenleiste",
     "switcherTitle": "Workspaces",
     "create": "Workspace erstellen",
     "newWorkspace": "Neuer Workspace",
@@ -1763,7 +1760,7 @@
       "message": "Deine Unterhaltung ist sicher. Nicht gespeicherte Dateiänderungen fehlen eventuell."
     },
     "repository": {
-      "title": "Projektdateien lassen sich nicht öffnen",
+      "title": "Workspace-Dateien lassen sich nicht öffnen",
       "message": "Kortix konnte dein Code-Repository nicht erreichen. Prüfe die Verbindung in den Workspace-Einstellungen und versuche es erneut."
     },
     "missing": {

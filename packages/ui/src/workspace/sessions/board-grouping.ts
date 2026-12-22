@@ -3,7 +3,11 @@
  * project grouped by what it needs from the person, as Claude Code's agent view
  * groups background sessions. Pure functions; the board component renders them.
  */
+import { canonicalAgentName } from '@kortix/shared';
+import { matchesAgentFilter } from './sessions-url-state';
 import { agentDisplayName } from '../../internal/components/agent-mark';
+import { resolveSessionTitle, UNTITLED_SESSION_LABEL } from '../../internal/lib/session-summary';
+import { visibleSessionLabels } from '../sidebar/modal/session-labels';
 import type { ProjectSession, SessionBoardState } from '@kortix/sdk';
 
 /** The board's groups, top to bottom. */
@@ -80,14 +84,26 @@ export interface BoardFilters {
   text?: string;
 }
 
+/** Human-readable title for a board row: resolved session name, else a concise
+ *  snippet from the latest answer, else "New session". Never a raw UUID prefix. */
+export function boardSessionTitle(session: ProjectSession): string {
+  const title = resolveSessionTitle(session);
+  if (title) return title;
+  const excerpt = session.result_excerpt?.replace(/\s+/g, ' ').trim();
+  if (excerpt) {
+    return excerpt.length > 64 ? `${excerpt.slice(0, 61).trimEnd()}…` : excerpt;
+  }
+  return UNTITLED_SESSION_LABEL;
+}
+
 /** The agent a row names: the handle an agent gave it, else the agent it runs. */
 export function boardAgentOf(session: ProjectSession): string | null {
-  return session.agent_handle || session.agent_name || null;
+  return canonicalAgentName(session.agent_handle || session.agent_name || null);
 }
 
 /** The agent a row shows: the handle an agent gave it, else the agent it runs as a person reads it ("My Kortix"). */
 export function boardAgentLabel(session: ProjectSession): string | null {
-  if (session.agent_handle) return session.agent_handle;
+  if (session.agent_handle) return agentDisplayName(session.agent_handle);
   return session.agent_name ? agentDisplayName(session.agent_name) : null;
 }
 
@@ -99,11 +115,26 @@ export function matchesBoardFilters(
 ): boolean {
   if (filters.states?.length && !filters.states.includes(boardStateOf(session, needsYouCount))) return false;
   if (filters.agents?.length) {
-    const names = [session.agent_handle, session.agent_name].filter((name): name is string => !!name);
-    if (!filters.agents.some((agent) => names.some((name) => name.toLowerCase() === agent.toLowerCase()))) return false;
+    if (!filters.agents.some((agent) => matchesAgentFilter(session, agent))) return false;
   }
   const text = filters.text?.trim().toLowerCase();
-  if (text && !`${title}\n${session.result_excerpt ?? ''}`.toLowerCase().includes(text)) return false;
+  if (text) {
+    const haystack = [
+      title,
+      session.result_excerpt ?? '',
+      session.session_id,
+      session.runtime_session_id ?? '',
+      session.branch_name ?? '',
+      session.agent_name ?? '',
+      boardAgentLabel(session) ?? '',
+      session.owner_name ?? '',
+      session.owner_email ?? '',
+      ...visibleSessionLabels(session.labels),
+    ]
+      .join('\n')
+      .toLowerCase();
+    if (!haystack.includes(text)) return false;
+  }
   return true;
 }
 

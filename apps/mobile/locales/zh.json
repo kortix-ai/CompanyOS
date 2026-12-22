@@ -580,8 +580,6 @@
     "triggers": "触发器",
     "sessions": "会话",
     "shared": "共享",
-    "slack": "Slack",
-    "showSlack": "显示 Slack 会话",
     "automated": "自动",
     "newSession": "新建会话",
     "search": "搜索",
@@ -1346,7 +1344,6 @@
     }
   },
   "workspace": {
-    "sidebar": "侧边栏",
     "switcherTitle": "工作区",
     "create": "创建工作区",
     "newWorkspace": "新建工作区",
@@ -1750,7 +1747,7 @@
       "message": "你的对话已保存，但未保存的文件更改可能会丢失。"
     },
     "repository": {
-      "title": "无法打开项目文件",
+      "title": "无法打开工作区文件",
       "message": "Kortix 无法访问你的代码仓库。请在工作区设置中检查连接，然后重试。"
     },
     "missing": {

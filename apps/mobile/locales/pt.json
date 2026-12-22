@@ -580,8 +580,6 @@
     "triggers": "Gatilhos",
     "sessions": "Sessões",
     "shared": "Compartilhadas",
-    "slack": "Slack",
-    "showSlack": "Mostrar sessões do Slack",
     "automated": "Automatizadas",
     "newSession": "Nova sessão",
     "search": "Buscar",
@@ -1351,7 +1349,6 @@
     }
   },
   "workspace": {
-    "sidebar": "Barra lateral",
     "switcherTitle": "Espaços de trabalho",
     "create": "Criar espaço de trabalho",
     "newWorkspace": "Novo espaço de trabalho",

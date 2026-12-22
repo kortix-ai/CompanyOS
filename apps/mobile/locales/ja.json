@@ -580,8 +580,6 @@
     "triggers": "トリガー",
     "sessions": "セッション",
     "shared": "共有",
-    "slack": "Slack",
-    "showSlack": "Slackのセッションを表示",
     "automated": "自動",
     "newSession": "新しいセッション",
     "search": "検索",
@@ -1346,7 +1344,6 @@
     }
   },
   "workspace": {
-    "sidebar": "サイドバー",
     "switcherTitle": "ワークスペース",
     "create": "ワークスペースを作成",
     "newWorkspace": "新しいワークスペース",
@@ -1750,7 +1747,7 @@
       "message": "会話は保存されています。保存していないファイルの変更は失われている場合があります。"
     },
     "repository": {
-      "title": "プロジェクトのファイルを開けません",
+      "title": "ワークスペースのファイルを開けません",
       "message": "コードリポジトリに接続できませんでした。ワークスペース設定で接続を確認して、もう一度お試しください。"
     },
     "missing": {

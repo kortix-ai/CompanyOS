@@ -586,8 +586,6 @@
     "triggers": "Disparadores",
     "sessions": "Sesiones",
     "shared": "Compartidas",
-    "slack": "Slack",
-    "showSlack": "Mostrar sesiones de Slack",
     "automated": "Automatizadas",
     "newSession": "Nueva sesión",
     "search": "Buscar",
@@ -1351,7 +1349,6 @@
     }
   },
   "workspace": {
-    "sidebar": "Barra lateral",
     "switcherTitle": "Espacios de trabajo",
     "create": "Crear espacio de trabajo",
     "newWorkspace": "Nuevo espacio de trabajo",

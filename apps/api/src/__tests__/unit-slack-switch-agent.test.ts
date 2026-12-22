@@ -143,6 +143,8 @@ describe('Switch agent', () => {
       actions: [{ action_id: 'set_agent_session-reviewer', value: JSON.stringify({ c: 'D0DM1', a: 'session-reviewer' }) }],
     } as any);
     expect(changes).toEqual(['session-reviewer']);
+    // The channel's default for new threads: no running thread is switched.
+    expect(switches).toEqual([]);
     expect(calls.map((c) => c.fn)).toEqual(['updateModal']);
     expect(calls[0]!.args[1]).toBe('V1');
     expect(texts(calls[0]!.args[2])).toContain('✓');

@@ -107,7 +107,6 @@ export function ProjectRail({
   const settled = access.settled;
   // Agents: the v2 Agents page. The rail mounts only with `kortix_v2_ux` on (project-sidebar.tsx);
   // a host without that route gets the agents settings page.
-  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
   const botHref = uiRoutes().bots?.(projectId) ?? null;
   const agentsHref = botHref ?? (settled && access.tabs.includes('agent') ? adminPath(projectId, 'agents') : null);
   const onAgents = botHref ? under(pathname, botHref) : under(pathname, agentsHref);
@@ -152,7 +151,7 @@ export function ProjectRail({
           <CardsThreeIcon />
         </RailButton>
       ) : null}
-      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview && outcomeOn ? hoverShows('review') : {})} /> : null}
+      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview ? hoverShows('review') : {})} /> : null}
       {/* The pages pinned from More, in pin order. Review has its own button. */}
       {railPins.pins
         .filter((id) => id !== 'review')

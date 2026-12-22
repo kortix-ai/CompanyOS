@@ -101,7 +101,7 @@ import {
   grantOrphans,
   type ResourceScope,
 } from '../../shared/agent-resource-scope';
-import { AudienceFields } from '../add-account-fields';
+import { AudienceFields } from '../../../access/access/audience-fields';
 import { NewEntityMenu } from '../../shared/new-entity-menu';
 import {
   newConfigPrompt,
@@ -1639,8 +1639,7 @@ function SecretDialog({
                 projectId={projectId}
                 value={audience}
                 onChange={setAudience}
-                canShare
-                accountId={accountId}
+                disabledAudiences={accountId ? undefined : ['members']}
                 everyoneLabel={tSharing('everyone', { project: projectName })}
                 disabled={save.isPending}
               />
@@ -1997,7 +1996,7 @@ function SecretDialog({
             </ModalHeader>
             <form onSubmit={handleSubmit} autoComplete="off">
               <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto">{fields}</ModalBody>
-              <ModalFooter className="sm:justify-between">
+              <ModalFooter>
                 {cancelButton}
                 {saveButton}
               </ModalFooter>

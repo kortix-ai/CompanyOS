@@ -6,7 +6,8 @@ import { GitPullRequestIcon } from '@phosphor-icons/react';
 import { useState, useSyncExternalStore } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { BotMarkTile, PixelMarkTile } from '../../internal/components/bot-mark';
+import { AgentMark } from '../../internal/components/agent-mark';
+import { BotMarkTile } from '../../internal/components/bot-mark';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { CountBadge } from '../../primitives/count-badge';
 import { SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar } from '../../primitives/sidebar';
@@ -185,7 +186,7 @@ function NeedsYouMark({
 }) {
   const bot = item.bot_id ? bots.find((candidate) => candidate.bot_id === item.bot_id) : undefined;
   if (bot) return <BotMarkTile bot={bot} tile={18} className={ROW_MARK} />;
-  if (item.agent_name) return <PixelMarkTile slug={item.agent_name} size={14} tile={18} className={ROW_MARK} />;
+  if (item.agent_name) return <AgentMark slug={item.agent_name} tile={18} hint={false} className={ROW_MARK} />;
   return <GitPullRequestIcon />;
 }
 

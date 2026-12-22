@@ -1035,7 +1035,7 @@ export function ReviewCenter({
     [visible, easyApplyOn, verdictAllowed],
   );
   const allPages = !filtersActive && listLowRiskReady;
-  // The sidebar list (flag review_outcome) reads up to 20 pages for a filter.
+  // The sidebar list reads up to 20 pages for a filter.
   // Past that, or in the page list, Merge all takes the loaded matches it shows.
   const filterReading = !!panel && filtersActive && !!loadMore && (loadMore.pages ?? 0) < 20;
   const lowRiskCount = allPages ? Math.max(easyApply.length, lowRiskReadyTotal ?? 0) : easyApply.length;

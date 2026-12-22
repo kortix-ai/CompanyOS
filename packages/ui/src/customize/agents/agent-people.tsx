@@ -14,7 +14,7 @@
  *   `visibility: 'workspace'`, which grants the agent to the whole workspace.
  * - Team: one row. A Team agent the viewer created says they own it.
  *
- * Under it, the access list itself (`AgentAccessList`): every grant, Grant
+ * Under it, the access list itself (`AgentAccessList`): every grant, with Manage
  * access and Edit, in place. It needs `project.members.manage`. Every person who may use
  * an agent gets their own one-to-one chat with it, so sharing never shows
  * anyone else's messages.
@@ -31,7 +31,7 @@ import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
 import { errorToast, successToast } from '../../primitives/toast';
-import { AgentAccessList } from './agent-share-dialog';
+import { AgentAccessList } from './agent-access-list';
 
 export function AgentPeople({
   projectId,
@@ -83,7 +83,7 @@ export function AgentPeople({
             Team row only repeated it. A Personal agent keeps its row: Share with workspace is there. */}
         {personal || !mayManageAccess ? <SettingsRowGroup>{row}</SettingsRowGroup> : null}
         {mayManageAccess ? (
-          <AgentAccessList projectId={projectId} agentName={agentName} agentLabel={agentLabel} variant="page" />
+          <AgentAccessList projectId={projectId} agentName={agentName} agentLabel={agentLabel} />
         ) : null}
       </div>
       {bot ? (

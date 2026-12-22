@@ -452,6 +452,7 @@ export function BrowserAccountDialog({
   regions = [],
   defaults = FALLBACK_SETTINGS,
   canShare,
+  onConnected,
   onClose,
 }: {
   projectId: string;
@@ -462,6 +463,8 @@ export function BrowserAccountDialog({
   defaults?: BrowserSettings;
   /** The person may add an account for the whole workspace. */
   canShare: boolean;
+  /** The sign-in saved: the account is ready to use. */
+  onConnected?: (account: BrowserAccount) => void;
   onClose: () => void;
 }) {
   const t = useTranslations('connectorPages');
@@ -528,6 +531,7 @@ export function BrowserAccountDialog({
     complete.mutate(account.connection_id, {
       onSuccess: () => {
         successToast(t('browserAccountsConnected', { label: account.label }));
+        onConnected?.(account);
         onClose();
       },
       onError: (e: Error) => setError(e.message),

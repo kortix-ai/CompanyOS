@@ -9,7 +9,7 @@ import { cn } from '@kortix/ui';
 import { ProjectFilesProvider } from '@kortix/ui/files/project/context';
 import { useSessionChangeRequests } from '@kortix/ui/files/project/hooks/use-change-requests';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@kortix/ui/hover-card';
-import { AgentMarkGlyph, agentMarkVars } from '@kortix/ui/internal/components/agent-mark';
+import { AgentInlineMark } from '@kortix/ui/internal/components/agent-mark';
 import { CustomizeGlyph } from '@kortix/ui/internal/layout/project-settings-nav';
 import { getSessionDisplayTitle } from '@kortix/ui/session/actions/project-session-list-helpers';
 import { sessionDisplayStatus, sessionSource, type SessionDisplayStatus } from '@kortix/ui/session/actions/session-label';
@@ -95,11 +95,8 @@ function TabLabelBody({
         pinned={pinned}
         title={route.name}
         icon={
-          <span
-            style={agentMarkVars(route.name)}
-            className="flex size-4 items-center justify-center"
-          >
-            <AgentMarkGlyph slug={route.name} size={14} />
+          <span className="flex size-4 items-center justify-center">
+            <AgentInlineMark slug={route.name} known />
           </span>
         }
       />

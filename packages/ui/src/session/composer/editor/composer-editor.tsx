@@ -8,6 +8,8 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useAgentFaces } from '../../../internal/components/agent-faces';
+import { agentFaceImage, repaintAgentFaces } from './agent-face-image';
 import { attachChipHoverCard } from './chip-hover-card';
 
 import { textToParagraphs } from '../composer-logic';
@@ -615,13 +617,16 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       [disabledRef, onArrowDownAtEndRef, onArrowUpAtStartRef, onSubmitRef],
     );
 
+    const faces = useAgentFaces();
+    const facesRef = useLatestRef(faces);
+
     const editor = useEditor({
       immediatelyRender: false, // required: Next SSR
       autofocus: autoFocus,
       editable: !disabled,
       extensions: [
         ...baseExtensions(() => placeholderRef.current),
-        MentionNode,
+        MentionNode.configure({ agentFaceImage: (slug) => agentFaceImage(facesRef.current, slug) }),
         // `setUltracodeActive` is a state setter: stable, so freezing it at construction is safe.
         UltracodeHighlight.configure({ onActiveChange: setUltracodeActive }),
         // The one `@tiptap/suggestion` code path both `@` and `/` register
@@ -696,6 +701,12 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       if (!editor || editor.isDestroyed) return;
       return attachChipHoverCard(editor.view.dom as HTMLElement);
     }, [editor]);
+
+    // A chip inserted before the faces arrived, or before a new avatar was saved.
+    useEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      repaintAgentFaces(editor.view.dom as HTMLElement, faces);
+    }, [editor, faces]);
 
     useEffect(() => {
       /**

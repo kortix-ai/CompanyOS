@@ -756,8 +756,10 @@ function RailedProjectSidebar({
   const showingSpaces = !showingSettings && (peeking ? peekSection === 'spaces' : spacesOpen);
   const reviewPath = reviewHref(projectId)?.split('?')[0];
   const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
-  // The Review list moves into the sidebar only with Review outcomes on.
-  const onReview = outcomeOn && !agentRail && !!reviewPath && pathname === reviewPath;
+  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const kortixBot = kortixBotFlag.enabled === true;
+  // On the Review page the sidebar holds the Review list, never the sessions: beside the icon rail, and with Review outcomes on.
+  const onReview = (kortixBot || outcomeOn) && !agentRail && !!reviewPath && pathname === reviewPath;
   const showingPage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
       ? onReview && (!peeking || peekSection === 'review')
@@ -790,8 +792,6 @@ function RailedProjectSidebar({
   const openAgentComposer = useAgentComposer(projectId);
   const shownPlace = agentRail && peek && !isExpanded && peekPlace ? peekPlace : railPlace.place;
   const { choose: choosePlace } = railPlace;
-  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const kortixBot = kortixBotFlag.enabled === true;
   const chat = chatSidebarLayout({ chat: useFeatureFlag(projectId, 'chat').enabled === true, kortixBot });
   const newSessionWith = useCallback(
     (name: string) => {

@@ -20,11 +20,11 @@
 import { chalkInk } from '@kortix/shared';
 
 import { cn } from '../../lib/utils';
-import { AgentMarkGlyph, agentMarkVars } from '../../internal/components/agent-mark';
+import { AgentInlineMark } from '../../internal/components/agent-mark';
 
 /**
  * The text before a chip's name. A chip with a glyph (skill, artifact, App,
- * file, Drive file, session, an agent's pixel mark) shows no `@` or `/`:
+ * file, Drive file, session, an agent's face) shows no `@` or `/`:
  * the glyph already says what it is. A person keeps `@`, its only cue. The text the agent
  * receives is built elsewhere (`serialize.ts`) and keeps its prefix.
  */
@@ -147,7 +147,7 @@ export interface ChipVisual {
   iconColor?: string;
   /** Extra classes on the glyph: the App globe is blue. */
   iconClass?: string;
-  /** An agent: its pixel mark (`pixel-mark.ts`) stands in for the glyph. */
+  /** An agent: its face (`AgentInlineMark`) stands in for the glyph. */
   agentSlug?: string;
 }
 
@@ -234,8 +234,8 @@ export interface MentionChipProps {
 function ChipIcon({ visual }: { visual: ChipVisual }) {
   if (visual.agentSlug) {
     return (
-      <span aria-hidden className="inline-flex shrink-0 self-center" style={agentMarkVars(visual.agentSlug)}>
-        <AgentMarkGlyph slug={visual.agentSlug} size={14} trim />
+      <span aria-hidden className="inline-flex shrink-0 self-center">
+        <AgentInlineMark slug={visual.agentSlug} known />
       </span>
     );
   }

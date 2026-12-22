@@ -70,7 +70,7 @@ import {
   type SettingsSectionKey,
   WORKSPACES_SECTION,
 } from './simple-settings';
-import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS } from './v2-admin-sections';
+import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS, v2AgentsLinkRow } from './v2-admin-sections';
 
 // The host's admin layout reads these through this module's export.
 export {
@@ -331,8 +331,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     const sectionGroups: RailGroupRows[] = WORKSPACE_SETTINGS_GROUPS.map((group) => ({
       id: group.id,
       rows: group.sections
-        .filter((key) => !(v2On && isV2HiddenAdminSection(key)))
-        .map(rowFor)
+        // Agents stays as a link to the Agents page; the other agent-level rows live on each Agent.
+        .filter((key) => !(v2On && isV2HiddenAdminSection(key)) || key === 'agents')
+        .map((key) => (v2On && key === 'agents' ? v2AgentsLinkRow(projectId, rowFor(key)) : rowFor(key)))
         .filter((row): row is RailRow => row !== null),
     }));
     const workspaceGroups = v2On ? foldV2AgentsGroup(sectionGroups) : sectionGroups;
@@ -534,9 +535,11 @@ export function buildRailPages(
       ...(link ? { href: link } : {}),
       tabs,
     };
-    const group = groups.find((g) => g.id === page.group);
+    // The Agents link (`v2AgentsLinkRow`) leads the Workspace group: one row makes no group of its own.
+    const groupId = link && page.key === 'agents' ? 'workspace' : page.group;
+    const group = groups.find((g) => g.id === groupId);
     if (group) group.pages.push(entry);
-    else groups.push({ id: page.group, pages: [entry] });
+    else groups.push({ id: groupId, pages: [entry] });
   }
   return groups;
 }

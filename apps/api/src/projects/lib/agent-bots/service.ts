@@ -421,6 +421,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId, capabilities)) && ownerUserId === null) {
     await releaseBotProfileOwner(project.projectId, slug, actor.userId);
   }
+  if (capabilities.includes('vault')) await provisionVault(project, slug);
   try {
     return await getAgentBot(project, actor, slug);
   } catch (error) {
@@ -446,6 +447,12 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
     facts.prompts.set(slug, instructions);
     return serializeBot(project, bot, actor, facts);
   }
+}
+
+/** Make the agent's own vault now, so a person can save a login in it. Loaded on demand, as the gateway does. */
+async function provisionVault(project: ProjectRow, slug: string): Promise<void> {
+  const { provisionAgentVault } = await import('../../../connectors/kortix-agent/provision');
+  await provisionAgentVault(project.projectId, project.accountId, slug);
 }
 
 /** Change a Bot. Needs `configure`. My Kortix takes `capabilities` and `review_policy`. */
@@ -502,6 +509,10 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   }
   const capabilities = input.capabilities === undefined ? undefined : capabilityListToStore(project.metadata, input.capabilities, profile.capabilities);
   await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities, reviewPolicy: input.review_policy });
+  // Only the vault the person asked for: a workspace whose flag is off keeps the capability but makes no vault.
+  if (input.capabilities?.includes('vault') && resolveAgentCapabilities(project.metadata, capabilities).includes('vault')) {
+    await provisionVault(project, bot.slug);
+  }
   const driveSwitched = input.drive_enabled !== undefined && input.drive_enabled !== profile.driveEnabled;
   // Made Personal: the people who lost the workspace grant lose the folder in their running sessions too.
   if (driveSwitched || visibilityChange === 'private') {

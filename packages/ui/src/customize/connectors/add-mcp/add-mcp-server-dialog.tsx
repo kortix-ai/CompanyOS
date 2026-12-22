@@ -23,7 +23,7 @@ import { errorToast, successToast, warningToast } from '../../../primitives/toas
 import { useProjectAgentIdentities } from '../../../access/access/agent-principals';
 import { useAddForAgent } from '../add-for-agent';
 import { connectorHref } from '../connector-routes';
-import { AudienceFields } from '../../sections/add-account-fields';
+import { AudienceFields } from '../../../access/access/audience-fields';
 import { isAuthChallenge } from '../../sections/connector-connection-form';
 import {
   newAccountGrantees,
@@ -250,7 +250,7 @@ export function AddMcpServerDialog({
               value={audience}
               onChange={setAudience}
               canShare={canManageConnections}
-              accountId={accountId}
+              disabledAudiences={accountId ? undefined : ['members']}
               everyoneLabel={everyoneLabel}
               shareRequiresLabel={tSharing('shareRequiresManage')}
               disabled={add.isPending}

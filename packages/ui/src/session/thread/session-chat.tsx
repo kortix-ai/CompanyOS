@@ -1486,7 +1486,6 @@ export function SessionChat({
   // The slash menu lists only the commands the composer's agent may run. The
   // transcript keeps the full list: a past turn may have run any of them.
   const { data: agentCommands } = useRuntimeCommands({ agent: composerAgentName ?? undefined });
-  const localAgentSet = local.agent.set;
   const localModelCurrentKey = local.model.currentKey;
   // Wire model to SEND: `auto` when on the default (gateway resolves it), else
   // the explicit pick. Always send this — not currentKey, which is for display.
@@ -1503,31 +1502,6 @@ export function SessionChat({
   const localModelSet = local.model.set;
   const localModelVisible = local.model.visible;
   const localVariantSet = local.model.variant.set;
-
-  // Default the agent picker to whichever agent owns the latest assistant
-  // turn in this session. Catches PM onboarding sessions (first turn was PM),
-  // "Ask PM" sessions, team-agent ticket sessions, etc. — without relying on
-  // title patterns. Falls through if there's no assistant msg yet.
-  const defaultedAgentRef = useRef(false);
-  useEffect(() => {
-    if (defaultedAgentRef.current) return;
-    if (!messages || messages.length === 0) return;
-    let lastAgent: string | null = null;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i];
-      if (message?.role === 'assistant' && message.agent) {
-        lastAgent = message.agent;
-        break;
-      }
-    }
-    if (!lastAgent) return;
-    const agentEntry = local.agent.list.find((a: any) => a?.name === lastAgent);
-    if (!agentEntry) return;
-    if (local.agent.current?.name !== lastAgent) {
-      local.agent.set(lastAgent);
-    }
-    defaultedAgentRef.current = true;
-  }, [messages, local.agent]);
 
   const pendingPromptHandled = useRef(false);
 
@@ -1641,7 +1615,9 @@ export function SessionChat({
     [receiptSessionId],
   );
 
-  // ---- Start-stash PICKS seeding (model/agent/variant) ----
+  // ---- Start-stash PICKS seeding (model/variant) ----
+  // The stash's agent is not seeded: the session was created with it, and the
+  // composer shows the agent the session row saves.
   //
   // The stash no longer carries the first prompt for this host: the prompt is
   // a durable inbox row before this component ever mounts (created server-side
@@ -1660,7 +1636,6 @@ export function SessionChat({
     if (!stash) return;
     pendingPromptHandled.current = true;
     clearStartStash(sessionId);
-    if (stash.agent) localAgentSet(stash.agent);
     // The seed and the legacy replay share ONE validity check. A stash that
     // names a model this session's catalog does not list must neither seed
     // the store nor ride the legacy prompt.
@@ -1693,7 +1668,8 @@ export function SessionChat({
 
   const agentNames = useMemo(() => local.agent.list.map((a) => a.name), [local.agent.list]);
 
-  // ---- Restore the agent from the last user message ----
+  // Neither the agent nor the model is restored from the transcript. The agent
+  // is the one the session row saves (`useSessionModelSelection`, KRTX-5912).
   // The model needs no seed: `lastPromptModel` above feeds the resolution
   // directly. Seeding it into the picker slots leaked one session's model into
   // every other session of the same agent, and was skipped whenever the
@@ -1708,15 +1684,6 @@ export function SessionChat({
     void promptInbox.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newestUserBubbleId]);
-  const lastUserMsgIdRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!lastUserMessage) return;
-    if (lastUserMsgIdRef.current === lastUserMessage.message_id) return;
-    lastUserMsgIdRef.current = lastUserMessage.message_id;
-    const msg = lastUserMessage;
-    if (msg.agent) local.agent.set(msg.agent);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastUserMessage?.message_id]);
 
   // ---- Session status ----
   // Use sync store as primary (matches OpenCode), fall back to status store
@@ -3778,17 +3745,12 @@ export function SessionChat({
       const receiptTurnId = willQueue ? workingTurnIdRef.current : messageID;
 
       const options: Record<string, unknown> = {};
-      const overrideAgent = overrides?.agent;
       const overrideModel = overrides?.model;
       const overrideVariant = overrides?.variant;
-      if (overrideAgent !== undefined) {
-        if (overrideAgent) options.agent = overrideAgent;
-      } else if (composerAgentName) {
-        // The name the picker is SHOWING, not `local.agent.current`: an
-        // inaccessible project default resolves to the first agent this user
-        // holds a grant on, and the send must carry that same one.
-        options.agent = composerAgentName;
-      }
+      // The send names no agent of its own: it runs the agent the session row
+      // saves, which a pick switches first (`useSessionModelSelection`,
+      // KRTX-5912). A stale picker can never move the session back.
+      if (overrides?.agent) options.agent = overrides.agent;
       if (overrideModel !== undefined) {
         if (overrideModel) options.model = overrideModel;
       } else if (local.model.sendKey) {

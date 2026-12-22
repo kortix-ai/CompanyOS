@@ -13,10 +13,11 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformConfig } from '../core/http/config';
 import { ApiError } from '../core/http/api/errors';
-import { setWorkspaceSessionModel } from '../core/rest/projects-client/sessions';
+import { setWorkspaceSessionModel, switchWorkspaceSessionAgent, type ProjectSession } from '../core/rest/projects-client/sessions';
 import { modelKeyToWire, type ModelKey } from './use-model-store';
 import { qk } from './query-keys';
 import { useKortixRouteWorkspaceId } from './route-project';
+import { useWorkspaceSession } from './use-project-session';
 
 export interface SessionModelSelection extends RuntimeLocal {
   model: RuntimeLocal['model'] & {
@@ -31,6 +32,12 @@ export interface SessionModelSelection extends RuntimeLocal {
  * the runtime capabilities and optional explicit overrides. `sessionId` keys the
  * local selection (a thread passes its runtime id); `projectSessionId` is the
  * durable session an intentional pick is saved to. Without it a pick stays local.
+ *
+ * An agent pick in a durable session switches that session's agent through the
+ * server's one contract (`PUT …/sessions/:id/agent`, KRTX-5912), and
+ * `agent.current` is the agent the session row saves: what every client and a
+ * reload show, and what the next prompt runs. A refused switch toasts the
+ * server's reason and changes nothing.
  */
 export function useSessionModelSelection(
   options: UseRuntimeLocalOptions & { projectSessionId?: string; onModelChanged?: (pickedAtMs: number) => void },
@@ -100,15 +107,58 @@ export function useSessionModelSelection(
     [projectId, projectSessionId, baseModelSet, persistMutate],
   );
 
+  // The agent this durable session saves. `default` is no name: the
+  // workspace default runs, as the host's bound agent says.
+  const sessionRow = useWorkspaceSession(projectId ?? undefined, projectSessionId, { enabled: !!projectSessionId }).data;
+  const savedAgent = projectSessionId ? sessionRow?.agent_name?.trim() || null : null;
+  const persistedAgent = savedAgent && savedAgent !== 'default' ? savedAgent : null;
+  const switchAgent = useMutation({
+    scope: { id: `session-agent:${projectId}:${projectSessionId}` },
+    // The pick carries its own session and setter, as a model pick does.
+    mutationFn: (pick: { projectId: string; projectSessionId: string; agent: string; apply: RuntimeLocal['agent']['set'] }) =>
+      switchWorkspaceSessionAgent(pick.projectId, pick.projectSessionId, pick.agent),
+    onSuccess: (result, pick) => {
+      pick.apply(result.agent_name);
+      queryClient.setQueryData<ProjectSession>(qk.project.session(pick.projectId, pick.projectSessionId), (row) =>
+        row ? { ...row, agent_name: result.agent_name } : row,
+      );
+      // The lists name each session's agent too.
+      void queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(pick.projectId) });
+    },
+    onError: (error) => platformConfig().onToast?.('error', error.message),
+  });
+  const baseAgentSet = base.agent.set;
+  const switchAgentMutate = switchAgent.mutate;
+  const setAgent = useCallback<RuntimeLocal['agent']['set']>(
+    (name) => {
+      if (name && projectId && projectSessionId) {
+        switchAgentMutate({ projectId, projectSessionId, agent: name, apply: baseAgentSet });
+      } else {
+        baseAgentSet(name);
+      }
+    },
+    [projectId, projectSessionId, baseAgentSet, switchAgentMutate],
+  );
+  const baseAgentList = base.agent.list;
+  const currentAgent = useMemo(
+    () => (persistedAgent ? baseAgentList.find((agent) => agent.name === persistedAgent) : base.agent.current),
+    [persistedAgent, baseAgentList, base.agent.current],
+  );
+
   return useMemo(
     () => ({
       ...base,
+      agent: {
+        ...base.agent,
+        current: currentAgent,
+        set: setAgent,
+      },
       model: {
         ...base.model,
         set: setModel,
         defaults,
       },
     }),
-    [base, setModel, defaults],
+    [base, currentAgent, setAgent, setModel, defaults],
   );
 }

@@ -60,6 +60,7 @@ import {
 } from './sessions-files.ts';
 import {
   runSessionsCompact,
+  runSessionsAgent,
   runSessionsModel,
   runSessionsRecover,
   runSessionsRestore,
@@ -295,6 +296,10 @@ Subcommands:
                                     place, disk kept. --json.
   start <session-id>                Wake a session (provision or resume) and
                                     resolve its runtime. --wait, --json.
+  agent <session-id> [<agent>]      Read or switch the agent a session runs.
+                                    The conversation stays; every later
+                                    prompt runs the new agent. Refused while
+                                    the session works or a message waits.
   model <session-id> <model-id>     Change the model a session runs. A live
                                     box restarts, ending the turn in flight.
                                     A session with no keys for the new
@@ -444,6 +449,9 @@ export async function runSessions(argv: string[]): Promise<number> {
   }
   if (sub === 'model') {
     return runSessionsModel(argv.slice(1));
+  }
+  if (sub === 'agent') {
+    return runSessionsAgent(argv.slice(1));
   }
   if (sub === 'usage' || sub === 'cost') {
     return runSessionsUsage(argv.slice(1));

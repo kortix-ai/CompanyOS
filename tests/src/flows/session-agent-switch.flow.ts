@@ -5,12 +5,15 @@
  * at the next start (`applied_live: false`). The live runtime swap is the
  * same reload core as `POST …/reload`.
  */
+import { mintWireMessageId } from '../fixtures/session-run';
 import { flow } from '../core/flow';
 import { waitFor } from '../core/poll';
 import { insertSession, openWorld } from '../fixtures/agent-principals';
+import { CliSandbox, throwIfCliInfraFailure } from '../fixtures/cli';
 
 const AGENT = '/v1/workspaces/:projectId/sessions/:sessionId/agent';
 const SESSION = '/v1/workspaces/:projectId/sessions/:sessionId';
+const PROMPTS = '/v1/workspaces/:projectId/sessions/:sessionId/prompts';
 
 const MANIFEST =
   'project:\n  name: ke2e-agent-switch\ndefault_agent: kortix\nagents:\n' +
@@ -85,6 +88,115 @@ flow(
       await ctx.step("a member cannot see, so cannot switch, the owner's private session → 404", async () => {
         (await asMember.put(AGENT, { agent_name: 'kortix' }, { params: own })).status(404);
         if ((await agentOf(own)) !== 'reviewer') throw new Error("another person's switch changed the session agent");
+      });
+    } finally {
+      await world.close();
+    }
+  },
+);
+
+/** A prompt as the web, mobile and SDK composers send it: the picked agent rides `overrides.agent`. */
+function promptNaming(agent: string | null, text = 'hello') {
+  return {
+    client_message_id: crypto.randomUUID(),
+    message_id: mintWireMessageId(),
+    remint_on_delivery: false,
+    parts: [{ type: 'text', text }],
+    ...(agent ? { overrides: { agent } } : {}),
+  };
+}
+
+// SESS-71 (KRTX-5912): every client switches an existing session's agent
+// through ONE contract. A prompt that names another agent is that switch, not
+// a per-message override: the saved agent moves, so a reload and the next
+// prompt keep it, and a refused switch queues nothing.
+flow(
+  'SESS-71',
+  {
+    domain: 'sessions',
+    routes: [`POST ${PROMPTS}`, `GET ${PROMPTS}`, `PUT ${AGENT}`, `GET ${SESSION}`],
+    timeoutMs: 120_000,
+  },
+  async (ctx) => {
+    const { team, project, world } = await openWorld(ctx);
+    try {
+      await world.writeManifest(MANIFEST, 'ke2e: one agent switch');
+      const member = await team.addMember('member');
+      await team.grantProjectRole(project.id, member.userId!, 'member');
+      await world.grantRun('kortix', member);
+      const owner = world.owner;
+      const asMember = ctx.client.as(member);
+      const params = (sessionId: string) => ({ projectId: project.id, sessionId });
+      const agentOf = async (sessionId: string, reader = owner) =>
+        (await reader.get(SESSION, { params: params(sessionId) })).status(200).json<{ agent_name: string | null }>().agent_name;
+      const queued = async (sessionId: string, reader = owner) =>
+        (await reader.get(PROMPTS, { params: params(sessionId) })).status(200).json<{ prompts: unknown[] }>().prompts.length;
+
+      const probe = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+      const conversation = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+      const other = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+      const memberOwn = await insertSession(world, member.userId!, 'private');
+
+      await ctx.step('the workspace declares reviewer (the manifest mirror refreshes on a timer)', async () => {
+        let switched = await owner.put(AGENT, { agent_name: 'reviewer' }, { params: params(probe) });
+        for (let attempt = 0; attempt < 15 && switched.statusCode === 400; attempt += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          switched = await owner.put(AGENT, { agent_name: 'reviewer' }, { params: params(probe) });
+        }
+        switched.status(200);
+      });
+
+      await ctx.step('a prompt that names reviewer switches the saved agent → 202; the session reads reviewer, another session keeps kortix', async () => {
+        (await owner.post(PROMPTS, promptNaming('reviewer'), { params: params(conversation) })).status([200, 202]);
+        if ((await agentOf(conversation)) !== 'reviewer') throw new Error('the prompt ran as a per-message override: the saved agent is not reviewer');
+        if ((await agentOf(other)) !== 'kortix') throw new Error('switching one session changed another session');
+      });
+
+      await ctx.step('a prompt with no agent keeps reviewer → 202; the session still reads reviewer', async () => {
+        (await owner.post(PROMPTS, promptNaming(null, 'and again'), { params: params(conversation) })).status([200, 202]);
+        if ((await agentOf(conversation)) !== 'reviewer') throw new Error('a prompt with no pick moved the agent');
+      });
+
+      await ctx.step('a switch while prompts wait in the queue → 409 SESSION_BUSY, by PUT and by prompt; nothing new is queued, the session keeps reviewer', async () => {
+        const waiting = await queued(conversation);
+        if (waiting < 1) throw new Error('no prompt waits in the queue: the ordering check has nothing to hold');
+        (await owner.put(AGENT, { agent_name: 'kortix' }, { params: params(conversation) })).status(409).body().has('$.code', 'SESSION_BUSY');
+        (await owner.post(PROMPTS, promptNaming('kortix'), { params: params(conversation) })).status(409).body().has('$.code', 'SESSION_BUSY');
+        if ((await queued(conversation)) !== waiting) throw new Error('a refused switch queued its prompt');
+        if ((await agentOf(conversation)) !== 'reviewer') throw new Error('a refused switch changed the agent');
+      });
+
+      await ctx.step('a prompt naming an agent the workspace does not declare → 400 AGENT_NOT_DECLARED; nothing queued, no fallback', async () => {
+        (await owner.post(PROMPTS, promptNaming('no-such-agent'), { params: params(other) })).status(400).body().has('$.code', 'AGENT_NOT_DECLARED');
+        if ((await queued(other)) !== 0) throw new Error('a refused prompt was queued');
+        if ((await agentOf(other)) !== 'kortix') throw new Error('a refused switch changed the agent');
+      });
+
+      await ctx.step('a member prompting their own session with an agent they were not granted → 403; nothing queued, it keeps kortix', async () => {
+        (await asMember.post(PROMPTS, promptNaming('reviewer'), { params: params(memberOwn) })).status(403);
+        if ((await queued(memberOwn, asMember)) !== 0) throw new Error('a refused prompt was queued');
+        if ((await agentOf(memberOwn, asMember)) !== 'kortix') throw new Error('a refused switch changed the member session agent');
+      });
+
+      await ctx.step('the real CLI reads and switches through the same contract: `kortix sessions agent` → kortix, then reviewer; an undeclared agent → exit 1, unchanged', async () => {
+        const cli = new CliSandbox('agent-switch');
+        try {
+          const login = await cli.login(await ctx.fixtures.pat({ name: ctx.fixtures.name('cli-agent') }), { noProject: true, account: team.id });
+          if (login.exitCode !== 0) throw new Error(`kortix login exited ${login.exitCode}: ${login.all}`);
+          const read = await cli.run(['sessions', 'agent', other, '--project', project.id]);
+          throwIfCliInfraFailure(read, 'kortix sessions agent');
+          if (read.exitCode !== 0 || read.stdout.trim() !== 'kortix') throw new Error(`kortix sessions agent read: ${read.all}`);
+          const switched = await cli.run(['sessions', 'agent', other, 'reviewer', '--project', project.id, '--json']);
+          if (switched.exitCode !== 0) throw new Error(`kortix sessions agent switch exited ${switched.exitCode}: ${switched.all}`);
+          const body: { agent_name?: unknown; previous_agent?: unknown } = JSON.parse(switched.stdout);
+          if (body.agent_name !== 'reviewer' || body.previous_agent !== 'kortix') throw new Error(`switch answered ${switched.stdout}`);
+          if ((await agentOf(other)) !== 'reviewer') throw new Error('the CLI switch did not save the agent');
+          const refused = await cli.run(['sessions', 'agent', other, 'no-such-agent', '--project', project.id]);
+          if (refused.exitCode === 0 || !refused.all.includes('no-such-agent')) throw new Error(`an undeclared agent: ${refused.all}`);
+          if ((await agentOf(other)) !== 'reviewer') throw new Error('a refused CLI switch changed the agent');
+        } finally {
+          cli.dispose();
+        }
       });
     } finally {
       await world.close();

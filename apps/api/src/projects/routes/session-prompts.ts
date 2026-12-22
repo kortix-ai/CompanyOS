@@ -6,7 +6,8 @@ import { auth, errors, json, lenientBody } from '../../openapi';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import { resolveAndAuthorizeAgent } from '../lib/agent-access';
-import { viewAgentSwitchRefusal } from '../../config-releases/view';
+import { switchSessionAgentForRequest } from '../lib/http-agent-access';
+import { sessionAgentNamed } from '../lib/session-agent-switch';
 import { promptModelOverride } from '../lib/prompt-model';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -320,9 +321,6 @@ export function registerSessionPromptsRoutes(): void {
       // back to the session's own agent when the prompt names none. A Bot's
       // chat also runs for whoever may use the Bot (the session id, flag `kortix_v2_ux`).
       await resolveAndAuthorizeAgent(c, loaded, projectId, overrides.agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
-      // `path_access` on (OQ2, AD32): the box holds its agent's view of the config; another agent runs in a new session.
-      const switchRefused = await viewAgentSwitchRefusal(loaded.row, visible.row.agentName, overrides.agent, 'turn');
-      if (switchRefused) return c.json(switchRefused, 409);
 
       // NO connector pre-flight here. A prompt used to be refused 409
       // `CONNECTOR_CONNECTION_REQUIRED` when a connector the session declared had
@@ -369,6 +367,20 @@ export function registerSessionPromptsRoutes(): void {
           },
           402,
         );
+      }
+
+      // A prompt that names another agent switches the session first, through
+      // the one contract of `PUT …/agent` (KRTX-5912): the session's saved
+      // agent moves, and this prompt and every later one run it. A refused
+      // switch queues nothing and names why; it never falls back to the
+      // session's agent. Last of the refusals, because a switch restarts the box.
+      const requestedAgent = sessionAgentNamed(overrides.agent);
+      const currentAgent =
+        sessionAgentNamed(visible.row.agentName) ??
+        sessionAgentNamed(normalizeString(loaded.row.metadata?.default_agent));
+      if (requestedAgent && requestedAgent !== currentAgent) {
+        const switched = await switchSessionAgentForRequest(c, loaded, visible, projectId, sessionId, requestedAgent);
+        if (!switched.ok) return c.json(switched.body, switched.status);
       }
 
       // The unique index on `idempotency_key` IS the "retry = same

@@ -125,9 +125,11 @@ import {
   useSessionMessages,
   useSessionSync,
   useSessionWorkingStore,
+  qk,
 } from '@kortix/sdk/react';
 import {
   createSessionPrompt,
+  switchWorkspaceSessionAgent,
   latestPromptModel,
   notifyHostSignal,
   SESSION_LOG_MINOR,
@@ -725,7 +727,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       const result = await createSessionPrompt(projectId, projectSessionId, {
         clientMessageId, messageId, parts: [{ type: 'text', text: finalText }],
         delivery, clientSentAtMs: nowMs,
-        overrides: { agent: options.agent ?? null, model: options.model ?? null, variant: options.variant ?? null },
+        // The session runs the agent its row saves; a pick switched it first.
+        overrides: { agent: null, model: options.model ?? null, variant: options.variant ?? null },
       });
       if (result.state === 'failed') throw new Error('Prompt delivery was refused');
       void refreshQueue();
@@ -902,7 +905,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           messageId,
           parts: promptParts(finalText, attachments?.fileParts ?? []),
           overrides: {
-            agent: options.agent ?? null,
+            // The session runs the agent its row saves; a pick switched it first.
+            agent: null,
             model: options.model ?? null,
             variant: options.variant ?? null,
           },
@@ -1006,6 +1010,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [projectId, projectSessionId, retryQueued, toast]);
 
+  const queryClient = useQueryClient();
   // Agent/model/variant config — web's inputs, `@kortix/sdk`'s rules.
   // Agents: the project's own, from the Kortix project config (`threadAgents`,
   // the SDK's `selectableProjectAgents`, #8007) — never the sandbox's `/agent`
@@ -1133,7 +1138,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         : null,
     [resolvedProviderID, resolvedModelID],
   );
-  const handleAgentChange = useCallback((name: string) => resolvedRef.current.setAgent(name), []);
+  // A root thread's agent is its project session's: a pick switches the
+  // session through the server's one contract (KRTX-5912), which every client
+  // reads back. A refusal says why and keeps the agent. A sub-agent thread keeps a local pick.
+  const handleAgentChange = useCallback((name: string) => {
+    if (!projectId || !projectSessionId || isSubThread) {
+      resolvedRef.current.setAgent(name);
+      return;
+    }
+    switchWorkspaceSessionAgent(projectId, projectSessionId, name).then(
+      () => queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(projectId) }),
+      (error: unknown) => toast.error(extractSendErrorMessage(error) || 'Could not switch the agent.'),
+    );
+  }, [projectId, projectSessionId, isSubThread, queryClient, toast]);
   const handleModelChange = useCallback(
     (providerID: string, modelID: string) => resolvedRef.current.setModel(providerID, modelID),
     [],
@@ -1248,7 +1265,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     enabled: Boolean(projectSessionId),
     poll: isBusy,
   });
-  const queryClient = useQueryClient();
   const reviewWasBusyRef = useRef(isBusy);
   useEffect(() => {
     const wasBusy = reviewWasBusyRef.current;

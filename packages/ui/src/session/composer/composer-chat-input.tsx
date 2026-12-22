@@ -340,10 +340,12 @@ export function ComposerChatInput({
   // Read at send-time so the latest selections are captured.
   const options = (): ComposerOptions => {
     const o: ComposerOptions = {};
-    // The resolved name, never `local.agent.current`: the composer must send
-    // the agent it is SHOWING, and an inaccessible default resolves to the
-    // first agent this user actually holds a grant on.
-    if (selectedAgentName) o.agent = selectedAgentName;
+    // A new session starts on the resolved name, never `local.agent.current`:
+    // the composer must send the agent it is SHOWING, and an inaccessible
+    // default resolves to the first agent this user actually holds a grant on.
+    // An existing session runs the agent its row saves, which a pick switches
+    // first (`useSessionModelSelection`, KRTX-5912): its send names none.
+    if (selectedAgentName && !sessionId) o.agent = selectedAgentName;
     if (local.model.currentKey) o.model = local.model.currentKey;
     if (local.model.variant.current) o.variant = local.model.variant.current;
     const newSessionScope = newSessionScopeRef.current;

@@ -1402,6 +1402,10 @@
           "name": "設定ボリューム",
           "description": "このワークスペースの設定（kortix.yaml、agents/、skills/）は、git ではなくバージョン管理された 1 つの Platinum ボリュームに置かれます。Kortix がワークスペースごとにオンにします。"
         },
+        "memory_v2": {
+          "name": "メモリ v2",
+          "description": "メモリは Wiki、エージェントごとのメモリ、自分のみの 3 つに分かれます。エージェントは毎ターン各インデックスを見て、必要なページを開きます。設定ボリュームが必要です。Kortix がワークスペースごとにオンにします。"
+        },
         "change_request_automerge": {
           "name": "変更リクエストの自動マージ",
           "description": "権限 `project.config.automerge` を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。Kortix がワークスペースごとにオンにします。"
@@ -24482,6 +24486,14 @@
     "manageFolderAccess": "アクセスを管理",
     "viewFolderAccess": "アクセスを表示",
     "myDrive": "My drive",
+    "workspaceFolder": "ワークスペース",
+    "namedFolder": "{name} (フォルダー)",
+    "memory": {
+      "title": "メモリ",
+      "wiki": "Wiki",
+      "agents": "エージェント",
+      "onlyMe": "自分のみ"
+    },
     "allFiles": "All files",
     "users": "ユーザー",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24576,8 +24588,8 @@
       "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
       "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
       "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Config/agents のエージェントのファイルを共有してください。",
-      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
-      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "project_folder_not_shareable": "ワークスペース はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "ワークスペース はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
       "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
       "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
       "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
@@ -28200,6 +28212,75 @@
         "workstreams": "プロジェクト",
         "playbooks": "仕事の進め方",
         "note": "メモ"
+      },
+      "stores": {
+        "subtitle": "エージェントは毎ターンこのインデックスを見て、必要なページを開きます。",
+        "tab": {
+          "workspace": "Wiki",
+          "agent": "エージェント",
+          "me": "自分のみ"
+        },
+        "visibility": {
+          "workspace": "このワークスペースの全員が Wiki を読めます。すべてのエージェントがそのインデックスを見ます。",
+          "agent": "このワークスペースの全員がこれらを読めます。各エージェントは自分のインデックスだけを見ます。",
+          "me": "これはあなただけが見られます。エージェントが見るのは、あなたが依頼したときだけです。"
+        },
+        "count": "{count, plural, other {# ページ}}",
+        "new": "新しいページ",
+        "newFor": "{agent} の新しいページ",
+        "empty": "まだページはありません。",
+        "noAgents": "このワークスペースにはまだエージェントがいません。",
+        "pick": "ページを開いて読みます。",
+        "truncated": "新しいページのみ表示しています。",
+        "pinned": "ピン留め",
+        "pinnedFirst": "ピン留め、先頭に表示",
+        "superseded": "置き換え済み",
+        "supersededBy": "{name} に置き換え",
+        "updatedBy": "{time}、{author}",
+        "session": "セッション",
+        "meta": {
+          "description": "説明",
+          "type": "種類",
+          "updated": "更新",
+          "file": "ファイル",
+          "pin": "インデックス",
+          "status": "状態",
+          "sources": "出典"
+        },
+        "field": {
+          "title": "タイトル",
+          "description": "説明",
+          "pin": "インデックスの先頭にピン留め",
+          "superseded": "新しいページに置き換え済み",
+          "supersededBy": "新しいページの名前"
+        },
+        "type": {
+          "company": "会社",
+          "person": "人物",
+          "customer": "顧客",
+          "decision": "決定",
+          "playbook": "プレイブック",
+          "workstream": "ワークストリーム",
+          "reference": "参考",
+          "note": "メモ",
+          "gotcha": "注意点",
+          "profile": "プロフィール",
+          "preferences": "好み",
+          "feedback": "フィードバック",
+          "work": "仕事"
+        },
+        "error": {
+          "conflict": "誰かがこのページを変更しました。再読み込みして確認してください。",
+          "secret": "シークレットのようです。シークレットは Secrets に保存してください。",
+          "tooLarge": "このページは長すぎます。短くしてください。",
+          "full": "このメモリはいっぱいです。先にページを削除するか統合してください。",
+          "notImported": "ワークスペースのフォルダーの準備ができると Wiki を変更できます。",
+          "forbidden": "このメモリは変更できません。",
+          "invalid": "入力内容を確認して、もう一度お試しください。",
+          "failed": "ページを保存できませんでした。もう一度お試しください。",
+          "name": "文字か数字を含むタイトルを付けてください。",
+          "taken": "{name} という名前のページがすでにあります。別のタイトルにしてください。"
+        }
       }
     },
     "create": {

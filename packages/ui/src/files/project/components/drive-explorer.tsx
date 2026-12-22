@@ -1409,7 +1409,7 @@ export function DriveExplorer({
       <DrivePathBar as="row" rootLabel={rootLabel} rootIcon={rootIcon} base={pathBase} labelPath={pathLabel} />
 
       {/* Search overlay */}
-      {capabilities.search && isSearchOpen && <FileSearch />}
+      {capabilities.search && isSearchOpen && <FileSearch pathLabel={pathLabel} />}
 
       {/* Hidden file input for uploads */}
       <input
@@ -1536,6 +1536,7 @@ export function DriveExplorer({
                   {viewMode === 'grid' ? (
                     <DriveGridView
                       dirs={dirs}
+                      pathLabel={pathLabel}
                       files={fileItems}
                       onNavigateToDir={handleNavigateToDir}
                       onOpenFile={handleOpenFile}
@@ -1564,6 +1565,7 @@ export function DriveExplorer({
                   ) : (
                     <DriveListView
                       dirs={dirs}
+                      pathLabel={pathLabel}
                       files={fileItems}
                       sortDisabled={partial}
                       onNavigateToDir={handleNavigateToDir}

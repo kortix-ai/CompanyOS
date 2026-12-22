@@ -21,6 +21,7 @@ export class FakeVolume implements VolumeOps {
   private seq = 0;
   /** Called before each write lands: a test makes another writer win the race here. */
   beforeWrite: ((path: string) => void) | null = null;
+  beforeRemove: ((path: string) => void) | null = null;
   /** `author.kind` of the next commits. */
   author = 'user';
 
@@ -76,6 +77,7 @@ export class FakeVolume implements VolumeOps {
   }
 
   async remove(_drive: DriveRow, path: string): Promise<void> {
+    this.beforeRemove?.(path);
     if (!this.files.delete(path)) throw new DriveStorageError(404, 'File or folder not found');
     this.clock += 1000;
     this.seq++;

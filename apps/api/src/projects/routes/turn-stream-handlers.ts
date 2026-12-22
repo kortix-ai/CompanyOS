@@ -24,6 +24,7 @@ import {
 } from '../../channels/turn-relay';
 import { chatTurnSettlement, notifySessionEvent, turnEndPushType } from '../../notifications/session-push';
 import { logger } from '../../lib/logger';
+import { memoryV2Metadata } from '../../memory/turn-body';
 import { db } from '../../shared/db';
 import { trackDetached } from '../../shared/drain';
 import { turnEndNotificationContext, turnPromptSource } from '../lib/notification-recipients';
@@ -130,7 +131,7 @@ export async function claimInitialTurn(
   authenticatedSandboxMetadata: unknown,
   turnStreamMetadata: Record<string, unknown>,
   runtimeSessionId: string | null,
-  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; promptBody: boolean },
+  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; createdBy?: string | null; promptBody: boolean },
 ): Promise<Response> {
   const claimStartedMs = Date.now();
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
@@ -193,6 +194,23 @@ export async function claimInitialTurn(
     typeof turnStreamMetadata.initial_context === 'string'
       ? turnStreamMetadata.initial_context
       : undefined;
+  // New daemons admit the same body as ordinary prompts. Old daemons keep
+  // the existing prompt/context fields; they never receive a rewritten prompt.
+  let firstBody: Record<string, unknown> | undefined;
+  if (boot.promptBody && await memoryV2Metadata(boot.projectId) !== undefined) {
+    const { withTurnStartLayers } = await import('../../sandbox-proxy/forward/turn-start');
+    const text = context ? `${prompt}\n\n${context}` : prompt;
+    const raw = new TextEncoder().encode(JSON.stringify({ message_id: messageId, parts: [{ type: 'text', text }] }));
+    const layered = await withTurnStartLayers({
+      record: { projectId: boot.projectId, accountId: boot.accountId, sessionId: boot.sessionId, agentName: boot.agentName },
+      userId: boot.createdBy ?? boot.accountId,
+      sandboxAuthored: true,
+      // A creator is only a candidate: the freshly minted token must agree.
+      // Automations and unlinked senders have no bound person on that token.
+      memoryPrompter: boot.createdBy ?? null,
+    }, raw.buffer);
+    if (layered) firstBody = JSON.parse(new TextDecoder().decode(layered));
+  }
   // The prompt's speed record (projects/speed): its wait for this box, and this claim.
   void recordInitialPromptClaim({
     sessionId: boot.sessionId,
@@ -205,6 +223,7 @@ export async function claimInitialTurn(
     initial_turn: {
       prompt,
       ...(context ? { context } : {}),
+      ...(firstBody ? { body: firstBody } : {}),
       turn_token: turnToken,
       message_id: messageId,
     },

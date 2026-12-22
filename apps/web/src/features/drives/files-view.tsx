@@ -17,6 +17,7 @@ import {
   DriveExplorer,
   FileExplorerSourceProvider,
   FilesStoreProvider,
+  driveDisplayLabel,
   drivePathFromParam,
   drivePathToParam,
   driveUrlWithPath,
@@ -70,6 +71,7 @@ import {
   useDriveFileSearch,
 } from './drive-explorer-source';
 import { useBoxPaths } from './drive-box-path';
+import { isMemoryShortcut } from './drive-memory';
 import { DriveFolderTree } from './drive-folder-tree';
 const FolderAccessDialog = dynamic(
   () => import('./folder-access-dialog').then((m) => m.FolderAccessDialog),
@@ -162,9 +164,10 @@ function FilesBrowser({ drive, projectId }: { drive: Drive; projectId: string })
   } } : undefined;
   const open = (path: string) => {
     store.getState().navigateToPath(path);
-    if (!repoActive) return;
+    if (!repoActive && !searchParams.has('file')) return;
     const url = new URL(window.location.href);
     url.searchParams.delete('source');
+    url.searchParams.delete('file');
     router.push(driveUrlWithPath(url.href, drivePathToParam(path, drive.personalFolder)));
   };
   return (
@@ -215,15 +218,24 @@ function DrivePathInUrl({ personal }: { personal: string | null }) {
   // And the other way: a link to `?path=` while Drive is open (the upload
   // toast's "Open folder") moves the view. Our own writes land here too and
   // match the store, so they do nothing.
-  const param = useSearchParams().get('path');
+  const params = useSearchParams();
+  const param = params.get('path');
+  const file = params.get('file');
   useEffect(() => {
     const want = drivePathFromParam(param, personal);
     if (toDrivePath(want) !== toDrivePath(store.getState().currentPath)) navigateToPath(want);
-  }, [param, personal, store, navigateToPath]);
+    if (file && file !== '.' && file !== '..' && !/[\/\\]/.test(file)) {
+      store.getState().openFile(`${want === '/' ? '' : `${want}/`}${file}`);
+    }
+  }, [param, file, personal, store, navigateToPath]);
   const { debouncedValue } = useDebounce(currentPath, 300);
   useEffect(() => {
     if (store.getState().currentPath !== debouncedValue) return;
-    const next = driveUrlWithPath(window.location.href, drivePathToParam(debouncedValue, personal));
+    const url = new URL(window.location.href);
+    if (toDrivePath(drivePathFromParam(url.searchParams.get('path'), personal)) !== toDrivePath(debouncedValue)) {
+      url.searchParams.delete('file');
+    }
+    const next = driveUrlWithPath(url.href, drivePathToParam(debouncedValue, personal));
     const now = `${window.location.pathname}${window.location.search}${window.location.hash}`;
     // `null`, not `window.history.state`: Next syncs `useSearchParams` only for
     // a replace that does not carry its own marker, and the sidebar's Drive
@@ -242,7 +254,11 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
   const path = toDrivePath(currentPath);
   const folder = useDriveFolder(drive.driveId, path);
-  const access = folder.isError ? 'none' : (folder.data?.access ?? 'none');
+  const memoryOn = useFeatureFlag(projectId, 'memory_v2').enabled;
+  const memoryShortcut = memoryOn && isMemoryShortcut(path, drive.personalFolder);
+  const isMissing = folder.isError && (folder.error as { status?: number } | null)?.status === 404;
+  const readableEmpty = useFolderAccess(drive.driveId, path, memoryShortcut && isMissing);
+  const access = folder.isError ? (memoryShortcut && isMissing && readableEmpty.isSuccess ? readableEmpty.data.access : 'none') : folder.data?.access ?? 'none';
   // People (`/Users`) holds the tree together: nothing is made or shared there.
   const structural = path === PEOPLE_ROOT;
   const canWrite = !structural && (access === 'write' || access === 'manage');
@@ -256,8 +272,7 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
 
   // A folder that is gone (deleted, moved, or never there) is not an error
   // page: step up to the nearest folder that lists.
-  const missing =
-    folder.isError && path !== '/' && (folder.error as { status?: number } | null)?.status === 404;
+  const missing = isMissing && path !== '/' && (!memoryShortcut || readableEmpty.isError);
   useEffect(() => {
     if (!missing) return;
     navigateToPath(parentDrivePath(path).replace(/^\//, '') || '/');
@@ -295,15 +310,14 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
   const holderEntries = holder.data?.entries ?? [];
   const heldNames = new Map((heldDrive?.startsWith('/Users/') ? distinguishPeople(holderEntries) : holderEntries).map((e) => [e.path, e.name]));
   const here = locateInDrive(path, drive, t, heldNames);
+  const labelPath = (p: string) => driveDisplayLabel(p, t) ?? (p === PEOPLE_ROOT ? t('users') : heldNames.get(p) ?? (heldDrive === p ? t('driveLabel') : undefined));
+  const folderLabel = labelPath(path) ?? nameOfPath(path, here);
   const HereGlyph = here.icon;
-  const labelPath = (p: string) => p === PEOPLE_ROOT ? t('users') : heldNames.get(p) ?? (heldDrive === p ? t('driveLabel') : undefined);
   const location = {
     icon: <HereGlyph />,
     crumbs: [
       here.label,
-      ...path
-        .split('/')
-        .filter(Boolean)
+      ...path.split('/').filter(Boolean).map((part, i, parts) => labelPath(`/${parts.slice(0, i + 1).join('/')}`) ?? part)
         .slice(here.base ? here.base.split('/').filter(Boolean).length : 0),
     ],
   };
@@ -320,7 +334,7 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
       {path === '/' ? (
         <PlaceTitle icon={HardDrivesIcon} title={t('allFiles')} />
       ) : (
-        <FolderTitle drive={drive} path={path} label={nameOfPath(path, here)} isDrive={isDrive(path)} pathAccess={pathAccess} />
+        <FolderTitle drive={drive} path={path} label={folderLabel} isDrive={isDrive(path)} pathAccess={pathAccess} />
       )}
     </div>
   );
@@ -349,7 +363,7 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
                 driveId={drive.driveId}
                 projectId={projectId}
                 path={path}
-                name={nameOfPath(path, here)}
+                name={folderLabel}
                 onManage={() => {
                   setAccessOpen(false);
                   setSharing(true);
@@ -367,7 +381,7 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
         leading={leading}
         trailing={(
           <>
-            <Button type="button" variant="ghost" size="icon" onClick={toggleSearch} aria-label={`${ui.raw('text4230011827fe')}: ${path === '/' ? t('allFiles') : nameOfPath(path, here)}`}>
+            <Button type="button" variant="ghost" size="icon" onClick={toggleSearch} aria-label={`${ui.raw('text4230011827fe')}: ${path === '/' ? t('allFiles') : folderLabel}`}>
               <MagnifyingGlassIcon />
             </Button>
             {sharingActions}

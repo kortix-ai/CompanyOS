@@ -271,6 +271,7 @@ export function useFileContentState({
       const generation = draftGeneration.current;
       setIsSaving(true);
       try {
+        let writtenRevision: string | undefined;
         const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
         const file = new File([blob], fileName, { type: 'text/plain' });
         if (source.save) {
@@ -283,6 +284,9 @@ export function useFileContentState({
             setDiscardKey((k) => k + 1);
             return;
           }
+          if (outcome && typeof outcome === 'object' && 'revision' in outcome && typeof outcome.revision === 'string') {
+            writtenRevision = outcome.revision;
+          }
         } else {
           const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
           await source.upload(file, parentPath || undefined);
@@ -291,7 +295,9 @@ export function useFileContentState({
         // CodeEditor's originalContent effect will then sync savedContent.current
         // to match localContent, clearing its internal hasChanges flag.
         const refreshed = await refetch();
-        if (refreshed && typeof refreshed === 'object' && 'data' in refreshed) {
+        // A draft typed during Save belongs to the bytes just written, not to a later writer seen by refetch.
+        if (writtenRevision) draftRevisionRef.current = writtenRevision;
+        else if (refreshed && typeof refreshed === 'object' && 'data' in refreshed) {
           const data = refreshed.data;
           if (data && typeof data === 'object' && 'revision' in data && typeof data.revision === 'string') {
             draftRevisionRef.current = data.revision;

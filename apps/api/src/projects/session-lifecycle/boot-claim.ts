@@ -46,6 +46,7 @@ import { requeueAbandonedPrompt } from './redelivery';
 import { promptAgent } from './agent-availability';
 import { forwardedSql, notHeldSql } from './delivery-state';
 import type { QueuedContinueSessionPayload } from './prompt-payload';
+import { deliveryPrompter } from './turn-reach';
 
 const commands = sessionLifecycleCommands;
 /** `RUNNING_SANDBOX_STATUSES`: the states whose turn records mean anything. */
@@ -91,6 +92,7 @@ export async function claimBootPrompt(input: {
   const [row] = await db
     .select({
       commandId: commands.commandId,
+      accountId: commands.accountId,
       status: commands.status,
       source: commands.source,
       actorUserId: commands.actorUserId,
@@ -121,13 +123,13 @@ export async function claimBootPrompt(input: {
   if (row.status === 'succeeded') {
     const token = (row.result as { boot_turn_token?: unknown } | null)?.boot_turn_token;
     if (typeof token !== 'string' || !(await bootTurnStillDelivering(input.sandboxId, token))) return null;
-    const body = await bootPromptBody({ ...input, actorUserId: row.actorUserId, payload, messageId });
+    const body = await bootPromptBody({ ...input, accountId: row.accountId, actorUserId: row.actorUserId, source: row.source, payload, messageId });
     return { prompt: payload.text, turnToken: token, messageId, body };
   }
 
   // Built before the claim: a failure here leaves the row queued, and the
   // daemon retries the claim.
-  const body = await bootPromptBody({ ...input, actorUserId: row.actorUserId, payload, messageId });
+  const body = await bootPromptBody({ ...input, accountId: row.accountId, actorUserId: row.actorUserId, source: row.source, payload, messageId });
   // Too slow to answer before the daemon stops reading (BOOT_CLAIM_ANSWER_BUDGET_MS):
   // take nothing, and the drain sends the prompt now.
   if (Date.now() - startedMs > (input.answerBudgetMs ?? BOOT_CLAIM_ANSWER_BUDGET_MS)) {
@@ -319,7 +321,9 @@ async function bootPromptBody(input: {
   sessionId: string;
   projectId: string;
   agentName: string | null;
+  accountId: string;
   actorUserId: string;
+  source: string;
   payload: QueuedContinueSessionPayload;
   messageId: string;
 }): Promise<Record<string, unknown>> {
@@ -350,10 +354,11 @@ async function bootPromptBody(input: {
   const { withTurnStartLayers } = await import('../../sandbox-proxy/forward/turn-start');
   const layered = await withTurnStartLayers(
     {
-      record: { projectId: input.projectId, sessionId: input.sessionId, agentName: input.agentName },
+      record: { projectId: input.projectId, accountId: input.accountId, sessionId: input.sessionId, agentName: input.agentName },
       userId: input.actorUserId,
       sandboxAuthored: false,
       promptAuthor: author,
+      memoryPrompter: deliveryPrompter({ source: input.source, userId: input.actorUserId, bindTurnIdentity: payload.bindTurnIdentity }) ?? null,
     },
     new TextEncoder().encode(JSON.stringify(raw)).buffer as ArrayBuffer,
   );

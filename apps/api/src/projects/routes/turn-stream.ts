@@ -217,6 +217,7 @@ export function registerTurnStreamRoutes(): void {
               projectId,
               accountId: turnStreamSession.accountId,
               agentName: turnStreamSession.agentName ?? null,
+              createdBy: turnStreamSession.createdBy ?? null,
               promptBody: body.prompt_body === true,
             },
           );

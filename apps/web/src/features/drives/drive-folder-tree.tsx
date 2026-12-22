@@ -1,7 +1,7 @@
 'use client';
 
 import type { Drive, DriveEntry } from '@kortix/sdk';
-import { getFileIcon, ListedItemDialog, useDriveFolder } from '@kortix/ui/files';
+import { driveDisplayLabel, getFileIcon, ListedItemDialog, useDriveFolder, useFolderAccess } from '@kortix/ui/files';
 import type { FileNode } from '@kortix/ui/internal/files/types';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ErrorState } from '@kortix/ui/error-state';
@@ -9,12 +9,16 @@ import { Button } from '@kortix/ui/button';
 import { Home } from '@kortix/ui/internal/icons/home';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { cn } from '@kortix/ui';
-import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon, UsersIcon, GitBranchIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, FolderSimpleIcon, HardDriveIcon, HardDrivesIcon, HashIcon, UserIcon, UsersIcon, GitBranchIcon, SunDimIcon } from '@phosphor-icons/react';
 import { type ComponentType, type CSSProperties, type Dispatch, type ReactNode, type SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { distinguishPeople, driveFolderTest, toDrivePath, useConfigTreeInFiles, useDriveListedAccessFor, useHeldDrives } from './drive-explorer-source';
+
+import { AGENT_MEMORY_FOLDER, WIKI_FOLDER } from './drive-memory';
 
 const USERS = '/Users';
 
@@ -93,6 +97,7 @@ export function DriveFolderTree({
     // clips it, so neither the tree nor the grid could scroll. The host draws
     // the column (`DriveTreeColumn` in files-view.tsx).
     <nav aria-label={t('folderTree')} className="absolute inset-0 flex flex-col gap-3 overflow-y-auto p-2">
+      <MemoryPlace drive={drive} path={path} onOpen={onOpen} />
       {personal ? (
         <ul className={LIST}>
           <PlaceRow icon={Home} label={t('myDrive')} active={marked === personal} onClick={() => onOpen(personal)} />
@@ -134,6 +139,40 @@ const GUIDE = 'relative before:absolute before:inset-y-0 before:start-(--guide) 
 const indent = (depth: number) => ({ paddingInlineStart: `calc(var(--spacing) * ${1 + 4 * depth})` });
 /** The slot's centre of a row at `depth`: where its children's guide runs. */
 const guideAt = (depth: number): CSSProperties & { '--guide': string } => ({ '--guide': `calc(var(--spacing) * ${3.5 + 4 * depth} - 0.5px)` });
+
+/** One Files shortcut over the ordinary Drive folders. */
+function MemoryPlace({ drive, path, onOpen }: { drive: Drive; path: string; onOpen: (path: string) => void }) {
+  const t = useTranslations('drives');
+  const enabled = useFeatureFlag(drive.projectId, 'memory_v2').enabled;
+  const personal = drive.personalFolder ? `${drive.personalFolder}/Memory` : null;
+  const wiki = useFolderAccess(drive.driveId, WIKI_FOLDER, enabled);
+  const agents = useFolderAccess(drive.driveId, AGENT_MEMORY_FOLDER, enabled);
+  const mine = useFolderAccess(drive.driveId, personal ?? '/', enabled && !!personal);
+  const [open, setOpen] = useState(false);
+  const choices = [
+    ...(wiki.isSuccess ? [{ label: t('memory.wiki'), path: WIKI_FOLDER }] : []),
+    ...(agents.isSuccess ? [{ label: t('memory.agents'), path: AGENT_MEMORY_FOLDER }] : []),
+    ...(personal && mine.isSuccess ? [{ label: t('memory.onlyMe'), path: personal }] : []),
+  ];
+  if (!enabled || !choices.length) return null;
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <Button type="button" variant="ghost" className={cn('justify-start gap-2 px-2', choices.some((item) => item.path === path) && 'bg-active')}>
+          <SunDimIcon className="text-muted-foreground" />
+          {t('memory.title')}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="flex w-44 flex-col gap-0.5 p-1">
+        {choices.map((item) => (
+          <Button key={item.path} type="button" variant="ghost" className="justify-start" {...PICK} onClick={() => { setOpen(false); onOpen(item.path); }}>
+            {item.label}
+          </Button>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 /** A place people go first: one click, no caret; its glyph sits in the caret slot. */
 function PlaceRow({ icon: Icon, label, active, onClick }: { icon: Glyph; label: string; active: boolean; onClick: () => void }) {
@@ -234,7 +273,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
         const channel = e.name.startsWith('#');
         const icon = folderGlyph(e.path, { mine, channel, drive: tree.isDrive(e.path) });
         return (
-          <TreeRow key={e.path} {...tree} depth={depth} path={e.path} name={e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name} icon={icon}>
+          <TreeRow key={e.path} {...tree} depth={depth} path={e.path} name={driveDisplayLabel(e.path, t) ?? (e.path === USERS ? t('users') : mine ? t('treeYou', { name: e.name }) : channel ? e.name.slice(1) : e.name)} icon={icon}>
             <TreeChildren {...tree} parent={e.path} depth={depth + 1} />
           </TreeRow>
         );

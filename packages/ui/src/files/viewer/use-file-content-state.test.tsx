@@ -102,7 +102,7 @@ test('a dirty draft keeps its original revision through a content refetch', asyn
 });
 
 
-test('a newer draft remains dirty when an earlier save finishes', async () => {
+test('a newer draft keeps its own save revision even if the read-back saw another writer', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   let content = { type: 'text' as const, content: 'original', revision: 'a'.repeat(40) };
   const pending = Promise.withResolvers<void>();
@@ -114,7 +114,13 @@ test('a newer draft remains dirty when an earlier save finishes', async () => {
     useBinaryBlob: () => ({ blobUrl: null, blob: null, isLoading: false, error: null }),
     download: async () => undefined,
     upload: async () => undefined,
-    save: async (_path, file, revision) => { saved.push(await file.text()); revisions.push(revision); await pending.promise; content = { ...content, content: saved.at(-1) ?? '', revision: 'b'.repeat(40) }; },
+    save: async (_path, file, revision) => {
+      saved.push(await file.text());
+      revisions.push(revision);
+      await pending.promise;
+      content = { ...content, content: 'other writer', revision: 'c'.repeat(40) };
+      return { revision: 'b'.repeat(40) };
+    },
   };
   let state: ReturnType<typeof useFileContentState> | undefined;
   function Probe() {

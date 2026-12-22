@@ -5,7 +5,8 @@ import { BuildingsIcon, SunDimIcon } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
-import { uiRoutes } from '../../lib/routes';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
+import { driveFolderHref } from '../../files/drives/drive-path-param';
 import { Button } from '../../primitives/button';
 import { EmptyArt } from '../../primitives/empty-art';
 import { EmptyState } from '../../primitives/empty-state';
@@ -45,7 +46,7 @@ export function MemoryEmpty({
 function CompanyMemoryButton({ projectId }: { projectId: string }) {
   const t = useTranslations('spaces.memory');
   const company = useProjectMemoryPages(projectId, 'company');
-  const href = uiRoutes().memory(projectId);
+  const href = driveFolderHref(projectId, `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`);
   if (!href || !company.data) return null;
   return (
     <Button asChild variant="outline" className="gap-1.5 tabular-nums" title={t('companyLinkHint')}>

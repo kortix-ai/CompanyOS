@@ -67,7 +67,7 @@ import {
 } from '@kortix/ui/workspace';
 import { paletteRowPermitted } from '@/features/workspace/command-palette-visibility';
 import { useAppsRowVisible } from '@kortix/ui/workspace/sidebar/footer/project-apps-nav';
-import { ChannelGlyph, useMemoryPageHref, useWorkspaceMemory } from '@kortix/ui/workspace';
+import { ChannelGlyph, useMemoryPageHref } from '@kortix/ui/workspace';
 import { ModelCapabilityIcons } from '@kortix/ui/customize/sections/llm-provider/model-capability-icons';
 import { modelIdAddsInformation } from '@/features/workspace/model-id-display';
 import {
@@ -1198,12 +1198,11 @@ export function CommandPalette({
   // per-project feature flags this gates on.
   const { flags: projectFlags } = useFeatureFlags(open ? projectId : null);
 
-  // Memory pages (`chat` or `config_volume`): the server's search, at 2 characters
+  // Channel and DM memory (`chat`): the server's search, at 2 characters
   // or more. Hits of an older query stay in the hook while the next loads, so
   // a query cut below 2 characters shows none.
   const tMemory = useTranslations('spaces.memory');
-  const workspaceMemory = useWorkspaceMemory(open ? projectId : null).search;
-  const memoryOn = open && !!projectId && workspaceMemory && page === 'root';
+  const memoryOn = open && !!projectId && projectFlags.chat && page === 'root';
   const memorySearch = useProjectMemorySearch(
     projectId ?? '',
     { q: debouncedQuery, limit: 5 },
@@ -1215,17 +1214,13 @@ export function CommandPalette({
     () =>
       memoryOn && memoryQueryLongEnough
         ? (memorySearch.data?.hits ?? []).flatMap((hit) => {
+          if (hit.scope === 'company') return [];
           const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
-          const place =
-            hit.scope === 'company'
-              ? tMemory('used.company')
-              : hit.scope === 'dm'
-                ? capitalizeWords(hit.layer_name)
-                : hit.layer_name;
+          const place = hit.scope === 'dm' ? capitalizeWords(hit.layer_name) : hit.layer_name;
           return href ? [{ hit, href, place }] : [];
         })
         : [],
-    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, tMemory],
+    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref],
   );
 
   const allModels = useMemo(

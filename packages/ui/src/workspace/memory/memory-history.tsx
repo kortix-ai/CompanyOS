@@ -49,7 +49,7 @@ function lineChanges(version: ProjectMemoryVersion, previous: ProjectMemoryVersi
  * two columns (`@max-3xl/split-sheet`), so its main cell is `invisible`. A
  * preview shown behind the sheet would then show nothing.
  */
-function coversReader(from: HTMLElement): boolean {
+export function coversReader(from: HTMLElement): boolean {
   const main = from
     .closest('[data-slot="split-sheet-grid"]')
     ?.querySelector<HTMLElement>(':scope > [data-slot="split-sheet-main"]');
@@ -161,7 +161,7 @@ export function MemoryHistory({
   );
 }
 
-function VersionRow({
+export function VersionRow({
   version,
   previous,
   current,

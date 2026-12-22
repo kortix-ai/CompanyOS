@@ -115,7 +115,6 @@ export function SidebarSpaces({ projectId }: { projectId: string }) {
             <ProjectNavItem id="artifacts" projectId={projectId} />
             <ProjectNavItem id="apps" projectId={projectId} />
             <ProjectNavItem id="goals" projectId={projectId} />
-            <ProjectNavItem id="memory" projectId={projectId} />
           </SidebarMenu>
         </SidebarGroup>
       </TabsContent>

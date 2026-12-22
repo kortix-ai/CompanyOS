@@ -858,6 +858,18 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
   },
   {
+    key: 'memory_v2',
+    name: 'Memory v2',
+    description: 'One workspace wiki, with per-agent and personal pages stored in Files.',
+    stability: 'experimental',
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    requires: 'config_volume',
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote: 'BEHAVIORAL: enables the Drive-backed memory stores API, the Memory shortcut in Files, and turn indexes. ' + GENERIC_SURFACES_NOTE,
+  },
+  {
     key: 'change_request_automerge',
     name: 'Change request auto-merge',
     description:

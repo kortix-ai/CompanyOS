@@ -23,8 +23,9 @@ import { findProjectDrive, listFolderGrants, memberPersonalFolder, readSessionDr
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
+import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { ttlMemo } from '../shared/ttl-memo';
-import { layerFiles, pageIdOf, titleFromName, typeOf } from './files';
+import { headOf, isDeletedMemoryPage, layerFiles, pageIdOf, titleFromName, typeOf } from './files';
 import { botTurnMemory } from '../projects/surface';
 import { myKortixMemoryTurn } from './my-memory';
 import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
@@ -112,7 +113,13 @@ export const promptLayers = <T extends Pick<PlannedLayer, 'scope' | 'dmUserId'>>
 const listed = ttlMemo({
   ttlMs: 30_000,
   keyFn: (layer: Layer) => `${layer.drive.driveId}\n${layer.root}\n${layer.skip.join('\n')}`,
-  loader: async (layer: Layer) => (await layerFiles(layer)).pages,
+  loader: async (layer: Layer) => {
+    const { pages } = await layerFiles(layer);
+    if (layer.scope !== 'dm') return pages;
+    // Legacy personal pages may have been deleted by v2 through a conditional write.
+    const live = await mapWithConcurrency(pages, 8, async (file) => !isDeletedMemoryPage(await headOf(layer, file)));
+    return pages.filter((_, n) => live[n]);
+  },
 });
 
 /**
@@ -229,14 +236,15 @@ async function spaceTurnLayers(
   row: ThreadRow,
   sessionId: string,
   prompterUserId: string | null,
-  on: { spaces: boolean },
+  on: { spaces: boolean; includeDm?: boolean },
 ): Promise<{ layers: TurnLayer[]; loaded: boolean } | null> {
   const plan = threadPlan(row);
   if (!plan) return botTurnLayers(row, sessionId, prompterUserId);
   if (!on.spaces) return null;
   const drive = await findProjectDrive(row.project_id);
   if (!drive) return null;
-  const read = prompterUserId === null ? plan : promptLayers(plan, prompterUserId);
+  const visible = prompterUserId === null ? plan : promptLayers(plan, prompterUserId);
+  const read = on.includeDm === false ? visible.filter((layer) => layer.scope !== 'dm') : visible;
   const needsGrants = read.some((layer) => layer.scope === 'dm');
   const [grants, mounts] = await Promise.all([needsGrants ? listFolderGrants(drive) : [], readSessionDriveMounts(sessionId)]);
   // The thread's own layer leads the plan (`threadPlan`); a private channel thread's DM follows it.
@@ -331,4 +339,12 @@ async function personalTurnNote(projectId: string, sessionId: string): Promise<s
   if (!row || row.project_id !== projectId) return null;
   const workspace = await workspaceTurnLayer(row, sessionId, true);
   return workspace && 'note' in workspace ? memorySystem([], workspace.note).system : null;
+}
+
+/** Keep channel and Bot layers during the v2 cutover, without a second personal or workspace index. */
+export async function otherMemoryTurnContext(projectId: string, sessionId: string, prompterId: string | null): Promise<string | null> {
+  const row = await readThreadRow(sessionId);
+  if (!row || row.project_id !== projectId) return null;
+  const thread = await spaceTurnLayers(row, sessionId, prompterId, { spaces: await memoryChannelsOn(projectId), includeDm: false });
+  return thread?.layers.length ? memorySystem(thread.layers).system : null;
 }

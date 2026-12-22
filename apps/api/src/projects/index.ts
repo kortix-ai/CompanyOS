@@ -117,6 +117,7 @@ import { registerEvalRoutes } from './routes/evals';
 import { registerRuntimeTriggersRoutes } from './routes/runtime-triggers';
 import { registerProjectSpacesRoutes } from './routes/project-spaces';
 import { registerProjectMemoryRoutes } from './routes/project-memory';
+import { registerProjectMemoryStoreRoutes } from './routes/project-memory-stores';
 import { registerProjectSearchRoutes } from './routes/project-search';
 import { registerProjectMyMemoryRoutes } from './routes/project-my-memory';
 import { registerChangeRequestsRoutes } from './routes/change-requests';
@@ -248,6 +249,7 @@ export function registerAllProjectRoutes(): void {
   registerRuntimeTriggersRoutes();
   registerProjectSpacesRoutes();
   registerProjectMemoryRoutes();
+  registerProjectMemoryStoreRoutes();
   registerProjectSearchRoutes();
   registerProjectMyMemoryRoutes();
   registerChangeRequestsRoutes();

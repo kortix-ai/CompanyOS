@@ -1402,6 +1402,10 @@
           "name": "Volume de configuration",
           "description": "La configuration de cet espace de travail (kortix.yaml, agents/, skills/) vit sur un volume Platinum versionné au lieu de git. Kortix l'active, un espace de travail à la fois."
         },
+        "memory_v2": {
+          "name": "Mémoire v2",
+          "description": "La mémoire compte trois espaces : le wiki, une mémoire par agent et Moi seul. Les agents voient chaque index à chaque tour et ouvrent les pages dont ils ont besoin. Nécessite le volume de configuration. Kortix l’active, un espace de travail à la fois."
+        },
         "change_request_automerge": {
           "name": "Fusion automatique des demandes de modification",
           "description": "Une demande de modification d'un agent qui détient la permission `project.config.automerge` fusionne d'elle-même au lieu d'attendre une revue. Kortix l'active, un espace de travail à la fois."
@@ -24482,6 +24486,14 @@
     "manageFolderAccess": "Gérer l’accès",
     "viewFolderAccess": "Voir l’accès",
     "myDrive": "My drive",
+    "workspaceFolder": "Espace de travail",
+    "namedFolder": "{name} (dossier)",
+    "memory": {
+      "title": "Mémoire",
+      "wiki": "Wiki",
+      "agents": "Agents",
+      "onlyMe": "Moi uniquement"
+    },
     "allFiles": "All files",
     "users": "Utilisateurs",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24576,8 +24588,8 @@
       "key_scope_insufficient": "Votre clé d’accès ne permet pas de modifier les accès ici.",
       "grantee_not_in_workspace": "Cette personne n’est pas dans cet espace de travail. Ajoutez-la d’abord à l’espace de travail, puis partagez.",
       "config_path_follows_agent": "L’accès à ce fichier suit la définition de son agent. Partagez plutôt le fichier de l’agent dans /Config/agents.",
-      "project_folder_not_shareable": "/Project suit l’accès au dépôt et ne peut pas être partagé ici.",
-      "project_folder_follows_repository": "/Project suit l’accès au dépôt. Partagez-le avec un agent ou modifiez l’accès au dépôt de la personne.",
+      "project_folder_not_shareable": "Espace de travail suit l’accès au dépôt et ne peut pas être partagé ici.",
+      "project_folder_follows_repository": "Espace de travail suit l’accès au dépôt. Partagez-le avec un agent ou modifiez l’accès au dépôt de la personne.",
       "agent_view_follows_release": "La vue de cet agent suit sa version publiée. Modifiez plutôt l’agent.",
       "files_reserved_name_taken": "Un dossier de premier niveau utilise déjà un nom réservé : {folders}. Renommez-le, puis réessayez.",
       "files_move_crosses_config": "Rien ne se déplace entre Fichiers et la configuration de l’espace de travail.",
@@ -28200,6 +28212,75 @@
         "workstreams": "Projets",
         "playbooks": "Notre façon de travailler",
         "note": "Notes"
+      },
+      "stores": {
+        "subtitle": "Les agents voient cet index à chaque tour et ouvrent les pages dont ils ont besoin.",
+        "tab": {
+          "workspace": "Wiki",
+          "agent": "Agents",
+          "me": "Moi seul"
+        },
+        "visibility": {
+          "workspace": "Tout le monde dans cet espace de travail peut lire le wiki. Chaque agent voit son index.",
+          "agent": "Tout le monde dans cet espace de travail peut lire ces pages. Chaque agent ne voit que son propre index.",
+          "me": "Vous seul pouvez les voir. Les agents ne les voient que lorsque c’est vous qui demandez."
+        },
+        "count": "{count, plural, one {# page} other {# pages}}",
+        "new": "Nouvelle page",
+        "newFor": "Nouvelle page pour {agent}",
+        "empty": "Aucune page pour l’instant.",
+        "noAgents": "Cet espace de travail n’a pas encore d’agents.",
+        "pick": "Ouvrez une page pour la lire.",
+        "truncated": "Seules les pages les plus récentes sont listées.",
+        "pinned": "Épinglée",
+        "pinnedFirst": "Épinglée, listée en premier",
+        "superseded": "Remplacée",
+        "supersededBy": "Remplacée par {name}",
+        "updatedBy": "{time} par {author}",
+        "session": "Session",
+        "meta": {
+          "description": "Description",
+          "type": "Type",
+          "updated": "Mise à jour",
+          "file": "Fichier",
+          "pin": "Index",
+          "status": "Statut",
+          "sources": "Sources"
+        },
+        "field": {
+          "title": "Titre",
+          "description": "Description",
+          "pin": "Épingler en haut de l’index",
+          "superseded": "Remplacée par une page plus récente",
+          "supersededBy": "Nom de la page plus récente"
+        },
+        "type": {
+          "company": "Entreprise",
+          "person": "Personne",
+          "customer": "Client",
+          "decision": "Décision",
+          "playbook": "Playbook",
+          "workstream": "Chantier",
+          "reference": "Référence",
+          "note": "Note",
+          "gotcha": "Piège",
+          "profile": "Profil",
+          "preferences": "Préférences",
+          "feedback": "Retour",
+          "work": "Travail"
+        },
+        "error": {
+          "conflict": "Quelqu’un a modifié cette page. Rechargez pour la voir.",
+          "secret": "Cela ressemble à un secret. Gardez les secrets dans Secrets.",
+          "tooLarge": "Cette page est trop longue. Raccourcissez-la.",
+          "full": "Cette mémoire est pleine. Supprimez ou fusionnez d’abord des pages.",
+          "notImported": "Le wiki pourra être modifié une fois le dossier de l’espace de travail configuré.",
+          "forbidden": "Vous ne pouvez pas modifier cette mémoire.",
+          "invalid": "Vérifiez les champs et réessayez.",
+          "failed": "Impossible d’enregistrer la page. Réessayez.",
+          "name": "Donnez à la page un titre avec des lettres ou des chiffres.",
+          "taken": "Une page nommée {name} existe déjà. Choisissez un autre titre."
+        }
       }
     },
     "create": {

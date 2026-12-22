@@ -466,7 +466,7 @@ describe('buildFeatureFlagCatalog', () => {
  * break (d) and take the operator lever with it.
  */
 describe('catalogHidden', () => {
-  test('six flags are hidden today: hiding one is a dated, reviewed decision', () => {
+  test('seven flags are hidden today: hiding one is a dated, reviewed decision', () => {
     // `apps` graduated (2026-10-14), `session_log` (2026-10-22), `session_log_restore` (2026-11-05),
     // `workspace_volume` (2026-11-23) and `meta_agent` was removed (2026-11-02): none is a flag.
     // The Config Volume Plan adds `config_volume`, `change_request_automerge` and
@@ -476,7 +476,8 @@ describe('catalogHidden', () => {
     // managed agents are experimental.
     // Kortix core v2 hides the legacy `channels` (2026-12-15): Settings offers one switch, `kortix_v2_ux`;
     // `channels` is deleted with Spaces.
-    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'channels', 'config_volume', 'managed_pi', 'path_access']);
+    // Memory v2 (KRTX-5903, 2026-12-22) is operator-only during rollout.
+    expect([...HIDDEN_KEYS].sort()).toEqual(['change_request_automerge', 'change_request_lifecycle', 'channels', 'config_volume', 'managed_pi', 'memory_v2', 'path_access']);
   });
 
   for (const key of HIDDEN_KEYS) {

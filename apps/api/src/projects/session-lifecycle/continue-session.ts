@@ -202,6 +202,7 @@ export async function continueSession(
         noReply: command.noReply,
         author: await author,
         source: command.source,
+        memoryPrompter: turnPrompter ?? null,
         accountId: session.accountId,
         projectId: session.projectId,
         sandboxRecord,

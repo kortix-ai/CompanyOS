@@ -296,13 +296,13 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
     <div className="flex min-h-0 flex-1 flex-col pt-2">
       {/* Clean toolbar matching the List view: Search + State select + Agent select + New */}
       <div className="flex shrink-0 flex-wrap items-center gap-2 pb-3">
-        <InputGroupSearch className="w-full @2xl/sessions:max-w-80 max-sm:min-h-12">
+        <InputGroupSearch className="w-full @2xl/sessions:max-w-80">
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             ref={searchInputRef}
-            className="pr-9 max-sm:min-h-12 max-sm:text-base"
+            className="pr-9 pointer-fine:text-sm"
             size="sm"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -328,7 +328,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
         </InputGroupSearch>
 
         <Select value={stateFilter} onValueChange={setStateFilter}>
-          <SelectTrigger aria-label={t('stateFilter')} className="w-40 @max-lg/sessions:min-w-0 @max-lg/sessions:flex-1 max-sm:min-h-12">
+          <SelectTrigger aria-label={t('stateFilter')} className="w-40 @max-lg/sessions:min-w-0 @max-lg/sessions:flex-1">
             <span className="flex min-w-0 items-center gap-2">
               {stateFilter === ALL ? (
                 <CircleDashedIcon className="text-muted-foreground size-4 shrink-0" />
@@ -359,7 +359,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
         </Select>
 
         <Select value={agentFilter} onValueChange={setAgentFilter}>
-          <SelectTrigger aria-label={t('agentFilter')} className="w-44 @max-lg/sessions:min-w-0 @max-lg/sessions:flex-1 max-sm:min-h-12">
+          <SelectTrigger aria-label={t('agentFilter')} className="w-44 @max-lg/sessions:min-w-0 @max-lg/sessions:flex-1">
             <span className="flex min-w-0 items-center gap-2">
               {agentFilter === ALL ? (
                 <AgentIcon className="text-muted-foreground size-4 shrink-0" />
@@ -400,7 +400,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
         ) : null}
 
         {!channelsOn ? (
-          <Button asChild variant="secondary" className="ml-auto shrink-0 max-sm:min-h-12">
+          <Button asChild variant="secondary" className="ml-auto shrink-0">
             <UiLink href={newSessionHref(projectId)} prefetch>
               <PlusIcon />
               {tI18nComplete.raw('text18fdd549b2ed')}

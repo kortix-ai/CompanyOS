@@ -48,7 +48,7 @@ function CopyableMonoValue({ value, label }: { value: string; label: string }) {
         type="button"
         variant="ghost"
         size="icon-xs"
-        className="pointer-coarse:size-11"
+        className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-x-3 pointer-coarse:after:-inset-y-0.5"
         aria-label={`Copy ${label}`}
         onClick={copy}
       >
@@ -134,7 +134,7 @@ export function SessionDetail({
   }
 
   return (
-    <div className="space-y-3 pt-1 pr-2 pb-3 pl-18.5 @max-lg/sessions:pl-10">
+    <div className="space-y-3 pt-1 pr-2 pb-3 pl-18.5 @max-lg/sessions:pl-9">
       <div className="flex flex-col items-start gap-3 @3xl/sessions:flex-row @3xl/sessions:gap-6">
         <dl className="grid w-full min-w-0 flex-1">
           <DetailItem label="Agent" narrowOnly>
@@ -188,7 +188,7 @@ export function SessionDetail({
           ) : null}
         </dl>
         {access.canOpen ? (
-          <Button variant="outline" asChild className="shrink-0 pointer-coarse:min-h-11">
+          <Button variant="outline" asChild className="shrink-0 relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2">
             <Link href={href}>{tI18nComplete.raw('textb205bb47f81a')}</Link>
           </Button>
         ) : null}

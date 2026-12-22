@@ -65,7 +65,7 @@ import { SessionStarterMark, useSessionStarter } from './session-starter-mark';
  * columns drop cleanly so the session title keeps at least half the row.
  */
 export const SESSION_TABLE_GRID =
-  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @max-lg/sessions:grid-cols-[calc(var(--spacing)*10)_minmax(0,1fr)_3rem_3rem] @max-lg/sessions:px-0 @3xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
+  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @3xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
 
 export function SessionTableHead({
   selectedCount,
@@ -89,7 +89,7 @@ export function SessionTableHead({
   return (
     <div
       role="row"
-      className={cn(SESSION_TABLE_GRID, 'group/head border-border h-9 border-b px-2 @max-lg/sessions:h-12')}
+      className={cn(SESSION_TABLE_GRID, 'group/head border-border h-9 border-b px-2')}
     >
       <span role="cell" className="relative z-10 flex items-center justify-center">
         {selectableCount > 0 ? (
@@ -98,7 +98,7 @@ export function SessionTableHead({
             onCheckedChange={onToggleSelectAll}
             aria-label={allSelected ? 'Clear selection' : 'Select all sessions'}
             className={cn(
-              "relative max-sm:size-5 after:absolute after:-inset-2 max-sm:after:-inset-3.5 after:content-['']",
+              "relative after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5",
               !hasSelection && '[@media(hover:none)]:opacity-100 @max-3xl/sessions:opacity-100 opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100',
             )}
           />
@@ -205,7 +205,7 @@ function SessionChildrenToggle({
       aria-expanded={open}
       aria-label={label}
       data-session-children-toggle="true"
-      className="group/count relative z-10 focus-visible:ring-ring inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-transparent focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      className="group/count relative z-10 focus-visible:ring-ring inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-transparent focus-visible:ring-2 focus-visible:outline-none pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5"
       onClick={onToggle}
     >
       <CountBadge
@@ -355,7 +355,7 @@ function SessionRowImpl({
         aria-selected={rowSelectable ? selected : undefined}
         className={cn(
           SESSION_TABLE_GRID,
-          'group/row relative min-h-11 @max-lg/sessions:min-h-14 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
+          'group/row relative min-h-11 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
           selected ? 'bg-active' : 'hover:bg-hover',
         )}
       >
@@ -372,7 +372,7 @@ function SessionRowImpl({
               onCheckedChange={() => onToggleSelect(session.session_id)}
               aria-label={title}
               className={cn(
-                "relative max-sm:size-5 after:absolute after:-inset-2 max-sm:after:-inset-3.5 after:content-['']",
+                "relative after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5",
                 !hasSelection &&
                   '[@media(hover:none)]:opacity-100 @max-3xl/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
               )}
@@ -381,7 +381,7 @@ function SessionRowImpl({
         </span>
 
         {/* Session title + status mark + child count + human labels */}
-        <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3 @max-lg/sessions:gap-1.5 @max-lg/sessions:pr-1">
+        <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3">
           <span
             className={cn(
               'flex size-7 shrink-0 items-center justify-center rounded-md @max-[21rem]/sessions:hidden',
@@ -403,7 +403,7 @@ function SessionRowImpl({
             >
               <span
                 className={cn(
-                  'min-w-0 truncate text-sm @max-lg/sessions:line-clamp-2 @max-lg/sessions:whitespace-normal @max-lg/sessions:wrap-anywhere @max-lg/sessions:text-base',
+                  'min-w-0 truncate text-sm',
                   isChild
                     ? 'text-muted-foreground group-hover/row:text-foreground'
                     : 'text-foreground',
@@ -496,7 +496,7 @@ function SessionRowImpl({
                   className={cn(
                     'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
                     '[@media(hover:none)]:opacity-100 @max-3xl/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
-                    '@max-lg/sessions:size-12',
+                    'relative pointer-coarse:after:absolute pointer-coarse:after:-inset-2.5',
                   )}
                   onClick={(event) => {
                     event.preventDefault();

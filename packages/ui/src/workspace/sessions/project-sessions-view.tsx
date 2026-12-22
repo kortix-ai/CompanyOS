@@ -126,7 +126,7 @@ const SessionDeleteModal = lazy(() =>
 const RESTORE_DAYS = 30;
 const SURFACE = 'page' as const;
 // Match the row padding plus checkbox column, keeping both inside the scroll area.
-const SESSION_COLUMN_INSET = 'pl-9 @max-lg/sessions:pl-10';
+const SESSION_COLUMN_INSET = 'pl-9';
 const SEARCH_DEBOUNCE_MS = 250;
 const CHILDREN_PAGE_SIZE = 20;
 const DELETE_CONCURRENCY = 4;
@@ -247,7 +247,7 @@ function SessionChildrenRows({
         <Button
           variant="ghost"
           size="xs"
-          className="text-muted-foreground ml-7 @max-lg/sessions:ml-8"
+          className="text-muted-foreground ml-7"
           disabled={children.isFetchingNextPage}
           onClick={() => children.fetchNextPage()}
         >
@@ -953,7 +953,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
               <Button
                 type="button"
                 variant={layout === 'list' ? 'secondary' : 'outline'}
-                className="relative after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"
+                className="relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2"
                 aria-pressed={layout === 'list'}
                 onClick={() => selectLayout('list')}
               >
@@ -963,7 +963,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
               <Button
                 type="button"
                 variant={layout === 'board' ? 'secondary' : 'outline'}
-                className="relative after:absolute after:inset-x-0 after:-inset-y-2 after:content-['']"
+                className="relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2"
                 aria-pressed={layout === 'board'}
                 onClick={() => selectLayout('board')}
               >

@@ -92,13 +92,13 @@ export function SessionsToolbar({
   return (
     <div className="space-y-2.5">
       <div className="flex flex-wrap items-center gap-2">
-        <InputGroupSearch className="min-w-0 flex-1 @max-md/sessions:basis-full @lg/sessions:max-w-80 max-sm:min-h-12">
+        <InputGroupSearch className="min-w-0 flex-1 @max-sm/sessions:basis-full @lg/sessions:max-w-80">
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             ref={searchInputRef}
-            className="pr-9 max-sm:min-h-12 max-sm:text-base"
+            className="pr-9 pointer-fine:text-sm"
             size="sm"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
@@ -130,7 +130,7 @@ export function SessionsToolbar({
               variant="outline"
               aria-label={tI18nComplete.raw('text6c03b504d991')}
               aria-description={activeCount > 0 ? `${tI18nComplete.raw('text638e249f4a15')}: ${activeCount}` : undefined}
-              className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
+              className="relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 transition-[scale] duration-normal active:scale-[0.96]"
             >
               <span className="relative inline-flex" aria-hidden>
                 <FunnelSimpleIcon />
@@ -158,7 +158,7 @@ export function SessionsToolbar({
               <Button
                 type="button"
                 variant="secondary"
-                className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
+                className="relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 transition-[scale] duration-normal active:scale-[0.96]"
                 disabled
                 aria-busy
               >
@@ -169,7 +169,7 @@ export function SessionsToolbar({
               <Button
                 asChild
                 variant="secondary"
-                className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
+                className="relative pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-2 transition-[scale] duration-normal active:scale-[0.96]"
               >
                 <Link href={newSessionHref(projectId)} prefetch onClick={onNewSession}>
                   <PlusIcon />

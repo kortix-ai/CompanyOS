@@ -234,15 +234,16 @@ export const CONFIG_VOLUME_FLAG = 'config_volume'
 /**
  * The section every agent's prompt gets, root and subagent, while the project flag `config_volume` is in
  * KORTIX_FEATURE_FLAGS: Kortix serves kortix.yaml and the files it names from the workspace's config volume,
- * and the repository only receives a copy. A workspace's own skills and prompts were written for Git and
+ * and the repository holds a copy. The git proxy refuses a push of them (`served_from_config_volume`); GitHub
+ * sync, when on, imports a change merged on GitHub only after its checks. A workspace's own skills and prompts were written for Git and
  * still say "commit, push, open a pull request" for config; this section wins over them, so no workspace
  * edits its repository when the flag turns on.
  */
 export const CONFIG_ON_VOLUME = [
   '## This workspace keeps its config in Kortix, not in Git',
-  '- `kortix.yaml` and the files it names (agents, skills, prompts, tools, commands, triggers) are served from the workspace config in Kortix. Its Git repository only receives a copy after each saved version.',
+  '- `kortix.yaml` and the files it names (agents, skills, prompts, tools, commands, triggers) are served from the workspace config in Kortix. Its Git repository holds a copy.',
   '- Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`. This rule wins over any skill, agent prompt or README that says to change them with a commit, a push or a pull request.',
-  '- A commit, push or merged pull request that changes these files never reaches the workspace: Kortix refuses such a push, and a pull request merged on GitHub changes only the repository. When you merge a pull request that changes them, save the same files with `kortix config push` too.',
+  '- Kortix refuses a git push that changes these files. Never open or merge a pull request to change them: with GitHub sync on, a change merged on GitHub reaches the workspace only after its checks and can be refused; with GitHub sync off, it never reaches the workspace.',
   '- A clone of the repository can hold an older copy of these files. Read the current config with `kortix config pull`, never from a clone.',
   '- Every other file of the repository (scripts, docs, app source) still changes through Git as before.',
 ].join('\n')

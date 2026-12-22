@@ -2180,7 +2180,7 @@ describe('pi extensions', () => {
       expect(prompt).toContain('## This workspace keeps its config in Kortix, not in Git')
       expect(prompt).toContain('Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`')
       expect(prompt).toContain('This rule wins over any skill, agent prompt or README')
-      expect(prompt).toContain('When you merge a pull request that changes them, save the same files with `kortix config push` too.')
+      expect(prompt).toContain('Never open or merge a pull request to change them')
     }
 
     for (const flags of [undefined, 'goals,change_request_automerge']) {

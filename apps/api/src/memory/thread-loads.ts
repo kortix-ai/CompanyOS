@@ -7,6 +7,7 @@ import type { MemoryLayerScope, MemoryPageType, MemoryUsage } from '@kortix/api-
 import { type MemoryThreadLoadLayer, memoryThreadLoads } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { pageIdOf, typeOf } from './files';
 import { MemoryError, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 import { getStorePage, type StoreLayer } from './stores';
@@ -29,11 +30,11 @@ export async function recordStoreRead(sessionId: string, layer: StoreLayer, name
   await db.insert(memoryThreadLoads).values({ sessionId, firstLoadedAt: new Date(), layers: [loaded] }).onConflictDoUpdate({
     target: memoryThreadLoads.sessionId,
     set: { layers: sql`CASE
-      WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(${memoryThreadLoads.layers}) e WHERE e->>'layer_id' = ${layerId} AND e ? 'store')
+      WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(${qualifiedColumn(memoryThreadLoads.layers)}) e WHERE e->>'layer_id' = ${layerId} AND e ? 'store')
       THEN (SELECT jsonb_agg(CASE WHEN e->>'layer_id' = ${layerId} AND e ? 'store' AND NOT (e->'page_ids' ? ${name})
         THEN jsonb_set(e, '{page_ids}', (e->'page_ids') || jsonb_build_array(${name}::text)) ELSE e END ORDER BY n)
-        FROM jsonb_array_elements(${memoryThreadLoads.layers}) WITH ORDINALITY AS rows(e, n))
-      ELSE ${memoryThreadLoads.layers} || ${JSON.stringify([loaded])}::jsonb END` },
+        FROM jsonb_array_elements(${qualifiedColumn(memoryThreadLoads.layers)}) WITH ORDINALITY AS rows(e, n))
+      ELSE ${qualifiedColumn(memoryThreadLoads.layers)} || ${JSON.stringify([loaded])}::jsonb END` },
   });
 }
 

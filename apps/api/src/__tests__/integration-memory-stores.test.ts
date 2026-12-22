@@ -125,9 +125,13 @@ test('explicit and implicit agent stores accept manifest names, including unders
     const session = await box(agent, A);
     const access = await storeAccess(project, session.caller, 'api');
     expect((await access.resolve('agent')).agent).toBe(agent);
+    volume.put(`/Project/Memory/agents/${agent}/lesson.md`, page('gotcha', 'Another canary'));
+    await recordStoreRead(session.sessionId, layer, 'playbook', A);
+    await recordStoreRead(session.sessionId, layer, 'lesson', A);
     await recordStoreRead(session.sessionId, layer, 'playbook', A);
     const usage = MemoryUsageSchema.parse(await threadStoreUsage(session.sessionId, A, human.resolve));
     expect(usage.layers[0]).toMatchObject({ layer_key: `memory-agent:${agent}`, store: { kind: 'agent', agent } });
+    expect(usage.layers[0]?.pages.map(({ name }) => name)).toEqual(['playbook', 'lesson']);
   }
   expect(await human.agentNames()).toEqual(expect.arrayContaining(names));
   await expect(human.resolve('agent', '../other')).rejects.toMatchObject({ status: 404 });

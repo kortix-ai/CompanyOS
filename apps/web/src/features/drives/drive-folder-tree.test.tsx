@@ -161,7 +161,7 @@ test('members see one navigation without a separate share shelf or unrelated fol
   expect(nav?.textContent).toContain('My files');
   expect(nav?.textContent).toContain('Users');
   expect(nav?.textContent).not.toContain('Company');
-  expect(nav?.textContent).not.toContain('Repo');
+  expect(nav?.textContent).not.toContain('Code');
   expect(nav?.querySelectorAll('button[title="Marketing"]')).toHaveLength(1);
 });
 
@@ -169,7 +169,7 @@ test('members see one navigation without a separate share shelf or unrelated fol
 test('Repo is an optional source in the same navigation and opens independently', async () => {
   const onOpen = mock(() => {});
   await render([entry('Marketing', 'dir')], status, new QueryClient(), drive, { active: true, onOpen });
-  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Repo');
+  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Code');
   expect(row?.getAttribute('aria-current')).toBe('location');
   if (!(row instanceof window.HTMLButtonElement)) throw new Error('Missing Repo button');
   await act(async () => row.click());
@@ -299,5 +299,5 @@ test('Repo open marks only Repo; your own folder is marked once, on My files', a
   expect(marked()).toEqual(['My files']);
   await act(async () => root?.unmount());
   await show('/Users/me', { currentDrive: { ...drive, personalFolder: '/Users/me' }, repo: { active: true, onOpen: () => {} } });
-  expect(marked()).toEqual(['Repo']);
+  expect(marked()).toEqual(['Code']);
 });

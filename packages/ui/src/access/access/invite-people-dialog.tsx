@@ -21,7 +21,7 @@ import { useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { errorToast, successToast } from '../../primitives/toast';
-import { ExpiryPicker } from './access-dialog';
+import { ExpiryPicker } from './access-dialog-parts';
 import { Modal, ModalBody, ModalContent, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { endOfLocalDayIso } from './access-shared';
 import { isInviteEmail } from './principal-picker';

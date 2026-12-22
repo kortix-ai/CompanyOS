@@ -804,11 +804,11 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'evals eval benchmark score harbor terminal-bench tasks leaderboard',
   },
   {
-    // The repo browser under Customize → Repo, where it moved with Drive
+    // The repo browser at Settings → Code, where it moved with Drive
     // (#10258). `command-palette.tsx` gates the row on
     // the tab's own verdict, so it shows exactly when the tab does.
     id: 'proj-repo',
-    label: 'Repo',
+    label: 'Code',
     icon: FolderGit2,
     group: 'navigation',
     showIn: ['commandPalette'],

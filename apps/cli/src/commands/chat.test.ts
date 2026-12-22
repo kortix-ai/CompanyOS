@@ -183,6 +183,10 @@ describe('kortix board post (inside a session)', () => {
     expect(last().body.files).toBeUndefined();
     expect(posted.stdout).toContain('Posted to the chat with 2 artifacts (#14).');
 
+    // A page's source goes along with its artifact.
+    writeFileSync(join(home, 'page.html'), '<title>Page</title>');
+    expect((await cli(['post', 'The page.', '--artifact', deck, '--file', join(home, 'page.html')])).code).toBe(0);
+
     const both = await cli(['post', 'Deck and notes.', '--artifact', deck, '--file', join(home, 'notes.md'), '--json']);
     expect(both.code).toBe(0);
     const answer = JSON.parse(both.stdout) as { message: ChatMessage };
@@ -265,6 +269,7 @@ describe('kortix board history', () => {
 describe('kortix board post|history input', () => {
   test('bad input exits 2 before any request', async () => {
     mkdirSync(join(home, 'a-dir'), { recursive: true });
+    writeFileSync(join(home, 'index.html'), '<title>Page</title>');
     const before = requests.length;
     const cases: Array<[string[], string]> = [
       [['post'], 'Pass the text'],
@@ -274,6 +279,7 @@ describe('kortix board post|history input', () => {
       [['post', 'one', 'two', 'three'], 'Pass the text as one quoted argument'],
       [['post', 'Hi', '--file', 'missing.pdf'], '--file missing.pdf: no such file.'],
       [['post', 'Hi', '--file', 'a-dir'], '--file a-dir: not a file.'],
+      [['post', 'Hi', '--file', 'index.html'], 'a page goes out as an artifact'],
       [['post', 'Hi', ...Array.from({ length: 11 }, () => ['--file', 'notes.md']).flat()], 'At most 10 --file'],
       [['post', 'Hi', '--limit', '5'], 'are for kortix board history'],
       [['post', 'Hi', '--thread', '3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19'], 'are for kortix board history'],

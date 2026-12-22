@@ -222,16 +222,17 @@ describe('ComposerUnderbar — the denied roster looks like an ordinary picker',
   });
 
   test('keeps the caret, so it reads as a picker and not a notice', () => {
-    // The denied row has every <svg> of the populated row, the caret included,
-    // bar the agent's pixel mark: only a real agent has a face.
+    // The denied row has every <svg> of the populated row, the caret included.
+    // The agent's face is a canvas, and only a real agent has one.
     const denied = render({ noAccessibleAgents: true });
     expect((denied.match(/<svg/g) ?? []).length).toBe(
       (
         render({ agents: [{ name: 'kortix', mode: 'primary' } as unknown as Agent] }).match(
           /<svg/g,
         ) ?? []
-      ).length - 1,
+      ).length,
     );
+    expect(denied).not.toContain('data-slot="agent-mark"');
   });
 
   test('says why in the tooltip, in one line', () => {

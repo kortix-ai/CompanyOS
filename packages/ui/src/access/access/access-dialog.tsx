@@ -34,26 +34,13 @@ import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { EntityAvatar } from '../../primitives/entity-avatar';
 import { Field, FieldDescription, FieldLabel } from '../../primitives/field';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription, AlertActions as BannerAlertActions, AlertMedia as BannerAlertMedia } from '../../primitives/alert';
-import { Calendar } from '../../primitives/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
-import { triggerVariants } from '../../primitives/trigger-variants';
 import Loading from '../../primitives/loading';
-import {
-  Modal,
-  ModalBody,
-  ModalContent,
-  ModalDescription,
-  ModalFooter,
-  ModalHeader,
-  ModalTitle,
-} from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '../../primitives/select';
 import { errorToast, successToast, warningToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { cn } from '../../internal/lib/utils';
-import { format } from 'date-fns';
 import {
   addGroupMembers,
   attachGroupToProject,
@@ -61,7 +48,6 @@ import {
   detachGroupFromProject,
   inviteAccountMember,
   inviteProjectMember,
-  isInviteSent,
   listAssignments,
   listProjectResourceGrants,
   removeAccountMember,
@@ -69,7 +55,6 @@ import {
   revokeProjectAccess,
   updateAccountMemberRole,
   updateProjectAccess,
-  updateProjectGroupGrant,
   type AccountRole,
   type AssignmentInput,
   type ConnectionShare,
@@ -78,14 +63,14 @@ import {
 } from '@kortix/sdk';
 import { contract, invalidatePermissionProbes, qk } from '@kortix/sdk/react';
 import {
-  CalendarBlankIcon,
   PlusIcon,
   UsersThreeIcon,
   XIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState, type ComponentType, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 
+import { ExpiryPicker, MODAL_CHROME, SHEET_CHROME } from './access-dialog-parts';
 import { ShareAccessBody, type ShareableObject } from './access-dialog-share';
 import { endOfLocalDayIso, isoToDateInputValue, removeAccessCopy } from './access-shared';
 import {
@@ -104,11 +89,15 @@ import {
   type RoleValue,
 } from './role-select';
 import { AgentIcon } from '../../icons';
-
-/** The system role an OBJECT assignment carries. It grants nothing on its own —
- *  it marks "this principal may reach this object", and the principal's real
- *  role decides what they may do with it (`apps/api/src/iam/authorize.ts`). */
-const OBJECT_ASSIGNMENT_ROLE_KEY = 'agent-user';
+import {
+  assignAgent,
+  assignCustomRole,
+  changeProjectRole,
+  grantInProject,
+  revokeCustomRole,
+  unassignAgent,
+  undeliveredInviteUrl,
+} from './access-writers';
 
 // ─── Props ─────────────────────────────────────────────────────────────────
 
@@ -124,6 +113,8 @@ export interface AccessDialogPrincipal {
   type: 'member' | 'group' | 'agent';
   id: string;
   label: string;
+  /** An agent's name in kortix.yaml: its face comes from it. */
+  agentName?: string;
   avatar?: ReactNode;
 }
 
@@ -197,18 +188,6 @@ export interface AccessDialogProps {
   excludeUserIds?: string[];
   /** Groups the removed principal still inherits access from — feeds the confirm copy. */
   inheritedFrom?: string[];
-  /**
-   * Grant mode only: open with the agent picker already narrowed to these
-   * agents. An agent's own page grants access to THAT agent, so it seeds
-   * its name here rather than asking the person to find it in the list.
-   * Ignored in every other mode, which seeds from `current`.
-   */
-  initialAgentIds?: string[];
-  /**
-   * Grant mode from one agent's own page: the grant is for `initialAgentIds`
-   * only, so the agent picker hides and only what the agent passes on shows.
-   */
-  agentsFixed?: boolean;
   onDone?: (result: AccessDialogResult) => void;
 }
 
@@ -462,7 +441,6 @@ interface AccessDraftState {
 function initialDraftState(
   mode: PrincipalAccessMode,
   roleScope: 'account' | 'project' | null,
-  initialAgentIds?: string[],
 ): AccessDraftState {
   const role: RoleValue =
     mode.kind === 'edit'
@@ -476,9 +454,7 @@ function initialDraftState(
     agents:
       mode.kind === 'edit'
         ? agentSelectionFromCurrent(mode.current.agentIds)
-        : mode.kind === 'grant' && initialAgentIds && initialAgentIds.length > 0
-          ? { mode: 'subset', ids: [...initialAgentIds] }
-          : ALL_AGENTS,
+        : ALL_AGENTS,
     expires: mode.kind === 'edit' ? isoToDateInputValue(mode.current.expiresAt) : '',
     attachProjectId: '',
     projectGrants: [],
@@ -524,8 +500,6 @@ function PrincipalAccessDialog({
   excludeProjectIds,
   excludeUserIds,
   inheritedFrom,
-  initialAgentIds,
-  agentsFixed = false,
   onDone,
 }: AccessDialogProps & { mode: PrincipalAccessMode }) {
   // Inside the account hub's sheet body the sheet draws the title and owns open
@@ -546,12 +520,12 @@ function PrincipalAccessDialog({
   // reopen. Closing never re-seeds, so the exit animation plays over the
   // content the person was looking at.
   const [draft, setDraft] = useState<AccessDraftState>(() =>
-    initialDraftState(mode, roleScope, initialAgentIds),
+    initialDraftState(mode, roleScope),
   );
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
-    if (open) setDraft(initialDraftState(mode, roleScope, initialAgentIds));
+    if (open) setDraft(initialDraftState(mode, roleScope));
   }
 
   const {
@@ -696,68 +670,6 @@ function PrincipalAccessDialog({
     kind: 'invite' | 'other';
   }
 
-  // ── Assignment writers ────────────────────────────────────────────────
-  //
-  // ONE row per grant. `principalKind` maps this dialog's principal vocabulary
-  // (`member`/`group`) onto the canonical one (`user`/`group`) — the last place
-  // the two differ.
-  const principalKind = (type: 'member' | 'group') => (type === 'member' ? 'user' : 'group');
-
-  /** Bind a custom role. One row, at one scope, with the draft's expiry. */
-  function assignCustomRole(
-    principalType: 'member' | 'group',
-    principalId: string,
-    roleId: string,
-    projectScopeId: string | null,
-    expiresIso: string | undefined,
-  ) {
-    return createAssignment(accountId, {
-      principal: { type: principalKind(principalType), id: principalId },
-      roleId,
-      scope: projectScopeId ? { type: 'project', id: projectScopeId } : { type: 'account' },
-      ...(expiresIso ? { expiresAt: expiresIso } : {}),
-    });
-  }
-
-  /** Give one principal access to ONE agent: an object assignment carrying the
-   *  system `agent-user` role. Idempotent server-side — re-granting returns the
-   *  same assignment_id rather than a second row. */
-  function assignAgent(
-    principalType: 'member' | 'group',
-    principalId: string,
-    pid: string,
-    agentId: string,
-    expiresIso: string | undefined,
-  ) {
-    return createAssignment(accountId, {
-      principal: { type: principalKind(principalType), id: principalId },
-      roleKey: OBJECT_ASSIGNMENT_ROLE_KEY,
-      scope: { type: 'project', id: pid },
-      object: { type: 'agent', id: agentId },
-      ...(expiresIso ? { expiresAt: expiresIso } : {}),
-    });
-  }
-
-  /** Take one agent away. The assignment id is read back from the canonical
-   *  store rather than from the legacy grant row, so this stays correct once
-   *  the compatibility views are dropped. */
-  async function unassignAgent(
-    principalType: 'member' | 'group',
-    principalId: string,
-    pid: string,
-    agentId: string,
-  ) {
-    const rows = await listAssignments(accountId, {
-      principalType: principalKind(principalType),
-      principalId,
-      scopeType: 'project',
-      scopeId: pid,
-      objectType: 'agent',
-      objectId: agentId,
-    });
-    for (const row of rows) await revokeAssignment(accountId, row.assignment_id);
-  }
-
   /** Bind a project role to an agent's service account: the agent's ceiling.
    *  A built-in role goes by key (ids differ per deployment), a custom role by
    *  id. One row; the server owns the escalation check. */
@@ -774,30 +686,6 @@ function PrincipalAccessDialog({
       scope: { type: 'project', id: pid },
       ...(expiresIso ? { expiresAt: expiresIso } : {}),
     } as AssignmentInput);
-  }
-
-  /** Drop the principal's existing custom-role assignment at this scope.
-   *  `current.assignmentId` is the row the roster handed us; without it, fall
-   *  back to a filtered read so an older cached row cannot strand a grant. */
-  async function revokeCustomRole(
-    principalType: 'member' | 'group',
-    principalId: string,
-    projectScopeId: string | null,
-    knownAssignmentId: string | undefined,
-  ) {
-    if (knownAssignmentId) {
-      await revokeAssignment(accountId, knownAssignmentId);
-      return;
-    }
-    const rows = await listAssignments(accountId, {
-      principalType: principalKind(principalType),
-      principalId,
-      scopeType: projectScopeId ? 'project' : 'account',
-      ...(projectScopeId ? { scopeId: projectScopeId } : {}),
-    });
-    for (const row of rows.filter((r) => !r.role_is_system && !r.object_type)) {
-      await revokeAssignment(accountId, row.assignment_id);
-    }
   }
 
   function buildGrantTasks(): Task[] {
@@ -826,7 +714,7 @@ function PrincipalAccessDialog({
           kind: 'other',
           run: async () => {
             await updateAccountMemberRole(accountId, userId, accountBuiltin);
-            if (roleId) await assignCustomRole('member', userId, roleId, null, expiresIso);
+            if (roleId) await assignCustomRole(accountId, 'member', userId, roleId, null, expiresIso);
             // Optional per-project grants, member role only.
             if (accountBuiltin === 'member') {
               for (const grant of projectGrants.filter((g) => g.project_id)) {
@@ -858,30 +746,15 @@ function PrincipalAccessDialog({
     const pid = scope.projectId;
     const agentIdsToGrant = effectiveAgentIds(projectBuiltin, roleId, agents, projectAgents);
 
-    for (const userId of principals.memberIds) {
+    const access = { builtin: projectBuiltin, roleId, expiresIso, agentIds: agentIdsToGrant };
+    for (const grantee of [
+      ...principals.memberIds.map((id) => ({ type: 'member' as const, id })),
+      ...principals.groupIds.map((id) => ({ type: 'group' as const, id })),
+    ]) {
       tasks.push({
-        principalId: userId,
+        principalId: grantee.id,
         kind: 'other',
-        run: async () => {
-          await updateProjectAccess(pid, userId, projectBuiltin);
-          if (roleId) await assignCustomRole('member', userId, roleId, pid, expiresIso);
-          for (const resourceId of agentIdsToGrant) {
-            await assignAgent('member', userId, pid, resourceId, expiresIso);
-          }
-        },
-      });
-    }
-    for (const groupId of principals.groupIds) {
-      tasks.push({
-        principalId: groupId,
-        kind: 'other',
-        run: async () => {
-          await attachGroupToProject(pid, groupId, projectBuiltin, expiresIso);
-          if (roleId) await assignCustomRole('group', groupId, roleId, pid, expiresIso);
-          for (const resourceId of agentIdsToGrant) {
-            await assignAgent('group', groupId, pid, resourceId, expiresIso);
-          }
-        },
+        run: () => grantInProject(accountId, pid, grantee, access),
       });
     }
     for (const serviceAccountId of principals.agentIds ?? []) {
@@ -901,13 +774,7 @@ function PrincipalAccessDialog({
         kind: 'other',
         run: async () => {
           for (const agentId of everyoneAgentIds) {
-            await createAssignment(accountId, {
-              principal: { type: 'project', id: pid },
-              roleKey: OBJECT_ASSIGNMENT_ROLE_KEY,
-              scope: { type: 'project', id: pid },
-              object: { type: 'agent', id: agentId },
-              ...(expiresIso ? { expiresAt: expiresIso } : {}),
-            });
+            await assignAgent(accountId, 'project', pid, pid, agentId, expiresIso);
           }
         },
       });
@@ -946,10 +813,10 @@ function PrincipalAccessDialog({
           run: () =>
             writeAccountEdit(diff, current, role, expiresIso, {
               revokeCustomRole: () =>
-                revokeCustomRole('member', principal.id, null, current.assignmentId),
+                revokeCustomRole(accountId, 'member', principal.id, null, current.assignmentId),
               setBuiltinRole: (next) => updateAccountMemberRole(accountId, principal.id, next),
               assignCustomRole: (customRoleId, customExpiresIso) =>
-                assignCustomRole('member', principal.id, customRoleId, null, customExpiresIso),
+                assignCustomRole(accountId, 'member', principal.id, customRoleId, null, customExpiresIso),
             }),
         },
       ];
@@ -980,31 +847,21 @@ function PrincipalAccessDialog({
         principalId: principal.id,
         kind: 'other',
         run: async () => {
-          if (diff.roleChanged || (diff.expiryChanged && principal.type === 'group')) {
-            if (principal.type === 'group') {
-              await updateProjectGroupGrant(pid, principal.id, nextBuiltin, expiresIso ?? null);
-            } else if (diff.roleChanged) {
-              await updateProjectAccess(pid, principal.id, nextBuiltin);
-            }
-          }
-          // Custom-role policy diff. A changed roleId (or a changed expiry
-          // on a custom role) is delete-then-create so the row always
-          // matches the draft exactly.
-          const assignmentDirty = diff.roleChanged || (diff.expiryChanged && isCustom);
-          if (assignmentDirty) {
-            if (current.role.kind === 'custom') {
-              await revokeCustomRole('member', principal.id, pid, current.assignmentId);
-            }
-            if (roleId) {
-              await assignCustomRole(principalType, principal.id, roleId, pid, expiresIso);
-            }
-          }
+          await changeProjectRole(accountId, pid, { type: principalType, id: principal.id }, {
+            current: current.role,
+            currentAssignmentId: current.assignmentId,
+            builtin: nextBuiltin,
+            roleId,
+            roleChanged: diff.roleChanged,
+            expiryChanged: diff.expiryChanged,
+            expiresIso,
+          });
           // Object-assignment diff — one row per (principal, project, agent).
           for (const resourceId of diff.agentsAdded) {
-            await assignAgent(principalType, principal.id, pid, resourceId, expiresIso);
+            await assignAgent(accountId, principalType, principal.id, pid, resourceId, expiresIso);
           }
           for (const resourceId of diff.agentsRemoved) {
-            await unassignAgent(principalType, principal.id, pid, resourceId);
+            await unassignAgent(accountId, principalType, principal.id, pid, resourceId);
           }
         },
       },
@@ -1023,10 +880,10 @@ function PrincipalAccessDialog({
         run: async () => {
           await attachGroupToProject(attachProjectId, mode.principal.id, nextBuiltin, expiresIso);
           if (roleId) {
-            await assignCustomRole('group', mode.principal.id, roleId, attachProjectId, expiresIso);
+            await assignCustomRole(accountId, 'group', mode.principal.id, roleId, attachProjectId, expiresIso);
           }
           for (const agentId of effectiveAgentIds(nextBuiltin, roleId, agents, projectAgents)) {
-            await assignAgent('group', mode.principal.id, attachProjectId, agentId, expiresIso);
+            await assignAgent(accountId, 'group', mode.principal.id, attachProjectId, agentId, expiresIso);
           }
         },
       },
@@ -1094,12 +951,7 @@ function PrincipalAccessDialog({
       const ok = total - failedIndexes.length;
 
       // Invite created but no email delivered — hand the admin the link.
-      const undeliveredInvite = settled.find((result, index) => {
-        if (result.status !== 'fulfilled' || tasks[index]!.kind !== 'invite') return false;
-        const value = result.value as { invite_url?: string; email_sent?: boolean };
-        if (isInviteSent(value as never)) return !value.email_sent;
-        return value?.invite_url != null && value.email_sent === false;
-      });
+      const inviteUrl = undeliveredInviteUrl(settled.filter((_, index) => tasks[index]!.kind === 'invite'));
 
       if (total === 0) {
         onOpenChange(false);
@@ -1107,14 +959,13 @@ function PrincipalAccessDialog({
         return;
       }
 
-      if (undeliveredInvite && undeliveredInvite.status === 'fulfilled') {
-        const url = (undeliveredInvite.value as { invite_url?: string }).invite_url ?? '';
+      if (inviteUrl !== undefined) {
         warningToast(tI18nComplete.raw('textc32c6c7ee51b'), {
           duration: 10_000,
           actions: [
             {
               label: tI18nComplete.raw('text6aaa89b8157c'),
-              onClick: () => void navigator.clipboard.writeText(url),
+              onClick: () => void navigator.clipboard.writeText(inviteUrl),
             },
           ],
         });
@@ -1364,9 +1215,7 @@ function PrincipalAccessDialog({
             ) : null}
 
             {/* 4. Agents (project scope) */}
-            {showAgents && agentsFixed && mode.kind === 'grant' ? (
-              selectedAgentDeclares ? <AgentInheritsPreview projectId={scope.kind === 'project' ? scope.projectId : undefined} declares={selectedAgentDeclares} /> : null
-            ) : showAgents ? (
+            {showAgents ? (
               <Field className="gap-1.5">
                 <div className="flex items-center justify-between gap-3">
                   <FieldLabel>{tI18nComplete.raw('text279b44d2ab4b')}</FieldLabel>
@@ -1550,7 +1399,7 @@ function FixedPrincipals({ principals }: { principals: AccessDialogPrincipal[] }
             (principal.type === 'group' ? (
               <EntityAvatar label={principal.label} hint={principal.label} size="sm" />
             ) : principal.type === 'agent' ? (
-              <AgentMark slug={principal.label} />
+              <AgentMark slug={principal.agentName ?? principal.label} />
             ) : (
               <UserAvatar email={principal.label} hint={principal.label} size="sm" />
             ))}
@@ -1675,136 +1524,3 @@ function ProjectAccessRows({
     </Field>
   );
 }
-
-/** `YYYY-MM-DD` (the draft's storage) → a local Date, or undefined. */
-function parseDateValue(value: string): Date | undefined {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
-  if (!match) return undefined;
-  return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-}
-
-/** The expiry field: the Kortix `Calendar` in a popover, not the browser's
- *  native date input. Empty reads "Never"; past days can't be picked. */
-export function ExpiryPicker({
-  id,
-  value,
-  onChange,
-  disabled,
-}: {
-  id: string;
-  value: string;
-  onChange: (next: string) => void;
-  disabled?: boolean;
-}) {
-  const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
-  const [open, setOpen] = useState(false);
-  const selected = parseDateValue(value);
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          id={id}
-          type="button"
-          disabled={disabled}
-          className={cn(
-            triggerVariants({ size: 'lg' }),
-            'w-full justify-start gap-2 font-normal',
-            !selected && 'text-muted-foreground',
-          )}
-        >
-          <CalendarBlankIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
-          {selected ? format(selected, 'PPP') : tI18nComplete.raw('text6300ef800bb8')}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-auto p-0">
-        <Calendar
-          mode="single"
-          selected={selected}
-          defaultMonth={selected}
-          disabled={{ before: today }}
-          onSelect={(date) => {
-            onChange(date ? format(date, 'yyyy-MM-dd') : '');
-            setOpen(false);
-          }}
-        />
-        {selected ? (
-          <div className="border-t p-2">
-            <Button
-              type="button"
-              variant="ghost"
-              className="w-full"
-              onClick={() => {
-                onChange('');
-                setOpen(false);
-              }}
-            >
-              {tI18nComplete.raw('text83b12c2216ef')}
-            </Button>
-          </div>
-        ) : null}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/**
- * The two shells `PrincipalAccessDialog` renders its one body in. The modal
- * blocks a close while a save is in flight; the sheet is the body of the
- * account hub's `useAccountHubSheet`, which owns open and close.
- */
-export interface AccessChrome {
-  Root: ComponentType<{ open: boolean; onOpenChange: (open: boolean) => void; children?: ReactNode }>;
-  Content: ComponentType<{ children?: ReactNode }>;
-  Header: ComponentType<{ children?: ReactNode }>;
-  Title: ComponentType<{ children?: ReactNode }>;
-  Description: ComponentType<{ children?: ReactNode }>;
-  Body: ComponentType<{ children?: ReactNode }>;
-  Footer: ComponentType<{ children?: ReactNode }>;
-}
-
-export const MODAL_CHROME: AccessChrome = {
-  Root: Modal,
-  Content: ({ children }: { children?: ReactNode }) => (
-    <ModalContent className="lg:max-w-md">{children}</ModalContent>
-  ),
-  Header: ModalHeader,
-  Title: ModalTitle,
-  Description: ModalDescription,
-  Body: ({ children }: { children?: ReactNode }) => (
-    // The modal already spaces body and footer (`space-y-4`), so the body
-    // keeps no 20px bottom padding of its own. The 4px it keeps at top and
-    // bottom is room for a field's 3px focus ring: the scroll box clips
-    // anything past its padding edge.
-    <ModalBody className="max-h-[60vh] space-y-4 overflow-y-auto pt-1 pb-1">{children}</ModalBody>
-  ),
-  // Cancel and the action sit together at the right, the same pair every
-  // other dialog ends with.
-  Footer: ({ children }: { children?: ReactNode }) => (
-    <ModalFooter className="gap-2 sm:justify-end sm:space-x-0">{children}</ModalFooter>
-  ),
-};
-
-const Passthrough = ({ children }: { children?: ReactNode }) => <>{children}</>;
-
-/** Inside the account hub's sheet: the host draws the title row and the
- *  scrolling body, so this draws only the fields and a footer that sticks to
- *  the bottom of that scroll. */
-export const SHEET_CHROME: AccessChrome = {
-  Root: Passthrough,
-  // Fills the sheet body's height so `mt-auto` can push the footer to the
-  // bottom edge even when the form is short.
-  Content: ({ children }: { children?: ReactNode }) => (
-    <div className="flex min-h-full flex-col">{children}</div>
-  ),
-  Header: () => null,
-  Title: Passthrough,
-  Description: Passthrough,
-  Body: ({ children }: { children?: ReactNode }) => <div className="space-y-4">{children}</div>,
-  Footer: ({ children }: { children?: ReactNode }) => (
-    <div className="bg-surface sticky -bottom-5 -mx-4 -mb-5 mt-auto flex items-center justify-between gap-2 border-t px-4 py-3">
-      {children}
-    </div>
-  ),
-};

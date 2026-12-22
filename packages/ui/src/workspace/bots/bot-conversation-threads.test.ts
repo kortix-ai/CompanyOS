@@ -2,7 +2,7 @@ import type { BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk'
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, START_GRACE_MS, threadedItems } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -118,10 +118,19 @@ describe('chatTimeline', () => {
     expect(answers(items, 'a2')).toBeNull();
   });
 
-  test('the working row stays while the worker runs, after an answer too, and stands last', () => {
+  test('dots until the first answer; a worker that goes on then names its ask, and a new ask brings the dots back', () => {
     const messages = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
     const items = chatTimeline({ messages, workers: [worker('a', 'running', 's-a')], now: later });
-    expect(items.at(-1)).toEqual({ kind: 'working', key: 'working', at: at(2), rootId: 'a', sessionId: 's-a' });
+    expect(items.at(-1)).toEqual({ kind: 'working', key: 'working', at: at(2), rootId: 'a', sessionId: 's-a', about: 'a text', answered: true, workSessionId: 's-a' });
+    const running = [worker('a', 'running', 's-a')];
+    // Most turns end right after the post: no line flashes under it.
+    expect(kinds(chatTimeline({ messages, workers: running, now: T0 + 2_000 + WORK_LINE_AFTER_MS - 1 }))).toEqual(['person:dm:a', 'bot:dm:a1']);
+    // Not answered yet, or asked again: the dots, with no ask named.
+    expect(chatTimeline({ messages: messages.slice(0, 1), workers: running, now: later }).at(-1)).not.toHaveProperty('answered');
+    expect(chatTimeline({ messages: [...messages, msg('f', 3, 'person', { thread_root_id: 'a' })], workers: running, now: later }).at(-1)).not.toHaveProperty('answered');
+    // A session the Agent started says more than the thread that started it.
+    const background = [{ run_id: 'r', session_id: 's-r', title: 'Launch page', created_at: at(2) }];
+    expect(chatTimeline({ messages, workers: running, background, now: later }).at(-1)).toMatchObject({ about: 'Launch page', workSessionId: 's-r' });
     expect(kinds(chatTimeline({ messages, workers: [worker('a', 'done')], now: later }))).toEqual(['person:dm:a', 'bot:dm:a1']);
   });
 
@@ -182,8 +191,8 @@ describe('chatTimeline', () => {
     });
     // No plan yet: the line alone.
     expect(chatTimeline({ messages, background: [{ ...background[0]!, steps: [] }], now: later }).at(-1)).not.toHaveProperty('steps');
-    // A running thread is the row: the session's plan is not drawn under it.
-    expect(chatTimeline({ messages, background, workers: [worker('a', 'running', 's-a')], now: later }).at(-1)).not.toHaveProperty('steps');
+    // A thread that waits for its first answer is the row: the session's plan is not drawn under it.
+    expect(chatTimeline({ messages: messages.slice(0, 1), background, workers: [worker('a', 'running', 's-a')], now: later }).at(-1)).not.toHaveProperty('steps');
   });
 
   test('a thread with no worker START_GRACE_MS after its last ask says its start is slow; a worker that ran before never does', () => {
@@ -215,9 +224,9 @@ describe('chatTimeline', () => {
     expect(items).toEqual([{ kind: 'notice', key: 'dm:n', at: at(1), text: 'Agent restarted' }]);
   });
 
-  test('a reply whose root is on an older page still shows, and its running thread works', () => {
+  test('a reply whose root is on an older page still shows; its running thread has no ask to name, so no line', () => {
     const items = chatTimeline({ messages: [msg('r', 5, 'agent', { thread_root_id: 'old' })], workers: [worker('old', 'running', 's')], now: later });
-    expect(kinds(items)).toEqual(['bot:dm:r', 'working:working']);
+    expect(kinds(items)).toEqual(['bot:dm:r']);
   });
 
   test('a quick second message filed in the same thread, then two posts: four plain rows, no line says what anything answers', () => {

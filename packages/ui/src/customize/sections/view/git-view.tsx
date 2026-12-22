@@ -442,7 +442,7 @@ function RepositoryGroup({
   project: KortixProject;
   connection: ProjectGitConnection | null | undefined;
   canManage: boolean;
-  /** On Kortix-managed Git: the notice offers Migrate repository. */
+  /** On Kortix-managed Git: the repository row says so, and Change repository offers Migrate repository. */
   managed: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -573,18 +573,6 @@ function RepositoryGroup({
         </BannerAlertDescription></BannerAlert>
       ) : null}
 
-      {/* The state only. Both ways out (migrate, connect another repository)
-          are explained rows under "Change repository" below, so the alert
-          carries no button of its own. */}
-      {managed ? (
-        <BannerAlert data-testid="managed-git-notice">
-          <BannerAlertTitle>{tHosting('managedTitle')}</BannerAlertTitle>
-          <BannerAlertDescription>
-            {migrateHosts ? tHosting('managedDescription', { providers: migrateHosts }) : tHosting('managedDescriptionAnyHost')}
-          </BannerAlertDescription>
-        </BannerAlert>
-      ) : null}
-
       <SettingsRowGroup>
         {/* The description names the provider the row's value came from. With no
             connection row that fact still exists — it is readable off the
@@ -593,7 +581,7 @@ function RepositoryGroup({
             link. */}
         <SettingsRow
           label={tI18nComplete.raw('text13d6ff07b8a5')}
-          description={providerSentence(repositoryProvider)}
+          description={managed ? `${providerSentence(repositoryProvider)} ${tHosting('managedByKortix')}` : providerSentence(repositoryProvider)}
         >
           <RepositoryValue connection={connection} repoUrl={project.repo_url} />
         </SettingsRow>

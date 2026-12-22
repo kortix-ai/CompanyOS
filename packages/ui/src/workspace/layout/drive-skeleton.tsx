@@ -1,5 +1,6 @@
-import { DriveGridSkeleton } from '../../files/project/components/drive-grid-skeleton';
 import { Skeleton, SkeletonText } from '../../primitives/skeleton';
+
+import { DriveGridSkeleton } from '../../internal/components/drive-grid-skeleton';
 
 const BAR = 'py-0 motion-reduce:animate-none';
 /** The folder tree's rows: My files, All files, then its folders one step in. */

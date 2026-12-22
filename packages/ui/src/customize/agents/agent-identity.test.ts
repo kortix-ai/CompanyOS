@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { identityKinds, identityOn, toggleCapability } from './agent-identity';
+import { proposedUsername, toggleCapability } from './agent-identity';
 
 describe('toggleCapability', () => {
   test('adds and removes, kept in BOT_CAPABILITIES order', () => {
@@ -10,17 +10,35 @@ describe('toggleCapability', () => {
   });
 });
 
-describe('identityKinds and identityOn', () => {
-  test('each capability on in the workspace; the folder lives in Files', () => {
-    expect(identityKinds({ builtin: false }, ['vault', 'browser'])).toEqual(['vault', 'browser']);
-    expect(identityKinds({ builtin: false }, [])).toEqual([]);
-    expect(identityKinds({ builtin: true }, ['payments'])).toEqual(['payments']);
+describe('proposedUsername', () => {
+  test("the agent's name and four digits, with only what an address takes", () => {
+    expect(proposedUsername('Sales Helper!', 42)).toBe('sales-helper-0042');
+    expect(proposedUsername('スカウト', 4720)).toBe('agent-4720');
+    expect(proposedUsername('a'.repeat(80), 1).length).toBeLessThanOrEqual(35);
   });
-  test('the folder is on unless switched off; a capability is on when the agent lists it', () => {
-    expect(identityOn({ capabilities: [], drive_enabled: undefined }, 'drive')).toBe(true);
-    expect(identityOn({ capabilities: [], drive_enabled: false }, 'drive')).toBe(false);
-    expect(identityOn({ capabilities: ['vault'] }, 'vault')).toBe(true);
-    expect(identityOn({ capabilities: undefined }, 'payments')).toBe(false);
+});
+
+describe('ContactRow: logo, name, state, one action', () => {
+  const row = async (value: string | null | undefined) => {
+    const { createElement } = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { ContactRow } = await import('./agent-identity');
+    return renderToStaticMarkup(createElement(ContactRow, { platform: 'email', value }, createElement('button', null, 'Set up')));
+  };
+  test('not set up says so and offers the action', async () => {
+    const markup = await row(null);
+    expect(markup).toContain('Not set up');
+    expect(markup.match(/<button/g)?.length).toBe(1);
+  });
+  test('set up shows the address', async () => {
+    const markup = await row('scout@example.com');
+    expect(markup).toContain('scout@example.com');
+    expect(markup).not.toContain('Not set up');
+  });
+  test('loading claims nothing and offers nothing', async () => {
+    const markup = await row(undefined);
+    expect(markup).not.toContain('Not set up');
+    expect(markup).not.toContain('<button');
   });
 });
 

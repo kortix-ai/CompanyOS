@@ -85,51 +85,7 @@ import { useDesktopShell } from '../../internal/layout/sidebar-opener';
 const isMac = typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform);
 const modSymbol = isMac ? '⌘' : 'Ctrl';
 
-
-/**
- * Workspace pages with a centered bottom composer: home, one session (not the
- * Sessions list), and `/setup`, whose modal opens over home with its banner.
- */
-const CENTERED_COMPOSER_ROUTE = /\/workspaces\/[^/]+(?:\/setup|\/sessions\/[^/]+(?:\/.*)?|\/bot(?:\/[^/]+)?)?\/?$/;
-/** Workspace pages whose composer runs to the right edge: chat, DMs, channels, Spaces. */
-const FULL_COMPOSER_ROUTE = /\/workspaces\/[^/]+\/(?:c|chat|dm|spaces)(?:\/.*)?$/;
-
 const openChromeSettings = () => useSettingsPanelStore.getState().openSettings('chrome');
-
-const FloatingPromoCards = memo(function FloatingPromoCards({
-  projectId,
-  chrome,
-  onOpenMcp,
-  onOpenComputer,
-  onOpenDownloadApp,
-}: {
-  projectId: string;
-  chrome: boolean;
-  onOpenMcp: () => void;
-  onOpenComputer: () => void;
-  onOpenDownloadApp?: () => void;
-}) {
-  const pathname = useUiPathname();
-  // No promo cards over any settings page: `/admin/*`, and `/settings/*`.
-  if (isWorkspaceSettingsPath(pathname)) return null;
-  return (
-    <ProjectPromoCards
-      projectId={projectId}
-      onOpenMcp={onOpenMcp}
-      onOpenComputer={onOpenComputer}
-      onOpenChrome={chrome ? openChromeSettings : undefined}
-      onOpenDownloadApp={onOpenDownloadApp}
-      variant="floating"
-      composer={
-        FULL_COMPOSER_ROUTE.test(pathname)
-          ? 'full'
-          : CENTERED_COMPOSER_ROUTE.test(pathname)
-            ? 'centered'
-            : undefined
-      }
-    />
-  );
-});
 
 const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
   projectId,
@@ -154,8 +110,7 @@ const ProjectSidebarConnectRows = memo(function ProjectSidebarConnectRows({
           desktop app, the phone app. An empty list collapses. */}
       <li data-row-wrapper className="not-has-[li]:hidden">
         <ul className="pb-1">
-          {/* Phone only: on desktop the card floats in the window's
-              corner (mounted below, outside the sidebar). */}
+          {/* Phone only: desktop shows no promo card (see the TODO below). */}
           {isMobile ? (
             <ProjectPromoCards
               projectId={projectId}
@@ -322,19 +277,10 @@ export function ProjectSidebar({
         />
       )}
       <SettingsReturnTracker projectId={projectId} />
-      {/* Desktop: the promo card floats in the window's bottom-right corner,
-          outside the sidebar and its More disclosure, so it shows whether or
-          not the sidebar or More is open. Settings pages leave it out: their
-          Save bar docks at the same bottom edge. */}
-      {isMobile ? null : (
-        <FloatingPromoCards
-          projectId={projectId}
-          chrome={chrome}
-          onOpenMcp={openConnectMcp}
-          onOpenComputer={openComputerConnect}
-          onOpenDownloadApp={onOpenDownloadApp}
-        />
-      )}
+      {/* TODO(jay): bring the promo cards back on desktop once they are improved.
+          They floated in the window's bottom-right corner, covered the page, and
+          closing one opened the next. Start from `ProjectPromoCards`
+          (`variant="floating"`); phones still show it in the sidebar. */}
       {computerConnectMounted ? (
         <Suspense fallback={null}>
           <ComputerConnectModal
@@ -756,8 +702,10 @@ function RailedProjectSidebar({
   const showingSpaces = !showingSettings && (peeking ? peekSection === 'spaces' : spacesOpen);
   const reviewPath = reviewHref(projectId)?.split('?')[0];
   const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
-  // The Review list moves into the sidebar only with Review outcomes on.
-  const onReview = outcomeOn && !agentRail && !!reviewPath && pathname === reviewPath;
+  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
+  const kortixBot = kortixBotFlag.enabled === true;
+  // On the Review page the sidebar holds the Review list, never the sessions: beside the icon rail, and with Review outcomes on.
+  const onReview = (kortixBot || outcomeOn) && !agentRail && !!reviewPath && pathname === reviewPath;
   const showingPage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
       ? onReview && (!peeking || peekSection === 'review')
@@ -790,8 +738,6 @@ function RailedProjectSidebar({
   const openAgentComposer = useAgentComposer(projectId);
   const shownPlace = agentRail && peek && !isExpanded && peekPlace ? peekPlace : railPlace.place;
   const { choose: choosePlace } = railPlace;
-  const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const kortixBot = kortixBotFlag.enabled === true;
   const chat = chatSidebarLayout({ chat: useFeatureFlag(projectId, 'chat').enabled === true, kortixBot });
   const newSessionWith = useCallback(
     (name: string) => {

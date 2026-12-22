@@ -116,7 +116,7 @@ export const WORKSPACE_SETTINGS_LABELS: Readonly<Record<WorkspaceSettingsSection
   'eval-jobs': 'Jobs',
   models: 'Models',
   versions: 'Versions',
-  repo: 'Repository',
+  repo: 'Code',
   members: 'Members',
   groups: 'Groups',
   roles: 'Roles',

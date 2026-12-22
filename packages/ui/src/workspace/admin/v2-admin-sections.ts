@@ -35,6 +35,16 @@ export function isV2HiddenAdminSection(key: ProjectAdminSectionKey): boolean {
   return HIDDEN.has(key);
 }
 
+/**
+ * The Agents row Workspace settings keeps with `kortix_v2_ux` on: a link to
+ * the Agents page, where the agents and their settings live. Null when the
+ * viewer may not open Agents (`row` null) or the host maps no Agents page. Pure.
+ */
+export function v2AgentsLinkRow<R extends { href?: string }>(projectId: string, row: R | null): R | null {
+  const href = uiRoutes().bots?.(projectId);
+  return row && href ? { ...row, href } : null;
+}
+
 /** The query words the old agent page used to name its row. The new page names it by path. */
 const ROW_WORDS = ['tab', 'view', 'section'];
 

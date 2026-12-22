@@ -19,6 +19,7 @@ import Hint from '../../primitives/hint';
 import Loading from '../../primitives/loading';
 import { Skeleton } from '../../primitives/skeleton';
 import { useOptionalSidebar } from '../../primitives/sidebar';
+import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { useIsMobile } from '../../hooks/use-mobile';
 import { useSessionIds } from '../../providers/session-ids';
 import { errorToast, successToast } from '../../primitives/toast';
@@ -36,6 +37,9 @@ import { SessionGoalIndicator } from './session-goal-indicator';
 import { SessionRemindersIndicator } from './session-reminders-indicator';
 import { SessionTitleInput } from './session-title-input';
 import { SessionEmbedMenuItem } from './session-embed-menu-item';
+import type { AgentEditorRow } from '../../customize/agents/agent-tabs';
+import { isMyKortixAgentName } from '@kortix/shared';
+import { isMyKortixBot } from '../../lib/bot-identity';
 import { subagentTitle } from '../agents/agent-model';
 import { SubagentHoverCard } from './subagent-hover-card';
 import { Copy } from '../../icons/copy';
@@ -69,6 +73,8 @@ import { Kbd, KbdGroup } from '../../primitives/kbd';
 import { createProjectSession, directSubsessions, restartProjectSession, stopProjectSession } from '@kortix/sdk';
 import {
   qk,
+  useBots,
+  useFeatureFlag,
   useProjectSession,
   useRuntimeSupports,
   useSessionChildren,
@@ -94,12 +100,18 @@ import {
   PushPinSlashIcon,
   ArrowCounterClockwiseIcon as RotateCcw,
   ShareNetworkIcon as Share,
+  SlidersHorizontalIcon,
   SquareIcon as Square,
   TerminalIcon,
   TrashIcon,
 } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { memo, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useMemo, useRef, useState } from 'react';
+
+/** The agent's settings dialog, loaded when it first opens. */
+const AgentEditorDialog = lazy(() =>
+  import('../../customize/agents/agent-editor-dialog').then((m) => ({ default: m.AgentEditorDialog })),
+);
 
 const modKey =
   typeof navigator !== 'undefined' && /Mac|iPod|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
@@ -244,6 +256,16 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
       : null;
   const canManageSharing = !!projectSession && projectSession.can_manage_sharing !== false;
   const canManageLifecycle = !!projectSession && projectSession.can_manage_lifecycle !== false;
+  // Agent settings opens over the session, for a viewer who may change the agent it runs
+  // (`canOpenAgentEditorDialog`). A sub-session runs a subagent, which has no such dialog.
+  const agentPages = useFeatureFlag(projectId ?? '', 'kortix_v2_ux').enabled === true;
+  const bots = useBots(agentPages && isProjectSession && !parent ? (projectId ?? null) : null, { archived: true });
+  const agentName = projectSession?.agent_name?.trim();
+  const sessionBot = agentName
+    ? bots.data?.find((bot) => bot.access.configure && (isMyKortixAgentName(agentName) ? isMyKortixBot(bot) : bot.bot_id === agentName))
+    : undefined;
+  const [agentRow, setAgentRow] = useState<AgentEditorRow | null>(null);
+  const agentDialogMounted = useMountAfterOpen(agentRow !== null);
   // Share opens the access dialog; on a phone it is a row of the session menu.
   const shareInMenu = Boolean(isProjectSession && projectSession && ShareSessionModal);
   // The Share button's accessible name. A member who cannot change access
@@ -397,6 +419,16 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
               <DropdownMenuSeparator />
             </>
           )}
+
+          {sessionBot ? (
+            <>
+              <DropdownMenuItem className="cursor-pointer" onSelect={() => setAgentRow('general')}>
+                <SlidersHorizontalIcon />
+                {tSimple('agentSettings')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          ) : null}
 
           {/* Restart, Reload, Stop and Delete belong to the session owner or
               a project manager: the server answers anyone else 403. */}
@@ -878,6 +910,17 @@ export const SessionSiteHeader = memo(function SessionSiteHeader({
         {isProjectSession && <PreviousRepositoryNotice />}
       </div>
 
+      {projectId && sessionBot && agentDialogMounted ? (
+        <Suspense fallback={null}>
+          <AgentEditorDialog
+            projectId={projectId}
+            bot={sessionBot}
+            row={agentRow}
+            onRowChange={setAgentRow}
+            onOpenChange={(open) => setAgentRow(open ? (agentRow ?? 'general') : null)}
+          />
+        </Suspense>
+      ) : null}
       <CompactModal sessionId={sessionId} open={compactOpen} onOpenChange={setCompactOpen} simple />
 
       {isProjectSession && (

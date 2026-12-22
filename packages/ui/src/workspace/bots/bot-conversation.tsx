@@ -462,10 +462,10 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }
 
   const lastItem = shown[shown.length - 1];
-  // Three dots in the Bot's lane while it works and no reply streams in. A turn held on
-  // the person (a question, an approval) shows the ask's own "needs you" line instead.
-  // In the DM, a step the turn runs after its text (a tool call) shows under the live reply.
-  const typing = working && !ask.waiting && !(lastItem?.kind === 'bot' && lastItem.streaming);
+  // Three dots in the Bot's lane until its first words: once it has answered, a step it still
+  // runs shows nothing. A turn held on the person (a question, an approval) shows the ask's
+  // own "needs you" line instead.
+  const typing = working && !ask.waiting && lastItem?.kind !== 'bot';
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;

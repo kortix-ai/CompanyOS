@@ -283,9 +283,9 @@ describe('a switch and a prompt keep one order', () => {
     stopOther();
     expect(await until()).toEqual(mark);
     const stop = keepAgentSwitch(SESSION, 'mine', 20);
-    await settle(80);
+    // Waits for the write, however slow the machine: a renewal that never comes fails on the test's own timeout.
+    while ((await until()).until <= mark.until) await settle(20);
     stop();
-    expect((await until()).until).toBeGreaterThan(mark.until);
   });
 });
 

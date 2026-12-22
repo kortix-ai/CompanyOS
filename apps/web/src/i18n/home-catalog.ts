@@ -28,8 +28,9 @@ export function homeCatalog() {
     for (const key of readFileSync(file, 'utf8').match(/text[0-9a-f]{12}/g) ?? []) keys.add(key);
   }
   const { common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, trustBadges, hardcodedUi } = en;
+  const { heroDescription, heroDescriptionB, heroDescriptionC, heroClaims } = en.home;
   return {
-    home: { heroDescription: en.home.heroDescription },
+    home: { heroDescription, heroDescriptionB, heroDescriptionC, heroClaims },
     sidebar: { openMenu: en.sidebar.openMenu, tasks: en.sidebar.tasks, spaces: { channels: en.sidebar.spaces.channels } },
     common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, trustBadges,
     hardcodedUi: {

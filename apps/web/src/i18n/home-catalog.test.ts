@@ -4,6 +4,12 @@ import en from '../../translations/en.json';
 
 test('home keeps navigation, booking and hero copy without the workspace catalog', () => {
   const messages = homeCatalog();
+  expect(messages.home).toEqual({
+    heroDescription: en.home.heroDescription,
+    heroDescriptionB: en.home.heroDescriptionB,
+    heroDescriptionC: en.home.heroDescriptionC,
+    heroClaims: en.home.heroClaims,
+  });
   expect(messages.common).toEqual(en.common);
   expect(messages.sidebar.openMenu).toBe(en.sidebar.openMenu);
   expect(messages).toHaveProperty('trustBadges', en.trustBadges);

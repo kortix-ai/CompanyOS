@@ -2554,7 +2554,14 @@
   },
   "home": {
     "heroPlaceholder": "Beschreibe die Aufgabe, die dein Worker erledigen soll...",
-    "heroDescription": "Das Betriebssystem für KI-native Unternehmen. Verbinde jede Datenquelle, orchestriere Agenten und bündle ihre Skills, ihr Gedächtnis und ihre Konnektoren an einem Ort für dein ganzes Team. Open Source, jedes Modell (BYOK), in unserer Cloud verwaltet oder auf deiner Infrastruktur selbst gehostet."
+    "heroDescription": "Das Betriebssystem für KI-native Unternehmen. Verbinde alle Datenquellen, orchestriere Agenten und teile ihre Skills, ihr Gedächtnis und ihre Konnektoren in einem gemeinsamen Workspace.",
+    "heroDescriptionB": "Das Betriebssystem für KI-native Unternehmen. Verbinde alle Datenquellen und orchestriere Agenten. Teile Skills, Gedächtnis und Konnektoren im ganzen Team.",
+    "heroDescriptionC": "Verbinde alle Datenquellen und orchestriere Agenten in einem Betriebssystem für dein KI-natives Unternehmen. Teile Skills, Gedächtnis und Konnektoren im ganzen Team.",
+    "heroClaims": {
+      "openSource": "Open Source",
+      "anyModel": "Beliebige Modelle, eigene API-Schlüssel",
+      "hosting": "Kortix Cloud oder selbst gehostet"
+    }
   },
   "showcase": {
     "title": "Kortix: Dein autonomer KI-Worker",

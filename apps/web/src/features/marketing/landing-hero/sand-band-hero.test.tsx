@@ -1,46 +1,58 @@
 import { describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
 import { NextIntlClientProvider } from 'next-intl';
 import { renderToStaticMarkup } from 'react-dom/server';
+
 import de from '../../../../translations/de.json';
+import es from '../../../../translations/es.json';
+import fr from '../../../../translations/fr.json';
+import it from '../../../../translations/it.json';
+import ja from '../../../../translations/ja.json';
+import pt from '../../../../translations/pt.json';
+import sr from '../../../../translations/sr.json';
+import zh from '../../../../translations/zh.json';
 
 import { homeCatalog } from '@/i18n/home-catalog';
 
 const { SandBandHero } = await import('./sand-band-hero');
 
-// The four trait labels the hero used to render above the headline
-// (KRTX-4560: removed on request, no replacement).
-const TRAIT_LABELS = ['Open Source', 'Extensible', 'Multiplayer', 'Sovereign'];
+const ENGLISH_CLAIMS = ['Open source', 'Any model, your keys', 'Kortix Cloud or self-hosted'];
+const english = homeCatalog();
+const otherLocales = { de, fr, es, it, pt, ja, zh, sr };
 
 describe('SandBandHero characterization', () => {
-  test('renders the headline and subcopy without a trait block', () => {
+  test('prerenders the shorter English paragraph and puts the offer below the CTAs', () => {
     const html = renderToStaticMarkup(
-      <NextIntlClientProvider locale="en" messages={homeCatalog()} timeZone="UTC">
+      <NextIntlClientProvider locale="en" messages={english} timeZone="UTC">
         <SandBandHero />
       </NextIntlClientProvider>,
     );
-    expect(html).toContain('id="hero"');
-    expect(html).toContain('The CompanyOS');
-    expect(html).toContain(
-      'The operating system for the AI-native company. Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one place, shared across your whole team. Open source, any model (BYOK), managed in our cloud or self-hosted on your infra.',
+    const document = new Window().document;
+    document.body.innerHTML = html;
+    expect(document.querySelector('#hero h1')?.textContent).toBe('The CompanyOS');
+    expect(document.querySelector('#hero p')?.textContent).toBe(
+      'The operating system for the AI-native company. Connect every data source, orchestrate agents, and share their skills, memory and connectors in one team workspace.',
     );
+    expect([...document.querySelectorAll('#hero ul[role="list"] > li')].map((item) => item.textContent))
+      .toEqual(ENGLISH_CLAIMS);
+    expect(html.indexOf('Set up with your coding agent')).toBeLessThan(html.indexOf('Open source'));
   });
 
-  test('renders the German hero for German visitors', () => {
-    const html = renderToStaticMarkup(
-      <NextIntlClientProvider locale="de" messages={de} timeZone="UTC">
-        <SandBandHero />
-      </NextIntlClientProvider>,
-    );
-    expect(html).toContain('Das Betriebssystem für KI-native Unternehmen.');
-    expect(html).not.toContain('The operating system for the AI-native company.');
-  });
-
-  test('the removed trait labels and their icon list are gone', () => {
-    const html = renderToStaticMarkup(<SandBandHero />);
-    for (const label of TRAIT_LABELS) {
-      expect(html).not.toContain(label);
-    }
-  });
+  for (const [locale, messages] of Object.entries(otherLocales)) {
+    test(`renders the ${locale} paragraph and claim labels`, () => {
+      const html = renderToStaticMarkup(
+        <NextIntlClientProvider locale={locale} messages={messages} timeZone="UTC">
+          <SandBandHero />
+        </NextIntlClientProvider>,
+      );
+      const document = new Window().document;
+      document.body.innerHTML = html;
+      expect(document.querySelector('#hero p')?.textContent).toBe(messages.home.heroDescription);
+      const claims = [...document.querySelectorAll('#hero ul[role="list"] > li')].map((item) => item.textContent);
+      const { openSource, anyModel, hosting } = messages.home.heroClaims;
+      expect(claims).toEqual([openSource, anyModel, hosting]);
+    });
+  }
 
   test('the hero keeps its CTAs and the band with the session window', () => {
     const html = renderToStaticMarkup(<SandBandHero />);

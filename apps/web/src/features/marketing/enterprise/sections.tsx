@@ -1,6 +1,5 @@
 import { Band, Heading } from '@/features/marketing/kit/page-frame';
 import { TrustBadges } from '@/features/marketing/kit/trust-badges';
-import { useTranslations } from '@/i18n/use-translations';
 import { CheckIcon } from '@phosphor-icons/react/dist/ssr';
 import type { ComponentType, ReactNode } from 'react';
 
@@ -82,7 +81,6 @@ export function TrustBand({
   icons: readonly Glyph[];
   actions: ReactNode;
 }) {
-  const tTrust = useTranslations('trustBadges');
   return (
     <section id="trust" className="scroll-mt-16 py-14 lg:py-20">
       <div className="kx-rail-fade border-y px-4 lg:px-17">
@@ -107,7 +105,6 @@ export function TrustBand({
                 <TrustBadges />
                 <div>
                   <p className="text-base font-medium">{trust.seal}</p>
-                  <p className="text-muted-foreground mt-1 text-sm">{tTrust('scope')}</p>
                   <p className="text-muted-foreground mt-1 text-sm">{trust.sealNote}</p>
                 </div>
               </div>

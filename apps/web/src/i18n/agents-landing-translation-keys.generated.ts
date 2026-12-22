@@ -339,5 +339,5 @@ export const AGENTS_LANDING_TRANSLATION_KEYS: Readonly<Record<string, string>> =
   'Teams at that stage lose about a week a month to': 'text830ec669b118',
   'manual reconciliation. We built an agent that closes': 'text3685aac7952f',
   'that loop and shows its working. Worth twenty minutes?': 'textb38cb5e18525',
-  'Open source · SOC 2 Type II attested · Type I completed · SAML SSO and SCIM · Any model, your keys': 'text683e4ccd1665',
+  'Open source · SOC 2 Type II verified · SOC 2 Type I · SAML SSO and SCIM · Any model, your keys': 'text62527ba1ce9a',
 };

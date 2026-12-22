@@ -64,13 +64,13 @@ describe('public trust badges', () => {
       document.body.innerHTML = renderToStaticMarkup(<Page />);
       const badges = [...document.querySelectorAll(`${section} a[href="/security"][aria-label]`)];
       if (name !== 'footer') {
-        expect(document.querySelector(section)?.textContent).toContain(
-          'The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope.',
-        );
+        const copy = document.querySelector(section)?.textContent;
+        expect(copy).toContain('SOC 2 Type II verified');
+        expect(copy).not.toMatch(/Prescient Assurance|31 Oct 2026|Security only|out of scope/i);
       }
       expect(badges.map((badge) => badge.getAttribute('aria-label'))).toEqual([
-        'SOC 2 Type II attested',
-        'SOC 2 Type I completed',
+        'SOC 2 Type II verified',
+        'SOC 2 Type I',
         'GDPR operated',
       ]);
     });

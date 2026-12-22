@@ -78,11 +78,10 @@ export function TrustBand() {
               <div className="flex min-w-0 flex-wrap items-center gap-4">
                 <TrustBadges />
                 <div>
-                  <p className="text-base font-medium">{t('summary')}</p>
+                  <p className="text-base font-medium">{t('soc2TypeII')}</p>
                   <p className="text-muted-foreground mt-1 text-sm">
                     {t('homeNote')}
                   </p>
-                  <p className="text-muted-foreground mt-1 text-sm">{t('scope')}</p>
                 </div>
               </div>
               <MarketingButton size="md" className="hit-area-y-1 shrink-0" asChild>

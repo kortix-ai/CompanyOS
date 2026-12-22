@@ -213,14 +213,15 @@ function llmScopeWhere(scope: CostLlmScope, w: CostWindow) {
 // heap-fetches every wide request/response row in the window).
 
 export function costByProjectLlmQuery(accountId: string, window: CostWindow, projectId?: string, memberId?: string) {
-  return db
+  // One row per session first, as in `costLlmGroupedQuery`: counting distinct
+  // sessions over the raw requests sorts every one of them.
+  const s = db
     .select({
       projectId: gatewayRequestLogs.projectId,
-      llmCost: kortixBilledSpendSql,
-      llmKortixCost: kortixBilledSpendSql,
-      llmProviderCost: providerBilledSpendSql,
-      sessionCount: sql<number>`count(distinct ${gatewayRequestLogs.sessionId})::int`,
-      lastAt: sql<Date | null>`max(${gatewayRequestLogs.createdAt})`,
+      sessionId: gatewayRequestLogs.sessionId,
+      kortixCost: sql<string>`sum(${rowKortixBilledSpendSql})`.as('kortix_cost'),
+      providerCost: sql<string>`sum(${rowProviderBilledSpendSql})`.as('provider_cost'),
+      lastAt: sql<Date>`max(${gatewayRequestLogs.createdAt})`.as('last_at'),
     })
     .from(gatewayRequestLogs)
     .where(
@@ -229,7 +230,20 @@ export function costByProjectLlmQuery(accountId: string, window: CostWindow, pro
         sql`${gatewayRequestLogs.projectId} is not null`,
       ),
     )
-    .groupBy(gatewayRequestLogs.projectId);
+    .groupBy(gatewayRequestLogs.projectId, gatewayRequestLogs.sessionId)
+    .as('per_session');
+  const kortixCost = sql<number>`coalesce(sum(${s.kortixCost}), 0)::float8`;
+  return db
+    .select({
+      projectId: s.projectId,
+      llmCost: kortixCost,
+      llmKortixCost: kortixCost,
+      llmProviderCost: sql<number>`coalesce(sum(${s.providerCost}), 0)::float8`,
+      sessionCount: sql<number>`count(${s.sessionId})::int`,
+      lastAt: sql<Date | null>`max(${s.lastAt})`,
+    })
+    .from(s)
+    .groupBy(s.projectId);
 }
 
 /**
@@ -356,30 +370,40 @@ export async function listCostByProject(input: {
 }): Promise<ProjectCostPage> {
   const { accountId, window } = input;
 
+  // One row per session, so its project is looked up once.
+  const compute = db
+    .select({
+      sessionId: sandboxComputeSessions.sessionId,
+      cost: sql<string>`sum(${sandboxComputeSessions.costUsd})`.as('cost'),
+      lastAt: sql<string>`max(${sandboxComputeSessions.lastBilledAt})`.as('last_at'),
+    })
+    .from(sandboxComputeSessions)
+    .where(
+      and(
+        eq(sandboxComputeSessions.accountId, accountId),
+        input.memberId ? eq(sandboxComputeSessions.actorUserId, input.memberId) : undefined,
+        // startedAt is declared mode:'string', so the bounds are ISO strings.
+        // Never last_billed_at — its only index is partial (WHERE state =
+        // 'active'), built for the biller, not for windowed reporting.
+        gte(sandboxComputeSessions.startedAt, window.from.toISOString()),
+        lt(sandboxComputeSessions.startedAt, window.to.toISOString()),
+      ),
+    )
+    .groupBy(sandboxComputeSessions.sessionId)
+    .as('per_session');
   const storageDays = storageDayRange(window);
   const [llmRows, computeRows, projectRows, storageRows] = await drainCostReadQueries([
     costByProjectLlmQuery(accountId, window, input.projectId, input.memberId),
     db
       .select({
         projectId: projectSessions.projectId,
-        computeCost: sql<number>`coalesce(sum(${sandboxComputeSessions.costUsd}), 0)::float8`,
-        sessionCount: sql<number>`count(distinct ${sandboxComputeSessions.sessionId})::int`,
-        lastAt: sql<string | null>`max(${sandboxComputeSessions.lastBilledAt})`,
+        computeCost: sql<number>`coalesce(sum(${compute.cost}), 0)::float8`,
+        sessionCount: sql<number>`count(*)::int`,
+        lastAt: sql<string | null>`max(${compute.lastAt})`,
       })
-      .from(sandboxComputeSessions)
-      .innerJoin(projectSessions, eq(projectSessions.sessionId, sandboxComputeSessions.sessionId))
-      .where(
-        and(
-          eq(sandboxComputeSessions.accountId, accountId),
-          input.projectId ? eq(projectSessions.projectId, input.projectId) : undefined,
-          input.memberId ? eq(sandboxComputeSessions.actorUserId, input.memberId) : undefined,
-          // startedAt is declared mode:'string', so the bounds are ISO strings.
-          // Never last_billed_at — its only index is partial (WHERE state =
-          // 'active'), built for the biller, not for windowed reporting.
-          gte(sandboxComputeSessions.startedAt, window.from.toISOString()),
-          lt(sandboxComputeSessions.startedAt, window.to.toISOString()),
-        ),
-      )
+      .from(compute)
+      .innerJoin(projectSessions, eq(projectSessions.sessionId, compute.sessionId))
+      .where(input.projectId ? eq(projectSessions.projectId, input.projectId) : undefined)
       .groupBy(projectSessions.projectId),
     db
       .select({ projectId: projectsView.projectId, name: projectsView.name })

@@ -20,12 +20,23 @@ Local, synthetic, **not** a production claim. Base `e30f245d`; Bun 1.4.4, Postgr
 | `gateway/overview` | 6/s | 86/104/134, 81/96/105 | 45/53/59, 44/55/64 | 39% |
 | `gateway/breakdown` | 6/s | 91/101/121, 87/92/112 | 50/58/70, 50/55/68 | 37% |
 | `usage/cost-summary` | 1/s | 209/222/228, 205/210/216 | 118/126/133, 117/130/137 | 37% |
+| `usage/session-costs` | 1/s | 129/149/157, 128/157/185 | 68/87/96, 65/86/101 | 35% |
+| `usage/cost-by-project` | 1/s | 63/71/90, 63/71/96 | 56/70/78, 54/64/80 | 12% |
+
+The last two were measured later, on base `8f452f75`, with 241 requests a round.
 
 `gateway/usage` and `gateway/sources` share the same change. Their medians fell (84 to 48 ms, 20 to 16 ms); their p99 gains were inside the noise, so they are not claimed.
 
 - **Pricing** (`shared/llm-value.ts`). The per-model price expression ran up to three times per request row, in `numeric`. It now runs once, for priced rows only, in whole nano-dollars. Predicted: about half the database time. Compared on all 250,000 rows, per row and per group: 0 differences. A total that adds per-session floats (`gateway/sources`) can still move in its last digit with row order, as before.
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
+
+- **Session costs** (`shared/session-costs.ts`). The page is picked by spend, then its rows get their full figures. Predicted: under 90 ms p50. A first version that read compute spend per shown session was three times slower.
+- **Cost by project** (`shared/cost-rollups.ts`). Rows collapse per session before they are grouped by project.
+
+**All endpoints together**, 60/s for 180 s, 10,800 requests a round, before the last two changes: p50 8.9/9.1 to 8.7/8.2 ms, p95 77/77 to 46/43 ms, p99 192/195 to 85/80 ms. No errors, no dropped arrivals.
+
+**One at a time**, 265 endpoints at 80 requests a round: p99 is then the second slowest request, and two rounds understate its noise. 16 endpoints looked slower; with 1,200 requests a round, none did. Use at least 1,200 for a p99 verdict on a fast endpoint.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 

@@ -65,7 +65,7 @@ import { SessionStarterMark, useSessionStarter } from './session-starter-mark';
  * columns drop cleanly so the session title keeps at least half the row.
  */
 export const SESSION_TABLE_GRID =
-  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @max-sm/sessions:grid-cols-[2.5rem_minmax(0,1fr)_3rem_3rem] @max-sm/sessions:px-0 @2xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
+  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @max-sm/sessions:grid-cols-[calc(var(--spacing)*10)_minmax(0,1fr)_3rem_3rem] @max-sm/sessions:px-0 @2xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
 
 export function SessionTableHead({
   selectedCount,

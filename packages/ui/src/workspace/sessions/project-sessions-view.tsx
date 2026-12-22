@@ -124,6 +124,8 @@ const SessionDeleteModal = lazy(() =>
 
 const RESTORE_DAYS = 30;
 const SURFACE = 'page' as const;
+// Match the row padding plus checkbox column, keeping both inside the scroll area.
+const SESSION_COLUMN_INSET = 'pl-9 @max-sm/sessions:pl-10';
 const SEARCH_DEBOUNCE_MS = 250;
 const CHILDREN_PAGE_SIZE = 20;
 const DELETE_CONCURRENCY = 4;
@@ -186,7 +188,10 @@ function SessionsSection({
       transition={{ duration: 0.15, ease: 'easeOut' }}
     >
       <DisclosureTrigger>
-        <div className="group/section-header text-muted-foreground flex h-8 cursor-pointer items-center gap-1.5 pl-9 pr-2 @max-sm/sessions:pl-10 text-xs font-medium">
+        <div className={cn(
+          'group/section-header text-muted-foreground flex h-8 cursor-pointer items-center gap-1.5 pr-2 text-xs font-medium',
+          SESSION_COLUMN_INSET,
+        )}>
           <span className="truncate">{section.label}</span>
           <span className="text-muted-foreground text-xs tabular-nums">
             {section.sessions.length}
@@ -269,6 +274,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const startedBy = urlState.tab;
   const archivedTab = startedBy === 'archived';
   const deletedTab = startedBy === 'deleted';
+  const listInset = layout === 'list' && !deletedTab && SESSION_COLUMN_INSET;
 
   const replaceUrl = useCallback(
     (patch: Parameters<typeof patchSessionsUrlSearch>[1]) => {
@@ -887,42 +893,44 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     <>
       <div className="relative flex h-full min-h-0 flex-col overflow-hidden">
         <SidebarToggle placement="floating" />
-        <header className="mx-auto flex w-full max-w-5xl shrink-0 items-center justify-between gap-3 px-4 pt-2 pb-3 max-md:pl-14 sm:px-6 md:pt-6">
-          <h2 className="text-foreground text-xl font-medium">
-            {tI18nComplete.raw('text6fa3cbf451b2')}
-          </h2>
-          <ButtonGroup aria-label={tBoard('layoutLabel')}>
-            <Button
-              type="button"
-              variant={layout === 'list' ? 'secondary' : 'outline'}
-              className="max-sm:min-h-12"
-              aria-pressed={layout === 'list'}
-              onClick={() => selectLayout('list')}
-            >
-              <ListIcon />
-              {tBoard('layoutList')}
-            </Button>
-            <Button
-              type="button"
-              variant={layout === 'board' ? 'secondary' : 'outline'}
-              className="max-sm:min-h-12"
-              aria-pressed={layout === 'board'}
-              onClick={() => selectLayout('board')}
-            >
-              <KanbanIcon />
-              {tBoard('layoutBoard')}
-            </Button>
-          </ButtonGroup>
-        </header>
-
         <div className="@container/sessions mx-auto flex min-h-0 w-full min-w-0 max-w-5xl flex-1 flex-col px-4 pb-4 sm:px-6">
+          <header className={cn(
+            'flex shrink-0 items-center justify-between gap-3 pt-2 pb-3 md:pt-6',
+            listInset || 'max-md:pl-10',
+          )}>
+            <h2 className="text-foreground text-xl font-medium">
+              {tI18nComplete.raw('text6fa3cbf451b2')}
+            </h2>
+            <ButtonGroup aria-label={tBoard('layoutLabel')}>
+              <Button
+                type="button"
+                variant={layout === 'list' ? 'secondary' : 'outline'}
+                className="max-sm:min-h-12"
+                aria-pressed={layout === 'list'}
+                onClick={() => selectLayout('list')}
+              >
+                <ListIcon />
+                {tBoard('layoutList')}
+              </Button>
+              <Button
+                type="button"
+                variant={layout === 'board' ? 'secondary' : 'outline'}
+                className="max-sm:min-h-12"
+                aria-pressed={layout === 'board'}
+                onClick={() => selectLayout('board')}
+              >
+                <KanbanIcon />
+                {tBoard('layoutBoard')}
+              </Button>
+            </ButtonGroup>
+          </header>
           {layout === 'board' ? (
             <Suspense fallback={<SessionListSkeleton />}>
               <SessionsBoard projectId={projectId} />
             </Suspense>
           ) : (
             <>
-              <div className="shrink-0 pt-1 pb-2">
+              <div className={cn('shrink-0 pt-1 pb-2', listInset)}>
                 <SessionsToolbar
                   projectId={projectId}
                   sessions={sessions}

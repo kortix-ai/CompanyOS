@@ -69,6 +69,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -211,15 +212,22 @@ function SessionChildrenRows({
   projectId,
   parentId,
   q,
+  onChildrenChange,
   renderRow,
 }: {
   projectId: string;
   parentId: string;
   q?: string;
+  onChildrenChange: (parentId: string, rows: ProjectSession[] | null) => void;
   renderRow: (session: ProjectSession) => ReactNode;
 }) {
   const tSidebar = useTranslations('sidebar');
   const children = useSessionChildren(projectId, parentId, { limit: CHILDREN_PAGE_SIZE, q });
+  useLayoutEffect(() => {
+    onChildrenChange(parentId, children.sessions);
+    return () => onChildrenChange(parentId, null);
+  }, [parentId, children.sessions, onChildrenChange]);
+
   if (children.isError && children.sessions.length === 0) {
     return (
       <div className={cn(SESSION_COLUMN_INSET, 'text-destructive/80 py-1 text-xs')}>{tSidebar('sessionList.loadError')}</div>
@@ -233,10 +241,7 @@ function SessionChildrenRows({
     );
   }
   return (
-    <div
-      className="relative space-y-0.5 before:bg-border before:pointer-events-none before:absolute before:inset-y-1 before:start-0 before:w-px"
-      data-session-children={parentId}
-    >
+    <div className="space-y-0.5" data-session-children={parentId}>
       {children.sessions.map((child) => renderRow(child))}
       {children.hasNextPage && (
         <Button
@@ -552,10 +557,24 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     return map;
   }, [sessions]);
 
-  const selectableSessions = useMemo(
-    () => visibleSessions.filter(sessionIsDeletable),
-    [visibleSessions],
-  );
+  // The paged list contains parents only. Include loaded children while their group is mounted.
+  const [childRows, setChildRows] = useState(() => new Map<string, ProjectSession[]>());
+  const onChildrenChange = useCallback((parentId: string, rows: ProjectSession[] | null) => {
+    setChildRows((current) => {
+      const next = new Map(current);
+      if (rows) next.set(parentId, rows);
+      else next.delete(parentId);
+      return next;
+    });
+  }, []);
+  const selectableSessions = useMemo(() => {
+    const rows = grouped.sections.flatMap((section) =>
+      grouped.showHeaders && collapsedSectionSet.has(section.id) ? [] : section.sessions,
+    );
+    return rows
+      .flatMap((row) => [row, ...(childRows.get(row.session_id) ?? [])])
+      .filter(sessionIsDeletable);
+  }, [grouped, collapsedSectionSet, childRows]);
 
   const showingStaleDeletedTransition =
     sessionsQuery.isPlaceholderData &&
@@ -590,9 +609,14 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   );
 
   const visibleSelection = useMemo(
-    () => (selected.size === 0 ? selected : pruneSelection(selected, visibleSessions)),
-    [selected, visibleSessions],
+    () => (selected.size === 0 ? selected : pruneSelection(selected, selectableSessions)),
+    [selected, selectableSessions],
   );
+
+  // A hidden selection must not come back when the group reopens.
+  useLayoutEffect(() => {
+    if (visibleSelection !== selected) setSelected(visibleSelection);
+  }, [selected, visibleSelection]);
 
   const clearSelection = useCallback(() => {
     setSelected(new Set());
@@ -813,7 +837,14 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     const showChildren = childCount > 0 && isParentOpen(session);
     const childrenOpen = showChildren && !isOpen;
     return (
-      <div key={session.session_id} className="space-y-0.5">
+      <div
+        key={session.session_id}
+        className={cn(
+          'space-y-0.5',
+          childrenOpen && 'bg-foreground/[0.025] rounded-xl',
+          !topLevel && 'group/child relative before:absolute before:start-0.5 before:-inset-y-px before:bg-foreground/25 before:w-px last:before:hidden',
+        )}
+      >
         <SessionRow
           session={session}
           time={time}
@@ -831,6 +862,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           }
           actions={rowActions}
           needsYouCount={needsYouBySession[session.session_id] ?? 0}
+          isChild={!topLevel}
           childCount={childCount}
           childrenOpen={childrenOpen}
           onToggleChildren={
@@ -858,6 +890,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           <SessionChildrenRows
             projectId={projectId}
             parentId={session.session_id}
+            onChildrenChange={onChildrenChange}
             q={searching && session.search_match === 'child' ? searchQuery : undefined}
             renderRow={(child) => renderRow(child)}
           />

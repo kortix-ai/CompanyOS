@@ -287,6 +287,7 @@ export interface SessionRowProps {
   stopping: boolean;
   actions: SessionRowActions;
   needsYouCount?: number;
+  isChild?: boolean;
   childCount?: number;
   childrenOpen?: boolean;
   onToggleChildren?: (sessionId: string) => void;
@@ -306,6 +307,7 @@ function SessionRowImpl({
   stopping,
   actions,
   needsYouCount = 0,
+  isChild = false,
   childCount = 0,
   childrenOpen = false,
   onToggleChildren,
@@ -361,8 +363,19 @@ function SessionRowImpl({
           SESSION_TABLE_GRID,
           'group/row relative min-h-11 @max-sm/sessions:min-h-14 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
           selected || open ? 'bg-active' : 'hover:bg-hover',
+          childrenOpen && 'font-medium',
+          childrenOpen && !selected && 'bg-hover',
         )}
       >
+        {isChild && (
+          <span
+            aria-hidden
+            className={cn(
+              'pointer-events-none absolute start-0.5 top-0 bottom-1/2 w-1.5 border-b border-foreground/25 group-last/child:rounded-es-md group-last/child:border-s',
+              !hasSelection && 'w-7 group-hover/row:w-1.5 group-focus-within/row:w-1.5 @max-sm/sessions:w-1.5 [@media(hover:none)]:w-1.5',
+            )}
+          />
+        )}
         {/* Select checkbox gutter — Members table pattern */}
         <span
           role="cell"

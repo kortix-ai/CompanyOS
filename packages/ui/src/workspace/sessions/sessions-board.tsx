@@ -119,8 +119,10 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
 
   const replaceUrl = useCallback(
     (patch: Parameters<typeof patchSessionsUrlSearch>[1]) => {
-      const next = patchSessionsUrlSearch(searchString, patch);
-      if (next === searchString) return;
+      // A second click can land after navigation but before React renders the new query.
+      const current = window.location.pathname === pathname ? window.location.search.slice(1) : searchString;
+      const next = patchSessionsUrlSearch(current, patch);
+      if (next === current) return;
       router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
     },
     [pathname, router, searchString],
@@ -134,9 +136,9 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
   }
   const debouncedSearch = useDebounce(search.trim(), SEARCH_DEBOUNCE_MS);
   useEffect(() => {
-    if (debouncedSearch === urlState.q) return;
+    if (debouncedSearch !== search.trim() || debouncedSearch === urlState.q) return;
     replaceUrl({ q: debouncedSearch });
-  }, [debouncedSearch, urlState.q, replaceUrl]);
+  }, [search, debouncedSearch, urlState.q, replaceUrl]);
 
   const stateFilter = urlState.boardState ?? ALL;
   const agentFilter = urlState.agent ?? ALL;

@@ -541,7 +541,13 @@ export async function persistTitle(
     .update(projectSessions)
     .set({
       metadata,
-      ...(nextLabels ? { labels: nextLabels } : {}),
+      // A user can edit labels while the title completion is in flight.
+      ...(nextLabels
+        ? {
+            labels: sql`case when ${projectSessions.labels} = ${JSON.stringify(row.labels ?? [])}::jsonb
+              then ${JSON.stringify(nextLabels)}::jsonb else ${projectSessions.labels} end`,
+          }
+        : {}),
       updatedAt: new Date(),
     })
     .where(

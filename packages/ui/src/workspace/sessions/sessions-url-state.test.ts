@@ -7,6 +7,12 @@ import {
 } from './sessions-url-state';
 
 describe('sessions-url-state', () => {
+  test('keeps commas inside individual labels on shared links', () => {
+    const labels = ['Sales, EMEA', 'Research'];
+    const query = patchSessionsUrlSearch('label=old', { labels });
+    expect(parseSessionsUrlState(new URLSearchParams(query)).labels).toEqual(labels);
+  });
+
   test('parses defaults from empty query params', () => {
     expect(parseSessionsUrlState(new URLSearchParams())).toEqual({
       layout: 'list',

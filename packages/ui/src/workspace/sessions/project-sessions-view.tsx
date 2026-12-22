@@ -275,8 +275,10 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
 
   const replaceUrl = useCallback(
     (patch: Parameters<typeof patchSessionsUrlSearch>[1]) => {
-      const next = patchSessionsUrlSearch(searchString, patch);
-      if (next === searchString) return;
+      // A second click can land after navigation but before React renders the new query.
+      const current = window.location.pathname === pathname ? window.location.search.slice(1) : searchString;
+      const next = patchSessionsUrlSearch(current, patch);
+      if (next === current) return;
       router.replace(next ? `${pathname}?${next}` : pathname, { scroll: false });
     },
     [pathname, router, searchString],
@@ -294,9 +296,9 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const searching = searchQuery.length > 0;
 
   useEffect(() => {
-    if (searchQuery === urlState.q) return;
+    if (searchQuery !== search.trim() || searchQuery === urlState.q) return;
     replaceUrl({ q: searchQuery });
-  }, [searchQuery, urlState.q, replaceUrl]);
+  }, [search, searchQuery, urlState.q, replaceUrl]);
 
   const selectLayout = (next: SessionsLayout) => {
     if (next === layout) return;
@@ -311,20 +313,10 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
 
-  // Hydrate URL-supplied filters into the page's filter store on first mount so
-  // shared links with `?source=email&status=running&agent=mykortix` apply at once.
-  const hydratedRef = useRef(false);
+  // Restore the menu from the URL before subscribing to user changes. This also
+  // handles clearing the last filter on Board or opening a link with no filters.
   useEffect(() => {
-    if (hydratedRef.current) return;
-    hydratedRef.current = true;
-    const hasUrlFacets =
-      urlState.statuses.length > 0 ||
-      urlState.sources.length > 0 ||
-      urlState.owners.length > 0 ||
-      urlState.access.length > 0 ||
-      urlState.labels.length > 0 ||
-      urlState.agent !== null;
-    if (!hasUrlFacets) return;
+    if (layout !== 'list') return;
     const store = useSessionFilterStore.getState();
     store.resetFilters(projectId, SURFACE);
     for (const v of urlState.statuses) store.toggleStatusFilter(projectId, v, SURFACE);
@@ -333,7 +325,18 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     for (const v of urlState.access) store.toggleAccessFilter(projectId, v, SURFACE);
     for (const v of urlState.labels) store.toggleLabelFilter(projectId, v, SURFACE);
     if (urlState.agent) store.setAgentFilter(projectId, urlState.agent, SURFACE);
-  }, [projectId, urlState]);
+
+    return useSessionFilterStore.subscribe((state) => {
+      replaceUrl({
+        statuses: selectStatusFilters(projectId, SURFACE)(state),
+        sources: selectSourceFilters(projectId, SURFACE)(state),
+        owners: selectOwnerFilters(projectId, SURFACE)(state),
+        access: selectAccessFilters(projectId, SURFACE)(state),
+        labels: selectLabelFilters(projectId, SURFACE)(state),
+        agent: selectAgentFilter(projectId, SURFACE)(state),
+      });
+    });
+  }, [layout, projectId, urlState, replaceUrl]);
 
   const [closedInSearch, setClosedInSearch] = useState<{ q: string; ids: string[] }>({
     q: '',
@@ -376,28 +379,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const toggleLabelFilter = useSessionFilterStore((s) => s.toggleLabelFilter);
   const setAgentFilter = useSessionFilterStore((s) => s.setAgentFilter);
   const resetFilters = useSessionFilterStore((s) => s.resetFilters);
-
-  // Sync List view filter facets into the URL so reload & shared links keep them.
-  useEffect(() => {
-    if (layout !== 'list') return;
-    replaceUrl({
-      statuses: statusFilters,
-      sources: sourceFilters,
-      owners: ownerFilters,
-      access: accessFilters,
-      labels: labelFilters,
-      agent: agentFilter,
-    });
-  }, [
-    layout,
-    statusFilters,
-    sourceFilters,
-    ownerFilters,
-    accessFilters,
-    labelFilters,
-    agentFilter,
-    replaceUrl,
-  ]);
 
   const manage = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
   const listFilters = {

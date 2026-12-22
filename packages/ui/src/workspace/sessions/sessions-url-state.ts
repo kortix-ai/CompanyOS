@@ -60,7 +60,7 @@ function parseList<T extends string>(raw: string | null, allow?: ReadonlySet<str
 /** Read all Sessions page view & filter state from URLSearchParams.
  *  Backwards-compatible with legacy `?view=archived` and `?view=deleted` links. */
 export function parseSessionsUrlState(
-  searchParams: Pick<URLSearchParams, 'get'> | null | undefined,
+  searchParams: Pick<URLSearchParams, 'get' | 'getAll'> | null | undefined,
 ): SessionsUrlState {
   const view = searchParams?.get('view') ?? null;
   const tabParam = searchParams?.get('tab') ?? null;
@@ -78,7 +78,7 @@ export function parseSessionsUrlState(
   const sources = parseList<SessionSourceFilter>(searchParams?.get('source') ?? null, VALID_SOURCES);
   const owners = parseList<string>(searchParams?.get('owner') ?? null);
   const access = parseList<SessionAccessFilter>(searchParams?.get('access') ?? null, VALID_ACCESS);
-  const labels = parseList<string>(searchParams?.get('label') ?? null);
+  const labels = searchParams?.getAll('label').filter(Boolean) ?? [];
   const agentRaw = searchParams?.get('agent')?.trim() ?? '';
   const agent = agentRaw || null;
   const stateRaw = searchParams?.get('state')?.trim() ?? '';
@@ -136,7 +136,10 @@ export function patchSessionsUrlSearch(currentSearch: string, patch: SessionsUrl
   setListOrDelete(params, 'source', patch.sources);
   setListOrDelete(params, 'owner', patch.owners);
   setListOrDelete(params, 'access', patch.access);
-  setListOrDelete(params, 'label', patch.labels);
+  if (patch.labels !== undefined) {
+    params.delete('label');
+    for (const label of patch.labels) params.append('label', label);
+  }
   if (patch.agent !== undefined) setOrDelete(params, 'agent', patch.agent);
   if (patch.boardState !== undefined) setOrDelete(params, 'state', patch.boardState);
 

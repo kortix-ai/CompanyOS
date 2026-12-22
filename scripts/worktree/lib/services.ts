@@ -231,13 +231,15 @@ const TURBOPACK_CACHE = join('apps', 'web', '.next', 'dev', 'cache');
 
 /**
  * Newest write of a checkout's Turbopack dev cache: the mtime of its newest `turbopack/<version>/CURRENT`
- * whose folder holds data besides it, or 0. A dev server writes a bare CURRENT at once and the data later.
+ * whose folder holds data besides it, or 0. A dev server writes a bare CURRENT at once and the data later. With `next`, only
+ * folders of that Next.js version count (`v16.5.3-…`): another version ignores them.
  */
-function turbopackCacheWrittenAt(checkout: string): number {
+function turbopackCacheWrittenAt(checkout: string, next: string | null): number {
   const root = join(checkout, TURBOPACK_CACHE, 'turbopack');
   let newest = 0;
   try {
     for (const version of readdirSync(root)) {
+      if (next && version !== `v${next}` && !version.startsWith(`v${next}-`)) continue;
       try {
         if (readdirSync(join(root, version)).length < 2) continue;
         newest = Math.max(newest, statSync(join(root, version, 'CURRENT')).mtimeMs);
@@ -245,6 +247,14 @@ function turbopackCacheWrittenAt(checkout: string): number {
     }
   } catch { /* no cache */ }
   return newest;
+}
+
+/** The exact Next.js version a checkout pins, or null. */
+function pinnedNext(checkout: string): string | null {
+  try {
+    const version = JSON.parse(readFileSync(join(checkout, 'apps', 'web', 'package.json'), 'utf8')).dependencies?.next;
+    return /^\d/.test(version ?? '') ? version : null;
+  } catch { return null; }
 }
 
 function readCurrents(cache: string): string {
@@ -272,9 +282,10 @@ export async function seedTurbopackCache(worktreePath: string, sources: string[]
   const target = join(worktreePath, TURBOPACK_CACHE);
   if (existsSync(target)) return null;
   const self = resolve(worktreePath);
+  const next = pinnedNext(self);
   const best = [...new Set(sources.map((s) => resolve(s)))]
     .filter((s) => s !== self)
-    .map((s) => ({ s, at: turbopackCacheWrittenAt(s) }))
+    .map((s) => ({ s, at: turbopackCacheWrittenAt(s, next) }))
     .filter((c) => c.at > 0)
     .sort((a, b) => b.at - a.at)[0];
   if (!best) return null;

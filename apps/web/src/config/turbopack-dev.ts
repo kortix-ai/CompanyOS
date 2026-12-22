@@ -3,7 +3,8 @@
  *
  * Server rendering compiled every `import()` target together with the page that names it. With
  * `turbopackLazyDynamicImportsSSR` a target compiles when the server first reaches it. `workerThreads` runs the
- * PostCSS and webpack loaders inside the server instead of in a pool of ~8 Node processes. The `dev` script also
+ * PostCSS and webpack loaders inside the server instead of in a pool of ~8 Node processes
+ * (Next falls back to processes on Node 24.13.1 and later). The `dev` script also
  * caps the compiler at 4 threads, because the peak grows with the thread count.
  *
  * Do not add the client flag `turbopackLazyDynamicImports` before Next fixes it: on 16.5.3 two routes that share a

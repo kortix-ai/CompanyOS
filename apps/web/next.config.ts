@@ -1,5 +1,5 @@
 import { withBetterStack } from '@logtail/next';
-import { withSentryConfig } from '@sentry/nextjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 import fs from 'fs';
 import { homeCatalog } from './src/i18n/home-catalog';
 import { createMDX } from 'fumadocs-mdx/next';
@@ -44,10 +44,11 @@ const embedFrameHeaders = () => [
 // commit on the source file and writes src/lib/seo/content-timestamps.json,
 // which public-content.ts reads at runtime with a graceful fallback to
 // `undefined` when absent. Runs here (belt-and-suspenders, same pattern as
-// viewer-wasm) so any path that invokes `next build`/`next dev` directly
-// regenerates the manifest. A missing git binary, shallow clone, or write
-// failure leaves the committed manifest in place rather than blocking a build.
-refreshContentTimestamps();
+// viewer-wasm) so any path that invokes `next build` directly regenerates the
+// manifest. `next dev` reads the committed one: 33 `git log` calls per start
+// also left the file modified in every worktree. A missing git binary, shallow
+// clone, or write failure leaves the committed manifest in place rather than
+// blocking a build. Called from `config(phase)` below.
 
 // --- Viewer wasm asset guarantee ------------------------------------------
 // Document viewers (PDF/DOCX/XLSX) fetch their wasm engines from `public/`
@@ -331,8 +332,8 @@ const nextConfig = (phase: string): NextConfig => ({
   // missing config" later or wonders whether we missed the release. The knobs
   // we set are turbopackMemoryEviction and turbopackFileSystemCacheForDev
   // (both below) — and both only as escape hatches that default to upstream's
-  // value when their env var is unset. 16.4 adds turbopackGc (below), which we
-  // turn on: upstream defaults it off. turbopackFileSystemCacheForBuild (also
+  // value when their env var is unset. turbopackGc (below) is
+  // on by default since 16.5 and stays stated here. turbopackFileSystemCacheForBuild (also
   // below) defaults to upstream's on, except on machines that cannot hold its
   // memory: it OOM-killed the build on an 11 GB sandbox (KRTX-4741).
   //
@@ -467,10 +468,10 @@ const nextConfig = (phase: string): NextConfig => ({
     // build cache off; 16 GB CI runners keep it (and its warm 36.3 s -> 1.9 s
     // compile). KORTIX_TURBOPACK_BUILD_CACHE=on|off overrides.
     turbopackFileSystemCacheForBuild: resolveTurbopackFileSystemCacheForBuild(),
-    // Without GC (the default, and the only mode before 16.4) the persistent
-    // cache keeps every task it ever computed. Each `git merge origin/dev`
-    // adds a new set, so a busy worktree's .next/dev/cache/turbopack reached
-    // 20GB in 2 days and 60GB in one case. GC drops unreachable work from
+    // On by default since 16.5; stated because losing it filled a disk. Without
+    // GC the persistent cache keeps every task it ever computed. Each `git merge
+    // origin/dev` adds a new set, so a busy worktree's .next/dev/cache/turbopack
+    // reached 20GB in 2 days and 60GB in one case. GC drops unreachable work from
     // memory and from that cache. It is a no-op when the FS cache is off, and
     // Turbopack skips it when turbopackMemoryEviction is false.
     turbopackGc: true,
@@ -1330,6 +1331,7 @@ const withNextIntl = createNextIntlPlugin('./src/i18n/request.ts');
 // — see ensureBlumeDocsBuilt above for why that, not `process.env.NEXT_PHASE`,
 // is the only reliable signal that this is a production build.
 export default function config(phase: string) {
+  if (phase === PHASE_PRODUCTION_BUILD) refreshContentTimestamps();
   ensureBlumeDocsBuilt(phase);
 
   // Relative loader paths keep the Turbopack dev cache valid in another worktree (see turbopack-portable-loaders.ts).

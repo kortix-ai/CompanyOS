@@ -21924,7 +21924,7 @@
       "textc387ca55e6a6": "KortixのSOC 2およびGDPRの状況は？",
       "text47e279aa3086": "SOC 2 Type II 検証済み。GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得していません。",
       "text62527ba1ce9a": "オープンソース · SOC 2 Type II 検証済み · SOC 2 タイプ I · SAML SSOとSCIM · 任意のモデルを自分のキーで利用",
-      "text652131b48f88": "Kortixはオープンソースです。SOC 2 Type II 検証済み。シークレットはプロジェクトごとに暗号化されます。実行環境はKortix Cloud、VPC、オンプレミスから選べます。"
+      "texta91d166b8b9d": "Kortixはオープンソースです。SOC 2 Type II 検証済み。実行環境はKortix Cloud、VPC、オンプレミスから選べます。"
     },
     "publicShareConfirm": {
       "title": "公開リンクを作成しますか？",

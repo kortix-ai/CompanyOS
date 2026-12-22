@@ -2,13 +2,14 @@ import { MyKortixMemoryNameSchema, type MemoryStore } from '@kortix/api-contract
 import { accountTokens, projectSessions, projectSpaces, readStoredAgentGrant, sessionSandboxes } from '@kortix/db';
 import { canonicalAgentName } from '@kortix/shared';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { curatedMemoryRights, personProjectFolderLevel, projectFolderMade } from '../drives/project-folder';
+import { personProjectFolderLevel, projectFolderMade } from '../drives/project-folder';
 import { ensurePersonalFolder, ensureProjectDrive, findProjectDrive, listFolderGrants, memberPersonalFolder, type DriveRow } from '../drives/service';
 import { sessionIsPersonsAlone, OUTSIDE_SENDER_SOURCES } from '../drives/session-reach';
 import { actorForToken, actorForUser, type Actor, authorize, PROJECT_ACTIONS } from '../iam';
 import { actingTokenBinding } from '../iam/actor';
 import { agentListAllows } from '../iam/agent-scope';
 import { membershipRow } from '../iam/membership-read';
+import { curatedMemoryRights } from '../iam/path-access';
 import { activeTurnAuthorityPredicate } from '../projects/surface';
 import { db } from '../shared/db';
 import { assertFilesOn, MemoryError, notFound, type Project, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_LAYER_KEY } from './layers';

@@ -442,12 +442,6 @@ export async function personProjectFolderLevel(may: (action: ProjectFolderRight)
   return projectFolderLevelOf(await projectFolderRightsHeld(may));
 }
 
-/** The curated Memory API only writes that folder, never Git or other Files. */
-export async function curatedMemoryRights(may: (action: ProjectFolderRight) => Promise<boolean>): Promise<{ read: boolean; write: boolean }> {
-  const [read, write] = await Promise.all([may(PROJECT_ACTIONS.PROJECT_FILE_READ), may(PROJECT_ACTIONS.PROJECT_FILE_WRITE)]);
-  return { read: read || write, write };
-}
-
 /** The grant Kortix computes for one request and never stores (the Spaces pattern of `driveSubjectFor`): on `/Project`, or on a folder in it. */
 export function projectFolderGrant(userId: string, level: FolderLevel, path: string = PROJECT_FOLDER_DIR): FolderGrant {
   return { path, level, principalType: 'user', principalId: userId, source: 'system' };

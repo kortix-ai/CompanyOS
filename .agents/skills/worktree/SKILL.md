@@ -166,10 +166,13 @@ memory) the server is stopped and the port is held again. The next page request 
   was a background poll. A `502` carries the reason `next dev` did not start.
 - Before a screenshot, wait for text of the content you check (`agent-browser wait --text "…"`), not for the
   page load: after a wake a page compiles for up to a minute, and a skeleton is a loaded page.
-- At most one web server per 10 GB of memory is awake on the machine (2 on a 24 GB Mac;
-  `KORTIX_WORKTREE_WEB_MAX=<n>` changes it). A page of a further worktree waits, up to 5 min, until an awake
-  server had 15 s without CPU use; that one sleeps and wakes again on its next page. Give page loads a long
-  timeout and never kill another stack to get a turn.
+- Start as many stacks as you need. Two limits keep them inside the memory of the Mac: first pages compile
+  one at a time (one per 16 GB; a compile needs 4-6 GB for about a minute), and one web server per 6 GB stays
+  awake (4 on a 24 GB Mac, ~1.7 GB each; `KORTIX_WORKTREE_WEB_MAX=<n>` changes it). A page over the limit waits
+  its turn, up to 10 min, and is then served at the same URL. Give page loads a long timeout and never kill
+  another stack to get a turn.
+- Hot reload works in every open tab. Awake: Fast Refresh, as always. Asleep: saving a file under `apps/web/src`,
+  `apps/web/content`, `packages/ui/src` or `packages/sdk/src` wakes the server and the tab reloads by itself.
 - `KORTIX_WORKTREE_WEB_IDLE` sets the idle time (`<n>s|m|h`); `off` boots the server with the stack and
   keeps it running.
 

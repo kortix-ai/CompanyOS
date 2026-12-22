@@ -705,12 +705,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // What a send names. A pick that is still switching the session settles
   // first (KRTX-5912): the message runs the picked agent, with its model, or
   // is not sent. The row names the agent, so the send names none.
+  const shownSessionRef = useRef(sessionId);
+  shownSessionRef.current = sessionId;
   const promptOverrides = useCallback(async (options: PromptOptions) => {
     const picked = pendingSwitch();
     if (picked && !(await picked)) throw new Error('The agent switch was refused');
+    // The page shows another thread by now: its model is not this session's.
+    if (shownSessionRef.current !== sessionId) return { agent: null, model: null, variant: null };
     const { modelKey, variant } = picked ? resolvedRef.current : { modelKey: options.model, variant: options.variant };
     return { agent: null, model: modelKey ?? null, variant: variant ?? null };
-  }, [pendingSwitch]);
+  }, [pendingSwitch, sessionId]);
 
   // The composer calls this while a turn runs: the running turn reads the
   // message at its next step (`steer`, D9.1). A prompt request from another
@@ -1209,6 +1213,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (!current || !runtimeReady || editPendingRef.current) return;
       editPendingRef.current = true;
       setEditPending(true);
+      // Before the rewind: a refused switch leaves the editor open and nothing staged.
+      const picked = pendingSwitch();
+      if (picked && !(await picked)) {
+        editPendingRef.current = false;
+        setEditPending(false);
+        return;
+      }
       try {
         await current.rewind(messageId);
       } catch (err: any) {
@@ -1237,7 +1248,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       const { fileParts, text: sendText } = editResendAttachments(kept, text);
       await handleSend(sendText, options, undefined, { fileParts, files: [] });
     },
-    [runtimeReady, sessionId, handleSend, toast],
+    [runtimeReady, sessionId, handleSend, pendingSwitch, toast],
   );
 
   // The thread's turns (`sessionLogTurns`): `live` marks the working turn
@@ -2090,19 +2101,22 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const handleCommand = useCallback(
     async (cmd: Command, args?: string) => {
       if (!runtimeReady) return;
+      const picked = pendingSwitch();
+      if (picked && !(await picked)) return;
       // A command creates its turn through the stream, not optimistically, so
       // it has no send scroll: show the result by sticking to the end.
       stickToEnd();
       setLocalSessionStatus(sessionId, { type: 'busy' });
       try {
-        const current = resolvedRef.current;
+        // Null: the page moved to another thread during the wait, and this one's picks are not shown.
+        const current = shownSessionRef.current === sessionId ? resolvedRef.current : null;
         await executeRuntimeCommand({
           sessionId,
           command: cmd.name,
           args: args || '',
-          ...(current.agent?.name ? { agent: current.agent.name } : {}),
-          ...(current.modelKey ? { model: `${current.modelKey.providerID}/${current.modelKey.modelID}` } : {}),
-          ...(current.variant ? { variant: current.variant } : {}),
+          ...(current?.agent?.name ? { agent: current.agent.name } : {}),
+          ...(current?.modelKey ? { model: `${current.modelKey.providerID}/${current.modelKey.modelID}` } : {}),
+          ...(current?.variant ? { variant: current.variant } : {}),
         });
       } catch (err: any) {
         log.error('[SessionPage] Command failed:', err?.message || err);
@@ -2112,7 +2126,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         if (unsupported) toast.error(unsupported);
       }
     },
-    [runtimeReady, sessionId, stickToEnd, toast],
+    [runtimeReady, sessionId, stickToEnd, pendingSwitch, toast],
   );
 
   // Only the working turn (`SessionLogTurn.live`) receives the status;

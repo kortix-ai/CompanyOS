@@ -470,6 +470,15 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   expect(posted).toHaveLength(1);
   // Kept in the thread as "Not sent · Try again".
   expect(calls).toEqual(['failed msg_test']);
+
+  // The person opens another thread while the switch runs: its model is never sent to this session.
+  const moved = Promise.withResolvers<boolean>();
+  pendingSwitch = moved.promise;
+  await act(async () => { void composer?.onSend('still for this session', { model: resolvedModel }); await settled(); });
+  resolvedModel = { providerID: 'kortix', modelID: 'model-of-the-other-thread' };
+  await act(async () => { tree?.update(<SessionPage sessionId="ses_other" projectId="project" projectSessionId="other-session" onBack={noop} onOpenDrawer={noop} />); });
+  await act(async () => { moved.resolve(true); await settled(); });
+  expect(posted.at(-1)).toEqual({ agent: null, model: null, variant: null });
   pendingSwitch = null;
   resolvedModel = null;
 });

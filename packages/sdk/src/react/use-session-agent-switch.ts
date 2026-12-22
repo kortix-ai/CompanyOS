@@ -41,11 +41,13 @@ export function useSessionAgentSwitch(
       queryClient.setQueryData<ProjectSession>(qk.project.session(pick.projectId, pick.projectSessionId), (row) =>
         row ? { ...row, agent_name: result.agent_name } : row,
       );
-      // The lists name each session's agent too, and mobile reads the row from one.
-      return queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(pick.projectId) });
     },
     // Here, not on the promise: it replaces the host's default error toast.
     onError: (error) => refused.current(error),
+    // Also after a failure: another client may have switched the session, or a
+    // slow switch finished after its request timed out. The lists name each
+    // session's agent too, and mobile reads the row from one.
+    onSettled: (_result, _error, pick) => queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(pick.projectId) }),
   });
 
   const switchAgent = useCallback(

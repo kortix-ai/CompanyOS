@@ -61,7 +61,7 @@ let agentCommandsData: { name: string }[] | undefined = [];
 /** The options the last render passed to `useRuntimeAgents`. */
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
-let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange'] } | undefined;
+let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand'] } | undefined;
 // Query data keeps its reference between renders, as react-query's does.
 const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
 const RUNTIME_PROVIDERS = { data: [], isLoading: false };
@@ -123,6 +123,7 @@ mock.module('../composer/composer', () => ({
     onSend?: SessionChatInputProps['onSend'];
     onModelChange?: SessionChatInputProps['onModelChange'];
     onAgentChange?: SessionChatInputProps['onAgentChange'];
+    onCommand?: SessionChatInputProps['onCommand'];
   }) => {
     composerProps = props;
     return (
@@ -1050,14 +1051,22 @@ test('a message sent right after an agent pick waits for the switch: it is poste
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const tree = <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
   let mounted: ReturnType<typeof create> | undefined;
-  const pickAndSend = async (text: string) => {
+  const { useChatSendStore } = await import('../../internal/stores/chat-send-store');
+  const composerSend = (text: string): unknown => composerProps?.onSend?.(text, []);
+  // The Changes panel, Files, "Save as workflow": every other sender of this thread.
+  const panelSend = (text: string): unknown => useChatSendStore.getState().sendToSession('ses_runtime_fixture', text);
+  const pickAndSend = async (text: string, send = composerSend) => {
     let outcome = 'waits';
     await act(async () => {
       composerProps?.onAgentChange?.('build');
-      void Promise.resolve(composerProps?.onSend?.(text, [])).then(() => { outcome = 'sent'; }, () => { outcome = 'kept'; });
+      void Promise.resolve(send(text)).then(() => { outcome = 'sent'; }, () => { outcome = 'kept'; });
       await new Promise((resolve) => setTimeout(resolve, 20));
     });
     expect(outcome).toBe('waits');
+    // A `/` command stays in the composer meanwhile: it is not dispatched.
+    let dispatched: unknown;
+    await act(async () => { dispatched = composerProps?.onCommand?.({ name: 'review', template: '', hints: [] }, ''); });
+    expect(dispatched).toBe(false);
     return async (response: Response) => {
       await act(async () => {
         answer.resolve(response);
@@ -1076,6 +1085,10 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     expect(posted).toEqual([]);
     expect(await accepted(Response.json({ agent_name: 'build', previous_agent: 'kortix', applied_live: true }))).toBe('sent');
     expect(posted).toHaveLength(1);
+    const panel = await pickAndSend('from a side panel', panelSend);
+    expect(posted).toHaveLength(1);
+    expect(await panel(Response.json({ agent_name: 'build', previous_agent: 'build', applied_live: true }))).toBe('sent');
+    expect(posted).toHaveLength(2);
   } finally {
     await act(async () => mounted?.unmount());
     enqueuePrompt = async () => undefined;

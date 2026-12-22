@@ -3567,7 +3567,20 @@ export function SessionChat({
   >({});
   // A mounted session holds the sent pictures; the last one to unmount revokes them.
   useEffect(() => retainSentAttachmentPreviews(), []);
-  const handleSend = useCallback(
+  // A pick that is still switching the session comes first, whatever sends
+  // (KRTX-5912). Resolves once the session runs the picked agent; throws when
+  // the switch was refused, which says why in its own toast.
+  const pendingAgentSwitch = local.agent.pendingSwitch;
+  const [awaitsAgentSwitch, setAwaitsAgentSwitch] = useState(false);
+  const agentPickSettled = useCallback(async () => {
+    const picked = pendingAgentSwitch();
+    if (!picked) return;
+    setAwaitsAgentSwitch(true);
+    const ran = await picked.finally(() => setAwaitsAgentSwitch(false));
+    if (!ran) throw new Error('The agent switch was refused');
+  }, [pendingAgentSwitch]);
+
+  const sendNow = useCallback(
     async (
       rawText: string,
       files?: AttachedFile[],
@@ -4123,6 +4136,16 @@ export function SessionChat({
       tComposerAttachments,
     ],
   );
+  // The newest render's send: after a pick settled it carries the picked agent's model.
+  const sendNowRef = useRef(sendNow);
+  sendNowRef.current = sendNow;
+  const handleSend = useCallback(
+    async (...message: Parameters<typeof sendNow>) => {
+      await agentPickSettled();
+      return sendNowRef.current(...message);
+    },
+    [agentPickSettled],
+  );
 
   /**
    * Sends painted here whose uploads failed before the POST, by message id.
@@ -4182,6 +4205,8 @@ export function SessionChat({
   const handleEditSend = useCallback(
     async (messageId: string, text: string, kept: NormalizedAttachment[] = []) => {
       if (!sessionState) return;
+      // Before the rewind: a refused switch leaves the editor open and nothing staged.
+      if (!(await agentPickSettled().then(() => true, () => false))) return;
       setEditSendPending(true);
       try {
         await sessionState.rewind(messageId);
@@ -4258,7 +4283,7 @@ export function SessionChat({
         setEditSendPending(false);
       }
     },
-    [sessionState, promptInbox.prompts, promptInbox.remove, handleSend, tHardcodedUi],
+    [sessionState, promptInbox.prompts, promptInbox.remove, handleSend, agentPickSettled, tHardcodedUi],
   );
 
   // One Stop = one inbox hold + one abort. `runStopSequence` (stop-sequence.ts)
@@ -4504,6 +4529,11 @@ export function SessionChat({
       // success clears the draft, so the command is lost with nothing on screen
       // to say so.
       if (commandInFlightRef.current) return false;
+      // Kept in the composer (or the held list) until the pick settled: it runs the picked agent.
+      if (pendingAgentSwitch()) {
+        void agentPickSettled().catch(() => {});
+        return false;
+      }
       setCommandError(null);
 
       playSound('send');
@@ -4607,6 +4637,8 @@ export function SessionChat({
       sessionId,
       scrollToBottom,
       sessionState,
+      pendingAgentSwitch,
+      agentPickSettled,
       executeCommand,
       composerAgentName,
       local.model.currentKey,
@@ -4626,7 +4658,7 @@ export function SessionChat({
   // again before the next one is considered.
   useEffect(() => {
     const next = heldCommands[0];
-    if (!next) return;
+    if (!next || awaitsAgentSwitch) return;
     if (
       !canReleaseHeldCommand({
         sessionWorking: effectiveBusy,
@@ -4640,7 +4672,7 @@ export function SessionChat({
     if (handleCommand(next.command, next.args, next.split)) {
       setHeldCommands((held) => held.filter((entry) => entry.id !== next.id));
     }
-  }, [heldCommands, effectiveBusy, runtimeReady, awaitingUserInput, queueRows.rows, handleCommand]);
+  }, [heldCommands, awaitsAgentSwitch, effectiveBusy, runtimeReady, awaitingUserInput, queueRows.rows, handleCommand]);
 
   const pathname = useUiPathname();
   const router = useUiRouter();
@@ -5362,11 +5394,6 @@ export function SessionChat({
   );
   const queueEditRef = useRef(queueEdit);
   queueEditRef.current = queueEdit;
-  // The newest render's send: after a pick settled it carries the picked agent's model.
-  const handleSendRef = useRef(handleSend);
-  handleSendRef.current = handleSend;
-  const pendingAgentSwitch = local.agent.pendingSwitch;
-  const [awaitsAgentSwitch, setAwaitsAgentSwitch] = useState(false);
   const handleComposerSend = useCallback(
     async (
       text: string,
@@ -5376,16 +5403,8 @@ export function SessionChat({
       placement?: Parameters<typeof composerSendDelivery>[0],
     ) => {
       if (await queueEditRef.current.save(text)) return;
-      // A pick that is still switching runs this message, or keeps it as the
-      // draft: a refusal says why in its own toast (KRTX-5912).
-      const picked = pendingAgentSwitch();
-      if (picked) {
-        setAwaitsAgentSwitch(true);
-        const ran = await picked.finally(() => setAwaitsAgentSwitch(false));
-        if (!ran) throw new Error('The agent switch was refused');
-      }
       // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
-      await handleSendRef.current(
+      await handleSend(
         text,
         files,
         mentions,
@@ -5393,7 +5412,7 @@ export function SessionChat({
         composerSendDelivery(placement ?? 'transcript', isBusyRef.current),
       );
     },
-    [pendingAgentSwitch],
+    [handleSend],
   );
   const handleComposerPrefillApplied = useCallback(
     (id: number) => {

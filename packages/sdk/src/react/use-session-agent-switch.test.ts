@@ -34,6 +34,8 @@ let agents: Agent[] | undefined = AGENTS;
 let agentDefaults: Record<string, string> = {};
 /** Set to hold the switch request until it resolves. */
 let hold: Promise<void> | null = null;
+/** The switch lands, but its answer is an error (a request that timed out). */
+let landsAnyway = false;
 let refuse: { status: number; body: Record<string, string> } | null = null;
 const writes: Array<{ path: string; body: unknown }> = [];
 const toasts: string[] = [];
@@ -53,6 +55,7 @@ afterEach(() => {
   agents = AGENTS;
   agentDefaults = {};
   hold = null;
+  landsAnyway = false;
   refuse = null;
   writes.length = 0;
   toasts.length = 0;
@@ -68,6 +71,7 @@ function mockApi() {
       const body: { agent_name: string } = await request.json();
       writes.push({ path, body });
       await hold;
+      if (landsAnyway) savedAgent = body.agent_name;
       if (refuse) return Response.json(refuse.body, { status: refuse.status });
       const previous = savedAgent;
       savedAgent = body.agent_name;
@@ -227,5 +231,16 @@ test('a send right after a refused pick is told so, and the next send is not hel
   expect(ran).toBe(false);
   expect(toasts).toEqual(['This session is working.']);
   expect(selection?.agent.pendingSwitch()).toBeNull();
+  client.clear();
+});
+
+test('after a failed request the composer reads the session again: it shows the agent the session runs', async () => {
+  mockApi();
+  refuse = { status: 503, body: { error: 'The request took too long.', code: 'request_deadline' } };
+  landsAnyway = true;
+  const client = await mount();
+  await act(async () => { selection?.agent.set('reviewer'); await selection?.agent.pendingSwitch(); });
+  expect(toasts).toEqual(['The request took too long.']);
+  expect(selection?.agent.current?.name).toBe('reviewer');
   client.clear();
 });

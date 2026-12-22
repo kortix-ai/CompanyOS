@@ -210,9 +210,10 @@ export function resolveStatusFacetOptions(
   statusFilters: readonly SessionStatusFilter[],
   sourceFilters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
+  sidebar = false,
 ): SessionFilterFacetOption<SessionStatusFilter>[] {
   const passingSource = sessions.filter((session) =>
-    matchesSourceFilters(session, sourceFilters, tI18nComplete),
+    matchesSourceFilters(session, sourceFilters, tI18nComplete, sidebar),
   );
   return buildFacetOptions(
     localizeUiCatalog(SESSION_STATUS_FILTERS, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS),
@@ -222,18 +223,20 @@ export function resolveStatusFacetOptions(
   );
 }
 
+/** The sidebar leaves Slack out until it is picked here, so its Slack option is always listed. */
 export function resolveSourceFacetOptions(
   sessions: ProjectSession[],
   statusFilters: readonly SessionStatusFilter[],
   sourceFilters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
+  sidebar = false,
 ): SessionFilterFacetOption<SessionSourceFilter>[] {
   const passingStatus = sessions.filter((session) => matchesStatusFilters(session, statusFilters));
   return buildFacetOptions(
     localizeUiCatalog(SESSION_SOURCE_FILTERS, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS),
     passingStatus,
     (session, value) => matchesSourceFilters(session, [value], tI18nComplete),
-    sourceFilters,
+    sidebar ? [...sourceFilters, 'slack'] : sourceFilters,
   );
 }
 
@@ -421,12 +424,14 @@ export function SessionFilterMenu({
     statusFilters,
     sourceFilters,
     tI18nComplete,
+    surface === 'sidebar',
   );
   const sourceOptions = resolveSourceFacetOptions(
     passingOwnerAndAccess,
     statusFilters,
     sourceFilters,
     tI18nComplete,
+    surface === 'sidebar',
   );
   const passingStatusAndSource = sessions.filter(
     (session) =>
@@ -679,7 +684,7 @@ export function SessionFilterMenu({
                   >
                     <OptionIcon className="size-4" />
                     <span className="min-w-0 flex-1 truncate">{sourceLabels[option.value]}</span>
-                    <CountBadge count={option.count} className="ml-auto" />
+                    {option.count > 0 && <CountBadge count={option.count} className="ml-auto" />}
                   </FilterCheckboxItem>
                 );
               })}

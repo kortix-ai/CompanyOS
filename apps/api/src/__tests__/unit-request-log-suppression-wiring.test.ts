@@ -166,6 +166,32 @@ describe('the middleware suppresses the designed boot-window log line', () => {
     }
   });
 
+  test('a response that fails while it is compressed is logged with the status the client gets', async () => {
+    const { installHttpErrors } = await import('../http-errors');
+    const { runWithContext, getRequestContext } = await import('../lib/request-context');
+    const app = await instrumentedApp();
+    installHttpErrors(app);
+    const broken = () => new Response(new ReadableStream({ pull() { throw new Error('body failed'); } }), { headers: { 'content-type': 'text/plain' } });
+    app.get('/report/:id', broken);
+    // A healthy probe is not logged; one the client sees fail is.
+    app.get('/health', broken);
+    for (const [path, route] of [['/report/private-id', '/report/:id'], ['/health', '/health']] as const) {
+      logCalls.length = 0;
+      let requestId: string | undefined;
+      const response = await runWithContext('GET', path, () => {
+        requestId = getRequestContext()?.requestId;
+        return app.fetch(new Request(`http://local${path}`, { headers: { 'accept-encoding': 'gzip' } }));
+      });
+      expect(response.status).toBe(500);
+      const events = logCalls.filter(call => call.fields?.event === 'http_request_completed');
+      expect(events).toHaveLength(1);
+      expect(events[0]?.level).toBe('warn');
+      expect(events[0]?.message).toContain(' 200 ');
+      // Still the request's own context, though written outside it.
+      expect(events[0]?.fields).toMatchObject({ http_route: route, http_status: 500, status: 200, requestId });
+    }
+  });
+
   test('a rejected body gets exactly one templated 413 even before the regular logger', async () => {
     const { config } = await import('../config');
     const app = await instrumentedApp();

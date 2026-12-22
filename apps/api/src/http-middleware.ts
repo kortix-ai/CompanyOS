@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
@@ -59,6 +60,15 @@ app.use('*', async (c, next) => {
   // when absent: a route may choose a stricter value (the public share proxy's
   // no-referrer) and must keep it.
   if (!c.res.headers.has('Referrer-Policy')) c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+});
+// Writes the completion line the post-request logger below prepared. Out here,
+// because compression and the 502 rewrite run after that logger and can still
+// change what the client receives: a body that fails while it is compressed
+// goes out as a 500.
+const completions = new WeakMap<object, (wireStatus: number) => void>();
+app.use('*', async (c, next) => {
+  await next();
+  completions.get(c)?.(c.res.status);
 });
 app.use('*', async (c, next) => {
   const path = c.req.path;
@@ -319,22 +329,32 @@ app.use('*', async (c, next) => {
     // failing/degraded probe stays fully visible).
     (isHealthProbe && status < 400);
 
-  if (!suppressLog) {
+  // Match the registration, not auth middleware or a caller-controlled path.
+  const route = matchedEndpointRoute(c) ?? '__unmatched__';
+  const expectedStatus = responseStatus(c.res);
+  // On the slow or failed tail, log the per-stage wall-time breakdown the
+  // `Server-Timing` header already computes (lib/server-timing.ts), so the
+  // next p95 anomaly answers "DB stretch or app-side work" from this line
+  // instead of a post-hoc reconstruction (KRTX-468).
+  const serverTiming = requestTimingLogField(duration, status);
+  // Only on failed proxy requests: identify the failing hop without logging
+  // request bodies, response bodies, or any sandbox identity.
+  const proxyFields = status >= 500 && path.startsWith('/v1/p/')
+    ? {
+        proxy_hop: c.res.headers.get(PROXY_HOP_HEADER) ?? 'unknown',
+        upstream_status: c.res.headers.get(PROXY_UPSTREAM_STATUS_HEADER) ?? '',
+      }
+    : {};
+  const inRequestContext = AsyncLocalStorage.snapshot();
+  completions.set(c, (wireStatus) => inRequestContext(() => {
+    // A response that failed after this point is never expected noise.
+    if (suppressLog && wireStatus === expectedStatus) return;
     // WARN only for a real failure. A slow-but-successful request stays INFO —
     // paging on it fired on ordinary contention (KRTX-627: 174 WARN lines on
     // one read route, none 5xx). Latency regressions stay covered by the
     // infra-sweep's p95 detector, and the line still carries `duration`.
-    const level = requestLogLevel(status);
-    // Match the registration, not auth middleware or a caller-controlled path.
-    const route = matchedEndpointRoute(c) ?? '__unmatched__';
-    // The outer middleware rewrites these responses after this line is logged.
-    // Keep status and the original message for existing log filters.
-    const wireStatus = responseStatus(c.res);
-    // On the slow or failed tail, log the per-stage wall-time breakdown the
-    // `Server-Timing` header already computes (lib/server-timing.ts), so the
-    // next p95 anomaly answers "DB stretch or app-side work" from this line
-    // instead of a post-hoc reconstruction (KRTX-468).
-    const serverTiming = requestTimingLogField(duration, status);
+    const level = requestLogLevel(wireStatus);
+    // `status` and the message keep the handler's status, for existing log filters.
     appLogger[level](`Request completed: ${method} ${loggedPath} ${status} ${duration}ms`, {
       event: 'http_request_completed',
       http_route: route,
@@ -351,14 +371,7 @@ app.use('*', async (c, next) => {
       // reads as connection-queue wait (KRTX-1571), name it on the line so a
       // saturation episode is one grep instead of a post-hoc reconstruction.
       ...(serverTiming && dbPoolWaitSuspected(serverTiming) ? { db_pool_wait_suspected: true } : {}),
-      // Only on failed proxy requests: identify the failing hop without logging
-      // request bodies, response bodies, or any sandbox identity.
-      ...(status >= 500 && path.startsWith('/v1/p/')
-        ? {
-            proxy_hop: c.res.headers.get(PROXY_HOP_HEADER) ?? 'unknown',
-            upstream_status: c.res.headers.get(PROXY_UPSTREAM_STATUS_HEADER) ?? '',
-          }
-        : {}),
+      ...proxyFields,
     });
     void emitOtelSpan({
       name: `${method} ${route}`,
@@ -372,7 +385,7 @@ app.use('*', async (c, next) => {
         'http.response.duration_ms': duration,
       },
     });
-  }
+  }));
 });
 
 // Pretty JSON in dev mode for easier debugging

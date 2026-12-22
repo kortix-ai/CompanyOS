@@ -151,7 +151,7 @@ function Enforcement() {
 
 /** The home page's trust band, for hosting and compliance: dark in both themes. */
 function Trust() {
-  const tTrust = useTranslations('trustBadges');
+  const tBadges = useTranslations('trustBadges');
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
   const { trust } = localizeUiCatalog(
     { trust: sourcetrust },
@@ -180,12 +180,8 @@ function Trust() {
             })}
             <li className="bg-muted flex flex-col items-start justify-between gap-6 p-5 sm:col-span-2 sm:flex-row sm:items-center lg:col-span-3 lg:p-6">
               <div className="flex min-w-0 flex-wrap items-center gap-4">
-                <TrustBadges />
-                <div>
-                  <p className="text-base font-medium">{trust.seal}</p>
-                  <p className="text-muted-foreground mt-1 text-sm">{tTrust('scope')}</p>
-                  <p className="text-muted-foreground mt-1 text-sm">{trust.sealNote}</p>
-                </div>
+                <TrustBadges diameter={96} />
+                <p className="text-base font-medium">{tBadges('soc2TypeII')}</p>
               </div>
               <MarketingButton size="md" className="hit-area-y-1 shrink-0" asChild>
                 <Link href="/contact">Bring us your review</Link>

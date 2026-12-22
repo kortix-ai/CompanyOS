@@ -79,10 +79,13 @@ export function RequiredConnectorToggle({
 export function ManageButton({
   tab,
   href,
+  label,
 }: {
   tab?: 'skills' | 'connectors' | 'secrets';
   /** A page `tab` cannot name, such as Apps. */
   href?: (projectId: string) => string | null;
+  /** Names the destination when "Manage" would not. */
+  label?: string;
 }) {
   const tEditor = useI18nTranslations('agentEditor');
   const projectId = useKortixRouteProjectId();
@@ -97,7 +100,7 @@ export function ManageButton({
   return (
     <Button asChild variant="secondary">
       <Link href={target} prefetch>
-        {tEditor('manage')}
+        {label ?? tEditor('manage')}
       </Link>
     </Button>
   );

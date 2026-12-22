@@ -5,11 +5,13 @@ import { getProject } from '@kortix/sdk';
 import { contract, qk, useCaptureWorkspace, useFeatureFlag } from '@kortix/sdk/react';
 import {
   AppWindowIcon,
+  CodeIcon,
   CoinsIcon,
   CpuIcon,
   CreditCardIcon,
   CubeIcon,
   FingerprintIcon,
+  FoldersIcon,
   GearSixIcon,
   GitBranchIcon,
   KeyIcon,
@@ -412,7 +414,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
         case 'billing':
         case 'evals':
           return tSettings(`groups.${key}`);
-        case 'repository':
+        case 'code':
           return label('repo');
         // A page of one Personal row is named like the row (Appearance, Notifications).
         case 'appearance':
@@ -431,7 +433,6 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       general: 'tabs.workspace',
       'api-keys': 'tabs.keys',
       drives: 'tabs.folders',
-      repo: 'tabs.files',
       'personal-keys': 'tabs.keys',
     };
     const tabLabel = (row: RailRow): RailRow => {
@@ -502,7 +503,9 @@ const PAGE_ICONS: Partial<Record<SettingsPageKey, Icon>> = {
   keys: KeyIcon,
   secrets: LockKeyIcon,
   sandbox: CubeIcon,
-  repository: GitBranchIcon,
+  folders: FoldersIcon,
+  code: CodeIcon,
+  git: GitBranchIcon,
   people: UsersThreeIcon,
   security: ShieldCheckIcon,
   billing: CreditCardIcon,

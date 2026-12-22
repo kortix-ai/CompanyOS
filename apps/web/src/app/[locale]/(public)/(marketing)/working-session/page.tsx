@@ -10,7 +10,6 @@ export { generateMetadata };
 
 export default async function WorkingSessionPage() {
   const t = await getTranslations('workingSessionPage');
-  const tTrust = await getTranslations('trustBadges');
   const agenda = [
     [t('step1Title'), t('step1Body')],
     [t('step2Title'), t('step2Body')],
@@ -52,7 +51,6 @@ export default async function WorkingSessionPage() {
           </li>
           <li>{t('proofMicrosoft')}</li>
         </ul>
-        <p className="text-muted-foreground text-sm text-pretty">{tTrust('scope')}</p>
       </section>
 
       <section id="book" aria-labelledby="booking-title" className="scroll-mt-24">

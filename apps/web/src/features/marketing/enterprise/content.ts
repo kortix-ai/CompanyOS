@@ -16,7 +16,7 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
  *  - Drive is per project: the Company folder is shared by every member of
  *    the project, not across projects. It is experimental.
  *  - Approval rules are off until you set them. No egress claim, never
- *    "air-gapped". SOC 2 Type II attested. SOC 2 Type I completed. SAML 2.0 only.
+ *    "air-gapped". SOC 2 Type II verified. SAML 2.0 only.
  *  - No price references (no amounts on budgets either), no unmeasured
  *    metrics, no license names, no customer names, no harness name, no
  *    /services link (flag-gated). Sample data is the fictional Arcadia;
@@ -324,8 +324,6 @@ export const trust = {
     { k: 'Your VPC or on-prem', v: 'A single-tenant deployment, scoped with us.' },
     { k: 'Open source', v: 'Read it, fork it, audit it.' },
   ],
-  seal: 'SOC 2 Type II attested. SOC 2 Type I completed.',
-  sealNote: 'GDPR operated. The compliance and security pages have the detail.',
 } as const;
 
 /* FAQ. Sources per answer:

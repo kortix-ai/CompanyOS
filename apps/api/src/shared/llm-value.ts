@@ -5,7 +5,7 @@ import { sql } from 'drizzle-orm';
 // Morph uses the upstream deepseek-v4.1-flash-1017 retail proxy, not its bill.
 export const LLM_VALUE_VERSION = 'models.dev:2026-11-20:v2';
 export const LLM_VALUE_COVERAGE =
-  'LLM retail value, not a bill. Exact Sol/Terra and Claude 5.5 Opus/Sonnet pricing; Morph uses DeepSeek v4.1 Flash 1017 proxy pricing. Other models unknown. Compute/browser and subscription fees excluded.';
+  'LLM retail value, not a bill. Exact Sol/Terra and Claude 5.5/5.6 Opus/Sonnet pricing; Morph uses DeepSeek v4.1 Flash 1017 proxy pricing. Other models unknown. Compute/browser and subscription fees excluded.';
 const sol = { input: 2, output: 10, cached: 0.1, write: 2.5 };
 const terra = { input: 1, output: 5, cached: 0.05, write: 1.25 };
 const prices = [
@@ -14,6 +14,9 @@ const prices = [
   { providers: ['morph_abliterated'], model: 'morph-dsv41flash-abliterated', base: { input: 0.3, output: 1.2, cached: 0.006, write: 0.3 } },
   { providers: ['anthropic', 'claude-agent'], model: 'claude-opus-5-5', base: { input: 4, output: 20, cached: 0.2, write: 5 } },
   { providers: ['anthropic', 'claude-agent'], model: 'claude-sonnet-5-5', base: sol },
+  // Claude Code 2.1.354 lists Opus 5.6 at $4/$20 and Sonnet 5.6 at $2/$10 per Mtok, as 5.5.
+  { providers: ['anthropic', 'claude-agent'], model: 'claude-opus-5-6', base: { input: 4, output: 20, cached: 0.2, write: 5 } },
+  { providers: ['anthropic', 'claude-agent'], model: 'claude-sonnet-5-6', base: sol },
 ];
 
 export function estimateLlmValue(row: {

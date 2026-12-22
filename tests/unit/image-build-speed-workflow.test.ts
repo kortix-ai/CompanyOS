@@ -62,6 +62,17 @@ describe('the web build on the release path has memory for every Next.js process
     expect(job).toContain(RUNNER_XL);
     expect(job).toContain('CIRCLE_NODE_TOTAL: "4"');
   });
+
+  // The staging and prod web deploys build with `vercel build` on the runner.
+  it.each([
+    ['deploy-staging.yml', 'deploy-web-vercel'],
+    ['deploy-prod.yml', 'deploy-web-vercel'],
+  ])('%s %s builds on the 32 GB tier with 3 page workers', (workflow, jobId) => {
+    const job = jobBlock(read(workflow), jobId);
+    expect(job).toContain('infra/scripts/vercel-deploy-prebuilt.sh');
+    expect(job).toContain(RUNNER_XL);
+    expect(job).toContain('CIRCLE_NODE_TOTAL: "4"');
+  });
 });
 
 describe('staging image builds are native per-arch, cached, and merged', () => {

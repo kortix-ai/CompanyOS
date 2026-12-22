@@ -16,8 +16,8 @@
  * and says so once in the log. The runtime never reads the view.
  */
 import { existsSync } from 'node:fs'
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
-import { dirname } from 'node:path'
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { logger } from '@/lib/log/logger'
 import { applyViewScript, mountPointsUnder, viewScript } from './mount'
 import { DRIVE_MOUNTS_FILE, parseMountsFile, planWorkspaceView, WORKSPACE_VIEW_PATH, type ViewPlan } from './plan'
@@ -81,9 +81,17 @@ async function writeNote(text: string | null): Promise<void> {
     await rm(WORKSPACE_VIEW_NOTE_PATH, { force: true })
   } else {
     await mkdir(dirname(WORKSPACE_VIEW_NOTE_PATH), { recursive: true })
-    const tmp = `${WORKSPACE_VIEW_NOTE_PATH}.tmp`
-    await writeFile(tmp, text)
-    await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
+    // A fresh private directory, never a fixed name: another process in the box
+    // cannot plant the temp file (or a link at it) first. rename() replaces the
+    // note itself without following a link there.
+    const dir = await mkdtemp(join(dirname(WORKSPACE_VIEW_NOTE_PATH), '.note-'))
+    try {
+      const tmp = join(dir, 'note.md')
+      await writeFile(tmp, text, { flag: 'wx', mode: 0o644 })
+      await rename(tmp, WORKSPACE_VIEW_NOTE_PATH)
+    } finally {
+      await rm(dir, { recursive: true, force: true })
+    }
   }
   if (text === lastNote) return
   lastNote = text

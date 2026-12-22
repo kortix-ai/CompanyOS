@@ -58,6 +58,23 @@ describe('fetchAttachmentPart with an explicit runtime base', () => {
     expect(seen[0]?.signal?.aborted).toBe(true);
   });
 
+  test('a base with trailing slashes, even a long run of them, reads the same part URL', async () => {
+    const seen: string[] = [];
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      seen.push(String(input instanceof Request ? input.url : input));
+      return new Response('bytes');
+    }) as typeof fetch;
+    const ref = `${ATTACHMENT_PART_REF_PREFIX}ses_1/msg_1/prt_1`;
+    await fetchAttachmentPart(ref, { baseUrl: 'https://api.example.test/v1/p/box-1/8000/' });
+    const started = performance.now();
+    await fetchAttachmentPart(ref, { baseUrl: `https://api.example.test/v1/p/box-1/8000${'/'.repeat(100_000)}` });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(seen).toEqual([
+      'https://api.example.test/v1/p/box-1/8000/kortix/part/ses_1/msg_1/prt_1',
+      'https://api.example.test/v1/p/box-1/8000/kortix/part/ses_1/msg_1/prt_1',
+    ]);
+  });
+
   test('a reference that leaves the part endpoint is refused before any request', async () => {
     let calls = 0;
     globalThis.fetch = (async () => {

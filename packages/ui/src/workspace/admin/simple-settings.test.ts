@@ -105,7 +105,7 @@ describe('hrefs', () => {
     // General's sign-in half is Security › Rules, the Security page's first tab.
     expect(simpleSettingsHrefForAdminSection(PID, 'security')).toBe(`/workspaces/${PID}/settings/security#general-sign-in`);
     expect(simpleSettingsHrefForAdminSection(PID, 'legal')).toBe(`/workspaces/${PID}/settings/security#general-compliance`);
-    expect(simpleSettingsHrefForAdminSection(PID, 'repository')).toBe(`/workspaces/${PID}/settings/repository`);
+    expect(simpleSettingsHrefForAdminSection(PID, 'repository')).toBe(`/workspaces/${PID}/settings/code`);
   });
 
   test('an unknown /admin section opens the default; a retired one stays', () => {
@@ -221,9 +221,9 @@ describe('the Drill Rail: pages and their tabs', () => {
     oauth: ['keys', 'oauth'],
     sandbox: ['sandbox', 'sandbox'],
     drives: ['folders', 'drives'],
-    repo: ['repository', 'repo'],
-    git: ['repository', 'git'],
-    versions: ['repository', 'versions'],
+    repo: ['code', 'repo'],
+    git: ['git', 'git'],
+    versions: ['git', 'versions'],
     members: ['people', 'members'],
     groups: ['people', 'groups'],
     roles: ['people', 'roles'],
@@ -276,7 +276,13 @@ describe('the Drill Rail: pages and their tabs', () => {
     expect(resolveSettingsTarget('audit')).toEqual({ page: 'audit' });
     expect(resolveSettingsTarget('feature-flags')).toEqual({ page: 'feature-flags' });
     expect(resolveSettingsTarget('billing')).toEqual({ page: 'billing' });
-    expect(resolveSettingsTarget('repository')).toEqual({ page: 'repository' });
+  });
+
+  test('old Repository links open Code, and its Git and Versions tabs open Git', () => {
+    expect(resolveSettingsTarget('repository')).toEqual({ page: 'code', tab: 'repo' });
+    expect(resolveSettingsTarget('repository', 'repo')).toEqual({ page: 'code', tab: 'repo' });
+    expect(resolveSettingsTarget('repository', 'git')).toEqual({ page: 'git' });
+    expect(resolveSettingsTarget('repository', 'versions')).toEqual({ page: 'git', tab: 'versions' });
   });
 
   test('old ids of a section still land, by tab too', () => {

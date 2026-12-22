@@ -11,6 +11,8 @@ import {
 } from '../../primitives/settings-section-header';
 import { cn } from '../../internal/lib/utils';
 import { useUiPathname } from '../../providers/ui-provider';
+import { isWideSettingsPage, resolveSettingsTarget, settingsPageTabs } from '../../workspace/admin/simple-settings';
+import { ProjectFilesSkeleton } from '../../workspace/layout/project-files-skeleton';
 
 import { CatalogGridSkeleton } from './catalog/catalog-grid';
 
@@ -22,11 +24,12 @@ import { CatalogGridSkeleton } from './catalog/catalog-grid';
  *  - `grid`: the catalog card grid (Agents, Skills).
  *  - `list`: one bordered list of rows (Secrets, Triggers, Connectors).
  *  - `tabs`: a tab strip over a list (Models).
+ *  - `files`: the repository browser, full width (Code).
  *
  * `SkeletonBar` sets `py-0`: the `Skeleton` primitive carries `py-4`, which
  * makes a bar with a smaller height 32px tall.
  */
-export type SectionSkeletonShape = 'form' | 'grid' | 'list' | 'tabs';
+export type SectionSkeletonShape = 'form' | 'grid' | 'list' | 'tabs' | 'files';
 
 function SkeletonBar({ className }: { className?: string }) {
   return <Skeleton className={cn('rounded-md py-0 motion-reduce:animate-none', className)} />;
@@ -177,7 +180,7 @@ const SECTION_FRAMES: Record<string, SectionFrame> = {
   drives: LIST,
   triggers: LIST,
   events: LIST,
-  repo: LIST,
+  repo: { shape: 'files', width: 'max-w-5xl', description: false, action: false },
   'api-keys': LIST,
   members: LIST,
   groups: LIST,
@@ -200,6 +203,14 @@ const NEUTRAL_FRAME: SectionFrame = { shape: 'list', width: 'max-w-5xl', descrip
 
 /** The frame of the section a Workspace settings path opens; the neutral frame for any other path. */
 export function sectionSkeletonFrame(pathname: string | null | undefined): SectionFrame {
+  // `/settings/<page>`: the page's first section, in the settings page's own column.
+  const settings = /\/settings\/([^/?#]+)\/?$/.exec(pathname ?? '');
+  const target = settings ? resolveSettingsTarget(settings[1]) : null;
+  if (target) {
+    const section = target.tab ?? settingsPageTabs(target.page)[0] ?? '';
+    const frame = SECTION_FRAMES[section] ?? FORM;
+    return { ...frame, width: isWideSettingsPage(target.page) ? 'max-w-5xl' : 'max-w-2xl' };
+  }
   const match = /\/admin\/([^/?#]+)(\/[^?#]+)?/.exec(pathname ?? '');
   // A page below a section (one agent, one connector) draws its own detail layout.
   if (!match || match[2]) return NEUTRAL_FRAME;
@@ -219,6 +230,7 @@ export function sectionSkeletonFrame(pathname: string | null | undefined): Secti
 export function CapabilitiesSkeleton() {
   const frame = sectionSkeletonFrame(useUiPathname());
   const title = useSettingsPageTitle();
+  if (frame.shape === 'files') return <ProjectFilesSkeleton settings />;
   return (
     <div className="min-h-0 flex-1 overflow-y-auto" data-slot="capability-skeleton" aria-busy>
       <div className={SETTINGS_PAGE_COLUMN_CLASS}>

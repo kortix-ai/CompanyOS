@@ -240,7 +240,7 @@ export function GroupAccessPanel({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
               {canEditGroup ? (
-                <DropdownMenuItem onSelect={() => setRenameOpen(true)} className="gap-2">
+                <DropdownMenuItem onSelect={() => setRenameOpen(true)}>
                   <PencilSimpleIcon className="size-3.5" />
                   {tI18nComplete.raw('text98d254a311d0')}
                 </DropdownMenuItem>
@@ -251,7 +251,6 @@ export function GroupAccessPanel({
                   <DropdownMenuItem
                     variant="destructive"
                     onSelect={() => setDeleteOpen(true)}
-                    className="gap-2"
                   >
                     <TrashIcon className="size-3.5" />
                     {tI18nComplete.raw('text3f7374ac08ea')}

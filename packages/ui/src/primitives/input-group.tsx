@@ -197,7 +197,7 @@ function InputGroupSearchClear({
       data-slot="input-group-search-clear"
       className={cn(
         // InputGroupButton's `icon-xs`: 22px, the radius less 3px.
-        'absolute top-1/2 right-2 size-6 -translate-y-1/2 rounded-md opacity-0 peer-focus:opacity-100 focus-visible:opacity-100',
+        'absolute inset-y-0 right-2 my-auto size-6 rounded-md opacity-0 peer-focus:opacity-100 focus-visible:opacity-100',
         className,
       )}
       {...props}

@@ -28,7 +28,7 @@ const make = (overrides: Record<string, unknown> = {}): ProjectSession =>
   }) as unknown as ProjectSession;
 
 describe('startedByForScope', () => {
-  test('All includes every source; each narrower chip maps to its started_by value', () => {
+  test('All maps to no starter filter; each other chip maps to its started_by value', () => {
     expect(startedByForScope('all')).toBeUndefined();
     expect(startedByForScope('mine')).toBe('me');
     expect(startedByForScope('shared')).toBe('others');
@@ -122,16 +122,14 @@ describe('buildDrawerItems', () => {
     const items = buildDrawerItems([{ id: 'automated', title: 'Automated', rows: [leaf], ...base, open: false }], () => false);
     expect(items).toEqual([{ kind: 'header', section: 'automated', title: 'Automated', open: false }]);
   });
-  test('empty side sections retain manual paging only while a cursor remains', () => {
-    const sections = (['pinned', 'sessions', 'shared', 'slack', 'automated'] as const).map((id) => ({ id, title: id, rows: [], ...base, hasMore: true }));
-    const items = buildDrawerItems(sections, () => false);
-    expect(items.map((item) => `${item.kind}:${item.section}`)).toEqual([
-      'header:pinned', 'more:pinned', 'header:shared', 'more:shared',
-      'header:slack', 'more:slack', 'header:automated', 'more:automated',
-    ]);
-    expect(buildDrawerItems(sections.map((section) => ({ ...section, hasMore: false })), () => false)).toEqual([]);
+  test('a section with no row has no header and no Show more, also with a next page', () => {
+    const items = buildDrawerItems(
+      (['pinned', 'sessions', 'shared', 'automated'] as const).map((id) => ({ id, title: id, rows: [], ...base, hasMore: true })),
+      () => false,
+    );
+    expect(items).toEqual([]);
   });
-  test('a section whose every row an earlier section shows retains paging for later rows', () => {
+  test('a section whose every row an earlier section shows has no header', () => {
     const items = buildDrawerItems(
       [
         { id: 'sessions', title: 'Sessions', rows: [leaf], ...base },
@@ -139,8 +137,8 @@ describe('buildDrawerItems', () => {
       ],
       () => false,
     );
-    expect(items.filter((i) => i.kind === 'header').map((i) => i.section)).toEqual(['sessions', 'shared']);
-    expect(items.at(-1)).toEqual({ kind: 'more', section: 'shared' });
+    expect(items.filter((i) => i.kind === 'header').map((i) => i.section)).toEqual(['sessions']);
+    expect(items.some((i) => i.kind === 'more')).toBe(false);
   });
   test('"Show more" ends a paged section except Sessions (which scrolls)', () => {
     const shared = buildDrawerItems([{ id: 'shared', title: 'Shared', rows: [leaf], ...base, hasMore: true }], () => false);
@@ -194,7 +192,7 @@ describe('pinned and archived views', () => {
     expect(sessionsInView([pinned, archived, plain, legacy], 'archived').map((s) => s.session_id)).toEqual(['arch']);
   });
 
-  test('the Sessions page asks for all top-level sessions, or with Archived on for every archived one', () => {
+  test('the Sessions page asks for every top-level session, or with Archived on for every archived one', () => {
     expect(sessionsPageFilter({ scope: 'all', archived: false, q: 'fix' })).toEqual({ parent: 'root', startedBy: undefined, q: 'fix' });
     expect(sessionsPageFilter({ scope: 'mine', archived: true })).toEqual({ view: 'archived', startedBy: 'me', q: undefined });
     // No `parent`: an archived sub-agent session left its parent's children,

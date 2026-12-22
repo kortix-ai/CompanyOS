@@ -5,13 +5,10 @@
  * render (`isParentExpanded`, lib/session/session-tree). In memory for the
  * app's lifetime, like `useSessionFilterStore`: opening a session unmounts
  * the Sessions page and must not collapse what the user opened. Sign-out
- * resets it (`resetUserStores` in hooks/useAuth.ts). Only the sidebar source
- * preference persists across relaunches; expanded rows remain in memory.
+ * resets it (`resetUserStores` in hooks/useAuth.ts).
  */
 
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
-import { createJSONStorage, persist } from 'zustand/middleware';
 
 import type { DrawerSectionId } from '@/lib/session/session-tree';
 
@@ -23,24 +20,13 @@ export const sectionKey = (projectId: string, section: DrawerSectionId) => `${pr
 interface SessionTreeState {
   /** key → the user's explicit open (true) or closed (false) choice. */
   choices: Record<string, boolean>;
-  /** Sidebar-only source preference, persisted across app relaunches. */
-  showSlackByProject: Record<string, boolean>;
-  setShowSlack: (projectId: string, show: boolean) => void;
   setChoice: (key: string, open: boolean) => void;
   reset: () => void;
 }
 
-export const useSessionTreeStore = create<SessionTreeState>()(persist((set) => ({
+export const useSessionTreeStore = create<SessionTreeState>()((set) => ({
   choices: {},
-  showSlackByProject: {},
-  setShowSlack: (projectId, show) => set((state) => ({
-    showSlackByProject: { ...state.showSlackByProject, [projectId]: show },
-  })),
   setChoice: (key, open) =>
     set((state) => (state.choices[key] === open ? state : { choices: { ...state.choices, [key]: open } })),
-  reset: () => set({ choices: {}, showSlackByProject: {} }),
-}), {
-  name: '@sidebar_sources',
-  storage: createJSONStorage(() => AsyncStorage),
-  partialize: (state) => ({ showSlackByProject: state.showSlackByProject }),
+  reset: () => set((state) => (Object.keys(state.choices).length === 0 ? state : { choices: {} })),
 }));

@@ -1716,7 +1716,7 @@ test('listProjectSessionsPage forwards parent, startedBy and q as parent, starte
   expect(url.searchParams.get('parent')).toBe('root');
   expect(url.searchParams.get('started_by')).toBe('automated');
   expect(url.searchParams.get('q')).toBe('nightly');
-  // KRTX-4705: the person-started default of the mobile Sessions page.
+  // KRTX-4705: every person-started session, the viewer's and others'.
   await listWorkspaceSessionsPage('P1', { startedBy: 'humans' });
   expect(new URL(last().url).searchParams.get('started_by')).toBe('humans');
 });

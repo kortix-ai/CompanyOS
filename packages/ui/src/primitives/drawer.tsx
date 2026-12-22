@@ -17,13 +17,13 @@ import {
 import { usePortalContainer } from '../lib/portal-container';
 import { useUiStrings } from '../providers/ui-provider';
 import {
+  DRAWER_INSET,
+  DRAWER_INSET_END,
+  DRAWER_LABEL,
+  DRAWER_SEPARATOR,
   drawerRow,
   MENU_INDICATOR,
   MENU_INDICATOR_ICON,
-  MENU_INSET,
-  MENU_INSET_END,
-  MENU_LABEL,
-  MENU_SEPARATOR,
   type MenuRowSize,
 } from './menu-recipe';
 import {
@@ -66,7 +66,7 @@ const DRAWER_OVERLAY =
   'duration-moderate fixed inset-0 bg-black/50 transition-opacity ease-out data-ending-style:opacity-0 data-starting-style:opacity-0';
 
 /** The grab bar at the top of a bottom drawer. */
-const DRAWER_BAR = 'bg-muted mx-auto h-2 w-[100px] shrink-0 rounded-full';
+const DRAWER_BAR = 'bg-muted-foreground/40 mx-auto mt-3 h-1 w-8 shrink-0 rounded-full';
 
 export interface DrawerProps {
   open?: boolean;
@@ -230,7 +230,7 @@ function DrawerContent({
           {...props}
         >
           {bar && (
-            <div className={cn(DRAWER_BAR, 'mt-4 hidden group-data-[vaul-drawer-direction=bottom]/drawer-content:block')} />
+            <div className={cn(DRAWER_BAR, 'hidden group-data-[vaul-drawer-direction=bottom]/drawer-content:block')} />
           )}
           {children}
         </DrawerPrimitive.Popup>
@@ -301,12 +301,12 @@ function DrawerDescription({
 const DRAWER_MENU_PANEL =
   'bg-popover text-popover-foreground w-full min-w-0 max-w-none overflow-hidden rounded-b-none p-0 shadow-none transition-[transform,opacity] data-nested-drawer-open:pointer-events-none data-nested-drawer-open:opacity-0';
 
-/** The rows: the menu panel's `p-1`, scrolling inside, clear of the home indicator. */
+/** The rows, inset from the panel edge, scrolling inside, clear of the home indicator. */
 const DRAWER_MENU_BODY =
-  'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-1 pb-[max(0.25rem,env(safe-area-inset-bottom))]';
+  'min-h-0 flex-1 overflow-x-hidden overflow-y-auto overscroll-contain p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]';
 
-/** The handle of a menu drawer: the drawer's bar with less room above it. */
-const DRAWER_MENU_HANDLE = cn(DRAWER_BAR, 'mt-2 mb-1');
+/** The handle of a menu drawer, with room to grab it before the first row. */
+const DRAWER_MENU_HANDLE = cn(DRAWER_BAR, 'mb-2.5');
 
 /**
  * The panel of a menu drawer. The caller's classes go first, so the drawer's
@@ -332,6 +332,7 @@ function DrawerMenuContent({
 type DrawerRowProps = Omit<React.ComponentPropsWithoutRef<'button'>, 'onSelect'> & {
   /** Renders the child (a link) as the row. */
   asChild?: boolean;
+  /** Accepted for menu parity: a drawer row has one height. */
   size?: MenuRowSize;
   /** Accepted for menu parity: a drawer has no typeahead. */
   textValue?: string;
@@ -377,7 +378,7 @@ const DrawerItem = React.forwardRef<HTMLButtonElement, DrawerItemProps>(
       asChild,
       inset,
       variant = 'default',
-      size = 'sm',
+      size: _size,
       textValue: _textValue,
       onSelect,
       onClick,
@@ -388,7 +389,7 @@ const DrawerItem = React.forwardRef<HTMLButtonElement, DrawerItemProps>(
     ref,
   ) => {
     const pick = useRowPick(onSelect, onClick, disabled);
-    const classes = drawerRow(size, variant, cn(inset && MENU_INSET, className));
+    const classes = drawerRow(variant, cn(inset && DRAWER_INSET, className));
     if (asChild) {
       return (
         <Slot
@@ -454,7 +455,7 @@ const DrawerCheckboxItem = React.forwardRef<HTMLButtonElement, DrawerCheckboxIte
       onCheckedChange,
       reverse,
       indicator = 'check',
-      size = 'sm',
+      size: _size,
       asChild: _asChild,
       textValue: _textValue,
       onSelect,
@@ -486,12 +487,12 @@ const DrawerCheckboxItem = React.forwardRef<HTMLButtonElement, DrawerCheckboxIte
         aria-checked={checked === 'indeterminate' ? 'mixed' : on}
         data-state={state}
         data-slot="drawer-checkbox-item"
-        className={drawerRow(size, 'default', cn(reverse ? MENU_INSET_END : MENU_INSET, className))}
+        className={drawerRow('default', cn(reverse ? DRAWER_INSET_END : DRAWER_INSET, className))}
         disabled={disabled}
         {...props}
         onClick={pick}
       >
-        <span className={cn(MENU_INDICATOR, 'absolute', reverse ? 'right-2' : 'left-2')}>
+        <span className={cn(MENU_INDICATOR, 'absolute', reverse ? 'right-2.5' : 'left-2.5')}>
           {indicator === 'checkbox' ? (
             <DrawnCheckbox checked={on} />
           ) : on ? (
@@ -551,7 +552,7 @@ const DrawerRadioItem = React.forwardRef<HTMLButtonElement, DrawerRadioItemProps
       className,
       value,
       side = 'right',
-      size = 'sm',
+      size: _size,
       asChild: _asChild,
       textValue: _textValue,
       onSelect,
@@ -577,7 +578,7 @@ const DrawerRadioItem = React.forwardRef<HTMLButtonElement, DrawerRadioItemProps
         {checked ? <CheckIcon className={MENU_INDICATOR_ICON} /> : null}
       </span>
     );
-    const label = <span className="flex min-w-0 flex-1 items-center gap-2">{children}</span>;
+    const label = <span className="flex min-w-0 flex-1 items-center gap-3">{children}</span>;
     return (
       <button
         ref={ref}
@@ -586,7 +587,7 @@ const DrawerRadioItem = React.forwardRef<HTMLButtonElement, DrawerRadioItemProps
         aria-checked={checked}
         data-state={checked ? 'checked' : 'unchecked'}
         data-slot="drawer-radio-item"
-        className={drawerRow(size, 'default', className)}
+        className={drawerRow('default', className)}
         disabled={disabled}
         {...props}
         onClick={pick}
@@ -612,7 +613,7 @@ const DrawerLabel = React.forwardRef<
   <div
     ref={ref}
     data-slot="drawer-label"
-    className={cn(MENU_LABEL, inset && MENU_INSET, className)}
+    className={cn(DRAWER_LABEL, inset && DRAWER_INSET, className)}
     {...props}
   />
 ));
@@ -624,7 +625,7 @@ const DrawerSeparator = React.forwardRef<HTMLDivElement, React.ComponentPropsWit
       ref={ref}
       role="separator"
       data-slot="drawer-separator"
-      className={cn(MENU_SEPARATOR, className)}
+      className={cn(DRAWER_SEPARATOR, className)}
       {...props}
     />
   ),
@@ -671,17 +672,18 @@ function DrawerSub({ open, defaultOpen, onOpenChange, children }: DrawerSubProps
 
 export type DrawerSubTriggerProps = Omit<React.ComponentPropsWithoutRef<'button'>, 'onSelect'> & {
   inset?: boolean;
+  /** Accepted for menu parity: a drawer row has one height. */
   size?: MenuRowSize;
   textValue?: string;
 };
 
 /** The row that opens a `DrawerSub`: a row with a trailing caret. */
 const DrawerSubTrigger = React.forwardRef<HTMLButtonElement, DrawerSubTriggerProps>(
-  ({ className, inset, size = 'sm', textValue: _textValue, children, ...props }, ref) => (
+  ({ className, inset, size: _size, textValue: _textValue, children, ...props }, ref) => (
     <DrawerPrimitive.Trigger
       ref={ref}
       data-slot="drawer-sub-trigger"
-      className={drawerRow(size, 'default', cn('group', inset && MENU_INSET, className))}
+      className={drawerRow('default', cn('group', inset && DRAWER_INSET, className))}
       {...props}
       render={stateRender('button', openState)}
     >
@@ -706,12 +708,12 @@ function DrawerSubContent({ className, children, ...props }: React.ComponentProp
       <div className={DRAWER_MENU_BODY}>
         <DrawerPrimitive.Close
           data-slot="drawer-sub-back"
-          className={drawerRow('sm', 'default', 'text-muted-foreground')}
+          className={drawerRow('default', 'text-muted-foreground')}
         >
           <CaretLeftIcon />
           {back}
         </DrawerPrimitive.Close>
-        <div role="separator" className={MENU_SEPARATOR} />
+        <div role="separator" className={DRAWER_SEPARATOR} />
         {children}
       </div>
     </DrawerContent>

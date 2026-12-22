@@ -9,7 +9,7 @@ import { type AnyColumn, type SQL, and, eq, gte, lt, sql } from 'drizzle-orm';
 
 import type { CostSort, CostWindow } from './cost-window';
 import { db } from './db';
-import { kortixBilledSpendSql, providerBilledSpendSql, rowKortixBilledSpendSql } from './llm-spend';
+import { kortixBilledSpendSql, providerBilledSpendSql, rowKortixBilledSpendSql, rowProviderBilledSpendSql } from './llm-spend';
 import { billedComputeSecondsExpression } from './session-costs';
 import { projectsView } from '../workspaces/rows';
 import { qualifiedColumn } from './sql-qualified-column';
@@ -237,32 +237,63 @@ export function costByProjectLlmQuery(accountId: string, window: CostWindow, pro
  * totals, series and models keep every project of the scope.
  */
 export function costLlmGroupedQuery(scope: CostLlmScope, w: CostWindow, memberProjectIds?: ReadonlySet<string>) {
-  return db
+  // Collapse each session's requests first: a session makes dozens of calls
+  // with one model, and every set below counts distinct sessions, which sorts
+  // whatever rows it is given once per set. The sums stay exact numerics
+  // until the outer cast.
+  const s = db
     .select({
-      setId: LLM_SET_ID,
       provider: gatewayRequestLogs.provider,
       model: gatewayRequestLogs.resolvedModel,
-      day: LLM_DAY_EXPRESSION,
+      day: sql<Date>`date_trunc('day', ${gatewayRequestLogs.createdAt} at time zone 'UTC')`.as('day'),
       projectId: gatewayRequestLogs.projectId,
       actorUserId: gatewayRequestLogs.actorUserId,
-      llmCost: kortixBilledSpendSql,
-      memberCost: memberProjectIds
-        ? sql<number>`coalesce(sum(${rowKortixBilledSpendSql}) filter (where ${inProjectsOrNone(gatewayRequestLogs.projectId, memberProjectIds)}), 0)::float8`
-        : kortixBilledSpendSql,
-      llmKortixCost: kortixBilledSpendSql,
-      llmProviderCost: providerBilledSpendSql,
-      requestCount: sql<number>`count(*)::int`,
-      sessionCount: sql<number>`count(distinct ${gatewayRequestLogs.sessionId})::int`,
+      sessionId: gatewayRequestLogs.sessionId,
+      kortixCost: sql<string>`sum(${rowKortixBilledSpendSql})`.as('kortix_cost'),
+      providerCost: sql<string>`sum(${rowProviderBilledSpendSql})`.as('provider_cost'),
+      requests: sql<string>`count(*)`.as('requests'),
     })
     .from(gatewayRequestLogs)
     .where(llmScopeWhere(scope, w))
     .groupBy(
+      gatewayRequestLogs.provider, gatewayRequestLogs.resolvedModel, sql`3`,
+      gatewayRequestLogs.projectId, gatewayRequestLogs.actorUserId, gatewayRequestLogs.sessionId,
+    )
+    .as('per_session');
+  const kortixCost = sql<number>`coalesce(sum(${s.kortixCost}), 0)::float8`;
+  return db
+    .select({
+      // Which grouping set a row belongs to (see COMPUTE_SET_ID).
+      setId: sql<string>`case
+        when grouping(${s.provider}) = 0 and grouping(${s.day}) = 0 then 'model_day'
+        when grouping(${s.actorUserId}) = 0 then 'member_day'
+        when grouping(${s.provider}) = 0 then 'model'
+        when grouping(${s.day}) = 0 then 'day'
+        when grouping(${s.projectId}) = 0 then 'project'
+        else 'totals'
+      end`,
+      provider: s.provider,
+      model: s.model,
+      day: sql<string>`to_char(${s.day}, 'YYYY-MM-DD')`,
+      projectId: s.projectId,
+      actorUserId: s.actorUserId,
+      llmCost: kortixCost,
+      memberCost: memberProjectIds
+        ? sql<number>`coalesce(sum(${s.kortixCost}) filter (where ${inProjectsOrNone(sql`${s.projectId}`, memberProjectIds)}), 0)::float8`
+        : kortixCost,
+      llmKortixCost: kortixCost,
+      llmProviderCost: sql<number>`coalesce(sum(${s.providerCost}), 0)::float8`,
+      requestCount: sql<number>`coalesce(sum(${s.requests}), 0)::int`,
+      sessionCount: sql<number>`count(distinct ${s.sessionId})::int`,
+    })
+    .from(s)
+    .groupBy(
       sql`grouping sets (
-        (${gatewayRequestLogs.provider}, ${gatewayRequestLogs.resolvedModel}),
-        (${LLM_DAY_EXPRESSION}, ${gatewayRequestLogs.provider}, ${gatewayRequestLogs.resolvedModel}),
-        (${LLM_DAY_EXPRESSION}, ${gatewayRequestLogs.actorUserId}),
-        (${LLM_DAY_EXPRESSION}),
-        (${gatewayRequestLogs.projectId}),
+        (${s.provider}, ${s.model}),
+        (${s.day}, ${s.provider}, ${s.model}),
+        (${s.day}, ${s.actorUserId}),
+        (${s.day}),
+        (${s.projectId}),
         ()
       )`,
     );
@@ -416,8 +447,6 @@ export function previousWindow(window: CostWindow): CostWindow {
   };
 }
 
-// UTC day bucket for the LLM daily series, keyed off created_at (Date-mode).
-const LLM_DAY_EXPRESSION = sql<string>`to_char(date_trunc('day', ${gatewayRequestLogs.createdAt} at time zone 'UTC'), 'YYYY-MM-DD')`;
 // UTC day bucket for the compute daily series, keyed off started_at. The
 // underlying column is timestamptz regardless of the client-side string
 // mode, so `at time zone 'UTC'` on the raw column is valid the same way.
@@ -435,15 +464,6 @@ const COMPUTE_DAY_EXPRESSION = sql<string>`to_char(date_trunc('day', ${sandboxCo
  * or a day expression ever returns NULL — the label must come from the
  * query plan, not from the data.
  */
-const LLM_SET_ID = sql<string>`case
-  when grouping(${gatewayRequestLogs.provider}) = 0 and grouping(${LLM_DAY_EXPRESSION}) = 0 then 'model_day'
-  when grouping(${gatewayRequestLogs.actorUserId}) = 0 then 'member_day'
-  when grouping(${gatewayRequestLogs.provider}) = 0 then 'model'
-  when grouping(${LLM_DAY_EXPRESSION}) = 0 then 'day'
-  when grouping(${gatewayRequestLogs.projectId}) = 0 then 'project'
-  else 'totals'
-end`;
-
 const COMPUTE_SET_ID = sql<string>`case
   when grouping(${sandboxComputeSessions.actorUserId}) = 0 then 'member_day'
   when grouping(${COMPUTE_DAY_EXPRESSION}) = 0 then 'day'

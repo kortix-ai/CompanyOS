@@ -359,6 +359,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+  public-api-perf:
+    if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action == 'labeled' && github.event.label.name == 'test'
+    uses: ./.github/workflows/api-public-perf.yml
+
   authorization-fixture:
     name: Authorization HTTP shard ${{ matrix.shard }}/4
     if: github.event_name == 'pull_request' && github.base_ref == 'dev' && github.event.action != 'labeled' && !github.event.pull_request.draft

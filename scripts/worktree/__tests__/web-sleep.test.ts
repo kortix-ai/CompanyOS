@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { cpuSecondsByPid, idleWindowMs, parseIdleMs, parsePsTime, shouldWake, startSleepyWeb, treeCpuDelta, type SleepyWeb } from '../lib/web-sleep';
+import { webTurns } from '../lib/web-turns';
 
 const req = (path: string, headers: Record<string, string> = {}, method = 'GET') => new Request(`http://localhost:1${path}`, { headers, method });
 
@@ -45,6 +49,7 @@ describe('idle detection', () => {
     expect(idleWindowMs(600_000, false)).toBe(600_000);
     expect(idleWindowMs(600_000, true)).toBe(120_000);
     expect(idleWindowMs(60_000, true)).toBe(60_000);
+    expect(idleWindowMs(600_000, false, true)).toBe(15_000);
   });
 });
 
@@ -72,6 +77,22 @@ describe('startSleepyWeb: one port, handed between the holder and next dev', () 
     web = await start(port, fakeNext(port));
     const r = await fetch(`http://localhost:${port}/api/maintenance`, { headers: { 'sec-fetch-mode': 'cors', cookie: `a=${'x'.repeat(30_000)}` } });
     expect(r.status).toBe(503);
+  });
+
+  test('with one turn for two worktrees, the second page is served once the first server sleeps', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'web-sleep-'));
+    const [one, two] = [await freePort(), await freePort()];
+    const turned = (port: number, body: string) => startSleepyWeb({ port, spawn: fakeNext(port, body), idleMs: 600_000, log: () => {}, turns: webTurns({ dir, port, max: 1, log: () => {} }) });
+    const first = await turned(one, 'one');
+    web = await turned(two, 'two');
+    try {
+      await fetch(`http://localhost:${one}/`);
+      const second = fetch(`http://localhost:${two}/`).then((r) => r.text());
+      await Bun.sleep(400);
+      expect([first.state(), web.pid()]).toEqual(['awake', null]);
+      await first.sleep();
+      expect(await second).toBe('two');
+    } finally { await first.stop(); rmSync(dir, { recursive: true, force: true }); }
   });
 
   test('sleeps again, frees the process, holds the HMR socket of an open tab, and wakes a second time', async () => {

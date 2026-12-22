@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import http from 'node:http';
 import { sh } from './exec';
 import { expandTree, killTree, psTable, type KillResult } from './procs';
+import type { WebTurns } from './web-turns';
 
 export type WebState = 'asleep' | 'waking' | 'awake';
 
@@ -31,6 +32,9 @@ type Child = ReturnType<typeof Bun.spawn>;
 export const DEFAULT_WEB_IDLE_MS = 10 * 60_000;
 const PRESSURE_IDLE_MS = 2 * 60_000;
 const SAMPLE_MS = 30_000;
+const TICK_MS = 5_000;
+/** Quiet for this long is enough to hand the turn to a page that waits in another worktree. */
+const YIELD_IDLE_MS = 15_000;
 const BOOT_TIMEOUT_MS = 180_000;
 /** Below this share of one core the server is idle. An open tab's 60 s maintenance poll stays under it. */
 const IDLE_CPU_SHARE = 0.03;
@@ -59,7 +63,8 @@ export function parseIdleMs(raw: string | undefined): number | null {
   return Number(m[1]) * { s: 1_000, m: 60_000, h: 3_600_000 }[m[2] as 's' | 'm' | 'h'];
 }
 
-export function idleWindowMs(idleMs: number, pressure: boolean): number {
+export function idleWindowMs(idleMs: number, pressure: boolean, wanted = false): number {
+  if (wanted) return Math.min(idleMs, YIELD_IDLE_MS);
   return pressure ? Math.min(idleMs, PRESSURE_IDLE_MS) : idleMs;
 }
 
@@ -100,8 +105,8 @@ async function portAnswers(port: number): Promise<boolean> {
   } catch { return false; }
 }
 
-export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void }): Promise<SleepyWeb> {
-  const { port, spawn, idleMs, log } = opts;
+export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void; turns?: WebTurns }): Promise<SleepyWeb> {
+  const { port, spawn, idleMs, log, turns } = opts;
   // Bun answers 431 above 16 KB of headers. Cookies are shared by every localhost port, so they pass that.
   (http as { maxHeaderSize: number }).maxHeaderSize = 65_536; // typed read-only; Bun honours the write
 
@@ -146,25 +151,32 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
     sampler = null;
     const pid = child?.pid;
     child = null; // first: its exit is ours, not a crash
-    return pid ? await killTree([pid], { rows: psTable() }) : { targeted: [], survived: [] };
+    const res = pid ? await killTree([pid], { rows: psTable() }) : { targeted: [], survived: [] };
+    turns?.release(); // after the kill: the next server starts into freed memory
+    return res;
   };
 
   const watchIdle = () => {
     let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now();
     sampler = setInterval(() => {
       if (!child) return;
-      const now = Date.now(), cpu = sampleCpu();
+      turns?.beat();
+      const now = Date.now(), wanted = turns?.wanted() ?? false;
+      if (!wanted && now - lastAt < SAMPLE_MS) return;
+      const cpu = sampleCpu();
       const used = treeCpuDelta(expandTree([child.pid], psTable()), last, cpu);
       if (used / ((now - lastAt) / 1000) > IDLE_CPU_SHARE) busyAt = now;
       last = cpu; lastAt = now;
-      if (now - busyAt >= idleWindowMs(idleMs, underMemoryPressure())) void sleep();
-    }, SAMPLE_MS);
+      if (now - busyAt >= idleWindowMs(idleMs, underMemoryPressure(), wanted)) void sleep();
+    }, TICK_MS);
     sampler.unref();
   };
 
   const boot = async (): Promise<void> => {
     state = 'waking';
     log('web: waking for a page request');
+    await turns?.take(() => stopped); // the port stays held, so the requests that woke us wait here
+    if (stopped) { turns?.release(); return; }
     const held = holder;
     holder = null;
     held?.stop(false); // frees the port; requests already accepted stay open until answered
@@ -173,6 +185,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
     const deadline = Date.now() + BOOT_TIMEOUT_MS;
     let failure = '';
     while (!(await portAnswers(port))) {
+      turns?.beat();
       if (mine.exitCode !== null) failure = `next dev exited with code ${mine.exitCode} before it answered on :${port}`;
       else if (Date.now() > deadline) failure = `next dev did not answer on :${port} in ${BOOT_TIMEOUT_MS / 1000} s`;
       if (failure || stopped) break;

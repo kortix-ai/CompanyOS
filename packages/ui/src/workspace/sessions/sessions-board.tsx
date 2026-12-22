@@ -410,7 +410,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
       </div>
 
       {!loaded && !sessionsQuery.isError ? (
-        <div className="space-y-1 pt-2" aria-hidden>
+        <div className="-mx-3 space-y-1 pt-2" aria-hidden>
           {['w-56', 'w-40', 'w-64', 'w-44', 'w-52'].map((width) => (
             <div key={width} className={cn(BOARD_ROW_GRID, 'h-11 px-3')}>
               <Skeleton className="size-2 shrink-0 rounded-full py-0" />
@@ -452,7 +452,8 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
         />
       ) : (
         <div className="relative min-h-0 flex-1">
-          <div className="absolute inset-0">
+          {/* Out by the row padding, so labels and dots start under the heading and search field. */}
+          <div className="absolute inset-y-0 -inset-x-3">
             <FadedScrollArea fadeColor="from-background" className="pt-1">
               <div
                 ref={listRef}
@@ -561,7 +562,7 @@ function BoardGroupSection({
   const t = useTranslations('multiAgent.board');
   return (
     <section role="group" aria-label={t(`group.${group.id}`)} className="space-y-0.5">
-      <h3 className="text-muted-foreground border-border flex h-8 items-center gap-1.5 border-b px-3 text-xs font-medium">
+      <h3 className="text-muted-foreground border-border mx-3 flex h-8 items-center gap-1.5 border-b text-xs font-medium">
         <span className="truncate">{t(`group.${group.id}`)}</span>
         <span className="text-xs tabular-nums">{group.total}</span>
       </h3>
@@ -630,7 +631,7 @@ function BoardRow({
         selected ? 'bg-active' : 'hover:bg-hover',
       )}
     >
-      <span className="flex items-center justify-center">
+      <span className="flex items-center justify-start">
         <BoardStateMark state={state} showLabel={false} />
       </span>
 

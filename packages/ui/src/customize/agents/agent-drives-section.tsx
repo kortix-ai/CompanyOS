@@ -2,7 +2,7 @@
 
 import type { AgentMount, DriveEntry, FolderLevel } from '@kortix/sdk';
 import { useAgentMounts, useProjectMounts } from '@kortix/sdk/react';
-import { CaretRightIcon, FolderSimpleIcon, HardDrivesIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, FoldersIcon, FolderSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
 import { useDriveFolder, useFolderAccess, useProjectDrive, useShareFolder, useUnshareFolder } from '../../files/drives/use-drives';
@@ -30,7 +30,7 @@ import { FolderCrumbs, FolderTile } from './folder-crumbs';
  * Drives as mounts, ONE component in two modes (Marko, 2026-10-27: "folder
  * mount based, exactly", "one component, agent-based or project-wide"):
  *
- *  - **Project** (Project admin → Drives): the folders EVERY new session
+ *  - **Project** (Settings → Shared folders): the folders EVERY new session
  *    mounts, the ones shared with everyone in the project.
  *  - **Agent** (Access → Drives): what a new session of this agent mounts,
  *    its own folders plus the project's.
@@ -95,7 +95,7 @@ export function AgentDrivesSection({
     body = <p className="text-muted-foreground text-sm">{t('emptyDescription')}</p>;
   } else if (mounts.length === 0) {
     body = (
-      <EmptyState media={<EmptyArt icon={HardDrivesIcon} />} title={t('emptyTitle')} description={agentName ? t('emptyDescription') : t('projectEmptyDescription')} />
+      <EmptyState media={<EmptyArt icon={FoldersIcon} />} title={t('emptyTitle')} />
     );
   } else {
     body = (
@@ -126,7 +126,7 @@ export function AgentDrivesSection({
               {t('mount')}
             </Button>
           ) : null}
-          {agentName ? null : <ManageButton href={(id) => uiRoutes().drive(id)} />}
+          {agentName ? null : <ManageButton href={(id) => uiRoutes().drive(id)} label={t('openFiles')} />}
         </>
       }
     >

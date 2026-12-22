@@ -822,11 +822,11 @@ In the web app, **Settings › Infrastructure › Versions** lists every version
 
 A workspace that keeps its config in Git answers `409 config_volume_off`. One change holds at most 500 paths and 25 MiB (`400 config_change_too_large`). In the SDK the calls are on `kortix.workspace(id).config`: `versions`, `version`, `save`, `restore` and `revert`.
 
-**Export to Git.** When the workspace has a repository, every version can also become a commit there, in one direction: Kortix never reads the config back from it. **Settings › Repository › Git** shows what the export did last, runs it and pauses it. `GET /v1/workspaces/{workspace_id}/config/export` reads it, `PUT` with `{ "paused": true }` pauses it, and `POST …/config/export/run` runs it now (`config.export()`, `config.setExportPaused(paused)` and `config.exportNow()` in the SDK).
+**Export to Git.** When the workspace has a repository, every version can also become a commit there, in one direction: Kortix never reads the config back from it. **Settings › Git** shows what the export did last, runs it and pauses it. `GET /v1/workspaces/{workspace_id}/config/export` reads it, `PUT` with `{ "paused": true }` pauses it, and `POST …/config/export/run` runs it now (`config.export()`, `config.setExportPaused(paused)` and `config.exportNow()` in the SDK).
 
 ### GitHub sync
 
-A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Repository › Git**, or with `kortix sync on`. An agent session cannot turn it on.
+A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
 
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
@@ -899,7 +899,7 @@ Access to a folder covers everything inside it. The highest level that reaches a
 
 ### Manage the repository
 
-**Workspace admin** → **Git repo** (`/workspaces/<workspace_id>/admin/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. Workspace admin opens from **Settings** in Customize. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -930,7 +930,7 @@ While a workspace is disconnected:
 - Session create and start fail at once with that `409`. A session that is already running keeps running.
 - Scheduled triggers skip each run and record the message as the trigger's last error. They do not retry.
 - `git clone`, `fetch` and `push` through the Kortix git origin print the message as `remote: …`.
-- The web app shows **GitHub disconnected** in the sidebar, in **Git repo** and on a session that cannot start. `kortix workspaces info` prints the reason and the reconnect link.
+- The web app shows **GitHub disconnected** in the sidebar, in **Settings** → **Git** and on a session that cannot start. `kortix workspaces info` prints the reason and the reconnect link.
 
 Kortix checks GitHub again at most every 5 minutes. After the fix on GitHub, the workspace reconnects on the next check. Reconnecting through **Reconnect GitHub** checks at once, and a workspace that stored the old installation moves to the new one.
 

@@ -2,11 +2,12 @@
  * The web port of a worktree stack without a `next dev` behind it most of the time.
  *
  * `next dev` on apps/web peaks at ~6 GB and keeps 2-5 GB, and most of its uptime nobody loads a page, so two idle
- * stacks were enough to push a 24 GB Mac into swap. The `worktree start` process therefore answers the web port itself. The first page request frees the port,
- * boots `next dev` on it and answers with a redirect to the same URL; after `idleMs` without CPU use the server
- * is stopped and the port held again. Nothing is proxied: an awake server owns its port, so streaming, HMR and
- * cookies behave exactly as before. The price: the port refuses NEW connections for the 2-3 s in which `next dev`
- * binds it, as it always did after `worktree start`. The request that woke it is already accepted and waits.
+ * stacks were enough to push a 24 GB Mac into swap. The `worktree start` process therefore answers the web port
+ * itself. The first page request frees the port, boots `next dev` on it and answers with a redirect to the same
+ * URL; after `idleMs` without CPU use the server is stopped and the port held again. Nothing is proxied: an awake
+ * server owns its port, so streaming, HMR and cookies behave exactly as before. The price: the port refuses NEW
+ * connections for the 2-3 s in which `next dev` binds it, as it always did after `worktree start`. The request that
+ * woke it is already accepted and waits.
  */
 import { readFileSync } from 'node:fs';
 import http from 'node:http';

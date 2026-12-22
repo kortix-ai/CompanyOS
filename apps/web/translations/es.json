@@ -28182,12 +28182,6 @@
       "palette": {
         "heading": "Memoria"
       },
-      "company": {
-        "subtitle": "Lo que sabe cada agente de este espacio de trabajo.",
-        "title": "Memoria del espacio de trabajo",
-        "place": "Espacio de trabajo",
-        "unavailable": "Aún no está disponible en este espacio de trabajo."
-      },
       "rememberThis": {
         "label": "Recordar esto",
         "saved": "Guardado en la memoria",
@@ -28212,75 +28206,6 @@
         "workstreams": "Proyectos",
         "playbooks": "Cómo trabajamos",
         "note": "Notas"
-      },
-      "stores": {
-        "subtitle": "Los agentes ven este índice en cada turno y abren las páginas que necesitan.",
-        "tab": {
-          "workspace": "Wiki",
-          "agent": "Agentes",
-          "me": "Solo yo"
-        },
-        "visibility": {
-          "workspace": "Todos en este espacio de trabajo pueden leer la wiki. Cada agente ve su índice.",
-          "agent": "Todos en este espacio de trabajo pueden leer estas páginas. Cada agente ve solo su propio índice.",
-          "me": "Solo tú puedes verlas. Los agentes las ven solo cuando eres tú quien pregunta."
-        },
-        "count": "{count, plural, one {# página} other {# páginas}}",
-        "new": "Nueva página",
-        "newFor": "Nueva página para {agent}",
-        "empty": "Aún no hay páginas.",
-        "noAgents": "Este espacio de trabajo aún no tiene agentes.",
-        "pick": "Abre una página para leerla.",
-        "truncated": "Solo se muestran las páginas más recientes.",
-        "pinned": "Fijada",
-        "pinnedFirst": "Fijada, aparece primero",
-        "superseded": "Reemplazada",
-        "supersededBy": "Reemplazada por {name}",
-        "updatedBy": "{time} por {author}",
-        "session": "Sesión",
-        "meta": {
-          "description": "Descripción",
-          "type": "Tipo",
-          "updated": "Actualizada",
-          "file": "Archivo",
-          "pin": "Índice",
-          "status": "Estado",
-          "sources": "Fuentes"
-        },
-        "field": {
-          "title": "Título",
-          "description": "Descripción",
-          "pin": "Fijar arriba en el índice",
-          "superseded": "Reemplazada por una página más nueva",
-          "supersededBy": "Nombre de la página más nueva"
-        },
-        "type": {
-          "company": "Empresa",
-          "person": "Persona",
-          "customer": "Cliente",
-          "decision": "Decisión",
-          "playbook": "Guía",
-          "workstream": "Línea de trabajo",
-          "reference": "Referencia",
-          "note": "Nota",
-          "gotcha": "Trampa",
-          "profile": "Perfil",
-          "preferences": "Preferencias",
-          "feedback": "Comentarios",
-          "work": "Trabajo"
-        },
-        "error": {
-          "conflict": "Alguien cambió esta página. Recarga para verla.",
-          "secret": "Eso parece un secreto. Guarda los secretos en Secretos.",
-          "tooLarge": "Esta página es demasiado larga. Acórtala.",
-          "full": "Esta memoria está llena. Elimina o combina páginas primero.",
-          "notImported": "La wiki se puede cambiar cuando la carpeta del espacio de trabajo esté lista.",
-          "forbidden": "No puedes cambiar esta memoria.",
-          "invalid": "Revisa los campos e inténtalo de nuevo.",
-          "failed": "No se pudo guardar la página. Inténtalo de nuevo.",
-          "name": "Pon a la página un título con letras o dígitos.",
-          "taken": "Ya existe una página llamada {name}. Elige otro título."
-        }
       }
     },
     "create": {

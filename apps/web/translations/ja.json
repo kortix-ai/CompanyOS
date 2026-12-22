@@ -28182,12 +28182,6 @@
       "palette": {
         "heading": "メモリ"
       },
-      "company": {
-        "subtitle": "このワークスペースのすべてのエージェントが知っていること。",
-        "title": "ワークスペースのメモリ",
-        "place": "ワークスペース",
-        "unavailable": "このワークスペースではまだ利用できません。"
-      },
       "rememberThis": {
         "label": "これを覚える",
         "saved": "メモリに保存しました",
@@ -28212,75 +28206,6 @@
         "workstreams": "プロジェクト",
         "playbooks": "仕事の進め方",
         "note": "メモ"
-      },
-      "stores": {
-        "subtitle": "エージェントは毎ターンこのインデックスを見て、必要なページを開きます。",
-        "tab": {
-          "workspace": "Wiki",
-          "agent": "エージェント",
-          "me": "自分のみ"
-        },
-        "visibility": {
-          "workspace": "このワークスペースの全員が Wiki を読めます。すべてのエージェントがそのインデックスを見ます。",
-          "agent": "このワークスペースの全員がこれらを読めます。各エージェントは自分のインデックスだけを見ます。",
-          "me": "これはあなただけが見られます。エージェントが見るのは、あなたが依頼したときだけです。"
-        },
-        "count": "{count, plural, other {# ページ}}",
-        "new": "新しいページ",
-        "newFor": "{agent} の新しいページ",
-        "empty": "まだページはありません。",
-        "noAgents": "このワークスペースにはまだエージェントがいません。",
-        "pick": "ページを開いて読みます。",
-        "truncated": "新しいページのみ表示しています。",
-        "pinned": "ピン留め",
-        "pinnedFirst": "ピン留め、先頭に表示",
-        "superseded": "置き換え済み",
-        "supersededBy": "{name} に置き換え",
-        "updatedBy": "{time}、{author}",
-        "session": "セッション",
-        "meta": {
-          "description": "説明",
-          "type": "種類",
-          "updated": "更新",
-          "file": "ファイル",
-          "pin": "インデックス",
-          "status": "状態",
-          "sources": "出典"
-        },
-        "field": {
-          "title": "タイトル",
-          "description": "説明",
-          "pin": "インデックスの先頭にピン留め",
-          "superseded": "新しいページに置き換え済み",
-          "supersededBy": "新しいページの名前"
-        },
-        "type": {
-          "company": "会社",
-          "person": "人物",
-          "customer": "顧客",
-          "decision": "決定",
-          "playbook": "プレイブック",
-          "workstream": "ワークストリーム",
-          "reference": "参考",
-          "note": "メモ",
-          "gotcha": "注意点",
-          "profile": "プロフィール",
-          "preferences": "好み",
-          "feedback": "フィードバック",
-          "work": "仕事"
-        },
-        "error": {
-          "conflict": "誰かがこのページを変更しました。再読み込みして確認してください。",
-          "secret": "シークレットのようです。シークレットは Secrets に保存してください。",
-          "tooLarge": "このページは長すぎます。短くしてください。",
-          "full": "このメモリはいっぱいです。先にページを削除するか統合してください。",
-          "notImported": "ワークスペースのフォルダーの準備ができると Wiki を変更できます。",
-          "forbidden": "このメモリは変更できません。",
-          "invalid": "入力内容を確認して、もう一度お試しください。",
-          "failed": "ページを保存できませんでした。もう一度お試しください。",
-          "name": "文字か数字を含むタイトルを付けてください。",
-          "taken": "{name} という名前のページがすでにあります。別のタイトルにしてください。"
-        }
       }
     },
     "create": {

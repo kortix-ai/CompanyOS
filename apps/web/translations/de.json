@@ -28182,12 +28182,6 @@
       "palette": {
         "heading": "Speicher"
       },
-      "company": {
-        "subtitle": "Was jeder Agent in diesem Workspace weiß.",
-        "title": "Workspace-Speicher",
-        "place": "Workspace",
-        "unavailable": "In diesem Workspace noch nicht verfügbar."
-      },
       "rememberThis": {
         "label": "Merken",
         "saved": "Im Speicher gesichert",
@@ -28212,75 +28206,6 @@
         "workstreams": "Projekte",
         "playbooks": "So arbeiten wir",
         "note": "Notizen"
-      },
-      "stores": {
-        "subtitle": "Agents sehen diesen Index in jedem Schritt und öffnen die Seiten, die sie brauchen.",
-        "tab": {
-          "workspace": "Wiki",
-          "agent": "Agents",
-          "me": "Nur ich"
-        },
-        "visibility": {
-          "workspace": "Alle in diesem Workspace können das Wiki lesen. Jeder Agent sieht seinen Index.",
-          "agent": "Alle in diesem Workspace können diese Seiten lesen. Jeder Agent sieht nur seinen eigenen Index.",
-          "me": "Nur du siehst diese Seiten. Agents sehen sie nur, wenn du fragst."
-        },
-        "count": "{count, plural, one {# Seite} other {# Seiten}}",
-        "new": "Neue Seite",
-        "newFor": "Neue Seite für {agent}",
-        "empty": "Noch keine Seiten.",
-        "noAgents": "Dieser Workspace hat noch keine Agents.",
-        "pick": "Öffne eine Seite, um sie zu lesen.",
-        "truncated": "Nur die neuesten Seiten werden angezeigt.",
-        "pinned": "Angeheftet",
-        "pinnedFirst": "Angeheftet, steht oben",
-        "superseded": "Ersetzt",
-        "supersededBy": "Ersetzt durch {name}",
-        "updatedBy": "{time} von {author}",
-        "session": "Sitzung",
-        "meta": {
-          "description": "Beschreibung",
-          "type": "Typ",
-          "updated": "Aktualisiert",
-          "file": "Datei",
-          "pin": "Index",
-          "status": "Status",
-          "sources": "Quellen"
-        },
-        "field": {
-          "title": "Titel",
-          "description": "Beschreibung",
-          "pin": "Oben im Index anheften",
-          "superseded": "Durch eine neuere Seite ersetzt",
-          "supersededBy": "Name der neueren Seite"
-        },
-        "type": {
-          "company": "Unternehmen",
-          "person": "Person",
-          "customer": "Kunde",
-          "decision": "Entscheidung",
-          "playbook": "Playbook",
-          "workstream": "Arbeitsbereich",
-          "reference": "Referenz",
-          "note": "Notiz",
-          "gotcha": "Stolperstein",
-          "profile": "Profil",
-          "preferences": "Vorlieben",
-          "feedback": "Feedback",
-          "work": "Arbeit"
-        },
-        "error": {
-          "conflict": "Jemand hat diese Seite geändert. Lade sie neu, um die Änderung zu sehen.",
-          "secret": "Das sieht nach einem Secret aus. Bewahre Secrets unter Secrets auf.",
-          "tooLarge": "Diese Seite ist zu lang. Kürze sie.",
-          "full": "Dieser Speicher ist voll. Lösche oder fasse zuerst Seiten zusammen.",
-          "notImported": "Das Wiki kann geändert werden, sobald der Workspace-Ordner eingerichtet ist.",
-          "forbidden": "Du kannst diesen Speicher nicht ändern.",
-          "invalid": "Prüfe die Felder und versuche es erneut.",
-          "failed": "Die Seite konnte nicht gespeichert werden. Versuche es erneut.",
-          "name": "Gib der Seite einen Titel mit Buchstaben oder Ziffern.",
-          "taken": "Eine Seite namens {name} existiert bereits. Wähle einen anderen Titel."
-        }
       }
     },
     "create": {

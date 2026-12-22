@@ -28182,12 +28182,6 @@
       "palette": {
         "heading": "记忆"
       },
-      "company": {
-        "subtitle": "此工作区中每个智能体都知道的内容。",
-        "title": "工作区记忆",
-        "place": "工作区",
-        "unavailable": "此工作区中尚不可用。"
-      },
       "rememberThis": {
         "label": "记住这个",
         "saved": "已保存到记忆",
@@ -28212,75 +28206,6 @@
         "workstreams": "项目",
         "playbooks": "工作方式",
         "note": "笔记"
-      },
-      "stores": {
-        "subtitle": "智能体每一轮都会看到此索引，并打开所需的页面。",
-        "tab": {
-          "workspace": "Wiki",
-          "agent": "智能体",
-          "me": "仅自己"
-        },
-        "visibility": {
-          "workspace": "此工作区的所有人都可以阅读 Wiki。每个智能体都能看到它的索引。",
-          "agent": "此工作区的所有人都可以阅读这些页面。每个智能体只能看到自己的索引。",
-          "me": "只有你能看到这些页面。只有在你提问时，智能体才会看到它们。"
-        },
-        "count": "{count, plural, other {# 个页面}}",
-        "new": "新建页面",
-        "newFor": "{agent} 的新页面",
-        "empty": "还没有页面。",
-        "noAgents": "此工作区还没有智能体。",
-        "pick": "打开一个页面进行阅读。",
-        "truncated": "只列出了最新的页面。",
-        "pinned": "已置顶",
-        "pinnedFirst": "已置顶，排在最前",
-        "superseded": "已被取代",
-        "supersededBy": "已被 {name} 取代",
-        "updatedBy": "{time}，{author}",
-        "session": "会话",
-        "meta": {
-          "description": "描述",
-          "type": "类型",
-          "updated": "更新",
-          "file": "文件",
-          "pin": "索引",
-          "status": "状态",
-          "sources": "来源"
-        },
-        "field": {
-          "title": "标题",
-          "description": "描述",
-          "pin": "置顶到索引顶部",
-          "superseded": "已被更新的页面取代",
-          "supersededBy": "更新页面的名称"
-        },
-        "type": {
-          "company": "公司",
-          "person": "人员",
-          "customer": "客户",
-          "decision": "决策",
-          "playbook": "操作手册",
-          "workstream": "工作流",
-          "reference": "参考",
-          "note": "笔记",
-          "gotcha": "注意事项",
-          "profile": "个人资料",
-          "preferences": "偏好",
-          "feedback": "反馈",
-          "work": "工作"
-        },
-        "error": {
-          "conflict": "有人更改了此页面。重新加载以查看。",
-          "secret": "这看起来像密钥。请将密钥保存在“密钥”中。",
-          "tooLarge": "此页面太长。请缩短。",
-          "full": "此记忆已满。请先删除或合并页面。",
-          "notImported": "工作区文件夹设置好后即可更改 Wiki。",
-          "forbidden": "你无法更改此记忆。",
-          "invalid": "请检查字段后重试。",
-          "failed": "无法保存页面。请重试。",
-          "name": "请为页面设置包含字母或数字的标题。",
-          "taken": "已存在名为 {name} 的页面。请换一个标题。"
-        }
       }
     },
     "create": {

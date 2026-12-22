@@ -1,7 +1,7 @@
 'use client';
 
 import { Skeleton } from '../../../primitives/skeleton';
-import { DriveGridSkeleton } from '../../../workspace/layout/drive-grid-skeleton';
+import { DriveGridSkeleton } from '../../../internal/components/drive-grid-skeleton';
 import type { DroppedEntry } from '../drop-tree';
 import type { GitStatusType } from '../../tree/components/file-tree-item';
 import { useFilesStore, type ViewMode } from '../../../internal/stores/files-store';

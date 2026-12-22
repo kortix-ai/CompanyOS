@@ -912,18 +912,20 @@ async function cmdRestart(a: Args) {
   const name = need(a.name);
   const e = loadRegistry().slots[name] ?? die(`unknown worktree "${name}" — create it first`);
   const request = joinPath(slotDir(name), RESTART_REQUEST);
+  const old = listenersOn(e.ports.api);
   mkdirSync(slotDir(name), { recursive: true });
   writeFileSync(request, '');
   for (let i = 0; existsSync(request); i++) {
     if (i >= 50) { rmSync(request, { force: true }); die(`no running \`pnpm worktree start ${name}\` took the request — start the stack (a stack started by an older CLI needs one stop and start first)`); }
     await Bun.sleep(100);
   }
-  await Bun.sleep(1000); // let the old API leave the port before the first probe
-  for (const deadline = Date.now() + 90_000; Date.now() < deadline;) {
-    if (await tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000)) { ok(`API restarted on :${e.ports.api}; web, gateway and tunnel untouched`); return; }
+  // The old API keeps answering while it shuts down: only another process on the port is a restart.
+  for (const deadline = Date.now() + 180_000; Date.now() < deadline;) {
+    const now = listenersOn(e.ports.api);
+    if (now.length && !now.some((pid) => old.includes(pid)) && await tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000)) { ok(`API restarted on :${e.ports.api}; web, gateway and tunnel untouched`); return; }
     await Bun.sleep(500);
   }
-  die(`the API did not answer on :${e.ports.api} in 90 s — the start log has the reason`);
+  die(`the API did not answer on :${e.ports.api} in 180 s — the start log has the reason`);
 }
 
 async function cmdStop(a: Args) {

@@ -311,32 +311,3 @@ test('an awake sidebar row is done after its canonical turn settles', () => {
   expect(sessionDisplayStatus(row)).toBe('done');
   expect(sessionDisplayStatus(row, 1)).toBe('needs-you');
 });
-
-
-describe('sidebar Slack source opt-in (KRTX-5892)', () => {
-  const chat = makeSession({ session_id: 'chat' });
-  const slack = makeSession({ session_id: 'slack', metadata: { source: 'slack' } });
-  const trigger = makeSession({ session_id: 'trigger', metadata: { trigger_source: 'cron' } });
-
-  test('default hides Slack only; opting in adds it without dropping chats or triggers', () => {
-    const rows = [chat, slack, trigger];
-    expect(rows.filter((row) => matchesSourceFilters(row, [], testUiTranslator, true)).map((row) => row.session_id))
-      .toEqual(['chat', 'trigger']);
-    expect(rows.filter((row) => matchesSourceFilters(row, ['slack'], testUiTranslator, true)).map((row) => row.session_id))
-      .toEqual(['chat', 'slack', 'trigger']);
-    expect(matchesSourceFilters(slack, [], testUiTranslator)).toBe(true);
-  });
-
-  test('an unchecked Slack stays excluded with another source or Shared selected', () => {
-    expect(matchesSourceFilters({ ...slack, is_owner: false }, ['shared'], testUiTranslator, true)).toBe(false);
-    expect(matchesSourceFilters(chat, ['schedule'], testUiTranslator, true)).toBe(false);
-    expect(matchesSourceFilters(trigger, ['schedule'], testUiTranslator, true)).toBe(true);
-    expect(matchesSourceFilters(slack, ['schedule', 'slack'], testUiTranslator, true)).toBe(true);
-  });
-
-  test('server initiator identifies Slack even without legacy metadata', () => {
-    const row = makeSession({ initiator: { type: 'channel', id: 'slack', label: 'Slack' } });
-    expect(sessionSource(row, testUiTranslator).kind).toBe('slack');
-    expect(matchesSourceFilters(row, [], testUiTranslator, true)).toBe(false);
-  });
-});

@@ -259,9 +259,10 @@ export function shortRelative(input: string): string {
  *  "sessions exist but none match the active filter". */
 export type SessionListViewState = 'loading' | 'error' | 'empty' | 'no-matches' | 'more' | 'content';
 
-/** Server scans and client filters can leave no visible rows with a cursor
- *  left. While an empty list scans on its own (`scanning`) it is loading;
- *  after that, `more` keeps Load more available for later matching rows. */
+/** KRTX-1727: the server drops rows the viewer may not see after a bounded
+ *  scan, so zero rows with a cursor left is not an empty list. While the list
+ *  reads past empty pages on its own (`scanning`) it is loading; after that,
+ *  `more` offers Load more instead of "No sessions yet". */
 export function resolveSessionListViewState(params: {
   hasData: boolean;
   isError: boolean;
@@ -276,7 +277,7 @@ export function resolveSessionListViewState(params: {
 }): SessionListViewState {
   if (!params.hasData) return params.isError ? 'error' : 'loading';
   if (params.totalCount === 0 && params.scanning) return 'loading';
-  if (params.visibleCount === 0 && params.hasMore) return 'more';
+  if (params.totalCount === 0 && params.hasMore) return 'more';
   if (params.totalCount === 0) return params.serverFiltered ? 'no-matches' : 'empty';
   if (params.visibleCount === 0) return 'no-matches';
   return 'content';

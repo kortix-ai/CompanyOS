@@ -1,4 +1,3 @@
-import { isSlackSession } from '@kortix/shared/session/session-starter';
 import { isMyKortixAgentName, stripChatMentionMarkup } from '@kortix/shared';
 import type { UiTranslator } from '../../i18n';
 
@@ -72,7 +71,7 @@ export function sessionIsShared(session: Pick<ProjectSession, 'is_owner'>): bool
 export function sessionSource(session: ProjectSession, tI18nComplete: UiTranslator): SessionSource {
   const meta = (session.metadata ?? {}) as Record<string, unknown>;
   const source = typeof meta.source === 'string' ? meta.source : null;
-  if (isSlackSession(session))
+  if (source === 'slack')
     return { kind: 'slack', label: tI18nComplete.raw('textb27fb38ba323'), triggerSlug: null };
   if (source === 'telegram')
     return { kind: 'telegram', label: tI18nComplete.raw('textacdd1e734125'), triggerSlug: null };
@@ -243,20 +242,11 @@ export function matchesStatusFilters(
   );
 }
 
-/** Sidebar mode makes Slack opt-in; inventory mode keeps empty = every source. */
 export function matchesSourceFilters(
   session: ProjectSession,
   filters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
-  sidebar = false,
 ): boolean {
-  // Sidebar Slack is an additive include toggle. Other facets retain their
-  // OR semantics; the full inventory keeps empty = every source.
-  if (sidebar) {
-    if (isSlackSession(session)) return filters.includes('slack');
-    const otherSources = filters.filter((filter) => filter !== 'slack');
-    return matchesSourceFilters(session, otherSources, tI18nComplete);
-  }
   if (filters.length === 0) return true;
   const kind = sessionSource(session, tI18nComplete).kind;
   return filters.some((filter) => {

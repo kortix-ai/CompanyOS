@@ -148,6 +148,10 @@ async function auditRequestInScope(c: AuditContext, next: Next): Promise<void> {
     url,
   });
 
+  // The router matched every route before the first middleware ran, so the endpoint is known here. Name it now:
+  // the pool-holder log (shared/db-holders.ts) reads it while the handler runs.
+  if (scope.entrypoint === 'http') scope.route = matchedEndpointRoute(c);
+
   let thrown: unknown;
   try {
     await next();

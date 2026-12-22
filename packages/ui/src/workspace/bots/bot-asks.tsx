@@ -56,7 +56,7 @@ export interface BotAsk {
   setAccessShown: (shown: boolean) => void;
   /** Live permissions, then parked ones (`parkedAskId` tells them apart). */
   permissions: PermissionRequest[];
-  /** The parked colleague-access asks. */
+  /** The parked colleague-access and standing-access asks. */
   accessAsks: SessionAsk[];
   /** The asks API id of a parked question or permission, by its request id; undefined for a live one. */
   parkedAskId: (requestId: string) => string | undefined;
@@ -126,7 +126,7 @@ export function useBotAsk(session: UseSessionResult, options?: { onRestoreDraft?
       }));
     return parkedPermissions.length ? [...(session.permissions as PermissionRequest[]), ...parkedPermissions] : (session.permissions as PermissionRequest[]);
   }, [session.permissions, session.runtimeSessionId, parked, livePermissionIds, sessionId]);
-  const accessAsks = useMemo(() => parked.filter((ask) => ask.kind === 'access'), [parked]);
+  const accessAsks = useMemo(() => parked.filter((ask) => ask.kind === 'access' || ask.kind === 'grant'), [parked]);
   const parkedAskId = useCallback(
     (requestId: string) => (liveQuestionIds.has(requestId) || livePermissionIds.has(requestId) ? undefined : parkedIdByRequest.get(requestId)),
     [liveQuestionIds, livePermissionIds, parkedIdByRequest],

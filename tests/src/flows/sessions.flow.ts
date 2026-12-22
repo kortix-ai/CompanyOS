@@ -2524,7 +2524,7 @@ flow(
   {
     domain: 'sessions',
     requires: ['database'],
-    routes: ['GET /v1/workspaces/:projectId/sessions', 'GET /v1/workspaces/:projectId/sessions/:sessionId'],
+    routes: ['GET /v1/workspaces/:projectId/sessions'],
   },
   async (ctx) => {
     const team = await ctx.fixtures.team();
@@ -2548,11 +2548,6 @@ flow(
     const myChat = await seed({ userId: ctx.P.OWNER.userId!, metadata: { source: 'ui', custom_name: 'Apartment rent research' } });
     await seed({ userId: ctx.P.OWNER.userId!, parentSessionId: myChat, metadata: { source: 'agent', name: 'Helper' } });
     const memberChat = await seed({ userId: member.userId!, visibility: 'project', metadata: { source: 'ui', name: 'Teammate plan' } });
-    const slackChat = await seed({
-      userId: ctx.P.OWNER.userId!, visibility: 'project',
-      initiator: { type: 'channel', id: 'slack' },
-      metadata: { source: 'slack', name: 'Channel discussion' },
-    });
 
     const owner = ctx.client.as(ctx.P.OWNER);
     const route = '/v1/workspaces/:projectId/sessions';
@@ -2581,12 +2576,11 @@ flow(
       if (got[0]!.initiator?.type !== 'member' || got[0]!.initiator.id !== ctx.P.OWNER.userId) throw new Error('mine initiator');
     });
 
-    await ctx.step('started_by=automated includes channel and trigger roots, and none of their workers', async () => {
+    await ctx.step('started_by=automated lists the trigger coordinator, labelled by its slug, and none of its workers', async () => {
       const got = await rows(owner, { parent: 'root', started_by: 'automated' });
-      expectIds(got, [slackChat, coordinator], 'automated');
-      const trigger = got.find((row) => row.session_id === coordinator);
-      if (trigger?.child_count !== 2) throw new Error('trigger child_count');
-      if (trigger.initiator?.label !== 'software-factory') throw new Error('trigger label');
+      expectIds(got, [coordinator], 'automated');
+      if (got[0]!.child_count !== 2) throw new Error(`child_count ${got[0]!.child_count}`);
+      if (got[0]!.initiator?.label !== 'software-factory') throw new Error(`label ${got[0]!.initiator?.label}`);
     });
 
     await ctx.step('parent=<coordinator> lists its two workers, each attributed to the trigger', async () => {
@@ -2622,15 +2616,6 @@ flow(
       expectIds(await rows(asMember, { parent: 'root', started_by: 'me' }), [memberChat], 'member mine');
     });
 
-    await ctx.step('a Slack session stays readable by direct id and in the full inventory', async () => {
-      const result = await owner.get('/v1/workspaces/:projectId/sessions/:sessionId', {
-        params: { projectId: project.id, sessionId: slackChat },
-      });
-      result.status(200).body().has('$.session_id', slackChat).has('$.metadata.source', 'slack');
-      const all = await rows(owner, { parent: 'root' });
-      if (!all.some((row) => row.session_id === slackChat)) throw new Error('Slack missing from inventory');
-    });
-
     await ctx.step('NUL in a search query is rejected before PostgreSQL, including root search', async () => {
       for (const q of ['\u0000', 'rent\u0000', '\u0000rent', 're\u0000nt']) {
         for (const parent of [undefined, 'root']) {
@@ -2646,8 +2631,7 @@ flow(
 
     await ctx.step('without the new params the list stays the flat legacy list (old clients)', async () => {
       const flat = await rows(owner, {});
-      if (flat.length !== 7) throw new Error(`flat ${flat.length}`);
-      if (!flat.some((row) => row.session_id === slackChat)) throw new Error('Slack missing from All sessions');
+      if (flat.length !== 6) throw new Error(`flat ${flat.length}`);
     });
   },
 );

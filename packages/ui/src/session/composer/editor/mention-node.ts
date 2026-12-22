@@ -11,6 +11,11 @@ export function reviewText(number: unknown, title: unknown): string {
   return `change request #${String(number ?? '')} (${String(title ?? '')})`;
 }
 
+/** A goal as the message says it: `goal "Launch the site"`. */
+export function goalText(title: unknown): string {
+  return `goal "${String(title ?? '')}"`;
+}
+
 /** An agent's face as DOM, 14px: its image, else (My Kortix, no canvas) the figure `AgentMarkGlyph` draws. */
 function agentMarkSpec(slug: string, faceImage: string | null) {
   if (faceImage) {
@@ -44,6 +49,8 @@ export interface MentionAttrs {
   kind: ChipKind;
   label: string;
   value: string;
+  /** An artifact chip: the artifact's id (`value` is its Files path). */
+  artifactId?: string | null;
 }
 
 // `chipPrefix` / `chipText` / `chipClass` / `chipAriaLabel` used to live here.
@@ -105,6 +112,11 @@ export const MentionNode = Node.create<MentionNodeOptions>({
         parseHTML: (element) => element.getAttribute('data-mention-value'),
         renderHTML: (attrs) => ({ 'data-mention-value': attrs.value }),
       },
+      artifactId: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-mention-artifact'),
+        renderHTML: (attrs) => (attrs.artifactId ? { 'data-mention-artifact': attrs.artifactId } : {}),
+      },
     };
   },
 
@@ -159,6 +171,7 @@ export const MentionNode = Node.create<MentionNodeOptions>({
   renderText({ node }) {
     if (node.attrs.kind === 'command') return '';
     if (node.attrs.kind === 'person' || node.attrs.kind === 'agent' || node.attrs.kind === 'app') return `@${node.attrs.value || node.attrs.label}`;
+    if (node.attrs.kind === 'goal') return goalText(node.attrs.label);
     if (node.attrs.kind === 'review') return reviewText(node.attrs.value, node.attrs.label);
     return `@${node.attrs.label}`;
   },

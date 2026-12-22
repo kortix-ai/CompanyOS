@@ -350,10 +350,11 @@ export function ComposerCard({
   const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  const goalsOn = useFeatureFlag(mentionProjectId ?? null, 'goals').enabled === true;
   // The `+` menu's categories: the same list a bare `@` shows.
   const mentionCategories = useMemo(
-    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
-    [spaceMentions, driveMentions, mentionProjectId],
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId, goals: goalsOn }),
+    [spaceMentions, driveMentions, mentionProjectId, goalsOn],
   );
   const handleMentionCategory = useCallback(
     (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),

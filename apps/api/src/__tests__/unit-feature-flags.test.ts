@@ -203,6 +203,21 @@ describe('resolveFeatureFlag — explicit override wins', () => {
     expect(resolveFeatureFlag({ experimental: { event_triggers: false } }, 'event_triggers')).toBe(false);
   });
 
+  test('sidebar_rail is an experimental, explicit opt-in flag: off by default, a stored true turns the rail on', () => {
+    expect(findCatalogFlag('sidebar_rail')).toMatchObject({
+      name: 'Sidebar rail',
+      stability: 'experimental',
+      enabled: false,
+      operator_only: false,
+    });
+    const def = REGISTERED_FEATURE_FLAGS.find((f) => f.key === 'sidebar_rail')!;
+    expect(def.enforcement).toBe('ui-only');
+    expect(def.platformDefault()).toBe(false);
+    expect(resolveFeatureFlag({}, 'sidebar_rail')).toBe(false);
+    expect(resolveFeatureFlag({ experimental: { sidebar_rail: true } }, 'sidebar_rail')).toBe(true);
+    expect(resolveFeatureFlag({ experimental: { sidebar_rail: false } }, 'sidebar_rail')).toBe(false);
+  });
+
   test('review_outcome is an experimental, explicit opt-in flag enforced on its routes: off by default, a stored true turns it on', () => {
     expect(findCatalogFlag('review_outcome')).toMatchObject({ stability: 'experimental' });
     expect(resolveFeatureFlag({}, 'review_outcome')).toBe(false);
@@ -770,7 +785,7 @@ describe('featureDisabledBody', () => {
   });
 
   test('carries the machine-readable code and the flag key; points at Settings, or at Kortix for a hidden flag', () => {
-    const withdrawnInto: Record<string, string> = { chat: 'channels', kortix_bot: 'kortix_v2_ux', sidebar_rail: 'kortix_v2_ux' };
+    const withdrawnInto: Record<string, string> = { chat: 'channels', kortix_bot: 'kortix_v2_ux' };
     for (const key of FEATURE_FLAG_KEYS) {
       const body = featureDisabledBody(key);
       expect(body.code).toBe(FEATURE_DISABLED_CODE);
@@ -786,7 +801,7 @@ describe('featureDisabledBody', () => {
 });
 
 describe("kortix_v2_ux: one switch for the v2 UX; off equals today's product (Kortix core v2, rule 3)", () => {
-  const V2_KEYS = ['kortix_v2_ux', 'kortix_bot', 'sidebar_rail'];
+  const V2_KEYS = ['kortix_v2_ux', 'kortix_bot'];
 
   test('no override: kortix_v2_ux and kortix_bot are both off', () => {
     expect(resolveFeatureFlag({}, 'kortix_v2_ux')).toBe(false);
@@ -852,27 +867,15 @@ describe("kortix_v2_ux: one switch for the v2 UX; off equals today's product (Ko
     expect(RENAMED_FROM.kortix_v2_ux).toEqual(['kortix_bot']);
   });
 
-  // The flag matrix of the icon rail (KRTX-5877): `sidebar_rail` is withdrawn into `kortix_v2_ux`, so the
-  // rail follows the v2 switch alone and a stored `sidebar_rail` (the experimental rail before) shows no part of v2.
-  test('sidebar_rail resolves exactly as kortix_v2_ux; a stored sidebar_rail override is inert either way', () => {
+  test('sidebar_rail is its own switch: neither flag changes the other', () => {
     for (const v2 of [undefined, false, true]) {
       for (const rail of [undefined, false, true]) {
         const experimental = { ...(v2 === undefined ? {} : { kortix_v2_ux: v2 }), ...(rail === undefined ? {} : { sidebar_rail: rail }) };
         const resolved = resolveFeatureFlags({ experimental });
-        expect([v2, rail, resolved.sidebar_rail]).toEqual([v2, rail, v2 === true]);
-        expect([v2, rail, resolved.kortix_v2_ux]).toEqual([v2, rail, v2 === true]);
+        expect([v2, rail, resolved.kortix_v2_ux, resolved.sidebar_rail]).toEqual([v2, rail, v2 === true, rail === true]);
       }
     }
-    // A project that had kortix_bot on (kortix_v2_ux's earlier key) has the rail too.
-    expect(resolveFeatureFlag({ experimental: { kortix_bot: true } }, 'sidebar_rail')).toBe(true);
-    expect(RENAMED_FROM.kortix_v2_ux).not.toContain('sidebar_rail');
-  });
-
-  test('sidebar_rail is no switch: never listed, and a write of it stores kortix_v2_ux', () => {
-    for (const metadata of [{}, { experimental: { sidebar_rail: true } }, { experimental: { kortix_v2_ux: true } }]) {
-      expect(buildFeatureFlagCatalog(metadata).map((f) => f.key)).not.toContain('sidebar_rail');
-    }
-    expect(featureFlagWriteKey('sidebar_rail')).toBe('kortix_v2_ux');
+    expect(featureFlagWriteKey('sidebar_rail')).toBe('sidebar_rail');
   });
 
   test('channels: a project admin may turn it off or reset it; only an operator turns it on', () => {

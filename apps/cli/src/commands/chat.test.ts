@@ -183,9 +183,9 @@ describe('kortix board post (inside a session)', () => {
     expect(last().body.files).toBeUndefined();
     expect(posted.stdout).toContain('Posted to the chat with 2 artifacts (#14).');
 
-    // A page's source goes along with its artifact.
+    // A page's source never goes along with its artifact.
     writeFileSync(join(home, 'page.html'), '<title>Page</title>');
-    expect((await cli(['post', 'The page.', '--artifact', deck, '--file', join(home, 'page.html')])).code).toBe(0);
+    expect((await cli(['post', 'The page.', '--artifact', deck, '--file', join(home, 'page.html')])).code).toBe(2);
 
     const both = await cli(['post', 'Deck and notes.', '--artifact', deck, '--file', join(home, 'notes.md'), '--json']);
     expect(both.code).toBe(0);

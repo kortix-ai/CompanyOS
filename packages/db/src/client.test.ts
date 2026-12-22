@@ -59,9 +59,9 @@ class LazyQuery extends Promise<unknown> {
 function recorder() {
   const events: string[] = [];
   let open = 0;
-  const onQuery = () => {
+  const onQuery = (kind: string) => {
     open++;
-    events.push('start');
+    events.push(`start ${kind}`);
     return () => {
       open--;
       events.push('end');
@@ -82,7 +82,7 @@ describe('instrumentSql', () => {
     // internal state without calling `then`, so it would never start the query.
     expect(await query.values()).toEqual([1]);
 
-    expect(rec.events).toEqual(['start', 'end']);
+    expect(rec.events).toEqual(['start statement', 'end']);
     expect((query as LazyQuery).runs).toBe(1); // observing it never re-runs it
   });
 
@@ -98,13 +98,16 @@ describe('instrumentSql', () => {
       caught = error;
     }
     expect((caught as Error).message).toBe('statement timeout');
-    expect(rec.events).toEqual(['start', 'end']);
+    expect(rec.events).toEqual(['start statement', 'end']);
     expect(rec.open()).toBe(0);
   });
 
-  test('a transaction is one operation and its inner statements are observed too', async () => {
+  test('a transaction is one operation; what runs on its connection is reported as nested', async () => {
     const rec = recorder();
-    const inner = { unsafe: (_statement: string) => new LazyQuery({ value: [] }) };
+    const inner = {
+      unsafe: (_statement: string) => new LazyQuery({ value: [] }),
+      savepoint: async (callback: (tx: { unsafe: (statement: string) => LazyQuery }) => Promise<unknown>) => callback(inner),
+    };
     const fake = {
       begin: async (callback: (tx: typeof inner) => Promise<unknown>) => callback(inner),
     };
@@ -112,10 +115,21 @@ describe('instrumentSql', () => {
 
     await sql.begin(async (tx) => {
       await tx.unsafe('insert 1');
-      await tx.unsafe('insert 2');
+      await tx.savepoint(async (nested) => {
+        await nested.unsafe('insert 2');
+      });
     });
 
-    expect(rec.events).toEqual(['start', 'start', 'end', 'start', 'end', 'end']);
+    expect(rec.events).toEqual([
+      'start transaction',
+      'start nested', // insert 1
+      'end',
+      'start nested', // the savepoint
+      'start nested', // insert 2
+      'end',
+      'end',
+      'end',
+    ]);
     expect(rec.open()).toBe(0);
   });
 

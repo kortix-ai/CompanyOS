@@ -22,6 +22,7 @@ import {
   type VolumeEntry,
 } from '../../drives/volumes';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
+import { logger } from '../../lib/logger';
 import { whileIndexPending } from '../config-volume';
 import { RepoSyncError } from './errors';
 
@@ -134,27 +135,39 @@ async function unchangedVersion(drive: DriveRow, file: FolderFile): Promise<stri
   }
 }
 
-/** `changed`: somebody wrote the path since the sync read it, so nothing happened. */
-export type FolderWrite = 'done' | 'changed' | 'full' | 'refused';
+/**
+ * `changed`: somebody wrote the path since the sync read it, so nothing happened.
+ * `refused`: storage refuses the path itself, so the same write never lands.
+ * `busy`: storage turned the write away for now; the next pass sends it again.
+ */
+export type FolderWrite = 'done' | 'changed' | 'full' | 'refused' | 'busy';
+
+/** The 409s that refuse the path itself: a folder at it, or a file above it. */
+const PATH_REFUSALS: ReadonlySet<string> = new Set(['is_a_directory', 'not_a_directory']);
 
 const outcome = (err: unknown): FolderWrite => {
   if (!(err instanceof DriveStorageError)) throw err;
   if (err.code === 'file_changed' || err.code === 'path_exists') return 'changed';
   if (err.code === 'storage_limit_exceeded') return 'full';
-  // The path itself is refused (a folder there, a file above it): the same write never lands.
-  if ((err.status === 400 || err.status === 409) && err.code !== 'volume_busy' && err.code !== 'index_pending') return 'refused';
+  if (err.status === 400 || (err.status === 409 && PATH_REFUSALS.has(err.code ?? ''))) return 'refused';
+  // A file the sync leaves out stays out until it changes, so any other 409
+  // (a moving head, every writer slot taken, a code this API does not know
+  // yet) waits for the next pass instead.
+  if (err.status === 409) return 'busy';
   throw err;
 };
 
+type FolderWriteResult = { result: FolderWrite; version: string | null; code?: string };
+
 /** Write one file over `replaces` (null: no file was there), only while that is still so. */
-async function writeFolderFile(drive: DriveRow, drivePath: string, bytes: Uint8Array<ArrayBuffer>, mode: number, replaces: FolderFile | null): Promise<{ result: FolderWrite; version: string | null }> {
+async function writeFolderFile(drive: DriveRow, drivePath: string, bytes: Uint8Array<ArrayBuffer>, mode: number, replaces: FolderFile | null): Promise<FolderWriteResult> {
   try {
     const ifMatch = replaces ? (replaces.version ?? (await unchangedVersion(drive, replaces))) : undefined;
     if (ifMatch === null) return { result: 'changed', version: null };
     const written = await writeVolumeFile(driveVolume(drive), drivePath, bytes, { overwrite: replaces !== null, mode, ...(ifMatch ? { ifMatch } : {}) });
     return { result: 'done', version: written.version ?? null };
   } catch (err) {
-    return { result: outcome(err), version: null };
+    return { result: outcome(err), version: null, ...(err instanceof DriveStorageError && err.code ? { code: err.code } : {}) };
   }
 }
 
@@ -254,8 +267,8 @@ export async function writeFolderFiles(
   writes: readonly FolderWriteRequest[],
   alive: () => Promise<void>,
   until: number,
-): Promise<Map<string, { result: FolderWrite; version: string | null }>> {
-  const results = new Map<string, { result: FolderWrite; version: string | null }>();
+): Promise<Map<string, FolderWriteResult>> {
+  const results = new Map<string, FolderWriteResult>();
   if (writes.length && !drive.platinumVolumeId) await openVolumeFor(drive);
   for (const chunk of chunksOf(writes)) {
     if (Date.now() > until) break;
@@ -265,5 +278,8 @@ export async function writeFolderFiles(
       if (bytes) results.set(write.drivePath, await writeFolderFile(drive, write.drivePath, bytes, write.mode, write.replaces));
     });
   }
+  const busy: Record<string, number> = {};
+  for (const { result, code } of results.values()) if (result === 'busy') busy[code ?? 'none'] = (busy[code ?? 'none'] ?? 0) + 1;
+  if (Object.keys(busy).length) logger.warn(`[repo-sync] drive ${drive.driveId}: storage turned /Project writes away; they wait for the next pass`, { codes: busy });
   return results;
 }

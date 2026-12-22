@@ -545,7 +545,7 @@ adminApp.openapi(
           'application/json': {
             schema: z.object({
               feature: z.string().openapi({
-                description: 'Flag key, for example `goals`. A withdrawn key writes the flag it is withdrawn into (`sidebar_rail` and `kortix_bot` write `kortix_v2_ux`).',
+                description: 'Flag key, for example `goals`. A withdrawn key writes the flag it is withdrawn into (`kortix_bot` writes `kortix_v2_ux`).',
               }),
               enabled: z.boolean().nullable().openapi({ description: '`true`/`false` sets the override; `null` clears it.' }),
             }),

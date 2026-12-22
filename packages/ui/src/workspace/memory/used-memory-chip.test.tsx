@@ -43,7 +43,7 @@ mock.module('@kortix/sdk/react', () => ({
     return { data: [{ page_id: 'p-1' }], refetch: async () => {} };
   },
 }));
-mock.module('../../internal/lib/memory-href', () => ({
+mock.module('./memory-href', () => ({
   useMemoryPageHref: () => (_layer: unknown, pageId: string) => `/legacy/${pageId}`,
 }));
 

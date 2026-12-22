@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popove
 import { UiLink as Link } from '../../providers/ui-provider';
 import { agentLabel } from '../spaces/space-timeline';
 import { MEMORY_TYPE_ICON } from './memory-labels';
-import { useMemoryPageHref } from '../../internal/lib/memory-href';
+import { useMemoryPageHref } from './memory-href';
 
 type UsageLayer = SessionMemoryUsage['layers'][number];
 

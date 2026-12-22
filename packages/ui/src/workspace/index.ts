@@ -61,7 +61,7 @@ export { isHtmlPath } from './spaces/space-tab-list';
 export { ChannelGlyph } from './spaces/channel-glyph';
 export { agentLabel } from './spaces/space-timeline';
 export { MemoryView, type MemoryViewProps } from './memory/memory-view';
-export { type MemoryLayerRef, useMemoryPageHref } from '../internal/lib/memory-href';
+export { type MemoryLayerRef, useMemoryPageHref } from './memory/memory-href';
 export { CompanyMemoryPage } from './memory/company-memory-link';
 export { useWorkspaceMemory } from '../internal/lib/workspace-memory';
 export { ProjectSessionList } from './sidebar/project-session-list';

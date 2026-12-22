@@ -57,13 +57,12 @@ export const legacyPersonalPage = (rel: string) => rel.includes('/') && rel.spli
 
 const isFlat = (rel: string) => !rel.includes('/');
 
-export const isPersonalMigrationReceipt = (page: ParsedPage) => legacyPersonalPage(pageString(page, 'migrated_from')) && pageString(page, 'memory_deleted') === 'true';
+export const isDeletedMemoryPage = (page: ParsedPage) => pageString(page, 'memory_deleted') === 'true';
 
 function hitOf(store: MemoryStore, file: PageFile, page: ParsedPage): Hit {
   const entry = entryOf(store, file, page);
   const migratedFrom = pageString(page, 'migrated_from');
-  return { file, entry, shareable: shareable(page), declaredName: entry.name, migratedFrom,
-    deleted: store === 'me' && isFlat(file.rel) && isPersonalMigrationReceipt(page) };
+  return { file, entry, shareable: shareable(page), declaredName: entry.name, migratedFrom, deleted: isDeletedMemoryPage(page) };
 }
 
 function pathAlias({ file, declaredName, migratedFrom }: Hit): string {
@@ -133,8 +132,8 @@ async function readHit(layer: StoreLayer, hit: Hit) {
   if (!read) throw notFound();
   const parsed = parsePage(read.text, hit.file.rel, null);
   const entry = entryOf(layer.store, hit.file, parsed);
-  if (entry.name !== hit.declaredName || hit.deleted !== (layer.store === 'me' && isFlat(hit.file.rel) && isPersonalMigrationReceipt(parsed)) ||
-    (layer.personal === 'shared' && !shareable(parsed))) throw notFound();
+  if (entry.name !== hit.declaredName || hit.deleted !== isDeletedMemoryPage(parsed) ||
+    (layer.personal === 'shared' && !shareable(parsed) && !hit.deleted)) throw notFound();
   return { parsed, page: withBody({ ...entry, name: hit.entry.name }, parsed, read.etag) };
 }
 
@@ -179,7 +178,8 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     const hit = findByName(rows, name);
     const source = legacySource(layer, hit);
     const creating = !hit || hit.deleted;
-    if ((hit?.deleted || source) && layer.personal === 'shared') throw notFound();
+    if (source && layer.personal === 'shared') throw notFound();
+    if (hit?.deleted && layer.personal === 'shared' && (hit.migratedFrom || !hit.shareable)) throw notFound();
     if (creating && input.etag) throw versionConflict();
     if (creating && rows.filter((row) => !row.deleted).length >= cap(layer.store)) {
       throw new MemoryError(409, 'memory_full', 'This store has reached its page limit.');
@@ -228,22 +228,20 @@ export async function deleteStorePage(layer: StoreLayer, name: string, etag?: st
   const { page } = await readHit(layer, hit);
   if (etag && etag !== page.etag) throw versionConflict();
   const source = legacySource(layer, hit);
-  if (source || (layer.store === 'me' && isFlat(hit.file.rel) && legacyPersonalPage(hit.migratedFrom))) {
-    if (layer.personal === 'shared') throw notFound();
-    // Keep only the receipt: it hides the legacy source in v2 without touching
-    // the original, which the flag-off reader still serves.
-    if (!page.etag) throw versionConflict();
-    const receipt = joinFrontMatter(setFrontMatter(null, { name: hit.declaredName, migrated_from: source?.file.rel ?? hit.migratedFrom, memory_deleted: 'true' }), '');
-    const path = source ? pagePath(layer, legacyCopyRel(source)) : hit.file.path;
-    try {
-      await volumeOps().write(layer.drive, path, receipt, source ? { overwrite: false } : { overwrite: true, ifMatch: page.etag });
-    } catch (error) {
-      if (storageConflict(error)) throw versionConflict();
-      throw error;
-    }
-  } else {
-    // The Drive DELETE contract has no conditional delete. The read above checks the caller's version.
-    await volumeOps().remove(layer.drive, hit.file.path);
+  const migratedFrom = source?.file.rel || hit.migratedFrom || undefined;
+  if (layer.personal === 'shared' && migratedFrom) throw notFound();
+  // Drive does not support conditional DELETE. A conditional, content-free
+  // receipt is atomic and hides the original without deleting rollback data.
+  if (!page.etag) throw versionConflict();
+  const receipt = joinFrontMatter(setFrontMatter(null, {
+    name: hit.declaredName, type: page.type, migrated_from: migratedFrom, memory_deleted: 'true',
+  }), '');
+  const path = source ? pagePath(layer, legacyCopyRel(source)) : hit.file.path;
+  try {
+    await volumeOps().write(layer.drive, path, receipt, source ? { overwrite: false } : { overwrite: true, ifMatch: page.etag });
+  } catch (error) {
+    if (storageConflict(error)) throw versionConflict();
+    throw error;
   }
   invalidateStore(layer);
   return { ok: true, name };
@@ -263,7 +261,7 @@ export async function searchStores(layers: StoreLayer[], query: string): Promise
     // Re-check the fresh type before returning a search hit or its snippet.
     const parsed = parsePage(await textOf(layer, hit.file), hit.file.rel, null);
     const entry = { ...entryOf(layer.store, hit.file, parsed), name: hit.entry.name };
-    if ((layer.personal === 'shared' && !shareable(parsed)) || entry.status === 'superseded') return null;
+    if (isDeletedMemoryPage(parsed) || (layer.personal === 'shared' && !shareable(parsed)) || entry.status === 'superseded') return null;
     const inTitle = `${entry.name} ${entry.title}`.toLowerCase().includes(q);
     if (!inTitle && !`${entry.description}\n${parsed.body}`.toLowerCase().includes(q)) return null;
     return { inTitle, hit: { ...entry, store: layer.store, agent: layer.agent, snippet: snippetOf(parsed.body, query) } };

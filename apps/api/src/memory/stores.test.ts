@@ -57,6 +57,23 @@ test('conditional save retries once without an expected version, and preserves u
   await expect(deleteStorePage(wiki, 'one')).resolves.toMatchObject({ ok: true });
 });
 
+test('delete refuses a newer write at mutation time, and the deleted address can be reused', async () => {
+  const path = `${wiki.root}/one.md`;
+  const saved = await saveStorePage(wiki, 'one', 'Editor', input);
+  const raced = () => { volume.put(path, '# Newer\n\nConcurrent work'); };
+  volume.beforeWrite = raced;
+  volume.beforeRemove = raced;
+  await expect(deleteStorePage(wiki, 'one', saved.page.etag ?? undefined)).rejects.toMatchObject({ code: 'version_conflict' });
+  expect((await getStorePage(wiki, 'one')).body).toBe('Concurrent work');
+  volume.beforeWrite = null;
+  volume.beforeRemove = null;
+  await deleteStorePage(wiki, 'one');
+  await expect(getStorePage(wiki, 'one')).rejects.toMatchObject({ status: 404 });
+  expect((await listStore(wiki)).entries).toEqual([]);
+  expect((await saveStorePage(wiki, 'one', 'Editor', input)).created).toBe(true);
+  expect((await getStorePage(wiki, 'one')).body).toBe(input.body);
+});
+
 test('refuses secrets and does not create a page', async () => {
   const secret = '-----BEGIN PRIVATE KEY-----';
   await expect(saveStorePage(wiki, 'one', 'Editor', { ...input, body: secret })).rejects.toMatchObject({ code: 'secret_detected' });
@@ -158,5 +175,5 @@ test('two wiki subfolders with the same slug keep separate readable pages', asyn
   expect((await getStorePage(wiki, alias)).body).toBe('Playbook');
   expect((await saveStorePage(wiki, alias, 'Editor', input)).created).toBe(false);
   expect((await getStorePage(wiki, alias)).body).toBe(input.body);
-  expect((await listStore(wiki)).entries.map(({ name }) => name)).toEqual(['ship']);
+  expect((await listStore(wiki)).entries.map(({ name }) => name)).toEqual([alias]);
 });

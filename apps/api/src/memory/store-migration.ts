@@ -6,7 +6,7 @@ import { isPageRel, layerFiles, parsePage, slugOf } from './files';
 import { joinFrontMatter, setFrontMatter } from './front-matter';
 import { assertWrites, notFound } from './layers';
 import { nameOf, pageString } from './page-names';
-import { invalidateStore, isPersonalMigrationReceipt, legacyPersonalPage, type StoreLayer } from './stores';
+import { invalidateStore, isDeletedMemoryPage, legacyPersonalPage, type StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -27,7 +27,7 @@ export async function migratePersonalStore(layer: StoreLayer, dryRun: boolean) {
     const read = await volumeOps().read(layer.drive, root.path);
     if (!read) continue;
     const page = parsePage(read.text, root.rel, null);
-    if (isPersonalMigrationReceipt(page)) count--;
+    if (isDeletedMemoryPage(page)) count--;
     occupied.add(nameOf(page, root.rel));
     const from = pageString(page, 'migrated_from');
     if (from) copied.add(from);

@@ -233,7 +233,7 @@ describe('the review page of one item', () => {
     expect(buttons()).toContain('Request changes');
   });
 
-  // A change request's one verb is in the pane's action pill: "Merge it".
+  // A change request's one verb is in the pane's action pill: "Merge".
   // Ask for changes is a mode of Reply, the composer that writes to the
   // session that proposed the change; E opens it in that mode.
   /** The pane's reply composer, or null while the pill is closed. */
@@ -259,7 +259,7 @@ describe('the review page of one item', () => {
   test('a merge-only role gets Merge and no Ask for changes on a change request', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], MERGER);
-    expect(buttons()).toContain('Merge it');
+    expect(buttons()).toContain('Merge');
     // E opens nothing and sends nothing.
     press('e');
     expect(composer()).toBeNull();
@@ -273,7 +273,7 @@ describe('the review page of one item', () => {
   test('a reviewer gets Ask for changes and no Merge on a change request', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], REVIEWER);
-    expect(buttons()).not.toContain('Merge it');
+    expect(buttons()).not.toContain('Merge');
     press('e');
     expect(composer()?.getAttribute('data-mode')).toBe('changes');
     const changes = openModeMenu().find((row) => row.dataset.testid === 'composer-changes');
@@ -326,7 +326,7 @@ describe('the review page of one item', () => {
   test('a built-in member gets neither on a change request', () => {
     search = `id=${PROPOSED.id}`;
     mount([PROPOSED], MEMBER);
-    expect(buttons()).not.toContain('Merge it');
+    expect(buttons()).not.toContain('Merge');
     openReply();
     expect(composer()?.getAttribute('data-mode')).toBe('ask');
     expect(openModeMenu()).toEqual([]);
@@ -434,7 +434,7 @@ describe('the review page of one item', () => {
     document.body.innerHTML = '';
     mount([CONFLICTED], MANAGER);
     expect(buttons()).toContain('Fix conflicts');
-    expect(buttons()).not.toContain('Merge it');
+    expect(buttons()).not.toContain('Merge');
   });
 });
 

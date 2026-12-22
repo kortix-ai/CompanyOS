@@ -191,6 +191,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       canvas: false,
       google_ai_ultra: false,
       review_automation: false,
+      review_outcome: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -1010,6 +1011,7 @@ describe('envelopes', () => {
       'canvas',
       'google_ai_ultra',
       'review_automation',
+      'review_outcome',
     ]);
   });
 

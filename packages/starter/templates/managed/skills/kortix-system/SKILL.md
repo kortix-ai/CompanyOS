@@ -113,7 +113,7 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Post to and read your chat with a person (flag `kortix_bot`) | `kortix board post "…" [--file <path>]`, `kortix board history [--search …] [--thread <root_id>]`, `kortix board suggest "…" --detail "…"` (a task the person can start), `kortix board remind "…" --in 30m` (a reminder in this chat): `references/agent-chat.md` |
 | Hand a task to another agent | The `agent` tool (default `session: "separate"`: its own session). From a session a person started it runs in the background: the report arrives later as a message. Deeper, one call waits up to 30 min. A follow-up goes to the same agent: `send_message` to its name, or `agent` with its `task_id` or name; a new agent only for separate parallel work. Not `sessions new` + `wait-for` |
 | Tell another session something; a team's task list | `send_message` (`list_agents` lists who you can reach), `task_create`/`task_list`/`task_update` (flag `agent_teams`; a teammate starts with `agent({ name, team: true })`, its role is for its session only); from a shell `kortix sessions message <to> "…"`, `sessions reachable`, `sessions inbound <id> accept\|hold\|refuse`, `kortix tasks ls\|add\|claim\|done` |
-| Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls\|show\|submit\|act` |
+| Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls\|show\|submit\|act`; submit a deliverable for review (flag `review_outcome`): `references/review.md` |
 | Events: read, emit, claim (`<events>`) | `kortix events ls\|show\|types\|tail\|emit\|claim\|release\|watch` |
 | Triggers; loops on this session (`<scheduling>`) | `kortix triggers ls\|info\|fire\|add\|set\|enable\|disable`; `kortix loop "…" --in 24h`, `kortix loops ls\|pause\|resume\|rm` |
 | Secrets | `kortix secrets ls\|set\|request\|create-service-account\|sync`; create and store App service accounts directly after approval, without asking the person to paste a key |
@@ -126,22 +126,6 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | The manifest | `kortix validate [--scopes]`, `kortix schema` |
 | Score an agent on tasks (flag `evals`, `<evals>`) | `kortix evals datasets\|tasks\|run\|jobs\|show\|compare\|rerun\|judge` |
 | Kortix itself is broken, confusing or missing something | `kortix feedback "<what happened, what you expected>" --kind bug\|friction\|idea`: it reaches the Kortix team with this session's id. File it when it happens, once per problem, then continue with a workaround |
-
-### Review a deliverable (flag `review_outcome`)
-
-This needs the workspace flag `review_outcome`. When `kortix review submit --work` answers 403 `feature_disabled`, the flag is off: do not retry and do not wait for a review, finish the work and tell the person where the files are.
-
-When work needs review, self-check it and push the exact files to the workspace branch. Pick the most useful preview first, such as a video, image, document, or HTML demo. Keep simple questions in the question tool. Include a visual when it clarifies a choice.
-
-```sh
-ref=$(git rev-parse HEAD)
-work=$(jq -cn --arg ref "$ref" '{key:("reel-"+$ref),next:"Add the approved cut to the draft deck",files:[{path:"launch.mp4",ref:$ref}]}')
-kortix review submit --kind output --title "Is the launch reel ready?" --work "$work" --json
-```
-
-Use workspace-relative paths and full commit hashes. Submit from the originating session. The requester reviews by default. For scheduled work, include the assigned person's `reviewer_id` in `--work`. Retry with the same key and payload. Keep the returned `review_item_id`.
-
-Pause only dependent work. Inspect `kortix review show <id> --json` for the current revision, feedback and file locations. Answer questions with `kortix review act <id> comment --revision <n> --key <new-key> --message "…"`. After a change request, push the revision and submit again with a new key, the same `review_item_id` and the previous `expected_revision` in `--work`. Explain what changed in `--summary`. Never approve your own mandatory review. Acceptance applies to that version alone. Publishing, sending and merging require separate authorization.
 </cli>
 
 <credentials>

@@ -197,7 +197,7 @@ export function BotMessageActions({
 
 /**
  * "Remind me ›": In 1 hour, Later today (before 17:00 only) and Tomorrow
- * (`remindPresets`, shared with the Tasks page), each
+ * (`remindPresets`), each
  * with its absolute local time on the right. A pick sets a one-time reminder
  * on the session that wrote the reply (`sessionId`), else on the scope's
  * session (the current one). It fires as the

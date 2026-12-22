@@ -27,7 +27,6 @@ import { SessionStatusMark } from '../../session/list/session-status-mark';
 import { BotHomeCard } from './bot-home-card';
 import { needsYouHref } from './bot-needs-you-section';
 import { BOTS_HOME_GRID, BOTS_HOME_PAGE as HOME_PAGE, BotsGridSkeleton } from './bots-home-skeleton';
-import { useTasksHref, useTasksNavCount } from '../sidebar/footer/project-tasks-nav';
 import {
   botMatches,
   botsInTab,
@@ -44,8 +43,6 @@ const QuickAgentDialog = lazy(() =>
 );
 
 const EMPTY_RUNS: BotRun[] = [];
-/** The Tasks page (`/workspaces/<id>/tasks`), from the same entry point. */
-export { TasksPage } from './tasks/tasks-page';
 
 /**
  * `/workspaces/<id>/agent[/<botId>]` (flag `kortix_v2_ux`). A Bot is a primary
@@ -221,9 +218,6 @@ function BotsHome({
   const t = useTranslations('botPage');
   const tHome = useTranslations('bots.home');
   const ready = live && !loading && !error;
-  // What waits on the caller is task work: one line to the Tasks page, the sidebar Tasks row's count.
-  const tasksHref = useTasksHref(projectId);
-  const tasksWaiting = useTasksNavCount(projectId, ready && !!tasksHref);
   const runs = useAllBotRuns(ready ? projectId : null);
   const [query, setQuery] = useState('');
   const reveal = useLoadReveal(!live || loading);
@@ -286,16 +280,6 @@ function BotsHome({
           <h1 className="text-foreground text-2xl font-medium tracking-tight">{t('title')}</h1>
         </div>
         <div className={cn(HOME_PAGE, 'flex min-h-12 items-center gap-3 py-2')}>
-          {ready && tasksHref && tasksWaiting > 0 ? (
-            // One line, not a list: the Tasks page groups what needs the caller and what is ready.
-            <p className="text-muted-foreground min-w-0 truncate text-sm">
-              <span className="text-foreground tabular-nums">{tHome('tasksNeedYou', { count: tasksWaiting })}</span>
-              <span aria-hidden> · </span>
-              <Link href={tasksHref} prefetch className="text-foreground underline-offset-4 hover:underline">
-                {tHome('openTasks')}
-              </Link>
-            </p>
-          ) : null}
           {/* While the list loads, Search and New agent hold their place (hidden), so the row does not move. */}
           <div aria-hidden={!ready || undefined} className={cn('ms-auto flex min-w-0 items-center gap-1', !ready && 'invisible')}>
             {canConfigure ? (

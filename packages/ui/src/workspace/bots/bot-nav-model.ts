@@ -1,4 +1,4 @@
-import type { Bot, BotRun, BotTaskCounts } from '@kortix/sdk';
+import type { Bot, BotRun } from '@kortix/sdk';
 import { isMyKortixAgentName, MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 
 import { isMyKortixBot } from '../../lib/bot-identity';
@@ -43,12 +43,6 @@ export function botsInTab<
  */
 export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }): boolean {
   return flags.chat && !flags.kortixBot;
-}
-
-/** The Tasks row's count: the caller's open tasks that need them, plus the ones ready for their review. */
-export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'> | null | undefined): number {
-  if (!counts) return 0;
-  return Math.max(0, counts.needs_you) + Math.max(0, counts.ready);
 }
 
 /** What a Bot row reports in its trailing lane, most urgent first. */

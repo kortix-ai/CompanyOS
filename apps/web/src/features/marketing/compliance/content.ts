@@ -11,7 +11,7 @@ import { localizeUiCatalog } from '@kortix/ui/i18n';
  * (kortix-brand `claims.md`):
  *  - Enterprise is a feature layer on Free or Credits, not a plan that
  *    replaces them (billing skill, references/plans-and-access.md).
- *  - SAML 2.0 only, never OIDC. SOC 2 Type I verified, never Type II.
+ *  - SAML 2.0 only, never OIDC. SOC 2 Type II attested. SOC 2 Type I completed.
  *  - Approval rules are off until you set them (`default_mode` defaults to
  *    `allow_all`). Never write "risky calls pause by default".
  *  - Kortix does not filter a cloud computer's outbound traffic. No egress
@@ -277,7 +277,7 @@ export const trust = {
     { k: 'Your VPC or on-prem', v: 'A single-tenant deployment, scoped with us.' },
     { k: 'Open source', v: 'Read it, fork it, audit it.' },
   ],
-  seal: 'SOC 2 Type I verified',
+  seal: 'SOC 2 Type II attested. SOC 2 Type I completed.',
   sealNote: 'GDPR operated. The security page has the full model.',
 } as const;
 
@@ -336,8 +336,8 @@ export const faqItems = [
   },
   {
     id: 'compliance-soc2',
-    question: 'Which certifications does Kortix hold?',
-    answer: 'SOC 2 Type I verified. GDPR is a posture we run, not a certificate.',
+    question: 'What is Kortix’s SOC 2 and GDPR status?',
+    answer: 'SOC 2 Type II attested (Security only, period 1 Jul – 31 Oct 2026, Prescient Assurance LLC). The Type II attestation covers the Kortix-managed cloud and Platinum. Customer-operated self-hosting is out of scope. SOC 2 Type I completed. GDPR is a posture we operate, not a certification. We hold no other certification.',
   },
   {
     id: 'compliance-selfhost',

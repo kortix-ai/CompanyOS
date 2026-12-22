@@ -14,6 +14,7 @@ import { enrichPendingCallOnce } from '../connectors/approval-enrich-pending';
 import { approvalNotExpired, isApprovalExpired } from '../connectors/approval-expiry';
 import { captureException } from '../lib/sentry';
 import { db } from '../shared/db';
+import { qualifiedColumn } from '../shared/sql-qualified-column';
 import { type StatusRule, transitionStatus, transitionStatusAll } from '../shared/status-transition';
 import { isUuid } from '../shared/validate';
 import { humanReviewer } from './review-work';
@@ -510,10 +511,11 @@ type ReadView = Pick<ProjectReadView, 'where' | 'allows' | 'refsWhere' | 'refsVi
 export function reviewRowsVisible(view: ReadView) {
   const session = view.where(reviewItems.originSessionId);
   // Pending feedback requires a live destination. Keep completed history intact.
-  const destination = sql`(${reviewItems.status} not in ('needs_you', 'waiting') or exists (
+  // Outer columns render qualified: a bare `"project_id"` binds to `origin` (INC-2026-09-15).
+  const destination = sql`(${qualifiedColumn(reviewItems.status)} not in ('needs_you', 'waiting') or exists (
     select 1 from ${projectSessions} as origin
-    where origin.session_id = ${reviewItems.originSessionId}
-      and origin.project_id = ${reviewItems.projectId}
+    where origin.session_id = ${qualifiedColumn(reviewItems.originSessionId)}
+      and origin.project_id = ${qualifiedColumn(reviewItems.projectId)}
       and jsonb_typeof(origin.metadata -> 'deletedAt') is distinct from 'string'
   ))`;
   return or(

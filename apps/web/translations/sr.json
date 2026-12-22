@@ -1822,7 +1822,8 @@
       "loadError": "Ova lista nije mogla da se učita",
       "searchGoals": "Pretraži ciljeve",
       "noMatches": "Nema rezultata",
-      "bot": "Агенти"
+      "bot": "Агенти",
+      "unpinBot": "Откачи са леве траке"
     },
     "customize": "Прилагоди",
     "sessions": "Сесије",
@@ -4900,7 +4901,7 @@
       "gridInfraTitle": "Намјенска, изолована инфраструктура",
       "gridInfraDescription": "Свака сесија се одвија у сопственом ефемерном сандбоку, са капацитетом који се прилагођава захтевима. Нема заједничког стања, нема радијуса експлозије.",
       "gridComplianceTitle": " Усклађеност и безбедност",
-      "gridComplianceDescription": "СОЦ 2 Ревизија типа ИИ је у току, ГДПР спреман са ДПА-ом и шифроване тајне свуда. Подршка за безбедносни преглед је стандардна.",
+      "gridComplianceDescription": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен. GDPR се примењује у раду, уз DPA и шифроване тајне. Документација за безбедносну проверу доступна је на захтев.",
       "gridConnectorsTitle": "Прилагођени конектори",
       "gridConnectorsDescription": "Повежите било који интерни алат или систем. Додајте било који MCP, ОпенАПИ или ГрапхКЛ извор на 3.000+ већ подржаних.",
       "gridSupportTitle": "Подршка за предузећа",
@@ -4942,7 +4943,7 @@
       "trustTitle": "Направљен да прође вашу безбедносну проверу.",
       "trustDescription": "Најсавременије контроле штите ваше податке и агенте од злоупотребе.",
       "trustSoc2Title": "СОЦ 2",
-      "trustSoc2Description": "Ревизија типа ИИ је у току.",
+      "trustSoc2Description": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
       "trustGdprTitle": "ГДПР",
       "trustGdprDescription": "ДПА доступан.",
       "trustEncryptedTitle": "Шифровано",
@@ -5373,9 +5374,9 @@
       "enterpriseAccordionAuditTitle": "Ревизија свега",
       "enterpriseAccordionAuditTeaser": "Евиденције, буџети и Git историја",
       "enterpriseAccordionAuditBody": "Сваки позив модела пролази кроз ЛЛМ гатеваи са пуним евиденцијама, праћењем трошкова и буџетима по тиму. Свака промена — човек или агент — долази као урезивање Git које можете да прегледате, промените и вратите. Ревизорски траг није функција причвршћена; то је сам репо.",
-      "enterpriseAccordionSoc2Title": "СОЦ 2 Тип ИИ — у току",
-      "enterpriseAccordionSocTeaserLabel": "Ревизија је у току, контроле су већ активне",
-      "enterpriseAccordionSocBody": "Наша ревизија СОЦ 2 типа ИИ је у току. Контроле које мери — изоловано извршење, акредитиви у опсегу, потпуни трагови ревизије, управљање приступом — већ су начин на који је Kortix изграђен, а не ретрофит. Документација о безбедносном прегледу доступна на захтев.",
+      "enterpriseAccordionSoc2Title": "SOC 2 Тип II потврђен атестацијом",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
+      "enterpriseAccordionSocBody": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен. Документација за безбедносну проверу доступна је на захтев.",
       "enterpriseAccordionSelfhostTitle": " Самостални домаћин било где",
       "enterpriseAccordionSelfhostTeaser": "Манагед цлоуд · ВПЦ · он-прем · аир-гаппед",
       "enterpriseAccordionSelfhostBody": "кортик селф-хост инит покреће целу платформу од Docker слика — управљани облак, ваш ВПЦ, он-прем, чак и аир-гаппед. Исти производ свуда, ништа се не јавља кући. Ваши подаци, ваши модели, ваши кључеви, на инфраструктури коју контролишете.",
@@ -5389,7 +5390,7 @@
       "enterpriseStageSoc2Control1": "Акредитиви у опсегу",
       "enterpriseStageSoc2Control2": "Потпуна ревизија",
       "enterpriseStageSoc2Control3": "Управљање приступом",
-      "enterpriseStageSocBadge": "СОЦ 2 Тип ИИ · у току",
+      "enterpriseStageSocBadge": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
       "enterpriseStageSelfhostHost0": "кортик управљани облак",
       "enterpriseStageSelfhostHost1": "ваш ВПЦ",
       "enterpriseStageSelfhostHost2": "он-прем",
@@ -10289,7 +10290,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleAuditEverything3be9d076": "Ревизија свега",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "Сваки позив модела евидентиран са трошковима; свака промена гит урезивање коју можете да вратите.",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOwnYourDatab56eaad9": "Поседујте своје податке",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Селф-хост, ВПЦ, он-прем или аир-гаппед. СОЦ 2 Тип ИИ у току.",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "Самостални хостинг, VPC или локална инфраструктура. SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен. Атестација типа II обухвата облак којим управља Kortix и Platinum. Самостално хостована окружења којима управљају клијенти нису у обухвату.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "За кога је",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "Једна платформа, четири улаза.",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "Како ово постаје посао",
@@ -11530,7 +11531,6 @@
       "text10a92a8ad3ee": "Измене затражене",
       "text10bf2c029ba5": "Kortix плава",
       "text10c837fe427c": "Сваки члан радног простора је већ у овој групи.",
-      "text10d206f6ba36": "SOC 2 Type II у припреми",
       "text10d33709a797": "{value0} потребан {value1} није подешен",
       "text10d67f48de99": "Позивање алата",
       "text10d9cd688efc": "Ви је одобравате",
@@ -21920,7 +21920,15 @@
       "requestAccessSent": "Zatraženo — odlučuje osoba koja može da ga odobri",
       "text6b6482a28be8": "Претражи групе",
       "text848b9c5d2fbe": "Претражи улоге",
-      "textdf796c655f6f": "Нова група"
+      "textdf796c655f6f": "Нова група",
+      "text30af2b15b1e7": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
+      "textc387ca55e6a6": "Какав је статус Kortix-а у погледу SOC 2 и GDPR-а?",
+      "text98a9f3ce9d21": "SOC 2 Тип II потврђен атестацијом (само Безбедност, период од 1. јула до 31. октобра 2026, Prescient Assurance LLC).",
+      "text44a02a285f44": "SOC 2 Тип I завршен. GDPR се примењује у раду. Немамо друге сертификате нити тврдимо супротно.",
+      "text683e4ccd1665": "Отворени код · SOC 2 Тип II потврђен атестацијом · SOC 2 Тип I завршен · SAML SSO и SCIM · Било који модел, уз ваше кључеве",
+      "text9a6fd40a5b7c": "GDPR се примењује у раду. Више детаља је на страницама о усклађености и безбедности.",
+      "text26b8b4cf916b": "GDPR се примењује у раду. Страница о безбедности описује цео модел.",
+      "textf0e04ddff054": "SOC 2 Тип II потврђен атестацијом (само Безбедност, период од 1. јула до 31. октобра 2026, Prescient Assurance LLC). Атестација типа II обухвата облак којим управља Kortix и Platinum. Самостално хостована окружења којима управљају клијенти нису у обухвату. SOC 2 Тип I завршен. GDPR примењујемо у раду. То није сертификат. Немамо друге сертификате."
     },
     "publicShareConfirm": {
       "title": "Направити јавни линк?",
@@ -24169,7 +24177,7 @@
     "calendarLoading": "Учитавају се слободни термини…",
     "calendarUnavailable": "Календар није учитан. Изаберите термин директно на Cal.com-у.",
     "notes": "При потврди можете укратко описати радни процес. Немојте уносити поверљиве податке.",
-    "proofSecurity": "Проверено по SOC 2 Type I",
+    "proofSecurity": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
     "proofDeployment": "Облак, VPC или ваша инфраструктура",
     "proofStars": "Више од 20.000 звездица на GitHub-у",
     "proofMicrosoft": "Уз инвестицију Microsoft-а",
@@ -26607,7 +26615,8 @@
       "instructionsTitle": "Упутства",
       "noInstructions": "Још нема упутстава",
       "instructionsUnavailable": "Датотека са упутствима није могла да се прочита. Покушајте поново касније.",
-      "usesTitle": "Шта може да користи"
+      "usesTitle": "Шта може да користи",
+      "changeAvatar": "Промени аватар"
     },
     "people": {
       "manage": "Управљај приступом",
@@ -29398,7 +29407,7 @@
     },
     "compliance": {
       "label": "Усклађеност",
-      "description": "Јединствена пријава, синхронизација директоријума, улоге и евиденција. SOC 2 Type I."
+      "description": "Јединствена пријава, синхронизација директоријума, улоге и евиденција. SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен."
     },
     "imprint": {
       "label": "Импресум",
@@ -30783,7 +30792,8 @@
         "operations": "Операције"
       },
       "showAll": "Прикажи све шаблоне",
-      "customTitle": "Ваш сопствени агент"
+      "customTitle": "Ваш сопствени агент",
+      "customizeAvatar": "Прилагоди аватар агента"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",
@@ -30856,20 +30866,20 @@
       "uploadFailed": "Датотека није отпремљена. Покушај поново."
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
-      "new": "New {kind}",
-      "newGoal": "New goal",
-      "import": "Import",
-      "all": "View all",
-      "remove": "Remove {name}",
-      "drive": "Drive",
-      "review": "Review",
+      "label": "Додај",
+      "tabsLabel": "Картице агента",
+      "chat": "Ћаскање",
+      "new": "Ново: {kind}",
+      "newGoal": "Нови циљ",
+      "import": "Увези",
+      "all": "Прикажи све",
+      "remove": "Уклони {name}",
+      "drive": "Диск",
+      "review": "Преглед",
       "skills": "Вештине",
       "triggers": "Окидачи",
       "connectors": "Конектори",
-      "saveFailed": "The tabs were not saved. Try again."
+      "saveFailed": "Картице нису сачуване. Покушај поново."
     },
     "panel": {
       "label": "Детаљи за {name}",
@@ -31007,7 +31017,14 @@
       "showBots": "Прикажи агенте",
       "hideBots": "Сакриј агенте",
       "showArchived": "Prikaži arhivirane",
-      "compactView": "Kompaktan prikaz"
+      "compactView": "Kompaktan prikaz",
+      "copyLink": "Копирај везу",
+      "linkCopied": "Веза је копирана",
+      "pinTop": "Закачи на врх",
+      "unpinTop": "Откачи са врха",
+      "pinRail": "Закачи на леву траку",
+      "unpinRail": "Откачи са леве траке",
+      "chatSettings": "Подешавања ћаскања"
     },
     "home": {
       "templates": "Počni od šablona",
@@ -31955,5 +31972,29 @@
     "startFreshDescription": "Агент брише своју меморију овог разговора и почиње испочетка. И даље може да погледа раније поруке када му затреба неки детаљ, а разговор остаје овде какав јесте.",
     "myKortixExplained": "My Kortix је твој лични асистент у Kortix-у. Ради као ти, са твојим приступом, па може оно што и ти: да чита твоје фајлове, користи твоје повезане апликације, покреће твоје друге агенте и позива људе или мења подешавања ако ти то смеш. Администратор може да га искључи у фајлу подешавања радног простора.",
     "usage": "Потрошња"
+  },
+  "pixelBot": {
+    "characters": "Ликови",
+    "icons": "Иконе",
+    "shuffle": "Насумично",
+    "close": "Затвори",
+    "characterShape": "Облик лика",
+    "searchIcons": "Претражи иконе",
+    "loadingIcons": "Учитавање икона…",
+    "noIcons": "Нема икона за „{query}“",
+    "iconFrame": "Оквир иконе",
+    "color": "Боја",
+    "customColor": "Прилагођена боја"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Тип II потврђен атестацијом",
+    "soc2TypeI": "SOC 2 Тип I завршен",
+    "gdpr": "GDPR се примењује у раду",
+    "summary": "SOC 2 Тип II потврђен атестацијом. SOC 2 Тип I завршен.",
+    "soc2Mark": "SOC 2",
+    "typeMark": "TYPE {type}",
+    "gdprMark": "GDPR",
+    "homeNote": "GDPR се примењује у раду. Код је отворен, тако да ваш тим може да прочита сваки ред.",
+    "scope": "Атестација типа II обухвата облак којим управља Kortix и Platinum. Самостално хостована окружења којима управљају клијенти нису у обухвату."
   }
 }

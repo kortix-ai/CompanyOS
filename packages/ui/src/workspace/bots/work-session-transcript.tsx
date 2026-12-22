@@ -1,5 +1,6 @@
 'use client';
 
+import { getSessionLogPage, type SessionLogMessage } from '@kortix/sdk';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
@@ -9,16 +10,33 @@ import { useSessionIds } from '../../providers/session-ids';
 import { useUiViewerId } from '../../providers/ui-provider';
 import { conversationItems, conversationRows } from './bot-conversation-items';
 import { NO_UNREAD, RowView } from './bot-conversation-rows';
-import { readTaskLog } from './tasks/task-thread';
 
 /** How often the transcript re-reads: the session may still work. */
 const LIVE_MS = 5_000;
 const NO_KEYS: ReadonlySet<string> = new Set();
+/** Log pages read for one transcript, at most: 4 × 500 messages. */
+const LOG_PAGES = 4;
+const LOG_LIMIT = 500;
+
+/** Every stored message of the session, oldest first, from the API's store: no box wakes for it. */
+async function readSessionLog(projectId: string, sessionId: string): Promise<SessionLogMessage[]> {
+  const pages: SessionLogMessage[][] = [];
+  let before: number | undefined;
+  for (let i = 0; i < LOG_PAGES; i++) {
+    const page = await getSessionLogPage(projectId, sessionId, { limit: LOG_LIMIT, ...(before === undefined ? {} : { before_seq: before }) });
+    if (!page || page.messages.length === 0) break;
+    pages.unshift(page.messages);
+    if (!page.has_more) break;
+    before = page.messages[0]!.seq;
+  }
+  return pages.flat();
+}
 
 /**
- * A session My Kortix started (its "Started" line), in the chat's right panel:
- * the brief and the answers, drawn with the chat's own rows. Read from the
- * stored log (`readTaskLog`), never `/start`: opening it wakes no box.
+ * A session the Agent started (My Kortix's "Started" line, its task chips), in
+ * the chat's right panel: the brief and the answers, drawn with the chat's own
+ * rows. Read from the stored log (`readSessionLog`), never `/start`: opening it
+ * wakes no box.
  */
 export function WorkSessionTranscript({ sessionId }: { sessionId: string }) {
   const t = useTranslations('botPage.chat');
@@ -26,7 +44,7 @@ export function WorkSessionTranscript({ sessionId }: { sessionId: string }) {
   const viewerId = useUiViewerId();
   const log = useQuery({
     queryKey: ['bot-work-session', projectId, sessionId],
-    queryFn: () => readTaskLog(projectId as string, sessionId),
+    queryFn: () => readSessionLog(projectId as string, sessionId),
     enabled: !!projectId,
     refetchInterval: LIVE_MS,
     refetchIntervalInBackground: false,

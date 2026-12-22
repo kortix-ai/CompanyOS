@@ -1,7 +1,7 @@
 'use client';
 
 import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
-import { useBotTasks, useBotThreadLiveReply, usePrefetchBotTask, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
+import { useBotTasks, useBotThreadLiveReply, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
@@ -15,7 +15,7 @@ import { Bubble, BubbleContent } from '../../primitives/bubble';
 import { Button, buttonVariants } from '../../primitives/button';
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from '../../primitives/item';
 import { STATUS_TEXT } from '../../primitives/status';
-import { UiLink as Link, useUiPathname, useUiShallowNavigate } from '../../providers/ui-provider';
+import { UiLink as Link } from '../../providers/ui-provider';
 import { TurnErrorDisplay } from '../../session/status/session-error-banner';
 import { TypingIndicator } from '../../session/thread/typing-indicator';
 import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
@@ -104,7 +104,7 @@ export interface GroupProps {
   senderName?: (item: ConversationItem) => string | null;
   /** A threaded 1:1: scroll to a message (the line over a message that names what it answers). Absent: that line is plain text. */
   onShowMessage?: (messageId: string) => void;
-  /** Open a session the Agent started in the chat's right panel (My Kortix only). Absent: the started line is plain text. */
+  /** Open a session the Agent started in the chat's right panel (My Kortix only). Absent: the started line and the task chips open nothing. */
   onOpenWork?: (sessionId: string, title: string) => void;
 }
 
@@ -302,7 +302,7 @@ function BotItem({
       </div>
     );
   }
-  if (item.kind === 'task') return <TaskChip item={item} entering={entering} />;
+  if (item.kind === 'task') return <TaskChip item={item} entering={entering} onOpenWork={onOpenWork} />;
   if (item.kind === 'reminder') return <ReminderRow item={item} entering={entering} />;
   if (item.kind === 'remind') return <ReminderChip item={item} botId={botId} entering={entering} />;
   if (item.kind === 'notice')
@@ -750,28 +750,49 @@ const RUN_STATUS = { running: 'working', failed: 'failed' } as const;
 
 /**
  * Work the Bot handed to a background session, as one chip: the task's status
- * glyph and its title. The steps and the result are in the Tasks panel, which
- * the chip opens (`?pane=tasks&task=<id>`, so Back returns to the chat). Hover
- * or focus starts the task's read, so the panel paints from cache. A status
- * the glyph alone does not say is written beside the title: when a scheduled
- * task runs next, that it waits on the person, that it failed. A run that is
- * no task of the viewer (an older run) is the same chip without the link. A
- * live app the task left running follows as one row, the only way to open it.
+ * glyph and its title. A status the glyph alone does not say is written beside
+ * the title: when a scheduled task runs next, that it waits on the person,
+ * that it failed. The Bot reports the result in the chat itself. With
+ * `onOpenWork` (My Kortix, as its started line) the chip opens the session's
+ * transcript in the chat's right panel; otherwise it opens nothing. A live app
+ * the task left running follows as one row, the only way to open it.
  */
-function TaskChip({ item, entering }: { item: Extract<ConversationItem, { kind: 'task' }>; entering: boolean }) {
+function TaskChip({
+  item,
+  entering,
+  onOpenWork,
+}: {
+  item: Extract<ConversationItem, { kind: 'task' }>;
+  entering: boolean;
+  onOpenWork?: (sessionId: string, title: string) => void;
+}) {
+  const t = useTranslations('botPage.tasks');
+  const statusWord = useTaskStatusWord();
+  const when = useTaskWhen();
   const { run, report } = item;
   const task = useChatTask(run);
   const title = task?.title ?? (report?.title || taskLabel(run));
   const ports = report?.ports ?? [];
-  const chip = task ? (
-    <TaskChipButton task={task} />
-  ) : (
-    <span className={STATIC_CHIP}>
-      <TaskStatusGlyph task={{ kind: 'task', status: RUN_STATUS[run.status as keyof typeof RUN_STATUS] ?? 'done' }} />
+  const shown = task ?? { kind: 'task' as const, status: RUN_STATUS[run.status as keyof typeof RUN_STATUS] ?? 'done' };
+  // A scheduled task says when it runs next ("Today 4:06 PM"); the other spoken states say their word.
+  const next = task?.status === 'scheduled' ? when(task.next_at) : '';
+  const spoken = SPOKEN_STATUSES.has(shown.status) ? next || statusWord(shown.status) : null;
+  const body = (
+    <>
+      {/* The status tone is on the glyph only; the words beside it stay ink and meta (contrast rule, primitives/status.tsx). */}
+      <TaskStatusGlyph task={shown} />
       <span className="min-w-0 truncate" title={title}>
         {title}
       </span>
-    </span>
+      {spoken ? <span className="text-muted-foreground shrink-0 tabular-nums">{spoken}</span> : null}
+    </>
+  );
+  const chip = onOpenWork ? (
+    <Button variant="outline" aria-label={t('open', { title, status: statusWord(shown.status) })} onClick={() => onOpenWork(run.session_id, title)} className={CHIP}>
+      {body}
+    </Button>
+  ) : (
+    <span className={STATIC_CHIP}>{body}</span>
   );
   if (ports.length === 0) return <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>{chip}</div>;
   return (
@@ -788,8 +809,8 @@ function TaskChip({ item, entering }: { item: Extract<ConversationItem, { kind: 
 
 /**
  * The viewer's task behind a run of the chat, by its session: from the Bot's
- * open tasks, else its done ones (the Tasks panel reads the same two cache
- * entries). Undefined while they load and for a run that is no task.
+ * open tasks, else its done ones. Undefined while they load and for a run
+ * that is no task.
  */
 function useChatTask(run: BotRun): BotTask | undefined {
   const { projectId } = useSessionIds();
@@ -801,38 +822,6 @@ function useChatTask(run: BotRun): BotTask | undefined {
 
 /** The states a glyph alone does not say: the chip writes them out. */
 const SPOKEN_STATUSES: ReadonlySet<BotTask['status']> = new Set(['scheduled', 'needs_you', 'failed']);
-
-/** A task's chip: one button that opens the task in the Tasks panel. */
-function TaskChipButton({ task }: { task: BotTask }) {
-  const t = useTranslations('botPage.tasks');
-  const statusWord = useTaskStatusWord();
-  const when = useTaskWhen();
-  const { projectId } = useSessionIds();
-  const prefetch = usePrefetchBotTask(projectId);
-  const pathname = useUiPathname();
-  const navigate = useUiShallowNavigate();
-  const status = statusWord(task.status);
-  // A scheduled task says when it runs next ("Today 4:06 PM"); the other spoken states say their word.
-  const next = task.status === 'scheduled' ? when(task.next_at) : '';
-  const spoken = SPOKEN_STATUSES.has(task.status) ? next || status : null;
-  return (
-    <Button
-      variant="outline"
-      aria-label={t('open', { title: task.title, status })}
-      onClick={() => navigate(`${pathname}?pane=tasks&task=${encodeURIComponent(task.task_id)}`)}
-      onPointerEnter={() => prefetch(task.task_id)}
-      onFocus={() => prefetch(task.task_id)}
-      className={CHIP}
-    >
-      {/* The status tone is on the glyph only; the words beside it stay ink and meta (contrast rule, primitives/status.tsx). */}
-      <TaskStatusGlyph task={task} />
-      <span className="min-w-0 truncate" title={task.title}>
-        {task.title}
-      </span>
-      {spoken ? <span className="text-muted-foreground shrink-0 tabular-nums">{spoken}</span> : null}
-    </Button>
-  );
-}
 
 /**
  * A reminder that fired into the chat: one quiet line, "Reminder · 4:06 PM",
@@ -853,17 +842,14 @@ function ReminderRow({ item, entering }: { item: Extract<ConversationItem, { kin
 /**
  * A reminder the Bot set on this chat, as one chip above the line that
  * confirms it: the bell and what the reminder says. While the reminder is
- * active the chip also says when it fires next and opens the Scheduled list
- * (`?pane=tasks&view=scheduled`, so Back returns to the chat). Once it fired
- * or was cancelled the chip stays as the record of the request: no time, and
- * nothing to open. The bell never changes, so the chip keeps its shape.
+ * active the chip also says when it fires next. The chip opens nothing: the
+ * person asks the Bot in the chat to list, change or cancel its reminders. The
+ * bell never changes, so the chip keeps its shape.
  */
 function ReminderChip({ item, botId, entering }: { item: Extract<ConversationItem, { kind: 'remind' }>; botId?: string; entering: boolean }) {
   const t = useTranslations('botPage.chat');
   const when = useTaskWhen();
   const { projectId } = useSessionIds();
-  const pathname = useUiPathname();
-  const navigate = useUiShallowNavigate();
   const { data, refetch } = useBotTasks(projectId, { botId, view: 'scheduled' });
   const active = data?.tasks.find((task) => task.kind === 'reminder' && task.task_id === item.reminderId);
   // A reminder set while the chat is on screen is not in the cached list yet: read the list once.
@@ -875,27 +861,18 @@ function ReminderChip({ item, botId, entering }: { item: Extract<ConversationIte
   }, [entering, active, refetch]);
   const text = item.text || active?.title || '';
   const next = active ? when(active.next_at) : '';
-  const body = (
-    <>
-      <BellSimpleIcon aria-hidden className="text-muted-foreground" />
-      <span className={cn('min-w-0 truncate', text && 'sr-only')}>{t('reminder')}</span>
-      {text ? (
-        <span className="min-w-0 truncate" title={text}>
-          {text}
-        </span>
-      ) : null}
-      {next ? <span className="text-muted-foreground shrink-0 tabular-nums">{next}</span> : null}
-    </>
-  );
   return (
     <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
-      {active ? (
-        <Button variant="outline" onClick={() => navigate(`${pathname}?pane=tasks&view=scheduled`)} className={CHIP}>
-          {body}
-        </Button>
-      ) : (
-        <span className={STATIC_CHIP}>{body}</span>
-      )}
+      <span className={STATIC_CHIP}>
+        <BellSimpleIcon aria-hidden className="text-muted-foreground" />
+        <span className={cn('min-w-0 truncate', text && 'sr-only')}>{t('reminder')}</span>
+        {text ? (
+          <span className="min-w-0 truncate" title={text}>
+            {text}
+          </span>
+        ) : null}
+        {next ? <span className="text-muted-foreground shrink-0 tabular-nums">{next}</span> : null}
+      </span>
     </div>
   );
 }

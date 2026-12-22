@@ -34,16 +34,19 @@ export function snippetOf(body: string, q: string): string {
   return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
 }
 
-// replica-local: file texts by (drive, path, mtime, size); a changed file has a new key.
+// replica-local: texts are immutable per storage version; legacy callers may fall back to mtime and size.
 const texts = new Map<string, string>();
 
-export async function textOf(layer: Layer, file: PageFile): Promise<string> {
-  const key = `${layer.drive.driveId}\n${file.path}\n${file.mtime}\n${file.size}`;
-  const hit = texts.get(key);
+export async function textOf(layer: Layer, file: PageFile, cacheWithoutVersion = true): Promise<string> {
+  const key = file.version || cacheWithoutVersion
+    ? JSON.stringify([layer.drive.driveId, file.path, file.version ?? [file.mtime, file.size]]) : null;
+  const hit = key ? texts.get(key) : undefined;
   if (hit !== undefined) return hit;
   const text = (await volumeOps().read(layer.drive, file.path))?.text ?? '';
-  texts.set(key, text);
-  if (texts.size > CACHE_MAX) texts.delete(texts.keys().next().value!);
+  if (key) {
+    texts.set(key, text);
+    if (texts.size > CACHE_MAX) texts.delete(texts.keys().next().value!);
+  }
   return text;
 }
 

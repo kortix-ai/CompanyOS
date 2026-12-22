@@ -234,7 +234,7 @@ export async function searchStores(layers: StoreLayer[], query: string): Promise
   const files = listed.flat().sort((a, b) => b.hit.file.mtime - a.hit.file.mtime).slice(0, 300);
   const results = await mapWithConcurrency(files, 8, async ({ layer, hit }) => {
     // Re-check the fresh type before returning a search hit or its snippet.
-    const parsed = parsePage(await textOf(layer, hit.file), hit.file.rel, null);
+    const parsed = parsePage(await textOf(layer, hit.file, false), hit.file.rel, null);
     const entry = { ...entryOf(layer.store, hit.file, parsed), name: hit.entry.name };
     if (isDeletedMemoryPage(parsed) || (layer.personal === 'shared' && !shareable(parsed)) || entry.status === 'superseded') return null;
     const inTitle = `${entry.name} ${entry.title}`.toLowerCase().includes(q);

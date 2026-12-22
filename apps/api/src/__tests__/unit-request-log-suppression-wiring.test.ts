@@ -214,6 +214,31 @@ describe('the middleware suppresses the designed boot-window log line', () => {
     expect(renderMetrics()).not.toContain('private-id');
   });
 
+  test('a compression failure stamps the final wire status without changing legacy fields', async () => {
+    const { installHttpErrors } = await import('../http-errors');
+    const { renderMetrics } = await import('../lib/metrics');
+    const app = await instrumentedApp();
+    installHttpErrors(app);
+    app.get('/compression/:id', () => new Response(new ReadableStream({
+      pull() { throw new Error('fixture compression read failure'); },
+    }), { headers: { 'content-type': 'text/plain' } }));
+    const server = Bun.serve({ port: 0, fetch: app.fetch });
+    try {
+      const response = await fetch(`http://localhost:${server.port}/compression/fixture`, {
+        headers: { 'accept-encoding': 'gzip' },
+      });
+      expect(response.status).toBe(500);
+      await response.text();
+      const events = logCalls.filter(call => call.fields?.event === 'http_request_completed');
+      expect(events).toHaveLength(1);
+      expect(events[0]?.fields).toMatchObject({ http_route: '/compression/:id', http_status: 500, status: 200 });
+      expect(events[0]?.message).toContain(' 200 ');
+      expect(renderMetrics()).toContain('http_requests_total{method="GET",route="/compression/:id",status="500"} 1');
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test('an unattributed 503 still logs at WARN', async () => {
     const lines = await completedLines({ status: 503, hop: null, upstreamStatus: null });
     expect(lines).toHaveLength(1);

@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import type { Context } from 'hono';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { HTTPException } from 'hono/http-exception';
 import { logger } from 'hono/logger';
@@ -44,6 +46,7 @@ const HEALTH_PATHS = new Set([
 // the "Malformed JSON request bodies" block below; the chain order is the
 // behavior, so nothing is reordered.
 export function installHttpMiddleware(app: OpenAPIHono) {
+const completionLogs = new WeakMap<Context, (status: number) => void>();
 // Defense in depth when requests reach the origin without Cloudflare's method filtering.
 app.use('*', async (c, next) => {
   if (c.req.method === 'TRACE' || c.req.method === 'CONNECT') {
@@ -76,6 +79,7 @@ app.use('*', async (c, next) => {
     status = err instanceof HTTPException ? err.status : 500;
     throw err;
   } finally {
+    completionLogs.get(c)?.(status || c.res.status);
     if (!probe) decInFlight();
     recordHttpRequest({
       method: c.req.method,
@@ -327,18 +331,16 @@ app.use('*', async (c, next) => {
     const level = requestLogLevel(status);
     // Match the registration, not auth middleware or a caller-controlled path.
     const route = matchedEndpointRoute(c) ?? '__unmatched__';
-    // The outer middleware rewrites these responses after this line is logged.
-    // Keep status and the original message for existing log filters.
-    const wireStatus = responseStatus(c.res);
+    // Capture legacy fields inside the request context, but emit only after
+    // compression and all response transforms have settled the wire status.
     // On the slow or failed tail, log the per-stage wall-time breakdown the
     // `Server-Timing` header already computes (lib/server-timing.ts), so the
     // next p95 anomaly answers "DB stretch or app-side work" from this line
     // instead of a post-hoc reconstruction (KRTX-468).
     const serverTiming = requestTimingLogField(duration, status);
-    appLogger[level](`Request completed: ${method} ${loggedPath} ${status} ${duration}ms`, {
+    const fields = {
       event: 'http_request_completed',
       http_route: route,
-      http_status: wireStatus,
       status,
       duration,
       // Allowlisted, non-identifying only — see getDiagnosticFields. This is what
@@ -359,19 +361,25 @@ app.use('*', async (c, next) => {
             upstream_status: c.res.headers.get(PROXY_UPSTREAM_STATUS_HEADER) ?? '',
           }
         : {}),
-    });
-    void emitOtelSpan({
-      name: `${method} ${route}`,
-      kind: 'SERVER',
-      startTimeMs: start,
-      endTimeMs: Date.now(),
-      attributes: {
-        'http.method': method,
-        'http.route': route,
-        'http.status_code': wireStatus,
-        'http.response.duration_ms': duration,
-      },
-    });
+    };
+    const inRequestContext = AsyncLocalStorage.snapshot();
+    completionLogs.set(c, (wireStatus) => inRequestContext(() => {
+      appLogger[level](`Request completed: ${method} ${loggedPath} ${status} ${duration}ms`, {
+        ...fields, http_status: wireStatus,
+      });
+      void emitOtelSpan({
+        name: `${method} ${route}`,
+        kind: 'SERVER',
+        startTimeMs: start,
+        endTimeMs: Date.now(),
+        attributes: {
+          'http.method': method,
+          'http.route': route,
+          'http.status_code': wireStatus,
+          'http.response.duration_ms': duration,
+        },
+      });
+    }));
   }
 });
 

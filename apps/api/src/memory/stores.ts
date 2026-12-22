@@ -66,8 +66,8 @@ function hitOf(store: MemoryStore, file: PageFile, page: ParsedPage): Hit {
     deleted: store === 'me' && isFlat(file.rel) && isPersonalMigrationReceipt(page) };
 }
 
-function pathAlias({ file, declaredName }: Hit): string {
-  const suffix = createHash('sha256').update(file.rel).digest('hex').slice(0, 12);
+function pathAlias({ file, declaredName, migratedFrom }: Hit): string {
+  const suffix = createHash('sha256').update(migratedFrom || file.rel).digest('hex').slice(0, 12);
   return `${declaredName.slice(0, 47).replace(/-+$/, '')}-${suffix}`;
 }
 
@@ -86,9 +86,11 @@ async function collect(layer: StoreLayer): Promise<Hit[]> {
   const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file)));
   const copied = new Set(rows.filter(({ file, migratedFrom }) => isFlat(file.rel) && migratedFrom).map(({ migratedFrom }) => migratedFrom));
   const visible = rows.filter(({ entry, file }) => entry.name && (layer.store !== 'me' || !copied.has(file.rel)));
-  // Preserve old My Kortix addresses ahead of newer sources with the same slug.
+  // Use the source path for a copy so a pre-migration My Kortix address keeps
+  // the same priority over a different page with the same declared name.
+  const origin = (hit: Hit) => hit.migratedFrom || hit.file.rel;
   const priority = (rel: string) => layer.store === 'me' && rel.startsWith('mykortix/') ? 0 : rel.includes('/') ? 2 : 1;
-  visible.sort((a, b) => priority(a.file.rel) - priority(b.file.rel) || a.file.rel.localeCompare(b.file.rel));
+  visible.sort((a, b) => priority(origin(a)) - priority(origin(b)) || origin(a).localeCompare(origin(b)));
   const names = new Set(visible.map(({ entry }) => entry.name));
   const seen = new Set<string>();
   for (const hit of visible) {
@@ -149,6 +151,13 @@ export async function getStorePage(layer: StoreLayer, name: string): Promise<Pag
 
 const versionConflict = () => new MemoryError(409, 'version_conflict', 'This page changed. Reload it to edit the current version.');
 const storageConflict = (error: unknown) => error instanceof DriveStorageError && error.status === 409;
+const legacySource = (layer: StoreLayer, hit: Hit | undefined) => layer.store === 'me' && hit && legacyPersonalPage(hit.file.rel) ? hit : null;
+
+function legacyCopyRel(hit: Hit): string {
+  // Deterministic, so concurrent attempts to edit/delete the same source
+  // contend on a single create-only write. The public name is front matter.
+  return `${pathAlias(hit)}.md`;
+}
 
 function validateSave(layer: StoreLayer, input: MemoryStorePageInput): void {
   const types: readonly Entry['type'][] = MEMORY_STORE_TYPES[layer.store];
@@ -168,11 +177,14 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
   for (let attempt = 0; ; attempt++) {
     const rows = await collect(layer);
     const hit = findByName(rows, name);
+    const source = legacySource(layer, hit);
     const creating = !hit || hit.deleted;
-    if (hit?.deleted && layer.personal === 'shared') throw notFound();
+    if ((hit?.deleted || source) && layer.personal === 'shared') throw notFound();
     if (creating && input.etag) throw versionConflict();
-    if (creating && rows.filter((row) => !row.deleted).length >= cap(layer.store)) throw new MemoryError(409, 'memory_full', 'This store has reached its page limit.');
-    const rel = hit?.file.rel ?? `${input.folder ? `${input.folder}/` : ''}${name}.md`;
+    if (creating && rows.filter((row) => !row.deleted).length >= cap(layer.store)) {
+      throw new MemoryError(409, 'memory_full', 'This store has reached its page limit.');
+    }
+    const rel = source ? legacyCopyRel(source) : hit?.file.rel ?? `${input.folder ? `${input.folder}/` : ''}${name}.md`;
     if (!hit && layer.store === 'workspace' && input.folder?.split('/')[0] === 'agents') {
       throw new MemoryError(400, 'invalid_input', 'Use the agent store for the reserved agents folder.');
     }
@@ -189,11 +201,13 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
       superseded_by: input.status === 'current' ? undefined : input.superseded_by ?? previous?.page.superseded_by,
       updated_by: oneLine(author), updated_at: new Date().toISOString(),
       ...(hit?.deleted ? { memory_deleted: undefined } : {}),
+      ...(source ? { migrated_from: source.file.rel } : {}),
       ...(input.sources === undefined ? {} : { sources: input.sources.map((source): FrontMatterItem => ({ ...source })) }),
     };
     const text = joinFrontMatter(setFrontMatter(previous?.parsed.split.entries ?? null, stamp), `# ${title}\n\n${input.body.trimEnd()}\n`);
     try {
-      await volumeOps().write(layer.drive, path, text, { overwrite: !!hit, ...(previous?.page.etag ? { ifMatch: previous.page.etag } : {}) });
+      await volumeOps().write(layer.drive, path, text, { overwrite: !!hit && !source,
+        ...(!source && previous?.page.etag ? { ifMatch: previous.page.etag } : {}) });
     } catch (error) {
       if (!storageConflict(error)) throw error;
       if (attempt || input.etag) throw versionConflict();
@@ -213,14 +227,16 @@ export async function deleteStorePage(layer: StoreLayer, name: string, etag?: st
   const hit = await find(layer, name);
   const { page } = await readHit(layer, hit);
   if (etag && etag !== page.etag) throw versionConflict();
-  if (layer.store === 'me' && isFlat(hit.file.rel) && legacyPersonalPage(hit.migratedFrom)) {
+  const source = legacySource(layer, hit);
+  if (source || (layer.store === 'me' && isFlat(hit.file.rel) && legacyPersonalPage(hit.migratedFrom))) {
     if (layer.personal === 'shared') throw notFound();
     // Keep only the receipt: it hides the legacy source in v2 without touching
     // the original, which the flag-off reader still serves.
     if (!page.etag) throw versionConflict();
-    const receipt = joinFrontMatter(setFrontMatter(null, { name: hit.declaredName, migrated_from: hit.migratedFrom, memory_deleted: 'true' }), '');
+    const receipt = joinFrontMatter(setFrontMatter(null, { name: hit.declaredName, migrated_from: source?.file.rel ?? hit.migratedFrom, memory_deleted: 'true' }), '');
+    const path = source ? pagePath(layer, legacyCopyRel(source)) : hit.file.path;
     try {
-      await volumeOps().write(layer.drive, hit.file.path, receipt, { overwrite: true, ifMatch: page.etag });
+      await volumeOps().write(layer.drive, path, receipt, source ? { overwrite: false } : { overwrite: true, ifMatch: page.etag });
     } catch (error) {
       if (storageConflict(error)) throw versionConflict();
       throw error;

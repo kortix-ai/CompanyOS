@@ -98,6 +98,31 @@ test('deleting a migrated copy hides it in v2 without removing the rollback sour
   expect((await listStore(me)).entries).toEqual([]);
 });
 
+test('editing a legacy personal page before migration saves a v2 copy only', async () => {
+  const path = `${me.root}/mykortix/recall.md`;
+  const original = '---\ntype: work\n---\n# Recall\n\nOriginal text';
+  volume.put(path, original);
+  volume.put(`${me.root}/recall.md`, '---\ntype: work\n---\n# Recall\n\nDifferent page');
+  const page = await getStorePage(me, 'recall');
+  expect((await saveStorePage(me, 'recall', 'Editor', { ...input, type: 'work', etag: page.etag ?? undefined })).created).toBe(false);
+  expect(volume.files.get(path)?.text).toBe(original);
+  expect((await getStorePage(me, 'recall')).body).toBe(input.body);
+  expect(volume.files.get(`${me.root}/recall.md`)?.text).toContain('Different page');
+});
+
+test('deleting a legacy personal page before migration hides it only in v2', async () => {
+  const { migratePersonalStore } = await import('./store-migration');
+  const path = `${me.root}/mykortix/recall.md`;
+  const original = '---\ntype: work\n---\n# Recall\n\nOriginal text';
+  volume.put(path, original);
+  const page = await getStorePage(me, 'recall');
+  await deleteStorePage(me, 'recall', page.etag ?? undefined);
+  expect(volume.files.get(path)?.text).toBe(original);
+  expect((await listStore(me)).entries).toEqual([]);
+  await expect(getStorePage(me, 'recall')).rejects.toMatchObject({ status: 404 });
+  expect((await migratePersonalStore(me, false)).pages[0]?.outcome).toBe('already_copied');
+});
+
 test('index keeps complete lines within its budget and points to the omitted pages', async () => {
   await saveStorePage(wiki, 'pinned', 'Editor', { ...input, description: 'First item', pin: true });
   await saveStorePage(wiki, 'long-description', 'Editor', { ...input, description: 'x'.repeat(175) });

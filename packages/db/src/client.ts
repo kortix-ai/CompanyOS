@@ -84,8 +84,12 @@ const STATEMENT_TIMEOUT_MS = intFromEnv('DB_STATEMENT_TIMEOUT_MS', 25_000);
  */
 const PREPARE_STATEMENTS = process.env.DB_PREPARE_STATEMENTS === 'true';
 
-/** What one reported operation holds: a statement, or a transaction's connection from BEGIN to COMMIT. */
-export type DbOperationKind = 'statement' | 'transaction';
+/**
+ * What one reported operation takes from the pool. A `statement` and a `transaction` (BEGIN to COMMIT) each take
+ * one connection. A `nested` operation takes none: it is a statement or a savepoint inside a transaction, and runs
+ * on the connection that transaction holds.
+ */
+export type DbOperationKind = 'statement' | 'transaction' | 'nested';
 
 /**
  * Observability hooks for {@link createDb}.
@@ -147,7 +151,7 @@ export function instrumentSql<S extends object>(sql: S, onQuery: (kind: DbOperat
           const last = args.length - 1;
           const callback = args[last];
           if (typeof callback === 'function') {
-            args[last] = (inner: object) => callback(instrumentSql(inner, onQuery));
+            args[last] = (inner: object) => callback(instrumentSql(inner, () => onQuery('nested')));
           }
           const end = onQuery('transaction');
           const pending = (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);

@@ -1,16 +1,11 @@
 /**
  * Who holds the request pool's connections when it saturates.
  *
- * Prod, 2026-12-21 and 2026-12-22: for one to four minutes, nearly every API
- * route waited 15–25 s in its `db` stage and answered 503 at the request
- * deadline. The database logged no slow statement, lock wait or timeout, and
- * routes without a database call stayed fast. The connections of the pool
- * (`POOL_SIZE` per process) were held, and no log said by what: a request's
- * `db` time includes its wait for a connection, and work outside a request
- * logs no timing at all.
+ * A request's `db` time includes its wait for a connection, and work outside a
+ * request logs no timing at all, so neither says what holds the connections.
  *
- * Every pool operation (a statement, or a transaction from BEGIN to COMMIT)
- * registers here with the route that issued it, or `background`. When at least
+ * Every operation that takes a connection (a statement, or a transaction from
+ * BEGIN to COMMIT) registers here with the work that issued it. When at least
  * `POOL_SIZE` operations have each been in flight for `HELD_MS`, every
  * connection is taken or queued for: one warn line per `LOG_EVERY_MS` names
  * the operations in flight, oldest first. The oldest hold the connections; the
@@ -21,6 +16,7 @@ import type { DbOperationKind } from '@kortix/db';
 import { config } from '../config';
 import { logger } from '../lib/logger';
 import { getRequestContext, runOutsideRequestContext } from '../lib/request-context';
+import { currentInboundAuditScope } from './audit-scope';
 import { API_INSTANCE } from './instance';
 
 /** The main pool's size, read as `@kortix/db` reads it. */
@@ -83,8 +79,9 @@ export function createDbHolders({ poolSize, now, warn }: DbHoldersDeps) {
   };
 
   return {
-    /** Register one operation; the returned function settles it (idempotent). */
+    /** Register one operation; the returned function settles it (idempotent). A nested one takes no connection. */
     track(label: string, kind: DbOperationKind): () => void {
+      if (kind === 'nested') return () => {};
       const op: Operation = { label, kind, startedAt: now() };
       operations.add(op);
       logIfSaturated(op.startedAt);
@@ -95,16 +92,15 @@ export function createDbHolders({ poolSize, now, warn }: DbHoldersDeps) {
   };
 }
 
-const ID_SEGMENT = /\d/;
-
-/** `METHOD /path` of the current request with every id segment as `:id`, or `background`. */
+/**
+ * The work that issues an operation: `METHOD /route/:template`, a WebSocket upgrade's class, `worker:<job>`,
+ * `unrouted request` (a preview or App origin, a probe, a path no route matches), or `background`. Never the
+ * request path: it carries names and link credentials.
+ */
 export function holderLabel(): string {
-  const ctx = getRequestContext();
-  if (!ctx) return 'background';
-  // The sandbox proxy passes any path through to the box: keep only the box segment.
-  const segments = ctx.path.split('/').filter(Boolean).slice(0, ctx.path.startsWith('/v1/p/') ? 3 : 6);
-  const path = segments.map((s) => (s.length >= 8 && ID_SEGMENT.test(s) ? ':id' : s)).join('/');
-  return `${ctx.method} /${path}`;
+  const scope = currentInboundAuditScope();
+  if (scope?.route) return scope.entrypoint === 'http' ? `${scope.method} ${scope.route}` : scope.route;
+  return getRequestContext() ? 'unrouted request' : 'background';
 }
 
 const dbHolders = createDbHolders({
@@ -114,7 +110,7 @@ const dbHolders = createDbHolders({
   warn: (message, fields) => runOutsideRequestContext(() => logger.warn(message, { ...fields, instance: API_INSTANCE })),
 });
 
-/** The request pool's `onQuery` hook: register one operation under the current request's route. */
+/** The request pool's `onQuery` hook: register one operation under the work that issues it. */
 export function trackDbOperation(kind: DbOperationKind): () => void {
   return dbHolders.track(holderLabel(), kind);
 }

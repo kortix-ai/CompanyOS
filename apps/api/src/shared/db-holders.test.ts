@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { createDbHolders, holderLabel } from './db-holders';
+import { instrumentSql } from '@kortix/db';
+import { Hono } from 'hono';
 import { runWithContext } from '../lib/request-context';
+import { auditApiRequest } from '../middleware/audit';
+import type { AppEnv } from '../types';
+import { attachInboundAuditScope, runWorkerTick, setInboundAuditEntrypoint } from './audit-scope';
+import { createDbHolders, holderLabel } from './db-holders';
 
 /** A pool of 3 connections on a clock that moves only when the test moves it. */
 function pool() {
@@ -80,24 +85,84 @@ describe('createDbHolders', () => {
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ inflight: 4, held: 3 });
   });
+
+  test('a transaction counts as one connection, whatever runs inside it', () => {
+    const { holders, lines, advance } = pool();
+    const pending = () => new Promise<never>(() => {});
+    // The postgres.js shape `instrumentSql` wraps; no query and no transaction ever settles.
+    interface Connection {
+      unsafe: () => Promise<never>;
+      savepoint: (callback: (sql: Connection) => unknown) => Promise<never>;
+    }
+    const connection: Connection = {
+      unsafe: pending,
+      savepoint: (callback) => (callback(connection), pending()),
+    };
+    const begin = (callback: (sql: Connection) => unknown) => (callback(connection), pending());
+    const sql = instrumentSql({ begin }, (kind) => holders.track('GET /v1/a', kind));
+    const transaction = () =>
+      void sql.begin((tx) => {
+        void tx.unsafe().then();
+        void tx.savepoint((nested) => void nested.unsafe().then());
+      });
+
+    transaction();
+    transaction();
+    advance(5_000);
+    transaction(); // two of three connections are held; the third is taken now
+    expect(lines).toEqual([]);
+
+    advance(1_000);
+    transaction(); // waits for a connection
+    expect(lines).toEqual([
+      {
+        pool_size: 3,
+        inflight: 4,
+        held: 3,
+        oldest_ms: 6_000,
+        holders: [{ label: 'GET /v1/a', kind: 'transaction', n: 4, oldest_ms: 6_000 }],
+      },
+    ]);
+  });
 });
 
 describe('holderLabel', () => {
-  test('outside a request the operation is background work', () => {
+  /** The label a handler's database operation gets, through the router and the middleware that names the route. */
+  async function labelIn(template: string, path: string): Promise<string> {
+    const app = new Hono<AppEnv>();
+    app.use('*', auditApiRequest);
+    app.use('/v1/*', (_c, next) => next());
+    app.get(template, (c) => c.text(holderLabel()));
+    app.notFound((c) => c.text(holderLabel()));
+    return runWithContext('GET', path, async () => {
+      attachInboundAuditScope({ owner: 'edge', method: 'GET' });
+      return (await app.request(path)).text();
+    });
+  }
+
+  test.each([
+    ['/v1/workspaces/:workspaceId/agents/:name', '/v1/workspaces/acme/agents/jane-doe'],
+    ['/v1/setup-links/secret/:token', '/v1/setup-links/secret/synthetic-credential'],
+    ['/v1/p/:sandboxId/:port/*', '/v1/p/box/8000/home/jane-doe/notes.txt'],
+  ])('a request is its route template, never its path: %s', async (template, path) => {
+    expect(await labelIn(template, path)).toBe(`GET ${template}`);
+  });
+
+  test('a request no route matched names no part of its path', async () => {
+    expect(await labelIn('/v1/accounts', '/v1/synthetic-credential')).toBe('unrouted request');
+  });
+
+  test('a WebSocket upgrade is its class', () => {
+    const label = runWithContext('GET', '/v1/tunnel/ws', () => {
+      attachInboundAuditScope({ owner: 'edge', method: 'GET' });
+      setInboundAuditEntrypoint('ws_upgrade', 'ws:/v1/tunnel/ws');
+      return holderLabel();
+    });
+    expect(label).toBe('ws:/v1/tunnel/ws');
+  });
+
+  test('a background job is its worker, and work with no scope is background', async () => {
+    expect(await runWorkerTick('job-queue', () => holderLabel())).toBe('worker:job-queue');
     expect(holderLabel()).toBe('background');
-  });
-
-  test('inside a request it is the method and the path with every id replaced', () => {
-    const label = runWithContext(
-      'GET',
-      '/v1/workspaces/3f2b8c1e-9a4d-4e7b-8c2a-1d5e6f7a8b9c/change-requests/cr_01JABCDEF23456',
-      () => holderLabel(),
-    );
-    expect(label).toBe('GET /v1/workspaces/:id/change-requests/:id');
-  });
-
-  test('a sandbox proxy path keeps only the box segment, never the proxied path', () => {
-    const label = runWithContext('GET', '/v1/p/sbx_01JABCDEF23456/8000/kortix/runtime/log', () => holderLabel());
-    expect(label).toBe('GET /v1/p/:id');
   });
 });

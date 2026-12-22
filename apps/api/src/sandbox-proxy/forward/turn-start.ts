@@ -46,6 +46,7 @@ import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { isPlatinumConfigured } from '../../shared/platinum';
 import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
+import type { StartedListings } from '../../memory/store-turn';
 import type { ForwardRequest, ForwardState } from './context';
 
 // Turn-start preparation on the forward path: runtime convergence before the
@@ -331,6 +332,7 @@ export async function syncEnvBeforeTurnStart(
   if (requestedAgent === DEFAULT_AGENT_SENTINEL) {
     state.requestBody = bodyWithoutPromptAgent(state.requestBody);
   }
+  const memoryListings = startMemoryListings(req, state);
   const refusal = await runPrePromptEnvSync(
     {
       record,
@@ -378,7 +380,7 @@ export async function syncEnvBeforeTurnStart(
     }
     return refusal;
   }
-  await addMemoryTurnLayers(req, state);
+  await addMemoryTurnLayers(req, state, memoryListings);
   return null;
 }
 
@@ -397,11 +399,30 @@ export async function syncEnvBeforeTurnStart(
  * memory list. Any failure: the body goes on with what was built.
  * `/steer` never passes here (the API posts it to the box directly).
  */
-async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Promise<void> {
+async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState, listings?: Promise<StartedListings | undefined>): Promise<void> {
   // Once per request: a retry attempt keeps the body the first attempt built.
   if (state.memoryLayersChecked || !isMemoryTurnRoute(req.method, req.remainingPath)) return;
   state.memoryLayersChecked = true;
-  state.requestBody = await withTurnStartLayers(req, state.requestBody);
+  state.requestBody = await withTurnStartLayers(req, state.requestBody, listings);
+}
+
+/** Whose personal memory the turn may read: the queued delivery's person, or the person at the proxy; never a sandbox's own request. */
+const memoryPersonOf = (req: TurnLayerRequest) => req.memoryPrompter !== undefined ? req.memoryPrompter : req.sandboxAuthored ? null : req.userId;
+
+/**
+ * The turn's memory listings, started beside the env sync it waits for anyway.
+ * They start after the prompt arrived, so they hold every edit saved before it.
+ * The turn resolves its access again after the sync, and takes only a listing
+ * of a folder it may read then.
+ */
+function startMemoryListings(req: ForwardRequest, state: ForwardState): Promise<StartedListings | undefined> | undefined {
+  if (state.memoryLayersChecked || !isMemoryTurnRoute(req.method, req.remainingPath)) return undefined;
+  const { projectId, accountId, agentName } = req.record;
+  return memoryV2Metadata(projectId).then(async (metadata) => {
+    if (metadata === undefined) return undefined;
+    const { prewarmMemoryTurn } = await import('../../memory/store-turn');
+    return prewarmMemoryTurn({ projectId, accountId, metadata }, agentName, memoryPersonOf(req));
+  }).catch(() => undefined);
 }
 
 /** What the turn-start layers read of a request: the proxy's, or the boot claim's (boot-claim.ts). */
@@ -419,7 +440,7 @@ export interface TurnLayerRequest {
  * The proxy runs it on every Kortix prompt; the boot claim runs it on a
  * composer's first prompt, so the box admits the body the proxy would forward.
  */
-export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuffer | undefined): Promise<ArrayBuffer | undefined> {
+export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuffer | undefined, listings?: Promise<StartedListings | undefined>): Promise<ArrayBuffer | undefined> {
   const state = { requestBody: withoutClientSystem(input) };
   // Who wrote the prompt, from the API's own delivery only (KRTX-5121).
   if (req.promptAuthor) state.requestBody = withPromptAuthor(state.requestBody, req.promptAuthor);
@@ -429,8 +450,7 @@ export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuf
   const memoryV2 = memoryV2Metadata(projectId).then(async (metadata) => {
     if (metadata === undefined) return null;
     const { memoryStoreTurn } = await import('../../memory/store-turn');
-    const person = req.memoryPrompter !== undefined ? req.memoryPrompter : req.sandboxAuthored ? null : req.userId;
-    return memoryStoreTurn({ projectId, accountId, metadata }, sessionId, person, agentName);
+    return memoryStoreTurn({ projectId, accountId, metadata }, sessionId, memoryPersonOf(req), agentName, listings);
   });
   memoryV2.catch(() => undefined);
   // The prompter: the caller's person, never a sandbox's own request (no person: the owner rule alone).

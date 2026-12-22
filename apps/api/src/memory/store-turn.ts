@@ -1,9 +1,13 @@
 import type { MemoryStore, MemoryStoreIndex } from '@kortix/api-contract';
+import { SLUG_RE } from '@kortix/manifest-schema';
+import { canonicalAgentName } from '@kortix/shared';
 import { oneLine } from '../drives/folders';
+import { findProjectDrive, listFolderGrants, memberPersonalFolder } from '../drives/service';
 import { logger } from '../lib/logger';
 import { authorName, MemoryError, type Project } from './layers';
-import { memoryTurnCaller, storeAccess } from './store-access';
-import { listStore } from './stores';
+import { memoryTurnCaller, personLayer, sharedLayer, storeAccess } from './store-access';
+import { collect, listStore, type StoreLayer } from './stores';
+import { volumeOps } from './volume-ops';
 
 const DIRECTIONS = [
   '## How to use memory',
@@ -63,35 +67,63 @@ async function turnAccess(project: Project, sessionId: string, deliveryPerson: s
   return { caller, access: await storeAccess(project, caller, 'turn') };
 }
 
-export async function prewarmMemoryTurn(project: Project, sessionId: string, deliveryPerson: string): Promise<void> {
+/** Pages by the folder they were listed from. The turn takes them only for a layer its own access resolved. */
+export type StartedListings = Map<string, ReturnType<typeof collect>>;
+const listingKey = ({ drive, root, notImported }: StoreLayer) => JSON.stringify([drive.driveId, root, notImported]);
+
+/**
+ * List a turn's folders before its admission settles: one storage listing takes
+ * about as long as a turn may wait. No access is decided here and nothing here
+ * is shown: `memoryStoreTurn` resolves access after admission, and filters what
+ * it takes by it. A booting box calls it for the page headers it leaves cached.
+ * Never throws.
+ */
+export async function prewarmMemoryTurn(project: Project, agentName: string | null | undefined, person: string | null): Promise<StartedListings> {
+  const started: StartedListings = new Map();
+  const start = (layer: StoreLayer) => {
+    const pages = collect(layer, true);
+    pages.catch(() => undefined); // The turn that takes them reports the failure.
+    started.set(listingKey(layer), pages);
+  };
   try {
-    const turn = await turnAccess(project, sessionId, deliveryPerson);
-    if (!turn) return;
-    await Promise.allSettled(turnSections(turn.caller.agent, turn.caller.person).map(async ({ store }) => listStore(await turn.access.resolve(store))));
+    const drive = volumeOps().available() ? await findProjectDrive(project.projectId) : null;
+    if (!drive) return started;
+    start(sharedLayer(project, drive, null, false));
+    const agent = canonicalAgentName(agentName);
+    if (agent && SLUG_RE.test(agent)) start(sharedLayer(project, drive, agent, false));
+    const folder = person ? await memberPersonalFolder(drive, await listFolderGrants(drive), person) : null;
+    if (folder) start(personLayer(project, drive, folder, 'shared'));
   } catch (error) {
-    logger.warn('memory.v2.prewarm_unavailable', { session_id: sessionId, error: String(error) });
+    logger.warn('memory.v2.prewarm_unavailable', { project_id: project.projectId, error: String(error) });
   }
+  return started;
 }
+
+/** How long a turn waits for its index: access and what is left of listings started at the prompt; else (a boot's first turn) whole listings. */
+const STARTED_WAIT_MS = 120;
+const COLD_WAIT_MS = 250;
 
 export async function memoryStoreTurn(
   project: Project, sessionId: string, deliveryPerson: string | null, agent: string | null,
-  budgetMs = 80,
+  started?: Promise<StartedListings | undefined>, budgetMs = started ? STARTED_WAIT_MS : COLD_WAIT_MS,
 ): Promise<string[]> {
-  const started = performance.now();
+  const startedAt = performance.now();
   // Pending stores have only generic pointers. Authorization must resolve before
   // we render page counts, names or descriptions, including a person's identity.
   const drafts = turnSections(agent, deliveryPerson);
   const results = new Map<MemoryStore, StoreResult>();
   let sections = drafts;
+  const name = deliveryPerson ? authorName(deliveryPerson) : null; // Shown only with their own store.
+  name?.catch(() => undefined);
   const load = (async () => {
-    const turn = await turnAccess(project, sessionId, deliveryPerson);
+    const [turn, listings] = await Promise.all([turnAccess(project, sessionId, deliveryPerson), started]);
     if (!turn) { sections = []; return; }
     sections = turnSections(turn.caller.agent, turn.caller.person);
     await Promise.all(sections.map(async ({ store, heading, budget }) => {
       try {
         const layer = await turn.access.resolve(store);
         const [index, personName] = await Promise.all([
-          listStore(layer), store === 'me' && turn.caller.person ? authorName(turn.caller.person) : null,
+          listStore(layer, listings?.get(listingKey(layer)) ?? collect(layer, true)), store === 'me' ? name : null,
         ]);
         results.set(store, { text: storeIndexText(personName ? `What you know about ${personName}` : heading,
           listCommand(store), index, budget, layer.personal === 'shared') });
@@ -107,7 +139,7 @@ export async function memoryStoreTurn(
   await bounded(load, budgetMs);
   const rendered = sections.map(({ store, heading }) => ({ store, ...(results.get(store) ?? { text: storeIndexPointer(heading, store), fallback: 'deadline' }) }));
   logger.info('memory.v2.turn_index', {
-    session_id: sessionId, elapsed_ms: Math.round(performance.now() - started),
+    session_id: sessionId, elapsed_ms: Math.round(performance.now() - startedAt),
     sections: rendered.filter(({ text, fallback }) => text && !fallback).length,
     fallbacks: rendered.flatMap(({ store, fallback }) => fallback ? [{ store, reason: fallback }] : []),
   });

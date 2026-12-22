@@ -73,8 +73,8 @@ async function box(agent: string, person: string | null, options: { shared?: boo
 
 const rendered = async (sessionId: string, person: string | null, agent: string) => {
   // Boot warms the same per-store index; the test doesn't depend on DB startup speed.
-  if (person) await prewarmMemoryTurn(project, sessionId, person);
-  return (await memoryStoreTurn(project, sessionId, person, agent, 5_000)).join('\n');
+  if (person) await prewarmMemoryTurn(project, agent, person);
+  return (await memoryStoreTurn(project, sessionId, person, agent, undefined, 5_000)).join('\n');
 };
 
 test('turns contain the workspace wiki, only the running agent’s store, and the bound person’s store', async () => {
@@ -187,6 +187,69 @@ test('plain Markdown is listed and indexed on the next turn', async () => {
   const access = await storeAccess(project, run.caller, 'api');
   expect((await listStore(await access.resolve('workspace'))).entries).toContainEqual(expect.objectContaining({ name: 'manual-checklist', title: 'Manual checklist', type: 'note' }));
   expect(await rendered(run.sessionId, A, 'writer')).toContain('manual-checklist');
+});
+
+/** Storage as it answers in production: a listing takes longer than a turn may wait. */
+async function withSlowListing(ms: number, run: (listings: () => number) => Promise<void>) {
+  const list = volume.list.bind(volume);
+  let listings = 0;
+  volume.list = async (...args) => { listings++; await Bun.sleep(ms); return list(...args); };
+  try { await run(() => listings); } finally { volume.list = list; }
+}
+
+test('a listing started with the prompt is in the turn when storage is slower than the turn may wait', async () => {
+  const run = await box('writer', A);
+  volume.put('/Project/Memory/slow-storage.md', page('note', 'written before the prompt'));
+  await rendered(run.sessionId, A, 'writer');
+  await withSlowListing(200, async (listings) => {
+    const late = (await memoryStoreTurn(project, run.sessionId, A, 'writer', undefined, 80)).join('\n');
+    expect(late).not.toContain('slow-storage');
+    expect(late).toContain('kortix memory ls --store workspace');
+    const before = listings();
+    const started = prewarmMemoryTurn(project, 'writer', A);
+    await Bun.sleep(300); // the env sync the turn waits for anyway
+    const text = (await memoryStoreTurn(project, run.sessionId, A, 'writer', started, 80)).join('\n');
+    expect(text).toContain('slow-storage');
+    expect(text).toContain('writer-only');
+    expect(text).toContain('a-private');
+    expect(listings() - before).toBe(3);
+  });
+});
+
+test('access is resolved after admission: a listing started for a private session never reaches one that became shared', async () => {
+  const run = await box('writer', A);
+  const started = prewarmMemoryTurn(project, 'writer', A);
+  await started;
+  await db.update(projectSessions).set({ visibility: 'project' }).where(eq(projectSessions.sessionId, run.sessionId));
+  const text = (await memoryStoreTurn(project, run.sessionId, A, 'writer', started, 5_000)).join('\n');
+  expect(text).toContain('a-profile');
+  expect(text).not.toContain('a-private');
+  const other = (await memoryStoreTurn(project, run.sessionId, B, 'writer', started, 5_000)).join('\n');
+  expect(other).not.toContain('a-profile');
+  expect(other).toContain('wiki canary');
+  // The prompt was answered for another person and agent than the listings were started for.
+  const reader = await box('reader', B);
+  const theirs = (await memoryStoreTurn(project, reader.sessionId, B, 'reader', started, 5_000)).join('\n');
+  expect(theirs).not.toContain('a-profile');
+  expect(theirs).toContain('reader-only');
+  expect(theirs).not.toContain('a-private');
+  expect(theirs).not.toContain('writer-only');
+});
+
+test('unchanged page headers are read once when a listing carries no version (a Disk)', async () => {
+  const run = await box('writer', A);
+  await rendered(run.sessionId, A, 'writer');
+  const read = volume.read.bind(volume);
+  const paths: string[] = [];
+  volume.read = async (drive, path, opts) => { paths.push(path); return read(drive, path, opts); };
+  try {
+    volume.put('/Project/Memory/wiki.md', page('decision', 'wiki Canary')); // the same size
+    expect(await rendered(run.sessionId, A, 'writer')).toContain('wiki Canary');
+    expect(new Set(paths)).toEqual(new Set(['/Project/Memory/wiki.md']));
+  } finally {
+    volume.read = read;
+    volume.put('/Project/Memory/wiki.md', page('decision', 'wiki canary'));
+  }
 });
 
 test('automation has no personal access and must have the memory-write grant to edit the wiki', async () => {

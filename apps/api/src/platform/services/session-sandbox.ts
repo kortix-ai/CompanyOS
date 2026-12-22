@@ -774,7 +774,7 @@ export async function provisionSessionSandbox(opts: {
     const metadata = await memoryV2Metadata(projectId);
     if (metadata !== undefined) {
       const { prewarmMemoryTurn } = await import('../../memory/store-turn');
-      await prewarmMemoryTurn({ projectId, accountId, metadata }, sandboxId, userId);
+      await prewarmMemoryTurn({ projectId, accountId, metadata }, opts.agentName, userId);
     }
   }).catch((error: unknown) => logger.warn('[memory] prewarm failed', { error: String(error) }));
 

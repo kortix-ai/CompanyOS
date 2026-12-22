@@ -75,11 +75,15 @@ function findByName(rows: Hit[], name: string): Hit | undefined {
   return issued ? rows.find((hit) => pathAlias(hit) === issued) : undefined;
 }
 
-async function collect(layer: StoreLayer): Promise<Hit[]> {
+/**
+ * Every page of a store, before anyone's view of it. `cacheWithoutVersion`: a turn's index accepts an unchanged mtime and size as an
+ * unchanged header where storage lists no version (a Disk); reading every header again takes longer than a turn may wait.
+ */
+export async function collect(layer: StoreLayer, cacheWithoutVersion = false): Promise<Hit[]> {
   // List live files: edits through Files, another replica, or a mount do not go through this service.
   const { pages } = await layerFiles(layer);
   const files = layer.store === 'me' ? pages.filter(({ rel }) => isFlat(rel) || legacyPersonalPage(rel)) : pages;
-  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file, false)));
+  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file, cacheWithoutVersion)));
   const copied = new Set(rows.filter(({ file, migratedFrom }) => isFlat(file.rel) && migratedFrom).map(({ migratedFrom }) => migratedFrom));
   const visible = rows.filter(({ entry, file }) => entry.name && (layer.store !== 'me' || !copied.has(file.rel)));
   // Use the source path for a copy so a pre-migration My Kortix address keeps
@@ -103,8 +107,8 @@ async function collect(layer: StoreLayer): Promise<Hit[]> {
   return visible.sort((a, b) => Number(b.entry.pin) - Number(a.entry.pin) || b.entry.updated_at.localeCompare(a.entry.updated_at) || a.file.rel.localeCompare(b.file.rel));
 }
 
-export async function listStore(layer: StoreLayer): Promise<MemoryStoreIndex> {
-  const visible = (await collect(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current');
+export async function listStore(layer: StoreLayer, pages = collect(layer)): Promise<MemoryStoreIndex> {
+  const visible = (await pages).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current');
   const n = cap(layer.store);
   return { entries: visible.slice(0, n).map(({ entry }) => entry), folder: layer.root, can_write: layer.canWrite, truncated: visible.length > n };
 }

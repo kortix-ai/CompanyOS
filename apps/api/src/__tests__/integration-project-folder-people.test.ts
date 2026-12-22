@@ -137,7 +137,7 @@ test('a plain Markdown Files edit reaches the real memory CLI and next-turn inde
   const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
   const path = '/Project/Memory/manual-files-note.md';
   const project = { accountId: ACCOUNT, projectId: PROJECT, metadata: { experimental: { memory_v2: true, config_volume: true }, project_folder: MADE } };
-  const index = () => memoryStoreTurn(project, SHARED, MAINTAINER, 'helper', 5_000).then((parts) => parts.join('\n'));
+  const index = () => memoryStoreTurn(project, SHARED, MAINTAINER, 'helper', undefined, 5_000).then((parts) => parts.join('\n'));
   const cli = async () => {
     const child = Bun.spawn([process.execPath, join(import.meta.dir, '../../../cli/src/index.ts'), 'memory', 'ls', '--store', 'workspace', '--json'], {
       cwd: '/tmp', stdout: 'pipe', stderr: 'pipe', env: { ...process.env, KORTIX_TOKEN: keys[WRITER], KORTIX_PROJECT_ID: PROJECT,

@@ -89,6 +89,24 @@ async function sharedRights(project: Project, caller: StoreCaller): Promise<{ re
   return { read, write: read && write };
 }
 
+/** The wiki's layer, or one agent's. */
+export function sharedLayer(project: Project, drive: DriveRow, agent: string | null, mayWrite: boolean): StoreLayer {
+  const ready = projectFolderMade(project.metadata);
+  return {
+    projectId: project.projectId, drive, store: agent ? 'agent' : 'workspace', agent, personal: 'none', key: agent ? `memory-agent:${agent}` : WORKSPACE_MEMORY_LAYER_KEY,
+    name: agent ?? 'Workspace wiki', scope: 'company', spaceId: null, agentFolder: null, isDefault: false,
+    root: agent ? `${AGENTS_ROOT}/${agent}` : WORKSPACE_MEMORY_DIR, skip: agent ? [] : [AGENTS_ROOT],
+    notImported: !ready, readOnly: !ready, canWrite: ready && mayWrite,
+  };
+}
+
+/** A person's layer in their own folder. */
+export const personLayer = (project: Project, drive: DriveRow, folder: string, personal: 'private' | 'shared'): StoreLayer => ({
+  store: 'me', agent: null, personal, projectId: project.projectId, drive,
+  key: 'memory-me', scope: 'dm', spaceId: null, name: 'Only me', root: `${folder}/Memory`,
+  agentFolder: null, skip: [], canWrite: true, readOnly: false, isDefault: false,
+});
+
 /** Resolve roots once per request. Turn assembly never provisions a folder or volume. */
 export async function storeAccess(project: Project, caller: StoreCaller, mode: 'api' | 'turn') {
   assertFilesOn(project);
@@ -97,7 +115,6 @@ export async function storeAccess(project: Project, caller: StoreCaller, mode: '
   if (!drive) throw notFound();
   let shared: ReturnType<typeof sharedRights> | undefined;
   const forShared = () => shared ??= sharedRights(project, caller);
-  const base = { projectId: project.projectId, drive };
   const ready = projectFolderMade(project.metadata);
 
   const resolve = async (store: MemoryStore, requestedAgent?: string): Promise<StoreLayer> => {
@@ -106,12 +123,7 @@ export async function storeAccess(project: Project, caller: StoreCaller, mode: '
     if (!rights.read) throw notFound();
     const agent = store === 'agent' ? canonicalAgentName(requestedAgent ?? caller.agent) : null;
     if (store === 'agent' && (!agent || !SLUG_RE.test(agent))) throw notFound();
-    return {
-      ...base, store, agent, personal: 'none', key: agent ? `memory-agent:${agent}` : WORKSPACE_MEMORY_LAYER_KEY,
-      name: agent ?? 'Workspace wiki', scope: 'company', spaceId: null, agentFolder: null, isDefault: false,
-      root: agent ? `${AGENTS_ROOT}/${agent}` : WORKSPACE_MEMORY_DIR, skip: agent ? [] : [AGENTS_ROOT],
-      notImported: !ready, readOnly: !ready, canWrite: ready && rights.write,
-    };
+    return sharedLayer(project, drive, agent, rights.write);
   };
   const agentNames = async () => {
     if (!ready || !(await forShared()).read) return [];
@@ -138,9 +150,5 @@ async function personStore(drive: DriveRow, caller: StoreCaller, project: Projec
     ? await ensurePersonalFolder(drive, person, grants)
     : await memberPersonalFolder(drive, grants, person);
   if (!folder) throw notFound();
-  return {
-    store: 'me', agent: null, personal: only ? 'private' : 'shared', projectId: project.projectId, drive,
-    key: 'memory-me', scope: 'dm', spaceId: null, name: 'Only me', root: `${folder}/Memory`,
-    agentFolder: null, skip: [], canWrite: true, readOnly: false, isDefault: false,
-  };
+  return personLayer(project, drive, folder, only ? 'private' : 'shared');
 }

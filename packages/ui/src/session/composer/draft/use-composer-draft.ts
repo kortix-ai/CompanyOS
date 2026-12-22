@@ -67,9 +67,15 @@ export interface UseComposerDraftInput {
   onRestore: (draft: StoredDraft) => void;
 }
 
+export type DraftDocInput = JSONContent | (() => JSONContent);
+
+function resolveDraftDoc(doc: DraftDocInput): JSONContent {
+  return typeof doc === 'function' ? doc() : doc;
+}
+
 export interface UseComposerDraftResult {
-  /** Wire straight to `ComposerEditor`'s `onDocChange`. */
-  handleDocChange: (doc: JSONContent, isEmpty: boolean) => void;
+  /** Wire straight to `ComposerEditor`'s `onDocChange` / `onDocChangeLazy`. */
+  handleDocChange: (doc: DraftDocInput, isEmpty: boolean) => void;
   /** Call on a SUCCESSFUL send. Never on a refusal — those keep the text. */
   clearSavedDraft: () => void;
   /** The host refused the send: what is on screen is a draft again. */
@@ -118,7 +124,7 @@ export function useComposerDraft({
   const uploadsRef = useRef(uploads);
   const uploadsKey = uploads.map((upload) => upload.attachment_id).join(',');
   const uploadsKeyRef = useRef(uploadsKey);
-  const pendingRef = useRef<{ doc: JSONContent; isEmpty: boolean } | null>(null);
+  const pendingRef = useRef<{ doc: DraftDocInput; isEmpty: boolean } | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const restoredKeyRef = useRef<string | null>(null);
   const activeRef = useRef(active);
@@ -151,10 +157,11 @@ export function useComposerDraft({
     const pending = pendingRef.current;
     if (!activeScope || !userIdRef.current || !pending) return;
     pendingRef.current = null;
+    const resolvedDoc = resolveDraftDoc(pending.doc);
     writeDraft(
       activeScope,
       serializeDraft({
-        doc: pending.doc,
+        doc: resolvedDoc,
         documentIsEmpty: pending.isEmpty,
         files: filesRef.current,
         quotes: quotesRef.current,
@@ -184,11 +191,19 @@ export function useComposerDraft({
   }, [active, flush, handoffScope, scopeRef, userIdRef]);
 
   const scheduleSave = useCallback(
-    (doc: JSONContent, isEmpty: boolean) => {
+    (doc: DraftDocInput, isEmpty: boolean) => {
       if (!activeRef.current || !scopeRef.current || !userIdRef.current) return;
-      if (sentRef.current === sentKey(doc, quotesRef.current, pastesRef.current)) return;
-      sentRef.current = null;
-      pendingRef.current = { doc, isEmpty };
+      // Guard `sentKey` (JSON.stringify) behind `sentRef.current !== null`:
+      // during normal typing `sentRef.current` is null, so keystrokes never run
+      // synchronous JSON serialization or ProseMirror `toJSON()`.
+      if (sentRef.current !== null) {
+        const resolved = resolveDraftDoc(doc);
+        if (sentRef.current === sentKey(resolved, quotesRef.current, pastesRef.current)) return;
+        sentRef.current = null;
+        pendingRef.current = { doc: resolved, isEmpty };
+      } else {
+        pendingRef.current = { doc, isEmpty };
+      }
       if (timerRef.current !== null) clearTimeout(timerRef.current);
       timerRef.current = setTimeout(flush, SAVE_DEBOUNCE_MS);
     },
@@ -196,7 +211,7 @@ export function useComposerDraft({
   );
 
   const handleDocChange = useCallback(
-    (doc: JSONContent, isEmpty: boolean) => {
+    (doc: DraftDocInput, isEmpty: boolean) => {
       submittedRef.current = false;
       scheduleSave(doc, isEmpty);
     },
@@ -224,7 +239,7 @@ export function useComposerDraft({
     if (!editorReady || !editor) return;
     const doc = editor.getDocument();
     if (!doc) return;
-    if (sentRef.current === sentKey(doc, quotesRef.current, pastesRef.current)) return;
+    if (sentRef.current !== null && sentRef.current === sentKey(doc, quotesRef.current, pastesRef.current)) return;
     // Accessory cleanup must not persist text retained on screen after Send.
     scheduleSave(
       submittedRef.current ? { type: 'doc', content: [{ type: 'paragraph' }] } : doc,
@@ -273,8 +288,14 @@ export function useComposerDraft({
    * Restore, at most once per scope key. `restoredKeyRef` is what makes a
    * remount (tab switch, panel toggle) not ghost a draft back into an editor
    * the user deliberately emptied.
+   *
+   * Once per EDITOR, too: a session view kept mounted behind another one
+   * (KRTX-5860) is hidden by an `<Activity>`, which destroys its editor, and
+   * shown again with a new, empty one. The draft was saved when it hid, so the
+   * new editor gets it back the way a remount does.
    */
   useEffect(() => {
+    if (!editorReady) restoredKeyRef.current = null;
     if (!scope || !userId) return;
     const key = draftScopeKey(scope);
     if (

@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -24,6 +24,8 @@ let server: ReturnType<typeof Bun.serve> | null = null;
 let versions: Array<{ id: string; files: Files; message: string }>;
 let mode: 'volume' | 'git' | 'held';
 let posted: Array<{ path: string; body: Record<string, unknown> }>;
+/** Every request the fake API answered: `METHOD /path`. */
+let requests: string[];
 let patch: string;
 /** What `GET /v1/workspaces/:id` answers (the clone of a git-mode pull reads it); null answers 404. */
 let workspaceSummary: Record<string, unknown> | null;
@@ -31,6 +33,20 @@ let workspaceSummary: Record<string, unknown> | null;
 let crFields: Record<string, unknown>;
 /** A refusal `POST /change-requests` answers instead of creating the request. */
 let crRefusal: { status: number; body: Record<string, unknown> } | null;
+/** Paths the caller may not read now (`path_access` on, Config Volume A4.3): every version's detail and the raw route hide them, as the API does. */
+let hidden: Set<string>;
+/** Why a held push waits (`reason` of the held answer); none when null. */
+let heldReason: { code: string; text: string } | null;
+/** Files per page of `GET /config/versions/:id/files`, as the API pages them; null: the API has no such route (an older one), only the detail of at most 1,000 files. */
+let filesPage: number | null;
+/**
+ * The 429s the fake API answers before it serves a request, as the API edge does past its budget: per key
+ * (`files`: the file list; `raw:<path>`: one file), how many more times, the `retry_after_seconds` it says, and
+ * whether it also sends `Retry-After`.
+ */
+let throttle: Map<string, { times: number; seconds: number; header?: boolean }>;
+/** When the fake API received each request, in ms. */
+let requestTimes: number[];
 
 const head = () => versions.at(-1)!;
 const workspacePath = `/v1/workspaces/${PROJECT_ID}`;
@@ -52,11 +68,23 @@ function entry(v: { id: string; message: string }) {
 
 function startApi() {
   posted = [];
+  requests = [];
   return Bun.serve({
     port: 0,
     async fetch(req) {
       const url = new URL(req.url);
+      requests.push(`${req.method} ${url.pathname}`);
+      requestTimes.push(Date.now());
       if (req.headers.get('authorization') !== `Bearer ${TOKEN}`) return Response.json({ error: 'unauthenticated' }, { status: 401 });
+      const throttleKey = url.pathname.endsWith('/files/raw') ? `raw:${url.searchParams.get('path')}` : /\/config\/versions\/[^/]+\/files$/.test(url.pathname) ? 'files' : null;
+      const throttled = throttleKey ? throttle.get(throttleKey) : undefined;
+      if (throttled && throttled.times > 0) {
+        throttled.times -= 1;
+        return Response.json(
+          { error: 'rate_limit_exceeded', retry_after_seconds: throttled.seconds },
+          { status: 429, headers: throttled.header ? { 'Retry-After': String(throttled.seconds) } : {} },
+        );
+      }
       if (url.pathname === '/v1/me') {
         return Response.json({ user_id: 'user-1', email: 'owner@example.test', token_context: { auth_type: 'pat', project_id: PROJECT_ID }, accounts: [{ account_id: ACCOUNT_ID, slug: 's', name: 'Synthetic', role: 'owner' }] });
       }
@@ -70,15 +98,29 @@ function startApi() {
         return Response.json({ versions: [...versions].reverse().slice(0, limit).map(entry), next_cursor: null, head: head().id });
       }
       const detail = url.pathname.match(new RegExp(`^${workspacePath}/config/versions/(vc_\\w+)$`));
-      if (req.method === 'GET' && detail) {
-        const v = versions.find((x) => x.id === detail[1]);
+      const listing = url.pathname.match(new RegExp(`^${workspacePath}/config/versions/(vc_\\w+)/files$`));
+      const version = detail ?? (filesPage === null ? null : listing);
+      if (req.method === 'GET' && version) {
+        const v = versions.find((x) => x.id === version[1]);
         if (!v) return Response.json({ status: 'refused', http_status: 404, code: 'config_version_not_found', error: 'no' }, { status: 404 });
-        const files = Object.entries(v.files).map(([path, text]) => ({ path, sha256: sha(text), size: text.length, mode: 0o644 }));
-        return Response.json({ version: entry(v), files, files_truncated: false, diff: [{ path: 'kortix.yaml', status: 'changed', patch, patch_omitted: null }] });
+        const files = Object.entries(v.files)
+          .filter(([path]) => !hidden.has(path))
+          .sort(([a], [b]) => Buffer.compare(Buffer.from(a), Buffer.from(b)))
+          .map(([path, text]) => ({ path, sha256: sha(text), size: text.length, mode: 0o644 }));
+        if (listing) {
+          // As the API pages it: byte order, `filesPage` a page, after the path `cursor`; the cursor is the page's last path.
+          const cursor = url.searchParams.get('cursor');
+          const rest = cursor ? files.filter((f) => Buffer.compare(Buffer.from(f.path), Buffer.from(cursor)) > 0) : files;
+          const page = rest.slice(0, filesPage!);
+          return Response.json({ files: page, next_cursor: rest.length > page.length ? page.at(-1)!.path : null });
+        }
+        // The detail lists at most 1,000 files, as the API does.
+        return Response.json({ version: entry(v), files: files.slice(0, 1000), files_truncated: files.length > 1000, diff: [{ path: 'kortix.yaml', status: 'changed', patch, patch_omitted: null }] });
       }
       if (req.method === 'GET' && url.pathname === `${workspacePath}/files/raw`) {
         const v = versions.find((x) => x.id === url.searchParams.get('ref'));
-        const text = v?.files[url.searchParams.get('path') ?? ''];
+        const rawPath = url.searchParams.get('path') ?? '';
+        const text = hidden.has(rawPath) ? undefined : v?.files[rawPath];
         return text === undefined ? Response.json({ error: 'File not found' }, { status: 404 }) : new Response(text);
       }
       if (req.method === 'POST' && url.pathname === `${workspacePath}/config/changes`) {
@@ -86,7 +128,7 @@ function startApi() {
         posted.push({ path: url.pathname, body });
         if (mode === 'held') {
           return Response.json(
-            { status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 9, url: 'https://kortix.example.test/review?id=cr-1' }, message: 'Nothing was saved yet: a person must merge change request #9.' },
+            { status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 9, url: 'https://kortix.example.test/review?id=cr-1' }, ...(heldReason ? { reason: heldReason } : {}), message: 'Nothing was saved yet: a person must merge change request #9.' },
             { status: 202 },
           );
         }
@@ -139,6 +181,8 @@ async function runCli(args: string[], cwd = tmp, extraEnv: Record<string, string
     KORTIX_TOKEN: TOKEN,
     KORTIX_PROJECT_ID: PROJECT_ID,
     KORTIX_SESSION_ID: SESSION_ID,
+    // The fake API has no edge budget: reads are not paced, but for the test of the pacing itself.
+    KORTIX_CONFIG_READS_PER_SECOND: '1000',
     GIT_AUTHOR_NAME: 'Synthetic',
     GIT_AUTHOR_EMAIL: 'synthetic@example.test',
     GIT_COMMITTER_NAME: 'Synthetic',
@@ -171,6 +215,11 @@ beforeEach(() => {
   workspaceSummary = null;
   crFields = {};
   crRefusal = null;
+  hidden = new Set();
+  heldReason = null;
+  filesPage = 1000;
+  throttle = new Map();
+  requestTimes = [];
   server = startApi();
 });
 afterEach(() => {
@@ -207,6 +256,84 @@ describe('kortix config on a config volume', () => {
     expect(posted).toHaveLength(1);
   });
 
+  test('a config of more than 1,000 files: pull writes every file, page by page; a one-file edit pushes one change on the pulled version', async () => {
+    const many: Files = { 'kortix.yaml': 'a: 1\n' };
+    for (let i = 0; i < 1144; i++) many[`skills/s${String(i).padStart(4, '0')}/SKILL.md`] = `skill ${i}\n`;
+    save(many, 'a large config');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    // A slow box may say how far it is (at most every 5 s): nothing else on stderr.
+    expect([pulled.code, pulled.stderr.replace(/^.*pulled \d+ of 1145 files\n/gm, '')]).toEqual([0, '']);
+    expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 1145 written, 0 removed`);
+    expect(Object.keys(state().files)).toHaveLength(1145);
+    expect([read('skills', 's0000', 'SKILL.md'), read('skills', 's1143', 'SKILL.md')]).toEqual(['skill 0\n', 'skill 1143\n']);
+    const pages = requests.filter((r) => r === `GET ${workspacePath}/config/versions/${V(2)}/files`);
+    expect(pages).toHaveLength(2);
+
+    writeFileSync(at('skills', 's0500', 'SKILL.md'), 'edited\n');
+    const pushed = await runCli(['config', 'push', 'cfg', '-m', 'synthetic: one edit']);
+    expect([pushed.code, pushed.stdout]).toEqual([0, expect.stringContaining(`Saved version ${V(3)}`)]);
+    expect(posted.map((p) => p.body)).toEqual([{ files: [{ path: 'skills/s0500/SKILL.md', content: 'edited\n' }], removes: [], base: V(2), message: 'synthetic: one edit' }]);
+    expect(versions).toHaveLength(3);
+  });
+
+  test('the API answers 429 (rate limited): pull waits as the API asks (Retry-After, retry_after_seconds), tries again and writes every file', async () => {
+    throttle.set('files', { times: 1, seconds: 1, header: true });
+    throttle.set('raw:agents/w.md', { times: 2, seconds: 1 });
+    const started = Date.now();
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    const took = Date.now() - started;
+    expect([pulled.code, pulled.stderr]).toEqual([0, '']);
+    expect(pulled.stdout).toContain(`Pulled version ${V(1)}: 3 written, 0 removed`);
+    expect([read('kortix.yaml'), read('agents', 'w.md'), read('prompts', 'old.md')]).toEqual(['a: 1\n', 'W1\n', 'old\n']);
+    expect(Object.keys(state().files).sort()).toEqual(['agents/w.md', 'kortix.yaml', 'prompts/old.md']);
+    // The list asked twice (1 s after the first 429), the throttled file three times (1 s after each): at least 3 s.
+    expect(requests.filter((r) => r === `GET ${workspacePath}/config/versions/${V(1)}/files`)).toHaveLength(2);
+    expect(requests.filter((r) => r === `GET ${workspacePath}/files/raw`)).toHaveLength(5);
+    expect(took).toBeGreaterThanOrEqual(3_000);
+  });
+
+  test('a file the API keeps refusing (429): six tries, then exit 1 with the API\'s answer; nothing is recorded', async () => {
+    throttle.set('raw:agents/w.md', { times: 99, seconds: 0 });
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(1);
+    expect(pulled.stderr).toContain('rate_limit_exceeded');
+    expect(throttle.get('raw:agents/w.md')!.times).toBe(99 - 6);
+    expect(existsSync(at('.kortix', 'config-state.json'))).toBe(false);
+  });
+
+  test('reads are paced to the API edge budget: 8 at once, then 4 a second; a pull past 5 s says how far it is on stderr', async () => {
+    const many: Files = { 'kortix.yaml': 'a: 1\n' };
+    for (let i = 0; i < 29; i++) many[`prompts/p${String(i).padStart(2, '0')}.md`] = `p${i}\n`;
+    save(many, 'thirty files');
+    const pulled = await runCli(['config', 'pull', 'cfg'], tmp, { KORTIX_CONFIG_READS_PER_SECOND: undefined });
+    expect(pulled.code).toBe(0);
+    expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 30 written, 0 removed`);
+    expect(pulled.stderr).toMatch(/pulled \d+ of 30 files\n/);
+    // 32 reads (the version, the list, 30 files). From any read to any later one, at most 8 + 4 a second start
+    // (a bucket of 8, refilled at 4 a second), with 50 ms for the clock of two processes.
+    const reads = requestTimes.slice(requests.findIndex((r) => r === `GET ${workspacePath}/config/versions`));
+    expect(reads).toHaveLength(32);
+    let worst = -Infinity;
+    for (let j = 0; j < reads.length; j++) {
+      for (let i = j + 1; i < reads.length; i++) worst = Math.max(worst, i - j + 1 - (8 + (4 * (reads[i]! - reads[j]! + 50)) / 1000));
+    }
+    expect(worst).toBeLessThanOrEqual(0);
+    expect(reads.at(-1)! - reads[0]!).toBeGreaterThanOrEqual(5_500);
+  }, 15_000);
+
+  test('an API without the files route (older): pull reads the detail; more than 1,000 files exits 1 and says the API lists at most 1,000', async () => {
+    filesPage = null;
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    expect(read('agents', 'w.md')).toBe('W1\n');
+    const many: Files = {};
+    for (let i = 0; i < 1001; i++) many[`prompts/p${i}.md`] = `p${i}\n`;
+    save(many, 'a large config');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(1);
+    expect(pulled.stderr).toContain('this API lists at most 1,000 of them');
+    expect(state().version).toBe(V(1));
+  });
+
   test('a file both changed: push exits 1, keeps yours as .mine, writes the server\'s, refreshes an unchanged file that moved; after the merge, push saves', async () => {
     expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
     // Another writer changes agents/w.md and kortix.yaml on the server.
@@ -235,6 +362,52 @@ describe('kortix config on a config volume', () => {
     const pushed = await runCli(['config', 'push', 'cfg']);
     expect(pushed.code).toBe(3);
     expect(`${pushed.stdout}${pushed.stderr}`).toContain('#9');
+    expect(state().version).toBe(V(1));
+  });
+
+  test('a path you may no longer read (path_access): pull keeps your file, never counts it removed, names it; push sends nothing for it', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    // Someone else edits kortix.yaml; the caller loses read on agents/w.md.
+    save({ ...head().files, 'kortix.yaml': 'a: 2\n' }, 'another writer');
+    hidden = new Set(['agents/w.md']);
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 1 written, 0 removed, 0 of your edits kept.`);
+    expect(pulled.stderr).toContain('Not in the config you may read now, so left here as it was: agents/w.md');
+    expect([read('kortix.yaml'), read('agents', 'w.md')]).toEqual(['a: 2\n', 'W1\n']);
+    expect(state().files['agents/w.md']).toBe(sha('W1\n'));
+
+    writeFileSync(at('kortix.yaml'), 'a: 3\n');
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(0);
+    expect(posted.at(-1)!.body).toMatchObject({ files: [{ path: 'kortix.yaml', content: 'a: 3\n' }], removes: [], base: V(2) });
+    // The hidden file is still on the server, untouched.
+    expect(head().files['agents/w.md']).toBe('W1\n');
+  });
+
+  test('a file removed on the server is still removed by pull, and counted', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    const { 'prompts/old.md': _gone, ...rest } = head().files;
+    save(rest, 'remove old');
+    const pulled = await runCli(['config', 'pull', 'cfg']);
+    expect(pulled.code).toBe(0);
+    expect(pulled.stdout).toContain(`Pulled version ${V(2)}: 0 written, 1 removed, 0 of your edits kept.`);
+    expect(pulled.stderr).not.toContain('Not in the config you may read now');
+    expect(existsSync(at('prompts', 'old.md'))).toBe(false);
+  });
+
+  test('a push held whole as a suggestion (a read-only path, a removal from write): exit 3, why it waits, the change request', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    mode = 'held';
+    heldReason = { code: 'removal_needs_manage', text: 'Removing agents/w.md needs manage: a person with manage accepts this change.' };
+    writeFileSync(at('kortix.yaml'), 'a: 9\n');
+    unlinkSync(at('agents', 'w.md'));
+    const pushed = await runCli(['config', 'push', 'cfg']);
+    expect(pushed.code).toBe(3);
+    expect(pushed.stdout).toContain('Nothing was saved yet. A person must merge change request #9 to apply this change.');
+    expect(pushed.stdout).toContain(`Why: ${heldReason.text}`);
+    // Held whole: one request with both paths, and the local state stays on the version pulled.
+    expect(posted.at(-1)!.body).toMatchObject({ files: [{ path: 'kortix.yaml' }], removes: ['agents/w.md'] });
     expect(state().version).toBe(V(1));
   });
 
@@ -407,6 +580,64 @@ describe('kortix config on a config volume', () => {
     expect(log.code).toBe(0);
     expect(log.stdout).toContain('synthetic? edit?');
     expect(log.stdout).not.toContain('\x1b');
+  });
+});
+
+describe('a pulled folder: the target is --workspace or this machine\'s record of the pull, never a file in the folder', () => {
+  const OTHER = '5a1e0c0a-0000-4000-8000-00000000c0f9';
+  const noRecord = (dir: string, sub: string) =>
+    `${dir} holds the config of workspace ${PROJECT_ID}, but kortix config pull did not write it on this machine: run kortix config ${sub} --workspace <id> to choose the workspace. Nothing was sent.`;
+
+  test('pull records the folder beside the CLI config (its real path → the workspace), never in the folder; push then needs no --workspace and no workspace in the environment', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    const record = JSON.parse(readFileSync(join(tmp, 'config-folders.json'), 'utf8')) as { folders: Record<string, { workspace_id: string }> };
+    expect(record.folders[realpathSync(at())]?.workspace_id).toBe(PROJECT_ID);
+    expect(readdirSync(at('.kortix'))).toEqual(['config-state.json']);
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    const pushed = await runCli(['config', 'push', 'cfg'], tmp, { KORTIX_PROJECT_ID: undefined, KORTIX_WORKSPACE_ID: undefined });
+    expect(pushed.code, pushed.stderr).toBe(0);
+    expect(posted.map((p) => p.path)).toEqual([`${workspacePath}/config/changes`]);
+  });
+
+  test('a copy of a pulled folder (a zip, a shared drive: no record on this machine): push and pull without --workspace exit 1 naming --workspace, no request, though the environment names the same workspace', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    cpSync(at(), join(tmp, 'handed'), { recursive: true });
+    writeFileSync(join(tmp, 'handed', 'agents', 'w.md'), 'W2\n');
+    requests = [];
+    const pushed = await runCli(['config', 'push', 'handed']);
+    expect([pushed.code, pushed.stderr.trim()]).toEqual([1, `✗  ${noRecord('handed', 'push')}`]);
+    const pulled = await runCli(['config', 'pull', 'handed']);
+    expect([pulled.code, pulled.stderr.trim()]).toEqual([1, `✗  ${noRecord('handed', 'pull')}`]);
+    expect(requests).toEqual([]);
+    // Named explicitly, it saves.
+    const named = await runCli(['config', 'push', 'handed', '--workspace', PROJECT_ID]);
+    expect(named.code, named.stderr).toBe(0);
+    expect(posted).toHaveLength(1);
+  });
+
+  test("--workspace naming another workspace than the folder's state: exit 1 naming both and --workspace, no request", async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    requests = [];
+    const r = await runCli(['config', 'push', 'cfg', '--workspace', OTHER]);
+    expect([r.code, r.stderr.trim()]).toEqual([
+      1,
+      `✗  cfg holds the config of workspace ${PROJECT_ID}, not of ${OTHER}, the workspace push targets: run kortix config push --workspace ${PROJECT_ID} to push it there.`,
+    ]);
+    expect(requests).toEqual([]);
+  });
+
+  test('a .kortix/link.json in the folder naming another workspace than the record: exit 1 naming both, no request; run inside the folder, the same', async () => {
+    expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
+    writeFileSync(at('.kortix', 'link.json'), JSON.stringify({ project_id: OTHER, account_id: ACCOUNT_ID, linked_at: '2026-12-11T00:00:00.000Z' }));
+    writeFileSync(at('agents', 'w.md'), 'W2\n');
+    requests = [];
+    const line = (dir: string) => `✗  ${dir} is linked to workspace ${OTHER} (.kortix/link.json), not to ${PROJECT_ID}, the workspace push targets: run kortix config push --workspace ${OTHER} to push it there.`;
+    const r = await runCli(['config', 'push', 'cfg']);
+    expect([r.code, r.stderr.trim()]).toEqual([1, line('cfg')]);
+    const inside = await runCli(['config', 'push'], at());
+    expect([inside.code, inside.stderr.trim()]).toEqual([1, line('.')]);
+    expect(requests).toEqual([]);
   });
 });
 

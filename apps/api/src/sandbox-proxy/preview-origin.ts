@@ -14,7 +14,10 @@
  *      hostname the browser used. Bun.serve dispatches here before Hono, which
  *      cannot route on a Host header.
  *   2. Auth comes from the signed cookie (preview-session.ts) when present, and
- *      otherwise from a one-shot `?token=` / `?public_share=` that mints one.
+ *      otherwise from a one-shot `?preview_ticket=` (a 60-second single-use
+ *      code, never the session token) or a share link's `?public_share=` that
+ *      mints one, or from an `Authorization` header. A session token in the
+ *      URL (`?token=`) authenticates nothing (CASA ADA 2.1.1).
  *      A browser can attach neither a header nor a query parameter to
  *      `fetch('/api')` from inside the app, so a cookie is the only credential
  *      that survives to the second request — including the WebSocket handshake.
@@ -22,10 +25,13 @@
  *      X-Kortix-User-Context, auto-wake retries.
  */
 
+import { actorForToken, type Actor } from '../iam/actor';
+import { validateAccountTokenById } from '../repositories/account-tokens';
 import { authenticatePreviewPrincipalResult, extractPreviewToken } from './preview-auth';
 import { ADMIN_MFA_REQUIRED_CODE, ADMIN_MFA_REQUIRED_MESSAGE } from '../shared/admin-mfa';
 import { bindPreviewResource, bindPreviewSession } from './preview-audit';
 import { forwardToSandbox } from './forward';
+import { hardenDaemonFileRead, refuseDaemonUpload } from './upload-type-gate';
 import { resolveExternalIdFromHostLabel } from './backend';
 import { config } from '../config';
 import { PREVIEW_STATE_HEADER, previewStatePage, type PreviewState } from './preview-state-page';
@@ -61,6 +67,7 @@ import {
 } from '../shared/session-public-shares';
 import { notePreviewPortInUse } from './preview-ports-in-use';
 import { logger } from '../lib/logger';
+import { issuedBeforePasswordChange } from '../shared/password-change';
 
 export interface ResolvedPreviewRequest {
   target: ResolvedPreviewHost;
@@ -229,13 +236,31 @@ async function authenticatePublicShare(
 }
 
 /**
- * The session a request already carries, verified against the host it arrived
- * on. Both cookie copies are tried (see preview-session.ts on why there are two).
+ * A person's preview cookie or navigation ticket minted before their last
+ * password change is void (CASA ASVS 2.2.2): the request falls back to
+ * `?token=`, as with no cookie. A failed read keeps it, so a cookie hit stays
+ * free of a hard database dependency; the cookie keeps its 4 h bound.
  */
-export function sessionFromCookies(req: Request, target: ResolvedPreviewHost): PreviewSession | null {
+export async function previewSessionVoided(session: PreviewSession | null): Promise<boolean> {
+  if (!session || session.kind !== 'principal') return false;
+  if (session.principalKind && session.principalKind !== 'user') return false;
+  const issuedAt = session.iat ?? session.exp - PREVIEW_SESSION_TTL_SECONDS;
+  try {
+    return await issuedBeforePasswordChange(session.userId, issuedAt * 1000);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The session a request already carries, verified against the host it arrived
+ * on and against the person's last password change. Both cookie copies are
+ * tried (see preview-session.ts on why there are two).
+ */
+export async function sessionFromCookies(req: Request, target: ResolvedPreviewHost): Promise<PreviewSession | null> {
   for (const value of readPreviewCookies(req.headers.get('Cookie'))) {
     const session = verifyPreviewSession(value, target);
-    if (session) return session;
+    if (session) return (await previewSessionVoided(session)) ? null : session;
   }
   return null;
 }
@@ -360,6 +385,7 @@ async function authorizePreviewSession(
       port: target.port,
       userId: principal.userId,
       principalKind: principal.principalKind,
+      ...(principal.credential ? { credential: principal.credential } : {}),
       // A non-null sessionId here means the credential is BOUND to a session —
       // i.e. it is the sandbox's own token (see PreviewPrincipal). Every other
       // branch returns null, and dropping it would let a sandbox-authored
@@ -374,6 +400,20 @@ async function authorizePreviewSession(
     },
     opener: `user:${principal.userId}`,
   };
+}
+
+/** Recheck a signed cookie's token row before authorizing a file mutation. */
+async function previewWorkspaceWriteActor(session: PreviewSession, accountId: string): Promise<Actor | null> {
+  if (session.kind !== 'principal' || !session.credential) return null;
+  const credential = session.credential;
+  if (credential.kind === 'pat') {
+    const token = await validateAccountTokenById(credential.tokenId);
+    if (!token.isValid || token.userId !== session.userId || token.accountId !== accountId) return null;
+    const binding = { projectId: token.projectId ?? null, sessionId: token.sessionId ?? null, serviceAccountId: token.serviceAccountId ?? null, agentGrant: token.agentGrant ?? null, scopes: token.scopes ?? null, onBehalfOfUserId: token.onBehalfOfUserId ?? null };
+    const actor = await actorForToken(session.userId, accountId, credential.tokenId, { sessionId: token.sessionId, known: binding });
+    return { ...actor, validatedBinding: { ...binding, tokenId: credential.tokenId } };
+  }
+  return { userId: session.userId, accountId, credential, ctx: { mfaAal: session.adminMfaVerified ? 'aal2' : undefined } };
 }
 
 /** Set-Cookie values that persist a freshly established session. */
@@ -465,8 +505,9 @@ export async function handlePreviewOriginRequest(
   // there, which is what keeps the local iframe preview working.
   const secure = proto === 'https' || target.local;
 
-  const ticketSession = verifyPreviewSession(url.searchParams.get('preview_ticket'), target, 'ticket');
-  let session = ticketSession || sessionFromCookies(req, target);
+  const ticket = verifyPreviewSession(url.searchParams.get('preview_ticket'), target, 'ticket');
+  const ticketSession = (await previewSessionVoided(ticket)) ? null : ticket;
+  let session = ticketSession || (await sessionFromCookies(req, target));
   let setCookies: string[] = ticketSession ? cookiesForSession(ticketSession, secure) : [];
 
   if (!session) {
@@ -483,11 +524,11 @@ export async function handlePreviewOriginRequest(
   bindPreviewResource(session.sandboxId, target.port);
 
   // Get the credential out of the URL on ANY navigation that still carries one,
-  // not just the one that minted the cookie. The client appends `?token=` on
-  // every render, so an iframe that remounts re-lands the JWT in
-  // `location.search` — where same-origin code written by the agent can read
-  // it, and where it reaches history and same-origin Referers. Bouncing once to
-  // the clean URL is cheap and idempotent.
+  // not just the one that minted the cookie. An older client appends `?token=`
+  // on every render (it no longer authenticates), so an iframe that remounts
+  // re-lands it in `location.search` — where same-origin code written by the
+  // agent can read it, and where it reaches history and same-origin Referers.
+  // Bouncing once to the clean URL is cheap and idempotent.
   const carriedInUrl = CREDENTIAL_PARAMS.some((p) => url.searchParams.has(p));
   if (carriedInUrl && isDocumentNavigation(req) && (req.method === 'GET' || req.method === 'HEAD')) {
     const clean = new URL(url);
@@ -576,14 +617,19 @@ export async function handlePreviewOriginRequest(
   // listener and every relative asset fails.
   const publicOrigin = `${proto}://${publicHost}`;
 
+  // The upload type policy on files written into the workspace (415).
+  const refusedUpload = await refuseDaemonUpload({ port: target.port, method: req.method, path: forwardPath, headers: req.headers, body, origin });
+  if (refusedUpload) return refusedUpload;
+
   try {
-    const response = await forwardToSandbox(
+    const forwarded = await forwardToSandbox(
       session.sandboxId,
       target.port,
       session.kind === 'principal'
         ? {
             kind: 'principal',
             userId: session.userId,
+            workspaceWriteActor: (accountId) => previewWorkspaceWriteActor(session, accountId),
             callerSessionId: session.callerSessionId,
             // `callerSessionId` here is only ever the SANDBOX's own token
             // binding — a Supabase login never reaches it — so it is also the
@@ -614,6 +660,7 @@ export async function handlePreviewOriginRequest(
       publicOrigin,
       { originMode: true },
     );
+    const response = hardenDaemonFileRead({ port: target.port, method: req.method, path: forwardPath, response: forwarded });
 
     if (setCookies.length === 0) return response;
     const headers = new Headers(response.headers);

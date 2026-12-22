@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { withNeedsInput } from './use-review-session-summary';
+import { reviewNeedsYouTotal, withNeedsInput } from './use-review-session-summary';
 
 // KRTX-1739: a session whose agent waits on a question reads `needs-you` too.
 describe('withNeedsInput', () => {
@@ -47,5 +47,16 @@ describe('useIsNeedsInputPoller: one 30 s poll per project, however many lists m
       page.unmount();
       other.unmount();
     });
+  });
+});
+
+// A Bot task waits on nobody: its Bot reports the result in the chat, so Review counts no ready task.
+describe('reviewNeedsYouTotal', () => {
+  test('adds the open asks that are not approvals to the review needs-you', () => {
+    expect(reviewNeedsYouTotal(2, [{ kind: 'question' }, { kind: 'approval' }, { kind: 'permission' }])).toBe(4);
+  });
+
+  test('no asks yet leave the review needs-you as it is', () => {
+    expect(reviewNeedsYouTotal(2, undefined)).toBe(2);
   });
 });

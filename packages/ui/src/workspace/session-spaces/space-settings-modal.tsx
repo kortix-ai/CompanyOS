@@ -22,7 +22,7 @@ import { useUiRouter } from '../../providers/ui-provider';
 import { ProjectIconField } from '../projects/modal/project-icon-field';
 import { SpaceIconBare, spaceIconValue } from './space-icon';
 import { SpaceMemoryPane } from './space-memory-pane';
-import { SpaceSharePanel } from './space-share-modal';
+import { SpaceSharePanel } from './space-share-panel';
 
 /** Where a space's files mount in its sessions: a path, not copy. */
 const SPACE_DRIVE_PATH = '/drives/space';
@@ -48,7 +48,7 @@ export function isSpaceSettingsPane(value: string | null | undefined): value is 
  * draws it, so the two settings surfaces read as one.
  */
 const RAIL_ROW =
-  'h-8 flex-none gap-2 rounded-md border-0 px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
+  'h-8 flex-none gap-2 rounded-lg border-0 px-2 text-sm font-medium transition-none max-lg:w-auto lg:w-full lg:justify-start ' +
   'data-[state=inactive]:text-sidebar-foreground data-[state=active]:bg-active data-[state=active]:text-foreground hover:data-[state=inactive]:bg-hover [&_svg]:size-4';
 
 type Draft = { name: string; description: string; instructions: string; icon: ProjectSessionGroup['icon'] };
@@ -117,10 +117,12 @@ export function SpaceSettingsModal({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   // An unsent note in the Memory pane counts as unsaved work too.
   const [memoryDraft, setMemoryDraft] = useState(false);
+  // So does an unsaved choice in the Members pane.
+  const [sharingDraft, setSharingDraft] = useState(false);
   // Every way out (the close button, Escape, a click outside) asks before an unsaved draft is lost.
   const requestClose = () => {
     if (pending) return;
-    if (dirty || memoryDraft) setConfirmDiscard(true);
+    if (dirty || memoryDraft || sharingDraft) setConfirmDiscard(true);
     else onOpenChange(false);
   };
 
@@ -168,6 +170,10 @@ export function SpaceSettingsModal({
   const [memoryOpened, setMemoryOpened] = useState(false);
   if (open && shown === 'memory' && !memoryOpened) setMemoryOpened(true);
   if (!open && memoryOpened) setMemoryOpened(false);
+  // Members too, so an unsaved choice there survives.
+  const [membersOpened, setMembersOpened] = useState(false);
+  if (open && shown === 'members' && !membersOpened) setMembersOpened(true);
+  if (!open && membersOpened) setMembersOpened(false);
 
 
   // Focus lands on the pane's name when the dialog opens, not on the first rail row (which then drew its focus ring).
@@ -222,7 +228,7 @@ export function SpaceSettingsModal({
                 {shown === 'files' ? <span className="text-muted-foreground hidden font-mono text-xs sm:inline">{SPACE_DRIVE_PATH}</span> : null}
                 <Hint label={tSpaces('cancel')}>
                   <ModalClose asChild>
-                    <Button variant="ghost" size="icon-sm" className="text-muted-foreground hover:text-foreground -mr-2 shrink-0" aria-label={tSpaces('cancel')} disabled={pending}>
+                    <Button variant="ghost" size="icon" className="text-muted-foreground hover:text-foreground -mr-2 shrink-0" aria-label={tSpaces('cancel')} disabled={pending}>
                       <XIcon className="size-4" />
                     </Button>
                   </ModalClose>
@@ -243,10 +249,14 @@ export function SpaceSettingsModal({
                   footer={space.can_manage === true ? <DeleteRow projectId={projectId} space={space} /> : null}
                 />
               </TabsContent>
-              <TabsContent value="members" className="min-h-0 flex-1 overflow-y-auto">
+              <TabsContent
+                value="members"
+                forceMount={membersOpened ? true : undefined}
+                className="min-h-0 flex-1 overflow-y-auto data-[state=inactive]:hidden"
+              >
                 <div className="space-y-6 px-6 py-6">
                   <p className="text-muted-foreground text-sm text-pretty">{t('membersDescription')}</p>
-                  <SpaceSharePanel projectId={projectId} space={space} enabled={open && shown === 'members'} />
+                  {membersOpened ? <SpaceSharePanel projectId={projectId} space={space} onDraftChange={setSharingDraft} /> : null}
                 </div>
               </TabsContent>
               {renderFolder ? (
@@ -398,7 +408,7 @@ function GeneralPane({
             />
             <Input
               id={nameId}
-              size="md"
+              size="lg"
               value={draft.name}
               maxLength={NAME_MAX}
               aria-invalid={nameProblem ? true : undefined}
@@ -475,7 +485,7 @@ function DeleteRow({ projectId, space }: { projectId: string; space: ProjectSess
   return (
     <SettingRow label={t('deleteLabel')} hint={t('deleteHint')} align="center">
       <div className="flex md:justify-end">
-        <Button type="button" variant="outline" size="sm" className="text-destructive hover:text-destructive" onClick={() => setConfirmOpen(true)}>
+        <Button type="button" variant="outline" className="text-destructive hover:text-destructive" onClick={() => setConfirmOpen(true)}>
           {t('deleteAction')}
         </Button>
       </div>

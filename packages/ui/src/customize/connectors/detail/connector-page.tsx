@@ -127,14 +127,14 @@ export function ConnectorPage({
       // Grouped, in the loaded page's order: back link, name, the status card,
       // the tab row, the tab body. One block per group, no line per field.
       <DetailPageShell busy>
-        <Skeleton className="h-4 w-24 rounded-sm py-0" />
+        <Skeleton className="h-4 w-24 rounded-md py-0" />
         <div className="flex items-center gap-3">
-          <Skeleton className="size-10 shrink-0 rounded-md py-0" />
-          <Skeleton className="h-6 w-40 rounded-sm py-0" />
+          <Skeleton className="size-10 shrink-0 rounded-lg py-0" />
+          <Skeleton className="h-6 w-40 rounded-md py-0" />
         </div>
-        <Skeleton className="h-36 w-full rounded-md py-0" />
-        <Skeleton className="h-10 w-96 max-w-full rounded-lg py-0" />
-        <Skeleton className="h-48 w-full rounded-md py-0" />
+        <Skeleton className="h-36 w-full rounded-lg py-0" />
+        <Skeleton className="h-10 w-96 max-w-full rounded-xl py-0" />
+        <Skeleton className="h-48 w-full rounded-lg py-0" />
       </DetailPageShell>
     );
   }
@@ -151,7 +151,7 @@ export function ConnectorPage({
               : tI18nComplete.raw('textd8eda34a089a')
           }
           action={
-            <Button variant="outline" size="sm" onClick={() => void connectorsQuery.refetch()}>
+            <Button variant="outline" onClick={() => void connectorsQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -169,7 +169,7 @@ export function ConnectorPage({
           title={t('notFoundTitle')}
           description={t('notFoundDescription')}
           action={
-            <Button asChild size="sm" variant="secondary">
+            <Button asChild variant="secondary">
               <Link href={connectorsHref(projectId)}>{t('backToConnectors')}</Link>
             </Button>
           }
@@ -202,7 +202,7 @@ function ConnectorPageBody({
     <ConnectorDetailView
       {...props}
       back={
-        <Button asChild variant="text" size="sm" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
+        <Button asChild variant="link" className="-ml-1 w-fit px-0 has-[>svg]:px-0">
           <Link href={backHref}>
             <CaretLeftIcon className="size-3.5 shrink-0" />
             {tI18nComplete.raw('textc3d2e79ebdd0')}
@@ -543,12 +543,12 @@ export function ConnectorDetailView({
   };
 
   const addAccountControl = isComputer ? (
-    <Button size="sm" className="gap-1.5" onClick={() => setComputerOpen(true)}>
+    <Button className="gap-1.5" onClick={() => setComputerOpen(true)}>
       <PlusIcon className="size-4 shrink-0" />
       {tI18nComplete.raw('text1a2303ede074')}
     </Button>
   ) : (
-    <Button size="sm" className="gap-1.5" onClick={requestAdd} disabled={connectPending}>
+    <Button className="gap-1.5" onClick={requestAdd} disabled={connectPending}>
       <PlusIcon className="size-4 shrink-0" />
       {tSharing('addAccount')}
     </Button>
@@ -591,7 +591,7 @@ export function ConnectorDetailView({
                   connect control stays in the header. */}
               {isComputer && headerCta === 'connect' ? addAccountControl : null}
               {connected ? (
-                <Button size="sm" variant="outline" onClick={() => startPrivateSession()}>
+                <Button variant="outline" onClick={() => startPrivateSession()}>
                   {t('newSession')}
                 </Button>
               ) : null}
@@ -600,7 +600,7 @@ export function ConnectorDetailView({
           </header>
 
           {/* The notice and a pending move, when there is one; nothing otherwise. */}
-          <div className="bg-popover divide-border divide-y overflow-hidden rounded-md border empty:hidden">
+          <div className="bg-popover divide-border divide-y overflow-hidden rounded-lg border empty:hidden">
             {urlState ? <ForAgentRow projectId={projectId} slug={connector.slug} ready={accounts.length > 0} /> : null}
 
             {/* The Accounts tab has its own Add account; one call to action, not two. */}
@@ -624,7 +624,6 @@ export function ConnectorDetailView({
               >
                 {notice.kind === 'error' && canWrite ? (
                   <Button
-                    size="sm"
                     variant="ghost"
                     className="gap-1.5"
                     onClick={() => retry.mutate()}
@@ -639,13 +638,12 @@ export function ConnectorDetailView({
                 ) : fix?.kind === 'add_routes' ? (
                   // The routes spec is on the Settings tab, which only writers see.
                   canWrite ? (
-                    <Button size="sm" variant="secondary" onClick={runFix}>
+                    <Button variant="secondary" onClick={runFix}>
                       {t('noticeAddRoutesAction')}
                     </Button>
                   ) : null
                 ) : fix?.kind === 'sign_in' ? (
                   <Button
-                    size="sm"
                     className="gap-1.5"
                     onClick={runFix}
                     disabled={signIn.isPending || connectPending}
@@ -662,7 +660,7 @@ export function ConnectorDetailView({
                   // Fix it here: credential entry for a direct account, the
                   // provider window for a managed one, or "Add account" for
                   // a caller with no account of their own.
-                  <Button size="sm" className="gap-1.5" onClick={runFix} disabled={connectPending}>
+                  <Button className="gap-1.5" onClick={runFix} disabled={connectPending}>
                     {connectPending ? <Loading className="size-4 shrink-0" /> : null}
                     {fix.kind === 'connect'
                       ? t('connectAccount')
@@ -781,7 +779,7 @@ function ForAgentRow({ projectId, slug, ready }: { projectId: string; slug: stri
   if (!agent) return null;
   return (
     <ConnectorNoticeRow title={t(ready ? 'forAgentReady' : 'forAgentNeedsAccount', { agent })} detail={null}>
-      <Button asChild size="sm" variant={ready ? 'default' : 'secondary'}>
+      <Button asChild variant={ready ? 'default' : 'secondary'}>
         <Link href={agentGrantHref(projectId, agent, slug)}>{t('backToAgent', { agent })}</Link>
       </Button>
     </ConnectorNoticeRow>

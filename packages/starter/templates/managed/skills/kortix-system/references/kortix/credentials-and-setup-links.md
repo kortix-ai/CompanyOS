@@ -49,7 +49,10 @@ kortix secrets request DEEPSEEK_API_KEY --scope provider                    # a 
   A provider key on a `runtime` or `connector` link is a workspace secret the
   gateway never reads: the mint answer's `notice` says so.
 - One link asks for several keys. Ask for everything in one message.
-- A link lasts 7 days (`--expires <minutes>`, at most 30 days) and sets only its names.
+- New workspace-secret links (`runtime` or `connector`) last 30 days by default.
+  Website-login (`--login`) and provider-key links keep their 7-day default.
+  `--expires <minutes>` overrides the lifetime, at most 30 days. Existing links
+  keep their sealed expiry; an expired link must be reissued. A link sets only its names.
 - Every call makes a new link. A looping task (trigger, retry) records the
   link and its `expires_at` and mints again only when the secret is unset and
   the link expired. `kortix secrets request <names> --show` prints it.
@@ -141,8 +144,6 @@ acts as the person or holds sensitive data (payroll, a bank, a personal
 login), tell them once: "Everyone in the workspace can use it now. To keep it
 to you, run `kortix secrets share <NAME> --user me`." For a value only one
 agent's trigger needs, suggest `kortix secrets share <NAME> --agent <agent>`.
-
 ## Service account directly into a project secret
-`kortix secrets create-service-account BOT_TOKEN --name backend --role member --json` requires a live interactive session and the person's token-create rights; headless callers remain blocked. `--workspace <id>` selects the target; `--description` is optional.
-The server stores the bearer directly and returns only `service_account_id` and `secret_name`. Never request or print the token. This App-only secret is not injected into the requesting sandbox or available through connector reads; bind its identifier through the existing server-side App secret mapping.
-This protects the provisioning path, not against malicious App code: deployed code controls its environment and could expose secrets. Never log or return them. Delivery is locked. To rotate, disable the previous service account first, delete its secret, then create a new credential. Deleting a secret alone does not revoke its bearer.
+From a session, run `kortix secrets create-service-account BOT_TOKEN --name backend --role member --json`. Kortix holds the exact request for a person and runs it once after approval. In a person-backed session, that person approves; in a scheduled or triggered run, an eligible approver authorizes just that call. The person must still have credential creation and workspace secret write access when it runs. Use `--workspace <id>` to select the target and `--description` if useful. Do not send a secret intake link for a credential Kortix can create and store itself.
+The server returns only `service_account_id` and `secret_name`. Bind the App-only secret through the server-side App secret mapping; neither the requesting sandbox nor connector reads get the bearer. App code can still expose what it reads: never print or return the value. To rotate, disable the old service account, delete the locked secret, then create a new one. Deleting a secret does not revoke the bearer.

@@ -23,7 +23,6 @@ import Hint from '@kortix/ui/hint';
 import { errorToast } from '@kortix/ui/toast';
 import {
   CaretDownIcon,
-  CopyIcon,
   FileCsvIcon,
   FileXlsIcon,
   LinkIcon,
@@ -51,6 +50,7 @@ import {
   type ReadableWorkbook,
   type SheetEngine,
 } from './sheet-workbook';
+import { Copy } from '@kortix/ui/icons';
 
 type Controller = XlsxViewerController;
 
@@ -156,7 +156,7 @@ function useSheetImports({
 }
 
 /** No value in any sheet: the start actions show. */
-function useSheetEmpty(controller: Controller): boolean {
+export function useSheetEmpty(controller: Controller): boolean {
   const { workbook, revision } = controller;
   return useMemo(() => {
     void revision;
@@ -171,8 +171,8 @@ function useSheetEmpty(controller: Controller): boolean {
 
 /**
  * Over the toolbar of a blank sheet: ways to start. Ask Kortix opens the
- * prompt; the imports fill the sheet; Google Sheets asks Kortix to bring a
- * sheet in by its link (through the project's Google connection).
+ * prompt; the imports fill the sheet; Google Sheets loads a sheet by its link
+ * (a private one through the project's Google connection, else Kortix).
  */
 export function SheetBlankActions({
   controller,
@@ -212,7 +212,7 @@ export function SheetBlankActions({
     <>
       <div className="pointer-events-auto flex max-w-full flex-wrap justify-center gap-1.5">
         {chips.map(({ icon: Glyph, label, run }) => (
-          <Button key={label} size="sm" variant="outline" onClick={run} className="bg-popover">
+          <Button key={label} variant="outline" onClick={run} className="bg-popover">
             <Glyph aria-hidden />
             {label}
           </Button>
@@ -293,7 +293,7 @@ export function SheetTabsBar({
         <DropdownMenu modal={false}>
           <Hint label={t('addSheet')} side="top">
             <DropdownMenuTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label={t('addSheet')}>
+              <Button size="icon" variant="ghost" aria-label={t('addSheet')}>
                 <PlusIcon aria-hidden />
               </Button>
             </DropdownMenuTrigger>
@@ -322,7 +322,7 @@ export function SheetTabsBar({
         <DropdownMenu modal={false}>
           <Hint label={t('allSheets')} side="top">
             <DropdownMenuTrigger asChild>
-              <Button size="icon-sm" variant="ghost" aria-label={t('allSheets')}>
+              <Button size="icon" variant="ghost" aria-label={t('allSheets')}>
                 <ListIcon aria-hidden />
               </Button>
             </DropdownMenuTrigger>
@@ -352,7 +352,7 @@ export function SheetTabsBar({
             <div
               key={tab.id}
               className={cn(
-                'duration-fast flex shrink-0 items-center rounded-md transition-colors',
+                'duration-fast flex shrink-0 items-center rounded-lg transition-colors',
                 active
                   ? 'bg-accent text-foreground'
                   : 'text-muted-foreground hover:bg-accent/60 hover:text-foreground',
@@ -391,7 +391,7 @@ export function SheetTabsBar({
                 <DropdownMenu modal={false}>
                   <DropdownMenuTrigger asChild>
                     <Button
-                      size="icon-xs"
+                      size="icon"
                       variant="ghost"
                       aria-label={t('sheetActions', { name: tab.name })}
                       className="-ms-1"
@@ -404,7 +404,7 @@ export function SheetTabsBar({
                       <PencilSimpleIcon aria-hidden /> {t('renameSheet')}
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => void duplicate(tab)}>
-                      <CopyIcon aria-hidden /> {t('duplicateSheet')}
+                      <Copy aria-hidden /> {t('duplicateSheet')}
                     </DropdownMenuItem>
                     <DropdownMenuSeparator />
                     <DropdownMenuItem
@@ -424,7 +424,7 @@ export function SheetTabsBar({
       <SelectionTotals controller={controller} />
       {format !== 'xlsx' && editable && ready ? (
         <Hint label={t('convertHint')} side="top">
-          <Button size="xs" variant="secondary" onClick={onConvert} className="shrink-0">
+          <Button variant="secondary" onClick={onConvert} className="shrink-0">
             <FileXlsIcon aria-hidden />
             {t('convert')}
           </Button>

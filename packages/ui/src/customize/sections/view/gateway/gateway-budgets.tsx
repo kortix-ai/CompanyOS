@@ -61,7 +61,7 @@ import { useLocale, useTranslations } from '../../../../i18n';
  */
 
 import { type ReactNode, useState } from 'react';
-import { RobotIcon, UsersThreeIcon } from '@phosphor-icons/react';
+import { UsersThreeIcon } from '@phosphor-icons/react';
 
 import { Button } from '../../../../primitives/button';
 import { Alert as BannerAlert, AlertTitle as BannerAlertTitle, AlertDescription as BannerAlertDescription} from '../../../../primitives/alert';
@@ -92,6 +92,7 @@ import { cn } from '../../../../internal/lib/utils';
 import { CREDITS_PER_DOLLAR } from '@kortix/shared';
 
 import { CostSection, fmtCredits } from './_metrics';
+import { AgentIcon } from '../../../../icons';
 
 const PERIODS: { value: 'day' | 'week' | 'month'; label: string }[] = [
   { value: 'day', label: 'Daily' },
@@ -309,11 +310,11 @@ export function GatewayBudgetSection({
         canWrite ? (
           <div className="flex shrink-0 items-center gap-1">
             {projectBudget && (
-              <Button size="sm" variant="ghost" onClick={() => remove(projectBudget.budget_id)}>
+              <Button variant="ghost" onClick={() => remove(projectBudget.budget_id)}>
                 {tI18nComplete.raw('textc3812fc4acb8')}
               </Button>
             )}
-            <Button size="sm" variant="secondary" onClick={() => setEditing({ scope: 'project' })}>
+            <Button variant="secondary" onClick={() => setEditing({ scope: 'project' })}>
               {projectBudget ? t('editBudget') : tI18nComplete.raw('textdf4e88af065d')}
             </Button>
           </div>
@@ -339,7 +340,7 @@ export function GatewayBudgetSection({
       )}
 
       <div
-        className="border-border bg-surface flex flex-col gap-2.5 rounded-md border p-4"
+        className="border-border bg-surface flex flex-col gap-2.5 rounded-lg border p-4"
         data-gateway-budget=""
       >
         <div className="flex items-baseline justify-between gap-3 text-xs">
@@ -379,7 +380,7 @@ export function GatewayBudgetSection({
             <span className="tabular-nums">{t('membersWithSpend', { count: members.length })}</span>
           </div>
           <div
-            className="border-border bg-surface flex flex-col rounded-md border px-4 pb-1"
+            className="border-border bg-surface flex flex-col rounded-lg border px-4 pb-1"
             data-gateway-member-caps=""
           >
             {rows.map((m) => {
@@ -409,7 +410,7 @@ export function GatewayBudgetSection({
           hint={t('agentCapsHint')}
           panel="agent"
           rows={agentRows}
-          leading={<RobotIcon className="text-muted-foreground size-4" />}
+          leading={<AgentIcon className="text-muted-foreground size-4" />}
           spendOf={spendOf}
           canWrite={canWrite}
           onSetCap={(row) => setEditing({ scope: 'agent', agentName: row.id })}
@@ -535,7 +536,7 @@ function SubjectCaps({
         <span>{hint}</span>
       </div>
       <div
-        className="border-border bg-surface flex flex-col rounded-md border px-4 pb-1"
+        className="border-border bg-surface flex flex-col rounded-lg border px-4 pb-1"
         data-gateway-subject-caps={panel}
       >
         {rows.map((row) => {
@@ -643,7 +644,7 @@ function TextAction({ onClick, children }: { onClick: () => void; children: Reac
     <button
       type="button"
       onClick={onClick}
-      className="text-foreground hover:text-muted-foreground focus-visible:ring-ring/50 rounded-sm text-xs font-medium outline-none focus-visible:ring-2"
+      className="text-foreground hover:text-muted-foreground focus-visible:ring-ring/50 rounded-md text-xs font-medium outline-none focus-visible:ring-2"
     >
       {children}
     </button>
@@ -692,7 +693,7 @@ function BudgetDialog({
 
   return (
     <Modal open onOpenChange={(next) => (next ? undefined : onClose())}>
-      <ModalContent className="sm:max-w-md">
+      <ModalContent className="lg:max-w-md">
         <ModalHeader>
           <ModalTitle>
             {target.scope === 'project'
@@ -753,7 +754,7 @@ function BudgetDialog({
           </div>
         </ModalBody>
         <ModalFooter className="sm:justify-between">
-          <Button type="button" variant="outline-ghost" onClick={onClose}>
+          <Button type="button" variant="outline" onClick={onClose}>
             {tI18nComplete.raw('text19766ed6ccb2')}
           </Button>
           <Button

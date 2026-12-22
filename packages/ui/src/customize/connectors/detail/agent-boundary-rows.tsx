@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { useTranslations } from '../../../i18n';
 import { AgentMark } from '../../../internal/components/agent-mark';
 import { cn } from '../../../internal/lib/utils';
-import { ToolPolicyControl } from '../tools/tool-policy-control';
+import { AllowAskBlockControl } from '../../shared/allow-ask-block-control';
 import type { PolicyChoice } from '../tools/tool-policy';
 
 /** The boundary keys in an agent's rule set on `kortix` (apps/api iam/kortix-rules.ts `decideAgentBoundary`). */
@@ -74,12 +74,12 @@ export function AgentBoundaryRows({
   const configureOthers = decides(OTHERS_KEY, 'block');
   const callOthers = decides(CALL_KEY, 'always_run');
   // Every declared agent, then a name a rule still holds that kortix.yaml no longer declares.
-  const declared = others.map((agent) => agent.name.toLowerCase());
-  const extra = [...new Set([...namedAgents(rules, others, OTHERS_KEY), ...namedAgents(rules, others, CALL_KEY)])].filter((name) => !declared.includes(name));
+  const declared = new Set(others.map((agent) => agent.name.toLowerCase()));
+  const extra = [...new Set([...namedAgents(rules, others, OTHERS_KEY), ...namedAgents(rules, others, CALL_KEY)])].filter((name) => !declared.has(name));
   const rows = [...others.map((agent) => ({ name: agent.name.toLowerCase(), slug: agent.name, label: agent.label })), ...extra.map((name) => ({ name, slug: name, label: name }))];
 
   const control = (key: string, label: string, defaultAction: ConnectorPolicyAction) => (
-    <ToolPolicyControl
+    <AllowAskBlockControl
       label={label}
       value={boundaryChoice(rules, key)}
       onChange={(next) => onChange(key, next)}
@@ -128,7 +128,7 @@ export function AgentBoundaryRows({
         <p className="text-foreground text-sm font-medium">{t('agentsTitle')}</p>
         <p className="text-muted-foreground text-xs text-pretty">{t('agentsDescription', { agent: agentLabel })}</p>
       </div>
-      <ul className="border-border divide-border divide-y rounded-md border px-3">
+      <ul className="border-border divide-border divide-y rounded-lg border px-3">
         <li className={cn('text-muted-foreground hidden gap-x-6 py-2 text-xs lg:grid', COLUMNS)} aria-hidden>
           <span className="pl-7">{t('columnAgent')}</span>
           <span className="lg:justify-self-end">{t('columnConfigure')}</span>

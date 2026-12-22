@@ -87,7 +87,7 @@ export function SessionPeek({
     >
       {view.status === 'loading' ? (
         <div className={cn(SESSION_TRANSCRIPT_CLASS, 'space-y-4')} aria-busy="true">
-          <Skeleton className="ml-auto h-9 w-2/5 rounded-xl" />
+          <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
           <Skeleton className="h-4 w-4/5" />
           <Skeleton className="h-4 w-3/5" />
           <Skeleton className="h-4 w-2/3" />
@@ -98,7 +98,7 @@ export function SessionPeek({
             size="sm"
             title={t('loadFailed')}
             action={
-              <Button variant="outline" size="sm" onClick={view.retry}>
+              <Button variant="outline" onClick={view.retry}>
                 {t('retry')}
               </Button>
             }
@@ -109,7 +109,7 @@ export function SessionPeek({
           <EmptyState size="sm" icon={ChatsCircleIcon} title={t('emptyTitle')} description={t('emptyDescription')} />
         </div>
       ) : (
-        <ProjectScope projectId={projectId} sessionId={sessionId}>
+        <ProjectScope key={`${projectId}:${sessionId}`} projectId={projectId} sessionId={sessionId} embedded>
           <div
             ref={scrollRef}
             onScroll={(event) => {
@@ -119,6 +119,7 @@ export function SessionPeek({
               setAway(gap > node.clientHeight / 2);
             }}
             data-testid="session-peek-scroll"
+            data-embedded-session=""
             // \`relative\`: an absolute node deep in the transcript (an \`sr-only\` label) scrolls with it, never spills out of it.
             className="relative min-h-0 flex-1 overflow-y-auto"
           >
@@ -127,7 +128,6 @@ export function SessionPeek({
                 <div className="mb-4 flex justify-center">
                   <Button
                     variant="ghost"
-                    size="xs"
                     disabled={view.isLoadingOlder}
                     onClick={() => {
                       pinned.current = false;
@@ -176,7 +176,7 @@ export function SessionPeek({
         <div className={cn('absolute inset-x-0 bottom-3 z-20 flex justify-center', !away && 'pointer-events-none')}>
           <Button
             variant="outline"
-            size="icon-md"
+            size="icon"
             aria-label={t('scrollToBottom')}
             aria-hidden={!away}
             tabIndex={away ? undefined : -1}

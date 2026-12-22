@@ -37,6 +37,7 @@ import { canAccessPreviewSandbox, previewAdminMfaRequired, resolveSandboxProject
 import { bindAuditPrincipal } from '../shared/audit-scope';
 import { previewActorFields } from './preview-audit';
 import type { PreviewPrincipalKind } from './preview-session';
+import type { Credential } from '../iam/actor';
 import { bearerToken } from '../shared/bearer-token';
 
 async function sandboxBelongsToProject(sandboxId: string, projectId: string): Promise<boolean> {
@@ -52,6 +53,8 @@ async function sandboxBelongsToProject(sandboxId: string, projectId: string): Pr
 export interface PreviewPrincipal {
   /** The principal's id (user, service account, or account for a kortix key). */
   userId: string;
+  /** Signed preview sessions keep the credential reference, never its secret. */
+  credential?: Credential;
   /**
    * The session this credential is BOUND to, when it is a sandbox token. Null
    * for a laptop CLI PAT, a service account, or a JWT. Kortix-as-a-Backend
@@ -142,6 +145,7 @@ export async function authenticatePreviewPrincipalResult(
       // A token carries no second factor: never the platform-admin override.
       return admit(sandboxId, {
         userId: r.userId,
+        ...(r.tokenId ? { credential: { kind: 'pat' as const, tokenId: r.tokenId, projectId: r.projectId ?? null } } : {}),
         sessionId: r.sessionId ?? null,
         principalKind: 'user',
         sandboxAuthored: r.sessionId != null,
@@ -163,6 +167,7 @@ export async function authenticatePreviewPrincipalResult(
       );
       return admit(sandboxId, {
         userId: r.serviceAccountId,
+        credential: { kind: 'service_account', serviceAccountId: r.serviceAccountId },
         sessionId: null,
         principalKind: 'service_account',
         sandboxAuthored: false,
@@ -185,6 +190,7 @@ export async function authenticatePreviewPrincipalResult(
       if (r.boundWorkspaceId && !(await sandboxBelongsToProject(sandboxId, r.boundWorkspaceId))) return UNAUTHORIZED;
       return admit(sandboxId, {
         userId: r.userId,
+        credential: { kind: 'jwt', ...(r.boundWorkspaceId ? { boundWorkspaceId: r.boundWorkspaceId } : {}) },
         sessionId: null,
         principalKind: 'user',
         sandboxAuthored: false,
@@ -207,7 +213,7 @@ export async function authenticatePreviewPrincipalResult(
       );
       return admit(
         sandboxId,
-        { userId: r.accountId, sessionId: null, principalKind: 'account', sandboxAuthored: r.type === 'sandbox', adminMfaVerified: false },
+        { userId: r.accountId, credential: { kind: 'sandbox' }, sessionId: null, principalKind: 'account', sandboxAuthored: r.type === 'sandbox', adminMfaVerified: false },
         true,
       );
     }
@@ -225,6 +231,7 @@ export async function authenticatePreviewPrincipalResult(
       const adminMfaVerified = local.payload?.aal === 'aal2';
       return admit(sandboxId, {
         userId: local.userId,
+        credential: { kind: 'jwt' },
         sessionId: null,
         principalKind: 'user',
         sandboxAuthored: false,
@@ -243,6 +250,7 @@ export async function authenticatePreviewPrincipalResult(
     const adminMfaVerified = decodeSupabaseJwtPayload(token)?.aal === 'aal2';
     return admit(sandboxId, {
       userId: user.id,
+      credential: { kind: 'jwt' },
       sessionId: null,
       principalKind: 'user',
       sandboxAuthored: false,
@@ -256,17 +264,20 @@ export async function authenticatePreviewPrincipalResult(
 
 /**
  * Extract the candidate token from a preview request, in priority order:
- * Authorization: Bearer → X-Kortix-Token → ?token= → __preview_session cookie.
+ * Authorization: Bearer → X-Kortix-Token → __preview_session cookie.
  * Mirrors the order used by `combinedAuth` for preview routes.
+ *
+ * Never a query parameter (CASA ADA 2.1.1): a session token in a URL reaches
+ * access logs and history. A browser opens a preview with the one-time
+ * `?preview_ticket=` instead (`preview-origin.ts`), and the origin still strips
+ * a stray `?token=` so it never reaches the sandbox app.
  */
-export function extractPreviewToken(req: Request, url: URL): string | null {
+export function extractPreviewToken(req: Request, _url: URL): string | null {
   const authHeader = req.headers.get('Authorization');
   const bearer = bearerToken(authHeader);
   if (bearer !== null) return bearer;
   const ktHeader = req.headers.get('X-Kortix-Token');
   if (ktHeader) return ktHeader;
-  const qp = url.searchParams.get('token');
-  if (qp) return qp;
   const cookieHeader = req.headers.get('Cookie') || '';
   const m = cookieHeader.match(/(?:^|;\s*)__preview_session=([^;]+)/);
   if (m) {

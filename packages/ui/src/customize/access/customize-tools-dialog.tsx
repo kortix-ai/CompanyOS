@@ -11,7 +11,7 @@
  * edited here.
  */
 
-import { listConnectors } from '@kortix/sdk';
+import { connectorRulesHeld, listConnectors } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -22,6 +22,7 @@ import Loading from '../../primitives/loading';
 import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
 import { ConnectorTools, type RulesDraftHost } from '../connectors/detail/connector-tools';
+import { isAgentOwnStoredSet } from '../connectors/tools/policy-sets';
 import { customSetName } from './access-level';
 import type { ConnectionRow } from './use-agent-connections';
 
@@ -57,7 +58,8 @@ export function CustomizeToolsDialog({
   const [saving, setSaving] = useState(false);
   if (!target) return null;
   const { row } = target;
-  const ownSet = customSetName(row.agent, row.label);
+  // Its own set inline in its YAML block (`@<agent>`) opens read-only; else its picks on this account.
+  const ownSet = row.policySet && isAgentOwnStoredSet(row.policySet, row.agent) ? row.policySet : customSetName(row.agent, row.label);
   // An account named after its connector is named once.
   const title =
     row.label === row.connectorName
@@ -95,13 +97,13 @@ export function CustomizeToolsDialog({
           ) : (
             <div className="space-y-2">
               {[0, 1, 2].map((i) => (
-                <Skeleton key={i} className="h-12 rounded-md" />
+                <Skeleton key={i} className="h-12 rounded-lg" />
               ))}
             </div>
           )}
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={saving}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
             {t('cancel')}
           </Button>
           <Button
@@ -111,6 +113,9 @@ export function CustomizeToolsDialog({
               setSaving(true);
               try {
                 if (await draft.save()) onOpenChange(false);
+              } catch (error) {
+                // Sent as a suggestion (202): the rules editor said so. Any other failure: it showed the error.
+                if (connectorRulesHeld(error)) onOpenChange(false);
               } finally {
                 setSaving(false);
               }

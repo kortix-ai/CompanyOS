@@ -67,7 +67,7 @@ function harness(options: {
   const calls: Harness['calls'] = [];
   const sessionId = options.sessionId === undefined ? 's' : options.sessionId;
   const state = { pools: options.pools ?? [], canEdit: options.canEdit ?? true };
-  client.setQueryData(['provider-pool-project', 'p'], { project: { account_id: 'account' } });
+  client.setQueryData(qk.project.summary('p'), { account_id: 'account' });
   client.setQueryData(['account-secret-resources', 'account', 'p'], { secrets: options.logins ?? [] });
   if (sessionId) {
     client.setQueryData(['session-provider-secret-pools', 'p', sessionId], {
@@ -89,7 +89,7 @@ function harness(options: {
       return Response.json({ pools: state.pools, can_edit: state.canEdit, personal_user_id: 'u1', personal_keys_reason: null });
     }
     if (path.startsWith('/accounts/')) return Response.json({ secrets: options.logins ?? [] });
-    if (path.startsWith('/projects/')) return Response.json({ project: { account_id: 'account' } });
+    if (path.startsWith('/projects/')) return Response.json({ account_id: 'account' });
     return Response.json({});
   }) as unknown as typeof fetch;
   return { client, calls };
@@ -105,8 +105,8 @@ function tree(client: QueryClient, sessionId: string | null, children: React.Rea
   );
 }
 
-function mountStatic(client: QueryClient, sessionId: string | null): string {
-  const html = renderToStaticMarkup(tree(client, sessionId, <SubscriptionSwitcher providerId="claude-agent" />));
+function mountStatic(client: QueryClient, sessionId: string | null, providerId: 'claude-agent' | 'codex' = 'claude-agent'): string {
+  const html = renderToStaticMarkup(tree(client, sessionId, <SubscriptionSwitcher providerId={providerId} />));
   client.clear();
   return html;
 }
@@ -257,6 +257,20 @@ describe('SubscriptionSwitcher', () => {
     });
     const html = mountStatic(client, 's');
     expect(html).toContain('Refused by Anthropic');
+    expect(html).not.toContain('Weekly · 18%');
+    expect(html).toContain('Weekly · 25%');
+  });
+
+  test('a ChatGPT login OpenAI refused a model on reads Refused by OpenAI instead of its stale usage', () => {
+    const refused = { status: 'invalid', message: "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.", checked_at: '2026-12-19T14:00:00Z' };
+    const { client } = harness({
+      logins: [
+        { ...withWeekly('login-a', 18), provider_id: 'codex', verification: refused },
+        { ...withWeekly('login-b', 25), provider_id: 'codex' },
+      ],
+    });
+    const html = mountStatic(client, 's', 'codex');
+    expect(html).toContain('Refused by OpenAI');
     expect(html).not.toContain('Weekly · 18%');
     expect(html).toContain('Weekly · 25%');
   });

@@ -71,7 +71,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../primitives/select';
-import { Skeleton } from '../../../primitives/skeleton';
+import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty } from '../../../primitives/settings-row';
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { HubLink } from '../../../internal/account-hub/account-hub-location';
 import { MFA_REQUIRED_EVENT } from '../../../internal/auth/mfa-pending-action';
@@ -104,7 +105,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SettingsTabHeader } from '../settings-tab-header';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { ConnectedApps } from './connected-apps';
-import { cn } from '../../../internal/lib/utils';
 
 /** Sentinel Select value for "not scoped to one project". */
 const WHOLE_WORKSPACE = '__workspace__';
@@ -134,7 +134,27 @@ const STATUS_BADGE: Record<ApiKeyStatus, { variant: 'success' | 'update' | 'mute
 /** The account can demand a second factor before any key is readable. */
 /** The settings card (fill, edge, radius, keyline hang) without the row
  *  hairlines: the header row and the list draw their own. */
-const KEY_CARD_CLASS = 'bg-popover border-border/60 overflow-hidden rounded-lg border sm:-mx-4';
+/** The loaded list's frame: the count above, then two key rows in the keyline card. */
+function KeyListSkeleton() {
+  return (
+    <div className="space-y-3" aria-hidden>
+      <div className="flex h-[29px] items-center">
+        <SkeletonText className="text-sm" barClassName="w-16" />
+      </div>
+      <div className={SETTINGS_ROW_GROUP_CLASS}>
+        {['w-36', 'w-28'].map((width) => (
+          <div key={width} className="flex items-center gap-3 px-4 py-3">
+            <Skeleton className="size-8 shrink-0 rounded-lg py-0" />
+            <div className="min-w-0 flex-1">
+              <SkeletonText className="text-sm" barClassName={width} />
+              <SkeletonText className="text-xs" barClassName="w-56" />
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 function isMfaRequired(error: unknown): boolean {
   return (error as { code?: string } | null)?.code === 'account_mfa_required';
@@ -344,32 +364,23 @@ export function TokensTab({
     // `max-w-2xl` — the form tier every person-scoped pane in this dialog
     // uses (`tab-content-width.test.ts`). The list is one card of flat rows, not a
     // table, so nothing here needs the wide tier.
-    <div className="mx-auto w-full max-w-2xl space-y-5">
+    <div className="mx-auto w-full max-w-2xl space-y-8">
       {mode === 'personal' ? (
-        <SettingsTabHeader tab="personal-keys" />
+        <SettingsTabHeader tab="personal-keys" hideDescription />
       ) : embedded ? (
         <SettingsSubsectionHeader title={tWorkspaces('personalKeysTitle')} description={tWorkspaces('personalKeysDescription')} />
       ) : (
         <SettingsTabHeader tab="tokens" hideDescription />
       )}
 
-      {mode !== 'personal' && !accountId ? (
-        <div className={cn(KEY_CARD_CLASS, 'divide-border/40 divide-y')}>
-          <Skeleton className="h-12 rounded-none" />
-          <Skeleton className="h-16 rounded-none opacity-60" />
-        </div>
-      ) : tokensQuery.isLoading ? (
-        <div className={cn(KEY_CARD_CLASS, 'divide-border/40 divide-y')}>
-          <Skeleton className="h-12 rounded-none" />
-          <Skeleton className="h-16 rounded-none opacity-60" />
-        </div>
+      {(mode !== 'personal' && !accountId) || tokensQuery.isLoading ? (
+        <KeyListSkeleton />
       ) : tokensQuery.isError ? (
         isMfaRequired(tokensQuery.error) ? (
           <BannerAlert variant="warning" ><BannerAlertTitle>{t('confirmIdentity')}</BannerAlertTitle><BannerAlertDescription>
             {t('mfaDescription')}
           </BannerAlertDescription><BannerAlertActions>{<Button
                 variant="outline"
-                size="sm"
                 onClick={() => window.dispatchEvent(new CustomEvent(MFA_REQUIRED_EVENT))}
               >
                 {t('verify')}
@@ -380,26 +391,25 @@ export function TokensTab({
             title={t('loadFailed')}
             description={tokensQuery.error instanceof Error ? tokensQuery.error.message : undefined}
             action={
-              <Button variant="outline" size="sm" onClick={() => tokensQuery.refetch()}>
+              <Button variant="outline" onClick={() => tokensQuery.refetch()}>
                 {t('retry')}
               </Button>
             }
           />
         )
       ) : (
-        // One card whether or not there are keys: a header row with the count
-        // and the create action, then the keys. With none, the card keeps its
-        // header and holds one quiet line, so the first key changes a row, not
-        // the page. Hangs into the gutter like every settings card (keyline).
-        <div className={KEY_CARD_CLASS}>
-          <div className="border-border/40 flex h-12 items-center justify-between gap-3 border-b pr-2 pl-4">
+        // The count and the create action sit above the list, on the page's
+        // text edge; the keys are rows of one keyline card (it hangs into the
+        // gutter, its rows pad back to the same edge). With none, the card
+        // holds one quiet line, so the first key changes a row, not the page.
+        <div className="space-y-3">
+          <div className="flex h-[29px] items-center justify-between gap-3">
             <span className="text-foreground text-sm font-medium tabular-nums">
               {t('keyCount', { count: rows.length })}
             </span>
             {canCreate ? (
               <Button
-                size="sm"
-                variant="ghost"
+                variant="secondary"
                 className="gap-1.5"
                 onClick={() => setCreateOpen(true)}
               >
@@ -409,15 +419,15 @@ export function TokensTab({
             ) : null}
           </div>
           {rows.length === 0 ? (
-            <p className="text-muted-foreground flex min-h-14 items-center px-4 py-3 text-sm text-pretty">
+            <SettingsEmpty>
               {mode === 'personal'
                 ? tWorkspaces('personalKeysEmpty')
                 : canCreate
                   ? t('emptyCanCreate')
                   : t('emptyNoPermission')}
-            </p>
-          ) : null}
-          <ul className="divide-border/40 divide-y">
+            </SettingsEmpty>
+          ) : (
+          <ul className={SETTINGS_ROW_GROUP_CLASS}>
             {rows.map((row) => {
               // An active key's ⋯ revokes it. A revoked key has nothing left
               // to revoke — its ⋯ deletes it: the API keeps revoked rows as
@@ -462,7 +472,7 @@ export function TokensTab({
                     className="focus-visible:ring-ring absolute inset-0 outline-none focus-visible:ring-1 focus-visible:ring-inset"
                     onClick={() => setDetailRow(row)}
                   />
-                  <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-md">
+                  <span className="bg-muted text-muted-foreground flex size-8 shrink-0 items-center justify-center rounded-lg">
                     <KeyIcon className="size-4" />
                   </span>
                   <span className="min-w-0 flex-1">
@@ -471,7 +481,7 @@ export function TokensTab({
                         {row.name}
                       </span>
                       {row.status !== 'active' ? (
-                        <Badge variant={STATUS_BADGE[row.status].variant} size="sm">
+                        <Badge variant={STATUS_BADGE[row.status].variant}>
                           {t(`status.${row.status}`)}
                         </Badge>
                       ) : null}
@@ -489,6 +499,7 @@ export function TokensTab({
               );
             })}
           </ul>
+          )}
         </div>
       )}
 
@@ -629,7 +640,7 @@ function ApiKeyDetailModal({
         {
           label: t('statusLabel'),
           value: (
-            <Badge variant={STATUS_BADGE[row.status].variant} size="sm">
+            <Badge variant={STATUS_BADGE[row.status].variant}>
               {t(`status.${row.status}`)}
             </Badge>
           ),
@@ -688,7 +699,7 @@ function ApiKeyDetailModal({
               </div>
             </ModalHeader>
             <ModalBody>
-              <dl className="divide-y rounded-lg border">
+              <dl className="divide-y rounded-xl border">
                 {fields.map((field) => (
                   <div key={field.label} className="space-y-1 px-4 py-3">
                     <dt className="text-foreground text-sm font-medium">{field.label}</dt>
@@ -859,7 +870,7 @@ export function CreateApiKeyDialog({
               <CopyRow value={created.secret} successMessage={t('keyCopied')} />
             </ModalBody>
             <ModalFooter>
-              <Button type="button" size="sm" onClick={close}>
+              <Button type="button" onClick={close}>
                 {t('done')}
               </Button>
             </ModalFooter>
@@ -902,7 +913,7 @@ export function CreateApiKeyDialog({
                       onValueChange={(value) => setAccess(value as KeyAccess)}
                       disabled={mutation.isPending}
                     >
-                      <SelectTrigger id="workspace-api-key-access" size="md" className="w-full">
+                      <SelectTrigger id="workspace-api-key-access" size="lg" className="w-full">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -941,7 +952,7 @@ export function CreateApiKeyDialog({
                 <div className="space-y-1.5">
                   <Label htmlFor="personal-api-key-scope">{t('scope')}</Label>
                   <Select value={scope} onValueChange={setScope} disabled={mutation.isPending}>
-                    <SelectTrigger id="personal-api-key-scope" size="md" className="w-full">
+                    <SelectTrigger id="personal-api-key-scope" size="lg" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -969,7 +980,7 @@ export function CreateApiKeyDialog({
                     onValueChange={setExpiry}
                     disabled={mutation.isPending}
                   >
-                    <SelectTrigger id="personal-api-key-expiry" size="md" className="w-full">
+                    <SelectTrigger id="personal-api-key-expiry" size="lg" className="w-full">
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -988,8 +999,7 @@ export function CreateApiKeyDialog({
               <ModalFooter className="sm:justify-between">
                 <Button
                   type="button"
-                  variant="outline-ghost"
-                  size="sm"
+                  variant="outline"
                   onClick={close}
                   disabled={mutation.isPending}
                 >
@@ -997,7 +1007,6 @@ export function CreateApiKeyDialog({
                 </Button>
                 <Button
                   type="submit"
-                  size="sm"
                   disabled={!name.trim() || customEmpty || mutation.isPending}
                   className="gap-1.5"
                 >
@@ -1044,9 +1053,9 @@ export function PermissionPicker({
   if (query.isLoading) {
     return (
       <div className="space-y-1">
-        <Skeleton className="h-7 rounded-md" />
-        <Skeleton className="h-7 rounded-md" />
-        <Skeleton className="h-7 rounded-md" />
+        <Skeleton className="h-7 rounded-lg" />
+        <Skeleton className="h-7 rounded-lg" />
+        <Skeleton className="h-7 rounded-lg" />
       </div>
     );
   }
@@ -1056,7 +1065,7 @@ export function PermissionPicker({
         size="sm"
         title={tWorkspaces('keyPermissionsLoadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()}>
             {tWorkspaces('keyPermissionsRetry')}
           </Button>
         }
@@ -1070,7 +1079,7 @@ export function PermissionPicker({
     byArea.set(permission.area, list);
   }
   return (
-    <div className="bg-popover max-h-64 space-y-4 overflow-y-auto rounded-md border px-4 py-3">
+    <div className="bg-popover max-h-64 space-y-4 overflow-y-auto rounded-lg border px-4 py-3">
       {[...byArea.entries()].map(([area, permissions]) => (
         <div key={area} className="space-y-2">
           <p className="text-muted-foreground text-xs font-medium">{area}</p>

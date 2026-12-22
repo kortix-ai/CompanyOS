@@ -1,8 +1,10 @@
 // Generated from the user-visible labels and search terms in menu-registry.ts.
 export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
-  'Bots': 'textf17c0acbd8e5',
+  'All agents': 'text54c32d3e2cfa',
+  'Tasks': 'textb3a60e61a523',
   'Library': 'textdc20b3d5d2cd',
-  'bots bot assistant teammate chat point of contact': 'textb9956d5895ce',
+  'agents agent all agents bots bot assistant teammate chat needs you sessions point of contact':
+    'textb9956d5895ce',
   'Spaces': 'text077a293d1263',
   'Inbox': 'text94835ea2fcf7',
   'Workspace settings': 'text2590cd62a747',
@@ -64,7 +66,7 @@ export const MENU_TRANSLATION_KEYS: Readonly<Record<string, string>> = {
   'Open Files': 'text6e60f9c42ef8',
   'Open Session': 'text113463edeb06',
   'Open Terminal': 'textae088e141617',
-  Repo: 'text91dba14806eb',
+  Code: 'text340f463033e0',
   'Restart: Config Only': 'texta7d9f625e2f8',
   Review: 'textaff0766a5290',
   'Review changes': 'text6a47708f4e14',

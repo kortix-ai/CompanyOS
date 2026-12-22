@@ -1,6 +1,7 @@
 // The storage behind a drive: one Platinum volume in drive sync mode. Every
 // call here speaks the Platinum volumes API; nothing above this file does.
 
+import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { drives } from '@kortix/db';
 import { eq } from 'drizzle-orm';
@@ -155,8 +156,23 @@ export function folderTooLarge(body: PlatinumRefusal, atWrite: boolean): DriveSt
 /** Platinum's 403 quota_exceeded, by the limit it names. */
 function quotaExceeded(body: PlatinumRefusal, path: string): DriveStorageError {
   const limit = body.limit ?? 'bytes';
-  if ((limit === 'bytes' || limit === 'stored_bytes') && body.scope !== 'org') {
-    // The project's volume is full (its size, or what it stores with history).
+  if (limit === 'stored_bytes' && body.scope !== 'org') {
+    // The volume's stored-bytes budget: Platinum's estimate of what it stores with
+    // history, pending uploads and every write since its last sweep. Not the files
+    // the project holds, so not the plan's limit, and deleting files frees nothing
+    // before the next sweep. The numbers go to the log (the volume's route, not the
+    // file's path in its query), never to the person.
+    const detail = limitDetail('stored_bytes', body);
+    logger.error(`[drives] Platinum refused a write for a volume's stored-bytes budget: ${path.split('?')[0]}`, { ...detail, scope: body.scope ?? 'volume' });
+    return new DriveStorageError(
+      403,
+      "Not saved: Kortix storage for this project is at capacity. It counts file history and recent uploads, not only your files, so this is not your plan's Files limit. Try again in a few minutes.",
+      'quota_exceeded',
+      detail,
+    );
+  }
+  if (limit === 'bytes' && body.scope !== 'org') {
+    // The project's volume is full: its size, what one project's Files can hold.
     const detail = limitDetail('volume_bytes', body);
     const numbers = detail.max !== undefined && detail.used !== undefined ? `: ${formatBytes(detail.used)} of ${formatBytes(detail.max)} used` : '';
     return new DriveStorageError(
@@ -313,6 +329,8 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
   // which its caller may retry.
   const resendable = !(init.body instanceof ReadableStream);
   let res: Response;
+  const started = Date.now();
+  let attempts = 1;
   try {
     res = await platinumFetch(path, init, origin);
     // Reads are safe to replay while storage recovers. A write replays only on
@@ -328,8 +346,9 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
         if (head.code !== 'unavailable') break;
       }
       await res.body?.cancel();
-      await Bun.sleep(delay);
+      await sleep(delay, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
+      attempts++;
       res = await platinumFetch(path, init, origin);
     }
     // A write or exec Platinum refused with 429 never ran: the bytes-in-flight
@@ -344,8 +363,9 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
       const code = (head as { code?: string }).code;
       if (code !== 'transfer_limit_exceeded' && code !== 'rate_limited') break;
       await res.body?.cancel();
-      await Bun.sleep(wait);
+      await sleep(wait, undefined, { signal: init.signal ?? undefined });
       init.signal?.throwIfAborted();
+      attempts++;
       res = await platinumFetch(path, init, origin);
     }
   } catch (err) {
@@ -428,6 +448,17 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
         code === 'transfer_limit_exceeded' ? limitDetail('transfer_bytes', refusal) : undefined,
         retryAfterSeconds(res.headers.get('retry-after')),
       );
+    case 502:
+    case 503:
+    case 504: {
+      const route = platinumRoute(method, path);
+      const { log, suppressed } = logWindowDecision(`unavailable ${res.status} ${route}`, Date.now());
+      if (log) logger.warn('[drives] Platinum storage unavailable', {
+        route, upstream_status: res.status, upstream_code: code ?? null,
+        upstream_ms: Date.now() - started, attempts, suppressed,
+      });
+      throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', code);
+    }
     default:
       if (res.status === 401 || res.status === 500) logPlatinumRefusal(method, path, res.status, code);
       else logger.warn(`[drives] ${init.method ?? 'GET'} ${path} -> ${res.status} ${text.slice(0, 300)}`);
@@ -469,6 +500,10 @@ export interface VolumeInfo {
   head_stamp?: string | null;
   /** The volume's history setting; null is storage's default policy. Absent from a storage version without the setting. */
   retention?: VolumeRetention | null;
+  /** A block volume's sync mode: `drive` (live sync, keep-both) or `git` (a mount is one writer's working copy). */
+  sync_mode?: string;
+  /** Boxes that mount the volume and run now. A stopped box does not count. */
+  live_mounts?: number;
 }
 
 /**
@@ -700,6 +735,10 @@ export interface VolumeEntry {
   type: 'file' | 'dir' | 'symlink';
   size: number;
   mtime: number;
+  /** The file's permission bits, when storage reports them. */
+  mode?: number;
+  /** The file's version, when a listing reports it (a shared volume): equal versions are the same file. */
+  version?: string | null;
 }
 
 /**
@@ -816,8 +855,6 @@ export async function listVolumeFilesPage(
 
 export interface VolumeFileStat extends VolumeEntry {
   version: string | null;
-  /** The file's permission bits, when storage reports them. */
-  mode?: number;
 }
 
 /** `signal` and a timeout of `ms`, whichever aborts first; the timeout alone without `signal`. */
@@ -1143,14 +1180,24 @@ async function writeSharedFiles(
 
 /** An empty folder, with any missing parents (`POST /files/folder`); one that exists already is fine. */
 export async function makeVolumeFolder(volume: DriveVolume, path: string): Promise<void> {
+  await createVolumeFolder(volume, path);
+}
+
+/**
+ * A new empty folder, with any missing parents (`POST /files/folder`): true
+ * when this call made it, false when something is at `path` already
+ * (`path_exists`). Storage decides, so of two calls at once one gets true.
+ */
+export async function createVolumeFolder(volume: DriveVolume, path: string): Promise<boolean> {
   try {
     await call(volume, `${v(volume)}/files/folder`, {
       method: 'POST',
       body: JSON.stringify({ path }),
       signal: AbortSignal.timeout(FILE_TIMEOUT_MS),
     });
+    return true;
   } catch (err) {
-    if (err instanceof DriveStorageError && err.code === 'path_exists') return;
+    if (err instanceof DriveStorageError && err.code === 'path_exists') return false;
     throw err;
   }
 }
@@ -1350,6 +1397,10 @@ export interface VolumeMount {
   mountPath: string;
   /** Platinum's mount state: `mounted`/`pulling`/`pending`/`unmounting`/`unflushed` on a live guest, `parked` on a stopped one. */
   state: string;
+  /** The mount holds writes not yet committed to the volume (`unflushed`, or `dirty_bytes` above 0). */
+  unsaved: boolean;
+  /** The mount's newest commit (a `side` commit the merge job lands on the head), null before its first. */
+  lastCommitId: string | null;
 }
 
 /** Every mount of the volume that has not ended, on any sandbox (`GET /v1/volumes/:v/mounts`). */
@@ -1359,6 +1410,8 @@ export async function listVolumeMounts(volume: DriveVolume): Promise<VolumeMount
     sandboxId: String(m.sandbox_id ?? ''),
     mountPath: String(m.mount_path ?? ''),
     state: String(m.state ?? ''),
+    unsaved: m.unflushed === true || Number(m.dirty_bytes ?? 0) > 0,
+    lastCommitId: typeof m.last_commit_id === 'string' ? m.last_commit_id : null,
   }));
 }
 
@@ -1449,6 +1502,17 @@ export interface SandboxVolumeMount {
   readOnly: boolean;
   /** The folder of the volume mounted, `/` for all of it. */
   subdir: string;
+  /** Platinum's mount state (`mounted`, `pending`, `failed`, …); absent from an older Platinum. */
+  state?: string;
+}
+
+/**
+ * A mount Platinum lists but never put in the guest: held `pending` or
+ * `failed`. Dev 2026-12-17: on a host that served no Files, a folder stayed
+ * `pending` for good, and an attach at its path answered that mount again (202).
+ */
+export function mountNotInGuest(m: Pick<SandboxVolumeMount, 'state'>): boolean {
+  return m.state === 'pending' || m.state === 'failed';
 }
 
 /** The volume mounts a sandbox has now, or null when Platinum cannot say. */
@@ -1469,6 +1533,7 @@ export async function sandboxVolumeMounts(externalId: string): Promise<SandboxVo
       volume: String(m.volume_name ?? m.volume_id ?? ''),
       readOnly: m.read_only === true,
       subdir: typeof m.subdir === 'string' && m.subdir ? m.subdir : '/',
+      ...(typeof m.state === 'string' ? { state: m.state } : {}),
     }));
   } catch {
     return null;

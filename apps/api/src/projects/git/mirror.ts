@@ -30,6 +30,7 @@ import { getRequestContext } from '../../lib/request-context';
 import { timeStage } from '../../lib/server-timing';
 import { registerGitStore } from '../../lib/config-git-reads';
 import { traceGitCall } from '../../lib/git-trace';
+import { canonicalTreePath } from '../../shared/config-folders';
 
 export const execFileAsync = promisify(execFile);
 
@@ -910,13 +911,13 @@ export async function ensureStoreObjects(
   if (missing.length === 0) return 0;
   const access = await ensureMirrorAccess(project);
   try {
-    const { receivedBytes } = await timeStage('git', () =>
+    const { receivedBytes } = await timeStage('git_objects', () => timeStage('git', () =>
       fetchObjects(repoPath, missing, {
         env: gitAuthEnv(access.token, hostFromRepoUrl(access.repoUrl), access.headers),
         maxBytes: options.maxBytes ?? DEFAULT_OBJECT_FETCH_MAX_BYTES,
         timeoutMs: options.timeoutMs,
       }),
-    );
+    ));
     return receivedBytes;
   } catch (error) {
     // The remote no longer serves an object the store still points at. Typed as
@@ -1514,7 +1515,7 @@ async function lockedRefreshMirror(
   if (current) {
     if (!force || current.forced) {
       // Timed as git: a request that waits out another caller's fetch shows the wait.
-      const repoPath = await timeStage('git', () => current.promise);
+      const repoPath = await timeStage('git_wait', () => timeStage('git', () => current.promise));
       if (current.epoch === (invalidations.get(project.projectId) ?? 0)) return repoPath;
       if (epochRetries >= MIRROR_EPOCH_MAX_ATTEMPTS) throw new GitOperationError({ kind: 'busy', message: 'Project mirror changed repeatedly during refresh', gitArgs: [] });
       return refreshMirror(project, force, opts, epochRetries + 1);
@@ -1524,11 +1525,11 @@ async function lockedRefreshMirror(
     // held. Its failure is not this caller's. Wait for it to settle, then run
     // this caller's own forced refresh — rethrowing it failed the first
     // session on a new project with 503 git_mirror_unavailable.
-    await timeStage('git', () => current.promise).catch(() => {});
+    await timeStage('git_wait', () => timeStage('git', () => current.promise)).catch(() => {});
     return refreshMirror(project, force, opts, epochRetries);
   }
   const epoch = invalidations.get(project.projectId) ?? 0;
-  const next = doRefreshMirror(project, force, opts?.freshRef, opts?.branchOnly)
+  const next = timeStage('git_refresh', () => doRefreshMirror(project, force, opts?.freshRef, opts?.branchOnly))
     .then(async (repoPath) => {
       // Bump the mirror dir's mtime on EVERY access (warm hits included) — the
       // size-budget reaper below uses it as the LRU signal, and a warm read
@@ -1693,10 +1694,10 @@ export async function mirrorHoldsBranch(project: GitBackedProject, branch: strin
  * without leading or trailing `/`. '' is the root. Every check that matches a
  * caller's path against repo paths (the resource denier) must use this, the
  * same function the git reads use, or a respelled path slips past the check.
+ * It lives in shared/config-folders.ts, where the config volume's reads and
+ * the AD49 walk read it too.
  */
-export function canonicalTreePath(input: string): string {
-  return input.split('/').filter((segment) => segment !== '' && segment !== '.').join('/');
-}
+export { canonicalTreePath };
 
 /** `canonicalTreePath` of a caller's path; null for the root. Throws on an absolute or traversal path. */
 export function normalizeTreePath(input?: string | null) {

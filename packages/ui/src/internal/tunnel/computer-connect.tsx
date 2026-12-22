@@ -177,6 +177,8 @@ export function groupOwnedComputers(machines: readonly TunnelConnection[]): {
  *  connect dialog's own 5 s observer takes over while it is open. */
 export function useOwnsPairedComputer(): {
   isSuccess: boolean;
+  /** The first read of the machines is in flight. */
+  isPending: boolean;
   owns: boolean;
   /** The machines the caller paired, the live ones first. */
   owned: TunnelConnection[];
@@ -189,7 +191,7 @@ export function useOwnsPairedComputer(): {
     ownedBy(queryClient.getQueryData<TunnelConnection[]>(tunnelKeys.connections())).length > 0;
   const machines = useTunnelConnections({ refetchInterval: known ? false : 60_000 });
   const owned = ownedBy(machines.data).sort((a, b) => Number(b.isLive) - Number(a.isLive));
-  return { isSuccess: machines.isSuccess, owns: owned.length > 0, owned };
+  return { isSuccess: machines.isSuccess, isPending: machines.isPending, owns: owned.length > 0, owned };
 }
 
 /**
@@ -367,7 +369,7 @@ export function ComputerGlyph({ className }: { className?: string }) {
   return (
     <span
       className={cn(
-        'bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-sm',
+        'bg-muted text-foreground flex size-9 shrink-0 items-center justify-center rounded-md',
         className,
       )}
     >
@@ -414,7 +416,7 @@ export function ComputerCapabilities({
         const pending = on && needsSetup?.includes(key);
         return (
           <li key={key} className="flex items-center gap-3 py-3">
-            <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-sm">
+            <span className="bg-muted text-muted-foreground flex size-10 shrink-0 items-center justify-center rounded-md">
               <CapabilityIcon className="size-5" />
             </span>
             <div className="min-w-0 flex-1 space-y-0.5">
@@ -555,7 +557,7 @@ export function ComputerConnectModal({
         <div className="grid sm:grid-cols-5 lg:min-h-128">
           <div
             aria-hidden="true"
-            className="dark bg-background relative isolate flex h-48 items-center justify-center overflow-hidden rounded-t-xl border-b sm:col-span-2 sm:h-auto sm:rounded-tr-none sm:border-r sm:border-b-0 lg:rounded-bl-xl"
+            className="dark bg-background relative isolate flex h-48 items-center justify-center overflow-hidden rounded-t-2xl border-b sm:col-span-2 sm:h-auto sm:rounded-tr-none sm:border-r sm:border-b-0 lg:rounded-bl-2xl"
           >
             <BeamsShader />
             <span className="bg-foreground text-background relative flex items-center gap-2 rounded-full px-4 py-2 text-sm font-medium">
@@ -682,7 +684,6 @@ function ComputerConnectOptions({
           <div className="flex justify-center">
             <Button
               variant="ghost"
-              size="sm"
               className="text-muted-foreground gap-1.5"
               onClick={copyCliCommand}
             >

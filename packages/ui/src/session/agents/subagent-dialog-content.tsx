@@ -22,6 +22,7 @@ import { errorToast, successToast } from '../../primitives/toast';
 import { UiLink } from '../../providers/ui-provider';
 import { useSessionIds } from '../../providers/session-ids';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
+import { ProjectScope } from '../../internal/project-scope';
 import { SessionChatInput } from '../composer/session-chat-input';
 import { agentRowOf, isActive, shortElapsed, type AgentRow } from './agent-model';
 import { AgentChip, AgentFailure } from './agent-surface';
@@ -169,7 +170,7 @@ function SubagentBody({ sub, projectId, sessionId, density }: { sub: Subagent; p
   if (sub.kind === 'error') return <SessionPeekRowError onRetry={() => void sub.row.refetch()} />;
   return (
     <div className="mx-auto w-full max-w-3xl space-y-4 px-7 pt-6" aria-busy="true">
-      <Skeleton className="ml-auto h-9 w-2/5 rounded-xl" />
+      <Skeleton className="ml-auto h-9 w-2/5 rounded-2xl" />
       <Skeleton className="h-4 w-4/5" />
       <Skeleton className="h-4 w-3/5" />
     </div>
@@ -291,11 +292,11 @@ export function SubagentPanel({ sessionId, title, handle, projectId: projectIdPr
         {leading}
         {/* The face and the name are one target: hover fills it, and it opens the details
             (state with its time, then the task). No status icon in the bar. */}
-        <HoverCard openDelay={300} closeDelay={100}>
+        <HoverCard>
           <HoverCardTrigger asChild>
             <div
               tabIndex={0}
-              className="hover:bg-secondary focus-visible:ring-ring duration-fast -ml-1.5 flex h-8 min-w-0 cursor-default items-center gap-2 rounded-md px-1.5 transition-colors outline-none focus-visible:ring-2"
+              className="hover:bg-secondary focus-visible:ring-ring duration-fast -ml-1.5 flex h-8 min-w-0 cursor-default items-center gap-2 rounded-lg px-1.5 transition-colors outline-none focus-visible:ring-2"
             >
               <h2 data-agent-state={sub.agent?.state} className="flex min-w-0">
                 <AgentChip handle={face} name={name} plain className="max-w-none" />
@@ -341,7 +342,7 @@ function SessionPeekRowError({ onRetry }: { onRetry: () => void }) {
         size="sm"
         title={t('loadFailed')}
         action={
-          <Button variant="outline" size="sm" onClick={onRetry}>
+          <Button variant="outline" onClick={onRetry}>
             {t('retry')}
           </Button>
         }
@@ -376,38 +377,41 @@ function SubagentMessageBox({
   const send = useSteerSession(projectId);
   // The main composer in its one-row `inline` mode: the same @ menu, paste and
   // attachments, growing into the card when the text wraps. A message steers
-  // the sub-agent through the API's prompt route.
+  // the sub-agent through the API's prompt route. Its scope is the sub-agent's,
+  // so the @ menu offers the sub-agent's files.
   return (
     <div data-testid="subagent-dialog-message" className={cn('shrink-0 px-4 pb-4', className)}>
-      <SessionChatInput
-        inline
-        hideAgentPicker
-        projectId={projectId}
-        sessionId={sessionId}
-        promptAttachments={uploads}
-        placeholder={t('messagePlaceholder', { name })}
-        // Static: the composer's rotating tips (⌘K, / commands) are for the main chat.
-        hint={t('messagePlaceholder', { name })}
-        autoFocus={autoFocus && finePointer()}
-        isSending={send.isPending}
-        clearOnSend
-        cardClassName="rounded-lg"
-        underbarPlacement="inline"
-        slashMenuPlacement="above"
-        onSend={async (text, _files, mentions, attachments) => {
-          const message = appendMentionRefs(text.trim(), mentions);
-          try {
-            const files = attachments ? await attachments.whenReady() : [];
-            await send.mutateAsync({ sessionId, text: message, files });
-            attachments?.release();
-            successToast(t('sent'));
-            onSent();
-          } catch (error) {
-            errorToast(t('sendFailed'), { description: error instanceof Error ? error.message : undefined });
-            throw error;
-          }
-        }}
-      />
+      <ProjectScope projectId={projectId} sessionId={sessionId} embedded>
+        <SessionChatInput
+          inline
+          hideAgentPicker
+          projectId={projectId}
+          sessionId={sessionId}
+          promptAttachments={uploads}
+          placeholder={t('messagePlaceholder', { name })}
+          // Static: the composer's rotating tips (⌘K, / commands) are for the main chat.
+          hint={t('messagePlaceholder', { name })}
+          autoFocus={autoFocus && finePointer()}
+          isSending={send.isPending}
+          clearOnSend
+          cardClassName="rounded-xl"
+          underbarPlacement="inline"
+          slashMenuPlacement="above"
+          onSend={async (text, _files, mentions, attachments) => {
+            const message = appendMentionRefs(text.trim(), mentions);
+            try {
+              const files = attachments ? await attachments.whenReady() : [];
+              await send.mutateAsync({ sessionId, text: message, files });
+              attachments?.release();
+              successToast(t('sent'));
+              onSent();
+            } catch (error) {
+              errorToast(t('sendFailed'), { description: error instanceof Error ? error.message : undefined });
+              throw error;
+            }
+          }}
+        />
+      </ProjectScope>
     </div>
   );
 }

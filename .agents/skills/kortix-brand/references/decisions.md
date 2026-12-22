@@ -10,6 +10,26 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 
 ---
 
+## 2026-12-20
+
+### D57 The homepage leads with team sharing
+- **Date:** 2026-12-20
+- **Decision:** Keep the home hero title. Use the approved subhead in [positioning.md](verbal/positioning.md) word for word in English, with translations for the other home routes. The homepage metadata, README and docs landing follow the same positioning.
+- **Why:** Lead with what teams share. Keep Git ownership in the technical explanation and make the model and hosting choices explicit.
+- **Where:** [positioning.md](verbal/positioning.md) section 1, the home locale catalogs, the website metadata, `README.md` and the docs landing.
+- **Supersedes:** D44 for the home hero, README lead, GitHub About wording and docs landing lead. The title stays unchanged.
+- **Source:** Approved homepage copy update, KRTX-5866.
+
+## 2026-12-11
+
+### D56 One radius ladder, nine steps from 2px to 24px; every control is 8px
+- **Date:** 2026-12-11
+- **Decision:** The web radius ladder copies the reference sheet exactly: `rounded-xs` 2px, `sm` 4, `md` 6, `lg` 8, `xl` 10, `2xl` 12, `3xl` 16, `4xl` 20, `5xl` 24, `full` a pill. Each step is an offset from `--radius` (10px, the `xl` step). `rounded-lg` (8px) is the default corner of every control and row: `Button` at every size, `Input`, `Textarea`, `SelectTrigger`, `InputGroup`, `ButtonGroup`, `InputOTP`, tabs, toggles, sidebar rows, and panels and tables in page flow. Rows inside a floating panel are `rounded-md` (6px), floating panels `rounded-xl` (10px), cards and dialogs `rounded-2xl` (12px). Every class in `packages/ui`, `apps/web` and the white-label apps moved to the step with the same pixels (old `sm` 6 to `md`, `md` 8 to `lg`, `lg` 10 to `xl`, `2xl` 16 to `3xl`, `3xl` 24 to `5xl`); old `xl` (14px, off the ladder) became `2xl` (12px), and bracket radii that equal a step became that step. Mobile keeps its own steps (J-5).
+- **Why:** team request, 2026-12-11: the default button corner matches prod's (8px), and the radii follow one consistent ladder from the reference sheet, with `lg` the default.
+- **Where:** `visual/visual-system.json` (`radius`), `packages/ui/src/styles/theme.css`, `visual/effects.md` ("Radius"), `kortix-design-system` `references/token-map.md`, `packages/ui/skills/kortix-ui/references/theming.md`.
+- **Supersedes:** the 6 / 8 / 10 / 14 / 16 ladder of D4j, where `rounded-md` (8px) was the default and `rounded-lg` (10px) the floating panel, and the `rounded-lg` (10px) control corner of D48.
+- **Source:** the `ui-audit` branch.
+
 ## 2026-12-10
 
 ### D47 New signups start a card-backed trial; the "free" CTAs say "Sign up"
@@ -19,6 +39,14 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 - **Where:** [claims.md](verbal/claims.md) ("Price"), `apps/web/src/features/billing/pricing-plans.ts` (`trial`, `SIGNUP_TRIAL_TERMS`), `apps/web/translations/*.json` (`billing.pricing.plans.trial`, `billing.pricing.faq.free`), `apps/api/src/accounts/core/create-account.ts`, the `billing` skill `references/plans-and-access.md` ("Signup trial").
 - **Supersedes:** the "Free is $0 … on a person's first workspace" wording of the Price claim (2026-11-27) for new signups.
 - **Source:** the `signup-trial-on` branch.
+
+### D48 One size ladder for buttons, fields and toolbars
+- **Date:** 2026-12-10
+- **Decision:** `Button` has six variants plus Kortix's `brand` and `blue`. Sizes: no prop 29px, `xs` 22px, `sm` 26px, `lg` 33px; icon-only `icon` 29px, `icon-xs` 22px, `icon-sm` 26px, `icon-lg` 33px; corners `rounded-lg`. `ButtonGroup` joins its members; `InputOTP` is the one code field; `Kbd` has one look; `HoverCard` opens after 10 ms and closes after 100 ms with a 100 ms motion; `Input` text is `text-base md:text-sm`. Focus rings are Kortix's: a 0.6px `ring-kortix-base` ring on Button, a `ring` border plus a 3px 15% halo on fields.
+- **Why:** team request, 2026-12-10: a UI audit, so every control and field shares one size ladder, with the brand variants and the prod focus rings kept.
+- **Where:** `packages/ui/src/primitives/` (`button.tsx`, `button-group.tsx`, `input-group.tsx`, `input-otp.tsx`, `kbd.tsx`, `hover-card.tsx`, `input.tsx`), `kortix-design-system` `references/controls.md` and `scripts/controls.mjs`.
+- **Supersedes:** the five-size Button ladder of 2026-12-09 (33px default, `md`, `icon` 33px) and the `size="sm"` of the empty-state button in D14. The rest of D14 stands.
+- **Source:** the `ui-audit` branch.
 
 ## 2026-12-07
 
@@ -277,13 +305,13 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 - **Supersedes:** nothing; it adds a layer to D10 and D16.
 - **Source:** the `services-page` branch.
 
-### D17 Compliance copy says "SOC 2 Type I verified" and never mentions Type II
-- **Date:** 2026-10-27
-- **Decision:** Every surface states SOC 2 as "SOC 2 Type I verified". Type II is not mentioned anywhere: no "in progress" seal, row, line or footnote. GDPR stays "a posture Kortix runs, not a certificate". No ISO, no HIPAA.
-- **Why:** founder, 2026-10-27: "no whether mention Type ii in progress, just say Soc 2 type 1 verified".
-- **Where:** [claims.md](verbal/claims.md) row "Compliance" and the SOC 2 rule; `/security`, `/enterprise`, `/contact`, `/services`, the home trust band, the a1o page, the README and the open-source blog post.
-- **Supersedes:** the "two facts" SOC 2 rule in claims.md (Type I held, Type II in progress).
-- **Source:** the `services-page` branch.
+### D17 Use the short SOC 2 claim in marketing
+- **Date:** 2026-12-22
+- **Decision:** Write “SOC 2 Type II verified”. Omit the audit period, auditor, criteria and deployment scope in marketing copy. Keep “SOC 2 Type I” only as a separate list item. Use the official AICPA SOC 2 seal, unaltered and linked to https://www.aicpa.org/soc4so, not custom SOC 2 shields. GDPR is an operating posture, not a certification. Do not claim ISO 27001, ISO 42001 or HIPAA certification.
+- **Why:** marketing uses one short label. The report itself holds the period, the auditor, the criteria and the scope.
+- **Where:** [claims.md](verbal/claims.md), public pages and badges, decks, emails, sales copy and the README.
+- **Supersedes:** the 2026-12-21 wording of D17 (both reports, with period, auditor, criteria and deployment scope) and the drawn SOC 2 shields of KRTX-5897.
+- **Source:** KRTX-5899.
 
 ### D16 The home hero says "The sovereign AI Operating System", and the home page leads with three pillars
 - **Date:** 2026-10-27

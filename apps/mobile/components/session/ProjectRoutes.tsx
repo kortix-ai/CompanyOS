@@ -13,6 +13,8 @@
  *                                      (app/projects/[id]/account/_layout.tsx)
  *   /projects/[id]/inbox    inbox    — the caller's notifications across
  *                                      every project (drawer, KRTX-1742)
+ *   /projects/[id]/needs-you needs-you — what waits on the caller in this
+ *                                      project (home header, `kortix_bot`)
  *   /projects/[id]/page     page     — a sub-page (`?pageId=`), pushed over
  *                                      the page it was opened from: project
  *                                      Settings from Settings, Schedules or
@@ -64,6 +66,7 @@ import {
 import type { NativeStackNavigationProp } from 'expo-router/native-stack';
 
 import { useLocalSearchParams } from 'expo-router';
+import type { Bot } from '@kortix/sdk';
 import type { ProjectSession } from '@/lib/projects/projects-client';
 import {
   DRAWER_SWAP_PARAMS,
@@ -84,6 +87,7 @@ export {
   PROJECT_FILES_ROUTE,
   PROJECT_HOME_ROUTE,
   PROJECT_INBOX_ROUTE,
+  PROJECT_NEEDS_YOU_ROUTE,
   PROJECT_PAGE_ROUTE,
   PROJECT_SESSIONS_ROUTE,
   PROJECT_VIEW_ROUTE,
@@ -96,6 +100,8 @@ export interface ProjectRouteValue {
   view: React.ReactNode;
   /** True when no page, thread, or connecting session is open. */
   isHome: boolean;
+  /** The empty-state composer just created the connecting conversation. */
+  isFirstMessage: boolean;
   /**
    * What the store has open (`projectViewKey`): null on project home. A
    * sub-page leaves when it differs from its value at the sub-page's mount.
@@ -156,6 +162,12 @@ export interface ProjectRouteValue {
    * page pushes inside the sheet.
    */
   renderSubPage: (pageId: SubPageId, onBack: () => void, onOpenPage?: (pageId: SubPageId) => void) => React.ReactNode;
+  /**
+   * Open the caller's chat with an Agent (`kortix_bot`): its chat page
+   * (`page:agent:<botId>`, `AgentChatPage`), with the push slide. A covering
+   * route then replaces itself with the view (useCoveringRoute). Stable.
+   */
+  openBotChat: (bot: Bot) => void;
 }
 
 const ProjectRouteContext = React.createContext<ProjectRouteValue | null>(null);
@@ -189,7 +201,7 @@ type ProjectStackNavigation = NativeStackNavigationProp<ParamListBase>;
 
 /** `/projects/[id]` — project home. */
 export function ProjectHomeRoute() {
-  const { home, isHome, homeKey, takeDrawerSwap } = useProjectRoute();
+  const { home, isHome, homeKey, isFirstMessage, takeDrawerSwap } = useProjectRoute();
   const navigation = useNavigation<ProjectStackNavigation>();
   const isFocused = useIsFocused();
 
@@ -198,8 +210,12 @@ export function ProjectHomeRoute() {
     // covering route, or a root screen such as Billing), nothing moves here.
     if (isHome || !isFocused) return;
     if (navigation.getState().routes.some((route) => route.name === PROJECT_VIEW_ROUTE)) return;
-    navigation.dispatch(StackActions.push(PROJECT_VIEW_ROUTE, takeDrawerSwap() ? DRAWER_SWAP_PARAMS : undefined));
-  }, [isHome, isFocused, navigation, takeDrawerSwap]);
+    const fromDrawer = takeDrawerSwap();
+    // A first send changes the empty state into its conversation, not a new
+    // page. Reuse the in-place transition and keep the project stack mounted.
+    const inPlace = fromDrawer || isFirstMessage;
+    navigation.dispatch(StackActions.push(PROJECT_VIEW_ROUTE, inPlace ? DRAWER_SWAP_PARAMS : undefined));
+  }, [isHome, isFocused, navigation, takeDrawerSwap, isFirstMessage]);
 
   return <React.Fragment key={homeKey}>{home}</React.Fragment>;
 }

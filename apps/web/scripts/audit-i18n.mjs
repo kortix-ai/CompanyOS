@@ -170,6 +170,9 @@ const ignoredPathParts = [
   '/src/app/[locale]/(public)/loopmaxxing/',
   '/src/features/marketing/one-prompt/',
   '/src/features/marketing/kit/announcement-bar.tsx',
+  // A talk deck presented in English (/talk): the slides are the speaker's words.
+  '/src/app/[locale]/talk/',
+  '/src/features/marketing/talk/',
   // Legal texts are English only by design: one authoritative version, like
   // the Terms of Service PDF (#8315). Their page chrome still uses i18n keys.
   '/src/app/[locale]/(public)/(seo)/legal/',
@@ -184,6 +187,8 @@ const ignoredPathParts = [
   // files, so the rest of the marketing tree stays audited. Move the copy into
   // i18n keys and delete each line when its page is translated.
   '/src/app/[locale]/(public)/(marketing)/contact/page.tsx',
+  // The /contact booking copy (#14584), English like the page that renders it.
+  '/src/features/contact/working-session-copy.ts',
   '/src/app/[locale]/(public)/(marketing)/enterprise/page.tsx',
   '/src/app/[locale]/(public)/(marketing)/pricing/page.tsx',
   '/src/app/[locale]/(public)/(marketing)/security/page.tsx',
@@ -207,6 +212,7 @@ const ignoredPathParts = [
   // Stashed from the home page by founder call (2026-10-27); the component stays.
   '/src/features/marketing/landing-sections/problem-solution.tsx',
   '/src/features/marketing/landing-sections/trust-band.tsx',
+  '/src/features/marketing/landing-sections/unified-platform.tsx',
   '/src/features/marketing/landing-sections/use-case-teams.ts',
   '/src/features/marketing/landing-sections/works-with-strip.tsx',
   // The /pricing compare table, moved out of pricing/page.tsx (#12072); it renders for `en` alone.
@@ -332,6 +338,8 @@ const allowedLiteralValues = new Set([
   'read_only',
   'Maya',
   'text-base font-semibold',
+  // The `.md` file format the artifact import reads (#14565).
+  'md',
 ]);
 
 const ignoredAttributes = new Set([
@@ -1116,6 +1124,11 @@ function scanFile(file) {
           catalogRoot === 'FORMAT_OF') ||
         (file === path.join(uiSrcDir, 'internal/lib/attachment-mime.ts') &&
           catalogRoot === 'MIME_BY_EXTENSION') ||
+        // Agent action → stored connector-rule action (`ask: 'require_approval'`): codes, never shown.
+        (file === path.join(uiSrcDir, 'customize/shared/tool-rules.ts') && catalogRoot === 'CHOICE_OF') ||
+        // File extension → icon family (`markdown: 'text'`): an internal kind, never shown.
+        (file === path.join(uiSrcDir, 'icons/file-type-icon.tsx') &&
+          catalogRoot === 'KIND_BY_EXTENSION') ||
         (file === path.join(uiSrcDir, 'internal/lib/web-notifications.ts') &&
           ['TYPE_TO_KIND', 'TYPE_TO_SOUND', 'NOTIFICATION_TOAST_VARIANT'].includes(catalogRoot)) ||
         (file === path.join(srcDir, 'features/workspace/settings/tabs/preferences-tab.tsx') &&
@@ -1129,11 +1142,6 @@ function scanFile(file) {
         // Section id ↔ old account-hub tab id maps (`help: 'help'`): route ids, never shown.
         (file === path.join(uiSrcDir, 'customize/project-settings/project-admin-sections.ts') &&
           ['ACCOUNT_TAB_FOR_SECTION', 'SECTION_FOR_ACCOUNT_TAB'].includes(catalogRoot));
-      const coveredPresentationCatalog =
-        (file === path.join(srcDir, 'app/[locale]/presentations/decks/security.tsx') &&
-          catalogRoot === 'ANSWERS') ||
-        (file === path.join(srcDir, 'app/[locale]/presentations/registry.ts') &&
-          catalogRoot === 'DECKS');
       const coveredLocalizedLeafCatalog =
         (file === path.join(srcDir, 'features/billing/billing-return.tsx') &&
           catalogRoot === 'RETURNS') ||
@@ -1154,8 +1162,7 @@ function scanFile(file) {
           catalogRoot === 'STEPS') ||
         (file === path.join(uiSrcDir, 'session/tool/shared/patch-helpers.tsx') &&
           catalogRoot === 'PATCH_TYPE_STYLE') ||
-        (file ===
-          path.join(uiSrcDir, 'customize/connectors/tools/tool-policy-labels.ts') &&
+        (file === path.join(uiSrcDir, 'customize/shared/allow-ask-block-labels.ts') &&
           catalogRoot === 'POLICY_SEGMENTS') ||
         (file === path.join(srcDir, 'features/workspace/command-palette.tsx') &&
           catalogRoot === 'DENSITY_PAGE_OPTIONS') ||
@@ -1212,7 +1219,6 @@ function scanFile(file) {
         !coveredWallpaperDownload &&
         !coveredDesignToken &&
         !coveredLocalizedSourceCatalog &&
-        !coveredPresentationCatalog &&
         !coveredLocalizedLeafCatalog &&
         !coveredTechnicalCatalog
       ) {

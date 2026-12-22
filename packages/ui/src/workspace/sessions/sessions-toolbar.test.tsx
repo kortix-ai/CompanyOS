@@ -11,6 +11,7 @@
  * resolves to. If that lands on the <button>, the composition is right; if the
  * order is inverted the attribute never reaches the button.
  */
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 
@@ -27,23 +28,24 @@ const SESSIONS = [
 
 function render(overrides: Partial<Parameters<typeof SessionsToolbar>[0]> = {}) {
   return renderToStaticMarkup(
-    // The app mounts one at the root; Hint needs it in scope to render at all.
-    <TooltipProvider>
-      <SessionsToolbar
-        projectId="p1"
-        sessions={SESSIONS}
-        reviewCountBySession={{}}
-        search=""
-        onSearchChange={() => {}}
-        searchOpen={false}
-        onSearchOpenChange={() => {}}
-        onEnterSelectMode={() => {}}
-        onNewSession={() => {}}
-        creatingSession={false}
-        canSelect
-        {...overrides}
-      />
-    </TooltipProvider>,
+    // The app mounts both at the root. Hint needs the tooltip provider to render
+    // at all; the filter menu reads the feature flags and agents through queries.
+    <QueryClientProvider client={new QueryClient()}>
+      <TooltipProvider>
+        <SessionsToolbar
+          projectId="p1"
+          sessions={SESSIONS}
+          reviewCountBySession={{}}
+          scope="all"
+          onScopeChange={() => {}}
+          search=""
+          onSearchChange={() => {}}
+          onNewSession={() => {}}
+          creatingSession={false}
+          {...overrides}
+        />
+      </TooltipProvider>
+    </QueryClientProvider>,
   );
 }
 
@@ -53,7 +55,7 @@ function buttonWithLabel(markup: string, label: string): string | null {
   return match?.[0] ?? null;
 }
 
-describe('SessionsToolbar — filter trigger wiring', () => {
+describe('SessionsToolbar — filter trigger wiring & inline search', () => {
   test('the filter button is the dropdown trigger, not a plain button', () => {
     const filterButton = buttonWithLabel(render(), 'Session view options');
 
@@ -69,16 +71,29 @@ describe('SessionsToolbar — filter trigger wiring', () => {
     expect(filterButton).toContain('type="button"');
   });
 
-  test('the search button is NOT a menu trigger — it toggles search directly', () => {
-    // Proves the assertion above discriminates: this button is also wrapped in
-    // a Hint, and must not pick up menu semantics.
-    const searchButton = buttonWithLabel(render(), 'Search sessions');
-
-    expect(searchButton).not.toBeNull();
-    expect(searchButton).not.toContain('aria-haspopup');
+  test('renders an inline search input with accessible label directly', () => {
+    const markup = render();
+    expect(markup).toContain('aria-label="Search sessions"');
+    expect(markup).toContain('placeholder="Search sessions or ID"');
   });
 
-  test('no sessions means no view-options trigger at all', () => {
-    expect(buttonWithLabel(render({ sessions: [] }), 'Session view options')).toBeNull();
+  test('keeps scope navigation reachable when there are no sessions', () => {
+    expect(buttonWithLabel(render({ sessions: [] }), 'Session view options')).not.toBeNull();
+  });
+
+  test('shows the shared link scope even on an empty list', () => {
+    const markup = render({ sessions: [], scope: 'me' });
+    expect(markup).toContain('Started by:');
+    expect(markup).toContain('Mine');
+  });
+
+  test('renders active filter chips and keeps filter trigger reachable when results are empty', () => {
+    const markup = render({
+      sessions: [],
+      activeFilters: [{ key: 'source:email', category: 'Source', label: 'Email', onRemove: () => {} }],
+    });
+    expect(buttonWithLabel(markup, 'Session view options')).not.toBeNull();
+    expect(markup).toContain('Source:');
+    expect(markup).toContain('Email');
   });
 });

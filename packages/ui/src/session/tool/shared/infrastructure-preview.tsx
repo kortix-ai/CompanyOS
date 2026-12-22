@@ -82,25 +82,32 @@ export function useToolNavigation() {
  * (a frame waits), so it never shows the active session's service.
  */
 export function useProxyUrl(localhostUrl: string): { proxyUrl: string; port: number } | null {
-  const { proxyUrl, subdomainOpts } = useSandboxProxy();
-  const { owner } = useFilePreview();
-  const ownerRow = useWorkspaceSession(owner?.projectId, owner?.sessionId, { enabled: !!owner });
-  const ownerSandboxId = ownerRow.data?.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1] ?? '';
+  return useServiceProxy(localhostUrl).proxy;
+}
 
-  return useMemo(() => {
-    if (!localhostUrl) return null;
-    if (!isProxiableLocalhostUrl(localhostUrl)) return null;
+function useServiceProxy(localhostUrl: string) {
+  const { proxyUrl, subdomainOpts, isReady } = useSandboxProxy();
+  const { owner } = useFilePreview();
+  const local = isProxiableLocalhostUrl(localhostUrl);
+  const ownerRow = useWorkspaceSession(owner?.projectId, owner?.sessionId, { enabled: !!owner && local });
+  const ownerSandboxId = ownerRow.data?.sandbox_url?.match(/\/p\/([^/]+)\//)?.[1];
+
+  const proxy = useMemo(() => {
+    if (!local || (owner ? !ownerSandboxId : !isReady)) return null;
     const parsed = parseLocalhostUrl(localhostUrl);
     if (!parsed) return null;
-    const resolvedProxyUrl = owner
+    const resolvedProxyUrl = owner && ownerSandboxId
       ? proxyLocalhostUrl(localhostUrl, { ...subdomainOpts, sandboxId: ownerSandboxId })
       : proxyUrl(localhostUrl);
-    if (!resolvedProxyUrl) return null;
-    return {
-      proxyUrl: resolvedProxyUrl,
-      port: parsed.port,
-    };
-  }, [localhostUrl, proxyUrl, owner, subdomainOpts, ownerSandboxId]);
+    return resolvedProxyUrl ? { proxyUrl: resolvedProxyUrl, port: parsed.port } : null;
+  }, [local, localhostUrl, proxyUrl, owner, subdomainOpts, ownerSandboxId, isReady]);
+  return {
+    local,
+    proxy,
+    owner,
+    unavailable: local && !!owner && !ownerSandboxId && (ownerRow.isError || ownerRow.isSuccess),
+    refetchOwner: local && owner ? ownerRow.refetch : undefined,
+  };
 }
 
 export function isLocalSandboxFilePath(value: string): boolean {
@@ -114,12 +121,13 @@ export function isLocalSandboxFilePath(value: string): boolean {
 const STATE_MESSAGE_GRACE_MS = 1000;
 
 export function useServicePreview(url: string, label?: string, sessionId?: string) {
-  const { enabled: navigationEnabled, openTab, openExternal } = useToolNavigation();
-  const proxy = useProxyUrl(url);
-  const externalUrl = proxy ? null : safeHttpUrl(url);
+  const { enabled: navigationEnabled, openTab } = useToolNavigation();
+  const { local, proxy, owner, unavailable, refetchOwner } = useServiceProxy(url);
+  const externalUrl = local ? null : safeHttpUrl(url);
   // The host's URL (`UiProvider resolvePreviewUrl`) or the SDK token URL.
-  const framed = usePreviewFrameUrl(proxy ? url : '', proxy?.proxyUrl || '');
-  const previewUrl = proxy ? framed.url : externalUrl;
+  const framed = usePreviewFrameUrl(local ? url : '', proxy?.proxyUrl || '', owner);
+  const targetUnavailable = unavailable && !framed.handled;
+  const previewUrl = local ? (!targetUnavailable ? framed.url : null) : externalUrl;
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -152,7 +160,8 @@ export function useServicePreview(url: string, label?: string, sessionId?: strin
     setIsLoading(true);
     setHasError(false);
     setRefreshKey((k) => k + 1);
-  }, []);
+    void refetchOwner?.();
+  }, [refetchOwner]);
 
   useEffect(() => {
     if (!isLoading || !previewUrl) return;
@@ -165,7 +174,15 @@ export function useServicePreview(url: string, label?: string, sessionId?: strin
 
   const displayLabel = label || (proxy ? 'App preview' : url);
 
+  const openInBrowser = useCallback(() => {
+    if (previewUrl && (owner || navigationEnabled)) openSafeExternalUrl(previewUrl);
+  }, [navigationEnabled, owner, previewUrl]);
+
   const navigateToPreviewTab = useCallback(() => {
+    if (owner) {
+      openInBrowser();
+      return;
+    }
     if (!navigationEnabled || !proxy) return;
     const parsed = parseLocalhostUrl(url);
     const sid =
@@ -207,11 +224,7 @@ export function useServicePreview(url: string, label?: string, sessionId?: strin
         originalUrl: url,
       }),
     });
-  }, [navigationEnabled, openTab, proxy, url, label, sessionId]);
-
-  const openInBrowser = useCallback(() => {
-    openExternal(previewUrl ?? undefined);
-  }, [openExternal, previewUrl]);
+  }, [navigationEnabled, openInBrowser, openTab, owner, proxy, url, label, sessionId]);
 
   const onLoad = useCallback(() => {
     setIsLoading(false);
@@ -227,18 +240,20 @@ export function useServicePreview(url: string, label?: string, sessionId?: strin
   }, []);
 
   return {
-    navigationEnabled,
+    navigationEnabled: navigationEnabled || !!owner,
+    canOpenPreview: owner ? !!previewUrl : navigationEnabled && !!proxy,
     proxy,
     previewUrl,
     /** A static file the agent wrote (`document`) or a server it runs (`app`). */
     frameContent: serviceFrameContent(proxy?.port),
-    isLoading: isLoading && !framed.failed,
-    hasError: hasError || framed.failed,
+    isLoading: isLoading && !framed.failed && !targetUnavailable,
+    hasError: hasError || framed.failed || targetUnavailable,
     /** Same condition as the viewport's "Loading preview…" overlay (no URL
      *  yet, or the frame has not loaded), plus the proxy page while the app
      *  is still building (`PREVIEW_BUILDING_STATES`). */
     appStarting:
-      !!(proxy || externalUrl) &&
+      // A local port whose computer has not resolved yet is starting too, unless it is known unavailable.
+      !!(proxy || externalUrl || (local && !targetUnavailable)) &&
       !prefersPreviewLink(previewUrl) &&
       (isLoading || !previewUrl || appWaiting),
     /** Seeds the dot-matrix glyph, so one preview keeps one glyph. */
@@ -270,7 +285,7 @@ export function ServicePreviewActions({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const {
     navigationEnabled,
-    proxy,
+    canOpenPreview,
     previewUrl,
     isLoading,
     handleRefresh,
@@ -286,8 +301,7 @@ export function ServicePreviewActions({
       <Button
         type="button"
         onClick={navigateToPreviewTab}
-        size="xs"
-        disabled={!navigationEnabled || !proxy}
+        disabled={!canOpenPreview}
       >
         {tHardcodedUi.raw('i18nComplete.text324b134f57c7')}
       </Button>
@@ -350,7 +364,6 @@ export function ServicePreviewUrlFallback({ preview }: { preview: ServicePreview
         <Hint label={tI18nHardcoded.raw('i18nComplete.text0e9161011702')} side="top">
           <Button
             variant="ghost"
-            size="xs"
             type="button"
             onClick={handleRefresh}
             className="text-muted-foreground gap-1.5"
@@ -400,7 +413,7 @@ export function ServicePreviewViewport({
         fill ? 'h-full' : slotHeight ? 'h-[420px]' : 'aspect-video',
       )}
     >
-      {(isLoading || !previewUrl) && !linkOnlyPreview && (
+      {!hasError && (isLoading || !previewUrl) && !linkOnlyPreview && (
         <div className="bg-background/60 absolute inset-0 z-10 flex items-center justify-center">
           <div className="text-muted-foreground flex items-center gap-2">
             <Loading variant="spokes" />

@@ -77,7 +77,7 @@ import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted } from '@/lib/config';
 import { cn } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
+import { settingsPageHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { getProject } from '@kortix/sdk';
 import { contract, qk, useNotificationInbox } from '@kortix/sdk/react';
 import { tabUnreadCount } from '@kortix/ui/internal/notifications/notification-rows';
@@ -290,16 +290,12 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
           </DropdownMenuItem>
         );
       case 'apps':
-        // Chrome, the desktop app, your computer, MCP: every way to use
-        // Kortix outside this tab. Also where Download app lives once its
-        // sidebar row is dismissed.
         return (
-          <DropdownMenuItem
-            onSelect={() => deferAfterClose(() => useAppsModalStore.getState().setOpen(true))}
-            size="sm"
-          >
-            <PuzzlePieceIcon />
-            {t('workspace.appsAndExtensions')}
+          <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
+            <Link href={settingsPageHref(projectId, 'connect')} prefetch>
+              <PuzzlePieceIcon />
+              {t('workspace.appsAndExtensions')}
+            </Link>
           </DropdownMenuItem>
         );
       case 'logout':
@@ -329,7 +325,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                   .filter(Boolean)
                   .join('. ')}
                 className={cn(
-                  'group/workspace hover:bg-sidebar-row relative flex cursor-pointer items-center gap-2 rounded-md px-1',
+                  'group/workspace hover:bg-sidebar-row relative flex cursor-pointer items-center gap-2 rounded-lg px-1',
                   'group-data-[collapsible=icon]:!justify-center group-data-[collapsible=icon]:!gap-0 group-data-[collapsible=icon]:!px-0',
                 )}
               >
@@ -377,7 +373,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
                   </>
                 ) : (
                   <>
-                    <Skeleton className="size-6 shrink-0 rounded-sm py-0" />
+                    <Skeleton className="size-6 shrink-0 rounded-md py-0" />
                     <span className="min-w-0 flex-1 group-data-[collapsible=icon]:hidden">
                       <Skeleton className="h-3 w-24 py-0" />
                     </span>
@@ -392,7 +388,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
               align="start"
               side="bottom"
               sideOffset={6}
-              className="border-foreground/10 w-[16rem] space-y-0.5 overflow-hidden shadow-md"
+              className="w-[16rem] space-y-0.5 overflow-hidden"
             >
               {menuGroups.map((group, index) => (
                 <React.Fragment key={group.join('-')}>

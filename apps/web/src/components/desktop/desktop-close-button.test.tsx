@@ -22,9 +22,4 @@ describe('DesktopCloseButton', () => {
     expect(html).toContain('[-webkit-app-region:no-drag]');
     expect(html).toContain('[app-region:no-drag]');
   });
-
-  test('is the 26px icon button every icon-only control uses', () => {
-    // `icon-sm` is size-7; the 29px `icon-base` size no longer exists.
-    expect(html).toContain('size-7');
-  });
 });

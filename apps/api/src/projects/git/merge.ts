@@ -1,5 +1,6 @@
 // Branch diffing & merging (powers the change-request layer) + diffStat.
 
+import { timeStage } from '../../lib/server-timing';
 import { validateRef, validateSha } from '../git-ref';
 import {
   ensureCommitTrees,
@@ -232,7 +233,7 @@ async function computeDiffByRange(
   // state (KRTX-2010).
   const noOutput = { stdout: '', stderr: '' };
   const readPatch = (excludes: string[] = []) =>
-    runGitBuffer(
+    timeStage('git_diff', () => runGitBuffer(
       ['diff', '--no-color', '-M', range, ...(excludes.length > 0 ? ['--', ...excludes] : [])],
       repoPath,
       false,
@@ -242,13 +243,13 @@ async function computeDiffByRange(
       undefined,
       undefined,
       DIFF_PATCH_MAX_BUFFER_BYTES,
-    )
+    ))
       .then((r) => ({ stdout: r.stdout.toString(), truncated: false }))
       .catch(() => ({ stdout: '', truncated: true }));
   const fileList = () =>
     Promise.all([
-      runGit(['diff', '--name-status', '-z', renames, range], repoPath, false).catch(() => noOutput),
-      withContent ? runGit(['diff', '--numstat', '-M', range], repoPath, false).catch(() => noOutput) : noOutput,
+      timeStage('git_diff', () => runGit(['diff', '--name-status', '-z', renames, range], repoPath, false)).catch(() => noOutput),
+      withContent ? timeStage('git_diff', () => runGit(['diff', '--numstat', '-M', range], repoPath, false)).catch(() => noOutput) : noOutput,
     ]);
   const hide = hideAt ? await hideAt({ base: baseSha, head: headSha, mergeBase }) : null;
   let changes: ReturnType<typeof parseGitFileChanges>;
@@ -381,6 +382,16 @@ export async function wouldBeMergeCommit(
   const identity = { GIT_AUTHOR_NAME: 'Kortix', GIT_AUTHOR_EMAIL: 'noreply@kortix.ai', GIT_COMMITTER_NAME: 'Kortix', GIT_COMMITTER_EMAIL: 'noreply@kortix.ai' };
   const commit = await runGit(['commit-tree', treeSha, '-p', baseSha, '-p', headSha, '-m', 'classify'], repoPath, false, null, identity);
   return commit.stdout.trim();
+}
+
+/** The head is already part of the base: merging it would land nothing. */
+export class NothingToMergeError extends Error {
+  readonly code = 'CR_NOTHING_TO_MERGE';
+
+  constructor() {
+    super('Everything in this change is already on its base branch. Nothing was merged.');
+    this.name = 'NothingToMergeError';
+  }
 }
 
 export class MergeConflictError extends Error {
@@ -788,13 +799,13 @@ export async function mergeBranches(
   if (options.expectedBaseSha && options.expectedBaseSha !== baseShaBefore) {
     throw new HeadMovedError(options.expectedBaseSha, baseShaBefore);
   }
-  if (baseShaBefore === headSha) {
-    throw new Error('Branches already point at the same commit');
-  }
+  if (baseShaBefore === headSha) throw new NothingToMergeError();
   // The merge base of the commits resolved above, never of the refs again: a
   // head ref that moved between two reads would decide a fast-forward for a
   // commit that does not contain the base.
   const mergeBase = await mergeBaseOfCommits(repoPath, baseShaBefore, headSha);
+  // The head is behind the base: its commits are all there. No empty merge commit.
+  if (mergeBase === headSha) throw new NothingToMergeError();
   // A workspace served from its config volume refuses a merge into its default
   // branch that changes a config path (409 `served_from_config_volume`). The
   // change set is read only then: flag off costs no git call.

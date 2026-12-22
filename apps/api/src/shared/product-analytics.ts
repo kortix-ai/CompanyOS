@@ -45,7 +45,8 @@ export type ProductEvent =
   /**
    * A new person reached Kortix for the first time (accounts/core/signup-event.ts). `method`: auth provider,
    * `invited`: an invitation to their email was open at sign-up. Sets the person property `signup_kind`
-   * (invited | self_serve) once.
+   * (invited | self_serve) once. Where they came from, when known, on the event and once on the person:
+   * `signup_source` (utm_source, else the referring host, else direct), `signup_referrer`, `signup_landing_path`, `signup_utm_*`.
    */
   | 'user_signed_up'
   /** An account and its owner were persisted. Once per account, not per signup or invited join. */
@@ -66,7 +67,10 @@ export type ProductEvent =
   | 'session_restarted'
   /** A session's sandbox stopped. `reason`, `active_ms`. */
   | 'session_stopped'
-  /** A person sent a prompt, in the prompt POST or inside the session create (`at_create`). `model`, `attachment_count`, `source`. */
+  /**
+   * A person sent a prompt, in the prompt POST or inside the session create (`at_create`). `model`, `attachment_count`, `source`.
+   * The prompt POST and a Bot task create add `target`: session | bot_chat | bot_task.
+   */
   | 'prompt_sent'
   /** An agent turn ended. `status`: ok | error | aborted, `end_reason`, `duration_ms`. */
   | 'turn_completed'
@@ -114,6 +118,27 @@ export type ProductEvent =
   | 'artifact_usage_daily'
   /** A project feature flag was toggled. `key`, `enabled`. */
   | 'feature_flag_toggled'
+  // Bot tasks (flag `kortix_v2_ux`, projects/lib/agent-bots/tasks.ts). Ids and kinds only: never a title, a step,
+  // reply text or a Bot slug. Every one carries `task_id` and `bot_kind`: my_kortix | custom.
+  /** A task was created. `origin`: person (quick add) | bot (a background child the Bot started from its chat) | suggestion (the person started a suggested task). */
+  | 'bot_task_created'
+  /** A task's session was created and its first turn queued. `path`: new, `wait_ms` (task created → session created). */
+  | 'bot_task_started'
+  /** A task's run settled done: ready for review. `duration_ms` (started → ready), `steps_total`, `steps_completed`. */
+  | 'bot_task_ready'
+  /** A task's run settled failed. `duration_ms`. */
+  | 'bot_task_failed'
+  /** A person marked a task done. `from_status`, `created_to_done_ms`. */
+  | 'bot_task_done'
+  /** A person archived a task. `from_status`. */
+  | 'bot_task_archived'
+  /**
+   * A message joined a Bot chat's DM (projects/lib/agent-bots/messages.ts). Counts only: never its text or a file name.
+   * `author`: person | agent. `via`: person (a prompt) | cli (`kortix board post`) | auto (the turn-end post). `bot_kind`.
+   * A person's message goes through the person path; a post with a session token through the actor path (`actor`);
+   * the turn-end post counts for the person whose chat it is, as `bot_task_ready` does.
+   */
+  | 'bot_message_posted'
   /** A person joined a workspace someone else created. `via`: invite | auto_claim | direct_add | project_invite | access_request, `role`. */
   | 'member_joined'
   // Revenue
@@ -121,9 +146,36 @@ export type ProductEvent =
   | 'billing_gate_hit'
   /** A Stripe checkout was created. `kind`: subscription | credits, `tier`, `amount_usd`. */
   | 'checkout_started'
-  /** A paid plan became active. `tier`, `amount_usd` per month, `store`, `via`. */
+  /**
+   * A plan became active. `tier`, `amount_usd` per month, `store`, `via`. `signup_trial: true` is the
+   * signup trial's card going in on Checkout ("card connected"): no money yet, `trial_converted` is its first charge.
+   * `reminders_sent` (signup trial only, when the Checkout opened after 2026-12-17): how many `trial_reminder_sent`
+   * emails the person got before the card; > 0 = came back after a reminder.
+   */
   | 'subscription_activated'
-  /** A paid plan ended. `store`, `previous_tier`, `amount_usd`. */
+  /**
+   * A reminder email went to a person who left the signup trial Checkout without a card
+   * (billing/services/signup-trial-reminders.ts). `step`: 1 (an hour after) | 2 (a day after reminder 1).
+   * The web's `trial_reminder_clicked` is its button landing.
+   */
+  | 'trial_reminder_sent'
+  /**
+   * A trial's first charge was paid. Once per subscription. `via`: trial_end (the trial ran out) | plan_pick
+   * (a plan pick ended it early), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'trial_converted'
+  /**
+   * Stripe could not charge a plan's invoice. One per attempt (Stripe retries). `trial_charge`: it was a trial's
+   * first charge (`via`: trial_end | plan_pick), `attempt`, `will_retry` (false = the last try), `failure_code`
+   * (card_declined, …), `decline_code` (the bank's reason: do_not_honor, insufficient_funds, …), `billing_reason`,
+   * `tier`, `amount_usd` (due), `monthly_usd`, `signup_trial`, `store`.
+   */
+  | 'payment_failed'
+  /**
+   * A plan ended. `store`, `previous_tier`, `amount_usd`. `signup_trial`: it began as the signup trial.
+   * `paid`: it ever took a payment (false = a trial that ended unpaid, not churn).
+   * `reason: 'account_closed'`: the plan ended because its account was deleted.
+   */
   | 'subscription_cancelled'
   /** A one-off credit purchase was paid. `amount_usd`, `store`. */
   | 'credits_topped_up'

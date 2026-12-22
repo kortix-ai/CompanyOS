@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, setSystemTime, test } fr
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { createElement, useState, type ReactNode } from 'react';
+import { Activity, createElement, useState, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { LoadSessionLogPage, SessionLogPage, SessionLogPageQuery } from '../core/session-log/source';
@@ -23,7 +23,7 @@ mock.module('../core/rest/projects-client', () => ({
 
 const { useSyncStore } = await import('../browser/stores/sync-store');
 const { setRuntimeCapabilities } = await import('../browser/stores/sandbox-connection-store');
-const { setSessionLogThreadLoader, useSessionLog, useSessionLogOlder, useSessionLogRecord, useSessionLogSync, useSessionLogThread } = await import('./use-session-log');
+const { setSessionLogThreadLoader, useRetainSessionLog, useSessionLog, useSessionLogOlder, useSessionLogRecord, useSessionLogSync, useSessionLogThread } = await import('./use-session-log');
 const { notifyHostSignal } = await import('../core/session/host-signals');
 const { createSavedCopyStore, setSavedCopyStore } = await import('../core/session-sync/saved-copy-store');
 const v1Convert = await import('../core/session-log/v1');
@@ -135,6 +135,31 @@ describe('useSessionLogThread on v2: throttleMs paces the thread', () => {
     expect(seen.at(-1)!.messages.at(-1)).toEqual(put(20));
   });
 
+  test('a native thread skips the v1 join until a local send arrives', () => {
+    const initial = page();
+    const id = initial.thread_id;
+    act(() => useSyncStore.getState().applySessionLogPage(SESSION, initial));
+    const build = useSyncStore.getState().buildSessionMessages;
+    let joins = 0;
+    const seen: Array<ReturnType<typeof useSessionLogThread>> = [];
+    useSyncStore.setState({ buildSessionMessages: (...args) => { joins++; return build(...args); } });
+    try {
+      render(() => {
+        seen.push(useSessionLogThread({ projectId: PROJECT, sessionId: SESSION }));
+        return null;
+      });
+      expect(seen.at(-1)?.messages).toEqual(initial.messages);
+      expect(joins).toBe(0);
+      const sent = { id: 'msg_local', sessionID: id, role: 'user', time: { created: 4102444800000 }, agent: 'build' };
+      const part = { id: 'prt_local', sessionID: id, messageID: sent.id, type: 'text', text: 'sending' };
+      act(() => useSyncStore.getState().optimisticAdd(id, sent as never, [part as never]));
+      expect(seen.at(-1)?.messages.at(-1)?.message_id).toBe(sent.id);
+      expect(joins).toBeGreaterThan(0);
+    } finally {
+      useSyncStore.setState({ buildSessionMessages: build });
+    }
+  });
+
   test('KRTX-2880: N streamed deltas inside one window run the transcript selector once per flush, not once per event', async () => {
     const root = log.threads[0]!;
     const target = root.messages.find((m) => m.blocks.some((b) => b.type === 'text'))!;
@@ -142,6 +167,9 @@ describe('useSessionLogThread on v2: throttleMs paces the thread', () => {
     const streamed = page();
     streamed.messages = streamed.messages.map((m) => (m.message_id === target.message_id ? { ...m, status: 'streaming' as const } : m));
     act(() => useSyncStore.getState().applySessionLogPage(SESSION, streamed));
+    // Keep the mixed v1/v2 selector active so its invocation count measures pacing.
+    const local = { id: 'msg_paced', sessionID: root.thread_id, role: 'user', time: { created: 4102444800000 }, agent: 'build' };
+    act(() => useSyncStore.getState().optimisticAdd(root.thread_id, local as never, []));
     const block = target.blocks.find((b) => b.type === 'text')!;
     const seen: Array<ReturnType<typeof useSessionLogThread>> = [];
     render(() => {
@@ -167,7 +195,9 @@ describe('useSessionLogThread on v2: throttleMs paces the thread', () => {
     await act(async () => {
       await new Promise((r) => setTimeout(r, 300));
     });
+    expect(selects).toBeGreaterThan(0);
     expect(selects).toBeLessThanOrEqual(3);
+    useSyncStore.setState({ buildSessionMessages: build });
     const text = (seen.at(-1)!.messages.find((m) => m.message_id === target.message_id)!.blocks.find((b) => b.id === block.id) as { text: string }).text;
     expect(text).toBe((block as { text: string }).text + Array.from({ length: 50 }, (_, i) => `d${i}`).join(''));
   });
@@ -475,6 +505,48 @@ describe('useSessionLogSync: negotiation, the first page and the stream', () => 
     act(() => removeFirst());
     await flush();
     expect(heldMessages().map((message) => [message.message_id, message.blocks])).toEqual(expected);
+  });
+
+  test('KRTX-5860: a reader hidden in an Activity keeps the older pages it read while the log is retained; the release drops it', async () => {
+    const all = () => structuredClone(log.threads[0]!.messages);
+    // The newest page lacks the first 4 messages; an older page (`before_seq`) answers them.
+    const loader: LoadSessionLogPage = async (_p, _s, query) =>
+      query.before_seq !== undefined ? { ...page(), messages: all().slice(0, 4), has_more: false } : { ...page(), messages: all().slice(4), has_more: true };
+    const view = { loadOlder: async () => {}, show: (_: boolean) => {}, keep: (_: boolean) => {} };
+    function Reader() {
+      useSessionLogSync(PROJECT, SESSION, { enabled: true, loader, joinStream, schedule });
+      view.loadOlder = useSessionLogOlder({ projectId: PROJECT, sessionId: SESSION }, undefined, { loader }).loadOlder;
+      return null;
+    }
+    function Kept() {
+      useRetainSessionLog(SESSION);
+      return null;
+    }
+    render(() => {
+      const [visible, setVisible] = useState(true);
+      const [kept, setKept] = useState(true);
+      view.show = setVisible;
+      view.keep = setKept;
+      return kept ? createElement('div', null, createElement(Kept), createElement(Activity, { mode: visible ? 'visible' : 'hidden', children: createElement(Reader) })) : null;
+    });
+    await flush();
+    await act(async () => { await view.loadOlder(); });
+    const ids = () => heldMessages().map((message) => message.message_id);
+    const every = all().map((message) => message.message_id);
+    expect(ids()).toEqual(every);
+
+    act(() => view.show(false));
+    await flush();
+    // Hidden: the reader's stream is closed, the transcript stays.
+    expect(joined.every((entry) => entry.closed)).toBe(true);
+    expect(ids()).toEqual(every);
+
+    act(() => view.show(true));
+    await flush();
+    expect(ids()).toEqual(every);
+
+    act(() => view.keep(false));
+    expect(useSyncStore.getState().sessionLogs[SESSION]).toBeUndefined();
   });
 
   test('reconnect fills a missed interval larger than the newest page', async () => {

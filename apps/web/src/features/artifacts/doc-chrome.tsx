@@ -13,6 +13,7 @@ import {
   DropdownMenuTrigger,
 } from '@kortix/ui/dropdown-menu';
 import Hint from '@kortix/ui/hint';
+import { CopyButton } from '@kortix/ui/markdown/copy-button';
 import { MENU_INDICATOR_ICON, MENU_SEPARATOR, menuRow } from '@kortix/ui/menu-recipe';
 import { Popover, PopoverContent, PopoverTrigger } from '@kortix/ui/popover';
 import { Switch } from '@kortix/ui/switch';
@@ -40,6 +41,7 @@ import {
   XIcon,
   type Icon,
 } from '@phosphor-icons/react';
+import { type DocMode } from '@kortix/ui/markdown/doc-editor/doc-mode';
 import { useEditorState, type Editor } from '@tiptap/react';
 import { Fragment, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
@@ -47,8 +49,8 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { clearFind, readFind, replaceAll, replaceCurrent, setFind, stepFind } from './doc-find';
 import type { DocTab } from './doc-tabs';
+import { BAR_GLYPH, FLOATING_BAR } from './floating-bar';
 
-export type DocMode = 'editing' | 'viewing';
 export type DocZoom = number | 'fit';
 
 export const ZOOM_STEPS = [0.5, 0.75, 0.9, 1, 1.25, 1.5, 2] as const;
@@ -67,8 +69,7 @@ export function useModKey() {
 }
 
 /**
- * Top right of the doc: the mode (Editing, or Viewing to read without
- * changing it) and the zoom, whose menu also opens Find and replace.
+ * Top right of the doc: zoom (with Find and replace in its menu) and Copy as Markdown.
  */
 export function DocViewControls({
   canEdit,
@@ -77,6 +78,7 @@ export function DocViewControls({
   fitScale,
   onZoom,
   onFind,
+  getMarkdown,
 }: {
   canEdit: boolean;
   mode: DocMode;
@@ -85,14 +87,15 @@ export function DocViewControls({
   fitScale: number;
   onZoom: (zoom: DocZoom) => void;
   onFind: () => void;
+  getMarkdown: () => string;
 }) {
   const t = useTranslations('artifacts.docPage');
   const mod = useModKey();
   return (
-    <div className="bg-background rounded-md">
+    <div className="bg-background flex items-center gap-2 rounded-lg">
       <DropdownMenu modal={false}>
         <DropdownMenuTrigger asChild>
-          <Button size="xs" variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
+          <Button variant="secondary" aria-label={t('zoomLabel')} className="tabular-nums">
             {percent(zoom === 'fit' ? fitScale : zoom)}
             <CaretDownIcon aria-hidden className="text-muted-foreground" />
           </Button>
@@ -117,6 +120,7 @@ export function DocViewControls({
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <CopyButton code={getMarkdown} label={t('copyMarkdown')} variant="secondary" />
     </div>
   );
 }
@@ -168,7 +172,6 @@ export function DocTabMenu({
       <Hint label={t('tabs')} side="bottom">
         <PopoverTrigger asChild>
           <Button
-            size="xs"
             variant="ghost"
             aria-label={t('tabs')}
             data-many={many || undefined}
@@ -231,7 +234,7 @@ export function DocTabMenu({
                   {editable ? (
                     <Hint label={t('renameTab')} side="right">
                       <Button
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
                         aria-label={t('renameTabNamed', { name: tab.name })}
                         className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
@@ -244,7 +247,7 @@ export function DocTabMenu({
                   {editable && many ? (
                     <Hint label={t('removeTab')} side="right">
                       <Button
-                        size="icon-xs"
+                        size="icon"
                         variant="ghost"
                         aria-label={t('removeTabNamed', { name: tab.name })}
                         className="opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
@@ -316,7 +319,7 @@ export function DocTabStrip({
           aria-current={i === active ? 'page' : undefined}
           onClick={() => onPick(i)}
           className={cn(
-            'rounded-md px-2 py-1 text-sm transition-colors duration-fast',
+            'rounded-lg px-2 py-1 text-sm transition-colors duration-fast',
             i === active
               ? 'bg-accent text-foreground'
               : 'text-muted-foreground hover:text-foreground hover:bg-accent/60',
@@ -392,12 +395,13 @@ export function DocToolbar({
     }),
   });
   if (!editing) return null;
+  const activeSet = new Set(state.active);
   return (
     <div className="pointer-events-none sticky bottom-0 z-10 flex flex-col items-center gap-2 px-3 pb-4">
       <div
         role="toolbar"
         aria-label={t('toolbar')}
-        className="bg-popover pointer-events-auto flex max-w-full items-center gap-0.5 overflow-x-auto rounded-lg border p-1 shadow-xs"
+        className={`pointer-events-auto max-w-full overflow-x-auto ${FLOATING_BAR}`}
       >
         {toolGroups(onPickMedia).map((group, index) => (
               <Fragment key={index}>
@@ -407,8 +411,8 @@ export function DocToolbar({
                     key={tool.id}
                     icon={tool.icon}
                     label={t(tool.labelKey)}
-                    active={state.active.includes(tool.id)}
-                    disabled={tool.id === 'table' && state.active.includes('table')}
+                    active={activeSet.has(tool.id)}
+                    disabled={tool.id === 'table' && activeSet.has('table')}
                     onClick={() => tool.run(editor)}
                   />
                 ))}
@@ -420,7 +424,7 @@ export function DocToolbar({
 }
 
 export function Divider() {
-  return <span aria-hidden className="bg-border mx-1 h-4 w-px shrink-0" />;
+  return <span aria-hidden className="bg-border mx-1 h-5 w-px shrink-0" />;
 }
 
 export function ToolButton({
@@ -439,7 +443,7 @@ export function ToolButton({
   return (
     <Hint label={label} side="top">
       <Button
-        size="icon-sm"
+        size="icon"
         variant="ghost"
         aria-label={label}
         aria-pressed={active}
@@ -447,7 +451,7 @@ export function ToolButton({
         onClick={onClick}
         className="aria-pressed:bg-accent"
       >
-        <Glyph aria-hidden />
+        <Glyph aria-hidden className={BAR_GLYPH} />
       </Button>
     </Hint>
   );
@@ -499,7 +503,7 @@ export function DocFindBar({
       role="search"
       aria-label={t(replace ? 'findReplace' : 'find')}
       onKeyDown={onKey}
-      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-lg border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
+      className="bg-popover pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-xl border shadow-xs motion-safe:animate-in motion-safe:fade-in-0"
     >
       {/* Each row carries its own inset, so the rule between them runs edge to edge. */}
       <div className="flex items-center gap-0.5 p-1">
@@ -524,7 +528,7 @@ export function DocFindBar({
         </span>
         <Hint label={t('matchCase')} side="bottom">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('matchCase')}
             aria-pressed={find.matchCase}
@@ -535,17 +539,17 @@ export function DocFindBar({
           </Button>
         </Hint>
         <Hint label={t('previousMatch')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('previousMatch')} disabled={!has} onClick={() => stepFind(editor, -1)}>
+          <Button size="icon" variant="ghost" aria-label={t('previousMatch')} disabled={!has} onClick={() => stepFind(editor, -1)}>
             <ArrowUpIcon aria-hidden />
           </Button>
         </Hint>
         <Hint label={t('nextMatch')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('nextMatch')} disabled={!has} onClick={() => stepFind(editor, 1)}>
+          <Button size="icon" variant="ghost" aria-label={t('nextMatch')} disabled={!has} onClick={() => stepFind(editor, 1)}>
             <ArrowDownIcon aria-hidden />
           </Button>
         </Hint>
         <Hint label={t('closeFind')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
+          <Button size="icon" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
             <XIcon aria-hidden />
           </Button>
         </Hint>
@@ -565,10 +569,10 @@ export function DocFindBar({
             }}
             className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
           />
-          <Button size="xs" variant="ghost" disabled={!has} onClick={() => replaceCurrent(editor, replacement)}>
+          <Button variant="ghost" disabled={!has} onClick={() => replaceCurrent(editor, replacement)}>
             {t('replace')}
           </Button>
-          <Button size="xs" variant="ghost" disabled={!has} onClick={() => replaceAll(editor, replacement)}>
+          <Button variant="ghost" disabled={!has} onClick={() => replaceAll(editor, replacement)}>
             {t('replaceAll')}
           </Button>
         </div>

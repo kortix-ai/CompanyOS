@@ -22,6 +22,7 @@ import { useLocale, useTranslations } from '../../../i18n';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { useProjectCans } from '../../../internal/lib/use-project-can';
 import { cn } from '../../../internal/lib/utils';
+import { useLoadReveal } from '../../shared/capability-skeleton';
 import {
   type SandboxTemplate,
   buildSandboxTemplate,
@@ -311,7 +312,7 @@ function TemplateCard({
 
   return (
     <>
-      <li className="bg-popover overflow-hidden rounded-md border">
+      <li className="bg-popover border-border/60 overflow-hidden rounded-xl border sm:-mx-4">
         {/* One left edge for the whole card. The header used to lead with a
             `size-9` tile, which pushed the name and status to x=64px while the
             spec grid below started at x=16px — two competing left edges inside
@@ -342,7 +343,7 @@ function TemplateCard({
                 <>
                   <Hint label={t('actions.edit')} side="top">
                     <Button
-                      size="icon-sm"
+                      size="icon"
                       variant="ghost"
                       className="transition-transform active:scale-[0.96]"
                       onClick={() => onEdit(template)}
@@ -353,7 +354,7 @@ function TemplateCard({
                   </Hint>
                   <Hint label={t('actions.delete')} side="top">
                     <Button
-                      size="icon-sm"
+                      size="icon"
                       variant="ghost"
                       className="text-destructive hover:text-destructive transition-transform active:scale-[0.96]"
                       disabled={deleteMut.isPending}
@@ -371,7 +372,6 @@ function TemplateCard({
               )}
               {templateId && (
                 <Button
-                  size="sm"
                   variant="outline"
                   className="gap-1.5 transition-transform active:scale-[0.96]"
                   disabled={buildMut.isPending}
@@ -517,14 +517,25 @@ export function SandboxTabView({
     emptyDescription: t('emptyDescription'),
   };
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const reveal = useLoadReveal(isLoading);
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
       <div className="space-y-8">
-        <SettingsTabHeader tab="sandbox" action={headerAction} />
+        <SettingsTabHeader
+          tab="sandbox"
+          action={headerAction}
+          actionInTabs
+          description={
+            <>
+              {copy.descriptionEnd} <code className="font-mono">sandbox.templates</code>{' '}
+              {tI18nComplete.raw('text582967534d0f')} <code className="font-mono">{manifestPath}</code>.
+            </>
+          }
+        />
         {isLoading ? (
-          <div className="space-y-2">
+          <div className="space-y-2" aria-busy aria-hidden>
             {TEMPLATE_SKELETON_ROWS.map((row) => (
-              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-md')} />
+              <Skeleton key={row} className={cn(TEMPLATE_SKELETON_HEIGHT, 'rounded-lg')} />
             ))}
           </div>
         ) : isError ? (
@@ -533,21 +544,13 @@ export function SandboxTabView({
             title={copy.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.retry}
               </Button>
             }
           />
         ) : (
-          <div className="space-y-4">
-            <p className="text-muted-foreground text-sm text-pretty">
-              {copy.descriptionEnd}{' '}
-              <code className="font-mono">sandbox.templates</code>{' '}
-              {tI18nComplete.raw('text582967534d0f')}{' '}
-              <code className="font-mono">{manifestPath}</code>
-              .
-            </p>
-
+          <div className={cn('space-y-4', reveal)}>
             {templatesError ? (
               <BannerAlert variant="warning" ><BannerAlertDescription>
                 {copy.configReadFailed} {templatesError}
@@ -619,7 +622,6 @@ export function SandboxTab({ projectId }: { projectId: string }) {
 
   const newTemplateAction = canManage ? (
     <Button
-      size="sm"
       variant="outline"
       className="gap-1.5 transition-transform active:scale-[0.96]"
       onClick={openNewForm}
@@ -639,7 +641,6 @@ export function SandboxTab({ projectId }: { projectId: string }) {
         headerAction={
           canManage ? (
             <Button
-              size="sm"
               variant="secondary"
               className="gap-1.5 transition-transform active:scale-[0.96]"
               onClick={openNewForm}

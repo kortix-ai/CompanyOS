@@ -45,6 +45,10 @@ import { claudeSubscriptionPickerGroup } from '../claude-subscription/picker';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
 import { workspaceIdParam } from '../../shared/route-params';
 import { projectsView } from '../../workspaces/rows';
+import { documentsOf, sendDocument } from '../../shared/encoded-document';
+
+const modelsDocument = documentsOf((models: ReturnType<typeof gatewayModelCatalog>) => ({ models }));
+const catalogDocument = documentsOf((catalog: ReturnType<typeof runtimeModelCatalog.snapshot>) => catalog);
 
 // Explicit inference controls are separate from legacy picker visibility.
 const modelAccessChangeBody = z.object({
@@ -105,7 +109,7 @@ async function hiddenAgentsFor(
 ): Promise<(name: string) => boolean> {
   const hidden =
     use === 'read'
-      ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId })
+      ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row })
       : await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, use.write);
   return hidden ? hidden.agent : () => false;
 }
@@ -206,7 +210,8 @@ export function registerModelsRoutes(): void {
         ? !(await accountMayUseManagedModels(ownerAccountId))
         : false;
       const models = gatewayModelCatalog(projectId, { freeManagedOnly });
-      return c.json({ models });
+      // One of a few fixed catalogs, rebuilt only when the catalog refreshes.
+      return sendDocument(c, modelsDocument(models));
     },
   );
 
@@ -432,8 +437,7 @@ export function registerModelsRoutes(): void {
       c.header('Cache-Control', 'private, max-age=3600');
       c.header('ETag', etag);
       if (c.req.header('if-none-match') === etag) return c.body(null, 304);
-      c.header('Content-Type', 'application/json');
-      return c.body(JSON.stringify(runtimeModelCatalog.snapshot()), 200);
+      return sendDocument(c, catalogDocument(runtimeModelCatalog.snapshot()));
     },
   );
 

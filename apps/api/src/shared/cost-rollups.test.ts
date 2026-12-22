@@ -34,7 +34,8 @@ function renderJoinOn(record: QueryRecord | undefined, method: 'innerJoin' | 'le
 // scan computes. Same reasoning as renderWhere: a recorded groupBy() call
 // without rendered SQL proves nothing about what the statement does.
 function renderGroupBy(record: QueryRecord | undefined): string {
-  const terms = record?.calls.find((call) => call.method === 'groupBy')?.args;
+  // The outer query's, when a statement reads from a grouped subquery.
+  const terms = record?.calls.filter((call) => call.method === 'groupBy').at(-1)?.args;
   if (!terms?.length) throw new Error('query recorded no groupBy() call');
   const dialect = new PgDialect();
   return dialect.sqlToQuery(terms[0] as SQL).sql;
@@ -51,6 +52,8 @@ function renderField(record: QueryRecord | undefined, key: string): string {
   return new PgDialect().sqlToQuery(value as SQL).sql;
 }
 
+const subqueryOf = Symbol('subqueryOf');
+
 function createQueryBuilder(record: QueryRecord, rows: unknown[]) {
   const builder: Record<string, unknown> = {};
   for (const method of ['innerJoin', 'leftJoin', 'where', 'groupBy', 'orderBy', 'limit']) {
@@ -59,6 +62,13 @@ function createQueryBuilder(record: QueryRecord, rows: unknown[]) {
       return builder;
     };
   }
+  // A subquery. Its columns stand for their own expressions, so an outer
+  // field renders down to the ledger column it is computed from, and the
+  // outer query records onto the same statement.
+  builder.as = () => ({
+    [subqueryOf]: record,
+    ...Object.fromEntries(Object.entries(record.fields).map(([key, field]) => [key, (field as SQL.Aliased).sql ?? field])),
+  });
   // biome-ignore lint/suspicious/noThenProperty: The Drizzle query mock must be awaitable.
   builder.then = (resolve: (value: unknown[]) => unknown, reject: (error: unknown) => unknown) =>
     Promise.resolve(rows).then(resolve, reject);
@@ -73,9 +83,11 @@ mock.module('./db', () => ({
   db: {
     select: (fields: Record<string, unknown>) => ({
       from: (table: unknown) => {
-        const record: QueryRecord = { fields, table, calls: [] };
-        queryRecords.push(record);
-        return createQueryBuilder(record, resultForQuery(fields, table));
+        const inner = (table as { [subqueryOf]?: QueryRecord })[subqueryOf];
+        const record: QueryRecord = inner ?? { fields, table, calls: [] };
+        if (inner) inner.fields = fields;
+        else queryRecords.push(record);
+        return createQueryBuilder(record, resultForQuery(fields, record.table));
       },
     }),
   },

@@ -3,7 +3,8 @@
 import { AccountDeletionSection, AccountDeletionSectionView, DEFAULT_PROFILE_TAB_COPY, type AccountDeletionSectionViewProps, type ProfileTabCopy } from './account-deletion-section';
 export { DEFAULT_PROFILE_TAB_COPY } from './account-deletion-section';
 import { localizedCopy } from './localized-copy';
-import { removeProfileAvatar } from './profile-avatar';
+import { deleteProfileAvatar, uploadProfileAvatar } from '@kortix/sdk';
+import { getEnv } from '@/lib/env-config';
 import { PROFILE_QUERY_KEY, profileInitials as getInitials, useProfileIdentity } from './profile-query';
 
 /**
@@ -65,6 +66,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, AvatarFallback, AvatarImage } from '@kortix/ui/avatar';
 import { Button } from '@kortix/ui/button';
 import { Input } from '@kortix/ui/input';
+import { Skeleton, SkeletonText } from '@kortix/ui/skeleton';
 import { KortixLoader } from '@kortix/ui/kortix-loader';
 import Loading from '@kortix/ui/loading';
 import { SettingsRow, SettingsRowGroup } from '@kortix/ui/settings-row';
@@ -98,6 +100,8 @@ interface ProfileIdentityViewProps {
 
   deletionSection?: React.ReactNode;
   copy?: Partial<ProfileTabCopy>;
+  /** The profile has not loaded: each value draws its own shape (avatar, email, name field). */
+  isLoading?: boolean;
 }
 
 /** Presentational only — no hooks, no data fetching, no store or Supabase
@@ -125,6 +129,7 @@ export function ProfileTabView({
   userEmail = '',
   deletionSection,
   copy: copyOverrides = {},
+  isLoading = false,
   ...deletionProps
 }: ProfileIdentityViewProps & AccountDeletionSectionViewProps) {
   const copy: ProfileTabCopy = {
@@ -143,11 +148,13 @@ export function ProfileTabView({
           label={copy.profilePicture}
           description={copy.profilePictureDescription}
         >
-          {avatarUrl ? (
+          {isLoading ? (
+            <Skeleton aria-hidden className="size-9 shrink-0 rounded-lg py-0" />
+          ) : null}
+          {!isLoading && avatarUrl ? (
             <Button
               type="button"
               variant="ghost"
-              size="sm"
               onClick={onRemoveAvatar}
               disabled={isUploadingAvatar || isRemovingAvatar}
               className="duration-normal opacity-0 transition-opacity ease-out group-hover/settings-row:opacity-100"
@@ -159,9 +166,10 @@ export function ProfileTabView({
 
           <button
             type="button"
+            hidden={isLoading}
             onClick={onOpenFilePicker}
             disabled={isUploadingAvatar}
-            className="group focus-visible:ring-ring duration-normal relative shrink-0 cursor-pointer overflow-hidden rounded-md transition-[scale] ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]"
+            className="group focus-visible:ring-ring duration-normal relative shrink-0 cursor-pointer overflow-hidden rounded-lg transition-[scale] ease-out focus-visible:ring-2 focus-visible:outline-none active:scale-[0.96]"
             aria-label={copy.uploadProfilePicture}
           >
             <Avatar className="border-border size-9 border">
@@ -194,10 +202,17 @@ export function ProfileTabView({
         </SettingsRow>
 
         <SettingsRow label={copy.email} description={copy.emailDescription}>
-          <span className="text-muted-foreground my-auto truncate text-sm">{userEmail}</span>
+          {isLoading ? (
+            <SkeletonText className="text-sm" barClassName="w-44" />
+          ) : (
+            <span className="text-muted-foreground my-auto truncate text-sm">{userEmail}</span>
+          )}
         </SettingsRow>
 
         <SettingsRow label={copy.name} description={copy.nameDescription}>
+          {isLoading ? (
+            <Skeleton aria-hidden className="h-[29px] w-56 rounded-lg py-0" />
+          ) : (
           <Input
             type="text"
             id="profile-name"
@@ -207,10 +222,11 @@ export function ProfileTabView({
             value={nameDraft}
             onChange={(e) => onNameDraftChange(e.target.value)}
             placeholder={copy.namePlaceholder}
-            className="h-8 w-56"
+            className="w-56"
           />
+          )}
           {isNameDirty ? (
-            <Button type="button" size="sm" onClick={onSaveName} disabled={isSavingName}>
+            <Button type="button" onClick={onSaveName} disabled={isSavingName}>
               {isSavingName ? <Loading className="size-3.5 shrink-0" /> : null}
               {copy.save}
             </Button>
@@ -240,7 +256,7 @@ export function ProfileTab() {
       ),
     [t],
   );
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -264,15 +280,22 @@ export function ProfileTab() {
 
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const avatarPreviewRef = useRef<string | null>(null);
-  useEffect(() => {
-    avatarPreviewRef.current = avatarPreview;
-  }, [avatarPreview]);
+  const clearAvatarPreview = () => {
+    if (avatarPreviewRef.current) {
+      URL.revokeObjectURL(avatarPreviewRef.current);
+      avatarPreviewRef.current = null;
+    }
+    setAvatarPreview(null);
+  };
   // On unmount (for example, the panel closes mid-upload), revoke the preview
   // blob URL that is current at that moment. The ref tracks every new preview,
   // so the cleanup never revokes a stale URL captured when the effect ran.
   useEffect(() => {
     return () => {
-      if (avatarPreviewRef.current) URL.revokeObjectURL(avatarPreviewRef.current);
+      if (avatarPreviewRef.current) {
+        URL.revokeObjectURL(avatarPreviewRef.current);
+        avatarPreviewRef.current = null;
+      }
     };
   }, []);
 
@@ -291,32 +314,22 @@ export function ProfileTab() {
 
   const uploadAvatarMutation = useMutation({
     mutationFn: async (file: File) => {
-      const { data: userData } = await supabase.auth.getUser();
-      const userId = userData.user?.id;
-      if (!userId) throw new Error(t('toasts.userNotFound'));
-      await removeProfileAvatar(supabase, userId);
-      const fileExt = (file.name.split('.').pop() || 'png').toLowerCase();
-      const filePath = `${userId}/${Date.now()}.${fileExt}`;
-      const { error: uploadError } = await supabase.storage
-        .from('avatars')
-        .upload(filePath, file, { cacheControl: '0', upsert: true });
-      if (uploadError) throw uploadError;
-      const {
-        data: { publicUrl },
-      } = supabase.storage.from('avatars').getPublicUrl(filePath);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error(t('toasts.userNotFound'));
+      const { publicUrl } = await uploadProfileAvatar(await file.arrayBuffer(), {
+        backendUrl: getEnv().BACKEND_URL, accessToken: session.access_token,
+      });
       const { error } = await supabase.auth.updateUser({ data: { avatar_url: publicUrl } });
       if (error) throw error;
       return publicUrl;
     },
     onSuccess: () => {
-      if (avatarPreviewRef.current) URL.revokeObjectURL(avatarPreviewRef.current);
-      setAvatarPreview(null);
+      clearAvatarPreview();
       successToast(tI18nComplete('text5f2e85f50ed3'));
       queryClient.invalidateQueries({ queryKey: PROFILE_QUERY_KEY });
     },
     onError: (error: Error, file) => {
-      if (avatarPreviewRef.current) URL.revokeObjectURL(avatarPreviewRef.current);
-      setAvatarPreview(null);
+      clearAvatarPreview();
       // A request that never reached a server: say so and offer a retry, not "Failed to fetch" (KRTX-2838).
       if (isOfflineUploadError(error)) {
         errorToast(t('toasts.avatarUploadOffline'), {
@@ -330,10 +343,11 @@ export function ProfileTab() {
 
   const removeAvatarMutation = useMutation({
     mutationFn: async () => {
-      const { data, error } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error(t('toasts.userNotFound'));
+      await deleteProfileAvatar({ backendUrl: getEnv().BACKEND_URL, accessToken: session.access_token });
+      const { error } = await supabase.auth.updateUser({ data: { avatar_url: '' } });
       if (error) throw error;
-      if (!data.user) throw new Error(t('toasts.userNotFound'));
-      await removeProfileAvatar(supabase, data.user.id);
     },
     onSuccess: () => {
       successToast(tI18nComplete('text2fd3b5709d0d'));
@@ -356,7 +370,9 @@ export function ProfileTab() {
       return;
     }
     if (avatarPreviewRef.current) URL.revokeObjectURL(avatarPreviewRef.current);
-    setAvatarPreview(URL.createObjectURL(file));
+    const nextUrl = URL.createObjectURL(file);
+    avatarPreviewRef.current = nextUrl;
+    setAvatarPreview(nextUrl);
     uploadAvatarMutation.mutate(file);
   };
 
@@ -381,6 +397,7 @@ export function ProfileTab() {
       onSaveName={() => saveNameMutation.mutate(nameDraft)}
       userEmail={profileQuery.data?.email ?? ''}
       copy={copy}
+      isLoading={profileQuery.isPending}
       deletionSection={<AccountDeletionSection copy={copy} />}
     />
   );

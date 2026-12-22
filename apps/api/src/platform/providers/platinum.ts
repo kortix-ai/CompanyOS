@@ -125,6 +125,16 @@ const START_RETRY_CODES: ReadonlySet<string> = new Set([
 ]);
 export const START_RETRY_BACKOFF_MS = 2_000;
 /**
+ * 429 `pool_exceeded`: the org holds all the compute its Platinum pool allows
+ * (min of its tier and its share of the region). Room comes back as the org's
+ * other boxes stop, exactly like a full host, so the start waits for it. A
+ * fresh create already retries this refusal (sandbox-init-state.ts).
+ */
+function isRetryLaterStart(http: { status?: number; code?: unknown }): boolean {
+  if (http.status === 503) return START_RETRY_CODES.has(String(http.code));
+  return http.status === 429 && http.code === 'pool_exceeded';
+}
+/**
  * How long `stop()` waits for Platinum to confirm the VM actually powered
  * off, and the poll interval. Read per-call (not a module-load constant) so
  * tests can shrink both without an env var set before this module is first
@@ -390,12 +400,18 @@ function droppedOptionalVolumes(opts: CreateSandboxOpts, error: unknown): Droppe
  * The optional mounts a create answered without attaching (Platinum #2427):
  * held `pending` (Platinum retries it; `code` says why) or `failed` (a folder
  * over the folder-mount cap, gone, or a file), and those in
- * `volume_mount_failures` (no volume). A mount still on its way in, with no
- * failure code, is not held. Nothing on an older Platinum.
+ * `volume_mount_failures` (no volume). Nothing on an older Platinum.
+ *
+ * A running box's mount `pending` with no code and no `retry_at` is held too.
+ * A host that serves Files answers such a create `mounted`. Dev 2026-12-17: a
+ * host that served none answered `pending`, never tried the mount again, and
+ * refused a hot attach with 503 `sharedfs_unavailable`; the session recorded
+ * the folder as mounted. Only a box still booting (the wait timed out) may
+ * have a mount on its way in.
  */
 export function heldOptionalVolumes(
   opts: Pick<CreateSandboxOpts, 'optionalVolumes' | 'volumes'>,
-  sandbox: Pick<PlatinumSandbox, 'volume_mounts' | 'volume_mount_failures'>,
+  sandbox: Pick<PlatinumSandbox, 'state' | 'volume_mounts' | 'volume_mount_failures'>,
 ): DroppedVolume[] {
   const optional = new Set((opts.optionalVolumes ?? []).filter((path) => opts.volumes?.[path]));
   if (!optional.size) return [];
@@ -405,12 +421,15 @@ export function heldOptionalVolumes(
   ];
   const held: DroppedVolume[] = [];
   const seen = new Set<string>();
+  const running = String(sandbox.state ?? '').toLowerCase() === 'running';
   for (const row of rows) {
     const mountPath = typeof row.mount_path === 'string' ? row.mount_path : '';
     if (!optional.has(mountPath) || seen.has(mountPath)) continue;
     const state = String(row.state ?? '');
     const code = typeof row.code === 'string' && row.code ? row.code : null;
-    const isHeld = state === 'failed' || (state === 'pending' && (code !== null || typeof row.retry_at === 'string'));
+    const retrying = code !== null || typeof row.retry_at === 'string';
+    const stuck = state === 'pending' && !retrying && running;
+    const isHeld = state === 'failed' || (state === 'pending' && retrying) || stuck;
     if (!isHeld) continue;
     seen.add(mountPath);
     const bytes = Number(row.bytes);
@@ -419,7 +438,7 @@ export function heldOptionalVolumes(
       mountPath,
       status: null,
       code: code ?? (state === 'failed' ? 'failed' : 'pending'),
-      reason: String(row.error ?? `${state} ${code ?? ''}`).slice(0, 300),
+      reason: String(row.error ?? (stuck ? 'Platinum holds the mount pending with no reason: the box’s host does not mount it' : `${state} ${code ?? ''}`)).slice(0, 300),
       ...(Number.isFinite(bytes) && row.bytes !== null ? { bytes } : {}),
       ...(Number.isFinite(maxBytes) && row.max_bytes !== null ? { maxBytes } : {}),
     });
@@ -712,7 +731,8 @@ export class PlatinumProvider implements SandboxProvider {
       createBody.name = dedup.name;
     }
     if (opts.resourceSpec) {
-      // An App machine is sized at create, so a resize never rebuilds its image.
+      // Sized at create (an App machine, a session with its own size), so a
+      // size never rebuilds its image. A template's size is the floor.
       createBody.cpu = opts.resourceSpec.cpuCores;
       createBody.ram_mb = Math.round(opts.resourceSpec.memoryGb * 1024);
       createBody.disk_gb = opts.resourceSpec.diskGb;
@@ -1157,11 +1177,7 @@ export class PlatinumProvider implements SandboxProvider {
           return;
         }
         const http = platinumHttp(error);
-        if (
-          http.status === 503 &&
-          START_RETRY_CODES.has(String(http.code)) &&
-          Date.now() + START_RETRY_BACKOFF_MS < restoreDeadline
-        ) {
+        if (isRetryLaterStart(http) && Date.now() + START_RETRY_BACKOFF_MS < restoreDeadline) {
           await progress('wait');
           await Bun.sleep(START_RETRY_BACKOFF_MS);
           continue;
@@ -1301,6 +1317,31 @@ export class PlatinumProvider implements SandboxProvider {
   }
 
   /**
+   * `POST /v1/sandboxes/:id/resize` with `cpu`, `ram_mb` and `disk_gb`, only
+   * the fields given. On a stopped box Platinum discards the stop's memory
+   * image and cold-boots the box at once at the new size (`starting`). A
+   * running template box takes only a bigger disk: Kortix stops it first.
+   * `400 no_change` (the box has that size) is a success. Every other refusal
+   * throws `PlatinumHttpError` with its `status` and `code`:
+   * `below_template_minimum`, `spec_over_tier_cap`, `disk_shrink_unsupported`,
+   * `insufficient_credits`, `operation_in_progress`, `sandbox_not_resizable`,
+   * `capacity`.
+   */
+  async resize(externalId: string, size: { cpuCores?: number; memoryGb?: number; diskGb?: number }): Promise<void> {
+    const body: Record<string, number> = {};
+    if (size.cpuCores !== undefined) body.cpu = size.cpuCores;
+    if (size.memoryGb !== undefined) body.ram_mb = Math.round(size.memoryGb * 1024);
+    if (size.diskGb !== undefined) body.disk_gb = size.diskGb;
+    try {
+      await platinumJson(`/v1/sandboxes/${externalId}/resize`, { method: 'POST', body: JSON.stringify(body) });
+    } catch (err) {
+      const http = platinumHttp(err);
+      if (http.status === 400 && http.code === 'no_change') return;
+      throw err;
+    }
+  }
+
+  /**
    * `GET /v1/sandboxes/:id/network/blocked` (Platinum #3878): the host's log of
    * refused destinations, newest kept, never a path, header or body. Null on a
    * Platinum that predates it (404) or a host that does not record it.
@@ -1385,13 +1426,16 @@ export class PlatinumProvider implements SandboxProvider {
     const pollMs = stopConfirmPollMs();
     const deadline = Date.now() + deadlineMs;
     for (;;) {
-      const sandbox = await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`).catch(
-        // A box that vanished mid-poll (archived, deleted) is stopped for our
-        // purposes — nothing left to confirm against.
-        () => null,
-      );
+      let sandbox: PlatinumSandbox | undefined;
+      try {
+        sandbox = await platinumJson<PlatinumSandbox>(`/v1/sandboxes/${externalId}`);
+      } catch (err) {
+        // Only a definitive provider verdict confirms power-off. A failed
+        // read is uncertainty, not absence; the token must stay active.
+        if (platinumHttp(err).status === 404 || isPlatinumNotRunningVerdict(err)) return;
+      }
       const state = String(sandbox?.state ?? '').toLowerCase();
-      if (!sandbox || state === 'stopped' || state.includes('archiv') || state === 'failed') {
+      if (sandbox && (state === 'stopped' || state.includes('archiv') || state === 'failed')) {
         await disableAutoResume(externalId, sandbox);
         return;
       }
@@ -1653,17 +1697,11 @@ export class PlatinumProvider implements SandboxProvider {
       // reload the live half may be the standby, and matching only 4096 would
       // send it upstream unrewritten (see shared/opencode-ports).
       effectivePort: isOpencodePort(request.port) || ptyWebsocket ? AGENT_PORT : request.port,
-      // Platinum's edge drops custom headers on a WebSocket upgrade, so every
-      // daemon socket (PTY, the Kortix in Chrome bridge) carries the signed user
-      // context in the query instead.
-      websocket: ptyWebsocket
-        ? {
-            userContextQueryParam: '__kortix_user_context',
-            queryDefaults: { cursor: '0' },
-          }
-        : request.transport === 'websocket' && request.port === AGENT_PORT
-          ? { userContextQueryParam: '__kortix_user_context' }
-          : undefined,
+      // Every daemon socket (PTY, the Kortix in Chrome bridge, the computer
+      // link) carries the signed user context in its header: Platinum's edge
+      // forwards client headers on a WebSocket upgrade (platinum #3509). It is
+      // never a query parameter (CASA ADA 2.1.1).
+      ...(ptyWebsocket ? { websocket: { queryDefaults: { cursor: '0' } } } : {}),
     };
   }
 

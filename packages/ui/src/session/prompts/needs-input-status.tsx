@@ -15,17 +15,21 @@ import { StatusBadge } from '../../primitives/status';
  * What the card asks for. A question keeps "Needs your input"; the others
  * name the action, with the same verbs as the scroll-to-latest button.
  */
-export type NeedsInputAsk = 'question' | 'permission' | 'approval' | 'access';
+export type NeedsInputAsk = 'question' | 'permission' | 'approval' | 'access' | 'grant';
 
-export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
+/** The words for one ask: the verb of its kind, "Needs your input" for a question. */
+export function useNeedsInputLabel(ask: NeedsInputAsk): string {
   const t = useTranslations('questionPrompt');
   const tThreads = useTranslations('threads');
-  const label =
-    ask === 'access'
-      ? tThreads('scrollToLatestAccess')
-      : ask === 'permission' || ask === 'approval'
-        ? tThreads('scrollToLatestPermission')
-        : t('needsInput');
+  return ask === 'access' || ask === 'grant'
+    ? tThreads('scrollToLatestAccess')
+    : ask === 'permission' || ask === 'approval'
+      ? tThreads('scrollToLatestPermission')
+      : t('needsInput');
+}
+
+export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
+  const label = useNeedsInputLabel(ask);
   return (
     <div role="status" className="mb-2 flex items-center gap-1.5">
       <span aria-hidden="true" className="text-kortix-orange inline-flex shrink-0">

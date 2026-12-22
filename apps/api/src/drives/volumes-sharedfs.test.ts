@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 // Drives on shared (live) volumes: the create, the open of a volume of
 // either type, and the calls a shared volume refuses (block upload, folder
 // usage) taken on its live path. A fake storage answers both types the way
@@ -96,7 +97,10 @@ async function fakeStorage(path: string, init: RequestInit = {}): Promise<Respon
     return json({ entries: [...entries.values()], next_cursor: null });
   }
   if (sub === '/files/folder' && method === 'POST') {
-    (v.dirs ??= new Set()).add(String((JSON.parse(String(init.body)) as { path: string }).path));
+    const path = String((JSON.parse(String(init.body)) as { path: string }).path);
+    const under = (q: string) => q === path || q.startsWith(`${path}/`);
+    if ([...(v.dirs ?? [])].some(under) || [...v.files.keys()].some(under)) return refuse(409, 'path_exists');
+    (v.dirs ??= new Set()).add(path);
     return json({ outcome: 'created', commit_id: null }, 201);
   }
   if (sub === '/files' && method === 'DELETE') {
@@ -139,7 +143,7 @@ mock.module('../shared/platinum', () => ({
 const {
   openDriveVolume, knownVolumeType, planVolumeUpload, putVolumeUploadBlock, commitVolumeUpload,
   writeVolumeFiles, driveVolumeHead, volumeFolderUsage, readVolumeFile, listVolumeFiles, DriveStorageError,
-  attachSandboxVolume, makeVolumeFolder, writeVolumeFile, isKortixInternalPath, isSharedUploadStaging,
+  attachSandboxVolume, makeVolumeFolder, createVolumeFolder, writeVolumeFile, isKortixInternalPath, isSharedUploadStaging,
 } = await import('./volumes');
 
 let n = 0;
@@ -191,7 +195,7 @@ for (const [status, code] of [[503, 'unavailable'], [429, 'transfer_limit_exceed
   test(`a shared upload's streamed file write refused ${status} ${code}: sent once, answered as that refusal`, async () => {
     const { volume, uploadId } = await stagedUpload('/A/big.bin', fileOf(MIB + 3, 5));
     refusal = { path: '/A/big.bin', status, code, times: Number.MAX_SAFE_INTEGER };
-    const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     try {
       const err = await commitVolumeUpload(volume, uploadId).catch((e: unknown) => e);
       expect(err instanceof DriveStorageError ? { status: err.status, code: err.code } : err).toEqual({ status, code });
@@ -205,7 +209,7 @@ for (const [status, code] of [[503, 'unavailable'], [429, 'transfer_limit_exceed
 test('a byte body is still sent again: an empty file of a shared upload refused once with 503 unavailable lands on the second send', async () => {
   const { volume, uploadId } = await stagedUpload('/A/empty.bin', new Uint8Array());
   refusal = { path: '/A/empty.bin', status: 503, code: 'unavailable', times: 1 };
-  const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+  const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
   try {
     expect(await commitVolumeUpload(volume, uploadId)).toEqual({ outcome: 'written', commit_id: null, files: 1 });
   } finally {
@@ -395,6 +399,18 @@ test('a folder is made with its parents, and a write may carry the file\'s mode'
   // Without a mode the write is the one it always was.
   await writeVolumeFile(volume, '/A/b.txt', fileOf(4, 9), { overwrite: false });
   expect(new URLSearchParams(queries.at(-1)).has('mode')).toBe(false);
+});
+
+test('a folder made exclusively: true for the call that made it, false when a folder or a file under it is there (path_exists); makeVolumeFolder takes either', async () => {
+  served = true;
+  const volume = fresh();
+  await openDriveVolume(volume, undefined, { preferShared: true });
+  expect(await createVolumeFolder(volume, '/Goals/one')).toBe(true);
+  expect(await createVolumeFolder(volume, '/Goals/one')).toBe(false);
+  await writeVolumeFile(volume, '/Goals/two/secret.md', fileOf(4, 3), { overwrite: false });
+  expect(await createVolumeFolder(volume, '/Goals/two')).toBe(false);
+  await makeVolumeFolder(volume, '/Goals/one');
+  expect([...vols.get(volume.name)!.dirs!]).toEqual(['/Goals/one']);
 });
 
 test('Kortix\'s own bookkeeping at a drive\'s root is known by its path', () => {

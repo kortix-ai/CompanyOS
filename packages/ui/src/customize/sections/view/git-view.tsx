@@ -27,7 +27,6 @@ import { Badge } from '../../../primitives/badge';
 import { SETTINGS_ROW_GROUP_CLASS, SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
 import { Switch } from '../../../primitives/switch';
-import { Skeleton } from '../../../primitives/skeleton';
 import { TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE, triggerVariants } from '../../../primitives/trigger-variants';
 import { errorToast, infoToast, successToast } from '../../../primitives/toast';
 import { Github as GithubIcon } from '../../../internal/icons/github';
@@ -49,6 +48,8 @@ import { PROVIDER_LABEL, availableGitProviders } from '../../../workspace/git/gi
 import { useGitHostingProviders } from '../../../workspace/git/git-destination-fields';
 import { MigrateGitDialog } from '../../../workspace/git/migrate-git-dialog';
 import { cn } from '../../../internal/lib/utils';
+import { Skeleton } from '../../../primitives/skeleton';
+import { SettingsRowsSkeleton, useLoadReveal } from '../../shared/capability-skeleton';
 import {
   getProjectDetail,
   inviteRepoCollaborator,
@@ -62,7 +63,7 @@ import {
   platformConfig,
   stripTrailingSlashes,
 } from '@kortix/sdk';
-import { contract, qk, useConfigExport } from '@kortix/sdk/react';
+import { contract, qk, useConfigExport, useGitSync } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -78,6 +79,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } 
 
 import { CopyButton } from '../../../markdown/copy-button';
 import { RepositoryDisconnectedBanner, repositoryDisconnectOf } from '../../../internal/components/repository-disconnected';
+import { GitSyncSection } from './git-sync-section';
 import {
   configExportReason,
   configExportStatus,
@@ -158,7 +160,7 @@ function DocsLink({ href, children = 'Learn more' }: { href: string; children?: 
  * One copyable line — a command to paste into a terminal, or an address.
  *
  * **It has no border and no background of its own.** It used to be a
- * `rounded-md` bordered box, which put a rounded surface inside the rounded
+ * `rounded-lg` bordered box, which put a rounded surface inside the rounded
  * panel that held it — the nested rounding the design system bans, and the
  * reason the local-setup section read as cluttered: an outer panel inset,
  * plus a step inset, plus a box inset, for a single line of text. The line now
@@ -184,7 +186,7 @@ function CommandLine({
     // `-mx-3 px-3`: the fill bleeds out by its own padding, so the command's
     // first character sits on the step title's edge. The copy button is always
     // shown: a hover-only control does not exist on a touch screen.
-    <div aria-label={label} className="bg-muted -mx-3 flex min-w-0 items-center gap-2 rounded-md py-1 pr-1 pl-3">
+    <div aria-label={label} className="bg-muted -mx-3 flex min-w-0 items-center gap-2 rounded-lg py-1 pr-1 pl-3">
       <code className="text-foreground scrollbar-hide min-w-0 flex-1 overflow-x-auto font-mono text-xs whitespace-nowrap">
         {value}
       </code>
@@ -283,7 +285,7 @@ export function RepositoryValue({
 
   if (webUrl?.startsWith('http')) {
     return (
-      <Button variant="ghost" size="sm" className="-mr-2 max-w-[15rem] gap-1.5" asChild>
+      <Button variant="ghost" className="-mr-2.5 max-w-[15rem] gap-1.5" asChild>
         <a href={webUrl} target="_blank" rel="noopener noreferrer">
           <Glyph className="size-4 shrink-0" />
           <span className="truncate font-normal">{name}</span>
@@ -354,10 +356,10 @@ function BranchPicker({
         <button
           type="button"
           aria-label={label}
-          className={cn(triggerVariants(), 'h-8 w-44 font-mono text-xs')}
+          className={cn(triggerVariants(), 'w-44 font-mono text-xs')}
         >
           <span className="min-w-0 truncate">{value}</span>
-          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.sm)} />
+          <CaretDownIcon className={cn(TRIGGER_CARET_CLASS, TRIGGER_ICON_SIZE.md)} />
         </button>
       </CommandPopoverTrigger>
       <CommandPopoverContent side="bottom" align="end" className="w-72">
@@ -411,6 +413,26 @@ function BranchPicker({
  * is the exact duplication this rewrite removes. Same reasoning as
  * `general-tab.tsx`'s first group.
  */
+const disjunctionListFormatters = new Map<string, Intl.ListFormat>();
+function getDisjunctionListFormat(locale: string): Intl.ListFormat {
+  let formatter = disjunctionListFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.ListFormat(locale, { type: 'disjunction' });
+    disjunctionListFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
+const exportTimeFormatters = new Map<string, Intl.DateTimeFormat>();
+function getExportTimeFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = exportTimeFormatters.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' });
+    exportTimeFormatters.set(locale, formatter);
+  }
+  return formatter;
+}
+
 function RepositoryGroup({
   project,
   connection,
@@ -420,7 +442,7 @@ function RepositoryGroup({
   project: KortixProject;
   connection: ProjectGitConnection | null | undefined;
   canManage: boolean;
-  /** On Kortix-managed Git: the notice offers Migrate repository. */
+  /** On Kortix-managed Git: the repository row says so, and Change repository offers Migrate repository. */
   managed: boolean;
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -432,7 +454,7 @@ function RepositoryGroup({
   const locale = useLocale();
   const hostingProviders = useGitHostingProviders(managed ? project.project_id : null);
   const migrateHosts = hostingProviders.data
-    ? new Intl.ListFormat(locale, { type: 'disjunction' }).format(
+    ? getDisjunctionListFormat(locale).format(
         availableGitProviders(hostingProviders.data.providers).map((provider) => PROVIDER_LABEL[provider]),
       )
     : null;
@@ -551,18 +573,6 @@ function RepositoryGroup({
         </BannerAlertDescription></BannerAlert>
       ) : null}
 
-      {/* The state only. Both ways out (migrate, connect another repository)
-          are explained rows under "Change repository" below, so the alert
-          carries no button of its own. */}
-      {managed ? (
-        <BannerAlert data-testid="managed-git-notice">
-          <BannerAlertTitle>{tHosting('managedTitle')}</BannerAlertTitle>
-          <BannerAlertDescription>
-            {migrateHosts ? tHosting('managedDescription', { providers: migrateHosts }) : tHosting('managedDescriptionAnyHost')}
-          </BannerAlertDescription>
-        </BannerAlert>
-      ) : null}
-
       <SettingsRowGroup>
         {/* The description names the provider the row's value came from. With no
             connection row that fact still exists — it is readable off the
@@ -571,7 +581,7 @@ function RepositoryGroup({
             link. */}
         <SettingsRow
           label={tI18nComplete.raw('text13d6ff07b8a5')}
-          description={providerSentence(repositoryProvider)}
+          description={managed ? `${providerSentence(repositoryProvider)} ${tHosting('managedByKortix')}` : providerSentence(repositoryProvider)}
         >
           <RepositoryValue connection={connection} repoUrl={project.repo_url} />
         </SettingsRow>
@@ -609,7 +619,7 @@ function RepositoryGroup({
             value={manifestPath}
             onChange={(e) => setManifestPath(e.target.value)}
             disabled={!canManage || isPending}
-            className="h-8 w-44 font-mono text-xs"
+            className="w-44 font-mono text-xs"
           />
         </SettingsRow>
         {/* The manifest's open issues, under the row that names the file. */}
@@ -650,7 +660,7 @@ function RepositoryGroup({
         setChangeOpen(open);
         if (!open) setTarget(EMPTY_GITHUB_APP_REPOSITORY);
       }}>
-        <ModalContent className="flex flex-col overflow-hidden sm:max-w-md">
+        <ModalContent className="flex flex-col overflow-hidden lg:max-w-md">
           <ModalHeader className="shrink-0">
             <ModalTitle>{tRepo('title')}</ModalTitle>
             <ModalDescription>{tRepo('description')}</ModalDescription>
@@ -723,7 +733,7 @@ function ConfigExportSection({
   const reason = t(`reason.${configExportReason(state.code)}`);
   const code = (chunks: ReactNode) => <code className="font-mono">{chunks}</code>;
   const nextTry = state.next_attempt_at
-    ? new Intl.DateTimeFormat(locale, { hour: 'numeric', minute: '2-digit' }).format(new Date(state.next_attempt_at))
+    ? getExportTimeFormat(locale).format(new Date(state.next_attempt_at))
     : null;
   const detail: ReactNode =
     key === 'upToDate' ? (
@@ -788,6 +798,23 @@ function ConfigExportSection({
         ) : null}
       </SettingsRowGroup>
     </section>
+  );
+}
+
+/**
+ * GitHub sync, and the one-way export under it while the sync is off: the
+ * sync writes the same versions itself. Nothing is drawn until the sync is
+ * read, so the export never shows and then goes away. A workspace that keeps
+ * its config in git refuses both reads, and shows neither.
+ */
+function RepositorySync({ projectId, canRun, canPause }: { projectId: string; canRun: boolean; canPause: boolean }) {
+  const sync = useGitSync(projectId);
+  if (sync.isPending) return null;
+  return (
+    <>
+      {sync.data ? <GitSyncSection sync={sync} state={sync.data} canRun={canRun} /> : null}
+      {sync.data?.enabled ? null : <ConfigExportSection projectId={projectId} canRun={canRun} canPause={canPause} />}
+    </>
   );
 }
 
@@ -1065,7 +1092,6 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
             value={username}
             onChange={(e) => setUsername(e.target.value)}
             placeholder={tI18nComplete.raw('text64477e38cfb5')}
-            size="sm"
             autoCapitalize="off"
             autoCorrect="off"
             spellCheck={false}
@@ -1100,6 +1126,33 @@ function RepoCollaboratorInvite({ projectId }: { projectId: string }) {
   );
 }
 
+/**
+ * The loaded Git tab's frame: the repository card (repository, status, base
+ * branch, manifest), Change repository (two rows) and People with access
+ * (the invite row), each section a heading over its keyline card.
+ */
+function GitViewSkeleton() {
+  const heading = (
+    <div className="space-y-1.5" aria-hidden>
+      <Skeleton className="h-3.5 w-36 rounded-md py-0" />
+      <Skeleton className="h-3 w-56 rounded-md py-0" />
+    </div>
+  );
+  return (
+    <div className="space-y-8" aria-busy data-slot="git-view-skeleton">
+      <SettingsRowsSkeleton rows={4} />
+      <div className="space-y-3 pt-5">
+        {heading}
+        <SettingsRowsSkeleton rows={2} />
+      </div>
+      <div className="space-y-3">
+        {heading}
+        <SettingsRowsSkeleton rows={1} />
+      </div>
+    </div>
+  );
+}
+
 export function GitView({ projectId }: { projectId: string }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const detail = useQuery({
@@ -1123,6 +1176,10 @@ export function GitView({ projectId }: { projectId: string }) {
   const canManageMembers = cans[PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE]?.allowed === true;
   const canRunExport = cans[PROJECT_ACTIONS.PROJECT_GITOPS_PUSH]?.allowed === true;
   const canPauseExport = cans[PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE]?.allowed === true;
+  // The sections a permission gates (Change repository, People with access)
+  // would appear one by one after the rest painted: the frame waits for both.
+  const loading = detail.isLoading || Object.values(cans).some((can) => can.isLoading);
+  const reveal = useLoadReveal(loading);
   // Managed = Kortix created this repository, so the managed-org admin
   // credential has repo-admin scope on it. False for a BYO repo and for a
   // repository on any provider other than GitHub.
@@ -1148,12 +1205,7 @@ export function GitView({ projectId }: { projectId: string }) {
           section since 2026-09-03, and the section pane already carries that
           title (`project-settings-page.tsx`). */}
 
-      {detail.isLoading ? (
-        <div className="space-y-5">
-          <Skeleton className="h-44 rounded-md" />
-          <Skeleton className="h-56 rounded-md" />
-        </div>
-      ) : null}
+      {loading && !detail.isError ? <GitViewSkeleton /> : null}
 
       {detail.isError ? (
         <ErrorState
@@ -1161,7 +1213,7 @@ export function GitView({ projectId }: { projectId: string }) {
           title={tI18nComplete.raw('text6c07047e9e83')}
           description={(detail.error as Error).message}
           action={
-            <Button variant="outline" size="sm" onClick={() => detail.refetch()}>
+            <Button variant="outline" onClick={() => detail.refetch()}>
               <RefreshCw className="size-3.5" />
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
@@ -1169,17 +1221,17 @@ export function GitView({ projectId }: { projectId: string }) {
         />
       ) : null}
 
-      {project ? (
-        <>
+      {project && !loading ? (
+        <div className={cn('space-y-8', reveal)}>
           <RepositoryGroup
             project={project}
             connection={detail.data?.git_connection}
             canManage={canEdit}
             managed={managed}
           />
-          {/* The export writes each config version into the repository above,
-              so it sits right under it. */}
-          <ConfigExportSection projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
+          {/* Both write the config into the repository above, so they sit
+              right under it. */}
+          <RepositorySync projectId={projectId} canRun={canRunExport} canPause={canPauseExport} />
           {/* Who can reach the repo comes before how to work on it locally:
               access is the decision, the local setup is the how-to. */}
           <RepoAccessSection
@@ -1192,7 +1244,7 @@ export function GitView({ projectId }: { projectId: string }) {
           {/* Plain `git` is the alternative to the Kortix command line, so it
               follows the supported path instead of interrupting it. */}
           <OwnGitClient project={project as ProjectWithOrigin} />
-        </>
+        </div>
       ) : null}
     </div>
   );

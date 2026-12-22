@@ -181,6 +181,8 @@ export interface PrincipalPickerProps {
   excludeUserIds?: string[] | Set<string>;
   value: PrincipalSelection;
   onChange: (next: PrincipalSelection) => void;
+  /** Names the caller already knows, by principal id: a chip whose principal the roster does not list. */
+  labels?: Readonly<Record<string, string>>;
   /** Copy for "the roster itself is empty". */
   emptyLabel?: string;
   /** Copy for "the roster has people, but every one is excluded". */
@@ -205,6 +207,7 @@ export function PrincipalPicker({
   excludeUserIds,
   value,
   onChange,
+  labels,
   emptyLabel,
   allExcludedLabel,
   autoFocus = true,
@@ -366,14 +369,14 @@ export function PrincipalPicker({
     return (
       <div
         className={cn(
-          'bg-popover flex items-center gap-2.5 rounded-md border px-3 py-2',
+          'bg-popover flex items-center gap-2.5 rounded-lg border px-3 py-2',
           className,
         )}
       >
         {selected.kind === 'group' ? (
           <EntityAvatar icon={UsersIcon} label={label} hint={label} size="sm" />
         ) : selected.kind === 'agent' ? (
-          <AgentMark slug={label} />
+          <AgentMark slug={agents.find((a) => a.service_account_id === selected.id)?.agent_name ?? label} />
         ) : (
           <UserAvatar email={label} hint={label} size="sm" />
         )}
@@ -390,7 +393,6 @@ export function PrincipalPicker({
         <Button
           type="button"
           variant="ghost"
-          size="sm"
           disabled={disabled}
           onClick={() => setEditing(true)}
         >
@@ -568,7 +570,7 @@ export function PrincipalPicker({
         target: { kind: 'invite', id: email } as PrincipalTarget,
       })),
       ...value.groupIds.map((id) => {
-        const label = groups.find((g) => g.group_id === id)?.name ?? id;
+        const label = groups.find((g) => g.group_id === id)?.name ?? labels?.[id] ?? tSharing('groupMeta');
         return {
           key: `group:${id}`,
           label,
@@ -577,7 +579,7 @@ export function PrincipalPicker({
         };
       }),
       ...value.memberIds.map((id) => {
-        const label = principalLabel(rosterMembers.find((m) => m.user_id === id)) || id;
+        const label = principalLabel(rosterMembers.find((m) => m.user_id === id)) || labels?.[id] || tSharing('memberMeta');
         return {
           key: `member:${id}`,
           label,
@@ -586,11 +588,11 @@ export function PrincipalPicker({
         };
       }),
       ...(value.agentIds ?? []).map((id) => {
-        const label = agents.find((a) => a.service_account_id === id)?.agent_name ?? id;
+        const label = agents.find((a) => a.service_account_id === id)?.agent_name ?? labels?.[id] ?? tSharing('agentMeta');
         return {
           key: `agent:${id}`,
           label,
-          leading: <AgentMark slug={label} hint={false} />,
+          leading: <AgentMark slug={agents.find((a) => a.service_account_id === id)?.agent_name ?? label} hint={false} />,
           target: { kind: 'agent', id } as PrincipalTarget,
         };
       }),
@@ -616,16 +618,16 @@ export function PrincipalPicker({
           {chips.map((chip) => (
             <span
               key={chip.key}
-              className="bg-muted text-foreground flex h-7 max-w-full items-center gap-1.5 rounded-sm pr-0.5 pl-1 text-sm"
+              className="bg-muted text-foreground flex h-7 max-w-full items-center gap-1.5 rounded-md pr-0.5 pl-1 text-sm"
             >
               {chip.leading}
               <span className="min-w-0 truncate">{chip.label}</span>
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={`${tI18nComplete.raw('text83b12c2216ef')} ${chip.label}`}
-                className="text-muted-foreground hover:text-foreground size-6 shrink-0"
+                className="text-muted-foreground hover:text-foreground shrink-0"
                 onClick={(event) => {
                   event.stopPropagation();
                   pick(chip.target);
@@ -681,7 +683,7 @@ export function PrincipalPicker({
   }
 
   return (
-    <div className={cn('border-border overflow-hidden rounded-md border', className)}>
+    <div className={cn('border-border overflow-hidden rounded-lg border', className)}>
       <InputGroupSearch className="border-b">
         <InputGroupSearchIcon>
           <MagnifyingGlassIcon />
@@ -740,7 +742,7 @@ export function PickerRow({
       disabled={disabled}
       onClick={onSelect}
       className={cn(
-        'flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors',
+        'flex w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-left transition-colors',
         'disabled:cursor-not-allowed disabled:opacity-50',
         selected ? 'bg-primary/[0.06]' : highlighted ? 'bg-muted/50' : 'hover:bg-muted/50',
       )}

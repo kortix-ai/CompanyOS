@@ -49,7 +49,7 @@ function QuestionMarkdown({ content, className }: { content: string; className?:
           ol: ({ children }) => <ol className="my-0.5 list-decimal pl-4">{children}</ol>,
           li: ({ children }) => <li className="my-0">{children}</li>,
           code: ({ children }) => (
-            <code className="bg-muted rounded-sm px-1 py-0.5 font-mono text-xs">{children}</code>
+            <code className="bg-muted rounded-md px-1 py-0.5 font-mono text-xs">{children}</code>
           ),
           a: ({ href, children }) => (
             <a
@@ -92,6 +92,7 @@ export interface QuestionPromptHandle {
 
 interface QuestionPromptProps {
   request: QuestionRequest;
+  renderPreview?: (file: NonNullable<QuestionInfo['options'][number]['preview']>) => React.ReactNode;
   onReply: (requestId: string, answers: QuestionAnswer[]) => void | Promise<void>;
   onReject: (requestId: string) => void;
   onDiscuss?: (text: string) => Promise<unknown>;
@@ -105,7 +106,7 @@ interface QuestionPromptProps {
 // ---------------------------------------------------------------------------
 
 export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPromptProps>(
-  function QuestionPrompt({ request, onReply, onReject, onActionChange, onDiscuss }, ref) {
+  function QuestionPrompt({ request, renderPreview, onReply, onReject, onActionChange, onDiscuss }, ref) {
     const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
     const tCommon = useTranslations('common');
     const tQuestion = useTranslations('questionPrompt');
@@ -317,6 +318,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
       if (event.metaKey || event.ctrlKey || event.altKey || locked) return;
       const target = event.target as HTMLElement;
+      if (target.tagName === 'VIDEO') return;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
       if (/^[1-9]$/.test(event.key)) {
         const index = Number(event.key) - 1;
@@ -356,6 +358,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     const customExtras = isMulti
       ? currentAnswers.filter((answer) => !options.some((option) => option.label === answer))
       : [];
+    const compare = renderPreview && options.length === 2 && options.every((option) => option.preview);
     const primaryLabel = replying
       ? tQuestion('submitting')
       : isSingle
@@ -367,7 +370,7 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
     return (
       <div
         ref={cardRef}
-        className="bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-lg border wrap-anywhere"
+        className="@container/question bg-background relative isolate z-10 mb-1 w-full overflow-hidden rounded-xl border wrap-anywhere"
         onKeyDown={onKeyDown}
         aria-busy={replying || undefined}
       >
@@ -445,12 +448,15 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           ref={rowsRef}
           role="group"
           aria-label={tI18nComplete.raw('text9a72221a2747')}
-          className="divide-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto px-1.5 pt-1"
+          className={cn(
+            'divide-border max-h-[min(50vh,22rem)] divide-y overflow-y-auto px-1.5 pt-1',
+            compare && '@lg/question:grid @lg/question:grid-cols-2 @lg/question:divide-y-0 [&>:nth-child(n+3)]:col-span-full',
+          )}
         >
           {options.map((opt, i) => {
             const isPicked = currentAnswerSet.has(opt.label);
             const { title: optTitle, recommended } = splitRecommended(opt.label);
-            return (
+            const choice = (
               <button
                 key={opt.label}
                 type="button"
@@ -477,6 +483,14 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 </span>
                 <PickedCheck picked={isPicked} />
               </button>
+            );
+            const preview = opt.preview && renderPreview?.(opt.preview);
+            if (!preview) return choice;
+            return (
+              <div key={opt.label} role="group" aria-label={optTitle} className="min-w-0">
+                {choice}
+                <div className="px-3 pb-3">{preview}</div>
+              </div>
             );
           })}
           {/* Typed answers added to a several-choice question: picked rows, a click removes one. */}
@@ -543,14 +557,13 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
             <div className="flex justify-end gap-1">
               <Button
                 type="button"
-                size="xs"
-                variant="outline-ghost"
+                variant="outline"
                 onClick={() => setDiscussion(null)}
                 disabled={discussing}
               >
                 {tCommon('cancel')}
               </Button>
-              <Button type="submit" size="xs" variant="outline" disabled={discussing || !discussion.trim()}>
+              <Button type="submit" variant="outline" disabled={discussing || !discussion.trim()}>
                 {tQuestion('sendClarification')}
               </Button>
             </div>
@@ -561,12 +574,11 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
           <>
             <p className="text-muted-foreground px-4 pt-2 pb-2.5 text-xs">{tQuestion('skipNote')}</p>
             <div className="flex items-center gap-1 border-t px-2 py-2">
-              <Button size="sm" variant="ghost" onClick={skip} disabled={locked}>
+              <Button variant="ghost" onClick={skip} disabled={locked}>
                 {tQuestion('skip')}
               </Button>
               {onDiscuss && !composerHost && discussion === null && (
                 <Button
-                  size="sm"
                   variant="ghost"
                   className="text-muted-foreground"
                   onClick={() => setDiscussion('')}
@@ -576,7 +588,6 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
                 </Button>
               )}
               <Button
-                size="sm"
                 className={cn('ml-auto', NEEDS_INPUT_PRIMARY_BUTTON)}
                 onClick={proceed}
                 disabled={locked || stepAnswer.length === 0}
@@ -599,12 +610,12 @@ export const QuestionPrompt = React.forwardRef<QuestionPromptHandle, QuestionPro
 );
 
 const ICON_BUTTON =
-  'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 max-sm:size-12 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-40';
+  'text-muted-foreground hover:text-foreground hover:bg-muted inline-flex size-7 max-sm:size-12 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-40';
 
 // The row is square, so the hairline between rows runs straight to its ends.
 // The rounded hover fill is a layer inset from the hairlines.
 const ROW =
-  'relative isolate flex w-full cursor-pointer items-baseline gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-md before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
+  'relative isolate flex w-full cursor-pointer items-baseline gap-3 px-2.5 py-2 text-left text-sm outline-none before:absolute before:inset-x-0 before:inset-y-0.5 before:-z-10 before:rounded-lg before:transition-colors before:duration-fast hover:before:bg-muted/60 focus-visible:before:bg-muted/60 disabled:cursor-default';
 
 /** The row's number (1, 2, …): muted at rest, blue once picked. */
 function NumberBadge({ index, picked }: { index: number; picked: boolean }) {
@@ -612,7 +623,7 @@ function NumberBadge({ index, picked }: { index: number; picked: boolean }) {
     <span
       aria-hidden="true"
       className={cn(
-        'flex size-6 shrink-0 items-center justify-center rounded-md text-xs tabular-nums transition-colors duration-fast',
+        'flex size-6 shrink-0 items-center justify-center rounded-lg text-xs tabular-nums transition-colors duration-fast',
         picked ? 'bg-kortix-blue text-background' : 'bg-muted text-muted-foreground',
       )}
     >

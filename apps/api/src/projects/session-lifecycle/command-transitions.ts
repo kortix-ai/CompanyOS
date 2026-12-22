@@ -207,25 +207,20 @@ export async function recordSteerFallback(
  * caller can drain exactly it.
  */
 export async function promoteNextInboxRow(sessionId: string): Promise<string | null> {
-  const [next] = await db
-    .select({
-      commandId: sessionLifecycleCommands.commandId,
-      idempotencyKey: sessionLifecycleCommands.idempotencyKey,
-    })
+  const eligible = and(
+    eq(sessionLifecycleCommands.sessionId, sessionId),
+    eq(sessionLifecycleCommands.commandType, 'continue_session'),
+    eq(sessionLifecycleCommands.status, 'queued'),
+    notHeldSql,
+    sql`(${sessionLifecycleCommands.result} ? 'admission_reason' OR ${sessionLifecycleCommands.availableAt} <= now())`,
+  );
+  const next = db
+    .select({ commandId: sessionLifecycleCommands.commandId })
     .from(sessionLifecycleCommands)
-    .where(
-      and(
-        eq(sessionLifecycleCommands.sessionId, sessionId),
-        eq(sessionLifecycleCommands.commandType, 'continue_session'),
-        eq(sessionLifecycleCommands.status, 'queued'),
-        notHeldSql,
-        sql`(${sessionLifecycleCommands.result} ? 'admission_reason' OR ${sessionLifecycleCommands.availableAt} <= now())`,
-      ),
-    )
+    .where(eligible)
     .orderBy(...inboxOrderBy())
     .limit(1);
-  if (!next) return null;
-  await db
+  const [promoted] = await db
     .update(sessionLifecycleCommands)
     // A woken row starts the backoff curve again, so it never sits out the
     // stale-wait minute (`INBOX_STALE_ORDER_BACKOFF_MS`) after its kick.
@@ -234,13 +229,11 @@ export async function promoteNextInboxRow(sessionId: string): Promise<string | n
       result: sql`${sessionLifecycleCommands.result} - 'admission_refusals'`,
       updatedAt: new Date(),
     })
-    .where(
-      and(
-        eq(sessionLifecycleCommands.commandId, next.commandId),
-        eq(sessionLifecycleCommands.status, 'queued'),
-      ),
-    );
-  return next.idempotencyKey ?? null;
+    // The scalar subquery fixes one candidate. Recheck that same row after
+    // a concurrent hold/status write wins its lock; never skip to a follower.
+    .where(and(sql`${sessionLifecycleCommands.commandId} = (${next})`, eligible))
+    .returning({ idempotencyKey: sessionLifecycleCommands.idempotencyKey });
+  return promoted?.idempotencyKey ?? null;
 }
 
 export async function markCommandQueued(
@@ -403,6 +396,8 @@ export async function markCommandFailed(
     attempts: number;
     sessionId?: string | null;
     result?: Record<string, unknown>;
+    /** The prompt was fenced by goal state, not by an unhealthy session. */
+    keepSession?: boolean;
     /** The row gave up because its runtime could not be reached. On a
      *  `failed` session the prompts behind it give up with it
      *  (`deadLetterPromptsOfFailedSession`). */
@@ -469,7 +464,7 @@ export async function markCommandFailed(
   // A channel reply or a question answer showed its failure where it was sent;
   // the direct call it replaced never parked the session either.
   const isDirectFollowUp = (row.payload as { directFollowUp?: unknown } | null)?.directFollowUp === true;
-  if (row.commandType === 'continue_session' && row.sessionId && !isInboxPrompt && !isDirectFollowUp) {
+  if (row.commandType === 'continue_session' && row.sessionId && !isInboxPrompt && !isDirectFollowUp && !opts.keepSession) {
     // Park the target session 'failed': findReusableTriggerSession skips failed
     // sessions, so a `session_mode = "reuse"` trigger's next fire creates a
     // FRESH session instead of re-aiming prompts at a wedged one — the proven

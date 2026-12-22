@@ -43,7 +43,7 @@ let pathname = '/';
 let stars: number | null = 4321;
 
 const translate = Object.assign((key: string) => key, { raw: (key: string) => key });
-mock.module('@/i18n/use-translations', () => ({ useTranslations: () => translate }));
+mock.module('@/i18n/use-translations', () => ({ useLocale: () => pathname.split('/')[1] === 'de' ? 'de' : 'en', useTranslations: () => translate }));
 mock.module('next/navigation', () => ({
   useRouter: () => ({ push: () => undefined, replace: () => undefined }),
   usePathname: () => pathname,
@@ -60,9 +60,6 @@ mock.module('@/hooks/use-github-stars', () => ({
   useGitHubStars: () => ({ stars, formattedStars: stars === null ? null : '4,321', loading: false }),
 }));
 mock.module('@/lib/analytics/gtm', () => ({ trackCtaSignup: () => undefined }));
-mock.module('@/features/contact/request-demo-provider', () => ({
-  useRequestDemo: () => () => undefined,
-}));
 
 /** Renders the marker the drawer docs-row test asserts the absence of: a plain
  * anchor (the static Astro docs) must not be a soft link (KRTX-1592). */
@@ -138,18 +135,35 @@ test('the bar renders the brand, the desktop nav and a GitHub stars chip', async
   expect(html).toContain('href="/pricing"');
 });
 
-test('the GitHub link shows at every width, with or without a star count', async () => {
+test('the desktop GitHub shortcut falls back to a named link without a star count', async () => {
   await mountNavbar();
   const link = () => header()!.querySelector('[data-github-link]');
   expect(link()!.getAttribute('href')).toBe('https://github.com/kortix-ai/CompanyOS');
-  // No breakpoint hides it: it is the bar's one always-on social proof.
-  expect(link()!.className.split(' ').some((c) => c === 'hidden' || c.endsWith(':hidden'))).toBe(false);
+  expect(link()!.classList.contains('xl:flex')).toBe(true);
   expect(link()!.textContent).toContain('4,321');
 
   stars = null;
   await act(async () => root!.render(React.createElement(Navbar)));
   expect(link()).not.toBeNull();
-  expect(link()!.textContent).toBe('GitHub');
+  expect(link()!.getAttribute('aria-label')).toBe('GitHub');
+});
+
+test('desktop and mobile expose the platform taxonomy and primary sales route', async () => {
+  const drawer = await openDrawer();
+  expect([...header()!.querySelectorAll('button[aria-controls]')].map((button) => button.getAttribute('aria-controls'))).toEqual(['mega-platform', 'mega-solutions', 'mega-resources']);
+  for (const surface of [header(), drawer]) {
+    expect(surface?.querySelector('a[href="/working-session"][data-variant]')?.getAttribute('data-variant')).toBe('primary');
+    expect(surface?.querySelector('a[href="/auth"]')).not.toBeNull();
+    expect(surface?.querySelector('a[href="/signup"]')).not.toBeNull();
+  }
+});
+
+test('desktop and mobile booking links keep the German route', async () => {
+  pathname = '/de';
+  const drawer = await openDrawer();
+  for (const surface of [header(), drawer]) {
+    expect(surface?.querySelector('a[href="/de/working-session"][data-variant]')).not.toBeNull();
+  }
 });
 
 test('the mobile drawer locks body scroll while open and unlocks on close', async () => {
@@ -328,18 +342,18 @@ const panel = (id: string) => container!.querySelector<HTMLElement>(`#mega-${id}
 
 test('a mega-menu trigger click opens its panel, a second click closes it', async () => {
   await mountNavbar();
-  expect(trigger('product').getAttribute('aria-expanded')).toBe('false');
-  expect(panel('product').hasAttribute('inert')).toBe(true);
+  expect(trigger('platform').getAttribute('aria-expanded')).toBe('false');
+  expect(panel('platform').hasAttribute('inert')).toBe(true);
   await act(async () => {
-    lib.click(trigger('product'));
+    lib.click(trigger('platform'));
   });
-  expect(trigger('product').getAttribute('aria-expanded')).toBe('true');
-  expect(panel('product').hasAttribute('inert')).toBe(false);
+  expect(trigger('platform').getAttribute('aria-expanded')).toBe('true');
+  expect(panel('platform').hasAttribute('inert')).toBe(false);
   // Switching menus swaps the open panel in place.
   await act(async () => {
     lib.click(trigger('resources'));
   });
-  expect(trigger('product').getAttribute('aria-expanded')).toBe('false');
+  expect(trigger('platform').getAttribute('aria-expanded')).toBe('false');
   expect(panel('resources').hasAttribute('inert')).toBe(false);
   await act(async () => {
     lib.click(trigger('resources'));
@@ -365,14 +379,14 @@ test('Escape closes the open mega menu and returns focus to its trigger', async 
 test('every mega-menu link points at a route, and a panel link click closes the menu', async () => {
   await mountNavbar();
   await act(async () => {
-    lib.click(trigger('product'));
+    lib.click(trigger('platform'));
   });
-  const links = [...panel('product').querySelectorAll<HTMLAnchorElement>('a[href]')];
+  const links = [...panel('platform').querySelectorAll<HTMLAnchorElement>('a[href]')];
   expect(links.map((a) => a.getAttribute('href'))).toContain('/security');
   await act(async () => {
     lib.click(links[0]!);
   });
-  expect(trigger('product').getAttribute('aria-expanded')).toBe('false');
+  expect(trigger('platform').getAttribute('aria-expanded')).toBe('false');
 });
 
 test('the drawer docs row stays a plain anchor: the tap marks it pending and leaves the document load to the browser', async () => {

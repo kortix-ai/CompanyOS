@@ -3,7 +3,7 @@
  * `/projects/[id]` (components/session/ProjectRoutes, ProjectScreen).
  *
  * The stack is `[index]`, `[index, X]`, or `[index, X, page, …]`: X is a
- * covering route (view, sessions, files, artifacts, inbox), and `page` is a sub-page
+ * covering route (view, sessions, files, artifacts, inbox, needs-you), and `page` is a sub-page
  * pushed from the page under it (Settings → project Settings → Schedules, or
  * the thread → Files from the session ··· sheet). A drawer destination
  * replaces a covering route instead of pushing over it, and drops any
@@ -30,6 +30,8 @@ export const PROJECT_FILES_ROUTE = 'files';
 export const PROJECT_ACCOUNT_ROUTE = 'account';
 /** The caller's notifications across every project, opened from the drawer (KRTX-1742). */
 export const PROJECT_INBOX_ROUTE = 'inbox';
+/** What waits on the caller in this project (`kortix_bot`), opened from project home's header. */
+export const PROJECT_NEEDS_YOU_ROUTE = 'needs-you';
 /** The project's artifacts: shared docs and pages, opened from the drawer. */
 export const PROJECT_ARTIFACTS_ROUTE = 'artifacts';
 /**
@@ -66,10 +68,11 @@ export type ProjectDrawerRoute =
   | typeof PROJECT_FILES_ROUTE
   | typeof PROJECT_ARTIFACTS_ROUTE
   | typeof PROJECT_ACCOUNT_ROUTE
-  | typeof PROJECT_INBOX_ROUTE;
+  | typeof PROJECT_INBOX_ROUTE
+  | typeof PROJECT_NEEDS_YOU_ROUTE;
 
 /** A tab-store page the drawer opens: shown in the view route, not a route of its own. */
-export type DrawerPageId = 'page:review' | 'page:apps';
+export type DrawerPageId = 'page:review' | 'page:apps' | `page:agent:${string}`;
 
 /**
  * The drawer opens `route`. `stack` is the project stack's route names,
@@ -333,22 +336,23 @@ export function threadOpenTarget(
  * The route param that marks a drawer swap: the drawer opened this route, so
  * the screen appears in place under the closing drawer, with no push slide.
  * A sidebar destination is a peer of the page it replaces, not a level
- * deeper (the Claude / ChatGPT iOS sidebar). A push from the page itself
- * (the home bell, a composer send, a Sessions row) keeps the slide. The
- * route keeps the param, so its pop matches its push.
+ * deeper (the Claude / ChatGPT iOS sidebar). First-message creation also
+ * reuses this in-place transition. Other pushes (the home bell or a
+ * Sessions row) keep the slide. The route keeps the param, so its pop
+ * matches its push.
  */
 export const DRAWER_SWAP_PARAM = 'swap';
 
 /** The params a drawer swap adds to a route. */
 export const DRAWER_SWAP_PARAMS = { [DRAWER_SWAP_PARAM]: '1' } as const;
 
-/** The native-stack animation of a project route: none for a drawer swap. */
+/** The native-stack animation: none for an in-place transition. */
 export function projectRouteAnimation(params: unknown): 'none' | 'default' {
   const value = (params as Record<string, unknown> | undefined)?.[DRAWER_SWAP_PARAM];
   return value === '1' ? 'none' : 'default';
 }
 
-/** The view a drawer page opens (`projectViewKey` of Review or Apps). */
+/** The view a drawer page opens (`projectViewKey` of Review, Apps or an Agent chat). */
 export function drawerPageViewKey(pageId: DrawerPageId): string {
   return `page:${pageId}`;
 }
@@ -372,8 +376,8 @@ export function drawerRowSwapKey(
 
 /**
  * A push of the view swaps in with no slide only when the store shows the
- * exact view a drawer tap recorded. Any other push — a composer send, a
- * Sessions row, a notification, or a tap that moved no route — slides.
+ * exact view a drawer tap recorded. First-message creation is handled by
+ * ProjectHomeRoute separately; it never consumes a recorded drawer move.
  */
 export function drawerSwapApplies(recorded: string | null, viewKey: string | null): boolean {
   return recorded !== null && recorded === viewKey;

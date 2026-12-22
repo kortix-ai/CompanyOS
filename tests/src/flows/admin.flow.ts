@@ -15,6 +15,7 @@
  * exception to the auth model: the access-sweep cron is internal-cron-authed,
  * not requireAdmin. Maps to ADM-*.
  */
+import { deepStrictEqual } from "node:assert";
 import { mintAccountToken } from "../core/client";
 import { flow } from "../core/flow";
 import type { Principal } from "../core/types";
@@ -296,11 +297,9 @@ flow("ADM-10", { domain: "admin", routes: ["GET /v1/admin/api/sandboxes"] }, asy
   }
 });
 
-// ADM-11 — DESTRUCTIVE route (migrates a real session's sandbox to another
-// provider). We NEVER run a real migration here. Boundaries only, plus — once
-// authed as admin — an unknown sessionId with a genuinely-allowed target
-// provider, which the handler 404s on ("sandbox not found") BEFORE any
-// migration side-effect (it looks the sandbox row up first).
+// ADM-11 never allocates a cloud sandbox. Deployed targets exercise only
+// boundaries; the loopback local profile also proves refusal preserves a
+// synthetic legacy placeholder and an established runtime.
 flow(
   "ADM-11",
   { domain: "admin", routes: ["POST /v1/admin/api/sandboxes/:sessionId/migrate"] },
@@ -346,6 +345,62 @@ flow(
         );
         r.status(404);
       });
+    }
+    if (ctx.env.target === "local") {
+      const operator = await ctx.fixtures.user({ label: "MIGRATION-ADMIN", secondFactor: true });
+      const project = await ctx.fixtures.project({ name: ctx.fixtures.name("migration-preflight") });
+      const { accountId, userId } = ctx.P.OWNER;
+      const operatorEmail = operator.email;
+      if (!accountId || !userId || !operatorEmail) throw new Error("Migration fixtures need an owner and an operator email");
+      const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId, userId });
+      const params = { sessionId };
+      const path = "/v1/admin/api/sandboxes/:sessionId/migrate";
+      const target = { targetProvider: "platinum" };
+      const admin = ctx.client.as(operator);
+      const snapshot = () => withDb(ctx, async (db) => ({
+        sandboxes: (await db.query("SELECT * FROM kortix.session_sandboxes WHERE session_id = $1", [sessionId])).rows,
+        sessions: (await db.query("SELECT * FROM kortix.project_sessions WHERE session_id = $1", [sessionId])).rows,
+        events: (await db.query("SELECT * FROM kortix.provider_events WHERE session_id = $1", [sessionId])).rows,
+      }));
+      try {
+        await withDb(ctx, async (db) => {
+          await db.query("INSERT INTO kortix.platform_user_roles (account_id, role) VALUES ($1, 'admin')", [operator.userId]);
+          await db.query("UPDATE kortix.project_sessions SET status = 'stopped', sandbox_provider = 'daytona' WHERE session_id = $1", [sessionId]);
+          await db.query(`INSERT INTO kortix.session_sandboxes
+            (sandbox_id, session_id, account_id, project_id, provider, status, config, metadata)
+            VALUES ($1::uuid, $1, $2::uuid, $3::uuid, 'daytona', 'stopped', '{}', '{"fixture":"migration-preflight"}')`,
+            [sessionId, accountId, project.id]);
+        });
+        await ctx.step("a platform admin without MFA cannot migrate the local placeholder", async () => {
+          const before = await snapshot();
+          const aal1 = ctx.client.withBearer(await passwordGrant(ctx.env, operatorEmail, PASSWORD), "MIGRATION-AAL1");
+          (await aal1.post(path, target, { params })).status(403).body().has("$.code", "admin_mfa_required");
+          deepStrictEqual(await snapshot(), before);
+        });
+        await ctx.step("an AAL2 admin gets 503 on repeated migrations with a loopback callback; placeholder, session and events remain identical", async () => {
+          const before = await snapshot();
+          deepStrictEqual(before.sandboxes.length, 1);
+          (await admin.post(path, { targetProvider: "e2b" }, { params })).status(400);
+          deepStrictEqual(await snapshot(), before);
+          for (let attempt = 0; attempt < 2; attempt++) {
+            (await admin.post(path, target, { params })).status(503).body().has("$.code", "KORTIX_URL_UNREACHABLE");
+            deepStrictEqual(await snapshot(), before);
+          }
+        });
+        await ctx.step("an AAL2 admin cannot replace a materialized runtime, even with an unusable callback", async () => {
+          await withDb(ctx, (db) => db.query("UPDATE kortix.session_sandboxes SET external_id = 'synthetic-established-runtime' WHERE session_id = $1", [sessionId]));
+          const before = await snapshot();
+          (await admin.post(path, target, { params })).status(409).body().has("$.code", "SESSION_RUNTIME_IDENTITY_IMMUTABLE");
+          deepStrictEqual(await snapshot(), before);
+        });
+      } finally {
+        await withDb(ctx, async (db) => {
+          await db.query(`UPDATE kortix.project_sessions SET metadata = metadata || '{"deletedAt":"2026-01-01T00:00:00Z"}'::jsonb WHERE session_id = $1`, [sessionId]);
+          await db.query("DELETE FROM kortix.session_sandboxes WHERE session_id = $1", [sessionId]);
+          await db.query("DELETE FROM kortix.project_sessions WHERE session_id = $1", [sessionId]);
+          await db.query("DELETE FROM kortix.platform_user_roles WHERE account_id = $1", [operator.userId]);
+        });
+      }
     }
   },
 );
@@ -1143,6 +1198,13 @@ flow(
       "PATCH /v1/accounts/:accountId/automations",
       "GET /v1/accounts/:accountId/automations",
       "POST /v1/accounts/:accountId/members",
+      "POST /v1/workspaces/:workspaceId/agents/:agentName/grants",
+      "POST /v1/workspaces/:workspaceId/resource-grants",
+      "DELETE /v1/workspaces/:workspaceId/resource-grants/:grantId",
+      "POST /v1/workspaces/:workspaceId/group-grants",
+      "POST /v1/workspaces/:workspaceId/access-requests/:requestId/approve",
+      "PUT /v1/workspaces/:workspaceId/secret-resources/:secretId/value",
+      "POST /v1/oauth/authorize/consent",
       "POST /v1/account/request-deletion",
       "POST /v1/account/cancel-deletion",
       "DELETE /v1/account/delete-immediately",
@@ -1277,6 +1339,43 @@ flow(
         { params: { accountId: victim.id }, ...acting() },
       );
       r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // A grant to an agent is written into kortix.yaml and reaches every later
+    // session of the workspace, after the hour ends. Refused before the handler.
+    await ctx.step("acting-as CANNOT give an agent a grant (POST /agents/:name/grants) → 403", async () => {
+      const r = await admin.post(
+        "/v1/workspaces/:workspaceId/agents/:agentName/grants",
+        { kind: "kortix_permissions", item: "workspace.session.read" },
+        { params: { workspaceId: crypto.randomUUID(), agentName: "imp1-agent" }, ...acting() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // Who may use an agent is a durable object role row that outlives the hour.
+    await ctx.step("acting-as CANNOT add or remove who may use an agent (POST, DELETE /resource-grants) → 403 each", async () => {
+      const workspaceId = crypto.randomUUID();
+      const add = await admin.post(
+        "/v1/workspaces/:workspaceId/resource-grants",
+        { resource_type: "agent", resource_id: "imp1-agent", principal_type: "member", principal_id: crypto.randomUUID() },
+        { params: { workspaceId }, ...acting() },
+      );
+      add.status(403).body().has("$.code", "impersonation_invalid");
+      const remove = await admin.del("/v1/workspaces/:workspaceId/resource-grants/:grantId", { params: { workspaceId, grantId: crypto.randomUUID() }, ...acting() });
+      remove.status(403).body().has("$.code", "impersonation_invalid");
+    });
+
+    // A team's workspace role, an approved access request (a new member), a shared
+    // provider credential and an OAuth consent (a 30-day token) all outlive the hour.
+    await ctx.step("acting-as CANNOT grant a team a role, approve an access request, write a shared credential or consent to an OAuth client → 403 each", async () => {
+      const workspaceId = crypto.randomUUID();
+      const refusals = [
+        await admin.post("/v1/workspaces/:workspaceId/group-grants", { group_id: crypto.randomUUID(), role: "manager" }, { params: { workspaceId }, ...acting() }),
+        await admin.post("/v1/workspaces/:workspaceId/access-requests/:requestId/approve", {}, { params: { workspaceId, requestId: crypto.randomUUID() }, ...acting() }),
+        await admin.put("/v1/workspaces/:workspaceId/secret-resources/:secretId/value", { value: "imp1-not-stored" }, { params: { workspaceId: victim.id, secretId: crypto.randomUUID() }, ...acting() }),
+        await admin.post("/v1/oauth/authorize/consent", { client_id: "imp1-client", approve: true }, acting()),
+      ];
+      for (const r of refusals) r.status(403).body().has("$.code", "impersonation_invalid");
     });
 
     // Account deletion runs as the REAL caller. Inside the customer's account
@@ -1454,6 +1553,11 @@ flow(
       "GET /v1/workspaces/:projectId/sessions/:sessionId",
       "GET /v1/workspaces/:projectId/apps",
       "GET /v1/accounts/:accountId",
+      "POST /v1/workspaces/:projectId/artifacts",
+      "POST /v1/workspaces/:projectId/sessions",
+      "PUT /v1/workspaces/:projectId/model-access",
+      "GET /v1/workspaces/:projectId/model-access",
+      "POST /v1/workspaces/:projectId/channels/slack/oauth/complete",
     ],
   },
   async (ctx) => {
@@ -1516,6 +1620,35 @@ flow(
         ...asActing(),
       });
       r.status(200).body().has("$.session_id", sessionId);
+    });
+    // A public link needs no sign-in and outlives the hour.
+    await ctx.step("acting-as CANNOT publish an artifact with a public link → 403 impersonation_invalid", async () => {
+      const r = await admin.post(
+        "/v1/workspaces/:projectId/artifacts",
+        { title: "imp2 public", visibility: "public", files: { "index.md": { content: "# imp2\n" } } },
+        { params: { projectId }, ...asActing() },
+      );
+      r.status(403).body().has("$.code", "impersonation_invalid");
+    });
+    // Filing a session into a Space or a group, a fork and a child each share the session past the hour.
+    await ctx.step("acting-as CANNOT start a session in a Space or a group, a fork or a child → 403 impersonation_invalid", async () => {
+      for (const body of [
+        { group_id: crypto.randomUUID() },
+        { space_id: crypto.randomUUID() },
+        { fork_from_session_id: sessionId },
+        { parent_session_id: sessionId },
+      ]) {
+        const r = await admin.post("/v1/workspaces/:projectId/sessions", body, { params: { projectId }, ...asActing() });
+        r.status(403).body().has("$.code", "impersonation_invalid");
+      }
+    });
+    // The model policy and the channels outlive the hour: writes refused, reads open.
+    await ctx.step("acting-as CANNOT change the model access or complete a channel's OAuth → 403 impersonation_invalid; reading the model access → 200", async () => {
+      (await admin.put("/v1/workspaces/:projectId/model-access", { disabled_models: [] }, { params: { projectId }, ...asActing() }))
+        .status(403).body().has("$.code", "impersonation_invalid");
+      (await admin.post("/v1/workspaces/:projectId/channels/slack/oauth/complete", { code: "x", state: "y" }, { params: { projectId }, ...asActing() }))
+        .status(403).body().has("$.code", "impersonation_invalid");
+      (await admin.get("/v1/workspaces/:projectId/model-access", { params: { projectId }, ...asActing() })).status(200);
     });
     await ctx.step("without the header, the same admin still sees nothing → 403 workspace_access_denied", async () => {
       (await admin.get("/v1/workspaces/:projectId/sessions", { params: { projectId } })).status(403).body().has("$.code", "workspace_access_denied");

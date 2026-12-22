@@ -13,7 +13,7 @@ export type MegaMenuLink = { label: string; href: string; external?: boolean };
 export type MegaMenuGroup = { title: string; links: MegaMenuLink[] };
 
 export type MegaMenu = {
-  id: 'product' | 'resources';
+  id: 'platform' | 'solutions' | 'resources';
   label: string;
   groups: MegaMenuGroup[];
 };
@@ -25,8 +25,8 @@ export type MegaMenu = {
  */
 export const MEGA_MENUS: MegaMenu[] = [
   {
-    id: 'product',
-    label: 'Product',
+    id: 'platform',
+    label: 'Platform',
     // What the product is and what it is made of. Pricing lives in the bar
     // only. Each pillar has its own page (/multiplayer, /framework for company
     // as code, /sovereign); Outcomes lands on the home section; the building
@@ -38,7 +38,7 @@ export const MEGA_MENUS: MegaMenu[] = [
           { label: 'Multiplayer AI', href: '/multiplayer' },
           { label: 'Company as code', href: '/framework' },
           { label: 'Sovereign and open', href: '/sovereign' },
-          { label: 'Outcomes, 24/7', href: '/#use-cases' },
+          { label: 'Platform overview', href: '/#platform' },
         ],
       },
       {
@@ -70,13 +70,42 @@ export const MEGA_MENUS: MegaMenu[] = [
         ],
       },
       {
-        title: 'Run it',
+        title: 'Govern and deploy',
         links: [
           { label: 'Security', href: '/security' },
           // ACCURACY: never "air-gapped" (see site-config.ts).
           { label: 'Self-hosted', href: '/self-hosted' },
-          { label: 'Enterprise', href: '/enterprise' },
           { label: 'Compliance', href: '/compliance' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'solutions',
+    label: 'Solutions',
+    groups: [
+      {
+        title: 'By team',
+        links: [
+          { label: 'Sales', href: '/use-cases/lead-routing' },
+          { label: 'Finance', href: '/use-cases/ap-invoice-processing' },
+          { label: 'Engineering', href: '/use-cases/error-triage' },
+          { label: 'Support', href: '/use-cases/customer-support' },
+        ],
+      },
+      {
+        title: 'By need',
+        links: [
+          { label: 'Explore workflows', href: '/#use-cases' },
+          { label: 'Enterprise', href: '/enterprise' },
+          { label: 'Services', href: '/services' },
+        ],
+      },
+      {
+        title: 'See it in practice',
+        links: [
+          { label: 'Case studies', href: '/case-studies' },
+          { label: 'Book a working session', href: '/working-session' },
         ],
       },
     ],
@@ -141,7 +170,7 @@ function OpenSourceCard({ stars, onNavigate }: { stars?: string | null; onNaviga
       target="_blank"
       rel="noopener noreferrer"
       onClick={onNavigate}
-      className="group/repo bg-foreground text-background outline-ring flex flex-col justify-between gap-8 rounded-lg p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
+      className="group/repo bg-foreground text-background outline-ring flex flex-col justify-between gap-8 rounded-xl p-5 focus-visible:outline-2 focus-visible:outline-offset-2"
     >
       <Github className="size-8 shrink-0" />
       <span className="flex flex-col">
@@ -199,7 +228,7 @@ export function MegaMenuPanel({ menu, open, ref, onNavigate, onKeyDown, stars }:
                     href={link.href}
                     onClick={onNavigate}
                     {...(link.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
-                    className="text-foreground hover:text-ring outline-ring flex w-full items-center gap-1.5 rounded-sm py-1.5 text-base transition-colors duration-moderate focus-visible:outline-2"
+                    className="text-foreground hover:text-ring outline-ring flex w-full items-center gap-1.5 rounded-md py-1.5 text-base transition-colors duration-moderate focus-visible:outline-2"
                   >
                     {link.label}
                     {link.external && <ArrowUpRightIcon className="size-3.5" />}

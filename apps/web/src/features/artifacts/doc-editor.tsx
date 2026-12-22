@@ -11,6 +11,7 @@ import { ARTIFACT_DOC_CSS } from '@kortix/shared/artifact-doc';
 import { canEmbed, fetchEmbed } from '@kortix/ui/markdown/doc-editor/doc-embed';
 import { docExtensions } from '@kortix/ui/markdown/doc-editor/doc-extensions';
 import { DocMenus } from '@kortix/ui/markdown/doc-editor/doc-menus';
+import { DocModeToggle, useDocMode } from '@kortix/ui/markdown/doc-editor/doc-mode';
 import { htmlToMarkdown, markdownToHtml } from '@kortix/ui/markdown/doc-editor/markdown';
 import { Button } from '@kortix/ui/button';
 import { ButtonGroup } from '@kortix/ui/button-group';
@@ -27,14 +28,21 @@ import { createPortal } from 'react-dom';
 
 import { floatingZ, useDialogDepth } from '@kortix/ui/lib/z-stack';
 
-import { createDocSaver, pendingSave, type DocSaveStatus, type DocSaver, type Known } from './doc-autosave';
+import {
+  createDocSaver,
+  pendingSave,
+  saveOnLeave,
+  type DocSaveStatus,
+  type DocSaver,
+  type Known,
+} from './doc-autosave';
+import { useUpdatedElsewhere } from './use-updated-elsewhere';
 import {
   DocFindBar,
   DocTabMenu,
   DocTabStrip,
   DocToolbar,
   DocViewControls,
-  type DocMode,
   type DocZoom,
 } from './doc-chrome';
 import { DocFind } from './doc-find';
@@ -68,9 +76,11 @@ export type DocPageOptions = {
  */
 function freshHistory(editor: Editor) {
   const { state, view } = editor;
-  const history = state.plugins.filter((p) => (p as unknown as { key: string }).key.startsWith('history$'));
-  if (!history.length) return;
-  const bare = state.reconfigure({ plugins: state.plugins.filter((p) => !history.includes(p)) });
+  const history = new Set(
+    state.plugins.filter((p) => (p as unknown as { key: string }).key.startsWith('history$')),
+  );
+  if (!history.size) return;
+  const bare = state.reconfigure({ plugins: state.plugins.filter((p) => !history.has(p)) });
   view.updateState(bare.reconfigure({ plugins: state.plugins }));
   // A transaction after it: the toolbar and the find count read the new state.
   view.dispatch(view.state.tr.setMeta('addToHistory', false));
@@ -146,6 +156,8 @@ export function DocEditor({
   // shown above the doc until they make it (a toast could be closed and take the choice with it).
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
+  // "Updated elsewhere" after an outside change loads; any edit ends it.
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const latest = useRef({ save: saveMutation, onStatus, onReload, artifact, onReady, page });
   useLayoutEffect(() => {
     latest.current = { save: saveMutation, onStatus, onReload, artifact, onReady, page };
@@ -231,7 +243,12 @@ export function DocEditor({
     return { version: detail.entry_version, text: await file.text() };
   };
 
-  const writeEntry = async (current: ArtifactDetail, markdown: string, base: string | null) => {
+  const writeEntry = async (
+    current: ArtifactDetail,
+    markdown: string,
+    base: string | null,
+    keepalive = false,
+  ) => {
     // On the page, the doc's name is its title line: a save carries it when it changed.
     // The API keeps a name to 200 characters; the heading itself stays whole in the file.
     // Only an edit of the title line renames: a name set on purpose survives body edits.
@@ -242,6 +259,7 @@ export function DocEditor({
       artifactId: current.artifact_id,
       ...(base ? { base_version: base } : {}),
       ...(title ? { title } : {}),
+      ...(keepalive ? { keepalive } : {}),
       files: { [current.entry]: { content: markdown } },
     });
     headingSeen.current = heading;
@@ -322,7 +340,6 @@ export function DocEditor({
       editable,
       extensions: [
         ...docExtensions({
-          editable,
           placeholder: (node, pos) => {
             // None in a code block: it would sit on the block's language caption.
             if (node.type.name === 'codeBlock') return '';
@@ -382,7 +399,9 @@ export function DocEditor({
         },
       },
       onUpdate: ({ editor: updated }) => {
-        if (editable && !updated.isDestroyed && updated.isEditable) saver.current?.edited();
+        if (!editable || updated.isDestroyed || !updated.isEditable) return;
+        updatedElsewhere.edited();
+        saver.current?.edited();
       },
     },
     [loaded, editable],
@@ -400,16 +419,16 @@ export function DocEditor({
     if (editor && loaded) latest.current.onReady?.();
   }, [editor, loaded]);
 
-  // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows the new text.
+  // The file moved (an agent wrote it, the artifact says so): an editor with nothing unsaved shows
+  // the new text, with a notice whose Undo puts the text back and saves it.
   const fileVersion = artifact.entry_version;
   useEffect(() => {
     const docSaver = saver.current;
     if (!editor || !docSaver) return;
-    let live = true;
-    void docSaver.refresh(fileVersion).then((now) => {
-      if (!live || !now || editor.isDestroyed) return;
-      const next = parseDocTabs(now.text);
-      headingSeen.current = docHeadingTitle(now.text)?.slice(0, 200).trim() ?? null;
+    /** Show a whole file's text, as loaded (no save, a fresh undo history). */
+    const show = (text: string) => {
+      const next = parseDocTabs(text);
+      headingSeen.current = docHeadingTitle(text)?.slice(0, 200).trim() ?? null;
       const i = Math.min(activeRef.current, next.tabs.length - 1);
       docRef.current = next;
       activeRef.current = i;
@@ -417,6 +436,21 @@ export function DocEditor({
       setActive(i);
       editor.commands.setContent(tabHtml(next.tabs[i]!.markdown, i), { emitUpdate: false });
       freshHistory(editor);
+    };
+    let live = true;
+    void docSaver.refresh(fileVersion).then((now) => {
+      if (!live || !now || editor.isDestroyed) return;
+      show(now.text);
+      // The file as this editor writes it now: any edit after this changes it.
+      const shown = fileText(editor);
+      updatedElsewhere.announce({
+        text: now.text,
+        current: () => !editor.isDestroyed && fileText(editor) === shown,
+        restore: () => {
+          show(now.previous);
+          saver.current?.edited('structural');
+        },
+      });
     });
     return () => {
       live = false;
@@ -430,7 +464,7 @@ export function DocEditor({
     const current = latest.current.artifact;
     const docSaver = createDocSaver(loaded.start, {
       artifactId: current.artifact_id,
-      write: (markdown, base) => writeEntry(current, markdown, base),
+      write: (markdown, base, options) => writeEntry(current, markdown, base, options?.keepalive),
       read: () => readNow(current),
       text: () => fileText(editor),
       onStatus: (status) => latest.current.onStatus(status),
@@ -449,7 +483,9 @@ export function DocEditor({
     };
     window.addEventListener('keydown', onKey);
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(docSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);
@@ -461,11 +497,15 @@ export function DocEditor({
 
   // ── The page around the text ──────────────────────────────────────────────
   const isPage = !!page;
-  const [mode, setMode] = useState<DocMode>('editing');
-  const editing = editable && (!page || mode === 'editing');
-  useEffect(() => {
-    if (editor && !editor.isDestroyed && editor.isEditable !== editing) editor.setEditable(editing, false);
-  }, [editor, editing]);
+  // The page opens a doc to read (Viewing: links open on click; typing starts Editing) and a new,
+  // empty one to write in. Without the page, the text is edited at once.
+  const [mode, setMode] = useDocMode(editor, editable, isPage ? 'viewing' : 'editing');
+  const [modeOpened, setModeOpened] = useState(false);
+  if (isPage && loaded && !modeOpened) {
+    setModeOpened(true);
+    if (!loaded.start.text.trim()) setMode('editing');
+  }
+  const editing = mode === 'editing';
 
   const [zoom, setZoomState] = useState<DocZoom>(() => (isPage ? readZoom() : 1));
   const setZoom = (next: DocZoom) => {
@@ -629,7 +669,12 @@ export function DocEditor({
               onRemove={removeTab}
               onShow={showTabs}
             />
-            <div className="ml-auto shrink-0">
+            <div className="ml-auto flex shrink-0 items-start gap-2">
+              {editable ? (
+                <div className="bg-background rounded-lg">
+                  <DocModeToggle mode={mode} onMode={setMode} />
+                </div>
+              ) : null}
               <DocViewControls
                 canEdit={editable}
                 mode={mode}
@@ -637,6 +682,11 @@ export function DocEditor({
                 fitScale={fitScale}
                 onZoom={setZoom}
                 onFind={openFind}
+                getMarkdown={() => {
+                  const docSaver = saver.current;
+                  // Keep the file's original Markdown unless the editor has unsaved changes.
+                  return docSaver?.busy() ? fileText(editor) : docSaver?.known().text ?? loaded.start.text;
+                }}
               />
             </div>
             </div>
@@ -673,7 +723,6 @@ export function DocEditor({
             title={t('docLoadError')}
             action={
               <Button
-                size="sm"
                 variant="outline"
                 disabled={text.isFetching}
                 onClick={() => void text.refetch()}
@@ -714,10 +763,10 @@ export function DocEditor({
               <BannerAlert variant="warning" ><BannerAlertMedia><WarningIcon /></BannerAlertMedia><BannerAlertTitle>{t('conflictTitle')}</BannerAlertTitle><BannerAlertDescription>
                 {t('conflict')}
               </BannerAlertDescription><BannerAlertActions>{<ButtonGroup>
-                    <Button size="xs" variant="outline" onClick={keepMine}>
+                    <Button variant="outline" onClick={keepMine}>
                       {t('conflictKeepMine')}
                     </Button>
-                    <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
+                    <Button variant="outline" onClick={() => setConfirmReload(true)}>
                       {t('conflictReload')}
                     </Button>
                   </ButtonGroup>}</BannerAlertActions></BannerAlert>
@@ -890,6 +939,7 @@ function EmbedOffer({
     pick.current = (choice) => (choice === 0 ? onClose() : void embed());
   });
 
+  if (typeof document === 'undefined') return null;
   let at: { left: number; bottom: number };
   try {
     at = editor.view.coordsAtPos(offer.to);

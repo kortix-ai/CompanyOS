@@ -37,7 +37,7 @@ import { EmptyState } from '../../../primitives/empty-state';
 import { ErrorState } from '../../../primitives/error-state';
 import { Input } from '../../../primitives/input';
 import Loading from '../../../primitives/loading';
-import { Skeleton } from '../../../primitives/skeleton';
+import { ListRowsSkeleton, useLoadReveal } from '../../shared/capability-skeleton';
 import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import { useUiViewerId } from '../../../providers/ui-provider';
 import {
@@ -186,14 +186,12 @@ export function EventsList({
     () => new Map((triggersQuery.data?.triggers ?? []).map((trigger) => [trigger.id, trigger.name] as const)),
     [triggersQuery.data],
   );
+  const reveal = useLoadReveal(query.isLoading);
 
   if (query.isLoading) {
     return (
-      <div className="space-y-1" aria-busy>
-        {Array.from({ length: 6 }).map((_, i) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: fixed-length placeholder
-          <Skeleton key={i} className="h-11 rounded-md" />
-        ))}
+      <div aria-busy>
+        <ListRowsSkeleton />
       </div>
     );
   }
@@ -204,7 +202,7 @@ export function EventsList({
         title={t('loadError')}
         description={(query.error as Error | null)?.message}
         action={
-          <Button variant="outline" size="sm" onClick={() => query.refetch()}>
+          <Button variant="outline" onClick={() => query.refetch()}>
             {t('tryAgain')}
           </Button>
         }
@@ -216,11 +214,11 @@ export function EventsList({
   }
 
   return (
-    <div className="space-y-3">
+    <div className={cn('space-y-3', reveal)}>
       {shown.length === 0 ? (
         <EmptyState size="sm" title={t('noMatchTitle')} description={t('noMatchBody')} />
       ) : (
-        <ul className="@container/events bg-card border-border flex flex-col rounded-lg border p-1">
+        <ul className="@container/events bg-card border-border flex flex-col rounded-xl border p-1">
           {shown.map((event) => (
             <EventRow
               key={event.id}
@@ -238,7 +236,6 @@ export function EventsList({
         <div className="flex justify-center">
           <Button
             variant="outline"
-            size="sm"
             className="gap-1.5"
             disabled={query.isFetchingNextPage}
             aria-busy={query.isFetchingNextPage || undefined}
@@ -298,7 +295,7 @@ function EventRow({
         onClick={onOpen}
         aria-current={open ? 'true' : undefined}
         className={cn(
-          'flex h-11 w-full items-center gap-3 rounded-md px-3 text-left text-xs outline-none',
+          'flex h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-xs outline-none',
           'duration-fast transition-colors',
           open ? 'bg-active' : 'hover:bg-hover focus-visible:bg-hover',
         )}

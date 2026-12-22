@@ -1,12 +1,12 @@
 import { createCipheriv, createDecipheriv, hkdfSync, randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
-import { accountSecretGrants, accountSecretResources, projectSessions, sessionProviderSecretPools } from '@kortix/db';
+import { and, asc, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { accountSecretGrants, accountSecretResources, accountTokens, sessionSandboxes, serviceAccounts, projectSessions, sessionProviderSecretPools } from '@kortix/db';
 import type { SecretValueStatus } from '@kortix/api-contract';
 import { config } from '../config';
 import { masterKeysForReading, openWithMasterKeys } from '../shared/master-key';
 import { db } from '../shared/db';
 import { accountMemberJoin } from '../iam/membership-read';
-import { accountHold, routeAccounts } from './account-routing';
+import { accountHold, refusedModel, routeAccounts } from './account-routing';
 
 const envelopeVersion = 'v1';
 
@@ -340,6 +340,37 @@ export async function listUsableGatewaySecrets(input: Omit<GatewaySecretQuery, '
     .innerJoin(...accountMemberJoin(input.accountId, input.userId)));
 }
 
+/** A live session bound to its own agent can spend only workspace-shared keys. */
+async function isOwnAgentSession(input: { accountId: string; projectId: string; userId: string; sessionId?: string | null }): Promise<boolean> {
+  if (!input.sessionId) return false;
+  const now = new Date();
+  const [session] = await db.select({ id: accountTokens.tokenId }).from(accountTokens)
+    .innerJoin(serviceAccounts, and(
+      eq(serviceAccounts.serviceAccountId, accountTokens.serviceAccountId),
+      eq(serviceAccounts.accountId, accountTokens.accountId),
+      eq(serviceAccounts.projectId, accountTokens.projectId),
+      eq(serviceAccounts.status, 'active'),
+      or(isNull(serviceAccounts.expiresAt), gt(serviceAccounts.expiresAt, now)),
+    ))
+    .innerJoin(sessionSandboxes, and(
+      eq(sessionSandboxes.sessionId, accountTokens.sessionId),
+      eq(sessionSandboxes.accountId, accountTokens.accountId),
+      eq(sessionSandboxes.projectId, accountTokens.projectId),
+      inArray(sessionSandboxes.status, ['provisioning', 'active']),
+    ))
+    .where(and(
+      eq(accountTokens.sessionId, input.sessionId),
+      eq(accountTokens.accountId, input.accountId),
+      eq(accountTokens.projectId, input.projectId),
+      eq(accountTokens.userId, input.userId),
+      eq(accountTokens.serviceAccountId, input.userId),
+      eq(accountTokens.status, 'active'),
+      isNull(accountTokens.revokedAt),
+      or(isNull(accountTokens.expiresAt), gt(accountTokens.expiresAt, now)),
+    )).limit(1);
+  return Boolean(session);
+}
+
 /** A stored ChatGPT login, read again when the provider refused its token. */
 export interface CodexAccountLogin {
   value: string | null;
@@ -372,20 +403,21 @@ export async function loadCodexAccountLogin(accountId: string, secretId: string)
  * is set when the chosen connection rests, so the caller can fall back
  * instead of sending to an account that will refuse.
  */
-export async function resolveDefaultCodexAccountSecret(accountId: string, projectId: string, userId: string): Promise<(ResolvedAccountSecret & { restingSeconds?: number; heldBy?: AccountsHeldBy }) | null> {
+export async function resolveDefaultCodexAccountSecret(accountId: string, projectId: string, userId: string): Promise<(ResolvedAccountSecret & { restingSeconds?: number; heldBy?: AccountsHeldBy; refusedModel?: boolean }) | null> {
   return resolveDefaultProviderAccountSecret(accountId, projectId, userId, { providerId: 'codex', name: 'CODEX_AUTH_JSON' });
 }
 
 /** `resolveDefaultCodexAccountSecret` for any subscription login kind. `needsReauth`
  * is set when the chosen connection was refused and waits for its owner. `heldBy` is set
  * when every connection is paused or at the usage limit set on it; `restingSeconds` then
- * names when the chosen one serves again, if known. */
+ * names when the chosen one serves again, if known. `refusedModel` is set when the provider
+ * just refused a model on the chosen one (`account-routing.ts`). */
 export async function resolveDefaultProviderAccountSecret(
   accountId: string,
   projectId: string,
   userId: string,
   kind: { providerId: string; name: string },
-): Promise<(ResolvedAccountSecret & { restingSeconds?: number; needsReauth?: boolean; heldBy?: AccountsHeldBy }) | null> {
+): Promise<(ResolvedAccountSecret & { restingSeconds?: number; needsReauth?: boolean; heldBy?: AccountsHeldBy; refusedModel?: boolean }) | null> {
   if (!(await memberMayReadProject(accountId, projectId, userId))) return null;
   const found = await db.select({
     secretId: accountSecretResources.secretId,
@@ -398,6 +430,8 @@ export async function resolveDefaultProviderAccountSecret(
     pausedAt: accountSecretResources.pausedAt,
     usageLimitPercent: accountSecretResources.usageLimitPercent,
     usage: accountSecretResources.usage,
+    verifyStatus: accountSecretResources.verifyStatus,
+    verifiedAt: accountSecretResources.verifiedAt,
   }).from(accountSecretResources)
     .innerJoin(accountSecretGrants, and(eq(accountSecretGrants.secretId, accountSecretResources.secretId), eq(accountSecretGrants.accountId, accountId)))
     .innerJoin(...accountMemberJoin(accountId, userId))
@@ -415,11 +449,12 @@ export async function resolveDefaultProviderAccountSecret(
   if (!found.length) return null;
   const now = Date.now();
   // Newest first, preferring a connection that serves: not paused, a working login, then
-  // not resting and below its usage limit. The sort is stable, so ties stay newest first.
+  // not resting and below its usage limit, then one that did not just refuse a model.
+  // The sort is stable, so ties stay newest first.
   const ranked = (await liftDueCooldowns(accountId, found)).map((row) => {
     const hold = accountHold(row, now);
     const restingMs = row.cooldownUntil ? row.cooldownUntil.getTime() - now : 0;
-    return { row, hold, restingMs, rank: [hold?.kind === 'paused', row.needsReauthAt !== null, restingMs > 0 || hold !== null] };
+    return { row, hold, restingMs, rank: [hold?.kind === 'paused', row.needsReauthAt !== null, restingMs > 0 || hold !== null, refusedModel(row, now)] };
   }).sort((a, b) => {
     for (let i = 0; i < a.rank.length; i++) if (a.rank[i] !== b.rank[i]) return Number(a.rank[i]) - Number(b.rank[i]);
     return 0;
@@ -432,6 +467,7 @@ export async function resolveDefaultProviderAccountSecret(
     ...(waitMs > 0 && hold?.kind !== 'paused' ? { restingSeconds: Math.ceil(waitMs / 1000) } : {}),
     ...(row.needsReauthAt ? { needsReauth: true } : {}),
     ...(hold ? { heldBy: hold.kind } : {}),
+    ...(refusedModel(row, now) ? { refusedModel: true } : {}),
   };
 }
 
@@ -480,10 +516,9 @@ function readyOrWait<T extends { cooldownUntil: Date | null; pausedAt: Date | nu
 
 /**
  * The project's shared provider accounts a session WITHOUT an explicit pool
- * falls back to: the same keys the model picker lists (`listUsableGatewaySecrets`
- * — `userId` must read the project and be an account member; a key is usable
- * when it is shared with the whole project, or granted to `grantUserId`),
- * oldest first, with their values. A key cooling down after a rate limit is
+ * falls back to: a member who may read the project gets workspace-shared keys
+ * and keys granted to `grantUserId`. A live session acting as its own agent
+ * gets only workspace-shared keys. A key cooling down after a rate limit is
  * skipped; when every usable key cools down, `retryAfterSeconds` names the
  * earliest one to free up.
  *
@@ -501,7 +536,10 @@ export async function resolveProjectSharedProviderSecrets(input: Omit<GatewaySec
   /** A probe (a turn gate, the picker) never moves the session's pin. */
   probe?: boolean;
 }): Promise<AccountsWait & { withheld?: number; secrets: ResolvedAccountSecret[] }> {
-  const usable = await listUsableGatewaySecrets(input);
+  const memberKeys = await listUsableGatewaySecrets(input);
+  const usable = memberKeys.length || !(await isOwnAgentSession(input))
+    ? memberKeys
+    : await queryUsableGatewaySecrets({ ...input, grantUserId: null });
   if (!usable.length) {
     // Only a member who may read the project learns that keys are withheld
     // from them. Anyone else gets nothing, not even the count.
@@ -521,6 +559,8 @@ export async function resolveProjectSharedProviderSecrets(input: Omit<GatewaySec
     usage: accountSecretResources.usage,
     pausedAt: accountSecretResources.pausedAt,
     usageLimitPercent: accountSecretResources.usageLimitPercent,
+    verifyStatus: accountSecretResources.verifyStatus,
+    verifiedAt: accountSecretResources.verifiedAt,
   }).from(accountSecretResources).where(and(
     eq(accountSecretResources.accountId, input.accountId),
     eq(accountSecretResources.active, true),
@@ -559,7 +599,7 @@ async function pinSessionAccount(sessionId: string, providerId: string, secretId
  * Route one call of a session (`account-routing.ts`): its pinned account first while that
  * one has headroom, else the account with the most. A probe reads the pin and never moves it.
  */
-async function routeSessionAccounts<T extends { secretId: string; usage?: unknown }>(
+async function routeSessionAccounts<T extends { secretId: string; usage?: unknown; verifyStatus?: string | null; verifiedAt?: Date | null }>(
   ready: T[],
   route: { sessionId?: string | null; providerId: string; probe?: boolean },
 ): Promise<T[]> {
@@ -583,7 +623,6 @@ export async function resolveSessionProviderSecrets(input: {
   name: string;
   advanceIndex?: boolean;
 } & ({ sessionId: string; secretIds?: never } | { secretIds: string[]; sessionId?: never })): Promise<AccountsWait & { configured: boolean; secrets: ResolvedAccountSecret[] }> {
-  const grantUserId = input.grantUserId === undefined ? input.userId : input.grantUserId;
   // The pool is the session's selection; which of its accounts serves is routed (sticky,
   // usage-aware), no longer rotated per call (`nextIndex` is kept but unused).
   let pool: { secretIds: string[] } | undefined;
@@ -596,8 +635,10 @@ export async function resolveSessionProviderSecrets(input: {
   }
   if (!pool) return { configured: false, coolingDown: false, secrets: [] };
   if (!pool.secretIds.length) return { configured: true, coolingDown: false, secrets: [] };
-  if (!(await memberMayReadProject(input.accountId, input.projectId, input.userId))) return { configured: true, coolingDown: false, secrets: [] };
-  const rows = await db.select({
+  const member = await memberMayReadProject(input.accountId, input.projectId, input.userId);
+  if (!member && !(await isOwnAgentSession(input))) return { configured: true, coolingDown: false, secrets: [] };
+  const grantUserId = member ? (input.grantUserId === undefined ? input.userId : input.grantUserId) : null;
+  const query = db.select({
     secretId: accountSecretResources.secretId,
     label: accountSecretResources.label,
     valueEnc: accountSecretResources.valueEnc,
@@ -607,6 +648,8 @@ export async function resolveSessionProviderSecrets(input: {
     usage: accountSecretResources.usage,
     pausedAt: accountSecretResources.pausedAt,
     usageLimitPercent: accountSecretResources.usageLimitPercent,
+    verifyStatus: accountSecretResources.verifyStatus,
+    verifiedAt: accountSecretResources.verifiedAt,
     projectId: accountSecretResources.projectId,
     accessMode: accountSecretResources.accessMode,
     grantUserId: accountSecretGrants.userId,
@@ -614,8 +657,8 @@ export async function resolveSessionProviderSecrets(input: {
     .leftJoin(accountSecretGrants, and(
       eq(accountSecretGrants.secretId, accountSecretResources.secretId),
       grantUserId ? eq(accountSecretGrants.userId, grantUserId) : sql`false`,
-    ))
-    .innerJoin(...accountMemberJoin(input.accountId, input.userId))
+    )).$dynamic();
+  const rows = await (member ? query.innerJoin(...accountMemberJoin(input.accountId, input.userId)) : query)
     .where(and(
       eq(accountSecretResources.accountId, input.accountId),
       eq(accountSecretResources.providerId, input.providerId),

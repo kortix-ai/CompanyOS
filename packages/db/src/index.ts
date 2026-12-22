@@ -1,5 +1,5 @@
 // Main exports
-export { createDb, connectRetry, instrumentSql, type Database, type DbHooks } from './client';
+export { createDb, connectRetry, instrumentSql, type Database, type DbHooks, type DbOperationKind } from './client';
 export { requiresTls, supabaseTls, verifiedSupabaseUrl } from './tls';
 export { SUPABASE_ROOT_CAS } from './supabase-ca';
 export * as schema from './schema';
@@ -122,6 +122,11 @@ export {
   botHandles,
   botPairingCodes,
   botHandleThrottle,
+  agentProfiles,
+  agentChats,
+  agentChatRuns,
+  agentChatTasks,
+  agentChatMessages,
   projectSpaceWatchers,
   projectSpaceEvents,
   projectGoals,
@@ -186,6 +191,7 @@ export {
   creditUsage,
   accountDeletionRequests,
   freeCreditClaims,
+  signupTrialReminders,
   retentionErasures,
   creditPurchases,
   // Mobile push notification device tokens
@@ -202,10 +208,16 @@ export {
   configCompiled,
   configVersionPaths,
   configGitExports,
+  repoSyncConflicts,
+  repoSyncFiles,
+  repoSyncLinks,
+  type RepoSyncDeletes,
   // The files of a held config change, one row per path (P4.4)
   configHeldFiles,
   driveMountRevocations,
+  drivePathLeases,
   driveConflicts,
+  agentFileDefaults,
   driveIndexEntries,
   // Notification inbox, preferences, watchers, Web Push (KRTX-1742)
   notifications,
@@ -268,6 +280,7 @@ export {
   sessionMessageReactions,
   sessionPendingPermissions,
   sessionColleagueAccess,
+  accessGrantRequests,
   yoloMemberTokens,
   stripeWebhookEventsProcessed,
   // Tunnel
@@ -347,6 +360,7 @@ export {
   accountSsoGroupMappings,
   // Session policy
   accountSessionActivity,
+  passwordChanges,
   // Service accounts
   serviceAccounts,
   // Connector (connectors)
@@ -405,7 +419,7 @@ export type { AgentConnectorAccessEntry, AgentGrant, StoredAgentGrant, StoredKey
 export { readStoredAgentGrant } from './schema/kortix';
 export type { AccountBrandingRecord, DriveVolumeMoveRecord } from './schema/kortix';
 export type { MemoryThreadLoadLayer } from './schema/kortix';
-export type { ProjectSpaceTabRecord } from './schema/kortix';
+export type { AgentProfileTabRecord, ProjectSpaceTabRecord } from './schema/kortix';
 export type { ProjectGoalCriterion, ProjectGoalSessionRef, ProjectGoalVerification } from './schema/kortix';
 export type { SecretEgressPolicy, SecretEgressRule, SecretInjectionSlot } from './schema/kortix';
 

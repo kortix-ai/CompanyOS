@@ -22,6 +22,7 @@
 
 import { type Document, isMap, isScalar, isSeq, type Node, type Pair, Scalar, type YAMLMap, type YAMLSeq } from 'yaml';
 import { parseYamlDocument, TOO_LARGE, yamlTextValue } from './yaml-text';
+import { MANIFEST_DOCUMENT_OPTIONS } from './yaml-write';
 import { DEPRECATED_KORTIX_PERMISSION_ALIASES, EVERY_GRANT, EVERY_GRANT_KEYS, isEveryGrant, LEGACY_SANDBOX_KEYS, RETIRED_KORTIX_TOOLS } from './constants';
 
 export interface Deprecation {
@@ -320,6 +321,13 @@ function rewriteToEnvironments(doc: Document): string[] {
 }
 
 export const DEPRECATIONS: readonly Deprecation[] = [
+  {
+    // AD93: "permission" read as access permissions; the field holds tool rules.
+    id: 'agent-tool-permissions',
+    since: '2026-12-16',
+    summary: '`permission` is now `tool_permissions` (same value).',
+    apply: (doc) => renameAgentKey(doc, 'permission', 'tool_permissions'),
+  },
   {
     id: 'agent-mode-primary',
     since: '2026-12-02',
@@ -642,8 +650,8 @@ export function fixManifestText(text: string, options: { canonical?: boolean } =
   const rewrites = options.canonical ? CANONICAL_REWRITES : [];
   const fixed = [...applyDeprecations(doc), ...rewrites.flatMap((rewrite) => rewrite.apply(doc).map((path) => ({ id: rewrite.id, path })))];
   if (fixed.length === 0) return { text, fixed };
-  // No folding of long lines, no padding inside `[a, b]`.
-  const rendered = doc.toString({ lineWidth: 0, flowCollectionPadding: false });
+  // A literal block for a multi-line string, no folding of long lines, no padding inside `[a, b]`.
+  const rendered = doc.toString(MANIFEST_DOCUMENT_OPTIONS);
   return { text: keepUnchangedLines(text, rendered), fixed };
 }
 
@@ -659,7 +667,7 @@ export function rewriteManifestText(source: string, desired: Record<string, unkn
   const doc = parseYamlDocument(healed);
   if (doc.errors.length > 0 || !isMap(doc.contents)) return null;
   syncNode(doc, doc.contents, desired);
-  const text = keepUnchangedLines(healed, doc.toString({ lineWidth: 0, flowCollectionPadding: false }));
+  const text = keepUnchangedLines(healed, doc.toString(MANIFEST_DOCUMENT_OPTIONS));
   const read = parseYamlDocument(text);
   if (read.errors.length > 0 || !sameData(read.toJS(), desired)) return null;
   return text;

@@ -12,7 +12,7 @@ import {
   ModalHeader,
   ModalTitle,
 } from '../../../primitives/modal';
-import { RadioGroup, RadioGroupItem } from '../../../primitives/radio-group';
+import { AudienceChoice } from '../../../internal/components/audience-choice';
 import { useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { CaretRightIcon } from '@phosphor-icons/react';
@@ -139,35 +139,21 @@ export function DriveCreateDialog({
               ) : null}
             </Field>
             {askAudience && shownKind === 'folder' ? (
-              <Field className="mt-4 gap-1.5">
-                <FieldLabel>{t('audienceQuestion')}</FieldLabel>
-                <RadioGroup
+              <div className="mt-4">
+                <AudienceChoice<FolderAudienceMode>
+                  label={t('audienceQuestion')}
                   value={audience}
-                  onValueChange={(mode) => setAudience(mode as FolderAudienceMode)}
-                  className="space-y-2"
-                >
-                  <RadioGroupItem
-                    value="restricted"
-                    id={`${id}-restricted`}
-                    label={t('audienceAdmins')}
-                    description={t('audienceAdminsDescription')}
-                    size="lg"
-                    variant="outline"
-                  />
-                  <RadioGroupItem
-                    value="specific"
-                    id={`${id}-specific`}
-                    label={t('audienceSpecific')}
-                    description={t('audienceSpecificDescription')}
-                    size="lg"
-                    variant="outline"
-                  />
-                </RadioGroup>
-              </Field>
+                  onChange={setAudience}
+                  options={[
+                    { value: 'restricted', label: t('audienceAdmins'), description: t('audienceAdminsDescription') },
+                    { value: 'specific', label: t('audienceSpecific'), description: t('audienceSpecificDescription') },
+                  ]}
+                />
+              </div>
             ) : null}
           </ModalBody>
           <ModalFooter>
-            <Button type="button" variant="outline-ghost" onClick={close}>
+            <Button type="button" variant="outline" onClick={close}>
               {tI18nComplete.raw('text19766ed6ccb2')}
             </Button>
             <Button type="submit" disabled={!canSubmit}>

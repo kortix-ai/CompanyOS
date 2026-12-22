@@ -1,5 +1,6 @@
 'use client';
 
+import { MagnifyingGlassIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 import { useUiStrings } from '../providers/ui-provider';
 
@@ -17,6 +18,7 @@ import {
 
 import { cn } from '../lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './dialog';
+import { Drawer, DrawerMenuContent, DrawerTrigger, useDrawerViewport } from './drawer';
 import { Popover, PopoverContent, PopoverTrigger } from './popover';
 
 /** The headless cmdk-compatible parts (`./command-core`), named as cmdk names them. */
@@ -63,7 +65,7 @@ function Command({
     <CommandPrimitive
       data-slot="command"
       className={cn(
-        'bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-md',
+        'bg-popover text-popover-foreground flex h-full w-full flex-col overflow-hidden rounded-lg',
         className,
       )}
       onKeyDown={(event) => {
@@ -151,10 +153,14 @@ function CommandInput({
   ...props
 }: React.ComponentProps<typeof CommandPrimitive.Input> & {
   compact?: boolean;
-  /** Sits before the text field: a search glyph, or a sub-page's back chip. */
+  /**
+   * Sits before the text field: a search glyph, or a sub-page's back chip. In a
+   * picker's drawer it defaults to the search glyph.
+   */
   leftElement?: React.ReactNode;
   rightElement?: React.ReactNode;
 }) {
+  const sheet = React.useContext(CommandSheetContext);
   return (
     <div
       data-slot="command-input-wrapper"
@@ -163,11 +169,14 @@ function CommandInput({
         compact ? 'h-11 gap-2.5 px-4' : 'h-10 gap-3 px-4',
       )}
     >
-      {leftElement}
+      {leftElement ??
+        (sheet ? (
+          <MagnifyingGlassIcon aria-hidden className="text-muted-foreground size-4.5 shrink-0" />
+        ) : null)}
       <CommandPrimitive.Input
         data-slot="command-input"
         className={cn(
-          'placeholder:text-muted-foreground flex h-10 w-full rounded-md bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
+          'placeholder:text-muted-foreground flex h-10 w-full rounded-lg bg-transparent py-3 text-sm outline-hidden disabled:cursor-not-allowed disabled:opacity-50',
           compact ? 'h-11' : 'h-10',
           className,
         )}
@@ -257,7 +266,7 @@ function CommandItem({ className, ...props }: React.ComponentProps<typeof Comman
         // read too dark next to the sidebar rows.
         'hover:bg-hover hover:text-foreground transition-none',
         '[&:not([data-nav=pointer]_*)]:data-[selected=true]:bg-hover [&:not([data-nav=pointer]_*)]:data-[selected=true]:text-foreground',
-        "[&_svg:not([class*='text-'])]:text-muted-foreground relative flex items-center gap-2 rounded-md px-1.5 py-1 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+        "[&_svg:not([class*='text-'])]:text-muted-foreground relative flex items-center gap-2 rounded-lg px-1.5 py-1 text-sm outline-hidden select-none data-[disabled=true]:pointer-events-none data-[disabled=true]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         className,
       )}
       {...props}
@@ -290,6 +299,14 @@ function CommandFooter({ className, children, ...props }: React.ComponentProps<'
   );
 }
 
+/**
+ * True inside a picker that opens as a bottom drawer: below 768px
+ * (`useDrawerViewport`), the same width where every dropdown becomes a drawer.
+ * Set by the root, which mounts with the trigger, so an opening picker never
+ * paints one frame as a popover.
+ */
+const CommandSheetContext = React.createContext(false);
+
 function CommandPopover({
   open,
   onOpenChange,
@@ -301,10 +318,19 @@ function CommandPopover({
   children: React.ReactNode;
   modal?: boolean;
 }) {
+  const sheet = useDrawerViewport();
   return (
-    <Popover open={open} onOpenChange={onOpenChange} modal={modal}>
-      {children}
-    </Popover>
+    <CommandSheetContext.Provider value={sheet}>
+      {sheet ? (
+        <Drawer open={open} onOpenChange={onOpenChange}>
+          {children}
+        </Drawer>
+      ) : (
+        <Popover open={open} onOpenChange={onOpenChange} modal={modal}>
+          {children}
+        </Popover>
+      )}
+    </CommandSheetContext.Provider>
   );
 }
 
@@ -312,12 +338,44 @@ const CommandPopoverTrigger = React.forwardRef<
   React.ElementRef<typeof PopoverTrigger>,
   Omit<React.ComponentPropsWithoutRef<typeof PopoverTrigger>, 'asChild'>
 >(function CommandPopoverTrigger({ children, ...props }, ref) {
+  const sheet = React.useContext(CommandSheetContext);
+  if (sheet) {
+    return (
+      <DrawerTrigger ref={ref} asChild {...props}>
+        {children}
+      </DrawerTrigger>
+    );
+  }
   return (
     <PopoverTrigger ref={ref} asChild {...props}>
       {children}
     </PopoverTrigger>
   );
 });
+
+/** The picker's row density, the same in the popover and the drawer. */
+const COMMAND_POPOVER_DENSITY = [
+  '[&_[data-slot=command-input-wrapper]]:h-9 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:px-3',
+  '[&_[data-slot=command-input]]:h-9 [&_[data-slot=command-input]]:text-sm',
+  '[&_[data-slot=command-list]]:py-0',
+  '[&_[data-slot=command-group]]:py-1',
+  '[&_[cmdk-group-heading]]:!px-1.5 [&_[cmdk-group-heading]]:!pt-2 [&_[cmdk-group-heading]]:!pb-1 [&_[cmdk-group-heading]]:!text-xs [&_[cmdk-group-heading]]:!tracking-[0.12em]',
+].join(' ');
+
+/**
+ * A picker in the drawer sits on the menu drawer's grid (`drawerRow`): rows
+ * inset `2` from the sheet, content `2.5` inside the row. So the search glyph,
+ * the row icons and the rules all start `4.5` from the edge.
+ */
+const COMMAND_SHEET_GRID = [
+  '[&_[data-slot=command-item]]:min-h-10 [&_[data-slot=command-item]]:gap-3 [&_[data-slot=command-item]]:px-2.5',
+  '[&_[data-slot=command-group]]:px-2 [&_[data-slot=command-group]]:py-2',
+  '[&_[cmdk-group-heading]]:!px-2.5 [&_[cmdk-group-heading]]:!text-muted-foreground [&_[cmdk-group-heading]]:!tracking-normal',
+  '[&_[data-slot=command-input-wrapper]]:mx-4.5 [&_[data-slot=command-input-wrapper]]:h-11 [&_[data-slot=command-input-wrapper]]:gap-3 [&_[data-slot=command-input-wrapper]]:px-0',
+  '[&_[data-slot=command-input]]:h-11',
+  '[&_[data-slot=command-separator]]:mx-4.5 [&_[data-slot=command-group]_[data-slot=command-separator]]:mx-2.5 [&_[data-slot=command-group]_[data-slot=command-separator]]:my-2',
+  '[&_[data-slot=command-list]]:max-h-[55vh]',
+].join(' ');
 
 function CommandPopoverContent({
   children,
@@ -337,21 +395,52 @@ function CommandPopoverContent({
   /** The item value highlighted when the list opens (cmdk `defaultValue`). */
   defaultValue?: string;
 }) {
+  const sheet = React.useContext(CommandSheetContext);
+  const commandRef = React.useRef<HTMLDivElement>(null);
+  if (sheet) {
+    // One surface: the menu drawer's colour, with the list straight on it.
+    return (
+      <DrawerMenuContent
+        bare
+        // A tap leaves focus where it is: focusing the search field would raise
+        // the phone keyboard over the list. A keyboard open focuses as usual.
+        initialFocus={(openType) => {
+          if (openType === 'touch') return false;
+          // Enter in the search field picks the highlighted row, so that row must be lit.
+          const root = commandRef.current;
+          if (!root) return true;
+          root.dataset.nav = 'keyboard';
+          return root.querySelector<HTMLElement>('[data-slot=command-input]') ?? true;
+        }}
+        className={cn(COMMAND_POPOVER_DENSITY, COMMAND_SHEET_GRID, className)}
+      >
+        <Command
+          ref={commandRef}
+          shouldFilter={shouldFilter}
+          defaultValue={defaultValue}
+          // No key pressed yet: a sheet opened by touch lights no row but the picked one.
+          data-nav="pointer"
+          className={cn(
+            '[&_[cmdk-group]:not([hidden])_~[cmdk-group]]:pt-0',
+            'min-h-0 flex-1 overflow-y-auto rounded-none bg-transparent pb-[env(safe-area-inset-bottom)]',
+          )}
+        >
+          {children}
+        </Command>
+      </DrawerMenuContent>
+    );
+  }
   return (
     <PopoverContent
       side={side}
       align={align}
       sideOffset={sideOffset}
       className={cn(
-        'bg-sidebar text-sidebar-foreground hover:text-foreground relative w-[300px] overflow-hidden rounded-lg border p-0 shadow-xs ease-out',
+        'bg-sidebar text-sidebar-foreground hover:text-foreground relative w-[300px] overflow-hidden rounded-xl border p-0 shadow-xs ease-out',
         'border-border',
         'data-[state=closed]:duration-normal data-[state=open]:duration-moderate',
         'data-[state=open]:zoom-in-[0.97] data-[state=closed]:zoom-out-[0.97]',
-        '[&_[data-slot=command-input-wrapper]]:h-9 [&_[data-slot=command-input-wrapper]]:gap-2 [&_[data-slot=command-input-wrapper]]:px-3',
-        '[&_[data-slot=command-input]]:h-9 [&_[data-slot=command-input]]:text-sm',
-        '[&_[data-slot=command-list]]:py-0',
-        '[&_[data-slot=command-group]]:py-1',
-        '[&_[cmdk-group-heading]]:!px-1.5 [&_[cmdk-group-heading]]:!pt-2 [&_[cmdk-group-heading]]:!pb-1 [&_[cmdk-group-heading]]:!text-xs [&_[cmdk-group-heading]]:!tracking-[0.12em]',
+        COMMAND_POPOVER_DENSITY,
         className,
       )}
     >

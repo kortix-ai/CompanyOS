@@ -60,11 +60,13 @@ export async function buildActor(c: Context, accountIdOverride?: string): Promis
     return {
       userId,
       accountId,
+      ...(seeded?.tokenId === tokenId ? { validatedBinding: seeded } : {}),
       credential: await tokenCredential(
         tokenId,
         accountId,
         (c.get('sessionId') as string | undefined) ?? null,
         seeded?.tokenId === tokenId ? seeded : undefined,
+        userId,
       ),
       ctx,
     };

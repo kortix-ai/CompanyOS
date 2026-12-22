@@ -133,7 +133,7 @@ export function SheetFind({
         e.stopPropagation();
         onClose();
       }}
-      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-lg border shadow-xs"
+      className="bg-popover motion-safe:animate-in motion-safe:fade-in-0 pointer-events-auto flex w-80 max-w-full flex-col overflow-hidden rounded-xl border shadow-xs"
     >
       <div className="flex items-center gap-0.5 p-1">
         <MagnifyingGlassIcon
@@ -169,7 +169,7 @@ export function SheetFind({
         </span>
         <Hint label={t('matchCase')} side="bottom">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('matchCase')}
             aria-pressed={matchCase}
@@ -181,7 +181,7 @@ export function SheetFind({
         </Hint>
         <Hint label={t('previousMatch')} side="bottom">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('previousMatch')}
             disabled={!has}
@@ -192,7 +192,7 @@ export function SheetFind({
         </Hint>
         <Hint label={t('nextMatch')} side="bottom">
           <Button
-            size="icon-sm"
+            size="icon"
             variant="ghost"
             aria-label={t('nextMatch')}
             disabled={!has}
@@ -202,7 +202,7 @@ export function SheetFind({
           </Button>
         </Hint>
         <Hint label={t('closeFind')} side="bottom">
-          <Button size="icon-sm" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
+          <Button size="icon" variant="ghost" aria-label={t('closeFind')} onClick={onClose}>
             <XIcon aria-hidden />
           </Button>
         </Hint>
@@ -223,10 +223,10 @@ export function SheetFind({
             }}
             className="placeholder:text-muted-foreground min-w-0 flex-1 bg-transparent text-sm outline-none"
           />
-          <Button size="xs" variant="ghost" disabled={!has} onClick={replaceCurrent}>
+          <Button variant="ghost" disabled={!has} onClick={replaceCurrent}>
             {t('replace')}
           </Button>
-          <Button size="xs" variant="ghost" disabled={!has} onClick={replaceAll}>
+          <Button variant="ghost" disabled={!has} onClick={replaceAll}>
             {t('replaceAll')}
           </Button>
         </div>

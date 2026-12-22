@@ -135,8 +135,12 @@ export const ConfigChangeIssueSchema = z.object({
  * refusal; the other fields carry its detail:
  * - 400 `config_path_invalid`, `config_path_not_found`, `config_change_empty`,
  *   `config_file_too_large`, `config_base_invalid`, `config_base_unknown`: `paths` or `base`;
+ *   `config_path_check_too_large`: `paths`, the first file the AD49 check did not read (more
+ *   than its bound of 500 modules, a module over 512 KiB, a file over 5 MiB, or past 32 MiB
+ *   read in all);
  *   `config_change_too_large`: over {@link CONFIG_CHANGE_MAX_PATHS}, {@link CONFIG_CHANGE_MAX_BYTES} or {@link CONFIG_CHANGE_MAX_MESSAGE_BYTES},
- *   or changes between two versions that fill more pages of Platinum's diff than one request reads;
+ *   or changes between two versions that fill more pages of Platinum's diff than one request reads,
+ *   or checks (the compile, the AD49 walk) that list more pages of the version than one change reads;
  * - 403 a denial reason (`role`, `agent_scope_insufficient`, …) with `action`,
  *   or `agent_grant_escalation`, or `config_secret_override_refused`;
  * - 409 `config_conflict`: `files`, the paths that changed since `base`;
@@ -152,6 +156,8 @@ export const ConfigChangeRefusedSchema = z.object({
   error: z.string(),
   action: z.string().optional(),
   paths: z.array(z.string()).optional(),
+  /** `config_resource_file_invalid` (AD91): the own file of the entry `paths` names, where the change must declare it. */
+  belongs_in: z.string().optional(),
   base: z.string().optional(),
   files: z.array(z.string()).optional(),
   issues: z.array(ConfigChangeIssueSchema).optional(),
@@ -307,6 +313,22 @@ export const ConfigVersionDetailSchema = z.object({
 });
 export type ConfigVersionDetail = z.infer<typeof ConfigVersionDetailSchema>;
 
+/** The longest `cursor` `GET /config/versions/:id/files` takes: a config path at its longest (1,024 bytes) as UTF-16 code units. */
+export const CONFIG_VERSION_FILES_CURSOR_MAX = 1024;
+
+/**
+ * `GET /config/versions/:id/files`: one page of every file the version holds
+ * that the caller may read (sha256, size, mode as the detail names them), at
+ * most {@link CONFIG_VERSION_FILES_MAX}, in byte order. `next_cursor`: pass it
+ * as `cursor` for the next page; null on the last page. The cursor is the
+ * last path of the page, so it names only a path the caller may read.
+ */
+export const ConfigVersionFilesPageSchema = z.object({
+  files: z.array(ConfigVersionFileSchema),
+  next_cursor: z.string().nullable(),
+});
+export type ConfigVersionFilesPage = z.infer<typeof ConfigVersionFilesPageSchema>;
+
 /** A message a caller adds to a restore or a revert: after the generated first line. */
 const ConfigCallerMessageSchema = z.string().refine((message) => new TextEncoder().encode(message).byteLength <= CONFIG_CHANGE_MAX_MESSAGE_BYTES - 1024, {
   message: `A caller's message holds at most ${CONFIG_CHANGE_MAX_MESSAGE_BYTES - 1024} bytes.`,
@@ -348,7 +370,11 @@ export const ConfigChangeHeldResultSchema = z.object({
   /**
    * Why it waits (absent from an API before 2026-12-07): `code` is `automerge`
    * (the agent may not save it alone) or the code of the check a person
-   * decides; `text` says it in one sentence, as the change request's record.
+   * decides (`config_level_insufficient`: a level below the change's need;
+   * `removal_needs_manage`: the change removes what another person, team or
+   * agent holds a grant on, AD37; `skill_not_readable`: the change gives an
+   * agent a skill or a file that the writer does not read, AD39); `text`
+   * says it in one sentence, as the change request's record.
    */
   reason: z.object({ code: z.string(), text: z.string() }).optional(),
   message: z.string(),

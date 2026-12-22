@@ -18,8 +18,9 @@ import {
 } from '@kortix/sdk';
 import { contract, qk } from '@kortix/sdk/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 
+import { ruleSetsForAgent } from '../connectors/tools/policy-sets';
 import { levelOfSet, presetSetName, type AccessLevel } from './access-level';
 import { useAgentConnectorAccess, useConnectorAccess, useSaveConnectorAccess } from './use-connector-access';
 
@@ -49,12 +50,25 @@ export interface ConnectionRow {
   siblings: number;
   /** Every account the agent holds on this connector, as saved: what a change rewrites. */
   held: HeldAccount[];
-  /** The connector's rule sets. */
+  /** The agent's default account here is one the viewer is not shown (another member's private account): only its owner moves it. */
+  hasHiddenDefault: boolean;
+  /** The connector's rule sets this agent may run under: the shared ones and its own `@<agent>`. */
   ruleSets: readonly string[];
 }
 
 /** A preset, the workspace's rules (`base`), or a set that exists (the agent's own, saved by Customize). */
 export type LevelPick = Exclude<AccessLevel, 'custom'> | 'base' | { set: string };
+
+/** One agent × connector: a save rewrites all its accounts, so one save runs at a time. */
+const savingKey = (row: Pick<ConnectionRow, 'agent' | 'slug'>) => `${row.agent}:${row.slug}`;
+
+/** What a row shows while its connector saves. */
+export interface RowSaving {
+  /** This row is the one that changes, not another account of the same connector. */
+  here: boolean;
+  /** The level just picked here; null: another row's, or a change that picks none (remove, default). */
+  level: LevelPick | null;
+}
 
 type Cell = AgentConnectorAccessCell;
 type AccountOf = { connection_id: string | null; label: string; owner_type: string };
@@ -91,7 +105,9 @@ function rowsOf(agent: string, connector: AccessConnector, cell: Cell, byId: Map
       isDefault: false,
       siblings: 0,
       held,
-      ruleSets: connector.policy_sets,
+      hasHiddenDefault: cell.has_hidden_default === true,
+      // Another agent's own set (`@<agent>`) is never this agent's to run under.
+      ruleSets: ruleSetsForAgent(connector.policy_sets, agent),
       ...extra,
     };
   };
@@ -117,10 +133,37 @@ function rowsOf(agent: string, connector: AccessConnector, cell: Cell, byId: Map
   };
 }
 
+/**
+ * The accounts a give saves: the agent's accounts as held, then `row`'s. The
+ * new one is the default only when the connector has no default at all: the
+ * agent holds nothing shown, and its default is no hidden account (AD53: only
+ * that account's owner moves it, a mark answers 409).
+ */
+export function accountsAfterGive(row: ConnectionRow, policySet: string | null): HeldAccount[] {
+  return [...row.held, { connection_id: row.connectionId, policy_set: policySet, default: row.held.length === 0 && !row.hasHiddenDefault }];
+}
+
+/** The accounts a remove saves. Removing the default marks the first remaining one; removing another account marks nothing. */
+export function accountsAfterRemove(row: ConnectionRow): HeldAccount[] {
+  const rest = row.held.filter((a) => a.connection_id !== row.connectionId);
+  if (row.isDefault && rest.length > 0 && !rest.some((a) => a.default)) rest[0] = { ...rest[0]!, default: true };
+  return rest;
+}
+
 /** Give, change, remove and make default: each saves at once. */
 function useAccessActions(projectId: string, allSlugs: readonly string[], onSaved?: () => void) {
   const queryClient = useQueryClient();
   const save = useSaveConnectorAccess(projectId);
+  const [saving, setSaving] = useState<ReadonlyMap<string, { rowKey: string; pick: LevelPick | null }>>(new Map());
+  const savingOf = useCallback(
+    (row: ConnectionRow): RowSaving | null => {
+      const current = saving.get(savingKey(row));
+      if (!current) return null;
+      const here = current.rowKey === row.key;
+      return { here, level: here ? current.pick : null };
+    },
+    [saving],
+  );
 
   /** The rule set for a level: a preset is created, or refreshed from the current tools, first. Null: the workspace's rules. */
   const setFor = async (row: ConnectionRow, pick: LevelPick): Promise<string | null> => {
@@ -130,11 +173,12 @@ function useAccessActions(projectId: string, allSlugs: readonly string[], onSave
     await upsertConnectorPolicySet(projectId, row.slug, name, { template: pick === 'read' ? 'read_access' : 'full_access' });
     return name;
   };
-  // No account left: the connector leaves the agent's kortix.yaml grant too.
+  // No account left: the connector leaves the agent's kortix.yaml grant too. A hidden default stays given (AD53): the grant stays.
   const write = (row: ConnectionRow, accounts: HeldAccount[]) => {
+    const leaves = accounts.length === 0 && !row.hasHiddenDefault;
     // Without the slugs, a grant of every connector would be rewritten as none.
-    if (accounts.length === 0 && allSlugs.length === 0) throw new Error('The connector list has not loaded yet. Try again.');
-    return save.mutateAsync({ agent: row.agent, slug: row.slug, accounts, ...(accounts.length === 0 ? { remove: { allSlugs } } : {}) });
+    if (leaves && allSlugs.length === 0) throw new Error('The connector list has not loaded yet. Try again.');
+    return save.mutateAsync({ agent: row.agent, slug: row.slug, accounts, ...(leaves ? { remove: { allSlugs } } : {}) });
   };
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: qk.project.connectors(projectId) });
@@ -142,13 +186,34 @@ function useAccessActions(projectId: string, allSlugs: readonly string[], onSave
     onSaved?.();
   };
 
+  // The pick stays on screen until the saved rows are read back, so the old level never flashes.
+  const begin = (row: ConnectionRow, pick: LevelPick | null) => setSaving((map) => new Map(map).set(savingKey(row), { rowKey: row.key, pick }));
+  const end = async (row: ConnectionRow) => {
+    refresh();
+    // The save already started this read (`useSaveConnectorAccess`): join it, never start it over.
+    await queryClient.invalidateQueries({ queryKey: ['connector-access', projectId] }, { cancelRefetch: false }).catch(() => undefined);
+    setSaving((map) => {
+      const next = new Map(map);
+      next.delete(savingKey(row));
+      return next;
+    });
+  };
+  const track = {
+    onMutate: ({ row, pick }: { row: ConnectionRow; pick: LevelPick }) => begin(row, pick),
+    onSettled: (_data: unknown, _error: unknown, { row }: { row: ConnectionRow }) => end(row),
+  };
+  const trackRow = {
+    onMutate: (row: ConnectionRow) => begin(row, null),
+    onSettled: (_data: unknown, _error: unknown, row: ConnectionRow) => end(row),
+  };
+
   return {
+    savingOf,
     give: useMutation({
       mutationFn: async ({ row, pick }: { row: ConnectionRow; pick: LevelPick }) => {
-        const set = await setFor(row, pick);
-        await write(row, [...row.held, { connection_id: row.connectionId, policy_set: set, default: row.held.length === 0 }]);
+        await write(row, accountsAfterGive(row, await setFor(row, pick)));
       },
-      onSettled: refresh,
+      ...track,
     }),
     setLevel: useMutation({
       mutationFn: async ({ row, pick }: { row: ConnectionRow; pick: LevelPick }) => {
@@ -158,19 +223,15 @@ function useAccessActions(projectId: string, allSlugs: readonly string[], onSave
           : row.held.map((a) => (a.connection_id === row.connectionId ? { ...a, policy_set: set } : a));
         await write(row, held);
       },
-      onSettled: refresh,
+      ...track,
     }),
     remove: useMutation({
-      mutationFn: async (row: ConnectionRow) => {
-        const rest = row.held.filter((a) => a.connection_id !== row.connectionId);
-        if (rest.length > 0 && !rest.some((a) => a.default)) rest[0] = { ...rest[0]!, default: true };
-        await write(row, rest);
-      },
-      onSettled: refresh,
+      mutationFn: (row: ConnectionRow) => write(row, accountsAfterRemove(row)),
+      ...trackRow,
     }),
     makeDefault: useMutation({
       mutationFn: (row: ConnectionRow) => write(row, row.held.map((a) => ({ ...a, default: a.connection_id === row.connectionId }))),
-      onSettled: refresh,
+      ...trackRow,
     }),
   };
 }

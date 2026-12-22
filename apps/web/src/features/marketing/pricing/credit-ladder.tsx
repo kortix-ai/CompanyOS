@@ -18,6 +18,16 @@ import { RollingNumber } from './rolling-number';
 
 const MONTHLY_STEPS: readonly number[] = CREDIT_TIERS.map((tier) => tier.monthlyUsd);
 
+const COMPACT_NUMBER_FORMATS = new Map<string, Intl.NumberFormat>();
+function getCompactNumberFormat(locale: string): Intl.NumberFormat {
+  let formatter = COMPACT_NUMBER_FORMATS.get(locale);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(locale, { notation: 'compact' });
+    COMPACT_NUMBER_FORMATS.set(locale, formatter);
+  }
+  return formatter;
+}
+
 /** A step's place on the track, 0% to 100%. */
 function position(index: number, last: number): string {
   return `${last === 0 ? 0 : (index / last) * 100}%`;
@@ -114,7 +124,7 @@ export function CreditLadder({
   // "20K credits": the catalog's credits label around the short count. The
   // count is set large and the unit muted; a locale that puts the unit first
   // keeps the whole label at one size.
-  const compact = new Intl.NumberFormat(locale, { notation: 'compact' }).format(credits);
+  const compact = getCompactNumberFormat(locale).format(credits);
   const compactLabel = t('credits', { credits: compact });
   const unit = compactLabel.startsWith(compact) ? compactLabel.slice(compact.length) : null;
   // "≈ 2,740 agent hours": the hour figure rolls like the count beside it;
@@ -186,7 +196,7 @@ export function CreditLadder({
           The 16px inset keeps the end bars and the focus outline's sides
           inside; y stays visible, so the outline's top and bottom show. */}
       <div
-        className={cn('bg-background mt-4 overflow-x-clip rounded-md border px-4', disabled && 'opacity-50')}
+        className={cn('bg-background mt-4 overflow-x-clip rounded-lg border px-4', disabled && 'opacity-50')}
       >
         <div
           ref={track}
@@ -202,7 +212,7 @@ export function CreditLadder({
           onPointerMove={onPointerMove}
           onKeyDown={onKeyDown}
           className={cn(
-            'outline-ring relative h-12 touch-none rounded-sm select-none focus-visible:outline-2 focus-visible:outline-offset-4',
+            'outline-ring relative h-12 touch-none rounded-md select-none focus-visible:outline-2 focus-visible:outline-offset-4',
             disabled ? 'cursor-not-allowed' : 'cursor-pointer',
           )}
         >

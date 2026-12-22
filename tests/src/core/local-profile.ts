@@ -64,6 +64,8 @@ export function localEnvironmentOverrides(input: LocalProfileInput): Record<stri
     KE2E_API_URL: `http://127.0.0.1:${apiPort}/v1`,
     KE2E_BASE_URL: localWebUrl(webPort),
     KE2E_GATEWAY_URL: `http://127.0.0.1:${gatewayPort}`,
+    // The fake Platinum the local API calls (local-stack.ts `localFakePlatinumPort`): a flow holds its drive's volume there.
+    KE2E_FAKE_PLATINUM_URL: `http://127.0.0.1:${gatewayPort + 2}`,
     KE2E_SUPABASE_URL: supabase.API_URL,
     KE2E_DATABASE_URL: supabase.DB_URL,
     KE2E_SUPABASE_ANON_KEY: supabase.ANON_KEY,

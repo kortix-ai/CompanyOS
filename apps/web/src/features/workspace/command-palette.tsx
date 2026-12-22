@@ -103,6 +103,7 @@ import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
+import { isSimpleSettingsPath, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
 import {
   canCreateWorkspace,
 } from '@kortix/ui/workspace/project-selector/project-selector-model';
@@ -113,6 +114,7 @@ import {
   translateMenuItem,
 } from '@/lib/menu-registry';
 import { track } from '@/lib/track';
+import { openCustomizeSidebar } from '@kortix/ui/internal/stores/sidebar-nav-store';
 import { cn, uiRoutes } from '@kortix/ui';
 import { DEFAULT_WALLPAPER_ID, getSelectableWallpaper } from '@kortix/ui/theme';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
@@ -165,7 +167,6 @@ import { InlineCodeText } from '@kortix/ui/markdown';
 import {
   ArrowDownIcon as ArrowDown,
   ArrowUpIcon as ArrowUp,
-  RobotIcon as Bot,
   CheckIcon as Check,
   CaretLeftIcon as ChevronLeft,
   CaretRightIcon as ChevronRight,
@@ -196,11 +197,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
-import {
-  Copy,
-  SidebarGlyph as PanelLeftClose,
-  SidebarGlyph as PanelLeftIcon,
-} from '@kortix/ui/icons';
+import { Copy, SidebarGlyph as PanelLeftClose, SidebarGlyph as PanelLeftIcon, AgentIcon as Bot } from '@kortix/ui/icons';
 
 /**
  * The palette's pages. Every page except `root` is a **sub-command palette**:
@@ -256,9 +253,9 @@ function PaletteShortcut({ shortcut }: { shortcut: string }) {
     .split('+')
     .map((key) => (/^(ctrl|cmd|mod|meta)$/i.test(key) ? 'mod' : key));
   return (
-    <KbdGroup className="ml-auto gap-0.5" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
+    <KbdGroup className="ml-auto" aria-keyshortcuts={toAriaKeyshortcuts(keys, isMac)}>
       {keys.map((key) => (
-        <Kbd key={key} className="bg-muted h-5 w-auto min-w-5 rounded-sm px-1.5">
+        <Kbd key={key}>
           {keyLabel(key, isMac)}
         </Kbd>
       ))}
@@ -1009,7 +1006,21 @@ export function firstChatMatchesPaletteQuery(pending: boolean, title: string, qu
   return pending && query.length > 0 && title.toLowerCase().includes(query);
 }
 
-export function CommandPalette() {
+export interface CommandPaletteProps {
+  initialOpen?: boolean;
+  initialPage?: 'root' | 'workspaces' | 'files';
+  initialQuery?: string;
+  initialOpenTerminal?: boolean;
+  onMounted?: () => void;
+}
+
+export function CommandPalette({
+  initialOpen = false,
+  initialPage = 'root',
+  initialQuery = '',
+  initialOpenTerminal = false,
+  onMounted,
+}: CommandPaletteProps = {}) {
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPalette = useTranslations('commandPalette');
@@ -1017,9 +1028,9 @@ export function CommandPalette() {
   const { user } = useAuth();
   const tSettingsRail = useTranslations('settings.rail');
   const densityPageOptions = useLocalizedUiCatalog(DENSITY_PAGE_OPTIONS);
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [page, setPage] = useState<PalettePage>('root');
+  const [open, setOpen] = useState(initialOpen);
+  const [query, setQuery] = useState(initialQuery);
+  const [page, setPage] = useState<PalettePage>(initialPage);
   /** Where Back goes: the page that opened this sub-command palette. */
   const [parentPage, setParentPage] = useState<PalettePage>('root');
   const [isCreating, setIsCreating] = useState(false);
@@ -1360,6 +1371,17 @@ export function CommandPalette() {
   // Same door as ⌘K, for surfaces that have a button instead of a keystroke
   // (the sidebar's search control). Opens rather than toggles: a click on a
   // control you can only see while the palette is closed always means "open".
+  const initialTerminalHandledRef = useRef(false);
+  useEffect(() => {
+    onMounted?.();
+  }, [onMounted]);
+
+  useEffect(() => {
+    if (!initialOpenTerminal || initialTerminalHandledRef.current) return;
+    initialTerminalHandledRef.current = true;
+    void handleOpenTerminal();
+  }, [initialOpenTerminal, handleOpenTerminal]);
+
   useEffect(() => {
     const openPalette = () => {
       consumePendingCommandPalette();
@@ -1371,9 +1393,9 @@ export function CommandPalette() {
     // This component is lazily mounted, so a click can land before the
     // listener above exists. Anything requested in that window is replayed
     // here instead of being silently dropped.
-    if (consumePendingCommandPalette()) openPalette();
+    if (consumePendingCommandPalette() && !initialOpen) openPalette();
     return () => window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, openPalette);
-  }, []);
+  }, [initialOpen]);
 
   useEffect(() => {
     if (page === 'root') return;
@@ -1443,7 +1465,7 @@ export function CommandPalette() {
       if (item.requiresRuntime && !runtimeSupports(runtimeCapabilities, item.requiresRuntime)) continue;
       if (item.requiresProject && !projectId) continue;
       if (item.requiresFlag && !projectFlags[item.requiresFlag]) continue;
-      if (item.hiddenByFlag && projectFlags[item.hiddenByFlag]) continue;
+      if (item.hiddenWhenFlag && projectFlags[item.hiddenWhenFlag]) continue;
       // Channels replace New session: a thread starts from a channel's composer.
       if (item.id === 'new-session' && projectFlags.chat) continue;
       // Token substitution. An href that still holds an UNRESOLVED token after
@@ -1466,6 +1488,9 @@ export function CommandPalette() {
         // the same rule the sidebar row and the tab bar follow.
         const tab = activeCapabilityTab(href.split('?')[0]);
         if (tab && !customizeTabSet.has(tab)) continue;
+        // One settings page: a settings section opens on
+        // `/settings/<section>` directly, not through the `/admin` redirect.
+        href = simpleSettingsHrefForAdminHref(href) ?? href;
       }
       if (href?.includes('{accountId}')) {
         if (!activeAccountId) continue;
@@ -2360,6 +2385,11 @@ export function CommandPalette() {
     [close],
   );
 
+  const handleCustomizeSidebar = useCallback(() => {
+    close();
+    openCustomizeSidebar();
+  }, [close]);
+
   const handleCompactSession = useCallback(() => {
     if (!currentSessionId) return;
     reopenPaletteRef.current = true;
@@ -2483,6 +2513,7 @@ export function CommandPalette() {
       // the action branch runs — same arrangement as `conversationDensity`.
       reviewChanges: handleReviewChanges,
       toggleSidebar: handleToggleSidebar,
+      customizeSidebar: handleCustomizeSidebar,
       togglePanelMode: handleTogglePanelMode,
       // Fallback only: SUBMENU_PAGE_BY_ID intercepts `activity-density`
       // before the action branch runs. If that map entry is ever removed, the
@@ -2508,6 +2539,7 @@ export function CommandPalette() {
       handleOpenProjectMembers,
       handleReviewChanges,
       handleToggleSidebar,
+      handleCustomizeSidebar,
       handleTogglePanelMode,
       goToPage,
       handleOpenSessionTerminal,
@@ -2541,7 +2573,10 @@ export function CommandPalette() {
           // See resolveSettingsOverlayHref's doc comment for why a stale
           // `/settings/<graduated-or-unknown-tab>` href must fall through
           // to router.push below instead of opening the overlay.
-          const overlayMatch = resolveSettingsOverlayHref(href);
+          // Workspace settings links always navigate.
+          const overlayMatch = isSimpleSettingsPath(href)
+            ? { opensOverlay: false as const }
+            : resolveSettingsOverlayHref(href);
           if (overlayMatch.opensOverlay) {
             // A tab-less `/settings` href resolves to `tab: undefined`, which
             // `openSettings` reads as "keep whatever was last open" — a
@@ -2874,6 +2909,11 @@ export function CommandPalette() {
     </>
   );
 
+  const projectFilesContextValue = useMemo(
+    () => (projectId ? { projectId, ref: '' } : null),
+    [projectId],
+  );
+
   return (
     <>
       <CommandDialog
@@ -2914,7 +2954,7 @@ export function CommandPalette() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text76900f1bfd16')}
                 title={tI18nComplete.raw('text76900f1bfd16')}
                 onClick={() => {
@@ -2932,7 +2972,7 @@ export function CommandPalette() {
               <Button
                 type="button"
                 variant="ghost"
-                size="icon-xs"
+                size="icon"
                 aria-label={tI18nComplete.raw('text3b7ea51793e9')}
                 title={tI18nComplete.raw('text3b7ea51793e9')}
                 onClick={() => {
@@ -3798,8 +3838,8 @@ export function CommandPalette() {
       {/* The one consumer of `ProjectFilesContext` in this file — see
           `ChangeRequestsPage`'s header for why the list does not need it and
           this does. */}
-      {projectId && (
-        <ProjectFilesProvider value={{ projectId, ref: '' }}>
+      {projectFilesContextValue && (
+        <ProjectFilesProvider value={projectFilesContextValue}>
           <ChangeRequestDetailDialog crId={selectedCrId} onClose={handleCloseChangeRequest} />
         </ProjectFilesProvider>
       )}

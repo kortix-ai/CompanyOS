@@ -1,5 +1,8 @@
 import { revokeAppViewerTokens } from './viewer';
 import { randomBytes, randomUUID } from 'node:crypto';
+import { actingWriterId } from '../iam/acting-writer';
+import { getRequestOnBehalfOf } from '../middleware/on-behalf-of';
+import { accessSessionSubject } from './access-session-subject';
 import { BINDING_AGENT_RE, SPACE_SLUG_RE } from '@kortix/shared/app-config';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
@@ -21,9 +24,12 @@ import { inspectDatabaseError, rethrowDatabaseError } from '../shared/database-e
 import {
   AppArtifactStorageRefusedError,
   AppArtifactStorageUnavailableError,
+  checkUploadedAppArtifact,
   createAppArtifactUploadUrl,
+  AppArtifactTooLargeError,
   MAX_ARCHIVE_BYTES,
 } from './artifacts';
+import { uploadTypeErrorResponse } from '../shared/upload-type-policy';
 import { APP_RUNTIME_VERSION, triggerAppDeploymentWorker } from './deployment-worker';
 import { AppHostingProvider } from './hosting';
 import { deploymentEventsAsLogs } from './logs';
@@ -42,12 +48,11 @@ import {
 } from './limits';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { projectsApp } from '../projects/lib/app';
-import { clearAppCrashAlerts, dropRetiredAppTriggers, HELD_CHANGE_RESPONSE, heldBodyOf, projectCapabilityAllowed, rethrowConfigVolumeUnavailable, runtimeTriggersNamingApp } from '../projects/surface';
+import { clearAppCrashAlerts, dropRetiredAppTriggers, HELD_CHANGE_RESPONSE, heldBodyOf, projectCapabilityAllowed, rethrowConfigVolumeUnavailable, runtimeTriggersNamingApp, unreadAgentConfigs } from '../projects/surface';
 import { PROJECT_ACTIONS } from '../iam';
 import { logger } from '../lib/logger';
 import { readAgentsGrantingApp } from './agent-grants';
 import {
-  appAccessibleToUser,
   appAccessSessionUrl,
   persistAppAccessPolicy,
   serializeAppAccessPolicy,
@@ -55,7 +60,7 @@ import {
 } from './access';
 import { secretMappingRefusal, authorizedProject, capabilityRefusal, visibleApp } from './route-access';
 import { AppObject, appJson, appsJson } from './serialize';
-import { accessibleApps } from './space-apps';
+import { accessibleApps, madeByAgent } from './space-apps';
 import { commitAppFields, commitAppRemoval, manifestFieldsOf } from './app-manifest';
 import { probeExternalSite } from './external';
 import { lockGalleryFolder } from '../artifacts/folders';
@@ -321,19 +326,26 @@ export function registerAppsRoutes(): void {
       'x-kortix-exposure': 'agent',
       description: 'Only the Apps the caller may open under each App\'s access policy (a project manager: every App). ' +
         'An App left out answers 404 on GET, the same as a missing one.',
-      request: { params: z.object({ workspaceId: z.string().uuid() }) },
+      request: {
+        params: z.object({ workspaceId: z.string().uuid() }),
+        query: z.object({
+          made_by_agent: z.string().min(1).max(128).optional()
+            .describe('Only the Apps a session of this agent deployed.'),
+        }),
+      },
       responses: { 200: json(z.object({ apps: z.array(AppObject) }), 'Apps'), ...errors(403, 404) },
     }),
     async (c: any) => {
       const projectId = workspaceIdParam(c);
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
+      const agentName = c.req.query('made_by_agent') || undefined;
       const rows = await db.select().from(apps)
-        .where(and(eq(apps.projectId, projectId), isNull(apps.deletedAt)))
+        .where(and(eq(apps.projectId, projectId), isNull(apps.deletedAt), agentName ? madeByAgent(agentName) : undefined))
         .orderBy(desc(apps.createdAt));
       // Only the Apps the caller may see AND open: no card that is listed and
       // then refuses to open. An App left out answers 404 on GET, never 403.
-      const accessible = await accessibleApps(rows, loaded.userId);
+      const accessible = await accessibleApps(rows, loaded);
       return c.json({ apps: await appsJson(accessible.rows, loaded.userId, accessible.openable) });
     },
   );
@@ -351,7 +363,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded);
       return row ? c.json(await serializeAppAccessPolicy(row)) : c.json({ error: 'Not found' }, 404);
     },
   );
@@ -378,7 +390,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const current = await visibleApp(projectId, appId, loaded.userId);
+      const current = await visibleApp(projectId, appId, loaded);
       if (!current) return c.json({ error: 'Not found' }, 404);
       const body = c.req.valid('json');
       if (body.mode === 'password' && !body.password && !current.accessPasswordHash) {
@@ -439,7 +451,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       if (!row) return c.json({ error: 'Not found' }, 404);
       const project = loaded.row;
       if (!project.defaultBranch) return c.json({ agents: [] });
@@ -453,7 +465,9 @@ export function registerAppsRoutes(): void {
           // The `config_volume` flag without a query (`configVolumeFlag`).
           metadata: project.metadata,
         }, row.slug);
-        return c.json({ agents });
+        // What an agent is granted is a line of its file: one the caller may not read is left out.
+        const unread = await unreadAgentConfigs(loaded.actor, projectId, loaded.row);
+        return c.json({ agents: unread ? agents.filter((agent) => !unread(agent.agent_name)) : agents });
       } catch (error) {
         rethrowDatabaseError(error);
         // A config volume outage: the one 503 every config read answers (http-errors.ts).
@@ -476,15 +490,15 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       if (!row) return c.json({ error: 'Not found' }, 404);
       // An external App opens in a new tab when its site refuses a frame, so
       // its URL is handed out whether or not it can be previewed.
       const refusal = row.externalUrl ? null : capabilityRefusal(c, 'preview');
       if (refusal) return refusal;
-      if (row.accessMode !== 'public' && row.accessMode !== 'password' && !(await appAccessibleToUser(row, loaded.userId))) {
-        return c.json({ error: 'App access denied' }, 403);
-      }
+      // The link names the caller, and that caller decides: an agent by its own access.
+      const subject = await accessSessionSubject(c, row, loaded);
+      if (subject instanceof Response) return subject;
       // Hosted elsewhere: its own site signs people in. Kortix only decides who sees it.
       if (row.externalUrl) {
         return c.json({ url: row.externalUrl, expires_at: new Date(Date.now() + 24 * 3_600_000).toISOString() });
@@ -506,8 +520,11 @@ export function registerAppsRoutes(): void {
       // session token skips the MFA gate without a second factor, so the
       // viewer token it leads to must not count as one.
       const aal = c.get('authType') === 'supabase' && c.get('mfaAal') === 'aal2' ? 'aal2' : undefined;
-      const session = appAccessSessionUrl(appPublicUrl(row), row, loaded.userId, new Date(), aal,
-        c.get('authType') === 'supabase' ? 'browser' : 'access_link');
+      if (!subject.subjectUserId) {
+        return c.json({ url: appPublicUrl(row), expires_at: new Date(Date.now() + 5 * 60_000).toISOString() });
+      }
+      const session = appAccessSessionUrl(appPublicUrl(row), row, subject.subjectUserId, new Date(), aal,
+        c.get('authType') === 'supabase' ? 'browser' : 'access_link', subject.actingTokenId);
       return c.json({ url: session.url, expires_at: session.expiresAt.toISOString() });
     },
   );
@@ -592,7 +609,7 @@ export function registerAppsRoutes(): void {
         const alwaysOn = body.always_on ?? config.KORTIX_APPS_DEFAULT_ALWAYS_ON;
         [row] = (await db.insert(apps).values({
           accountId: loaded.row.accountId, projectId, slug, name: body.name.trim(),
-          routeKey: randomBytes(8).toString('hex'), createdBy: loaded.userId,
+          routeKey: randomBytes(8).toString('hex'), createdBy: actingWriterId(loaded),
           cpuCores: machine.cpu, memoryGb: machine.memoryGb, diskGb: machine.diskGb,
           idleTimeoutSeconds: body.idle_timeout_seconds,
           alwaysOn,
@@ -602,6 +619,11 @@ export function registerAppsRoutes(): void {
           // An external App exists to be shown: it is on the Apps page from the start.
           ...(externalUrl ? { display: { listed: true } } : {}),
         }).returning()) as [typeof apps.$inferSelect];
+        // An agent builds an App for the person driving it: that person opens it from the start.
+        const person = getRequestOnBehalfOf(c) ?? loaded.userId;
+        if (row.createdBy !== person) {
+          row = await persistAppAccessPolicy(row, { mode: 'restricted', memberIds: [person], groupIds: [] });
+        }
       } catch (error) {
         // Drizzle wraps the postgres.js error, so the SQLSTATE lives on
         // error.cause.code, NOT error.code — reading error.code left this branch
@@ -631,11 +653,11 @@ export function registerAppsRoutes(): void {
       request: {
         params: z.object({ workspaceId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.discriminatedUnion('kind', [
-          z.object({ kind: z.literal('archive'), media_type: z.string().optional() }),
+          z.object({ kind: z.literal('archive'), media_type: z.string().optional(), size_bytes: z.number().int().positive().optional() }),
           z.object({ kind: z.literal('oci_image'), image: z.string().min(1).max(512) }),
         ]) } } },
       },
-      responses: { 201: json(z.object({ artifact: ArtifactObject, upload: z.object({ url: z.string(), max_bytes: z.number() }).nullable() }), 'Artifact'), ...errors(400, 403, 404, 500, 503) },
+      responses: { 201: json(z.object({ artifact: ArtifactObject, upload: z.object({ url: z.string(), max_bytes: z.number(), headers: z.record(z.string(), z.string()).optional() }).nullable() }), 'Artifact'), ...errors(400, 403, 404, 413, 500, 503) },
     }),
     async (c: any) => {
       const projectId = workspaceIdParam(c);
@@ -646,17 +668,18 @@ export function registerAppsRoutes(): void {
       if (body.kind === 'oci_image') {
         const [artifact] = await db.insert(appArtifacts).values({
           artifactId, accountId: loaded.row.accountId, projectId, kind: body.kind,
-          status: 'ready', imageReference: body.image, createdBy: loaded.userId,
+          status: 'ready', imageReference: body.image, createdBy: actingWriterId(loaded),
         }).returning();
         return c.json({ artifact: serializeArtifact(artifact!), upload: null }, 201);
       }
       let upload: Awaited<ReturnType<typeof createAppArtifactUploadUrl>>;
       try {
-        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId);
+        upload = await createAppArtifactUploadUrl(loaded.row.accountId, projectId, artifactId, body.media_type ?? 'application/gzip', body.size_bytes);
       } catch (error) {
         // The Storage status and message go to the log either way (KRTX-2981).
         const cause = (error as { cause?: { status?: unknown; statusCode?: unknown; message?: unknown } }).cause;
         const detail = { status: cause?.status ?? null, statusCode: cause?.statusCode ?? null, message: cause?.message ?? null };
+        if (error instanceof AppArtifactTooLargeError) return c.json({ error: error.message }, 413);
         if (error instanceof AppArtifactStorageRefusedError) {
           logger.error('[apps] artifact storage refused the upload', detail);
           return c.json({ error: error.message }, 500);
@@ -670,9 +693,9 @@ export function registerAppsRoutes(): void {
       const [artifact] = await db.insert(appArtifacts).values({
         artifactId, accountId: loaded.row.accountId, projectId, kind: body.kind,
         status: 'uploading', objectPath: upload.objectPath,
-        mediaType: body.media_type ?? 'application/gzip', createdBy: loaded.userId,
+        mediaType: body.media_type ?? 'application/gzip', createdBy: actingWriterId(loaded),
       }).returning();
-      return c.json({ artifact: serializeArtifact(artifact!), upload: { url: upload.uploadUrl, max_bytes: upload.maxBytes } }, 201);
+      return c.json({ artifact: serializeArtifact(artifact!), upload: { url: upload.uploadUrl, max_bytes: upload.maxBytes, ...(upload.headers ? { headers: upload.headers } : {}) } }, 201);
     },
   );
 
@@ -686,13 +709,23 @@ export function registerAppsRoutes(): void {
         params: z.object({ workspaceId: z.string().uuid(), artifactId: z.string().uuid() }),
         body: { content: { 'application/json': { schema: z.object({ sha256: z.string().regex(/^[a-f0-9]{64}$/), size_bytes: z.number().int().positive().max(MAX_ARCHIVE_BYTES) }) } } },
       },
-      responses: { 200: json(ArtifactObject, 'Artifact'), ...errors(400, 403, 404, 409) },
+      responses: { 200: json(ArtifactObject, 'Artifact'), ...errors(400, 403, 404, 409, 415, 503) },
     }),
     async (c: any) => {
       const { workspaceId: projectId, artifactId } = c.req.param();
       const gate = await authorizedProject(c, projectId, 'deploy');
       if (gate instanceof Response) return gate;
       const body = c.req.valid('json');
+      // The shared upload type policy: the uploaded bytes must be a gzip archive.
+      let typed: Awaited<ReturnType<typeof checkUploadedAppArtifact>>;
+      try {
+        typed = await checkUploadedAppArtifact(projectId, artifactId);
+      } catch (error) {
+        if (!(error instanceof AppArtifactStorageUnavailableError)) throw error;
+        return c.json({ error: 'App artifact storage is temporarily unavailable', code: 'artifact_storage_unavailable' }, 503);
+      }
+      if (typed === 'missing') return c.json({ error: 'The archive has not been uploaded. Upload it, then finalize.', code: 'artifact_not_uploaded' }, 409);
+      if (typed && !typed.ok) return uploadTypeErrorResponse(typed);
       const [artifact] = await db.update(appArtifacts).set({
         status: 'uploaded', sha256: body.sha256, sizeBytes: body.size_bytes, updatedAt: new Date(),
       }).where(and(
@@ -717,7 +750,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId);
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded, 'open');
       return row ? c.json(await appJson(row, loaded.userId)) : c.json({ error: 'Not found' }, 404);
     },
   );
@@ -749,7 +782,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const current = await visibleApp(projectId, appId, loaded.userId);
+      const current = await visibleApp(projectId, appId, loaded);
       if (!current) {
         return c.json({ error: 'Not found' }, 404);
       }
@@ -845,7 +878,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      const row = await visibleApp(projectId, appId, loaded.userId);
+      const row = await visibleApp(projectId, appId, loaded);
       if (!row) return c.json({ error: 'Not found' }, 404);
       // Deleting an App destroys its volumes: the same power as `volumes destroy`.
       if ((await listAppVolumes(appId)).length > 0) {
@@ -959,7 +992,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'deployments', null, app);
       if (refusal) return refusal;
@@ -1007,7 +1040,7 @@ export function registerAppsRoutes(): void {
         const [row] = await tx.insert(appDeployments).values({
           appId, artifactId: artifact.artifactId, version, status: 'queued',
           sourceKind: source.kind, hostingProvider,
-          createdBy: loaded.userId,
+          createdBy: actingWriterId(loaded),
           sourceSessionId: callerKortixSessionId(c),
           sourceCommit: body.source_commit,
           sourceRef: body.source_ref,
@@ -1058,7 +1091,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const rows = await db.select().from(appDeployments)
@@ -1081,7 +1114,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId, deploymentId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const [deployment] = await db.select().from(appDeployments).where(and(
@@ -1111,7 +1144,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId, deploymentId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const [deployment] = await db.select().from(appDeployments).where(and(
@@ -1171,7 +1204,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId, deploymentId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'write');
       if (loaded instanceof Response) return loaded;
-      if (!(await visibleApp(projectId, appId, loaded.userId))) {
+      if (!(await visibleApp(projectId, appId, loaded))) {
         return c.json({ error: 'Not found' }, 404);
       }
       const decision = await db.transaction(async (tx) => {
@@ -1259,7 +1292,7 @@ export function registerAppsRoutes(): void {
         const { workspaceId: projectId, appId } = c.req.param();
         const loaded = await authorizedProject(c, projectId, 'deploy');
         if (loaded instanceof Response) return loaded;
-        const app = await visibleApp(projectId, appId, loaded.userId);
+        const app = await visibleApp(projectId, appId, loaded);
         if (!app) return c.json({ error: 'Not found' }, 404);
         if (!app.activeDeploymentId) return c.json({ error: 'App has no active deployment' }, 409);
         const [active] = await db.select({ hostingType: appDeployments.hostingType }).from(appDeployments)
@@ -1336,7 +1369,7 @@ export function registerAppsRoutes(): void {
       const { workspaceId: projectId, appId } = c.req.param();
       const loaded = await authorizedProject(c, projectId, 'deploy');
       if (loaded instanceof Response) return loaded;
-      const app = await visibleApp(projectId, appId, loaded.userId);
+      const app = await visibleApp(projectId, appId, loaded);
       if (!app) return c.json({ error: 'Not found' }, 404);
       const refusal = capabilityRefusal(c, 'rollback', null, app);
       if (refusal) return refusal;
@@ -1359,7 +1392,7 @@ export function registerAppsRoutes(): void {
           status: 'queued',
           sourceKind: target.sourceKind,
           hostingProvider: target.hostingProvider,
-          createdBy: loaded.userId,
+          createdBy: actingWriterId(loaded),
           sourceSessionId: callerKortixSessionId(c),
           actorType: appDeploymentActorType(c),
           runtimeVersion: APP_RUNTIME_VERSION,

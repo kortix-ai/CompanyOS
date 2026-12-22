@@ -55,8 +55,20 @@ flow(
       owner.put(`/v1/connectors/projects/${project.id}/agents/steward/access/${slug}`, { accounts });
 
     try {
-      await ctx.step('the manifest declares `steward` with no connectors; a mail connector has three workspace accounts, a private one, and a "read only" set that blocks send', async () => {
+      await ctx.step('the manifest declares `steward` with no connectors', async () => {
         await world.writeManifest('project:\n  name: example-org-access\nagents:\n  steward:\n    kortix_permissions: "*"\n    connectors: []\n');
+      });
+
+      await ctx.step('a workspace with no `kortix` row (the worker sweep never makes it) still lists `kortix` on the agent page: the read makes the row', async () => {
+        await world.db.query(`DELETE FROM kortix.connectors WHERE project_id = $1 AND slug = 'kortix'`, [project.id]);
+        const r = (await owner.get(`/v1/connectors/projects/${project.id}/agents/steward/access`)).status(200);
+        const kortix = r.json<{ connectors: Array<Cell & { slug: string; built_in: boolean }> }>().connectors.find((c) => c.slug === 'kortix');
+        if (!kortix?.built_in || !kortix.granted || kortix.source !== 'built_in') throw new Error(`no kortix cell on the agent page: ${r.text().slice(0, 400)}`);
+        const row = await world.db.query(`SELECT 1 FROM kortix.connectors WHERE project_id = $1 AND slug = 'kortix'`, [project.id]);
+        if (row.rows.length !== 1) throw new Error(`the read did not make the kortix row: ${row.rows.length} rows`);
+      });
+
+      await ctx.step('a mail connector has three workspace accounts, a private one, and a "read only" set that blocks send', async () => {
         const connector = await world.db.query<{ connector_id: string }>(
           `INSERT INTO kortix.connectors (account_id, project_id, slug, name, provider_type, config, status)
            VALUES ($1, $2, $3, 'KE2E Mail', 'openapi', $4::jsonb, 'active') RETURNING connector_id`,

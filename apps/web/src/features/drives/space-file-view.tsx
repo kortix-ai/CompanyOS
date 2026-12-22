@@ -39,7 +39,7 @@ export function SpaceFileView({ projectId, path, title, missing }: Pick<SpaceFil
         size="sm"
         title={t('folder.loadError')}
         action={
-          <Button variant="outline" size="sm" onClick={() => void drive.refetch()}>
+          <Button variant="outline" onClick={() => void drive.refetch()}>
             {t('view.retry')}
           </Button>
         }
@@ -67,7 +67,7 @@ function DriveFile({ path, title, missing }: { path: string; title: string; miss
         size="sm"
         title={t('loadError')}
         action={
-          <Button variant="outline" size="sm" onClick={retry}>
+          <Button variant="outline" onClick={retry}>
             {t('view.retry')}
           </Button>
         }
@@ -81,6 +81,7 @@ function DriveFile({ path, title, missing }: { path: string; title: string; miss
         filePath={filePath}
         showHeader={false}
         readOnly
+        docMarkdown
         className="h-full min-h-0"
         errorFallback={(error) => failed(error, () => window.location.reload())}
       />

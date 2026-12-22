@@ -80,6 +80,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'feedback',
     'chrome_connections',
     'free_credit_claims',
+    // Signup trial reminder emails (2026-12-17): the account's one trial, short-lived.
+    'signup_trial_reminders',
     // Records that outlive the workspace.
     'workspace_name_backups',
     'retention_erasures',
@@ -102,6 +104,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'credit_code_redemptions',
   ],
   workspace_owned: [
+    // An access request (2026-12-13, #14442): account_id and project_id NOT NULL.
+    'access_grant_requests',
     // App custom domains (2026-12-05, #13778) and Browser accounts (#13788): both keys NOT NULL.
     'app_domains',
     'browser_account_runs',
@@ -181,6 +185,13 @@ export const WORKSPACE_KEY_CLASSES = {
   project_only: [
     // An agent's access to a connector account (kortix-surface, 2026-12-03).
     'agent_connector_access',
+    // The files a person picks for new sessions of an agent (2026-12-13, #14462): project_id only.
+    'agent_file_defaults',
+    // Board channels (2026-12-15, #14620): a channel's name and topic carry project_id only.
+    'agent_chat_channels',
+    // Bots v1 (2026-12-11): a primary agent's profile switches and each person's 1:1 chat with it.
+    'agent_chats',
+    'agent_profiles',
     'artifact_folders',
     'bots',
     // The workspace calendar (removed 2026-12-04; the tables drop one release later): items and their comments carry project_id only.
@@ -249,6 +260,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'project_trigger_session_access_grants',
     'project_user_marks',
     'project_user_provider_connections',
+    // GitHub sync of a workspace (2026-12-19): the link carries project_id only; its files and conflicts carry link_id.
+    'repo_sync_links',
     'room_members',
     'session_peer_messages',
     'session_tasks',

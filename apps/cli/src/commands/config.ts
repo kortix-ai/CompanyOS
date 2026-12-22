@@ -40,6 +40,7 @@ import {
 } from '../config-sync.ts';
 import { runGit } from '../git-run.ts';
 import { HeldChangeError } from '../held-change.ts';
+import { pulledFolderTarget, recordPull } from '../config-folders.ts';
 import { terminalName, terminalText } from '../terminal-text.ts';
 import { C, help, status } from '../style.ts';
 
@@ -69,10 +70,21 @@ Subcommands:
                                as one new version. In git: checks them out in
                                your clone; push saves them.
 
+On a config volume, pull records the folder on this machine, beside the CLI
+config (by its real path). Push and a later pull there take the workspace from
+that record or --workspace, never from a file in the folder: a folder copied
+from elsewhere (a zip, a shared drive) needs --workspace, and one whose
+.kortix/config-state.json or .kortix/link.json names another workspace is
+refused before anything is sent.
+
 On a config volume, when files you changed also changed on the server, push
 keeps yours as <path>${MINE_SUFFIX}, writes the server's, and exits 1: merge them and
-push again. An agent session's change that waits for a person prints its
-change request and exits 3.
+push again. A change that waits for a person prints its change request and
+exits 3: an agent session's change, and, where Drive-style access is on, a
+change to a path you may only read (a suggestion; a person with write accepts
+it, kortix cr ls --suggestions). One such path holds the whole push. Pull then
+writes only the files you may read: a file you may no longer read stays as you
+pulled it, and is never counted as removed.
 
 Options:
   --workspace <id>             Act on this workspace (default: linked/default).
@@ -105,6 +117,13 @@ interface VersionDetail {
   files_truncated: boolean;
   diff: Array<{ path: string; status: string; patch: string | null; patch_omitted: string | null }>;
 }
+interface VersionFilesPage {
+  files: ConfigFileEntry[];
+  next_cursor: string | null;
+}
+
+/** The most pages of `GET /config/versions/:id/files` one read follows: 100,000 files. The API's own listing bound is 50,000 entries. */
+const VERSION_FILES_MAX_PAGES = 100;
 interface Applied {
   status: 'applied';
   version: { id: string };
@@ -116,6 +135,93 @@ const codeOf = (err: unknown) => (err instanceof ApiError ? ((err.body as { code
 const isVolumeOff = (err: unknown) => err instanceof ApiError && err.status === 409 && codeOf(err) === 'config_volume_off';
 /** The most file reads one pull or conflict runs at once. */
 const READS_AT_ONCE = 8;
+
+/**
+ * Request starts per second of one command's config reads (the file list and
+ * each file), after a first burst of {@link READ_BURST}: under the API edge
+ * budget of 300 requests a minute per caller (at most 248 a minute here), with
+ * room for the caller's other calls. `KORTIX_CONFIG_READS_PER_SECOND` sets
+ * another rate, for an API with another budget.
+ */
+const READS_PER_SECOND = (() => {
+  const value = Number(process.env.KORTIX_CONFIG_READS_PER_SECOND);
+  return Number.isFinite(value) && value > 0 ? value : 4;
+})();
+const READ_BURST = READS_AT_ONCE;
+/** The most tries of one config read the API answers 429 (rate limited): the first and five more. */
+const READ_TRIES = 6;
+/** The longest wait between two tries, whatever the API asks. */
+const READ_WAIT_MAX_MS = 60_000;
+/** How often a long pull says how far it is, at most. */
+const PROGRESS_EVERY_MS = 5_000;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A token bucket of `burst` starts, refilled at `perSecond`: each call waits for its start, in call order. */
+function pacer(perSecond: number, burst: number): () => Promise<void> {
+  let tokens = burst;
+  let at = Date.now();
+  let chain: Promise<void> = Promise.resolve();
+  const take = async () => {
+    const now = Date.now();
+    tokens = Math.min(burst, tokens + ((now - at) / 1000) * perSecond);
+    at = now;
+    if (tokens < 1) {
+      await sleep(Math.ceil(((1 - tokens) / perSecond) * 1000));
+      tokens = 1;
+      at = Date.now();
+    }
+    tokens -= 1;
+  };
+  return () => (chain = chain.then(take, take));
+}
+
+/** One pacer for every config read of this process. */
+const paceRead = pacer(READS_PER_SECOND, READ_BURST);
+
+/**
+ * How long to wait before another try of a read the API answered 429, or null
+ * for any other failure: the response's `Retry-After`, else the body's
+ * `retry_after_seconds`, else 1 s doubling per try; at most
+ * {@link READ_WAIT_MAX_MS}, plus up to 250 ms of jitter so parallel reads do not
+ * come back at once.
+ */
+function rateLimitWait(err: unknown, attempt: number): number | null {
+  if ((err as { status?: unknown } | null)?.status !== 429) return null;
+  let hinted: number | null = err instanceof ApiError ? err.retryAfterMs : null;
+  if (hinted === null) {
+    const header = Number((err as { response?: Response }).response?.headers?.get?.('retry-after') ?? NaN);
+    if (Number.isFinite(header) && header >= 0) hinted = header * 1000;
+  }
+  if (hinted === null) {
+    let body: unknown = err instanceof ApiError ? err.body : null;
+    if (body === null && err instanceof Error) {
+      try {
+        body = JSON.parse(err.message);
+      } catch {
+        body = null;
+      }
+    }
+    const seconds = (body as { retry_after_seconds?: unknown } | null)?.retry_after_seconds;
+    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0) hinted = seconds * 1000;
+  }
+  const wait = Math.min(READ_WAIT_MAX_MS, hinted ?? 1000 * 2 ** (attempt - 1));
+  return wait + Math.floor(Math.random() * 250);
+}
+
+/** `read`, paced ({@link paceRead}), again after each 429 the API answers, at most {@link READ_TRIES} tries. */
+async function pacedRead<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    await paceRead();
+    try {
+      return await read();
+    } catch (err) {
+      const wait = rateLimitWait(err, attempt);
+      if (wait === null || attempt >= READ_TRIES) throw err;
+      await sleep(wait);
+    }
+  }
+}
 
 /** Every value this command prints passes through it: a path, a version, a message, git's output (`terminal-text.ts`). */
 const shown = terminalText;
@@ -163,22 +269,65 @@ async function inBatches<T, R>(items: T[], limit: number, work: (item: T) => Pro
 
 /** The bytes of `path` at `ref` (the raw file route), through the SDK as the CLI's own credential. */
 async function fetchRaw(ctx: Ctx, path: string, ref: string): Promise<Uint8Array> {
-  const blob = await withKortixScope(ctx.auth, () => fetchWorkspaceFileRaw(ctx.projectId, path, ref));
-  return new Uint8Array(await blob.arrayBuffer());
+  return pacedRead(async () => {
+    const blob = await withKortixScope(ctx.auth, () => fetchWorkspaceFileRaw(ctx.projectId, path, ref));
+    return new Uint8Array(await blob.arrayBuffer());
+  });
+}
+
+/**
+ * Every file of `version` that the caller may read, a page of 1,000 at a time
+ * (`GET /config/versions/:id/files`). `complete: false` when the pages stopped
+ * early. An API without that route (an older self-hosted one: a 404 that is not
+ * `config_version_not_found`) answers with the version detail: its first 1,000
+ * files, `complete` unless it says `files_truncated`.
+ */
+async function versionFileList(ctx: Ctx, version: string): Promise<{ files: ConfigFileEntry[]; complete: boolean; paged: boolean }> {
+  const files: ConfigFileEntry[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < VERSION_FILES_MAX_PAGES; page++) {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    let body: VersionFilesPage;
+    try {
+      body = await pacedRead(() => ctx.client.get<VersionFilesPage>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}/files${query}`));
+    } catch (err) {
+      if (page > 0 || !routeMissing(err)) throw err;
+      const detail = await pacedRead(() => ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}`));
+      return { files: detail.files, complete: !detail.files_truncated, paged: false };
+    }
+    files.push(...body.files);
+    // A cursor that does not move would page forever: the list stops there, incomplete.
+    if (!body.next_cursor || body.next_cursor === cursor) return { files, complete: !body.next_cursor, paged: true };
+    cursor = body.next_cursor;
+  }
+  return { files, complete: false, paged: true };
+}
+
+/** A 404 from a route the API does not have: not the refusal of a version it does not hold. */
+function routeMissing(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 404) return false;
+  const code = err.body && typeof err.body === 'object' ? (err.body as { code?: unknown }).code : undefined;
+  return code !== 'config_version_not_found';
 }
 
 /** The head and its files; null when the workspace keeps its config in git. */
 async function headFiles(ctx: Ctx): Promise<{ head: string; files: ConfigFileEntry[] } | null> {
   let list: VersionList;
   try {
-    list = await ctx.client.get<VersionList>(`${configBase(ctx)}/versions?limit=1`);
+    list = await pacedRead(() => ctx.client.get<VersionList>(`${configBase(ctx)}/versions?limit=1`));
   } catch (err) {
     if (isVolumeOff(err)) return null;
     throw err;
   }
-  const detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(list.head)}`);
-  if (detail.files_truncated) throw new Error('The config holds more than 1,000 files: kortix config reads at most 1,000.');
-  return { head: list.head, files: detail.files };
+  const listed = await versionFileList(ctx, list.head);
+  if (!listed.complete) {
+    throw new Error(
+      listed.paged
+        ? `The config holds more than ${VERSION_FILES_MAX_PAGES * 1000} files: kortix config reads at most ${VERSION_FILES_MAX_PAGES * 1000}.`
+        : 'The config holds more than 1,000 files, and this API lists at most 1,000 of them: update the API to pull the whole config.',
+    );
+  }
+  return { head: list.head, files: listed.files };
 }
 
 /** Bring `dir` to `head`: write each file that moved and that you did not change; a file both changed keeps yours as .mine. */
@@ -191,7 +340,7 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
   const files = allFiles.filter((file) => safe(file.path));
   const force = new Set([...named].filter(safe));
   const local = scanLocal(dir);
-  const result = { written: 0, kept: [] as string[], conflicts: [] as string[], removed: 0, skipped: [] as string[] };
+  const result = { written: 0, kept: [] as string[], conflicts: [] as string[], removed: 0, skipped: [] as string[], hidden: [] as string[] };
   const hashes: Record<string, string> = {};
   const toFetch: string[] = [];
   for (const file of files) {
@@ -215,13 +364,25 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
       toFetch.push(file.path);
     }
   }
-  const fetched = await inBatches(toFetch, READS_AT_ONCE, (path) => fetchRaw(ctx, path, head));
+  // A long pull says how far it is on stderr, at most every PROGRESS_EVERY_MS.
+  let done = 0;
+  let said = Date.now();
+  const fetched = await inBatches(toFetch, READS_AT_ONCE, async (path) => {
+    const bytes = await fetchRaw(ctx, path, head);
+    done += 1;
+    if (done < toFetch.length && Date.now() - said >= PROGRESS_EVERY_MS) {
+      said = Date.now();
+      process.stderr.write(`${status.info(`pulled ${done} of ${toFetch.length} files`)}\n`);
+    }
+    return bytes;
+  });
   toFetch.forEach((path, i) => {
     writeLocal(dir, path, fetched[i]!);
     hashes[path] = sha256(fetched[i]!);
     result.written += 1;
   });
   const atHead = new Set(allFiles.map((f) => f.path));
+  const gone: string[] = [];
   for (const path of [...Object.keys(state?.files ?? {}), ...force]) {
     if (atHead.has(path) || !safe(path)) continue;
     if (force.has(path)) {
@@ -229,14 +390,45 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
       removeLocal(dir, path);
       result.removed += 1;
     } else if (local.get(path) === state?.files[path]) {
-      removeLocal(dir, path);
-      result.removed += 1;
+      gone.push(path);
     } else if (local.has(path)) {
       result.kept.push(path);
     }
   }
+  const hiddenNow = state && gone.length ? await hiddenSince(ctx, state.version, gone) : new Set<string>();
+  for (const path of gone) {
+    if (hiddenNow.has(path)) {
+      // Hidden, not removed: the file stays as pulled, and its hash stays, so push neither sends nor removes it.
+      hashes[path] = state!.files[path]!;
+      result.hidden.push(path);
+    } else {
+      removeLocal(dir, path);
+      result.removed += 1;
+    }
+  }
   result.skipped = [...skipped].sort();
   return { ...result, state: { workspace_id: ctx.projectId, version: head, files: hashes } satisfies ConfigState };
+}
+
+/**
+ * The paths of `paths` (each pulled at `version`, absent at the head) that the
+ * caller may not read now. With `path_access` on, a version's file list holds
+ * only the paths the caller may read (Drive-style Access Plan A4.3): a path
+ * that the pulled version no longer lists to them is hidden, not removed. A
+ * path the pulled version still lists was removed at a later version. When the
+ * pulled version cannot be read, or its list is cut, no path counts as hidden:
+ * the pull removes them as before.
+ */
+async function hiddenSince(ctx: Ctx, version: string, paths: string[]): Promise<Set<string>> {
+  let listed: Awaited<ReturnType<typeof versionFileList>>;
+  try {
+    listed = await versionFileList(ctx, version);
+  } catch {
+    return new Set();
+  }
+  if (!listed.complete) return new Set();
+  const named = new Set(listed.files.map((file) => file.path));
+  return new Set(paths.filter((path) => !named.has(path)));
 }
 
 // ─── volume ──────────────────────────────────────────────────────────────────
@@ -250,11 +442,18 @@ async function volumePull(ctx: Ctx, dir: string, at: { head: string; files: Conf
   }
   const synced = await syncTo(ctx, dir, at.head, at.files, state);
   writeState(dir, synced.state);
+  try {
+    // This machine's record, never a file in the folder, names its workspace for push and ship.
+    recordPull(dir, ctx.projectId);
+  } catch (err) {
+    process.stderr.write(`${status.warn(`This pull is not recorded on this machine (${shown((err as Error).message)}): push and ship there need --workspace ${shown(ctx.projectId)}.`)}\n`);
+  }
   process.stdout.write(`${status.ok(`Pulled version ${shown(at.head)}`)}: ${synced.written} written, ${synced.removed} removed, ${synced.kept.length} of your edits kept.\n`);
   if (synced.conflicts.length) {
     process.stdout.write(`  ${status.warn(`Changed on both sides; yours are in <path>${MINE_SUFFIX}:`)} ${synced.conflicts.map(shown).join(', ')}\n`);
   }
   reportSkipped(synced.skipped);
+  reportHidden(synced.hidden);
   return 0;
 }
 
@@ -264,6 +463,12 @@ function reportSkipped(paths: string[]): void {
   process.stderr.write(
     `  ${status.warn(`Not written here (a path the CLI does not write, or a link out of the folder):`)} ${paths.map(shown).join(', ')}\n`,
   );
+}
+
+/** The pulled files the caller may not read now: left in place, never reported as removed. */
+function reportHidden(paths: string[]): void {
+  if (!paths.length) return;
+  process.stderr.write(`  ${status.warn('Not in the config you may read now, so left here as it was:')} ${[...paths].sort().map(shown).join(', ')}\n`);
 }
 
 async function volumePush(ctx: Ctx, dir: string, message: string | undefined, json: boolean): Promise<number> {
@@ -316,6 +521,7 @@ async function volumeConflict(ctx: Ctx, dir: string, state: ConfigState, err: Ap
   const synced = await syncTo(ctx, dir, at.head, at.files, state, new Set(named));
   writeState(dir, synced.state);
   reportSkipped(synced.skipped);
+  reportHidden(synced.hidden);
   const paths = [...new Set(synced.conflicts)].sort();
   process.stderr.write(
     `${status.err(`${named.length} file(s) changed on the server since version ${shown(state.version)}: ${named.map(shown).join(', ')}.`)}\n` +
@@ -484,6 +690,16 @@ async function volumeMode(ctx: Ctx): Promise<boolean | null> {
   }
 }
 
+/** For `kortix ship`: is the workspace served from its config volume? The probe `config push` runs; null when it failed (printed). */
+export function servedFromConfigVolume(client: ApiClient, auth: Auth, projectId: string): Promise<boolean | null> {
+  return volumeMode({ client, auth, projectId });
+}
+
+/** For `kortix ship`: `kortix config push` of `dir`, with its output and exit codes (1 refused or a conflict, 3 held). */
+export function pushPulledConfig(client: ApiClient, auth: Auth, projectId: string, dir: string, message: string | undefined): Promise<number> {
+  return volumePush({ client, auth, projectId }, dir, message, false);
+}
+
 export async function runConfig(argv: string[]): Promise<number> {
   const helpCode = splitHelp(argv, HELP);
   if (helpCode !== null) return helpCode;
@@ -516,7 +732,24 @@ export async function runConfig(argv: string[]): Promise<number> {
     return !readState(dir) && isGitClone(dir) ? gitStatus(dir) : volumeStatus(dir);
   }
 
-  const opts: CtxOpts = { projectArg: projectFlag, hostArg: hostFlag, onePrincipal: true };
+  // A folder `pull` wrote from a config volume: the workspace is --workspace or this
+  // machine's record of that pull, never the folder's own files (config-folders.ts).
+  let projectArg = projectFlag;
+  if (sub === 'pull' || sub === 'push') {
+    const dir = rest[0] ?? '.';
+    let pulledState: ConfigState | null = null;
+    try {
+      pulledState = readState(dir);
+    } catch {
+      // Not a state file `pull` wrote: the command reports it where it reads it, as before.
+    }
+    if (pulledState) {
+      const target = pulledFolderTarget(dir, pulledState.workspace_id, projectFlag, { folder: dir, command: `kortix config ${sub}`, verb: sub });
+      if (!target.ok) return fatal(target.line);
+      projectArg = target.workspaceId;
+    }
+  }
+  const opts: CtxOpts = { projectArg, hostArg: hostFlag, onePrincipal: true };
   const resolved = await resolveProjectContext(opts);
   if (!resolved) return 1;
   const ctx: Ctx = { client: resolved.client, projectId: resolved.projectId, auth: resolved.auth };

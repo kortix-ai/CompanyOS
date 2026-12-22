@@ -202,9 +202,9 @@ const CHARS_PER_TICK = 4;
  * counting characters. With neither `at` nor `until`, the replay plays from 0.
  */
 function replayFromUrl() {
-  const params = new URLSearchParams(window.location.search);
+  const params = new URLSearchParams(typeof window !== 'undefined' ? window.location.search : '');
   const scenario = SCENARIOS.find((s) => s.id === params.get('scenario')) ?? SCENARIOS[0];
-  const text = scenario.text(window.location.origin);
+  const text = scenario.text(typeof window !== 'undefined' ? window.location.origin : '');
   const atParam = params.get('at');
   const until = params.get('until');
   const untilIndex = until ? text.indexOf(until) : -1;
@@ -236,7 +236,10 @@ export function DebugStreamHarness() {
 
   const scenario = SCENARIOS.find((s) => s.id === scenarioId) ?? SCENARIOS[0];
   // Setup links are recognised by origin, so the text carries the real one.
-  const text = useMemo(() => scenario.text(window.location.origin), [scenario]);
+  const text = useMemo(
+    () => scenario.text(typeof window !== 'undefined' ? window.location.origin : ''),
+    [scenario],
+  );
   const playing = play && at < text.length;
 
   useEffect(() => {
@@ -272,7 +275,6 @@ export function DebugStreamHarness() {
               {SCENARIOS.map((s) => (
                 <Button
                   key={s.id}
-                  size="xs"
                   variant={s.id === scenario.id ? 'secondary' : 'ghost'}
                   aria-pressed={s.id === scenario.id}
                   onClick={() => restart(s.id)}
@@ -283,7 +285,6 @@ export function DebugStreamHarness() {
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <Button
-                size="xs"
                 onClick={() => {
                   if (at >= text.length) setAt(0);
                   setWorking(true);
@@ -293,7 +294,6 @@ export function DebugStreamHarness() {
                 {playing ? 'Pause' : 'Play'}
               </Button>
               <Button
-                size="xs"
                 onClick={() => {
                   setPlay(false);
                   setAt((a) => Math.min(text.length, a + 8));
@@ -302,7 +302,6 @@ export function DebugStreamHarness() {
                 Step +8
               </Button>
               <Button
-                size="xs"
                 onClick={() => {
                   setPlay(false);
                   setAt(text.length);
@@ -311,7 +310,6 @@ export function DebugStreamHarness() {
                 To end
               </Button>
               <Button
-                size="xs"
                 variant={!working ? 'secondary' : 'ghost'}
                 aria-pressed={!working}
                 onClick={() => setWorking((w) => !w)}

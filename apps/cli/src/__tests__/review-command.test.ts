@@ -506,4 +506,32 @@ describe('kortix review', () => {
     expect(r.code).toBe(2);
     expect(r.stderr).toContain('unknown subcommand "nope"');
   });
+
+  test('submit a revised output, then pin feedback to the submitted version', async () => {
+    const config = writeConfig(startServer());
+    const work = {
+      key: 'cut-v2', next: 'Save the approved cut', files: [{ path: 'cut.mp4', ref: 'a'.repeat(40) }],
+      review_item_id: 'rv_1', expected_revision: 1,
+    };
+    const submitted = await runCli(['submit', '--kind', 'output', '--title', 'New cut', '--work', JSON.stringify(work), '--session', 'sess_1', '--project', PROJECT], config);
+    expect(submitted.code).toBe(0);
+    expect(calls[0]?.body).toEqual({ kind: 'output', title: 'New cut', session_id: 'sess_1', work });
+    const anchor = { path: 'cut.mp4', ms: 8000 };
+    const result = await runCli(['act', 'rv_1', 'ask', '--revision', '2', '--key', 'cut-note', '--anchor', JSON.stringify(anchor), '--message', 'How long is this shot?', '--project', PROJECT], config);
+    expect(result.code).toBe(0);
+    expect(calls[1]?.body).toEqual({ verdict: 'ask', revision: 2, key: 'cut-note', anchor, feedback: 'How long is this shot?' });
+  });
+
+  test('work-only flags cannot approve a connector or leave a comment on an unknown version', async () => {
+    const config = writeConfig(startServer());
+    for (const args of [
+      ['act', 'call:ex_7', 'approve', '--key', 'one'],
+      ['act', 'rv_1', 'comment', '--message', 'Missing timestamp'],
+      ['act', 'rv_1', 'approve', '--key', 'two', '--revision', '1.5'],
+      ['submit', '--kind', 'decision', '--title', 'Choose', '--work', '{}'],
+    ]) {
+      expect((await runCli([...args, '--project', PROJECT], config)).code).toBe(2);
+    }
+    expect(calls).toEqual([]);
+  });
 });

@@ -3,7 +3,7 @@
 import { Button } from '../../primitives/button';
 import { Field, FieldGroup, FieldLabel } from '../../primitives/field';
 import { Input } from '../../primitives/input';
-import { RadioGroup, RadioGroupItem } from '../../primitives/radio-group';
+import { AudienceChoice } from '../../internal/components/audience-choice';
 import Loading from '../../primitives/loading';
 import type { OutcomeTone } from '../../internal/outcomes/outcome-types';
 import { outcomeTint } from '../../internal/outcomes/outcome-vocabulary';
@@ -52,7 +52,7 @@ function StatusNotice({
     <div role="status" className="flex flex-col items-center gap-3 py-8 text-center">
       <span
         className={cn(
-          'flex size-9 items-center justify-center rounded-sm ring-1',
+          'flex size-9 items-center justify-center rounded-md ring-1',
           tint.ring,
           tint.bg,
         )}
@@ -87,7 +87,7 @@ function LinkedText({ text }: { text: string }): ReactElement {
             title={part.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="group text-kortix-base focus-visible:ring-ring inline-flex max-w-full items-baseline gap-0.5 rounded-sm font-medium outline-none focus-visible:ring-2"
+            className="group text-kortix-base focus-visible:ring-ring inline-flex max-w-full items-baseline gap-0.5 rounded-md font-medium outline-none focus-visible:ring-2"
           >
             <span className="decoration-kortix-base/40 group-hover:decoration-kortix-base min-w-0 truncate underline underline-offset-2">
               {part.label}
@@ -455,37 +455,27 @@ export function SecretIntakeForm({
       </FieldGroup>
 
       {info?.requester ? (
-        <div className="space-y-2">
-          <FieldLabel>{tSharing('whoCanUse')}</FieldLabel>
-          <RadioGroup
-            value={onlyRequester ? 'requester' : 'project'}
-            onValueChange={(next) => setOnlyRequester(next === 'requester')}
-            className="space-y-2"
-          >
-            <RadioGroupItem
-              value="project"
-              id="secret-intake-everyone"
-              label={tSharing('everyone', { project: info.project_name })}
-              description={tSharing('everyoneMeta')}
-              size="lg"
-              variant="outline"
-              disabled={submitting}
-            />
-            <RadioGroupItem
-              value="requester"
-              id="secret-intake-requester"
-              label={
-                info.requester.label
-                  ? tSharing('onlyRequester', { name: info.requester.label })
-                  : tSharing('onlyRequesterUnnamed')
-              }
-              description={tSharing('onlyRequesterDescription')}
-              size="lg"
-              variant="outline"
-              disabled={submitting}
-            />
-          </RadioGroup>
-        </div>
+        <AudienceChoice<'requester' | 'project'>
+          label={tSharing('whoCanUse')}
+          value={onlyRequester ? 'requester' : 'project'}
+          onChange={(next) => setOnlyRequester(next === 'requester')}
+          disabled={submitting}
+          idPrefix="secret-intake"
+          options={[
+            {
+              value: 'requester',
+              label: info.requester.label
+                ? tSharing('onlyRequester', { name: info.requester.label })
+                : tSharing('onlyRequesterUnnamed'),
+              description: tSharing('onlyRequesterDescription'),
+            },
+            {
+              value: 'project',
+              label: tSharing('everyone', { project: info.project_name }),
+              description: tSharing('everyoneMeta'),
+            },
+          ]}
+        />
       ) : null}
 
       <div className="space-y-3">

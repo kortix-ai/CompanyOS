@@ -428,7 +428,7 @@ function LiveFrame({ view, title, onEvent }: { view: ReadySignIn; title: string;
     <iframe
       src={src}
       title={title}
-      className="bg-muted aspect-[16/10] w-full rounded-md border-0"
+      className="bg-muted aspect-[16/10] w-full rounded-lg border-0"
       allow="clipboard-read; clipboard-write"
       sandbox="allow-scripts allow-same-origin allow-forms allow-popups"
       referrerPolicy="no-referrer"
@@ -452,6 +452,7 @@ export function BrowserAccountDialog({
   regions = [],
   defaults = FALLBACK_SETTINGS,
   canShare,
+  onConnected,
   onClose,
 }: {
   projectId: string;
@@ -462,6 +463,8 @@ export function BrowserAccountDialog({
   defaults?: BrowserSettings;
   /** The person may add an account for the whole workspace. */
   canShare: boolean;
+  /** The sign-in saved: the account is ready to use. */
+  onConnected?: (account: BrowserAccount) => void;
   onClose: () => void;
 }) {
   const t = useTranslations('connectorPages');
@@ -528,6 +531,7 @@ export function BrowserAccountDialog({
     complete.mutate(account.connection_id, {
       onSuccess: () => {
         successToast(t('browserAccountsConnected', { label: account.label }));
+        onConnected?.(account);
         onClose();
       },
       onError: (e: Error) => setError(e.message),
@@ -611,7 +615,7 @@ export function BrowserAccountDialog({
                 <DisclosureTrigger>
                   <button
                     type="button"
-                    className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1.5 rounded-sm text-sm focus-visible:ring-2 focus-visible:outline-none"
+                    className="text-muted-foreground hover:text-foreground focus-visible:ring-ring flex items-center gap-1.5 rounded-md text-sm focus-visible:ring-2 focus-visible:outline-none"
                     data-testid="browser-account-advanced"
                   >
                     <CaretRightIcon aria-hidden className="size-3.5 shrink-0 group-data-[state=open]/advanced:rotate-90" />
@@ -639,7 +643,7 @@ export function BrowserAccountDialog({
               {view ? (
                 <LiveFrame view={view} title={t('browserAccountsFrameTitle', { site: host })} onEvent={setLive} />
               ) : !error ? (
-                <div className="bg-muted text-muted-foreground flex aspect-[16/10] w-full items-center justify-center rounded-md text-sm">
+                <div className="bg-muted text-muted-foreground flex aspect-[16/10] w-full items-center justify-center rounded-lg text-sm">
                   {signIn?.status === 'starting'
                     ? t(signIn.preparing_region ? 'browserAccountsPreparingRegion' : 'browserAccountsStarting')
                     : t('browserAccountsOpening')}

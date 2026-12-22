@@ -169,14 +169,54 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // Same permanent-access outcome as the account-scoped member route above.
   { re: /^\/v1\/projects\/[^/]+\/access(\/|$)/ },
   { re: /^\/v1\/account-invites(\/|$)/ },
-  // Agent governance. PUT /agents/:name/scope and POST /secrets/:id/grant
-  // commit durable state into `kortix.yaml`: widening what an agent may read
-  // changes every future session of the project and survives the grant with
-  // no banner and no marker — the same persistence-not-debugging outcome as a
-  // membership row. An operator who needs a scope change lands it through the
+  // Agent governance. PUT /agents/:name/scope, POST /agents/:name/grants and
+  // POST /secrets/:id/grant commit durable state into `kortix.yaml`: widening
+  // what an agent may read changes every future session of the project and
+  // survives the grant with no banner and no marker — the same
+  // persistence-not-debugging outcome as a membership row. An operator who needs a scope change lands it through the
   // customer or an attributable admin route, not from inside the hour.
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/scope(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/grants(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/secrets\/[^/]+\/grant(\/|$)/ },
+  // Who may use an agent: a resource grant is a durable object role row,
+  // written as Kortix past the assignment writer's own refusal of act-as.
+  // Reading the grants stays open.
+  { re: /^\/v1\/projects\/[^/]+\/resource-grants(\/|$)/ },
+  // A team's role on the workspace: a durable role row, written as Kortix.
+  { re: /^\/v1\/projects\/[^/]+\/group-grants(\/|$)/ },
+  // Approving an access request adds a member to the workspace.
+  { re: /^\/v1\/projects\/[^/]+\/access-requests\/[^/]+\/approve$/ },
+  // Deciding a grant request runs the granting route in-process, past this list: a durable grant.
+  { re: /^\/v1\/projects\/[^/]+\/grant-requests\/[^/]+\/decide$/ },
+  // Shared provider credentials: a stored value, its access and its grants
+  // outlive the hour. Both mounts (the canonical `/v1/workspaces/:id/…` too).
+  { re: /^\/v1\/(accounts|projects)\/[^/]+\/secret-resources(\/|$)/ },
+  // OAuth consent mints a 30-day token for a client the operator picks.
+  { re: /^\/v1\/oauth\/authorize\/consent$/ },
+  // A custom LLM provider stores an endpoint the operator picks; later sessions send it their prompts and the stored
+  // provider key. The model defaults can make it the default. Both outlive the hour. Reading them stays open.
+  { re: /^\/v1\/projects\/[^/]+\/custom-providers(\/|$)/ },
+  { re: /^\/v1\/projects\/[^/]+\/model-defaults$/ },
+  // The rest of the model policy: which models the workspace may use, and how the gateway routes them.
+  { re: /^\/v1\/projects\/[^/]+\/(model-access|model-enablement)$/ },
+  { re: /^\/v1\/projects\/[^/]+\/gateway\/routing-policy$/ },
+  // A workspace feature flag is durable: the `path_access` and `config_volume` switches rewrite agent roles, agent
+  // files, config grants and git. Both mounts of the setting (`/features` and its alias `/experimental`).
+  { re: /^\/v1\/projects\/[^/]+\/(features|experimental)$/ },
+  // A public artifact link needs no sign-in and outlives the hour: the
+  // artifact routes refuse `visibility: public` under act-as
+  // (projects/routes/artifacts.ts `refusePublic`); a private or project share
+  // stays open, like any other workspace write.
+  // Drive access: a share of a Files folder with an agent, and (`path_access`
+  // on) a share of a config path with a person, a team or an agent. Each is a
+  // durable grant row that outlives the hour and reaches every later session.
+  // The routes write it as Kortix, past the assignment writer's own refusal of
+  // act-as, so the route is refused here. Reading who has access stays open.
+  // The Files writes beside it (content, move, delete) stay open for the
+  // Drive; in the config tree (`path_access` on) they save the config, so the
+  // config tree writer refuses them with the same 403 (drives/routes.ts
+  // `configTreeWriterFor`).
+  { re: /^\/v1\/drives\/[^/]+\/access(\/|$)/ },
   // Audit webhooks. Pointing the customer's audit stream at an operator URL
   // exfiltrates their events and survives the grant.
   { re: /^\/v1\/accounts\/[^/]+\/audit\/webhooks(\/|$)/ },
@@ -213,9 +253,11 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   { re: /^\/v1\/connectors\/projects\/[^/]+\/policies(\/|$)/ },
   // Which accounts and rule set each agent uses on a connector.
   { re: /^\/v1\/connectors\/projects\/[^/]+\/agents\/[^/]+\/access(\/|$)/ },
-  // Channels are connections too: email/slack/teams connect binds an external
-  // workspace or address that keeps reaching the account after the hour.
-  { re: /^\/v1\/projects\/[^/]+\/channels\/[^/]+\/connect(\/|$)/ },
+  // Channels are connections too: every channel write binds an external
+  // workspace, address or user that keeps reaching the account after the hour
+  // (a connect, an OAuth completion, an email inbox or installation, an
+  // allowed-user list). One subtree rule; reading the channels stays open.
+  { re: /^\/v1\/projects\/[^/]+\/channels(\/|$)/ },
   // Setup links. connect-requests and secret-requests mint 7-day tokens whose
   // consuming routes are public (`/v1/setup-links/*`) — a link minted inside
   // the hour is a credential-intake door that works for days after it.
@@ -225,6 +267,12 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // (`/v1/p/public-share/:token`) is mounted before auth — an omitted expiry
   // is a permanent unauthenticated link to a customer session.
   { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/public-shares(\/|$)/ },
+  // Who sees a session or a session group, and a public link to one turn's answer: durable rows that outlive the hour.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/sharing$/ },
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/turns\/[^/]+\/share$/ },
+  { re: /^\/v1\/projects\/[^/]+\/session-groups\/[^/]+\/sharing$/ },
+  // Filing a session into a Space shares it, and every session it started, with whoever the Space reaches.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/group$/ },
   // Tunnels: the whole management surface. Creating a connection, rotating a
   // token, or APPROVING a device-auth code (`device-auth/:code/approve`, the
   // CLI's real tunnel-creation path) all mint a long-lived credential to a
@@ -255,6 +303,21 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // workspace in its config) and the export settings (a pause stops the
   // customer's export; a run pushes to their repository).
   { re: /^\/v1\/projects\/[^/]+\/agents\/[^/]+\/config$/ },
+  // A Bot's create and update write its agent block (prompt, model, grants) into
+  // `kortix.yaml`, as the agent editor does. Opening a chat and its read mark stay open.
+  { re: /^\/v1\/projects\/[^/]+\/bots$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+$/, methods: ['PATCH'] },
+  // A Bot task is the person's own work: an add starts a session that acts as them, and
+  // Mark as done / Archive / Rename change what they see. Reading their tasks stays open.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/tasks$/, methods: ['POST'] },
+  { re: /^\/v1\/projects\/[^/]+\/bot-tasks\/[^/]+$/, methods: ['PATCH'] },
+  // Asking a Bot for suggestions sends it a message as the person, and the Bot then works in their connected tools.
+  { re: /^\/v1\/projects\/[^/]+\/bots\/[^/]+\/suggestions$/, methods: ['POST'] },
+  // A post to a Bot chat's DM speaks to the person as their agent. Only a session token posts, and a grant
+  // never rides one; refused here too, so no act-as ever writes it. Reading the DM stays open.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-messages$/, methods: ['POST'] },
+  // A suggestion is the agent's own word to the person, as a post is: only a session token records one.
+  { re: /^\/v1\/projects\/[^/]+\/sessions\/[^/]+\/chat-suggestions$/, methods: ['POST'] },
   { re: /^\/v1\/projects\/[^/]+\/default-agent$/ },
   { re: /^\/v1\/projects\/[^/]+\/skills(\/|$)/ },
   { re: /^\/v1\/projects\/[^/]+\/config\/export(\/|$)/ },
@@ -275,6 +338,25 @@ const IMPERSONATION_FORBIDDEN_ROUTES: ForbiddenRoute[] = [
   // the status read stays open for support.
   { re: /^\/v1\/(billing\/)?account(\/|$)/ },
 ];
+
+/**
+ * Whether a session create shares the new session beyond its creator: it
+ * files it into a Space or a session group (`space_id`, `group_id`), forks one
+ * (a fork lands in its source's Space, with its sharing), starts a child (a
+ * child reads its parent's Space), or asks for sharing wider than private.
+ * Under act-as each is a share that outlives the hour, as
+ * `PUT /sessions/:id/group` and `/sharing` are, so the create is refused
+ * (403 `impersonation_invalid`): the operator's own session stays private and
+ * in no Space. A trigger's run lands where the trigger says: not the
+ * operator's choice.
+ */
+export function sessionCreateSharesBeyondCreator(input: { body: Record<string, unknown>; visibility?: unknown; source?: unknown }): boolean {
+  if (typeof input.source === 'string' && input.source.startsWith('trigger:')) return false;
+  const named = (value: unknown) => typeof value === 'string' && value.length > 0;
+  const { body } = input;
+  if (named(body.space_id) || named(body.group_id) || named(body.fork_from_session_id) || named(body.parent_session_id)) return true;
+  return input.visibility !== undefined && input.visibility !== null && input.visibility !== 'private';
+}
 
 /** HTTP methods that cannot change state, so cannot create durable access. */
 const READ_ONLY_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);

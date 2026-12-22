@@ -16,10 +16,10 @@ import {
   FileCodeIcon,
   type Icon,
   PackageIcon,
-  RobotIcon,
   ShippingContainerIcon,
 } from '@phosphor-icons/react';
 import type { ReactNode } from 'react';
+import { AgentIcon } from '../icons';
 
 /**
  * ONE menu for choosing a sandbox template, wherever the choice appears
@@ -61,8 +61,8 @@ export function SandboxTemplateMenu({
       <DropdownMenuContent align={align} className="w-80">
         <DropdownMenuLabel>{tI18nComplete.raw('textb94b96f978cd')}</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        <DropdownMenuItem className="flex items-start gap-2" onSelect={() => onSelect(null)}>
-          <RobotIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+        <DropdownMenuItem className="items-start" onSelect={() => onSelect(null)}>
+          <AgentIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <span className="text-sm font-medium">{inherit.label}</span>
@@ -87,7 +87,7 @@ export function SandboxTemplateMenu({
           return (
             <DropdownMenuItem
               key={tpl.template_id ?? `tpl-${tpl.slug}`}
-              className="flex items-start gap-2"
+              className="items-start"
               onSelect={() => onSelect(tpl.slug)}
             >
               <d.Icon className="text-muted-foreground mt-0.5 size-4 shrink-0" />

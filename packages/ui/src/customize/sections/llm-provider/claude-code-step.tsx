@@ -19,7 +19,9 @@ function hostOf(url: string): string {
 /**
  * Claude's step where ChatGPT shows a device code: Kortix ran the unmodified
  * `claude setup-token`, claude.com is open in a new tab, and the member pastes
- * the code it shows after the approval.
+ * the code it shows after the approval. The Google AI Ultra sign-in uses the
+ * same step with its own copy (`copy="googleAiUltra"`): the member pastes the
+ * address of the page Google opens after the approval.
  *
  * The sign-in finishes only when the code comes back here, and a flow that
  * gets no code expires after 10 minutes (`FLOW_TTL_MS`). Most expired Claude
@@ -32,12 +34,15 @@ export function ClaudeCodeStep({
   url,
   checking,
   onSubmit,
+  copy = 'claudeSubscription',
 }: {
   url: string | null;
   checking: boolean;
   onSubmit: (code: string) => void;
+  /** The translation namespace of the steps, the field and the button. */
+  copy?: 'claudeSubscription' | 'googleAiUltra';
 }) {
-  const t = useTranslations('claudeSubscription');
+  const t = useTranslations(copy);
   const tSheet = useTranslations('providerSheet');
   const [code, setCode] = useState('');
   const input = useRef<HTMLInputElement>(null);
@@ -60,10 +65,10 @@ export function ClaudeCodeStep({
 
   return (
     <div className="space-y-4" data-provider-claude-code="">
-      <ol className="bg-muted/60 divide-border divide-y rounded-lg px-4">
+      <ol className="bg-muted/60 divide-border divide-y rounded-xl px-4">
         <ClaudeStep number={1} title={t('stepApproveTitle')} description={t('stepApproveDescription')}>
           {url ? (
-            <Button size="sm" variant="secondary" className="gap-1.5" asChild>
+            <Button variant="secondary" className="gap-1.5" asChild>
               <a href={url} target="_blank" rel="noopener noreferrer">
                 {tSheet('openLink', { host: hostOf(url) })}
                 <ArrowSquareOutIcon className="shrink-0" />
@@ -129,7 +134,7 @@ function ClaudeStep({
     <li className="flex gap-3 py-3">
       <span
         aria-hidden
-        className="bg-background text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-sm text-xs font-medium tabular-nums"
+        className="bg-background text-muted-foreground flex size-6 shrink-0 items-center justify-center rounded-md text-xs font-medium tabular-nums"
       >
         {number}
       </span>

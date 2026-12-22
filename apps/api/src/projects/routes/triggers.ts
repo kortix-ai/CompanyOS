@@ -28,6 +28,7 @@ import {
   TriggerListSchema,
   TriggerReplayRequestSchema,
   TriggerRunListSchema,
+  TriggerRunOutcomeSchema,
   projectsApp,
 } from '../lib/app';
 import { guardSession } from '../lib/http-session-access';
@@ -65,6 +66,7 @@ import {
   listVisibleTriggerRuns,
   triggerRunApiStatus,
   loadTriggerRunForReplay,
+  visibleTriggerRunOutcome,
 } from '../trigger-runs';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { annotateAuditEvent } from '../../shared/audit-scope';
@@ -1001,6 +1003,29 @@ export function registerTriggersRoutes(): void {
     async (c) => listRunsRoute(c, { slug: c.req.param('slug') }),
   );
 
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/triggers/{slug}/runs/{run_id}/outcome',
+      operationId: 'triggers.runs.outcome',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_READ,
+      'x-kortix-exposure': 'agent',
+      tags: ['triggers'],
+      summary: 'Read one trigger execution outcome',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string(), slug: z.string(), run_id: z.string() }) },
+      responses: { 200: json(TriggerRunOutcomeSchema, 'Exact execution outcome'), ...errors(403, 404) },
+    }),
+    async (c) => {
+      const projectId = c.req.param('workspaceId');
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_READ);
+      const outcome = await visibleTriggerRunOutcome({ loaded, binding: callerKortixSessionId(c), slug: c.req.param('slug'), runId: c.req.param('run_id') });
+      return outcome ? c.json(outcome, 200) : c.json({ error: 'Not found' }, 404);
+    },
+  );
+
   // GET /v1/projects/:projectId/trigger-runs?status= — every trigger's runs.
 
   projectsApp.openapi(
@@ -1111,7 +1136,7 @@ async function authorizeTriggerFire(c: Context<AppEnv>, projectId: string, slug:
   // manager all fire (all hold the leaf); a custom role without it is denied.
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return c.json({ error: 'Not found' }, 404);
-  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE, { type: 'trigger', id: slug });
+  await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_TRIGGER_FIRE);
 
   // A workspace served from its config volume reads the trigger and its agents from the volume head:
   // no git credential is resolved for it. The flag comes from the row's metadata, so git runs no added query.
@@ -1209,8 +1234,9 @@ async function fireAndAnswer(
     fireKey: input.idempotencyKey ?? null,
     replayOf: input.replayOf ?? null,
     verified: input.verified ?? true,
-    // Replays render stored input, not input supplied by this dispatcher.
-    fire: { request: requestAuditContext(c), callerSessionId: input.replayOf ? null : callerSession },
+    // Replays render stored input, not input supplied by this dispatcher, and
+    // make no parent link; the dispatcher still cuts the run's file scope.
+    fire: { request: requestAuditContext(c), callerSessionId: input.replayOf ? null : callerSession, fileScopeFromSessionId: callerSession },
     now,
   });
   const row = fired.run;

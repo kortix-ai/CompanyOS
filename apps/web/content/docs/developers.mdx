@@ -162,7 +162,7 @@ A workspace that already reads a repository with no `kortix.yaml` shows **Copy s
 
 #### Templates
 
-A template is a hand-approved set of agents and triggers. The setup prompt recommends one only when your project fits it; otherwise it sets up a general-purpose workspace. A template's own prompt runs the same setup with that template chosen. By hand, run `kortix templates add <id> --repo <owner/repo>` in the workspace repository, with the code repository named. It writes the template in the workspace layout: its agent in `agents/<name>.md`, its skills in `skills/<name>/`, and `<id>.yaml` and its settings JSON at the root. Then it adds `<id>.yaml` under `imports:` in `kortix.yaml`. Remove a template by deleting those files and the import line.
+A template is a hand-approved set of agents and triggers. The setup prompt recommends one only when your project fits it; otherwise it sets up a general-purpose workspace. A template's own prompt runs the same setup with that template chosen. By hand, run `kortix templates add <id> --repo <owner/repo>` in the workspace repository, with the code repository named. It writes the template in the workspace layout: its agent in `agents/<name>.md`, its skills in `skills/<name>/`, and `<id>.yaml` and its settings JSON at the root. Then it adds `<id>.yaml` under `imports:` in `kortix.yaml`. In a folder whose `kortix.yaml` imports `agents/` or another one-file folder (Drive-style access), each agent, trigger and environment of the template goes into its own file instead, and `<id>.yaml` keeps the rest. Remove a template by deleting those files and the import line.
 
 | Template | `id` | What runs |
 | --- | --- | --- |
@@ -384,6 +384,7 @@ git -c http.extraHeader="$AUTH" push origin HEAD:refs/heads/ci-update
 | `401` | `git proxy requires a Kortix token` | The password is not a Kortix token. Use a `kortix_pat_` token. |
 | `403` | `token is not authorized for this project` | You have no role on the workspace that allows the operation. See [Who can clone and push](#who-can-clone-and-push). |
 | `403` | `token is scoped to a different project` | The token is bound to another workspace. |
+| `403` | `Git access to this workspace needs manage at its root (git_needs_manage): …`, with `X-Kortix-Error-Code: git_needs_manage` | With `path_access` on, only workspace owners and admins use git. Use `kortix config pull` and `kortix config push`, or Files. See [Who can clone and push](#who-can-clone-and-push). |
 | `404` | `Not found` | The workspace does not exist or was deleted. |
 | `409` | `Repository changed during authorization; retry the request` | Someone replaced the repository while you connected. Retry. |
 | `409` | `Kortix cannot reach <owner>/<repo>: …`, printed as `remote: …` | The repository is disconnected. See [Repository disconnected](#repository-disconnected). |
@@ -401,6 +402,8 @@ After a clone, commit and push with plain git. `kortix ship` runs these steps in
 5. It connects each declared connector that still needs sign-in. `--no-connect` skips this.
 
 `-n` / `--dry-run` prints the plan and changes nothing. `kortix deploy` is an alias.
+
+On a workspace served from its [config volume](#config-versions), `kortix ship` never runs git. Run it in the folder `kortix config pull` wrote. Ship saves to `--workspace` or to the workspace this machine recorded for that pull, never to one a file in the folder names (see [Config versions](#config-versions)). A folder whose `.kortix/config-state.json` or `.kortix/link.json` names another workspace stops ship with exit `1`; outside a git checkout, before any request. Ship runs the checks, saves the files you changed as one config version, as `kortix config push` does, then runs steps 3 and 5. With `path_access` on, a check error does not stop ship: the folder holds only the files you may read, and the save checks the whole config (`422 MANIFEST_INVALID`, nothing saved). A change that waits for a person prints its change request and exits `3`. In a folder with no pulled config, and with `--no-commit`, ship stops with exit `1` and changes nothing.
 
 #### The first ship
 
@@ -437,6 +440,10 @@ A workspace **Member** holds `project.gitops.read` only. A Member reads the bran
 A clone serves every branch, so a person needs `project.gitops.push` to clone or fetch. A Member cannot clone from their own git client. A Member's sessions still clone and push their own branch.
 
 A **Manager** holds all five. Workspace owners and admins act as Managers. See [Teams](/docs/guide#teams).
+
+With `path_access` on (Drive-style access), git is admin-only. Only workspace owners and admins clone, fetch and push the workspace repository. The same rule covers `POST /v1/projects/:id/git-token` and collaborator invites. A Manager, a Member, an agent's key and a session get `403` with `X-Kortix-Error-Code: git_needs_manage`. People read and change the config with `kortix config pull` and `kortix config push` (see [Config versions](#config-versions)), or in Files. A session does the same at its level on each path: write saves; read or none holds the change for review (`202`, `config_level_insufficient`), and the answer is the same whether or not the path exists. A person's change at none answers `404`. A session never gets the repository: workspace content, branches, commits and older revisions answer `403` with `code: session_repository_access_denied` and `reason: git_needs_manage`. A session reads its own held change requests at its level, when its grant holds `project.gitops.read`: `GET /v1/projects/:id/change-requests`, `kortix cr ls`, `kortix cr show` and `kortix cr diff` list and show only those. The diff shows only the paths the session reads; another change request and a merge preview answer `403`. `files/search` searches the head config at the session's level: a path it may not read is in neither the names nor the matches. With `ref` set to the default branch it searches the head; any other `ref` answers `403`. Config versions never name workspace content (`memory/`, `apps/<name>/`) to a session: its paths, hashes and diffs are left out, and a revert of a version that changed it answers `404` `config_file_not_found`.
+
+With `path_access` on, a Member keeps `project.gitops.read`, but a commit's diff (`GET /v1/projects/:id/commits/:sha/diff`) and a change request's diff (`GET /v1/projects/:id/change-requests/:crId/diff`) show only the changed files you may read. A file you may not read is absent from `files`, the counts and the patch. History names a file only where Files serves it to you. Without `project.file.read` you read the agent files under `/Config/agents` that you may use and the paths a config grant opens. A config grant opens config paths only: the paths `kortix.yaml` names, the agent and skill files, and the fixed config folders. A file the manifest does not name (for example `docs/open.md`) and workspace content (`memory/`, `apps/<name>/`) belong to `/Project`. Files, the folder listing, `files/content`, `files/raw` and history all leave them out for you. A role's write action does not count without the read. A role with `project.file.read` (owners, admins, Managers) sees the files it saw before. Workspace content follows `project.file.read`, but the file of an agent or a skill IAM closes to you stays hidden there too: an agent's `prompt_file` or a skill folder under `memory/` or `apps/<name>/` answers `404`, a listing leaves it out, and an archive that holds it is refused. A `path` that names a file you may not read answers `404`. A write follows the same rule. A save, delete, rename or move of such a path answers as its read on the same surface: `404` in Files, `403 project_role_insufficient` from `PUT files/content` and the config push (`POST /v1/workspaces/:id/config/changes`, `kortix config push`). That holds whether the file exists or not. Nothing is saved, and no suggestion is held. A change request names no such path to you either, nor an agent or a skill you may not use: `metadata.held_change.requires` leaves it out, and its `detail` is `null`. A merge or a revert that conflicts, or that the config volume refuses (`409 served_from_config_volume`), names only the files you may read and counts the rest in `hidden_count`. A secret finding names a file the same way. A manifest refusal counts its issues and names none. You merge a held config change only when you read every file it changes. Otherwise the merge answers `403 config_level_insufficient` and merges nothing. A role with `project.agent.write` merges a held change to an agent file it reads. A sentence names only what its reader reads. A held change's reason names another agent that uses the same prompt file only to a writer that reads that agent's file; otherwise it says `another agent that uses this file`. A trigger refusal of a save or a merge names a trigger of `kortix.yaml` and its agent only to a reader of `kortix.yaml`; otherwise it says `a trigger` and `an agent`. A config change that names workspace content (`memory/`, `apps/<name>/`) as config answers `400 config_path_invalid` with those paths in `paths`, and nothing is saved. The rule covers every key that names a file or folder: `imports`, the `prompt_file` of an agent or a command, a skill folder, a tool, an environment's or a template's `dockerfile`, a connector's `spec`, an extension's `pi` source (a path or `{ source }`), and an eval suite's `config`, `tasks` and `datasets`. The rule reads each path as the config readers open it: `memory//job.yaml` and `memory/./job.yaml` name `memory/job.yaml`. The rule compares declarations, not paths: a key that newly reads content is refused, also when another key reads that path already (a second agent, a command), or when an existing declaration is rewritten in another spelling. A declaration that already exists stays, and a change that keeps it saves. With `path_access` on, a change also writes each of these paths as every reader opens it: from the repository root, with no empty, `.` or `..` segment, no leading or trailing `/` (an import of a folder may end in one), no `\`, no percent-encoded byte, no `?` or `#`, and no space around it. A new value written otherwise (`memory//job.yaml`, `./tools/x.ts`, `/docs/x.md`) answers `400 config_path_invalid` with the value as written in `paths`.
 
 **People** with push access:
 
@@ -650,11 +657,12 @@ A grant that names `project.cr.open` or `project.cr.merge` counts as `project.gi
 | Command | Does |
 | --- | --- |
 | `kortix cr ls [--status <s>] [--limit <n>] [--cursor <c>]` | Lists change requests, newest first. `<s>` is `open` (default), `merged`, `closed` or `all`. With `--limit` or `--cursor` it prints one page of at most `<n>` (default 50); `--json` adds `next_cursor`. An unknown flag exits `2`. |
-| `kortix cr show <cr> [--json]` | Shows one change request and the one outcome line: merged (by a person or automatically, and reverted when it was), not merged with what the author fixes, not merged yet (checked again on the next push), or waiting for a person with the cause. While a check of the request runs, it waits for the result (up to 20 s). `--json` prints the request, the merge preview and the URL. |
-| `kortix cr diff <cr>` | Prints the unified diff. |
+| `kortix cr ls --suggestions [--from person\|session] [--path <tree path>]` | Lists the suggestions: held config changes that wait for a person. Each shows who suggested it, why it waits, the level each Files tree path needs and, for a held change with a revision, the revision (review it with `cr diff`, which prints the revision to merge). `--from` keeps a person's suggestions or agent sessions' changes; `--path` keeps the open ones that change that path or a path below it. `--json` prints `{ suggestions, next_cursor }`. `--from` or `--path` without `--suggestions` exits `2`. |
+| `kortix cr show <cr> [--json]` | Shows one change request and the one outcome line: merged (by a person or automatically, and reverted when it was), not merged with what the author fixes, not merged yet (checked again on the next push), or waiting for a person with the cause. While a check of the request runs, it waits for the result (up to 20 s). For a person's suggestion it prints its revision and points to `kortix cr diff`: it shows no held file, so it never prints the merge. `--json` prints the request, the merge preview and the URL. |
+| `kortix cr diff <cr>` | Prints the unified diff. For a held change with a revision (a person's suggestion; a session's held change with `path_access` on) it prints the revision, read before the diff, and the merge that accepts that revision: `kortix cr merge <n> --revision <r>`. When the diff is over the server's size limit (`patch_truncated`), it lists the files, prints the revision with no merge and links the web review. |
 | `kortix cr open --head <branch> --title <t> [--base <branch>] [--description <t>] [--session <session_id>] [--json]` | Opens a change request and prints the outcome line (what happens to it next). `--json` prints what `cr show --json` prints. `--session` names the session that made the changes (default `$KORTIX_SESSION_ID`). It must be a session you may prompt. Aliases: `--from`, `--into`, `--body`. |
 | `kortix cr merge-preview <cr>` | Shows whether it can merge, and the conflicts. |
-| `kortix cr merge <cr> [--message <t>] [--allow-secrets]` | Merges it. `--allow-secrets` merges past the secret check; only a person may. |
+| `kortix cr merge <cr> [--message <t>] [--allow-secrets] [--revision <r>]` | Merges it. `--allow-secrets` merges past the secret check; only a person may. Merging a person's suggestion accepts it. `--revision` names the revision `kortix cr diff` printed when you reviewed it, and the merge sends it as `expected_revision`. The CLI never sends a revision it reads itself. With `path_access` on, a held change with a revision and no `--revision` exits `2` and nothing is sent. `--revision` on a change request that has no revision exits `2`. A refused accept prints one sentence and exits `1`: you lack write on a path it changes, it changed since you read it (`suggestion_changed`), or only a person accepts it. |
 | `kortix cr revert <cr> [--allow-secrets] [--json]` | Undoes a merged change request with one new commit on its base branch; later commits stay. A change request reverts once. `--allow-secrets` as on merge. `--json` prints the response. |
 | `kortix cr request-changes <cr> --message <t>` | Records the note and sends it to the agent that opened it, when you may prompt its session. |
 | `kortix cr close <cr>` | Closes it without a merge. |
@@ -663,7 +671,7 @@ A grant that names `project.cr.open` or `project.cr.merge` counts as `project.gi
 
 Each command takes `--workspace <id>` and `--host <name>`. `ls`, `show`, `diff`, `merge-preview`, `revert`, `request-changes` and `version-diff` also take `--json`. The REST routes are under `/v1/workspaces/<workspace_id>/change-requests` in the [API reference](https://api.kortix.com/v1/docs).
 
-`GET /change-requests` returns one page, newest number first: 50 change requests by default, at most 500 with `limit` (a larger `limit` answers `400`). Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. `kortix cr ls` without `--limit` or `--cursor` follows it and lists every change request. `kortix cr ls --limit <n> [--cursor <c>] --json` prints one page and its `next_cursor`.
+`GET /change-requests` returns one page, newest number first: 50 change requests by default, at most 500 with `limit` (a larger `limit` answers `400`). Pass `next_cursor` back as `cursor` for the next page; it is `null` on the last page. `held=person`, `held=session` or `held=any` lists only the held config changes (suggestions) of that kind. `path=<Files tree path>` (`/Config` and below, such as `/Config/agents`) lists only the open ones that change that path or a path below it. Both filter before the page is cut; another value answers `400`. `kortix cr ls` without `--limit` or `--cursor` follows it and lists every change request. `kortix cr ls --limit <n> [--cursor <c>] --json` prints one page and its `next_cursor`.
 
 #### Errors
 
@@ -672,7 +680,7 @@ Each command takes `--workspace <id>` and `--host <name>`. `ls`, `show`, `diff`,
 | `CR_HEAD_NOT_AHEAD` | `422` | The head has no commits ahead of the base. Commit your work on the head branch and push it. |
 | `CR_BASE_NOT_SESSION_BASE` | `400` | An agent tried to target a branch other than its session's base. |
 | `MANIFEST_INVALID` | `422` | The manifest on the head branch fails validation. The body lists the issues. Run `kortix validate`. |
-| (conflict) | `409` | The merge conflicts. The body lists the files. |
+| (conflict) | `409` | The merge conflicts. The body lists the files. With `path_access` on, it lists only the files you may read, and `hidden_count` counts the rest. |
 | (not open) | `409` | The change request is merged or closed. |
 | `CR_SELF_MERGE_REFUSED` | `403` | A session tried to merge its own change request without a merge grant. |
 | `CR_SESSION_CANNOT_PROMPT` | `403` | `session_id` names a session you may not prompt, such as another member's private session. Name your own session, or leave it out. |
@@ -729,7 +737,7 @@ The change request dialog on the Files page and on a session's change card follo
 | --- | --- |
 | `kortix review ls [--segment <s>] [--kind <k>]` | Lists items. Segments: `needs_you`, `waiting`, `done`. Kinds: `change`, `approval`, `output`, `decision`, `batch`. |
 | `kortix review show <item>` | Shows one item, with a connector call's arguments. |
-| `kortix review act <item> <verdict> [--message <t>]` | Decides one item. |
+| `kortix review act <item> <verdict> [--message <t>] [--revision <r>]` | Decides one item. `cr:<id> approve` merges the change request. With `path_access` on, a held change with a revision is accepted at a revision you saw: `--revision` names the one `kortix cr diff` printed. Without it, at a terminal, the command shows the title, the revision and the files, and merges that revision only when you confirm; a write after that read is a new revision, so the merge answers `suggestion_changed` and nothing is merged. Without a terminal, or with `--json`, it merges nothing and exits `2`. |
 | `kortix review bulk <verdict> <id>…` | Decides several agent items. It skips changes and approvals, which each need their own review. |
 | `kortix review submit --kind <k> --title <t>` | Submits an `output`, `decision` or `batch`. Options: `--summary`, `--risk` (`none`, `low`, `medium`, `high`), `--detail <json>`, `--agent`, `--session`. |
 
@@ -798,7 +806,9 @@ kortix config log                                   # the newest versions
 kortix config restore vc_… agents/support.md -m "Bring back the old prompt"
 ```
 
-`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
+`pull` records the folder on this machine, in `config-folders.json` beside the CLI config, by its real path. `push`, a later `pull` into the folder and `kortix ship` there save to `--workspace` or to that recorded workspace, never to one a file in the folder names. A folder someone hands you (a zip, a shared drive) brings its own `.kortix/config-state.json` and maybe a `.kortix/link.json`, so it cannot choose where your login saves config and secrets: without `--workspace` it exits `1` and sends nothing, and a folder whose files name another workspace than the target exits `1` too.
+
+`push` sends only the files you changed, as one version on the version you pulled. When a file you changed also changed on the server, `push` keeps yours as `<path>.mine`, writes the server's copy and exits `1`: merge the two and push again. An agent session's change that waits for a person prints its change request and exits `3`. With `path_access` on, a change to a path you may only read is held whole as a suggestion: `push` prints its change request and why it waits, and exits `3`. `pull` then writes only the files you may read: a file you may no longer read stays in your folder as you pulled it, and `pull` names it and never counts it as removed. `kortix ship` in the pulled folder saves the same way and never pushes git. On a workspace whose config is in Git, the same commands clone the repository, commit, push the session branch and open a change request.
 
 In the web app, **Settings › Infrastructure › Versions** lists every version, shows a version's diff, restores a whole version or one file, and reverts a version. Changes that wait for a person come first, with their reason and a link to Review.
 
@@ -814,9 +824,82 @@ A workspace that keeps its config in Git answers `409 config_volume_off`. One ch
 
 **Export to Git.** When the workspace has a repository, every version can also become a commit there, in one direction: Kortix never reads the config back from it. **Settings › Git** shows what the export did last, runs it and pauses it. `GET /v1/workspaces/{workspace_id}/config/export` reads it, `PUT` with `{ "paused": true }` pauses it, and `POST …/config/export/run` runs it now (`config.export()`, `config.setExportPaused(paused)` and `config.exportNow()` in the SDK).
 
+### GitHub sync
+
+A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
+
+<Callout type="warn">
+While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
+
+Two changes stay out of the workspace when they come from a push, with the rest of that push's config changes: an agent's rights over who has access (members, roles, rules, credentials), and another address for a connector, where its stored credential would go. Make them in Kortix, and the sync goes on. A push that deletes a config file ends nobody's share of it.
+</Callout>
+
+- **From GitHub.** Kortix checks the default branch every 20 seconds. A change to `kortix.yaml` or a file it names becomes a config version. Every other file goes to the `Project` folder in Files: `memory/` to `Project/Memory`, `apps/<app>/` to `Project/Apps/<app>`. The author is the workspace member with the commit's email address, else "GitHub".
+- **From Kortix.** Each config version, and each change in `Project`, becomes a commit on the default branch. A change in `Project` goes out about a minute after the last edit there. The sync replaces the one-way export above, which writes to the branch `kortix` of your own repository.
+- **Both sides changed one file.** Changes to different lines are joined. For the same lines the newer change stays. If one side deleted the file and the other edited it, the edit stays. The other copy is never lost: it is in the repository's history or in the config versions, and the status names the file and the place.
+- **A config that does not validate** stays out. The workspace keeps its last valid config, and the status shows the error until you fix it in GitHub.
+- **Rights over who has access** are given only in Kortix. A push that gives an agent the right to change members, roles, groups, rules or credentials, or every permission, stays out with the other config changes of that push, and so does a push that edits the rules on the Kortix connector, or names a `default_agent` that follows other rules there. Make that change in Kortix, and the sync goes on.
+- **Many deletes at once** wait for a person: `kortix sync confirm-deletes` shows the files and asks.
+- **Left out.** Files that look like they hold a secret, files over the size limit, symbolic links, submodules, and GitHub Actions files changed in Kortix stay where they are. The status lists each one with its reason.
+
+```bash
+kortix sync on               # shows who can change the workspace while it is on, and asks
+kortix sync status           # the state, the last commit, conflicts and files left out
+kortix sync run              # sync now
+kortix sync off              # both sides keep their files
+```
+
+GitHub must let the Kortix GitHub App push to the default branch. If a branch rule refuses the push, the status is "Needs attention", changes from GitHub still arrive, and changes from Kortix wait.
+
+| Call | What it does |
+| --- | --- |
+| `GET /v1/workspaces/{workspace_id}/git/sync` | The state: `status`, `commit_sha`, `problem`, `deletes`, `conflicts` and `left_out`. Only people who can change the setting see file names. |
+| `PUT /v1/workspaces/{workspace_id}/git/sync` | `{ "enabled": true }` or `false`. For an owner or admin of the account, as a person. |
+| `POST /v1/workspaces/{workspace_id}/git/sync/run` | Sync now. Answers `202`, or `409 git_sync_off`. |
+| `POST /v1/workspaces/{workspace_id}/git/sync/deletes/confirm` | Let the waiting deletes through, by their `digest`. For the same people. `409 git_sync_deletes_changed` when they changed since you read them. |
+
+In the SDK the calls are on `kortix.workspace(id).gitSync`: `get`, `setEnabled`, `run` and `confirmDeletes`. In React, `useGitSync(workspaceId)`.
+
+### Who can see and change what
+
+<Callout type="info">
+Drive-style access (`path_access`) comes with [config versions](#config-versions): a workspace served from its config versions has it, and a new one starts closed to everyone but its owners, admins and creator. A workspace whose config is in git has none: workspace roles decide (see [Teams](/docs/guide#teams)).
+</Callout>
+
+With Drive-style access on, every config file and every Files folder has its own access, as in Google Drive. Agents and people follow the same rule: what nobody shared with you, you do not see.
+
+Config shows in Files as one folder, `/Config`, with the repository's own paths: `/Config/kortix.yaml`, `/Config/agents/<name>.yaml`, `/Config/connectors/<slug>/connector.yaml`, `/Config/triggers/<slug>.yaml`, `/Config/skills/<name>/SKILL.md`, `/Config/workflows/…`. Share one connector's folder or one trigger's file to share that one alone. Files, `kortix config pull`, `kortix config push` and git name each file the same way. `/Config/agents` and `/Config/skills` keep their own role terms (`project.agent.write`, `project.skill.write`); every other path uses `project.file.write`.
+
+| Level | Shown as | What it allows |
+| --- | --- | --- |
+| None | No access | A read answers `404`. Lists, search, diffs, suggestions and refusals do not name the path. A change you send to it answers `403`, never a suggestion, whether the file exists or not. |
+| List | Can list | See the name in Files, `/Config`, `kortix drive ls` and the agent and skill lists, with no size, no time and no sharing mark. Open nothing: a read or a change of a file there answers `403 list_only` with `request_access` and the `kortix access ask` command. A name no file has answers as under None, and so does a read at a git commit or an older config version. A workspace key that may not read files (its scope or its role lacks `project.file.read`), a person's or an agent's, sees no name in `/Config` at Can list. A session's box holds none of it. General access only. |
+| Read | Can view and propose changes (a Files folder: Can view) | Open the file. A change you save becomes a suggestion. Nothing changes until a person with write accepts it. |
+| Write | Can edit and merge without approval (a Files folder: Can edit) | Save the file directly, and accept suggestions for it. |
+| Manage | Can manage | Also share the path, and change what an agent may do: its connectors, secrets, Apps, tools and Kortix permissions. |
+
+Access to a folder covers everything inside it. The highest level that reaches a path counts: a level on a subfolder never lowers it. `/Config` is the root, so a level on it covers the whole repository. To give someone only the workspace settings, share `/Config/kortix.yaml` or `/Config/workflows`, not `/Config`.
+
+- **Owners and admins** manage `/Config`, so every path. Git (clone, fetch and push) needs manage on `/Config`. Without it, and from every session, git answers `403 git_needs_manage`.
+- **General access** is what everyone in the workspace gets on a path, or what a role gets on `/Config`, `/Config/agents`, `/Config/skills` or an entry directly in `/Config`. A person with manage changes it. A workspace created with Drive-style access on starts with **Can list** on `/Config` only.
+- **Can list is the default** on `/Config` and on every top-level Files folder, except a person's own folder, `/Project`, the public channels' folder `/Company`, and the folders of Spaces, agents and Bots. Everyone in the workspace sees the names and opens nothing; a folder below takes its parent's row. A new top-level folder gets the row only when a person who may manage it makes it: a folder made again by a person who may only write it, or by a session, keeps the general access it has. A listing names only what a config level opens: a file no config path names and workspace content (`memory/`, an app's files) are never listed. A person with manage sets **No access** in the folder's share dialog (`DELETE` of the row) and sets it back the same way. The row is sharing: moving or deleting a folder that holds one needs manage, as for any shared folder. A higher general level stays. Open a listed item to send a request: a person who manages it decides it.
+- **A workspace switched on later** keeps today's access. `/Config` gets the lowest of the three area levels, `/Config/agents` and `/Config/skills` their own level where it is higher, and every other top-level file or folder of the repository the level of the rest. A top-level file or folder made later starts with the level of `/Config`: share it to open it wider. A workspace whose `kortix.yaml` is in a folder (`config/kortix.yaml`) cannot turn Drive-style access on: `409 path_access_root_in_folder`.
+- **`/Config` is a reserved name.** With Drive-style access on, Files refuses a top-level Drive folder that looks like `Config`, in any case: `409 files_reserved_name_taken`. Turning Drive-style access on while the Drive holds one answers the same, and nothing changes. `/Agents/<agent>` is each agent's own Files folder, not config.
+- **A new agent** reads its own file. Share more with it, for example `/Config/skills` at read.
+- **Each agent and each resource has its own file.** An agent is in `agents/<name>.yaml`, a connector in `connectors/<slug>/connector.yaml` (its spec files may sit beside it), a trigger in `triggers/<slug>.yaml`, an App in `app-configs/<slug>.yaml`, and an environment, a tool, a command and an extension in `environments/`, `tools/`, `commands/` and `extensions/`, as `<name>.yaml`. `kortix.yaml` keeps its root keys (`project`, `default_agent`, `skills`, `policies`, …) and `imports:`, which names each folder and each connector file. Turning Drive-style access on moves every entry into its own file in one version, and each new file gets the access `kortix.yaml` gave. A new entry from Kortix, the API or the CLI gets its own file. A change that declares an agent anywhere else answers `422 config_agent_file_invalid`; a connector, trigger, App, environment, tool, command or extension anywhere else answers `422 config_resource_file_invalid`, with the file it belongs in as `belongs_in`. Taking agents out of `imports:`, or adding them, needs manage on their files, as deleting or creating them does. Creating or removing a resource's own file and its `imports:` line asks the right to create or delete that kind of entry (`project.trigger.create`, `project.connector.write`, …), as the entry in `kortix.yaml` did.
+- **A session** works with its agent's access, not with the access of the person who started it. Its computer holds only the files its agent may read. A private session opens none of its person's **My files** unless the person adds them (see [Which of your files a session sees](#which-of-your-files-a-session-sees)). My Kortix acts as its person: it sees all of their files, and it saves config at their level, so a save on a path they write lands directly and a save on a path they only read becomes a suggestion. In a session another member also uses, My Kortix acts for no one person: it reads config only where the workspace's general access opens it, at read, never by its person's roles or owner or admin access. A session of an agent that is not an activated principal saves config the same way.
+- **You read what the agents you may run read**: each agent's file, every config path shared with it that it reads itself, and every Files folder shared with it, at read. An agent reads as its session would with no person behind it: a turned-off agent, or one whose identity is disabled, passes nothing on, its own file included; an agent whose rules block or ask its file read passes on no shared path; an agent without `project.file.read` passes on only `/Config/agents`; an agent whose rules block or ask a Files read passes on no Files folder, its own folder in `/Agents` included. This is a person's: an agent's workspace key, or a token that carries an agent grant, acts for its agent and reads through no other. You view them and propose changes. Write and manage never pass through an agent. Before the workspace stores its general access, such an agent's configuration answers `403 agent_config_not_shared`, also to a form that edits it.
+- **You give an agent only what you can read.** A change that gives an agent a skill, a prompt file, a tool, an extension or a command you cannot read becomes a suggestion (`skill_not_readable`).
+- **An eval job** runs only agents you may run, on task folders shared with you. `default` is the workspace's default agent when the job starts. A suite whose file or whose `kortix.yaml` is not shared with you answers `404`, and so does a trial of a task folder that is not shared with you. A path that also holds task folders not shared with you answers `403`, unless `task_names` names only tasks you may read. A job of such a suite keeps its status, agents and scores, and says `config_withheld`.
+- **Only a person** shares a path, accepts a suggestion, or moves or deletes a shared Files folder. A session never does.
+- **An agent that saves config** needs write on the path and, on the Kortix connector, the rule **Configure other agents**. Without that rule the save answers `403 agent_boundary`.
+- **A revert** undoes a whole version. When the version also changed a file you may not read, it answers `403 config_level_insufficient` and names no file.
+
+`kortix config pull` writes the files you may read. `kortix config push` saves what you may write and sends the rest as a suggestion. The sharing commands and the SDK calls are in [Sharing and suggestions](#sharing-and-suggestions).
+
 ### Manage the repository
 
-**Workspace admin** → **Git repo** (`/workspaces/<workspace_id>/admin/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. Workspace admin opens from **Settings** in Customize. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -847,7 +930,7 @@ While a workspace is disconnected:
 - Session create and start fail at once with that `409`. A session that is already running keeps running.
 - Scheduled triggers skip each run and record the message as the trigger's last error. They do not retry.
 - `git clone`, `fetch` and `push` through the Kortix git origin print the message as `remote: …`.
-- The web app shows **GitHub disconnected** in the sidebar, in **Git repo** and on a session that cannot start. `kortix workspaces info` prints the reason and the reconnect link.
+- The web app shows **GitHub disconnected** in the sidebar, in **Settings** → **Git** and on a session that cannot start. `kortix workspaces info` prints the reason and the reconnect link.
 
 Kortix checks GitHub again at most every 5 minutes. After the fix on GitHub, the workspace reconnects on the next check. Reconnecting through **Reconnect GitHub** checks at once, and a workspace that stored the old installation moves to the new one.
 
@@ -928,7 +1011,7 @@ agents:
     skills: "*"                              # every skill; omitted: no skills
 ```
 
-Every key is optional. No tool call of this agent waits for a person: an omitted `permission` is `allow`. A file with no `agents` runs only the built-in agents it turns on (`builtin_agents`).
+Every key is optional. No tool call of this agent waits for a person: an omitted `tool_permissions` is `allow`. A file with no `agents` runs only the built-in agents it turns on (`builtin_agents`).
 
 ### File and schema
 
@@ -1017,7 +1100,7 @@ A workspace made before this format still works, with no change:
 - a `kortix.yaml` with `kortix_version: 2`;
 - a `kortix.toml` (`kortix_version = 1`) with no `kortix.yaml` beside it.
 
-Kortix reads the file and the files it points at as the format on this page: each agent's `.md` frontmatter becomes the agent's keys, its body the prompt, and the OpenCode `permission` and commands become `permission` and `commands`. The settings that have no place in this format, such as an OpenCode plugin, are listed as warnings. `kortix validate` reports one warning, `fix: legacy-format`, and then validates the converted file.
+Kortix reads the file and the files it points at as the format on this page: each agent's `.md` frontmatter becomes the agent's keys, its body the prompt, and the OpenCode `permission` and commands become `tool_permissions` and `commands`. The settings that have no place in this format, such as an OpenCode plugin, are listed as warnings. `kortix validate` reports one warning, `fix: legacy-format`, and then validates the converted file.
 
 `kortix validate --fix` converts the files for good: it writes `kortix.yaml`, keeps only the prompt in each agent `.md`, and deletes `kortix.toml` and the OpenCode files it replaces. The first change Kortix itself writes to the workspace, such as a new trigger, makes the same conversion in that commit. The other `kortix` commands that edit `kortix.yaml` ask you to run `kortix validate --fix` first.
 
@@ -1032,6 +1115,7 @@ Each row still validates. `kortix validate --fix` writes the replacement with th
 | `legacy-format` | A `kortix_version: 2` file, or a `kortix.toml` | The converted files: run `kortix validate --fix` (see [Older formats](#older-formats)). |
 | `drop-kortix-version` | `kortix_version: 3` | Nothing: delete the line. |
 | `tools-explicit` | An agent without `tools` (it gets every tool) | `tools: "*"`, or the list of tools it needs |
+| `agent-tool-permissions` | An agent's `permission` | `tool_permissions`, with the same value (see [Tool permissions](#tool-permissions)) |
 | `agent-mode-primary` | `mode: primary` | `primary: true` |
 | `agent-mode` | Any other agent `mode` | Delete the line; every agent can be started. |
 | `agent-hidden` | An agent’s `hidden` | Delete the line; only `primary: true` shows an agent up front. |
@@ -1126,7 +1210,7 @@ agents:
     description: Answers help desk tickets.
     primary: true
     prompt_file: agents/support.md
-    permission:
+    tool_permissions:
       bash:
         "*": allow
         "git push *": ask
@@ -1140,7 +1224,7 @@ agents:
   researcher:
     description: Looks up an order's history. Never edits files.
     prompt: You research orders and report what you find. Never edit files.
-    permission:
+    tool_permissions:
       edit: deny
     tools: [read, glob, grep, lookup_order, web_search]
     connectors: [helpdesk]
@@ -1201,7 +1285,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 
 - **A grant** is `"*"` (every name), `none` (or `""`), or a list of names. Quote the `*`: a bare `*` is a YAML alias, and `kortix validate` prints the quoted line. `all` is the accepted alias of `"*"`, and a list that contains `"*"` is every name too.
 - **Omitted means none.** An omitted `skills`, `commands`, `extensions`, `connectors`, `secrets`, `apps` or `kortix_permissions` grants nothing.
-- **Three keys are open by default:** `tools` is `"*"` (`kortix validate` warns when an agent omits it), `permission` is `allow`, and `codemode` is `on`.
+- **Three keys are open by default:** `tools` is `"*"` (`kortix validate` warns when an agent omits it), `tool_permissions` is `allow`, and `codemode` is `on`.
 - **No session gets a checkout.** `/workspace` starts empty. An agent that reads or changes the repository runs `kortix workspaces clone`, and needs `project.gitops.read` in `kortix_permissions`.
 - **Names must exist.** A listed skill, command, extension or tool that is not registered or built in is an error.
 - **`secrets` reaches the sandbox.** A granted secret is an environment variable or a network-enforced secret in the agent's sandbox. A network-enforced secret reaches an agent whose `secrets` list names it; `secrets: all` withholds it. My Kortix is the exception: it receives every secret its person can use, network-enforced ones included. Model logins, connector and git credentials stay with Kortix services: the agent's model and connector settings decide their use.
@@ -1226,7 +1310,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `project` | map | — | `name`: the project's name. A push that changes it renames the project, and a rename in Kortix commits it here. `description`: text for people who read the repository. |
 | `env` | map | — | The secret names the project expects. Values live in Secrets, never in this file. See [env keys](#env-keys). |
 | `environments` | map | — | The machines agents work on: name → image, size, network, repos, setup. An agent picks one with `environment`. See [environments keys](#environments-keys). |
-| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. |
+| `default_environment` | string | — | The environment of every agent that names none. Omitted or `default`: the Kortix image, open internet. My Kortix keeps its own image but runs at this environment's `cpu`, `memory` and `disk`. |
 | `triggers` | list | — | Schedules, webhooks and App events that start agent work. See [triggers keys](#triggers-keys) and [Triggers](/docs/guide#triggers). |
 | `connectors` | list | — | Apps and APIs agents can call. See [connectors keys](#connectors-keys) and [Connectors](/docs/guide#connectors). |
 | `apps` | map | — | App slug → App block. See [apps keys](#apps-keys). |
@@ -1240,7 +1324,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `evals` | map | — | Eval suites. Each suite runs agents on Harbor-format tasks (an instruction, a sandbox and `tests/test.sh`, which writes the reward) and scores them. A suite is a job config in the field names of a Harbor job config, or `config: <path>` to a Harbor job config file. Start one with `kortix evals run <suite>`. Needs the `evals` feature. |
 | `spaces` | map | — | Spaces: channels with configured tabs. Agents join one with `agents.<name>.space`. |
 | `builtin_agents` | map | — | Built-in agents the platform adds to this project. Each is off unless set to true. |
-| `agents` | map | — | Agent name → agent block, here or in an imported file. A name is lowercase letters, digits, `-` and `_`, at most 128 characters. See [Agent keys](#agent-keys). |
+| `agents` | map | — | Agent name → agent block, here or in an imported file. A name is lowercase letters, digits, `-` and `_`, at most 128 characters. `constructor` and `prototype` are reserved. See [Agent keys](#agent-keys). |
 
 ### Agent keys
 
@@ -1255,14 +1339,15 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `top_p` | number | the model's | Nucleus sampling. |
 | `steps` | integer, 1 or more | no limit | Model requests in one run. The request that reaches the limit gets no tools, so the model answers. |
 | `color` | string or `primary`, `secondary`, `accent`, `success`, `warning`, `error`, `info` | — | Accepted. Sessions do not use it. |
+| `avatar` | map | — | Sculptured Pixel Bot avatar customization (shape, 2D/3D finish, pixel density, eyes, working animation, LED color, or icon mode). |
 | `options` | map | — | Accepted. Sessions do not use it. |
-| `permission` | `ask`, `allow`, `deny` or map | `allow` | Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`). `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page. See [Permission rules](#permission-rules). |
+| `tool_permissions` | `ask`, `allow`, `deny` or map | `allow` | Which tool calls run, ask a person, or never run: `allow`, `ask` or `deny` (`"*"` and `all` also mean `allow`), for every tool or per tool, with glob patterns per tool. `skill` belongs to `skills`; `task` is an error: which agents an agent calls is a rule on its Kortix page. See [Tool permissions](#tool-permissions). |
 | `prompt` | string | — | The system prompt. Set `prompt` or `prompt_file`, not both. Not with `run`. |
 | `prompt_file` | string | — | A repository path to a `.md` file. The file is the system prompt. A leading `---` frontmatter block is dropped, so an agent file another tool reads (`.claude/agents/<name>.md`) works as is. |
 | `run` | string | — | A program agent: the shell command (`bash -c`) each turn runs instead of a model, once, in the session's sandbox. It runs in the first `repos` path of the agent's environment (else `/workspace`), after its `setup` is done, with the agent's secrets, `KORTIX_TOKEN` and `KORTIX_API_URL` (pass them to `createKortix` from `@kortix/sdk` to act as the agent). Input: the message on stdin, and `{ version, session_id, agent, prompt }` as JSON in the file `$KORTIX_EVENT_PATH`. A trigger that omits `prompt` sends its whole payload as JSON, with its `run.payload` merged in. Reply: stdout, rendered as Markdown (first 256 KiB). A non-zero exit fails the turn with the end of stderr, and the run is not retried. A run past `timeout` (default `30m`) is stopped. Stop ends the command's process group. Excludes `model`, `prompt` and `prompt_file`; model keys have no effect. Needs the `program_agents` feature. |
 | `timeout` | string | `30m` | A program agent's run limit, a duration from `1s` to `6h` (`"30m"`, `"2h"`). A run that is still going is stopped (SIGTERM, then SIGKILL after 5 s) and the turn fails. Only with `run`. |
 | `enabled` | boolean | `true` | `false`: no session starts with the agent, and no agent starts it as a subagent. |
-| `codemode` | `on`, `only`, `off` | `on` | `on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `permission`. |
+| `codemode` | `on`, `only`, `off` | `on` | `on`: the model gets every tool plus `codemode`, which runs one JavaScript script that calls the other tools. `only`: `codemode` alone. `off`: no `codemode`. A script's calls follow the agent's `tool_permissions`. |
 | `context` | `record`, `summary` | `record` | What happens when the session's context fills. `record`: the agent continues at once in a fresh context and searches the session's full record, word for word, when it needs a detail; nothing is summarized. `summary`: a model call writes a summary of the conversation and the agent continues from it. |
 | `tools` | grant | `"*"` | The tools the agent may call: built-in tools, Kortix tools and registered tools. `"*"` (quoted; `all` is its alias) is every tool, `none` is none. A list allows only those. `{ exclude: [bash] }` allows every tool but those. |
 | `skills` | grant or map | — | Registered skills and Kortix skills the agent may load. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
@@ -1270,10 +1355,11 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `extensions` | grant or map | — | Registered extensions that a session of the agent loads. `{ exclude: [...] }` grants every one but those. "*" (every name; alias `all`), "none" (default), a list of names, or `{ exclude: [names] }` for every name but those. |
 | `connectors` | grant | `none` | Connector slugs the agent may call. |
 | `connectors_required` | list | — | Connector slugs, a subset of `connectors`. Sessions do not check it. |
-| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector. See [Connector rules and approvals](#connector-rules-and-approvals). |
+| `policy_sets` | map | the base rules | Connector slug → the name of a policy set on that connector, or this agent's own set inline: `{ description, policies }`, at most 200 rules. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no declaration. On `kortix`, a rule whose `match` starts with `workspace.` names Kortix permissions (`workspace.session.start`, `workspace.*`): Allow grants them, the first matching rule decides, and no rule is Block. The agent's role caps them; `kortix validate --scopes` prints every name. See [Connector rules and approvals](#connector-rules-and-approvals). |
+| `accounts` | map | — | Connector slug → the accounts the agent runs as on that connector, 1 to 50, each `{ account, owner, policy_set, default }`. `account` is the account's label. `owner` is the user id of a private account's owner; leave it out for a shared account. `policy_set` is a set the connector declares, or `own` for this agent's inline set; leave it out for the base rules. `default: true` marks at most one. Not on the built-in connectors. With `path_access` on, it is what the agent runs as: turning it on writes each agent's accounts here, and every change applies. Only a private account's owner can add it, change its `policy_set` or make it the default; anyone who may edit the file can remove it. With it off, Kortix checks and keeps it, and the accounts an agent runs as are set on its Connectors page. |
 | `secrets` | grant | `none` | Secret names the agent's sandbox receives. |
 | `apps` | grant | `none` | App slugs the agent may open when the App's access is restricted or private. |
-| `kortix_permissions` | grant | `none` | Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. `kortix validate --scopes` prints individual permissions. See [Agents](/docs/guide#agents). |
+| `kortix_permissions` | grant | `none` | Registered workspace permissions or terminal group.* patterns (workspace.session.*, session.*, or legacy project.session.*). Groups include descendant grantable leaves; role ceilings and human-only exclusions still apply. Under `"*"` an administrative change (members, roles, workspace settings) asks a person first; a list runs what it names without asking, so an agent on `"*"` cannot move its own entry to a list: a person does. `kortix validate --scopes` prints individual permissions. The older form: a workspace with Drive-style access writes the agent's Kortix permissions as rules in `policy_sets.kortix` (the switch converts this key), and every reader takes either form. See [Agents](/docs/guide#agents). |
 | `environment` | string | `default_environment` | The `environments` entry this agent's sessions run in, or `default` (the Kortix image, open internet). |
 | `space` | string | — | The space the agent works in (a key of the top-level `spaces` map, or a bare slug). Grouping only. |
 
@@ -1343,7 +1429,7 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 | `environments.<name>.network.allow` | list | — | Only these destinations, at most 56. `[]`: no internet. |
 | `environments.<name>.network.deny` | list | — | Open internet except these IPv4 addresses and CIDR ranges (each /8 or narrower). |
 | `environments.<name>.network.residential_proxy` | boolean or map | — | `true`, or `{ country: us }`: the sandbox's web traffic leaves through a residential IP address, billed per GB from credits. Kortix hosts and package registries connect directly. Sessions start only where the deployment offers it. Not part of the image. |
-| `environments.<name>.repos` | list | — | Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's `kortix_permissions`. None by default. |
+| `environments.<name>.repos` | list | — | Explicit clones of the workspace repository, on the session branch. Needs `workspace.gitops.read` in the agent's Kortix permissions (`kortix_permissions`, or an Allow rule in `policy_sets.kortix`). None by default. |
 | `environments.<name>.setup` | list | — | Steps run in order after the clones, each in its own login shell with the agent's secrets, in the first clone's folder (or `/workspace`). A `cd` does not carry to the next step. A failure stops the rest; the session keeps running. |
 
 #### triggers keys
@@ -1446,12 +1532,12 @@ The workspace registers what exists. Each agent enables what it uses, by name. A
 
 {/* generated:kortix-yaml:end */}
 
-### Permission rules
+### Tool permissions
 
-`agents.<name>.permission` decides which tool calls run, wait for a person, or never run. What a person sees when an agent asks is on [Agents](/docs/guide#how-an-agent-asks-before-risky-actions).
+`agents.<name>.tool_permissions` decides which tool calls run, wait for a person, or never run. What a person sees when an agent asks is on [Agents](/docs/guide#how-an-agent-asks-before-risky-actions). The agent page edits it under **Tool permissions**, with one Allow / Ask / Block control per tool; `deny` in the file is **Block** on the page.
 
 ```yaml
-permission:
+tool_permissions:
   bash:
     "*": allow
     "git push *": ask
@@ -1472,7 +1558,8 @@ permission:
 - **A line that does not parse** (an open quote or bracket) asks when the first word of a restricted glob appears in the line. Otherwise `"*"` decides.
 - **Path globs** match the file, relative to `/workspace`. A path outside `/workspace` also answers to `external_directory`. A path rule does not govern `bash`.
 - **Precedence.** The most specific matching rule wins, whatever the key order. The longest pattern is the most specific.
-- `permission.skill` and `permission.task` are errors. Use `skills`; which agents an agent calls is a [rule on its Kortix page](/docs/developers#what-an-agent-may-do-to-other-agents).
+- **Old name.** `permission` is the old name of `tool_permissions` and reads the same, with a warning; `kortix validate --fix` renames it. A block with both keys and different rules is an error, and the agent is off until one key is left.
+- `tool_permissions.skill` and `tool_permissions.task` are errors. Use `skills`; which agents an agent calls is a [rule on its Kortix page](/docs/developers#what-an-agent-may-do-to-other-agents).
 
 ### Connector rules and approvals
 
@@ -1501,6 +1588,23 @@ approvals:
 ```
 
 - An agent `policy_sets` entry that names a set the connector does not define is an error. An entry for a connector the agent is not granted, or that `connectors` does not declare, is a warning: it does nothing.
+- An agent's own set can sit inline in its block, so the agent's file holds its rules. Kortix stores it as the set `@<agent>` of that connector: no other agent and no `policy_sets` value can name it. A built-in connector (`kortix`, `kortix_toolbox`) takes an inline set with no `connectors` entry.
+
+```yaml
+agents:
+  sales:
+    connectors: [gmail]
+    policy_sets:
+      gmail:
+        description: Sales may send, never delete.
+        policies:
+          - match: "delete_*"
+            action: block
+      kortix:
+        policies:
+          - match: "@agents"
+            action: block
+```
 - `kortix validate` does not check `policy` or `policies`. When Kortix syncs connectors, it skips a malformed rule and reports it as a connector sync error.
 - A held call that nobody decides within `approvals.ttl` expires. Approving one is on [Connectors](/docs/guide#approving-a-held-action).
 
@@ -1539,6 +1643,23 @@ A session picks its image in this order:
 - `default` is reserved: the Kortix image with open internet. `environment: default` pins an agent to it.
 - An agent may name a sandbox template made in the dashboard: `kortix validate` warns, because the file cannot see it.
 - Changing `environments`, `default_environment` or an agent's `environment` needs `workspace.sandbox.write`, by change request and by the agent editor alike.
+
+#### Resize a session's computer
+
+An environment sets the size every session starts at. One session can get another size while it runs, for a build or a test that needs more memory:
+
+```bash
+kortix sessions resize <session-id> --memory 16 --cpu 8   # inside a session, the ID defaults to that session
+```
+
+The API call is `POST /v1/workspaces/:id/sessions/:sessionId/resize` with `{ "cpu": 8, "memory": 16, "disk": 40 }` (memory and disk in GB, at least one field). The SDK verb is `kortix.session(workspaceId, sessionId).resize({ memory: 16 })`.
+
+- A running computer restarts at the new size: `202 { size, restarting: true }`. The files in `/workspace` and the drives are kept. Running processes stop. A turn that was running gets one message after the restart, and the agent continues the task.
+- A session with no computer keeps the size for its next one: `200 { size, restarted: false }`. The same size answers `200` and restarts nothing.
+- The disk only grows (`400 disk_shrink_unsupported`). A computer is at most 16 vCPU, 32 GB memory and 100 GB disk (`400 session_size_over_max`).
+- A person with write access to the session (its owner or a workspace manager) resizes it up to that maximum.
+- The agent inside a session resizes only its own session (`403 session_token_other_session`), up to 8 vCPU, 16 GB and 100 GB, or the default environment's size when that is larger (`403 session_size_over_cap`). Past that, a person resizes it.
+- Billing follows the size: the compute after the restart is billed at the new size.
 
 #### Network
 
@@ -1609,11 +1730,31 @@ triggers:
 
 1. A path is relative to the repository root. `..`, an absolute path and a glob are errors. A path that matches no `.yaml` or `.yml` file is an error.
 2. A folder import takes every `.yaml` and `.yml` file below it, at any depth, sorted by path.
-3. An imported file holds only `agents`, `apps`, `commands`, `connectors`, `extensions`, `skills`, `tools`, `triggers` and `imports`. Any other key in it is an error.
+3. An imported file holds only `agents`, `apps`, `commands`, `connectors`, `environments`, `extensions`, `skills`, `tools`, `triggers` and `imports`. Any other key in it is an error.
 4. Imports nest up to 8 levels and 200 files. A cycle is an error. A file reached twice merges once.
 5. One name, one file. A trigger slug, connector slug, agent name, App slug, skill, tool, command or extension declared in two files is an error that names both files.
 6. Entries merge in order: the importing file first, then its imports as listed.
-7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`.
+7. A Kortix edit to an entry rewrites the file that declares it. A new entry goes to `kortix.yaml`; with [Drive-style access](#who-can-see-and-change-what) on, to its own file. A string of more than one line, such as a prompt, is saved as a literal block (`prompt: |`): each line as typed, no line folded.
+8. One file per agent: a file at `agents/<name>.yaml` (or `.yml`), beside `kortix.yaml`, holds one agent keyed `<name>` and no other key. The file is the whole agent, its prompt and its permission lines included. A file that breaks this rule gets a warning that names the file and the fix. Agents in `kortix.yaml` stay valid.
+
+```yaml
+# kortix.yaml
+default_agent: reviewer
+imports:
+  - agents/
+```
+
+```yaml
+# agents/reviewer.yaml
+agents:
+  reviewer:
+    prompt: |
+      You review pull requests.
+
+      Comment on each problem you find.
+    kortix_permissions: [workspace.gitops.read]
+    tools: "*"
+```
 
 A broken import fails the whole manifest:
 
@@ -1999,7 +2140,7 @@ When the gateway refuses a prompt, its error is `Image generation failed (<statu
 
 #### Turn image generation off
 
-Turn `image_gen` off for one agent with its `tools` map, or deny it with a permission rule:
+Turn `image_gen` off for one agent with its `tools` map, or deny it with a tool permission:
 
 ```yaml
 agents:
@@ -2007,7 +2148,7 @@ agents:
     tools:
       image_gen: false        # the model does not see the tool
   researcher:
-    permission:
+    tool_permissions:
       image_gen: deny         # the model sees it, every call is denied
 ```
 
@@ -2318,7 +2459,7 @@ Commands an agent uses:
 | --- | --- |
 | `kortix workspaces clone` | Clone the workspace repository. `/workspace` starts empty: a session gets no checkout. The sandbox also has `KORTIX_REPO_URL` and the session branch `KORTIX_BRANCH_NAME`. |
 | `kortix connectors call <slug> <action> [json]` | Call a connector action. See [Connectors](/docs/guide#connectors). |
-| `kortix secrets request <NAME>` | Mint a link, valid for 7 days, for a person to enter a secret value. |
+| `kortix secrets request <NAME>` | Mint a link for a person to enter a secret value. New runtime/connector links default to 30 days; website-login and provider-key links keep 7 days. `--expires <minutes>` overrides the lifetime, up to 30 days. Existing links keep their original expiry. |
 | `kortix secrets sync` | Pull this session's secrets and grants now. |
 | `kortix cr open --title "<text>"` | Open a change request from the session branch. Inside a session it fills `--head` itself. It prints the outcome line: act on it (`kortix cr show <n>` prints it again). |
 | `kortix review submit --kind <kind> --title "<text>"` | Submit an output, a decision or a batch for review. |
@@ -2419,6 +2560,7 @@ Every command prints its subcommands and flags with `kortix <command> --help`, o
 | `drive <subcommand>` | The project's Drive: list, read, upload, move and delete files, and share folders. | [Drive](/docs/guide#drive) |
 | `search <query>` | Search the project's Drive by file name and text, with your folder access. Inside a session it covers every folder the session may mount, also the ones past its mounts. | [Drive](/docs/guide#drive) |
 | `config <subcommand>` | The config (`kortix.yaml` and the files it names) as local files: `pull`, edit, `push`. On a config volume, `push` saves one version; in git, it pushes your session branch and opens a change request. Also `status`, `log`, `diff` and `restore`. | [Config versions](#config-versions) |
+| `sync <subcommand>` | GitHub sync of a workspace on a config volume: `status`, `on`, `off`, `run` and `confirm-deletes`. | [GitHub sync](#github-sync) |
 | `cr <subcommand>` | Change requests: list, show, diff, open, merge, request changes, close and reopen. | [Git](/docs/developers#git) |
 | `review <subcommand>` | The review inbox: change requests, held connector calls and submitted outputs. | [Git](/docs/developers#git) |
 | `triggers <subcommand>` | Every trigger, `kortix.yaml` and runtime: `ls` lists both, `add` writes `kortix.yaml` (with `--on`, `--session` or `--runtime` it creates a runtime trigger), `fire`, `enable`, `disable`, `run`, `pause`, `resume` and `rm` take a slug or a runtime id. | [Triggers](/docs/guide#triggers) |
@@ -2463,6 +2605,7 @@ The commands below are `kortix sessions <subcommand>`. `kortix sessions --help` 
 | `new … --with-file <path>` | Upload a local file to `/workspace/incoming/<name>` before the prompt goes in. Repeatable. |
 | `new … --label <label>`, `--meta <key>=<value>` | Classify the session. Both are repeatable. |
 | `new … --connector <alias>=<connection-id>` | Bind a connection to the session. Repeatable. `--no-connectors` binds none. |
+| `new … --files <paths>` | With Drive-style access on: the files of your own folder the session sees, comma-separated and repeatable (`--files plan.md,notes/`). `--no-files` gives it none. `--all-files` gives it the whole folder, over a saved default (it sends `file_scope: null`). Pass only one of the three (exit `2`). Without any, your saved default for the agent, else none of your files (My Kortix: the whole folder). Your `Memory` folder reaches every session. See [Which of your files a session sees](#which-of-your-files-a-session-sees). |
 | `ls` | List sessions with who started each. `--mine`, `--shared`, `--automated`, `--search <q>`, `--label <label>`, `--children <session_id>`. The list leaves out the sessions you archived and marks a pinned session `(pinned)`. `--pinned` lists only your pinned sessions, `--archived` only your archived ones. `--deleted` lists the deleted sessions you can restore, with their full IDs and the date each one stays restorable. |
 | `pin <session_id>…`, `unpin <session_id>…` | Pin sessions in your own list, or unpin them. Only your list changes. |
 | `archive <session_id>…`, `unarchive <session_id>…` | Take sessions out of your own list, or put them back. Archiving unpins a session and does not stop it. |
@@ -2517,6 +2660,7 @@ The commands below are `kortix sessions <subcommand>`. `kortix sessions --help` 
 | `stop <session_id>` | Stop the sandbox. The files in `/workspace` and `/drives` are kept. |
 | `start <session_id>` | Wake the session. `--wait` blocks until it is ready. |
 | `restart <session_id>` | Stop and start the sandbox. When the session has no sandbox, boot a new one from the session's branch. |
+| `resize [<session_id>] --memory <gb> --cpu <n> --disk <gb>` | Give the session's computer another size. A running computer restarts at it; `/workspace` is kept. Without an ID inside a session, it resizes that session. See [Resize a session's computer](#resize-a-sessions-computer). |
 | `recover <session_id>` | Continue a lost session in a new sandbox, from the session's branch and its saved conversation. `start` prints this command when the sandbox is lost. |
 | `reload <session_id>` | Pull the repository and load the base branch's agent config into the running sandbox. It refuses during a turn unless you pass `--force`. `--status` only reports whether the session is behind. |
 | `model <session_id> <model-id>` | Change the model. A running sandbox restarts its agent runtime, which ends the current turn. |
@@ -2781,6 +2925,11 @@ curl -X POST "$KORTIX_API/v1/workspaces/$WORKSPACE_ID/tokens" \
 - **It is revoked.** `DELETE /v1/workspaces/<id>/tokens/<token_id>`, or for a
   personal key `DELETE /v1/me/tokens/<token_id>`.
 - **It expires**, or is unused past the workspace's `idle_revoke_days`.
+- **You change or reset your password.** The CLI login (`kortix login`) and
+  every `kortix_oat_` / `kortix_ort_` token you approved stop at once: the
+  next request answers `401`, a refresh answers `400 invalid_grant`. A
+  personal or workspace key you minted yourself keeps working. See
+  [Change or reset your password](/docs/guide#change-or-reset-your-password).
 
 #### How Kortix decides a request
 
@@ -2911,7 +3060,7 @@ Some errors add fields. A failed body, query, or path validation returns:
 | `400` | The request is not valid. | Read `issues` or `message`. Fix the request. |
 | `401` | No valid credential. | Send a valid token. Stop on `session_token_revoked`. |
 | `402` | The account cannot pay for this, or its plan does not include it. | Read `code`: `insufficient_credits`, `subscription_required`, `no_account`, `entitlement_required`, `budget_exceeded`. A billing `402` (`insufficient_credits`, `subscription_required`, `no_account`) also carries `billing_state`, `balance`, and `account_id`. Branch on `billing_state` to choose between subscribe and top up. See [Common error codes](#common-error-codes). |
-| `403` | The credential is valid, but the action is not allowed. | A permission denial names the `action` it needed and a `code`. `feature_disabled` adds `feature`, the flag key. |
+| `403` | The credential is valid, but the action is not allowed. | A permission denial names the `action` it needed and a `code`. `feature_disabled` adds `feature`, the flag key. A refusal a grant fixes carries `request_access` and `ask`: see [Ask for access](#ask-for-access). |
 | `404` | The object does not exist, or you may not see it. Kortix answers `404`, not `403`, for an object you may not see. | Check the id. Check your access to the object. |
 | `409` | The request conflicts with the current state. | Read `code`. Reload the object and decide again. |
 | `422` | The request is valid, but the operation cannot apply. | Read `code`, for example `CR_HEAD_NOT_AHEAD`. |
@@ -2921,6 +3070,45 @@ Some errors add fields. A failed body, query, or path validation returns:
 
 Every response carries an `X-Request-Id` header. Quote it when you report a
 problem.
+
+### Ask for access
+
+Every person and every agent holds its own access. An admin role holds
+everything. A `403` that a grant fixes carries the request to make:
+
+```json
+{ "code": "agent_scope_insufficient", "request_access": { "resource_type": "permission", "resource_id": "project.secret.read", "level": "use" }, "ask": "kortix access ask permission project.secret.read --reason \"<why>\"" }
+```
+
+A refusal no grant fixes (a people-only action, an agent's ceiling, a call to
+another agent) carries neither field.
+
+| Who asks | `resource_type` | `resource_id` |
+|---|---|---|
+| An agent | `app`, `connector`, `secret`, `permission`, `skill`, `command`, `extension`, `tool` | the slug or name; a shared account's connection id for one narrowed account |
+| An agent or a person | `folder` | `<drive id>:<path>`, `level` `read`, `write` or `manage` |
+| A person | `app`, `connector` (a shared account's connection id), `secret`, `agent`, `role` (`manager`) | the slug, id or name |
+
+`POST /v1/workspaces/:id/grant-requests` records the request (`202`). Asking
+again returns the same open request. Only a person who may grant it sees it
+(`GET /grant-requests`, Needs you, Settings › Members) and decides it
+(`POST /grant-requests/:requestId/decide` with `allow` or `deny`; anyone else
+gets `403 grant_decider_not_allowed`). An allow runs the granting route with
+the decider's own credential. An agent's session hears the decision.
+
+```ts
+import { requestAccess, requestAccessOf } from '@kortix/sdk';
+
+try {
+  await callThatNeedsAccess(); // any SDK call that answers 403
+} catch (error) {
+  const ask = requestAccessOf(error); // null when no grant fixes it
+  if (ask) await requestAccess(workspaceId, { ...ask, reason: 'Open the pipeline' });
+}
+```
+
+In React, `useGrantRequests(workspaceId)` lists the open requests and decides
+them; `useRequestAccess(workspaceId)` asks.
 
 ### Common error codes
 
@@ -3061,7 +3249,7 @@ take a different credential or protocol than a plain bearer call:
 | Surface | Use instead |
 |---|---|
 | The session runtime under `/v1/p/<external_id>/8000/kortix/runtime/*`: prompts, the event stream, files, and the transcript of a running session. The path takes the sandbox's external id at the provider, not the `session_id`. Read it from `sandbox_url` in `kortix sessions info <session_id> --json` (after `/v1/p/`), or from `sandboxId` in the SDK's `ensureReady()`. | The SDK session handle, `kortix.session(projectId, sessionId)`. See [Sessions from code](/docs/developers#sessions-from-code). |
-| A WebSocket to a sandbox port, `wss://<Kortix API>/v1/p/<external_id>/<port>/…`. A browser cannot set `Authorization` on a WebSocket, and a token in a URL reaches logs and history. Send `POST /v1/p/ws-ticket` with your bearer and `{"sandbox_id": "<external_id>", "port": <port>}`, then dial with `?ws_ticket=<ticket>` within 60 seconds. A ticket opens one socket. A client that can set headers sends `Authorization: Bearer` on the upgrade instead. | `authorizeSandboxWebSocketUrl(url)` in the SDK. See [Files and previews](/docs/developers#files-and-previews). |
+| A WebSocket to a sandbox port, `wss://<Kortix API>/v1/p/<external_id>/<port>/…`. A browser cannot set `Authorization` on a WebSocket, and a credential in a URL reaches logs and history. Send `POST /v1/p/ws-ticket` with your bearer and `{"sandbox_id": "<external_id>", "port": <port>}`, then dial within 60 seconds with the subprotocols `kortix.v1` and `kortix.ws-ticket.<ticket>`: `new WebSocket(url, ["kortix.v1", "kortix.ws-ticket." + ticket])`. The API selects `kortix.v1`. A ticket opens one socket. A client that can set headers sends `Authorization: Bearer` on the upgrade instead. An upgrade with a credential in its URL (`token`, `ws_ticket`, `ticket`, `access_token`, `preview_ticket`) gets `426` with `code: "client_update_required"`. | `authorizeSandboxWebSocket(url)` in the SDK. See [Files and previews](/docs/developers#files-and-previews). |
 | SCIM 2.0 under `/scim/v2/accounts/<account_id>`. It takes a `kortix_scim_` token, not a personal key. | [Single sign-on and directory sync](/docs/guide#single-sign-on-and-directory-sync) |
 | Inbound trigger webhooks, `POST /v1/webhooks/workspaces/<workspace_id>/<slug>` (the older `/v1/webhooks/projects/<workspace_id>/<slug>` answers the same, permanently). They authenticate with the trigger secret, not a Kortix token: send an HMAC signature (`X-Kortix-Signature` or `X-Hub-Signature-256`), `X-Kortix-Token`, or `Authorization: Bearer <secret>`. A GitHub repository webhook works as GitHub sends it: point it at the URL with the trigger secret as its secret. | [Webhooks](/docs/guide#triggers) |
 | App events and App runs: `POST …/apps/<app_id>/events`, `POST` and `DELETE …/apps/<app_id>/runs`. They take the App's `KORTIX_APP_TOKEN`, not a Kortix token. | [App events](/docs/guide#triggers) |
@@ -3761,14 +3949,17 @@ that lives 15 minutes. Its `aud` is the id of the App it is for.
 
 It carries
 `sub`, `email`, `name`, `picture`, `groups`, `group_ids`, `role`, `account_id`
-and `project_id`. An agent's token carries `kind: "agent"` and no groups or
-role. A token a person got in one App for an App it uses also carries
+and `project_id`. A token an agent got names the agent: `sub` is its service
+account, with no groups and no role, plus `kind: "agent"` and `act` (RFC 8693:
+`agent` its name, `session_id` its session, `on_behalf_of` the person who
+asked, a record only). An agent is a principal of its own: the App admits it
+by its own access. My Kortix, a person's own assistant, names that person. A token a person got in one App for an App it uses also carries
 `via_app_id`: the id of the App they signed in to.
 
 | Who | How they get a token |
 |---|---|
 | A person in an App | `GET /_kortix/token?audience=<slug or id>` on the App's origin: the App itself (default) or an App it uses. `kortixToken({ audience })` in `@kortix/sdk`. |
-| A member, a script, an agent session | `kortix apps token <app>` (`--json` adds `expires_at`), or `POST /v1/workspaces/<workspace_id>/apps/<app_id>/token`. An agent session gets a token that names its agent. |
+| A member, a script, an agent session | `kortix apps token <app>` (`--json` adds `expires_at`), or `POST /v1/workspaces/<workspace_id>/apps/<app_id>/token`. An agent session gets a token that names the agent, with who asked in `act.on_behalf_of`. |
 
 Any other audience answers `403 app_not_linked`. Everyone an App admits gets a
 token for every App it uses, even when they cannot open the used App
@@ -5513,12 +5704,15 @@ re-points the one process-wide config.
 
 | Flow | Calls |
 |---|---|
-| Sign up | `auth.signUp({ email, password, data?, redirect_to? })` returns `{ user, session, requires_email_confirmation }`. When `requires_email_confirmation` is `true`, `session` is `null` until the person confirms with the emailed link or with `verifyOtp({ type: 'signup' })`. |
+| Sign up | `auth.signUp({ email, password, data?, redirect_to? })` returns `{ user, session, requires_email_confirmation }`. When `requires_email_confirmation` is `true`, `session` is `null` until the person opens the emailed link. A headless client trades the link's token hash: `verifyOtp({ token_hash, type: 'signup' })`. |
 | Password | `auth.signInWithPassword({ email, password })` |
-| Magic link or code | `auth.sendMagicLink({ email, create_user?, redirect_to?, data? })`, then `auth.verifyOtp({ email, token, type: 'magiclink' })` with the code from the email |
+| Magic link | `auth.sendMagicLink({ email, create_user?, redirect_to?, data? })`. The email carries a link and no code. A headless client reads `token_hash` from the link and calls `auth.verifyOtp({ token_hash, type: 'magiclink' })`. The token works once. |
 | Social login (PKCE) | `auth.signInWithProvider({ provider, redirect_to, scopes? })` returns `{ url, code_verifier }`. Keep `code_verifier`. Send the browser to `url`. Then call `auth.exchangeCode({ code, code_verifier })` with the `code` from the redirect. `provider` is one the instance has configured, for example `google` or `github`. |
 | Enterprise SSO | `auth.signInWithSso({ domain, redirect_to? })` returns `{ url }`. A `404` means the domain has no identity provider. See [Security](/docs/guide#security). |
-| Password reset | `auth.resetPassword({ email, redirect_to? })`, then `auth.verifyOtp({ email, token, type: 'recovery' })`, then `auth.updatePassword({ password }, accessToken)` with the access token from that session. The password is 8 to 256 characters. |
+| Password reset | `auth.resetPassword({ email, redirect_to? })`, then `auth.verifyOtp({ token_hash, type: 'recovery' })` with the token hash from the emailed link, then `auth.updatePassword({ password }, accessToken)` with the access token from that session. The password is 8 to 256 characters. |
+
+Auth emails carry a link only. `verifyOtp({ email, token, type })`, the form
+that took the emailed code, is deprecated: the API answers `400` to it.
 
 Every flow that returns a session returns `{ session, user }`. Pass both to
 `session.set(...)`. `redirect_to` is an absolute `http` or `https` URL that the
@@ -5850,8 +6044,12 @@ The gate sends these two:
 | `401` | `no_viewer_identity` | Nobody is signed in, or the viewer has no access to the App |
 | `404` | `viewer_disabled` | The App's viewer setting is `off` |
 
-An agent session gets its identity with `access_token: null`. The gate never
-gives an agent a token that acts as the person who started it.
+An agent session gets the agent as `user_id`, with no profile, `agent`
+(`service_account_id`, `name`, `session_id`, `on_behalf_of`) and
+`access_token: null`. My Kortix gets its person. The gate never
+gives an agent a token that acts as a person. The signed header on a proxied
+request carries the same `agent` object when an agent called with its session
+token.
 
 #### On the App's server
 
@@ -5935,12 +6133,13 @@ export async function GET(request: Request) {
 | `kortixBinding(slug, { origin?, fetch? })` | `{ url, token }`. `url` is `<origin>/_kortix/apps/<slug>` for HTTP and WebSocket. Outside a browser, pass `origin`. |
 | `verifyKortixToken(token, { jwks?, issuer?, audience?, fetch? })` | Checks signature, `exp` (60 s skew), issuer and audience. Defaults come from `KORTIX_AUTH_JWKS`, `KORTIX_AUTH_ISSUER`, `KORTIX_AUTH_AUDIENCE`. With no audience it refuses; `audience: false` accepts any App of the workspace. Returns a `KortixMember`. Throws `KortixMemberError` with code `unauthenticated` when any check fails. |
 | `readKortixMember(claims)` | A `KortixMember` from claims something already verified, or `null`. It never checks a signature. |
-| `requireKortixMember(claims, { groups?, roles? })` | The member, or throws `KortixMemberError`. An empty list refuses. |
+| `requireKortixMember(claims, { groups?, roles?, humanOnly? })` | The member, or throws `KortixMemberError`. An empty list refuses. `humanOnly` refuses every agent call (`forbidden`). |
 | `KortixMemberError` | `code` is `unauthenticated` (map to `401`) or `forbidden` (map to `403`) |
 
-A `KortixMember` is `{ userId, email, name, picture, groups, groupIds, role, accountId, projectId }`.
-The token route answers `403 app_not_linked` for an App not in `uses` and
-`403 agent_viewer` for an agent session. A binding to a static App answers
+A `KortixMember` is `{ userId, email, name, picture, groups, groupIds, role, accountId, projectId }`,
+plus `agent: { serviceAccountId, name, sessionId, onBehalfOf, actsForPerson }` when an agent
+made the call. The token route answers `403 app_not_linked` for an App not in
+`uses`. A binding to a static App answers
 `409 app_binding_unsupported`. `kortixToken` yields `null` for every refusal
 and logs one console warning for `app_not_linked`. The issuer, key
 set and audience values are in [Apps reference](/docs/developers#apps-reference).
@@ -6074,8 +6273,15 @@ Every field is optional. With no input, the session runs the workspace's default
 | `base_ref` | The branch or ref the session branch starts from. Default: the workspace's default branch. |
 | `sandbox_slug` | The sandbox to boot, by its slug in `kortix.yaml`. Default: the agent's sandbox, then the workspace default, then `default`. |
 | `runtime_context`, `connector_bindings`, `inherit_unbound`, `secrets` | Per-customer context, connector accounts and secrets. See [Start sessions for your users](#start-sessions-for-your-users). |
+| `file_scope` | With Drive-style access (`path_access`) on: the files and folders of your own Drive folder the session sees, as paths inside it (`["plan.md", "notes/"]`, at most 100). `[]` gives it none of them, and `null` the whole folder over a saved default. Without the field, it sees your saved default for the agent, else none of your files; My Kortix, which acts as you, sees the whole folder. Your `Memory` folder stays in every scope. Off, a list returns `400` `file_scope_unavailable` and `null` changes nothing; a path outside your folder returns `400` `invalid_file_scope`. |
 
 `require_connectors` is accepted and ignored.
+
+#### Which of your files a session sees
+
+With Drive-style access on, a private session you start sees the files of your own folder its `file_scope` names. Picked folders open as `/drives/me/<folder>`; a picked file arrives as a copy in `/drives/me` when the session starts, and a save of it goes back to Drive as a new version, with the same access check as any Drive write. A copy you delete or rename in the session stays in Drive. The session reads `404` for every other file of your folder; the agent's own folders and shares do not change. Artifacts follow the same scope: the session's token shares only a path it reads, finds none of your artifacts outside its scope (`404`, also in the list), and shares an `index.md` or `index.html` only when it reads the whole folder. An artifact the session published itself stays in its reach, while Files still cuts that folder. Your memory folder, `/Users/<you>/Memory`, is never narrowed: every session you run reads and writes it at `/drives/me/Memory`, with `[]` too, so your personal memory keeps working. In a private channel's thread it is read-only, like the rest of your folder: the channel's rules win. A session of a goal (its owner, its verifier, a successor) also reads and writes that goal's own folder, `/Users/<you>/Goals/<slug>`, whatever its scope; no other session gets it, not the session that started the goal and not a child of a goal session. So a goal that a session with a file scope starts always makes a new folder: a folder already at `Goals/<slug>` counts as taken, and the goal gets the next free name (`<slug>-2`). If Drive storage does not answer, such a create returns `503` `drive_storage_unavailable` and makes no goal. The session stores the scope it got in `metadata.file_scope` (`{ paths, from, goal_folder? }`, `from` is `session`, `default`, `parent` or `agent_view`, the last for a session with no choice and no saved default; only the server sets `goal_folder`, on a session of a goal). A session started from inside another session sees at most what the caller sees. This holds for every way a session starts one: a child session, a goal it starts (the goal's owner and verifier sessions), a thread it posts to your chat, a sandbox build fix or an eval it asks for, a trigger it fires or replays, and a trigger run caused by an event it emits. Every request made with a session's own token is cut to that session, whatever route it calls; a Bot chat is the one exception (it is its owner's shared session). A session that no session started (a scheduled run, a channel message, a goal you start) gets your saved default for the agent, else none of your files (My Kortix: the whole folder). Sharing a session that holds copies of your files is refused (`personal_drive_detach_failed`), and so is a turn of another person in it (`502` `personal_folders_leaving`): copies cannot be taken back out of a session, so start a new one.
+
+Your saved default is per agent and only yours: `GET` and `PUT /v1/workspaces/<workspace_id>/agents/<agent>/file-scope` with `{ "file_scope": ["plan.md"] }`, `[]` for none, or `null` for the whole folder. With nothing saved, `GET` answers the rule with `updated_at: null`: `[]`, or `null` for My Kortix. A session-bound credential gets `403`; with Drive-style access off, both answer `404`. When you leave the account or a member removes you, your saved defaults in its workspaces are deleted. In the SDK: `kortix.project(id).agentFileScope.get(agent)` and `.set(agent, paths)`; `sessions.create({ file_scope })`. In React (`@kortix/sdk/react`): `useAgentFileScope(projectId, agent)` reads the default and sends no request while `path_access` is off; `useSetAgentFileScope(projectId, agent)` saves it and updates that read at once. The web app shows the same choice as the **Files** row of the session settings menu (the gear beside the composer) before a session starts: **None of your files**, **All your files** or **Choose files…**, for that session only, sent as `file_scope`. Once the session runs, the row shows its choice read-only. An agent's **Basics** page holds your saved default. My Kortix has no Files row: it always sees all of your files.
 
 Change the name, labels or metadata later:
 
@@ -6448,12 +6654,15 @@ const direct = s.sandboxPortUrl(3000); // the authenticated API proxy URL, for a
 const ports = await s.previews(); // the ports the runtime exposes
 ```
 
-A WebSocket to a sandbox port cannot send an `Authorization` header from a browser. Never put the token in its URL. `authorizeSandboxWebSocketUrl(url)` trades the token for a 60-second ticket that opens one socket to that sandbox and port, and returns the URL to dial. Call it once per connection attempt:
+A WebSocket to a sandbox port cannot send an `Authorization` header from a browser. The API refuses a credential in a WebSocket URL with `426`. `authorizeSandboxWebSocket(url)` trades the token for a 60-second ticket that opens one socket to that sandbox and port. It returns the URL and the subprotocols that carry the ticket. Call it once per connection attempt:
 
 ```ts
 const socketUrl = s.sandboxPortUrl(3000).replace(/^http/, 'ws') + '/ws';
-const socket = new WebSocket(await authorizeSandboxWebSocketUrl(socketUrl));
+const { url, protocols } = await authorizeSandboxWebSocket(socketUrl);
+const socket = new WebSocket(url, protocols);
 ```
+
+`authorizeSandboxWebSocketUrl` and `getKortixPtyWebSocketUrl` are deprecated. They reject, because no URL form of the credential opens a socket.
 
 See [Computers](/docs/guide#computers) for ports and previews.
 
@@ -6550,13 +6759,14 @@ Each field you send replaces its whole previous value. A field you leave out sta
 | --- | --- | --- |
 | `null` | Use the agent's secret grant. | Remove the override and use the workspace defaults. |
 | `[]` / `{}` | No workspace secrets. | No connector account at all, workspace defaults included. |
-| A list / a map | Exactly these secrets, inside the agent's grant. | Exactly these accounts. |
+| A list / a map | Exactly these secrets, inside the agent's grant, plus your own (see below). | Exactly these accounts. |
 
 - `{}` where you meant `null` blocks every connector.
 - A connector change applies on the next connector call.
 - A secret change restarts the runtime when the delivered set changes.
 - A removed secret stops reaching the sandbox. It cannot leave a model context or a process that already read it. Rotate the secret when that matters.
-- A rescope cannot widen past the agent's grant.
+- A rescope cannot widen past the agent's grant, with one exception: your own secrets.
+- **Your own secrets on top of the agent's.** With Drive-style access (`path_access`) on, the person of a private session may list their own secrets outside the agent's grant: a secret with an active personal value of theirs, or a shared value whose audience names them or a group they are in (an owner or admin reaches every narrowed value). A value shared with the whole workspace is not yours: outside the grant it stays `403` `NOT_IN_AGENT_GRANT`. Only that person may add one, never a manager, another member or the session's own token. Only that private session receives it: a shared session, a trigger run and another person's session do not. Sharing a session that holds one answers `409` `PERSONAL_SECRET_REQUIRES_PRIVATE_SESSION`. In the web app, the session settings menu's **Secrets** row lists them after the agent's, marked **Yours**. **Use the agent default** sends the agent's grant without them.
 - Only the session owner or a workspace manager may change the scope. Anyone else gets `403` with no code.
 
 #### Read usage per session
@@ -6612,7 +6822,7 @@ const page = await kortix.billing.sessionCosts.list({
 | Status | Code | Meaning |
 | --- | --- | --- |
 | `400` | `INVALID_SESSION_SCOPE` | The body is malformed, or it has neither field. |
-| `403` | `NOT_IN_AGENT_GRANT` | A secret is outside the agent's grant. |
+| `403` | `NOT_IN_AGENT_GRANT` | A secret is outside the agent's grant, and it is not your own secret in your own private session. |
 | `403` | `NOT_GRANTED_CONNECTOR` | A connector is outside the agent's grant. |
 | `403` | `SECRET_IDENTIFIER_NOT_AVAILABLE` | A secret does not exist, or the session may not use it. |
 | `403` | `CONNECTOR_CONNECTION_NOT_FOUND` / `CONNECTOR_CONNECTION_INACTIVE` | The account is unknown, unusable or inactive. |
@@ -7176,12 +7386,14 @@ These calls read and write the workspace repository. To work with the files of a
 | `p.files.write({ path, ref, content, expected_revision })` | Commit one file. `expected_revision` is the `revision` from `read`. Returns `{ commit_sha }`: the new commit, or the new config version id (`vc_…`) on a workspace served from its config volume. |
 | `p.files.search(query, { content?, ref?, limit? })` | Search file names, or contents with `content: true`. |
 | `p.git.commits()` · `p.git.commitDiff(sha)` · `p.git.branches()` | The log, one commit's diff, the branches. |
-| `p.changeRequests.list(status?, { limit?, cursor? })` | One page, newest number first: `{ change_requests, next_cursor }`. `status` is `open`, `merged`, `closed` or `all`. `limit` defaults to 50. Above 500 the server answers `400`. |
+| `p.changeRequests.list(status?, { limit?, cursor?, held?, path? })` | One page, newest number first: `{ change_requests, next_cursor }`. `status` is `open`, `merged`, `closed` or `all`. `limit` defaults to 50. Above 500 the server answers `400`. `held` (`person`, `session`, `any`) and `path` (a Files tree path) keep only suggestions. |
 | `p.changeRequests.open({ title, head_ref, base_ref?, description? })` | Open a change request from a branch. |
-| `p.changeRequests.merge(crId, { message? })` · `.close(crId)` | Merge or close it. |
+| `p.changeRequests.merge(crId, { message?, expected_revision?, allow_secrets? })` · `.close(crId)` | Merge or close it. For a suggestion, merge accepts it and close rejects it. |
+| `p.changeRequests.suggestions({ status?, limit?, cursor? })` | One page of suggestions: the held config changes among the change requests, open ones by default. Returns `{ suggestions, next_cursor }`. Each item is `{ change_request, held }`. |
 | `p.config.versions({ limit?, cursor? })` · `p.config.version(versionId)` | A config volume's versions, newest first, and one version with its diff ([Config versions](#config-versions)). A workspace whose config is in Git answers `409 config_volume_off`. |
 | `p.config.save({ files, removes, base, message })` | Save a config change as one version: `status: 'applied'`, or `'held'` with the change request that waits for a person. |
 | `p.config.restore({ version, paths? })` · `p.config.revert(versionId, { message? })` | Restore paths to a version, or undo a version, as one new version. |
+| `p.gitSync.get()` · `p.gitSync.setEnabled(on)` · `p.gitSync.run()` · `p.gitSync.confirmDeletes(digest)` | Two-way [GitHub sync](#github-sync): its state, on or off (an owner's or admin's setting), sync now, and letting a large delete through. |
 
 Edit one file without overwriting a concurrent change:
 
@@ -7203,6 +7415,41 @@ for (const cr of change_requests) console.log(cr.number, cr.title, cr.head_ref);
 ```
 
 How sessions create branches and change requests is in [Git](/docs/developers#git).
+
+#### Sharing and suggestions
+
+A Files path has three levels: read, write and manage. With `path_access` on, general access also takes `list` ("Can list"): the name shows, and the content answers `403 list_only` (`driveListOnlyRefusal(err)` reads its `requestAccess` and `ask`; `readDriveFile` keeps the body). `list` goes to everyone in the workspace or a role only: a person, a team or an agent answers `400 list_level_general_only`. On a Files folder, `general` of `getFolderAccess` lists its `list` rows, and `shareFolder(driveId, { path, principalType: 'workspace', level: 'list' })` sets one. To share a path or stop sharing it, you need manage. A Files folder can be shared with agents. With `path_access` on, any path, a config path (`/Config` and every path below it) or a Files folder, can be shared with a person (`user`), a team (`group`) or an `agent`. A share with a person or a team counts for them, never for a session of theirs. `/Project` takes shares too: a share there raises the level a person's project rights give them, and an agent writes in it only where a person shared a folder with the agent at write. With `path_access` on, a share names a file or folder that exists (`404` otherwise), in `/Project` and elsewhere in Files. While a move or a delete runs, a share on its paths, or a move or a delete that overlaps them, answers `409 folder_busy`: try again when it ends. With `path_access` off, no path takes a person or a team. The `project` principal is deprecated and is never returned or accepted.
+
+These are root exports. `shareFolder(driveId, { path, principalType, principalId, level })` and `unshareFolder(driveId, grantId)` change access. `getFolderAccess(driveId, path)` reads the grants. A grant Kortix derives on each request has `grantId: null` and cannot be unshared: your level on `/Project` (from your project rights), on a Space's folder, a Bot's folder or an agent's own folder. On a config path, `general` lists its general access: everyone in the workspace (`principalType: 'workspace'`) and each role that gets more (`principalType: 'role'`). `path_access` stores it when it turns on, from the roles of that day; after that only a person with manage changes it: `shareFolder(driveId, { path: '/Config/skills', principalType: 'role', principalId: 'manager', level: 'write' })`, or `principalType: 'workspace'` with no `principalId`. A role row stands on `/Config`, `/Config/agents`, `/Config/skills` or an entry directly in `/Config`, such as `/Config/kortix.yaml`; deeper, it answers `400 general_role_top_folder_only`. `principalId` names the system `manager` role or a custom role of your account, by key or id; any other role answers `404`. A row on any other path goes when its path goes, as a grant there does: a file made again at that path starts with no row. The rows on `/Config`, `/Config/agents`, `/Config/skills`, `/Config/kortix.yaml` and the fixed config folders stay. Workspace owners and admins manage every config path. A config grant or a general access row changes only here: `DELETE /v1/accounts/:id/iam/assignments/:assignmentId` (`iam.assignments.revoke`, `kortix access revoke`) answers `403 config_access_via_drive` for one, to every caller. A Files folder grant (a person's own folder, a private channel's member grant, a share) changes only here too: that route answers `403 folder_access_via_drive` for one, to every caller, with `path_access` off and on. `generalAccess` is deprecated. `driveAccessRefusal(err)` reads a refusal as one typed value (`DRIVE_ACCESS_REFUSAL_CODES`). Below manage, a share, an unshare, or a move or delete of a shared folder answers `403 share_needs_manage`.
+
+Some config writes need a level the writer does not have. The API holds such a write as a change request: a suggestion, with nothing saved. `uploadDriveFile`, `moveDriveFile` and `deleteDriveFile` then reject with `ApiError` `202 drive_write_held`, and `driveWriteHeld(err)` reads the held answer. The connector rule writes (`setAgentConnectorAccess`, `setConnectorPolicies`, `upsertConnectorPolicySet`, `renameConnectorPolicySet`, `deleteConnectorPolicySet`) reject with `ApiError` `202 connector_rules_held`, and `connectorRulesHeld(err)` reads it. With `path_access` on, an agent's accounts and its own rule set (`@<agent>`) live in its file, `agents/<name>.yaml`, and these calls write it there. With the flag on or off, `setAgentConnectorAccess` keeps the accounts the caller does not see, another member's private accounts, as they are; a call that would change which of them is the default answers `409 default_account_not_yours`. An access cell's `has_hidden_default` is `true` when its default account is one the caller is not shown: send the shown accounts without a default mark. `heldConfigChangeOf(cr)` types the record of a suggestion: who made it, its `revision`, its `reason`, and what accepting it needs. The reason is `config_level_insufficient` for a level below the change's need, `removal_needs_manage` when the change removes what another person, team or agent holds a grant on, or what general access names, and `skill_not_readable` when the change gives an agent a skill, a prompt file, a tool, an extension or a command and the writer cannot read its file (`CONFIG_HOLD_REASON_CODES`). Write on an agent's file is enough to change its prompt and its skills list; every other line of the agent needs manage. Accepting a suggestion needs write on every path it changes, and read on each skill and file it gives an agent (`requires.reads`). With `path_access` on, an accept of a held change names the revision the person read (`expected_revision`): a person's suggestion, and a session's held change, which gets revision 1 when it is held or when the flag turns on, and one more at each write that joins it. Without it, the API answers `400 expected_revision_required`. A revision a later write changed answers `409 suggestion_changed`. Both carry `revision`, the one it is at, and merge nothing. `getChangeRequestDiffWithRevision(workspaceId, crId)` reads the change request, then its diff, and returns `{ diff, revision }`: the revision is never newer than the diff, so a merge with it accepts what the person reviewed. `isSuggestionReviewStale(err)` is true for both refusals: read the diff again before another accept. `configSuggestionRefusal(err)` reads a refused accept (`403 config_level_insufficient`, `403 removal_needs_manage`, `403 skill_not_readable` and `CONFIG_SUGGESTION_REFUSAL_CODES`).
+
+```ts
+const { suggestions } = await p.changeRequests.suggestions();
+for (const { change_request, held } of suggestions) {
+  console.log(change_request.number, held.from, held.author.label, held.requires?.paths);
+}
+const first = suggestions[0];
+if (first) await p.changeRequests.merge(first.change_request.cr_id, { expected_revision: first.held.revision });
+```
+
+`suggestions({ status?, from?, path?, limit?, cursor? })` asks the API for one page of suggestions: `from` is `person` or `session` (default: both), and `path` is a Files tree path such as `/Config/agents/writer.yaml`. The API filters before it cuts the page. A `path` matches only open suggestions.
+
+The CLI runs the same calls:
+
+```bash
+kortix drive share /Config/agents/writer.yaml --user ana@example.test --level write   # a person, by email
+kortix drive share /Config/skills/triage --team Sales                                 # a team, by name (read)
+kortix drive share /Research --agent writer --write                                   # an agent, as before
+kortix drive share /Config/agents --everyone --level read                             # general access: everyone in the workspace
+kortix drive share /Config/skills --role manager --write                              # general access: the holders of a role
+kortix drive access /Config/agents/writer.yaml                                        # general access, then each grant
+kortix cr ls --suggestions --from person                                              # what waits for you
+kortix cr diff 12                                                                     # review it: it prints the revision shown
+kortix cr merge 12 --revision 2                                                       # accept revision 2, the one you reviewed
+```
+
+`--user` takes an email or a user id, `--team` a team name or id, and `--role` a role key or id. `--everyone` sets the workspace's general access; `kortix drive unshare <path> <grantId>` removes a general access row. `--level` is `read` (default), `write` or `manage`; `--write` is `--level write`. `--level list` ("Can list") goes with `--everyone` or `--role` only, on a config path or a Files folder. `kortix drive ls` shows a listed item at `list`, and `kortix drive cat` of it exits `1` with the `kortix access ask` command to send. A refusal prints one sentence and exits `1`: for example, with `path_access` off, a person or a team on a config path. A `put`, `mv` or `rm` that the API holds as a suggestion prints `Nothing was saved yet`, why it waits and its change request, and exits `3`. `kortix validate` prints one info line for each agent file whose agent has permission lines (every key but its prompt, model and look): with `path_access` on, changing them needs manage on that file.
 
 ## React
 
@@ -8316,7 +8563,7 @@ function ShellRow({ call }: ToolProps) {
     .join('');
   return (
     <BasicTool icon={<TerminalWindowIcon />} trigger={{ title: 'Shell', subtitle: command }}>
-      <pre className="bg-muted overflow-x-auto rounded-md p-3 font-mono text-xs">
+      <pre className="bg-muted overflow-x-auto rounded-lg p-3 font-mono text-xs">
         {output || 'No output yet'}
       </pre>
     </BasicTool>
@@ -8756,7 +9003,7 @@ export function ProjectsPage() {
             <Link
               key={workspace.workspace_id}
               to={`/workspaces/${workspace.workspace_id}`}
-              className="hover:bg-accent rounded-md px-2 py-1.5"
+              className="hover:bg-accent rounded-lg px-2 py-1.5"
             >
               {workspace.name}
             </Link>
@@ -9066,11 +9313,11 @@ An assignment is the one grant record: one principal (`user`, `group`, `service_
 | Method | What it does |
 | --- | --- |
 | `assignments.list(accountId, filter?)` | Live assignments. Filters: `principalType` with `principalId`, `scopeType`, `scopeId`, `objectType`, `objectId`, `roleId`, `includeExpired`. |
-| `assignments.create(accountId, { principal, scope, object?, expiresAt?, roleId \| roleKey })` · `assignments.revoke(accountId, assignmentId)` | Grant · revoke. `roleKey` names a built-in role: `owner`, `admin`, `member`, `manager`, `agent-user`. |
+| `assignments.create(accountId, { principal, scope, object?, expiresAt?, roleId \| roleKey })` · `assignments.revoke(accountId, assignmentId)` | Grant · revoke. `roleKey` names a built-in role: `owner`, `admin`, `member`, `manager`, `agent-default`, `agent-user`. |
 | `permissions.list(accountId)` · `permissions.forRole(…)` | The permission catalog (`action`, `scope_type`, `resource_type`, `delegable`, `description`, `area`, `level`, `implies`) · one role's permissions. |
 | `roles.list` · `.create` · `.update` · `.setPermissions` · `.remove` · `.usage` | Custom roles. Without the account's `rbac` entitlement the API returns `402 entitlement_required`. |
 | `groups.list` · `.get` · `.create` · `.update` · `.remove` · `groups.members.list` · `.add` · `.remove` | Groups and their members. |
-| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. |
+| `agentIdentities(accountId)` | Agent principals, to bind a role to an agent. An agent holds a workspace role, as a person does: a project role (`manager`, `member`) or a custom role. It never holds an account role (`owner`, `admin`): 400. `agent-default` ("Default for agents") is every permission an agent may hold. Giving it needs a writer who holds all of them (`403 grant_exceeds_own_access`). It replaces the agent's other roles, and any other role given later replaces it. It goes only to an agent's service account: `400 agent_default_agents_only` for a person, a team or a service account that is no agent. A transfer makes the workspace the target account's one workspace, and its agents act on that account: the caller must hold there every account action an agent may hold (of the built-in roles, `owner`), else `403 grant_exceeds_own_access`. With `path_access` on, an agent that holds no live role row is a `member`: a revoke, an expiry, a role delete or a workspace transfer can only narrow an agent. The switch to `path_access` gives each agent with no role the `agent-default` row first, so nothing changes at the switch. A workspace switched before that rule existed keeps the rule below until the daily `agent-role-backfill` job gives its agents the row. My Kortix never falls back to `member`: it keeps the rule below. With `path_access` off, no role reads as `agent-default`: a revoke, an expiry (on the row, or by granting the same role again with `expires_at`), the delete of a custom role or a transfer to another account (`POST /v1/workspaces/:id/transfer`) that leaves an agent with a role holding none needs a writer who holds every agent action (`403 grant_exceeds_own_access`). Give the new role first, then revoke the old one. Only a person changes an agent's role: a session that acts as an agent gets `403 agent_role_person_only`. A save by an agent session gives a new agent `member` and changes no other agent role. A renamed agent gets a copy of its role under the new name; the old name keeps its own. |
 | `oauthClients.list` · `.get` · `.create` · `.update` · `.rotateSecret` · `.remove` | Sign in with Kortix clients. The API returns the secret once, on `create` and on `rotateSecret`. |
 | `can(accountId, userId, { action, resourceType?, resourceId? })` · `canBatch(accountId, userId, probes)` | Whether a principal may do one action · many actions in one request, answers in input order. An unknown action returns `400`. |
 
@@ -9229,6 +9476,7 @@ These methods read and write the workspace repository. To work with files in a r
 | `changeRequests.list(status?, { limit?, cursor? })` · `.get(crId)` · `.diff(crId)` · `.mergePreview(crId)` | Read change requests. `list` returns one page, newest first: 50 by default, maximum 500. |
 | `changeRequests.open(input)` · `.update(crId, input)` · `.merge(crId, input?)` · `.close(crId, input?)` · `.reopen(crId, input?)` | The change request lifecycle. |
 | `changeRequests.requestChanges(crId, input)` | Records feedback and can send it to the session that made the change. |
+| `changeRequests.suggestions(options?)` | One page of suggestions (held config changes): `{ suggestions, next_cursor }`. `merge(crId, { expected_revision })` accepts one, and `close(crId)` rejects it. See [Sharing and suggestions](#sharing-and-suggestions). |
 
 Routes: `/projects/{projectId}/files`, `/commits`, `/branches`, `/version-diff`, `/change-requests`. See [Git](/docs/developers#git).
 
@@ -9512,7 +9760,8 @@ Every hook is in `@kortix/sdk/react`. Most are React Query hooks: unless a row s
 | `useWorkspaceTriggers(projectId)` | Triggers, with `create`, `update`, `remove`, `fire`, `dryRun` and `replay`. `fire.mutate(slug)` or `fire.mutate({ slug, payload? })` returns `FireWorkspaceTriggerResponse`. `dryRun.mutate(slug \| { slug, payload? })` returns `WorkspaceTriggerDryRunResult` and writes nothing. `replay.mutate({ slug, runId, confirmUnverified? })`. A fire and a replay refresh the triggers and every run list. |
 | `useTriggerRuns(projectId, slug, { enabled?, refetchInterval?, limit? }?)` · `useWorkspaceTriggerRuns(projectId, { status? }?, { enabled?, refetchInterval? }?)` | Runs as an infinite query paged by `next_cursor`. Read `data.pages[].runs`; call `fetchNextPage()` while `hasNextPage`. No polling unless you pass `refetchInterval` (ms). `limit` is 1 to 100 (server default 25), and a set limit is its own cache entry. |
 | `useWorkspaceReminders(projectId)` | The workspace's loops, with `update`, `remove`, `updateMany` and `removeMany`. |
-| `useChangeRequests(projectId, status?)` | Change requests, with `open`, `merge`, `close` and `requestChanges`. |
+| `useChangeRequests(projectId, status?)` | Change requests, with `open`, `merge`, `close` and `requestChanges`. A merge also refreshes Files. |
+| `useConfigSuggestions(workspaceId, options?)` | One page of suggestions, keyed under the change requests. Every `useChangeRequests` mutation refreshes it. |
 | `useReviewItemPages(projectId, query)` · `useReviewSummary(projectId)` · `useSessionsNeedingInput(projectId)` | The review inbox as an infinite query (rows: `reviewItemsOf(query.data)`) · the summary, polled every 60 s · blocked sessions, polled every 30 s. |
 | `useWorkspaceApps(projectId)` | Apps, with `create`, `update`, `start`, `stop` and `remove`. |
 | `useAppDeployments` · `useAppDeployment` | Deployments with `deploy` and `rollback` · one deployment with its build log. |
@@ -9679,7 +9928,7 @@ A text over 256 kB is offered whole with the full-text helpers below. `fetchSess
 | `KortixPart` · `KortixPartType` | The union of the parts of a message, keyed by `type`: `text`, `reasoning`, `file`, `tool`, `step-start`, `step-finish`, `snapshot`, `patch`, `agent`, `retry`, `compaction`, `subtask`. |
 | `KortixToolPart` · `KortixToolState` | A tool call: `callID`, `tool` and a `state` whose `status` is `pending`, `running`, `completed` or `error`. |
 | `KortixMessageError` | The error of an assistant message, a union by `name`. |
-| `TURN_ERROR_CODES` · `TurnErrorCode` · `isTurnErrorCode(value)` | Why a turn failed: `auth`, `rate_limit`, `credits`, `context_length`, `output_length`, `aborted`, `unknown`. |
+| `TURN_ERROR_CODES` · `TurnErrorCode` · `isTurnErrorCode(value)` | Why a turn failed: `auth`, `rate_limit`, `credits`, `context_length`, `output_length`, `content_filter`, `aborted`, `unknown`. |
 | `PendingInteractions` · `RuntimePending` | What a session's runtime waits on: statuses, permission requests and questions. `s.pendingRequests()` returns `RuntimePending`. |
 | `RuntimePermissionRequest` · `RuntimePermissionReply` · `RuntimeQuestionRequest` · `RuntimeQuestionAnswer` | A permission request and its reply (`once`, `always`, `reject`) · a question and its answer. |
 
@@ -9842,6 +10091,7 @@ Each name below carries `@deprecated` and resolves until a later major version. 
 | `listDiscoverIntegrations` · `getDiscoverIntegration` · `DiscoverIntegration*` types | `listDiscoverConnectors` · `getDiscoverConnector` · `DiscoverConnector*` types |
 | `SessionScopeResult` · `toWorkspaceRelative` | `SessionScope` · `toDaemonPath` |
 | `setCachedAuthToken` · `setBootstrapAuthToken` | Return the token from your own `getToken`. |
+| `'project'` in `FolderPrincipalType` | Share with an `agent`, or, on a config path, with a `user` or a `group`. The API never returns or accepts `project`. |
 | `billing.checkout.createSession` · `billing.checkout.confirmSession` · `createPerSeatCheckout` · `claimPerSeatBilling` | `billing.setPlan(input)`. They reject with `ENDPOINT_RETIRED` and send no request. |
 | `billing.subscription.scheduleDowngrade` · `.cancelScheduledChange` · `.prorationPreview` | `billing.setPlan(input)` or `billing.subscription.createPortalSession`. They reject with `ENDPOINT_RETIRED`. |
 
@@ -9915,7 +10165,7 @@ agents:
     kortix_permissions: [session.list]
 ```
 
-`project.session.list` and `workspace.session.list` name the same permission. The agent's IAM ceiling must also allow it when a custom role is bound. The permission does not cross the credential's project/workspace or account boundary.
+`project.session.list` and `workspace.session.list` name the same permission. The agent's role must also hold it. The permission does not cross the credential's project/workspace or account boundary.
 
 Use `kortix sessions ls` or `GET /v1/projects/<workspace_id>/sessions`. Follow the response's `X-Next-Cursor` header as `cursor` to read subsequent pages. Existing filters still apply. Unrelated sessions are inventory entries only: `can_access` is false and conversation names, prompts, labels and metadata stay redacted. This grant does not permit transcript reads, session prompts, lifecycle changes, sharing changes, deleted-session recovery, or access to another workspace. Those operations retain their existing permissions and session visibility checks. Agents without this grant retain their existing enumeration behavior.
 
@@ -9942,3 +10192,52 @@ scalar `"*"` and `"all"` keep their existing global meaning. Exact entries can b
 Groups resolve against the current permission registry when the grant is loaded. Future grantable leaves
 under that prefix are included on the next grant resolution; already minted credentials retain their resolved list.
 Existing explicit lists do not change. Role ceilings, human-only exclusions and workspace boundaries still apply.
+
+### Kortix permissions as rules (Drive-style access)
+
+In a workspace with Drive-style access, an agent's Kortix permissions are rules of its own set on the `kortix`
+connector, and the agent's workspace role is their ceiling. Turning Drive-style access on converts every agent's
+`kortix_permissions` in the same version, and every Kortix write there (the agent page, the API, the CLI, a change
+request built by Kortix) saves the rules. Every other workspace keeps `kortix_permissions`. Every reader takes both
+forms; an agent block that holds both is an error.
+
+```yaml
+agents:
+  worker:
+    prompt: Help with sessions.
+    policy_sets:
+      kortix:
+        policies:
+          - { match: workspace.session.*, action: always_run }
+          - { match: workspace.gitops.read, action: always_run }
+          - { match: workspace.*, action: block }
+```
+
+A rule whose `match` starts with `workspace.` names permissions, not operations. `*` matches any run of characters,
+dots included: `workspace.*` matches every permission an agent may hold, and `workspace.session.*` the session
+permissions and their nested groups. The first rule that matches a permission decides it: Allow (`always_run`) or
+Block (`block`). A permission no rule matches is blocked, and no permission rule is Off. Ask (`require_approval`) on
+a permission rule is an error: Ask is set on an operation's rule. A `match` holds at most 200 characters and a set at
+most 300 permission rules; past either bound validation errs, and a file that skipped it fails closed (that Allow
+matches nothing, that Block matches every permission, more rules grant nothing). The conversion is exact: `"*"` becomes
+`{ match: "workspace.*", action: always_run }`, and a list becomes one Allow rule per permission it grants, then
+`{ match: "workspace.*", action: block }`. A key the rules cannot say exactly (beside a shared `kortix` set, with an
+entry that grants nothing) stays, and `POST /v1/workspaces/<workspace_id>/manifest/validate` says why.
+
+In either form you give an agent only the Kortix permissions you hold yourself, an action only a person takes
+included. Every save of an agent file through Kortix checks it: `PUT
+/v1/workspaces/<workspace_id>/agents/<name>/config`, `PUT .../default-agent`, `POST .../config/changes` (the CLI), `PUT
+.../files/content` (the file editor) and a change request's merge. A save that adds a permission you do not hold
+answers `403 grant_exceeds_own_access` naming it, as `POST .../agents/<name>/grants` does. Two saves widen more than
+one agent. A save that removes every agent from the `agents` map runs every agent with no restriction, so it needs a
+writer who holds every action an agent may hold. A save that names `default_agent`, where none was or another agent
+was, gives a `default` session that agent's grant; a save that removes it runs a `default` session with no
+restriction. `workspace.session.list` is an agent's action: no role a person holds carries it. A person who lists
+every session of the workspace (`workspace.members.manage`) may give it. My Kortix counts as an agent: turning it on
+(`builtin_agents.my_kortix: true`) gives it every action an agent may hold, so it needs a writer who holds them all. A
+change of the workspace's default branch or manifest path makes another manifest the one every session runs, so
+`PATCH /v1/workspaces/<workspace_id>` compares that manifest with the one served now, with the same rule. It reads
+the new branch's tip before the comparison and after the update: a branch that moved in between keeps the old default
+branch and manifest path and answers `409 served_root_moved`. The file
+editor reads both manifests at the branch tip and commits on that tip only: a branch that moved in between answers
+`409`.

@@ -15,6 +15,36 @@ export const MANAGED_SKILLS_DIR = '/opt/kortix/managed-skills';
 export const RUNTIME_ASSETS_STATE_PATH = '/opt/kortix/runtime-assets-state.json';
 
 /**
+ * The workspace view: one read-only tree of the session's config release and
+ * its Files folders, laid out like the workspace repository. kortixd mounts it
+ * (services/workspace-view); the workspace cache builder runs from it.
+ */
+export const WORKSPACE_VIEW_DIR = '/opt/kortix/workspace';
+
+/**
+ * The session's folders, for the workspace view. apps/api writes it beside
+ * `/drives/README.md` whenever the drive notes change (drives/service.ts
+ * `refreshDriveNotes`); kortixd reads it.
+ */
+export const DRIVE_MOUNTS_FILE = '/drives/.kortix-mounts.json';
+
+/** One folder a session mounts, in {@link DRIVE_MOUNTS_FILE}. */
+export interface DriveMountsFileEntry {
+  mount_path: string;
+  /** The folder of the workspace's Files the mount is: `/Project`, `/Project/Memory`, a person's own folder. */
+  folder: string;
+  read_only: boolean;
+}
+
+/** {@link DRIVE_MOUNTS_FILE}. */
+export interface DriveMountsFileBody {
+  version: 1;
+  mounts: DriveMountsFileEntry[];
+  /** The config names (repository-relative) a `/Project` file never shows at in the view: config comes from the release. */
+  hide: string[];
+}
+
+/**
  * The files (and source directories) outside `apps/kortix-sandbox-agent-server`
  * that kortixd bundles into its binary, repo-relative. apps/api fingerprints them with the daemon
  * source, so a change to one rebuilds sandbox images, and the Dockerfiles copy
@@ -49,6 +79,7 @@ export const KORTIXD_SHARED_SOURCES = [
   'packages/api-contract/src/session-log/wire.ts',
   'packages/api-contract/src/terminal.ts',
   'packages/api-contract/src/transcript.ts',
+  'packages/api-contract/src/websocket-auth.ts',
   'packages/api-contract/src/wire-values.ts',
   'packages/sdk/src/core/wire-values.ts',
   'packages/sdk/src/core/session/wire-message-id.ts',

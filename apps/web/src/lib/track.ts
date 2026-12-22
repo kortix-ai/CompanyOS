@@ -30,6 +30,23 @@ export const PANEL_EVENTS = [
   'genui_block',
 ] as const;
 
+/** The workspace setup, reported by `@kortix/ui` through setUiTelemetry. */
+export const SETUP_EVENTS = [
+  /**
+   * A step of the setup wizard showed. `step`: an id of `ONBOARDING_STEPS` (`profile`,
+   * `model`, `chat`, `apps`, `connect`, `invite`). `position` and `total`: what the step bar
+   * says. The last one a person sent is where they left; the next event of a person who
+   * finished is `checkout_started`.
+   */
+  'onboarding_step_viewed',
+  /**
+   * "Skip setup" stamped the workspace onboarded from a step before the last (KRTX-5545), once,
+   * after the stamp held. `step`, `position`, `total`: the step it was pressed on. A refused
+   * stamp sends nothing. Only a setup with no trial Checkout offers it.
+   */
+  'onboarding_setup_skipped',
+] as const;
+
 /** Acquisition journey in the browser: marketing CTA → auth. Checkout and payment are API events. */
 export const JOURNEY_EVENTS = [
   /**
@@ -40,6 +57,13 @@ export const JOURNEY_EVENTS = [
   'cta_signup_clicked',
   /** The browser landed after a finished sign-up or sign-in. `kind`, `method`. */
   'auth_completed',
+  /**
+   * A new person answered or skipped one of the first two setup questions
+   * (`SignupQuestions`). `question`: `heard_from` | `use_case`. `answer`: an id of
+   * `HEARD_FROM` or an onboarding use case, else `skipped`. Going back and picking again
+   * sends another one.
+   */
+  'signup_question_answered',
   /**
    * The setup prompt went to the clipboard (Loopmaxxing's copy buttons). `template`: the
    * template the prompt names, else `none`. `method`: `button` or `key` (the page's C key).
@@ -89,6 +113,13 @@ export const PERFORMANCE_EVENTS = [
    * `fetches`: React Query fetches it took.
    */
   'screen_ready',
+  /**
+   * A screen never showed its data: requests still in flight a minute after it opened, or
+   * when it was left after 10 s. Kept out of `screen_ready`, whose charts hold shown screens
+   * only. Its fields, plus `in_flight` (requests still running) and `token_wait_ms` (how
+   * long the auth token read the requests wait on had been pending).
+   */
+  'screen_stalled',
 ] as const;
 
 /**
@@ -110,13 +141,19 @@ export const BILLING_EVENTS = [
    * `amount_usd` for a plan amount.
    */
   'billing_modal_clicked',
+  /**
+   * The button of a signup trial reminder email landed (`SignupTrialReturnWatcher`), right
+   * before the trial Checkout opens. `step`: 1 | 2, the API's `trial_reminder_sent` step.
+   */
+  'trial_reminder_clicked',
 ] as const;
 
 export type PanelEvent = (typeof PANEL_EVENTS)[number];
+export type SetupEvent = (typeof SETUP_EVENTS)[number];
 export type JourneyEvent = (typeof JOURNEY_EVENTS)[number];
 export type PerformanceEvent = (typeof PERFORMANCE_EVENTS)[number];
 export type BillingEvent = (typeof BILLING_EVENTS)[number];
-export type AnalyticsEvent = PanelEvent | JourneyEvent | PerformanceEvent | BillingEvent;
+export type AnalyticsEvent = PanelEvent | SetupEvent | JourneyEvent | PerformanceEvent | BillingEvent;
 
 export function track(
   event: AnalyticsEvent,

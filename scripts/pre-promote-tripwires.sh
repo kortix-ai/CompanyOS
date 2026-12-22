@@ -46,6 +46,9 @@ check "api tripwires" bash -c 'cd apps/api && bash scripts/test.sh \
   src/__tests__/unit-mock-module-targets.test.ts \
   src/__tests__/unit-skills-offered.test.ts \
   src/__tests__/unit-workspace-route-params.test.ts \
+  src/__tests__/unit-worker-scope-wiring.test.ts \
+  src/__tests__/unit-openapi-route-coverage.test.ts \
+  src/__tests__/unit-operation-catalog.test.ts \
   src/shared/sql-correlated-subquery-guard.test.ts'
 check "api lint" pnpm --filter kortix-api lint
 
@@ -57,9 +60,18 @@ check "route coverage" bun tests/bin/ke2e.ts coverage
 check "cli commands doc" bun apps/web/scripts/generate-cli-commands-doc.mjs --check
 check "web i18n audit" bash -c 'cd apps/web && node --test scripts/audit-i18n.test.mjs'
 check "web i18n catalogs" bash -c 'cd apps/web && node scripts/i18n-catalogs.mjs check'
+# The Frontend build's "Lint translations" step (ci.yml). v0.18.8: a `one`
+# plural case in ja and zh failed the release gate; no other tripwire reads it.
+check "web translations lint" pnpm --dir apps/web run lint:i18n
 check "web route registries" bash -c 'cd apps/web && bun test --isolate \
   src/components/iam/audit-display-helpers.test.ts \
   src/middleware-locale-routing.test.ts'
+# Every feature flag has a name and a description in every locale. v0.18.8: a
+# new flag failed the release gate's web and SDK lanes; no other tripwire reads it.
+check "feature flag registry" bash -c 'cd apps/web && bun test --isolate \
+  src/lib/feature-flag-translations.test.ts \
+  src/i18n/i18n-complete.test.tsx \
+  && cd ../../packages/sdk && bun test src/react/use-feature-flag.test.ts'
 
 # Packages: exports, catalogs, layers, budgets, public surface.
 check "ui exports" node packages/ui/scripts/gen-exports.mjs --check
@@ -67,8 +79,11 @@ check "ui i18n catalog" node packages/ui/scripts/gen-i18n-catalog.mjs --check
 check "ui layers and stylesheet" bash -c 'cd packages/ui && bun test --isolate \
   src/module-cycles.test.ts \
   src/styles/stylesheet-coverage.test.ts'
+check "ui skill docs" bash -c 'cd packages/ui && bun test src/skill.test.ts'
 check "starter skill budgets" bash -c 'cd packages/starter && bun test src/__tests__/managed-skills-drift.test.ts'
 check "sdk public type surface" bash -c 'cd packages/sdk && bun test src/public-type-surface.test.ts'
+# Every path the SDK calls is served by the API: a removed route reached v0.18.17's lanes (#14686).
+check "sdk route contract" bash -c 'cd packages/sdk && bun test src/route-contract.test.ts'
 check "kortixd boundaries" bash -c 'cd apps/kortix-sandbox-agent-server && bun test src/__tests__/architecture-boundaries.test.ts'
 
 # Repository-wide.

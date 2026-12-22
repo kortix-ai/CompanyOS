@@ -1,7 +1,7 @@
 'use client';
 
 import type { SessionsNeedingInputResponse } from '@kortix/sdk';
-import { useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
+import { useFeatureFlag, useNeedsYou, useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 /**
@@ -19,6 +19,8 @@ export interface ReviewSessionSummary {
    * are absent (0), so a row lights up iff its id is present with a positive count.
    */
   needsYouBySession: Record<string, number>;
+  /** How many items Waiting and Done hold. Absent until read, or from an older server. */
+  segmentTotals?: { waiting: number; done: number };
 }
 
 const EMPTY_SUMMARY: ReviewSessionSummary = { totalNeedsYou: 0, needsYouBySession: {} };
@@ -41,7 +43,11 @@ export function useReviewSessionSummary(
   return useMemo(
     () =>
       data
-        ? { totalNeedsYou: data.needs_you_total, needsYouBySession: data.needs_you_by_session }
+        ? {
+            totalNeedsYou: data.needs_you_total,
+            needsYouBySession: data.needs_you_by_session,
+            segmentTotals: data.segment_totals,
+          }
         : EMPTY_SUMMARY,
     [data],
   );
@@ -137,13 +143,34 @@ export function useSessionsAwaitingAnswer(projectId: string): ReadonlySet<string
 }
 
 /**
+ * The Review count: the review summary's "needs you", plus the open asks that
+ * are not connector approvals (those are already in the summary). A Bot task
+ * waits on nobody: its Bot reports the result in the chat; a task that needs
+ * the person is counted through its session ask. Pure.
+ */
+export function reviewNeedsYouTotal(reviewNeedsYou: number, asks: readonly { kind: string }[] | undefined): number {
+  return reviewNeedsYou + (asks?.filter((ask) => ask.kind !== 'approval').length ?? 0);
+}
+
+/**
  * What waits on the person in this workspace's Review: the review summary's
  * "needs you", plus the agents' questions and permission asks
- * (`useSessionAsks`). Connector approvals are already in the summary. The
- * sidebar's Review row (`project-review-nav`) shows this number.
+ * (`useSessionAsks`). The sidebar's Review row (`project-review-nav`) shows
+ * this number.
  */
 export function useReviewNeedsYouCount(projectId: string): number {
+  const queueTotal = useReviewQueueTotal(projectId);
   const reviewNeedsYou = useReviewSessionSummary(projectId, { enabled: !!projectId }).totalNeedsYou;
   const asks = useSessionAsks(projectId, { enabled: !!projectId }).data?.asks;
-  return reviewNeedsYou + (asks?.filter((ask) => ask.kind !== 'approval').length ?? 0);
+  if (queueTotal != null) return queueTotal;
+  return reviewNeedsYouTotal(reviewNeedsYou, asks);
+}
+
+/** The Review tab and rail share one deduplicated count. Keep the direct
+ * reads as a fallback for older servers and partial aggregate responses. */
+export function useReviewQueueTotal(projectId: string): number | undefined {
+  const enabled = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
+  const feed = useNeedsYou(projectId, { enabled: !!projectId && enabled });
+  if (!enabled || feed.isError || feed.data?.failed_sources?.some(source => source === 'review' || source === 'asks')) return undefined;
+  return feed.data?.review_total;
 }

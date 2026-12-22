@@ -6,18 +6,22 @@
  * one is configuring the agent, which another agent may do only as the agent
  * boundary allows (apps/api projects/lib/agent-boundary-targets.ts). A number
  * or inbox with no agent set answers as the workspace's default agent.
- * Read-only here: the workspace's Channels page adds, moves and removes them.
+ * Each platform opens in place: its own section of the workspace's Channels
+ * page (`ChannelsSection`), so connecting and managing never leave the agent.
  */
-import { UiLink as Link } from '../../providers/ui-provider';
-import type { ReactNode } from 'react';
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { CHANNEL_PLATFORM_IDS, CHANNELS, type ChannelPlatformId } from '@kortix/shared/channel-descriptors';
+import { CaretLeftIcon, CaretRightIcon } from '@phosphor-icons/react';
+import { useState, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
 import { useChannelBindings } from '../../internal/hooks/use-channel-bindings';
 import { useEmailInboxes } from '../../internal/hooks/channels/use-email-inboxes';
 import { usePhoneNumbers } from '../../internal/hooks/channels/use-phone-numbers';
-import { channelsHref } from '../../internal/lib/capability-tab-routes';
 import { Button } from '../../primitives/button';
 import { Skeleton } from '../../primitives/skeleton';
+import { ChannelsSection } from '../sections/view/channels-view';
 
 export interface ChannelRow {
   id: string;
@@ -55,28 +59,62 @@ export function agentChannelRows(
   };
 }
 
-export function AgentChannels({ projectId, agentName, agentLabel }: { projectId: string; agentName: string; agentLabel: string }) {
-  const t = useTranslations('agentChannels');
+/**
+ * The channels that answer as `agentName`, and how many channels the
+ * workspace has in all ("2 of 5"). `total` is undefined while a read is in flight.
+ */
+export function useAgentChannelRows(projectId: string, agentName: string) {
   const numbers = usePhoneNumbers(projectId);
   const inboxes = useEmailInboxes(projectId);
   const bindings = useChannelBindings(projectId);
   const loading = numbers.isPending || inboxes.isPending || bindings.isPending;
-  const { phone: phoneRows, email: inboxRows, threads: threadRows } = agentChannelRows(agentName, {
-    numbers: numbers.data?.numbers ?? [],
-    inboxes: inboxes.data ?? [],
-    bindings: bindings.data?.bindings ?? [],
+  const allNumbers = numbers.data?.numbers ?? [];
+  const allInboxes = inboxes.data ?? [];
+  const allBindings = bindings.data?.bindings ?? [];
+  const rows = agentChannelRows(agentName, {
+    numbers: allNumbers,
+    inboxes: allInboxes,
+    bindings: allBindings,
     defaultAgent: bindings.data?.projectDefaultAgent ?? null,
   });
+  return {
+    ...rows,
+    loading,
+    count: rows.phone.length + rows.email.length + rows.threads.length,
+    total: loading ? undefined : allNumbers.length + allInboxes.length + allBindings.length,
+  };
+}
+
+export function AgentChannels({ projectId, agentName, agentLabel }: { projectId: string; agentName: string; agentLabel: string }) {
+  const t = useTranslations('agentChannels');
+  const { phone: phoneRows, email: inboxRows, threads: threadRows, loading } = useAgentChannelRows(projectId, agentName);
+  // Email and phone are experimental, each behind its own flag: off, the platform is not offered.
+  const emailEnabled = useFeatureFlag(projectId, 'email_channel').enabled;
+  const phoneEnabled = useFeatureFlag(projectId, 'phone_channel').enabled;
+  const platforms = CHANNEL_PLATFORM_IDS.filter((pf) => (pf !== 'email' || emailEnabled) && (pf !== 'phone' || phoneEnabled));
+  const [open, setOpen] = useState<ChannelPlatformId | null>(null);
+
+  if (open) {
+    return (
+      <div className="space-y-6" data-testid="agent-channels-platform">
+        <Button variant="ghost" size="sm" className="-ml-2" onClick={() => setOpen(null)}>
+          <CaretLeftIcon />
+          {t('title')}
+        </Button>
+        <ChannelsSection projectId={projectId} platform={open} />
+      </div>
+    );
+  }
 
   const group = (title: string, rows: readonly ChannelRow[]): ReactNode =>
     rows.length === 0 ? null : (
       <section className="space-y-2" key={title}>
         <p className="text-foreground text-sm font-medium">{title}</p>
-        <ul className="border-border divide-border divide-y rounded-md border px-3">
+        <ul className="border-border divide-border divide-y rounded-lg border px-3">
           {rows.map((row) => (
             <li key={row.id} className="flex min-w-0 items-center gap-3 py-2.5">
               <span className="text-foreground min-w-0 flex-1 truncate text-sm">{row.name}</span>
-              {row.detail ? <span className="text-muted-foreground shrink-0 font-mono text-xs">{row.detail}</span> : null}
+              {row.detail ? <span className="text-muted-foreground shrink-0 text-xs tabular-nums">{row.detail}</span> : null}
             </li>
           ))}
         </ul>
@@ -84,33 +122,44 @@ export function AgentChannels({ projectId, agentName, agentLabel }: { projectId:
     );
 
   return (
-    <div className="space-y-6" data-testid="agent-channels">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1 space-y-0.5">
+    <div className="space-y-8" data-testid="agent-channels">
+      <div className="space-y-4">
+        <div className="space-y-0.5">
           <p className="text-foreground text-sm font-medium">{t('title')}</p>
           <p className="text-muted-foreground text-xs text-pretty">{t('description', { agent: agentLabel })}</p>
         </div>
-        <Button variant="outline" size="sm" className="shrink-0" asChild>
-          <Link href={channelsHref(projectId)}>{t('manage')}</Link>
-        </Button>
+        {loading ? (
+          <Skeleton className="h-12 rounded-lg" />
+        ) : phoneRows.length + inboxRows.length + threadRows.length === 0 ? (
+          <p className="text-muted-foreground text-sm" data-testid="agent-channels-empty">
+            {t('empty', { agent: agentLabel })}
+          </p>
+        ) : (
+          <div className="space-y-6">
+            {group(t('phoneNumbers'), phoneRows)}
+            {group(t('emailInboxes'), inboxRows)}
+            {group(t('chatThreads'), threadRows)}
+          </div>
+        )}
       </div>
-      {loading ? (
-        <div className="space-y-2">
-          {[0, 1].map((row) => (
-            <Skeleton key={row} className="h-12 rounded-md" />
+      <section className="space-y-2">
+        <p className="text-foreground text-sm font-medium">{t('platforms')}</p>
+        <ul className="border-border divide-border divide-y overflow-hidden rounded-lg border">
+          {platforms.map((pf) => (
+            <li key={pf}>
+              <button
+                type="button"
+                onClick={() => setOpen(pf)}
+                className="hover:bg-muted/50 focus-visible:bg-muted/50 group/row flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors outline-none select-none"
+              >
+                <ConnectorLogo source={{ slug: `native:${pf}`, platform: pf, domain: CHANNELS[pf].catalog.domain }} size="sm" />
+                <span className="text-foreground min-w-0 flex-1 truncate text-sm">{CHANNELS[pf].label}</span>
+                <CaretRightIcon className="text-muted-foreground size-4 shrink-0 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-visible/row:opacity-100" />
+              </button>
+            </li>
           ))}
-        </div>
-      ) : phoneRows.length + inboxRows.length + threadRows.length === 0 ? (
-        <p className="text-muted-foreground text-sm" data-testid="agent-channels-empty">
-          {t('empty', { agent: agentLabel })}
-        </p>
-      ) : (
-        <>
-          {group(t('phoneNumbers'), phoneRows)}
-          {group(t('emailInboxes'), inboxRows)}
-          {group(t('chatThreads'), threadRows)}
-        </>
-      )}
+        </ul>
+      </section>
     </div>
   );
 }

@@ -229,7 +229,7 @@ mock.module('../providers', () => ({
     providerNamesRequested.push(name);
     const provision = async (opts: Record<string, unknown>) => {
       providerCreateCalls += 1;
-      providerCreateOpts.push(opts);
+      providerCreateOpts.push({ ...opts });
       const createError = providerCreateErrors[name];
       const createErrorLimit = providerCreateErrorLimits[name];
       if (createError && (createErrorLimit === undefined || createErrorLimit > 0)) {
@@ -370,6 +370,14 @@ mock.module('../../repositories/account-tokens', () => ({
     accountTokenCreateCalls.push(opts);
     return { secretKey: 'exec-tok-1' };
   },
+}));
+
+// These provisioning scenarios start from the person in baseOpts(). The fake
+// database has no session-turn rows for the production resolver to read.
+const realOnBehalfOf = await import('../../projects/lib/on-behalf-of');
+mock.module('../../projects/lib/on-behalf-of', () => ({
+  ...realOnBehalfOf,
+  resolveSessionOnBehalfOf: async () => USER_ID,
 }));
 
 const realServiceAccounts = await import('../../repositories/service-accounts');
@@ -1147,6 +1155,24 @@ describe('provisionSessionSandbox — mid-provision delete race', () => {
     });
     expect(providerCreateCalls).toBe(1);
     expect(computeSessionsOpened).toHaveLength(1);
+  });
+
+  // A restart after a recover inserted a fresh row, counted creates from 1
+  // again, and reused the first box's key with a new body: Platinum answered
+  // 422 idempotency_key_reused and the session failed for good (dev, 2026-12-18).
+  test('a create key Platinum already used for another body moves to the next attempt and boots', async () => {
+    providerCreateErrors.platinum =
+      'platinum POST /v1/sandboxes -> 422 {"error":"this Idempotency-Key was already used with a different request body","code":"idempotency_key_reused"}';
+    providerCreateErrorLimits.platinum = 1;
+    const opened = waitFor((resolve) => {
+      onComputeOpened = resolve;
+    });
+    await provisionSessionSandbox(baseOpts());
+    await opened;
+
+    const attempts = providerCreateOpts.map((opts) => opts.createAttempt);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[1]).toBe((attempts[0] as number) + 1);
   });
 
   test('nothing raced it: flips to running, guarded WHERE clauses are the expected shape, opens compute metering', async () => {

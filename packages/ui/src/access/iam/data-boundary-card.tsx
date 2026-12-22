@@ -71,7 +71,7 @@ const SKELETON_ROWS = 9;
 // the rows; a header is ink, never a fill or a second outline.
 // The settings card (`SettingsRowGroup`): soft 60% edge and separators, hung
 // `sm:-mx-4` so each row's `px-4` text sits on the headings' keyline.
-const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-lg border sm:-mx-4';
+const BOX = 'bg-popover divide-border/40 border-border/60 divide-y overflow-hidden rounded-xl border sm:-mx-4';
 const LIST = 'divide-border/40 divide-y';
 const ROW = 'flex min-h-14 items-center gap-3 px-4 py-2';
 const HEADER = 'flex items-center gap-3 px-4 pt-3 pb-1.5';
@@ -175,7 +175,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
         title={t.raw('loadErrorTitle')}
         description={statusQuery.error instanceof Error ? statusQuery.error.message : undefined}
         action={
-          <Button variant="outline" size="sm" onClick={() => statusQuery.refetch()}>
+          <Button variant="outline" onClick={() => statusQuery.refetch()}>
             {t.raw('retry')}
           </Button>
         }
@@ -204,7 +204,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
           }
         >
           {statusQuery.isLoading ? (
-            <Skeleton className="h-5 w-9 shrink-0 rounded-full" />
+            <Skeleton className="h-5 w-9 shrink-0 rounded-full py-0" />
           ) : (
             <>
               {flipMutation.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
@@ -238,7 +238,6 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
                   {blocker.id === 'sandbox' && sessionsToDelete > 0 ? (
                     <Button
                       variant="outline"
-                      size="sm"
                       className="shrink-0"
                       onClick={() => {
                         setDeleteError(null);
@@ -249,7 +248,7 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
                     </Button>
                   ) : null}
                   {blocker.id === 'files_region' ? (
-                    <Button variant="outline" size="sm" className="shrink-0" asChild>
+                    <Button variant="outline" className="shrink-0" asChild>
                       <a href={moveFilesEmail(accountId)}>{t.raw('contactAction')}</a>
                     </Button>
                   ) : null}
@@ -290,13 +289,13 @@ export function DataBoundaryCard({ accountId, workspaceId }: { accountId: string
               : Array.from({ length: SKELETON_ROWS }, (_, index) => (
                   <li key={index} className={ROW}>
                     <span className={LEADING}>
-                      <Skeleton className="size-4 rounded-full" />
+                      <Skeleton className="size-4 rounded-full py-0" />
                     </span>
                     <div className="min-w-0 flex-1 space-y-1.5">
-                      <Skeleton className="h-3.5 w-40" />
-                      <Skeleton className="h-3 w-64 max-w-full" />
+                      <Skeleton className="h-3.5 w-40 py-0" />
+                      <Skeleton className="h-3 w-64 max-w-full py-0" />
                     </div>
-                    <Skeleton className="h-3 w-16 shrink-0" />
+                    <Skeleton className="h-3 w-16 shrink-0 py-0" />
                   </li>
                 ))}
           </ul>
@@ -365,7 +364,7 @@ function MigrateWorkspaceAction({ workspaceId }: { workspaceId: string }) {
   if (!project || !canWrite || !accountAdmin || detail.data?.git_connection?.managed !== true) return null;
   return (
     <>
-      <Button variant="outline" size="sm" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
+      <Button variant="outline" className="shrink-0" onClick={() => setOpen(true)} data-testid="data-boundary-migrate-git">
         {t('migrateAction')}
       </Button>
       <MigrateGitDialog project={project} open={open} onOpenChange={setOpen} />

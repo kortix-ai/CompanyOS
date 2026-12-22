@@ -12,6 +12,8 @@ import {
   maskReplayText,
   POSTHOG_PROJECT_KEY,
   posthogProjectForHost,
+  adConsentPersonProperty,
+  readAdConsent,
   readAnalyticsConsent,
   REPLAY_RATES,
   replayAttribute,
@@ -130,6 +132,51 @@ describe('readAnalyticsConsent', () => {
   });
 });
 
+describe('adConsentPersonProperty', () => {
+  const cookie = (value: string) => `cookieyes-consent=${encodeURIComponent(value)}`;
+
+  test('an answer becomes the person property', () => {
+    expect(adConsentPersonProperty(cookie('action:yes,advertisement:yes'))).toEqual({ ad_consent: 'granted' });
+    expect(adConsentPersonProperty(cookie('action:yes,advertisement:no'))).toEqual({ ad_consent: 'denied' });
+  });
+
+  test('a browser that was never asked writes nothing, so it keeps an earlier answer', () => {
+    expect(adConsentPersonProperty('sb-x=1')).toBeUndefined();
+    expect(adConsentPersonProperty(cookie('action:,advertisement:no'))).toBeUndefined();
+  });
+});
+
+describe('readAdConsent', () => {
+  const cookie = (value: string) =>
+    `sb-x=1; cookieyes-consent=${encodeURIComponent(value)}; other=2`;
+
+  test('no banner cookie is unknown', () => {
+    expect(readAdConsent('sb-x=1')).toBe('unknown');
+  });
+
+  test('an accepted advertisement category is granted, whatever analytics says', () => {
+    expect(
+      readAdConsent(cookie('consentid:abc,consent:yes,action:yes,analytics:no,advertisement:yes')),
+    ).toBe('granted');
+  });
+
+  test('analytics accepted and advertisement rejected is denied', () => {
+    expect(
+      readAdConsent(cookie('consentid:abc,consent:yes,action:yes,analytics:yes,advertisement:no')),
+    ).toBe('denied');
+  });
+
+  test('no answer yet in an opt-in region is unknown', () => {
+    expect(readAdConsent(cookie('consentid:abc,consent:no,action:no,advertisement:no'))).toBe(
+      'unknown',
+    );
+  });
+
+  test('a malformed cookie is unknown', () => {
+    expect(readAdConsent('cookieyes-consent=%E0%A4%A')).toBe('unknown');
+  });
+});
+
 describe('URL reduction', () => {
   test('private paths become route templates, locale prefix removed', () => {
     expect(routeTemplate('/de/workspaces/9f1c/sessions/4a2b')).toBe('/workspaces/:id/sessions/:id');
@@ -137,6 +184,7 @@ describe('URL reduction', () => {
       '/workspaces/:id/customize/agents/:id',
     );
     expect(routeTemplate('/settings/billing')).toBe('/settings/billing');
+    expect(routeTemplate('/workspaces/9f1c/settings/keys')).toBe('/workspaces/:id/settings/keys');
   });
 
   test('a capability token never survives', () => {

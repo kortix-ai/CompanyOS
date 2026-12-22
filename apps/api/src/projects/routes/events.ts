@@ -11,15 +11,19 @@
  * Emitting takes `project.trigger.fire`: an event can fire every trigger that
  * names its type. An agent session's credential reads and emits as itself.
  */
-import type { Context } from 'hono';
+import type { Context, MiddlewareHandler } from 'hono';
 import { workspaceEventCatalog } from '../events/catalog';
 import { createRoute, z } from '@hono/zod-openapi';
 import type { AppEnv } from '../../types';
 import { PROJECT_ACTIONS } from '../../iam';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { callerKortixSessionId } from '../../middleware/caller-session';
+import { bearerToken } from '../../shared/bearer-token';
+import { candidateSecretKeyHashesAsync } from '../../shared/token-hash';
+import { decodeSupabaseJwtPayload } from '../../shared/jwt-verify';
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { readJsonObject } from '../../shared/http-body';
+import { requestOperation } from '../../shared/operation-registry';
 import { bodyLimit } from 'hono/body-limit';
 import { EVENT_DATA_MAX_BYTES, EVENT_EMIT_MAX_BATCH } from '../../events/envelope';
 import { isUuid } from '../../shared/validate';
@@ -30,7 +34,9 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { emitEvents, eventDetail, handledSummaries, type EventEmitter } from '../events/service';
 import { publicEvent, visibleEvents, type EventReader } from '../events/visibility';
-import { waitForRoom } from '../events/tail';
+import { refreshTailReader, waitForRoom } from '../events/tail';
+import { confirmJwtLive } from '../../shared/jwt-liveness';
+import { inProcessCaller } from '../../shared/in-process-caller';
 import type { RunAuthorizer } from '../events/emit';
 import { assertMayRunAgent } from '../lib/http-agent-access';
 import { handlerAgentName, handlerAppProblem } from '../lib/handler-agent';
@@ -126,9 +132,23 @@ const EMIT_BODY_LIMIT = bodyLimit({
   onError: (c) => c.json({ error: `the request body is over ${Math.floor(EMIT_BODY_MAX_BYTES / 1024 / 1024)} MiB`, code: 'payload_too_large' }, 413),
 });
 
+/** Run before auth: boundary and conditional policy evaluation can consume the JSON stream. */
+export const limitEventEmitBody: MiddlewareHandler<AppEnv> = (c, next) =>
+  requestOperation(c)?.operation.id === 'events.emit' ? EMIT_BODY_LIMIT(c, next) : next();
+
 /** Who reads: the person, and the session credential they call with. */
 function readerOf(c: Context<AppEnv>, loaded: Loaded): EventReader {
-  return { loaded, binding: callerKortixSessionId(c) };
+  const browser = c.get('authType') === 'supabase';
+  const claims = browser ? decodeSupabaseJwtPayload(bearerToken(c.req.header('authorization')) ?? '') : null;
+  return {
+    loaded, binding: callerKortixSessionId(c), oauthTokenId: c.get('oauthTokenId'),
+    inProcessTokenId: inProcessCaller(c)?.tokenId,
+    browserAuth: browser ? {
+      sessionId: c.get('sessionId') ?? null,
+      expiresAt: claims?.exp ?? null,
+      issuedAt: claims?.iat ?? null,
+    } : undefined,
+  };
 }
 
 function csv(value: string | undefined): string[] | undefined {
@@ -206,8 +226,11 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
   let cursor = query.after!;
   let closed = false;
   let wake: (() => void) | null = null;
+  let changedDuringRead = false;
   const unsubscribe = onWorkspaceEvent((changed) => {
-    if (changed === projectId) wake?.();
+    if (changed !== projectId) return;
+    changedDuringRead = true;
+    wake?.();
   });
   const signal = c.req.raw.signal;
   return new Response(
@@ -231,8 +254,27 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
           let lastWrite = Date.now();
           controller.enqueue(encoder.encode(`: tail after ${cursor}\n\n`));
           while (!closed) {
-            const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 }).catch(() => []);
-            const visible = await visibleEvents(reader, page).catch(() => []);
+            changedDuringRead = false;
+            // Read the original request at the HTTP boundary; retain no bearer in EventReader.
+            // confirmJwtLive preserves GoTrue fallback for legacy JWTs and failed DB reads.
+            const browserLive = !reader.browserAuth || (await confirmJwtLive(
+              bearerToken(c.req.header('authorization')) ?? '',
+              { sub: reader.loaded.userId, session_id: reader.browserAuth.sessionId ?? undefined },
+            ).catch(() => null))?.id === reader.loaded.userId;
+            const currentReader = await refreshTailReader(reader, browserLive);
+            if (!currentReader) {
+              close();
+              break;
+            }
+            const scanned = await (async () => {
+              const page = await listEvents(projectId, { ...query, after: cursor, before: null, limit: 200 });
+              return { page, visible: await visibleEvents(currentReader, page) };
+            })().catch(() => null);
+            if (!scanned) {
+              close();
+              break;
+            }
+            const { page, visible } = scanned;
             const summaries = await handledSummaries(reader.loaded.row.projectId, visible.map((event) => event.id)).catch(() => new Map());
             const events = visible.map((event) => ({ ...event, ...summaries.get(event.id) }));
             for (const event of events) {
@@ -246,11 +288,17 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
             if (closed) break;
             // Hidden events move the cursor too: the next page starts after them.
             if (page.length > 0) cursor = page[page.length - 1]!.cursor;
-            if (page.length === 200) continue;
             if (Date.now() - lastWrite >= STREAM_HEARTBEAT_MS && (controller.desiredSize ?? 1) > 0) {
               controller.enqueue(encoder.encode(': heartbeat\n\n'));
               lastWrite = Date.now();
             }
+            if (page.length === 200) {
+              // Yield between bounded pages, including hidden-only pages, so aborts and other tails run.
+              await new Promise<void>((resolve) => setTimeout(resolve, 0));
+              continue;
+            }
+            // A commit after the page snapshot can notify before the wait is installed.
+            if (changedDuringRead) continue;
             await new Promise<void>((resolve) => {
               const timer = setTimeout(resolve, STREAM_POLL_MS);
               wake = () => {
@@ -275,8 +323,6 @@ function tailResponse(c: Context<AppEnv>, reader: EventReader, query: EventQuery
 }
 
 export function registerEventsRoutes(): void {
-  // Before the route's body validation reads the body (POST only: a list or a tail has none).
-  projectsApp.on('POST', '/:workspaceId/events', EMIT_BODY_LIMIT);
   projectsApp.openapi(
     createRoute({
       method: 'get',
@@ -409,7 +455,12 @@ export function registerEventsRoutes(): void {
       // A browser's EventSource reconnects with Last-Event-ID: the cursor of the last frame it read.
       const lastEventId = c.req.header('last-event-id');
       const after = query.after ?? (lastEventId && isEventCursor(lastEventId) ? lastEventId : await headCursor());
-      return tailResponse(c, readerOf(c, auth.loaded), { ...query, after }) as never;
+      const reader = readerOf(c, auth.loaded);
+      if (auth.loaded.actor?.credential.kind === 'service_account') {
+        const token = bearerToken(c.req.header('authorization'));
+        if (token) reader.serviceAccountHashes = await candidateSecretKeyHashesAsync(token);
+      }
+      return tailResponse(c, reader, { ...query, after }) as never;
     },
   );
 

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, mock, test } from 'bun:test';
 import { createElement } from 'react';
 import { act, create } from 'react-test-renderer';
 
@@ -22,7 +22,7 @@ Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, con
  */
 
 // ─── Holders ────────────────────────────────────────────────────────────────
-let authState: { session: unknown; user: unknown; isLoading: boolean };
+let authState: { bootstrapError?: Error; session: unknown; user: unknown; isLoading: boolean };
 let session: unknown;
 let user: { created_at?: string; factors?: Array<Record<string, unknown>> } | null;
 let aal: {
@@ -51,12 +51,15 @@ mock.module('@/lib/supabase/client', () => ({
 }));
 
 // The verify runs server-side (POST /api/auth/mfa-verify): the aal2 session
-// lands in the HttpOnly cookie, never in this page.
+// lands in the HttpOnly cookie, never in this page. The route refuses a wrong
+// code with 422, which the real client throws as an `AuthRouteError`.
+const { AuthRouteError } = await import('@/lib/auth/session-api');
 mock.module('@/lib/auth/session-api', () => ({
+  AuthRouteError,
   verifyMfaCode: async (args: { factorId: string; code: string }) => {
     challengeAndVerifyCalls.push(args);
     if (verifyHang) await verifyHang;
-    if (challengeAndVerifyResponse.error) throw new Error(challengeAndVerifyResponse.error.message);
+    if (challengeAndVerifyResponse.error) throw new AuthRouteError(challengeAndVerifyResponse.error.message, 422);
     // The server upgrades the session BEFORE it answers, so the onSuccess
     // refetch of the AAL answer must see aal2 here.
     aal = { data: { currentLevel: 'aal2', nextLevel: 'aal2' }, error: null };
@@ -111,6 +114,7 @@ const toasts: string[] = [];
 const uiToastMock = () => ({
   successToast: (message: string) => toasts.push(`success:${message}`),
   errorToast: (message: string) => toasts.push(`error:${message}`),
+  warningToast: (message: string) => toasts.push(`warning:${message}`),
 });
 mock.module('@kortix/ui/toast', uiToastMock);
 
@@ -146,13 +150,34 @@ const uiLoadingMock = () => ({
   default: (props: Record<string, unknown>) => createElement('span', props, 'loading'),
 });
 mock.module('@kortix/ui/loading', uiLoadingMock);
+// input-otp reads `document`, which react-test-renderer has none of: one plain input
+// stands in, with the library's `onChange(value)` contract.
+const uiInputOtpMock = () => ({
+  InputOTP: ({ onChange, children: _children, containerClassName: _c, maxLength: _m, pattern: _p, ...props }: {
+    onChange?: (value: string) => void;
+    [key: string]: unknown;
+  }) =>
+    createElement('input', {
+      ...props,
+      onChange: (e: { target: { value: string } }) => onChange?.(e.target.value),
+    }),
+  InputOTPGroup: host('div'),
+  InputOTPSlot: host('div'),
+  InputOTPSeparator: host('div'),
+  REGEXP_ONLY_DIGITS: '^\\d+$',
+});
+mock.module('@kortix/ui/input-otp', uiInputOtpMock);
 
 mock.module('@phosphor-icons/react', () => ({
   ShieldCheckIcon: host('svg'),
   ShieldWarningIcon: host('svg'),
 }));
 
-const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
+// The app's provider wires the SDK on mount; these tests need only its QueryClient.
+mock.module('@/lib/kortix-config', () => ({ ensureKortixConfigured: () => {} }));
+
+const { QueryClient, QueryClientProvider, useMutation } = await import('@tanstack/react-query');
+const { ReactQueryProvider } = await import('@/app/react-query-provider');
 const { MfaStepUpProvider, MfaGate, requestMfaStepUp } = await import('./mfa-step-up');
 const { clearPendingMfaAction } = await import('@kortix/ui/internal/auth/mfa-pending-action');
 
@@ -270,6 +295,13 @@ beforeEach(() => {
 
 // ─── MfaGate ────────────────────────────────────────────────────────────────
 describe('MfaGate', () => {
+  test('a failed session check keeps the retry screen in place of protected content', async () => {
+    authState = { session: null, user: null, isLoading: false, bootstrapError: new Error('Session check failed') };
+    const root = await mount(createElement(MfaGate, null, APP));
+    expect(serialize(root)).toContain('Session check failed');
+    expect(serialize(root)).not.toContain('APP CONTENT');
+  });
+
   test('an aal1 session with a verified TOTP factor gets the challenge instead of the app', async () => {
     verifiedTotpAal();
     const root = await mount(createElement(MfaGate, null, APP));
@@ -356,6 +388,16 @@ describe('MfaGate', () => {
     expect(serialize(root)).not.toContain('APP CONTENT');
   });
 
+  test('accepts authenticator codes pasted with a space or dash between groups', async () => {
+    verifiedTotpAal();
+    const root = await mount(createElement(MfaGate, null, APP));
+    const transformPaste = input(root)?.props?.pasteTransformer as (pasted: string) => string;
+    await enterAndVerify(root, transformPaste(' 012-345\n'));
+
+    expect(challengeAndVerifyCalls).toEqual([{ factorId: 'f-totp', code: '012345' }]);
+    expect(transformPaste('012 345')).toBe('012345');
+  });
+
   test('a wrong code shows the inline error and keeps the gate up', async () => {
     verifiedTotpAal();
     challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
@@ -363,6 +405,8 @@ describe('MfaGate', () => {
     await enterAndVerify(root, '111111');
 
     expect(serialize(root)).toContain('That code did not work.');
+    expect(input(root)?.props?.['aria-invalid']).toBe(true);
+    expect(input(root)?.props?.['aria-describedby']).toBe('mfa-code-error');
     expect(serialize(root)).not.toContain('APP CONTENT');
   });
 
@@ -423,6 +467,98 @@ describe('MfaGate', () => {
     const root = await mount(createElement(MfaGate, null, APP));
 
     expect(serialize(root)).toContain('APP CONTENT');
+  });
+});
+
+// ─── Under the app's QueryClient ────────────────────────────────────────────
+// KRTX-5811: the app's default mutation `onError` toasts every failed mutation
+// ("Failed to perform action: …"). A wrong code added that toast on top of the
+// inline error. The real `ReactQueryProvider` runs here, so its default
+// `onError` is the one under test.
+// KRTX-5812: the QueryClient sends a failed mutation once more unless it failed
+// with a 4xx (`lib/query-retry.ts`). A wrong code is final: sent again, it
+// counts a second attempt against the verify rate limit and the inline error
+// waits for the retry.
+describe('MfaGate under the app QueryClient', () => {
+  // The provider retries a plain Error once, after a 1 s delay: a fake clock
+  // runs that retry without sleeping.
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  /** Run `ms` of the fake clock in 10 ms steps, flushing React between them. */
+  async function tick(ms = 5_000): Promise<void> {
+    for (let elapsed = 0; elapsed < ms; elapsed += 10) {
+      await act(async () => {
+        jest.advanceTimersByTime(10);
+      });
+    }
+  }
+
+  test('a wrong code shows only the inline error; another failed mutation still toasts', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let failOther = () => {};
+    function OtherMutation() {
+      const other = useMutation({
+        mutationFn: async () => {
+          throw new Error('rename refused');
+        },
+      });
+      failOther = () => other.mutate();
+      return null;
+    }
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(
+        createElement(ReactQueryProvider, null, createElement(OtherMutation), createElement(MfaGate, null, APP)),
+      );
+    });
+    await tick();
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    await tick();
+
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(toasts).toEqual([]);
+
+    await act(async () => failOther());
+    await tick();
+    expect(toasts).toEqual(['error:Failed to perform action: rename refused']);
+  });
+
+  test('a wrong code reaches the verify route once and shows the inline error without a retry wait', async () => {
+    verifiedTotpAal();
+    challengeAndVerifyResponse = { data: null, error: { message: 'Invalid TOTP code entered' } };
+    let root: ReturnType<typeof create> | undefined;
+    await act(async () => {
+      root = create(createElement(ReactQueryProvider, null, createElement(MfaGate, null, APP)));
+    });
+    await tick(100);
+    const code = input(root);
+    if (!code) throw new Error('no code input');
+    await act(async () => {
+      (code.props?.onChange as (e: { target: { value: string } }) => void)({ target: { value: '111111' } });
+    });
+    const verify = buttons(root).find((b) => textOf(b.props?.children).endsWith('Verify'));
+    if (!verify) throw new Error('no Verify button');
+    await act(async () => {
+      (verify.props?.onClick as () => void)();
+    });
+    // Well inside the 1 s mutation retry delay.
+    await tick(100);
+    expect(serialize(root)).toContain('That code did not work.');
+    expect(challengeAndVerifyCalls).toEqual([{ factorId: 'f-totp', code: '111111' }]);
+
+    // Past every retry delay: still one call.
+    await tick(3_000);
+    expect(challengeAndVerifyCalls).toHaveLength(1);
   });
 });
 

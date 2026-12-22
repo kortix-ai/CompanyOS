@@ -38,9 +38,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
 
 import { artifactHref } from '../artifact-meta';
+import { useUpdatedElsewhere } from '../use-updated-elsewhere';
 import {
   createDocSaver,
   pendingSave,
+  saveOnLeave,
   type DocSaver,
   type DocSaveStatus,
   type Known,
@@ -55,7 +57,7 @@ import {
 import { GoogleSheetImportDialog, SheetShortcutsDialog } from './sheet-dialogs';
 import { loadSheetEngine } from './sheet-engine';
 import { SheetFind } from './sheet-find';
-import { SheetBlankActions, SheetTabsBar } from './sheet-tabs';
+import { SheetBlankActions, SheetTabsBar, useSheetEmpty } from './sheet-tabs';
 import { SheetAskBar, SheetToolbar } from './sheet-toolbar';
 import { delimitedToXlsx, fingerprint, xlsxToDelimited, type SheetEngine } from './sheet-workbook';
 
@@ -181,6 +183,12 @@ export function SheetEditor({
     keep(key, format === 'xlsx' ? { bytes } : { text });
     return { version: detail.entry_version, text: key };
   }, [format, keyOf, projectId, oldVersion]);
+  // The saver reads through this ref: a new `readNow` (a new version after each save) must not
+  // rebuild the saver from the version it opened with.
+  const readNowRef = useRef(readNow);
+  useEffect(() => {
+    readNowRef.current = readNow;
+  }, [readNow]);
 
   // ── Load ─────────────────────────────────────────────────────────────────
   const [file, setFile] = useState<ArrayBuffer | null>(null);
@@ -265,6 +273,8 @@ export function SheetEditor({
 
   // ── Save ─────────────────────────────────────────────────────────────────
   const saver = useRef<DocSaver | null>(null);
+  // "Updated elsewhere" after an outside change loads; any edit ends it.
+  const updatedElsewhere = useUpdatedElsewhere(artifact.artifact_id);
   const latestKey = useRef<string | null>(null);
   const [conflict, setConflict] = useState(false);
   const [confirmReload, setConfirmReload] = useState(false);
@@ -275,12 +285,13 @@ export function SheetEditor({
     const { artifact: current } = latest.current;
     const sheetSaver = createDocSaver(start, {
       artifactId: current.artifact_id,
-      write: async (key, base) => {
+      write: async (key, base, options) => {
         const payload = payloads.current.get(key);
         if (!payload) throw new Error('The sheet to save is gone');
         const next = await latest.current.save.mutateAsync({
           artifactId: current.artifact_id,
           ...(base ? { base_version: base } : {}),
+          ...(options?.keepalive ? { keepalive: true } : {}),
           files: {
             [current.entry]:
               format === 'xlsx'
@@ -290,7 +301,7 @@ export function SheetEditor({
         });
         return next.entry_version;
       },
-      read: readNow,
+      read: () => readNowRef.current(),
       text: () => latestKey.current ?? start.text,
       onStatus: (status) => latest.current.onStatus(status),
       onConflict: () => setConflict(true),
@@ -301,13 +312,15 @@ export function SheetEditor({
       if (sheetSaver.busy()) e.preventDefault();
     };
     window.addEventListener('beforeunload', onLeave);
+    const stopLeave = saveOnLeave(sheetSaver);
     return () => {
+      stopLeave();
       window.removeEventListener('beforeunload', onLeave);
       setConflict(false);
       sheetSaver.close();
       if (saver.current === sheetSaver) saver.current = null;
     };
-  }, [editable, start, format, readNow]);
+  }, [editable, start, format]);
 
   /** Read the grid's file now and hand it to the saver. */
   const captureNow = useCallback(async () => {
@@ -331,12 +344,13 @@ export function SheetEditor({
     )
       return;
     latest.current.onStatus('unsaved');
+    updatedElsewhere.edited();
     if (capture.current) clearTimeout(capture.current);
     capture.current = setTimeout(() => {
       capture.current = null;
       void captureNow();
     }, CAPTURE_MS);
-  }, [controller.revision, editable, ready, captureNow]);
+  }, [controller.revision, editable, ready, captureNow, updatedElsewhere]);
   useEffect(
     () => () => {
       if (capture.current) clearTimeout(capture.current);
@@ -344,7 +358,8 @@ export function SheetEditor({
     [],
   );
 
-  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version.
+  // The file moved (an agent wrote it): an editor with nothing unsaved shows the new version,
+  // with a notice whose Undo puts the sheet back and saves it.
   const fileVersion = artifact.entry_version;
   useEffect(() => {
     const sheetSaver = saver.current;
@@ -356,6 +371,19 @@ export function SheetEditor({
       if (!payload || !engine.current) return;
       latestKey.current = now.text;
       showBytes(gridBytes(payload));
+      // Pinned here until the notice ends: the payload map may drop it meanwhile.
+      const before = payloads.current.get(now.previous);
+      if (!before) return;
+      updatedElsewhere.announce({
+        text: now.text,
+        current: () => latestKey.current === now.text && capture.current === null,
+        restore: () => {
+          keep(now.previous, before);
+          latestKey.current = now.previous;
+          showBytes(gridBytes(before));
+          saver.current?.edited('structural');
+        },
+      });
     });
     return () => {
       live = false;
@@ -440,6 +468,34 @@ export function SheetEditor({
   const [findKey, setFindKey] = useState<number | null>(null);
   const [shortcuts, setShortcuts] = useState(false);
   const [google, setGoogle] = useState(false);
+  const sheetEmpty = useSheetEmpty(controller);
+  /** A Google workbook waiting for "Replace" over a sheet that has values. */
+  const [googleBook, setGoogleBook] = useState<{ name: string; bytes: Uint8Array } | null>(null);
+  /**
+   * A Google Sheet by its link: its .xlsx export loads here at once (a private one through the
+   * project's Google Drive connection). With neither, Kortix brings it in through the chat.
+   */
+  const importGoogle = async (url: string) => {
+    const [{ downloadGoogle, ImportError }, { googleDriveReader }] = await Promise.all([
+      import('../import/import-artifact'),
+      import('../import/google-drive'),
+    ]);
+    let got: { bytes: Uint8Array; name: string };
+    try {
+      got = await downloadGoogle(url, { connector: googleDriveReader(projectId) });
+    } catch (error) {
+      if (error instanceof ImportError && error.code === 'private') {
+        onAsk({ text: t('googlePrompt', { url }), range: null });
+        return;
+      }
+      throw error;
+    }
+    if (!engine.current) throw new Error('The sheet engine is not loaded.');
+    // Throws when the bytes are not a workbook: the dialog says so.
+    engine.current.Workbook.fromBytes(got.bytes).free();
+    if (sheetEmpty) await replaceFile(got.bytes, { tab: 0 });
+    else setGoogleBook({ name: got.name.replace(/\.xlsx$/i, ''), bytes: got.bytes });
+  };
   const [askOpen, setAskOpen] = useState(false);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -469,7 +525,6 @@ export function SheetEditor({
           title={t('loadError')}
           action={
             <Button
-              size="sm"
               variant="outline"
               onClick={() => {
                 setLoadError(false);
@@ -500,10 +555,10 @@ export function SheetEditor({
             <AlertTitle>{t('conflictTitle')}</AlertTitle>
             <AlertDescription>{t('conflict')}</AlertDescription>
             <AlertActions>
-              <Button size="xs" variant="outline" onClick={keepMine}>
+              <Button variant="outline" onClick={keepMine}>
                 {t('conflictKeepMine')}
               </Button>
-              <Button size="xs" variant="outline" onClick={() => setConfirmReload(true)}>
+              <Button variant="outline" onClick={() => setConfirmReload(true)}>
                 {t('conflictReload')}
               </Button>
             </AlertActions>
@@ -547,7 +602,6 @@ export function SheetEditor({
                   title={t('loadError')}
                   action={
                     <Button
-                      size="sm"
                       variant="outline"
                       onClick={() => {
                         setLoadError(false);
@@ -608,10 +662,18 @@ export function SheetEditor({
         onGoogle={() => setGoogle(true)}
         onConvert={() => void convert()}
       />
-      <GoogleSheetImportDialog
-        open={google}
-        onOpenChange={setGoogle}
-        onImport={(url) => onAsk({ text: t('googlePrompt', { url }), range: null })}
+      <GoogleSheetImportDialog open={google} onOpenChange={setGoogle} onImport={importGoogle} />
+      <ConfirmDialog
+        open={!!googleBook}
+        onOpenChange={(open) => !open && setGoogleBook(null)}
+        title={t('replaceTitle', { name: googleBook?.name ?? '' })}
+        description={t('replaceHint')}
+        confirmLabel={t('replace')}
+        onConfirm={() => {
+          const next = googleBook;
+          setGoogleBook(null);
+          if (next) void replaceFile(next.bytes, { tab: 0 });
+        }}
       />
       <SheetShortcutsDialog open={shortcuts} onOpenChange={setShortcuts} />
       <ConfirmDialog

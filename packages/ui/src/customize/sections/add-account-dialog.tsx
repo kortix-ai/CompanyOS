@@ -141,8 +141,8 @@ export function AddAccountDialog({
                 autoFocus
               />
             </ModalBody>
-            <ModalFooter className="sm:justify-between">
-              <Button type="button" variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={adding}>
+            <ModalFooter>
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={adding}>
                 {tI18nComplete.raw('text19766ed6ccb2')}
               </Button>
               <Button type="submit" disabled={!canSubmit}>

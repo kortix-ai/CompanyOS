@@ -143,6 +143,7 @@ export function bulkSupports(
   now = Date.now(),
 ): boolean {
   if (segmentForStatus(item.status) !== 'needs_you') return false;
+  if (item.kind === 'output' && item.detail.work) return false;
   if (crChangeRequestId(item.id) !== null || !allows(item, BULK_VERDICT[verb])) return false;
   if (verb === 'dismiss') return connectorCallId(item.id) === null;
   // A native output or batch takes the verdicts its own dialog offers. A

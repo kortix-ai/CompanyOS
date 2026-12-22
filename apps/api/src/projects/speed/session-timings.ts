@@ -24,9 +24,11 @@ import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, 
 
 import { pendingFirstPromptIdempotencyKey } from '../session-lifecycle/pending-prompt';
 import { runtimeBootEpochMs } from '../session-lifecycle/readiness-clocks';
+import { viewModeOn } from '../../config-releases/view-mode';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { captureProductEvent, type ProductEventProperties } from '../../shared/product-analytics';
+import { projectsView } from '../../workspaces/rows';
 
 /**
  * Prompt steps, in the order they happen. Each is milliseconds.
@@ -51,10 +53,14 @@ export const PROMPT_STEPS = [
   'box_model_wait_ms',
   /** Gateway: the request arrived → it was sent to the provider. */
   'gateway_prep_ms',
-  /** Gateway: sent to the provider → the provider's first streamed byte. */
+  /** Gateway: dispatch-plan interval through the first reply; includes prior attempts, inter-attempt delays and precommit. */
   'model_first_byte_ms',
   /** Box: the reply started → its first visible content (text, reasoning or a tool call). */
   'first_output_ms',
+  /** Box: first visible content → native turn-end hook, including native persistence. Not part of first-output total. */
+  'box_first_output_to_native_end_ms',
+  /** Box: awaiting the bounded journal flush. Not a storage or terminal acknowledgement. */
+  'box_journal_flush_wait_ms',
   /** Browser: Enter → the reply's first content painted. The number a person feels. */
   'client_visible_ms',
   /** Browser: the prompt request left → the API's answer came back. */
@@ -227,7 +233,7 @@ export function derivedPromptSteps(steps: Record<string, number>): Record<string
 }
 
 /** Facts a row keeps for itself: who to send it as, ids and clocks. Never event properties. */
-const UNSENT_FACTS = new Set(['person', 'account', 'turn_message_id', 'first_message_id', 'answered_at_ms', 'box_reported_at_ms']);
+const UNSENT_FACTS = new Set(['person', 'account', 'turn_message_id', 'first_message_id', 'answered_at_ms', 'box_reported_at_ms', 'gateway_attempt_count']);
 
 /** What a row sends to PostHog: steps, derived steps and facts. Never a person id. */
 export function timingEventProperties(row: Pick<TimingRow, 'projectId' | 'sessionId' | 'steps' | 'facts'>): ProductEventProperties {
@@ -279,7 +285,12 @@ async function emitPromptRow(claimed: TimingRow): Promise<void> {
  * too, which send no event): Better Stack alerts and ad-hoc queries read it.
  */
 function logSentRow(row: TimingRow): void {
-  logger.info('[session-timings] record', { kind: row.kind, ...timingEventProperties(row) });
+  const attempts = row.facts?.gateway_attempt_count;
+  logger.info('[session-timings] record', {
+    kind: row.kind,
+    ...timingEventProperties(row),
+    ...(typeof attempts === 'number' && attempts > 0 ? { gateway_attempt_count: attempts } : {}),
+  });
 }
 
 /** Claim rows for sending: set `emitted_at` where it is still null, so one process sends each. */
@@ -527,8 +538,14 @@ export async function recordBootRelayTiming(input: {
 }): Promise<void> {
   try {
     const [box] = await db
-      .select({ projectId: sessionSandboxes.projectId, sessionId: sessionSandboxes.sessionId, metadata: sessionSandboxes.metadata })
+      .select({
+        projectId: sessionSandboxes.projectId,
+        sessionId: sessionSandboxes.sessionId,
+        metadata: sessionSandboxes.metadata,
+        projectMetadata: projectsView.metadata,
+      })
       .from(sessionSandboxes)
+      .leftJoin(projectsView, eq(projectsView.projectId, sessionSandboxes.projectId))
       .where(eq(sessionSandboxes.sandboxId, input.sandboxId))
       .limit(1);
     if (!box?.sessionId) return;
@@ -546,6 +563,7 @@ export async function recordBootRelayTiming(input: {
 
     const proxyUp = at.get('proxy-up');
     const configDone = CONFIG_DONE_MARKS.map((label) => at.get(label)).find((ms) => ms !== undefined);
+    const configSource = at.has('config-release-published') ? 'published' : at.has('config-release-fetched') ? 'route' : null;
     const piReady = at.get('pi-ready');
     const answeredAt = numberFact(current, 'answered_at_ms');
     const steps: Record<string, number | undefined> = {
@@ -568,6 +586,9 @@ export async function recordBootRelayTiming(input: {
       facts: {
         box_reported_at_ms: input.receivedAtMs,
         initial_prompt: at.has('initial-prompt-delivered'),
+        // Drive-style access (A5.4): does the box hold its agent's view, and did it ask the API for its config?
+        path_access: viewModeOn({ metadata: box.projectMetadata }),
+        ...(configSource ? { config_source: configSource } : {}),
       },
     });
     await emitStartTimingIfReady(key);
@@ -723,8 +744,9 @@ export async function recordInitialPromptClaim(input: {
 }
 
 /**
- * The gateway's share of a prompt: its preparation and the provider's first
- * byte, from the request log row of the turn's first model call. The row names
+ * The gateway's share of a prompt: preparation and the recorded dispatch-plan
+ * interval (prior attempts, delays between them and precommit included), not
+ * pure provider computation. Both come from the turn's first model call. The row names
  * the call's assistant message (`metadata.messageId`) and the prompt
  * (`metadata.turnId`). Claude subscription calls carry neither id, so their
  * prompts have no gateway steps (`facts.gateway_missing`).
@@ -735,7 +757,7 @@ async function gatewayStepsFor(row: TimingRow): Promise<{ steps: Record<string, 
   const turnMessageId = typeof facts.turn_message_id === 'string' ? facts.turn_message_id : row.messageId;
   if (!assistantMessageId && !turnMessageId) return null;
   const [log] = await db
-    .select({ metadata: gatewayRequestLogs.metadata, provider: gatewayRequestLogs.provider, model: gatewayRequestLogs.resolvedModel })
+    .select({ metadata: gatewayRequestLogs.metadata, provider: gatewayRequestLogs.provider, model: gatewayRequestLogs.resolvedModel, attempts: gatewayRequestLogs.attempts })
     .from(gatewayRequestLogs)
     .where(
       and(
@@ -753,7 +775,7 @@ async function gatewayStepsFor(row: TimingRow): Promise<{ steps: Record<string, 
   const timing = ((log.metadata ?? {}) as { timing?: Record<string, unknown> }).timing ?? {};
   return {
     steps: cleanSteps({ gateway_prep_ms: timing.prep_ms, model_first_byte_ms: timing.upstream_response_ms }),
-    facts: { provider: log.provider, model: log.model },
+    facts: { provider: log.provider, model: log.model, ...(log.attempts > 0 ? { gateway_attempt_count: log.attempts } : {}) },
   };
 }
 
@@ -766,14 +788,19 @@ async function withGatewaySteps(row: TimingRow, final: boolean): Promise<TimingR
   if (row.kind !== 'prompt' || (row.steps ?? {}).model_first_byte_ms !== undefined) return row;
   const found = await gatewayStepsFor(row).catch(() => null);
   if (!found && !final) return row;
-  const steps = { ...(row.steps ?? {}), ...(found?.steps ?? {}) };
-  const facts = { ...((row.facts ?? {}) as Facts), ...(found?.facts ?? { gateway_missing: true }) };
-  await db
+  const steps = found?.steps ?? {};
+  const facts = found?.facts ?? { gateway_missing: true };
+  const [updated] = await db
     .update(sessionTimings)
-    .set({ steps, facts, updatedAt: sql`now()` })
+    .set({
+      steps: sql`${sessionTimings.steps} || ${JSON.stringify(steps)}::jsonb`,
+      facts: sql`${sessionTimings.facts} || ${JSON.stringify(facts)}::jsonb`,
+      updatedAt: sql`now()`,
+    })
     .where(eq(sessionTimings.id, row.id))
-    .catch(() => undefined);
-  return { ...row, steps, facts };
+    .returning()
+    .catch(() => []);
+  return updated ?? { ...row, steps: { ...row.steps, ...steps }, facts: { ...row.facts, ...facts } };
 }
 
 /** The steps the box reports with a turn's end (`end` relay, `timing`). */
@@ -782,6 +809,8 @@ export const BOX_TURN_TIMING_FIELDS = {
   prep_ms: 'box_prep_ms',
   model_wait_ms: 'box_model_wait_ms',
   first_output_ms: 'first_output_ms',
+  first_output_to_native_end_ms: 'box_first_output_to_native_end_ms',
+  journal_flush_wait_ms: 'box_journal_flush_wait_ms',
 } as const;
 
 /**

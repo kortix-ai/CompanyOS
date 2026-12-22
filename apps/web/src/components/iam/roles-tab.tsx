@@ -2,7 +2,8 @@
 
 import { useTranslations } from '@/i18n/use-translations';
 // Roles tab on the account page. ONE list: every role the account has,
-// built-in and custom, as one keyline card (`RoleCard`/`RoleLine`) — plus
+// built-in and custom, in the Members table recipe (`member-table.tsx`:
+// one toolbar, one head, one row on every People tab) — plus
 // the capability-matrix create/edit dialog (custom roles deactivate
 // capabilities by omitting permissions).
 //
@@ -15,8 +16,9 @@ import { useTranslations } from '@/i18n/use-translations';
 //
 // Custom roles are Enterprise (`rbac`); the built-in roles are not. Without
 // the entitlement the tab lists the four built-in roles read-only, each with
-// its one-line summary, and the custom-roles upsell sits under them — no
-// disabled New role, no banner. (2026-10-13 the pane was the upsell alone; the
+// its one-line summary, and the custom-roles upsell sits under them. New role
+// keeps its toolbar place, disabled with the reason on hover, like Groups'
+// New group: switching People tabs moves no control. (2026-10-13 the pane was the upsell alone; the
 // 2026-11-14 settings audit found it promised "Built-in and custom roles" and
 // listed none, while Members showed Owner and Member.)
 //
@@ -29,10 +31,9 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { invalidatePermissionProbes } from '@kortix/sdk/react';
 import {
-  CopyIcon as Copy,
   EyeIcon as Eye,
   PencilSimpleIcon,
-  PlusIcon as Plus,
+  ShieldCheckIcon,
   TrashIcon as Trash2,
 } from '@phosphor-icons/react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -56,20 +57,19 @@ import type { AccountRole, ProjectRole } from '@kortix/sdk';
 import {
   type KebabItem,
   RBAC_UPSELL_MESSAGE,
-  RowKebab,
   builtinRoleDescriptor,
 } from '@kortix/ui/access/access/index';
 import { WORKSPACE_ROLE_LADDER } from '@kortix/ui/access/access/workspace-role-dialog';
 import { Button } from '@kortix/ui/button';
 import { ConfirmDialog } from '@kortix/ui/confirm-dialog';
 import { ErrorState } from '@kortix/ui/error-state';
-import Hint from '@kortix/ui/hint';
+import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { FadedScrollArea } from '@kortix/ui/faded-scroll-area';
 import { Input } from '@kortix/ui/input';
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
-import { SETTINGS_ROW_GROUP_CLASS, SettingsEmpty } from '@kortix/ui/settings-row';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
 import {
   Sheet,
   SheetContent,
@@ -78,10 +78,19 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@kortix/ui/sheet';
+import {
+  MemberTableHead,
+  MemberTableRow,
+  MemberTableSkeleton,
+  PeopleToolbar,
+  PeopleToolbarAction,
+  ROLE_GRID,
+} from '@/features/accounts/hub/member-table';
 import { Skeleton } from '@kortix/ui/skeleton';
 import { Textarea } from '@kortix/ui/textarea';
 import { EnterpriseUpsell } from './enterprise-upsell';
 import { RoleCapabilityMatrix } from './role-capability-matrix';
+import { Copy } from '@kortix/ui/icons';
 
 interface RolesTabProps {
   accountId: string;
@@ -104,145 +113,136 @@ export function RolesTab({ accountId, canManage, rbacEnabled }: RolesTabProps) {
   if (!rbacEnabled) {
     return (
       <div className="space-y-8">
-        <BuiltInRolesList />
+        <BuiltInRolesList canManage={canManage} />
         <EnterpriseUpsell feature="roles" accountId={accountId} />
       </div>
     );
   }
+  return <RolesSection accountId={accountId} canManage={canManage} rbacEnabled={rbacEnabled} />;
+}
+
+/** True when `query` (already trimmed and lower-cased) is in the name or the description. */
+function roleMatches(query: string, name: string, description: string | null | undefined): boolean {
+  if (!query) return true;
+  return name.toLowerCase().includes(query) || (description?.toLowerCase().includes(query) ?? false);
+}
+
+/**
+ * The roles table: the Members table's head and rows (`member-table.tsx`) on
+ * `ROLE_GRID`. Role · Scope · Description · Type, the actions behind ⋯ on hover.
+ * `-ml-9`: the empty select gutter hangs outside the content edge, so the
+ * icons meet the toolbar's left edge, as the member avatars do.
+ */
+function RolesTable({ children }: { children: ReactNode }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   return (
-    <div className="space-y-6">
-      <RolesSection accountId={accountId} canManage={canManage} rbacEnabled={rbacEnabled} />
+    <div role="table" aria-label={tI18nComplete.raw('textc25337055464')} className="-ml-2 sm:-ml-9">
+      <MemberTableHead
+        grid={ROLE_GRID}
+        nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+        emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+        roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+      />
+      <div role="rowgroup">{children}</div>
     </div>
   );
 }
+
+/** The leading slot of a role row, in the place of a member's avatar. */
+const roleAvatar = <EntityAvatar icon={ShieldCheckIcon} size="sm" />;
 
 /**
  * The built-in roles, read-only: the one workspace ladder (Owner > Admin >
  * Manager > Member) with the same name and summary the role picker shows.
- * Static, so it needs no request and renders on every plan.
+ * Static, so it needs no request and renders on every plan. Custom roles are
+ * Enterprise: New role keeps its place in the toolbar, disabled, with the
+ * reason on hover (the Groups pane's rule).
  */
-export function BuiltInRolesList() {
+export function BuiltInRolesList({ canManage = false }: { canManage?: boolean } = {}) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tSettings = useTranslations('workspaces.settings');
   const tRoles = useTranslations('workspaces.roles');
+  const [search, setSearch] = useState('');
+  const query = search.trim().toLowerCase();
+  const rows = WORKSPACE_ROLE_LADDER.map((role) => ({
+    role,
+    name: tRoles(`${role}.label`),
+    blurb: tRoles(`${role}.blurb`),
+  })).filter((row) => roleMatches(query, row.name, row.blurb));
   return (
-    <RoleCard
-      header={
-        <span>
-          {tSettings('builtInRoles')}{' '}
-          <span className="text-muted-foreground tabular-nums">{WORKSPACE_ROLE_LADDER.length}</span>
-        </span>
-      }
-    >
-      {WORKSPACE_ROLE_LADDER.map((role) => (
-        <RoleLine
-          key={role}
-          title={tRoles(`${role}.label`)}
-          tag={tI18nComplete.raw('text1f43948106d1')}
-          meta={tRoles(`${role}.blurb`)}
-        />
-      ))}
-    </RoleCard>
-  );
-}
-
-/**
- * The roles card: one keyline card (`SETTINGS_ROW_GROUP_CLASS` hangs it `-mx-4`
- * so the count, every role name and the page title share one text edge), a
- * header row with the count and the primary action, then one hairline-split
- * row per role.
- */
-function RoleCard({
-  header,
-  action,
-  children,
-}: {
-  header: ReactNode;
-  action?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <div className={SETTINGS_ROW_GROUP_CLASS}>
-      <div className="flex h-14 items-center justify-between gap-3 px-4">
-        <p className="text-foreground text-sm font-medium">{header}</p>
-        {action}
-      </div>
-      {children}
+    <div className="space-y-3">
+      <PeopleToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder={tI18nComplete.raw('text848b9c5d2fbe')}
+        action={
+          canManage ? (
+            <PeopleToolbarAction
+              label={tI18nComplete.raw('text500f2f9d3956')}
+              onClick={() => {}}
+              disabledHint={RBAC_UPSELL_MESSAGE}
+            />
+          ) : undefined
+        }
+      />
+      {rows.length === 0 ? (
+        <SettingsEmpty>{tI18nComplete.raw('text2df01a03ff43')}</SettingsEmpty>
+      ) : (
+        <RolesTable>
+          {rows.map((row) => (
+            <MemberTableRow
+              key={row.role}
+              grid={ROLE_GRID}
+              avatar={roleAvatar}
+              name={row.name}
+              email={row.blurb}
+              emailTitle={row.blurb}
+              scope={tI18nComplete.raw('text985959785319')}
+              role={tI18nComplete.raw('text1f43948106d1')}
+              roleTone="secondary"
+              kebabLabel={tI18nComplete('text33da220b1a34', { value0: row.name })}
+            />
+          ))}
+        </RolesTable>
+      )}
     </div>
   );
 }
 
 /**
- * One role: its name with a quiet tag (Built-in, Custom), and on the right,
- * in fixed columns, the facts (capability count, usage), the scope pill and
- * the menu.
- * `onOpen` makes the whole row open the role; the name is the button and its
- * hit area covers the row, so the menu stays a separate control.
+ * A role's name and description as every surface shows them. A built-in role
+ * reads the SHARED descriptor, not whatever prose the API row carries — the
+ * Roles list, the role Select and the Help page must read identically. (`user`
+ * is the project floor role's API key; the descriptor calls it `member`.) The
+ * API calls the project floor role "Member (read + run)"; the select and the
+ * Help page call it "Member". One name per role, everywhere.
  */
-function RoleLine({
-  title,
-  tag,
-  meta,
-  scope,
-  onOpen,
-  menu,
-  pending,
-}: {
-  title: string;
-  tag?: ReactNode;
-  meta?: ReactNode;
-  scope?: string;
-  onOpen?: () => void;
-  menu?: ReactNode;
-  pending?: boolean;
-}) {
-  return (
-    <div className="relative flex h-14 items-center gap-3 px-4">
-      <div className="flex min-w-0 flex-1 items-baseline gap-2">
-        {onOpen ? (
-          <button
-            type="button"
-            onClick={onOpen}
-            className="text-foreground focus-visible:after:ring-ring/50 truncate text-left text-sm outline-none after:absolute after:inset-0 focus-visible:after:rounded-lg focus-visible:after:ring-2"
-          >
-            {title}
-          </button>
-        ) : (
-          <span className="text-foreground truncate text-sm">{title}</span>
-        )}
-        {tag ? <span className="text-muted-foreground shrink-0 text-sm">{tag}</span> : null}
-      </div>
-      {/* Fixed columns, so the counts and the scope pills line up down the
-          card whatever the role's name or usage says. */}
-      {meta ? (
-        <span className="text-muted-foreground hidden w-44 shrink-0 truncate text-right text-sm tabular-nums sm:block">
-          {meta}
-        </span>
-      ) : null}
-      {scope ? (
-        <span className="flex w-24 shrink-0 justify-end">
-          <span className="border-border text-foreground rounded-full border px-2.5 py-0.5 text-xs">
-            {scope}
-          </span>
-        </span>
-      ) : null}
-      {pending ? <Loading className="size-4 shrink-0" /> : null}
-      {menu ? <div className="relative z-10 shrink-0">{menu}</div> : null}
-    </div>
+function roleText(
+  role: IamRole,
+  tI18nComplete: Parameters<typeof builtinRoleDescriptor>[2],
+): { title: string; description: string | null | undefined } {
+  if (!role.is_system) return { title: role.name, description: role.description };
+  const descriptor = builtinRoleDescriptor(
+    role.resource_type === 'account' ? 'account' : 'project',
+    (role.key === 'user' ? 'member' : role.key) as AccountRole | ProjectRole,
+    tI18nComplete,
   );
+  return {
+    title: descriptor?.label ?? role.name,
+    description: descriptor?.summary ?? role.description,
+  };
 }
 
 // ─── Roles list ────────────────────────────────────────────────────────────
 
 function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const tRoles = useTranslations('workspaces.roles');
   const [dialog, setDialog] = useState<
     | { mode: 'create'; prefill: RolePrefill | null }
     | { mode: 'edit' | 'view'; role: IamRole }
     | null
   >(null);
   const [deleteTarget, setDeleteTarget] = useState<IamRole | null>(null);
+  const [search, setSearch] = useState('');
 
   const rolesQuery = useQuery({
     queryKey: ['iam-roles', accountId],
@@ -253,64 +253,60 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
   // Member and Manager are the only project roles (owner decision 2026-08-18);
   // the engine no longer has an `editor` built-in, so the API list is the list.
   const roles = rolesQuery.data ?? [];
+  const query = search.trim().toLowerCase();
+  const visible = roles.filter((role) => {
+    const text = roleText(role, tI18nComplete);
+    return roleMatches(query, text.title, text.description);
+  });
 
   function openCreate(prefill: RolePrefill | null) {
     setDialog({ mode: 'create', prefill });
   }
 
   // `RolesTab` renders this only with the `rbac` entitlement, so the
-  // button never needs a disabled, upsold twin.
-  const newRoleButton = canManage && (
-    <Button
-      size="sm"
-      variant="ghost"
-      onClick={() => openCreate(null)}
-      className="text-muted-foreground hover:text-foreground gap-1.5"
-    >
-      <Plus />
-      {tI18nComplete.raw('text500f2f9d3956')}
-    </Button>
-  );
-
-  // One header — "Roles · N" + New role — in every state, so the primary
-  // action never disappears while the list loads or fails. Non-row states
-  // ride inside the list as a single item rather than duplicating the header
-  // markup around them.
-  const settled = !rolesQuery.isLoading && !rolesQuery.isError;
+  // button never needs a disabled, upsold twin. It stays in the toolbar in
+  // every state, so the primary action never disappears while the list
+  // loads or fails.
+  const newRoleButton = canManage ? (
+    <PeopleToolbarAction label={tI18nComplete.raw('text500f2f9d3956')} onClick={() => openCreate(null)} />
+  ) : undefined;
 
   return (
-    <div className="space-y-4">
-      <RoleCard
-        header={
-          settled ? tRoles('count', { count: roles.length }) : tI18nComplete.raw('textc25337055464')
-        }
-        action={newRoleButton || undefined}
-      >
-        {rolesQuery.isError ? (
-          <div className="px-4 py-6">
-            <ErrorState
-              size="sm"
-              title={tI18nComplete.raw('text9813c7409f4b')}
-              description={(rolesQuery.error as Error)?.message}
-              action={
-                <Button variant="outline" size="sm" onClick={() => rolesQuery.refetch()}>
-                  {tI18nComplete.raw('text942087cc2d41')}
-                </Button>
-              }
-            />
-          </div>
-        ) : rolesQuery.isLoading ? (
-          Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="flex h-14 items-center gap-3 px-4">
-              <Skeleton className="h-4 w-40" />
-            </div>
-          ))
-        ) : roles.length === 0 ? (
-          <div className="px-4 py-6">
-            <SettingsEmpty action={newRoleButton}>{tI18nComplete.raw('text7ff860eb111a')}</SettingsEmpty>
-          </div>
-        ) : (
-          roles.map((role) => (
+    <div className="space-y-3">
+      <PeopleToolbar
+        search={search}
+        onSearchChange={setSearch}
+        placeholder={tI18nComplete.raw('text848b9c5d2fbe')}
+        searchDisabled={roles.length === 0}
+        action={newRoleButton}
+      />
+      {rolesQuery.isError ? (
+        <ErrorState
+          size="sm"
+          title={tI18nComplete.raw('text9813c7409f4b')}
+          description={(rolesQuery.error as Error)?.message}
+          action={
+            <Button variant="outline" onClick={() => rolesQuery.refetch()}>
+              {tI18nComplete.raw('text942087cc2d41')}
+            </Button>
+          }
+        />
+      ) : rolesQuery.isLoading ? (
+        // The loaded table's head and rows (the four built-in roles), so the roles paint in place.
+        <MemberTableSkeleton
+          rows={4}
+          grid={ROLE_GRID}
+          nameHeader={tI18nComplete.raw('text14736a2eb9f4')}
+          emailHeader={tI18nComplete.raw('text526e0087cc3f')}
+          roleHeader={tI18nComplete.raw('textbaaddf70fb5d')}
+        />
+      ) : roles.length === 0 ? (
+        <SettingsEmpty>{tI18nComplete.raw('text7ff860eb111a')}</SettingsEmpty>
+      ) : visible.length === 0 ? (
+        <SettingsEmpty>{tI18nComplete.raw('text2df01a03ff43')}</SettingsEmpty>
+      ) : (
+        <RolesTable>
+          {visible.map((role) => (
             <RoleRow
               key={role.role_id}
               accountId={accountId}
@@ -322,9 +318,9 @@ function RolesSection({ accountId, canManage, rbacEnabled }: RolesTabProps) {
               onDelete={() => setDeleteTarget(role)}
               onDuplicate={(prefill) => openCreate(prefill)}
             />
-          ))
-        )}
-      </RoleCard>
+          ))}
+        </RolesTable>
+      )}
 
       {dialog && (
         <RoleDialog
@@ -456,22 +452,7 @@ function RoleRow({
       ? tI18nComplete.raw('text58423a0108ea')
       : tI18nComplete('textcd6f79740e17', { count: permsQuery.data?.actions.length ?? 0 });
 
-  // A built-in role is described by the SHARED descriptor, not by whatever
-  // prose the API row happens to carry — the Roles list, the role Select and
-  // the Help page must read identically. (`user` is the project floor role's
-  // API key; the descriptor calls it `member`.)
-  const descriptor = isCustom
-    ? undefined
-    : builtinRoleDescriptor(
-        role.resource_type === 'account' ? 'account' : 'project',
-        (role.key === 'user' ? 'member' : role.key) as AccountRole | ProjectRole,
-        tI18nComplete,
-      );
-  // Same rule for the NAME: the API calls the project floor role
-  // "Member (read + run)", the select and the Help page call it "Member".
-  // One name per role, everywhere.
-  const title = descriptor?.label ?? role.name;
-  const description = isCustom ? role.description : (descriptor?.summary ?? role.description);
+  const { title, description } = roleText(role, tI18nComplete);
 
   const usageLabel = !isCustom
     ? null
@@ -480,33 +461,30 @@ function RoleRow({
       : usageQuery.isLoading
         ? tI18nComplete.raw('text66cbb5dfa6cf')
         : tI18nComplete('text56c316b0bde4', { value0: usageQuery.data?.policy_count ?? 0 });
+  // The description column: what the role is for, then what it holds.
+  const detail = [description, capabilityLabel, usageLabel].filter(Boolean).join(' · ');
 
   return (
-    <RoleLine
-      title={title}
-      tag={
-        role.is_system ? (
-          <Hint label={tI18nComplete.raw('textc333cb48148a')} side="top">
-            <span>{tI18nComplete.raw('text1f43948106d1')}</span>
-          </Hint>
-        ) : (
-          tI18nComplete.raw('text494ca78f7374')
-        )
-      }
-      meta={
-        <span title={description ?? undefined}>
-          {capabilityLabel}
-          {usageLabel ? ` · ${usageLabel}` : null}
-        </span>
-      }
+    <MemberTableRow
+      grid={ROLE_GRID}
+      onOpen={onView}
+      openLabel={title}
+      pending={duplicating}
+      avatar={roleAvatar}
+      name={title}
       scope={
         role.resource_type === 'account'
-          ? tI18nComplete.raw('text7e1b0d5641f2')
-          : tI18nComplete.raw('text985959785319')
+            ? tI18nComplete.raw('text7e1b0d5641f2')
+            : tI18nComplete.raw('text985959785319')
       }
-      onOpen={onView}
-      menu={<RowKebab items={kebab} label={tI18nComplete('text33da220b1a34', { value0: title })} />}
-      pending={duplicating}
+      email={detail}
+      emailTitle={detail}
+      role={
+        role.is_system ? tI18nComplete.raw('text1f43948106d1') : tI18nComplete.raw('text494ca78f7374')
+      }
+      roleTone={role.is_system ? 'secondary' : 'default'}
+      kebab={kebab}
+      kebabLabel={tI18nComplete('text33da220b1a34', { value0: title })}
     />
   );
 }
@@ -767,7 +745,7 @@ function RoleDialog(props: RoleDialogProps) {
           {matrixError ? (
             <div className="space-y-2">
               <Label>{tI18nComplete.raw('text9460f16ac9b5')}</Label>
-              <div className="bg-popover rounded-md border px-4 py-3">
+              <div className="bg-popover rounded-lg border px-4 py-3">
                 <ErrorState
                   size="sm"
                   title={tI18nComplete.raw('text72934bcb9486')}
@@ -775,7 +753,6 @@ function RoleDialog(props: RoleDialogProps) {
                   action={
                     <Button
                       variant="outline"
-                      size="sm"
                       onClick={() => {
                         actionsQuery.refetch();
                         if (hasExistingRole) permsQuery.refetch();
@@ -790,7 +767,7 @@ function RoleDialog(props: RoleDialogProps) {
           ) : matrixLoading ? (
             <div className="space-y-2">
               <Label>{tI18nComplete.raw('text9460f16ac9b5')}</Label>
-              <Skeleton className="h-64 w-full rounded-md" />
+              <Skeleton className="h-64 w-full rounded-lg" />
             </div>
           ) : (
             <RoleCapabilityMatrix
@@ -809,7 +786,7 @@ function RoleDialog(props: RoleDialogProps) {
           <SheetFooter className="sm:justify-between">
             <Button
               type="button"
-              variant="outline-ghost"
+              variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={isPending}
             >

@@ -9,7 +9,8 @@
  * secret granted to it, a trigger that runs it (created, moved, changed or
  * removed), a skill it holds (created or removed), the default agent, any
  * file committed straight to the default branch, and any write to the config
- * head (every agent). Using an
+ * head: every agent, or, in view mode (`path_access` on and seeded), the
+ * agents its paths configure ({@link configPathTargets}). Using an
  * agent (firing a trigger, starting a session) is not configuring it and is
  * not listed. `null`: the operation names no agent.
  *
@@ -23,7 +24,7 @@ import type { ProjectRow } from './serializers';
 import { isUuid } from '../../shared/validate';
 
 type Args = Record<string, unknown>;
-type Resolver = (args: Args, project: () => Promise<ProjectRow | null>) => Promise<string[]>;
+type Resolver = (args: Args, project: () => Promise<ProjectRow | null>, userId: string | null) => Promise<string[]>;
 
 const named = (value: unknown): string[] => (typeof value === 'string' && value.trim() ? [value.trim()] : []);
 
@@ -216,6 +217,168 @@ async function fileTargets(args: Args, project: () => Promise<ProjectRow | null>
 }
 
 /**
+ * Is the workspace in view mode for config writes: `path_access` on and
+ * seeded, so the path levels decide each write (Drive-style Access Plan
+ * A2.3)? False when it cannot be read.
+ */
+export async function configWritesByPath(project: () => Promise<ProjectRow | null>): Promise<boolean> {
+  const row = await project();
+  if (!row) return false;
+  const [{ resolveFeatureFlag }, { pathAccessSeedOf }] = await Promise.all([import('../../feature-flags/registry'), import('../../iam/path-access')]);
+  return resolveFeatureFlag(row.metadata, 'path_access') && pathAccessSeedOf(row.metadata) !== null;
+}
+
+/** One path a config write changes, and its new text: null for a removal, undefined when the caller does not know it. */
+export interface ConfigPathChange {
+  path: string;
+  content?: string | null;
+}
+
+/**
+ * The agents a config write configures in view mode, from the paths it
+ * changes, at the head the workspace serves:
+ * - an agent file (`agents/<n>.yaml`, beside the root manifest): `<n>`. With
+ *   `path_access` on, a written agent file declares exactly its own agent
+ *   (`config_agent_file_invalid` otherwise), so the file is that agent's,
+ *   while it holds `agents:` alone, as served and in its new text; every
+ *   agent otherwise, and when the new text is unknown;
+ * - a file or folder of a skill (`skills/<s>`, `skills/<s>/…`): each agent
+ *   that holds `<s>` ({@link skillHolders}), as `skills.create` and
+ *   `skills.remove` resolve it, for a Markdown file; every agent for any other
+ *   file or a folder (a module may load it), and when another manifest entry
+ *   names the path or a path inside it (an agent's `prompt_file`, a tool
+ *   module, an imported file), or the manifest's paths cannot be read;
+ * - a trigger file (`triggers/<file>.yaml`): the agent of each trigger it
+ *   declares at the head (its import origin) and in its new text; every agent
+ *   when the new text is unknown or does not parse, or when the file holds a
+ *   top-level key besides `triggers:`;
+ * - any other path (the root manifest, a connector, an App, a prompt, a tool,
+ *   `AGENTS.md`, `skills/` itself or a file directly in it): every agent (`*`).
+ * Each path is first normalized as the change plan saves it (`normalizeTreePath`):
+ * a path it refuses configures every agent. Every agent when the manifest
+ * cannot be read. An empty list configures none.
+ */
+export async function configPathTargets(changes: readonly ConfigPathChange[], project: () => Promise<ProjectRow | null>): Promise<string[]> {
+  if (changes.length === 0) return [];
+  const manifest = await servedManifest(project);
+  if (manifest === UNREADABLE || !manifest) return ['*'];
+  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }, { manifestReferences }] = await Promise.all([
+    import('../../iam/path-access'),
+    import('@kortix/manifest-schema'),
+    import('../triggers'),
+    import('../git/mirror'),
+    import('../config-source/config-paths'),
+  ]);
+  const root = manifest.path || 'kortix.yaml';
+  const triggersFolder = `${skillsFolderOf(root).slice(0, -'skills'.length)}triggers/`;
+  const origins = manifest.imports?.origins;
+  // Every repository path the manifest names (prompt files, tool modules, imported files, …), read once; null when it
+  // cannot be read.
+  let references: ReturnType<typeof manifestReferences> | null | undefined;
+  const referencesOf = () => {
+    if (references === undefined) {
+      try {
+        const raw = manifest.raw;
+        references = raw ? manifestReferences(raw, (manifest.imports?.files ?? []).map((file) => file.path)) : null;
+      } catch {
+        references = null;
+      }
+    }
+    return references;
+  };
+  // The served text of each manifest file (the root, then each imported file), and whether a document holds one key alone.
+  const served = new Map((manifest.imports?.files ?? []).map((file) => [file.path, file.raw]));
+  const holdsOnly = (raw: unknown, key: string) => !!raw && typeof raw === 'object' && !Array.isArray(raw) && Object.keys(raw).every((k) => k === key);
+  const parsed = (text: string): unknown => {
+    try {
+      return parseManifestText(text);
+    } catch {
+      return null;
+    }
+  };
+  const targets = new Set<string>();
+  for (const change of changes) {
+    // The path the write saves: normalized as the change plan normalizes it (`skills/./foo/x.md`, `agents//b.yaml`).
+    // A path it refuses maps to every agent.
+    let path: string | null;
+    try {
+      path = normalizeTreePath(change.path);
+    } catch {
+      return ['*'];
+    }
+    if (!path) return ['*'];
+    const tree = treePath(path, root);
+    const agent = agentOfTree(tree);
+    if (agent) {
+      // An agent file is its agent's only while it holds `agents:` alone, as served and in its new text: another
+      // top-level key (`skills:`, `imports:`, …) configures every agent. Unknown or unreadable new text, or the
+      // removal of a file the manifest does not load: every agent.
+      if (change.content === undefined) return ['*'];
+      if (change.content !== null && !holdsOnly(parsed(change.content), 'agents')) return ['*'];
+      const before = served.get(path);
+      if (before ? !holdsOnly(before, 'agents') : change.content === null) return ['*'];
+      targets.add(agent);
+      continue;
+    }
+    // A file or folder inside one skill's folder. An entry of the skills folder itself (a skill's folder, which a
+    // tree write may remove or move whole, or a file directly in it) is every agent's.
+    const skill = tree.startsWith(`${CONFIG_TREE.skills}/`) ? tree.slice(CONFIG_TREE.skills.length + 1).split('/') : [];
+    if (skill.length > 1 && skill[0]) {
+      // Only a Markdown file is the skill's alone: a code or data file (or a folder) may be loaded by another entry
+      // (a tool or pi module imports it, a release takes every code file under a tool's folder). Every agent.
+      if (!/\.md$/i.test(path)) return ['*'];
+      // A path another manifest entry names (an agent's prompt_file, a tool module, an import), or a folder that holds
+      // one, is that entry's config too: every agent. Only the skill's own entry (`skills.<s>: <its folder>`) is the
+      // skill's. Every agent when the references cannot be read.
+      const folder = path.split('/').slice(0, -(skill.length - 1)).join('/');
+      const refs = referencesOf();
+      const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+      if (!refs || refs.some((ref) => !(ref.key === `skills.${skill[0]}` && ref.path === folder) && overlaps(path, ref.path))) return ['*'];
+      for (const holder of await skillHolders(skill[0], project)) targets.add(holder);
+      continue;
+    }
+    if (path.startsWith(triggersFolder) && /\.ya?ml$/i.test(path) && !path.slice(triggersFolder.length).includes('/') && change.content !== undefined) {
+      // A trigger file holds `triggers:` alone, as served and in its new text; another top-level key: every agent.
+      const before = served.get(path);
+      if (before && !holdsOnly(before, 'triggers')) return ['*'];
+      for (const [slug, origin] of Object.entries(origins?.triggers ?? {})) {
+        if (origin === path) for (const holder of await manifestTriggerAgent(slug, project)) targets.add(holder);
+      }
+      if (change.content !== null) {
+        let raw: Record<string, unknown>;
+        try {
+          raw = parseManifestText(change.content);
+        } catch {
+          return ['*'];
+        }
+        if (!holdsOnly(raw, 'triggers')) return ['*'];
+        for (const spec of extractTriggers({ raw, path }).specs) for (const holder of await triggerAgent(spec.agent, project)) targets.add(holder);
+      }
+      continue;
+    }
+    return ['*'];
+  }
+  return [...targets];
+}
+
+/** The paths of a `config.changes.create` body, each with its new text; null when the body names none in the shape it takes. */
+function changeOfBody(args: Args): ConfigPathChange[] | null {
+  const files = args.files;
+  const removes = args.removes ?? [];
+  if (!Array.isArray(files) || !Array.isArray(removes)) return null;
+  const changes: ConfigPathChange[] = [];
+  for (const file of files) {
+    if (!file || typeof file !== 'object' || typeof (file as Args).path !== 'string' || typeof (file as Args).content !== 'string') return null;
+    changes.push({ path: (file as Args).path as string, content: (file as Args).content as string });
+  }
+  for (const path of removes) {
+    if (typeof path !== 'string') return null;
+    changes.push({ path, content: null });
+  }
+  return changes;
+}
+
+/**
  * The agent a trigger body names, read as the trigger parser reads it
  * (`parseTriggerDraft`: `normalizeTriggerEntry` flattens `on:`/`run:`, then
  * `agent ?? agent_name`). Absent: undefined (the default agent).
@@ -311,11 +474,11 @@ async function phoneNumberAgents(args: Args, project: () => Promise<ProjectRow |
   return channelAgents(account ? account.agentName : undefined, args.agent_name, project);
 }
 
-async function defaultInboxAgents(_args: Args, project: () => Promise<ProjectRow | null>): Promise<string[]> {
+async function defaultInboxAgents(_args: Args, project: () => Promise<ProjectRow | null>, userId: string | null): Promise<string[]> {
   const row = await project();
-  if (!row) return ['*'];
-  const { loadDefaultEmailInboxAccount } = await import('../../channels/email/installs');
-  const account = await loadDefaultEmailInboxAccount(row.projectId);
+  if (!row || !userId) return ['*'];
+  const { loadDefaultVisibleEmailInboxAccount } = await import('../../channels/email/installs');
+  const account = await loadDefaultVisibleEmailInboxAccount(row.projectId, userId);
   return account ? triggerAgent(account.agentName ?? undefined, project) : [];
 }
 
@@ -358,6 +521,8 @@ async function folderGrantAgent(args: Args, project: () => Promise<ProjectRow | 
 const RESOLVERS: Record<string, Resolver> = {
   'agents.config.set': async (args) => named(args.agentName),
   'agents.scope.set': async (args) => named(args.agentName),
+  // One App, connector, secret or Kortix permission onto the agent's list.
+  'agents.grants.add': async (args) => named(args.agentName),
   'agent_directory.pause.set': async (args) => named(args.name),
   'secrets.grant': async (args) => named(args.agent),
   'triggers.create': async (args, project) => triggerAgent(await draftAgent(args), project),
@@ -374,8 +539,12 @@ const RESOLVERS: Record<string, Resolver> = {
   'skills.create': async (args, project) => skillHolders(typeof args.name === 'string' ? args.name.trim() : '', project),
   'skills.remove': async (args, project) => skillHolders(skillOfFolder(args.folder), project),
   'files.content.set': fileTargets,
-  // The config head is live at once and can hold any agent's config.
-  'config.changes.create': async () => ['*'],
+  // The config head is live at once and can hold any agent's config. In view mode its paths name the agents it changes.
+  'config.changes.create': async (args, project) => {
+    if (!(await configWritesByPath(project))) return ['*'];
+    const changes = changeOfBody(args);
+    return changes ? configPathTargets(changes, project) : ['*'];
+  },
   'config.restore': async () => ['*'],
   'config.versions.revert': async () => ['*'],
   // A new repository replaces every agent's config at once.
@@ -457,6 +626,7 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
   'sessions.start': pathSession,
   'sessions.restart': pathSession,
   'sessions.recover': pathSession,
+  'sessions.resize': pathSession,
   'sessions.reload': pathSession,
   'sessions.reload_stream': pathSession,
   'sessions.restore': pathSession,
@@ -496,7 +666,8 @@ const CALL_RESOLVERS: Record<string, Resolver> = {
 
 /**
  * Writes under `project.session.start` that run no agent: they change a
- * session, space, goal, memory or upload without starting a turn. Each was
+ * session, its workspace volume files, a space, goal, memory or upload
+ * without starting a turn or waking a computer. Each was
  * read; a new operation under the action is classified in one of the two lists.
  */
 export const AGENT_CALL_EXEMPT: ReadonlySet<string> = new Set([
@@ -522,6 +693,10 @@ export const AGENT_CALL_EXEMPT: ReadonlySet<string> = new Set([
   'sessions.group.set',
   'sessions.prompts.delete',
   'sessions.update',
+  'sessions.workspace_volume.files.content.put',
+  'sessions.workspace_volume.files.delete',
+  'sessions.workspace_volume.files.mkdir',
+  'sessions.workspace_volume.files.move',
   'spaces.dm.open',
   'spaces.links.create',
   'spaces.links.delete',
@@ -543,19 +718,36 @@ export function agentBoundaryKind(operationId: string): AgentBoundaryKind | null
   return null;
 }
 
+/** The workspace row of `projectId`, read once on first use. */
+function projectLoader(projectId: string): () => Promise<ProjectRow | null> {
+  let loaded: Promise<ProjectRow | null> | null = null;
+  return () => {
+    loaded ??= import('./project-access').then(({ loadProjectRow }) => loadProjectRow(projectId) as Promise<ProjectRow | null>);
+    return loaded;
+  };
+}
+
+/**
+ * The agents a config write of `changes` configures (a Files write in the
+ * config tree, which names its paths but not the agents): in view mode
+ * {@link configPathTargets}, else every agent (`*`). `changes` null: the
+ * write names a path no config path maps to, every agent.
+ */
+export async function configWriteAgents(projectId: string | null, changes: readonly ConfigPathChange[] | null): Promise<string[]> {
+  if (!projectId || !changes) return ['*'];
+  const project = projectLoader(projectId);
+  return (await configWritesByPath(project)) ? configPathTargets(changes, project) : ['*'];
+}
+
 /** The agents `operationId` configures or calls with these arguments, or null when it crosses no boundary. */
 export async function agentBoundaryTargets(
   operationId: string,
   args: Args,
   projectId: string | null,
+  userId: string | null = null,
 ): Promise<{ kind: AgentBoundaryKind; targets: string[] } | null> {
   const kind = agentBoundaryKind(operationId);
   if (!kind || !projectId) return null;
   const resolve = (kind === 'configure' ? RESOLVERS : CALL_RESOLVERS)[operationId]!;
-  let loaded: Promise<ProjectRow | null> | null = null;
-  const project = () => {
-    loaded ??= import('./project-access').then(({ loadProjectRow }) => loadProjectRow(projectId) as Promise<ProjectRow | null>);
-    return loaded;
-  };
-  return { kind, targets: await resolve(args, project) };
+  return { kind, targets: await resolve(args, projectLoader(projectId), userId) };
 }

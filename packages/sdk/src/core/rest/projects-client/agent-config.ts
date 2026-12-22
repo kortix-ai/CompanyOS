@@ -1,14 +1,18 @@
+import { ApiError } from '../../http/api/errors';
 import { backendApi } from '../../http/api-client';
 import type { AgentCapabilityGrant } from './agent-capabilities';
+import type { BotAvatar } from './bots';
 import { canonicalizeRequiredConnectors } from './agent-connectors';
-import { unwrap } from './shared';
+import type { ConfigChangeHeld } from './config-versions';
+import type { ConnectorPolicyRule } from './connectors';
+import { errorBody, heldAnswerOf, unwrap } from './shared';
 
 // ── Full agent-config editor (the "agent builder", agent-first spec §2.2,
 // redirected 2026-07-05 — "one home per concern") ──
 // Round-trips the agent's TWO homes as one wire shape: `block` (governance —
 // connectors/secrets/skills/kortix_permissions/enabled, written to
 // kortix.yaml) and `block.behavior` (the agent's BEHAVIOR — mode/model/
-// temperature/top_p/steps/variant/color/hidden/permission/prompt, written to
+// temperature/top_p/steps/variant/color/hidden/tool_permissions/prompt, written to
 // the agent's own `.md` (`block.file`, e.g. `agents/<name>.md`) frontmatter +
 // body). The backend route is what merges the two files into this one
 // response/request shape — see apps/api/src/projects/routes/agent-config.ts.
@@ -27,7 +31,7 @@ export type PermissionAction = 'ask' | 'allow' | 'deny';
 /** A permission rule: a bare action, or a glob-pattern → action map. */
 export type PermissionRule = PermissionAction | Record<string, PermissionAction>;
 
-/** The `permission` tree — a bare action, or a per-capability object. */
+/** The tool permissions tree (`tool_permissions`): a bare action, or a per-tool object. */
 export type PermissionConfig = PermissionAction | Record<string, PermissionRule | PermissionAction>;
 
 /** The agent's BEHAVIOR half — everything that lives in the agent's own
@@ -50,7 +54,18 @@ export interface RuntimeAgentConfig {
   hidden?: boolean;
   options?: Record<string, unknown>;
   color?: string;
+  avatar?: BotAvatar;
   steps?: number;
+  /**
+   * Tool permissions (`agents.<name>.tool_permissions`): which tool calls run
+   * (`allow`), ask a person (`ask`), or never run (`deny`). Omitted: `allow`.
+   */
+  tool_permissions?: PermissionConfig;
+  /**
+   * @deprecated Use `tool_permissions` (same value). A read carries both
+   * names; a write that carries both with the same rules sends only
+   * `tool_permissions`. Kept permanently.
+   */
   permission?: PermissionConfig;
 }
 
@@ -82,6 +97,33 @@ export interface AgentWorkspaceConfig {
   setup?: Array<string | { run: string; cwd?: string }>;
 }
 
+/**
+ * An agent's own rule set on one connector, written inline in its block
+ * (`agents.<a>.policy_sets.<slug>: { description, policies }`). The server
+ * stores and grants it as the set `@<agent>` of that connector. First match
+ * wins, before the connector's base rules.
+ */
+export interface AgentConfigInlinePolicySet {
+  description?: string;
+  /** `[]`: no rule of its own. */
+  policies: ConnectorPolicyRule[];
+}
+
+/**
+ * One account an agent runs as on a connector (`agents.<a>.accounts.<slug>[]`).
+ * An account is named by its label, never by a connection id or a secret.
+ */
+export interface AgentConfigAccount {
+  /** The account's label. */
+  account: string;
+  /** The user id of a private account's owner. Omitted: a shared account. */
+  owner?: string;
+  /** A set the connector declares, or `own` for the agent's inline set on that connector. Omitted: the base rules. */
+  policy_set?: string;
+  /** The account a call runs as when it names none. At most one per connector; none marked: the first. */
+  default?: boolean;
+}
+
 export interface AgentConfigBlock {
   /** Repo-relative path of the agent's `.md` (e.g. `agents/support.md`). The
    *  server owns it: it records the path it read or wrote. Send back the value
@@ -105,10 +147,17 @@ export interface AgentConfigBlock {
   /** @deprecated Input alias for `connectors_required`. Responses use only
    *  `connectors_required`. */
   connectors_personal?: string[];
-  /** Connector slug → policy set name (`connectors[].policy_sets`). A slug
+  /** Connector slug → policy set name (`connectors[].policy_sets`), or the
+   *  agent's own set written inline ({@link AgentConfigInlinePolicySet}). A slug
    *  without an entry uses the connector's base rules. Omitted on a write keeps
-   *  the declared value; a change needs `project.connector.write`. */
-  policy_sets?: Record<string, string>;
+   *  the declared value; send a read's value back unchanged to keep it; a
+   *  change needs `project.connector.write`. */
+  policy_sets?: Record<string, string | AgentConfigInlinePolicySet>;
+  /** Connector slug → the accounts the agent runs as there
+   *  ({@link AgentConfigAccount}), the first or the marked one by default.
+   *  Omitted on a write keeps the declared value; send a read's value back
+   *  unchanged to keep it; a change needs `project.connector.write`. */
+  accounts?: Record<string, AgentConfigAccount[]>;
   secrets?: AgentGrantSetV2;
   /** The skills this agent may load. v3 also takes `{ exclude: [...] }`: every skill but those. */
   skills?: AgentCapabilityGrant;
@@ -181,6 +230,37 @@ export interface AgentConfigResponse {
   /** Set for a built-in agent (`my_kortix` for `mykortix`): platform-owned, never
    *  editable, `block` is null. Absent for a declared agent and from an older API. */
   builtin?: 'my_kortix';
+  /**
+   * With `path_access` on, for a person: their level on the agent's file
+   * `/Config/agents/<name>.yaml` and what it saves. `manage` saves every change;
+   * `write` saves the keys in `saves` (the agent's content: prompt, model,
+   * skills, ...) and sends a change of any other key (a permission line:
+   * connectors, secrets, apps, Kortix permissions, ...) as a suggestion a
+   * person with manage accepts; `read` saves nothing. Absent with the flag off,
+   * for an agent session, and from an older API: `project.agent.write` decides.
+   */
+  access?: AgentConfigAccess;
+  /**
+   * With `path_access` on: the caller's own open suggestion that holds this
+   * agent's file. `block` is then the suggestion's copy, so an edit builds on
+   * it and its save joins it as a new revision. Absent when they have none.
+   */
+  suggestion?: AgentConfigSuggestion;
+}
+
+/** The caller's level on an agent's file and the keys that level saves ({@link AgentConfigResponse.access}). */
+export interface AgentConfigAccess {
+  level: 'read' | 'write' | 'manage';
+  /** The agent's keys a save at `write` applies; any other key's change waits as a suggestion. Every key at `manage`. */
+  saves: string[];
+}
+
+/** The caller's open suggestion that holds an agent's file ({@link AgentConfigResponse.suggestion}). */
+export interface AgentConfigSuggestion {
+  cr_id: string;
+  number: number;
+  /** The suggestion's revision: one more at each save that joins it. Absent from an API that keeps none. */
+  revision?: number;
 }
 
 /**
@@ -200,6 +280,14 @@ export async function getAgentConfig(projectId: string, agentName: string) {
   };
 }
 
+/** `ApiError.code` of an agent config save the API held as a suggestion ({@link agentConfigHeld}). */
+const AGENT_CONFIG_HELD_CODE = 'agent_config_held';
+
+/**
+ * Save an agent's whole block. A save the API holds for a person (202) is
+ * thrown as an `ApiError` (`status` 202, `code` `agent_config_held`), never
+ * resolved as saved: read it with {@link agentConfigHeld}.
+ */
 export async function updateAgentConfig(
   projectId: string,
   agentName: string,
@@ -214,13 +302,35 @@ export async function updateAgentConfig(
       block: AgentConfigBlock | null;
     }>(`/workspaces/${projectId}/agents/${encodeURIComponent(agentName)}/config`, canonicalBlock),
   );
+  const held = heldAnswerOf(response);
+  if (held) throw new ApiError(held.message, { status: 202, code: AGENT_CONFIG_HELD_CODE, details: held, data: held });
   return {
     ...response,
     block: response.block ? canonicalizeAgentBlock(response.block) : null,
   };
 }
 
-function canonicalizeAgentBlock(block: AgentConfigBlock, _writing = false): AgentConfigBlock {
+/**
+ * The suggestion an agent config save became, or `null` when the error is
+ * not one.
+ *
+ * With the config volume on, a save of an agent's block that needs a level
+ * the writer lacks (with `path_access` on: a permission line such as
+ * `connectors` or `secrets` at write on `/Config/agents/<name>.yaml`, any change at
+ * read), or an agent session's save its agent may not apply alone, is held
+ * for a person: the API answers 202 and saves nothing. `updateAgentConfig`
+ * throws that answer as an `ApiError` (`status` 202, `code`
+ * `agent_config_held`, `message` the API's sentence). The answer names the
+ * change request a person accepts (`change_request`, see
+ * `listConfigSuggestions`) and why it waits (`reason`,
+ * `ConfigHoldReasonCode`).
+ */
+export function agentConfigHeld(error: unknown): ConfigChangeHeld | null {
+  if (!error || typeof error !== 'object' || (error as { code?: unknown }).code !== AGENT_CONFIG_HELD_CODE) return null;
+  return heldAnswerOf(errorBody(error));
+}
+
+function canonicalizeAgentBlock(block: AgentConfigBlock, writing = false): AgentConfigBlock {
   // `repository_access` and the legacy `workspace` shapes are obsolete: a session never
   // checks out the project repository at boot. An older API may still answer them, and an
   // older caller may still send them; neither reaches the other side. The current
@@ -228,7 +338,33 @@ function canonicalizeAgentBlock(block: AgentConfigBlock, _writing = false): Agen
   const { repository_access: _access, workspace, ...next } = canonicalizeRequiredConnectors(block);
   const kept: AgentConfigBlock = next;
   if (typeof workspace === 'object' && workspace !== null && !('project_repository' in workspace)) kept.workspace = workspace;
+  if (kept.behavior) kept.behavior = canonicalizeToolPermissions(kept.behavior, writing);
   return kept;
+}
+
+/**
+ * `permission` is the old name of `tool_permissions` (AD93). A read carries
+ * both names, whichever the API answered. A write that carries both with the
+ * same rules (a block read back and saved) sends only `tool_permissions`.
+ * Every other write travels as sent: one name alone, because an API built
+ * before the rename reads only `permission`; both names with different rules,
+ * because the API keeps the one that changed the stored rules.
+ */
+function canonicalizeToolPermissions(behavior: RuntimeAgentConfig, writing: boolean): RuntimeAgentConfig {
+  const { tool_permissions: rules, permission: oldRules, ...rest } = behavior;
+  if (rules === undefined && oldRules === undefined) return behavior;
+  if (!writing) return { ...rest, tool_permissions: rules ?? oldRules, permission: oldRules ?? rules };
+  if (rules !== undefined && oldRules !== undefined && sameRules(rules, oldRules)) return { ...rest, tool_permissions: rules };
+  return behavior;
+}
+
+/** Equal rules, whatever the key order. */
+function sameRules(a: PermissionConfig, b: PermissionConfig): boolean {
+  const sorted = (value: unknown): unknown =>
+    value && typeof value === 'object'
+      ? Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([x], [y]) => (x < y ? -1 : x > y ? 1 : 0)).map(([key, v]) => [key, sorted(v)]))
+      : value;
+  return JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
 }
 
 export interface GrantSecretToAgentResponse {

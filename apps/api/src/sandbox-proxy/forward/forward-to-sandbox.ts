@@ -18,6 +18,7 @@ import { carriesSessionData } from '../session-data-ports';
 import {
   agentSwitchRefusal,
   agentCallRefusal,
+  viewSwitchRefusal,
   assertPreviewSandboxAccess,
   bindSandboxRequestContext,
   principalUserId,
@@ -75,7 +76,7 @@ export async function forwardToSandbox(
   // forwards (`postPrompt`, KRTX-5121). The turn start writes it as the body's
   // `author` and drops any `author` a client sent (`addMemoryTurnLayers`). No
   // HTTP edge sets it.
-  opts: { originMode?: boolean; record?: SandboxRecord; promptSource?: string; promptAuthor?: string | null } = {},
+  opts: { originMode?: boolean; record?: SandboxRecord; promptSource?: string; promptAuthor?: string | null; promptFileDeliverySessionId?: string } = {},
 ): Promise<Response> {
   let requestBody = body;
 
@@ -165,6 +166,7 @@ export async function forwardToSandbox(
     queryString,
     origin,
     method,
+    promptFileDeliverySessionId: opts.promptFileDeliverySessionId,
   });
   if (accessRefusal) return accessRefusal;
   // A turn whose required connectors cannot serve it is refused HERE — before the
@@ -221,6 +223,8 @@ export async function forwardToSandbox(
     );
   }
 
+  // The project row the undeclared-agent check reads for an agent switch: the switch refusal below reads its flag.
+  let switchProject: { manifestPath?: string | null; metadata?: unknown } | undefined;
   if (turnStartEnvSync) {
     const guardProjectId = record.projectId;
     const checked = await dropUndeclaredPromptAgent({
@@ -233,7 +237,7 @@ export async function forwardToSandbox(
       sandboxAuthored,
       userId: userId ?? null,
       userAgent: incomingHeaders.get('user-agent'),
-      isLaunchable: (agentName) => agentLaunchableInProject(guardProjectId, agentName),
+      isLaunchable: (agentName) => agentLaunchableInProject(guardProjectId, agentName, (project) => { switchProject = project; }),
       log: (event) =>
         console.error('[PREVIEW] dropped an agent this project does not declare from a turn-start body', event),
     });
@@ -253,7 +257,8 @@ export async function forwardToSandbox(
     // caller who may not run it should be able to enumerate by asking.
     const unauthorized =
       (await agentSwitchRefusal(record, promptAgent, userId, sandboxId, origin)) ??
-      (await agentCallRefusal(access, record, promptAgent, origin));
+      (await agentCallRefusal(access, record, promptAgent, origin)) ??
+      (await viewSwitchRefusal(switchProject, record, promptAgent, origin));
     ptl.mark('agent-switch');
     if (unauthorized) return unauthorized;
     // The connector pre-flight that used to run here is gone. See

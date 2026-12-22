@@ -58,7 +58,7 @@ const PUBLIC_MAIL_DOMAINS = new Set([
 type Home = 'managed' | 'own';
 
 /** A price in dollars, as precise as it is: `$1`, `$0.0009`. */
-function usd(amount: number): string {
+export function usd(amount: number): string {
   return `$${amount.toLocaleString('en-US', { maximumFractionDigits: 4 })}`;
 }
 export type Senders = 'me' | 'team' | 'anyone' | 'custom';
@@ -109,11 +109,14 @@ export function senderPolicyFor(
 export function EmailConnectForm({
   projectId,
   account,
+  agentName,
   onConnected,
 }: {
   projectId: string;
   /** The new account's name and owner: you only, or the project (shared). */
   account: { label?: string; share: 'me' | 'project' };
+  /** The agent its mail starts. Unset: the workspace's default agent. */
+  agentName?: string;
   onConnected: (inbox: EmailInbox) => void;
 }) {
   const t = useTranslations('emailConnect');
@@ -185,6 +188,7 @@ export function EmailConnectForm({
       {
         projectId,
         share: account.share,
+        ...(agentName ? { agent_name: agentName } : {}),
         ...(account.label?.trim() ? { label: account.label.trim() } : {}),
         ...(home === 'own' ? { api_key: key } : {}),
         display_name: displayName.trim() || undefined,
@@ -279,7 +283,7 @@ export function EmailConnectForm({
             ) : null}
             <span className="text-muted-foreground text-sm">@</span>
             {home === 'managed' ? (
-              <span className="bg-muted text-foreground flex h-9 min-w-0 flex-1 items-center rounded-md px-3 text-sm">
+              <span className="bg-muted text-foreground flex h-9 min-w-0 flex-1 items-center rounded-lg px-3 text-sm">
                 <span className="truncate">{managedDomain}</span>
               </span>
             ) : (
@@ -366,7 +370,7 @@ export function EmailConnectForm({
       </section>
 
       <section className="space-y-3">
-        <Button type="button" variant="text" size="sm" className="px-0" onClick={() => setAttachOpen((open) => !open)}>
+        <Button type="button" variant="link" className="px-0" onClick={() => setAttachOpen((open) => !open)}>
           {attachOpen ? t('attachClose') : t('attachOpen')}
         </Button>
         {attachOpen ? (
@@ -422,7 +426,7 @@ function AddDomain({
   const add = useAddEmailDomain();
   const [value, setValue] = useState('');
   return (
-    <div className="bg-muted/40 space-y-2 rounded-md border p-3">
+    <div className="bg-muted/40 space-y-2 rounded-lg border p-3">
       <div className="flex gap-2">
         <Input
           aria-label={t('domainAddLabel')}
@@ -465,14 +469,13 @@ function DomainRecords({
   const verify = useVerifyEmailDomain();
   const setup = verify.data?.domain.domain === domain.domain ? verify.data.setup : null;
   return (
-    <div className="space-y-3 rounded-md border p-3">
+    <div className="space-y-3 rounded-lg border p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-foreground text-sm font-medium">{t('recordsTitle', { domain: domain.domain })}</p>
           <p className="text-muted-foreground mt-0.5 text-xs">{domain.reason || t('recordsHint')}</p>
         </div>
         <Button
-          size="sm"
           variant="secondary"
           disabled={!domain.domain_id || verify.isPending}
           onClick={() =>
@@ -485,13 +488,13 @@ function DomainRecords({
         </Button>
       </div>
       {setup ? (
-        <Button size="sm" asChild>
+        <Button asChild>
           <Link href={setup.url} target="_blank" rel="noopener noreferrer">
             {setup.provider_name ? t('recordsOneClickAt', { provider: setup.provider_name }) : t('recordsOneClick')}
           </Link>
         </Button>
       ) : null}
-      <ul className="divide-y rounded-md border">
+      <ul className="divide-y rounded-lg border">
         {domain.records.map((record) => (
           <RecordRow key={`${record.type}:${record.name}:${record.value}`} record={record} />
         ))}
@@ -521,7 +524,7 @@ function RecordRow({ record }: { record: EmailDomain['records'][number] }) {
           {valid ? <CheckIcon aria-hidden className="text-kortix-green size-3.5" /> : null}
           {valid ? t('recordValid') : t('recordMissing')}
         </span>
-        <Button size="icon-sm" variant="ghost" aria-label={t('recordCopy')} onClick={() => void copy(record.value)}>
+        <Button size="icon" variant="ghost" aria-label={t('recordCopy')} onClick={() => void copy(record.value)}>
           {copied ? <CheckIcon className="size-3.5" /> : <Copy className="size-3.5" />}
         </Button>
       </div>

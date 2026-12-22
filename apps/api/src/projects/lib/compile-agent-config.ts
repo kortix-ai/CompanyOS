@@ -43,6 +43,7 @@
  */
 import { createHash } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
+import { BotAvatarSchema } from '@kortix/api-contract';
 import type { CompiledAgent, CompiledAgentSet } from '@kortix/api-contract/runtime-relay';
 import { orderPermissionRules } from '@kortix/api-contract/permission-rules';
 import {
@@ -101,6 +102,9 @@ type CompiledAgentEntry = CompiledAgent & { permission?: PermissionConfigV2 };
 type CompiledAgents = CompiledAgentSet & { agent: Record<string, CompiledAgentEntry> };
 
 /** A manifest the compile could not apply as written — names the agent when one is the cause. */
+/** The compiled config of a session that runs no agent: an empty config object, which kortixd accepts. */
+export const EMPTY_GOVERNANCE = '{}';
+
 export class CompileAgentConfigError extends Error {
   constructor(
     message: string,
@@ -147,7 +151,11 @@ export const AgentBehaviorConfigSchema = z
     hidden: z.boolean().optional(),
     options: z.record(z.string(), z.any()).optional(),
     color: z.string().max(64).optional(),
+    avatar: BotAvatarSchema.optional(),
     steps: z.number().optional(),
+    /** The agent's tool permissions (`agents.<name>.tool_permissions`, AD93). */
+    tool_permissions: z.any().optional(),
+    /** @deprecated The old name of `tool_permissions`, from older clients. Written as `tool_permissions`. */
     permission: z.any().optional(),
   })
   .strict();
@@ -450,9 +458,13 @@ function compileAgent(
   const tools = agentToolsMap(block.tools);
   if (tools) out.tools = tools;
 
-  // Omitted permission is `allow`: a tool never waits for an answer unless the agent says `ask`.
+  // Omitted tool permissions are `allow`: a tool never waits for an answer unless the agent says `ask`.
   // `"*"` and `all` as an action are `allow`: the harness sees only allow, ask and deny.
-  const permission = withPermissionRule(normalizePermissionConfig(block.permission) ?? 'allow', 'skill', skillsRule(block.skills, universe.skills));
+  // AD93: the file's `tool_permissions` keeps the compiled wire key `permission`, so a running
+  // box and an older daemon read it unchanged. The readers heal the old name `permission` into
+  // `tool_permissions`; a block that still holds only the old name compiles its rules, never `allow`.
+  const rules = block.tool_permissions ?? (block as { permission?: unknown }).permission;
+  const permission = withPermissionRule(normalizePermissionConfig(rules) ?? 'allow', 'skill', skillsRule(block.skills, universe.skills));
   out.permission = orderPermissionRules(denyToolsBehindDeniedPermission(permission));
 
   const extensions = grantedNames(block.extensions, universe.extensions);
@@ -627,7 +639,8 @@ interface CompileReadOptions {
   /**
    * The characters every prompt file of one compile may hold in all. Past it
    * the compile throws `PromptFilesTooLargeError` before it reads more, and
-   * compiles nothing. Omitted: no bound but each file's own.
+   * compiles nothing. Cached compiles enforce the same bound on the text read.
+   * Omitted: no bound but each file's own.
    */
   maxPromptChars?: number;
 }
@@ -642,7 +655,7 @@ const BOUNDED_PROMPT_READS = 8;
  * ~380 KB from ~40 files (2026-10-30).
  */
 // replica-local: a cache of immutable per-commit output; a miss recompiles.
-const compiledAtCommit = new Map<string, { raw: Record<string, unknown>; compiled: string | null; bytes: number }>();
+const compiledAtCommit = new Map<string, { raw: Record<string, unknown>; compiled: string | null; promptChars: number; bytes: number }>();
 let compiledAtBytes = 0;
 /** Holds the ACTIVE fleet's (project x selection) keys — prod 2026-11-11 ticks
  *  ~30 projects an hour; at 32 every tick evicted and recompiled. Byte-bounded
@@ -652,17 +665,21 @@ let compiledAtBytes = 0;
 const COMPILED_AT_COMMIT_MAX = 1_000;
 let COMPILED_AT_COMMIT_MAX_BYTES = 64 * 1024 * 1024;
 
-function compiledAt(key: string | null): { raw: Record<string, unknown>; compiled: string | null; bytes: number } | undefined {
+function compiledAt(key: string | null, options?: CompileReadOptions) {
   const hit = key ? compiledAtCommit.get(key) : undefined;
   if (hit) {
     // Re-insert: the Map's insertion order is the eviction order.
     compiledAtCommit.delete(key!);
     compiledAtCommit.set(key!, hit);
+    // Cold compiles observe the manifest before reading (and rejecting) prompts.
+    options?.onManifest?.(hit.raw);
+    const maxPromptChars = options?.maxPromptChars ?? Infinity;
+    if (hit.promptChars > maxPromptChars) throw new PromptFilesTooLargeError(maxPromptChars);
   }
   return hit;
 }
 
-function rememberCompiled(key: string | null, entry: { raw: Record<string, unknown>; compiled: string | null }): void {
+function rememberCompiled(key: string | null, entry: { raw: Record<string, unknown>; compiled: string | null; promptChars: number }): void {
   if (!key) return;
   // Byte-accounted like the read cache (UTF-16 strings, 2 bytes/char): the
   // cached strings are tenant-controlled, so the budget, not the count, is
@@ -709,7 +726,7 @@ async function readPromptFiles(
   ref: string,
   overlay: Record<string, string> = {},
   maxPromptChars = Infinity,
-): Promise<Record<string, string>> {
+): Promise<{ files: Record<string, string>; chars: number }> {
   const reads = await compileReads(project, ref);
   const paths = new Set<string>();
   for (const block of [...Object.values(mapOf<{ prompt_file?: unknown }>(raw.agents)), ...Object.values(mapOf<{ prompt_file?: unknown }>(raw.commands))]) {
@@ -749,7 +766,7 @@ async function readPromptFiles(
     }
   };
   await Promise.all(Array.from({ length: reads.lanes(queue.length, maxPromptChars) }, readNext));
-  return files;
+  return { files, chars };
 }
 
 type ManifestRead = ConfigManifestFile;
@@ -846,16 +863,14 @@ export async function resolveCompiledAgentConfigForSession(
   const found = await findManifestForCompile(project, ref, options);
   if (!found) return null;
   const key = commitKey(project, found, '*');
-  const hit = compiledAt(key);
-  if (hit) {
-    options.onManifest?.(hit.raw);
-    return hit.compiled;
-  }
+  const hit = compiledAt(key, options);
+  if (hit) return hit.compiled;
   const { usable, issues } = applyManifest(found, options);
   // Every file is read at the commit the manifest came from: a sha read
   // needs no mirror fetch, and all files come from one commit.
-  const compiled = JSON.stringify(compileAgentConfig(usable, await readPromptFiles(project, usable, found.commit ?? ref, found.legacy?.overlay, options.maxPromptChars), [...issues]));
-  rememberCompiled(key, { raw: usable, compiled });
+  const { files, chars } = await readPromptFiles(project, usable, found.commit ?? ref, found.legacy?.overlay, options.maxPromptChars);
+  const compiled = JSON.stringify(compileAgentConfig(usable, files, [...issues]));
+  rememberCompiled(key, { raw: usable, compiled, promptChars: chars });
   return compiled;
 }
 
@@ -879,11 +894,8 @@ export async function resolveSelectedAgentConfigForSession(
     );
   }
   const key = commitKey(project, found, `agent:${agentName}`);
-  const hit = compiledAt(key);
-  if (hit?.compiled) {
-    options.onManifest?.(hit.raw);
-    return hit.compiled;
-  }
+  const hit = compiledAt(key, options);
+  if (hit?.compiled) return hit.compiled;
   const { usable, issues } = applyManifest(found, options);
   const block = mapOf<AgentBlockV3>(usable.agents)[agentName];
   if (!block || block.enabled === false) {
@@ -897,7 +909,30 @@ export async function resolveSelectedAgentConfigForSession(
     );
   }
   // Read at the manifest's own commit, as the full compile does.
-  const compiled = JSON.stringify(compileSelectedAgentConfig(usable, agentName, await readPromptFiles(project, usable, found.commit ?? ref, found.legacy?.overlay, options.maxPromptChars), [...issues]));
-  rememberCompiled(key, { raw: usable, compiled });
+  const { files, chars } = await readPromptFiles(project, usable, found.commit ?? ref, found.legacy?.overlay, options.maxPromptChars);
+  const compiled = JSON.stringify(compileSelectedAgentConfig(usable, agentName, files, [...issues]));
+  rememberCompiled(key, { raw: usable, compiled, promptChars: chars });
   return compiled;
+}
+
+/**
+ * Give `options.onManifest` the workspace-level part of the manifest at
+ * `baseRef`, and compile nothing: for a session that runs no agent's
+ * compile (Drive-style Access Plan A5.1: a view-mode session of no agent, or
+ * a `view:*` owner who reads no root manifest). The observer sees what the
+ * project applies (`usableManifest`) without `agents` and `default_agent`:
+ * the default environment's `repos` and `setup`, the root `env.required`.
+ * Nothing of one agent's own (its environment, pi packages, codemode,
+ * context) reaches it. No observer: no read. A read failure throws, as a
+ * compile's.
+ */
+export async function observeWorkspaceManifest(project: GitBackedProject, baseRef: string | null | undefined, options: CompileReadOptions = {}): Promise<void> {
+  const observe = options.onManifest;
+  if (!observe) return;
+  const ref = baseRef?.trim() || project.defaultBranch;
+  const found = await findManifestForCompile(project, ref, options);
+  if (!found) return;
+  const usable = compiledAt(commitKey(project, found, '*'))?.raw ?? applyManifest(found, {}).usable;
+  const { agents: _agents, default_agent: _defaultAgent, ...workspace } = usable;
+  observe(workspace);
 }

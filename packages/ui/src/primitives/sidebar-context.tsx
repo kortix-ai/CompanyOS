@@ -5,7 +5,8 @@ import * as React from 'react';
 const SIDEBAR_COOKIE_NAME = 'sidebar_state';
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
 const SIDEBAR_WIDTH = '20rem';
-const SIDEBAR_WIDTH_MOBILE = '18rem';
+// A phone's sidebar is a full-width sheet; its header carries the close button.
+const SIDEBAR_WIDTH_MOBILE = '100%';
 const SIDEBAR_WIDTH_ICON = '1.6rem';
 const SIDEBAR_KEYBOARD_SHORTCUT = 'b';
 
@@ -72,6 +73,11 @@ type SidebarContextProps = {
    * contexts built before the rail (tests, hosts) read as no rail.
    */
   rail?: boolean;
+  /** The active page can render its own list and tools in this sidebar. */
+  pagePanel?: HTMLDivElement | null;
+  setPagePanel?: (node: HTMLDivElement | null) => void;
+  pageTools?: HTMLDivElement | null;
+  setPageTools?: (node: HTMLDivElement | null) => void;
   setRail?: (on: boolean) => void;
 };
 

@@ -24,8 +24,8 @@ import { useTranslations } from '../../i18n';
  *    → hero link card or proxied iframe
  *
  *  Embedded child transcript (`useFilePreview().owner`)
- *    → every file read above goes to that session's computer, read-only
- *      (useSessionFileSource); a stored attachment copy keeps its platform read
+ *    → file reads use that session's source, read-only (useSessionFileSource);
+ *      a stored attachment copy keeps its platform read
  */
 
 import { TextWithPaths } from '../../internal/components/clickable-path';
@@ -41,8 +41,10 @@ import Loading from '../../primitives/loading';
 import { TextShimmer } from '../../primitives/text-shimmer';
 import { framePolicy } from '../viewer/preview-policy';
 import { useBinaryBlob } from '../runtime/hooks/use-binary-blob';
+import { useMediaStream, useStoredMediaStream } from '../runtime/hooks/use-media-stream';
 import { useSharedImage } from '../runtime/hooks/use-shared-image';
 import { sessionDriveMountPath } from '../../internal/files/session-drive-files';
+import { useWorkspaceVolumeSource } from '../../internal/files/session-workspace-volume';
 import { useFileContent } from '../runtime/hooks/use-file-content';
 import { NO_OWNER, useSessionFileSource } from '../runtime/session-file-source';
 import { useFilePreview } from '../../internal/stores/file-preview-store';
@@ -158,15 +160,15 @@ function ShowLinkCard({ url, title, description }: { url: string; title: string;
       target="_blank"
       rel="noopener noreferrer"
       data-testid="show-link-card"
-      className="group border-border bg-card hover:bg-hover flex w-full max-w-xl items-start gap-3 rounded-lg border p-4 transition-colors"
+      className="group border-border bg-card hover:bg-hover flex w-full max-w-xl items-start gap-3 rounded-xl border p-4 transition-colors"
     >
-      <span className="bg-muted flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-md">
+      <span className="bg-muted flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg">
         {favicon && !faviconFailed ? (
           /* eslint-disable-next-line @next/next/no-img-element */
           <img
             src={favicon}
             alt=""
-            className="size-5 rounded-sm"
+            className="size-5 rounded-md"
             onError={() => setFaviconFailed(true)}
           />
         ) : (
@@ -223,11 +225,8 @@ function useShowText(path: string | null, source: FileSource, owned: boolean) {
  * joins only when such a copy exists, because its sandbox read is a base64
  * text read while a stored copy is bytes.
  *
- * NEVER HTML. An `html` or `html-file` show renders through the sandbox's
- * static server on its own isolated preview origin. A blob made from a stored
- * copy would be same-origin with the app, so agent-authored script would run
- * with the user's session. Keeping HTML out of this function is what keeps it
- * out of the app origin.
+ * HTML does not use this attachment shortcut. The renderer below picks the
+ * file's source and always frames document bytes with an opaque origin.
  *
  * For every type it DOES serve, a stored copy adds no exposure: those viewers
  * already turn the sandbox's bytes into a same-origin blob, and the copy is
@@ -265,7 +264,7 @@ function LoadError({ message }: { message: string }) {
 function FileCard({ title, fileName, path }: { title?: string; fileName: string; path: string }) {
   return (
     <div className="flex items-center gap-4 px-5 py-5">
-      <div className="bg-muted/20 flex size-12 items-center justify-center rounded-xl">
+      <div className="bg-muted/20 flex size-12 items-center justify-center rounded-2xl">
         <FileText className="text-muted-foreground size-6" />
       </div>
       <div className="min-w-0 flex-1">
@@ -292,8 +291,7 @@ export interface ShowContentProps {
    * history recorded one. The server copies every file an agent showed while
    * the box is up, so a card from a stopped session can render its bytes
    * instead of waiting on the sandbox. Only binary viewers and PDF read it:
-   * HTML stays on the sandbox's isolated preview origin, because a same-origin
-   * blob would run agent-authored script inside the app.
+   * HTML uses the file source and an opaque-origin frame, not this saved copy.
    */
   attachment?: string;
   /**
@@ -463,14 +461,24 @@ export function ShowContentRenderer({
   // Every other image draws from the page's shared image store (R38): by its
   // sha256 when another surface already loaded those bytes, else read once.
   const sharedImage = useSharedImage(isImage && !isHeic ? blobFilePath : null, isImage && !isHeic ? sha256 : null, { owner: blobOwner });
-  const binaryPath = isImage && !isHeic ? null : blobFilePath;
+  // A saved copy always wins: its stream and its Blob fallback both read
+  // private storage, never the stopped computer. Live media keeps its daemon stream.
+  const storedStream = useStoredMediaStream(isVideo || isAudio ? storedCopy : null);
+  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy && !owner ? sandboxPath : null);
+  const mediaStream = storedCopy ? storedStream : liveStream;
+  const binaryPath = mediaStream.active || (isImage && !isHeic) ? null : blobFilePath;
   const activeBinary = useBinaryBlob(blobOwner ? null : binaryPath);
   const ownedBinary = ownerSource.useBinaryBlob(blobOwner ? binaryPath : null);
   const binary = blobOwner ? ownedBinary : activeBinary;
   const { blob: rawBlob } = binary;
-  const blobUrl = isImage && !isHeic ? sharedImage.url : binary.blobUrl;
-  const blobLoading = isImage && !isHeic ? sharedImage.loading : binary.isLoading;
-  const blobError = isImage && !isHeic ? sharedImage.error : binary.error;
+  const onMediaError = mediaStream.active ? mediaStream.onError : undefined;
+  const blobUrl = mediaStream.active ? mediaStream.url : isImage && !isHeic ? sharedImage.url : binary.blobUrl;
+  const blobLoading = mediaStream.active
+    ? !mediaStream.url
+    : isImage && !isHeic
+      ? sharedImage.loading
+      : binary.isLoading;
+  const blobError = mediaStream.active ? null : isImage && !isHeic ? sharedImage.error : binary.error;
 
   const { url: heicImageUrl, isConverting: heicConverting } = useHeicBlob(
     isHeic ? rawBlob : null,
@@ -489,15 +497,19 @@ export function ShowContentRenderer({
   const csvLoadPath = isCsv && !content && sandboxPath ? sandboxPath : null;
   const { data: csvData, isLoading: csvLoading } = useShowText(csvLoadPath, ownerSource, !!owner);
 
-  // HTML under a session drive mount (`/drives/<mount>/…`, a Bot's `/drives/bot`):
-  // the static file server serves only /workspace, so a drive page is read
-  // through the drive API (the file client resolves the mount) and drawn as
-  // inline HTML below, in the same opaque-origin frame. Relative assets of the
-  // page do not resolve there; a self-contained page renders whole.
-  const driveHtmlPath =
-    (isHtmlFile || (isHtml && !content)) && sandboxPath && sessionDriveMountPath(sandboxPath) ? sandboxPath : null;
-  const { data: driveHtmlData, error: driveHtmlError } = useShowText(driveHtmlPath, ownerSource, !!owner);
-  const inlineHtml = (isHtml && content) || (driveHtmlPath ? (driveHtmlData?.content ?? '') : '');
+  // A running computer's preview server (or a confirmed legacy session's) serves a static HTML page and its
+  // assets. While the computer does not run, the page comes from its volume through the file source, in an
+  // opaque-origin frame (FileContentRenderer below), its relative assets inlined from the same volume: that
+  // server would wake it.
+  const htmlPath = isHtmlFile || (isHtml && !content) ? sandboxPath : null;
+  const htmlVolume = useWorkspaceVolumeSource(false, htmlPath, owner);
+  const htmlStatic =
+    htmlPath && (htmlVolume === 'other' || htmlVolume === 'running-volume') && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
+  // Wait for classification before fetching: on a legacy session a parallel
+  // body read would start an unnecessary sandbox request before the iframe.
+  const htmlBytesPath = htmlPath && !htmlStatic ? htmlPath : null;
+  const { data: htmlData, error: htmlError } = useShowText(htmlVolume === 'pending' ? null : htmlBytesPath, ownerSource, !!owner);
+  const inlineHtml = (isHtml && content) || (htmlBytesPath ? (htmlData?.content ?? '') : '');
 
   // HTML blob URL (inline content, no SDK call).
   //
@@ -537,7 +549,7 @@ export function ShowContentRenderer({
       const name = fp.split('/').pop() || fp;
       return (
         <div className="flex h-full items-center gap-4 px-5 py-5">
-          <div className="bg-muted/20 flex size-12 items-center justify-center rounded-xl">
+          <div className="bg-muted/20 flex size-12 items-center justify-center rounded-2xl">
             <FileText className="text-muted-foreground size-6" />
           </div>
           <div className="min-w-0 flex-1">
@@ -580,6 +592,7 @@ export function ShowContentRenderer({
     }
     // CSV backed by useFileContent (text).
     if (isCsv && path) return csvLoading ? 'loading' : 'ready';
+    if (htmlBytesPath) return htmlError ? 'error' : htmlData ? 'ready' : 'loading';
     // Everything else (url link, code/markdown/text/html/error, localhost/html
     // iframe, fallback) renders without a fetch we track.
     return 'ready';
@@ -603,6 +616,9 @@ export function ShowContentRenderer({
     pdfError,
     pdfLoading,
     csvLoading,
+    htmlBytesPath,
+    htmlData,
+    htmlError,
   ]);
 
   useEffect(() => {
@@ -620,9 +636,9 @@ export function ShowContentRenderer({
   // HTML file path → render via static file server (port 3211) as proxied iframe
   // Handles: type='file' with .html/.htm extension, OR type='html' with path only
   // ═════════════════════════════════════════════════════════════════════════
-  if (driveHtmlPath && driveHtmlError) return fileErrorFallback(String(driveHtmlError), driveHtmlPath);
-  if ((isHtmlFile || (isHtml && !content)) && sandboxPath && LocalhostPreview && !driveHtmlPath) {
-    const staticUrl = buildStaticFileLocalUrl(sandboxPath);
+  if (htmlBytesPath && htmlError) return <LoadError message={String(htmlError)} />;
+  if (htmlStatic && LocalhostPreview) {
+    const staticUrl = buildStaticFileLocalUrl(htmlStatic);
     return <LocalhostPreview url={staticUrl} label={title || fileName || undefined} />;
   }
 
@@ -715,7 +731,7 @@ export function ShowContentRenderer({
     if (blobUrl) {
       return framed(
         <div className={mediaH}>
-          <VideoRenderer url={blobUrl} />
+          <VideoRenderer url={blobUrl} onError={onMediaError} />
         </div>,
       );
     }
@@ -736,13 +752,13 @@ export function ShowContentRenderer({
             fill ? 'h-full' : 'py-10',
           )}
         >
-          <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-2xl">
+          <div className="bg-muted/50 flex h-14 w-14 items-center justify-center rounded-3xl">
             <Music className="text-muted-foreground size-6" />
           </div>
           {(title || fileName) && (
             <p className="text-muted-foreground text-xs">{title || fileName}</p>
           )}
-          <audio controls src={blobUrl} className="w-full max-w-sm" preload="metadata" />
+          <audio controls src={blobUrl} className="w-full max-w-sm" preload="metadata" onError={onMediaError} />
         </div>
       );
     }
@@ -1012,7 +1028,7 @@ export function ShowContentRenderer({
   // ═════════════════════════════════════════════════════════════════════════
   // HTML — sandboxed iframe
   // ═════════════════════════════════════════════════════════════════════════
-  if ((isHtml && content) || driveHtmlPath) {
+  if ((isHtml && content) || htmlBytesPath) {
     // The blob URL lands one commit after mount (see the effect above), so this
     // branch owns BOTH states. Rendering the frame's box either way keeps the
     // layout still and, more importantly, keeps the fall-through cascade below
@@ -1408,7 +1424,7 @@ export function ShowCarousel({
                     )}
                     aria-current={i === currentIndex ? 'true' : undefined}
                     className={cn(
-                      'shrink-0 rounded-md px-2 py-1 text-xs font-medium',
+                      'shrink-0 rounded-lg px-2 py-1 text-xs font-medium',
                       'transition-[background-color,color,transform] active:scale-[0.96]',
                       i === currentIndex
                         ? 'bg-foreground/10 text-foreground'

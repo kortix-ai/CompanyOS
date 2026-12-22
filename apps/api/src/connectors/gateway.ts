@@ -30,7 +30,7 @@ import {
   PHONE_CHANNEL_CONNECTOR_SLUG,
   SLACK_CHANNEL_CONNECTOR_SLUG,
   channelCatalog,
-  undeclaredChannelArg,
+  channelArgRefusal,
   withChannelDefaults,
 } from './channels';
 import {
@@ -129,6 +129,8 @@ export interface GatewayConnector {
 }
 
 export interface GatewayAction {
+  /** Read with this action only; never reused by a later call in the same request. */
+  policySnapshot?: { rules: Policy[]; mode: DefaultMode };
   /** Full namespaced path (`slug.rel`). */
   path: string;
   /** Connector-relative path (what policies match). */
@@ -189,6 +191,8 @@ export interface GatewayDeps {
     action: string;
     args: Record<string, unknown>;
     account: { label: string | null; credential: string | null };
+    /** Set on the run of an approved held call: the App learns who approved it. */
+    approval?: { executionId: string; approvedBy: string | null } | null;
   }): Promise<ExecResult>;
   /**
    * Spec 2026-09-22 §2.5: the `X-Kortix-App-Authorization` value for a call
@@ -221,6 +225,8 @@ export interface GatewayDeps {
     | 'connector_disabled'
     | 'account_required'
     | 'computer_unpaired'
+    /** `connector_not_shared` with the signed-in account the caller is not in the audience of. */
+    | { reason: 'connector_not_shared'; connectionId: string }
   >;
   /**
    * The EU data boundary (accounts/data-boundary.ts): the refusal sentence
@@ -598,6 +604,8 @@ export type CallResult =
       agent?: string;
       /** `action_not_found`: the connector's closest action paths, best first. */
       suggestions?: string[];
+      /** `connector_not_shared`: the account the caller may ask to be shared with. */
+      connectionId?: string;
     }
   | {
       status: 'pending_approval';
@@ -1060,13 +1068,14 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   input = selection.input;
   const connector = selection.connector;
   if (!connector || !connector.enabled) {
-    const reason = !connector
+    const explained = !connector
       ? deps.explainMissingConnector
         ? await deps.explainMissingConnector(input.projectId, resolved.slug)
         : 'connector_not_found'
       : 'connector_disabled';
+    const reason = typeof explained === 'string' ? explained : explained.reason;
     await audit(deps, input, null, 'denied', null, { reason });
-    return { status: 'denied', reason };
+    return { status: 'denied', reason, ...(typeof explained === 'string' ? {} : { connectionId: explained.connectionId }) };
   }
 
   // The account is resolved now: its rule set decides (the caller's set for
@@ -1119,7 +1128,7 @@ export async function handleCall(deps: GatewayDeps, input: CallInput): Promise<C
   // one (a two-factor seed under another name) never reaches a preview.
   const undeclared =
     connector.provider === 'channel'
-      ? undeclaredChannelArg(connector.platform ?? '', input.actionPath, input.args ?? {})
+      ? channelArgRefusal(connector.platform ?? '', input.actionPath, input.args ?? {})
       : connector.provider === 'mcp' && connector.baseUrl && kortixAgentServiceForUrl(connector.baseUrl)
         ? undeclaredArgReason(action.inputSchema, input.args ?? {}, input.actionPath)
         : null;
@@ -1341,9 +1350,9 @@ async function enforceCallPolicies(
 ): Promise<CallResult | null> {
   const policySet = input.policySet ?? null;
   const [connectorPolicies, projectPolicies, defaultMode, setPolicies] = await Promise.all([
-    deps.loadPolicies(connector.connectorId),
+    action.policySnapshot?.rules ?? deps.loadPolicies(connector.connectorId),
     deps.loadProjectPolicies?.(input.projectId) ?? Promise.resolve([] as Policy[]),
-    deps.loadDefaultMode?.(input.projectId) ?? Promise.resolve('allow_all' as DefaultMode),
+    action.policySnapshot?.mode ?? deps.loadDefaultMode?.(input.projectId) ?? Promise.resolve('allow_all' as DefaultMode),
     // Fail closed: no loader, a failed load and an unknown set all read as
     // missing, and a missing set blocks.
     policySet
@@ -1506,6 +1515,20 @@ async function enforceCallPolicies(
     };
   }
   if (decision.action === 'require_approval') {
+    // The Kortix connector carries JSON only. These upload bytes are never
+    // held, so their parameters alone cannot produce a runnable call.
+    if (isKortix && ['dictation.transcribe', 'sessions.attachments.create', 'drives.files.content.set', 'attachments.chunks.upload'].includes(input.actionPath)) {
+      const reason = 'approval_replay_unsupported';
+      const message = input.actionPath === 'dictation.transcribe'
+        ? 'Dictation cannot run after approval: the recording is not stored for replay. A person can transcribe it directly, or allow the operation before sending a new clip.'
+        : input.actionPath === 'drives.files.content.set'
+          ? 'Drive file uploads cannot run after approval: the file is not stored for replay. A person can upload it directly, or allow the operation before sending a new file.'
+          : input.actionPath === 'attachments.chunks.upload'
+            ? 'Attachment chunks cannot run after approval: the bytes are not stored for replay. A person can upload them directly, or allow the operation before sending a new chunk.'
+            : 'Session attachment uploads cannot run after approval: the file is not stored for replay. A person can upload it directly, or allow the operation before sending a new file.';
+      await audit(deps, input, connector, 'denied', action.risk, { reason }, requestDigest);
+      return { status: 'denied', reason, message };
+    }
     // SESSION-WIDE GRANTS ARE NO LONGER HONOURED.
     //
     // "Allow for this session" / "Allow everything" used to let one click
@@ -1754,6 +1777,7 @@ async function runConnectorAction(
         action: action.binding.action,
         args: executionArgs,
         account: { label: connector.connectionLabel ?? null, credential: executionSecret },
+        approval: input.heldApproval ?? null,
       }));
     } else if (connector.provider === 'composio') {
       result = await withDeadline(runComposioAction(deps, input, connector, action.binding, executionArgs, action.inputSchema, signal));

@@ -15,7 +15,8 @@
  */
 
 import { CheckIcon, MagnifyingGlassIcon, MonitorPlayIcon } from '@phosphor-icons/react';
-import { useCaptureWorkspace } from '@kortix/sdk/react';
+import { qk, useCaptureWorkspace } from '@kortix/sdk/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
@@ -51,9 +52,11 @@ export function WorkspaceMenuSection({
 }) {
   const t = useTranslations('workspaces.switcher');
   const tCapture = useTranslations('capture.account');
+  const queryClient = useQueryClient();
   const pathname = useUiPathname();
   const { projectId: routeProjectId } = useSessionIds();
-  const { selectedAccountId, setSelectedAccountId } = useCurrentAccountStore();
+  const selectedAccountId = useCurrentAccountStore((s) => s.selectedAccountId);
+  const setSelectedAccountId = useCurrentAccountStore((s) => s.setSelectedAccountId);
   const beginSwitch = useProjectSwitchStore((s) => s.beginSwitch);
   const switchingToProjectId = useProjectSwitchStore((s) => s.targetProjectId);
   const [query, setQuery] = useState('');
@@ -84,13 +87,13 @@ export function WorkspaceMenuSection({
     <>
       {/* Always mounted: this list is the whole directory, so a conditional
           search box would make workspace N+7 unreachable. */}
-      <div className="p-0.5">
+      <div className="p-0.5 max-md:px-0 max-md:pb-2">
         <InputGroupSearch>
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
-            size="xs"
+            size="sm"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder={t('find')}
@@ -116,13 +119,13 @@ export function WorkspaceMenuSection({
         {directory.loading ? (
           <div className="space-y-1 p-1">
             {Array.from({ length: 3 }, (_, i) => (
-              <Skeleton key={i} className="h-7 rounded-md" />
+              <Skeleton key={i} className="h-7 rounded-lg" />
             ))}
           </div>
         ) : visible.length === 0 && query.trim() ? (
           <div className="text-muted-foreground px-2 py-3 text-xs">{t('noMatches')}</div>
         ) : (
-          <DropdownMenuGroup className="p-0.5">
+          <DropdownMenuGroup className="md:p-0.5">
             {visible.map((row) => {
               if (row.state !== 'active') {
                 const acting =
@@ -131,7 +134,7 @@ export function WorkspaceMenuSection({
                 return (
                   <DropdownMenuItem
                     key={row.workspaceId}
-                    className="cursor-pointer px-1.5"
+                    className="cursor-pointer md:px-1.5"
                     disabled={acting}
                     data-state={row.state}
                     // Keep the menu open while the action runs; navigation closes it.
@@ -173,13 +176,23 @@ export function WorkspaceMenuSection({
                   key={row.workspaceId}
                   asChild
                   disabled={loading}
-                  className={cn('cursor-pointer px-1.5', active && 'bg-muted')}
+                  className={cn('cursor-pointer md:px-1.5', active && 'bg-muted')}
                 >
                   {/* Default `auto` prefetch: a forced full prefetch would
                       render one RSC payload per row on every submenu open. */}
                   <Link
                     href={uiRoutes().project(row.workspaceId)}
                     aria-current={active ? 'page' : undefined}
+                    onMouseEnter={() => {
+                      if (!queryClient.getQueryData(qk.project.summary(row.workspaceId))) {
+                        queryClient.setQueryData(qk.project.summary(row.workspaceId), row.project);
+                      }
+                    }}
+                    onPointerDown={() => {
+                      if (!queryClient.getQueryData(qk.project.summary(row.workspaceId))) {
+                        queryClient.setQueryData(qk.project.summary(row.workspaceId), row.project);
+                      }
+                    }}
                     onClick={(event) => startSwitch(event, row)}
                   >
                     <EntityAvatar
@@ -207,7 +220,7 @@ export function WorkspaceMenuSection({
         {directory.failedAccountIds.length > 0 ? (
           <div className="text-muted-foreground flex w-full items-center gap-2 px-2.5 text-xs">
             <span className="min-w-0 flex-1 truncate">{t('loadError')}</span>
-            <Button type="button" variant="ghost" size="sm" onClick={directory.retryFailed} className="shrink-0">
+            <Button type="button" variant="ghost" onClick={directory.retryFailed} className="shrink-0">
               {t('retry')}
             </Button>
           </div>
@@ -217,10 +230,10 @@ export function WorkspaceMenuSection({
       {actions || (captureOn && activeAccountId) ? (
         <>
           <DropdownMenuSeparator />
-          <div className="p-0.5">
+          <div className="md:p-0.5">
             {actions?.(directory)}
             {captureOn && activeAccountId ? (
-              <DropdownMenuItem asChild className="cursor-pointer px-1.5" size="sm">
+              <DropdownMenuItem asChild className="cursor-pointer md:px-1.5" size="sm">
                 <Link href={captureHref(activeAccountId, 'devices')}>
                   <MonitorPlayIcon className="size-4 shrink-0" />
                   <span className="min-w-0 flex-1 truncate">{tCapture('title')}</span>

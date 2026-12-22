@@ -15,6 +15,10 @@
  * its kind, and the limit (only these, for this one task). Two choices: Deny
  * and Allow. One ask at a time with a `1 / 2` pager, the same chrome as
  * `SessionApprovalNotice`. Review's ask deck renders the same notice.
+ *
+ * Standing access an agent or a person asked for (kind `grant`) is decided
+ * here too, with Review's own card (`SessionGrantNotice`), after any
+ * colleague ask.
  */
 
 import type { SessionAsk } from '@kortix/sdk';
@@ -37,6 +41,7 @@ import {
 import { NEEDS_INPUT_PRIMARY_BUTTON, NeedsInputStatus } from './needs-input-status';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
+import { Kbd } from '../../primitives/kbd';
 import Loading from '../../primitives/loading';
 import { errorToast, successToast } from '../../primitives/toast';
 
@@ -49,13 +54,13 @@ export interface AccessDeciding {
 }
 
 /**
- * The asks on screen: the open `access` asks, plus the one being decided.
+ * The asks on screen: the open `access` and `grant` asks, plus the one being decided.
  * `useAnswerSessionAsk` drops a decided ask from the cached list at once; the
  * card keeps it in place until the request settles, so its disabled buttons
  * stay in view. Oldest first. Pure; exported for tests.
  */
 export function accessAsksOnScreen(asks: readonly SessionAsk[], deciding: SessionAsk | null): SessionAsk[] {
-  const open = asks.filter((ask) => ask.kind === 'access' && ask.access);
+  const open = asks.filter((ask) => (ask.kind === 'access' && ask.access) || (ask.kind === 'grant' && ask.grant));
   if (!deciding || open.some((ask) => ask.id === deciding.id)) return open;
   return [...open, deciding].sort((a, b) => (a.asked_at < b.asked_at ? -1 : a.asked_at > b.asked_at ? 1 : 0));
 }
@@ -72,12 +77,13 @@ export function SessionAccessPrompt({
   onDockedChange,
 }: {
   projectId: string;
-  /** The session's open asks (`useSessionNeedsYou`); only `access` asks render. */
+  /** The session's open asks (`useSessionNeedsYou`); only `access` and `grant` asks render. */
   asks: readonly SessionAsk[];
   /** True while an access ask is on screen: the composer docks onto the card. */
   onDockedChange?: (docked: boolean) => void;
 }) {
   const t = useTranslations('hardcodedUi.colleagueAccess');
+  const tDeck = useTranslations('hardcodedUi.askDeck');
   const answer = useAnswerSessionAsk(projectId);
   const [current, setCurrent] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<{ ask: SessionAsk; decision: AccessDecision } | null>(null);
@@ -99,9 +105,11 @@ export function SessionAccessPrompt({
       { askId: ask.id, answer: { decision } },
       {
         onSuccess: () =>
-          successToast(decision === 'allow' ? t('allowed') : t('denied'), {
-            description: decision === 'allow' ? t('allowedDescription') : t('deniedDescription'),
-          }),
+          ask.kind === 'grant'
+            ? successToast(decision === 'allow' ? tDeck('approved') : tDeck('denied'))
+            : successToast(decision === 'allow' ? t('allowed') : t('denied'), {
+                description: decision === 'allow' ? t('allowedDescription') : t('deniedDescription'),
+              }),
         onError: (cause: unknown) =>
           errorToast(cause instanceof Error && cause.message ? cause.message : t('failed')),
         onSettled: () => {
@@ -152,10 +160,20 @@ export function SessionAccessPrompt({
   });
 
   if (!docked) return null;
+  // One card at a time: the one being decided, else colleague access, else standing access.
+  const grant = deciding ? (deciding.ask.kind === 'grant' ? deciding.ask : null) : shown.some((ask) => ask.kind === 'access') ? null : shown[0]!;
+  if (grant) {
+    return (
+      <>
+        <NeedsInputStatus ask="grant" />
+        <SessionGrantNotice key={grant.id} ask={grant} deciding={deciding?.decision ?? null} onDecide={(decision) => decide(grant, decision)} />
+      </>
+    );
+  }
   return (
     <>
       <NeedsInputStatus ask="access" />
-      <div className="bg-background w-full overflow-hidden rounded-lg border">
+      <div className="bg-background w-full overflow-hidden rounded-xl border">
         <SessionAccessNotice
           asks={shown}
           current={deciding?.ask.id ?? current}
@@ -180,7 +198,7 @@ function catalogueMatch(
 }
 
 const ICON_BUTTON_CLASS =
-  'text-muted-foreground hover:text-foreground hover:bg-muted hit-area-2 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-colors disabled:pointer-events-none disabled:opacity-30';
+  'text-muted-foreground hover:text-foreground hover:bg-muted hit-area-2 inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-lg transition-colors disabled:pointer-events-none disabled:opacity-30';
 
 interface SessionAccessNoticeProps {
   /** Open `access` asks, oldest first. Empty: nothing renders. */
@@ -293,7 +311,7 @@ export function SessionAccessNotice({
       <div className="border-border flex flex-wrap items-center gap-2 border-t py-2 pr-2 pl-4">
         <p className="text-muted-foreground min-w-0 flex-1 text-xs text-pretty">{t('onlyThis')}</p>
         <div className="flex shrink-0 items-center gap-1.5">
-          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => onDecide(ask, 'deny')}>
             {deciding?.askId === ask.id && deciding.decision === 'deny' ? (
               <Loading className="size-4 shrink-0" />
             ) : null}
@@ -301,7 +319,6 @@ export function SessionAccessNotice({
           </Button>
           <Button
             type="button"
-            size="sm"
             className={NEEDS_INPUT_PRIMARY_BUTTON}
             disabled={busy}
             onClick={() => onDecide(ask, 'allow')}
@@ -312,6 +329,51 @@ export function SessionAccessNotice({
             {t('allow')}
           </Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Standing access an agent or a person asked for: what it opens, why, and
+ * Deny or Approve. Approve grants it with your own authority. Review's ask
+ * deck, the session and the Agent's chat draw this one card. No data
+ * fetching, no mutation.
+ */
+export function SessionGrantNotice({
+  ask,
+  deciding = null,
+  shortcuts = false,
+  onDecide,
+}: {
+  ask: SessionAsk;
+  /** The decision in flight: both buttons are off. */
+  deciding?: AccessDecision | null;
+  /** The host answers the N and Y keys (Review's deck). */
+  shortcuts?: boolean;
+  onDecide: (decision: AccessDecision) => void;
+}) {
+  const t = useTranslations('hardcodedUi.askDeck');
+  return (
+    <div className="bg-background border-border flex w-full flex-col gap-3 rounded-xl border p-4 wrap-anywhere">
+      <div className="flex items-start gap-2">
+        <KeyIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="text-foreground text-sm font-medium">{ask.title}</p>
+          {ask.grant?.reason ? <p className="text-muted-foreground text-sm">{ask.grant.reason}</p> : null}
+        </div>
+      </div>
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" disabled={deciding !== null} onClick={() => onDecide('deny')}>
+          {deciding === 'deny' ? <Loading className="size-4 shrink-0" /> : null}
+          {t('deny')}
+          {shortcuts ? <Kbd className="ml-1">N</Kbd> : null}
+        </Button>
+        <Button type="button" className={NEEDS_INPUT_PRIMARY_BUTTON} disabled={deciding !== null} onClick={() => onDecide('allow')}>
+          {deciding === 'allow' ? <Loading className="size-4 shrink-0" /> : null}
+          {t('approve')}
+          {shortcuts ? <Kbd className="ml-1">Y</Kbd> : null}
+        </Button>
       </div>
     </div>
   );

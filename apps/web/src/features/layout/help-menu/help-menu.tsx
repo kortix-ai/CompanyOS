@@ -44,7 +44,6 @@ import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
 import { openExternalRoute } from '@kortix/ui/internal/lib/desktop';
 import { cn, useIsMobile } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
-import { useAppsModalStore } from '@kortix/ui/internal/stores/apps-modal-store';
 import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 
 import { HELP_LINKS, LEGAL_LINKS } from '@/features/layout/user-menu-shared';
@@ -52,6 +51,20 @@ import { getEnv } from '@/lib/env-config';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 import { CHANGELOG_PATH, WHATS_NEW_PATH, parseWhatsNew, type WhatsNew } from './whats-new';
+
+const WEEK_DATE_FORMATS = new Map<string, Intl.DateTimeFormat>();
+function getWeekDateFormat(locale: string): Intl.DateTimeFormat {
+  let formatter = WEEK_DATE_FORMATS.get(locale);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(locale, {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    });
+    WEEK_DATE_FORMATS.set(locale, formatter);
+  }
+  return formatter;
+}
 
 export const STATUS_URL = 'https://status.kortix.com';
 export const COMMUNITY_URL = 'https://discord.com/invite/RvFhXUdZ9H';
@@ -197,11 +210,7 @@ export function HelpMenu() {
   const weeks = whatsNew.data?.weeks ?? [];
   const stops = weeks.length + 1;
   // A week is named by its Monday; UTC, as the changelog groups weeks.
-  const weekDate = new Intl.DateTimeFormat(locale, {
-    month: 'short',
-    day: 'numeric',
-    timeZone: 'UTC',
-  });
+  const weekDate = getWeekDateFormat(locale);
   // An unreadable date drops out of the row; it never throws mid-render.
   const weekLabel = (date: string | undefined) => {
     const time = date ? Date.parse(date) : Number.NaN;
@@ -248,7 +257,7 @@ export function HelpMenu() {
         <DropdownMenuSeparator />
 
         <DropdownMenuGroup>
-          <DropdownMenuItem onSelect={() => afterClose(() => useAppsModalStore.getState().setOpen(true))}>
+          <DropdownMenuItem onSelect={() => openSettings('chrome')}>
             <PuzzlePieceIcon />
             {tApps('title')}
           </DropdownMenuItem>

@@ -50,7 +50,7 @@ FOUND=0
 EXCLUDE_RE='(globals\.css|packages/ui/src/styles/|\.test\.|\.stories\.|\.generated\.|packages/ui/src/i18n/en\.ts|/browser-noise/|/lib/blog-posts|node_modules|\.next)'
 
 # Art layer (D4d): raw hex, gradients and WebGL live here and only here.
-ART_RE='(/paper-wallpaper-shaders\.|/wallpaper-gradients\.|/gradient-wallpaper|/wallpaper-shaders\.|/wallpaper-background\.|/shader-wallpaper\.|/shader-safe\.|/pixel-kortix-mark\.|/dot-matrix/|/kortix-hyper-logo\.|/prismatic-burst\.|/animated-bg\.|/dotmatrix-loader\.|/kortix-logo\.tsx|/components/brand/brand-logos\.|/marketing/stories/art/)'
+ART_RE='(/paper-wallpaper-shaders\.|/wallpaper-gradients\.|/gradient-wallpaper|/wallpaper-shaders\.|/wallpaper-background\.|/shader-wallpaper\.|/shader-safe\.|/pixel-kortix-mark\.|/pixel-bot/core/|/dot-matrix/|/kortix-hyper-logo\.|/prismatic-burst\.|/animated-bg\.|/dotmatrix-loader\.|/kortix-logo\.tsx|/components/brand/brand-logos\.|/marketing/stories/art/)'
 
 # Third-party logo files: provider colors are the escape hatch. House glyphs in the
 # same folder (kortix, home, download, solid-check-icon, sidebar-toggle, plus, close,
@@ -246,9 +246,9 @@ scan "Control resized with a className" \
   'pick the step on the ladder (node .agents/skills/kortix-design-system/scripts/controls.mjs), never h-*, py-*, px-* or size-* (kortix-design-system references/controls.md)' \
   app
 
-scan "Deprecated or legacy Button size or variant" \
-  '<Button[[:space:]][^>]*(size="(icon|base|magic-sm|toolbar)"|variant="(brand|blue|blue-ghost|blue-secondary|danger|secondary-outline|sidebar|background|input|accent|muted|foreground|outline-foreground|inverse|invert-outline-foreground|transparent|text|ghost-input|ghost-sidebar|outline-sidebar|success|error|info|warning)")' \
-  'sizes: icon-sm for icon, xs for base. Variants: default, outline, secondary, ghost, destructive, link; outline-ghost for Cancel (kortix-design-system references/controls.md, Button variants)' \
+scan "Legacy Button variant" \
+  '<Button[[:space:]][^>]*variant="(brand|blue|blue-ghost|blue-secondary|danger|secondary-outline|sidebar|background|input|accent|muted|foreground|outline-foreground|inverse|invert-outline-foreground|transparent|text|ghost-input|ghost-sidebar|outline-sidebar|success|error|info|warning)"' \
+  'variants: default, outline, secondary, ghost, destructive, link; outline-ghost for Cancel. Sizes: sm, lg, icon, icon-sm, or no prop (kortix-design-system references/controls.md, Button variants)' \
   app
 
 # The floating primitives draw their own surface, border, radius and shadow

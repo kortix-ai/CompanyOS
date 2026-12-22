@@ -328,7 +328,7 @@ function DownloadAllAction({ outputs }: { outputs: OutputItem[] }) {
         disabled={busy}
         aria-label={tI18nComplete.raw('textf7917eced9c2')}
         aria-busy={busy}
-        className="size-7 active:scale-[0.96] disabled:opacity-100"
+        className="active:scale-[0.96] disabled:opacity-100"
       >
         {busy ? (
           <Loading className="text-muted-foreground size-3.5 motion-reduce:animate-none" />

@@ -1,10 +1,10 @@
 'use client';
 
 /**
- * Change an agent's role from Members, beside the people. The same ladder a
- * person reads (Manager, Member) plus "Default for agents" (no role row).
- * Owner and Admin are people's roles: an agent never holds billing, members
- * or the workspace itself.
+ * Change an agent's role from Members, beside the people (AD86). The
+ * workspace roles a person may hold, read from the account's catalog
+ * (`AgentRoleSelect`): custom roles included, plus "Default for agents".
+ * Owner and Admin are account roles, held only by people.
  */
 
 import { useRef, useState } from 'react';
@@ -24,7 +24,8 @@ import {
 } from '../../primitives/modal';
 import { errorToast, successToast } from '../../primitives/toast';
 import type { AgentRole } from './agent-role';
-import { RoleSelect, roleValuesEqual, type RoleValue } from './role-select';
+import { AgentRoleSelect } from './agent-role-select';
+import { roleValuesEqual, type RoleValue } from './role-select';
 
 export function AgentRoleDialog({
   accountId,
@@ -59,7 +60,7 @@ export function AgentRoleDialog({
         onOpenChange(open);
       }}
     >
-      <ModalContent className="sm:max-w-md">
+      <ModalContent className="lg:max-w-md">
         <ModalHeader>
           <ModalTitle>{t('dialogTitle', { agent: shown?.agentName ?? '' })}</ModalTitle>
           <ModalDescription>{t('dialogDescription')}</ModalDescription>
@@ -67,25 +68,21 @@ export function AgentRoleDialog({
         <ModalBody>
           <Field className="gap-1.5">
             <FieldLabel htmlFor="agent-role">{t('role')}</FieldLabel>
-            <RoleSelect
+            <AgentRoleSelect
               id="agent-role"
-              scope="project"
               accountId={accountId}
               value={value}
               onChange={(next) => shown && setPicked({ agent: shown.agentName, value: next })}
-              allowNone
-              noneLabel={t('defaultRole')}
               rbacEnabled={rbacEnabled}
               disabled={saving}
             />
           </Field>
         </ModalBody>
         <ModalFooter>
-          <Button variant="outline-ghost" size="sm" disabled={saving} onClick={() => onOpenChange(false)}>
+          <Button variant="outline" disabled={saving} onClick={() => onOpenChange(false)}>
             {t('cancel')}
           </Button>
           <Button
-            size="sm"
             className="gap-1.5"
             disabled={saving || !target || roleValuesEqual(value, target.value)}
             onClick={() => {

@@ -117,7 +117,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-background text-sidebar-foreground w-(--sidebar-width) p-0 [&>button]:hidden"
+          className="bg-background text-sidebar-foreground w-(--sidebar-width) max-w-none border-r-0 p-0 sm:max-w-none [&>button]:hidden"
           style={
             {
               '--sidebar-width': SIDEBAR_WIDTH_MOBILE,
@@ -154,9 +154,19 @@ function Sidebar({
           duration. Docking is a one-frame layout change instead. */}
       {railed ? (
         // Fixed at the window's left edge, above the panel (z-50 over its z-40)
-        // so the panel slides out underneath it.
-        <div data-slot="sidebar-rail-column" className="bg-background border-border fixed inset-y-0 left-0 z-50 hidden w-(--sidebar-rail-width) border-r md:flex">
+        // so the panel slides out underneath it. Its hairline starts below the
+        // desktop window-control band (0 on the web): the macOS traffic lights
+        // straddle the rail's edge, so a full-height line cut between them.
+        <div
+          data-slot="sidebar-rail-column"
+          className="bg-background after:border-border fixed inset-y-0 left-0 z-50 hidden w-(--sidebar-rail-width) after:absolute after:top-(--kx-titlebar-inset,0px) after:right-0 after:bottom-0 after:w-0 after:border-r md:flex"
+        >
           {rail}
+          {/* The rounded top-left corner of the page beside the rail, under the desktop
+              window-control band. Desktop only: drawn by `.kx-rail-corner` in apps/web globals.css. */}
+          <span aria-hidden data-slot="sidebar-rail-corner" className="kx-rail-corner">
+            <span />
+          </span>
         </div>
       ) : null}
       <div
@@ -241,7 +251,7 @@ function Sidebar({
                   ? // With a rail the peek is flush beside it, full height, the docked box: no floating card.
                     'inset-y-0 left-(--sidebar-rail-width) h-svh'
                   : flyout
-                    ? 'top-13 bottom-2 left-2 h-auto rounded-lg'
+                    ? 'top-13 bottom-2 left-2 h-auto rounded-xl'
                     : 'inset-y-0 left-0 h-svh',
                 state === 'expanded'
                   ? 'translate-x-0'
@@ -276,7 +286,7 @@ function Sidebar({
           data-sidebar="sidebar"
           data-slot="sidebar-inner"
           className={cn(
-            'bg-background group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-lg group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm',
+            'bg-background group-data-[variant=floating]:border-sidebar-border flex h-full w-full flex-col group-data-[variant=floating]:rounded-xl group-data-[variant=floating]:border group-data-[variant=floating]:shadow-sm',
             // Gated on `flyout`, not on `peekable`: parked ↔ peeking swaps no
             // styles at all (the card slides in and out rigid), and the
             // undocking panel keeps the flush docked chrome so its exit is a
@@ -287,7 +297,7 @@ function Sidebar({
             // No transition on the radius/shadow — same corollary as above,
             // they only ever change while the panel is off-screen.
             // With a rail the peek is flush: a hairline on its right edge, no card.
-            railed ? flyout && 'border-border border-r' : flyout && 'border-border overflow-hidden rounded-lg border shadow-md',
+            railed ? flyout && 'border-border border-r' : flyout && 'border-border overflow-hidden rounded-xl border shadow-md',
           )}
         >
           {children}
@@ -489,7 +499,7 @@ function SidebarInset({ className, ...props }: React.ComponentProps<'main'>) {
         // popovers and tooltips portal to <body> on their own scale
         // (`lib/z-stack`), above all three. No rail: the page stacks as before.
         rail && 'isolate',
-        'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
+        'md:peer-data-[variant=inset]:m-2 md:peer-data-[variant=inset]:ml-0 md:peer-data-[variant=inset]:rounded-2xl md:peer-data-[variant=inset]:shadow-sm md:peer-data-[variant=inset]:peer-data-[state=collapsed]:ml-2',
         className,
       )}
       {...props}

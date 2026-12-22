@@ -38,6 +38,7 @@ import {
 import { STOP_CLAIM_KEY } from '../session-lifecycle/stop-claim';
 import { sandboxStopClaimLeaseMs } from '../sandbox-deadline-policy';
 import type { OpenSessionRow } from './session-open-context';
+import { RESIZED_SIZE_KEY, resizedSizeOf } from '../../platform/services/session-box-size';
 
 /**
  * Keys a WAKE CLAIM drops. The readiness clocks are appended, so a re-attempt
@@ -55,6 +56,7 @@ export const RUNTIME_WAKE_CLAIM_CLEARED_KEYS = [
   'preservedExternalId',
   'needsReprovision',
   'runtimeWakeError',
+  'runtimeWakeErrorDetail',
   'runtimeWakeFailedAt',
   'runtimeWakeRetryAfterAt',
   'runtimeStartRetryAfterAt',
@@ -71,6 +73,7 @@ const RUNTIME_WAKE_FINALIZE_CLEARED_KEYS = [
   'runtimeWakeLeaseExpiresAt',
   'runtimeWakeProviderStatus',
   'runtimeWakeError',
+  'runtimeWakeErrorDetail',
   'runtimeWakeFailedAt',
   'runtimeWakeRetryAfterAt',
   'runtimeWakeCleanupUntilAt',
@@ -80,6 +83,8 @@ const RUNTIME_WAKE_FINALIZE_CLEARED_KEYS = [
   'runtimeWakeLateStartProviderStatus',
   'runtimeWakeLateStartStoppedAt',
   'runtimeWakeProgressAt',
+  // One-shot: the first window after a resize bills the new size (projects/session-resize).
+  RESIZED_SIZE_KEY,
   ...RUNTIME_START_FAILURE_KEYS,
 ] as const;
 
@@ -112,7 +117,7 @@ export async function resumeStoppedSandbox(
   knownProviderStatus?: string | null,
 ): Promise<boolean> {
   if (!row.externalId) return false;
-  if (!(config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)) return false;
+  if (!config.runsProvider(row.provider)) return false;
   // Resolved before the claim: a provider this deployment cannot construct
   // has no box to wake, and a claim won for it would block the row for a lease.
   const provider = tryGetProvider(row.provider);
@@ -175,6 +180,8 @@ export async function resumeStoppedSandbox(
   const tl = new ProvisionTimeline(row.sandboxId, 'wake');
   let startPhase = 'provider-start';
   let failReason: string | null = null;
+  // The provider's own refusal: `failReason` is only its class (`start_failed`).
+  let startRefusal: string | null = null;
   // The boot this wake started (its provider-running confirmation): the runtime's
   // first answer records it too (`wake-ready`), and the analytics pairs on it.
   let bootEpochMs: number | null = null;
@@ -230,7 +237,14 @@ export async function resumeStoppedSandbox(
               ),
             );
         },
-      }).finally(() => tl.mark(startPhase)),
+      })
+        // The wake records only `start_failed`: keep the provider's own refusal.
+        .catch((err: unknown) => {
+          startRefusal = (err instanceof Error ? err.message : String(err)).slice(0, 500);
+          logger.warn(`[projects] the provider refused the wake of ${row.sandboxId}`, { error: startRefusal });
+          throw err;
+        })
+        .finally(() => tl.mark(startPhase)),
     stop: () => provider.stop(externalId),
     isMissingError: isMissingRuntimeError,
     finalize: async () => {
@@ -286,6 +300,8 @@ export async function resumeStoppedSandbox(
         row.sessionId,
         null,
         row.provider as SandboxProviderName,
+        // A box the provider just resized bills its new size, not its last window's.
+        resizedSizeOf(row.metadata),
       ).catch((err) => console.warn(`[projects] compute reopen failed for ${row.sandboxId}:`, err));
       await markComputeSessionAlive(row.sandboxId, confirmedAt).catch((err) =>
         console.warn(`[projects] compute liveness stamp failed for ${row.sandboxId}:`, err),
@@ -322,6 +338,7 @@ export async function resumeStoppedSandbox(
         .limit(1);
       const failurePatch = {
         runtimeWakeError: reason,
+        runtimeWakeErrorDetail: startRefusal,
         runtimeWakeFailedAt: failedAt.toISOString(),
         stopReason: 'runtime_wake_failed',
         stoppedAt: failedAt.toISOString(),
@@ -557,7 +574,7 @@ export async function resumeHibernatedOnOpen(
   const provider =
     row?.status === 'stopped' &&
     row.externalId &&
-    (config.ALLOWED_SANDBOX_PROVIDERS as readonly string[]).includes(row.provider)
+    config.runsProvider(row.provider)
       ? tryGetProvider(row.provider)
       : null;
   if (row && row.externalId && provider) {

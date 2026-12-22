@@ -367,12 +367,13 @@ export interface AppArtifact {
 }
 
 export type RegisterAppArtifactInput =
-  | { kind: 'archive'; media_type?: string }
+  | { kind: 'archive'; media_type?: string; size_bytes?: number }
   | { kind: 'oci_image'; image: string };
 
 export interface RegisterAppArtifactResponse {
   artifact: AppArtifact;
-  upload: { url: string; max_bytes: number } | null;
+  /** `headers`: send exactly these with the PUT when present (the URL signs them). */
+  upload: { url: string; max_bytes: number; headers?: Record<string, string> } | null;
 }
 
 export interface FinalizeAppArtifactInput {
@@ -521,9 +522,16 @@ export interface AppLogsOptions {
 }
 
 /** The project's Apps the caller may open (a project manager: every App). */
-export async function listApps(projectId: string): Promise<App[]> {
+/** Options for {@link listApps}. */
+export interface ListAppsOptions {
+  /** Only the Apps a session of this agent deployed (`made_by_agent`). */
+  madeByAgent?: string;
+}
+
+export async function listApps(projectId: string, options: ListAppsOptions = {}): Promise<App[]> {
+  const suffix = appendQuery({ made_by_agent: options.madeByAgent });
   const data = unwrap(
-    await backendApi.get<{ apps: App[] }>(appsPath(projectId)),
+    await backendApi.get<{ apps: App[] }>(`${appsPath(projectId)}${suffix}`),
     'Failed to list Apps',
   );
   return data.apps;
@@ -725,7 +733,11 @@ export async function uploadAppArtifactArchive(
 ): Promise<AppArtifact> {
   const bytes = await archiveBytes(input);
   const mediaType = options.mediaType ?? 'application/gzip';
-  const registered = await registerAppArtifact(projectId, { kind: 'archive', media_type: mediaType });
+  const registered = await registerAppArtifact(projectId, {
+    kind: 'archive',
+    media_type: mediaType,
+    size_bytes: bytes.byteLength,
+  });
   if (!registered.upload) throw new Error('App artifact registration did not return an upload URL');
   if (bytes.byteLength > registered.upload.max_bytes) {
     throw new Error(`App artifact exceeds ${registered.upload.max_bytes} bytes`);
@@ -736,7 +748,7 @@ export async function uploadAppArtifactArchive(
     method: 'PUT',
     body: new Blob([Uint8Array.from(bytes).buffer], { type: mediaType }),
     signal: options.signal,
-    headers: {
+    headers: registered.upload.headers ?? {
       'content-type': mediaType,
       'x-upsert': 'false',
     },

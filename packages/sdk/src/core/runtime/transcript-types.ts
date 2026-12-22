@@ -27,6 +27,7 @@ export const TURN_ERROR_CODES = [
   'credits',
   'context_length',
   'output_length',
+  'content_filter',
   'aborted',
   'unknown',
 ] as const;
@@ -375,6 +376,8 @@ export type RuntimeQuestionOption = {
   label: string;
   /** What choosing it means. */
   description: string;
+  /** Optional image or video in this project at a full commit SHA. Answers use only the label. */
+  preview?: { path: string; ref: string };
 };
 
 export type RuntimeQuestion = {

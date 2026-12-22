@@ -10,6 +10,7 @@ import {
   computerStatusLines,
   computerRequestLine,
   remoteMachine,
+  remoteRequests,
 } from './offer.ts';
 
 const ORIGIN = 'https://api.example.test';
@@ -235,5 +236,61 @@ describe('the computer gate on the chat input', () => {
     expect(computerGate({ ...base, tty: false })).toBe('none');
     expect(computerGate({ ...base, skipped: true })).toBe('none');
     expect(computerGate({ ...base, env: { KORTIX_TUI_COMPUTER_GATE: '0' } })).toBe('none');
+  });
+});
+
+describe('your computers, from the server', () => {
+  const mac = {
+    tunnelId: 't-mac',
+    name: 'Studio Mac',
+    isLive: true,
+    ownerUserId: 'me',
+    access: { mode: 'ask' as const, grantedUntil: null, controllable: true },
+  };
+  const laptop = { tunnelId: 't-old', name: 'Old Laptop', isLive: false, ownerUserId: 'me', access: null };
+  const team = { tunnelId: 't-team', name: 'Team Box', isLive: true, ownerUserId: null, access: null };
+
+  test('on a remote machine: it says so, then lists your computers live first; team machines are left out', () => {
+    const lines = computerStatusLines({
+      here: { kind: 'not_connected' },
+      hostOrigin: ORIGIN,
+      session: undefined,
+      hasSession: false,
+      remote: true,
+      computers: [laptop, team, mac],
+    });
+    expect(lines).toEqual([
+      { label: 'this machine', value: 'Remote (a PTXP box or SSH): your sessions use your own computer' },
+      { label: 'your computers', value: 'Studio Mac · Online · Ask each time' },
+      { label: '', value: 'Old Laptop · Offline' },
+      { label: 'this session', value: '—' },
+    ]);
+  });
+
+  test('connected here: this computer is not listed twice', () => {
+    const lines = computerStatusLines({
+      here: { kind: 'connected', apiUrl: null, tunnelId: 't-mac', state: 'online', access: 'ask', grantedUntil: null, keepAwake: false, capabilities: [] },
+      hostOrigin: ORIGIN,
+      session: undefined,
+      hasSession: false,
+      computers: [mac, laptop],
+    });
+    expect(lines.filter((line) => line.value.startsWith('Studio Mac'))).toEqual([]);
+    expect(lines).toContainEqual({ label: 'other computers', value: 'Old Laptop · Offline' });
+  });
+
+  test('a request waiting on another computer: named, and where to answer it', () => {
+    const waiting = { ...mac, access: { ...mac.access, pendingRequest: { capability: 'filesystem', requestedAt: '2026-12-10T10:00:00Z' } } };
+    expect(computerStatusLines({ here: { kind: 'not_connected' }, hostOrigin: ORIGIN, session: undefined, hasSession: false, remote: true, computers: [waiting] })[1]).toEqual({
+      label: 'your computers',
+      value: 'Studio Mac · Online · Ask each time · waiting for your OK there',
+    });
+    expect(remoteRequests([waiting, laptop], null)).toEqual([
+      { key: 't-mac:2026-12-10T10:00:00Z', line: 'Studio Mac asks to use Files: answer in the Kortix app on Studio Mac' },
+    ]);
+    // This computer's own request is answered here, by the request sheet.
+    expect(remoteRequests([waiting], 't-mac')).toEqual([]);
+    const change = { ...mac, access: { ...mac.access, pendingRequest: { capability: '', requestedAt: 'x', change: { mode: 'always' as const } } } };
+    expect(remoteRequests([change], null)[0]?.line).toBe('Studio Mac asks to change when Kortix may use it: answer in the Kortix app on Studio Mac');
   });
 });

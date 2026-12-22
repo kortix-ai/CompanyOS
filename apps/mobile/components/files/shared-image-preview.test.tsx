@@ -30,6 +30,7 @@ const deleted: string[] = [];
 mock.module('expo-file-system/legacy', () => ({ deleteAsync: async (uri: string) => void deleted.push(uri) }));
 mock.module('@/components/markdown/mermaid/MermaidBlock', () => ({ MermaidBlock: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
+mock.module('@/components/markdown/markdown-text', () => ({ MarkdownText: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
@@ -183,6 +184,8 @@ test('full screen opens without a loading state when the card already loaded the
   expect(images.map((image) => image.props.source)).toEqual([CARD_SOURCE]);
   // At the measured ratio at once, with no loader and no "Loading image...".
   expect(images[0]!.props.style).toMatchObject({ width: 368, height: 368 / (1254 / 836) });
+  // Workspace images stay memory-only so authenticated customer files are never written to shared disk cache.
+  expect(images[0]!.props.cachePolicy).toBe('memory');
   expect(tree!.root.findAll((node) => (node.type as string) === 'loader')).toHaveLength(0);
   expect(texts().join(' ')).not.toContain('Loading image');
   expect(reads.filter(Boolean)).toEqual([]);

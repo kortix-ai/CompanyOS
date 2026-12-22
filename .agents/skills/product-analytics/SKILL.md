@@ -28,7 +28,8 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | Adoption events for a person, their agent or an automation (`actor`) | `apps/api/src/analytics/actor-event.ts` |
 | Daily usage summaries per workspace (worker job `product-usage-daily`) | `apps/api/src/analytics/usage-daily.ts`, `apps/api/src/worker/jobs/product-usage.ts` |
 | The request surface (`source`) | `apps/api/src/middleware/analytics-source.ts` |
-| Dashboards as code | `infra/posthog/` |
+| Dashboards and A/B experiments as code | `infra/posthog/` |
+| A/B experiment arms in the web | `apps/web/src/lib/analytics/experiments.ts` |
 | Same-origin proxy `/ingest` | `apps/web/next.config.ts` rewrites |
 | Mobile: which builds report, screen names, the closed event list | `apps/mobile/lib/analytics/config.ts` (+ `.test.ts`) |
 | Mobile: the client (posthog-react-native), sign-in events | `apps/mobile/lib/analytics/analytics.ts` (+ `.test.ts`, the real SDK against a sink), `index.ts`, `hooks/useAuth.ts` |
@@ -145,6 +146,14 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
    - `automation`: a session's own token in a trigger, channel, API or system
      session. The event counts for the account's earliest owner.
    An API key, a service account or an OAuth app still sends nothing.
+   Third exception, decided 2026-12-11: `bot_message_posted` (a message joined
+   a Bot chat's DM) counts both sides of the chat. A person's prompt goes
+   through `capturePersonEvent`; an agent's `kortix board post` (a session's
+   own token) goes through `captureActorEvent`; the turn-end post the platform
+   writes counts for the person whose chat it is, as `bot_task_ready` does.
+   Counts only: `author`, `via` (`person`, `cli`, `auto`) and `bot_kind`,
+   never the text or a file name. `via`, not `source`: both capture paths set
+   `source` to the request surface.
 
 ## Mobile app (decision 2026-11-30)
 
@@ -181,15 +190,19 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx) | `source`, `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the form's calendar | `source`, `location` |
 | `story_progress` | web | a scroll story (`/stories/<slug>`) passed 25, 50 or 75 % of the way to its last frame, or its last frame shows (100); once each per page view | `story` (slug), `percent` |
-| `auth_completed` | web | the browser lands after sign-up or sign-in | `kind` (`signup`/`login`), `method` |
-| `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
+| `auth_completed` | web | the browser lands after sign-up or sign-in. `signup`: the account is under 60 s old, or this is its first sign-in (no `terms_accepted_at` yet) within 7 days. `auth_event` stays in the URL until PostHog has the event (`auth-event-tracker.tsx`) | `kind` (`signup`/`login`), `method` |
+| `signup_question_answered` | web, mobile | a new person answers or skips one of the two questions that open the setup, before their workspace exists (`features/workspace/new/signup-questions.tsx`); sent on the click. The app asks only `heard_from`, on `/new` (`apps/mobile/components/projects/HeardFromQuestion.tsx`). Changing an answer sends it again | `question` (`heard_from`, `use_case`), `answer` (the option's id, or `skipped`) |
+| `onboarding_step_viewed` | web | a step of the workspace setup shows (`packages/ui/src/workspace/home/workspace-onboarding-wizard.tsx`), also when the person comes back to it or reloads. The last one a person sent is where they left. For a new person the two `signup_question_answered` questions come before it and `checkout_started` after it | `step` (`profile`, `chat`, `apps`, `connect`, `invite`; `model` was a step until 2026-12-14), `position`, `total` (both count the question asked before the wizard, when there is a trial Checkout) |
+| `onboarding_setup_skipped` | web | "Skip setup" in the workspace setup stamped the workspace onboarded from a step before the last (`workspace-onboarding-wizard.tsx`, KRTX-5545). Only a setup with no trial Checkout offers it. Sent once, after the stamp; a refused stamp sends nothing. The first chat then waits for the person to send | `step`, `position`, `total` (the step it was pressed on) |
+| `screen_ready` | web | an app screen (signed-in and token pages; Speed Insights covers the rest) shows its data, once per navigation (`lib/analytics/screen-timing.ts`): the React Query reads behind it settled (no request for 0.5 s), or, on the session screen, the saved conversation is visible. A new session, a fully cached screen, a hidden tab and anything over 60 s send nothing; a screen that never settles sends `screen_stalled` instead | `screen` (route template, `/workspaces/:id`), `duration_ms`, `navigation` (`load`: from the browser's navigation start; `route`: from the in-app route change), `fetches` (React Query fetches it took) |
+| `screen_stalled` | web | an app screen never showed its data (`lib/analytics/screen-timing.ts`): its reads were still in flight 60 s after it opened, or when it was left 10 s or more after it opened. The session screen, which polls on purpose, never sends it. A separate event so the `screen_ready` charts (Kortix · Speed) hold only screens that showed their data | the `screen_ready` fields (`duration_ms`: when it was given up), `in_flight` (requests still running), `token_wait_ms` (how long the auth token read every API request waits on had been pending; long means the requests never left the browser) |
 | `setup_prompt_copied` | web | a Loopmaxxing copy button (or its C key) put the setup prompt on the clipboard | `template` (the one the prompt names, else `none`), `method` (`button`/`key`), `location` |
 | `agent_setup_cta_clicked` | web | "Set up with your coding agent" on the homepage opened its dialog (`features/marketing/agent-setup/agent-setup-cta.tsx`); once per click | `source` (`homepage`), `page_path`, `prompt_version` |
 | `agent_setup_prompt_copied` | web, docs | the general-purpose setup prompt reached the clipboard (a refused write sends nothing): the homepage dialog, or the docs quickstart (`blume-components/SetupPrompt.astro`, see below) | `source` (`homepage`, `docs`), `page_path`, `prompt_version` |
 | `demo_requested` | web | the demo form was stored (`/api/demo-request` 2xx; `features/contact/demo-qualifier-modal.tsx`). Browser only: an ad blocker drops some, so `kortix.contact_forms` holds the count and this event splits it by campaign | `source` (the button: `story-<slug>-end`, `stories-bar`, `pricing`), `qualified`, `location` |
 | `demo_booked` | web | a call was booked in the demo form's Cal.com calendar. Browser only, as above | `source`, `location` |
 | panel events (`panel_opened`, …) | web (`@kortix/ui`) | session panel and conversation UI | `source`, `kind`, `count` |
-| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); sets the person property `signup_kind` (`invited`, `self_serve`) once |
+| `user_signed_up` | API | a new person's first `GET /v1/accounts` with no workspace (`accounts/core/signup-event.ts`) | `method` (email, google, github, apple), `invited` (an invitation to the email was open at sign-up), `source` (since 2026-11-30); `signup_*`: where they came from, when known (Campaign attribution below); sets the person property `signup_kind` (`invited`, `self_serve`) and the same `signup_*` once |
 | `account_created` | API | an account, owner membership and owner role were persisted (`accounts/core/create-account.ts`); fixed event uuid per account, not signup or invited join | `account_id` |
 | `user_logged_in` | API | a CLI device login or a headless sign-in (not a token refresh) | `method` |
 | `project_created` | API | a project is provisioned or linked | `origin` (blank, template, github_import; `marketplace` until 2026-11-20), `provider` (`none`: a workspace created with no repository, its config on its config volume), `source` (provisioned projects, since 2026-11-30) |
@@ -221,8 +234,12 @@ Every client event carries `platform`: `web`, `desktop`, `ios` or `android`.
 | `billing_modal_shown` | web | the billing modal opened, once per open, when its view is known (`features/billing/global-upgrade-modal.tsx`) | `view` (plans, subscribe, raise, plan, topup, payment_failed, member), `trigger` (what opened it: `UpgradeTrigger` in `upgrade-dialog-store.ts`), `billing_state`, `account_id` when the opener named it |
 | `billing_modal_clicked` | web | a control in the billing modal was pressed | `action` (subscribe, raise, cut, keep, continue_free, talk_to_sales, update_card, top_up_instead, switch_to_monthly, copy_owner_link, portal), `view`, `trigger`, `billing_state`, `account_id`, `amount_usd` for a plan amount |
 | `checkout_started` | API | a Stripe checkout is created | `kind`, `tier`, `amount_usd` |
-| `subscription_activated` | API | a paid plan becomes active (Stripe or app store) | `tier`, `amount_usd`, `store`, `via` |
-| `subscription_cancelled` | API | a paid plan ends | `store`, `previous_tier`, `amount_usd` |
+| `subscription_activated` | API | a plan becomes active (Stripe or app store). With `signup_trial: true` it is **card connected**: a new person put a card in on the signup trial's Checkout (`stripe-checkout-webhooks.ts`). No money yet. One per subscription (`dedupeKey`) | `tier`, `amount_usd` (per month), `store`, `via`, `signup_trial`, `billing_period`, `previous_tier`, `reminders_sent` (signup trial, Checkout opened since 2026-12-17: how many `trial_reminder_sent` emails came before the card; > 0 = came back after a reminder) |
+| `trial_reminder_sent` | API | a reminder email went to a person who left the signup trial Checkout without a card (`billing/services/signup-trial-reminders.ts`, leader job `signup-trial-reminders`): an hour after the Checkout, then a day after reminder 1, never more. One per account and step (`dedupeKey`) | `step` (1, 2) |
+| `trial_reminder_clicked` | web | the reminder email's button landed (`SignupTrialReturnWatcher`, `?signup_trial_resume=<account>&trial_reminder=<step>`), right before the trial Checkout opens again. Sent by beacon | `step`, `account_id` |
+| `trial_converted` | API | a trial's first charge was paid (`webhooks.ts`, `invoice.paid`): the 7-day trial ran out and Stripe billed the plan, or a plan pick ended the trial early. One per subscription | `via` (`trial_end`, `plan_pick`), `tier`, `amount_usd` (charged), `monthly_usd`, `signup_trial`, `store` |
+| `payment_failed` | API | Stripe could not charge a plan's invoice (`webhooks.ts`, `invoice.payment_failed`, the account's current plan only). One per attempt: Stripe retries a declined invoice, and a later retry can still pay. `trial_charge = true` with `attempt = 1` counts each trial whose first charge was declined | `trial_charge`, `via` (`trial_end`, `plan_pick`, null), `attempt`, `will_retry` (false = the last try), `failure_code` (`card_declined`, …), `decline_code` (the bank's reason: `do_not_honor`, `insufficient_funds`, …), `billing_reason`, `tier`, `amount_usd` (due), `monthly_usd`, `signup_trial`, `store` |
+| `subscription_cancelled` | API | a plan ends: a cancel, the charge retries run out, or the account is deleted. A signup trial that ends unpaid has `paid: false`: a lost trial, not churn | `store`, `previous_tier`, `amount_usd`, `signup_trial`, `paid`, `reason` (`account_closed` when the account was deleted) |
 | `credits_topped_up` | API | a one-off credit purchase is paid. Since 2026-11-09 only Enterprise and accounts with the `canPurchaseCredits` override may buy one | `amount_usd`, `store` |
 | `plan_raised` | API | a paying plan's monthly amount was raised and its prorated charge was paid (`proration-grants.ts`, after the invoice-keyed grant; `setPlan` and `invoice.paid` report it once) | `charged_usd`, `monthly_usd` (the new amount), `store` |
 | `member_joined` | API | a person joins a workspace someone else made | `via` (invite, auto_claim, direct_add, project_invite, access_request), `role` |
@@ -314,6 +331,33 @@ was not a replay.
   Without cookie consent a visitor's id lasts one page view, so `visitors` is
   an upper bound.
 
+## A/B experiments
+
+An experiment is a PostHog multivariate flag (`control` plus the test arms)
+and a `posthog_experiment` on it, both in `infra/posthog/experiments.tf`. Its
+README section "Experiments" lists them and holds the launch steps.
+
+- The web asks for the person's arm with `useExperimentVariant(key, { enabled })`.
+  The `EXPERIMENTS` map in `experiments.ts` names each flag key once.
+- Reading the arm is the exposure (`$feature_flag_called`). Pass `enabled`
+  only on the screen the experiment changes, so people it never reaches do
+  not count.
+- The arm is read only from flags for the signed-in person's own id, never
+  for an anonymous id that `identify` replaces. Flags that do not answer in
+  4 s give control and no exposure.
+- The metric events are API events on the same person (rule 3). Write the
+  experiment's metrics against them, never against a browser click.
+- The flags live in the production project only (rule 4), so local, dev and
+  staging show control. To see an arm on any host, sign in, then (a sign-in
+  clears `kortix:` keys) `localStorage.setItem('kortix:experiment:<flag>', '<arm>')`
+  and reload. A forced arm reads no flag: no exposure, the tester never counts.
+- Launch only after the code that reads the flag is live in production: the
+  flag stays `active = false` until then.
+
+| Flag | Ran | Question | Primary metric |
+|---|---|---|---|
+| `signup-workspace-name-step` | 2026-12-17 to 2026-12-21, stopped early by decision: control stays, the step and its event `onboarding_workspace_named` are gone from the code | Does a "Name your workspace" step right before the trial card change how many people add the card? | `subscription_activated`, `signup_trial = true` |
+
 ## Activation funnels
 
 The Kortix · Activation dashboard has two funnels, both inside 24 h. A
@@ -343,6 +387,142 @@ PostHog stores the first campaign a person arrived with as person properties
 that add a click id (`gclid`, `fbclid`, `msclkid`, `li_fat_id`, `ttclid`) need
 no tagging beyond their own auto-tagging.
 
+### Where a sign-up came from: `signup_*`
+
+Use `signup_source` for sign-ups, not `$initial_*`. Without cookie consent the
+first visit lives in memory only, and the trip through Google starts a new
+document. Until 2026-12-14 most web sign-ups therefore had
+`$initial_referring_domain = accounts.google.com` or no source at all.
+
+The sign-in page therefore carries the source itself
+(`apps/web/src/lib/analytics/signup-source.ts`). Google and SSO bring it in the
+callback URL, an email sign-up in the form. The server writes it once to
+`user_metadata.signup_source`, and the API puts it on `user_signed_up` and once
+on the person:
+
+| Property | Value |
+|---|---|
+| `signup_source` | `signup_utm_source`, else `signup_referrer` |
+| `signup_referrer` | host of the site that sent them, or `direct` |
+| `signup_landing_path` | the first page they opened (a private path as its route template) |
+| `signup_utm_source`, `_medium`, `_campaign`, `_content`, `_term` | the tags of that page. An untagged Google or Microsoft ad click counts as `google` / `bing` + `cpc` |
+
+Rules:
+
+- Nothing is stored in the browser. A visitor who rejected analytics carries
+  nothing. A click id is never carried.
+- Our own hosts, Google sign-in and Stripe are never a source. Such a visit has
+  no `signup_source`: not known, which is not the same as `direct`.
+- With analytics consent the first visit PostHog remembers counts, when it
+  names a site or a campaign.
+- `user_metadata` is writable by its owner: every reader passes it through
+  `cleanSignupSource` (`@kortix/shared/signup-source`). Telemetry only.
+- Sign-ups before the release that shipped this have no `signup_*`. Read
+  `$initial_*` for them.
+
+### Google Ads conversions
+
+Google Ads counts these conversions, uploaded from PostHog by the destination
+"Google Ads Conversions" (template `template-google-ads`, import from clicks).
+A person cannot use the app before the card is in, so the card is the goal the
+campaigns bid on (decision 2026-12-14); the sign-up is only observed.
+
+| Google Ads conversion action | PostHog event | Consent read from | Role |
+|---|---|---|---|
+| Card connected (PostHog) | `subscription_activated` (a signup trial or a paid plan; the API sends it from the Stripe webhook) | `person.properties.ad_consent` | primary |
+| Sign-up (PostHog) | `auth_completed` with `kind: signup` | `event.properties.ad_consent` | secondary |
+| Call booked (PostHog) | `demo_booked` | `event.properties.ad_consent` | primary |
+
+All three rows are live since 2026-12-14 (v0.18.14 writes
+`person.properties.ad_consent`). Test a mapping with mocked calls only
+(`cdp-functions-invocations-create`, `mock_async_functions: true`): a real
+upload with a fake click ID marks the conversion "Misconfigured" in Google Ads
+("Unparseable gclid").
+
+The upload matches the ad click by its click ID. The destination reads
+`event.properties.gclid` first, then the person's `gclid` and `$initial_gclid`
+(the same order for `gbraid` and `wbraid`). Read the event first: posthog-js
+keeps the landing page's campaign parameters on later events of the visit, but
+the person gets them only after the sign-up merge. Measured 2026-12-11 over 30
+days: 14 of 17 tagged sign-ups carried `utm_source` on `auth_completed`, and
+only 3 had it on the person at that moment. An event without a click ID is not
+sent. The email field stays empty, so no hashed email goes to Google. The
+destination drops internal and test users (the project's test-account filter).
+
+Both send only events with `ad_consent: granted` (decision 2026-12-11). Every
+web event carries `ad_consent` (`granted`, `denied`, `unknown`), read from the
+CookieYes `advertisement` category (`readAdConsent` in `posthog-config.ts`).
+A server event cannot read the banner cookie, so the web also writes the answer
+to the person (`adConsentPersonProperty`: at sign-in, on every page load of a
+signed-in person, and when they change it). `unknown` is never written: a
+second browser that was never asked keeps the earlier answer.
+A visitor who rejected or never answered the advertising category is never
+sent to Google. The sign-up is the web event, not `user_signed_up`: the API
+cannot read the banner cookie. GTM cannot fire these conversions because it
+never loads on signed-in pages.
+
+### Website visitor identification (RB2B for the US, Leadfeeder for the EU)
+
+RB2B (Retention.com, US; decision 2026-12-11) names the company behind a
+kortix.com visit, and for a US visitor the person's business profile. It posts
+each visit to the team's Slack channel; the RB2B dashboard (app.rb2b.com) lists
+them too. Leadfeeder (Dealfront, EU) covers Europe: it names only the company
+behind a visit, from its IP address, never the person. Its Web Visitors app
+(app.leadfeeder.com) lists the companies and their pages. A person found at
+such a company later is a research lead, never the visitor: never record or
+present one as the person who visited. Neither is a PostHog event nor a DPA
+subprocessor: neither sees a signed-in page.
+
+- The loader is `components/analytics/visitor-identification.tsx`.
+  `ConsentGate` mounts it, so it runs only on marketing pages where the
+  CookieYes banner shows. Never on a signed-in page, /auth or in the desktop
+  app.
+- `visitorIdentificationMayLoad` in `lib/analytics/visitor-identification.ts`
+  decides for both: host `kortix.com` or `www.kortix.com`, and the CookieYes
+  `advertisement` category granted. GTM's consent defaults grant it in the US
+  and deny it elsewhere until the visitor accepts. Dev, staging and previews
+  never load them.
+- One run of the RB2B script sends one page view, ~3 s after it loads. A
+  client-side route change replaces the script element. Leaving the marketing
+  pages calls `window._rb2bCleanup()`, so an unsent visit never carries the
+  next page's URL.
+- Leadfeeder loads once and counts every URL change by itself (its SPA
+  tracking). Leaving the marketing pages, or withdrawing consent, calls
+  `ldfdr.optOut()`: it sends nothing while its `ldfdr_opt_out=1` cookie is
+  set. Back on a marketing page with consent, the loader calls `optIn()` and
+  `pageview()` (`leadfeederStep`).
+- `LEADFEEDER_TRACKER_ID` holds the tracker id of the Leadfeeder account
+  (created 2026-12-17 with Google sign-in, website `kortix.com`; a 14-day
+  trial, then the free plan: 100 companies, 7 days of history). `null` turns
+  Leadfeeder off. The id is the argument at the end of its tracker snippet.
+  "Track form submissions" stays OFF: it names the person who sends a form,
+  and the privacy policy says Leadfeeder never learns who you are. Under
+  Traffic filtering, the hostname rules list `kortix.com` and
+  `www.kortix.com`. Leave its consent mode off: the script loads only after
+  consent anyway. Its
+  Slack integration posts new companies to a channel; its API
+  (api.leadfeeder.com, an `X-Api-Key`) lists them for a later research step.
+  The key is a secret: never in this repository.
+- The CSP `script-src` lists `ddwl4m2hdecbv.cloudfront.net` (RB2B),
+  `b-code.liadm.com` (LiveIntent, which RB2B loads) and `sc.lfeeder.com`
+  (Leadfeeder). Their other calls are `fetch` and images, which the CSP does
+  not restrict. A blocked host shows as a `[csp-report]` warning in the web
+  logs.
+- The privacy policy (`/legal?tab=privacy`, section Cookies and analytics)
+  names RB2B with its opt-out link and Leadfeeder. Change both together.
+- Test the loaders locally with `NEXT_PUBLIC_VISITOR_ID_LOCAL=true` in
+  `apps/web/.env.local`, then set the banner cookie by hand:
+  `document.cookie = 'cookieyes-consent=' + encodeURIComponent('consent:yes,action:yes,advertisement:yes')`
+  and dispatch `cookieyes_consent_update`. RB2B counts only hosts that
+  contain kortix.com and Leadfeeder only the hosts of its hostname rules, so
+  a local visit reaches neither account.
+- In production, "Test script on website" on RB2B's Script page opens
+  kortix.com with `?verifyge=true`; the script reports back and closes the
+  popup. Outside the US, accept advertising cookies on kortix.com in that
+  browser first, or the script never loads and the test fails. Leadfeeder's
+  tracker settings show "Receiving data" within an hour of the first visits
+  (the next day on the Lite plan).
+
 Tag every link we publish. Lowercase, `_` between words, no spaces:
 
 | Parameter | Meaning | Example values |
@@ -360,16 +540,21 @@ Examples:
   `…&utm_content=pinned_comment`
 - A paid Meta ad: `?utm_source=meta&utm_medium=paid_social&utm_campaign=launch_2026_11&utm_content=cut_30s`
 
-A viewer who types `kortix.com` by hand arrives as `$direct`. The PostHog
-survey "Acquisition: how did you hear about us" catches them: one question,
-shown once, 15 s after an app page (`/projects…`, now `/workspaces`) loads, to
-people whose `signed_up_at` is within 7 days — and only once a workspace
-exists: automatic survey display is off (`posthog-client.ts`) because the
-survey pinned the create-first-workspace landing of an empty account behind
-itself (dogfood signature `dogfood:auth-signup-onboarding:survey-modal-blocks-first-landing`).
-The chooser displays it through `apps/web/src/lib/analytics/survey-gate.ts`.
-The answer is the event property
-`$survey_response_709452a5-5925-4704-a85a-0618d2f78ed3` on `survey sent`.
+A viewer who types `kortix.com` by hand arrives as `$direct`. The sign-up
+question "How did you hear about Kortix?" catches them. Every new person sees
+it first, before "What will you use Kortix for?" and the rest of the setup
+(`apps/web/src/features/workspace/new/signup-questions.tsx`), and can skip
+both. The answers are `signup_question_answered` events; the use case is also
+saved on the workspace (`onboarding.use_case`). The "Kortix · Acquisition"
+dashboard shows both, and how many people per source put in a card.
+
+It replaces the PostHog popover survey "Acquisition: how did you hear about
+us" (`survey sent`, 2026-10 to 2026-11-15). That survey waited for an URL with
+`/projects` and for the workspace chooser. The app moved to `/workspaces` and
+new people stopped seeing the chooser, so it got 0 answers from about 1,500
+sign-ups in four weeks, and nothing reported it. Surveys are off in the web
+app (`disable_surveys` in `posthog-client.ts`): a question we depend on is a
+screen in the product, not a popover with a URL condition.
 
 ### Session speed records
 
@@ -402,6 +587,14 @@ milliseconds.
 | `box_daemon_start_ms`, `box_config_ms`, `box_runtime_start_ms`, `box_ready_ms` | box | the daemon's own boot marks, until the runtime is ready; `box_daemon_ms` is their total |
 | `ready_seen_ms` | API | the box reported ready → a person's `/start` saw it |
 
+Two facts split `box_config_ms`. `path_access`: the box holds its agent's view
+of the config (Drive-style access), not the whole config. `config_source`:
+`published` (the release the API signed at session create, no API call) or
+`route` (the box asked the API). The time from a config or access change to the
+box that applied it is `ms_since_change` on the API log line `[projects]
+triggered config convergence finished`; `context` names the change
+(`iam:assignment` is an access change).
+
 - The web and desktop apps report their three steps through `POST
   /v1/workspaces/:id/sessions/:sid/prompt-timings` (`reportPromptTiming`,
   `startReplyTiming` and `observeReplyTiming` in `@kortix/sdk`). Only the
@@ -433,9 +626,9 @@ README). They follow the design of the closed PR #7144.
 | How workspaces use triggers, connectors, apps and artifacts, and who does the work (person, agent, automation); secrets, flags, billing gates | Kortix · Setup & adoption |
 | How long screens take to show their data, by continent, country and screen (`screen_ready`) | Kortix · Speed |
 | Where a prompt's wait and a boot's time go, step by step (`reply_started`, `session_started`) | Kortix · Session speed |
-| Visitors, referrers, UTM, landing pages, first-touch signups, survey answers | Kortix · Acquisition |
+| Visitors, referrers, UTM, landing pages, first-touch signups, sign-up question answers | Kortix · Acquisition |
 | Each scroll story: visitors, how far they scroll (all, phone vs desktop), which button they press, demo opened → requested → booked, signups | Kortix · Stories |
-| Goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
+| Cards connected (the number to move: last 7 days, per day, by sign-up source), card → first charge, first charges declined (`payment_failed`), trials that ended unpaid, card page reminder emails (sent → clicked → card, and per day); goals, visitor → paid, signup → paid, time to paid, billing gate → paid (by workspace), billing modal → paid (by trigger) | Kortix · Conversion |
 | Does the setup prompt end in working loops, which coding agent ran it, where onboard stops | Kortix · Setup |
 | One person's journey | PostHog → People → the person → Events |
 

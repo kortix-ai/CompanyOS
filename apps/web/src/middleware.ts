@@ -53,6 +53,7 @@ const MARKETING_ROUTES = [
   '/blog',
   '/careers',
   '/changelog',
+  '/working-session',
   '/contact',
   '/design-system',
   '/developers',
@@ -105,6 +106,7 @@ const SELF_HOST_MARKETING_ONLY = [
   '/self-hosted',
   '/careers',
   '/changelog',
+  '/working-session',
   '/contact',
   '/developers',
   '/loopmaxxing',
@@ -206,10 +208,12 @@ const PUBLIC_ROUTES = [
   '/design-system', // Living design system / brand guidelines should be public
   '/presentation', // Legacy deck paths, now 307'd to /presentations (next.config.ts)
   '/presentations', // Deck index + every registered deck. Link-shared, noindex, no login
+  '/talk', // The AI-native company talk deck. Link-shared, noindex, no login
   '/launch', // Launch page + marketing design reference. Link-shared, noindex until announced
   '/stories', // Scroll stories, one campaign page each (/stories/<slug>), public, unauthenticated
 
   '/rauch', // Rauch-style particle rendering of the Kortix symbol — public, unauthenticated
+  '/working-session',
   '/contact', // Request-a-demo / contact page should be public
   '/developers', // Developer walkthrough landing page should be public
   '/loopmaxxing', // The developer landing loopmaxxing.sh serves at its root

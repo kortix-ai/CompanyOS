@@ -13,8 +13,8 @@ import type { UiTranslator } from '@/i18n/translator';
  * every line below traces to shipped code, and the citation is in the comment
  * above it. This is the page an enterprise reviewer will hold us to.
  *
- *  - SOC 2 Type I is verified (the report has landed). Do not mention SOC 2
- *    Type II at all (kortix-brand D17). No ISO, no HIPAA — we do not hold them. GDPR is a posture we run,
+ *  - SOC 2 Type II verified.
+ *    No ISO or HIPAA certification. GDPR is a posture we run,
  *    not a third-party certificate, so it carries no "in progress" state.
  *  - Never name a licence — "open source" and stop.
  *  - Say "cloud computer" / "sandbox". NEVER "container".
@@ -381,10 +381,8 @@ export const audit = {
 } as const;
 
 /* ── 7 · deployment + posture ──────────────────────────────────────────────
-   HONESTY GATE. SOC 2 Type I is verified (the report has landed). SOC 2 Type II
-   is not mentioned (D17). GDPR is a posture we operate, not a pending third-party
-   certificate, so it has no state string. No ISO. No HIPAA. Do not add a badge
-   here without a report to point at. */
+   HONESTY GATE. SOC 2 Type II verified.
+   GDPR is a posture, not a certificate. Do not add a badge without a report. */
 export const posture = {
   eyebrow: 'Deployment & posture',
   title: 'Run it where your policy says it has to run.',
@@ -411,10 +409,11 @@ export const posture = {
     label: 'Where we actually stand',
     /** Add an item only with its report in hand. */
     items: [
-      { k: 'SOC 2 Type I', v: 'Verified' },
+      { k: 'SOC 2 Type II', v: 'Verified' },
+      { k: 'SOC 2 Type I', v: 'Completed' },
       { k: 'GDPR', v: 'Operated' },
     ],
-    note: 'We do not hold ISO 27001 or HIPAA, and we do not imply that we do. When a report lands, this line changes that day and not before.',
+    note: 'GDPR operated. We hold no other certification and imply none.',
   },
 } as const;
 

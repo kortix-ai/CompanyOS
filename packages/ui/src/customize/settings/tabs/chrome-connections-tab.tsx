@@ -19,7 +19,8 @@ import {
 } from '../../../primitives/select';
 import { SettingsRow, SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
-import { Skeleton } from '../../../primitives/skeleton';
+import { SkeletonText } from '../../../primitives/skeleton';
+import { SettingsRowsSkeleton } from '../../shared/capability-skeleton';
 import { errorToast, successToast } from '../../../primitives/toast';
 import { ErrorState } from '../../../primitives/error-state';
 import { SettingsTabHeader } from '../settings-tab-header';
@@ -67,7 +68,6 @@ export function ChromeConnectionsTab() {
         action={
           list.length > 0 ? (
             <Button
-              size="sm"
               variant="secondary"
               className="gap-1.5"
               onClick={() => setConnectOpen(true)}
@@ -80,15 +80,18 @@ export function ChromeConnectionsTab() {
       />
 
       {connections.isPending ? (
-        <div className="space-y-2">
-          <Skeleton className="h-24 rounded-md" />
-        </div>
+        // The list's frame: its heading, then one browser's keyline card
+        // (the browser, Access, Tabs).
+        <section className="space-y-3" aria-hidden>
+          <SkeletonText className="text-sm" barClassName="w-36" />
+          <SettingsRowsSkeleton rows={3} />
+        </section>
       ) : connections.isError ? (
         <ErrorState
           size="sm"
           title={t('loadFailed')}
           action={
-            <Button variant="outline" size="sm" onClick={() => connections.refetch()}>
+            <Button variant="outline" onClick={() => connections.refetch()}>
               {t('retry')}
             </Button>
           }
@@ -140,9 +143,9 @@ function ChromeEmptyTab() {
           </AlertActions>
         </Alert>
       ) : null}
-      <ChromeMock />
+      <ChromeMock className="sm:-mx-4" />
       {unsupported ? null : (
-        <div className="bg-popover flex flex-col gap-5 rounded-md border px-4 py-5">
+        <div className="bg-popover border-border/60 flex flex-col gap-5 rounded-xl border px-4 py-5 sm:-mx-4">
           <ChromeConnectSteps state={state} showActions={false} />
         </div>
       )}
@@ -206,7 +209,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
                   type="button"
                   aria-label={t('rename', { name: displayName })}
                   title={displayName}
-                  className="focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-sm px-1 text-left outline-none focus-visible:ring-3"
+                  className="focus-visible:ring-ring/50 -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 text-left outline-none focus-visible:ring-3"
                   onClick={() => setDraft(chrome.name)}
                 >
                   <span className="truncate text-sm font-medium">{displayName}</span>
@@ -237,10 +240,17 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
               {sessions > 0 ? t('usedBy', { count: sessions }) : ''}
             </InlineMeta>
           </div>
-          <Button variant="ghost" size="sm" onClick={() => setConfirmOpen(true)}>
+          <Button variant="ghost" onClick={() => setConfirmOpen(true)}>
             {t('disconnect')}
           </Button>
         </div>
+        {chrome.updateRequired ? (
+          <div className="px-4 pb-3">
+            <Alert variant="warning">
+              <AlertDescription>{t('updateRequired')}</AlertDescription>
+            </Alert>
+          </div>
+        ) : null}
 
         <SettingsRow label={t('access.label')} description={t('access.description')}>
           <Select
@@ -248,7 +258,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             disabled={update.isPending}
             onValueChange={(value) => save({ accessMode: value as ChromeAccessMode })}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label={t('access.label')}>
+            <SelectTrigger className="w-44" aria-label={t('access.label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -266,7 +276,7 @@ function ChromeRow({ chrome, displayName }: { chrome: ChromeConnection; displayN
             disabled={update.isPending}
             onValueChange={(value) => save({ tabScope: value as ChromeTabScope })}
           >
-            <SelectTrigger size="sm" className="w-44" aria-label={t('scope.label')}>
+            <SelectTrigger className="w-44" aria-label={t('scope.label')}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

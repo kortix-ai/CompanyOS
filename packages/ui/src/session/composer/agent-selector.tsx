@@ -181,14 +181,20 @@ export function AgentSelector({
   );
   // The place's agents, in its order, then every other agent.
   const featured = useContext(FeaturedAgentsContext);
-  const filteredFeatured = useMemo(
-    () =>
-      (featured?.names ?? []).flatMap((name) => {
-        const agent = filteredPrimary.find((a) => a.name === name);
-        return agent ? [agent] : [];
-      }),
-    [featured, filteredPrimary],
-  );
+  const filteredFeatured = useMemo(() => {
+    const names = featured?.names;
+    if (!names || names.length === 0) return [];
+    const byName = new Map(filteredPrimary.map((agent) => [agent.name, agent]));
+    return names.flatMap((name) => {
+      const agent = byName.get(name);
+      return agent ? [agent] : [];
+    });
+  }, [featured, filteredPrimary]);
+  const filteredFeaturedRest = useMemo(() => {
+    if (filteredFeatured.length === 0) return filteredPrimary;
+    const featuredSet = new Set(filteredFeatured);
+    return filteredPrimary.filter((agent) => !featuredSet.has(agent));
+  }, [filteredPrimary, filteredFeatured]);
 
   // Keyed off the FULL list, never the filtered one: deriving it from
   // `filteredPrimary` would make the field that is doing the filtering vanish
@@ -272,7 +278,6 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         disabled
         aria-label={unavailableHint ?? undefined}
       >
@@ -301,7 +306,6 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         disabled
       >
         {triggerMark}
@@ -318,7 +322,6 @@ export function AgentSelector({
       <Button
         type="button"
         variant="ghost"
-        size="xs"
         aria-label={compact ? `${t('selectAgent')}: ${displayName}` : t('selectAgent')}
       >
         {compact ? (
@@ -359,7 +362,9 @@ export function AgentSelector({
         side="top"
         align={popoverAlign}
         sideOffset={8}
-        className="w-[min(16rem,calc(100vw-1.5rem))]"
+        // In the phone drawer the wider gap starts the search text on the agent
+        // names: their mark is wider than the search glyph.
+        className="w-[min(16rem,calc(100vw-1.5rem))] max-md:[&_[data-slot=command-input-wrapper]]:gap-4"
       >
         {/*
           A search field over four agents is a control that costs a row of
@@ -419,9 +424,7 @@ export function AgentSelector({
                   heading={featured.restLabel}
                   className="[&_[cmdk-group-items]]:flex [&_[cmdk-group-items]]:flex-col [&_[cmdk-group-items]]:gap-px"
                 >
-                  {filteredPrimary
-                    .filter((agent) => !filteredFeatured.includes(agent))
-                    .map((agent) => renderAgentItem(agent))}
+                  {filteredFeaturedRest.map((agent) => renderAgentItem(agent))}
                 </CommandGroup>
               )}
             </>

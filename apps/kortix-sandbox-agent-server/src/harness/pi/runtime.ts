@@ -33,6 +33,7 @@ import { logger } from '@/lib/log/logger'
 import { resolveKortixRuntimeStateDirectory } from '@/lib/config/runtime-state-dir'
 import { SECRET_CAPABILITIES_INSTRUCTION_PATH } from '@/services/sandbox-env/secret-capabilities'
 import { WORKSPACE_SETUP_NOTE_PATH, parseWorkspaceSetup } from '../shared/workspace-setup'
+import { refreshWorkspaceView, WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { withheldManagedSkills } from '@/services/skills/managed-skills'
 import { loadTools } from '@/services/tools/host'
 import { compiledAgentConfigFromEnv } from '@/services/config-provider/compiled-agent-config'
@@ -42,7 +43,7 @@ import type { PiConfigReleases } from './config-release'
 import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './extensions/host'
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
-import { AGENT_CHAT_NOTE } from './agent-chat'
+import { agentChatSection } from './agent-chat'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -53,6 +54,7 @@ import { taskPlan } from './extensions/task-plan'
 import { TEAM_TASK_TOOLS, teamTasks } from './extensions/team-tasks'
 import { VOICE_CALL_FLAG, voice } from './extensions/voice'
 import { LOOPS_FLAG, followThrough } from './extensions/follow-through'
+import { chatPostGuard } from './extensions/chat-post'
 import { replyGuard } from './extensions/reply-guard'
 import { browserWarm } from './extensions/browser-warm'
 import { spawn } from 'node:child_process'
@@ -81,13 +83,15 @@ import { TranscriptStore, type RuntimeFrame } from './transcript'
 import { PiTurnEvents, assistantInfoFields, assistantMessageError, type TurnEventEmission } from './turn-events'
 import { withAgentSampling } from './sampling'
 import { withMessageIdentity } from './message-identity'
+import { withModelStallGuard } from './model-stall'
 import { TransientRetry, type RetryPlan } from './transient-retry'
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow'
 import { MESSAGE_ID, MessageIdClock, mintChildId, mintRootId } from './message-id'
 
 import { PI_HARNESS_VERSION } from './version'
 import { promptImages } from './images'
-import type { PiSessionSnapshot } from './session-log'
+import { piEntryTime, type PiSessionSnapshot } from './session-log'
+import type { SessionLogPort } from '../contract/session-log'
 import { flushSessionLogJournal, reliveSessionLogMessage } from '../shared/session-log-journal'
 import { workspaceIdFromEnv } from '@/lib/config/workspace-id'
 
@@ -736,6 +740,7 @@ export class PiRuntime {
   /** Each forced abandon ({@link abandonWork}) counts here; a turn that waited on pi across one does not run. */
   private abandons = 0
   private resetProgressWatchdog: (() => void) | null = null
+  private modelCallsInFlight = 0
   /**
    * The Kortix message id of each pi message object (root and children): pi
    * stores its own ids, the session log uses the transcript's. Read into
@@ -748,6 +753,11 @@ export class PiRuntime {
   private readonly entryIds = new Map<string, string>()
   /** pi entry id → seq of each entry a session-log restore wrote (`PiDump.seqs`). */
   private entrySeqs: Record<string, number> = {}
+  /** Append-only native positions; branch changes never renumber historical entries. */
+  private readonly liveEntries = new Map<string, { entry: SessionEntry; position: number }>()
+  private readonly liveMessageEntries = new Map<string, string>()
+  private readonly nativeEntries = new WeakMap<object, SessionEntry>()
+  private liveSeqBase = 0
   /** `PiDump.contextId` until pi appends its system prompt. */
   private contextId: string | undefined
   /** The running turn's prompt reached pi: a later user message of the turn is steered or injected. */
@@ -955,19 +965,48 @@ export class PiRuntime {
       // pi's session store is the model context: the agent's messages are its projection.
       const sessionManager = coding.SessionManager.inMemory(this.workspace, undefined, restored?.entries && restored.header ? [restored.header, ...restored.entries] : restored?.entries)
       if (restored && !restored.entries) for (const message of restored.agentMessages ?? []) sessionManager.appendMessage(message as never)
+      this.liveEntries.clear()
+      this.liveMessageEntries.clear()
+      this.liveSeqBase = 0
+      const entries = sessionManager.getEntries()
+      for (const [i, entry] of entries.entries()) {
+        this.liveSeqBase = Math.max(this.liveSeqBase, (this.entrySeqs[entry.id] ?? i + 1) - (i + 1))
+        this.indexLiveEntry(entry, i + 1)
+      }
+      // SessionManager calls its public persistence hook after EVERY append (including
+      // extension/custom entries), with the native entry already indexed and counted.
+      const persist = sessionManager._persist.bind(sessionManager)
+      sessionManager._persist = (entry) => {
+        persist(entry)
+        this.indexLiveEntry(entry, sessionManager.getEntryCount())
+      }
       if (this.compiledAgent()?.options) logger.warn('[pi] the agent sets `options`; pi does not apply provider options', { agent: this.agentName })
       const agent = new core.Agent({
         // `sessionId` names the thread, so a Claude subscription model keeps one Claude session per thread.
-        streamFn: withMessageIdentity(
-          withAgentSampling(
-            (model, context, options) => {
-              // A program agent (`run`): its command takes the model's place (program.ts).
-              const program = this.programRun(this.agentName)
-              return program ? programStep(program, context, options) : this.models!.models.streamSimple(model, context, { ...options, sessionId: this.rootId })
-            },
-            () => this.sampling(this.compiledAgent(), this.selected!, this.turnParent ?? undefined),
+        // A silent model call fails as transient and is retried (model-stall.ts); the turn watchdog stands down meanwhile.
+        streamFn: withModelStallGuard(
+          withMessageIdentity(
+            withAgentSampling(
+              (model, context, options) => {
+                // A program agent (`run`): its command takes the model's place (program.ts).
+                const program = this.programRun(this.agentName)
+                return program ? programStep(program, context, options) : this.models!.models.streamSimple(model, context, { ...options, sessionId: this.rootId })
+              },
+              () => this.sampling(this.compiledAgent(), this.selected!, this.turnParent ?? undefined),
+            ),
+            { reserveMessageId: () => this.adapter!.reserveMessageId(), turnId: () => this.turnParent },
           ),
-          { reserveMessageId: () => this.adapter!.reserveMessageId(), turnId: () => this.turnParent },
+          () => this.cfg.piModelSilenceMs,
+          {
+            callStarted: () => {
+              this.modelCallsInFlight += 1
+              this.resetProgressWatchdog?.()
+            },
+            callEnded: () => {
+              this.modelCallsInFlight = Math.max(0, this.modelCallsInFlight - 1)
+              this.resetProgressWatchdog?.()
+            },
+          },
         ),
         convertToLlm,
         toolExecution: 'parallel',
@@ -1008,7 +1047,7 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), this.replyGuardExtension(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...this.settleGuardExtensions(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => this.skillVisible(this.policy, name),
         // Every provider a turn may switch to: the gateway, Claude subscription models, and a program agent's stand-in.
@@ -1137,6 +1176,11 @@ export class PiRuntime {
     await this.pi?.applyCompaction((floor) => this.compactionFor(floor))
   }
 
+  /** Re-read the system prompt's notes (the workspace view changed): the next model request carries them. */
+  refreshSystemPrompt(): void {
+    this.rebuildSystemPrompt()
+  }
+
   /** Reload skills and the root AGENTS.md from disk (after a repo refresh). */
   async reloadSkills(): Promise<number> {
     if (!this.agent) return 0
@@ -1181,6 +1225,8 @@ export class PiRuntime {
     const messageId = input.messageID ?? this.clock.mint(this.now())
     if (this.knows(messageId)) throw new PromptRejected(`message ${messageId} was already admitted`)
     this.clock.observe(messageId)
+    // The turn's tools read /opt/kortix/workspace: it shows /Project as it is now.
+    refreshWorkspaceView()
     const agentName = this.resolveTurnAgent(input.agent)
     // The prompt's model, else the model the picked agent pins, else the current one.
     const modelId = input.model
@@ -1661,7 +1707,8 @@ export class PiRuntime {
     let watchdog: ReturnType<typeof setTimeout> | undefined
     const armWatchdog = () => {
       clearTimeout(watchdog)
-      if (this.runningTools || !this.active || timedOut) return
+      // A model call has its own stall guard (model-stall.ts): this watchdog covers the gaps between calls.
+      if (this.runningTools || this.modelCallsInFlight || !this.active || timedOut) return
       watchdog = setTimeout(() => {
         timedOut = true
         turn.stopRequested = true
@@ -1693,11 +1740,11 @@ export class PiRuntime {
         this.publish({ type: 'session.idle', properties: { sessionID: this.rootId } })
       }
       // Only this turn's messages: an extension command answers without a model call.
-      const last = this.turnAssistant as { stopReason?: string; errorMessage?: string; provider?: string; model?: string } | null
+      const last = this.turnAssistant as { stopReason?: string; errorMessage?: string; rawStopReason?: string; provider?: string; model?: string } | null
       if (!timedOut && (last?.stopReason === 'aborted' || retry.wasAborted)) outcome = 'aborted'
       else if (!timedOut && last && (last.stopReason === 'error' || last.stopReason === 'length')) {
         outcome = 'error'
-        const wire = assistantMessageError({ stopReason: last.stopReason as never, errorMessage: last.errorMessage, provider: last.provider, model: last.model })
+        const wire = assistantMessageError({ stopReason: last.stopReason as never, errorMessage: last.errorMessage, rawStopReason: last.rawStopReason, provider: last.provider, model: last.model })
         const data = wire?.data as { message?: string; statusCode?: number; providerID?: string } | undefined
         error = wire
           ? { name: wire.name, message: data?.message, statusCode: data?.statusCode, code: wire.code, ...(data?.providerID ? { providerID: data.providerID } : {}) }
@@ -1720,17 +1767,19 @@ export class PiRuntime {
       clearTimeout(watchdog)
       // A turn a forced stop abandoned ends late: the runtime's fields belong to what runs now.
       abandoned = this.active !== turn
+      // Before the dump: a restored prompt with no verdict reads as a turn the process died in.
+      this.completedTurns.set(turn.messageId, outcome === 'error' ? 'error' : 'idle')
       if (!abandoned) {
         this.clearActiveTurn()
         this.persist()
       }
-      this.completedTurns.set(turn.messageId, outcome === 'error' ? 'error' : 'idle')
       turn.resolve(outcome)
       // A Claude turn still waiting for tool results gets none from this turn: its idle timer starts.
       if (!abandoned) claudeSessions()?.settle(this.rootId)
       // `abandonWork` already reported the abandoned turn's end.
       const finalText = outcome === 'completed' ? assistantFinalText(this.turnAssistant) : ''
       if (!abandoned && turn.stopRequested) this.dropUnreadSteers()
+      const timing = turn.clock?.ended()
       if (!abandoned)
         this.hooks.onTurnEnd?.({
           rootId: this.rootId,
@@ -1738,7 +1787,7 @@ export class PiRuntime {
           status: outcome === 'error' ? 'error' : 'idle',
           ...(error ? { error } : {}),
           ...(finalText ? { finalText } : {}),
-          ...(turn.clock?.timing() ? { timing: turn.clock.timing() } : {}),
+          ...(timing ? { timing } : {}),
         })
     }
     if (abandoned) return
@@ -1838,7 +1887,10 @@ export class PiRuntime {
     this.compaction = null
     // pi appended the compaction entry before it emitted the end: it is the leaf.
     const leaf = event.result ? this.pi?.session.sessionManager.getLeafEntry() : undefined
-    if (leaf?.type === 'compaction' && info.parentID) this.entryIds.set(leaf.id, info.parentID)
+    if (leaf?.type === 'compaction' && info.parentID) {
+      this.entryIds.set(leaf.id, info.parentID)
+      this.liveMessageEntries.set(info.parentID, leaf.id)
+    }
     const completed = this.now()
     const error: KortixMessageError | undefined = event.result
       ? undefined
@@ -1925,11 +1977,20 @@ export class PiRuntime {
       reliveSessionLogMessage(this.active.messageId)
     }
     if (event.type === 'message_end' && event.message.role === 'assistant' && this.adapter) this.nativeIds.set(event.message, this.adapter.messageId)
+    if (event.type === 'message_end') {
+      const entry = this.nativeEntries.get(event.message)
+      const id = this.nativeIds.get(event.message)
+      if (entry && id) {
+        this.entryIds.set(entry.id, id)
+        this.liveMessageEntries.set(id, entry.id)
+      }
+    }
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       // pi-ai reports a request that the stop cancelled before it went out as an error ("The operation was aborted.").
       if (event.message.stopReason === 'error' && this.active?.stopRequested) event.message.stopReason = 'aborted'
       this.turnAssistant = event.message
       if (event.message.stopReason !== 'error' && event.message.stopReason !== 'length') this.recoveryTried = false
+      if (event.message.stopReason !== 'error') this.turnRetry?.succeeded()
     }
     if (event.type === 'tool_execution_start') this.runningTools += 1
     if (event.type === 'tool_execution_end') this.runningTools = Math.max(0, this.runningTools - 1)
@@ -2183,7 +2244,7 @@ export class PiRuntime {
     const plane = () => this.controlPlane()
     if (!plane()) return []
     const extensions = [messaging({ controlPlane: plane })]
-    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane }))
+    if (this.subagentContext.botTask) extensions.push(taskPlan({ controlPlane: plane, reminders: enabledFeatureFlags(this.env).has(LOOPS_FLAG) }))
     const lead = this.teamListLead()
     if (lead) extensions.push(teamTasks({ controlPlane: plane, teamLead: () => lead, isTeammate: () => this.subagentContext.teamLead !== undefined }))
     return extensions
@@ -2231,22 +2292,26 @@ export class PiRuntime {
   }
 
   /**
-   * Follow-through (`extensions/follow-through.ts`): a top-level session with
-   * Loops on never ends a turn with a wait it set no wake-up for. Not for a
-   * peer message or a trigger-started session: nobody waits on those turns.
+   * Follow-through (`extensions/follow-through.ts`): a top-level session, or
+   * a Kortix Bot's task (`kortix.bot.task`), with Loops on never ends a turn
+   * with a wait it set no wake-up for. Not for a peer message or a
+   * trigger-started session: nobody waits on those turns.
    */
   private followThroughExtensions(): InlineExtension[] {
     const plane = this.controlPlane()
-    if (!plane || this.subagentContext.depth !== 0 || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
+    if (!plane || (this.subagentContext.depth !== 0 && !this.subagentContext.botTask) || !enabledFeatureFlags(this.env).has(LOOPS_FLAG)) return []
     return [
       followThrough({
+        chat: Boolean(this.subagentContext.chatNote),
         applies: () => {
           const text = this.active?.input.text ?? ''
           return promptOrigin(text) !== 'peer' && !text.includes(TRIGGER_EVENT_TAG)
         },
         hasWakeUp: async () => {
           try {
-            const answer = await callApi(plane, 'GET', sessionPath(plane.projectId, plane.sessionId, '/reminders'))
+            // A Bot's chat and its tasks read their own reminders through the Bot route, which needs no `workspace.session.start`.
+            const own = this.subagentContext.botTask || this.subagentContext.chatNote ? '/chat-reminders' : '/reminders'
+            const answer = await callApi(plane, 'GET', sessionPath(plane.projectId, plane.sessionId, own))
             const rows = (answer.body as { reminders?: { state?: string }[] } | null)?.reminders
             // An unreadable list counts as a wake-up: the guard never nudges on a guess.
             return answer.status !== 200 || !Array.isArray(rows) || rows.some((row) => row.state === 'active')
@@ -2280,14 +2345,28 @@ export class PiRuntime {
   }
 
   /**
-   * Reply guard (`extensions/reply-guard.ts`): a run that settles with no text for the person goes
-   * back to the model once. Not for a peer message: an agent answers a peer with a tool, not text.
+   * The last guard before a run settles. Where the person reads the session, the reply guard
+   * (`extensions/reply-guard.ts`): a run with no text for them goes back to the model once. In a
+   * person's chat, the chat post guard (`extensions/chat-post.ts`) instead: they read only what the
+   * agent posts, so a run that posted nothing goes back. Not for a peer message: an agent answers a
+   * peer with a tool, not text.
    */
-  private replyGuardExtension(): InlineExtension {
-    return replyGuard({
-      applies: () => promptOrigin(this.active?.input.text ?? '') !== 'peer',
-      onNudge: () => logger.info('[pi] reply-guard nudge', { rootId: this.rootId }),
-    })
+  private settleGuardExtensions(): InlineExtension[] {
+    const applies = () => promptOrigin(this.active?.input.text ?? '') !== 'peer'
+    if (this.subagentContext.chatNote && this.subagentContext.depth === 0) {
+      return [
+        chatPostGuard({
+          applies,
+          onNudge: (missing) => logger.info('[pi] chat-post nudge', { rootId: this.rootId, missing }),
+        }),
+      ]
+    }
+    return [
+      replyGuard({
+        applies,
+        onNudge: () => logger.info('[pi] reply-guard nudge', { rootId: this.rootId }),
+      }),
+    ]
   }
 
   /** The lead whose task list this session uses: itself at depth 0, its lead as a teammate; null without agent teams. */
@@ -2631,7 +2710,7 @@ export class PiRuntime {
       const callable = codemode === 'only' ? tools.filter((tool) => tool.name !== 'show') : [...tools]
       // A script's call runs the direct-call path (validation, both hooks), one at a time as the child's own calls do.
       let queue: Promise<unknown> = Promise.resolve()
-      const codemodeTool = await (await import('./codemode')).childCodemodeTool(callable, (call, signal) => {
+      const codemodeTool = await (await import('./codemode')).childCodemodeTool(callable, codemode, (call, signal) => {
         const run = queue.then(() => core.runToolCall(call, {
           tools: callable,
           assistantMessage: agent.state.messages.findLast((m) => m.role === 'assistant') as AssistantMessage,
@@ -2668,15 +2747,18 @@ export class PiRuntime {
       retryPlan: (message) => retryStatus(retry.plan(message)),
     })
     const agent = new core.Agent({
-      streamFn: withMessageIdentity(
-        withAgentSampling(
-          (m, context, options) => {
-            const program = this.programRun(input.agent, child.id)
-            return program ? programStep(program, context, options) : this.models!.models.streamSimple(m, context, { ...options, sessionId: child.id })
-          },
-          () => this.sampling(this.compiled?.agent?.[input.agent], selected, messageId),
+      streamFn: withModelStallGuard(
+        withMessageIdentity(
+          withAgentSampling(
+            (m, context, options) => {
+              const program = this.programRun(input.agent, child.id)
+              return program ? programStep(program, context, options) : this.models!.models.streamSimple(m, context, { ...options, sessionId: child.id })
+            },
+            () => this.sampling(this.compiled?.agent?.[input.agent], selected, messageId),
+          ),
+          { reserveMessageId: () => adapter.reserveMessageId(), turnId: () => messageId, threadId: child.id },
         ),
-        { reserveMessageId: () => adapter.reserveMessageId(), turnId: () => messageId, threadId: child.id },
+        () => this.cfg.piModelSilenceMs,
       ),
       toolExecution: 'sequential',
       initialState: {
@@ -3049,6 +3131,9 @@ export class PiRuntime {
     if (releaseNotice) parts.push(releaseNotice)
     const workspaceSetup = this.readInstruction(WORKSPACE_SETUP_NOTE_PATH)
     if (workspaceSetup) parts.push(workspaceSetup)
+    // The workspace's files in one tree laid out like the repository, while it is mounted (services/workspace-view).
+    const workspaceView = this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
+    if (workspaceView) parts.push(workspaceView)
     // The session agent's network; a child shares this sandbox, so it is told the same.
     const network = networkSection(this.compiledAgent()?.network)
     if (network) parts.push(network)
@@ -3094,7 +3179,9 @@ export class PiRuntime {
     // People write to the root; a subagent's task comes from its parent agent.
     if (!child) parts.push(PROMPT_AUTHOR_SECTION)
     if (!child && this.subagentContext.frontThread) parts.push(FRONT_WORKER_NOTE)
-    if (!child && this.subagentContext.agentChat) parts.push(AGENT_CHAT_NOTE)
+    // A Bot chat's note (`kortix.agent.chat_note`) replaces AGENT_CHAT_NOTE; the agent's own prompt above stays.
+    const chat = child ? null : agentChatSection(this.subagentContext)
+    if (chat) parts.push(chat)
     return parts.join('\n\n')
   }
 
@@ -3353,9 +3440,14 @@ export class PiRuntime {
     ) return { inFlight: true, end: null, orphanedPrompt: false }
     const completed = this.completedTurns.get(messageId)
     if (completed) return { inFlight: false, end: completed === 'error' ? 'failed' : 'completed', orphanedPrompt: false }
+    if (!this.transcript.messageById(messageId)) return { inFlight: false, end: 'abandoned', orphanedPrompt: true }
     // Queued behind the running turn: on record, not yet answered, still ours.
-    if (this.transcript.messageById(messageId)) return { inFlight: true, end: null, orphanedPrompt: false }
-    return { inFlight: false, end: 'abandoned', orphanedPrompt: true }
+    if (this.busy()) return { inFlight: true, end: null, orphanedPrompt: false }
+    // On record with no verdict and nothing running: a turn the process died in, restored from the
+    // dump or the session log. Its run is gone, so it is over: `failed` when the model answered part
+    // of it, a stranded prompt for apps/api to redeliver when nothing did.
+    const answered = this.transcript.all().some((message) => message.info.role === 'assistant' && message.info.parentID === messageId)
+    return answered ? { inFlight: false, end: 'failed', orphanedPrompt: false } : { inFlight: false, end: 'abandoned', orphanedPrompt: true }
   }
 
   private latestEnd(): 'completed' | 'failed' | null {
@@ -3398,15 +3490,58 @@ export class PiRuntime {
   }
 
   /** Admitted root prompts pi has not appended yet, in run order: the turn starting now, then the waiting ones. */
-  private queuedIds(entryMessageIds: Record<string, string>): string[] {
-    const appended = new Set(Object.values(entryMessageIds))
+  private queuedIds(appended: { has(id: string): boolean }): string[] {
     const waiting = [...this.waiting].filter(([, slot]) => !slot.retracted).map(([id]) => id)
     const ids = new Set([...(this.active ? [this.active.messageId] : []), ...waiting])
     return [...ids].filter((id) => !appended.has(id) && !!this.transcript.messageById(id))
   }
 
-  /** What the session-log adapter (session-log.ts) reads; null while the runtime is down. */
-  sessionLogSnapshot(): PiSessionSnapshot | null {
+  /** Track an append's position once, independently of the current branch or model context. */
+  private indexLiveEntry(entry: SessionEntry, position: number): void {
+    this.liveEntries.set(entry.id, { entry, position })
+    let id = this.entryIds.get(entry.id)
+    if (entry.type === 'message') {
+      this.nativeEntries.set(entry.message, entry)
+      id = this.nativeIds.get(entry.message) ?? id
+      if (!id && this.contextId && entry.message.role === 'system') {
+        id = this.contextId
+        this.contextId = undefined
+      }
+    }
+    if (id) {
+      this.entryIds.set(entry.id, id)
+      this.liveMessageEntries.set(id, entry.id)
+    }
+  }
+
+  /** The requested live message only. Full snapshots remain the export/restore path. */
+  sessionLogLive(threadId: string, messageId: string): ReturnType<SessionLogPort['live']> {
+    const manager = this.pi?.session.sessionManager
+    if (!manager || this.state !== 'ok') return null
+    if (threadId === this.rootId) {
+      const entryId = this.liveMessageEntries.get(messageId)
+      const stored = entryId ? this.liveEntries.get(entryId) : undefined
+      if (stored) return { seq: this.entrySeqs[stored.entry.id] ?? stored.position + this.liveSeqBase, created_at: piEntryTime(stored.entry) }
+      const reply = replying(this.agent, this.adapter)
+      if (messageId === reply?.id) return { seq: manager.getEntryCount() + 1 + this.liveSeqBase, created_at: piEntryTime({ type: 'message', message: reply }) }
+      const queued = this.queuedIds(this.liveMessageEntries)
+      const at = queued.indexOf(messageId)
+      return at < 0 ? null : { seq: Number.MAX_SAFE_INTEGER - (queued.length - 1 - at), created_at: piEntryTime({ timestamp: this.transcript.messageById(messageId)?.info.time.created }), queued: true }
+    }
+    const child = this.children.get(threadId)
+    if (!child) return null
+    const messages = child.agent ? child.agent.state.messages : child.agentMessages
+    const ids = this.childIds(child, messages)
+    const seqs = this.childSeqs(child, messages)
+    const at = ids.indexOf(messageId)
+    if (at >= 0) return { seq: seqs[at]!, created_at: piEntryTime({ type: 'message', message: messages[at] }) }
+    const reply = replying(child.agent, child.turnEvents)
+    return messageId === reply?.id ? { seq: child.nextSeq, created_at: piEntryTime({ type: 'message', message: reply }) } : null
+  }
+
+  /** What the session-log adapter reads; null while down. A page keeps all child headers,
+   * but materializes only its selected child's messages. Omit the scope for a full export. */
+  sessionLogSnapshot(threadId?: string): PiSessionSnapshot | null {
     const manager = this.pi?.session.sessionManager
     if (!manager || this.state !== 'ok') return null
     const entryMessageIds = this.entryMessageIds()
@@ -3421,25 +3556,26 @@ export class PiRuntime {
       entrySeqs: this.entrySeqs,
       transcript: this.transcript.all(),
       children: [...this.children.values()].map((child) => {
-        const agentMessages = child.agent ? child.agent.state.messages : child.agentMessages
+        const selected = threadId === undefined || threadId === child.id
+        const agentMessages = selected ? (child.agent ? child.agent.state.messages : child.agentMessages) : []
         return {
           id: child.id,
           title: child.title,
           agentName: child.agentName,
           createdAt: child.createdAt,
           agentMessages,
-          messageIds: this.childIds(child, agentMessages),
-          seqs: this.childSeqs(child),
+          messageIds: selected ? this.childIds(child, agentMessages) : [],
+          seqs: selected ? this.childSeqs(child, agentMessages) : [],
           nextSeq: child.nextSeq,
           reply: replying(child.agent, child.turnEvents),
-          transcript: child.transcript.all(),
+          transcript: selected ? child.transcript.all() : [],
           busy: child.agent !== null,
         }
       }),
       busy: this.rootStatus() === 'busy',
       reply: replying(this.agent, this.adapter),
       pending: { questions: this.questions.records(), permissions: this.permissions.records() },
-      queued: this.queuedIds(entryMessageIds),
+      queued: this.queuedIds(new Set(Object.values(entryMessageIds))),
       agent: this.sessionAgentName,
       model: this.selected ? { provider: this.selected.providerID, model: this.selected.modelID } : null,
     }

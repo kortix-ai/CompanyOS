@@ -7,7 +7,7 @@
  * "sent" when `emitted_at` is set; `captureProductEvent` is a no-op without a
  * key). The clock: rows are aged by moving `completed_at` back, never by sleeping.
  */
-import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { gatewayRequestLogs, projectSessions, sessionSandboxes, sessionTimings } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import {
@@ -27,6 +27,8 @@ import {
   timingEventProperties,
 } from '../projects/speed/session-timings';
 import { db } from '../shared/db';
+import { config } from '../config';
+import { logger } from '../lib/logger';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from './helpers/integration-fixtures';
 
 const USER = crypto.randomUUID();
@@ -101,6 +103,104 @@ describe('a prompt to a running session', () => {
     expect(properties).toMatchObject({ session_id: sessionId, queue_ms: 120, model_first_byte_ms: 700, server_first_output_ms: 2_023 });
     expect(properties).not.toHaveProperty('network_and_render_ms');
   });
+});
+
+describe('the selected gateway trace attempt count', () => {
+  for (const mismatch of ['message', 'turn', 'project', 'session', 'time', 'unlabeled', 'no-trace']) {
+    test(`a ${mismatch} mismatch supplies no attempt count`, async () => {
+      const sessionId = await seedSession(project, USER);
+      const messageId = 'msg_unmatched';
+      const key = promptTimingKey(sessionId, messageId);
+      const startedAt = new Date(Date.now() - 5_000);
+      await addTimingSteps({
+        kind: 'prompt', key, projectId: project.project_id, sessionId, messageId, startedAt,
+        facts: { client: 'cli' },
+      });
+      if (mismatch !== 'no-trace') {
+        await db.insert(gatewayRequestLogs).values({
+          requestId: `req_${crypto.randomUUID()}`, accountId: project.account_id,
+          projectId: mismatch === 'project' ? null : project.project_id,
+          sessionId: mismatch === 'session' ? crypto.randomUUID() : sessionId,
+          requestedModel: 'm', resolvedModel: 'model-x', provider: 'provider-y', status: 200, ok: true, attempts: 2,
+          createdAt: new Date(startedAt.getTime() + (mismatch === 'time' ? -1 : 1)),
+          metadata: mismatch === 'unlabeled' ? {} : {
+            turnId: mismatch === 'turn' ? 'msg_other' : messageId,
+            messageId: mismatch === 'message' ? 'msg_other' : 'msg_unmatched',
+            timing: { prep_ms: 12, upstream_response_ms: 345 },
+          },
+        });
+      }
+      await recordPromptTurnEnd({
+        sessionId, projectId: project.project_id, turnMessageId: messageId,
+        // With no assistant witness the existing join uses the turn instead.
+        boxTiming: mismatch === 'turn' ? {} : { first_message_id: 'msg_unmatched' },
+      });
+      const done = await row(key);
+      expect(done.facts).not.toHaveProperty('gateway_attempt_count');
+      expect(done.steps).not.toHaveProperty('model_first_byte_ms');
+    });
+  }
+
+  test('the legacy turn-id join also carries the count', async () => {
+    const sessionId = await seedSession(project, USER);
+    const messageId = 'msg_turn_count';
+    const key = promptTimingKey(sessionId, messageId);
+    await addTimingSteps({ kind: 'prompt', key, projectId: project.project_id, sessionId, messageId, startedAt: new Date(Date.now() - 5_000) });
+    await db.insert(gatewayRequestLogs).values({
+      requestId: `req_${crypto.randomUUID()}`, accountId: project.account_id, projectId: project.project_id, sessionId,
+      requestedModel: 'm', resolvedModel: 'model-x', provider: 'provider-y', status: 200, ok: true, attempts: 2,
+      metadata: { turnId: messageId, timing: { prep_ms: 12, upstream_response_ms: 345 } },
+    });
+    await recordPromptTurnEnd({ sessionId, projectId: project.project_id, turnMessageId: messageId, boxTiming: {} });
+    expect((await row(key)).facts).toHaveProperty('gateway_attempt_count', 2);
+  });
+
+  for (const attempts of [1, 2, 0, -1]) {
+    test(`keeps the first matched trace with ${attempts} attempts, log-only when positive`, async () => {
+      const sessionId = await seedSession(project, USER);
+      const messageId = 'msg_attempt_count';
+      const key = promptTimingKey(sessionId, messageId);
+      const startedAt = new Date(Date.now() - 5_000);
+      await addTimingSteps({
+        kind: 'prompt', key, projectId: project.project_id, sessionId, messageId, startedAt,
+        facts: { client: 'cli', path: 'running' },
+      });
+      await db.insert(gatewayRequestLogs).values([
+        // Same assistant, but before this prompt: not its trace.
+        { attempts: 9, createdAt: new Date(startedAt.getTime() - 1) },
+        { attempts, createdAt: new Date(startedAt.getTime() + 1) },
+        // A later call with a different count must not replace the first.
+        { attempts: 7, createdAt: new Date(startedAt.getTime() + 2) },
+      ].map((trace) => ({
+        requestId: `req_${crypto.randomUUID()}`, accountId: project.account_id, projectId: project.project_id, sessionId,
+        requestedModel: 'm', resolvedModel: 'model-x', provider: 'provider-y', status: 200, ok: true,
+        metadata: { turnId: messageId, messageId: 'msg_count', timing: { prep_ms: 12, upstream_response_ms: 345 } },
+        ...trace,
+      })));
+      const logged = spyOn(logger, 'info');
+      try {
+        await recordPromptTurnEnd({
+          sessionId, projectId: project.project_id, turnMessageId: messageId,
+          boxTiming: { queue_ms: 3, prep_ms: 50, model_wait_ms: 400, first_output_ms: 100, first_message_id: 'msg_count' },
+        });
+        const done = await row(key);
+        expect(done.steps).toEqual({ box_queue_ms: 3, box_prep_ms: 50, box_model_wait_ms: 400, first_output_ms: 100, gateway_prep_ms: 12, model_first_byte_ms: 345 });
+        expect(timingEventProperties(done)).toMatchObject({ server_first_output_ms: 553 });
+        expect(timingEventProperties(done)).not.toHaveProperty('gateway_attempt_count');
+        const record = logged.mock.calls.find(([message, fields]) => message === '[session-timings] record' && fields?.session_id === sessionId);
+        expect(record).toBeDefined();
+        if (attempts > 0) {
+          expect(done.facts).toHaveProperty('gateway_attempt_count', attempts);
+          expect(record?.[1]).toHaveProperty('gateway_attempt_count', attempts);
+        } else {
+          expect(done.facts).not.toHaveProperty('gateway_attempt_count');
+          expect(record?.[1]).not.toHaveProperty('gateway_attempt_count');
+        }
+      } finally {
+        logged.mockRestore();
+      }
+    });
+  }
 });
 
 describe("a web prompt and its browser's steps", () => {
@@ -341,6 +441,7 @@ describe('a new box boot', () => {
       timeline: [
         { label: 'static-web', atMs: 30 },
         { label: 'proxy-up', atMs: 200 },
+        { label: 'config-release-fetched', atMs: 500 },
         { label: 'config-release-proven', atMs: 900 },
         { label: 'pi-ready', atMs: 1_700 },
         { label: 'runtime-ready', atMs: 2_000 },
@@ -351,7 +452,7 @@ describe('a new box boot', () => {
       box_until_daemon_ms: 1_500, box_daemon_start_ms: 200, box_config_ms: 700,
       box_runtime_start_ms: 800, box_ready_ms: 300, box_daemon_ms: 2_000,
     });
-    expect(booted.facts).toMatchObject({ path: 'new', image: 'cached', volume: true, initial_prompt: false });
+    expect(booted.facts).toMatchObject({ path: 'new', image: 'cached', volume: true, initial_prompt: false, path_access: false, config_source: 'route' });
     expect(booted.emittedAt).not.toBeNull();
     expect(timingEventProperties(booted)).not.toHaveProperty('person');
 
@@ -370,6 +471,31 @@ describe('a new box boot', () => {
     // The report arrives 1_257 ms after the epoch from a daemon that has run 1_280 ms.
     await recordBootRelayTiming({ sandboxId: sessionId, receivedAtMs: epoch + 1_257, timeline: [{ label: 'runtime-ready', atMs: 1_280 }] });
     expect((await row(startTimingKey(sessionId, epoch))).steps).toMatchObject({ box_until_daemon_ms: 0, box_daemon_ms: 1_280 });
+  });
+
+  test('a boot in view mode says so, and that its config came from the published release', async () => {
+    const viewed = await seedProject('session-timings-view', {
+      metadata: { experimental: { config_volume: true, path_access: true }, path_access_seed: { version: 'synthetic', at: new Date().toISOString() } },
+    });
+    seeded.push(viewed);
+    const sessionId = await seedSession(viewed, USER);
+    const epoch = Date.now() - 3_000;
+    await db.insert(sessionSandboxes).values({
+      sandboxId: sessionId, sessionId, accountId: viewed.account_id, projectId: viewed.project_id,
+      status: 'active', metadata: { initSucceededAt: new Date(epoch).toISOString() },
+    });
+    const saved = { PLATINUM_API_KEY: config.PLATINUM_API_KEY };
+    Object.assign(config, { PLATINUM_API_KEY: saved.PLATINUM_API_KEY || 'synthetic' });
+    try {
+      await recordBootRelayTiming({
+        sandboxId: sessionId,
+        receivedAtMs: epoch + 2_000,
+        timeline: [{ label: 'proxy-up', atMs: 100 }, { label: 'config-release-published', atMs: 200 }, { label: 'config-release-proven', atMs: 300 }, { label: 'runtime-ready', atMs: 900 }],
+      });
+    } finally {
+      Object.assign(config, saved);
+    }
+    expect((await row(startTimingKey(sessionId, epoch))).facts).toMatchObject({ path_access: true, config_source: 'published' });
   });
 
   test('a boot whose box never reports is sent by the sweep a minute after it answered', async () => {

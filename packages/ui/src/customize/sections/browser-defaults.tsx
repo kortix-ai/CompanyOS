@@ -18,12 +18,20 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { Alert, AlertDescription } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
+import { cn } from '../../internal/lib/utils';
 import { SettingsSubsectionHeader } from '../../primitives/settings-subsection-header';
 import { Skeleton } from '../../primitives/skeleton';
 import { successToast } from '../../primitives/toast';
 import { BrowserSettingsFields, draftFrom, draftToInput, type SettingsDraft } from './browser-accounts';
 
-export function WorkspaceBrowserDefaults({ projectId }: { projectId: string }) {
+export function WorkspaceBrowserDefaults({
+  projectId,
+  bare = false,
+}: {
+  projectId: string;
+  /** Inside an agent's settings, under its own heading: no title and no box. */
+  bare?: boolean;
+}) {
   const t = useTranslations('browserDefaults');
   const enabled = useFeatureFlag(projectId, 'platinum_browser').enabled;
   const canEdit = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE).allowed === true;
@@ -52,12 +60,12 @@ export function WorkspaceBrowserDefaults({ projectId }: { projectId: string }) {
 
   return (
     <section className="space-y-3" data-testid="workspace-browser-defaults">
-      <SettingsSubsectionHeader title={t('title')} description={t('description')} />
+      {bare ? null : <SettingsSubsectionHeader title={t('title')} description={t('description')} />}
       {!draft || !defaults.data ? (
-        <Skeleton className="h-48 rounded-md" />
+        <Skeleton className="h-48 rounded-lg" />
       ) : (
         <form
-          className="bg-popover space-y-3 rounded-md border p-4"
+          className={cn('space-y-3', !bare && 'bg-popover rounded-lg border p-4')}
           onSubmit={(e) => {
             e.preventDefault();
             if (canEdit && !update.isPending) save();
@@ -83,7 +91,7 @@ export function WorkspaceBrowserDefaults({ projectId }: { projectId: string }) {
           ) : null}
           {canEdit ? (
             <div className="flex justify-end">
-              <Button type="submit" size="sm" disabled={update.isPending} data-testid="workspace-browser-defaults-save">
+              <Button type="submit" disabled={update.isPending} data-testid="workspace-browser-defaults-save">
                 {update.isPending ? t('saving') : t('save')}
               </Button>
             </div>

@@ -155,6 +155,10 @@ test('Apps CRUD uses the project-scoped API contract', async () => {
   expect(await listApps('project-1')).toEqual([app]);
   expect(last()).toMatchObject({ method: 'GET', url: 'http://backend.test/v1/workspaces/project-1/apps' });
 
+  // An agent's own Apps: the ones a session of that agent deployed.
+  await listApps('project-1', { madeByAgent: 'product designer' });
+  expect(last()).toMatchObject({ method: 'GET', url: 'http://backend.test/v1/workspaces/project-1/apps?made_by_agent=product+designer' });
+
   await createApp('project-1', { slug: 'demo', name: 'Demo' });
   expect(last()).toMatchObject({
     method: 'POST',
@@ -391,6 +395,32 @@ test('archive upload sends immutable bytes to the signed URL and finalizes their
     size_bytes: bytes.byteLength,
   });
   expect(progress).toEqual([[0, bytes.byteLength], [bytes.byteLength, bytes.byteLength]]);
+});
+
+test('archive upload declares its size and sends exactly the headers the URL signs', async () => {
+  const bytes = new TextEncoder().encode('archive bytes');
+  responses.push(
+    {
+      status: 201,
+      body: {
+        artifact: { artifact_id: 'artifact-1', status: 'uploading' },
+        upload: {
+          url: 'https://objects.test/app-artifacts/object?X-Amz-Signature=synthetic',
+          max_bytes: 1024,
+          headers: { 'content-type': 'application/gzip', 'if-none-match': '*' },
+        },
+      },
+    },
+    { body: '' },
+    { body: { artifact_id: 'artifact-1', status: 'uploaded', sha256: 'ignored' } },
+  );
+
+  await uploadAppArtifactArchive('project-1', bytes, { mediaType: 'application/gzip' });
+
+  expect(calls[0]!.body).toEqual({ kind: 'archive', media_type: 'application/gzip', size_bytes: bytes.byteLength });
+  expect(calls[1]!.headers.get('if-none-match')).toBe('*');
+  expect(calls[1]!.headers.get('content-type')).toBe('application/gzip');
+  expect(calls[1]!.headers.get('x-upsert')).toBeNull();
 });
 
 test('deployment inspection, logs, lifecycle, and rollback use bound identifiers', async () => {

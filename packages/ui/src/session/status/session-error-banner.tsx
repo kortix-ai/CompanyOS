@@ -27,9 +27,16 @@ import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
 import { accountSettingsTarget } from '../../internal/stores/account-settings-modal-store';
 import { useCurrentAccountStore } from '../../internal/stores/current-account-store';
+import { useBillingAccountId, useBillingAccountResolved } from '../../internal/stores/billing-account-context';
 import { useAccountState } from '../../internal/billing/use-account-state';
 import {
+  billingDialogArgs,
+  resolveBillingState,
+} from '../../internal/lib/billing/billing-gate-state';
+import { useUpgradeDialogStore } from '../../internal/stores/upgrade-dialog-store';
+import {
   canManageBilling,
+  canOfferTopup,
   isAbortError,
   turnRetryLabel,
   type GatewayErrorDetails,
@@ -74,7 +81,7 @@ function StatusTile({
   children: ReactNode;
 }) {
   return (
-    <ItemMedia className={cn('size-8 rounded-sm', TONE_TILE[tone], className)}>
+    <ItemMedia className={cn('size-8 rounded-md', TONE_TILE[tone], className)}>
       {children}
     </ItemMedia>
   );
@@ -97,6 +104,9 @@ const TILE_CENTERED = cn(
  * never squeezes the sentence.
  */
 const ROW_ACTIONS = 'basis-full flex-wrap justify-end sm:ml-auto sm:basis-auto';
+
+/** Remedy buttons under a card's text, wrapping on a narrow row. */
+const CARD_ACTIONS = 'flex-wrap pt-2';
 
 function StatusGlyph({ icon: Glyph }: { icon: Icon }) {
   return <Glyph weight="fill" className="size-4 shrink-0" />;
@@ -158,9 +168,25 @@ function isUsageLimitError(text: string): boolean {
   );
 }
 
+/**
+ * The account a session's billing stop belongs to: the workspace the session
+ * runs in (its shell's billing context), else the account the user selected.
+ * The selection can name another workspace, or none at all, which would bill
+ * the primary account instead of the one that ran out. `resolved` is false
+ * while the shell still resolves its workspace: there is no answer yet, so the
+ * card shows no account data and offers no action until it knows.
+ */
+function useBlockedAccount(): { accountId: string | undefined; resolved: boolean } {
+  const selectedAccountId = useCurrentAccountStore((s) => s.selectedAccountId);
+  const workspaceAccountId = useBillingAccountId();
+  const resolved = useBillingAccountResolved();
+  if (!resolved) return { accountId: undefined, resolved };
+  return { accountId: workspaceAccountId ?? selectedAccountId ?? undefined, resolved };
+}
+
 function UsageLimitCard({ errorText, className }: { errorText: string; className?: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const accountId = useCurrentAccountStore((s) => s.selectedAccountId);
+  const { accountId, resolved } = useBlockedAccount();
   const billingTo = accountSettingsTarget({ tab: 'billing', accountId });
 
   return (
@@ -173,14 +199,16 @@ function UsageLimitCard({ errorText, className }: { errorText: string; className
             already the headline — no second line restating it. */}
         <ItemTitle className="w-full text-pretty wrap-anywhere">{errorText}</ItemTitle>
       </ItemContent>
-      <ItemActions className={ROW_ACTIONS}>
-        <Button asChild size="sm" className="active:scale-[0.96]">
-          <HubLink to={billingTo}>
-            <LightningIcon className="size-3.5 shrink-0" />
-            {tI18nComplete.raw('text39b7ec1e8402')}
-          </HubLink>
-        </Button>
-      </ItemActions>
+      {resolved ? (
+        <ItemActions className={ROW_ACTIONS}>
+          <Button asChild className="active:scale-[0.96]">
+            <HubLink to={billingTo}>
+              <LightningIcon className="size-3.5 shrink-0" />
+              {tI18nComplete.raw('text39b7ec1e8402')}
+            </HubLink>
+          </Button>
+        </ItemActions>
+      ) : null}
     </ErrorRow>
   );
 }
@@ -196,25 +224,41 @@ function InsufficientCreditsCard({
   const tHardcodedUi = useTranslations('hardcodedUi');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
-  const accountId = useCurrentAccountStore((s) => s.selectedAccountId);
-  // KRTX-1720: a member cannot buy credits (`billing.write`), and the billing
-  // pane the buttons open is hidden from them. Say who can act instead. Until
-  // the account state loads, the card offers neither: no purchase link before
-  // the answer, and no "ask an owner" to an owner.
-  const accountState = useAccountState({ accountId }).data;
+  const { accountId, resolved } = useBlockedAccount();
+  const openUpgradeDialog = useUpgradeDialogStore((s) => s.openUpgradeDialog);
+  // KRTX-1720: a member cannot buy credits (`billing.write`). Say who can act
+  // instead. Until the account state loads, the card offers neither: no
+  // purchase action before the answer, and no "ask an owner" to an owner.
+  // A held query still returns its cached slot (the primary account's while
+  // the id is unknown): no account's state is the blocked one until resolved.
+  const accountStateQuery = useAccountState({ accountId });
+  const accountState = resolved ? accountStateQuery.data : undefined;
   const mayManageBilling = canManageBilling(accountState);
+  // KRTX-5777: one-off credits and auto top-up need the plan's entitlement
+  // too; every other plan gets more credits by raising the plan.
+  const mayTopUp = canOfferTopup(accountState);
   // The balance the account holds reads in credits, from either message shape.
   const balanceUsd = parseBalanceUsd(errorText);
-  const billingTo = accountSettingsTarget({ tab: 'billing', accountId });
   const title = tHardcodedUi.raw(
     'componentsSessionSessionErrorBanner.line58JsxAttrTitleYouRanOutOfCredits',
   );
+  // Every action opens the billing dialog over the session, on the view this
+  // account's state calls for; closing it leaves the session as it was.
+  const openBilling = (autoTopup?: boolean) =>
+    openUpgradeDialog({
+      ...billingDialogArgs(resolveBillingState(accountState), accountState, accountId, tI18nComplete),
+      trigger: 'turn_error_card',
+      autoTopup,
+    });
 
   return (
     <ErrorRow role="status" className={className}>
-      <StatusTile tone="warning" className={TILE_CENTERED}>
+      {/* An empty wallet stops every run: red, where a low balance is orange. */}
+      <StatusTile tone="error">
         <StatusGlyph icon={CreditCardIcon} />
       </StatusTile>
+      {/* The actions sit under the text, so the sentence keeps the full width
+          of the row at every size. */}
       <ItemContent className="min-w-0 gap-0.5">
         <ItemTitle className="w-full text-pretty wrap-anywhere">{title}</ItemTitle>
         {/* The balance is the one number the user needs; when the message has
@@ -224,33 +268,32 @@ function InsufficientCreditsCard({
             ? tI18nComplete('text03217276a5f1', { value0: formatUsdAsCredits(balanceUsd, { locale }) })
             : errorText}
         </ItemDescription>
+        {mayManageBilling ? (
+          <ItemActions className={CARD_ACTIONS}>
+            <Button className="active:scale-[0.96]" onClick={() => openBilling()}>
+              {mayTopUp
+                ? tHardcodedUi.raw('componentsSessionSessionErrorBanner.line82JsxTextBuyCredits')
+                : tI18nComplete.raw('text39b7ec1e8402')}
+            </Button>
+            {mayTopUp && !accountState?.auto_topup?.enabled ? (
+              <Button variant="outline" className="active:scale-[0.96]" onClick={() => openBilling(true)}>
+                {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line74JsxTextEnableAutoTopUp')}
+              </Button>
+            ) : null}
+          </ItemActions>
+        ) : accountState ? (
+          <>
+            <ItemDescription className="text-xs">
+              {tHardcodedUi.raw('componentsSessionSessionErrorBanner.askOwnerToAddCredits')}
+            </ItemDescription>
+            {accountId ? (
+              <ItemActions className={CARD_ACTIONS}>
+                <AskOwnerForCreditsButton accountId={accountId} />
+              </ItemActions>
+            ) : null}
+          </>
+        ) : null}
       </ItemContent>
-      {mayManageBilling ? (
-        <ItemActions className={ROW_ACTIONS}>
-          <Button asChild size="sm" className="active:scale-[0.96]">
-            <HubLink to={billingTo}>
-              <LightningIcon className="size-3.5 shrink-0" />
-              {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line74JsxTextEnableAutoTopUp')}
-            </HubLink>
-          </Button>
-          <Button asChild variant="outline" size="sm" className="active:scale-[0.96]">
-            <HubLink to={billingTo}>
-              {tHardcodedUi.raw('componentsSessionSessionErrorBanner.line82JsxTextBuyCredits')}
-            </HubLink>
-          </Button>
-        </ItemActions>
-      ) : accountState ? (
-        <>
-          <ItemDescription className="text-xs">
-            {tHardcodedUi.raw('componentsSessionSessionErrorBanner.askOwnerToAddCredits')}
-          </ItemDescription>
-          {accountId ? (
-            <ItemActions className={ROW_ACTIONS}>
-              <AskOwnerForCreditsButton accountId={accountId} />
-            </ItemActions>
-          ) : null}
-        </>
-      ) : null}
     </ErrorRow>
   );
 }
@@ -504,7 +547,7 @@ function TurnErrorCheckpoint({
                 <FailureList failures={failures} className="text-muted-foreground list-decimal space-y-1 pl-4 text-xs wrap-anywhere" />
               ) : null}
               {detail ? (
-                <pre className="bg-muted text-muted-foreground max-h-40 overflow-auto rounded-md px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
+                <pre className="bg-muted text-muted-foreground max-h-40 overflow-auto rounded-lg px-3 py-2 font-mono text-xs whitespace-pre-wrap wrap-anywhere">
                   {detail}
                 </pre>
               ) : null}

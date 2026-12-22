@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (in-process app, real Postgres, Platinum faked at `fetch`):
  * the config archive route for a release built from a config volume version
@@ -33,6 +34,7 @@ const { __clearConfigReleaseCachesForTests, buildConfigRelease, TreeJobBusyError
 const { __clearVolumeTreesForTests, __setVolumeBuildBoundsForTests } = await import('../config-releases/volume-release');
 const { __resetCompiledAtCommitForTests } = await import('../projects/lib/compile-agent-config');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
+const archiveStore = await import('../config-releases/store');
 
 const V = (n: number) => `vc_${String(n).padStart(26, '0')}`;
 const MANIFEST = `default_agent: helper
@@ -54,6 +56,10 @@ const VERSION = {
 };
 
 const fake = fakePlatinum();
+// The route's store is a memory store: the real one resolves to AWS (test.env
+// names a bucket and no keys), and its credential lookup once held an archive
+// read past the 25 s request deadline on a CI runner.
+const routeStore = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(new MemoryConfigArchiveStore());
 const USER = crypto.randomUUID();
 let projectId = '';
 let sessionId = '';
@@ -87,7 +93,10 @@ beforeAll(async () => {
   await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId, projectId, externalId: `ext-${sessionId}`, status: 'active' });
   secret = (await createAccountToken({ accountId, userId: USER, projectId, name: 'config-archive-volume-http', agentGrant: null as never, sessionId })).secretKey;
 });
-afterAll(() => fake.uninstall());
+afterAll(() => {
+  routeStore.mockRestore();
+  fake.uninstall();
+});
 
 async function treeOf(variant: 'project' | `agent:${string}` | `repo-agent:${string}`): Promise<string> {
   const [row] = await db.select().from(projectsView).where(eq(projectsView.projectId, projectId));
@@ -172,6 +181,7 @@ describe('the archive route, a session sandbox without repository access', () =>
       if (memo === 'cold') __resetCompiledAtCommitForTests();
       // Every Platinum call answers 503; the client's waits between retries are skipped.
       const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+      const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
       fake.inject(/./, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
       try {
         const res = await get(tree, '&agent=helper');
@@ -180,6 +190,7 @@ describe('the archive route, a session sandbox without repository access', () =>
       } finally {
         fake.clearFaults();
         sleep.mockRestore();
+        storageSleep.mockRestore();
       }
     });
   }
@@ -191,6 +202,7 @@ describe('the descriptor route, the same session', () => {
     __clearVolumeTreesForTests();
     __resetCompiledAtCommitForTests();
     const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+    const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
     // Only the agent's prompt file fails: the volume head, the roster and the agent's grants still read.
     fake.inject(/^content \/agents\/helper\.md$/, 503, 'unavailable', Number.MAX_SAFE_INTEGER);
     try {
@@ -206,6 +218,7 @@ describe('the descriptor route, the same session', () => {
     } finally {
       fake.clearFaults();
       sleep.mockRestore();
+      storageSleep.mockRestore();
     }
   });
 });

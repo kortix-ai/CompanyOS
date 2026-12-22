@@ -20,6 +20,8 @@ interface FileThumbnailProps {
    * the card shows the placeholder until it comes near the viewport.
    */
   deferPreview?: boolean;
+  /** The file is at "Can list" (AD82): no preview, and no spinner, since none will come. */
+  listed?: boolean;
 }
 
 export { THUMBNAIL_NEAR_MARGIN, useNearViewport } from '../../../hooks/use-near-viewport';
@@ -39,6 +41,7 @@ export function FileThumbnail({
   fileName,
   className,
   deferPreview,
+  listed,
   onOpen,
 }: FileThumbnailProps) {
   const t = useTranslations('hardcodedUi.i18nComplete');
@@ -59,7 +62,7 @@ export function FileThumbnail({
       <Badge
         variant="transparent"
         size="xs"
-        className="absolute right-2 bottom-2 z-10 font-semibold tracking-wider uppercase backdrop-blur-sm"
+        className="absolute right-2 bottom-2 z-10 font-semibold tracking-wider uppercase"
         style={{
           backgroundColor: extChalk.background,
           color: extChalk.foreground,
@@ -71,15 +74,15 @@ export function FileThumbnail({
 
   const [nearRef, near] = useNearViewport<HTMLDivElement>();
 
-  if (deferPreview || !near) {
+  if (listed || deferPreview || !near) {
     return (
       <div
-        ref={deferPreview ? undefined : nearRef}
+        ref={listed || deferPreview ? undefined : nearRef}
         data-thumbnail-deferred
-        className={cn('bg-popover relative overflow-hidden rounded-md', className)}
+        className={cn('bg-popover relative overflow-hidden rounded-lg', className)}
       >
         <div className="flex h-full w-full items-center justify-center">
-          <Loading className="text-muted-foreground size-4" />
+          {listed ? null : <Loading className="text-muted-foreground size-4" />}
         </div>
         {extBadge}
       </div>
@@ -87,7 +90,7 @@ export function FileThumbnail({
   }
 
   return (
-    <div className={cn('bg-popover relative overflow-hidden rounded-md', className)}>
+    <div className={cn('bg-popover relative overflow-hidden rounded-lg', className)}>
       {/* A miniature document is decoration; its controls belong outside the scale. */}
       <div
         className="pointer-events-none absolute top-0 left-0 origin-top-left select-none [&_*]:!cursor-default [&_button]:hidden"
@@ -116,7 +119,7 @@ export function FileThumbnail({
             event.stopPropagation();
             onOpen();
           }}
-          className="bg-popover text-muted-foreground hover:text-foreground absolute bottom-2 left-2 rounded-sm px-2 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
+          className="bg-popover text-muted-foreground hover:text-foreground absolute bottom-2 left-2 rounded-md px-2 py-1 text-xs font-medium focus-visible:ring-2 focus-visible:outline-none"
         >
           {t.raw('textf5c9bd131486')}
         </button>

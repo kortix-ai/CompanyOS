@@ -14,7 +14,6 @@ import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tansta
 import {
   type AgentConfigBlock,
   type AgentConfigResponse,
-  getAgentCapabilities,
   getAgentConfig,
   getProjectCapabilities,
   updateAgentConfig,
@@ -23,6 +22,19 @@ import { contract, invalidateProject, qk } from '@kortix/sdk/react';
 
 export function agentConfigQueryKey(projectId: string, agentName: string) {
   return ['agent-config', projectId, agentName] as const;
+}
+
+/**
+ * Whether a viewer may change one agent's config. With `path_access` on, the
+ * agent-config read names the viewer's level on the agent's file (`access`),
+ * and that level decides (manage saves, write saves or suggests, read
+ * suggests). Without it, `project.agent.write` decides. Pure.
+ */
+export function agentConfigCanWrite(
+  config: Pick<AgentConfigResponse, 'access'> | undefined,
+  agentWrite: boolean,
+): boolean {
+  return config?.access ? true : agentWrite;
 }
 
 /**
@@ -65,6 +77,8 @@ export function applyAgentConfigSaveResponse(
   queryClient.setQueryData<AgentConfigResponse>(
     agentConfigQueryKey(projectId, agentName),
     (current) => ({
+      // The read's other fields (the person's `access` level, A7.2) stay: a save does not change them.
+      ...current,
       agent: response.agent,
       schema_version: response.schema_version,
       // A save succeeds only on an editable manifest; the server decides.
@@ -103,16 +117,6 @@ export function useProjectCapabilities(projectId: string, enabled = true) {
     queryKey: [...qk.project.scope(projectId), 'capabilities'] as const,
     queryFn: () => getProjectCapabilities(projectId),
     enabled: enabled && !!projectId,
-    ...contract('config'),
-  });
-}
-
-/** Every tool, skill and extension the agent can have (`getAgentCapabilities`). The grants stay in the draft. */
-export function useAgentCapabilities(projectId: string, agentName: string, enabled = true) {
-  return useQuery({
-    queryKey: agentCapabilitiesQueryKey(projectId, agentName),
-    queryFn: () => getAgentCapabilities(projectId, agentName),
-    enabled: enabled && !!projectId && !!agentName,
     ...contract('config'),
   });
 }

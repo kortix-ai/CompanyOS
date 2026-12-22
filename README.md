@@ -12,15 +12,15 @@
 Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; Sovereign
 
 Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one
-git repo you own.
+place, shared across your whole team.
 
-Build custom agents on pi and ship them from that repo. Schedules, webhooks, your tools' events
+Build custom agents on pi and ship them from your workspace's Git repo. Schedules, webhooks, your tools' events
 and your team's messages start them. My Kortix routes the work, and swarms of agents run it in
 parallel, each on its own cloud computer with state that persists.
 
 Agents connect to 3,000+ apps, build and host the apps your company needs, and land every change
-through a review your team approves. Share agents and context across your whole team.
-Open source, any model, on your infrastructure or ours.
+through a review your team approves. Open source, any model (BYOK), managed in our cloud or
+self-hosted on your infra.
 
 [![GitHub stars](https://img.shields.io/github/stars/kortix-ai/CompanyOS?style=flat&color=111111&label=Stars)](https://github.com/kortix-ai/CompanyOS/stargazers)
 [![Release](https://img.shields.io/github/v/release/kortix-ai/CompanyOS?style=flat&color=111111&label=Release)](https://github.com/kortix-ai/CompanyOS/releases/latest)
@@ -222,7 +222,7 @@ pulls its images from Docker Hub, so this is a self-hosted install, not a discon
 One isolated machine per session · per-resource permissions for people and agents · roles, groups
 and an audit trail · SAML 2.0 single sign-on and SCIM 2.0 · connector credentials held server-side
 · secrets encrypted at rest with a key per project · merge deny-by-default for agents · approval
-rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type I verified.**
+rules you set · Kortix Cloud, your VPC or on-prem. **SOC 2 Type II verified.**
 [Security →](https://kortix.com/security)
 
 ---

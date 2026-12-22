@@ -6,7 +6,7 @@ import { SubagentPanel } from '../../agents/subagent-view';
 import { SessionCloudBrowser } from '../session-cloud-browser';
 import { DetailSidebarToggle, ToolParts } from '../easy/detail-view';
 import { useSessionBrowserStore } from '../../../internal/stores/session-browser-store';
-import { pathOutput, shouldAutoOpenPayoff, stepForCallId } from '../easy/easy-panel-logic';
+import { pathOutput, shouldAutoOpenPayoff, shownArtifactToOpenWhileRunning, stepForCallId } from '../easy/easy-panel-logic';
 import { StepDetailBody } from '../easy/step-detail-body';
 import { StepIcon } from '../easy/step-icon';
 import { selectPrimaryDeliverable } from './output-priority';
@@ -49,7 +49,7 @@ export function usePanelHandoffs({
     // user already saw.
     const freshApps = apps.filter((a) => a.fresh);
     const freshFiles = files.filter((f) => f.fresh);
-    const primary = selectPrimaryDeliverable(freshApps, freshFiles);
+    const primary = selectPrimaryDeliverable(freshApps, freshFiles, { artifactLinks: true });
     if (
       shouldAutoOpenPayoff({
         wasRunning,
@@ -67,6 +67,22 @@ export function usePanelHandoffs({
     }
   }, [isRunning, outcome, detail, apps, files, handleOpenOutput]);
 
+  // A shown artifact opens while the run still works (a deck published slide by slide grows
+  // beside the chat). Once per link; the effect above already reset `interactedThisRunRef`.
+  const openedWhileRunningRef = useRef(new Set<string>());
+  useEffect(() => {
+    const shown = shownArtifactToOpenWhileRunning({
+      isRunning,
+      detailOpen: detail !== null,
+      interactedThisRun: interactedThisRunRef.current,
+      files,
+      opened: openedWhileRunningRef.current,
+    });
+    if (!shown?.url) return;
+    openedWhileRunningRef.current.add(shown.url);
+    handleOpenOutput(shown, files, 'auto');
+  }, [isRunning, detail, files, handleOpenOutput]);
+
   // Chip tap (W1→W2 handoff): the header asked us to open the primary
   // deliverable. Subscribe to the pending-request VALUE, not the (stable)
   // consume action — see this file's header note 1. `consumePrimaryOpen` keeps
@@ -79,7 +95,7 @@ export function usePanelHandoffs({
     // earned by a real finish, possibly in an earlier render than this one —
     // the stale fallback is this path's legitimate purpose, so a user who
     // taps a chip after navigating away still lands on something.
-    const primary = selectPrimaryDeliverable(apps, files);
+    const primary = selectPrimaryDeliverable(apps, files, { artifactLinks: true });
     if (primary) handleOpenOutput(primary, primary.kind === 'app' ? apps : files, 'chip');
   }, [pendingPrimaryOpenSessionId, sessionId, apps, files, handleOpenOutput]);
 
@@ -202,7 +218,7 @@ export function usePanelHandoffs({
           failure={focusedAgent.failure}
           projectId={projectId ?? undefined}
           onClose={closeDetail}
-          leading={<DetailSidebarToggle className="size-7" />}
+          leading={<DetailSidebarToggle />}
         />
       ),
     });

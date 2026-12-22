@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 /**
  * Integration test (real Postgres, the real app, Platinum faked at `fetch`):
  * the reads at a config volume version id (`vc_…`). Config Volume Plan P3.7
@@ -24,10 +25,16 @@ const { fakePlatinum } = await import('./helpers/fake-config-volume');
 const { __clearConfigReleaseCachesForTests, buildConfigRelease } = await import('../config-releases/builder');
 const { __clearVolumeTreesForTests } = await import('../config-releases/volume-release');
 const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
+const archiveStore = await import('../config-releases/store');
 
 const fake = fakePlatinum();
 const fx = readerFixtures(fake, 'kortix-cv-version-reads-');
 const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const storageSleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
+// The route's store is a memory store: the real one resolves to AWS (test.env
+// names a bucket and no keys), and its credential lookup once held a read past
+// the 25 s request deadline on a CI runner.
+const routeStore = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(new MemoryConfigArchiveStore());
 
 beforeAll(() => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only integration-config-volume-version-reads');
@@ -40,6 +47,8 @@ afterEach(() => {
 });
 afterAll(() => {
   sleep.mockRestore();
+  storageSleep.mockRestore();
+  routeStore.mockRestore();
   fx.remove();
 });
 

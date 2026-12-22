@@ -26,7 +26,8 @@ of structured content (headings, tables, steps).
 Answer in chat when the answer is a few sentences, a quick fact, or a short
 list. A deck is always a real `.pptx` with its `.pdf` copy, and a spreadsheet a
 real `.xlsx` (or `.csv`): build the file, then publish it as a `file` artifact
-(`<types>`). A requested PDF or DOCX is a `file` artifact too. Do not create a
+(`<types>`). When the `kortix-slides` skill is installed, follow it for
+decks. A requested PDF or DOCX is a `file` artifact too. Do not create a
 duplicate just for the gallery. A code change belongs in the repository, not in
 an artifact.
 
@@ -45,6 +46,8 @@ Two steps, like Claude's Artifacts: write the file, then publish it.
    For HTML or a diagram, read `references/design.md` (and `references/diagrams.md`) first.
 2. Write it with verified content (units, dates, the user's terms; unknowns labeled).
    The title is the doc's `# heading` or the page's `<title>`: name it there.
+   Publish a page as its folder (`index.html` with its styles, scripts and images), or as one
+   self-contained `.html`. Never hand over a bare `.html` file: it opens without its styles.
 3. Publish it, then reply with the app link and one short sentence. Do not paste
    the deliverable into chat.
 4. To change it, edit the same file and run the same `publish` again: it saves

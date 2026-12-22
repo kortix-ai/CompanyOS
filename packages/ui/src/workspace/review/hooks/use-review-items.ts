@@ -8,28 +8,43 @@ import {
   actReviewItem,
   bulkActReviewItems,
   getReviewItem,
+  listReviewItems,
   resolveApproval,
 } from '@kortix/sdk';
-import { qk, useReviewItemPages } from '@kortix/sdk/react';
-import { type QueryClient, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { nextReviewItemsCursor, qk } from '@kortix/sdk/react';
+import {
+  type QueryClient,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
 /**
  * One segment of the active project's inbox, a page at a time (KRTX-2316):
- * the server filters the segment and returns 50 items per page, so a project
+ * the server filters the segment and returns 50 items first, then 200 per page, so a project
  * with thousands of finished items costs the same as one with five. Kind,
- * session and search filter the loaded pages. Polls every 8 s.
+ * session and search filter the loaded pages. Polls every 8 s while on the
+ * first page and visible in the foreground.
  */
 export function useReviewItems(
   segment: ReviewSegment,
-  options?: { enabled?: boolean; refetchInterval?: number },
+  options?: { enabled?: boolean; refetchInterval?: number | false },
 ) {
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
-  return useReviewItemPages(
-    projectId,
-    { segment },
-    { enabled: options?.enabled, refetchInterval: options?.refetchInterval ?? 8_000 },
-  );
+  const pollMs = options?.refetchInterval === undefined ? 8_000 : options.refetchInterval;
+  return useInfiniteQuery({
+    queryKey: qk.project.reviewItemPages(projectId, { segment }),
+    queryFn: ({ pageParam }) => listReviewItems(projectId, { segment, cursor: pageParam, limit: pageParam ? 200 : 50 }),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: nextReviewItemsCursor,
+    enabled: Boolean(projectId) && options?.enabled !== false,
+    staleTime: 5_000,
+    refetchIntervalInBackground: false,
+    refetchInterval: (query) =>
+      pollMs && (query.state.data?.pages.length ?? 0) <= 1 ? pollMs : false,
+  });
 }
 
 /**
@@ -44,6 +59,7 @@ export function useReviewItemById(projectId: string, id: string | null, enabled:
     queryKey: [...qk.project.reviewItemsScope(projectId), 'item', id ?? ''],
     queryFn: async () => (await getReviewItem(projectId, id!)).review_item,
     enabled: Boolean(projectId) && Boolean(id) && enabled,
+    refetchInterval: (query) => query.state.data?.metadata?.work ? 10_000 : false,
     staleTime: 5_000,
     retry: false,
   });
@@ -74,6 +90,8 @@ export async function invalidateReviewInbox(qc: QueryClient, projectId: string):
     qc.invalidateQueries({ queryKey: qk.project.reviewItemsScope(projectId) }),
     qc.invalidateQueries({ queryKey: qk.project.reviewSummary(projectId) }),
     qc.invalidateQueries({ queryKey: qk.project.needsInput(projectId) }),
+    qc.invalidateQueries({ queryKey: qk.project.needsYou(projectId) }),
+    qc.invalidateQueries({ queryKey: qk.project.asks(projectId) }),
   ]);
 }
 

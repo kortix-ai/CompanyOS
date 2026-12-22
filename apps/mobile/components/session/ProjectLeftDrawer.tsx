@@ -23,13 +23,23 @@
  *   home (`NotificationsButton`), not a row here (Jay, 2026-10-16).
  *   Connectors moved to project Settings → Customize
  *   (KRTX-249): a "Customize in the web app" hand-off sheet, not a drawer row.
+ * - "Bots" (flag `kortix_bot` only; `DrawerBotsSection`): one row per Bot
+ *   (My Kortix first), its mark, name and one status (a waiting count or a
+ *   running dot). A tap opens the viewer's chat with it in the thread screen;
+ *   a nested row opens a session of it that waits on the viewer (the
+ *   drawer's Needs you group never holds one: the session lists leave out
+ *   Bot chats, and a Bot's task sessions are their children).
  * - "Pinned" first (KRTX-2418): the sessions the viewer pinned, any starter
  *   and any depth, open by default.
  *   A pinned session is not repeated below, also while Pinned is collapsed.
  * - Three sections of top-level sessions, by who started the run (KRTX-639):
  *   "Sessions" (yours, open), "Shared" (other members', collapsed) and
- *   "Automated" (triggers, channels, API keys; collapsed). A section with no
- *   row to show has no header and no "Show more", whatever its cursor; a
+ *   "Automated" (triggers, other channels, API keys; collapsed).
+ *   Slack-started sessions are in none of them, with no control to show them
+ *   (KRTX-5918): the Sessions page lists them, and one the viewer pins shows
+ *   under Pinned. A section with no row to show has no header and no "Show
+ *   more", whatever its cursor, unless its loaded pages held Slack sessions: then
+ *   both stay while a next page remains, so its older rows are reachable. A
  *   section's "Show more" reads pages until one adds a row it shows
  *   (`fetchUntilShownRowsGrow`). No section renders while the viewer's own
  *   list or the pinned list still loads. A page can be empty and still carry
@@ -80,6 +90,7 @@
  * Layout rules: apps/mobile/design.md → Project sidebar.
  */
 
+import { isSlackSession } from '@kortix/shared/session/session-starter';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, Pressable, RefreshControl, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -125,6 +136,8 @@ import { useProfileEditor } from '@/hooks/useProfileEditor';
 import { haptics } from '@/lib/haptics';
 import { useRefetchOnOpen } from '@/components/session/use-refetch-on-open';
 import { useCans, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
+import type { Bot } from '@kortix/sdk';
+import { DrawerBotsSection } from '@/components/bots/DrawerBotsSection';
 import { useProject, useProjectSessionsPaged } from '@/lib/projects/hooks';
 import { drawerRunningPollInterval } from '@/lib/projects/poll-policy';
 import { NAV_ACTIONS, REVIEW_ACCESS, appsRowVisible, artifactsRowVisible, navAccessAllowed } from '@/lib/session/nav-access';
@@ -141,8 +154,8 @@ import {
 import {
   buildDrawerItems,
   childCountOf,
+  drawerRootRows,
   isParentExpanded,
-  rootRowsOnly,
   sessionsInView,
   uniqueSessions,
   type DrawerItem,
@@ -291,6 +304,12 @@ export interface ProjectLeftDrawerProps {
    * same scroll (no count; Jay, 2026-09-27).
    */
   needsYouBySession?: ReadonlyMap<string, SessionNeedsYou>;
+  /** The Bot whose chat is on screen (`kortix_bot`): its row is highlighted. */
+  activeBotId?: string | null;
+  /** A Bot row (`kortix_bot`): open the viewer's chat with that Bot. */
+  onOpenBot?: (bot: Bot) => void;
+  /** A Bot's ask in another session (`kortix_bot`): open the session that answers it, by its id. */
+  onOpenSessionById?: (sessionId: string) => void;
   /** New session: open project home, whose composer starts the session. */
   onNewSession: () => void;
   onOpenProjectSession: (session: ProjectSession) => void;
@@ -350,6 +369,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   activeParentSessionId = null,
   reviewNeedsYouCount = 0,
   needsYouBySession = EMPTY_NEEDS_YOU,
+  activeBotId = null,
+  onOpenBot,
+  onOpenSessionById,
   onNewSession,
   onOpenProjectSession,
   onOpenSubsession,
@@ -455,9 +477,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const fetchNextAutomated = automated.fetchNextPage;
   const fetchNextPinned = pinned.fetchNextPage;
   const pinnedRows = useMemo(() => sessionsInView(pinned.sessions, 'pinned'), [pinned.sessions]);
-  const mineRoots = useMemo(() => rootRowsOnly(mine.sessions), [mine.sessions]);
-  const sharedRoots = useMemo(() => rootRowsOnly(shared.sessions), [shared.sessions]);
-  const automatedRoots = useMemo(() => rootRowsOnly(automated.sessions), [automated.sessions]);
+  const mineRoots = useMemo(() => drawerRootRows(mine.sessions), [mine.sessions]);
+  const sharedRoots = useMemo(() => drawerRootRows(shared.sessions), [shared.sessions]);
+  const automatedRoots = useMemo(() => drawerRootRows(automated.sessions), [automated.sessions]);
   // Depends on the `refetch` functions (stable), not the query objects (new on
   // every render): the callback must not change on each fetch's re-render.
   const refetchMine = mine.refetch;
@@ -499,7 +521,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       const earlier = section === 'pinned' ? [] : [...pinnedRows, ...mineRoots, ...(section === 'automated' ? sharedRoots : [])];
       const claimed = new Set(earlier.map((session) => session.session_id));
       return (rows: ProjectSession[]) =>
-        withoutNeedsYou(section === 'pinned' ? sessionsInView(rows, 'pinned') : rootRowsOnly(rows)).filter(
+        withoutNeedsYou(section === 'pinned' ? sessionsInView(rows, 'pinned') : drawerRootRows(rows)).filter(
           (session) => !claimed.has(session.session_id)
         ).length;
     },
@@ -569,12 +591,33 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     ] as const;
     for (const [section, query] of sides) {
       const key = `${projectId}:${section}`;
+      if (autoReadRef.current.has(key)) continue;
       if (!query.hasNextPage || query.isPending || query.isFetchingNextPage || query.isScanning) continue;
-      if (autoReadRef.current.has(key) || shownCountFor(section)(query.sessions) > 0) continue;
+      if (shownCountFor(section)(query.sessions) > 0) continue;
       autoReadRef.current.add(key);
       showMoreIn(section);
     }
-  });
+  }, [
+    sessionsLoading,
+    projectId,
+    pinned.hasNextPage,
+    pinned.isPending,
+    pinned.isFetchingNextPage,
+    pinned.isScanning,
+    pinned.sessions,
+    shared.hasNextPage,
+    shared.isPending,
+    shared.isFetchingNextPage,
+    shared.isScanning,
+    shared.sessions,
+    automated.hasNextPage,
+    automated.isPending,
+    automated.isFetchingNextPage,
+    automated.isScanning,
+    automated.sessions,
+    shownCountFor,
+    showMoreIn,
+  ]);
   const items = useMemo(
     () =>
       sessionsLoading
@@ -597,6 +640,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 // own list, and Needs you for rows that wait on the user.
                 open: sectionOpen('sessions'),
                 hasMore: hasNextPage,
+                hidSlack: mine.sessions.some(isSlackSession),
               },
               {
                 id: 'shared',
@@ -604,6 +648,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 rows: withoutNeedsYou(sharedRoots),
                 open: sharedOpen,
                 hasMore: shared.hasNextPage,
+                hidSlack: shared.sessions.some(isSlackSession),
               },
               {
                 id: 'automated',
@@ -611,6 +656,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 rows: withoutNeedsYou(automatedRoots),
                 open: automatedOpen,
                 hasMore: automated.hasNextPage,
+                hidSlack: automated.sessions.some(isSlackSession),
               },
             ],
             isExpanded
@@ -780,6 +826,17 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [navigateOnce, onOpenProjectSession]
   );
 
+  const handleOpenBot = useCallback(
+    (bot: Bot) => navigateOnce(() => onOpenBot?.(bot), false),
+    [navigateOnce, onOpenBot]
+  );
+  const handleOpenSessionById = useCallback(
+    (sessionId: string) => navigateOnce(() => onOpenSessionById?.(sessionId), false),
+    [navigateOnce, onOpenSessionById]
+  );
+  // Sessions already listed under Needs you: a Bot's ask row does not repeat them.
+  const needsYouIds = useMemo(() => new Set(needsYouSessions.map((session) => session.session_id)), [needsYouSessions]);
+
   const handleOpenSubsession = useCallback(
     (parent: ProjectSession, childId: string) => navigateOnce(() => onOpenSubsession(parent, childId), false),
     [navigateOnce, onOpenSubsession]
@@ -911,7 +968,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             </Button>
           </View>
         </View>
-      ) : sessionsListState === 'empty' && sidesSettled ? (
+      ) : sessionsListState === 'empty' && sidesSettled && items.length === 0 ? (
         <View className="items-center py-8" accessible accessibilityRole="image" accessibilityLabel="No sessions yet">
           <DrawerEmptyFlower color={mutedColor} />
         </View>
@@ -957,6 +1014,16 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             />
           ) : null}
         </View>
+        {onOpenBot && onOpenSessionById ? (
+          <DrawerBotsSection
+            projectId={projectId}
+            activeBotId={activeBotId}
+            activeSessionId={activeProjectSessionId}
+            hideSessionIds={needsYouIds}
+            onOpenBot={handleOpenBot}
+            onOpenSession={handleOpenSessionById}
+          />
+        ) : null}
         {needsYouSessions.length > 0 ? (
           <View className={ROW_COLUMN} onLayout={onNeedsYouGroupLayout}>
             <Pressable
@@ -1021,9 +1088,16 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       needsYouSessions,
       needsYouBySession,
       needsYouOpen,
+      needsYouIds,
+      activeBotId,
+      handleOpenBot,
+      handleOpenSessionById,
+      onOpenBot,
+      onOpenSessionById,
       toggleNeedsYou,
       sessionsListState,
       sidesSettled,
+      items.length,
       mineLoadingMore,
       handleShowMoreSessions,
       open,

@@ -55,7 +55,8 @@ import {
   startWorkspaceSession,
 } from '../core/rest/projects-client';
 import { RuntimeNotReadyError, getClient } from '../core/runtime/client';
-import { setCurrentRuntime } from '../core/session/current-runtime';
+import { getCurrentRuntimeSandboxId, setCurrentRuntime } from '../core/session/current-runtime';
+import { useCurrentRuntime } from './use-current-runtime';
 import { onRuntimeGone } from '../core/session/runtime-gone';
 import { openSessionBundle } from '../core/session/open-bundle';
 import { messagesBeforeRewind } from '../core/session/rewind';
@@ -1492,28 +1493,48 @@ export function useSession(projectId: string, sessionId: string, options: UseSes
   // re-provision). Keyed on `sandbox_id`, the switch never
   // re-ran for the new box, and every read stayed on the deleted one until a
   // reload ("Lost contact with this session's computer").
+  //
+  // Keyed on the box itself, not guarded by `switchedBoxId`: a view kept
+  // mounted in a hidden `<Activity>` gives the runtime up when it hides (the
+  // release below) and runs this again when it is shown, so it takes the
+  // runtime back for the box it already switched to (KRTX-5860). A layout
+  // effect: the shown view's first render still finds the runtime of the view
+  // it replaced (`switched` is false there, see below), and this binds it before
+  // that frame paints.
   const [switchedBoxId, setSwitchedBoxId] = useState<string | null>(null);
-  useEffect(() => {
-    if (!startReady || !sandbox?.external_id || switchedBoxId === sandbox.external_id) return;
+  const readyBoxId = startReady ? (sandbox?.external_id ?? null) : null;
+  const readyDbSandboxId = sandbox?.sandbox_id ?? null;
+  const boundBoxRef = useRef<string | null>(null);
+  useIsomorphicLayoutEffect(() => {
+    if (!readyBoxId) return;
     // Point the app's runtime at THIS session's box — no global "switch", just set
     // the current runtime url. Every read (getClient, the SSE stream, files/
     // terminal/git) resolves through it. `stage==='ready'` is server-proven, so the
     // health effect below seeds connected+healthy with no client poll.
-    setCurrentRuntime(
-      getSandboxUrlForExternalId(sandbox.external_id),
-      sandbox.external_id,
-      sandbox.sandbox_id,
-    );
-    setSwitchedBoxId(sandbox.external_id);
-  }, [startReady, sandbox, switchedBoxId]);
-  // Clear the current runtime when this session view unmounts.
-  useEffect(() => () => setCurrentRuntime(null), []);
+    setCurrentRuntime(getSandboxUrlForExternalId(readyBoxId), readyBoxId, readyDbSandboxId);
+    boundBoxRef.current = readyBoxId;
+    setSwitchedBoxId(readyBoxId);
+  }, [readyBoxId, readyDbSandboxId]);
+  // Clear the current runtime when this session view unmounts or is hidden,
+  // unless the view shown in its place already bound its own.
+  useIsomorphicLayoutEffect(
+    () => () => {
+      if (getCurrentRuntimeSandboxId() === boundBoxRef.current) setCurrentRuntime(null);
+    },
+    [],
+  );
+  // The tab's runtime is this view's box. A hidden view keeps `switchedBoxId`,
+  // so without this the view shown again would report `switched` for a render
+  // while every runtime read (files, terminal, git) still names the box of the
+  // view it replaced.
+  const runtimeBoxId = useCurrentRuntime((state) => state.sandboxId);
 
   const switched =
     deletedSessionId !== sessionId &&
     startReady &&
     !!sandbox?.external_id &&
-    switchedBoxId === sandbox.external_id;
+    switchedBoxId === sandbox.external_id &&
+    runtimeBoxId === sandbox.external_id;
 
   // 2b. The connection store describes the runtime this view switched to. It is
   // one per tab: while this view owns it, another mounted session's stream

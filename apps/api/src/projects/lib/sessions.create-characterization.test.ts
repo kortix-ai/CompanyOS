@@ -51,6 +51,10 @@ mock.module('../../shared/db', () => ({
     }),
   },
 }));
+// The v1 Bot chat (`agent_chats`, agent-bots/) is read first; these ids name no such chat, so the
+// create falls through to the v0 Bot chat below. The real read would hit the mocked db.
+const agentChatHooks = await import('./agent-bots/session-hooks');
+mock.module('./agent-bots/session-hooks', () => ({ ...agentChatHooks, agentChatSessionContext: async () => null }));
 mock.module('./bots/context', () => ({
   botSessionRuntimeContext: async (botId: string) => {
     botContextFor.push(botId);
@@ -305,7 +309,7 @@ test('an unservable top-level create model refuses the create instead of pinning
   expect(((inserted as { metadata?: Record<string, unknown> } | undefined)?.metadata)?.model).toBeUndefined();
 });
 
-// Only the platform names a Bot chat (`kortix_bot`): `botChatId`, which only `ensureBotChat` passes.
+// Only the platform names a Bot chat (`kortix_v2_ux`): `botChatId`, which only `ensureBotChat` passes.
 const FORGED_BOT = '44444444-4444-4444-8444-444444444444';
 const CHAT_BOT = '33333333-3333-4333-8333-333333333333';
 

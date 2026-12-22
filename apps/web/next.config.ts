@@ -1,6 +1,7 @@
 import { withBetterStack } from '@logtail/next';
 import { withSentryConfig } from '@sentry/nextjs';
 import fs from 'fs';
+import { homeCatalog } from './src/i18n/home-catalog';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
@@ -301,6 +302,8 @@ const nextConfig = (): NextConfig => ({
   // Inline the resolved version so NEXT_PUBLIC_KORTIX_VERSION is available in
   // both the server (runtime-config) and client bundles, even on Vercel.
   env: {
+    NEXT_PUBLIC_HOME_MESSAGES: JSON.stringify(homeCatalog()),
+    NEXT_PUBLIC_UI_HOST_I18N: 'true',
     NEXT_PUBLIC_KORTIX_VERSION: KORTIX_VERSION,
     NEXT_PUBLIC_KORTIX_COMMIT: KORTIX_COMMIT,
   },
@@ -490,6 +493,8 @@ const nextConfig = (): NextConfig => ({
       'date-fns',
       '@tanstack/react-query',
       'next-intl',
+      'motion',
+      '@base-ui/react',
     ],
   },
 
@@ -553,19 +558,6 @@ const nextConfig = (): NextConfig => ({
       // Every workspace page moved from /projects to /workspaces (2026-11-06):
       // src/lib/workspace-redirects.ts, with its mapping test beside it.
       ...workspaceRedirects(locales),
-      // Decks moved from the single /presentation route to the /presentations
-      // framework (index + one route per registered deck). The old paths were
-      // shared in Slack and calendar invites, so they keep working.
-      {
-        source: '/presentation',
-        destination: '/presentations/sales',
-        permanent: false,
-      },
-      {
-        source: '/presentation/platform',
-        destination: '/presentations/platform',
-        permanent: false,
-      },
       {
         // The docs site prefixes every absolute link with /docs (Blume `base`);
         // its download links (Kortix Capture installers) belong to the app.
@@ -1029,6 +1021,19 @@ const nextConfig = (): NextConfig => ({
         destination: '/',
         permanent: true,
       },
+      // Root pages that were removed without a redirect. Google still ranked
+      // them on 2026-12-14, so each one goes to its blog post, or home.
+      {
+        source: '/open-source-ai-management-system',
+        destination: '/blog/open-source-ai-management-system',
+        permanent: true,
+      },
+      {
+        source: '/open-source-ai-agent-platform',
+        destination: '/blog/open-source-ai-agent-platform',
+        permanent: true,
+      },
+      { source: '/ai-operating-system', destination: '/', permanent: true },
       // The blog is its own app now (see the /blog rewrite below) and is
       // English-only, so the localized copies this app used to serve
       // (/de/blog, /ja/blog/<slug>, …) and the old Markdown mirrors
@@ -1232,6 +1237,12 @@ const nextConfig = (): NextConfig => ({
               ]
             : []),
         ],
+      },
+      // Next preserves this server header over the Route Handler's CSP.
+      // Private media must not become an active document on the app origin.
+      {
+        source: '/api/session-attachment-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
       },
       // The session page is framed by host pages for a living (the Share
       // dialog's Embed snippet). Its rule must come after the global

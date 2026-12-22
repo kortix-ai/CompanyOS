@@ -19,6 +19,12 @@
  *   then; on prod it is refused while Staan has no row (held out 2026-12-09);
  *   the Kortix API reads web pages itself; image search, crawl and map are
  *   refused (router/routes/proxy/eu-boundary.ts).
+ * - The agent chat's thread router (TypeSafe, United States; decision
+ *   2026-12-17): it would read the person's message to pick its thread. It is
+ *   never called for the account, also when the boundary cannot be read, and
+ *   the time rules pick the thread instead, so nothing is refused to the
+ *   person and the status has no part for it
+ *   (projects/lib/agent-bots/thread-router.ts `routeThread`).
  *
  * Still works while on, through services in the United States (decisions
  * 2026-12-03 for models, 2026-12-04 for the rest): the customer chooses to
@@ -370,7 +376,7 @@ export async function dataBoundaryStatus(accountId: string): Promise<DataBoundar
       detail:
         (off ? '' : 'Still work. ') +
         'Messages pass through the service you connect: where it keeps them depends on that service and your plan with it. ' +
-        'Kortix email inboxes (Resend), phone numbers (Telnyx) and Kortix Bot over iMessage (Linq) run in the United States.',
+        'Kortix email inboxes (Resend), phone numbers (Telnyx) and iMessage with Kortix agents (Linq) run in the United States.',
     },
     {
       id: 'web_search',

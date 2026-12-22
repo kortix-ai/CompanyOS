@@ -1,5 +1,6 @@
 'use client';
 
+import { isProxiableLocalhostUrl } from '@kortix/sdk';
 import {
   isLinkSafeHref,
   looksLikeFilePath,
@@ -138,7 +139,7 @@ function FilePathCode({ text, children }: { text: string; children: React.ReactN
       className={cn(
         INLINE_CODE,
         'hover:text-foreground cursor-pointer transition-colors',
-        'focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none',
+        'focus-visible:ring-ring rounded-md focus-visible:ring-2 focus-visible:outline-none',
       )}
     >
       {children}
@@ -165,7 +166,9 @@ export function ClickableInlineCode({ children }: { children: React.ReactNode })
   const isUrl = looksLikeUrl(text);
 
   if (isUrl) {
-    const href = proxyUrl(text) ?? text;
+    const proxied = proxyUrl(text);
+    if (!proxied && isProxiableLocalhostUrl(text)) return <code className={INLINE_CODE}>{children}</code>;
+    const href = proxied ?? text;
     const linkClass = cn(INLINE_CODE, 'hover:text-foreground cursor-pointer transition-colors');
 
     // Already inside a markdown link (e.g. `` [`http://x`](http://x) ``): a
@@ -181,7 +184,7 @@ export function ClickableInlineCode({ children }: { children: React.ReactNode })
     if (openPreview && href !== text) {
       return (
         <a
-          href={text}
+          href={href}
           target="_blank"
           rel="noopener noreferrer"
           title={tI18nComplete('text06ce842278f6', { value0: text })}

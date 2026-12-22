@@ -13,8 +13,9 @@
  * The page is the Customize libraries' shell (`CapabilityPageShell`), the
  * same title, search and centered column as Skills and Connectors.
  *
- * New agent opens `CreateAgentModal`; `?new=1` opens it too (the sidebar's
- * New agent row links here).
+ * New agent opens `NewAgentDialog` (one field with `kortix_v2_ux` on, else
+ * `CreateAgentModal`); `?new=1` opens it too (the sidebar's New agent row
+ * links here).
  *
  * Reads `config.agents` off the shared project-detail query, so this page and
  * everything else showing a project's agents agree. The trigger and grant
@@ -68,7 +69,8 @@ import { AgentAccessText } from './agent-access-text';
 import { AgentCoverCard } from './agent-cover-card';
 import { filterAgents } from './agent-filter';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
-import { CreateAgentModal } from './create-agent-modal';
+import { useLoadReveal } from '../shared/capability-skeleton';
+import { NewAgentDialog } from './new-agent-dialog';
 
 type Agent = ProjectConfigSummary['agents'][number];
 
@@ -108,6 +110,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
     ...contract('config'),
   });
   const config = detailQuery.data?.config ?? null;
+  const reveal = useLoadReveal(detailQuery.isLoading);
 
   const triggersQuery = useQuery({
     queryKey: qk.project.triggers(projectId),
@@ -189,7 +192,9 @@ export function AgentsPage({ projectId }: { projectId: string }) {
   );
 
   const newButton = canWrite ? (
-    <Button size="sm" onClick={() => setCreating(true)} className="gap-1.5">
+    // The header row holds the 33px search and select: the button takes no size, so it is 33px too.
+    // `secondary`, the create action of every admin page header (Skills' New, Triggers' New trigger).
+    <Button variant="secondary" onClick={() => setCreating(true)} className="gap-1.5">
       <PlusIcon className="size-4" />
       {t('newAgent')}
     </Button>
@@ -203,7 +208,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
           size="sm"
           title={t('agentsLoadError')}
           action={
-            <Button variant="outline" size="sm" onClick={() => void detailQuery.refetch()}>
+            <Button variant="outline" onClick={() => void detailQuery.refetch()}>
               {tI18nComplete.raw('text942087cc2d41')}
             </Button>
           }
@@ -215,7 +220,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
     }
     if (filtered.length === 0) return <CatalogNoMatch query={query} />;
     return (
-      <div className="space-y-8">
+      <div className={cn('space-y-8', reveal)}>
         {work.length > 0 ? (
           <section className="space-y-8">
             {groups.length > 0 ? (
@@ -263,7 +268,6 @@ export function AgentsPage({ projectId }: { projectId: string }) {
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               variant="popover"
-              size="sm"
             />
             {query ? <InputGroupSearchClear onClick={() => setQuery('')} /> : null}
           </InputGroupSearch>
@@ -272,7 +276,7 @@ export function AgentsPage({ projectId }: { projectId: string }) {
         {body}
       </CapabilityPageShell>
       {canWrite ? (
-        <CreateAgentModal open={createOpen} onOpenChange={setCreateOpen} projectId={projectId} config={config} />
+        <NewAgentDialog projectId={projectId} open={createOpen} onOpenChange={setCreateOpen} />
       ) : null}
     </>
   );
@@ -385,11 +389,7 @@ function DefaultAgentSelector({
         onValueChange={(agentName) => mutation.mutate(agentName)}
         disabled={!canWrite || mutation.isPending}
       >
-        <SelectTrigger
-          aria-label={tI18nComplete.raw('text94da52ecd6c5')}
-          className="h-9 w-44 shrink-0"
-          size="sm"
-        >
+        <SelectTrigger aria-label={tI18nComplete.raw('text94da52ecd6c5')} className="w-44 shrink-0">
           <SelectValue />
         </SelectTrigger>
         <SelectContent align="end">

@@ -1,0 +1,380 @@
+import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
+import { accounts, projectSessions, projects, reviewItems, sessionLifecycleCommands } from '@kortix/db';
+import { agentProfiles } from '@kortix/db/schema';
+import { checkMergeReview, runWorkReview } from '../projects/review-automation';
+import { eq, sql } from 'drizzle-orm';
+import { db } from '../shared/db';
+import {
+  applyVerdict,
+  bulkApplyVerdict,
+  bulkActReview,
+  getReviewItemById,
+  getInboxItem,
+  listInboxItems,
+  reviewSummary,
+  serializeReviewItem,
+} from '../projects/review-items';
+import {
+  actOnWork,
+  presentWork,
+  submitWork,
+  workAction,
+  workSubmission,
+  type ReviewWork,
+} from '../projects/review-work';
+import { scopedWorkWhere } from '../projects/review-work-access';
+import { readOpenReview, readResolvedReview, type NeedsYouCaller } from '../projects/lib/needs-you/stores';
+import type { ApprovalCaller } from '../projects/lib/approval-authority';
+
+const accountId = crypto.randomUUID();
+const projectId = crypto.randomUUID();
+const originSessionId = crypto.randomUUID();
+const reviewerId = crypto.randomUUID();
+const manager = crypto.randomUUID();
+const file = { path: 'clip.mp4', ref: 'e'.repeat(40) };
+const submission = {
+  projectId,
+  accountId,
+  originSessionId,
+  createdBy: reviewerId,
+  reviewerId,
+  agent: 'Editor',
+  title: 'Is this ready?',
+  kind: 'output' as const,
+  work: { key: 'clip', next: 'Prepare the draft', files: [file] },
+};
+const viewer = (id: string): ApprovalCaller => ({
+  callerUserId: id,
+  callerAuthType: 'supabase',
+  callerSessionId: null,
+  callerCredentialKind: 'jwt',
+  isManager: id === manager,
+});
+const full = {
+  where: () => undefined,
+  allows: async () => true,
+  refsWhere: () => undefined,
+  refsVisible: async () => true,
+};
+
+beforeAll(async () => {
+  await db.insert(accounts).values({ accountId, name: 'Review work test' });
+  await db
+    .insert(projects)
+    .values({ projectId, accountId, name: 'Review work test', repoUrl: 'https://example.test/review.git' });
+  await db
+    .insert(projectSessions)
+    .values({ projectId, accountId, sessionId: originSessionId, branchName: originSessionId, createdBy: reviewerId });
+});
+afterAll(async () => {
+  await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.projectId, projectId));
+  await db.delete(reviewItems).where(eq(reviewItems.projectId, projectId));
+  await db.delete(projectSessions).where(eq(projectSessions.projectId, projectId));
+  await db.delete(projects).where(eq(projects.projectId, projectId));
+  await db.delete(accounts).where(eq(accounts.accountId, accountId));
+});
+
+describe('revision-bound review', () => {
+  test('file and feedback inputs require immutable versions and valid locations', () => {
+    for (const path of [
+      '/clip',
+      '..',
+      '../clip',
+      'folder/../clip',
+      'a//b',
+      'https://example.test/clip',
+      'folder\\clip',
+    ]) {
+      expect(workSubmission.safeParse({ ...submission.work, files: [{ ...file, path }] }).success).toBe(false);
+    }
+    expect(workSubmission.safeParse({ ...submission.work, files: [{ ...file, ref: 'main' }] }).success).toBe(false);
+    const action = { verdict: 'changes', revision: 1, key: 'feedback' };
+    expect(workAction.safeParse(action).success).toBe(false);
+    for (const invalid of [{ ms: -1 }, { x: 1 }, { x: 1.1, y: 0 }]) {
+      expect(
+        workAction.safeParse({ ...action, feedback: 'Fix the cut', anchor: { path: file.path, ...invalid } }).success,
+      ).toBe(false);
+    }
+  });
+
+  test('one revision, one receipt under retries, contested decisions and legacy clients', async () => {
+    const [first, retry] = await Promise.all([submitWork(submission), submitWork(submission)]);
+    const { row } = first;
+    const id = row.reviewItemId;
+    expect(retry.row.reviewItemId).toBe(id);
+    expect(first.created).not.toBe(retry.created);
+    await expect(submitWork({ ...submission, title: 'Other' })).rejects.toMatchObject({ status: 409 });
+    expect(await applyVerdict(id, projectId, { actingUserId: reviewerId, verdict: 'approve' })).toBeNull();
+    expect(await bulkApplyVerdict([id], projectId, { actingUserId: reviewerId, verdict: 'approve' })).toHaveLength(0);
+    expect((await reviewSummary(projectId, async () => viewer(reviewerId), full)).needs_you_total).toBe(1);
+    expect((await reviewSummary(projectId, async () => viewer(manager), full)).segment_totals.waiting).toBe(1);
+    const page = await listInboxItems(projectId, { segment: 'waiting' }, async () => viewer(manager), full);
+    expect(page.items[0].review_item_id).toBe(id);
+    await presentWork(page.items, viewer(manager), true, new Set([originSessionId]));
+    expect(page.items[0].metadata.work).toMatchObject({ can_act: false, can_takeover: true });
+
+    const action = { row, actorId: reviewerId, canTakeOver: false };
+    const input = {
+      revision: 1,
+      verdict: 'changes' as const,
+      key: 'edit',
+      feedback: 'Extend the cut',
+      anchor: { path: file.path, ms: 8000 },
+    };
+    await expect(actOnWork({ ...action, actorId: manager, input })).rejects.toMatchObject({ status: 403 });
+    await expect(actOnWork({ ...action, input: { ...input, anchor: { path: 'other' } } })).rejects.toMatchObject({
+      status: 400,
+    });
+    const comment = await actOnWork({ ...action, input: { ...input, key: 'note', verdict: 'comment' } });
+    expect(comment.status).toBe('needs_you');
+    const [change, duplicate] = await Promise.all([actOnWork({ ...action, input }), actOnWork({ ...action, input })]);
+    expect(change.status).toBe('waiting');
+    expect(change.metadata).toEqual(duplicate.metadata);
+    await expect(actOnWork({ ...action, input: { ...input, feedback: 'different' } })).rejects.toMatchObject({
+      status: 409,
+    });
+    const messages = await db
+      .select()
+      .from(sessionLifecycleCommands)
+      .where(eq(sessionLifecycleCommands.sessionId, originSessionId));
+    expect(messages).toHaveLength(1);
+    expect(messages[0].payload.text).toContain('8000');
+    await db
+      .update(sessionLifecycleCommands)
+      .set({ status: 'succeeded' })
+      .where(eq(sessionLifecycleCommands.commandId, messages[0].commandId));
+    const receipt = serializeReviewItem(change);
+    await presentWork([receipt], viewer(reviewerId), true);
+    expect((receipt.metadata.work as ReviewWork).events[2].delivery).toBe('sent');
+    const second = await submitWork({
+      ...submission,
+      work: {
+        ...submission.work,
+        files: [{ ...file, ref: 'a'.repeat(40) }],
+        key: 'revision',
+        expected_revision: 1,
+        review_item_id: id,
+      },
+    });
+    expect(second.row.reviewItemId).toBe(id);
+    expect((second.row.metadata!.work as ReviewWork).revision).toBe(2);
+    await expect(actOnWork({ ...action, input: { ...input, key: 'late' } })).rejects.toMatchObject({ status: 409 });
+    const results = await Promise.allSettled(
+      ['approve', 'reject'].map((verdict) =>
+        actOnWork({
+          ...action,
+          row: second.row,
+          input: { revision: 2, verdict: verdict as 'approve' | 'reject', key: verdict },
+        }),
+      ),
+    );
+    expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    expect(
+      await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, originSessionId)),
+    ).toHaveLength(2);
+  });
+
+  test('bulk excludes private work, distinguishes visible versioned work, and never changes it', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'bulk' } });
+    const id = row.reviewItemId;
+    const options = { caller: viewer(manager), accountId, auditSource: 'human', verdict: 'approve' as const };
+    const hidden = { ...full, where: () => sql`false`, allows: async () => false };
+    expect((await bulkActReview([id], projectId, { ...options, view: hidden })).results[0].code).toBe('not_found');
+    expect((await bulkActReview([id], projectId, { ...options, view: full })).results[0].code).toBe(
+      'not_bulk_actionable',
+    );
+    expect((await reviewSummary(projectId, async () => viewer(reviewerId), hidden)).needs_you_total).toBe(0);
+    expect((await listInboxItems(projectId, {}, async () => viewer(manager), hidden)).items).toHaveLength(0);
+  });
+
+  test('escalation leaves the review open for a human, permits discussion and prevents late approval', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'escalation' } });
+    const action = { row, actorId: reviewerId, canTakeOver: false };
+    const agent = { ...action, agentId: 'reviewer', agentName: 'Reviewer' };
+    const base = { revision: 1, feedback: 'Please check.' };
+    const raised = await actOnWork({ ...agent, input: { ...base, verdict: 'escalate', key: 'escalate' } });
+    expect(raised.status).toBe('needs_you');
+    await expect(actOnWork({ ...agent, input: { ...base, verdict: 'approve', key: 'late' } })).rejects.toMatchObject({
+      status: 409,
+    });
+    const asked = await actOnWork({ ...action, input: { ...base, verdict: 'ask', key: 'ask' } });
+    expect(asked.status).toBe('needs_you');
+    const reply = await actOnWork({
+      ...action,
+      agentId: 'author',
+      input: { ...base, verdict: 'comment', key: 'reply' },
+    });
+    expect((reply.metadata!.work as ReviewWork).events.at(-1)).toMatchObject({ agent_id: 'author', kind: 'comment' });
+    const denied = await actOnWork({
+      ...action,
+      skipRejectionDelivery: true,
+      input: { ...base, verdict: 'reject', key: 'deny' },
+    });
+    expect(denied.status).toBe('rejected');
+    expect((denied.metadata!.work as ReviewWork).events.at(-1)).toMatchObject({ delivery: 'failed' });
+  });
+
+  test('takeover invalidates the former assignee and in-flight agent decisions', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'new' } });
+    const action = { row, actorId: manager, canTakeOver: true };
+    const input = { revision: 1, key: 'approval', verdict: 'approve' as const };
+    await actOnWork({ ...action, input: { revision: 1, key: 'takeover', verdict: 'takeover' } });
+    await expect(actOnWork({ ...action, actorId: reviewerId, input })).rejects.toMatchObject({ status: 403 });
+    await expect(actOnWork({ ...action, agentId: 'reviewer', input })).rejects.toMatchObject({ status: 409 });
+    const approved = await actOnWork({ ...action, input });
+    expect(approved.status).toBe('approved');
+    await expect(
+      submitWork({
+        ...submission,
+        work: {
+          ...submission.work,
+          key: 'replace',
+          review_item_id: row.reviewItemId,
+          expected_revision: 1,
+          files: [{ ...file, ref: 'b'.repeat(40) }],
+        },
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect((await actOnWork({ ...action, input })).metadata).toEqual(approved.metadata);
+  });
+
+  test('scheduled review overrides the human default, preserves merge checks and escalates to a person', async () => {
+    const sessionId = crypto.randomUUID();
+    const [project] = await db.select().from(projects).where(eq(projects.projectId, projectId));
+    await db.insert(projectSessions).values({
+      projectId,
+      accountId,
+      sessionId,
+      branchName: sessionId,
+      createdBy: reviewerId,
+      agentName: 'studio',
+      initiatorType: 'trigger',
+      initiatorId: 'daily',
+    });
+    const check = () => checkMergeReview(project, sessionId, 'main', 'draft', file.ref);
+    expect(await check()).toBeNull();
+    await db.insert(agentProfiles).values({
+      projectId,
+      agentName: 'studio',
+      reviewPolicy: {
+        mode: 'human',
+        workflows: {
+          handsfree: { mode: 'automatic' },
+          scheduled: { mode: 'agent', reviewer: 'unavailable' },
+        },
+      },
+    });
+    const { row } = await submitWork({
+      ...submission,
+      originSessionId: sessionId,
+      work: { ...submission.work, key: 'scheduled' },
+    });
+    expect(await check()).toBe('A person needs to review this change.');
+    await runWorkReview(row);
+    const selectWorkflow = (initiatorId: string) =>
+      db.update(projectSessions).set({ initiatorId }).where(eq(projectSessions.sessionId, sessionId));
+    await db.update(agentProfiles).set({
+      reviewPolicy: { workflows: { handsfree: { mode: 'automatic' }, scheduled: { mode: 'agent', reviewer: 'unavailable' } } },
+    }).where(eq(agentProfiles.projectId, projectId));
+    // A workflow-only edit leaves unrelated merges governed by their prior policy.
+    expect(await check()).toBeNull();
+    await selectWorkflow('handsfree');
+    expect(await check()).toBeNull();
+    await runWorkReview(row);
+    const read = async () =>
+      (await db.select().from(reviewItems).where(eq(reviewItems.reviewItemId, row.reviewItemId)))[0];
+    expect((await read()).metadata).toEqual(row.metadata);
+    await selectWorkflow('scheduled');
+    await runWorkReview(row);
+    await runWorkReview(row);
+    const escalated = await read();
+    expect(escalated.status).toBe('needs_you');
+    const work = escalated.metadata!.work as ReviewWork;
+    expect(work.reviewer_id).toBe(reviewerId);
+    expect(work.events).toHaveLength(2);
+    expect(work.events[1]).toMatchObject({ kind: 'escalate', agent_id: 'unavailable' });
+    expect(
+      await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, sessionId)),
+    ).toHaveLength(0);
+  });
+
+  test('every artifact revision gates details, discussion, action lookup, lists, summaries and Needs you', async () => {
+    const first = await submitWork({ ...submission, work: { ...submission.work, key: 'scope' } });
+    const id = first.row.reviewItemId;
+    const caller = async () => viewer(reviewerId);
+    const scope = async (ref: string | null) => ({
+      ...full,
+      workWhere: await scopedWorkWhere(
+        projectId,
+        full,
+        async () => (at) => ({
+          isDenied: (path) => at === ref && path === file.path,
+        }),
+        id,
+      ),
+    });
+    const stale = await scope(null);
+    expect((await getReviewItemById(id, projectId, stale))?.reviewItemId).toBe(id);
+    await actOnWork({
+      row: first.row,
+      actorId: reviewerId,
+      canTakeOver: false,
+      input: { revision: 1, key: 'correction', verdict: 'changes', feedback: 'Review the first scene.' },
+    });
+    const replacement = { ...file, ref: 'c'.repeat(40) };
+    const second = await submitWork({
+      ...submission,
+      work: { ...submission.work, key: 'scope-next', expected_revision: 1, review_item_id: id, files: [replacement] },
+    });
+    expect(await getReviewItemById(id, projectId, stale)).toBeNull();
+    const visible = await scope(null);
+    const before = await reviewSummary(projectId, caller, visible);
+    const needs = (reviewView: typeof visible) =>
+      ({
+        projectId,
+        approvalCaller: caller,
+        reviewAct: true,
+        reviewView,
+      }) as unknown as NeedsYouCaller;
+    expect((await readOpenReview(needs(visible))).some((item) => item.id === 'review:' + id)).toBe(true);
+    for (const view of [await scope(file.ref), await scope(replacement.ref), { ...full, workWhere: sql`false` }]) {
+      expect(await getReviewItemById(id, projectId, view)).toBeNull();
+      expect(await getInboxItem(projectId, id, caller, view)).toBeNull();
+      expect(
+        (await listInboxItems(projectId, {}, caller, view)).items.some((item) => item.review_item_id === id),
+      ).toBe(false);
+      expect((await reviewSummary(projectId, caller, view)).needs_you_total).toBe(before.needs_you_total - 1);
+      expect((await readOpenReview(needs(view))).some((item) => item.id === 'review:' + id)).toBe(false);
+    }
+    await actOnWork({
+      row: second.row,
+      actorId: reviewerId,
+      canTakeOver: false,
+      input: {
+        key: 'accept',
+        revision: 2,
+        verdict: 'approve',
+      },
+    });
+    const hidden = await scope(file.ref);
+    expect((await readResolvedReview(needs(hidden), new Date(0))).some((item) => item.id === 'review:' + id)).toBe(
+      false,
+    );
+    expect((await readResolvedReview(needs(visible), new Date(0))).some((item) => item.id === 'review:' + id)).toBe(
+      true,
+    );
+  });
+});
+
+test('a deleted session leaves no pending output in Review or its count', async () => {
+  const id = crypto.randomUUID();
+  await db.insert(projectSessions).values({ accountId, projectId, sessionId: id, branchName: id, createdBy: reviewerId });
+  const caller = async () => viewer(reviewerId);
+  const before = await reviewSummary(projectId, caller, full);
+  const { row } = await submitWork({ ...submission, originSessionId: id, work: { ...submission.work, key: 'retire' } });
+  expect((await reviewSummary(projectId, caller, full)).needs_you_total).toBe(before.needs_you_total + 1);
+  await db.update(projectSessions).set({ metadata: { deletedAt: new Date().toISOString() } }).where(eq(projectSessions.sessionId, id));
+  expect((await reviewSummary(projectId, caller, full)).needs_you_total).toBe(before.needs_you_total);
+  expect(await getInboxItem(projectId, row.reviewItemId, caller, full)).toBeNull();
+  expect((await listInboxItems(projectId, {}, caller, full)).items.some(item => item.review_item_id === row.reviewItemId)).toBe(false);
+});

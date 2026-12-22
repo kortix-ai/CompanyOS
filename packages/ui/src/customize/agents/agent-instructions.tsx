@@ -33,19 +33,7 @@ import { htmlToMarkdown, markdownToHtml } from '../../markdown/doc-editor/markdo
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
 import { Skeleton } from '../../primitives/skeleton';
-import { MarkdownFrontmatterCard, parseFrontmatter } from '../../markdown/markdown-frontmatter';
-
-/** A leading `---` … `---` block, with the line break that closes it. */
-const FRONTMATTER = /^---\r?\n[\s\S]*?\r?\n---[ \t]*(?:\r?\n|$)/;
-
-/**
- * Splits an agent file into its frontmatter (`head`, exact bytes, '' when
- * there is none) and the Markdown body. `head + body` is always the input.
- */
-export function splitFrontmatter(text: string): { head: string; body: string } {
-  const match = text.match(FRONTMATTER);
-  return match ? { head: match[0], body: text.slice(match[0].length) } : { head: '', body: text };
-}
+import { MarkdownFrontmatterCard, parseFrontmatter, splitFrontmatter } from '../../markdown/markdown-frontmatter';
 
 export function wordCount(text: string): number {
   const trimmed = text.trim();
@@ -100,7 +88,7 @@ export function AgentInstructions({
       immediatelyRender: false,
       editable,
       autofocus: autoFocus ? 'start' : false,
-      extensions: docExtensions({ editable, placeholder: () => tTabs('instructionsPlaceholder') }),
+      extensions: docExtensions({ placeholder: () => tTabs('instructionsPlaceholder') }),
       content: body === null ? '' : markdownToHtml(body),
       editorProps: {
         attributes: { 'aria-label': t('instructions') },
@@ -160,8 +148,9 @@ export function AgentInstructions({
       </div>
       <div
         className={cn(
-          // A filled block, no border. Folded, it has no bottom inset: the fade meets the edge.
-          'bg-popover relative overflow-hidden rounded-lg px-5 pt-4',
+          // The settings card: fill plus a hairline, so it reads on a surface of the same fill
+          // (the agent dialog). Folded, it has no bottom inset: the fade meets the edge.
+          'bg-popover border-border/60 relative overflow-hidden rounded-xl border px-5 pt-4',
           // Room for the pencil in the top-right corner.
           onAskMyKortix && 'pr-12',
           folded ? 'pb-0' : 'pb-4',
@@ -176,7 +165,7 @@ export function AgentInstructions({
             <Button
               type="button"
               variant="ghost"
-              size="icon-sm"
+              size="icon"
               aria-label={tTabs('askToEdit')}
               onClick={onAskMyKortix}
               className="text-muted-foreground hover:text-foreground absolute top-3 right-3 z-10"
@@ -204,7 +193,7 @@ export function AgentInstructions({
         </div>
         {folded ? (
           <div className="to-popover absolute inset-x-0 bottom-0 flex h-32 items-end justify-center bg-gradient-to-b from-transparent to-80% pb-4">
-            <Button variant="secondary" size="sm" onClick={() => setUnfolded(true)}>
+            <Button variant="secondary" onClick={() => setUnfolded(true)}>
               {tI18nComplete.raw('textf5c9bd131486')}
               <CaretDownIcon className="size-3" />
             </Button>

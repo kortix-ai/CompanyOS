@@ -44,6 +44,10 @@ export const TurnTimingSchema = z.object({
   model_wait_ms: z.number().nonnegative().optional(),
   /** The reply started → its first visible content. */
   first_output_ms: z.number().nonnegative().optional(),
+  /** First visible content → native turn-end hook, including native persistence; not browser paint. */
+  first_output_to_native_end_ms: z.number().min(0).max(86_400_000).optional(),
+  /** Time awaiting the bounded turn-end journal flush; not proof of storage or a terminal ACK. */
+  journal_flush_wait_ms: z.number().min(0).max(86_400_000).optional(),
   /** What the first visible content was. */
   first_output: z.enum(['text', 'reasoning', 'tool']).optional(),
   /** The assistant message of the first model call: the gateway logs it as `metadata.messageId`. */

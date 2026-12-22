@@ -81,7 +81,7 @@ function ControlButton({ label, onClick }: { label: string; onClick: () => void 
     <button
       type="button"
       onClick={onClick}
-      className="border-border text-muted-foreground hover:text-foreground rounded-md border px-3 py-1.5 text-xs"
+      className="border-border text-muted-foreground hover:text-foreground rounded-lg border px-3 py-1.5 text-xs"
     >
       {label}
     </button>
@@ -194,7 +194,7 @@ export default function SessionFixturePage() {
                 </div>
                 <div>
                   <NeedsInputStatus ask="access" />
-                  <div className="bg-background w-full overflow-hidden rounded-lg border">
+                  <div className="bg-background w-full overflow-hidden rounded-xl border">
                   <SessionAccessNotice
                     asks={[FIXTURE_ACCESS_ASK]}
                     current={null}

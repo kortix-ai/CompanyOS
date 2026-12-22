@@ -8,6 +8,8 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import type { EditorView } from '@tiptap/pm/view';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { useAgentFaces } from '../../../internal/components/agent-faces';
+import { agentFaceImage, repaintAgentFaces } from './agent-face-image';
 import { attachChipHoverCard } from './chip-hover-card';
 
 import { textToParagraphs } from '../composer-logic';
@@ -127,6 +129,8 @@ export interface ComposerEditorHandle {
 
 export interface ComposerEditorProps {
   placeholder: string;
+  /** The textbox's accessible name. Default "Message input". */
+  inputLabel?: string;
   disabled?: boolean;
   autoFocus?: boolean;
   onSubmit: (placement: 'transcript' | 'composer') => void;
@@ -156,6 +160,13 @@ export interface ComposerEditorProps {
    * effects clean up before parent effects.
    */
   onDocChange?: (doc: JSONContent, isEmpty: boolean) => void;
+  /**
+   * Lazy variant of `onDocChange`: delivers a memoized `getDoc()` closure over
+   * the immutable ProseMirror `Node` snapshot instead of calling `toJSON()` on
+   * every keystroke. `hasDriveChip` is checked directly on the ProseMirror doc
+   * without allocating JSON.
+   */
+  onDocChangeLazy?: (getDoc: () => JSONContent, isEmpty: boolean, hasDriveChip: boolean) => void;
 
   /** `@` mention menu data sources — see `menus/mention-controller.ts`. */
   agents?: Agent[];
@@ -271,6 +282,52 @@ export function createUpdateHandler(
   return ({ editor }: { editor: Pick<Editor, 'isEmpty' | 'getJSON'> }) => {
     trackEmpty({ editor });
     onDocChange(editor.getJSON() as JSONContent, editor.isEmpty);
+  };
+}
+
+/** O(1) fast-path emptiness check for a ProseMirror document, falling back to TipTap's `editor.isEmpty`. */
+function isEditorDocEmpty(editor: Pick<Editor, 'isEmpty' | 'state'>): boolean {
+  const pmDoc = editor.state.doc;
+  if (pmDoc.childCount === 1) {
+    const first = pmDoc.firstChild;
+    if (first?.isTextblock) {
+      if (first.content.size === 0) return true;
+      if (first.firstChild?.isText) return false;
+    }
+  }
+  return editor.isEmpty;
+}
+
+/**
+ * Lazy `onUpdate` handler: avoids calling `editor.getJSON()` on every keystroke.
+ * Captures the immutable ProseMirror `Node` (`editor.state.doc`), so `getDoc()`
+ * produces the exact snapshot even when invoked later during debounce or unmount
+ * cleanup after TipTap destroys its view.
+ */
+export function createLazyUpdateHandler(
+  onEmptyChange: (isEmpty: boolean) => void,
+  onUpdateDoc: (getDoc: () => JSONContent, isEmpty: boolean, hasDriveChip: boolean) => void,
+) {
+  let wasEmpty = true;
+  return ({ editor }: { editor: Pick<Editor, 'isEmpty' | 'getJSON' | 'state'> }) => {
+    const isEmptyNow = isEditorDocEmpty(editor);
+    if (isEmptyNow !== wasEmpty) {
+      wasEmpty = isEmptyNow;
+      onEmptyChange(isEmptyNow);
+    }
+    const pmDoc = editor.state.doc;
+    let cached: JSONContent | null = null;
+    const getDoc = (): JSONContent => (cached ??= pmDoc.toJSON() as JSONContent);
+    let hasDriveChip = false;
+    pmDoc.descendants((node) => {
+      if (hasDriveChip) return false;
+      if (node.type.name === 'mention' && node.attrs?.kind === 'drive') {
+        hasDriveChip = true;
+        return false;
+      }
+      return true;
+    });
+    onUpdateDoc(getDoc, isEmptyNow, hasDriveChip);
   };
 }
 
@@ -405,6 +462,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
   function ComposerEditor(
     {
       placeholder,
+      inputLabel,
       disabled,
       autoFocus = false,
       onSubmit,
@@ -412,6 +470,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       onArrowDownAtEnd,
       onEmptyChange,
       onDocChange,
+      onDocChangeLazy,
       agents,
       sessions,
       currentSessionId,
@@ -442,6 +501,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
     // needs to read fresh: onEmptyChange, onSubmit, disabled, placeholder.
     const onEmptyChangeRef = useLatestRef(onEmptyChange);
     const onDocChangeRef = useLatestRef(onDocChange);
+    const onDocChangeLazyRef = useLatestRef(onDocChangeLazy);
     const onSubmitRef = useLatestRef(onSubmit);
     const onArrowUpAtStartRef = useLatestRef(onArrowUpAtStart);
     const onArrowDownAtEndRef = useLatestRef(onArrowDownAtEnd);
@@ -532,11 +592,16 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
 
     const handleUpdate = useMemo(
       () =>
-        createUpdateHandler(
+        createLazyUpdateHandler(
           (isEmpty) => onEmptyChangeRef.current(isEmpty),
-          (doc, isEmpty) => onDocChangeRef.current?.(doc, isEmpty),
+          (getDoc, isEmpty, hasDriveChip) => {
+            onDocChangeLazyRef.current?.(getDoc, isEmpty, hasDriveChip);
+            if (onDocChangeRef.current) {
+              onDocChangeRef.current(getDoc(), isEmpty);
+            }
+          },
         ),
-      [onDocChangeRef, onEmptyChangeRef],
+      [onDocChangeLazyRef, onDocChangeRef, onEmptyChangeRef],
     );
 
     const handleKeyDown = useMemo(
@@ -552,13 +617,16 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       [disabledRef, onArrowDownAtEndRef, onArrowUpAtStartRef, onSubmitRef],
     );
 
+    const faces = useAgentFaces();
+    const facesRef = useLatestRef(faces);
+
     const editor = useEditor({
       immediatelyRender: false, // required: Next SSR
       autofocus: autoFocus,
       editable: !disabled,
       extensions: [
         ...baseExtensions(() => placeholderRef.current),
-        MentionNode,
+        MentionNode.configure({ agentFaceImage: (slug) => agentFaceImage(facesRef.current, slug) }),
         // `setUltracodeActive` is a state setter: stable, so freezing it at construction is safe.
         UltracodeHighlight.configure({ onActiveChange: setUltracodeActive }),
         // The one `@tiptap/suggestion` code path both `@` and `/` register
@@ -595,7 +663,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         attributes: {
           role: 'textbox',
           'aria-multiline': 'true',
-          'aria-label': t('messageInput'),
+          'aria-label': inputLabel || t('messageInput'),
           // A locale-free hook for code outside the composer that must know
           // the editor exists (`use-home-typing-buffer.ts` in apps/web).
           'data-composer-editor': '',
@@ -633,6 +701,12 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
       if (!editor || editor.isDestroyed) return;
       return attachChipHoverCard(editor.view.dom as HTMLElement);
     }, [editor]);
+
+    // A chip inserted before the faces arrived, or before a new avatar was saved.
+    useEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      repaintAgentFaces(editor.view.dom as HTMLElement, faces);
+    }, [editor, faces]);
 
     useEffect(() => {
       /**

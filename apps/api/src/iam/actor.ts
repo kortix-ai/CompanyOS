@@ -15,13 +15,14 @@
  * express: there is no `Actor` without a credential. It is built ONCE, in
  * `middleware/auth.ts`, from the branch that authenticated the request.
  */
-import { and, eq, gt, isNull, or, sql } from 'drizzle-orm';
-import { accountTokens, readStoredAgentGrant, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
+import { and, eq, gt, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
+import { accountTokens, iamRoles, readStoredAgentGrant, roleAssignments, serviceAccounts, type AgentGrant } from '@kortix/db';
 import { createHash } from 'node:crypto';
 import { db } from '../shared/db';
 import { ttlMemo } from '../shared/ttl-memo';
 import { registerPrincipalScopedMemo } from './cache-invalidation';
 import { agentPrincipalModeFor } from './agent-principal';
+import { AGENT_DEFAULT_ROLE_KEY, agentMemberFallback } from './agent-default-role';
 import type { TokenBinding } from '../types';
 import { readKeyScopes, type KeyScopes } from './key-scope';
 
@@ -123,14 +124,17 @@ export interface Actor {
   userId: string;
   accountId: string;
   credential: Credential;
+  validatedBinding?: TokenBinding & { tokenId: string };
   ctx: RequestContext;
 }
 
 /** A principal reference, in the canonical `role_assignments` vocabulary.
  *  `project` = everyone with access to the project `id`; it only ever holds
- *  object grants and is never an acting principal. */
+ *  object grants and is never an acting principal. `role` = whoever holds the
+ *  role `id` (a config grant: Drive-style general access, AD40); it is never
+ *  an acting principal and `resolvePrincipal` never reads it. */
 export interface PrincipalRef {
-  type: 'user' | 'group' | 'service_account' | 'pending' | 'project';
+  type: 'user' | 'group' | 'service_account' | 'pending' | 'project' | 'role';
   id: string;
 }
 
@@ -164,7 +168,7 @@ export function actingPrincipal(actor: Actor): PrincipalRef {
  */
 export async function actingTokenBinding(actor: Actor): Promise<{ tokenId: string | undefined; binding: TokenBinding | null }> {
   const tokenId = actingTokenId(actor);
-  if (tokenId) return { tokenId, binding: await loadTokenBinding(tokenId) };
+  if (tokenId) return { tokenId, binding: actor.validatedBinding?.tokenId === tokenId ? actor.validatedBinding : await loadTokenBinding(tokenId) };
   const c = actor.credential;
   if (c.kind === 'jwt' && c.boundWorkspaceId) {
     return {
@@ -271,6 +275,34 @@ const loadTokenBinding = ttlMemo({
 
 export { loadTokenBinding };
 
+/** The live role bindings of service accounts: what {@link activationOf} reads. */
+const liveRoleBindings = (serviceAccountIds: readonly string[], accountId: string) =>
+  db
+    .select({ principalId: roleAssignments.principalId, roleAccountId: iamRoles.accountId, key: iamRoles.key })
+    .from(roleAssignments)
+    .innerJoin(iamRoles, eq(iamRoles.roleId, roleAssignments.roleId))
+    .where(
+      and(
+        eq(roleAssignments.principalType, 'service_account'),
+        serviceAccountIds.length === 1 ? eq(roleAssignments.principalId, serviceAccountIds[0]!) : inArray(roleAssignments.principalId, [...serviceAccountIds]),
+        eq(roleAssignments.accountId, accountId),
+        // A role binding, not an object grant: sharing a secret or an account
+        // with the agent must not swap its default ceiling for bound roles
+        // that never include object grants (authorize.ts step 5a).
+        isNull(roleAssignments.objectType),
+        or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`)),
+      ),
+    );
+
+/** Activation from an active service account's live role bindings (the one rule of the single and the batched read). */
+async function activationOf(serviceAccountId: string, accountId: string, rows: ReadonlyArray<{ roleAccountId: string | null; key: string }>): Promise<boolean> {
+  // AD86: the `agent-default` system role names the default ceiling; holding it is holding no role.
+  if (rows.some((row) => row.roleAccountId !== null || row.key !== AGENT_DEFAULT_ROLE_KEY)) return true;
+  if (rows.length > 0) return false;
+  // No live role row at all: with `path_access` on the agent is a `member` (fail closed), bound like one.
+  return (await agentMemberFallback(serviceAccountId, accountId)) !== null;
+}
+
 /**
  * Is this service account ACTIVATED — has an admin bound it to any live role?
  * Object grants (a secret or an account shared with the agent) do not count.
@@ -298,23 +330,7 @@ const loadServiceAccountActivation = ttlMemo({
       )
       .limit(1);
     if (!sa) return false;
-    const [binding] = await db
-      .select({ id: roleAssignments.assignmentId })
-      .from(roleAssignments)
-      .where(
-        and(
-          eq(roleAssignments.principalType, 'service_account'),
-          eq(roleAssignments.principalId, serviceAccountId),
-          eq(roleAssignments.accountId, accountId),
-          // A role binding, not an object grant: sharing a secret or an account
-          // with the agent must not swap its default ceiling for bound roles
-          // that never include object grants (authorize.ts step 5a).
-          isNull(roleAssignments.objectType),
-          or(isNull(roleAssignments.expiresAt), gt(roleAssignments.expiresAt, sql`now()`)),
-        ),
-      )
-      .limit(1);
-    return binding != null;
+    return activationOf(serviceAccountId, accountId, await liveRoleBindings([serviceAccountId], accountId));
   },
   // Never cache "not activated": assigning an agent its first role must take
   // effect on the next request, exactly like granting a member access does.
@@ -323,6 +339,31 @@ const loadServiceAccountActivation = ttlMemo({
 registerPrincipalScopedMemo(loadServiceAccountActivation);
 
 export { loadServiceAccountActivation };
+
+/**
+ * {@link loadServiceAccountActivation} of many service accounts of one
+ * account, in two statements however many there are. "Not activated" is
+ * never cached, and every agent of a workspace in view mode holds only
+ * `agent-default`: a read that asks it once per agent pays two statements
+ * per agent on every request.
+ */
+export async function loadServiceAccountActivations(serviceAccountIds: readonly string[], accountId: string): Promise<Map<string, boolean>> {
+  const ids = [...new Set(serviceAccountIds)];
+  const out = new Map<string, boolean>();
+  if (ids.length === 0) return out;
+  const [active, rows] = await Promise.all([
+    db
+      .select({ id: serviceAccounts.serviceAccountId })
+      .from(serviceAccounts)
+      .where(and(inArray(serviceAccounts.serviceAccountId, ids), eq(serviceAccounts.accountId, accountId), eq(serviceAccounts.status, 'active'))),
+    liveRoleBindings(ids, accountId),
+  ]);
+  const live = new Set(active.map((row) => row.id));
+  const byAccount = new Map<string, Array<{ roleAccountId: string | null; key: string }>>();
+  for (const row of rows) byAccount.set(row.principalId, [...(byAccount.get(row.principalId) ?? []), row]);
+  await Promise.all(ids.map(async (id) => out.set(id, live.has(id) ? await activationOf(id, accountId, byAccount.get(id) ?? []) : false)));
+  return out;
+}
 
 // ─── Building the actor ─────────────────────────────────────────────────────
 
@@ -343,17 +384,20 @@ export async function tokenCredential(
   sessionId: string | null,
   /** The token's row as this request already read it, when it did. */
   known?: TokenBinding,
+  /** The token's user as this request authenticated it: a token that names
+   *  its own service account authorizes as its agent, whatever its grant. */
+  userId?: string,
 ): Promise<Credential> {
   const binding = known ?? (await loadTokenBinding(tokenId));
   const serviceAccountId = binding?.serviceAccountId ?? null;
   if (serviceAccountId) {
-    const [activated, agentPrincipal] = await Promise.all([
-      accountId ? loadServiceAccountActivation(serviceAccountId, accountId) : Promise.resolve(false),
-      agentPrincipalModeFor(binding?.projectId ?? null, binding?.agentGrant ?? null),
-    ]);
     // A key that names a service account and no session (`sessionId` read from
     // the row; the request's own value when the seeded binding lacks it).
     const tokenSessionId = binding?.sessionId !== undefined ? binding.sessionId : sessionId;
+    const [activated, agentPrincipal] = await Promise.all([
+      accountId ? loadServiceAccountActivation(serviceAccountId, accountId) : Promise.resolve(false),
+      agentPrincipalModeFor(binding?.projectId ?? null, binding?.agentGrant ?? null, { serviceAccountId, userId, sessionId: tokenSessionId }),
+    ]);
     return {
       kind: 'agent_session',
       tokenId,
@@ -415,7 +459,7 @@ export async function actorForToken(
   return {
     userId,
     accountId,
-    credential: await tokenCredential(tokenId, accountId, opts.sessionId ?? null, opts.known),
+    credential: await tokenCredential(tokenId, accountId, opts.sessionId ?? null, opts.known, userId),
     ctx: opts.ctx ?? {},
   };
 }

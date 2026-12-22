@@ -113,6 +113,7 @@ export function AddPhoneNumberDialog({
   onOpenChange,
   existing,
   managedAvailable,
+  agentName,
   onAdded,
 }: {
   projectId: string;
@@ -122,6 +123,8 @@ export function AddPhoneNumberDialog({
   existing: ReadonlyArray<{ label: string; owner_type: string }>;
   /** The server sells numbers on its own carrier account. */
   managedAvailable: boolean;
+  /** The agent that answers it. Unset: the workspace's default agent. */
+  agentName?: string;
   onAdded: (number: PhoneNumber) => void;
 }) {
   const t = useTranslations('phoneNumbers');
@@ -184,6 +187,7 @@ export function AddPhoneNumberDialog({
         projectId,
         label: draft.label.trim(),
         share,
+        ...(agentName ? { agent_name: agentName } : {}),
         ...(source === 'managed'
           ? picked
             ? { phone_number: picked, country, type: numberType }
@@ -214,7 +218,7 @@ export function AddPhoneNumberDialog({
       <Field>
         <Label htmlFor="phone-country">{t('country')}</Label>
         <Select value={country} onValueChange={setCountry}>
-          <SelectTrigger id="phone-country" size="md" className="w-full">
+          <SelectTrigger id="phone-country" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -226,7 +230,7 @@ export function AddPhoneNumberDialog({
       <Field>
         <Label htmlFor="phone-type">{t('typeLabel')}</Label>
         <Select value={numberType} onValueChange={(value) => setNumberType(value as NumberType)}>
-          <SelectTrigger id="phone-type" size="md" className="w-full">
+          <SelectTrigger id="phone-type" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -282,7 +286,6 @@ export function AddPhoneNumberDialog({
                   {whereFields}
                   <Button
                     variant="secondary"
-                    size="sm"
                     onClick={() => {
                       setPicked('');
                       setSearch({ country, type: numberType, ...(areaCode ? { area_code: areaCode } : {}), limit: 8 });
@@ -352,7 +355,7 @@ export function AddPhoneNumberDialog({
           )}
         </ModalBody>
         <ModalFooter className="sm:justify-between">
-          <Button variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={add.isPending}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={add.isPending}>
             {t('cancel')}
           </Button>
           <Button onClick={submit} disabled={!ready}>
@@ -605,7 +608,7 @@ export function PhoneNumberSettingsDialog({
           ) : null}
         </ModalBody>
         <ModalFooter className="sm:justify-between">
-          <Button variant="outline-ghost" onClick={() => onOpenChange(false)} disabled={update.isPending}>
+          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={update.isPending}>
             {t('cancel')}
           </Button>
           <Button onClick={save} disabled={update.isPending}>
@@ -656,14 +659,14 @@ export function PhoneHero({ projectId, canWrite }: { projectId: string; canWrite
         actions={
           connected ? (
             <>
-              <Button size="sm" asChild>
+              <Button asChild>
                 <Link href={connectorHref(projectId, PHONE_CONNECTOR_SLUG)}>
                   {t('heroManage')}
                   <CaretRightIcon className="size-3.5 shrink-0" />
                 </Link>
               </Button>
               {canWrite ? (
-                <Button size="sm" variant="secondary" onClick={() => setAddOpen(true)}>
+                <Button variant="secondary" onClick={() => setAddOpen(true)}>
                   {t('heroAddAnother')}
                 </Button>
               ) : null}

@@ -12,6 +12,7 @@ import { db } from '../../shared/db';
 import { insertIntoView } from './compat-views';
 import { createAccountToken } from '../../repositories/account-tokens';
 import { ensureAgentServiceAccount } from '../../repositories/service-accounts';
+import { agentDefaultLikeTheSwitch } from './agent-default-like-the-switch';
 import { tokenCredential } from '../../iam/actor';
 import { clearAuthorizeCaches } from '../../iam/authorize';
 import type { AgentGrant } from '@kortix/db';
@@ -87,10 +88,13 @@ export function heldChangeFixtures(fake: FakePlatinum, suite: { prefix: string }
     return { w, writers };
   }
 
-  /** A new governed session of `agent` (default `worker`) on `w` whose grant holds `permissions`, launched by `launcher`, and its bearer. */
-  async function agentSession(w: Workspace, launcher: string, permissions: string[], agent = 'worker') {
+  /**
+   * A new governed session of `agent` (default `worker`) on `w` whose grant holds `permissions`, launched by `launcher`,
+   * and its bearer. `metadata`: the session row's, as session create stores it (absent: none, a legacy row).
+   */
+  async function agentSession(w: Workspace, launcher: string, permissions: string[], agent = 'worker', metadata?: Record<string, unknown>) {
     const sessionId = crypto.randomUUID();
-    await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: agent, createdBy: launcher });
+    await db.insert(projectSessions).values({ sessionId, accountId: w.accountId, projectId: w.projectId, branchName: `session-${sessionId.slice(0, 8)}`, agentName: agent, createdBy: launcher, ...(metadata ? { metadata } : {}) });
     await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, status: 'active', externalId: `held-${sessionId.slice(0, 8)}` });
     const grant: AgentGrant = { agent, permissions, connectors: [], env: [], apps: [] };
     const token = await createAccountToken({
@@ -100,7 +104,8 @@ export function heldChangeFixtures(fake: FakePlatinum, suite: { prefix: string }
       sessionId,
       name: 'synthetic-held-session',
       agentGrant: grant,
-      serviceAccountId: await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent }),
+      // The role the path_access switch gives an agent with no role: these workspaces store the flag without it.
+      serviceAccountId: await agentDefaultLikeTheSwitch(await ensureAgentServiceAccount({ accountId: w.accountId, projectId: w.projectId, agentName: agent })),
     });
     const actor = { userId: launcher, accountId: w.accountId, credential: await tokenCredential(token.tokenId, w.accountId, sessionId), ctx: {} };
     // The writer a request of this session hands to `saveConfigChange`.

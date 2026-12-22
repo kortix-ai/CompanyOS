@@ -13,7 +13,7 @@
  * connect loop's own timeout), the failure is a card with the composer's
  * surface, the detail, Restart, and a way back to project home, centred in the
  * page, with no composer (Jay, 2026-10-02: nothing can be sent). Web parity with the dashboard's "Session runtime is not ready"
- * screen (apps/web/.../sessions/[sessionId]/page.tsx InlineSessionError).
+ * screen (apps/web/.../sessions/(detail)/[sessionId]/project-session-view.tsx InlineSessionError).
  *
  * With a SAVED COPY (`thread`: the copy this device kept, then the server's;
  * `hooks/useSavedCopy.ts`) the view is the thread itself: its turns,
@@ -36,7 +36,7 @@
  */
 
 import React from 'react';
-import { ScrollView, View, type ScrollViewInstance } from 'react-native';
+import { FlatList, ScrollView, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   sessionLogTurns,
@@ -343,37 +343,43 @@ function SavedThread({
   restarting?: boolean;
 }) {
   const insets = useSafeAreaInsets();
-  const scrollRef = React.useRef<ScrollViewInstance>(null);
+  const scrollRef = React.useRef<FlatList<SessionLogTurn>>(null);
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
+  const renderTurn = React.useCallback(
+    ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
+      const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
+      return (
+        <View style={gap > 0 ? { marginTop: gap } : undefined}>
+          <SessionTurn
+            turn={turn}
+            sessionId={sessionId}
+            onFileMention={openFilePreview}
+            rewindDisabled
+            sender={messageAvatarPerson(messageAuthors, turn.id)}
+            stoppedBy={turnStoppedBy(messageAuthors, viewerId, turn.id)}
+          />
+        </View>
+      );
+    },
+    [messageAuthors, sessionId, viewerId],
+  );
   // Laid out exactly as `SessionPage`'s list: no list-level side padding (each
   // turn pads itself, `px-4` in `SessionTurn`), web's `mt-12` between turns
   // (`turnTopGap`), and attachment tiles / file mentions opening the Recent
   // files sheet (`ToolFilePreviewHost`).
   return (
     <View style={{ flex: 1 }} className="bg-background">
-      <ScrollView
+      <FlatList
         ref={scrollRef}
+        data={turns}
+        keyExtractor={savedTurnKey}
+        renderItem={renderTurn}
         style={{ flex: 1 }}
         contentContainerStyle={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }}
-        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}>
-        {turns.map((turn, index) => {
-          const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
-          return (
-            <View key={turn.id} style={gap > 0 ? { marginTop: gap } : undefined}>
-              <SessionTurn
-                turn={turn}
-                sessionId={sessionId}
-                onFileMention={openFilePreview}
-                rewindDisabled
-                sender={messageAvatarPerson(messageAuthors, turn.id)}
-                stoppedBy={turnStoppedBy(messageAuthors, viewerId, turn.id)}
-              />
-            </View>
-          );
-        })}
-      </ScrollView>
+        onContentSizeChange={() => scrollRef.current?.scrollToEnd({ animated: false })}
+      />
 
       <FloatingComposerArea onHeight={setBottomHeight}>
         {error ? (
@@ -393,6 +399,10 @@ function SavedThread({
       <ToolFilePreviewHost />
     </View>
   );
+}
+
+function savedTurnKey(turn: SessionLogTurn) {
+  return turn.id;
 }
 
 function openFilePreview(path: string) {

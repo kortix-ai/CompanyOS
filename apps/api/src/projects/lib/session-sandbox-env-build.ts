@@ -42,7 +42,8 @@ import { resolveSessionSecretGrant } from './secret-grant';
 import { AmbiguousSecretGrantError, intersectSecretGrants, listProjectSecretsSnapshotForUser } from '../secrets';
 import { SECRET_CAPABILITIES_ENV_NAME } from '../secret-capabilities';
 import { piPackageBundleForSession } from '../../pi-packages/bundle';
-import { agentConfigEtag, manifestPiCodemode, manifestPiContext, manifestPiPackages, resolveCompiledAgentConfigForSession, resolveSelectedAgentConfigForSession, manifestWorkspaceSetup, type SessionWorkspaceSetup } from './compile-agent-config';
+import { agentConfigEtag, manifestPiCodemode, manifestPiContext, manifestPiPackages, resolveSelectedAgentConfigForSession, manifestWorkspaceSetup, type SessionWorkspaceSetup } from './compile-agent-config';
+import { sessionGovernance } from './session-governance';
 
 
 
@@ -67,9 +68,11 @@ import { buildFeatureFlagSandboxEnv } from './feature-flag-env';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { buildSessionRuntimeEnv } from './session-runtime-env';
 import { buildMyKortixConfig } from './my-kortix-agent';
+import { isMyKortixAgentName } from '@kortix/shared';
 import { myKortixSessionGrant } from './colleague-access';
 
 import { resolveSessionPersonalOwner } from './personal-resources';
+import { sessionGrantWithOwnSecrets } from './session-own-secrets';
 import { projectsView } from '../../workspaces/rows';
 
 
@@ -145,6 +148,8 @@ type SessionSandboxEnvInput = {
    *  grants at create)? False: only the session's own agent is compiled, and no release archive
    *  of the repository tree is signed for it. */
   repositoryAccess?: boolean;
+  /** View mode decided `repositoryAccess` (owner decision M1): the box's `repos_skipped` says git is admin-only. */
+  repositoryAccessByView?: boolean;
 };
 
 /** Compile the session's agent config and resolve its secret grant (one manifest read). */
@@ -216,10 +221,13 @@ async function resolveSessionAgentConfig(input: SessionSandboxEnvInput): Promise
     // repo's branches whenever this process had not fetched for 60 s: p50
     // 742 ms, p90 4.7 s on prod for this step (2026-10-30).
     const read = { onManifest, forceRefresh: 'tip-proof' as const };
-    const compiled =
-      !(input.repositoryAccess ?? true)
-        ? resolveSelectedAgentConfigForSession(gitProject, input.agentName, pin, read)
-        : resolveCompiledAgentConfigForSession(gitProject, pin, read);
+    // One helper with the push and the reload (gap G1): with `path_access` on, the session's view.
+    const compiled = sessionGovernance(
+      gitProject,
+      { sessionId: input.sessionId, agentName: input.agentName, repositoryAccess: input.repositoryAccess ?? true },
+      pin,
+      read,
+    );
 
     // Per-agent secret scoping: an agent declared in `agents:` with a `secrets`
     // allowlist receives ONLY those IDENTIFIERS — so a narrowly-scoped agent
@@ -326,7 +334,14 @@ async function loadSessionRuntimeSecrets(
   return runtimeSecrets;
 }
 
-export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput): Promise<Record<string, string>> {
+export async function buildSessionSandboxEnvVars(sessionInput: SessionSandboxEnvInput): Promise<Record<string, string>> {
+  // My Kortix is decided by the agent name, not by each caller: the open path
+  // once left the flag out, compiled `mykortix` as a declared agent, and every
+  // My Kortix session whose box was gone failed with "not declared" on reopen.
+  const input: SessionSandboxEnvInput = {
+    ...sessionInput,
+    platformMetaAgent: sessionInput.platformMetaAgent ?? isMyKortixAgentName(sessionInput.agentName),
+  };
   // Only user runtime secrets belong here. The sandbox-scoped KORTIX_TOKEN is
   // minted by provisionSessionSandbox() and injected at the provider boundary,
   // then reused by the daemon for both API calls and proxy HMAC validation.
@@ -438,6 +453,7 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
     Promise.all([agentConfigRead, policyRead]).then(async ([{ agentGrantEnv }, { sessionPolicyRow, secretsPrincipalUserId }]) => {
       // My Kortix holds every secret its person can use (`myKortixAgentGrant`);
       // the person's reach filters the values in `loadSessionRuntimeSecrets`.
+      const allowlist = sessionPolicyRow?.secretsAllowlist ?? null;
       const grantEnvForSession = intersectSecretGrants(
         input.platformMetaAgent
           ? (await myKortixSessionGrant(input.sessionId, {
@@ -447,8 +463,9 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
               manifestPath: input.manifestPath,
               ...(input.projectMetadata === undefined ? {} : { metadata: input.projectMetadata }),
             })).env
-          : agentGrantEnv,
-        sessionPolicyRow?.secretsAllowlist ?? null,
+          : // AD97: the person's own secrets they named on top of the agent's (session-own-secrets.ts).
+            await sessionGrantWithOwnSecrets({ projectId: input.projectId, sessionId: input.sessionId, accountId: input.accountId, grantEnv: agentGrantEnv, allowlist }),
+        allowlist,
       );
       return tl.span('secrets', () =>
         loadSessionRuntimeSecrets(input, secretsPrincipalUserId, grantEnvForSession, agentGrantEnv),
@@ -474,6 +491,7 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
               projectId: input.projectId,
               ref: input.baseRef,
               agentName: input.agentName,
+              projectMetadata: input.projectMetadata,
               tip,
               ...(servedKind ? { servedKind } : {}),
               expectedGovernanceEtag: started(agentConfigRead.then(({ compiledAgentConfig }) => agentConfigEtag(compiledAgentConfig))),
@@ -501,7 +519,7 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
       Promise.all([
         buildSessionChannelEnv(input.sessionId),
         buildSessionRuntimeContextEnv(input.sessionId),
-        buildFeatureFlagSandboxEnv(input.projectId),
+        buildFeatureFlagSandboxEnv(input.projectId, input.agentName),
       ]),
     ),
   );
@@ -555,6 +573,7 @@ export async function buildSessionSandboxEnvVars(input: SessionSandboxEnvInput):
       workspaceSetup,
       requiredSecrets,
       repositoryAccess: input.repositoryAccess ?? true,
+      ...(input.repositoryAccessByView ? { repositoryAccessByView: true } : {}),
       piPackagesBundle,
     }),
     // The platform coordinator uses API-level delegation.

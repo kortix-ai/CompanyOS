@@ -52,6 +52,7 @@ export const SERVICES = [
   'skills',
   'static-web',
   'tools',
+  'workspace-view',
 ]
 // The wire contract is shared with apps/api through a tsconfig path (see
 // tsconfig.json). An aliased file outside the plugin root arrives as an
@@ -77,6 +78,11 @@ const SERVICE_EXTERNALS = {
     at('../../packages/api-contract/src/secret-env-value.ts'),
   ],
   'egress-shim': [...pkg('node-forge'), ...API_CONTRACT],
+  // The Chrome bridge consumes only its shared WebSocket contract.
+  chrome: [
+    `${apiContract}/websocket-auth.ts`,
+    at('../../packages/api-contract/src/websocket-auth.ts'),
+  ],
   // The computer link wire (`@kortix/api-contract/computer-link`).
   'computer-link': API_CONTRACT,
   // MONITOR_INGEST_MAX_EVENTS and the ingest body.
@@ -85,6 +91,8 @@ const SERVICE_EXTERNALS = {
   'runtime-assets': API_CONTRACT,
   // The agent env file a tool's `context.env` reads (`@kortix/api-contract/sandbox-layout`).
   tools: API_CONTRACT,
+  // The view's path and the API's folder list (`@kortix/api-contract/sandbox-layout`).
+  'workspace-view': API_CONTRACT,
 }
 /** Harness adapters and the packages only they may load. @type {Record<string, string[]>} */
 export const ADAPTERS = {

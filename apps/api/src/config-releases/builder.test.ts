@@ -3,13 +3,16 @@
  * No mocked Git: the properties under test (tree IDs, blob IDs, archive bytes)
  * are Git's.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
+import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, chmodSync, existsSync, readFileSync, readlinkSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { runWithContext } from '../lib/request-context';
+import { stageSnapshot } from '../lib/server-timing';
 import { refreshMirror } from '../projects/git/mirror';
 import type { GitBackedProject } from '../projects/git/types';
 import { buildMyKortixConfig } from '../projects/lib/my-kortix-agent';
@@ -24,7 +27,10 @@ import {
   listConfigFiles,
   storeConfigArchive,
   toDescriptor,
+  volumeArchiveRoute,
+  treeJobs,
 } from './builder';
+import { treeObjects } from './release-tree-git';
 import { serveConfigArchive } from './serve-archive';
 import { configArchiveKey } from './store';
 import { MemoryConfigArchiveStore } from './__tests__/fakes';
@@ -901,6 +907,59 @@ describe('buildConfigRelease', () => {
     expect(release.files?.length).toBe(6);
   });
 
+  test('a descriptor queued behind a real same-project tree job records its own queue and work, then the cache records neither', async () => {
+    const sha = seed();
+    const mirror = await refreshMirror(project);
+    const firstStarted = Promise.withResolvers<void>();
+    const first = Promise.withResolvers<void>();
+    const descriptorStarted = Promise.withResolvers<void>();
+    const descriptorWork = Promise.withResolvers<void>();
+    const objects = treeObjects();
+    const ensure = objects.ensureCommitTrees;
+    let calls = 0;
+    const download = spyOn(objects, 'ensureCommitTrees').mockImplementation(async (repo, revs) => {
+      if (++calls === 1) { firstStarted.resolve(); await first.promise; }
+      if (calls === 2) { descriptorStarted.resolve(); await descriptorWork.promise; }
+      await ensure(repo, revs);
+    });
+    let now = 0;
+    const clock = spyOn(performance, 'now').mockImplementation(() => now);
+    try {
+      const preceding = treeJobs.run(project.projectId, 'resolveSource', { mirror, commit: sha, manifestPath: 'hold.yaml' });
+      await firstStarted.promise;
+      now = 10;
+      const request = runWithContext('POST', '/config-release', () => ({
+        release: buildConfigRelease(project, sha, 'project', { store }),
+        snapshot: AsyncLocalStorage.bind(() => stageSnapshot()),
+      }));
+      // Await admission, not a duration: compileGovernance runs before the tree.
+      const deadline = Date.now() + 5_000;
+      while (!request.snapshot().tree_queue && Date.now() < deadline) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+      expect(request.snapshot().tree_queue?.count).toBe(1);
+      expect(request.snapshot().tree_work).toBeUndefined();
+      now = 110;
+      first.resolve();
+      await descriptorStarted.promise;
+      now = 147;
+      descriptorWork.resolve();
+      await preceding;
+      const release = await request.release;
+      expect(request.snapshot().tree_queue?.wallMs).toBe(100);
+      expect(request.snapshot().tree_work?.wallMs).toBe(37);
+      expect(release.archive?.bytes).toBeGreaterThan(0);
+      await runWithContext('POST', '/config-release-cached', async () => {
+        expect(await buildConfigRelease(project, sha, 'project', { store })).toBe(release);
+        expect(stageSnapshot()).toEqual({});
+      });
+    } finally {
+      first.resolve(); descriptorWork.resolve();
+      download.mockRestore();
+      clock.mockRestore();
+    }
+  });
+
   test('caches by (project, commit, variant)', async () => {
     const sha = seed();
     const first = await buildConfigRelease(project, sha, 'project', { store });
@@ -1049,5 +1108,47 @@ describe('storeConfigArchive — publish then bound retention', () => {
     const store = new MemoryConfigArchiveStore();
     store.failWith = new Error('store down');
     expect(await storeConfigArchive(store, project, key('1'), Buffer.from('1'), { keep: 2 })).toBe('failed');
+  });
+});
+
+describe('view releases (Drive-style Access Plan A5.1)', () => {
+  const everything = { key: 'a'.repeat(64), principal: 'agent:kortix', readable: () => true, closed: null };
+
+  test('a view is built from a config volume version only: a git commit gives no release, and a view variant without its view builds nothing', async () => {
+    const sha = seed();
+    const release = await buildConfigRelease(project, sha, 'view:kortix', { store, view: everything });
+    expect(release).toMatchObject({ release_id: null, files: null, archive: null, compiled_governance: null });
+    expect(release.reason).toBe('a view release is built from a config volume version only');
+    expect(store.objects.size).toBe(0);
+    await expect(buildConfigRelease(project, sha, 'view:kortix', { store })).rejects.toThrow('the view:kortix release is built only with its view');
+    await expect(buildConfigRelease(project, sha, 'view:*', { store })).rejects.toThrow('built only with its view');
+  });
+
+  test('a view release keeps its files for a session without repository access, as an agent release does', () => {
+    const files: Array<[string, string, string]> = [['notes/plan.md', '100644', 'b'.repeat(64)]];
+    const release = {
+      release_id: 'r'.repeat(64),
+      source_commit: 'c'.repeat(40),
+      config_dir: null,
+      config_tree_id: 't'.repeat(64),
+      archive: { url: '/v1/projects/p/config-archives/t', bytes: 10 },
+      files,
+      compiled_governance: '{}',
+      compiled_governance_etag: 'e'.repeat(16),
+      reason: null,
+      tools_only: true as const,
+    };
+    const descriptor = toDescriptor(release, { repositoryAccess: false });
+    expect(descriptor.files).toEqual(files);
+    expect(descriptor.config_tree_id).toBe(release.config_tree_id);
+    expect(descriptor.release_id).toBe(release.release_id);
+  });
+
+  test("a view's archive URL names only its version: the route rebuilds the session's own view, never a variant the URL names", () => {
+    const tree = 'f'.repeat(64);
+    const version = `vc_${'0'.repeat(25)}1`;
+    expect(volumeArchiveRoute('p', tree, version, 'view:kortix')).toBe(`/v1/projects/p/config-archives/${tree}?version=${version}`);
+    expect(volumeArchiveRoute('p', tree, version, 'view:*')).toBe(`/v1/projects/p/config-archives/${tree}?version=${version}`);
+    expect(volumeArchiveRoute('p', tree, version, 'agent:kortix')).toContain('&agent=kortix');
   });
 });

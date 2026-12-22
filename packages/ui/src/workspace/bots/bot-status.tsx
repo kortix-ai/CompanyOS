@@ -3,113 +3,18 @@
 import type { Bot } from '@kortix/sdk';
 
 import { useTranslations } from '../../i18n';
-import {
-  AgentMarkGlyph,
-  agentMarkTileClass,
-  agentMarkVars,
-  type AgentMarkSize,
-} from '../../internal/components/agent-mark';
 import { cn } from '../../lib/utils';
-import { CountBadge } from '../../primitives/count-badge';
-import { STATUS_BG, StatusDot } from '../../primitives/status';
+import { StatusDot, type StatusTone } from '../../primitives/status';
+import { botRowPreview, botRowSignal, type BotRowSignal } from './bot-nav-model';
 
 /**
- * A Bot's face: the pixel mark seeded by its `bot_id`, so a rename keeps the
- * face. Pass it as `slug` to `AgentMark`.
+ * The second line of a Bot's sidebar row: the last message of the caller's
+ * chat ("You: " before the caller's own), else the Bot's description, else
+ * null (the row then shows the name alone, centred in the same row height).
  */
-export function botMarkSlug(bot: Pick<Bot, 'bot_id'>): string {
-  return bot.bot_id;
-}
-
-/** Mark size to tile edge in px, as `AgentMark` pairs them (whole-pixel cells). */
-const BOT_TILE = { 14: 20, 21: 28 } as const;
-
-/**
- * A pixel mark on its tinted tile, for any slug: a Bot (`botMarkSlug`) or a
- * template (`botTemplateMarkSlug`). `tile` sets the tile edge in px when it
- * must differ from the mark's default pair (the 32px sidebar row, the large
- * template cards). Tiles of 40px and up take the panel radius.
- */
-export function PixelMarkTile({
-  slug,
-  size,
-  tile,
-  className,
-}: {
-  slug: string;
-  size: AgentMarkSize;
-  tile: number;
-  className?: string;
-}) {
-  return (
-    <span
-      aria-hidden
-      data-slot="agent-mark"
-      style={{ ...agentMarkVars(slug), width: tile, height: tile }}
-      className={cn(
-        'inline-flex shrink-0 items-center justify-center bg-(--mark-tile)',
-        tile >= 40 ? 'rounded-lg' : tile >= 28 ? 'rounded-md' : 'rounded-sm',
-        agentMarkTileClass(slug),
-        className,
-      )}
-    >
-      <AgentMarkGlyph slug={slug} size={size} />
-    </span>
-  );
-}
-
-/**
- * The Bot's mark on its tile, without the hover hint: for a control that
- * already names the Bot (a rail button, a sidebar row). 14px on a 20px tile
- * by default; 21px on a 28px tile, or on `tile` px when it is set.
- */
-export function BotMarkTile({
-  bot,
-  size = 14,
-  tile,
-  className,
-}: {
-  bot: Pick<Bot, 'bot_id'>;
-  size?: keyof typeof BOT_TILE;
-  tile?: number;
-  className?: string;
-}) {
-  return <PixelMarkTile slug={botMarkSlug(bot)} size={size} tile={tile ?? BOT_TILE[size]} className={className} />;
-}
-
-/**
- * The second line of a Bot's sidebar row: the live state while a run works or
- * waits on the viewer, else the Bot's description, else null (the row then
- * shows the name alone, centred in the same row height).
- */
-export function useBotRowPreview(bot: Pick<Bot, 'status' | 'description' | 'archived_at'>): string | null {
-  const t = useTranslations('botPage');
-  if (!bot.archived_at && bot.status === 'working') return t('status.working');
-  if (!bot.archived_at && bot.status === 'waiting') return t('status.waiting');
-  const description = bot.description?.trim();
-  return description ? description : null;
-}
-
-/**
- * How many items wait on the viewer: a `CountBadge` in the waiting hue. The
- * waiting hue is orange everywhere on the Bot surface (the status dot's
- * `STATUS_DOT.warning`), so the badge takes the matching orange tint.
- */
-export function BotNeedsYouBadge({ count, className }: { count: number; className?: string }) {
-  const t = useTranslations('botPage');
-  return (
-    <CountBadge
-      count={count}
-      tone="waiting"
-      aria-label={t('needsYouCount', { count })}
-      className={cn(STATUS_BG.warning, className)}
-    />
-  );
-}
-
-/** The sum of open items over the Bots that still work: the number the rail and the home page show. */
-export function botsNeedingYou(bots: readonly Bot[]): number {
-  return bots.reduce((sum, bot) => sum + (bot.archived_at ? 0 : bot.open_inbox_count), 0);
+export function useBotRowPreview(bot: Pick<Bot, 'description'> & { last_message?: Bot['last_message'] }): string | null {
+  const t = useTranslations('bots.nav');
+  return botRowPreview(bot, (text) => t('you', { text }));
 }
 
 /**
@@ -137,13 +42,48 @@ export function BotStatusDot({ status, className }: { status: Bot['status']; cla
 }
 
 /**
- * The trailing lane of a Bot row: the open-item count when something waits on
- * the viewer, else the live dot, else nothing. Archived Bots draw nothing.
+ * How each row signal draws. The three differ in shape, not only in hue:
+ * a dot inside a soft halo (the caller must act), a plain dot (a result is
+ * ready), a hollow ring (work goes on). A new signal is one entry here and one
+ * in `BOT_ROW_SIGNALS`.
  */
-export function BotRowState({ bot }: { bot: Bot }) {
-  if (bot.archived_at) return null;
-  if (bot.open_inbox_count > 0) return <BotNeedsYouBadge count={bot.open_inbox_count} />;
-  return <BotStatusDot status={bot.status} className="flex items-center" />;
+const SIGNAL_MARK: Record<BotRowSignal, { tone: StatusTone; shape: 'halo' | 'dot' | 'ring' }> = {
+  needs_you: { tone: 'warning', shape: 'halo' },
+  unread: { tone: 'info', shape: 'dot' },
+  working: { tone: 'success', shape: 'ring' },
+};
+
+/** The halo of the `halo` shape: the tone at low strength, outside the dot, so the row keeps its height. */
+const SIGNAL_HALO: Record<StatusTone, string> = {
+  success: 'ring-kortix-green/25',
+  warning: 'ring-kortix-orange/25',
+  destructive: 'ring-kortix-red/25',
+  info: 'ring-kortix-blue/25',
+  neutral: 'ring-border',
+};
+
+/** One row signal as a mark in a fixed 16px slot, so rows line up whatever they report. */
+export function BotSignalMark({ signal, label, className }: { signal: BotRowSignal; label: string; className?: string }) {
+  const { tone, shape } = SIGNAL_MARK[signal];
+  return (
+    <span role="img" aria-label={label} data-signal={signal} className={cn('flex size-4 shrink-0 items-center justify-center', className)}>
+      <StatusDot tone={tone} hollow={shape === 'ring'} className={cn(shape !== 'ring' && 'size-1.5', shape === 'halo' && cn('ring-[3px]', SIGNAL_HALO[tone]))} />
+    </span>
+  );
+}
+
+/**
+ * The trailing lane of a Bot row: the one signal `botRowSignal` picks (the
+ * caller must act, else a result is ready, else work goes on), else nothing.
+ * Never a count: Review counts the workspace inbox.
+ */
+export function BotRowState({ bot }: { projectId?: string; bot: Bot }) {
+  const t = useTranslations('bots.nav');
+  const tPage = useTranslations('botPage');
+  const signal = botRowSignal(bot);
+  if (!signal) return null;
+  const label = signal === 'needs_you' ? tPage('status.waiting') : t(signal);
+  return <BotSignalMark signal={signal} label={label} />;
 }
 
 /** The status word for the header: null while idle. */

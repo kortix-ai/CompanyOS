@@ -41,6 +41,7 @@ import { UiLink as Link } from '../../../providers/ui-provider';
 import {
   connectorPoliciesKey,
   connectorPolicySetsKey,
+  isAgentOwnStoredSet,
   POLICY_SET_TEMPLATES,
   policySetNameProblem,
   TEMPLATE_NAME,
@@ -104,7 +105,8 @@ export function ConnectorPolicySetBar({
     staleTime: 5_000,
     enabled: canWrite,
   });
-  const sets: ConnectorPolicySet[] = setsQuery.data?.sets ?? [];
+  // An agent's own set (`@<agent>`) is written in that agent's YAML block, never here.
+  const sets: ConnectorPolicySet[] = (setsQuery.data?.sets ?? []).filter((set) => !isAgentOwnStoredSet(set.name));
   const selected = value ? sets.find((set) => set.name === value) : undefined;
 
   // A set deleted or renamed elsewhere: fall back to the base rules instead of
@@ -144,7 +146,7 @@ export function ConnectorPolicySetBar({
   });
 
   if (!canWrite) return null;
-  if (setsQuery.isPending) return <Skeleton className="h-7 w-56 rounded-md" />;
+  if (setsQuery.isPending) return <Skeleton className="h-8 w-56 rounded-lg" />;
   if (setsQuery.isError) {
     return (
       <ErrorState
@@ -152,7 +154,7 @@ export function ConnectorPolicySetBar({
         title={t('loadFailed')}
         description={setsQuery.error instanceof Error ? setsQuery.error.message : undefined}
         action={
-          <Button variant="outline" size="sm" onClick={() => void setsQuery.refetch()}>
+          <Button variant="outline" onClick={() => void setsQuery.refetch()}>
             {t('retry')}
           </Button>
         }
@@ -169,7 +171,7 @@ export function ConnectorPolicySetBar({
       <div className="flex min-w-0 items-center gap-2">
         <div className="min-w-0 overflow-x-auto">
           <Tabs value={value ?? BASE_VALUE} onValueChange={(next) => onChange(next === BASE_VALUE ? null : next)}>
-            <TabsList size="xs" aria-label={t('rulesFor')}>
+            <TabsList size="sm" aria-label={t('rulesFor')}>
               <TabsTrigger value={BASE_VALUE}>{t('baseRules')}</TabsTrigger>
               {sets.map((set) => (
                 <TabsTrigger key={set.name} value={set.name} title={set.name}>
@@ -183,7 +185,7 @@ export function ConnectorPolicySetBar({
             </TabsList>
           </Tabs>
         </div>
-        <Button variant="ghost" size="sm" className="shrink-0" onClick={() => setEditor({ mode: 'create' })}>
+        <Button variant="ghost" className="shrink-0" onClick={() => setEditor({ mode: 'create' })}>
           <PlusIcon className="size-3.5 shrink-0" />
           {t('createTitle')}
         </Button>
@@ -231,7 +233,6 @@ export function ConnectorPolicySetBar({
           <div className="flex shrink-0 items-center gap-1">
             <Button
               variant="ghost"
-              size="xs"
               aria-label={t('edit')}
               onClick={() => setEditor({ mode: 'edit', set: selected })}
             >
@@ -242,7 +243,6 @@ export function ConnectorPolicySetBar({
               <span className="inline-flex">
                 <Button
                   variant="ghost"
-                  size="xs"
                   aria-label={t('delete')}
                   disabled={agents.length > 0 || remove.isPending}
                   aria-busy={remove.isPending || undefined}
@@ -434,7 +434,7 @@ function PolicySetEditor({
           <ModalFooter className="sm:justify-between">
             <Button
               type="button"
-              variant="outline-ghost"
+              variant="outline"
               onClick={() => onOpenChange(false)}
               disabled={pending}
             >

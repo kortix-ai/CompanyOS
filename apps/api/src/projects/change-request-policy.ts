@@ -9,7 +9,8 @@
  * sanctioned way to move commits onto another branch and the merge writes that
  * branch SERVER-side, never passing through the proxy at all.
  */
-import { normalizeTriggerEntry, parseManifestText } from '@kortix/manifest-schema';
+import { normalizeImportPath, normalizeTriggerEntry, parseManifestText, policySetsWithoutPermissionRules, resourceImportCollection, type OneFileCollection } from '@kortix/manifest-schema';
+import { isMap, isScalar, parseDocument } from 'yaml';
 import {
   CAPABILITY_EVENTS,
   capabilitiesSourceNeeds,
@@ -18,6 +19,7 @@ import {
   type TriggerSource,
 } from './events/capability-events';
 import { configPathClass, configReferences, isContentPath } from './config-source/config-paths';
+import { agentFilesFolder } from './agent-files';
 import { describeSecretFindings, type SecretFinding, type SecretScan } from './secret-scan';
 
 // The git proxy reads the capability events through this module
@@ -186,12 +188,107 @@ export const MANIFEST_WRITE_ACTIONS = [
 const SECTION_ACTION = new Map(MANIFEST_SECTION_ACTIONS);
 
 /**
+ * Whether `imports` moves from `before` to `after` only by the one entry
+ * `entry` (the agent folder, `agents/`), added or removed, every other entry
+ * the same and in the same order. An absent key is an empty list.
+ */
+function onlyAgentFolderImport(before: unknown, after: unknown, entry: string): boolean {
+  const list = (value: unknown): unknown[] | null => (value === undefined || value === null ? [] : Array.isArray(value) ? value : null);
+  const [was, now] = [list(before), list(after)];
+  if (!was || !now || Math.abs(was.length - now.length) !== 1) return false;
+  const [longer, shorter] = was.length > now.length ? [was, now] : [now, was];
+  return longer.some((value, i) => value === entry && canonicalJson([...longer.slice(0, i), ...longer.slice(i + 1)]) === canonicalJson(shorter));
+}
+
+/**
+ * The section action of one one-file import entry (AD91) added or removed:
+ * what creating or deleting an entry of its collection asks. Triggers ask
+ * create to add the folder and delete to drop it, as their entries do.
+ */
+const ONE_FILE_IMPORT_ACTION: Readonly<Record<OneFileCollection, { add: string; remove: string }>> = {
+  agents: { add: 'project.agent.write', remove: 'project.agent.write' },
+  connectors: { add: 'project.connector.write', remove: 'project.connector.write' },
+  triggers: { add: 'project.trigger.create', remove: 'project.trigger.delete' },
+  apps: { add: 'project.app.write', remove: 'project.app.write' },
+  environments: { add: 'project.sandbox.write', remove: 'project.sandbox.write' },
+  tools: { add: 'project.agent.write', remove: 'project.agent.write' },
+  commands: { add: 'project.command.write', remove: 'project.command.write' },
+  extensions: { add: 'project.agent.write', remove: 'project.agent.write' },
+};
+
+/**
+ * `path_access` on (AD91): the actions an `imports` change asks when every
+ * entry it adds or removes is a one-file import entry (`triggers/`,
+ * `connectors/<slug>/connector.yaml`, …; manifest-schema
+ * `resourceImportCollection`) and every other entry stays, in order: the
+ * action of each such entry's collection ({@link ONE_FILE_IMPORT_ACTION}).
+ * Null for any other `imports` change, and for one that adds and removes no
+ * entry. The files an added or removed entry covers take their own path
+ * rights in the write decision (apply-change.ts `redeclared`).
+ */
+function oneFileImportActions(before: unknown, after: unknown, manifestPath: string): string[] | null {
+  const list = (value: unknown): unknown[] | null => (value === undefined || value === null ? [] : Array.isArray(value) ? value : null);
+  const [was, now] = [list(before), list(after)];
+  if (!was || !now) return null;
+  const collection = (value: unknown) => {
+    const entry = normalizeImportPath(value);
+    return entry === null ? null : resourceImportCollection(manifestPath, entry);
+  };
+  if (canonicalJson(was.filter((v) => collection(v) === null)) !== canonicalJson(now.filter((v) => collection(v) === null))) return null;
+  const counted = (values: unknown[]) => {
+    const out = new Map<string, number>();
+    for (const v of values) if (collection(v) !== null) out.set(canonicalJson(v), (out.get(canonicalJson(v)) ?? 0) + 1);
+    return out;
+  };
+  const [had, has] = [counted(was), counted(now)];
+  const actions = new Set<string>();
+  for (const value of new Set([...was, ...now])) {
+    const key = collection(value);
+    if (key === null) continue;
+    const diff = (has.get(canonicalJson(value)) ?? 0) - (had.get(canonicalJson(value)) ?? 0);
+    if (diff > 0) actions.add(ONE_FILE_IMPORT_ACTION[key].add);
+    if (diff < 0) actions.add(ONE_FILE_IMPORT_ACTION[key].remove);
+  }
+  // A change that adds and removes no entry (a reorder) is no collection's: it asks settings.write.
+  return actions.size > 0 ? [...actions] : null;
+}
+
+/**
  * Which of `MANIFEST_WRITE_ACTIONS` moving the manifest from `baseText` to
  * `headText` needs. Compared on parsed values, so formatting and key order do
  * not count. `null` = no manifest on that side. A side that does not parse
  * needs every one of them: the check fails closed.
+ *
+ * An `imports` change that only adds or removes the exact entry of the agent
+ * folder beside the manifest (`agents/` for `kortix.yaml`; `manifestPath`
+ * names another root) is an agent write, `project.agent.write`: with
+ * `path_access` on, the first agent a writer creates adds it and the last one
+ * it removes drops it (projects/agent-files.ts). The files that entry imports
+ * take their own rights (the `agents` folder, and each section they change).
+ * Any other `imports` change needs `project.settings.write`.
+ *
+ * With `ownFile` (`path_access` on, AD91), an `imports` change that only
+ * adds or removes one-file import entries (`triggers/`,
+ * `connectors/<slug>/connector.yaml`, …) asks the action of each entry's
+ * collection ({@link oneFileImportActions}), as creating or deleting such an
+ * entry does: a writer that creates the first trigger adds `triggers/`.
+ *
+ * `ownFile` (Drive-style Access Plan A3.1, `path_access` on): the agents
+ * each side declares in their own file (`agents/<name>.yaml` beside the
+ * manifest, {@link ownFileAgents}). That file's path level decided their
+ * entry, so their `agents.<name>` entry asks no section action here. Every
+ * other entry still does (T4, T5): an agent declared in the root or in
+ * another agent's file, a collection inside an agent file (a smuggled
+ * `connectors:` asks `project.connector.write`), and each root section. The
+ * field actions see every agent: `policy_sets` asks
+ * `project.connector.write`, `environment` asks `project.sandbox.write`.
  */
-export function requiredManifestActions(baseText: string | null, headText: string | null): string[] {
+export function requiredManifestActions(
+  baseText: string | null,
+  headText: string | null,
+  manifestPath?: string | null,
+  ownFile?: { before: ReadonlySet<string>; after: ReadonlySet<string> },
+): string[] {
   const read = (text: string | null): Record<string, unknown> | null => {
     if (text === null || !text.trim()) return {};
     try {
@@ -204,12 +301,27 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   const after = read(headText);
   if (before === null || after === null) return [...MANIFEST_WRITE_ACTIONS];
   const required = new Set<string>();
+  const agentFolderEntry = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
   for (const section of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (section === 'triggers') continue;
+    if (section === 'agents' && ownFile) {
+      if (canonicalJson(withoutAgents(before.agents, ownFile.before)) !== canonicalJson(withoutAgents(after.agents, ownFile.after))) required.add(SECTION_ACTION.get('agents')!);
+      continue;
+    }
     if (canonicalJson(before[section]) === canonicalJson(after[section])) continue;
+    if (section === 'imports' && onlyAgentFolderImport(before.imports, after.imports, agentFolderEntry)) {
+      required.add(SECTION_ACTION.get('agents')!);
+      continue;
+    }
+    const oneFile = section === 'imports' && ownFile ? oneFileImportActions(before.imports, after.imports, manifestPath || 'kortix.yaml') : null;
+    if (oneFile) {
+      for (const action of oneFile) required.add(action);
+      continue;
+    }
     required.add(SECTION_ACTION.get(section) ?? UNLISTED_SECTION_ACTION);
   }
-  if (agentFieldChanged(before.agents, after.agents, 'policy_sets')) required.add('project.connector.write');
+  // An agent's rules: its set names or inline sets, and the accounts it runs as with their sets (AD42), by content.
+  if (agentFieldChanged(before.agents, after.agents, 'policy_sets') || agentFieldChanged(before.agents, after.agents, 'accounts')) required.add('project.connector.write');
   // Moving an agent onto another environment can change what its sandbox reaches.
   if (agentFieldChanged(before.agents, after.agents, 'environment')) required.add('project.sandbox.write');
   if (keysRemoved(before.skills, after.skills)) required.add('project.agent.write');
@@ -229,6 +341,72 @@ export function requiredManifestActions(baseText: string | null, headText: strin
   }
   for (const key of was.keys()) if (!now.has(key)) required.add('project.trigger.delete');
   return MANIFEST_WRITE_ACTIONS.filter((action) => required.has(action));
+}
+
+/**
+ * The top-level entries of one manifest file's text, for
+ * {@link bytesOutsideSectionsChanged}: the text before the first entry
+ * (`lead`), and each entry's key and bytes. An entry's bytes run from the
+ * comment lines directly above its key (no blank line between) to the next
+ * entry's. Null when the text is no YAML, or no block map at its top: no
+ * byte of it can be told to a section. An empty text, or one of comments
+ * only, has no entry.
+ */
+function topLevelEntries(text: string): { lead: string; entries: Array<{ key: string; text: string }> } | null {
+  const doc = parseDocument(text);
+  if (doc.errors.length > 0) return null;
+  const contents = doc.contents;
+  if (contents === null) return { lead: text, entries: [] };
+  if (!isMap(contents) || contents.flow) return null;
+  const starts: Array<{ key: string; at: number }> = [];
+  for (const pair of contents.items) {
+    if (!isScalar(pair.key) || !pair.key.range) return null;
+    // The key's line, then each comment line directly above it.
+    let at = text.lastIndexOf('\n', pair.key.range[0] - 1) + 1;
+    while (at > 0) {
+      const above = text.lastIndexOf('\n', at - 2) + 1;
+      if (!text.slice(above, at - 1).trimStart().startsWith('#')) break;
+      at = above;
+    }
+    starts.push({ key: String(pair.key.value), at });
+  }
+  const lead = text.slice(0, starts[0]?.at ?? text.length);
+  return { lead, entries: starts.map((s, i) => ({ key: s.key, text: text.slice(s.at, starts[i + 1]?.at ?? text.length) })) };
+}
+
+/**
+ * Whether a change of one manifest file (the root, or a file it imports that
+ * is no agent file) changes bytes that no changed section accounts for
+ * (Drive-style Access Plan AD29, `path_access` on): a comment, a quote or
+ * the formatting of a section whose data does not change, or of the text
+ * before the first section. The bytes of a section whose data changes
+ * (`parseManifestText`, as {@link requiredManifestActions} compares it) are
+ * that section's, and its section action covers them. Trailing whitespace of
+ * a section, and of the text before it, does not count. A side that is no
+ * block map (`topLevelEntries`) or does not parse: any byte change counts. No
+ * text (null): an empty file.
+ */
+export function bytesOutsideSectionsChanged(baseText: string | null, headText: string | null): boolean {
+  const before = baseText ?? '';
+  const after = headText ?? '';
+  if (before === after) return false;
+  const was = topLevelEntries(before);
+  const now = topLevelEntries(after);
+  const data = (text: string): Record<string, unknown> | null => {
+    if (!text.trim()) return {};
+    try {
+      return parseManifestText(text);
+    } catch {
+      return null;
+    }
+  };
+  const wasData = data(before);
+  const nowData = data(after);
+  if (!was || !now || !wasData || !nowData) return true;
+  if (was.lead.trimEnd() !== now.lead.trimEnd()) return true;
+  const unchanged = (key: string) => canonicalJson(wasData[key]) === canonicalJson(nowData[key]);
+  const kept = (entries: Array<{ key: string; text: string }>) => entries.filter((e) => unchanged(e.key)).map((e) => [e.key, e.text.trimEnd()]);
+  return JSON.stringify(kept(was.entries)) !== JSON.stringify(kept(now.entries));
 }
 
 /**
@@ -444,8 +622,30 @@ function keysRemoved(before: unknown, after: unknown): boolean {
   return [...keysOf(before)].some((key) => !now.has(key));
 }
 
+/** An `agents` map without the entries `names` names, and absent when none is left; any other shape as it is. */
+function withoutAgents(agents: unknown, names: ReadonlySet<string>): unknown {
+  if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return agents;
+  const left = Object.entries(agents as Record<string, unknown>).filter(([name]) => !names.has(name));
+  return left.length ? Object.fromEntries(left) : undefined;
+}
+
 /**
- * Does any agent's `field` differ (`policy_sets`, `environment`)? An agent
+ * The agents a merged manifest declares in their own file: an entry of
+ * `agents` whose origin (`origins.agents`, the import resolver's) is
+ * `<agent folder beside the root>/<name>.yaml` or `.yml`. An agent declared
+ * in the root, or in another agent's file, is not one.
+ */
+export function ownFileAgents(origins: Record<string, string> | undefined, manifestPath: string | null | undefined): Set<string> {
+  const folder = `${agentFilesFolder(manifestPath || 'kortix.yaml')}/`;
+  const own = new Set<string>();
+  for (const [name, origin] of Object.entries(origins ?? {})) {
+    if (origin === `${folder}${name}.yaml` || origin === `${folder}${name}.yml`) own.add(name);
+  }
+  return own;
+}
+
+/**
+ * Does any agent's `field` differ (`policy_sets`, `accounts`, `environment`)? An agent
  * added or removed with the field set counts: deleting an agent and declaring
  * it again must not move it onto the base rules (the same rule as
  * `changedPolicySet` in iam/agent-grant-ceiling.ts).
@@ -455,7 +655,10 @@ function agentFieldChanged(before: unknown, after: unknown, field: string): bool
     const out = new Map<string, string>();
     if (!agents || typeof agents !== 'object' || Array.isArray(agents)) return out;
     for (const [name, spec] of Object.entries(agents as Record<string, unknown>)) {
-      const value = spec && typeof spec === 'object' ? (spec as Record<string, unknown>)[field] : undefined;
+      const raw = spec && typeof spec === 'object' ? (spec as Record<string, unknown>)[field] : undefined;
+      // AD95: the permission rules on `kortix` are the agent's permissions (project.agent.write, as
+      // `kortix_permissions` was), not a rule set: only the set's other rules need project.connector.write.
+      const value = field === 'policy_sets' ? policySetsWithoutPermissionRules(raw) : raw;
       out.set(name, canonicalJson(value ?? null));
     }
     return out;

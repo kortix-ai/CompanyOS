@@ -701,7 +701,7 @@ async function cmdStart(a: Args) {
     step('Cloudflare tunnel (cloud sandbox callback)');
     tunnel = await tunnelStart;
     if (tunnel) sub(`KORTIX_URL → ${tunnel.url}`);
-    else warn('no tunnel (cloudflared missing or timed out) — cloud sandboxes won’t be reachable; `brew install cloudflared` and restart, or pass --no-tunnel to silence');
+    else warn('no tunnel yet (cloudflared missing or timed out) — cloud sandboxes can’t reach this API and sessions won’t start until one is up; retrying every minute (`brew install cloudflared` if it is missing, or pass --no-tunnel to silence)');
   }
 
   let stripe: StripeListen | null = null;
@@ -748,36 +748,52 @@ async function cmdStart(a: Args) {
   // API with the new KORTIX_URL. Existing boxes pick the new gateway URL up on
   // their next prompt (env sync); their daemon callbacks stay on the old host.
   const startTunnelWatchdog = () => {
-    if (!tunnel) return;
+    if (a.flags['no-tunnel']) return;
     const localHealthy = () => tunnelAnswers(`http://localhost:${e.ports.api}`, '/v1/health', 2000);
     let failuresMs: number[] = [];
+    // The current tunnel answered a probe once: only then can two failed probes mean it died.
+    let everAnswered = false;
+    // KORTIX_URL is baked at spawn: a new tunnel needs a new API process.
+    const adopt = async (next: Tunnel) => {
+      tunnel = next;
+      failuresMs = [];
+      everAnswered = false;
+      apiRestarting = true;
+      try { api.kill(); } catch {}
+      await Promise.race([api.exited, Bun.sleep(4000)]);
+      api = spawnApi(next.url);
+      void watchApi();
+      apiRestarting = false;
+    };
     void (async () => {
       while (!stopping) {
         await Bun.sleep(60_000);
-        if (stopping || !tunnel) return;
+        if (stopping) return;
         if (!(await localHealthy())) continue; // not the tunnel's fault
+        if (!tunnel) {
+          // No tunnel came up at start. Without one no cloud sandbox reaches
+          // this API and every session start fails, so keep trying.
+          const first = await startTunnel(e.ports.api);
+          if (!first) { warn('still no tunnel (cloudflared gave no URL) — will retry next minute'); continue; }
+          await adopt(first);
+          ok(`tunnel up: KORTIX_URL → ${first.url} (API restarted)`);
+          continue;
+        }
         const procExited = tunnel.proc.exitCode !== null;
         if (!procExited && tunnelInGrace(Date.now(), tunnel.mintedAtMs)) continue; // a new hostname can take ~80 s to resolve
         if (!procExited) {
-          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; continue; }
+          if (await tunnelAnswers(tunnel.url)) { failuresMs = []; everAnswered = true; continue; }
           failuresMs.push(Date.now());
         }
-        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs });
+        const reason = tunnelDeadReason({ nowMs: Date.now(), mintedAtMs: tunnel.mintedAtMs, procExited, failuresMs, everAnswered });
         if (!reason) continue;
         const livedS = Math.round((Date.now() - tunnel.mintedAtMs) / 1000);
         warn(`tunnel ${tunnel.url} is DEAD after ${livedS}s (${reason}) — rotating + restarting the API…`);
         try { tunnel.proc.kill(); } catch {}
         const next = await startTunnel(e.ports.api);
         if (!next) { warn('tunnel rotation FAILED (cloudflared gave no URL) — will retry next minute'); continue; }
-        tunnel = next;
-        failuresMs = [];
-        apiRestarting = true;
-        try { api.kill(); } catch {}
-        await Promise.race([api.exited, Bun.sleep(4000)]);
-        api = spawnApi(tunnel.url);
-        void watchApi();
-        apiRestarting = false;
-        ok(`tunnel rotated: KORTIX_URL → ${tunnel.url} (API restarted)`);
+        await adopt(next);
+        ok(`tunnel rotated: KORTIX_URL → ${next.url} (API restarted)`);
       }
     })();
   };
@@ -1231,18 +1247,33 @@ function diskGuard(cmd: 'create' | 'start'): void {
   sub(fix);
 }
 
-function readCrontab(): string | null {
+/** How long a `crontab` call may take. macOS can hold it behind a permission prompt for ever. */
+const CRONTAB_TIMEOUT_MS = 15_000;
+/** Why the schedule was left alone when `crontab` did not answer. */
+const CRONTAB_STUCK = `crontab did not answer in ${CRONTAB_TIMEOUT_MS / 1000} s (on macOS a permission prompt may be waiting); the schedule is unchanged`;
+
+/**
+ * The user's crontab: its text, `''` when they have none, `null` without a
+ * `crontab` binary, `undefined` when it could not be read (a hang or another
+ * error). Never write a crontab after `undefined`: that would drop the
+ * user's own lines.
+ */
+function readCrontab(): string | null | undefined {
   if (!which('crontab')) return null;
-  const r = sh(['crontab', '-l']);
+  const r = sh(['crontab', '-l'], { timeoutMs: CRONTAB_TIMEOUT_MS });
+  if (r.ok) return r.stdout;
   // `crontab -l` exits 1 with "no crontab for <user>" when there is none.
-  return r.ok ? r.stdout : '';
+  if (!r.timedOut && /no crontab/i.test(r.stderr)) return '';
+  return undefined;
 }
-function writeCrontab(text: string): boolean {
+/** Installs `text` as the crontab. `null` when it worked, else why not. */
+function writeCrontab(text: string): string | null {
   const tmp = joinPath(WT_HOME, 'crontab.tmp');
   writeFileSync(tmp, text);
-  const r = sh(['crontab', tmp]);
+  const r = sh(['crontab', tmp], { timeoutMs: CRONTAB_TIMEOUT_MS });
   rmSync(tmp, { force: true });
-  return r.ok;
+  if (r.ok) return null;
+  return r.timedOut ? CRONTAB_STUCK : `crontab write failed${r.stderr.trim() ? `: ${r.stderr.trim()}` : ''}`;
 }
 
 const KORTIX_HOME_DIR = dirname(WT_HOME);
@@ -1317,10 +1348,13 @@ function ensureSchedule(force: boolean): { changed: string[]; error?: string; sc
   if (!existsSync(BUNDLE)) return { changed, scheduler };
   const target = scheduleTarget();
   if (scheduler === 'cron') {
-    const tab = readCrontab() ?? '';
+    const read = readCrontab();
+    if (read === undefined) return { changed, error: `could not read the crontab: ${CRONTAB_STUCK}`, scheduler };
+    const tab = read ?? '';
     const line = cronLine(target);
     if (currentCronLine(tab) !== line) {
-      if (!writeCrontab(withCronLine(tab, line))) return { changed, error: 'crontab write failed', scheduler };
+      const failed = writeCrontab(withCronLine(tab, line));
+      if (failed) return { changed, error: failed, scheduler };
       changed.push('cron line every 15 min installed');
     }
   } else if (scheduler === 'loop') {
@@ -1358,7 +1392,11 @@ async function cmdAutoclean(a: Args) {
     writeFileSync(SCHEDULE_OFF, new Date().toISOString() + '\n');
     writeFileSync(LOOP_GEN, 'off\n');
     const tab = readCrontab();
-    if (tab !== null && hasCronLine(tab) && !writeCrontab(withoutCronLine(tab))) die('crontab write failed');
+    if (tab === undefined) die(`could not read the crontab: ${CRONTAB_STUCK}`);
+    if (typeof tab === 'string' && hasCronLine(tab)) {
+      const failed = writeCrontab(withoutCronLine(tab));
+      if (failed) die(failed);
+    }
     ok('autoclean schedule removed: no cron line, and a running loop exits at its next tick (≤ 15 min)');
     sub(`create/start no longer reinstall it · ${pc.cyan('pnpm worktree autoclean --install-cron')} turns it back on`);
     return;

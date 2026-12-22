@@ -68,7 +68,8 @@ import Loading from '../../../primitives/loading';
 import { Badge } from '../../../primitives/badge';
 import { SettingsRowGroup } from '../../../primitives/settings-row';
 import { SettingsSubsectionHeader } from '../../../primitives/settings-subsection-header';
-import { Skeleton } from '../../../primitives/skeleton';
+import { cn } from '../../../internal/lib/utils';
+import { SettingsRowsSkeleton, useLoadReveal } from '../../shared/capability-skeleton';
 import { Switch } from '../../../primitives/switch';
 import { errorToast } from '../../../primitives/toast';
 import { EmptyState } from '../../../primitives/empty-state';
@@ -222,9 +223,7 @@ export type FeatureFlagGroup = (typeof FEATURE_FLAG_GROUP_ORDER)[number];
 export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGroup>> = {
   agent_rail: 'experience',
   channels: 'experience',
-  desktop_tabs: 'experience',
-  kortix_bot: 'experience',
-  library: 'experience',
+  kortix_v2_ux: 'experience',
   review_swipe: 'experience',
   session_groups: 'experience',
   sidebar_rail: 'experience',
@@ -242,7 +241,9 @@ export const FEATURE_FLAG_GROUPS: Partial<Record<FeatureFlagKey, FeatureFlagGrou
   change_request_lifecycle: 'platform',
   config_volume: 'platform',
   evals: 'platform',
+  path_access: 'platform',
   platinum_cache: 'platform',
+  managed_pi: 'platform',
   program_agents: 'platform',
   shared_drives: 'platform',
   us_region: 'platform',
@@ -386,7 +387,6 @@ function ExperimentalFeatureRow({
             {overridesDefault(feature) && !feature.operator_only ? (
               <Button
                 variant="link"
-                size="xs"
                 className="h-auto p-0 text-xs"
                 disabled={!canManage || pending}
                 onClick={() => onToggle(feature.key, null)}
@@ -488,6 +488,7 @@ export function ExperimentalTabView({
   const pendingKeySet = new Set(pendingKeys);
   const searchRef = useRef<HTMLInputElement>(null);
   useSlashFocus(searchRef, !isLoading && !isError && showSearch);
+  const reveal = useLoadReveal(isLoading);
 
   return (
     <div className="mx-auto w-full max-w-2xl space-y-8">
@@ -511,14 +512,19 @@ export function ExperimentalTabView({
         ) : null}
 
         {isLoading ? (
-          <Skeleton className="h-40 rounded-md" />
+          <div className="space-y-4" aria-busy>
+            <SettingsRowsSkeleton rows={1} />
+            <div className="pt-3">
+              <SettingsRowsSkeleton rows={5} />
+            </div>
+          </div>
         ) : isError ? (
           <ErrorState
             size="sm"
             title={copy.loadFailed}
             description={errorMessage}
             action={
-              <Button variant="outline" size="sm" onClick={onRetry}>
+              <Button variant="outline" onClick={onRetry}>
                 {copy.retry}
               </Button>
             }
@@ -546,7 +552,7 @@ export function ExperimentalTabView({
             />
           )
         ) : (
-          <>
+          <div className={cn('space-y-4', reveal)}>
             <SettingsRowGroup>
               <div className="flex items-center justify-between gap-4 px-4 py-3">
                 <div className="min-w-0 space-y-0.5">
@@ -607,7 +613,7 @@ export function ExperimentalTabView({
             {showPermissionNotice ? (
               <p className="text-muted-foreground text-xs">{copy.permission}</p>
             ) : null}
-          </>
+          </div>
         )}
       </div>
     </div>

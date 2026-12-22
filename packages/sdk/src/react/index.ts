@@ -210,6 +210,7 @@ export {
   useAddBotChannel,
   useAddBotMember,
   useAddBotMemoryNote,
+  useAllBotRuns,
   useArchiveBot,
   useBot,
   useBotChannels,
@@ -221,14 +222,46 @@ export {
   useBots,
   useCreateBot,
   useCreateBotImessagePairing,
+  useMarkBotRead,
+  useNeedsYou,
   usePrefetchBot,
   useRemoveBotChannel,
   useRemoveBotImessageHandle,
   useRemoveBotMember,
   useResolveBotInboxItem,
+  useSetBotTabs,
   useUnarchiveBot,
   useUpdateBot,
 } from './use-bots';
+export { useBotThreadLiveReply } from './use-bot-thread-live-reply';
+export {
+  BOT_SUGGESTIONS_WAIT_MS,
+  prefetchBotTask,
+  useBotSuggestionsRequestedAt,
+  useBotTask,
+  useBotTaskCounts,
+  useBotTaskReplies,
+  useBotTaskReply,
+  useBotTasks,
+  useCreateBotTask,
+  useCreateSessionReminder,
+  usePrefetchBotTask,
+  useRequestBotSuggestions,
+  useUpdateBotTask,
+  type BotTaskDraft,
+  type BotTaskReplyBubble,
+} from './use-bot-tasks';
+export { useBotMessages, useSendBotMessage, type BotMessageDraft, type BotMessagesView } from './use-bot-messages';
+export {
+  useBoardChannel,
+  useBoardChannelMessages,
+  useBoardChannels,
+  useBoardChannelWorkers,
+  useCreateBoardChannel,
+  usePostBoardChannelMessage,
+  useUpdateBoardChannel,
+  type BoardChannelMessageDraft,
+} from './use-board-channels';
 export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
@@ -267,9 +300,11 @@ export { useSessionMessageAuthors } from './use-session-message-authors';
 export { useSessionModelUsage } from './use-session-model-usage';
 export { useSessionUsage } from './use-session-usage';
 export { RUNNING_SESSIONS_LIMIT, useRunningSessions } from './use-running-sessions';
-export { useChangeRequests, changeRequestsKey } from './use-change-requests';
+export { useChangeRequests, changeRequestsKey, useConfigSuggestions } from './use-change-requests';
+export { useGrantRequests, useRequestAccess } from './use-grant-requests';
 export { useConfigVersion, useConfigVersions } from './use-config-versions';
 export { useConfigExport } from './use-config-export';
+export { useGitSync } from './use-git-sync';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
 export {
   useWorkspaceApps, useProjectApps,
@@ -390,13 +425,31 @@ export * from './use-review-summary';
 // The caller's notification inbox, preferences and session watch (KRTX-1742).
 export * from './use-notifications';
 export * from './use-session-list-state';
-export * from './session-cache-write';
+export {
+  applyToCachedSessionShape,
+  findCachedProjectSession,
+  findCachedWorkspaceSession,
+  readCachedWorkspaceSessions,
+  refileCachedProjectSession,
+  refileCachedWorkspaceSession,
+  removeCachedProjectSession,
+  removeCachedWorkspaceSession,
+  updateCachedProjectSessions,
+  updateCachedWorkspaceSessions,
+  upsertCachedProjectSession,
+  upsertCachedWorkspaceSession,
+  upsertIntoCachedSessionShape,
+  type ProjectSessionsUpdater,
+  type WorkspaceSessionsUpdater,
+} from './session-cache-write';
 export * from './use-cached-workspace-sessions';
 export * from './invalidate-project';
 export * from './use-feature-flag';
 export * from './use-project-memory';
 export * from './use-project-search';
 export * from './use-project-files';
+// Which of your own files new sessions of an agent see (flag `path_access`).
+export * from './use-agent-file-scope';
 
 // "Sign in with Kortix" — the browser half of `createKortixAuth`
 // (`@kortix/sdk/server`): the viewer hook and the sign-in link.

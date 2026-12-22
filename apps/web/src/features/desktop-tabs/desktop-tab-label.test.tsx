@@ -64,6 +64,10 @@ describe('Space tab label', () => {
   });
 });
 
+test('the old Tasks address reads as the Agents tab it redirects to', () => {
+  expect(text(render(`/workspaces/${P}/tasks?view=scheduled`))).toBe(text(render(`/workspaces/${P}/agent`)));
+});
+
 describe('App tab label', () => {
   const app = (over: Partial<App>): Partial<App> => ({ app_id: 'app-1', slug: 'pipeline', name: 'Pipeline', icon_url: null, ...over });
 

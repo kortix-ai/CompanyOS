@@ -383,6 +383,8 @@ export type ComputerHere =
   | {
       kind: 'connected';
       apiUrl: string | null;
+      /** The pairing's tunnel: how a server row (`/tunnel/connections`) is known to be this computer. */
+      tunnelId?: string | null;
       state: AgentState | null;
       /** `ask`, `always` or `off`. Null: the agent wrote no access file. */
       access: string | null;
@@ -408,6 +410,7 @@ export function readComputerHere(
   return {
     kind: 'connected',
     apiUrl: files.apiUrl,
+    tunnelId: files.tunnelId,
     state: files.state,
     access: files.access?.mode ?? null,
     grantedUntil: files.access?.grantedUntil ?? null,

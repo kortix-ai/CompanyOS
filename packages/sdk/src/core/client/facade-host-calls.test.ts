@@ -31,6 +31,14 @@ test('project(id).changeRequests.revert POSTs the revert route', async () => {
   expect(calls[0]).toEqual({ method: 'POST', url: 'http://test.local/workspaces/P1/change-requests/cr-1/revert', body: {} });
 });
 
+// Drive-style Access Plan A6.1: the suggestions (held config changes) on the workspace handle.
+test('workspace(id).changeRequests.suggestions lists the held config changes among the open change requests', async () => {
+  const page = await kortix.workspace('W1').changeRequests.suggestions({ limit: 20, cursor: 'c9' });
+  expect(calls[0]).toEqual({ method: 'GET', url: 'http://test.local/workspaces/W1/change-requests?status=open&held=any&limit=20&cursor=c9', body: undefined });
+  // The stub answers no change requests: nothing held, the last page.
+  expect(page).toEqual({ suggestions: [], next_cursor: null });
+});
+
 // Config Volume P4.6: the config version routes on the workspace handle.
 test('workspace(id).config saves, lists, reads, restores and reverts versions', async () => {
   const config = kortix.workspace('W1').config;
@@ -62,6 +70,20 @@ test('workspace(id).config reads the git export, exports now, and pauses it', as
     { method: 'GET', url: 'http://test.local/workspaces/W1/config/export', body: undefined },
     { method: 'POST', url: 'http://test.local/workspaces/W1/config/export/run', body: undefined },
     { method: 'PUT', url: 'http://test.local/workspaces/W1/config/export', body: { paused: true } },
+  ]);
+});
+
+test('workspace(id).gitSync reads the GitHub sync, turns it on, runs it and confirms a delete', async () => {
+  const gitSync = kortix.workspace('W1').gitSync;
+  await gitSync.get();
+  await gitSync.setEnabled(true);
+  await gitSync.run();
+  await gitSync.confirmDeletes('d1');
+  expect(calls).toEqual([
+    { method: 'GET', url: 'http://test.local/workspaces/W1/git/sync', body: undefined },
+    { method: 'PUT', url: 'http://test.local/workspaces/W1/git/sync', body: { enabled: true } },
+    { method: 'POST', url: 'http://test.local/workspaces/W1/git/sync/run', body: undefined },
+    { method: 'POST', url: 'http://test.local/workspaces/W1/git/sync/deletes/confirm', body: { digest: 'd1' } },
   ]);
 });
 
@@ -140,6 +162,11 @@ test('session(pid, sid).switchAgent switches the session agent in place', async 
 test('session(pid, sid).recover continues a lost session on a new computer', async () => {
   await kortix.session('P1', 'S1').recover();
   expect(calls).toEqual([{ method: 'POST', url: 'http://test.local/workspaces/P1/sessions/S1/recover', body: {} }]);
+});
+
+test('session(pid, sid).resize gives the session computer another size', async () => {
+  await kortix.session('P1', 'S1').resize({ cpu: 8, memory: 16 });
+  expect(calls).toEqual([{ method: 'POST', url: 'http://test.local/workspaces/P1/sessions/S1/resize', body: { cpu: 8, memory: 16 } }]);
 });
 
 test('the root builds a sandbox proxy URL from an external id (mobile: no SandboxInfo in hand)', async () => {

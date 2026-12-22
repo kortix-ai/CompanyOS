@@ -16,7 +16,7 @@ import { compileNetworkPolicy, type CompiledNetworkPolicy, type EnvironmentNetwo
 import { config } from '../../config';
 import { db } from '../../shared/db';
 import { getConfigArchiveStore } from '../../config-releases/store';
-import { presignProjectSnapshotDownload } from '../../git-proxy/project-snapshot-store';
+import { projectSnapshotProbeUrls } from '../../git-proxy/project-snapshot-store';
 import { resolveLlmGatewayBaseUrl } from '../../llm-gateway/sandbox-base-url';
 import { NETWORK_POLICY_PLATINUM_ONLY_MESSAGE } from './sandbox-provisioning-error';
 
@@ -57,7 +57,7 @@ export async function kortixBoxHosts(): Promise<string[]> {
     [
       config.KORTIX_URL,
       resolveLlmGatewayBaseUrl(config.KORTIX_URL),
-      presignProjectSnapshotDownload(PROBE_KEY, 60).then((signed) => signed.url),
+      ...projectSnapshotProbeUrls(PROBE_KEY),
       // Signed for KORTIX_CONFIG_ARCHIVE_PUBLIC_URL when set: the host the box downloads from.
       getConfigArchiveStore().signedUrl(PROBE_KEY, 60),
     ].map((url) => Promise.resolve(url).catch(() => '')),
@@ -96,7 +96,11 @@ const RESIDENTIAL_PROXY_KEY = 'residential_proxy_option';
 export function recordedSessionNetwork(metadata: unknown): SessionNetworkOption | null | undefined {
   if (!metadata || typeof metadata !== 'object' || !(NETWORK_POLICY_KEY in metadata)) return undefined;
   const value = (metadata as Record<string, unknown>)[NETWORK_POLICY_KEY];
-  return value && typeof value === 'object' ? (value as SessionNetworkOption) : null;
+  if (!value || typeof value !== 'object') return null;
+  // jsonb reads keys back shortest first ({denyOut, allowOut}). Rebuild the order
+  // providerNetworkOption writes, so the no-op check in session-network-apply matches.
+  const { allowOut, denyOut } = value as SessionNetworkOption;
+  return { allowOut, denyOut };
 }
 
 /** The residential IP option a box was created with, resent with every policy update (Platinum replaces the whole policy). */

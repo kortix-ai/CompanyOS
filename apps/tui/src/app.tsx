@@ -5,7 +5,7 @@
  * draft view stands in for the session it is about to create. Every action is
  * a slash command typed into that one input (`commands/registry.ts`), and
  * `runCommand` below is the one place each command is carried out. The
- * sidebar is an optional view (`/sidebar`, `Alt+B`), hidden by default and
+ * sidebar is an optional view (`/ui`, `/sidebar`), hidden by default and
  * remembered in `tui.json`; the chords are accelerators for the same commands.
  *
  * Everything visible is a child: the sidebar, the session column (which brings
@@ -73,7 +73,7 @@ import { Sidebar, type SidebarNavItem, useRefreshSessions } from './features/sid
 import { ComputerPanel } from './features/computer/computer-panel.tsx';
 import { useAttention } from './lib/attention.ts';
 import { ComputerGateSheet, ComputerRequestSheet } from './features/computer/computer-sheet.tsx';
-import { computerGate, computerRequestLine, remoteMachine } from './features/computer/offer.ts';
+import { computerGate, computerRequestLine, remoteMachine, remoteRequests } from './features/computer/offer.ts';
 import {
   type ComputerAccessRequest,
   defaultDeps as computerDeps,
@@ -177,7 +177,7 @@ export function terminalToggle(
 }
 
 /**
- * Whether the sidebar column is drawn: chosen (`/sidebar`, `Alt+B`, the saved
+ * Whether the sidebar column is drawn: chosen (`/ui`, `/sidebar`, the saved
  * choice, `--sidebar`) and not squeezed out by a narrow terminal.
  */
 export function sidebarVisible(width: number, shown: boolean): boolean {
@@ -525,7 +525,7 @@ export function App({
     [saveUi],
   );
 
-  /** `/sidebar`, `/info`, `/tabs`, `/header`, `/tray`, `/title`, `Alt+B`, `Alt+I`. */
+  /** `/sidebar`, `/info`, `/tabs`, `/header`, `/tray`, `/title`. */
   const toggle = useCallback(
     (id: ModuleId) => {
       setUiState((current) => {
@@ -628,7 +628,7 @@ export function App({
   const [gateSkipped, setGateSkipped] = useState(false);
   const [gateBusy, setGateBusy] = useState(false);
   const [here, setHere] = useState(() => computerHere(host.backendUrl));
-  const computers = useTunnelConnections({ refetchInterval: gateApplies && !gateSkipped ? 5_000 : false });
+  const computers = useTunnelConnections({ refetchInterval: gateApplies ? 5_000 : false });
   const gate = computerGate({
     here,
     computers: gateApplies ? computers.data : undefined,
@@ -642,6 +642,18 @@ export function App({
     const timer = setInterval(() => setHere(computerHere(host.backendUrl)), 2_000);
     return () => clearInterval(timer);
   }, [gate, host.backendUrl]);
+  // "Ask each time" on another of your computers (your Mac while the TUI runs
+  // on a PTXP box): only that computer can allow it, so say where, once.
+  const toldRequests = useRef(new Set<string>());
+  useEffect(() => {
+    const hereTunnelId = here.kind === 'connected' ? here.tunnelId : null;
+    for (const request of remoteRequests(computers.data, hereTunnelId)) {
+      if (toldRequests.current.has(request.key)) continue;
+      toldRequests.current.add(request.key);
+      pushToast(request.line);
+      notify('Kortix', request.line);
+    }
+  }, [computers.data, here, pushToast, notify]);
   const refetchComputers = computers.refetch;
   const gatePrimary = useCallback(() => {
     if (gate === 'connect') {
@@ -1055,10 +1067,6 @@ export function App({
         return toggleTerminal();
       case 'full-terminal':
         return openFullTerminal();
-      case 'toggle-sidebar':
-        return toggleSidebar();
-      case 'toggle-info':
-        return toggle('info');
       case 'tab': {
         if (openTabs.length === 0) return;
         const index = sessionId ? openTabs.indexOf(sessionId) : -1;

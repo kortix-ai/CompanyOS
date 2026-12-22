@@ -222,20 +222,27 @@ function SessionChildrenRows({
   const children = useSessionChildren(projectId, parentId, { limit: CHILDREN_PAGE_SIZE, q });
   if (children.isError && children.sessions.length === 0) {
     return (
-      <div className="text-destructive/80 px-3 py-1 text-xs">{tSidebar('sessionList.loadError')}</div>
+      <div className={cn(SESSION_COLUMN_INSET, 'text-destructive/80 py-1 text-xs')}>{tSidebar('sessionList.loadError')}</div>
     );
   }
   if (children.data === undefined) {
-    return <Skeleton className="ml-7 h-9 py-0" aria-hidden />;
+    return (
+      <div className={SESSION_COLUMN_INSET}>
+        <Skeleton className="h-9 py-0" aria-hidden />
+      </div>
+    );
   }
   return (
-    <div className="border-border ml-7 space-y-0.5 border-l pl-2" data-session-children={parentId}>
+    <div
+      className="relative space-y-0.5 before:bg-border before:pointer-events-none before:absolute before:inset-y-1 before:start-0 before:w-px"
+      data-session-children={parentId}
+    >
       {children.sessions.map((child) => renderRow(child))}
       {children.hasNextPage && (
         <Button
           variant="ghost"
           size="xs"
-          className="text-muted-foreground"
+          className="text-muted-foreground ml-7 @max-sm/sessions:ml-8"
           disabled={children.isFetchingNextPage}
           onClick={() => children.fetchNextPage()}
         >

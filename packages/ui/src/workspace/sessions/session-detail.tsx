@@ -112,7 +112,7 @@ export function SessionDetail({
   }
 
   return (
-    <div className="space-y-2 px-2 py-2 @sm/sessions:pl-7">
+    <div className="space-y-2 py-2 pr-2 pl-7 @max-sm/sessions:pl-8">
       <dl className="grid gap-x-6 gap-y-2 @sm/sessions:grid-cols-2 @3xl/sessions:flex @3xl/sessions:flex-wrap @3xl/sessions:gap-x-8">
         <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
           <dt className="text-muted-foreground text-xs">Agent</dt>

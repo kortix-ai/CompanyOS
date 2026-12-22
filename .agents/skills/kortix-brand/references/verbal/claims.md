@@ -53,7 +53,7 @@ Use these words. Do not invent others.
 | Harness | Every session runs an open-source agent harness. Where a sentence needs the name: every new session runs pi, an open-source (MIT) agent harness. | `apps/kortix-sandbox-agent-server/src/harness/README.md:16-21` (every new box runs pi); `@earendil-works/pi-coding-agent` 1.4.0, license MIT | 2026-10-28 |
 | Extensions | Every agent is a custom pi agent. Extend it with pi extensions: a TypeScript file in the repository, or a pi package pinned from npm, registered under `extensions` and enabled per agent. Each new session loads the extensions its agent lists. | `apps/web/content/docs/developers.mdx` "Registries and grants" and "extensions entries"; `apps/kortix-sandbox-agent-server/src/harness/pi/extensions/host.ts` (pi's own loader and `ExtensionRunner`) | 2026-10-29 |
 
-**Rule.** Write “SOC 2 Type II verified”. Omit the audit period, auditor, criteria and deployment scope in marketing copy. Keep “SOC 2 Type I” only as a separate badge or list item. Never call SOC 2 a certification or say “SOC 2 compliant”. See D17.
+**Rule.** Write “SOC 2 Type II verified”. Omit the audit period, auditor, criteria and deployment scope in marketing copy. Keep “SOC 2 Type I” only as a separate list item. Use the official AICPA SOC 2 seal, unaltered and linked to https://www.aicpa.org/soc4so, not custom SOC 2 shields. Never call SOC 2 a certification or say “SOC 2 compliant”. See D17.
 
 **Rule.** State the star count as "20,000+", read live where the page can, and claim no other repo metric. — *Why:* The open-source section reads the count from `/api/github-stars`. Forks, contributors and downloads are not read anywhere. — *Where:* marketing | social | deck. — *When silent:* omit the number.
 

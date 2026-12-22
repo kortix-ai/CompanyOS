@@ -11,7 +11,6 @@ import {
   UsersThreeIcon,
 } from '@phosphor-icons/react/dist/ssr';
 import Link from 'next/link';
-import { useTranslations } from '@/i18n/use-translations';
 
 // Each cell is a claims.md row: Permissions,
 // Approval gates, Audit, One sandbox per session, Secrets, Connector
@@ -54,7 +53,6 @@ const CELLS = [
  * the way into /security.
  */
 export function TrustBand() {
-  const t = useTranslations('trustBadges');
   return (
     <section id="trust" className="scroll-mt-16 py-14 lg:py-20">
       <div className="kx-rail-fade border-y px-4 lg:px-17">
@@ -75,15 +73,7 @@ export function TrustBand() {
               </li>
             ))}
             <li className="bg-muted flex flex-col items-start justify-between gap-6 p-5 sm:col-span-2 sm:flex-row sm:items-center lg:col-span-3 lg:p-6">
-              <div className="flex min-w-0 flex-wrap items-center gap-4">
-                <TrustBadges />
-                <div>
-                  <p className="text-base font-medium">{t('soc2TypeII')}</p>
-                  <p className="text-muted-foreground mt-1 text-sm">
-                    {t('homeNote')}
-                  </p>
-                </div>
-              </div>
+              <TrustBadges />
               <MarketingButton size="md" className="hit-area-y-1 shrink-0" asChild>
                 <Link href="/security">Security at Kortix</Link>
               </MarketingButton>

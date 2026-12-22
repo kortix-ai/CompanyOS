@@ -75,8 +75,6 @@ export function TrustBand({
     readonly title: string;
     readonly titleMuted: string;
     readonly cells: readonly { readonly k: string; readonly v: string }[];
-    readonly seal: string;
-    readonly sealNote: string;
   };
   icons: readonly Glyph[];
   actions: ReactNode;
@@ -101,13 +99,7 @@ export function TrustBand({
               );
             })}
             <li className="bg-muted flex flex-col items-start justify-between gap-6 p-5 sm:col-span-2 sm:flex-row sm:items-center lg:col-span-4 lg:p-6">
-              <div className="flex min-w-0 flex-wrap items-center gap-4">
-                <TrustBadges />
-                <div>
-                  <p className="text-base font-medium">{trust.seal}</p>
-                  <p className="text-muted-foreground mt-1 text-sm">{trust.sealNote}</p>
-                </div>
-              </div>
+              <TrustBadges />
               <div className="flex flex-wrap gap-2.5">{actions}</div>
             </li>
           </ul>

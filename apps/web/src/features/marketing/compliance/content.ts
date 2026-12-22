@@ -277,8 +277,6 @@ export const trust = {
     { k: 'Your VPC or on-prem', v: 'A single-tenant deployment, scoped with us.' },
     { k: 'Open source', v: 'Read it, fork it, audit it.' },
   ],
-  seal: 'SOC 2 Type II verified',
-  sealNote: 'GDPR operated. The security page has the full model.',
 } as const;
 
 /* FAQ. Sources per answer:

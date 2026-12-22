@@ -48,7 +48,6 @@ const VALUE_PROPS = [
   {
     title: 'Compliance',
     showBadges: true,
-    desc: 'SOC 2 Type II verified',
   },
   {
     title: 'Yours to own',
@@ -125,8 +124,9 @@ export default function ContactPage() {
               {valueProps.map(({ title, desc, showBadges }) => (
                 <li key={title} className="flex flex-col gap-2 px-6 py-6 lg:px-11">
                   <h2 className="text-foreground text-base font-medium">{title}</h2>
-                  <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
-                  {showBadges ? <TrustBadges /> : null}
+                  {showBadges ? <TrustBadges /> : (
+                    <p className="text-muted-foreground text-sm text-pretty">{desc}</p>
+                  )}
                 </li>
               ))}
             </ul>

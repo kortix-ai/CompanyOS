@@ -330,8 +330,6 @@ export const trust = {
     { k: 'SAML 2.0 and SCIM 2.0', v: 'Your identity provider decides who gets in.' },
     { k: 'Any model', v: 'Your own provider keys, or Kortix-managed.' },
   ],
-  seal: 'SOC 2 Type II verified',
-  sealNote: 'GDPR operated. We hold no other certification and imply none.',
 } as const;
 
 /* FAQ. Sources per answer: developers.mdx token table and status codes;

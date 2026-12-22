@@ -21922,10 +21922,6 @@
       "text848b9c5d2fbe": "ロールを検索",
       "textdf796c655f6f": "新しいグループ",
       "textc387ca55e6a6": "KortixのSOC 2およびGDPRの状況は？",
-      "text9a6fd40a5b7c": "GDPRに沿った運用。 詳しくはコンプライアンスおよびセキュリティページをご覧ください。",
-      "text26b8b4cf916b": "GDPRに沿った運用。 セキュリティページではモデル全体を説明しています。",
-      "textfc68c7197a72": "SOC 2 Type II 検証済み",
-      "text9053968f1e23": "GDPRに沿った運用。 その他の認証は取得しておらず、取得を示唆するものでもありません。",
       "text47e279aa3086": "SOC 2 Type II 検証済み。GDPRに沿って運用していますが、認証を示すものではありません。 その他の認証は取得していません。",
       "text62527ba1ce9a": "オープンソース · SOC 2 Type II 検証済み · SOC 2 タイプ I · SAML SSOとSCIM · 任意のモデルを自分のキーで利用",
       "text652131b48f88": "Kortixはオープンソースです。SOC 2 Type II 検証済み。シークレットはプロジェクトごとに暗号化されます。実行環境はKortix Cloud、VPC、オンプレミスから選べます。"
@@ -31988,11 +31984,7 @@
   },
   "trustBadges": {
     "soc2TypeII": "SOC 2 Type II 検証済み",
-    "soc2TypeI": "SOC 2 タイプ I",
     "gdpr": "GDPRに沿った運用",
-    "soc2Mark": "SOC 2",
-    "typeMark": "TYPE {type}",
-    "gdprMark": "GDPR",
-    "homeNote": "GDPRに沿った運用。オープンソースなので、チームでコードを一行ずつ確認できます。"
+    "gdprMark": "GDPR"
   }
 }

@@ -21922,10 +21922,6 @@
       "text848b9c5d2fbe": "Rechercher des rôles",
       "textdf796c655f6f": "Nouveau groupe",
       "textc387ca55e6a6": "Quel est le statut de Kortix au regard de SOC 2 et du RGPD ?",
-      "text9a6fd40a5b7c": "RGPD mis en pratique. Les pages Conformité et Sécurité donnent plus de détails.",
-      "text26b8b4cf916b": "RGPD mis en pratique. La page Sécurité présente le modèle complet.",
-      "textfc68c7197a72": "SOC 2 Type II vérifié",
-      "text9053968f1e23": "RGPD mis en pratique. Nous ne détenons aucune autre certification et ne prétendons pas en détenir.",
       "text47e279aa3086": "SOC 2 Type II vérifié. Nous appliquons le RGPD dans nos opérations. Ce n’est pas une certification. Nous ne détenons aucune autre certification.",
       "text62527ba1ce9a": "Open source · SOC 2 Type II vérifié · SOC 2 de type I · SSO SAML et SCIM · Tout modèle, avec vos clés",
       "text652131b48f88": "Kortix est open source. SOC 2 Type II vérifié. Les secrets sont chiffrés par projet. Vous choisissez où Kortix s’exécute : Kortix Cloud, votre VPC ou votre propre infrastructure."
@@ -31988,11 +31984,7 @@
   },
   "trustBadges": {
     "soc2TypeII": "SOC 2 Type II vérifié",
-    "soc2TypeI": "SOC 2 de type I",
     "gdpr": "RGPD mis en pratique",
-    "soc2Mark": "SOC 2",
-    "typeMark": "TYPE {type}",
-    "gdprMark": "GDPR",
-    "homeNote": "RGPD mis en pratique. Le code est ouvert : votre équipe peut en lire chaque ligne."
+    "gdprMark": "GDPR"
   }
 }

@@ -3,7 +3,6 @@
 import type { RefObject } from 'react';
 import { newSessionHref } from '../../lib/routes';
 import { Button } from '../../primitives/button';
-import { CountBadge } from '../../primitives/count-badge';
 import { DropdownMenu, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import {
   InputGroupSearch,
@@ -130,11 +129,16 @@ export function SessionsToolbar({
               type="button"
               variant="outline"
               aria-label={tI18nComplete.raw('text6c03b504d991')}
+              aria-description={activeCount > 0 ? `${tI18nComplete.raw('text638e249f4a15')}: ${activeCount}` : undefined}
               className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
             >
-              <FunnelSimpleIcon />
+              <span className="relative inline-flex" aria-hidden>
+                <FunnelSimpleIcon />
+                {activeCount > 0 && (
+                  <span className="bg-kortix-blue ring-background absolute -end-0.5 -top-0.5 size-1.5 rounded-full ring-1" />
+                )}
+              </span>
               {tI18nComplete.raw('text638e249f4a15')}
-              {activeCount > 0 ? <CountBadge count={activeCount} /> : null}
             </Button>
           </DropdownMenuTrigger>
           <SessionFilterMenu

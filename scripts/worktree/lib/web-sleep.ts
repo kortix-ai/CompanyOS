@@ -35,18 +35,19 @@ const BOOT_TIMEOUT_MS = 180_000;
 /** Below this share of one core the server is idle. An open tab's 60 s maintenance poll stays under it. */
 const IDLE_CPU_SHARE = 0.03;
 
+/** What an open page calls on this server by itself: the 60 s maintenance poll (hooks/edge-flags) and the telemetry proxies. */
+const BACKGROUND_PATHS = /^\/(api\/maintenance$|monitoring|_betterstack|ingest\/)/;
+
 /**
- * Whether a request on the port of a sleeping server is worth a `next dev`. A tab somebody forgot keeps polling
- * and reconnecting its HMR socket; that must not wake it. Anything a person or an agent did must.
+ * Whether a request on the port of a sleeping server is worth a `next dev`. A tab somebody forgot keeps polling,
+ * prefetching and reconnecting its HMR socket; only that stays unanswered. Everything else is a person or an agent.
  */
 export function shouldWake(req: Request): boolean {
   const { pathname } = new URL(req.url);
-  if (pathname.startsWith('/_next/')) return pathname.startsWith('/_next/static/');
-  if (req.headers.has('next-router-prefetch')) return false;
-  const mode = req.headers.get('sec-fetch-mode');
-  if (!mode || mode === 'navigate' || req.headers.has('rsc')) return true;
-  if (req.method !== 'GET' && req.method !== 'HEAD') return true;
-  return pathname.startsWith('/api/auth/');
+  if (pathname.startsWith('/_next/')) return /^\/_next\/(static|image)\b/.test(pathname);
+  if (req.headers.has('next-router-prefetch') || req.headers.get('sec-purpose')?.startsWith('prefetch')) return false;
+  // `sec-fetch-mode`: only a browser sends it, so a person's curl of these still wakes.
+  return !(BACKGROUND_PATHS.test(pathname) && req.headers.has('sec-fetch-mode'));
 }
 
 /** `KORTIX_WORKTREE_WEB_IDLE`: `<n>s|m|h`, or `off` for a web server that boots with the stack and never sleeps. */
@@ -177,15 +178,17 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
       if (failure || stopped) break;
       await Bun.sleep(100);
     }
-    // Drops the held HMR sockets once the waiting pages have their redirect, so those tabs reconnect to the real server.
-    setTimeout(() => { void held?.stop(true); }, 500);
-    if (stopped) return;
+    // Drops the held HMR sockets once the waiting requests have their answer, so those tabs reconnect to the real server.
+    const releaseHeld = () => { setTimeout(() => { void held?.stop(true); }, 500); };
+    if (stopped) return releaseHeld();
     if (failure) {
-      await reap();
+      await reap(); // up to several seconds; the requests that woke us still wait for their 502
       state = 'asleep';
       await hold();
+      releaseHeld();
       throw new Error(failure);
     }
+    releaseHeld();
     state = 'awake';
     watchIdle();
     void mine.exited.then(async (code) => {

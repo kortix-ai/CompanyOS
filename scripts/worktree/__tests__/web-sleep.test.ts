@@ -11,11 +11,14 @@ describe('shouldWake: which request is worth a next dev', () => {
     ['a client-side navigation in an open tab', req('/workspaces/x?_rsc=1', { 'sec-fetch-mode': 'cors', rsc: '1' })],
     ['a chunk an open tab needs after a click', req('/_next/static/chunks/a.js', { 'sec-fetch-mode': 'no-cors' })],
     ['a server action', req('/workspaces/x', { 'sec-fetch-mode': 'cors', 'next-action': 'a' }, 'POST')],
+    ['an image a click in an open tab shows', req('/images/a.png', { 'sec-fetch-mode': 'no-cors' })],
+    ['an optimized image', req('/_next/image?url=a', { 'sec-fetch-mode': 'no-cors' })],
     ['a token refresh, so an open tab keeps working', req('/api/auth/session', { 'sec-fetch-mode': 'cors' })],
   ])('wakes for %s', (_n, r) => expect(shouldWake(r)).toBe(true));
 
   test.each([
     ['the 60 s maintenance poll of a forgotten tab', req('/api/maintenance', { 'sec-fetch-mode': 'cors' })],
+    ['telemetry of an open tab', req('/monitoring?o=1', { 'sec-fetch-mode': 'cors' }, 'POST')],
     ['a link prefetch', req('/workspaces/x?_rsc=1', { 'sec-fetch-mode': 'cors', rsc: '1', 'next-router-prefetch': '1' })],
     ['an HMR reconnect', req('/_next/hmr?id=1')],
     ['a dev-overlay call', req('/_next/original-stack-frames')],

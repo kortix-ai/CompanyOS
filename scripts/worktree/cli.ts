@@ -800,13 +800,15 @@ async function cmdStart(a: Args) {
     })();
   };
   // The whole tree, with SIGKILL behind it: an API that hangs after a `bun --hot` reload ignores SIGTERM.
-  const respawnApi = async () => {
+  // One at a time: a tunnel rotation and a requested restart can meet.
+  let respawning = Promise.resolve();
+  const respawnApi = () => (respawning = respawning.then(async () => {
     apiRestarting = true;
     await killTree([api.pid]);
     await Promise.race([api.exited, Bun.sleep(1000)]); // watchApi must see this exit while apiRestarting still says it is ours
     if (!stopping) { api = spawnApi(tunnel?.url); void watchApi(); }
     apiRestarting = false;
-  };
+  }));
   // `pnpm worktree restart <n>` drops this file. A file, not a signal: a stack started by an older CLI ignores it, where SIGUSR2 would kill it.
   const restartRequest = joinPath(slotDir(name), RESTART_REQUEST);
   rmSync(restartRequest, { force: true });

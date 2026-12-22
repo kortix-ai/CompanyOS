@@ -221,7 +221,7 @@ export function skippedNativePackages(worktreePath: string, platform: string = p
   try { yaml = readFileSync(join(modules, '.modules.yaml'), 'utf8'); } catch { return []; }
   const from = yaml.search(/^\s*"?skipped"?:/m);
   if (from < 0) return [];
-  const entries = yaml.slice(from).matchAll(new RegExp(`/((?:@[\\w.-]+/)?[\\w.-]+-darwin-${arch})/([\\w.-]+)`, 'g'));
+  const entries = yaml.slice(from).matchAll(new RegExp(`/((?:@[\\w.-]+/)?(?:[\\w.-]+-)?darwin-${arch})/([\\w.-]+)`, 'g'));
   const missing = [...entries].filter(([, name, version]) =>
     !existsSync(join(modules, '.pnpm', `${name!.replace('/', '+')}@${version}`, 'node_modules', name!)));
   return [...new Set(missing.map(([, name]) => name!))];

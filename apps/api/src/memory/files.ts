@@ -300,6 +300,8 @@ export async function headOf(layer: Layer, file: PageFile): Promise<ParsedPage> 
   return parsed;
 }
 
+export const isDeletedMemoryPage = (page: ParsedPage) => page.split.data.memory_deleted === 'true';
+
 const HEAD_CONCURRENCY = 8;
 
 export function summaryOf(layer: Layer, file: PageFile, page: ParsedPage): MemoryPageSummary {
@@ -321,9 +323,12 @@ export function summaryOf(layer: Layer, file: PageFile, page: ParsedPage): Memor
 export async function listPages(layer: Layer, filter: { type?: MemoryPageType } = {}): Promise<{ pages: MemoryPageSummary[]; truncated: boolean }> {
   const { pages: files } = await layerFiles(layer);
   const listed = files.slice(0, MEMORY_LIMITS.pages_per_layer);
-  const summaries = await mapWithConcurrency(listed, HEAD_CONCURRENCY, async (file) => summaryOf(layer, file, await headOf(layer, file)));
+  const summaries = await mapWithConcurrency(listed, HEAD_CONCURRENCY, async (file) => {
+    const page = await headOf(layer, file);
+    return isDeletedMemoryPage(page) ? null : summaryOf(layer, file, page);
+  });
   return {
-    pages: filter.type ? summaries.filter((page) => page.type === filter.type) : summaries,
+    pages: summaries.filter((page): page is MemoryPageSummary => page !== null && (!filter.type || page.type === filter.type)),
     truncated: files.length > listed.length,
   };
 }
@@ -332,7 +337,9 @@ export async function layerView(layer: Layer): Promise<MemoryLayer> {
   const { pages: files, otherFiles } = await layerFiles(layer);
   const counts = { people: 0, decisions: 0, workstreams: 0, playbooks: 0, user: 0, feedback: 0, project: 0, reference: 0, note: 0, other: 0 };
   const listed = files.slice(0, MEMORY_LIMITS.pages_per_layer);
-  for (const page of await mapWithConcurrency(listed, HEAD_CONCURRENCY, (file) => headOf(layer, file))) counts[page.type]++;
+  for (const page of await mapWithConcurrency(listed, HEAD_CONCURRENCY, (file) => headOf(layer, file))) {
+    if (!isDeletedMemoryPage(page)) counts[page.type]++;
+  }
   return {
     layer_id: layer.key,
     scope: layer.scope,
@@ -365,6 +372,7 @@ export async function getPage(layer: Layer, rel: string): Promise<MemoryPage> {
   const read = await volumeOps().read(layer.drive, path);
   if (!read) throw notFound();
   const page = parsePage(read.text, rel, agentSegmentOf(layer));
+  if (isDeletedMemoryPage(page)) throw notFound();
   return pageOf(layer, { rel, path, mtime: Number(stat.mtime), size: Number(stat.size) }, page, await relatedOf(layer, page.related));
 }
 
@@ -449,6 +457,7 @@ export async function updatePage(layer: Layer, rel: string, author: string, inpu
     new MemoryError(409, 'version_conflict', 'This page changed since you opened it. Reload it, then save again.', { version_no: Math.floor(Number(stat.mtime)) });
   if (Math.floor(Number(stat.mtime)) !== input.base_version) throw conflict();
   const page = parsePage(read.text, rel, agentSegmentOf(layer));
+  if (isDeletedMemoryPage(page)) throw notFound();
   const body = input.body.length && !input.body.endsWith('\n') ? `${input.body}\n` : input.body;
   const text = joinFrontMatter(setFrontMatter(page.split.entries, stamp(author)), page.head + body);
   try {

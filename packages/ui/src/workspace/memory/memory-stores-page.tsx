@@ -700,7 +700,7 @@ function PageForm({
   projectId,
   store,
   agent,
-  page,
+  page: initialPage,
   onCancel,
   onReload,
   onSaved,
@@ -716,6 +716,8 @@ function PageForm({
   const t = useTranslations('spaces.memory');
   const index = useMemoryStoreIndex(projectId, store, agent);
   const save = useSaveMemoryStorePage(projectId, store, agent);
+  // Refetches may update the reader, but the draft and its ETag are one snapshot.
+  const [page] = useState(initialPage);
   const [title, setTitle] = useState(page?.title ?? '');
   const [description, setDescription] = useState(page?.description ?? '');
   const [type, setType] = useState<MemoryStorePageType>(page?.type ?? 'note');

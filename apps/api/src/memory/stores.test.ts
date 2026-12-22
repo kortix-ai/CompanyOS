@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { FakeVolume } from '../__tests__/helpers/memory-fake-volume';
 import type { DriveRow } from '../drives/service';
-import { deleteStorePage, getStorePage, listStore, saveStorePage, type StoreLayer } from './stores';
+import { getPage, listPages } from './files';
+import { listMyMemory, saveMyMemory, viewMyMemory } from './my-memory';
+import { deleteStorePage, getStorePage, listStore, saveStorePage, storePageHistory, type StoreLayer } from './stores';
 import { storeIndexText } from './store-turn';
 import { setVolumeOpsForTests } from './volume-ops';
 
@@ -94,6 +96,20 @@ test('personal migration dry run changes nothing, then copies once with a collis
   expect(volume.files.size).toBe(4);
 });
 
+test('personal migration keeps the history of the original path', async () => {
+  const { migratePersonalStore } = await import('./store-migration');
+  const layer = { ...me, drive: { ...me.drive, driveId: 'legacy-history' } };
+  const path = `${layer.root}/mykortix/tone.md`;
+  volume.put(path, '# Tone\n\nOriginal text');
+  volume.put(path, '# Tone\n\nUpdated text');
+  const before = (await storePageHistory(layer, 'tone')).versions;
+  expect(before.map(({ snapshot }) => snapshot.body.trim())).toEqual(['Updated text', 'Original text']);
+  expect((await migratePersonalStore(layer, false)).pages[0]?.outcome).toBe('copied');
+  volume.put(path, '# Tone\n\nLater rollback write');
+  const after = (await storePageHistory(layer, 'tone')).versions;
+  expect(after.slice(1).map(({ version_id }) => version_id)).toEqual(before.map(({ version_id }) => version_id));
+});
+
 test('deleting a migrated copy hides it in v2 without removing the rollback source', async () => {
   const { migratePersonalStore } = await import('./store-migration');
   const path = `${me.root}/mykortix/recall.md`;
@@ -115,29 +131,48 @@ test('deleting a migrated copy hides it in v2 without removing the rollback sour
   expect((await listStore(me)).entries).toEqual([]);
 });
 
-test('editing a legacy personal page before migration saves a v2 copy only', async () => {
+test('a legacy personal edit is conditional on the original path and keeps same-name pages', async () => {
   const path = `${me.root}/mykortix/recall.md`;
-  const original = '---\ntype: work\n---\n# Recall\n\nOriginal text';
-  volume.put(path, original);
+  volume.put(path, '---\ntype: work\n---\n# Recall\n\nOriginal text');
   volume.put(`${me.root}/recall.md`, '---\ntype: work\n---\n# Recall\n\nDifferent page');
   const page = await getStorePage(me, 'recall');
-  expect((await saveStorePage(me, 'recall', 'Editor', { ...input, type: 'work', etag: page.etag ?? undefined })).created).toBe(false);
-  expect(volume.files.get(path)?.text).toBe(original);
-  expect((await getStorePage(me, 'recall')).body).toBe(input.body);
+  volume.beforeWrite = () => { volume.put(path, '# Recall\n\nConcurrent work'); };
+  const edit = { ...input, type: 'work', etag: page.etag ?? undefined } as const;
+  await expect(saveStorePage(me, 'recall', 'Editor', edit)).rejects.toMatchObject({ code: 'version_conflict' });
+  expect((await getStorePage(me, 'recall')).body).toBe('Concurrent work');
+  volume.beforeWrite = null;
+  const current = await getStorePage(me, 'recall');
+  expect((await saveStorePage(me, 'recall', 'Editor', { ...edit, etag: current.etag ?? undefined })).created).toBe(false);
+  expect(volume.files.get(path)?.text).toContain(input.body);
+  expect((await getStorePage(me, 'recall')).path).toBe(path);
   expect(volume.files.get(`${me.root}/recall.md`)?.text).toContain('Different page');
+  expect(volume.files.size).toBe(2);
 });
 
-test('deleting a legacy personal page before migration hides it only in v2', async () => {
-  const { migratePersonalStore } = await import('./store-migration');
+test('a legacy personal delete is conditional on the original path', async () => {
   const path = `${me.root}/mykortix/recall.md`;
-  const original = '---\ntype: work\n---\n# Recall\n\nOriginal text';
-  volume.put(path, original);
+  volume.put(path, '# Recall\n\nOriginal text');
   const page = await getStorePage(me, 'recall');
-  await deleteStorePage(me, 'recall', page.etag ?? undefined);
-  expect(volume.files.get(path)?.text).toBe(original);
-  expect((await listStore(me)).entries).toEqual([]);
+  volume.beforeWrite = () => { volume.put(path, '# Recall\n\nConcurrent work'); };
+  await expect(deleteStorePage(me, 'recall', page.etag ?? undefined)).rejects.toMatchObject({ code: 'version_conflict' });
+  expect((await getStorePage(me, 'recall')).body).toBe('Concurrent work');
+  volume.beforeWrite = null;
+  const current = await getStorePage(me, 'recall');
+  await deleteStorePage(me, 'recall', current.etag ?? undefined);
+  expect(volume.files.get(path)?.text).not.toContain('Concurrent work');
+  expect(volume.files.size).toBe(1);
   await expect(getStorePage(me, 'recall')).rejects.toMatchObject({ status: 404 });
-  expect((await migratePersonalStore(me, false)).pages[0]?.outcome).toBe('already_copied');
+
+  const legacy = { ...me, root: `${me.root}/mykortix` };
+  await expect(viewMyMemory(legacy, 'recall')).rejects.toMatchObject({ status: 404 });
+  expect((await listMyMemory(legacy)).entries).toEqual([]);
+  await expect(getPage(legacy, 'recall.md')).rejects.toMatchObject({ status: 404 });
+  expect((await listPages(legacy)).pages).toEqual([]);
+  const { migratePersonalStore } = await import('./store-migration');
+  expect((await migratePersonalStore(me, false)).pages).toEqual([]);
+
+  await expect(saveMyMemory(legacy, 'recall', 'Editor', { description: 'Restored', type: 'user', body: 'Restored note' })).resolves.toMatchObject({ created: true });
+  expect((await getStorePage(me, 'recall')).body).toBe('Restored note');
 });
 
 test('index keeps complete lines within its budget and points to the omitted pages', async () => {

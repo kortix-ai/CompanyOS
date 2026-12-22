@@ -2,11 +2,11 @@ import { createHash } from 'node:crypto';
 import { MyKortixMemoryNameSchema, MY_KORTIX_MEMORY_LIMITS } from '@kortix/api-contract';
 import { oneLine } from '../drives/folders';
 import { DriveStorageError } from '../drives/volumes';
-import { isPageRel, layerFiles, parsePage, slugOf } from './files';
+import { isDeletedMemoryPage, isPageRel, layerFiles, parsePage, slugOf } from './files';
 import { joinFrontMatter, setFrontMatter } from './front-matter';
 import { assertWrites, notFound } from './layers';
 import { nameOf, pageString } from './page-names';
-import { invalidateStore, isDeletedMemoryPage, legacyPersonalPage, type StoreLayer } from './stores';
+import { invalidateStore, legacyPersonalPage, type StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -36,12 +36,13 @@ export async function migratePersonalStore(layer: StoreLayer, dryRun: boolean) {
   for (const file of legacy) {
     const read = await volumeOps().read(layer.drive, file.path);
     if (!read) continue;
+    const page = parsePage(read.text, file.rel, null);
+    if (isDeletedMemoryPage(page)) continue;
     const hash = digest(read.text);
     if (copied.has(file.rel) || count >= MY_KORTIX_MEMORY_LIMITS.pages) {
       report.push({ source: file.rel, destination: null, sha256: hash, outcome: copied.has(file.rel) ? 'already_copied' : 'full' });
       continue;
     }
-    const page = parsePage(read.text, file.rel, null);
     const folder = file.rel.split('/')[0] ?? '';
     const base = nameOf(page, file.rel) || `page-${hash.slice(0, 8)}`;
     const suffix = slugOf(folder).slice(0, 24).replace(/-+$/, '') || 'legacy';

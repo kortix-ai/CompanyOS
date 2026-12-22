@@ -30,6 +30,7 @@ import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import {
   checkSecrets,
   headOf,
+  isDeletedMemoryPage,
   layerFiles,
   type PageFile,
   pageIdOf,
@@ -121,20 +122,21 @@ export function memoryIndexText(list: readonly MyKortixMemoryEntry[], truncated 
 
 /** `GET …/me/agent/mykortix`: the index, newest first. */
 export async function listMyMemory(layer: Layer): Promise<MyKortixMemoryIndex> {
-  const all = (await entries(layer)).map(({ entry }) => entry);
+  const all = (await entries(layer)).filter(({ page }) => !isDeletedMemoryPage(page)).map(({ entry }) => entry);
   const listed = all.slice(0, MY_KORTIX_MEMORY_LIMITS.pages);
   const truncated = all.length > listed.length;
   return { layer_id: MY_KORTIX_MEMORY_LAYER_KEY, folder: layer.root, entries: listed, truncated, index: memoryIndexText(listed, truncated) };
 }
 
 async function find(layer: Layer, name: string) {
-  return (await entries(layer)).find(({ entry }) => entry.name === name) ?? null;
+  return (await entries(layer)).find(({ entry, page }) => entry.name === name && !isDeletedMemoryPage(page)) ?? null;
 }
 
 async function pageAt(layer: Layer, file: PageFile): Promise<MyKortixMemoryPage> {
   const read = await volumeOps().read(layer.drive, file.path);
   if (!read) throw notFound();
   const page = parsePage(read.text, file.rel, null);
+  if (isDeletedMemoryPage(page)) throw notFound();
   return { ...entryOf(layer, file, page), body: page.body.replace(/\s+$/, '') };
 }
 
@@ -170,10 +172,10 @@ export async function saveMyMemory(
   const stamp = { name, description: oneLine(input.description), type: input.type, updated_by: author, updated_at: new Date().toISOString() };
   for (let attempt = 0; ; attempt++) {
     const all = await entries(layer);
-    const hit = all.find(({ entry }) => entry.name === name);
+    const hit = all.find(({ entry, page }) => entry.name === name && !isDeletedMemoryPage(page)) ?? all.find(({ entry }) => entry.name === name);
     try {
       if (!hit) {
-        if (all.length >= MY_KORTIX_MEMORY_LIMITS.pages) {
+        if (all.filter(({ page }) => !isDeletedMemoryPage(page)).length >= MY_KORTIX_MEMORY_LIMITS.pages) {
           throw new MemoryError(409, 'memory_full', `My Kortix remembers at most ${MY_KORTIX_MEMORY_LIMITS.pages} things for one person. Forget something first.`);
         }
         const title = (input.title ?? titleOfName(name)).trim().slice(0, MEMORY_LIMITS.title_chars);
@@ -189,12 +191,13 @@ export async function saveMyMemory(
       const title = oneLine((input.title ?? page.title).trim().slice(0, MEMORY_LIMITS.title_chars));
       // The same fact again writes nothing and says so: the caller learns its save already holds.
       const data = page.split.data as Record<string, unknown>;
-      if (page.title === title && page.body.trim() === body && data.description === stamp.description && data.type === stamp.type) {
+      const deleted = isDeletedMemoryPage(page);
+      if (!deleted && page.title === title && page.body.trim() === body && data.description === stamp.description && data.type === stamp.type) {
         return { created: false, unchanged: true, page: await pageAt(layer, hit.file) };
       }
-      const text = joinFrontMatter(setFrontMatter(page.split.entries, stamp), `# ${title}\n\n${body}\n`);
+      const text = joinFrontMatter(setFrontMatter(page.split.entries, { ...stamp, memory_deleted: undefined }), `# ${title}\n\n${body}\n`);
       await volumeOps().write(layer.drive, hit.file.path, text, { overwrite: true, ...(read.etag ? { ifMatch: read.etag } : {}) });
-      return { created: false, page: await pageAt(layer, hit.file) };
+      return { created: deleted, page: await pageAt(layer, hit.file) };
     } catch (error) {
       if (!conflictOn(error) || attempt > 0) throw error;
     }

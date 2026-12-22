@@ -13,7 +13,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { pathWithinFolder } from '../drives/folders';
 import { db } from '../shared/db';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { layerFiles, type PageFile, pageIdOf, parsePage, volumeOps } from './files';
+import { isDeletedMemoryPage, layerFiles, type PageFile, pageIdOf, parsePage, volumeOps } from './files';
 import { type Layer, newestDmKey, type Project, resolveLayer, type Viewer, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 
 const SNIPPET_CHARS = 160;
@@ -82,7 +82,7 @@ export async function searchMemory(
       const key = agentLayer?.key ?? layer.key;
       const rel = file.path.slice(layer.root.length + 1);
       const page = parsePage(await textOf(layer, file), rel, agentLayer ? agentLayer.folder.slice(layer.root.length + 1) : null);
-      if (input.type && page.type !== input.type) return null;
+      if (isDeletedMemoryPage(page) || (input.type && page.type !== input.type)) return null;
       const inTitle = page.title.toLowerCase().includes(q);
       if (!inTitle && !page.body.toLowerCase().includes(q)) return null;
       const hit: MemorySearchHit = {

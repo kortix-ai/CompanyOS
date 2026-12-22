@@ -23,8 +23,9 @@ import { findProjectDrive, listFolderGrants, memberPersonalFolder, readSessionDr
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
+import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { ttlMemo } from '../shared/ttl-memo';
-import { layerFiles, pageIdOf, titleFromName, typeOf } from './files';
+import { headOf, isDeletedMemoryPage, layerFiles, pageIdOf, titleFromName, typeOf } from './files';
 import { botTurnMemory } from '../projects/surface';
 import { myKortixMemoryTurn } from './my-memory';
 import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
@@ -112,7 +113,13 @@ export const promptLayers = <T extends Pick<PlannedLayer, 'scope' | 'dmUserId'>>
 const listed = ttlMemo({
   ttlMs: 30_000,
   keyFn: (layer: Layer) => `${layer.drive.driveId}\n${layer.root}\n${layer.skip.join('\n')}`,
-  loader: async (layer: Layer) => (await layerFiles(layer)).pages,
+  loader: async (layer: Layer) => {
+    const { pages } = await layerFiles(layer);
+    if (layer.scope !== 'dm') return pages;
+    // Legacy personal pages may have been deleted by v2 through a conditional write.
+    const live = await mapWithConcurrency(pages, 8, async (file) => !isDeletedMemoryPage(await headOf(layer, file)));
+    return pages.filter((_, n) => live[n]);
+  },
 });
 
 /**

@@ -126,9 +126,10 @@ const settle = async () => {
   for (let i = 0; i < 20; i++) await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
 };
 async function render(search = '') {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () =>
     root.render(
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <QueryClientProvider client={client}>
         <IntlTestProvider locale="en" messages={defaultUiMessages} onError={() => {}}>
           <Host initial={search}>
             <CompanyMemoryPage projectId="p-1" />
@@ -138,6 +139,7 @@ async function render(search = '') {
     ),
   );
   await settle();
+  return client;
 }
 const text = () => host.textContent ?? '';
 const button = (label: string) => {
@@ -202,6 +204,19 @@ test('a page shows its metadata rows; Edit saves by name with the etag it starte
   expect(save.input.pin).toBe(true);
   expect(save.input.body).toBe('Body of trunk-branch.');
   expect(save.input.sources).toEqual([{ url: 'https://example.com/spec' }]);
+});
+
+test('a background refetch never gives an older draft a newer etag', async () => {
+  const client = await render('page=trunk-branch');
+  await click('Edit');
+  const query = client.getQueryCache().getAll().find((item) => item.queryKey.includes('page'));
+  if (!query) throw new Error('Memory page query not found');
+  await act(async () => {
+    client.setQueryData<MemoryStorePage>(query.queryKey, (page) => page && ({ ...page, body: 'Concurrent member update', etag: 'etag-concurrent' }));
+  });
+  await settle();
+  await click('Save');
+  expect(calls.saves[0]?.input).toMatchObject({ body: 'Body of trunk-branch.', etag: 'etag-trunk-branch' });
 });
 
 test('a save that lost the race says so and offers Reload', async () => {

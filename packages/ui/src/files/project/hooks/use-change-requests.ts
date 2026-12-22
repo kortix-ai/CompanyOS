@@ -350,7 +350,11 @@ export interface ReviewedMerge {
 /** `useChangeRequestDiff` hands its readers the diff; the revision stays in the cache entry. */
 const selectDiff = (read: ChangeRequestDiffWithRevision): ChangeRequestDiffResponse => read.diff;
 
-export function useChangeRequest(crId: string | null, options?: { enabled?: boolean }) {
+/**
+ * `poll: false` stops the reads `changeRequestPollMs` would make by itself (a
+ * card off screen); the first read and every invalidation still read.
+ */
+export function useChangeRequest(crId: string | null, options?: { enabled?: boolean; poll?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -362,7 +366,7 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
     queryFn: () => fetchChangeRequest(projectId, crId as string),
     enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: 5_000,
-    refetchInterval: (query) => changeRequestPollMs(query.state.data?.change_request),
+    refetchInterval: (query) => (options?.poll === false ? false : changeRequestPollMs(query.state.data?.change_request)),
     // Opening a CR from the panel paints its header on the click frame. The
     // dialog's merge-preview query is gated on `status === 'open'`, so this
     // also breaks a detail -> preview waterfall into two parallel requests.
@@ -377,7 +381,7 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
  * `headRef`: the change request's `head_ref` when the caller already knows it
  * (a Review item); a git one lets a cold diff skip reading the record first.
  */
-export function useChangeRequestDiff(crId: string | null, headRef?: string) {
+export function useChangeRequestDiff(crId: string | null, headRef?: string, options?: { enabled?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -386,7 +390,7 @@ export function useChangeRequestDiff(crId: string | null, headRef?: string) {
       ? changeRequestKeys.diff(projectId, crId)
       : ['project-files', 'change-requests', 'diff', 'idle'],
     queryFn: () => readDiffWithRevision(qc, projectId, crId as string, headRef),
-    enabled: Boolean(projectId && crId),
+    enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: DIFF_STALE_MS,
     select: selectDiff,
   });

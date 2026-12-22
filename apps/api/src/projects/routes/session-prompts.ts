@@ -7,6 +7,7 @@ import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
 import { namedAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { switchSessionAgentForRequest } from '../lib/http-agent-access';
+import { promptAccepted, SessionAgentMoved } from '../lib/session-agent-lock';
 import { promptModelOverride } from '../lib/prompt-model';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -368,25 +369,30 @@ export function registerSessionPromptsRoutes(): void {
         );
       }
 
+      // The unique index on `idempotency_key` IS the "retry = same
+      // clientMessageId = same row" contract — enforced by the database, not by a
+      // cache that a second pod would not share.
+      const idempotencyKey = `prompt:${sessionId}:${clientMessageId}`;
       // A prompt that names another agent switches the session first, through
       // the one contract of `PUT …/agent` (KRTX-5912): the session's saved
       // agent moves, and this prompt and every later one run it. A refused
       // switch queues nothing and names why; it never falls back to the
       // session's agent. Last of the refusals, because a switch restarts the box.
+      // A retry of a prompt already accepted switches nothing: the first send
+      // did, and the session may run another agent since.
       const requestedAgent = namedAgent(overrides.agent);
       const currentAgent = namedAgent(visible.row.agentName) ?? namedAgent(loaded.row.metadata?.default_agent);
-      if (requestedAgent && requestedAgent !== currentAgent) {
-        const switched = await switchSessionAgentForRequest(c, loaded, visible, projectId, sessionId, requestedAgent);
-        if (!switched.ok) return c.json(switched.body, switched.status);
+      let runsAgent = visible.row.agentName;
+      if (requestedAgent && requestedAgent !== currentAgent && !(await promptAccepted(idempotencyKey))) {
+        const switched = await switchSessionAgentForRequest(c, loaded, visible, projectId, sessionId, requestedAgent, idempotencyKey);
+        if (switched.ok) runsAgent = switched.agent_name;
+        // The first send can be accepted while its retry is refused here.
+        else if (!(await promptAccepted(idempotencyKey))) return c.json(switched.body, switched.status);
       }
       // The row names no agent: it runs the session's saved agent, which now is
       // the one asked for. A retry after a later switch never runs the old one.
       const queuedOverrides = { ...overrides, agent: null };
 
-      // The unique index on `idempotency_key` IS the "retry = same
-      // clientMessageId = same row" contract — enforced by the database, not by a
-      // cache that a second pod would not share.
-      const idempotencyKey = `prompt:${sessionId}:${clientMessageId}`;
       // Sending anything NEW lifts a hold the stop button left on this session's
       // queue — the same rule the browser-local queue always had, and the reason
       // stop cannot wedge a session: everything typed afterwards would otherwise
@@ -437,9 +443,29 @@ export function registerSessionPromptsRoutes(): void {
         overrides: queuedOverrides,
         authorSessionId,
       };
-      // Write first: the message is an event (`session.message.received`), and
-      // delivering it to this session is its handler, right below. Any
-      // `on: { event: session.message.received }` trigger hears it too.
+      // Accepted only while the session runs the agent the sender was checked
+      // for. A switch between that check and here: a prompt that named its agent
+      // is refused, any other is checked for the agent the session runs now.
+      let enqueued: Awaited<ReturnType<typeof enqueueContinueSessionCommand>> | null = null;
+      while (!enqueued) {
+        try {
+          enqueued = await enqueueReleasingHold(
+            sessionId,
+            (hold) => enqueueContinueSessionCommand({ ...send, runsAgent, ...hold }),
+            undefined,
+            sendState.then((state) => state.held),
+          );
+        } catch (error) {
+          if (!(error instanceof SessionAgentMoved)) throw error;
+          if (!error.agentName) return c.json({ error: `${error.message} Send the message again in a moment.`, code: 'SESSION_BUSY' }, 409);
+          if (requestedAgent && requestedAgent !== error.agentName) return c.json({ error: error.message, code: 'AGENT_CHANGED' }, 409);
+          runsAgent = error.agentName;
+          await resolveAndAuthorizeAgent(c, loaded, projectId, null, runsAgent, undefined, visible.row.spaceId, visible.row.sessionId);
+        }
+      }
+      // The accepted message is an event (`session.message.received`): any
+      // `on: { event: session.message.received }` trigger hears it. A refused one
+      // is none. Its key makes a retry record it once.
       await produce(
         projectId,
         sessionMessageEvent({
@@ -449,12 +475,6 @@ export function registerSessionPromptsRoutes(): void {
           author: authorSessionId ? { type: 'session', id: authorSessionId } : { type: 'person', id: loaded.userId },
           audience: sessionAudience(visible.row),
         }),
-      );
-      const enqueued = await enqueueReleasingHold(
-        sessionId,
-        (hold) => enqueueContinueSessionCommand({ ...send, ...hold }),
-        undefined,
-        sendState.then((state) => state.held),
       );
       // This prompt runs on the pin the revert restored: drop the marker.
       if ((visible.row.metadata as Record<string, unknown> | null)?.model_restored === true) {
@@ -844,7 +864,7 @@ export function registerSessionPromptsRoutes(): void {
       },
       responses: {
         200: json(SessionPromptSchema, 'Prompt re-queued'),
-        ...errors(400, 403, 404),
+        ...errors(400, 403, 404, 409),
       },
     }),
     async (c) => {
@@ -873,7 +893,13 @@ export function registerSessionPromptsRoutes(): void {
       // its wire id. When the release frees OTHER held rows, "send now" is a
       // Stop release: the row joins that batch, is NOT promoted, and the batch is
       // answered in one turn in queue order (KRTX-683).
-      const requeued = await retryInboxPrompt(sessionId, promptId, { userId: loaded.userId });
+      let requeued: Awaited<ReturnType<typeof retryInboxPrompt>>;
+      try {
+        requeued = await retryInboxPrompt(sessionId, promptId, { userId: loaded.userId });
+      } catch (error) {
+        if (error instanceof SessionAgentMoved) return c.json({ error: `${error.message} Try again in a moment.`, code: 'SESSION_BUSY' }, 409);
+        throw error;
+      }
       if (!requeued) return c.json({ error: 'Not found' }, 404);
       if ('outcome' in requeued) return c.json(NOT_PROMPT_AUTHOR, 403);
 

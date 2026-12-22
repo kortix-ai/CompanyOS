@@ -5,7 +5,6 @@ import {
   type RuntimeLocal,
   type UseRuntimeLocalOptions,
 } from './use-runtime-local';
-import type { Agent } from '../core/runtime/runtime-types';
 import {
   useModelDefaults,
   type UseModelDefaults,
@@ -57,8 +56,16 @@ export function useSessionModelSelection(
   // Leaving the thread forgets it, so a restored session takes picks again.
   const deleted = useRef<{ sessionId: string; message: string } | null>(null);
   useEffect(() => { deleted.current = null; }, [options.projectSessionId]);
+  // The agent a durable session runs: the one its row saves, else (no name,
+  // or `default`) the workspace default. Until the row loads, the host's name
+  // for it. Never a local pick: the model defaults below resolve for this agent.
+  const sessionRow = useWorkspaceSession(projectId ?? undefined, options.projectSessionId, { enabled: !!options.projectSessionId }).data;
+  const runsAgent = sessionRow
+    ? namedAgent(sessionRow.agent_name) ?? namedAgent(options.defaultAgentName)
+    : options.projectSessionId ? namedAgent(options.boundAgentName) : null;
   const base = useRuntimeLocal({
     ...options,
+    savedAgentName: runsAgent,
     freeTier: options.freeTier ?? defaults.freeTier,
     resolveServerDefault:
       options.resolveServerDefault ?? defaults.resolveDefaultFor,
@@ -114,10 +121,6 @@ export function useSessionModelSelection(
     [projectId, projectSessionId, baseModelSet, persistMutate],
   );
 
-  // The agent a durable session runs: the one its row saves, else (no name,
-  // or `default`) the workspace default. Unknown until the row loads.
-  const sessionRow = useWorkspaceSession(projectId ?? undefined, projectSessionId, { enabled: !!projectSessionId }).data;
-  const runsAgent = sessionRow ? namedAgent(sessionRow.agent_name) ?? namedAgent(options.defaultAgentName) : null;
   const switchAgent = useMutation({
     scope: { id: `session-agent:${projectId}:${projectSessionId}` },
     // The pick carries its own session: a switch that finishes after the thread navigated applies to the session it was picked in.
@@ -141,23 +144,12 @@ export function useSessionModelSelection(
     },
     [projectId, projectSessionId, baseAgentSet, switchAgentMutate],
   );
-  const baseAgentList = base.agent.list;
-  // Never a local pick for a durable session: it shows what the server runs,
-  // a stand-in entry when that agent is outside this person's roster.
-  const currentAgent = useMemo<Agent | undefined>(
-    () =>
-      runsAgent
-        ? (baseAgentList.find((agent) => agent.name === runsAgent) ?? { name: runsAgent, mode: 'primary', permission: [], options: {} })
-        : base.agent.current,
-    [runsAgent, baseAgentList, base.agent.current],
-  );
 
   return useMemo(
     () => ({
       ...base,
       agent: {
         ...base.agent,
-        current: currentAgent,
         set: setAgent,
       },
       model: {
@@ -166,6 +158,6 @@ export function useSessionModelSelection(
         defaults,
       },
     }),
-    [base, currentAgent, setAgent, setModel, defaults],
+    [base, setAgent, setModel, defaults],
   );
 }

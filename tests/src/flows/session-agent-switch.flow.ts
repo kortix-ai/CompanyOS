@@ -166,6 +166,38 @@ flow(
         if ((await agentOf(conversation)) !== 'reviewer') throw new Error('a refused switch changed the agent');
       });
 
+      await ctx.step('a retry of a prompt already accepted, after another switch and while a message waits → 200 deduped; the session keeps the later agent', async () => {
+        const retried = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+        const first = promptNaming('reviewer', 'send me once');
+        const sent = (await owner.post(PROMPTS, first, { params: params(retried) })).status(202).json<{ prompt_id: string }>();
+        // No sandbox runs here: the prompt is marked delivered as the drain would.
+        await world.db.query(`UPDATE kortix.session_lifecycle_commands SET status = 'succeeded' WHERE command_id = $1`, [sent.prompt_id]);
+        (await owner.put(AGENT, { agent_name: 'kortix' }, { params: params(retried) })).status(200);
+        (await owner.post(PROMPTS, first, { params: params(retried) })).status(200).body().has('$.deduped', true).has('$.prompt_id', sent.prompt_id);
+        if ((await agentOf(retried)) !== 'kortix') throw new Error('a retry switched the session back');
+        (await owner.post(PROMPTS, promptNaming(null), { params: params(retried) })).status(202);
+        (await owner.post(PROMPTS, first, { params: params(retried) })).status(200).body().has('$.deduped', true);
+        if ((await agentOf(retried)) !== 'kortix') throw new Error('a retry switched a busy session');
+      });
+
+      await ctx.step('a switch and a prompt sent at the same instant, ten times → the prompt is taken once, and the saved agent is the one the switch answered', async () => {
+        const raced = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+        for (let round = 0; round < 10; round += 1) {
+          const from = await agentOf(raced);
+          const to = from === 'kortix' ? 'reviewer' : 'kortix';
+          const message = promptNaming(null, `round ${round}`);
+          const [switched, sent] = await Promise.all([
+            owner.put(AGENT, { agent_name: to }, { params: params(raced) }),
+            owner.post(PROMPTS, message, { params: params(raced) }),
+          ]);
+          // A message that names no agent is always taken: before the switch, which then refuses, or after it.
+          sent.status(202);
+          if (switched.statusCode !== 200 && switched.statusCode !== 409) throw new Error(`the switch answered ${switched.statusCode}`);
+          if ((await agentOf(raced)) !== (switched.statusCode === 200 ? to : from)) throw new Error('the saved agent is not the one the switch answered');
+          await world.db.query(`UPDATE kortix.session_lifecycle_commands SET status = 'succeeded' WHERE session_id = $1`, [raced]);
+        }
+      });
+
       await ctx.step('a prompt naming an agent the workspace does not declare → 400 AGENT_NOT_DECLARED; nothing queued, no fallback', async () => {
         (await owner.post(PROMPTS, promptNaming('no-such-agent'), { params: params(other) })).status(400).body().has('$.code', 'AGENT_NOT_DECLARED');
         if ((await queued(other)) !== 0) throw new Error('a refused prompt was queued');

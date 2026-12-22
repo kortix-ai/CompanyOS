@@ -17,6 +17,7 @@ import * as realProducers from '../events/producers';
 import * as realAccess from '../lib/access';
 import * as realAgentAccess from '../lib/agent-access';
 import * as realLifecycle from '../session-lifecycle';
+import * as realAgentLock from '../lib/session-agent-lock';
 import * as realHoldSettle from '../session-lifecycle/inbox-hold-settle';
 import * as realTurnLifecycle from '../sandbox-turn-lifecycle';
 import { mintWireMessageId } from '../wire-message-id';
@@ -92,6 +93,7 @@ const queryMock = {
       where: (predicate: unknown) => {
         const stage = {
           orderBy: () => stage,
+          for: () => stage,
           limit: (n: number) => afterReadDelay(() => stage.rows().slice(0, n)),
           rows: () => {
             if (String(table) === 'project_sessions') {
@@ -278,6 +280,7 @@ mock.module('../session-lifecycle', () => ({
   enqueueContinueSessionCommand: async (input: Record<string, unknown>) => {
     if (enqueueDelayMs > 0) await new Promise((resolve) => setTimeout(resolve, enqueueDelayMs));
     enqueueSettledAtMs = Date.now();
+    if (movedTo.length > 0) throw new SessionAgentMoved(movedTo.shift()!);
     enqueued.push(input);
     if (enqueueResult) return enqueueResult;
     const created = row({
@@ -370,13 +373,26 @@ mock.module('../lib/agent-access', () => ({
 // One agent switch (KRTX-5912): a prompt that names another agent switches the
 // session first, through `switchSessionAgentForRequest` (its own contract is
 // SESS-71 and SESS-68). Here it is observable and can refuse.
+/** A key the first send gets accepted while its retry asks for the switch. */
+let acceptedDuringSwitch: string | null = null;
 const switchCalls: Array<{ to: string; queuedBefore: number }> = [];
+const acceptedKeys = new Set<string>();
+/** The agents the session runs instead when the prompt is written, one per try (null: a switch still runs). */
+let movedTo: Array<string | null> = [];
 let switchRefusal: { status: 409; body: { error: string; code: string } } | null = null;
 mock.module('../lib/http-agent-access', () => ({
   switchSessionAgentForRequest: async (_c: unknown, _loaded: unknown, _visible: unknown, _projectId: string, _sessionId: string, to: string) => {
     switchCalls.push({ to, queuedBefore: enqueued.length });
+    if (acceptedDuringSwitch) acceptedKeys.add(acceptedDuringSwitch);
     return switchRefusal ? { ok: false, ...switchRefusal } : { ok: true, agent_name: to, previous_agent: 'kortix', applied_live: false };
   },
+}));
+
+// Is the prompt already accepted? Read from the rows this suite's enqueue wrote.
+const { SessionAgentMoved } = realAgentLock;
+mock.module('../lib/session-agent-lock', () => ({
+  ...realAgentLock,
+  promptAccepted: async (key: string) => acceptedKeys.has(key),
 }));
 
 // The Stop's first request is the hold, and the hold's background settle can
@@ -503,6 +519,9 @@ beforeEach(() => {
   agentAccessCalls.length = 0;
   switchCalls.length = 0;
   switchRefusal = null;
+  acceptedKeys.clear();
+  acceptedDuringSwitch = null;
+  movedTo = [];
   stopLog.length = 0;
   loadedProject = { row: { accountId: ACCOUNT_ID, projectId: PROJECT_ID }, userId: USER_ID };
   visibleSession = { row: { sessionId: SESSION_ID, metadata: {} } };
@@ -717,6 +736,45 @@ describe('POST .../prompts', () => {
     expect(res.status).toBe(409);
     expect(((await res.json()) as { code: string }).code).toBe('SESSION_BUSY');
     expect(enqueued).toEqual([]);
+  });
+
+  test('a retry of an accepted prompt answers its acceptance and switches nothing, whatever the session runs now (KRTX-5912)', async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: 'kortix' } };
+    acceptedKeys.add(`prompt:${SESSION_ID}:q_1`);
+    enqueueResult = { deduped: true, row: row({ status: 'succeeded' }) };
+    // The session works now: a switch would answer 409 for a message it already took.
+    switchRefusal = { status: 409, body: { error: 'This session is working.', code: 'SESSION_BUSY' } };
+    const res = await post({ ...validBody, overrides: { agent: 'reviewer' } });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ prompt_id: PROMPT_ID, deduped: true });
+    expect(switchCalls).toEqual([]);
+  });
+
+  test('a retry refused by the turn its own first send started answers that acceptance', async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: 'kortix' } };
+    switchRefusal = { status: 409, body: { error: 'This session is working.', code: 'SESSION_BUSY' } };
+    acceptedDuringSwitch = `prompt:${SESSION_ID}:q_1`;
+    enqueueResult = { deduped: true, row: row() };
+    expect((await post({ ...validBody, overrides: { agent: 'reviewer' } })).status).toBe(200);
+  });
+
+  test('a prompt whose agent moved before it was queued: named → 409 and no event; unnamed → checked for the new agent', async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: 'kortix' } };
+    produced = [];
+    movedTo = ['writer'];
+    const named = await post({ ...validBody, overrides: { agent: 'reviewer' } });
+    expect([named.status, ((await named.json()) as { code: string }).code]).toEqual([409, 'AGENT_CHANGED']);
+    movedTo = [null];
+    const switching = await post(validBody);
+    expect([switching.status, ((await switching.json()) as { code: string }).code]).toEqual([409, 'SESSION_BUSY']);
+    expect(enqueued).toEqual([]);
+    expect(produced).toEqual([]);
+
+    movedTo = ['writer'];
+    agentAccessCalls.length = 0;
+    expect((await post({ ...validBody, client_message_id: 'q_2' })).status).toBe(202);
+    expect(agentAccessCalls.map((call) => call.sessionAgent)).toEqual(['kortix', 'writer']);
+    expect(enqueued[0]).toMatchObject({ runsAgent: 'writer' });
   });
 
   test("a prompt naming the session's own agent, the workspace default or none switches nothing", async () => {

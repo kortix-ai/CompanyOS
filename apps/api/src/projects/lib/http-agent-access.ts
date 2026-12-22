@@ -47,6 +47,7 @@ export async function switchSessionAgentForRequest(
   projectId: string,
   sessionId: string,
   to: string,
+  promptKey?: string,
 ): ReturnType<typeof switchSessionAgentInPlace> {
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_STOP);
   return switchSessionAgentInPlace({
@@ -55,6 +56,7 @@ export async function switchSessionAgentForRequest(
     projectId,
     sessionId,
     to,
+    promptKey,
     assertCallerMayRun: (agent) =>
       resolveAndAuthorizeAgent(c, loaded, projectId, agent, null, PROJECT_ACTIONS.PROJECT_SESSION_START, visible.row.spaceId, sessionId),
   });

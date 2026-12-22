@@ -7,7 +7,7 @@ import { KortixWorkspaceProvider } from './route-project';
 import { useSessionModelSelection, type SessionModelSelection } from './use-session-model-selection';
 import { runIdentityResets } from './identity-reset-registry';
 import { qk } from './query-keys';
-import type { Agent } from '../core/runtime/runtime-types';
+import type { Agent, ProviderListResponse } from '../core/runtime/runtime-types';
 import type { ProjectSession } from '../core/rest/projects-client/sessions';
 
 // KRTX-5912: an agent pick in a durable session is a switch of that session
@@ -17,18 +17,27 @@ import type { ProjectSession } from '../core/rest/projects-client/sessions';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const agent = (name: string): Agent => ({ name, mode: 'primary', permission: [], options: {} });
 const AGENTS = [agent('kortix'), agent('reviewer')];
+const model = (modelID: string) => ({ providerID: 'kortix', modelID });
+const PROVIDERS: Pick<ProviderListResponse, 'connected' | 'default'> & { all: unknown[] } = {
+  all: [{ id: 'kortix', name: 'Kortix', models: Object.fromEntries(['model-a', 'model-b', 'model-c'].map((id) => [id, { id, name: id }])) }],
+  connected: ['kortix'],
+  default: {},
+};
 const SESSION_PATH = '/v1/workspaces/synthetic-project/sessions/synthetic-project-session';
 const originalFetch = globalThis.fetch;
 let root: ReactTestRenderer | undefined;
 let selection: SessionModelSelection | undefined;
 let projectSessionId: string | undefined = 'synthetic-project-session';
 let savedAgent = 'kortix';
+let sessionMetadata: Record<string, unknown> = {};
+let agents: Agent[] | undefined = AGENTS;
+let agentDefaults: Record<string, string> = {};
 let refuse: { status: number; body: Record<string, string> } | null = null;
 const writes: Array<{ path: string; body: unknown }> = [];
 const toasts: string[] = [];
 
 function Probe() {
-  selection = useSessionModelSelection({ agents: AGENTS, sessionId: 'ses_synthetic_runtime', projectSessionId, boundAgentName: 'kortix', defaultAgentName: 'kortix' });
+  selection = useSessionModelSelection({ agents, providers: PROVIDERS as ProviderListResponse, sessionId: 'ses_synthetic_runtime', projectSessionId, projectSession: { metadata: sessionMetadata }, boundAgentName: 'kortix', defaultAgentName: 'kortix' });
   return null;
 }
 afterEach(() => {
@@ -38,6 +47,9 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
   projectSessionId = 'synthetic-project-session';
   savedAgent = 'kortix';
+  sessionMetadata = {};
+  agents = AGENTS;
+  agentDefaults = {};
   refuse = null;
   writes.length = 0;
   toasts.length = 0;
@@ -58,15 +70,17 @@ function mockApi() {
       return Response.json({ agent_name: body.agent_name, previous_agent: previous, applied_live: false });
     }
     if (request.method === 'GET' && path === SESSION_PATH) {
-      return Response.json({ session_id: 'synthetic-project-session', project_id: 'synthetic-project', agent_name: savedAgent, metadata: {} });
+      return Response.json({ session_id: 'synthetic-project-session', project_id: 'synthetic-project', agent_name: savedAgent, metadata: sessionMetadata });
     }
-    return Response.json({ accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults: {}, freeTier: false });
+    return Response.json({ accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults, freeTier: false });
   }, { preconnect: originalFetch.preconnect });
 }
+const tree = (client: QueryClient) =>
+  createElement(QueryClientProvider, { client }, createElement(KortixWorkspaceProvider, { projectId: 'synthetic-project' }, createElement(Probe)));
 async function mount() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   await act(async () => {
-    root = create(createElement(QueryClientProvider, { client }, createElement(KortixWorkspaceProvider, { projectId: 'synthetic-project' }, createElement(Probe))));
+    root = create(tree(client));
   });
   // Let the session row read land.
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
@@ -135,5 +149,49 @@ test('a session on the workspace default shows the default, never an older local
   const client = await mount();
   expect(selection?.agent.current?.name).toBe('kortix');
   expect(writes).toEqual([]);
+  client.clear();
+});
+
+test('the models follow the saved agent, not an older local pick: a switch sends the new agent default', async () => {
+  mockApi();
+  agentDefaults = { kortix: 'model-a', reviewer: 'model-b' };
+  // This browser picked kortix for this thread before the session was switched here.
+  projectSessionId = undefined;
+  const local = await mount();
+  await act(async () => { selection?.agent.set('kortix'); });
+  expect(selection?.model.sendKey).toEqual(model('model-a'));
+  act(() => root?.unmount());
+  local.clear();
+  projectSessionId = 'synthetic-project-session';
+  const client = await mount();
+  expect(selection?.model.sendKey).toEqual(model('model-a'));
+  await act(async () => { selection?.agent.set('reviewer'); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(selection?.agent.current?.name).toBe('reviewer');
+  expect(selection?.model.currentKey).toEqual(model('model-b'));
+  expect(selection?.model.sendKey).toEqual(model('model-b'));
+  client.clear();
+});
+
+test('a model picked for the session stays across an agent switch', async () => {
+  mockApi();
+  agentDefaults = { kortix: 'model-a', reviewer: 'model-b' };
+  sessionMetadata = { model: 'kortix/model-c', model_source: 'explicit', model_picked_at: 1 };
+  const client = await mount();
+  expect(selection?.model.sendKey).toEqual(model('model-c'));
+  await act(async () => { selection?.agent.set('reviewer'); await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(selection?.agent.current?.name).toBe('reviewer');
+  expect(selection?.model.sendKey).toEqual(model('model-c'));
+  client.clear();
+});
+
+test("the saved agent's own model applies when the roster arrives after the session", async () => {
+  mockApi();
+  savedAgent = 'reviewer';
+  agents = undefined;
+  const client = await mount();
+  expect(selection?.agent.current?.name).toBe('reviewer');
+  agents = [agent('kortix'), { ...agent('reviewer'), model: model('model-b') }];
+  await act(async () => { root?.update(tree(client)); });
+  expect(selection?.model.sendKey).toEqual(model('model-b'));
   client.clear();
 });

@@ -2469,8 +2469,10 @@ export interface SessionAgentSwitchResult {
 /**
  * Switch a session's agent and keep the conversation. The next turns run the
  * new agent with its own prompt, tools, connectors and secrets. Refused with
- * `409 SESSION_BUSY` while a turn runs, `403` when the caller or the session's
- * owner may not run the agent, `400` when the workspace has no such agent.
+ * `409 SESSION_BUSY` while a turn runs or a message waits, `409 AGENT_NOT_LOADED`
+ * when the running session keeps its config, `403` when the caller or the
+ * session's owner may not run the agent, `400` when the workspace has no such
+ * agent. A refusal changes nothing.
  */
 export async function switchWorkspaceSessionAgent(
   projectId: string,

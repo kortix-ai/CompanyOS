@@ -45,6 +45,12 @@ export interface UseRuntimeLocalOptions {
    */
   boundAgentName?: string | null;
   /**
+   * The agent the server runs for this durable session (the session row's).
+   * It outranks every local pick, also when it is outside `agents`: the agent
+   * and the model defaults resolved for it are what the next prompt runs.
+   */
+  savedAgentName?: string | null;
+  /**
    * Project-declared default agent. Seeds a new composer before the user's
    * cross-project last-used agent, but remains overridable for this mount.
    */
@@ -283,6 +289,7 @@ export function useRuntimeLocal({
   config,
   sessionId,
   boundAgentName,
+  savedAgentName,
   defaultAgentName,
   rememberAgent = false,
   resolveServerDefault,
@@ -354,7 +361,7 @@ export function useRuntimeLocal({
     storedAgentName && (!Array.isArray(rawAgents) || composerSelectableAgents(rawAgents).some((a) => a.name === storedAgentName))
       ? storedAgentName
       : undefined;
-  const currentAgentName = resolveCurrentAgentName({
+  const currentAgentName = savedAgentName ?? resolveCurrentAgentName({
     sessionId,
     sessionAgentName,
     boundAgentName,
@@ -402,13 +409,12 @@ export function useRuntimeLocal({
 
   // Resolve current agent (matching SolidJS: find by name or fall back to first)
   const currentAgent = useMemo<Agent | undefined>(() => {
-    if (visibleAgents.length === 0) return undefined;
-    if (currentAgentName) {
-      const found = visibleAgents.find((a) => a.name === currentAgentName);
-      if (found) return found;
-    }
+    const found = visibleAgents.find((a) => a.name === currentAgentName);
+    if (found) return found;
+    // The server runs it, listed here or not: never another agent in its place.
+    if (savedAgentName) return { name: savedAgentName, mode: 'primary', permission: [], options: {} };
     return visibleAgents[0];
-  }, [visibleAgents, currentAgentName]);
+  }, [visibleAgents, currentAgentName, savedAgentName]);
 
   // Where THIS composer's model pick is persisted. One key for the read below
   // and the write in `setModel`, defined once so an agent-less composer (a
@@ -611,7 +617,8 @@ export function useRuntimeLocal({
   // Only applies when there's no persisted selection for this agent yet AND no global default.
   const prevAgentRef = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (!currentAgent) return;
+    // A saved agent stands in for itself until the roster names its model.
+    if (!currentAgent || !visibleAgents.includes(currentAgent)) return;
     if (prevAgentRef.current === currentAgent.name) return;
     prevAgentRef.current = currentAgent.name;
     // Don't override if user already has a persisted selection for this agent
@@ -632,7 +639,7 @@ export function useRuntimeLocal({
     }
     // Only trigger on agent change — intentionally exclude setModel/modelStore from deps
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentAgent?.name, isModelValid]);
+  }, [currentAgent, isModelValid]);
 
   // ---- Cycle through recent models (matching SolidJS local.tsx:142-163) ----
   const cycleModel = useCallback(

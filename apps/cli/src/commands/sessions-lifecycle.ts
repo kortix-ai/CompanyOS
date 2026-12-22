@@ -125,8 +125,8 @@ it prints the agent the session saves.
 
 A switch is refused, and changes nothing, while the session works or a message
 waits in its queue (409 SESSION_BUSY), for an agent the workspace does not turn
-on (400 AGENT_NOT_DECLARED), and for an agent you or the session owner may not
-run (403).
+on (400 AGENT_NOT_DECLARED), for an agent you or the session owner may not run
+(403), and for one the running session could not load (409 AGENT_NOT_LOADED).
 
 Options:
   --workspace <id>  Operate on this workspace id (default: linked).

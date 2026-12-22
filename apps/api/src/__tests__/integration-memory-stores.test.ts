@@ -130,6 +130,7 @@ test('explicit and implicit agent stores accept manifest names, including unders
     await recordStoreRead(session.sessionId, layer, 'lesson', A);
     await recordStoreRead(session.sessionId, layer, 'playbook', A);
     const usage = MemoryUsageSchema.parse(await threadStoreUsage(session.sessionId, A, human.resolve));
+    expect(usage.mode).toBe('reads');
     expect(usage.layers[0]).toMatchObject({ layer_key: `memory-agent:${agent}`, store: { kind: 'agent', agent } });
     expect(usage.layers[0]?.pages.map(({ name }) => name)).toEqual(['playbook', 'lesson']);
   }

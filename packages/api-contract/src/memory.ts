@@ -289,9 +289,8 @@ export const MemorySearchResultSchema = z.object({ hits: z.array(MemorySearchHit
 export type MemorySearchResult = z.infer<typeof MemorySearchResultSchema>;
 
 /**
- * `GET /sessions/:sessionId/memory-usage`: the pages listed to the thread's
- * agent at its first turn ("Used memory"). Files deleted since are left out;
- * `loaded_at` is null before the first turn.
+ * `GET /sessions/:sessionId/memory-usage`: actual page opens in v2 (`mode: reads`),
+ * or the immutable first-turn list in v1. Files deleted since are left out.
  */
 export const MEMORY_STORES = ['workspace', 'agent', 'me'] as const;
 export const MemoryStoreSchema = z.enum(MEMORY_STORES);
@@ -299,6 +298,7 @@ export type MemoryStore = z.infer<typeof MemoryStoreSchema>;
 
 export const MemoryUsageSchema = z
   .object({
+    mode: z.literal('reads').optional(),
     loaded_at: z.string().nullable(),
     layers: z.array(
       z

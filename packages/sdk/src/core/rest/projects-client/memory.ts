@@ -354,7 +354,9 @@ export interface SessionMemoryUsageLayer {
 
 /** What `getSessionMemoryUsage` resolves. */
 export interface SessionMemoryUsage {
-  /** When the thread's first turn listed the pages; null before the first turn. */
+  /** `reads` accumulates page opens over turns; absent on the legacy first-turn list. */
+  mode?: 'reads';
+  /** First recorded page open in v2, or first listed turn in v1; null before either. */
   loaded_at: string | null;
   layers: SessionMemoryUsageLayer[];
 }

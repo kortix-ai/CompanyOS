@@ -40,7 +40,7 @@ export async function recordStoreRead(sessionId: string, layer: StoreLayer, name
 
 export async function threadStoreUsage(sessionId: string, viewerUserId: string, resolve: (store: StoreLayer['store'], agent?: string) => Promise<StoreLayer>): Promise<MemoryUsage> {
   const [load] = await db.select().from(memoryThreadLoads).where(eq(memoryThreadLoads.sessionId, sessionId)).limit(1);
-  if (!load) return { loaded_at: null, layers: [] };
+  if (!load) return { mode: 'reads', loaded_at: null, layers: [] };
   const layers = await Promise.all(load.layers.map(async (layer): Promise<MemoryUsage['layers'][number] | null> => {
     const store = layer.store;
     if (!store || (store.owner && store.owner !== viewerUserId)) return null;
@@ -62,7 +62,7 @@ export async function threadStoreUsage(sessionId: string, viewerUserId: string, 
       throw error;
     }
   }));
-  return { loaded_at: load.firstLoadedAt.toISOString(), layers: layers.filter((layer) => layer !== null) };
+  return { mode: 'reads', loaded_at: load.firstLoadedAt.toISOString(), layers: layers.filter((layer) => layer !== null) };
 }
 
 export interface UsageLayerRow {

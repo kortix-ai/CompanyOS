@@ -46,11 +46,9 @@ function storePageHref(projectId: string, store: NonNullable<UsageLayer['store']
 }
 
 /**
- * "Used #marketing memory · 3 pages ›" under a thread's first prompt: the
- * pages its agent was given at the first turn. It reads the record only once
- * `ready` (a turn has finished): before that the record is empty, and nothing
- * polls it. A turn that ends while the record is still empty reads it again.
- * Hidden when the thread loaded no page.
+ * "Used #marketing memory · 3 pages ›" under a thread's first prompt. On
+ * completed turns it reads the v2 page opens or the v1 first-turn snapshot.
+ * Nothing polls during a turn. Hidden when there are no visible pages.
  */
 export function UsedMemoryChip({
   projectId,

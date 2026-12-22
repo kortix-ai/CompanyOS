@@ -5,6 +5,7 @@ import Image from 'next/image';
 const LINK_CLASS = 'outline-ring block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2';
 const SVG_CLASS = 'text-foreground size-14';
 const OUTLINE_CLASS = 'fill-foreground/5 stroke-muted-foreground';
+const SEAL_TILE = 'bg-white';
 
 export function TrustBadges({ linkOrigin = '' }: { linkOrigin?: string } = {}) {
   const t = useTranslations('trustBadges');
@@ -17,7 +18,7 @@ export function TrustBadges({ linkOrigin = '' }: { linkOrigin?: string } = {}) {
             The official PNG must be served unchanged and link directly to AICPA. */}
         <a href="https://www.aicpa.org/soc4so" target="_blank" rel="noopener noreferrer" className={`${LINK_CLASS} grid size-14 place-items-center`}>
           {/* The square fits inside the circle without clipping the registration mark. */}
-          <span className="grid size-12 place-items-center rounded-full bg-white">
+          <span className={`grid size-12 place-items-center rounded-full ${SEAL_TILE}`}>
             <Image
               src="/marketing/trust/aicpa-soc2-seal-black.png"
               alt={t('soc2TypeII')}

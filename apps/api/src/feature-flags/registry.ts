@@ -136,7 +136,7 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  */
 export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
 
-/** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` and `sidebar_rail` into `kortix_v2_ux`. */
+/** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
 export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
 export interface FeatureFlagDef {
@@ -750,23 +750,17 @@ const FLAGS: readonly FeatureFlagDef[] = [
   },
   {
     key: 'sidebar_rail',
-    // Withdrawn into `kortix_v2_ux` (2026-12-21, KRTX-5877): the icon rail is part of the v2 UX, one switch.
-    // It resolves exactly as `kortix_v2_ux` and is never listed. Its own stored override is inert (not in
-    // RENAMED_FROM): a project that turned the rail on alone has no rail until it turns v2 UX on, so a
-    // stored `experimental.sidebar_rail` never shows part of the v2 UX. Delete it once no released client reads it.
-    withdrawn: 'kortix_v2_ux',
     name: 'Sidebar rail',
     description:
-      'On desktop, a fixed icon rail sits beside the sidebar. Withdrawn into v2 UX (`kortix_v2_ux`).',
+      'On desktop, a fixed icon rail sits beside the sidebar: the Kortix logo, Home, Agents, Artifacts, Review and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on Drive, Apps or Goals puts that page on the rail. Review shows a dot while something waits on you. With the panel collapsed, hovering Home, Agents, Artifacts or Customize shows the panel on that list.',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'ui-only',
     enforcementNote:
-      'UI-ONLY. RESOLUTION: exactly `kortix_v2_ux` (withdrawn); a stored `experimental.sidebar_rail` counts for nothing. ' +
-      'The web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) reads `kortix_v2_ux` and mounts ProjectRail on desktop while it is on. ' +
-      'Mobile never shows the rail. No route reads it. Still sent in the experimental map and KORTIX_FEATURE_FLAGS, equal to `kortix_v2_ux`; nothing in the box reads it.',
+      'UI-ONLY: the web project sidebar (packages/ui/src/workspace/sidebar/project-sidebar.tsx) mounts ProjectRail on desktop while this is on. ' +
+      'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
     // The one switch for the v2 UX (Kortix core v2, Track 2; .agents/skills/learnings/work/kortix-core-v2/README.md).
@@ -791,7 +785,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and runs; ' +
       'agent_chat_tasks (migration 20261211173254000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
       'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored messages of each chat. ' +
-      'WEB: with it on, the v2 layout wins over the legacy `channels` sidebar, and on desktop the sidebar has the icon rail (`sidebar_rail` is withdrawn into this flag). ' +
+      'WEB: with it on, the v2 layout wins over the legacy `channels` sidebar. ' +
       'Turning it off hides the Agents surfaces and the /Agents/<slug> Drive mount; a stored per-agent capability list stays enforced. No data is lost.',
   },
   {
@@ -1142,9 +1136,8 @@ export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = 
 
 /**
  * The key a write of `key` stores: the flag it is withdrawn into (`chat` ->
- * `channels`, `kortix_bot` and `sidebar_rail` -> `kortix_v2_ux`), else `key`.
- * Released clients and operators still toggle by the old key: both write routes
- * map it (projects/routes/project-settings.ts PATCH, admin/index.ts PUT).
+ * `channels`, `kortix_bot` -> `kortix_v2_ux`), else `key`. Released clients
+ * still toggle by the old key (projects/routes/project-settings.ts).
  */
 export function featureFlagWriteKey(key: FeatureFlagKey): FeatureFlagKey {
   const into = FLAG_BY_KEY[key]?.withdrawn;

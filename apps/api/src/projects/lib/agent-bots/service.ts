@@ -49,6 +49,7 @@ import { postPersonMessage } from './threads';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
 import { chatUnread, loadChatMessageTails, loadChatTails, type ChatTail } from './last-message';
 import { listChatMessages } from './messages';
+import { resolvedTabs, type TabAccess } from './tab-targets';
 import {
   capabilityListToStore,
   finishBotProfile,
@@ -566,10 +567,11 @@ export async function getAgentBotTabs(project: ProjectRow, actor: BotActor, botI
 /**
  * Replace the Agent page's tabs (`PUT /bots/:botId/tabs`): the whole ordered
  * list, the same for every member. The rule is `botTabsAccess`;
- * `403 bot_forbidden` for a caller who may only read them.
+ * `403 bot_forbidden` for a caller who may only read them. A new artifact tab
+ * is checked with the caller's own artifact access (`resolvedTabs`).
  */
-export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[]): Promise<BotTabsResponse> {
-  const { bot, canEdit } = await botTabsAccess(project, actor, botId);
+export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[], access: TabAccess): Promise<BotTabsResponse> {
+  const { bot, profile, canEdit } = await botTabsAccess(project, actor, botId);
   if (!canEdit) {
     throw botForbidden(
       actor.sessionBound
@@ -577,7 +579,8 @@ export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botI
         : "Only the agent's owner or a person who may edit agents changes its tabs.",
     );
   }
-  return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, tabs), can_edit: true };
+  const resolved = await resolvedTabs(project.projectId, tabs, profile.tabs, access);
+  return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, resolved), can_edit: true };
 }
 
 /**

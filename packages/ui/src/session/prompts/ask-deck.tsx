@@ -23,7 +23,7 @@
 import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
-import { CheckIcon, KeyIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
+import { CheckIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
@@ -41,7 +41,7 @@ import type { PermissionRequest, QuestionRequest } from '../../internal/session-
 import { ASK_DECK_TRAY_CLASS, DECK_KINDS, deckOrder } from './ask-deck-model';
 import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
-import { SessionAccessNotice } from '../../session/prompts/session-access-prompt';
+import { SessionAccessNotice, SessionGrantNotice } from '../../session/prompts/session-access-prompt';
 export { DECK_KINDS, deckOrder } from './ask-deck-model';
 
 const WorkPreview = lazy(async () => ({
@@ -415,26 +415,7 @@ function AskCard({
             onDecide={(_ask, decision) => onDecide(decision === 'allow' ? 'yes' : 'no')}
           />
         ) : grant ? (
-          // Standing access a person or an agent asked for: Approve grants it with your own authority.
-          <div className="bg-background border-border flex w-full flex-col gap-3 rounded-xl border p-4">
-            <div className="flex items-start gap-2">
-              <KeyIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
-              <div className="flex min-w-0 flex-col gap-1">
-                <p className="text-foreground text-sm font-medium">{ask.title}</p>
-                {grant.reason ? <p className="text-muted-foreground text-sm">{grant.reason}</p> : null}
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button variant="outline" onClick={() => onDecide('no')}>
-                {t('deny')}
-                <Kbd className="ml-1">N</Kbd>
-              </Button>
-              <Button onClick={() => onDecide('yes')}>
-                {t('approve')}
-                <Kbd className="ml-1">Y</Kbd>
-              </Button>
-            </div>
-          </div>
+          <SessionGrantNotice ask={ask} shortcuts onDecide={(decision) => onDecide(decision === 'allow' ? 'yes' : 'no')} />
         ) : null}
       </div>
       <div className="bg-background border-border text-muted-foreground flex w-full items-center gap-2 rounded-xl border px-3 py-2 text-xs">

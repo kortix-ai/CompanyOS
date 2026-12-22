@@ -466,9 +466,7 @@ export async function agentPrincipalMay(input: {
   grant: AgentGrant;
 }): Promise<(action: string) => boolean> {
   const { accountId, projectId, serviceAccountId, grant } = input;
-  const decide = (raw: string, ceilingAllows: (action: string) => boolean) =>
-    agentPrincipalDecision({ action: toLegacyAction(raw), scope: 'project', targetProjectId: projectId, tokenProjectId: projectId, grant, ceilingAllows }).allowed;
-  if (serviceAccountId === null) return (raw) => decide(raw, (a) => AGENT_DEFAULT_CEILING.has(a));
+  if (serviceAccountId === null) return agentMayFrom(projectId, grant, null);
   // Loaded here: suites that stub ./actor name only the exports they use.
   const { loadServiceAccountActivation } = await import('./actor');
   const [rec, facts, activated] = await Promise.all([
@@ -476,8 +474,52 @@ export async function agentPrincipalMay(input: {
     workspaceFactsOf(accountId),
     loadServiceAccountActivation(serviceAccountId, accountId),
   ]);
+  return agentMayFrom(projectId, grant, { rec, activated, systemRoles: activated ? await loadSystemRoles() : null, soleProjectId: facts.soleProjectId });
+}
+
+/**
+ * {@link agentPrincipalMay} of many agents of one workspace, in order: the
+ * workspace facts once, and the activation of every service account in one
+ * read (`loadServiceAccountActivations`), never two statements per agent.
+ * Each agent's principal comes from its memo, as for one agent.
+ */
+export async function agentPrincipalsMay(input: {
+  accountId: string;
+  projectId: string;
+  agents: ReadonlyArray<{ serviceAccountId: string | null; grant: AgentGrant }>;
+}): Promise<Array<(action: string) => boolean>> {
+  const { accountId, projectId, agents } = input;
+  if (agents.length === 0) return [];
+  const { loadServiceAccountActivations } = await import('./actor');
+  const ids = agents.flatMap((agent) => (agent.serviceAccountId === null ? [] : [agent.serviceAccountId]));
+  const [recs, facts, activations] = await Promise.all([
+    Promise.all(agents.map((agent) => (agent.serviceAccountId === null ? null : resolvePrincipal({ type: 'service_account', id: agent.serviceAccountId }, accountId)))),
+    ids.length ? workspaceFactsOf(accountId) : null,
+    loadServiceAccountActivations(ids, accountId),
+  ]);
+  const systemRoles = [...activations.values()].some(Boolean) ? await loadSystemRoles() : null;
+  return agents.map(({ serviceAccountId, grant }, i) =>
+    serviceAccountId === null
+      ? agentMayFrom(projectId, grant, null)
+      : agentMayFrom(projectId, grant, { rec: recs[i] ?? null, activated: activations.get(serviceAccountId) === true, systemRoles, soleProjectId: facts!.soleProjectId }),
+  );
+}
+
+/**
+ * The answer of {@link agentPrincipalMay} from what it read. `principal`
+ * null: the agent has no service account, so the default ceiling applies.
+ */
+function agentMayFrom(
+  projectId: string,
+  grant: AgentGrant,
+  principal: { rec: PrincipalRecord | null; activated: boolean; systemRoles: Awaited<ReturnType<typeof loadSystemRoles>> | null; soleProjectId: string | null } | null,
+): (action: string) => boolean {
+  const decide = (raw: string, ceilingAllows: (action: string) => boolean) =>
+    agentPrincipalDecision({ action: toLegacyAction(raw), scope: 'project', targetProjectId: projectId, tokenProjectId: projectId, grant, ceilingAllows }).allowed;
+  if (principal === null) return (raw) => decide(raw, (a) => AGENT_DEFAULT_CEILING.has(a));
+  const { rec, activated, systemRoles, soleProjectId } = principal;
   if (!rec) return () => false;
-  const systemRole = activated ? effectiveProjectRole(await loadSystemRoles(), rec, projectId, facts.soleProjectId) : null;
+  const systemRole = activated && systemRoles ? effectiveProjectRole(systemRoles, rec, projectId, soleProjectId) : null;
   const obj: Obj = { type: 'project', id: projectId };
   return (raw) =>
     decide(raw, (a) => (activated ? (systemRole !== null && systemRole.actions.has(a)) || customRoleAllows(rec, 'project', a, obj) : AGENT_DEFAULT_CEILING.has(a)));

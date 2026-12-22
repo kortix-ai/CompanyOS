@@ -15,6 +15,7 @@ import {
   type QuestionRequest,
   type SessionAsk,
 } from '@kortix/sdk';
+import { stripReferenceBlocks } from '@kortix/shared';
 
 /** The tab-store page an Agent chat opens as: `page:agent:<botId>`. */
 const PAGE_PREFIX = 'page:agent:';
@@ -285,7 +286,7 @@ function withoutFences(markdown: string): string {
 
 /** The root's text as one short line, for the composer's "Replying to" chip. */
 export function threadExcerpt(text: string, max = 80): string {
-  const line = text
+  const line = stripReferenceBlocks(text)
     .replace(/[`*_>#~[\]]/g, '')
     .replace(/\s+/g, ' ')
     .trim();

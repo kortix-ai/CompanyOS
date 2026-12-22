@@ -190,7 +190,8 @@ function useAccessActions(projectId: string, allSlugs: readonly string[], onSave
   const begin = (row: ConnectionRow, pick: LevelPick | null) => setSaving((map) => new Map(map).set(savingKey(row), { rowKey: row.key, pick }));
   const end = async (row: ConnectionRow) => {
     refresh();
-    await queryClient.invalidateQueries({ queryKey: ['connector-access', projectId] }).catch(() => undefined);
+    // The save already started this read (`useSaveConnectorAccess`): join it, never start it over.
+    await queryClient.invalidateQueries({ queryKey: ['connector-access', projectId] }, { cancelRefetch: false }).catch(() => undefined);
     setSaving((map) => {
       const next = new Map(map);
       next.delete(savingKey(row));

@@ -218,6 +218,7 @@ import {
   buildAgentRefsBlock,
   buildFileRefsBlock,
   driveRefsOf,
+  mentionFileRef,
 } from '../../internal/lib/project-preamble';
 import { playSound } from '../../internal/lib/sounds';
 import { driveUploadsOf } from '../composer/drive-mentions';
@@ -2366,7 +2367,7 @@ export function SessionChat({
     enabled: Boolean(projectId && projectSessionId),
   }).asks;
   // Only questions and permission asks merge into the runtime's own cards.
-  // A connector approval docks as `SessionApprovalPrompt`, colleague access
+  // A connector approval docks as `SessionApprovalPrompt`, colleague and standing access
   // as `SessionAccessPrompt`; neither is answered by request id.
   const parkedAskIdByRequest = useMemo(
     () =>
@@ -2377,7 +2378,7 @@ export function SessionChat({
       ),
     [parkedAsks],
   );
-  const accessAsks = useMemo(() => parkedAsks.filter((ask) => ask.kind === 'access'), [parkedAsks]);
+  const accessAsks = useMemo(() => parkedAsks.filter((ask) => ask.kind === 'access' || ask.kind === 'grant'), [parkedAsks]);
   const pendingPermissions = useMemo(() => {
     const live = new Set(livePermissions.map((p) => p.id));
     const parked = parkedAsks
@@ -3648,7 +3649,7 @@ export function SessionChat({
       const agentMentionRefs: AgentRefLike[] = [];
       for (const m of mentions ?? []) {
         if (!m.label) continue;
-        if (m.kind === 'file') fileMentionRefs.push({ path: m.label, name: m.label });
+        if (m.kind === 'file') fileMentionRefs.push(mentionFileRef(m));
         else if (m.kind === 'agent') agentMentionRefs.push({ name: m.label });
       }
       const driveMentionRefs = driveRefsOf(mentions, driveUploadsOf(files));

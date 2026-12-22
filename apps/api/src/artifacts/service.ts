@@ -50,6 +50,7 @@ import { createHash } from 'node:crypto';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../drives/limits';
 import { artifactFolders, artifacts, projectSessions } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, or, sql } from 'drizzle-orm';
+import { basename, dirname } from 'node:path/posix';
 import { config } from '../config';
 import { signStableChannelState } from '../channels/core/signed-state';
 import { db } from '../shared/db';
@@ -911,6 +912,15 @@ export async function getArtifact(projectId: string, artifactId: string): Promis
   const [row] = await db.select().from(artifacts)
     .where(and(eq(artifacts.projectId, projectId), eq(artifacts.artifactId, artifactId))).limit(1);
   return row ?? null;
+}
+
+/** The artifacts that share the Files path `path` (their folder, single file or entry file), newest change first. */
+export async function artifactsAtPath(projectId: string, path: string): Promise<ArtifactRow[]> {
+  const at = path.length > 1 ? path.replace(/\/+$/, '') : path;
+  const rows = await db.select().from(artifacts)
+    .where(and(eq(artifacts.projectId, projectId), or(eq(artifacts.root, at), and(eq(artifacts.root, dirname(at)), eq(artifacts.entry, basename(at))))))
+    .orderBy(desc(artifacts.updatedAt)).limit(20);
+  return rows.filter((row) => sharedPath(row) === at || entryPath(row) === at);
 }
 
 /** For the content server: the artifact by id alone. */

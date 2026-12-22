@@ -173,11 +173,11 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { AgentIcon } from '../../icons';
 
 interface ProjectSessionListProps {
-  /** The spaces are drawn elsewhere (the icon rail, `kortix_v2_ux`): no Spaces block here. */
+  /** The spaces are drawn elsewhere (the icon rail, `sidebar_rail`): no Spaces block here. */
   hideSpaces?: boolean;
   /** The rail's Spaces view: the spaces and their sessions only, no Pinned and no Sessions list. */
   spacesOnly?: boolean;
-  /** Set (the rail's panel title row, `kortix_v2_ux`): the view options button draws there, not on the Sessions row. */
+  /** Set (the rail's panel title row, `sidebar_rail`): the view options button draws there, not on the Sessions row. */
   filterSlot?: HTMLElement | null;
   /** Set (the agent rail, `agent_rail`): only this agent's sessions, pinned ones included. */
   agent?: string;

@@ -97,7 +97,7 @@ export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSideba
   hideBack = false,
 }: {
   projectId: string;
-  /** The icon rail (`kortix_v2_ux`): no Back row (the rail is the way out). */
+  /** The icon rail (`sidebar_rail`): no Back row (the rail is the way out). */
   hideBack?: boolean;
   /**
    * The layer is on screen. Hidden, its links do not prefetch: under reduced

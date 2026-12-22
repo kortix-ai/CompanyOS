@@ -226,8 +226,7 @@ export function ProjectSidebar({
   menu?: ReactNode;
 }) {
   const isMobile = useIsMobile();
-  // The icon rail is part of the v2 UX: one switch, `kortix_v2_ux` (`sidebar_rail` is withdrawn into it).
-  const railFlag = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
+  const railFlag = useFeatureFlag(projectId, 'sidebar_rail').enabled;
   const agentRailFlag = useFeatureFlag(projectId, 'agent_rail').enabled;
   const agentRail = !isMobile && agentRailFlag;
   const railed = !isMobile && (railFlag || agentRail);
@@ -668,7 +667,7 @@ function StandardProjectSidebar({
   );
 }
 
-/** Railed sidebar (`kortix_v2_ux` or `agent_rail`, desktop only): route hooks live here so the default sidebar skips them. */
+/** Railed sidebar (`sidebar_rail` or `agent_rail`, desktop only): route hooks live here so the default sidebar skips them. */
 function RailedProjectSidebar({
   projectId,
   agentRail,
@@ -701,11 +700,10 @@ function RailedProjectSidebar({
   const spacesOpen = !!spacesHref && !!pathname && (pathname === spacesHref || pathname.startsWith(`${spacesHref}/`));
   const showingSpaces = !showingSettings && (peeking ? peekSection === 'spaces' : spacesOpen);
   const reviewPath = reviewHref(projectId)?.split('?')[0];
-  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
   const kortixBotFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
   const kortixBot = kortixBotFlag.enabled === true;
-  // On the Review page the sidebar holds the Review list, never the sessions: beside the icon rail, and with Review outcomes on.
-  const onReview = (kortixBot || outcomeOn) && !agentRail && !!reviewPath && pathname === reviewPath;
+  // Beside the icon rail (`sidebar_rail`), the sidebar holds the Review list on the Review page, never the sessions.
+  const onReview = !agentRail && !!reviewPath && pathname === reviewPath;
   const showingPage: RailPanelPage | 'review' | null =
     !showingSettings && !showingSpaces
       ? onReview && (!peeking || peekSection === 'review')

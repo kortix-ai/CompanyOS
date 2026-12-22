@@ -7,10 +7,22 @@ let cr: Partial<ChangeRequest> = {};
 let canMerge = true;
 let conflicts: string[] = [];
 
+// What the card asks of each read: whether its request polls, whether its diff and preview load.
+let asked: { poll?: boolean; diff?: boolean; preview?: boolean } = {};
+
 mock.module('../../files/project/hooks/use-change-requests', () => ({
-  useChangeRequest: () => ({ data: { change_request: cr } }),
-  useChangeRequestDiff: () => ({ data: { files_changed: 2, additions: 5, deletions: 1 } }),
-  useChangeRequestMergePreview: () => ({ data: { is_up_to_date: false, can_merge: canMerge, conflicts } }),
+  useChangeRequest: (_crId: string, options?: { poll?: boolean }) => {
+    asked.poll = options?.poll;
+    return { data: { change_request: cr } };
+  },
+  useChangeRequestDiff: (_crId: string, _headRef?: string, options?: { enabled?: boolean }) => {
+    asked.diff = options?.enabled;
+    return { data: { files_changed: 2, additions: 5, deletions: 1 } };
+  },
+  useChangeRequestMergePreview: (_crId: string, enabled?: boolean) => {
+    asked.preview = enabled;
+    return { data: { is_up_to_date: false, can_merge: canMerge, conflicts } };
+  },
   useMergeChangeRequest: () => ({ isPending: false, mutate: () => {} }),
   useCloseChangeRequest: () => ({ isPending: false, mutate: () => {} }),
   useReopenChangeRequest: () => ({ isPending: false, mutate: () => {} }),
@@ -122,5 +134,35 @@ describe('ChangeRequestLinkCard auto-merge and revert', () => {
 
   test('"Checking" has the neutral tint every other surface gives it', () => {
     expect(chip(render('open', { extra: { auto_merge: autoMerge('checking', null) } })).className).toContain('bg-muted');
+  });
+});
+
+// A transcript can hold dozens of these cards. Each one that polls its request costs the
+// API a read a minute, so only a card near the screen polls, and a card loads its diff
+// and merge preview once it first comes near.
+describe('ChangeRequestLinkCard reads only near the screen', () => {
+  test('a card not yet near the screen does not poll and loads no diff or preview', () => {
+    const io = globalThis.IntersectionObserver;
+    globalThis.IntersectionObserver = class {
+      observe() {}
+      disconnect() {}
+    } as unknown as typeof IntersectionObserver;
+    try {
+      asked = {};
+      render('open');
+      expect(asked).toEqual({ poll: false, diff: false, preview: false });
+    } finally {
+      globalThis.IntersectionObserver = io;
+    }
+  });
+
+  test('without IntersectionObserver a card polls and loads as before', () => {
+    expect(typeof IntersectionObserver).toBe('undefined');
+    asked = {};
+    render('open');
+    expect(asked).toEqual({ poll: true, diff: true, preview: true });
+    asked = {};
+    render('merged');
+    expect(asked).toEqual({ poll: true, diff: true, preview: false });
   });
 });

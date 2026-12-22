@@ -31,6 +31,8 @@ export interface MenuRow {
   detail?: string;
   /** An artifact row's kind (doc, sheet, slides, …): the row shows that kind's glyph. */
   artifactKind?: ArtifactKind;
+  /** An artifact row's id: the message names it, so the agent can open, post or pin the artifact. */
+  artifactId?: string;
 }
 
 export interface MentionSection {
@@ -77,6 +79,8 @@ export interface BuildMentionSectionsInput {
   artifacts?: readonly ArtifactSource[];
   /** The project's Apps: picked as a plain-text chip naming the App and its URL. */
   apps?: readonly AppSource[];
+  /** The workspace's goals: picked as a chip that sends `goal "Title"`. */
+  goals?: readonly GoalSource[];
   /** The workspace's people: picked as a person chip that sends `@<token>`. */
   people?: readonly PersonSource[];
   /** Open change requests: picked as a `#12 Title` chip. */
@@ -98,6 +102,7 @@ export interface SkillSource {
 }
 
 export interface ArtifactSource {
+  artifact_id?: string;
   title: string;
   path: string;
   description?: string | null;
@@ -119,6 +124,11 @@ export interface PersonSource {
   token: string;
   email?: string | null;
   avatarUrl?: string | null;
+}
+
+export interface GoalSource {
+  goalId: string;
+  title: string;
 }
 
 export interface AppSource {
@@ -172,6 +182,7 @@ export function buildMentionSections({
   skills = [],
   artifacts = [],
   apps = [],
+  goals = [],
   people = [],
   changeRequests = [],
   categories,
@@ -287,6 +298,7 @@ export function buildMentionSections({
       kind: 'artifact',
       label: artifact.title || artifact.path,
       value: artifact.path,
+      artifactId: artifact.artifact_id,
       detail: artifact.description || artifact.path,
       artifactKind: artifactKindOf({ kind: artifact.kind, type: artifact.type ?? '', entry: artifact.entry }),
     });
@@ -308,6 +320,14 @@ export function buildMentionSections({
     });
   }
   if (appRows.length) sections.push({ kind: 'app', heading: label('apps'), items: appRows });
+
+  const goalRows: MenuRow[] = [];
+  for (const goal of listExtras && wants('goals') ? goals : []) {
+    if (goalRows.length >= extraCap) break;
+    if (!goal.title || !matches(goal.title)) continue;
+    goalRows.push({ index: index++, kind: 'goal', label: goal.title, value: goal.goalId, detail: goal.title });
+  }
+  if (goalRows.length) sections.push({ kind: 'goal', heading: label('goals'), items: goalRows });
 
   const reviewRows: MenuRow[] = [];
   for (const cr of listExtras && wants('review') ? changeRequests : []) {

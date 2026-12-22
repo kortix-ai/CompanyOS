@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 13;
+const AGENT_CHAT_NOTE_REVISION = 14;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -118,7 +118,7 @@ export function agentChatNote(input: AgentChatNoteInput): string {
         : ["- Your own Drive folder is turned off: files stay in this session's `/workspace` only. Say so when you hand one over."]),
     "- A reminder: `kortix board remind '<the message they get then, for example: Call the vendor>' --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron \"<expr>\" --timezone <tz>`), then say when in their words, never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.",
     "- Keep the message in single quotes (double quotes drop `$15` and backticks); an apostrophe is `'\\''`.",
-    '- A tab on your page: `kortix agents tabs add <artifact|app|goal> "<title>" <id>`.',
+    '- Add a page tab: `kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`.',
     '- Triggers paused: say the reminder waits until they resume. Never say it will fire.',
     '- When a reminder fires, its text arrives as a message: post ONE short line with it; if it asks for work, do it first.',
     '- Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.',

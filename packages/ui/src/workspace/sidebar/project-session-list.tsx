@@ -1,7 +1,5 @@
 'use client';
 
-import { isSlackSession } from '@kortix/shared/session/session-starter';
-
 import { newSessionHref, sessionIdFromPath, uiRoutes } from '../../lib/routes';
 import { useTranslations } from '../../i18n';
 
@@ -592,7 +590,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const passesFacets = useCallback(
     (session: ProjectSession) =>
       matchesStatusFilters(session, statusFilters) &&
-      matchesSourceFilters(session, sourceFilters, tI18nComplete, true),
+      matchesSourceFilters(session, sourceFilters, tI18nComplete),
     [statusFilters, sourceFilters, tI18nComplete],
   );
   const visiblePinned = useMemo(
@@ -611,16 +609,12 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
     [sharedQuery.sessions, unpinned],
   );
   const visibleAutomated = useMemo(
-    () => automatedQuery.sessions.filter((session) => unpinned(session) && !isSlackSession(session)),
-    [automatedQuery.sessions, unpinned],
-  );
-  const visibleSlack = useMemo(
-    () => automatedQuery.sessions.filter((session) => unpinned(session) && isSlackSession(session)),
+    () => automatedQuery.sessions.filter(unpinned),
     [automatedQuery.sessions, unpinned],
   );
   const otherCount =
     sharedQuery.sessions.length + automatedQuery.sessions.length + pinnedQuery.sessions.length;
-  const visibleOtherCount = visibleShared.length + visibleAutomated.length + visibleSlack.length + visiblePinned.length;
+  const visibleOtherCount = visibleShared.length + visibleAutomated.length + visiblePinned.length;
 
   const resolvedViewState = resolveSessionListViewState({
     hasData: data !== undefined,
@@ -688,7 +682,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
     };
   });
   const renderSessionNode = (session: ProjectSession, nested: boolean, inSharedGroup = false) => {
-    if (isSlackSession(session) && !sourceFilters.includes('slack')) return null;
     const href = uiRoutes().session(session.project_id, session.session_id);
     const isActive = activeSessionId === session.session_id;
     const isSwitchTarget = switchingToSessionId === session.session_id;
@@ -905,16 +898,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           onToggle={() => toggleExpanded(projectId, 'section:shared')}
           renderNode={(session) => renderSessionNode(session, false, true)}
         />
-        {sourceFilters.includes('slack') && (
-          <StarterSection
-            title={t('filter.section.slack')}
-            query={automatedQuery}
-            sessions={visibleSlack}
-            open={!collapsedSectionIds.has('section:slack')}
-            onToggle={() => toggleSectionCollapsed(projectId, 'section:slack')}
-            renderNode={(session) => renderSessionNode(session, false, true)}
-          />
-        )}
         <StarterSection
           title={t('startedBy.automated')}
           query={automatedQuery}
@@ -1101,7 +1084,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
  *  same horizontal padding. The label is the trigger of the list's disclosure
  *  (a caret on hover, the sidebar row's rounded hover fill); the full sessions
  *  page is the first item of the `⋯` menu (`SessionFilterMenu`), which appears
- *  even when no personal sessions are loaded, so hidden sources stay reachable. */
+ *  whenever there is at least one session. */
 function SessionListHeader({
   projectId,
   sessions,
@@ -1232,8 +1215,9 @@ function SessionListHeader({
           </Button>
         </Hint>
       )}
-      {/* Source opt-in stays reachable even when every loaded session is hidden. */}
-      {filterSlot ? createPortal(filterMenu, filterSlot) : filterMenu}
+      {(sessions.length > 0 || filtered) && !filterSlot && filterMenu}
+      {/* The rail's panel title row holds the button: always shown there, at the row's right edge. */}
+      {(sessions.length > 0 || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
     </div>
   );
 }
@@ -1469,7 +1453,7 @@ function StarterSection({
   const t = useTranslations('sidebar');
   // A section with no row yet but a next page stays, with its Load more: the
   // rows the viewer can see may sit past the first pages (KRTX-1727).
-  if (sessions.length === 0 && !query.hasNextPage) return null;
+  if (query.sessions.length === 0 && !query.hasNextPage) return null;
   return (
     <Disclosure
       open={open}

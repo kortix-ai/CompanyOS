@@ -96,20 +96,18 @@ export function SessionDetail({
   if (session.runtime_session_id) {
     techItems.push({ label: 'Conversation ID', value: session.runtime_session_id, copyable: true });
   }
+  if (session.created_by) {
+    techItems.push({ label: 'Owner ID', value: session.created_by, copyable: true });
+  }
   if (session.branch_name && session.branch_name !== session.session_id) {
     techItems.push({ label: 'Branch', value: session.branch_name, copyable: true });
   }
   if (session.base_ref) techItems.push({ label: 'Base branch', value: session.base_ref });
-  if (session.sandbox_provider) techItems.push({ label: 'Runtime', value: session.sandbox_provider });
-  if (session.runtime_status) techItems.push({ label: 'Runtime state', value: session.runtime_status });
   if (conversations.length > 0) {
     techItems.push({
       label: 'Conversations',
       value: `${conversations.length}${archivedCount > 0 ? ` · ${archivedCount} archived` : ''}`,
     });
-  }
-  if (session.created_by) {
-    techItems.push({ label: 'Owner ID', value: session.created_by, copyable: true });
   }
 
   return (
@@ -215,8 +213,8 @@ export function SessionDetail({
         </BannerAlert>
       ) : null}
 
-      <div className="border-border flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-        <Disclosure open={techOpen} onOpenChange={setTechOpen} className="min-w-0 flex-1">
+      <Disclosure open={techOpen} onOpenChange={setTechOpen} className="border-border border-t pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <DisclosureTrigger>
             <Button
               type="button"
@@ -230,33 +228,32 @@ export function SessionDetail({
               />
             </Button>
           </DisclosureTrigger>
-          <DisclosureContent>
-            <dl className="grid gap-x-6 gap-y-2.5 pt-3 sm:grid-cols-2 lg:grid-cols-3">
-              {techItems.map((item) => (
-                <div key={item.label} className="min-w-0 space-y-0.5">
-                  <dt className="text-muted-foreground text-xs">{item.label}</dt>
-                  <dd className="min-w-0">
-                    {item.copyable ? (
-                      <CopyableMonoValue value={item.value} label={item.label} />
-                    ) : (
-                      <span className="text-foreground font-mono text-xs">{item.value}</span>
-                    )}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          </DisclosureContent>
-        </Disclosure>
-
-        {access.canOpen ? (
-          <Button variant="outline" asChild className="shrink-0">
-            <Link href={href}>
-              {tI18nComplete.raw('textb205bb47f81a')}
-              <ArrowSquareOutIcon />
-            </Link>
-          </Button>
-        ) : null}
-      </div>
+          {access.canOpen ? (
+            <Button variant="outline" asChild className="shrink-0">
+              <Link href={href}>
+                {tI18nComplete.raw('textb205bb47f81a')}
+                <ArrowSquareOutIcon />
+              </Link>
+            </Button>
+          ) : null}
+        </div>
+        <DisclosureContent>
+          <dl className="grid gap-y-1 pt-3">
+            {techItems.map((item) => (
+              <div key={item.label} className="grid min-h-7 min-w-0 items-center gap-x-4 @md/sessions:grid-cols-[8rem_minmax(0,1fr)]">
+                <dt className="text-muted-foreground text-xs">{item.label}</dt>
+                <dd className="flex min-w-0 items-center">
+                  {item.copyable ? (
+                    <CopyableMonoValue value={item.value} label={item.label} />
+                  ) : (
+                    <span className="text-foreground truncate text-xs">{item.value}</span>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </DisclosureContent>
+      </Disclosure>
     </div>
   );
 }

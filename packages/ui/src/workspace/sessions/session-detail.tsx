@@ -134,7 +134,7 @@ export function SessionDetail({
   }
 
   return (
-    <div className="space-y-3 pt-1 pr-2 pb-3 pl-18.5 @max-sm/sessions:pl-10">
+    <div className="space-y-3 pt-1 pr-2 pb-3 pl-18.5 @max-lg/sessions:pl-10">
       <div className="flex flex-col items-start gap-3 @3xl/sessions:flex-row @3xl/sessions:gap-6">
         <dl className="grid w-full min-w-0 flex-1">
           <DetailItem label="Agent" narrowOnly>

@@ -66,6 +66,20 @@ function hitOf(store: MemoryStore, file: PageFile, page: ParsedPage): Hit {
     deleted: store === 'me' && isFlat(file.rel) && isPersonalMigrationReceipt(page) };
 }
 
+function pathAlias({ file, declaredName }: Hit): string {
+  const suffix = createHash('sha256').update(file.rel).digest('hex').slice(0, 12);
+  return `${declaredName.slice(0, 47).replace(/-+$/, '')}-${suffix}`;
+}
+
+function findByName(rows: Hit[], name: string): Hit | undefined {
+  // Already-issued disambiguated URLs still open the same path after the
+  // other same-named page is removed. New real names retain precedence.
+  const exact = rows.find(({ entry }) => entry.name === name);
+  if (exact) return exact;
+  const issued = /^(.*-[0-9a-f]{12})(?:-[1-9][0-9]*)?$/.exec(name)?.[1];
+  return issued ? rows.find((hit) => pathAlias(hit) === issued) : undefined;
+}
+
 async function collect(layer: StoreLayer): Promise<Hit[]> {
   const { pages } = await layerFiles(layer);
   const files = layer.store === 'me' ? pages.filter(({ rel }) => isFlat(rel) || legacyPersonalPage(rel)) : pages;
@@ -77,12 +91,12 @@ async function collect(layer: StoreLayer): Promise<Hit[]> {
   visible.sort((a, b) => priority(a.file.rel) - priority(b.file.rel) || a.file.rel.localeCompare(b.file.rel));
   const names = new Set(visible.map(({ entry }) => entry.name));
   const seen = new Set<string>();
-  for (const { entry, file } of visible) {
+  for (const hit of visible) {
+    const { entry } = hit;
     if (seen.has(entry.name)) {
-      const suffix = createHash('sha256').update(file.rel).digest('hex').slice(0, 12);
-      const stem = entry.name.slice(0, 47).replace(/-+$/, '');
-      let alternate = `${stem}-${suffix}`;
-      for (let n = 1; names.has(alternate); n++) alternate = `${stem.slice(0, 40)}-${suffix}-${n}`;
+      const alias = pathAlias(hit);
+      let alternate = alias;
+      for (let n = 1; names.has(alternate); n++) alternate = `${alias}-${n}`;
       entry.name = alternate;
       names.add(alternate);
     }
@@ -124,7 +138,7 @@ async function readHit(layer: StoreLayer, hit: Hit) {
 
 async function find(layer: StoreLayer, name: string) {
   assertMemoryName(name);
-  const hit = (await collect(layer)).find(({ entry }) => entry.name === name);
+  const hit = findByName(await collect(layer), name);
   if (!hit || !canSee(layer, hit)) throw notFound();
   return hit;
 }
@@ -153,7 +167,7 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
   validateSave(layer, input);
   for (let attempt = 0; ; attempt++) {
     const rows = await collect(layer);
-    const hit = rows.find(({ entry }) => entry.name === name);
+    const hit = findByName(rows, name);
     const creating = !hit || hit.deleted;
     if (hit?.deleted && layer.personal === 'shared') throw notFound();
     if (creating && input.etag) throw versionConflict();
@@ -169,7 +183,7 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     if (previous && !previous.page.etag) throw versionConflict();
     const title = oneLine(input.title ?? (creating ? titleOfName(name) : previous?.page.title ?? titleOfName(name)));
     const stamp = {
-      name, description: input.description, type: input.type,
+      name: hit?.declaredName ?? name, description: input.description, type: input.type,
       pin: input.pin === undefined ? previous?.page.pin ? 'true' : undefined : String(input.pin),
       status: input.status ?? previous?.page.status ?? 'current',
       superseded_by: input.status === 'current' ? undefined : input.superseded_by ?? previous?.page.superseded_by,
@@ -188,7 +202,9 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     invalidateStore(layer);
     const file = { path, rel, mtime: Date.now(), size: Buffer.byteLength(text, 'utf8') };
     const parsed = parsePage(text, rel, null);
-    return { created: creating, page: (await readHit(layer, hitOf(layer.store, file, parsed))).page };
+    const written = hitOf(layer.store, file, parsed);
+    if (hit) written.entry.name = hit.entry.name;
+    return { created: creating, page: (await readHit(layer, written)).page };
   }
 }
 
@@ -202,7 +218,7 @@ export async function deleteStorePage(layer: StoreLayer, name: string, etag?: st
     // Keep only the receipt: it hides the legacy source in v2 without touching
     // the original, which the flag-off reader still serves.
     if (!page.etag) throw versionConflict();
-    const receipt = joinFrontMatter(setFrontMatter(null, { name, migrated_from: hit.migratedFrom, memory_deleted: 'true' }), '');
+    const receipt = joinFrontMatter(setFrontMatter(null, { name: hit.declaredName, migrated_from: hit.migratedFrom, memory_deleted: 'true' }), '');
     try {
       await volumeOps().write(layer.drive, hit.file.path, receipt, { overwrite: true, ifMatch: page.etag });
     } catch (error) {

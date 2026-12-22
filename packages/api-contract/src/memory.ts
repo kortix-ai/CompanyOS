@@ -303,7 +303,7 @@ export const MemoryUsageSchema = z
     layers: z.array(
       z
         .object({
-          layer_key: z.union([MemoryLayerKeySchema, z.string().regex(/^memory-(?:me|agent:[a-z0-9-]+)$/)]),
+          layer_key: z.union([MemoryLayerKeySchema, z.string().regex(/^memory-(?:me|agent:[a-z0-9][a-z0-9_-]{0,127})$/)]),
           store: z.object({ kind: MemoryStoreSchema, agent: z.string().nullable() }).optional(),
           scope: MemoryLayerScopeSchema,
           name: z.string(),

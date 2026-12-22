@@ -75,7 +75,7 @@ export async function auditStorePage(input: StoreRouteCaller, layer: StoreLayer,
     accountId: caller.actor.accountId, projectId, sessionId: caller.session?.id ?? null,
     actorUserId: caller.person, onBehalfOfUserId: caller.session ? caller.person : null,
     actorType: caller.session ? 'agent' : caller.person ? 'human' : 'service_account',
-    agentName: caller.agent, action: `memory.page.${operation}`, resourceType: 'project', resourceId: projectId,
+    agentName: caller.agent, action: operation === 'saved' ? 'memory.page.saved' : 'memory.page.deleted', resourceType: 'project', resourceId: projectId,
     outcome: 'success',
     // Personal page names can themselves contain personal information. Do not put them in the workspace audit feed.
     outputSummary: { store: layer.store, agent: layer.agent, ...(layer.store === 'me' ? {} : { name }) },

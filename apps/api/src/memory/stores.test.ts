@@ -128,4 +128,10 @@ test('two wiki subfolders with the same slug keep separate readable pages', asyn
   const { entries } = await listStore(wiki);
   expect(entries.map((entry) => entry.name).sort()).toEqual(['ship', expect.stringMatching(/^ship-[a-f0-9]+$/)]);
   expect((await Promise.all(entries.map(async ({ name }) => (await getStorePage(wiki, name)).body))).sort()).toEqual(['Decision', 'Playbook']);
+  const alias = entries.find(({ name }) => name !== 'ship')?.name ?? '';
+  await deleteStorePage(wiki, 'ship');
+  expect((await getStorePage(wiki, alias)).body).toBe('Playbook');
+  expect((await saveStorePage(wiki, alias, 'Editor', input)).created).toBe(false);
+  expect((await getStorePage(wiki, alias)).body).toBe(input.body);
+  expect((await listStore(wiki)).entries.map(({ name }) => name)).toEqual(['ship']);
 });

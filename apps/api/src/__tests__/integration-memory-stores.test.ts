@@ -1,5 +1,6 @@
 /** Real membership, turn bindings and permissions; synthetic Drive pages. */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { MemoryUsageSchema } from '@kortix/api-contract';
 import { accountMembers, accountTokens, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { config } from '../config';
@@ -8,6 +9,7 @@ import { actorForUser } from '../iam';
 import { memoryTurnCaller, storeAccess } from '../memory/store-access';
 import { memoryStoreTurn, prewarmMemoryTurn } from '../memory/store-turn';
 import { getStorePage, searchStores, storePageHistory } from '../memory/stores';
+import { recordStoreRead, threadStoreUsage } from '../memory/thread-loads';
 import { setVolumeOpsForTests } from '../memory/volume-ops';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { db } from '../shared/db';
@@ -123,6 +125,9 @@ test('explicit and implicit agent stores accept manifest names, including unders
     const session = await box(agent, A);
     const access = await storeAccess(project, session.caller, 'api');
     expect((await access.resolve('agent')).agent).toBe(agent);
+    await recordStoreRead(session.sessionId, layer, 'playbook', A);
+    const usage = MemoryUsageSchema.parse(await threadStoreUsage(session.sessionId, A, human.resolve));
+    expect(usage.layers[0]).toMatchObject({ layer_key: `memory-agent:${agent}`, store: { kind: 'agent', agent } });
   }
   expect(await human.agentNames()).toEqual(expect.arrayContaining(names));
   await expect(human.resolve('agent', '../other')).rejects.toMatchObject({ status: 404 });

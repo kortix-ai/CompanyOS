@@ -2682,21 +2682,16 @@ describe('pi subagents extension', () => {
   // KRTX-5919: My Kortix answered work with advice. Its prompt never named the workspace's agents, and the `agent` tool told it "When in doubt, do not spawn".
   test('My Kortix sees the workspace\'s agents each turn and its agent tool says to hand their work over first; a hand-off carries the request; its own subagents see neither', async () => {
     const creates: Array<Record<string, any>> = []
+    const agents: Array<Record<string, unknown>> = [
+      { name: 'mykortix', platform: true, description: 'The one agent you talk to.' },
+      { name: 'writer', description: 'Writes client emails in our voice.' },
+      { name: 'retired', description: 'Writes press releases.', enabled: false },
+    ]
     const server = Bun.serve({
       port: 0,
       fetch: async (req) => {
         const path = new URL(req.url).pathname
-        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/detail') {
-          return Response.json({
-            config: {
-              agents: [
-                { name: 'mykortix', platform: true, description: 'The one agent you talk to.' },
-                { name: 'writer', description: 'Writes client emails in our voice.' },
-                { name: 'retired', description: 'Writes press releases.', enabled: false },
-              ],
-            },
-          })
-        }
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/detail') return Response.json({ config: { agents } })
         if (req.method === 'POST' && path === '/v1/workspaces/proj-pi-test/sessions') {
           creates.push((await req.json()) as Record<string, any>)
           return Response.json({ session_id: `cloud-child-${creates.length}` }, { status: 201 })
@@ -2727,9 +2722,13 @@ describe('pi subagents extension', () => {
       expect(creates.map((c) => [c.agent_name, c.initial_prompt])).toEqual([['writer', 'Draft a welcome email for new bread subscribers.']])
 
       // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".
+      // An agent made since the last turn is on the list at once.
+      agents.push({ name: 'translator', description: 'Translates into French.' })
+      from = gateway.sent.length
       gateway.script([TASK({ description: 'Renewal email', prompt: 'Draft a renewal email.', subagent_type: 'writer', session: 'same' }), { text: 'The writer has it.' }])
       await promptAndSettle(top, 'Draft a renewal email.')
       expect(creates.map((c) => [c.agent_name, c.initial_prompt]).at(-1)).toEqual(['writer', 'Draft a renewal email.'])
+      expect(systemSent(gateway.sent[from]!)).toContain('- translator: Translates into French.')
 
       // A session My Kortix started does its one task itself: no roster, and the tool text every agent gets.
       const child = await boot({ script: [{ text: 'done' }], env: { ...env, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.agent.instructions': 'You check one thing.' }) } })

@@ -1042,8 +1042,8 @@ export class PiRuntime {
       agent.subscribe((event) => this.onAgentEvent(event))
       this.pi.session.subscribe((event) => this.onSessionEvent(event))
       this.state = 'ok'
-      // The roster is warmed at boot, so the first turn rarely waits on the read.
-      if (this.subagentContext.front || this.dispatches()) void this.refreshFrontAgents()
+      // A router warms its roster at boot, so its first turn rarely waits on the read.
+      if (this.subagentContext.front) void this.refreshFrontAgents()
       logger.info('[pi] runtime ready', {
         rootId: this.rootId,
         model: `${this.selected.providerID}/${this.selected.modelID}`,
@@ -1706,11 +1706,8 @@ export class PiRuntime {
       // A worker's notice carries none: the space's list stays the one of the person's last message.
       if (turn.input.spaceAgents) this.spaceAgents = turn.input.spaceAgents
       if (this.subagentContext.front) await this.refreshFrontAgents()
-      else if (this.dispatches()) {
-        // A turn waits only while no read has succeeded: later ones refresh the list for the next turn.
-        const read = this.refreshFrontAgents()
-        if (this.frontAgents === null) await read
-      }
+      // An agent made a moment ago, in this chat or in the app, may be the one this turn's work is for.
+      else if (this.dispatches()) await this.refreshFrontAgents(0)
       // pi's prompt path: `input` and `before_agent_start` handlers, extension commands, `/skill:` and templates.
       const images = await this.images(turn.input)
       // A transient model error continues the turn at the settle boundary (`turnExtension`).
@@ -3180,7 +3177,7 @@ export class PiRuntime {
   }
 
   /**
-   * Read the roster when it is older than FRONT_AGENTS_TTL_MS. The
+   * Read the roster when it is older than `maxAgeMs`. The
    * read is bounded (FRONT_AGENTS_TIMEOUT_MS); a failed read keeps the last
    * roster and tries again next turn.
    */
@@ -3190,8 +3187,8 @@ export class PiRuntime {
     return space ? frontSpaceRosterSection(space) : frontAgentsSection(this.frontAgents)
   }
 
-  private refreshFrontAgents(): Promise<void> {
-    if (this.frontAgentsReadAt && this.now() - this.frontAgentsReadAt < FRONT_AGENTS_TTL_MS) return Promise.resolve()
+  private refreshFrontAgents(maxAgeMs = FRONT_AGENTS_TTL_MS): Promise<void> {
+    if (this.frontAgentsReadAt && this.now() - this.frontAgentsReadAt < maxAgeMs) return Promise.resolve()
     const cloud = this.cloudTarget()
     if (!cloud) return Promise.resolve()
     // One read at a time: the boot warm-up and the first turn share it.

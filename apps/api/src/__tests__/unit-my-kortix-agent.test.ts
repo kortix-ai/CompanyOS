@@ -90,6 +90,8 @@ describe('My Kortix agent', () => {
     expect(rule).toContain('before you do any of the work');
     expect(rule).toContain('Answer it yourself and start no agent.');
     expect(rule).toContain('ask first, and tell the agent exactly what the person approved');
+    // The list in the prompt can be an old one, so an agent missing from it can still exist.
+    expect(rule).toContain('`kortix agents ls` does not have the one they named or shows it disabled');
     expect(rule).toContain('Never say it is handed off, running or done.');
     // Neither text may bring the opposite default back.
     for (const text of [prompt, MY_KORTIX_GUIDE]) expect(text).not.toMatch(/when in doubt, do it yourself/i);

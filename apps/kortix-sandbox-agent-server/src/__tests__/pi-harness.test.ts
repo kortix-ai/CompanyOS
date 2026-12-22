@@ -2740,7 +2740,7 @@ describe('pi subagents extension', () => {
       expect(systemSent(first)).toContain('## Agents you can hand work to\n')
       expect(systemSent(first)).toContain('- writer: Writes client emails in our voice.')
       // An agent that is switched off is not offered, and My Kortix never hands work to itself.
-      expect(systemSent(first)).not.toContain('retired')
+      expect(systemSent(first)).not.toContain('- retired')
       expect(systemSent(first)).not.toContain('- mykortix')
       expect(agentTool).toContain('hand it over before you start it yourself')
       expect(agentTool).not.toContain('When in doubt, do not spawn')

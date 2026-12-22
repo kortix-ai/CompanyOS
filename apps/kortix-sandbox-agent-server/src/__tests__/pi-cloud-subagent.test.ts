@@ -977,10 +977,20 @@ describe('the router (front.ts) — routing', () => {
     expect(section).toContain(`${'d'.repeat(239)}…`)
   })
 
-  test("My Kortix's roster: the agents and what to say about one that is not there, nothing when there are none, and where to read them when the list did not load", () => {
-    expect(dispatchAgentsSection([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])).toBe('## Agents you can hand work to\n- researcher: Finds facts\n- bare\nWhen the person names an agent that is not listed, say first that it is not available here.')
+  test("My Kortix's roster: the agents, and the full list to read before it says that one is not here; nothing when there are none", () => {
+    const lookUp = 'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.'
+    expect(dispatchAgentsSection([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])).toBe(`## Agents you can hand work to\n- researcher: Finds facts\n- bare\n${lookUp}`)
     expect(dispatchAgentsSection([])).toBeNull()
-    expect(dispatchAgentsSection(null)).toContain('did not load. Read it with `kortix agents ls`')
+    expect(dispatchAgentsSection(null)).toContain('did not load. Read it with `kortix agents ls --json`')
+  })
+
+  // An agent left off the list was called unavailable, or its work was never handed to it (KRTX-5919 review).
+  test("My Kortix's roster names every agent past 40 and says what each is for, in fewer words", () => {
+    const agents = Array.from({ length: 45 }, (_, i) => ({ name: `agent${i + 1}`, description: `Job ${i + 1} ${'d'.repeat(300)}` }))
+    const lines = dispatchAgentsSection(agents)!.split('\n').slice(1, -1)
+    expect(lines.map((line) => line.split(':')[0])).toEqual(agents.map((agent) => `- ${agent.name}`))
+    expect(lines[39]).toBe(`- agent40: Job 40 ${'d'.repeat(232)}…`)
+    expect(lines[40]).toBe(`- agent41: Job 41 ${'d'.repeat(72)}…`)
   })
 
   test('fetchFrontAgents reads /v1/workspaces/:id/detail with the box token, and answers null on a failure', async () => {

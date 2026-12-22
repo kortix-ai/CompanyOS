@@ -1,5 +1,5 @@
 /**
- * `kortix config`: pull, push, log, diff and restore the workspace's config
+ * `kortix config`: pull, push, log, diff, restore and revert the workspace's config
  * (Config Volume Plan P4.7). Skills run the same commands on both kinds of
  * workspace:
  *
@@ -15,7 +15,11 @@
  *   commits every change, pushes the session's branch (or `--branch`) and
  *   opens a change request; with nothing to commit, it still pushes commits
  *   the default branch lacks. `status` lists the changes push commits; `log`,
- *   `diff` and `restore` run git.
+ *   `diff`, `restore` and `revert` run git.
+ *
+ * `restore` puts paths back to how a version had them, undoing every version
+ * after it there. `revert` undoes one version and keeps every version after
+ * it (`POST /config/versions/:id/revert`).
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { fetchWorkspaceFileRaw } from '@kortix/sdk';
@@ -69,6 +73,11 @@ Subcommands:
                                Restore paths (every path when none) to a version,
                                as one new version. In git: checks them out in
                                your clone; push saves them.
+  revert <version> [-m <message>]
+                               Undo one version as one new version; the versions
+                               after it stay. A file changed again since that
+                               version: exit 1, nothing saved. In git: git
+                               revert in your clone; push saves it.
 
 On a config volume, pull records the folder on this machine, beside the CLI
 config (by its real path). Push and a later pull there take the workspace from
@@ -587,6 +596,21 @@ async function volumeRestore(ctx: Ctx, version: string, paths: string[], message
   return 0;
 }
 
+async function volumeRevert(ctx: Ctx, version: string, message: string | undefined): Promise<number> {
+  let result: Applied;
+  try {
+    result = await ctx.client.post<Applied>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}/revert`, message ? { message } : {});
+  } catch (err) {
+    return surface(err);
+  }
+  process.stdout.write(
+    result.noop
+      ? `Nothing changed: the head already holds what was there before version ${shown(version)}.\n`
+      : `${status.ok(`Saved version ${shown(result.version.id)}`)}: version ${shown(version)} is undone. Run ${C.cyan}kortix config pull${C.reset} to bring your copy to it.\n`,
+  );
+  return 0;
+}
+
 // ─── git ─────────────────────────────────────────────────────────────────────
 
 const isGitClone = (dir: string) => runGit(dir, ['rev-parse', '--is-inside-work-tree']).stdout.trim() === 'true';
@@ -723,10 +747,11 @@ export async function runConfig(argv: string[]): Promise<number> {
   }
   const unknown = rest.filter((arg) => arg.startsWith('-'));
   if (unknown.length) return fail(`Unknown option ${unknown[0]}. Run kortix config --help.`);
-  if (!['pull', 'push', 'status', 'log', 'diff', 'restore'].includes(sub ?? '')) {
+  if (!['pull', 'push', 'status', 'log', 'diff', 'restore', 'revert'].includes(sub ?? '')) {
     process.stderr.write(`${status.err(sub ? `unknown subcommand "${shown(sub)}"` : 'Pass a subcommand.')}\n\n${HELP}`);
     return 2;
   }
+  if (sub === 'revert' && rest.length !== 1) return fail('Pass one version to revert: kortix config revert <version> [-m <message>].');
   if (sub === 'status') {
     const dir = rest[0] ?? '.';
     return !readState(dir) && isGitClone(dir) ? gitStatus(dir) : volumeStatus(dir);
@@ -789,6 +814,15 @@ export async function runConfig(argv: string[]): Promise<number> {
         if (mode) return volumeRestore(ctx, version, rest.slice(1), message);
         if (!gitOrFail('.', ['checkout', version, '--', ...(rest.length > 1 ? rest.slice(1) : ['.'])])) return 1;
         process.stdout.write(`Restored in your clone. Run ${C.cyan}kortix config push${C.reset} to save it.\n`);
+        return 0;
+      }
+      case 'revert': {
+        const version = rest[0]!;
+        const mode = await volumeMode(ctx);
+        if (mode === null) return 1;
+        if (mode) return volumeRevert(ctx, version, message);
+        if (!gitOrFail('.', ['revert', '--no-edit', version])) return 1;
+        process.stdout.write(`Reverted in your clone. Run ${C.cyan}kortix config push${C.reset} to save it.\n`);
         return 0;
       }
     }

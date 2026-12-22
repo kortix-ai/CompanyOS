@@ -127,12 +127,14 @@ export async function computeChangeRequestRisk(crId: string): Promise<StoredChan
   }
   // The rating never reads which agents the merge configures: building each
   // agent's release for it cost a workspace with many agents thousands of git
-  // processes a minute. The merge route classifies again, with them.
+  // processes a minute. Nor does it read a manifest the merge leaves as it is:
+  // a kortix.yaml that imports a hundred files cost about five git processes
+  // per file at each end. The merge route classifies again, with both.
   const change = await classifyCommits(
     project,
     tips.repoPath,
     { baseRef: cr.baseRef, baseSha: tips.baseSha, headSha: tips.headSha },
-    { agentsChanged: false },
+    { agentsChanged: false, skipUnchangedManifest: true },
   );
   const [rated, preview] = await Promise.all([
     rateClassifiedChange(project, change),

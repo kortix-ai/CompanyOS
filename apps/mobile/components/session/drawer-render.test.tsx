@@ -810,7 +810,6 @@ describe('Slack-started sessions in the sidebar (KRTX-5918)', () => {
     await mount(projectId);
     expect(reads).toBe(5);
     expect(labels()).toContain(`${title}, collapse`);
-    expect(labels()).not.toContain('No sessions yet');
     expect(tree.root.findAll((node: any) => node.props.accessibilityLabel === 'No sessions yet')).toHaveLength(0);
     await act(async () => showMore()[0].props.onPress());
     expect(reads).toBe(6);

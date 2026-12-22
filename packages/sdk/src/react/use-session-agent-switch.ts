@@ -44,6 +44,8 @@ export function useSessionAgentSwitch(
       // The lists name each session's agent too, and mobile reads the row from one.
       return queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(pick.projectId) });
     },
+    // Here, not on the promise: it replaces the host's default error toast.
+    onError: (error) => refused.current(error),
   });
 
   const switchAgent = useCallback(
@@ -52,10 +54,7 @@ export function useSessionAgentSwitch(
       const settle = async () => {
         const ran = await mutateAsync({ projectId, projectSessionId, agent }).then(
           () => true,
-          (error: Error) => {
-            refused.current(error);
-            return false;
-          },
+          () => false,
         );
         // The query cache notifies on a timer: let the readers of the row render first.
         await new Promise((resolve) => setTimeout(resolve, 0));

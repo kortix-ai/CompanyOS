@@ -82,7 +82,7 @@ function mockApi() {
 const tree = (client: QueryClient) =>
   createElement(QueryClientProvider, { client }, createElement(KortixWorkspaceProvider, { projectId: 'synthetic-project' }, createElement(Probe)));
 async function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false, onError: () => { toasts.push('the host default'); } } } });
   await act(async () => {
     root = create(tree(client));
   });

@@ -1,5 +1,5 @@
 /**
- * The project home's suggestion rows (ChatGPT iOS, Jay 2026-12-21): up to
+ * The project home's suggestion rows (Jay, 2026-12-21): up to
  * four rows above the composer, each a 22pt logo or glyph and a one- or
  * two-line title. No cards, no borders: the rows sit on the page.
  *

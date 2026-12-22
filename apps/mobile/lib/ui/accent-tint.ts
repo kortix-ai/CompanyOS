@@ -85,13 +85,17 @@ export function resolveAccentTint(id: AccentTintId, isDark: boolean): ResolvedAc
 // The user's message reads like a tag of their accent, not a slab of it: a
 // light wash of the accent over the page, with the accent itself as the ink.
 // The ink is pushed toward black (light) or white (dark) until it clears
-// 4.5:1 on the wash, so every tint stays readable.
+// `BUBBLE_MIN_CONTRAST` on the wash, so every tint reads as dark, coloured text.
 
 // ChatGPT iOS strength (Jay, 2026-12-21): a faint wash, about 7% of the
 // accent on the light page (ChatGPT's measures ~6%).
 const BUBBLE_WASH_LIGHT = 0.07;
 const BUBBLE_WASH_DARK = 0.24;
-const BUBBLE_MIN_CONTRAST = 4.6;
+/**
+ * The ink is a deep shade of the accent (Jay, 2026-12-22: 4.6:1 read washed
+ * out, yellow most of all): near body-text contrast, the hue still plain.
+ */
+const BUBBLE_MIN_CONTRAST = 9;
 /** Dark mode ink starts this far toward white: a bright tint of the accent, not the raw swatch. */
 const BUBBLE_DARK_LIFT = 0.5;
 /** The accent's saturation is raised to at least this before it tints the bubble: vivid, not muddy. */
@@ -162,8 +166,8 @@ export function softBubble(
   // Dark mode ink is a bright tint of the accent: the raw swatch reads dull on the dark wash.
   const base = isDark ? mixRgb(accent, target, BUBBLE_DARK_LIFT) : accent;
   let ink = base;
-  for (let step = 1; step <= 20 && contrast(ink, fill) < BUBBLE_MIN_CONTRAST; step++) {
-    ink = mixRgb(base, target, step * 0.05);
+  for (let step = 1; step <= 40 && contrast(ink, fill) < BUBBLE_MIN_CONTRAST; step++) {
+    ink = mixRgb(base, target, step * 0.025);
   }
   return { bubbleFill: rgbToHex(fill), bubbleText: rgbToHex(ink) };
 }

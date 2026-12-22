@@ -148,13 +148,13 @@ const ROW_LAYER = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }
 const NO_PASTES: PastedContent[] = [];
 const EMPTY_ATTACHMENTS: AttachedFile[] = [];
 
-/** About seven lines at default size, then the field scrolls (ChatGPT iOS). */
+/** About seven lines at default size, then the field scrolls. */
 const MAX_INPUT_HEIGHT = 184;
 /** Past this content height (three lines) the expand control appears. */
 const EXPAND_THRESHOLD = INPUT_LINE_HEIGHT * 3 + 20;
 /**
  * The expanded field fills the screen between the header and the keyboard
- * (ChatGPT iOS). Reserved: status bar + header row above, the control row and
+ *. Reserved: status bar + header row above, the control row and
  * the card's padding below, and the home indicator when the keyboard is down.
  */
 const EXPANDED_TOP_RESERVE = 124;
@@ -226,7 +226,7 @@ interface ComposerProps {
   sending?: boolean;
   /**
    * Unfocused and empty, the card folds into one pill row: add · field · mic ·
-   * send. Focus or content opens the full card (ChatGPT and Claude iOS). The
+   * send. Focus or content opens the full card. The
    * thread composer folds; the project home stays open.
    */
   collapsible?: boolean;

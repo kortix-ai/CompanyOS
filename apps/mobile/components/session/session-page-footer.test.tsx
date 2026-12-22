@@ -137,6 +137,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
   '@/components/markdown/inline-code': { MarkdownActionsProvider: Pass },
+  '@/components/session/find-in-chat': { FindScroll: Pass, FindUnit: Pass, FindInChatBar: () => null },
   '@/components/session/FloatingMenuButton': { FLOATING_MENU_CLEARANCE: 72 },
   '@/components/session/SessionTurn': { SessionTurn: host('session-turn') },
   // A wrapper around the list: the generated empty stub renders nothing, so the transcript needs a pass-through.

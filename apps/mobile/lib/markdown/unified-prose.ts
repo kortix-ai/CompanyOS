@@ -39,6 +39,13 @@ export interface ProseRun {
   bold?: boolean;
   italic?: boolean;
   strike?: boolean;
+  underline?: boolean;
+  /** `==text==`: a highlighter behind the text. */
+  mark?: boolean;
+  /** Text to raise or lower (`<sup>`, `<sub>`, a footnote number). */
+  shift?: 'sub' | 'sup';
+  /** A keyboard key. */
+  kbd?: boolean;
   code?: boolean;
   /** True for bullet/ordered list markers so they render crisp and tabular. */
   marker?: 'bullet' | 'ordered';
@@ -62,6 +69,8 @@ interface InlineState {
   bold: boolean;
   italic: boolean;
   strike: boolean;
+  underline: boolean;
+  mark: boolean;
   linkHref?: string;
 }
 
@@ -90,6 +99,13 @@ const ALLOWED_INLINE_TOKENS = new Set([
   'link_open',
   'link_close',
   'code_inline',
+  'u_open',
+  'u_close',
+  'mark_open',
+  'mark_close',
+  'sub',
+  'sup',
+  'kbd',
 ]);
 
 function readAttr(token: MarkdownItToken, name: string): string | null {
@@ -139,6 +155,10 @@ function pushRun(runs: ProseRun[], next: ProseRun): void {
     prev.bold === next.bold &&
     prev.italic === next.italic &&
     prev.strike === next.strike &&
+    prev.underline === next.underline &&
+    prev.mark === next.mark &&
+    prev.shift === next.shift &&
+    prev.kbd === next.kbd &&
     prev.code === next.code &&
     prev.marker === next.marker &&
     prev.linkHref === next.linkHref &&
@@ -218,11 +238,9 @@ export function compileProseBlock(
     }
     const gap = collapsedGap(lastKind, nextKind, 'root');
     pushRun(runs, { text: '\n' });
-    if (gap > 0) {
-      // Keep the blank spacer line compact and faithful to collapsed margins.
-      const spacer = Math.max(6, Math.round(gap * 0.72));
-      pushRun(runs, { text: '\n', spacerHeight: spacer });
-    }
+    // The margin the same blocks have as separate views: a message that
+    // settles into one text view must not move.
+    if (gap > 0) pushRun(runs, { text: '\n', spacerHeight: gap });
   };
 
   const emitInline = (children: MarkdownItToken[], baseHeading: ProseHeadingLevel | undefined) => {
@@ -231,31 +249,50 @@ export function compileProseBlock(
       bold: false,
       italic: false,
       strike: false,
+      underline: false,
+      mark: false,
       linkHref: undefined,
     };
+    const push = (text: string, extra?: Pick<ProseRun, 'shift' | 'kbd'>) =>
+      pushRun(runs, {
+        text,
+        heading: state.heading,
+        bold: state.bold || undefined,
+        italic: state.italic || undefined,
+        strike: state.strike || undefined,
+        underline: state.underline || undefined,
+        mark: state.mark || undefined,
+        linkHref: state.linkHref,
+        ...extra,
+      });
     for (let j = 0; j < children.length; j++) {
       const child = children[j];
       switch (child.type) {
         case 'text':
-          pushRun(runs, {
-            text: child.content ?? '',
-            heading: state.heading,
-            bold: state.bold || undefined,
-            italic: state.italic || undefined,
-            strike: state.strike || undefined,
-            linkHref: state.linkHref,
-          });
+          push(child.content ?? '');
           break;
         case 'softbreak':
         case 'hardbreak':
-          pushRun(runs, {
-            text: '\n',
-            heading: state.heading,
-            bold: state.bold || undefined,
-            italic: state.italic || undefined,
-            strike: state.strike || undefined,
-            linkHref: state.linkHref,
-          });
+          push('\n');
+          break;
+        case 'sub':
+        case 'sup':
+          push(child.content ?? '', { shift: child.type });
+          break;
+        case 'kbd':
+          push(child.content ?? '', { kbd: true });
+          break;
+        case 'u_open':
+          state.underline = true;
+          break;
+        case 'u_close':
+          state.underline = false;
+          break;
+        case 'mark_open':
+          state.mark = true;
+          break;
+        case 'mark_close':
+          state.mark = false;
           break;
         case 'strong_open':
           state.bold = true;
@@ -421,10 +458,7 @@ export function mergeCompiledProseBlocks(blocks: readonly CompiledProseBlock[]):
     if (i > 0 && prevLastKind !== null) {
       const gap = collapsedGap(prevLastKind, block.firstKind, 'root');
       pushRun(merged, { text: '\n' });
-      if (gap > 0) {
-        const spacer = Math.max(6, Math.round(gap * 0.72));
-        pushRun(merged, { text: '\n', spacerHeight: spacer });
-      }
+      if (gap > 0) pushRun(merged, { text: '\n', spacerHeight: gap });
     }
     for (let r = 0; r < block.runs.length; r++) {
       pushRun(merged, { ...block.runs[r] });

@@ -46,12 +46,12 @@ import Reanimated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
-import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowCounterClockwiseIcon, ArrowDownIcon } from '@/lib/icons';
+import { ArrowDownIcon } from '@/lib/icons';
 import type { SheetRef } from '@/components/kortix/sheet';
-import { COMPOSER_CARD_CLASS } from '@/components/kortix/composer';
+import { FindInChatBar, FindScroll, type ScrollToIndexFailure } from '@/components/session/find-in-chat';
+import { useFindInChat } from '@/lib/session/find-in-chat';
 import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/session/FloatingMenuButton';
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { ConnectProviderSheet } from '@/components/session/ConnectProviderSheet';
@@ -231,6 +231,9 @@ import {
   type TrackedMention,
 } from './SessionChatInput';
 import { SandboxHealthPill } from './SandboxHealthPill';
+import { SessionIssueCard } from './SessionIssueCard';
+import { TranscriptPlaceholder } from './TranscriptPlaceholder';
+import { plainMessage, type SessionIssue } from '@/lib/session/session-issue';
 import { LiveUpdatesPausedPill } from './LiveUpdatesPausedPill';
 import { useLiveUpdates } from '@/hooks/useLiveUpdates';
 import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
@@ -584,39 +587,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // preview renders nothing here.
   const canManageLifecycle = projectSession?.can_manage_lifecycle !== false;
   const [recoveringRuntime, setRecoveringRuntime] = useState(false);
-  const midSessionIssue = useMemo<MidSessionIssue | null>(() => {
+  const midSessionIssue = useMemo<SessionIssue | null>(() => {
     if (isSubThread || !projectId || !projectSessionId) return null;
-    if (streamEnded) {
-      if (streamEnded.reason === 'revoked' || streamEnded.reason === 'forbidden' || streamEnded.reason === 'not_found') {
-        return {
-          kind: 'unavailable',
-          title: 'Session unavailable',
-          message: 'This session was removed or your access to it ended.',
-        };
-      }
-      if (streamEnded.reason === 'unauthorized') {
-        return {
-          kind: 'unauthorized',
-          title: 'Session disconnected',
-          message: 'Your sign-in expired. Reconnect to keep chatting.',
-        };
-      }
-    }
+    const ended = streamEnded?.reason;
+    if (ended === 'revoked' || ended === 'forbidden' || ended === 'not_found') return 'missing';
+    if (ended === 'unauthorized') return 'signedOut';
     if (!runtime) return null;
-    if (runtime.reason === 'runtime_identity_unavailable') {
-      return {
-        kind: 'lost',
-        title: "This session's computer was lost",
-        message: 'Continue the session on a new computer to bring this conversation back.',
-      };
-    }
-    if (runtime.stage === 'stopped') {
-      return {
-        kind: 'stopped',
-        title: 'Session paused',
-        message: runtime.failure?.message ?? 'The session computer stopped. Resume it to continue.',
-      };
-    }
+    if (runtime.reason === 'runtime_identity_unavailable') return 'lost';
+    if (runtime.stage === 'stopped') return 'stopped';
     if (
       runtime.stage === 'failed' ||
       runtime.phase === 'error' ||
@@ -624,14 +602,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       Boolean(runtime.failure) ||
       Boolean(runtime.startError)
     ) {
-      return {
-        kind: 'failed',
-        title: 'Session disconnected',
-        message:
-          runtime.failure?.message ??
-          runtime.startError?.message ??
-          'The session computer stopped responding.',
-      };
+      return 'dropped';
     }
     return null;
   }, [
@@ -662,7 +633,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         return;
       }
       log.error('[SessionPage] Mid-session resume failed:', err);
-      toast.error(extractSendErrorMessage(err) || 'Could not resume the session. Try again.');
+      toast.error(plainMessage(extractSendErrorMessage(err)) ?? 'Could not resume the session. Try again.');
     } finally {
       setRecoveringRuntime(false);
     }
@@ -672,7 +643,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (!projectId || !projectSessionId || recoveringRuntime || !canManageLifecycle) return;
     haptics.tap();
     setRecoveringRuntime(true);
-    const lost = midSessionIssue?.kind === 'lost';
+    const lost = midSessionIssue === 'lost';
     try {
       await (lost ? recoverProjectSession : restartProjectSession)(projectId, projectSessionId);
       runtimeRef.current?.retry();
@@ -680,32 +651,32 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     } catch (err) {
       log.error('[SessionPage] Mid-session restart failed:', err);
       toast.error(
-        extractSendErrorMessage(err) ||
+        plainMessage(extractSendErrorMessage(err)) ??
           (lost ? 'Could not continue the session. Try again.' : 'Could not restart the session. Try again.'),
       );
     } finally {
       setRecoveringRuntime(false);
     }
-  }, [projectId, projectSessionId, recoveringRuntime, canManageLifecycle, midSessionIssue?.kind, toast]);
+  }, [projectId, projectSessionId, recoveringRuntime, canManageLifecycle, midSessionIssue, toast]);
 
   const handleHealthPress = useCallback(() => {
     haptics.tap();
     notifyHostSignal('retry');
     runtimeRef.current?.retry();
     if (!sandboxUrl) {
-      toast.info('Reconnecting to session computer…');
+      toast.info('Reconnecting…');
       return;
     }
     void getSessionHealth(sandboxUrl.replace(/\/$/, ''), { signal: AbortSignal.timeout(8_000) })
       .then((result) => {
         if (result.ok) {
-          toast.info('Session computer is reachable.');
+          toast.info('Connected again.');
         } else {
-          toast.error('Session computer is unreachable. Retrying connection…');
+          toast.error('Still not connected. Trying again…');
         }
       })
       .catch(() => {
-        toast.error('Session computer is unreachable. Retrying connection…');
+        toast.error('Still not connected. Trying again…');
       });
   }, [sandboxUrl, toast]);
 
@@ -2046,9 +2017,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [turns.length, sessionId, savedScrollOffset, setFollow, scheduleSettle, cancelGlide, stickToEnd]);
 
-  const handleScrollToIndexFailed = useCallback(() => {
-    stickToEnd();
+  // Find in chat (`components/session/find-in-chat.tsx`).
+  const finding = useFindInChat((state) => state.sessionId === sessionId);
+  const findFailureRef = useRef<((failure: ScrollToIndexFailure) => boolean) | null>(null);
+  const handleScrollToIndexFailed = useCallback((failure: ScrollToIndexFailure) => {
+    if (!findFailureRef.current?.(failure)) stickToEnd();
   }, [stickToEnd]);
+  const releaseForFind = useCallback(() => {
+    setFollow(false);
+    cancelGlide();
+    markOwnScroll(OWN_SCROLL_MS);
+  }, [setFollow, cancelGlide, markOwnScroll]);
 
   // Restore scroll position when reopening this tab/session. A restored
   // position does not follow the end.
@@ -2409,6 +2388,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     turnLiveStore.set({ layout: agentRunLayout, status: sessionStatus, workingOnScreen: current.workingOnScreen });
   }, [turnLiveStore, agentRunLayout, sessionStatus]);
 
+  const foldsStartedWork = useCallback((id: string) => !!agentRunLayout.propsOf(id).foldStartedWork, [agentRunLayout]);
+  const findAnchorOf = useCallback((id: string) => agentRunLayout.anchorOf.get(id), [agentRunLayout]);
+
   const setWorkingTurnOnScreen = useCallback(
     (onScreen: boolean) => {
       const current = turnLiveStore.get();
@@ -2767,6 +2749,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       <FloatingMenuButton
         onPress={onOpenDrawer}
         fade
+        replace={
+          finding ? <FindInChatBar turns={turns} commands={commands} foldsStartedWork={foldsStartedWork} /> : undefined
+        }
         title={
           <LiveSessionThreadTitle
             title={title}
@@ -2816,6 +2801,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           busy={isBusy}
           changeCount={sessionChanges.length}
         >
+        <FindScroll
+          listRef={flatListRef}
+          turnsRef={turnsRef}
+          offsetRef={currentOffsetRef}
+          top={listTopInset}
+          anchorOf={findAnchorOf}
+          onMove={releaseForFind}
+          failureRef={findFailureRef}>
         <FlatList
           ref={flatListRef}
           style={LIST_DRAWS_UNDER_KEYBOARD}
@@ -2855,6 +2848,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           ListFooterComponent={listFooter}
           onScrollToIndexFailed={handleScrollToIndexFailed}
         />
+        </FindScroll>
         </SessionChangeRequestsProvider>
         </MarkdownActionsProvider>
         </ConnectorHandoffContext.Provider>
@@ -2908,17 +2902,25 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           <ScrollToBottomButton visible={scrollButtonVisible} reduceMotion={reduceMotion} onPress={jumpToEnd} />
         ) : null}
       {/* The composer area, without the inset: the list's end padding. */}
-      <View testID="session-composer-area" onLayout={handleComposerAreaLayout}>
-      {/* Mid-session recovery bar when the sandbox stopped, died, or was revoked mid-session. */}
+      <View
+        testID="session-composer-area"
+        // Searching: the keyboard is the search field's. The composer waits, its draft kept.
+        style={finding ? HIDDEN_COMPOSER : undefined}
+        onLayout={handleComposerAreaLayout}>
+      {/* The session stopped mid-way: the card takes the composer's place. */}
       {midSessionIssue ? (
-        <MidSessionRecoveryBar
-          issue={midSessionIssue}
-          canManageLifecycle={canManageLifecycle}
-          recovering={recoveringRuntime}
-          onResume={handleMidSessionResume}
-          onRestart={handleMidSessionRestart}
-          onBack={onBack}
-        />
+        <View className="px-4 pb-3 pt-1">
+          <SessionIssueCard
+            issue={midSessionIssue}
+            layout="card"
+            onRetry={handleMidSessionResume}
+            onRestart={handleMidSessionRestart}
+            onBack={midSessionIssue === 'missing' || midSessionIssue === 'lost' ? onBack : undefined}
+            busy={recoveringRuntime}
+            canManage={canManageLifecycle}
+            sessionId={sessionId}
+          />
+        </View>
       ) : null}
       {/* Sandbox health pill — full-width row immediately above the chat
           input. Self-hides (returns null) when the sandbox is reachable,
@@ -2941,7 +2943,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               streamConnected={streamConnected}
             />
           ) : null}
-          {midSessionIssue?.kind === 'unavailable' ? null : (
+          {/* Hidden, not unmounted, under the card: the draft and its files stay. */}
+          <View style={midSessionIssue ? HIDDEN_COMPOSER : undefined}>
           <SessionChatInput
             // A new field per question: the draft typed before it waits (and
             // comes back after), and the keyboard stays as it was. A new field
@@ -2984,18 +2987,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             placeholder={
               subThreadReadOnly
                 ? 'This sub-agent takes no messages'
-                : midSessionIssue
-                  ? 'Resume this session to send messages'
-                  : hasQuestion
-                    ? 'Have a question? Ask for clarification'
-                    : undefined
+                : hasQuestion
+                  ? 'Have a question? Ask for clarification'
+                  : undefined
             }
             onEnqueue={hasQuestion ? undefined : handleEnqueue}
             commands={hasQuestion ? undefined : composerCommands}
             onCommand={hasQuestion ? undefined : handleCommand}
             inputSlot={inputSlot}
           />
-          )}
+          </View>
         </View>
       </View>
       </Reanimated.View>
@@ -3060,79 +3061,6 @@ const LiveUpdatesPausedSlot = React.memo(function LiveUpdatesPausedSlot() {
   return liveUpdates.paused ? <LiveUpdatesPausedPill onReconnect={liveUpdates.reconnect} /> : null;
 });
 
-interface MidSessionIssue {
-  kind: 'unavailable' | 'unauthorized' | 'lost' | 'stopped' | 'failed';
-  title: string;
-  message: string;
-}
-
-const MidSessionRecoveryBar = React.memo(function MidSessionRecoveryBar({
-  issue,
-  canManageLifecycle,
-  recovering,
-  onResume,
-  onRestart,
-  onBack,
-}: {
-  issue: MidSessionIssue;
-  canManageLifecycle: boolean;
-  recovering: boolean;
-  onResume: () => void;
-  onRestart: () => void;
-  onBack: () => void;
-}) {
-  return (
-    <View className="px-4 pb-2" accessibilityLiveRegion="polite">
-      <View className={COMPOSER_CARD_CLASS} style={{ gap: 10 }}>
-        <View className="gap-0.5 px-2 pt-1">
-          <Text className="font-roobert-medium">{issue.title}</Text>
-          <Text variant="muted" className="leading-5">
-            {issue.message}
-          </Text>
-        </View>
-        <View className="flex-row gap-2">
-          {issue.kind === 'unavailable' ? (
-            <Button variant="secondary" size="sm" className="flex-1 rounded-full" onPress={onBack}>
-              <Text>Back to workspace</Text>
-            </Button>
-          ) : issue.kind === 'lost' ? (
-            <>
-              <Button variant="secondary" size="sm" className="flex-1 rounded-full" onPress={onBack}>
-                <Text>Back to workspace</Text>
-              </Button>
-              {canManageLifecycle ? (
-                <Button variant="default" size="sm" className="flex-1 rounded-full" disabled={recovering} onPress={onRestart}>
-                  <Icon as={ArrowCounterClockwiseIcon} size={14} />
-                  <Text>{recovering ? 'Continuing…' : 'Continue session'}</Text>
-                </Button>
-              ) : null}
-            </>
-          ) : (
-            <>
-              <Button variant="default" size="sm" className="flex-1 rounded-full" disabled={recovering} onPress={onResume}>
-                <Text>
-                  {recovering
-                    ? 'Resuming…'
-                    : issue.kind === 'unauthorized'
-                      ? 'Reconnect'
-                      : issue.kind === 'stopped'
-                        ? 'Resume session'
-                        : 'Try again'}
-                </Text>
-              </Button>
-              {canManageLifecycle && issue.kind !== 'unauthorized' ? (
-                <Button variant="secondary" size="sm" className="flex-1 rounded-full" disabled={recovering} onPress={onRestart}>
-                  <Icon as={ArrowCounterClockwiseIcon} size={14} />
-                  <Text>{recovering ? 'Restarting…' : 'Restart'}</Text>
-                </Button>
-              ) : null}
-            </>
-          )}
-        </View>
-      </View>
-    </View>
-  );
-});
 /** The question card starts under the floating header row: its 8pt offset, the button, and an 8pt gap. */
 const QUESTION_TOP_GAP = 8 + HEADER_BUTTON_PT + 8;
 /** Fills its parent: the overlay over the message area. */
@@ -3212,6 +3140,8 @@ type TurnBodyRender = (
   sessionStatus: SessionStatus | undefined,
   onScreen: boolean,
 ) => React.ReactElement;
+
+const HIDDEN_COMPOSER = { display: 'none' } as const;
 
 /**
  * One transcript row. It reads its agent-run props and, for the working
@@ -3358,40 +3288,6 @@ function ScrollToBottomButton({
     </View>
   );
 }
-
-/**
- * TranscriptPlaceholder — a thread whose messages have not arrived: the
- * spinner while they load, then one line and Try again when the read failed
- * or never answered.
- */
-function TranscriptPlaceholder({ state, onRetry }: { state: 'loading' | 'slow' | 'error'; onRetry: () => void }) {
-  return (
-    <View pointerEvents="box-none" style={TRANSCRIPT_PLACEHOLDER}>
-      {state === 'loading' ? (
-        <View accessible accessibilityRole="progressbar" accessibilityLabel="Loading messages">
-          <KortixLoader />
-        </View>
-      ) : (
-        <View className="items-center gap-3">
-          <Text variant="muted">{state === 'error' ? "Couldn't load messages" : 'Still loading messages'}</Text>
-          <Button variant="secondary" size="sm" className="rounded-full" onPress={onRetry}>
-            <Text>Try again</Text>
-          </Button>
-        </View>
-      )}
-    </View>
-  );
-}
-
-const TRANSCRIPT_PLACEHOLDER = {
-  position: 'absolute' as const,
-  top: 0,
-  left: 0,
-  right: 0,
-  bottom: 0,
-  alignItems: 'center' as const,
-  justifyContent: 'center' as const,
-};
 
 /**
  * FreshSessionHero — the Kortix symbol centred in the message area of a

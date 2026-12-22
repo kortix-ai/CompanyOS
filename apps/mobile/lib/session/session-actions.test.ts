@@ -290,7 +290,7 @@ describe('subAgentCountFor (KRTX-5564)', () => {
 
 describe('sessionMenuSections', () => {
   const HIDDEN = { visible: false, enabled: false };
-  const noWork: SessionActionRows = { subAgents: HIDDEN, openChangeRequest: HIDDEN, viewChanges: HIDDEN, files: HIDDEN, compact: HIDDEN };
+  const noWork: SessionActionRows = { subAgents: HIDDEN, openChangeRequest: HIDDEN, viewChanges: HIDDEN, find: HIDDEN, files: HIDDEN, compact: HIDDEN };
   const ids = (sections: ReturnType<typeof sessionMenuSections>) => sections.map((s) => s.map((i) => i.id));
 
   test('a drawer row (not the open thread): the session, lifecycle, then Delete alone and red', () => {
@@ -327,6 +327,7 @@ describe('sessionMenuSections', () => {
         subAgents: HIDDEN,
         openChangeRequest: HIDDEN,
         viewChanges: { visible: true, enabled: false, value: 'No changes' },
+        find: { visible: true, enabled: true },
         files: { visible: true, enabled: true },
         compact: { visible: true, enabled: false, value: 'Working' },
       },
@@ -334,11 +335,12 @@ describe('sessionMenuSections', () => {
       canManageLifecycle: true,
       running: false,
     });
-    expect(ids(sections)[1]).toEqual(['view-changes', 'files', 'compact']);
-    expect(sections[1][0]).toMatchObject({ disabled: true, subtitle: 'No changes' });
-    expect(sections[1][1]).toMatchObject({ title: 'Open files', systemImage: 'folder' });
-    expect(sections[1][1].disabled).toBeUndefined();
-    expect(sections[1][2]).toMatchObject({ disabled: true, subtitle: 'Working' });
+    expect(ids(sections)[1]).toEqual(['find', 'view-changes', 'files', 'compact']);
+    expect(sections[1][0]).toMatchObject({ title: 'Find in chat', systemImage: 'magnifyingglass' });
+    expect(sections[1][1]).toMatchObject({ disabled: true, subtitle: 'No changes' });
+    expect(sections[1][2]).toMatchObject({ title: 'Open files', systemImage: 'folder' });
+    expect(sections[1][2].disabled).toBeUndefined();
+    expect(sections[1][3]).toMatchObject({ disabled: true, subtitle: 'Working' });
   });
 
   test('the open thread with sub-agents: one Subagents item first in its work, with the count', () => {

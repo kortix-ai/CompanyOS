@@ -16,8 +16,8 @@
  * - "Pinned" first (KRTX-2418): the sessions the viewer pinned, any starter
  *   and any depth, open by default.
  *   A pinned session is not repeated below, also while Pinned is collapsed.
- * - Slack sessions are hidden by default. Show Slack sessions includes them
- *   in a separate Slack section, persisted per project.
+ * - Slack sessions are hidden by default. Workspace settings → Sidebar →
+ *   Slack sessions shows them in a separate Slack section, per project.
  * - Three sections of top-level sessions, by who started the run (KRTX-639):
  *   "Sessions" (yours, open), "Shared" (other members', collapsed) and
  *   "Automated" (triggers, other channels, API keys; collapsed). Waiting
@@ -103,7 +103,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { Switch } from '@/components/kortix/switch';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
 import { DrawerSessionNode, NESTED_SESSION_INDENT, useSessionStarterOf } from './DrawerSessionRows';
@@ -483,7 +482,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const choices = useSessionTreeStore((state) => state.choices);
   const setChoice = useSessionTreeStore((state) => state.setChoice);
   const showSlack = useSessionTreeStore((state) => state.showSlackByProject[projectId] ?? false);
-  const setShowSlack = useSessionTreeStore((state) => state.setShowSlack);
   const visibleSource = useCallback((session: ProjectSession) => showSlack || !isSlackSession(session), [showSlack]);
   const sectionOpen = (id: DrawerSectionId) =>
     choices[sectionKey(projectId, id)] ?? (id === 'sessions' || id === 'pinned' || id === 'slack');
@@ -1108,17 +1106,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             />
           ) : null}
         </View>
-        <View className="flex-row items-center justify-between px-5 py-2">
-          <Text variant="muted">{t('sidebar.showSlack', 'Show Slack sessions')}</Text>
-          <Switch
-            checked={showSlack}
-            onCheckedChange={(checked) => {
-              haptics.selection();
-              setShowSlack(projectId, checked);
-            }}
-            accessibilityLabel={t('sidebar.showSlack', 'Show Slack sessions')}
-          />
-        </View>
         {sessionsListState === 'rows' ? null : stateBlock}
       </View>
     ),
@@ -1135,9 +1122,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       showTriggers,
       showLibrary,
       reviewNeedsYouCount,
-      showSlack,
-      setShowSlack,
-      projectId,
       activeNavKey,
       sessionsListState,
       stateBlock,

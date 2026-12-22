@@ -4,8 +4,8 @@
  * Mirrors apps/web `features/session/session-busy-indicator.tsx`:
  * - row `flex w-full min-w-0 items-center gap-1.5 py-0.5 text-xs text-muted-foreground`;
  * - a 14px `SessionDotMatrix` keyed by the session id;
- * - the label `text-sm leading-5`, static (the dot matrix is the row's only
- *   motion): "Thinking", then the live status;
+ * - the label `text-sm leading-5` with a light sweeping over it: "Thinking",
+ *   then the live status;
  * - a label change rolls in — new label from `translateY(100%)`, old label out
  *   to `translateY(-100%)`, both with a 0.4s bounce-free spring; Reduce Motion
  *   → a 0.2s ease-out cross-fade;
@@ -31,6 +31,7 @@ import Animated, {
 import type { SessionLogBlock } from '@kortix/sdk';
 import { busyStatusText } from '@/lib/session/turn-body';
 
+import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { Text } from '@/components/ui/text';
 import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import { TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
@@ -143,8 +144,9 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, sessio
  * change mounts the new label with the roll-in and unmounts the old one with
  * the roll-out, taken out of layout while it leaves.
  */
+const SHIMMER_BOX = { alignSelf: 'flex-start', maxWidth: '100%' } as const;
+
 function RollingLabel({ label, reduceMotion }: { label: string; reduceMotion: boolean }) {
-  const palette = useTurnPalette();
   return (
     <View style={{ flex: 1, minWidth: 0, height: LINE, overflow: 'hidden' }}>
       <LayoutAnimationConfig skipEntering>
@@ -153,9 +155,10 @@ function RollingLabel({ label, reduceMotion }: { label: string; reduceMotion: bo
           entering={reduceMotion ? FADE_IN : rollIn}
           exiting={reduceMotion ? FADE_OUT : rollOut}
         >
-          <Text variant="muted" style={[TURN_TYPE.sm, { color: palette.mutedForeground }]} numberOfLines={1}>
+          {/* Its own width, so the light crosses the words and not the empty row. */}
+          <TextShimmer variant="muted" style={TURN_TYPE.sm} numberOfLines={1} containerStyle={SHIMMER_BOX}>
             {label}
-          </Text>
+          </TextShimmer>
         </Animated.View>
       </LayoutAnimationConfig>
     </View>

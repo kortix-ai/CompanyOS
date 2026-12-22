@@ -47,15 +47,14 @@ test('a known empty conversation starts without an infrastructure notice', async
   expect(result?.root.findAll((node) => node.props.accessibilityLiveRegion === 'polite')).toHaveLength(0);
 });
 
-test('a genuine start failure keeps its detail and working restart action', async () => {
+test('a start failure says it in plain words, hides the raw cause, and Try again restarts', async () => {
   let restarts = 0;
-  const result = await render({ onCancel: cancel, onRestart: () => restarts++, error: { title: 'Could not start session', message: 'Try again.', detail: 'Image build failed.' } });
+  const result = await render({ onCancel: cancel, onRestart: () => restarts++, error: { issue: 'start', detail: 'Image build failed.' } });
   const text = JSON.stringify(result?.toJSON());
-  expect(text).toContain('Image build failed.');
-  expect(text).toContain('Restart session');
-  const restart = result?.root.findAll((node) => node.type === Pass && node.props.variant === 'default')[0];
-  expect(restart).toBeDefined();
-  await act(async () => restart?.props.onPress());
+  expect(text).not.toContain('Image build failed.');
+  expect(text).toContain('sessionIssue.start.title');
+  const primary = result?.root.findAll((node) => node.type === Pass && typeof node.props.onPress === 'function')[0];
+  await act(async () => primary?.props.onPress());
   expect(restarts).toBe(1);
 });
 

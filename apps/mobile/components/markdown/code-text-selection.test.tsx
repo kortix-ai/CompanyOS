@@ -58,6 +58,7 @@ mock.module('@/components/session/tool/shared/surface', () => ({
   useToolCardPad: () => ({}),
   useToolIndent: () => 0,
 }));
+mock.module('@/lib/utils/fonts', () => ({ FONT_FAMILY: { regular: 'regular', medium: 'medium', semibold: 'semibold' }, MONO_FONT_FAMILY: 'mono' }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap: noop } }));
 mock.module('@/lib/icons', () => ({ ArrowsOutSimpleIcon: none, FileTextIcon: none }));
 mock.module('@/components/markdown/copy-button', () => ({ CopyButton: host('copy-button') }));
@@ -153,7 +154,7 @@ test('the full-screen `text` sheet selects natively, holds the whole source, and
   act(() => (expand.props.onPress as () => void)());
 
   const sheet = root.find((n) => n.type === Sheet);
-  expect(sheet.props.title).toBe('text');
+  expect(sheet.props.title).toBe('Plain text');
   expect(selectableTexts(sheet)).toEqual([{ selectable: true, text: SOURCE }]);
   expect(sheet.find((n) => n.type === CopyContentButton).props.text).toBe(SOURCE);
 });

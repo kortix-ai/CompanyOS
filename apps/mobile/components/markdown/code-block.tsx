@@ -1,7 +1,7 @@
 /**
- * A fenced code block in a message — web's `components/markdown/code/
- * code-block.tsx`: a bordered card with a caption (lowercase language label,
- * then copy and full screen) over a scrollable, syntax-highlighted body. Full
+ * A fenced code block in a message: one flat grey card (Jay, 2026-12-22). The
+ * language's name in the text font, then copy and full screen, over the
+ * scrollable, syntax-highlighted code, with no divider between them. Full
  * screen opens the code in the app's bottom sheet (`CodeSheet`): title, Copy
  * at the far right, the whole block scrolling vertically, as the file preview.
  *
@@ -10,7 +10,7 @@
  * renders plain in the theme's base colour and follows the newest line; the
  * block highlights once, when the fence closes.
  */
-import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Pressable, Text as RNText, View, type StyleProp, type ViewStyle } from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
@@ -22,14 +22,16 @@ import { Icon } from '@/components/ui/icon';
 import { haptics } from '@/lib/haptics';
 import { ArrowsOutSimpleIcon } from '@/lib/icons';
 
-import { languageLabel } from '@/lib/code-theme';
+import { languageTitle } from '@/lib/code-theme';
 import { ensureLanguage } from '@/lib/highlight/shiki';
 import { useCodeTokens } from '@/lib/highlight/use-code-tokens';
 import { CODE_BLOCK, MARKDOWN_BORDER_WIDTH } from '@/lib/markdown/markdown-layout';
+import { FONT_FAMILY } from '@/lib/utils/fonts';
 
 import { CopyButton } from './copy-button';
 import { markdownPalette, MONO_FONT } from './markdown-theme';
-import { CodeText } from './markdown-text';
+import { CodeText } from './code-text';
+import type { TextPlace } from './marked-text';
 
 interface CodeBlockProps {
   code: string;
@@ -38,18 +40,13 @@ interface CodeBlockProps {
   isDark: boolean;
   /** The fence has no closing marker yet: render plain and pin to the newest line. */
   isStreaming?: boolean;
+  /** Where the code stands in its block, for the streaming fade and Find in chat. */
+  place?: TextPlace;
+  /** Replaces the language's name: a diagram's Code / Preview control. */
+  caption?: ReactNode;
+  /** Replaces the full-screen sheet: a diagram opens its own. */
+  onExpand?: () => void;
   style?: StyleProp<ViewStyle>;
-}
-
-/** Strip one trailing newline, as markdown-it's fence content always ends with one. */
-export function fenceCode(content: unknown): string {
-  const text = typeof content === 'string' ? content : '';
-  return text.endsWith('\n') ? text.slice(0, -1) : text;
-}
-
-/** The first word of a fence info string (`ts title="x"` → `ts`). */
-export function fenceLanguage(info: unknown): string {
-  return typeof info === 'string' ? (info.trim().split(/\s+/)[0] ?? '') : '';
 }
 
 /**
@@ -64,6 +61,9 @@ export const CodeBlock = memo(function CodeBlock({
   language,
   isDark,
   isStreaming = false,
+  place,
+  caption,
+  onExpand,
   style,
 }: CodeBlockProps) {
   const palette = markdownPalette(isDark);
@@ -90,63 +90,44 @@ export const CodeBlock = memo(function CodeBlock({
     setSheetOpen(true);
   }, []);
   const closeSheet = useCallback(() => setSheetOpen(false), []);
-  const body = <CodeLines lines={lines} color={palette.strong} />;
+  const body = <CodeLines lines={lines} color={palette.strong} streaming={isStreaming} place={place} />;
 
   return (
-    <View
-      style={[
-        {
-          backgroundColor: palette.codeFrame,
-          // The markdown table's hairline (`MARKDOWN_BORDER_WIDTH`, `palette.border`).
-          borderColor: palette.border,
-          borderWidth: MARKDOWN_BORDER_WIDTH,
-          borderRadius: CODE_BLOCK.radius,
-          overflow: 'hidden',
-        },
-        style,
-      ]}
-    >
-      <View
-        style={{
-          minHeight: CODE_BLOCK.captionMinHeight,
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 8,
-          paddingHorizontal: CODE_BLOCK.captionPaddingX,
-          paddingVertical: CODE_BLOCK.captionPaddingY,
-        }}
-      >
-        <RNText
-          selectable={false}
-          accessibilityLabel={`${languageLabel(language)} code`}
-          style={{
-            fontFamily: MONO_FONT,
-            fontSize: CODE_BLOCK.captionFontSize,
-            fontWeight: '500',
-            letterSpacing: CODE_BLOCK.captionLetterSpacing,
-            textTransform: 'lowercase',
-            color: palette.muted,
-          }}
-        >
-          {languageLabel(language)}
-        </RNText>
-        {code ? (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+    <CodeCard
+      isDark={isDark}
+      style={style}
+      caption={
+        caption ?? (
+          <RNText
+            selectable={false}
+            numberOfLines={1}
+            accessibilityLabel={`${languageTitle(language)} code`}
+            style={{
+              flexShrink: 1,
+              fontFamily: FONT_FAMILY.medium,
+              fontSize: CODE_BLOCK.captionFontSize,
+              lineHeight: CODE_BLOCK.captionLineHeight,
+              fontWeight: '500',
+              color: palette.strong,
+            }}
+          >
+            {languageTitle(language)}
+          </RNText>
+        )
+      }
+      actions={
+        code ? (
+          <>
             <CopyButton code={code} color={palette.strong} />
             {/* Inside a sheet that already scrolls the whole block: no second sheet. */}
-            {fullHeight ? null : <ExpandButton color={palette.strong} onPress={openSheet} />}
-          </View>
-        ) : null}
-      </View>
-
-      <View
-        style={{
-          backgroundColor: palette.codeBody,
-          borderTopLeftRadius: CODE_BLOCK.bodyRadius,
-          borderTopRightRadius: CODE_BLOCK.bodyRadius,
-        }}
-      >
+            {fullHeight ? null : (
+              <ExpandButton color={palette.strong} onPress={onExpand ?? openSheet} label="Open code full screen" />
+            )}
+          </>
+        ) : null
+      }
+    >
+      <View>
         {fullHeight ? (
           body
         ) : (
@@ -165,15 +146,57 @@ export const CodeBlock = memo(function CodeBlock({
       {sheetOpen ? (
         <CodeSheet
           code={code}
-          title={languageLabel(language)}
+          title={languageTitle(language)}
           lines={lines}
           color={palette.strong}
           onDismiss={closeSheet}
         />
       ) : null}
-    </View>
+    </CodeCard>
   );
 });
+
+/** The flat grey card of a code block and a diagram: a header row over its content. */
+export function CodeCard({ isDark, caption, actions, style, children }: {
+  isDark: boolean;
+  caption: ReactNode;
+  actions?: ReactNode;
+  style?: StyleProp<ViewStyle>;
+  children: ReactNode;
+}) {
+  const palette = markdownPalette(isDark);
+  return (
+    <View
+      style={[
+        {
+          backgroundColor: palette.codeFrame,
+          borderColor: palette.codeEdge,
+          borderWidth: MARKDOWN_BORDER_WIDTH,
+          borderRadius: CODE_BLOCK.radius,
+          borderCurve: 'continuous',
+          overflow: 'hidden',
+        },
+        style,
+      ]}
+    >
+      <View
+        style={{
+          minHeight: CODE_BLOCK.captionMinHeight,
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 8,
+          paddingLeft: CODE_BLOCK.captionPaddingLeft,
+          paddingRight: CODE_BLOCK.captionPaddingRight,
+        }}
+      >
+        {caption}
+        {actions ? <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>{actions}</View> : null}
+      </View>
+      {children}
+    </View>
+  );
+}
 
 type CodeTokenLines = ReturnType<typeof useCodeTokens>['lines'];
 
@@ -186,14 +209,20 @@ function CodeLines({
   lines,
   color,
   wrap = false,
+  streaming = false,
+  place,
 }: {
   lines: CodeTokenLines;
   color: string;
   wrap?: boolean;
+  streaming?: boolean;
+  place?: TextPlace;
 }) {
   const text = (
     <CodeText
       lines={lines}
+      plain={streaming}
+      place={place}
       style={{
         fontFamily: MONO_FONT,
         fontSize: CODE_BLOCK.fontSize,
@@ -216,27 +245,37 @@ function CodeLines({
   );
 }
 
-const CODE_PADDING = { paddingHorizontal: CODE_BLOCK.bodyPaddingX, paddingVertical: CODE_BLOCK.bodyPaddingY } as const;
-/** The full-screen sheet: 20pt sides, wider than the block's 14.72pt (Jay, 2026-10-20). */
-const SHEET_CODE_PADDING = { paddingHorizontal: 20, paddingVertical: CODE_BLOCK.bodyPaddingY } as const;
+const CODE_PADDING = {
+  paddingHorizontal: CODE_BLOCK.bodyPaddingX,
+  paddingTop: CODE_BLOCK.bodyPaddingTop,
+  paddingBottom: CODE_BLOCK.bodyPaddingBottom,
+} as const;
+/** The full-screen sheet: 20pt sides, wider than the block's 16pt (Jay, 2026-10-20). */
+const SHEET_CODE_PADDING = { paddingHorizontal: 20, paddingVertical: 10 } as const;
 
 /** Spread to the 44pt minimum touch target around the visible button. */
 const EXPAND_HIT_SLOP = (44 - CODE_BLOCK.copyButtonSize) / 2;
 
 /** Full screen: the copy button's twin (size, press fill, touch target), beside it. */
-function ExpandButton({ color, onPress }: { color: string; onPress: () => void }) {
+export function ExpandButton({ color, onPress, label }: { color: string; onPress: () => void; label: string }) {
   return (
     <Pressable
       onPress={onPress}
       hitSlop={EXPAND_HIT_SLOP}
       accessibilityRole="button"
-      accessibilityLabel="Open code full screen"
+      accessibilityLabel={label}
       className="items-center justify-center rounded-full active:bg-accent"
       style={{ width: CODE_BLOCK.copyButtonSize, height: CODE_BLOCK.copyButtonSize }}
     >
       <Icon as={ArrowsOutSimpleIcon} size={CODE_BLOCK.expandIconSize} color={color} />
     </Pressable>
   );
+}
+
+/** The whole of `code`, highlighted and wrapped, for a full-screen sheet. */
+export function WrappedCode({ code, language, isDark }: { code: string; language: string; isDark: boolean }) {
+  const { lines } = useCodeTokens(code, language || 'text', isDark ? 'dark' : 'light');
+  return <CodeLines lines={lines} color={markdownPalette(isDark).strong} wrap />;
 }
 
 /** Gorhom wants a stable array. Opens at full screen, as the file preview. */
@@ -277,7 +316,7 @@ function CodeSheet({
       enableContentPanningGesture={false}
       onDismiss={onDismiss}
     >
-      {/* The lines' own 14.72pt side padding keeps the code off the sheet's edges. */}
+      {/* The lines' own side padding keeps the code off the sheet's edges. */}
       <SheetScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}>
         <CodeLines lines={lines} color={color} wrap />
       </SheetScrollView>

@@ -947,10 +947,9 @@ describe('ProjectLeftDrawer past page one', () => {
     };
     paged = { me: page([]), others: page([]), automated: page([]), pinned: page([]), [section]: { ...page([slack]), hasNextPage: true, fetchNextPage } };
     await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
-    const toggle = () => tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
     const labels = () => tree.root.findAll((node: { type: unknown }) => node.type === 'Pressable').map((node: { props: { accessibilityLabel?: string } }) => node.props.accessibilityLabel ?? '');
     expect(reads).toBe(failScan ? 3 : 5);
-    expect(toggle().props.checked).toBe(false);
+    expect(TreeStore.useSessionTreeStore.getState().showSlackByProject[projectId] ?? false).toBe(false);
     expect(header(title)).toHaveLength(1);
     expect(header('Slack')).toHaveLength(0);
     expect(emptyFlower()).toHaveLength(0);
@@ -964,7 +963,7 @@ describe('ProjectLeftDrawer past page one', () => {
     expect(reads).toBe(6);
     expect(labels().some((label: string) => label.startsWith('older-scheduled, '))).toBe(matchingRow);
     expect(labels().some((label: string) => label.startsWith('hidden-slack'))).toBe(false);
-    expect(toggle().props.checked).toBe(false);
+    expect(TreeStore.useSessionTreeStore.getState().showSlackByProject[projectId] ?? false).toBe(false);
     expect(buttons('Show more')).toHaveLength(0);
     expect(emptyFlower()).toHaveLength(matchingRow ? 0 : 1);
     expect(header(title)).toHaveLength(matchingRow ? 1 : 0);
@@ -1085,21 +1084,22 @@ describe('sidebar Slack visibility (KRTX-5892)', () => {
 });
 
 
-test('Slack switch includes Slack in its own section, survives remount, and excludes later pages when off', async () => {
+test('the Slack setting includes Slack in its own section, survives remount, and excludes later pages when off', async () => {
   const slack = row('slack-opted', { metadata: { source: 'slack' } });
   paged.automated = page([slack, row('cron-opted')]);
   const props = { projectId: 'slack-opted-project', ...handlers, open: true };
   await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
-  const toggle = () => tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
+  const setSlack = (show: boolean) => TreeStore.useSessionTreeStore.getState().setShowSlack('slack-opted-project', show);
   const labels = () => tree.root.findAll((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Pressable').map((node: { type: unknown; props: { accessibilityLabel?: string } }) => String(node.props.accessibilityLabel));
-  expect(toggle().props.checked).toBe(false);
-  await act(async () => toggle().props.onCheckedChange(true));
+  // The switch lives in workspace settings; the drawer only reads the setting.
+  expect(tree.root.findAll((node: { type: unknown }) => node.type === 'Switch')).toHaveLength(0);
+  await act(async () => setSlack(true));
   expect(labels()).toContain('Slack, collapse');
   expect(labels().some((label: string) => label.startsWith('slack-opted, '))).toBe(true);
   await act(async () => tree.unmount());
   await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, props)); });
-  expect(toggle().props.checked).toBe(true);
-  await act(async () => toggle().props.onCheckedChange(false));
+  expect(labels()).toContain('Slack, collapse');
+  await act(async () => setSlack(false));
   paged.automated = page([slack, row('slack-page-two', { metadata: { source: 'slack' } }), row('cron-opted')]);
   await act(async () => tree.update(React.createElement(Drawer.ProjectLeftDrawer, { ...props, open: false })));
   expect(labels().some((label: string) => label.startsWith('slack-opted, ') || label.startsWith('slack-page-two, '))).toBe(false);
@@ -1117,7 +1117,6 @@ test('enabling Slack reads past a page containing only scheduled rows', async ()
   };
   await act(async () => { tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'slack-page-project', ...handlers, open: true })); });
   expect(reads).toBe(0);
-  const toggle = tree.root.find((node: { type: unknown; props: { accessibilityLabel?: string } }) => node.type === 'Switch' && node.props.accessibilityLabel === 'Show Slack sessions');
-  await act(async () => toggle.props.onCheckedChange(true));
+  await act(async () => TreeStore.useSessionTreeStore.getState().setShowSlack('slack-page-project', true));
   expect(reads).toBe(1);
 });

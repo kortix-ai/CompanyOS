@@ -16,10 +16,13 @@ import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 import { InlineCode } from '@/components/markdown/inline-code';
 import { InlineMath } from '@/components/markdown/math';
 import { MarkdownText } from '@/components/markdown/markdown-text';
+import { MarkedText, useRevealAlpha } from '@/components/markdown/marked-text';
 import { openExternalLink } from '@/lib/utils/open-link';
 import type { MarkdownPalette } from '@/components/markdown/markdown-theme';
 import { FONT_FAMILY } from '@/lib/utils/fonts';
+import { shiftedText } from '@/lib/markdown/inline-html-plugin';
 import { TYPE } from '@/lib/markdown/markdown-layout';
+import { fadeColor } from '@/lib/markdown/reveal-fade';
 import { withAlpha } from '@/lib/utils/theme';
 import {
   TABLE_COLUMN_GAP,
@@ -37,6 +40,11 @@ export type AstNode = {
   markup?: string;
   index: number;
   attributes?: Record<string, unknown>;
+  /** What the syntax plugin noted on the token: a task item's state, a callout's kind. */
+  sourceMeta?: unknown;
+  /** Place in the block's text (`lib/markdown/text-marks.ts`). */
+  textStart?: number;
+  textFromEnd?: number;
   children: AstNode[];
 };
 
@@ -53,103 +61,129 @@ const ANDROID_LINK_TAPS: Partial<TextProps> =
 /** `SelectableMarkdownTextProps.surface`, for the right-edge horizontal scroll fade. */
 export const MarkdownSurfaceContext = createContext<string | undefined>(undefined);
 
+/** Space beside the message a wide table may scroll through, so it runs to the screen's edge. */
+export const TableBleedContext = createContext(0);
+
 const HEADER_TEXT_STYLE: TextStyle = {
-  fontSize: 14,
-  lineHeight: 19,
+  ...TYPE.table,
   fontFamily: FONT_FAMILY.semibold,
   fontWeight: '600',
 };
 
 const BODY_TEXT_STYLE: TextStyle = {
-  fontSize: 14.5,
-  lineHeight: 20,
+  ...TYPE.table,
   fontFamily: FONT_FAMILY.regular,
   fontWeight: '400',
 };
 
-const HEADER_PAD_TOP = 6;
-const HEADER_PAD_BOTTOM = 10;
-const ROW_PAD_VERTICAL = 12;
+const HEADER_PAD_TOP = 4;
+const HEADER_PAD_BOTTOM = 11;
+const ROW_PAD_VERTICAL = 13;
 const SCROLL_FADE_WIDTH = 28;
 const SCROLL_END_TOLERANCE = 6;
 
 const HAIRLINE = StyleSheet.hairlineWidth ?? 0.5;
 
-/** Checks if a cell AST contains links, inline code, or inline math (needs native press/inline views). */
-function cellHasRichInline(cell: AstNode | undefined): boolean {
-  if (!cell) return false;
-  const inline = cell.children ?? [];
-  const nodes = inline.length === 1 && inline[0].children?.length ? inline[0].children : inline;
-  for (let i = 0; i < nodes.length; i++) {
-    const t = nodes[i].type;
-    if (t === 'link' || t === 'code_inline' || t === 'math_inline') return true;
+/** A cell with a link, inline code, a key or a formula needs native press/inline views. */
+function hasRichInline(node: AstNode | undefined): boolean {
+  return (node?.children ?? []).some(
+    (child) => RICH_INLINE.has(child.type) || hasRichInline(child),
+  );
+}
+const RICH_INLINE = new Set(['link', 'code_inline', 'math_inline', 'kbd']);
+
+/** What a mark adds to the text inside it. Marks nest: bold in a link in a highlight. */
+function inlineMark(type: string, palette: MarkdownPalette): TextStyle | null {
+  switch (type) {
+    case 'strong':
+      return { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong };
+    case 'em':
+      return { fontStyle: 'italic' };
+    case 's':
+      return { textDecorationLine: 'line-through', textDecorationColor: palette.mutedDecoration, color: palette.muted };
+    case 'u':
+      return { textDecorationLine: 'underline', textDecorationColor: palette.strong };
+    case 'mark':
+      return { backgroundColor: palette.highlight, color: palette.strong };
+    case 'link':
+      return { color: palette.link, textDecorationLine: 'underline', textDecorationColor: palette.linkDecoration };
+    default:
+      return null;
   }
-  return false;
 }
 
-/** Inline content of a table cell: bold, italic, strike, code, math, links. */
-function renderCellContent(
-  cell: AstNode,
-  isDark: boolean,
-  palette: MarkdownPalette,
-): React.ReactNode {
-  const inline = cell.children ?? [];
-  // Cells usually hold one wrapper node around the actual inline content.
-  const nodes = inline.length === 1 && inline[0].children?.length ? inline[0].children : inline;
-  if (nodes.length === 0) return nodeText(cell);
-
-  return nodes.map((n, i) => {
-    switch (n.type) {
+/** Inline content of a table cell, in the cell's own type. */
+function renderInline(node: AstNode, style: TextStyle, isDark: boolean, palette: MarkdownPalette, href?: unknown): React.ReactNode {
+  return node.children.map((child, i) => {
+    switch (child.type) {
       case 'text':
-        return n.content ?? '';
+        return (
+          <MarkedText
+            key={i}
+            text={child.content ?? ''}
+            place={child}
+            style={style}
+            {...(href ? { accessibilityRole: 'link' as const, onPress: () => openExternalLink(href) } : null)}
+          />
+        );
       case 'softbreak':
       case 'hardbreak':
         return '\n';
-      case 'strong':
-        return (
-          <MarkdownText key={i} style={{ fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}>
-            {nodeText(n)}
-          </MarkdownText>
-        );
-      case 'em':
-        return (
-          <MarkdownText key={i} style={{ fontStyle: 'italic', color: palette.em }}>
-            {nodeText(n)}
-          </MarkdownText>
-        );
-      case 's':
-        return (
-          <MarkdownText key={i} style={{ textDecorationLine: 'line-through', color: palette.muted }}>
-            {nodeText(n)}
-          </MarkdownText>
-        );
       case 'code_inline':
-        return <InlineCode key={i} code={n.content ?? ''} isDark={isDark} line={TYPE.sm} />;
+      case 'kbd':
+        return (
+          <InlineCode key={i} code={child.content ?? ''} keycap={child.type === 'kbd'} isDark={isDark} line={TYPE.table} place={child} />
+        );
       case 'math_inline':
         return (
-          <InlineMath key={i} tex={n.content ?? ''} isDark={isDark} fontSize={TYPE.sm.fontSize} color={palette.strong} />
+          <InlineMath key={i} tex={child.content ?? ''} isDark={isDark} fontSize={TYPE.table.fontSize} color={palette.strong} />
         );
-      case 'link':
+      case 'sub':
+      case 'sup': {
+        const shifted = shiftedText(child.content ?? '', child.type);
         return (
-          <MarkdownText
+          <MarkedText
             key={i}
-            accessibilityRole="link"
-            style={{
-              color: palette.link,
-              fontFamily: FONT_FAMILY.medium,
-              fontWeight: '500',
-              textDecorationLine: 'underline',
-              textDecorationColor: palette.linkDecoration,
-            }}
-            onPress={() => openExternalLink(n.attributes?.href)}
-          >
-            {nodeText(n)}
-          </MarkdownText>
+            text={shifted ?? child.content ?? ''}
+            place={child}
+            style={{ ...style, ...(shifted === null ? { fontSize: 11 } : { fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif' }) }}
+          />
         );
-      default:
-        return nodeText(n);
+      }
+      default: {
+        const mark = inlineMark(child.type, palette);
+        return (
+          <React.Fragment key={i}>
+            {renderInline(child, mark ? { ...style, ...mark } : style, isDark, palette, child.type === 'link' ? child.attributes?.href : href)}
+          </React.Fragment>
+        );
+      }
     }
   });
+}
+
+/** One row's rule, in step with the words above it as they fade in. */
+function TableRow({ place, color, width, children, ...padding }: {
+  place: AstNode | undefined;
+  color: string;
+  width: number;
+  paddingTop: number;
+  paddingBottom: number;
+  children: React.ReactNode;
+}) {
+  const alpha = useRevealAlpha(place);
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        ...padding,
+        borderBottomWidth: width,
+        borderBottomColor: fadeColor(color, alpha),
+      }}>
+      {children}
+    </View>
+  );
 }
 
 /**
@@ -173,6 +207,7 @@ export function MarkdownTable({
 }) {
   const { width: windowWidth, fontScale } = useWindowDimensions();
   const surface = useContext(MarkdownSurfaceContext) ?? palette.tableBody;
+  const bleed = useContext(TableBleedContext);
   const [viewport, setViewport] = useState(0);
   const [atScrollEnd, setAtScrollEnd] = useState(false);
 
@@ -234,16 +269,13 @@ export function MarkdownTable({
         const borderBottomWidth = isHeader || !isLastRow ? HAIRLINE : 0;
         const borderBottomColor = isHeader ? headerBorderColor : rowBorderColor;
         return (
-          <View
+          <TableRow
             key={key}
-            style={{
-              flexDirection: 'row',
-              alignItems: 'flex-start',
-              paddingTop: isHeader ? HEADER_PAD_TOP : ROW_PAD_VERTICAL,
-              paddingBottom: isHeader ? HEADER_PAD_BOTTOM : ROW_PAD_VERTICAL,
-              borderBottomWidth,
-              borderBottomColor,
-            }}
+            place={row[0]}
+            color={borderBottomColor}
+            width={borderBottomWidth}
+            paddingTop={isHeader ? HEADER_PAD_TOP : ROW_PAD_VERTICAL}
+            paddingBottom={isHeader ? HEADER_PAD_BOTTOM : ROW_PAD_VERTICAL}
           >
             {Array.from({ length: colCount }, (_, col) => {
               const cell = row[col];
@@ -257,12 +289,12 @@ export function MarkdownTable({
                     : 'flex-start';
               const cellStyle: TextStyle = {
                 ...(isHeader ? HEADER_TEXT_STYLE : BODY_TEXT_STYLE),
-                color: isHeader || col === 0 ? palette.strong : palette.text,
+                color: isHeader ? palette.strong : palette.text,
                 textAlign: meta.align,
                 fontVariant: meta.numeric ? ['tabular-nums'] : undefined,
                 maxWidth: '100%',
               };
-              const interactive = cellHasRichInline(cell);
+              const interactive = hasRichInline(cell);
               return (
                 <View
                   key={col}
@@ -282,12 +314,12 @@ export function MarkdownTable({
                     }
                     style={cellStyle}
                   >
-                    {cell && raw ? renderCellContent(cell, isDark, palette) : '—'}
+                    {cell && raw ? renderInline(cell, cellStyle, isDark, palette) : '—'}
                   </MarkdownText>
                 </View>
               );
             })}
-          </View>
+          </TableRow>
         );
       })}
     </View>
@@ -296,13 +328,14 @@ export function MarkdownTable({
   return (
     <View testID="markdown-table" onLayout={handleLayout}>
       {layout.scrollable ? (
-        <View style={{ position: 'relative' }}>
+        <View style={{ marginHorizontal: -bleed }}>
           <GHScrollView
             horizontal
             nestedScrollEnabled
             showsHorizontalScrollIndicator={false}
             onScroll={handleScroll}
             scrollEventThrottle={32}
+            contentContainerStyle={bleed ? { paddingHorizontal: bleed } : undefined}
           >
             {tableContent}
           </GHScrollView>

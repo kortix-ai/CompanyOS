@@ -101,11 +101,13 @@ interface FloatingMenuButtonProps {
    *  title + status). Takes the remaining row width; omit for a plain
    *  hamburger-and-trailing-controls row (project home, connecting). */
   title?: React.ReactNode;
+  /** Takes the row's place, over the same blur (Find in chat). */
+  replace?: React.ReactNode;
   /** Header controls at the right end of the hamburger's row. */
   children?: React.ReactNode;
 }
 
-export function FloatingMenuButton({ onPress, fade = false, title, children }: FloatingMenuButtonProps) {
+export function FloatingMenuButton({ onPress, fade = false, title, replace, children }: FloatingMenuButtonProps) {
   const insets = useSafeAreaInsets();
   const palette = useThemePalette();
   const glassy = useLiquidGlassAvailable();
@@ -213,6 +215,8 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
         className="absolute inset-x-4 z-10 flex-row items-center"
         style={{ top: insets.top + BUTTON_TOP }}
         pointerEvents="box-none">
+        {replace ?? (
+        <>
         {title ? (
           // Over the whole row, between the measured ends. Two growing
           // spacers centre the title; the balance spacer moves that centre to
@@ -247,6 +251,8 @@ export function FloatingMenuButton({ onPress, fade = false, title, children }: F
             </View>
           ) : null}
         </View>
+        </>
+        )}
       </View>
     </>
   );

@@ -1340,17 +1340,18 @@
     "details": "Detalles de la imagen"
   },
   "sessionImage": {
-    "title": "Preparando la imagen del sandbox",
+    "title": "Preparando tu espacio de trabajo",
     "states": {
-      "resolving": "Eligiendo la imagen para esta sesión.",
-      "serving_last_ready": "Iniciando desde la última imagen lista. La nueva se crea en segundo plano.",
-      "waiting_for_build": "Se está creando la primera imagen de este espacio de trabajo. La sesión se inicia cuando esté lista.",
-      "building": "Creando la primera imagen de este espacio de trabajo. Ocurre una sola vez y tarda unos minutos.",
-      "copying_to_region": "Copiando la imagen a la región de esta sesión.",
-      "waiting_for_provider": "La imagen se está terminando. La sesión se inicia cuando esté lista."
+      "resolving": "Configurando todo.",
+      "serving_last_ready": "Ya casi está.",
+      "waiting_for_build": "La primera vez tarda unos minutos. Después es rápido.",
+      "building": "La primera vez tarda unos minutos. Después es rápido.",
+      "copying_to_region": "Ya casi está.",
+      "waiting_for_provider": "Terminando."
     }
   },
   "workspace": {
+    "sidebar": "Barra lateral",
     "switcherTitle": "Espacios de trabajo",
     "create": "Crear espacio de trabajo",
     "newWorkspace": "Nuevo espacio de trabajo",
@@ -1731,5 +1732,90 @@
       "answerInThread": "Responder",
       "answerFailed": "No se pudo enviar la respuesta. Inténtalo de nuevo."
     }
+  },
+  "findInChat": {
+    "title": "Buscar en el chat",
+    "position": "{{index}} de {{total}}",
+    "none": "Sin resultados",
+    "next": "Siguiente resultado",
+    "previous": "Resultado anterior",
+    "close": "Cerrar búsqueda"
+  },
+  "sessionIssue": {
+    "offline": {
+      "title": "No se puede conectar ahora",
+      "message": "Revisa tu conexión a internet y vuelve a intentarlo."
+    },
+    "start": {
+      "title": "No se pudo abrir la sesión",
+      "message": "Algo salió mal por nuestra parte."
+    },
+    "slow": {
+      "title": "Está tardando más de lo normal",
+      "message": "Tu sesión aún se está preparando."
+    },
+    "stopped": {
+      "title": "Esta sesión está en pausa",
+      "message": "Tu conversación está a salvo. Reanúdala para continuar."
+    },
+    "lost": {
+      "title": "Esta sesión necesita empezar de nuevo",
+      "message": "Tu conversación está a salvo. Puede que falten cambios de archivos sin guardar."
+    },
+    "repository": {
+      "title": "No se pueden abrir los archivos",
+      "message": "Kortix no pudo acceder a tu repositorio de código. Revisa la conexión en los ajustes del espacio de trabajo y vuelve a intentarlo."
+    },
+    "missing": {
+      "title": "Esta sesión no está disponible",
+      "message": "Puede que se haya eliminado o que ya no se comparta contigo."
+    },
+    "signedOut": {
+      "title": "Se cerró tu sesión",
+      "message": "Vuelve a conectarte para seguir chateando."
+    },
+    "dropped": {
+      "title": "Conexión perdida",
+      "message": "Perdimos el contacto con esta sesión. Vuelve a intentarlo."
+    },
+    "actions": {
+      "tryAgain": "Reintentar",
+      "resume": "Reanudar",
+      "continue": "Continuar sesión",
+      "reconnect": "Reconectar",
+      "restart": "Reiniciar sesión",
+      "back": "Volver al espacio",
+      "wait": "Un momento…"
+    },
+    "askToRestart": "Pide al propietario de la sesión o a un gestor del espacio que la reinicie.",
+    "messagesFailed": "No se pudieron cargar tus mensajes",
+    "messagesSlow": "Tus mensajes aún se están cargando"
+  },
+  "turnProblem": {
+    "busy": {
+      "title": "El modelo está ocupado ahora",
+      "message": "Espera un momento y vuelve a enviar tu mensaje."
+    },
+    "account": {
+      "title": "Hay que volver a conectar este modelo",
+      "message": "Revisa su conexión en los ajustes del espacio de trabajo o elige otro modelo."
+    },
+    "tooLong": {
+      "title": "Esta sesión es demasiado larga para el modelo",
+      "message": "Empieza una sesión nueva o elige otro modelo."
+    },
+    "connection": {
+      "title": "Se cortó la conexión",
+      "message": "Vuelve a enviar tu mensaje para continuar."
+    },
+    "model": {
+      "title": "Este modelo no está disponible",
+      "message": "Elige otro modelo y vuelve a enviar tu mensaje."
+    },
+    "other": {
+      "title": "Algo salió mal",
+      "message": "Vuelve a enviar tu mensaje para continuar."
+    },
+    "details": "Detalles"
   }
 }

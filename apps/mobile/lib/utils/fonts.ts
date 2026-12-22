@@ -13,6 +13,8 @@ export const ROOBERT_FONTS = {
   'Roobert-Regular': require('@/assets/font/Roobert/Roobert-Regular.ttf'),
   'Roobert-Medium': require('@/assets/font/Roobert/Roobert-Medium.ttf'),
   'Roobert-SemiBold': require('@/assets/font/Roobert/Roobert-SemiBold.ttf'),
+  'Roobert-Italic': require('@/assets/font/Roobert/Roobert-Italic.ttf'),
+  'Roobert-SemiBoldItalic': require('@/assets/font/Roobert/Roobert-SemiBoldItalic.ttf'),
   [MONO_FONT_FAMILY]: require('@/assets/font/Roobert/RoobertMono-Regular.ttf'),
 };
 
@@ -28,6 +30,8 @@ export const FONT_FAMILY = {
   semibold: 'Roobert-SemiBold',
   bold: 'Roobert-SemiBold',
   heavy: 'Roobert-SemiBold',
+  italic: 'Roobert-Italic',
+  semiboldItalic: 'Roobert-SemiBoldItalic',
 } as const;
 
 /**

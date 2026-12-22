@@ -39,7 +39,7 @@ mock.module('react-native-gesture-handler', () => ({ ScrollView: host('gh-scroll
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradient') }));
 mock.module('react-native-reanimated', () => ({
   default: { View: host('animated-view') },
-  Easing: { bezier: () => 0 },
+  Easing: { bezier: () => 0 }, useReducedMotion: () => false,
   Keyframe: class {
     duration() {
       return this;
@@ -68,7 +68,8 @@ mock.module('react-native-markdown-display', () => ({
     }
     return React.createElement('markdown', { surface, style });
   },
-  MarkdownIt: () => ({ use: () => ({}) }),
+  MarkdownIt: () => ({ use() { return this; } }),
+  parser: (_source: string, render: (nodes: unknown[]) => unknown) => render([]),
 }));
 mock.module('expo-haptics', () => ({}));
 mock.module('expo-clipboard', () => ({}));
@@ -76,7 +77,7 @@ mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light'
 mock.module('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0 }),
 }));
-mock.module('@/lib/icons', () => ({ CopyIcon: none }));
+mock.module('@/lib/icons', () => ({ CopyIcon: none, CaretRightIcon: none, CheckIcon: none }));
 const tokens = (): unknown =>
   new Proxy(() => '#000', {
     get: (_t, key) => (key === Symbol.toPrimitive ? () => '#000' : tokens()),
@@ -284,7 +285,7 @@ test('SelectableMarkdownText hands its surface to the tables inside it, and none
   const mounted = tree;
   const markdown = () => mounted.root.findAll((n) => String(n.type) === 'markdown')[0];
   expect(markdown().props.surface).toBe('hsl(0 0% 7.8%)');
-  expect(markdown().props.style.body).toMatchObject({ fontSize: 16.5, lineHeight: 25 });
+  expect(markdown().props.style.body).toMatchObject({ fontSize: 17, lineHeight: 26 });
   act(() =>
     mounted.update(
       <SelectableMarkdownText isDark={false}>{'| a |\n|---|\n| b |'}</SelectableMarkdownText>
@@ -301,6 +302,6 @@ test('a list that reaches three digits gives its marker room at larger system te
   const { props } = tree!.root.findByType('rntext' as never);
   expect(props.children).toBe('98.');
   expect(props.allowFontScaling).not.toBe(false);
-  expect(flatten(props.style)).toMatchObject({ fontSize: 16.5, lineHeight: 25 });
+  expect(flatten(props.style)).toMatchObject({ fontSize: 17, lineHeight: 26 });
   expect(Number(flatten(props.style).width)).toBeGreaterThanOrEqual(80);
 });

@@ -11,7 +11,7 @@ const host = (name: string) =>
   };
 let fontScale = 1;
 mock.module('react-native', () => ({
-  StyleSheet: { hairlineWidth: 0.5 },
+  StyleSheet: { hairlineWidth: 0.5, flatten: (style: unknown) => style },
   View: host('view'),
   Text: host('text'),
   Platform: { OS: 'android' },
@@ -23,6 +23,7 @@ mock.module('react-native-uitextview', () => ({
     throw new Error('Android must not use UITextView');
   },
 }));
+mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('scroll') }));
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('gradient') }));
 mock.module('@/components/markdown/inline-code', () => ({ InlineCode: host('code') }));
@@ -33,6 +34,7 @@ mock.module('@/lib/utils/fonts', () => ({
 }));
 mock.module('@/lib/utils/theme', () => ({
   withAlpha: (c: string) => c,
+  THEME: { light: {}, dark: {} },
 }));
 
 let MarkdownTable: typeof import('./markdown-table').MarkdownTable;
@@ -87,23 +89,25 @@ const node: AstNode = {
 const palette: MarkdownPalette = {
   text: 'ink',
   strong: 'hsl(0 0% 12.2%)',
-  em: 'ink',
   muted: 'hsl(0 0% 40%)',
   mutedDecoration: 'muted',
   border: 'hsl(0 0% 86.4%)',
   link: 'hsl(208.9 82.5% 50.1%)',
   linkDecoration: 'link',
-  bulletMarker: 'ink',
-  orderedMarker: 'ink',
+  marker: 'ink',
+  highlight: 'mark',
+  findMatch: 'match',
+  findActive: 'active',
+  quoteBar: 'bar',
+  taskRing: 'ring',
+  onInk: 'body',
   tableHeaderBorder: 'hsl(0 0% 80%)',
   tableRowBorder: 'hsl(0 0% 90%)',
   tableHeader: 'hsl(0 0% 92.9%)',
   tableBody: 'hsl(0 0% 100%)',
-  inlineCodeTint: 'hsl(0 0% 94%)',
   codeFrame: 'hsl(0 0% 95.7%)',
-  codeBody: 'hsl(0 0% 100%)',
+  codeEdge: 'edge',
   inlineCodeBg: 'hsl(0 0% 95.7%)',
-  inlineCodeBorder: 'edge',
   swatchChecker: 'body',
   swatchRing: 'edge',
   imageOutline: 'edge',

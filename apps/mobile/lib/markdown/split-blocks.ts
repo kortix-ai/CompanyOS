@@ -39,11 +39,12 @@ const SEPARATOR_LINE = /^[ \t]*(?:-{3,}|\*{3,}|_{3,})[ \t]*$/;
 // indentation, blockquote markers, and list markers before the label, and a
 // label of up to 999 characters that may contain escapes and line breaks.
 // Each prefix repetition starts with a non-space token and the label
-// alternatives are disjoint, so matching stays linear. A definition inside a
+// alternatives are disjoint, so matching stays linear. `[^1]:` is a footnote,
+// drawn as its own block. A definition inside a
 // fence or display math is code the message shows, not a target, so the guard
 // below tests fence-free runs only (`hasReferenceDefinitionOutsideFences`).
 const REFERENCE_DEFINITION =
-  /^[ \t]*(?:(?:>|[*+-]|\d{1,9}[.)])[ \t]*)*\[(?:[^\]\\]|\\[\s\S]){1,999}\]:/m;
+  /^[ \t]*(?:(?:>|[*+-]|\d{1,9}[.)])[ \t]*)*\[(?!\^)(?:[^\]\\]|\\[\s\S]){1,999}\]:/m;
 // Mirrors the two guards in `hasReferenceDefinitionOutsideFences` so we track
 // reference-definition eligibility incrementally in `ScanState` and skip full
 // rescans on every 48 ms streaming tick unless a newly scanned line can flip it.

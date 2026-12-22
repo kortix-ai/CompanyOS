@@ -256,7 +256,7 @@ describe('samePartsList', () => {
 
 describe('text shimmer', () => {
   test('timing matches web: 2s sweep, 0.5s hold, 250% background, 2px per character', () => {
-    expect(SHIMMER.sweepMs).toBe(2000);
+    expect(SHIMMER.sweepMs).toBe(1400);
     expect(SHIMMER.holdMs).toBe(500);
     expect(SHIMMER.backgroundScale).toBe(2.5);
     expect(SHIMMER.spreadPerChar).toBe(2);

@@ -41,7 +41,7 @@ mock.module('react-native', () => ({
 mock.module('react-native-uitextview', () => ({ UITextView: host('uitextview') }));
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('gh-scroll') }));
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradient') }));
-mock.module('react-native-reanimated', () => ({ default: { View: host('animated-view') }, Easing: { bezier: () => 0 }, Keyframe: class { duration() { return this; } } }));
+mock.module('react-native-reanimated', () => ({ default: { View: host('animated-view') }, Easing: { bezier: () => 0 }, useReducedMotion: () => false, Keyframe: class { duration() { return this; } } }));
 mock.module('@gorhom/bottom-sheet', () => ({
   BottomSheetModal: none,
   BottomSheetView: host('bottom-sheet-view'),
@@ -61,7 +61,7 @@ mock.module('expo-haptics', () => ({ impactAsync: noop, notificationAsync: noop,
 mock.module('expo-clipboard', () => ({ setStringAsync: async (text: string) => void copied.push(text) }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-mock.module('@/lib/icons', () => ({ CopyIcon: none }));
+mock.module('@/lib/icons', () => ({ CopyIcon: none, CaretRightIcon: none, CheckIcon: none }));
 // Any theme token path resolves; this test reads no colour value.
 const tokens = (): unknown => new Proxy(() => '#000', { get: (_t, key) => (key === Symbol.toPrimitive ? () => '#000' : tokens()) });
 mock.module('@/lib/utils/theme', () => ({ MOTION: { easing: { out: [0, 0, 1, 1] }, duration: { moderate: 200 } }, THEME: tokens(), withAlpha: (c: string) => c }));
@@ -84,7 +84,8 @@ mock.module('react-native-markdown-display', () => ({
     if (match) return <>{rules.fence({ key: 'fence', content: `${match[2]}\n`, sourceInfo: match[1] })}</>;
     return React.createElement('markdown', null, children);
   },
-  MarkdownIt: () => ({ use: () => ({}) }),
+  MarkdownIt: () => ({ use() { return this; } }),
+  parser: (_source: string, render: (nodes: unknown[]) => unknown) => render([]),
 }));
 mock.module('@/components/markdown/code-block', () => ({
   CodeBlock: host('code-block'),
@@ -169,7 +170,7 @@ describe('the iOS selection fallback (no RNUITextView in the binary)', () => {
     expect(input.scrollEnabled).toBe(false);
     expect(input.children).toBe('hello **world**');
     expect(input.allowFontScaling).not.toBe(false);
-    expect(flatten(input.style)).toMatchObject({ fontSize: 16.5, lineHeight: 25 });
+    expect(flatten(input.style)).toMatchObject({ fontSize: 17, lineHeight: 26 });
   });
 
   test('a second double tap while the sheet is already open leaves it open (no crash)', () => {

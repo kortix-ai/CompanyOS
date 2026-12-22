@@ -63,6 +63,7 @@ import { PROJECT_ACTIONS } from '@kortix/sdk';
 import { useCans, useFeatureFlag } from '@kortix/sdk/react';
 
 import {
+  ChatCircleIcon,
   ClockCounterClockwiseIcon,
   FileCodeIcon,
   GitBranchIcon as GitBranch,
@@ -103,6 +104,8 @@ import { NAV_ACTIONS } from '@/lib/session/nav-access';
 import type { SubPageId } from '@/lib/session/project-stack';
 import { DOCK_ICONS } from '@/components/session/dock-icons';
 import { haptics } from '@/lib/haptics';
+import { Switch } from '@/components/kortix/switch';
+import { useSessionTreeStore } from '@/stores/session-tree-store';
 import { log } from '@/lib/logger';
 import { openLink } from '@/lib/utils/open-link';
 import { useLanguage } from '@/contexts';
@@ -404,6 +407,8 @@ export function SettingsNavPage({
   const configVolume = useFeatureFlag(projectId, 'config_volume').enabled;
   const canReadVersions = configVolume && allowed(PROJECT_FILE_READ);
   const visibleItems = visibleCustomizeItems(cans);
+  const showSlack = useSessionTreeStore((state) => state.showSlackByProject[projectId] ?? false);
+  const setShowSlack = useSessionTreeStore((state) => state.setShowSlack);
   const customizeItems = visibleItems.filter((item) => item.icon !== 'members');
   const membersItem = visibleItems.find((item) => item.icon === 'members');
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
@@ -553,6 +558,24 @@ export function SettingsNavPage({
                 <SettingsRow icon={Globe} label="More on kortix.com" external onPress={openCustomizeOnWeb} />
               </SettingsGroup>
               ) : null}
+
+              {/* What this person's sidebar lists, on this phone (Jay, 2026-12-22: out of the sidebar itself). */}
+              <SettingsGroup title={t('workspace.sidebar', 'Sidebar')}>
+                <SettingsRow
+                  icon={ChatCircleIcon}
+                  label={t('sidebar.showSlack', 'Show Slack sessions')}
+                  right={
+                    <Switch
+                      checked={showSlack}
+                      onCheckedChange={(checked) => {
+                        haptics.selection();
+                        setShowSlack(projectId, checked);
+                      }}
+                      accessibilityLabel={t('sidebar.showSlack', 'Show Slack sessions')}
+                    />
+                  }
+                />
+              </SettingsGroup>
 
               <SettingsGroup title="Details">
                 <SettingsRow

@@ -2,8 +2,8 @@
  * Compaction, as one divider — the pill between two rules IS the whole turn.
  *
  * Mirrors apps/web `features/session/turn/compaction-card.tsx`:
- * 1. running → rule ── [spinner "Compacting context…" shimmer] ── rule;
- * 2. landed → rule ── [stack "Context automatically compacted" caret] ── rule.
+ * 1. running → rule ── [spinner "Summarizing earlier messages…" shimmer] ── rule;
+ * 2. landed → rule ── [stack "Earlier messages summarized" caret] ── rule.
  *    With a summary the pill is a button: the summary expands inline under
  *    the pill (down caret that turns 180°), collapsed until asked for;
  * 3. failed → `CompactionFailedRow`, one slim checkpoint row that replaces the
@@ -42,6 +42,7 @@ import {
   COMPACTION_LABEL_LOADING,
   compactionFailedLabel,
 } from '@/lib/session/turn-error';
+import { plainMessage } from '@/lib/session/session-issue';
 import { webSpace } from '@/lib/session/user-message';
 import { MOTION, THEME, withAlpha } from '@/lib/utils/theme';
 
@@ -223,7 +224,7 @@ interface CompactionFailedRowProps {
 function CompactionFailedRowImpl({ error, isAbort }: CompactionFailedRowProps) {
   const palette = useTurnPalette();
   const label = compactionFailedLabel({ error, isAbort });
-  const detail = !isAbort && error ? error : null;
+  const detail = isAbort ? null : plainMessage(error);
   return (
     <View
       accessibilityLabel={detail ? `${label} · ${detail}` : label}

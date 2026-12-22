@@ -37,6 +37,10 @@ const project = {
 /** The confirms the page asked for (`useConfirmDialog().confirm`). */
 let confirms: Array<{ title: string; description?: string; confirmLabel: string; cancelLabel?: string; destructive?: boolean; onConfirm: () => void }> = [];
 
+/** The sidebar's Slack setting, by workspace. */
+const slackByProject: Record<string, boolean> = {};
+const slackChanges: Array<[string, boolean]> = [];
+
 const fakes: Record<string, Record<string, unknown>> = {
   'react-native': { View: host('View') },
   // The typed-name sheet renders its body; the close-then slot is the real one.
@@ -69,7 +73,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     SettingsGroup: host('Group'),
     SettingsRow: (props: any) => {
       rows.push({ label: props.label, onPress: props.onPress });
-      return React.createElement('Row', { label: props.label });
+      return React.createElement('Row', { label: props.label }, props.right);
     },
   },
   '@/components/kortix/toast-provider': { useToast: () => ({ error() {}, success() {} }) },
@@ -93,6 +97,11 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   '@/lib/kortix-web': { KORTIX_WEB_URL: 'https://example.test' },
   '@/components/session/dock-icons': { DOCK_ICONS: {} },
+  '@/components/kortix/switch': { Switch: host('Switch') },
+  '@/stores/session-tree-store': {
+    useSessionTreeStore: (select: (state: unknown) => unknown) =>
+      select({ showSlackByProject: slackByProject, setShowSlack: (id: string, show: boolean) => slackChanges.push([id, show]) }),
+  },
   '@/lib/haptics': { haptics: { tap() {}, success() {}, warning() {}, medium() {}, selection() {} } },
   '@/lib/logger': { log: { error() {} } },
   '@/lib/utils/open-link': { openLink: async () => {} },
@@ -295,5 +304,15 @@ describe('Versions (Config Volume Plan P5.2)', () => {
     expect(row('Versions')).toBeUndefined();
     renderAs({});
     expect(row('Versions')).toBeUndefined();
+  });
+});
+
+describe('Sidebar', () => {
+  test('the Slack switch reads and changes this workspace’s own setting', () => {
+    renderAs({});
+    const slackSwitch = () => tree.root.findByType('Switch');
+    expect(slackSwitch().props.checked).toBe(false);
+    act(() => slackSwitch().props.onCheckedChange(true));
+    expect(slackChanges).toEqual([['proj-1', true]]);
   });
 });

@@ -1335,17 +1335,18 @@
     "details": "图片详情"
   },
   "sessionImage": {
-    "title": "正在准备沙盒镜像",
+    "title": "正在准备你的工作区",
     "states": {
-      "resolving": "正在为此会话选择镜像。",
-      "serving_last_ready": "从最近一个就绪的镜像启动。新镜像在后台构建。",
-      "waiting_for_build": "正在构建此工作区的第一个镜像。镜像就绪后会话即会开始。",
-      "building": "正在构建此工作区的第一个镜像。此过程只需一次，耗时几分钟。",
-      "copying_to_region": "正在将镜像复制到此会话所在的区域。",
-      "waiting_for_provider": "镜像即将完成。镜像就绪后会话即会开始。"
+      "resolving": "正在设置。",
+      "serving_last_ready": "马上就好。",
+      "waiting_for_build": "首次需要几分钟，之后会很快。",
+      "building": "首次需要几分钟，之后会很快。",
+      "copying_to_region": "马上就好。",
+      "waiting_for_provider": "即将完成。"
     }
   },
   "workspace": {
+    "sidebar": "侧边栏",
     "switcherTitle": "工作区",
     "create": "创建工作区",
     "newWorkspace": "新建工作区",
@@ -1718,5 +1719,90 @@
       "answerInThread": "回答",
       "answerFailed": "回答发送失败，请重试。"
     }
+  },
+  "findInChat": {
+    "title": "在对话中查找",
+    "position": "第 {{index}} 个，共 {{total}} 个",
+    "none": "无结果",
+    "next": "下一个",
+    "previous": "上一个",
+    "close": "关闭查找"
+  },
+  "sessionIssue": {
+    "offline": {
+      "title": "暂时无法连接",
+      "message": "请检查网络连接，然后重试。"
+    },
+    "start": {
+      "title": "无法打开此会话",
+      "message": "我们这边出了点问题。"
+    },
+    "slow": {
+      "title": "用时比平时长",
+      "message": "会话仍在准备中。"
+    },
+    "stopped": {
+      "title": "此会话已暂停",
+      "message": "你的对话已保存。继续即可接着聊。"
+    },
+    "lost": {
+      "title": "此会话需要重新开始",
+      "message": "你的对话已保存，但未保存的文件更改可能会丢失。"
+    },
+    "repository": {
+      "title": "无法打开项目文件",
+      "message": "Kortix 无法访问你的代码仓库。请在工作区设置中检查连接，然后重试。"
+    },
+    "missing": {
+      "title": "此会话不可用",
+      "message": "它可能已被删除，或不再与你共享。"
+    },
+    "signedOut": {
+      "title": "你已退出登录",
+      "message": "重新连接即可继续聊天。"
+    },
+    "dropped": {
+      "title": "连接已断开",
+      "message": "与此会话的连接已中断，请重试。"
+    },
+    "actions": {
+      "tryAgain": "重试",
+      "resume": "继续",
+      "continue": "继续会话",
+      "reconnect": "重新连接",
+      "restart": "重启会话",
+      "back": "返回工作区",
+      "wait": "请稍候…"
+    },
+    "askToRestart": "请让会话所有者或工作区管理员重启它。",
+    "messagesFailed": "无法加载你的消息",
+    "messagesSlow": "消息仍在加载"
+  },
+  "turnProblem": {
+    "busy": {
+      "title": "模型当前繁忙",
+      "message": "请稍等片刻，然后重新发送消息。"
+    },
+    "account": {
+      "title": "需要重新连接此模型",
+      "message": "请在工作区设置中检查连接，或选择其他模型。"
+    },
+    "tooLong": {
+      "title": "此会话对该模型来说太长",
+      "message": "请开始新会话，或选择其他模型。"
+    },
+    "connection": {
+      "title": "连接中断",
+      "message": "重新发送消息即可继续。"
+    },
+    "model": {
+      "title": "此模型不可用",
+      "message": "请选择其他模型，然后重新发送消息。"
+    },
+    "other": {
+      "title": "出了点问题",
+      "message": "重新发送消息即可继续。"
+    },
+    "details": "详情"
   }
 }

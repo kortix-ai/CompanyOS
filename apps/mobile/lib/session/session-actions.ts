@@ -200,6 +200,8 @@ export interface SessionActionRows {
   subAgents: ActionRowState;
   openChangeRequest: ActionRowState;
   viewChanges: ActionRowState;
+  /** Find in chat: searches the thread on screen. */
+  find: ActionRowState;
   files: ActionRowState;
   compact: ActionRowState;
 }
@@ -230,6 +232,9 @@ export function sessionActionRows(input: SessionActionRowsInput): SessionActionR
     if (!pending && !error && n > 0) viewChanges = { visible: true, enabled: true, value: changedFilesLabel(n) };
   }
 
+  // Find in chat searches the loaded transcript; it needs no runtime.
+  const find: ActionRowState = input.isOpenThread ? { visible: true, enabled: true } : HIDDEN;
+
   // Files is pushed over the open thread; the page needs no runtime.
   const files: ActionRowState = input.isOpenThread ? { visible: true, enabled: true } : HIDDEN;
 
@@ -240,7 +245,7 @@ export function sessionActionRows(input: SessionActionRowsInput): SessionActionR
       ? { visible: true, enabled: true }
       : HIDDEN;
 
-  return { subAgents, openChangeRequest, viewChanges, files, compact };
+  return { subAgents, openChangeRequest, viewChanges, find, files, compact };
 }
 
 // ─── Pin and archive (KRTX-2418) ─────────────────────────────────────────────
@@ -279,6 +284,7 @@ export type SessionMenuActionId =
   | 'share'
   | 'view-changes'
   | 'open-cr'
+  | 'find'
   | 'files'
   | 'compact'
   | 'restart'
@@ -320,6 +326,7 @@ const MENU_TITLES: Record<SessionMenuActionId, string> = {
   subagents: 'Subagents',
   'view-changes': 'View changes',
   'open-cr': 'Open change request',
+  find: 'Find in chat',
   files: 'Open files',
   compact: 'Compact',
   restart: 'Restart sandbox',
@@ -337,6 +344,7 @@ const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
   subagents: 'point.3.connected.trianglepath.dotted',
   'view-changes': 'plus.forwardslash.minus',
   'open-cr': 'arrow.triangle.pull',
+  find: 'magnifyingglass',
   files: 'folder',
   compact: 'rectangle.compress.vertical',
   restart: 'arrow.counterclockwise',
@@ -349,7 +357,7 @@ const MENU_SYMBOLS: Record<SessionMenuActionId, string> = {
  * and Sessions page rows' context menu), as inline sections — a divider
  * between each:
  *   1. Pin or Unpin · Rename · Share · Archive or Unarchive (the session itself)
- *   2. Subagents · View changes · Open change request · Open files · Compact
+ *   2. Find in chat · Subagents · View changes · Open change request · Open files · Compact
  *      (its work, the open thread only: `sessionActionRows`)
  *   3. Restart sandbox · Stop (lifecycle permission; Stop while running)
  *   4. Delete, red, alone (lifecycle permission)
@@ -372,6 +380,7 @@ export function sessionMenuSections(input: SessionMenuInput): SessionMenuItem[][
   if (input.listActions) session.push(item(input.listActions.archive));
 
   const work = [
+    ...fromRow('find', input.rows.find),
     ...fromRow('subagents', input.rows.subAgents),
     ...fromRow('view-changes', input.rows.viewChanges),
     ...fromRow('open-cr', input.rows.openChangeRequest),

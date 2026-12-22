@@ -1,7 +1,7 @@
 /**
- * TextShimmer: both iOS and Android pulse opacity on the UI thread with zero
- * `RNCMaskedView` offscreen bitmap pass. Reduced motion and finished turns draw
- * still text in the base token colour.
+ * TextShimmer: one band of light sweeps over the label on the UI thread. Reduced
+ * motion, a finished turn and a label that is not the live one draw still text
+ * in the base token colour, with no mask, gradient or loop.
  */
 
 import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
@@ -22,6 +22,11 @@ mock.module('react-native', () => ({
   View: host('view'),
 }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('lottie') }));
+mock.module('@react-native-masked-view/masked-view', () => ({
+  default: ({ maskElement, children, ...props }: HostProps & { maskElement?: React.ReactNode }) =>
+    React.createElement('masked-view', props, maskElement, children),
+}));
+mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradient') }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/lib/utils/theme', () => ({
@@ -43,6 +48,7 @@ mock.module('react-native-reanimated', () => ({
   useAnimatedStyle: () => ({ opacity: 1 }),
   useReducedMotion: () => reduceMotion,
   useSharedValue: (value: unknown) => React.useRef({ value }).current,
+  withDelay: (...args: unknown[]) => args,
   withRepeat: (...args: unknown[]) => {
     repeats.push(args);
     return {};
@@ -74,20 +80,23 @@ afterEach(() => {
 
 const render = (label: string, props: Record<string, unknown> = {}) =>
   React.createElement(TextShimmer as unknown as React.ComponentType<Record<string, unknown>>, props, label);
+/** The sweep needs the label's width: fake the layout event. */
+const layout = () => act(() => tree!.root.findByType('masked-view' as never).props.onLayout({ nativeEvent: { layout: { width: 80 } } }));
 const types = () => tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
 
 describe('TextShimmer while motion is on', () => {
   for (const os of ['ios', 'android']) {
-    test(`${os}: pulses opacity on UI thread with no RNCMaskedView offscreen pass`, () => {
+    test(`${os}: one band sweeps over the masked label, from its left edge to its right`, () => {
       platform.OS = os;
       act(() => {
         tree = create(render('Working'));
       });
-      expect(types()).not.toContain('masked-view');
-      expect(types()).not.toContain('linear-gradient');
-      expect(types()).toContain('animated-view');
-      expect(repeats.length).toBe(1);
-      expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'black' }]);
+      expect(repeats).toHaveLength(0);
+      layout();
+      expect(repeats).toHaveLength(1);
+      const [[sweep]] = repeats[0] as [[unknown[]]];
+      expect(sweep[0]).toBe(80);
+      expect(tree!.root.findByType('linear-gradient' as never).props.colors).toEqual(['black@0', 'black', 'black@0']);
     });
   }
 
@@ -109,7 +118,7 @@ describe('TextShimmer while motion is on', () => {
 });
 
 describe('a shimmer that does not own the turn (loop motion off)', () => {
-  test('draws the base text with no pulse or repeat', () => {
+  test('draws the base text with no sweep', () => {
     act(() => {
       tree = create(React.createElement(LoopMotionContext.Provider, { value: false }, render('Running command')));
     });
@@ -124,18 +133,19 @@ describe('a mounted shimmer whose contexts flip', () => {
   const withLoop = (value: boolean) =>
     React.createElement(LoopMotionContext.Provider, { value }, render('Running command'));
 
-  test('loop motion true -> false -> true toggles pulse and still without a hook-count crash', () => {
+  test('loop motion true -> false -> true toggles sweep and still without a hook-count crash', () => {
     platform.OS = 'ios';
     act(() => {
       tree = create(withLoop(true));
     });
+    layout();
     expect(repeats).toHaveLength(1);
     act(() => tree!.update(withLoop(false)));
     expect(cancels).toBeGreaterThan(0);
     expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'gray' }]);
     act(() => tree!.update(withLoop(true)));
     expect(repeats).toHaveLength(2);
-    expect(tree!.root.findByType('text' as never).props.style).toEqual([undefined, { color: 'black' }]);
+    expect(types()).toContain('masked-view');
   });
 
   test('tool motion true -> false on a mounted shimmer cancels animation without crashing', () => {
@@ -144,6 +154,7 @@ describe('a mounted shimmer whose contexts flip', () => {
     act(() => {
       tree = create(tool(true));
     });
+    layout();
     expect(repeats).toHaveLength(1);
     act(() => tree!.update(tool(false)));
     expect(cancels).toBeGreaterThan(0);

@@ -5,6 +5,7 @@
 
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { WarningCircleIcon as CircleAlert } from '@/lib/icons';
 import { useSandboxContext } from '@/contexts/SandboxContext';
 import { THEME } from '@/lib/utils/theme';
@@ -38,6 +39,7 @@ interface SandboxHealthPillProps {
 }
 
 export function SandboxHealthPill({ onHealth, whenReachable }: SandboxHealthPillProps) {
+  const { t } = useTranslation();
   const { sandboxUrl } = useSandboxContext();
   const { reachable, downSince, checked, connection } = useSandboxReachability(sandboxUrl);
   const elapsed = useElapsedSince(downSince);
@@ -76,9 +78,9 @@ export function SandboxHealthPill({ onHealth, whenReachable }: SandboxHealthPill
     <ComposerStatusPill
       dotColor={dotColor}
       ping={reduceMotion ? undefined : { scale: pingScale, opacity: pingOpacity }}
-      label={wording?.label}
+      label={t('sessionIssue.dropped.title')}
       elapsed={elapsed}
-      actions={faulted && onHealth ? <ComposerStatusAction icon={CircleAlert} label="Health" onPress={onHealth} /> : null}
+      actions={faulted && onHealth ? <ComposerStatusAction icon={CircleAlert} label={t('sessionIssue.actions.tryAgain')} onPress={onHealth} /> : null}
     />
   );
 }

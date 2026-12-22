@@ -1340,17 +1340,18 @@
     "details": "Dettagli immagine"
   },
   "sessionImage": {
-    "title": "Preparazione dell’immagine della sandbox",
+    "title": "Stiamo preparando il tuo spazio di lavoro",
     "states": {
-      "resolving": "Scelta dell’immagine per questa sessione.",
-      "serving_last_ready": "Avvio dall’ultima immagine pronta. La nuova viene creata in background.",
-      "waiting_for_build": "La prima immagine di questo workspace è in costruzione. La sessione si avvia quando è pronta.",
-      "building": "Costruzione della prima immagine di questo workspace. Avviene una sola volta e richiede alcuni minuti.",
-      "copying_to_region": "Copia dell’immagine nella regione di questa sessione.",
-      "waiting_for_provider": "L’immagine è in fase di completamento. La sessione si avvia quando è pronta."
+      "resolving": "Configurazione in corso.",
+      "serving_last_ready": "Ci siamo quasi.",
+      "waiting_for_build": "La prima volta richiede qualche minuto. Poi è veloce.",
+      "building": "La prima volta richiede qualche minuto. Poi è veloce.",
+      "copying_to_region": "Ci siamo quasi.",
+      "waiting_for_provider": "Ultimi passaggi."
     }
   },
   "workspace": {
+    "sidebar": "Barra laterale",
     "switcherTitle": "Workspace",
     "create": "Crea workspace",
     "newWorkspace": "Nuovo workspace",
@@ -1731,5 +1732,90 @@
       "answerInThread": "Rispondi",
       "answerFailed": "Impossibile inviare la risposta. Riprova."
     }
+  },
+  "findInChat": {
+    "title": "Cerca nella chat",
+    "position": "{{index}} di {{total}}",
+    "none": "Nessun risultato",
+    "next": "Risultato successivo",
+    "previous": "Risultato precedente",
+    "close": "Chiudi ricerca"
+  },
+  "sessionIssue": {
+    "offline": {
+      "title": "Impossibile connettersi ora",
+      "message": "Controlla la connessione a internet, poi riprova."
+    },
+    "start": {
+      "title": "Impossibile aprire la sessione",
+      "message": "Qualcosa è andato storto da parte nostra."
+    },
+    "slow": {
+      "title": "Sta richiedendo più del solito",
+      "message": "La sessione è ancora in preparazione."
+    },
+    "stopped": {
+      "title": "Questa sessione è in pausa",
+      "message": "La conversazione è al sicuro. Riprendila per continuare."
+    },
+    "lost": {
+      "title": "Questa sessione deve ripartire",
+      "message": "La conversazione è al sicuro. Le modifiche ai file non salvate potrebbero mancare."
+    },
+    "repository": {
+      "title": "Impossibile aprire i file del progetto",
+      "message": "Kortix non è riuscito a raggiungere il repository del codice. Controlla la connessione nelle impostazioni dello spazio di lavoro, poi riprova."
+    },
+    "missing": {
+      "title": "Questa sessione non è disponibile",
+      "message": "Potrebbe essere stata eliminata o non è più condivisa con te."
+    },
+    "signedOut": {
+      "title": "Sei stato disconnesso",
+      "message": "Riconnettiti per continuare a chattare."
+    },
+    "dropped": {
+      "title": "Connessione persa",
+      "message": "Abbiamo perso il contatto con questa sessione. Riprova per riconnetterti."
+    },
+    "actions": {
+      "tryAgain": "Riprova",
+      "resume": "Riprendi",
+      "continue": "Continua sessione",
+      "reconnect": "Riconnetti",
+      "restart": "Riavvia sessione",
+      "back": "Torna allo spazio",
+      "wait": "Un momento…"
+    },
+    "askToRestart": "Chiedi al proprietario della sessione o a un gestore dello spazio di riavviarla.",
+    "messagesFailed": "Impossibile caricare i messaggi",
+    "messagesSlow": "I messaggi sono ancora in caricamento"
+  },
+  "turnProblem": {
+    "busy": {
+      "title": "Il modello è occupato in questo momento",
+      "message": "Attendi un attimo, poi invia di nuovo il messaggio."
+    },
+    "account": {
+      "title": "Questo modello va ricollegato",
+      "message": "Controlla la connessione nelle impostazioni dello spazio di lavoro o scegli un altro modello."
+    },
+    "tooLong": {
+      "title": "Questa sessione è troppo lunga per il modello",
+      "message": "Avvia una nuova sessione o scegli un altro modello."
+    },
+    "connection": {
+      "title": "La connessione si è interrotta",
+      "message": "Invia di nuovo il messaggio per continuare."
+    },
+    "model": {
+      "title": "Questo modello non è disponibile",
+      "message": "Scegli un altro modello, poi invia di nuovo il messaggio."
+    },
+    "other": {
+      "title": "Qualcosa è andato storto",
+      "message": "Invia di nuovo il messaggio per continuare."
+    },
+    "details": "Dettagli"
   }
 }

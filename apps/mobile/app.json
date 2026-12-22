@@ -2,7 +2,7 @@
   "expo": {
     "name": "Kortix",
     "slug": "kortix",
-    "version": "1.6.129",
+    "version": "1.6.130",
     "orientation": "portrait",
     "icon": "./assets/images/AppIcon-Light.png",
     "scheme": "kortix",
@@ -193,6 +193,8 @@
             "./assets/font/Roobert/Roobert-Regular.ttf",
             "./assets/font/Roobert/Roobert-Medium.ttf",
             "./assets/font/Roobert/Roobert-SemiBold.ttf",
+            "./assets/font/Roobert/Roobert-Italic.ttf",
+            "./assets/font/Roobert/Roobert-SemiBoldItalic.ttf",
             "./assets/font/Roobert/RoobertMono-Regular.ttf"
           ]
         }
@@ -225,7 +227,7 @@
       }
     },
     "owner": "kortix",
-    "runtimeVersion": "1.6.129",
+    "runtimeVersion": "1.6.130",
     "updates": {
       "url": "https://u.expo.dev/9fca3cff-a291-41c9-88b9-feb8053b990f",
       "checkAutomatically": "ON_LOAD",

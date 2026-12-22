@@ -1,21 +1,23 @@
 /**
- * TextShimmer — the "still going" label: a gentle UI-thread opacity pulse on
- * both iOS and Android (zero `RNCMaskedView` offscreen bitmap compositing on
- * every 120Hz frame).
+ * TextShimmer: the "still going" label. A band of light sweeps over the text
+ * from left to right, on the UI thread.
+ *
+ * The text is a mask over one gradient that slides under it. A transcript runs
+ * at most a few of these at once: `LoopMotionContext` keeps every label but the
+ * live one still.
  *
  * Reduced motion (the live OS toggle), `ToolMotionContext` of `false`, or
- * `LoopMotionContext` of `false`: draws still text in the base token colour
- * with no animation.
+ * `LoopMotionContext` of `false`: still text in the base token colour.
  *
  * Tones:
- * - `default` — `foreground` highlight pulsing down to `PULSE_MIN_OPACITY`,
- *   `mutedForeground` when still.
- * - `muted` — `mutedForeground` highlight pulsing down to `PULSE_MIN_OPACITY`,
- *   `mutedForeground` at 55% when still.
+ * - `default`: `mutedForeground` with a `foreground` band.
+ * - `muted`: `mutedForeground` at 55% with a `mutedForeground` band.
  */
 
-import { createContext, memo, useContext, useEffect, useMemo, type ComponentProps } from 'react';
-import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from 'react-native';
+import { createContext, memo, useContext, useEffect, useMemo, useState, type ComponentProps, type ComponentType, type ReactElement } from 'react';
+import MaskedViewBase from '@react-native-masked-view/masked-view';
+import { LinearGradient } from 'expo-linear-gradient';
+import { StyleSheet, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import Animated, {
   Easing,
@@ -23,6 +25,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withRepeat,
   withSequence,
   withTiming,
@@ -32,8 +35,11 @@ import { Text } from '@/components/ui/text';
 import { SHIMMER } from '@/lib/session/activity';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
-/** Lower bound for the UI-thread opacity pulse (matches base/highlight contrast). */
-const PULSE_MIN_OPACITY = 0.45;
+/** The library's types predate React 19's JSX. */
+const MaskedView = MaskedViewBase as unknown as ComponentType<ViewProps & { maskElement: ReactElement }>;
+
+/** Width of the light, from its first edge to its last. */
+const BAND_WIDTH = 72;
 
 type TextShimmerTone = 'default' | 'muted';
 
@@ -47,7 +53,7 @@ interface TextShimmerProps {
   style?: StyleProp<TextStyle>;
   numberOfLines?: number;
   tone?: TextShimmerTone;
-  /** Cycle duration in seconds (default 2). */
+  /** One sweep, in seconds (default 1.4), then a short rest. */
   duration?: number;
   /** Kept for caller compatibility with web `text-shimmer`. */
   spread?: number;
@@ -98,54 +104,59 @@ export const TextShimmer = memo(function TextShimmer({
   const loopMotion = useContext(LoopMotionContext);
   const reduceMotion = useReducedMotion();
   // All hooks run every render: a mounted label's contexts flip when a turn
-  // ends or a segment is appended. With motion off the pulse never starts.
+  // ends or a segment is appended. With motion off the sweep never starts.
   const motionOn = toolMotion && loopMotion && !reduceMotion;
 
-  const pulseOpacity = useSharedValue(1);
+  const [width, setWidth] = useState(0);
+  const x = useSharedValue(-BAND_WIDTH);
 
   useEffect(() => {
-    if (!motionOn) {
-      cancelAnimation(pulseOpacity);
-      pulseOpacity.value = 1;
-      return;
-    }
-    // Smooth UI-thread opacity pulse on both iOS and Android — avoids
-    // RNCMaskedView offscreen bitmap compositing every 120Hz frame.
-    const halfMs = Math.max(400, Math.round((duration * 1000) / 2));
-    pulseOpacity.value = 1;
-    pulseOpacity.value = withRepeat(
+    if (!motionOn || width === 0) return;
+    x.value = -BAND_WIDTH;
+    x.value = withRepeat(
       withSequence(
-        withTiming(PULSE_MIN_OPACITY, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
-        withTiming(1, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+        // Constant speed: time passing, not a thing arriving.
+        withTiming(width, { duration: duration * 1000, easing: Easing.linear }),
+        withDelay(SHIMMER.holdMs, withTiming(-BAND_WIDTH, { duration: 0 })),
       ),
       -1,
       false,
     );
-    return () => {
-      cancelAnimation(pulseOpacity);
-      pulseOpacity.value = 1;
-    };
-  }, [duration, motionOn, pulseOpacity]);
+    return () => cancelAnimation(x);
+  }, [duration, motionOn, width, x]);
 
-  const pulseStyle = useAnimatedStyle(() => ({
-    opacity: pulseOpacity.value,
-  }));
+  const bandStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }] }));
 
+  const label = (color: string) => (
+    <Text variant={variant} style={[style, { color }]} numberOfLines={numberOfLines}>
+      {children}
+    </Text>
+  );
+
+  if (!motionOn) return <View style={[styles.container, containerStyle]}>{label(base)}</View>;
   return (
-    <Animated.View style={[styles.container, containerStyle, motionOn ? pulseStyle : undefined]}>
-      <Text
-        variant={variant}
-        style={[style, { color: motionOn ? highlight : base }]}
-        numberOfLines={numberOfLines}
-      >
-        {children}
-      </Text>
-    </Animated.View>
+    <View style={[styles.container, containerStyle]}>
+      <MaskedView maskElement={label('black')} onLayout={(event) => setWidth(Math.round(event.nativeEvent.layout.width))}>
+        {/* Holds the label's size, and is what a screen reader reads. */}
+        <View style={styles.hidden}>{label(base)}</View>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: base }]} />
+        <Animated.View style={[styles.band, bandStyle]}>
+          <LinearGradient
+            colors={[withAlpha(highlight, 0), highlight, withAlpha(highlight, 0)]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      </MaskedView>
+    </View>
   );
 });
 TextShimmer.displayName = 'TextShimmer';
 
 const styles = StyleSheet.create({
   container: { flexShrink: 1, minWidth: 0 },
+  hidden: { opacity: 0 },
+  band: { position: 'absolute', top: 0, bottom: 0, left: 0, width: BAND_WIDTH },
 });
 

@@ -72,6 +72,7 @@ import { useTranslation } from 'react-i18next';
 import {
   ArchiveIcon,
   FolderOpenIcon,
+  MagnifyingGlassIcon,
   GitDiffIcon,
   GitPullRequestIcon,
   PencilIcon as Pencil,
@@ -133,7 +134,7 @@ const PARENT_VIEW: Record<Exclude<SheetView, 'options'>, SheetView> = {
   'change-file': 'changes',
 };
 /** What runs once the sheet has closed: a follow-up overlay, never two at once. */
-type AfterClose = 'delete' | 'open-cr' | 'compact' | 'files' | 'subagents' | 'archive' | 'restart' | 'stop' | null;
+type AfterClose = 'delete' | 'open-cr' | 'compact' | 'find' | 'files' | 'subagents' | 'archive' | 'restart' | 'stop' | null;
 
 /** A view `present` can open straight to, skipping the options. */
 export type SessionActionsInitialView = 'rename' | 'share' | 'changes';
@@ -389,6 +390,7 @@ function SessionActionsSheetOpen({
     topRows.subAgents.visible ||
     topRows.openChangeRequest.visible ||
     topRows.viewChanges.visible ||
+    topRows.find.visible ||
     topRows.files.visible ||
     topRows.compact.visible;
 
@@ -434,6 +436,17 @@ function SessionActionsSheetOpen({
                   request · View changes · Compact — in their own group on top. */}
               {hasTopRows ? (
                 <SettingsGroup>
+                  {topRows.find.visible ? (
+                    <SettingsRow
+                      icon={MagnifyingGlassIcon}
+                      label={t('findInChat.title')}
+                      right={null}
+                      onPress={() => {
+                        haptics.tap();
+                        closeThen('find');
+                      }}
+                    />
+                  ) : null}
                   {topRows.subAgents.visible ? (
                     <SettingsRow
                       icon={TreeStructureIcon}
@@ -615,6 +628,9 @@ export const SessionActionsSheet = React.forwardRef<SessionActionsSheetRef, Sess
           setConfirmDelete(session);
         } else if (next === 'open-cr') {
           actions.requestChangeRequest(session);
+        } else if (next === 'find') {
+          // Opened only now: a closing sheet would take the keyboard away again.
+          actions.run(session, 'find');
         } else if (next === 'files') {
           // Pushed only now, so the page animates over the thread, not under the sheet.
           onOpenFiles?.();

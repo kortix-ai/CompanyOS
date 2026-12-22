@@ -215,7 +215,7 @@ export function ProjectHome({
       }),
     [projectId],
   );
-  // Home always opens with the keyboard up (ChatGPT iOS, Jay 2026-12-21):
+  // Home always opens with the keyboard up (Jay, 2026-12-21):
   // coming back to home from a covering route focuses the field again.
   const wasScreenFocused = React.useRef(isScreenFocused);
   React.useEffect(() => {
@@ -586,8 +586,8 @@ export function ProjectHome({
       </FloatingMenuButton>
 
       <View className="flex-1">
-        {/* Tap or swipe down outside the field to close the keyboard (ChatGPT
-            iOS). The responder takes any touch here, so a drag closes it too. */}
+        {/* Tap or swipe down outside the field to close the keyboard.
+            The responder takes any touch here, so a drag closes it too. */}
         <View
           className="flex-1"
           accessible={false}

@@ -43,7 +43,7 @@ import { usablePrestart, type Prestart } from '@/lib/session/prestart';
 import { resolveSessionTitle } from '@/lib/session/session-list';
 import type { OpenedThread } from '@/lib/session/session-sandbox';
 import type { AttachedFile } from '@/lib/session/attachments';
-import type { SessionConnectError } from '@/components/session/SessionConnecting';
+import type { SessionConnectError } from '@/lib/session/session-issue';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import { leaveSandboxOnFocus, showsSessionContent as showsSessionContentFor } from '@/lib/session/session-sandbox';
 
@@ -269,6 +269,8 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   // End a connect loop in the inline failure state (web parity: InlineSessionError).
   const failConnect = useCallback((sessionId: string, err: SessionConnectError) => {
     erroredSessionRef.current = sessionId;
+    // The screen says it in plain words; the raw cause is only here.
+    if (err.detail) log.warn(`[connect] ${err.issue}: ${err.detail}`);
     setConnectError(err);
   }, []);
   // Bring a project session online and open it. POST /start is the only open
@@ -340,10 +342,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
           if (start.stage === 'stopped') {
             if (stoppedSince === null) stoppedSince = now;
             if (now - stoppedSince >= STOPPED_RESUME_WAIT_MS) {
-              failConnect(sessionId, {
-                title: 'Session is not running',
-                message: start.failure?.message ?? 'The session runtime did not resume in time. Restart it to continue.',
-              });
+              failConnect(sessionId, { issue: 'stopped', detail: start.failure?.message });
               return;
             }
           } else {
@@ -386,11 +385,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
             // Fatal runtime boot failure — stop waiting and surface it with a
             // Restart button (web parity with "Session runtime is not ready").
             if (health.bootError) {
-              failConnect(sessionId, {
-                title: 'Session runtime is not ready',
-                message: 'The sandbox booted, but the session runtime did not become usable.',
-                detail: health.bootError,
-              });
+              failConnect(sessionId, { issue: 'start', detail: health.bootError });
               return;
             }
 
@@ -411,20 +406,14 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
           if (isSuperseded()) return;
         }
         if (isSuperseded()) return;
-        failConnect(sessionId, {
-          title: 'Could not start session',
-          message: 'The session runtime did not become ready in time. Please try again.',
-        });
+        failConnect(sessionId, { issue: 'slow' });
       } catch (err) {
         if (isSuperseded()) return;
         if (showUpgradeForError(err)) {
           setConnectingProjectSessionId(null);
           return;
         }
-        failConnect(sessionId, {
-          title: 'Could not start session',
-          message: err instanceof Error ? err.message : 'The session runtime could not be started.',
-        });
+        failConnect(sessionId, { issue: 'start', detail: err instanceof Error ? err.message : undefined });
       } finally {
         if (attemptIdRef.current === attemptId) {
           if (ensuringRef.current === sessionId) ensuringRef.current = null;
@@ -518,7 +507,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   const handleRestartSessionImpl = useCallback(async () => {
     const sid = connectingProjectSessionId;
     if (!sid || restartingSession || !canManageLifecycle) return;
-    const lost = connectError?.lost === true;
+    const lost = connectError?.issue === 'lost';
     haptics.tap();
     setRestartingSession(true);
     try {
@@ -529,18 +518,9 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
       setConnectError(null);
       void ensureAndOpen(sid);
     } catch (err: any) {
-      setConnectError(
-        lost
-          ? {
-              title: 'Could not continue the session',
-              message: err?.message || 'Could not continue the session. Try again in a moment.',
-              lost: true,
-            }
-          : {
-              title: 'Restart failed',
-              message: err?.message || 'Could not restart the session runtime. Please try again.',
-            },
-      );
+      const detail = err?.message;
+      if (detail) log.warn(`[connect] restart failed: ${detail}`);
+      setConnectError({ issue: lost ? 'lost' : 'start', detail });
     } finally {
       setRestartingSession(false);
     }

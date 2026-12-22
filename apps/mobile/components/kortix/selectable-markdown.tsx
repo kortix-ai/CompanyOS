@@ -1,11 +1,12 @@
 /**
  * SelectableMarkdownText
  *
- * Renders chat markdown with react-native-markdown-display, styled to match
- * web's `apps/web/src/components/markdown/unified-markdown.tsx`: every size,
- * margin, and colour comes from `lib/markdown/markdown-layout.ts` (web's
- * values at web's spacing scale) and `components/markdown/markdown-theme.ts`
- * (THEME tokens). Fenced code renders through `components/markdown/
+ * Renders chat markdown with react-native-markdown-display. Every size,
+ * margin, and colour comes from `lib/markdown/markdown-layout.ts` and
+ * `components/markdown/markdown-theme.ts` (THEME tokens). Beyond CommonMark it
+ * reads task lists, callouts, footnotes, `<u>`, `<mark>`, `<kbd>`, `<sub>`,
+ * `<sup>` (`lib/markdown/inline-html-plugin.ts`) and `<details>` sections
+ * (`lib/markdown/details-block.ts`). Fenced code renders through `components/markdown/
  * code-block.tsx` with Shiki `min-light` / `min-dark` highlighting; inline code
  * through `components/markdown/inline-code.tsx`.
  *
@@ -31,9 +32,14 @@
  * blocks are neither re-parsed nor remounted. The last block re-parses on every
  * change; its AST keys are node paths
  * (`patches/react-native-markdown-display+7.0.2.patch`), so its native views
- * update in place instead of remounting. A block that appears after the
- * message mounted fades in; a fence that is still open renders plain and
- * highlights once it closes.
+ * update in place instead of remounting. The words that just arrived fade from
+ * faint to full ink (`lib/markdown/reveal-fade.ts`), and marks that are still
+ * open (`**bold`) render as if closed (`lib/markdown/streaming-inline.ts`), so
+ * no syntax flashes. A fence that is still open renders plain and highlights
+ * once it closes.
+ *
+ * Find in chat: a `FindScopeContext` around the message highlights the query in
+ * every block; `markdown-parse.ts` counts the same matches without rendering.
  *
  * Untrusted content: message markdown comes from the agent. Links open only for
  * http(s) and mailto, and images are never fetched; they render as a
@@ -48,23 +54,43 @@ import {
   Text as RNText,
   LogBox,
   Platform,
+  Pressable,
   useWindowDimensions,
   type StyleProp,
   type TextProps,
 } from 'react-native';
 import Animated, { Easing, Keyframe } from 'react-native-reanimated';
-import Markdown, { MarkdownIt, type MarkdownProps } from 'react-native-markdown-display';
+import Markdown, { type MarkdownProps } from 'react-native-markdown-display';
 import { useColorScheme } from 'nativewind';
 import { MOTION } from '@/lib/utils/theme';
 import { FONT_FAMILY } from '@/lib/utils/fonts';
 import { isMathFenceLanguage, isMermaidCode, prepareMarkdownForMath } from '@kortix/shared';
 import { genuiVersionOf, separateGenuiClosers } from '@kortix/sdk/genui/fence';
-import { CodeBlock, fenceCode, fenceLanguage } from '@/components/markdown/code-block';
+import { CodeBlock } from '@/components/markdown/code-block';
 import { InlineCode, useMarkdownActions } from '@/components/markdown/inline-code';
 import { BlockMath, InlineMath } from '@/components/markdown/math';
 import { OpenFenceContext, StreamingBlockContext } from '@/components/markdown/markdown-streaming-context';
-import { mathPlugin } from '@/lib/markdown/math-plugin';
-import { markdownPalette, MONO_FONT, type MarkdownPalette } from '@/components/markdown/markdown-theme';
+import { annotateBlock, blockText, countBlockMatches, MARKDOWN_IT } from '@/components/markdown/markdown-parse';
+import {
+  FindScopeContext,
+  MarkedText,
+  RevealView,
+  TextMarksContext,
+  useReportActiveMatch,
+  useRevealAlpha,
+  type TextPlace,
+} from '@/components/markdown/marked-text';
+import { Icon } from '@/components/ui/icon';
+import { haptics } from '@/lib/haptics';
+import { CaretRightIcon, CheckIcon } from '@/lib/icons';
+import { foldDetails, parseDetails } from '@/lib/markdown/details-block';
+import { fenceCode, fenceLanguage } from '@/lib/markdown/fence';
+import { shiftedText, type AlertKind } from '@/lib/markdown/inline-html-plugin';
+import { useRevealRamp } from '@/components/markdown/use-reveal-ramp';
+import { fadeColor, type RevealRamp } from '@/lib/markdown/reveal-fade';
+import { closeStreamingInline } from '@/lib/markdown/streaming-inline';
+import { findRanges, type FindRange, type TextMarks } from '@/lib/markdown/text-marks';
+import { markdownPalette, type MarkdownPalette } from '@/components/markdown/markdown-theme';
 import { isMarkdownSeparatorBlock, splitMarkdown } from '@/lib/markdown/split-blocks';
 import {
   compileProseBlock,
@@ -79,11 +105,12 @@ import { MarkdownImage, MarkdownImageGallery, MarkdownImagesContext, type Markdo
 import {
   classifyBlock,
   collapsedGap,
-  INLINE_CODE,
+  LIST_INDENT,
+  LIST_ITEM_GAP,
+  TASK_CIRCLE,
   kindOfNode,
   orderedListGutter,
   TYPE,
-  web,
   type BlockKind,
   type StackContext,
 } from '@/lib/markdown/markdown-layout';
@@ -92,6 +119,7 @@ import { openExternalLink } from '@/lib/utils/open-link';
 import {
   MarkdownTable,
   MarkdownSurfaceContext,
+  TableBleedContext,
   type AstNode,
 } from '@/components/markdown/markdown-table';
 import { IOSSelectableMarkdown } from '@/components/markdown/ios-selection-fallback';
@@ -192,7 +220,9 @@ function stack(nodes: AstNode[], children: React.ReactNode[], context: StackCont
     const node = nodes[index];
     const kind = node ? kindOfNode(node.type) : null;
     if (!kind) return child;
-    const gap = collapsedGap(previous, kind, context);
+    // The item's own text has no kind of its own (the library drops its paragraph).
+    const above = previous ?? (context === 'list' && index > 0 ? 'paragraph' : null);
+    const gap = collapsedGap(above, kind, context);
     previous = kind;
     if (!gap) return child;
     return (
@@ -259,7 +289,7 @@ function FencedCode({ node, isDark }: { node: AstNode; isDark: boolean }) {
   if (isMathFenceLanguage(language)) {
     return <BlockMath tex={code} isDark={isDark} variant="fence" />;
   }
-  return <CodeBlock code={code} language={language} isDark={isDark} isStreaming={isStreaming} />;
+  return <CodeBlock code={code} language={language} isDark={isDark} isStreaming={isStreaming} place={node} />;
 }
 
 /** Render rules for react-native-markdown-display, one set per theme. */
@@ -272,14 +302,14 @@ const headingRule =
     </View>
   );
 
-/** The list bodies are byte-identical apart from the token (`space-y-1` between items). */
+/** Both lists stack their items the same way. */
 const listRule =
   () =>
   (node: AstNode, children: React.ReactNode[]) => (
     <View key={node.key}>
       {children.map((child, index) =>
         index === 0 ? child : (
-          <View key={`item-${node.children[index]?.key ?? index}`} style={{ marginTop: web(1) }}>
+          <View key={`item-${node.children[index]?.key ?? index}`} style={{ marginTop: LIST_ITEM_GAP }}>
             {child}
           </View>
         ),
@@ -287,32 +317,87 @@ const listRule =
     </View>
   );
 
-/** The merged prose's bullet: semibold glyph, left-aligned, its own width. */
-const BULLET_MARKER_STYLE = { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', textAlign: 'left' } as const;
-
-function bulletGlyph(depth: number): string {
-  return depth <= 0 ? '•' : depth === 1 ? '◦' : '▪';
-}
-
-function ListMarker({ count, start, color, style, text }: {
+/** The marker column: a dot at every depth, or the item's number, both on the list's left edge. */
+function ListMarker({ count, start, color, place, text }: {
   count: number | null;
   start: number;
   color: string;
-  style: StyleProp<TextStyle>;
+  place: TextPlace;
   text: string;
 }) {
   const { fontScale } = useWindowDimensions();
-  // A bullet takes its own width: the same ` •  ` run the merged prose draws,
-  // so a list with a link looks the same as one without (Jay, 2026-12-21).
-  const width = count !== null ? orderedListGutter(count, start, fontScale) : undefined;
+  const alpha = useRevealAlpha(place);
+  const width = count === null ? LIST_INDENT * Math.max(1, fontScale) : orderedListGutter(count, start, fontScale);
   return (
     <RNText
       accessible={false}
       numberOfLines={1}
-      style={[style, { color }, width !== undefined ? { width } : BULLET_MARKER_STYLE]}>
+      style={[MARKER_STYLE, count === null ? BULLET_STYLE : null, { color: fadeColor(color, alpha), width }]}>
       {text}
     </RNText>
   );
+}
+const MARKER_STYLE = {
+  ...TYPE.body,
+  fontFamily: FONT_FAMILY.semibold,
+  fontWeight: '600',
+  fontVariant: ['tabular-nums'] as 'tabular-nums'[],
+} as const;
+const BULLET_STYLE = { paddingLeft: 5 } as const;
+
+/** A task item's circle: an open ring, or ink with a check once it is done. */
+function TaskCircle({ checked, palette, place }: { checked: boolean; palette: MarkdownPalette; place: TextPlace }) {
+  return (
+    <RevealView place={place} style={TASK_COLUMN}>
+      <View
+        accessibilityRole="checkbox"
+        accessibilityState={{ checked, disabled: true }}
+        accessibilityLabel={checked ? 'Done' : 'Not done'}
+        style={[
+          TASK_CIRCLE_STYLE,
+          checked ? { backgroundColor: palette.strong } : { borderWidth: 1.5, borderColor: palette.taskRing },
+        ]}>
+        {checked ? <Icon as={CheckIcon} size={14} weight="fill" color={palette.onInk} /> : null}
+      </View>
+    </RevealView>
+  );
+}
+const TASK_COLUMN = {
+  width: TASK_CIRCLE + 10,
+  height: TYPE.body.lineHeight,
+  justifyContent: 'center',
+  // Roobert's letters sit below the middle of their line.
+  top: 2,
+} as const;
+const TASK_CIRCLE_STYLE = {
+  width: TASK_CIRCLE,
+  height: TASK_CIRCLE,
+  borderRadius: TASK_CIRCLE / 2,
+  alignItems: 'center',
+  justifyContent: 'center',
+} as const;
+
+/** `<sub>` / `<sup>`: Unicode raised or lowered characters, else small text on the line. */
+function shiftedStyle(text: string, kind: 'sub' | 'sup', style: TextStyle): { text: string; style: TextStyle } {
+  const shifted = shiftedText(text, kind);
+  return shifted === null
+    ? { text, style: { ...style, fontSize: Math.round((style.fontSize ?? TYPE.body.fontSize) * 0.72 * 10) / 10 } }
+    : // Roobert draws few of these characters: the system face has them all.
+      { text: shifted, style: { ...style, fontFamily: Platform.OS === 'ios' ? 'System' : 'sans-serif' } };
+}
+
+const ALERT_TITLES: Record<AlertKind, string> = {
+  note: 'Note',
+  tip: 'Tip',
+  important: 'Important',
+  warning: 'Warning',
+  caution: 'Caution',
+};
+
+/** Runs once the whole block is built, before any of its nodes render: each learns its place in the text. */
+function stampText(body: AstNode): null {
+  annotateBlock(body.children);
+  return null;
 }
 
 const createMarkdownRules = (isDark: boolean) => {
@@ -320,13 +405,11 @@ const createMarkdownRules = (isDark: boolean) => {
   return {
     body: (node: AstNode, children: React.ReactNode[], _parent: AstNode[], styles: any) => (
       <View key={node.key} style={styles._VIEW_SAFE_body}>
-        {stack(node.children, children, 'root')}
+        {stampText(node) ?? stack(node.children, children, 'root')}
       </View>
     ),
     text: (node: AstNode, _children: unknown, _parent: unknown, styles: any, inheritedStyles: any = {}) => (
-      <MarkdownText key={node.key} style={[inheritedStyles, styles.text]}>
-        {node.content}
-      </MarkdownText>
+      <MarkedText key={node.key} text={node.content ?? ''} place={node} style={[inheritedStyles, styles.text]} />
     ),
     // The outermost text node: the one native selection reads `selectable` from.
     textgroup: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
@@ -377,6 +460,35 @@ const createMarkdownRules = (isDark: boolean) => {
         {children}
       </MarkdownText>
     ),
+    u: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
+      <MarkdownText key={node.key} style={styles.u}>
+        {children}
+      </MarkdownText>
+    ),
+    mark: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
+      <MarkdownText key={node.key} style={styles.mark}>
+        {children}
+      </MarkdownText>
+    ),
+    sub: (node: AstNode, _children: unknown, _parent: unknown, _styles: unknown, inheritedStyles: TextStyle = {}) => (
+      <MarkedText key={node.key} place={node} {...shiftedStyle(node.content ?? '', 'sub', inheritedStyles)} />
+    ),
+    sup: (node: AstNode, _children: unknown, _parent: unknown, _styles: unknown, inheritedStyles: TextStyle = {}) => (
+      <MarkedText key={node.key} place={node} {...shiftedStyle(node.content ?? '', 'sup', inheritedStyles)} />
+    ),
+    kbd: (node: AstNode, _children: unknown, _parent: unknown, _styles: unknown, inheritedStyles: TextStyle = {}) => (
+      <InlineCode
+        key={node.key}
+        keycap
+        code={node.content ?? ''}
+        isDark={isDark}
+        place={node}
+        line={{
+          fontSize: inheritedStyles.fontSize ?? TYPE.body.fontSize,
+          lineHeight: inheritedStyles.lineHeight ?? TYPE.body.lineHeight,
+        }}
+      />
+    ),
     // Links: only http(s) and mailto open.
     link: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
       <MarkdownText
@@ -405,47 +517,59 @@ const createMarkdownRules = (isDark: boolean) => {
     heading4: headingRule(4),
     heading5: headingRule(5),
     heading6: headingRule(6),
-    // Lists: `space-y-1` between items.
     bullet_list: listRule(),
     ordered_list: listRule(),
-    // `list-outside`: the marker hangs in the list's inline-start padding,
-    // end-aligned against the item text.
-    list_item: (node: AstNode, children: React.ReactNode[], parent: AstNode[], styles: any) => {
-      const ordered = parent[0]?.type === 'ordered_list';
+    // The marker has its own column, so a wrapped line starts under the text.
+    list_item: (node: AstNode, children: React.ReactNode[], parent: AstNode[]) => {
       const list = parent[0];
-      const depth = parent.filter((p) => p.type === 'bullet_list' || p.type === 'ordered_list').length - 1;
+      const ordered = list?.type === 'ordered_list';
+      const task = (node.sourceMeta ?? null) as { task?: boolean; checked?: boolean } | null;
       const rawStart = Number(list?.attributes?.start);
       const start = Number.isFinite(rawStart) ? rawStart : 1;
       return (
         <View key={node.key} style={{ flexDirection: 'row' }}>
-          <ListMarker
-            count={ordered ? list.children.length : null}
-            start={start}
-            color={ordered ? palette.orderedMarker : palette.bulletMarker}
-            style={ordered ? [styles.list_item_marker, styles.ordered_list_marker] : styles.list_item_marker}
-            text={ordered ? `${start + node.index}${node.markup ?? '.'}` : ` ${bulletGlyph(depth)}  `}
-          />
+          {task?.task ? (
+            <TaskCircle checked={Boolean(task.checked)} palette={palette} place={node} />
+          ) : (
+            <ListMarker
+              count={ordered ? list.children.length : null}
+              start={start}
+              color={palette.marker}
+              place={node}
+              text={ordered ? `${start + node.index}${node.markup ?? '.'}` : '•'}
+            />
+          )}
           <View style={{ flex: 1, minWidth: 0 }}>{stack(node.children, children, 'list')}</View>
         </View>
       );
     },
-    blockquote: (node: AstNode, children: React.ReactNode[], _parent: unknown, styles: any) => (
-      <View key={node.key} style={styles._VIEW_SAFE_blockquote}>
-        {stack(node.children, children, 'blockquote')}
-      </View>
-    ),
+    blockquote: (node: AstNode, children: React.ReactNode[]) => {
+      const alert = (node.sourceMeta as { alert?: AlertKind } | null)?.alert;
+      return (
+        <View key={node.key} style={QUOTE_STYLE}>
+          <View style={[QUOTE_BAR_STYLE, { backgroundColor: palette.quoteBar }]} />
+          {alert ? (
+            <RNText style={[TYPE.body, { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong, marginBottom: 4 }]}>
+              {ALERT_TITLES[alert]}
+            </RNText>
+          ) : null}
+          {stack(node.children, children, 'blockquote')}
+        </View>
+      );
+    },
     hr: (node: AstNode) => <MarkdownRule key={node.key} palette={palette} />,
     fence: (node: AstNode) => <FencedCode key={node.key} node={node} isDark={isDark} />,
     code_block: (node: AstNode) => (
-      <CodeBlock key={node.key} code={fenceCode(node.content)} language="" isDark={isDark} />
+      <CodeBlock key={node.key} code={fenceCode(node.content)} language="" isDark={isDark} place={node} />
     ),
-    // Inline code: a rounded chip placed on the baseline of the text around it.
+    // Inline code: a soft rounded fill in the line of text around it.
     code_inline: (node: AstNode, _children: unknown, parent: AstNode[], _styles: unknown, inheritedStyles: TextStyle = {}) => (
       <InlineCode
         key={node.key}
         code={node.content ?? ''}
         isDark={isDark}
         insideLink={hasParent(parent, 'link')}
+        place={node}
         line={{
           fontSize: inheritedStyles.fontSize ?? TYPE.body.fontSize,
           lineHeight: inheritedStyles.lineHeight ?? TYPE.body.lineHeight,
@@ -464,17 +588,30 @@ const createMarkdownRules = (isDark: boolean) => {
     ),
     math_block: (node: AstNode) => <BlockMath key={node.key} tex={node.content ?? ''} isDark={isDark} />,
     // Table: rendered whole from the AST so every row shares column widths.
-    table: (node: AstNode) => <MarkdownTable key={node.key} node={node} palette={palette} isDark={isDark} />,
+    table: (node: AstNode, _children: unknown, parent: AstNode[]) => {
+      const table = <MarkdownTable node={node} palette={palette} isDark={isDark} />;
+      // In a list or a quote there is no page edge to run to.
+      return parent.length > 1 ? (
+        <TableBleedContext.Provider key={node.key} value={0}>
+          {table}
+        </TableBleedContext.Provider>
+      ) : (
+        <React.Fragment key={node.key}>{table}</React.Fragment>
+      );
+    },
   };
 };
 
-/** `hr`: `border-t border-border`, no height of its own. */
+const QUOTE_STYLE = { paddingLeft: 18 } as const;
+const QUOTE_BAR_STYLE = { position: 'absolute', left: 0, top: 1, bottom: 1, width: 4, borderRadius: 2 } as const;
+
+/** `hr`: a hairline in generous space. */
 function MarkdownRule({ palette }: { palette: MarkdownPalette }) {
   return <View style={{ height: 1, backgroundColor: palette.border }} />;
 }
 
 
-/** Web heading classes: `text-foreground font-semibold`, sizes and margins in markdown-layout. */
+/** Semibold ink; sizes and margins in markdown-layout. */
 const heading = (palette: MarkdownPalette, size: { fontSize: number; lineHeight: number }) => ({
   flexDirection: 'row' as const,
   flexWrap: 'wrap' as const,
@@ -511,7 +648,9 @@ const createMarkdownStyles = (isDark: boolean) => {
       width: '100%',
     },
     strong: { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong },
-    em: { fontStyle: 'italic', color: palette.em },
+    em: { fontStyle: 'italic' },
+    u: { textDecorationLine: 'underline', textDecorationColor: palette.strong },
+    mark: { backgroundColor: palette.highlight, color: palette.strong },
     s: {
       textDecorationLine: 'line-through',
       textDecorationColor: palette.mutedDecoration,
@@ -519,46 +658,22 @@ const createMarkdownStyles = (isDark: boolean) => {
     },
     link: {
       color: palette.link,
-      fontFamily: FONT_FAMILY.medium,
-      fontWeight: '500',
       textDecorationLine: 'underline',
       textDecorationColor: palette.linkDecoration,
     },
-    heading1: heading(palette, TYPE.xl),
-    heading2: heading(palette, TYPE.xl),
-    heading3: heading(palette, TYPE.lg),
-    heading4: heading(palette, TYPE.lg),
+    heading1: heading(palette, TYPE.h1),
+    heading2: heading(palette, TYPE.h2),
+    heading3: heading(palette, TYPE.h3),
+    heading4: heading(palette, TYPE.h4),
     heading5: heading(palette, TYPE.base),
-    // `tracking-wide` = 0.025em.
-    heading6: { ...heading(palette, TYPE.base), letterSpacing: 0.4 },
-    list_item_marker: {
-      ...TYPE.body,
-      fontFamily: FONT_FAMILY.regular,
-      fontWeight: '400',
-      textAlign: 'right',
-      paddingRight: 4,
-    },
-    ordered_list_marker: { fontVariant: ['tabular-nums'] },
-    blockquote: {
-      borderLeftWidth: 2,
-      borderLeftColor: palette.border,
-      paddingLeft: web(6),
-      color: palette.muted,
-      fontStyle: 'italic',
-      backgroundColor: 'transparent',
-      marginLeft: 0,
-      paddingHorizontal: 0,
-    },
+    heading6: heading(palette, TYPE.base),
   });
 };
 
 // react-native-markdown-display rebuilds its renderer (StyleSheet.create over
 // every style key) whenever one of these props changes identity, and its
 // defaults are new objects on every render. Module-level values keep one
-// renderer per theme and one markdown-it instance.
-const MARKDOWN_IT = MarkdownIt({ typographer: true }).use(
-  mathPlugin as unknown as Parameters<ReturnType<typeof MarkdownIt>['use']>[0],
-);
+// renderer per theme (and `MARKDOWN_IT` one markdown-it instance).
 const LIGHT_MARKDOWN_RULES = createMarkdownRules(false);
 const DARK_MARKDOWN_RULES = createMarkdownRules(true);
 const LIGHT_MARKDOWN_STYLES = createMarkdownStyles(false);
@@ -605,14 +720,15 @@ function useFenceStillGrowing(text: string, endsInOpenFence: boolean, isStreamin
 }
 
 /**
- * A block that arrives while the message streams fades up into place — web's
- * `stream-fade-in` intent. Opacity plus a 4pt rise, 200ms, the app's ease-out.
- * Reanimated skips it under the system reduce-motion setting.
+ * A block with no words to fade (a picture, a diagram, a rule, a formula) fades
+ * up into place while the message streams. Opacity plus a 4pt rise, 200ms, the
+ * app's ease-out. Reanimated skips it under the system reduce-motion setting.
  */
 const BLOCK_ENTERING = new Keyframe({
   0: { opacity: 0, transform: [{ translateY: 4 }] },
   100: { opacity: 1, transform: [{ translateY: 0 }], easing: Easing.bezier(...MOTION.easing.out) },
 }).duration(MOTION.duration.moderate);
+const WORDLESS_KINDS: ReadonlySet<BlockKind> = new Set(['hr', 'math', 'code', 'details']);
 
 /**
  * One top-level markdown block. Memoized on its props, so a block that did not
@@ -625,6 +741,9 @@ const MarkdownBlock = memo(function MarkdownBlock({
   streaming,
   marginTop,
   animate,
+  ramp,
+  after,
+  ranges,
 }: {
   text: string;
   isDark: boolean;
@@ -634,16 +753,19 @@ const MarkdownBlock = memo(function MarkdownBlock({
   streaming: boolean;
   marginTop: number;
   animate: boolean;
+  /** The words still fading in, when this block holds some; `after` characters follow the block. */
+  ramp: RevealRamp | null;
+  after: number;
+  /** Find in chat's matches in this block. */
+  ranges: readonly FindRange[] | null;
 }) {
-  const prepared = useMemo(
-    () => (isMarkdownSeparatorBlock(text) ? text : prepareMarkdownForMath(text)),
-    [text],
-  );
-  const content = isMarkdownSeparatorBlock(text) ? (
-    <MarkdownRule palette={markdownPalette(isDark)} />
-  ) : (
-    <StreamingBlockContext.Provider value={streaming}>
-      <OpenFenceContext.Provider value={openFence}>
+  // The parse is kept while only the fade or the matches change: those reach
+  // the text through `TextMarksContext`.
+  const content = useMemo(
+    () =>
+      isMarkdownSeparatorBlock(text) ? (
+        <MarkdownRule palette={markdownPalette(isDark)} />
+      ) : (
         <MarkdownRenderer
           style={isDark ? DARK_MARKDOWN_STYLES : LIGHT_MARKDOWN_STYLES}
           rules={isDark ? DARK_MARKDOWN_RULES : LIGHT_MARKDOWN_RULES}
@@ -654,21 +776,98 @@ const MarkdownBlock = memo(function MarkdownBlock({
           allowedImageHandlers={ALLOWED_IMAGE_HANDLERS}
           defaultImageHandler={DEFAULT_IMAGE_HANDLER}
         >
-          {prepared}
+          {prepareMarkdownForMath(streaming && !openFence && !DISPLAY_MATH.test(text) ? closeStreamingInline(text) : text)}
         </MarkdownRenderer>
-      </OpenFenceContext.Provider>
-    </StreamingBlockContext.Provider>
+      ),
+    [text, isDark, streaming, openFence],
+  );
+  const marks = useMemo<TextMarks | null>(() => (ramp || ranges ? { ramp, after, ranges } : null), [ramp, after, ranges]);
+  const ref = useReportActiveMatch(ranges, ranges ? blockText(text).length : 0);
+  const body = (
+    <TextMarksContext.Provider value={marks}>
+      <StreamingBlockContext.Provider value={streaming}>
+        <OpenFenceContext.Provider value={openFence}>{content}</OpenFenceContext.Provider>
+      </StreamingBlockContext.Provider>
+    </TextMarksContext.Provider>
   );
   const containerStyle = marginTop ? { marginTop } : undefined;
   if (!animate) {
-    return <View style={containerStyle}>{content}</View>;
+    return (
+      <View ref={ref} collapsable={false} style={containerStyle}>
+        {body}
+      </View>
+    );
   }
   return (
     <Animated.View entering={BLOCK_ENTERING} style={containerStyle}>
-      {content}
+      {body}
     </Animated.View>
   );
 });
+/** A `$$` block: its TeX is not inline markdown. */
+const DISPLAY_MATH = /(?:^|\n)[ \t]*(?:\$\$|\\\[)/;
+
+/**
+ * A `<details>` section: a row with its title that opens the body under it.
+ * It opens by itself while its body is still arriving, and while Find in chat
+ * is on a match inside it.
+ */
+function DetailsSection({ text, isDark, streaming, marginTop }: { text: string; isDark: boolean; streaming: boolean; marginTop: number }) {
+  const palette = markdownPalette(isDark);
+  const scope = useContext(FindScopeContext);
+  const { summary, body, open: startsOpen, closed } = useMemo(
+    () => parseDetails(text) ?? { summary: 'Details', body: text, open: false, closed: true },
+    [text],
+  );
+  const [choice, setChoice] = useState<boolean | null>(null);
+  const summaryRanges = scope ? findRanges(summary, scope.query, scope.active) : null;
+  const summaryCount = summaryRanges?.length ?? 0;
+  const activeInside = scope?.active != null && scope.active >= summaryCount;
+  const open = activeInside || (choice ?? (startsOpen || (streaming && !closed)));
+  const ref = useReportActiveMatch(summaryRanges, summary.length);
+  const inner = useMemo(
+    () => (scope ? { query: scope.query, active: scope.active === null ? null : scope.active - summaryCount } : null),
+    [scope, summaryCount],
+  );
+  return (
+    <View ref={ref} collapsable={false} style={marginTop ? { marginTop } : undefined}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
+        accessibilityLabel={summary}
+        hitSlop={{ top: 9, bottom: 9 }}
+        onPress={() => {
+          haptics.selection();
+          setChoice(!open);
+        }}
+        style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
+        <View style={{ height: TYPE.body.lineHeight, justifyContent: 'center', transform: [{ rotate: open ? '90deg' : '0deg' }] }}>
+          <Icon as={CaretRightIcon} size={16} color={palette.muted} />
+        </View>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <MarkedText
+            text={summary}
+            marks={summaryRanges ? { ranges: summaryRanges } : null}
+            style={{ ...TYPE.body, fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}
+          />
+        </View>
+      </Pressable>
+      {open && body ? (
+        <Animated.View entering={DETAILS_ENTERING} style={{ marginTop: 8, paddingLeft: 22 }}>
+          <FindScopeContext.Provider value={inner}>
+            <TableBleedContext.Provider value={0}>
+              <MarkdownBlocks text={body} isDark={isDark} isStreaming={streaming && !closed} />
+            </TableBleedContext.Provider>
+          </FindScopeContext.Provider>
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+const DETAILS_ENTERING = new Keyframe({
+  0: { opacity: 0 },
+  100: { opacity: 1, easing: Easing.bezier(...MOTION.easing.out) },
+}).duration(MOTION.duration.moderate);
 
 type BlockKinds = { first: BlockKind; last: BlockKind };
 
@@ -676,33 +875,75 @@ function blockKinds(block: string): BlockKinds {
   return isMarkdownSeparatorBlock(block) ? { first: 'hr', last: 'hr' } : classifyBlock(block);
 }
 
-const PROSE_HEADING_SCALE: Record<ProseHeadingLevel, { fontSize: number; lineHeight: number; letterSpacing?: number }> = {
+const PROSE_HEADING_SCALE: Record<ProseHeadingLevel, { fontSize: number; lineHeight: number }> = {
   1: TYPE.h1,
   2: TYPE.h2,
   3: TYPE.h3,
-  4: TYPE.h3,
+  4: TYPE.h4,
   5: TYPE.base,
-  6: { ...TYPE.base, letterSpacing: 0.4 },
+  6: TYPE.base,
 };
+
+/** One run's look: what the block rules draw for the same markdown, so a message does not move when it settles. */
+function proseRunStyle(run: ProseRun, palette: MarkdownPalette): TextStyle {
+  const size = run.heading ? PROSE_HEADING_SCALE[run.heading] : TYPE.body;
+  let style: TextStyle = { ...size, color: palette.text };
+  if (run.heading || run.bold) {
+    style = { ...style, fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong };
+  }
+  if (run.italic) style = { ...style, fontStyle: 'italic' };
+  if (run.mark) style = { ...style, backgroundColor: palette.highlight, color: palette.strong };
+  if (run.underline) style = { ...style, textDecorationLine: 'underline', textDecorationColor: palette.strong };
+  if (run.strike) {
+    style = {
+      ...style,
+      textDecorationLine: 'line-through',
+      textDecorationColor: palette.mutedDecoration,
+      color: palette.muted,
+    };
+  }
+  if (run.linkHref) {
+    style = { ...style, textDecorationLine: 'underline', textDecorationColor: palette.linkDecoration, color: palette.link };
+  }
+  return style;
+}
 
 /**
  * Renders one contiguous run of settled prose blocks (paragraphs, headings,
- * bullet/ordered lists) inside a SINGLE native selectable text view so users
- * can drag selection handles seamlessly across paragraphs, headings, and lists.
+ * inside a SINGLE native selectable text view so users can drag selection
+ * handles seamlessly across paragraphs and headings.
  */
 const UnifiedProseBlock = memo(function UnifiedProseBlock({
   runs,
   isDark,
   marginTop,
   allowFallbackTextInput,
+  query,
+  active,
 }: {
+  /** Find in chat: the query, and the ordinal here of the match the reader is on. */
+  query: string | null;
+  active: number | null;
   runs: readonly ProseRun[];
   isDark: boolean;
   marginTop: number;
   allowFallbackTextInput: boolean;
 }) {
   const palette = markdownPalette(isDark);
-  const { onOpenFile } = useMarkdownActions();
+  // The runs end to end, without the blank spacer lines, are the text the
+  // matches count over; `placed` is each run with where it starts in it.
+  const { text, placed } = useMemo(() => {
+    let joined = '';
+    const list = runs.map((run) => {
+      const start = joined.length;
+      if (!run.spacerHeight) joined += run.text;
+      return { run, start };
+    });
+    return { text: joined, placed: list };
+  }, [runs]);
+  const ranges = useMemo(() => (query ? findRanges(text, query, active) : null), [text, query, active]);
+  const marks = useMemo<TextMarks | null>(() => (ranges ? { ranges } : null), [ranges]);
+  const ref = useReportActiveMatch(ranges, text.length);
 
   const bodyStyle = useMemo<TextStyle>(
     () => ({
@@ -715,126 +956,68 @@ const UnifiedProseBlock = memo(function UnifiedProseBlock({
   );
 
   return (
-    <View style={marginTop ? { marginTop } : undefined}>
-      <MarkdownText
-        selectable
-        iosFallbackTextInput={allowFallbackTextInput}
-        style={bodyStyle}
-        {...ANDROID_LINK_TAPS}
-      >
-        {runs.map((run, index) => {
-          if (run.spacerHeight) {
-            return (
-              <MarkdownText
-                // biome-ignore lint/suspicious/noArrayIndexKey: Flat compiled runs carry no internal state.
-                key={index}
-                style={{ fontSize: run.spacerHeight, lineHeight: run.spacerHeight }}
-              >
-                {run.text}
-              </MarkdownText>
-            );
-          }
-
-          let spanStyle: TextStyle | undefined;
-          let onPress: (() => void) | undefined;
-          let accessibilityRole: TextProps['accessibilityRole'];
-
-          if (run.heading) {
-            const scale = PROSE_HEADING_SCALE[run.heading];
-            spanStyle = {
-              fontSize: scale.fontSize,
-              lineHeight: scale.lineHeight,
-              letterSpacing: scale.letterSpacing,
-              fontFamily: FONT_FAMILY.semibold,
-              fontWeight: '600',
-              color: palette.strong,
+    <View ref={ref} collapsable={false} style={marginTop ? { marginTop } : undefined}>
+      <TextMarksContext.Provider value={marks}>
+        <MarkdownText selectable iosFallbackTextInput={allowFallbackTextInput} style={bodyStyle} {...ANDROID_LINK_TAPS}>
+          {placed.map(({ run, start }, index) => {
+            const next = placed[index + 1]?.run;
+            const place = {
+              textStart: start,
+              textFromEnd: text.length - start,
+              chipNext: Boolean(next && (next.code || next.kbd || next.mark)),
             };
-          } else if (run.marker) {
-            spanStyle = {
-              color: run.marker === 'ordered' ? palette.orderedMarker : palette.bulletMarker,
-              fontFamily: run.marker === 'bullet' ? FONT_FAMILY.semibold : FONT_FAMILY.regular,
-              fontWeight: run.marker === 'bullet' ? '600' : '400',
-              fontVariant: run.marker === 'ordered' ? ['tabular-nums'] : undefined,
-            };
-          }
-
-          if (run.code) {
-            // Only apply background tint to compact single-token code spans; multi-word
-            // or long wrapped spans avoid TextKit trailing-edge highlight bars.
-            const tintBg = !/\s/.test(run.text) && run.text.length <= 24;
-            spanStyle = {
-              ...spanStyle,
-              fontFamily: MONO_FONT,
-              fontSize: INLINE_CODE.fontSize + 1,
-              lineHeight: run.heading ? PROSE_HEADING_SCALE[run.heading].lineHeight : TYPE.body.lineHeight,
-              fontWeight: '500',
-              letterSpacing: INLINE_CODE.letterSpacing,
-              color: run.linkHref ? palette.link : palette.strong,
-              backgroundColor: tintBg ? palette.inlineCodeTint : undefined,
-            };
-          } else {
-            if (run.bold) {
-              spanStyle = {
-                ...spanStyle,
-                fontFamily: FONT_FAMILY.semibold,
-                fontWeight: '600',
-                color: run.linkHref ? palette.link : palette.strong,
-              };
+            if (run.spacerHeight) {
+              return (
+                <MarkdownText
+                  // biome-ignore lint/suspicious/noArrayIndexKey: Flat compiled runs carry no internal state.
+                  key={index}
+                  style={{ fontSize: run.spacerHeight, lineHeight: run.spacerHeight }}
+                >
+                  {run.text}
+                </MarkdownText>
+              );
             }
-            if (run.italic) {
-              spanStyle = {
-                ...spanStyle,
-                fontStyle: 'italic',
-                color: run.linkHref ? palette.link : spanStyle?.color ?? palette.em,
-              };
+            if (run.code || run.kbd) {
+              const code = (
+                <InlineCode
+                  key={index}
+                  code={run.text}
+                  isDark={isDark}
+                  keycap={run.kbd}
+                  insideLink={Boolean(run.linkHref)}
+                  line={run.heading ? PROSE_HEADING_SCALE[run.heading] : TYPE.body}
+                  place={place}
+                />
+              );
+              if (!run.linkHref) return code;
+              const href = run.linkHref;
+              return (
+                <MarkdownText
+                  key={index}
+                  style={proseRunStyle(run, palette)}
+                  accessibilityRole="link"
+                  onPress={() => openExternalLink(href)}
+                >
+                  {code}
+                </MarkdownText>
+              );
             }
-            if (run.strike) {
-              spanStyle = {
-                ...spanStyle,
-                textDecorationLine: 'line-through',
-                textDecorationColor: palette.mutedDecoration,
-                color: palette.muted,
-              };
-            }
-          }
-
-          if (run.linkHref) {
-            spanStyle = {
-              ...spanStyle,
-              color: palette.link,
-              fontFamily: run.bold ? FONT_FAMILY.semibold : FONT_FAMILY.medium,
-              fontWeight: run.bold ? '600' : '500',
-              textDecorationLine: 'underline',
-              textDecorationColor: palette.linkDecoration,
-            };
-            accessibilityRole = 'link';
+            const style = proseRunStyle(run, palette);
+            const shifted = run.shift ? shiftedStyle(run.text, run.shift, style) : { text: run.text, style };
             const href = run.linkHref;
-            onPress = () => openExternalLink(href);
-          } else if (run.codeAction) {
-            if (run.codeAction.kind === 'url') {
-              accessibilityRole = 'link';
-              const url = run.codeAction.value;
-              onPress = () => openExternalLink(url);
-            } else if (run.codeAction.kind === 'path' && onOpenFile) {
-              accessibilityRole = 'button';
-              const path = run.codeAction.value;
-              onPress = () => onOpenFile(path);
-            }
-          }
-
-          return (
-            <MarkdownText
-              // biome-ignore lint/suspicious/noArrayIndexKey: Flat compiled runs carry no internal state.
-              key={index}
-              style={spanStyle}
-              accessibilityRole={accessibilityRole}
-              onPress={onPress}
-            >
-              {run.text}
-            </MarkdownText>
-          );
-        })}
-      </MarkdownText>
+            return (
+              <MarkedText
+                key={index}
+                text={shifted.text}
+                place={place}
+                style={shifted.style}
+                accessibilityRole={href ? 'link' : undefined}
+                onPress={href ? () => openExternalLink(href) : undefined}
+              />
+            );
+          })}
+        </MarkdownText>
+      </TextMarksContext.Provider>
     </View>
   );
 });
@@ -853,7 +1036,38 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
   // Split raw text first so `splitMarkdown`'s prefix cache stays O(delta) while
   // streaming; math normalization runs inside each memoized `MarkdownBlock` so
   // settled prefix blocks are never re-scanned from byte 0 on every tick.
-  const { blocks, endsInOpenFence } = useMemo(() => splitMarkdown(text), [text]);
+  const { blocks, endsInOpenFence } = useMemo(() => {
+    const split = splitMarkdown(text);
+    return { blocks: foldDetails(split.blocks), endsInOpenFence: split.endsInOpenFence };
+  }, [text]);
+  const ramp = useRevealRamp(text, Boolean(isStreaming));
+  // How much text follows each block, for the blocks the fading edge still reaches.
+  const afterOf = useMemo(() => {
+    const after = new Map<number, number>();
+    if (!ramp) return after;
+    const reach = ramp[ramp.length - 1].upTo;
+    let from = text.length;
+    for (let i = blocks.length - 1; i >= 0; i--) {
+      const at = text.lastIndexOf(blocks[i], from);
+      if (at < 0) break;
+      const following = text.length - at - blocks[i].length;
+      if (following >= reach) break;
+      after.set(i, following);
+      from = at - 1;
+      if (from < 0) break;
+    }
+    return after;
+  }, [ramp, text, blocks]);
+  const scope = useContext(FindScopeContext);
+  const query = scope?.query || null;
+  const matchCounts = useMemo(() => (query ? blocks.map((block) => countBlockMatches(block, query)) : null), [blocks, query]);
+  /** The ordinal, counted from block `index`, of the match the reader is on. */
+  const activeFrom = (index: number): number | null => {
+    if (!matchCounts || scope?.active == null) return null;
+    let before = 0;
+    for (let i = 0; i < index; i++) before += matchCounts[i];
+    return scope.active - before;
+  };
   const fenceGrowing = useFenceStillGrowing(text, endsInOpenFence, isStreaming);
 
   // Blocks present on the first render (history, a remount, a recycled row)
@@ -897,7 +1111,7 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
 
     for (let i = 0; i < grouped.length; i++) {
       const item = grouped[i];
-      if (item.kind === 'markdown' && !isMarkdownSeparatorBlock(item.text)) {
+      if (item.kind === 'markdown' && !isMarkdownSeparatorBlock(item.text) && !parseDetails(item.text)) {
         const compiled = compileProseBlock(prepareMarkdownForMath(item.text), md, { allowInteractiveSpans });
         if (compiled) {
           if (!pending) {
@@ -944,18 +1158,32 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
               isDark={isDark}
               marginTop={marginTop}
               allowFallbackTextInput={!item.hasInteractiveSpan}
+              query={query}
+              active={activeFrom(index)}
             />
           );
         }
+        const isTail = index === blocks.length - 1;
+        if (kinds[index].first === 'details') {
+          return (
+            <FindScopeContext.Provider key={index} value={query ? { query, active: activeFrom(index) } : null}>
+              <DetailsSection text={item.text} isDark={isDark} streaming={Boolean(isStreaming) && isTail} marginTop={marginTop} />
+            </FindScopeContext.Provider>
+          );
+        }
+        const after = afterOf.get(index);
         return (
           <MarkdownBlock
             key={index}
             text={item.text}
             isDark={isDark}
-            openFence={fenceGrowing && index === blocks.length - 1}
-            streaming={Boolean(isStreaming) && index === blocks.length - 1}
+            openFence={fenceGrowing && isTail}
+            streaming={Boolean(isStreaming) && isTail}
             marginTop={marginTop}
-            animate={index >= (firstCount.current ?? 0)}
+            animate={index >= (firstCount.current ?? 0) && WORDLESS_KINDS.has(kinds[index].first)}
+            ramp={after === undefined ? null : ramp}
+            after={after ?? 0}
+            ranges={query && matchCounts?.[index] ? findRanges(blockText(item.text), query, activeFrom(index)) : null}
           />
         );
       })}

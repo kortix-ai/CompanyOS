@@ -8,12 +8,9 @@
  * and the composer at the bottom, disabled until the thread replaces
  * this view. No step checklist, no timer, no Cancel bar.
  *
- * When the runtime fails to boot (a repo-materialization / git-clone failure
- * surfaced via /kortix/health `boot_error`, a terminal /start answer, or the
- * connect loop's own timeout), the failure is a card with the composer's
- * surface, the detail, Restart, and a way back to project home, centred in the
- * page, with no composer (Jay, 2026-10-02: nothing can be sent). Web parity with the dashboard's "Session runtime is not ready"
- * screen (apps/web/.../sessions/(detail)/[sessionId]/project-session-view.tsx InlineSessionError).
+ * When the session cannot open, `SessionIssueCard` says why in plain words, with
+ * the way on and a way back to project home, centred in the page, with no
+ * composer (Jay, 2026-10-02: nothing can be sent). The raw cause goes to the log.
  *
  * With a SAVED COPY (`thread`: the copy this device kept, then the server's;
  * `hooks/useSavedCopy.ts`) the view is the thread itself: its turns,
@@ -48,17 +45,14 @@ import {
 import { useNow } from '@kortix/sdk/react';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ArrowCounterClockwiseIcon as RotateCcw } from '@/lib/icons';
 import { Text } from '@/components/ui/text';
-import { Button } from '@/components/ui/button';
-import { Icon } from '@/components/ui/icon';
 import { COMPOSER_CARD_CLASS, Composer } from '@/components/kortix/composer';
 import { FLOATING_MENU_CLEARANCE } from '@/components/session/FloatingMenuButton';
 import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/session/composer-bottom-fade';
 import { AttachmentTile } from '@/components/session/attachment-tile';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { SessionTurn } from '@/components/session/SessionTurn';
-import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
+import { SessionIssueCard } from '@/components/session/SessionIssueCard';
 import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
@@ -73,16 +67,8 @@ import { webSpace } from '@/lib/session/user-message';
 import { useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
 import { hasMultipleMemberAuthors, messageAvatarPerson } from '@/lib/session/participants';
 import { turnStoppedBy } from '@/lib/session/turn-stop';
+import type { SessionConnectError } from '@/lib/session/session-issue';
 import { formatImageElapsed, type SessionImageStep } from '@/lib/session/connect-step';
-
-export interface SessionConnectError {
-  title: string;
-  message: string;
-  /** Raw runtime failure detail (e.g. the git clone error). Shown verbatim. */
-  detail?: string;
-  /** The provider removed the box: the primary action is Continue (`recover`), not Restart. */
-  lost?: boolean;
-}
 
 /** The first prompt has no session mentions yet. */
 const NO_SESSIONS: { id: string; title: string }[] = [];
@@ -228,12 +214,13 @@ export function SessionConnecting({
         ) : null}
         {error ? (
           <View style={{ flex: 1 }} className="justify-center">
-            <ConnectErrorState
-              error={error}
-              onCancel={onCancel}
+            <SessionIssueCard
+              issue={error.issue}
+              layout="page"
               onRestart={onRestart}
-              canManageLifecycle={canManageLifecycle}
-              restarting={restarting}
+              onBack={onCancel}
+              busy={restarting}
+              canManage={canManageLifecycle}
               sessionId={sessionId}
             />
           </View>
@@ -428,12 +415,13 @@ function SavedThread({
         <FloatingComposerArea onHeight={setBottomHeight}>
           {error ? (
             <View className="px-4 pb-3 pt-1">
-              <ConnectErrorState
-                error={error}
-                onCancel={onCancel}
+              <SessionIssueCard
+                issue={error.issue}
+                layout="card"
                 onRestart={onRestart}
-                canManageLifecycle={canManageLifecycle}
-                restarting={restarting}
+                onBack={onCancel}
+                busy={restarting}
+                canManage={canManageLifecycle}
                 sessionId={sessionId}
               />
             </View>
@@ -469,75 +457,3 @@ function openFilePreview(path: string) {
 }
 
 const SAVED_MARKDOWN_ACTIONS = { onOpenFile: openFilePreview };
-
-/**
- * The failure: the composer card's surface, the words on top, and Back to
- * project · Restart (Continue for a lost computer) side by side, 50/50, the
- * primary on the right. Centred in
- * the page when there is no conversation; in the composer's slot under a
- * saved copy.
- */
-function ConnectErrorState({
-  error,
-  onCancel,
-  onRestart,
-  canManageLifecycle = true,
-  restarting,
-  sessionId,
-}: {
-  error: SessionConnectError;
-  onCancel: () => void;
-  onRestart?: () => void;
-  canManageLifecycle?: boolean;
-  restarting?: boolean;
-  /** Picks the restart glyph: the same dot matrix this session shows while it works. */
-  sessionId?: string;
-}) {
-  const { colorScheme } = useColorScheme();
-  // The glyph draws on the `default` pill: its foreground, not the muted dots.
-  const onPrimary = THEME[colorScheme === 'dark' ? 'dark' : 'light'].primaryForeground;
-  const showRestart = Boolean(onRestart) && canManageLifecycle !== false;
-  return (
-    <View className={COMPOSER_CARD_CLASS} style={{ gap: 12 }}>
-      <View className="gap-1 px-2 pt-1">
-        <Text className="font-roobert-medium">{error.title}</Text>
-        <Text variant="muted" className="leading-5">
-          {error.message}
-        </Text>
-      </View>
-      {error.detail ? (
-        <View className="w-full rounded-2xl border border-border bg-muted/40 px-3 py-2">
-          <Text variant="code" className="leading-5 text-muted-foreground">
-            {error.detail}
-          </Text>
-        </View>
-      ) : null}
-      {!showRestart && canManageLifecycle === false ? (
-        <Text variant="muted" className="px-2 leading-5">
-          Only the session owner or a workspace manager can restart this session.
-        </Text>
-      ) : null}
-      <View className="flex-row gap-2">
-        <Button variant="secondary" onPress={onCancel} className="flex-1 rounded-full">
-          <Text>Back to workspace</Text>
-        </Button>
-        {showRestart ? (
-          <Button variant="default" onPress={onRestart} disabled={restarting} className="flex-1 rounded-full">
-            {/* Restarting: the session's dot matrix in place of the icon, inside
-                the disabled pill, never a second loader (Jay, 2026-10-02). */}
-            {restarting ? (
-              <SessionDotMatrix sessionId={sessionId} size={14} color={onPrimary} />
-            ) : (
-              <Icon as={RotateCcw} size={15} />
-            )}
-            <Text>
-              {error.lost
-                ? restarting ? 'Continuing…' : 'Continue session'
-                : restarting ? 'Restarting…' : 'Restart session'}
-            </Text>
-          </Button>
-        ) : null}
-      </View>
-    </View>
-  );
-}

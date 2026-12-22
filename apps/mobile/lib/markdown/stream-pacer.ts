@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
+import { REVEAL_FADE_MS } from './reveal-fade';
+
 /**
  * Mobile copy of apps/web/src/features/session/turn/streaming-cadence.ts.
  * Same algorithm and the same tests; keep the two in step. Differences, all
  * for native: renders at ~20 Hz instead of ~30 (each render re-parses the
- * tail block through markdown-it and rebuilds its native views), no wait for
- * a per-word fade at the end (native text spans cannot fade), a
+ * tail block through markdown-it and rebuilds its native views), a
  * backgrounded app counts as a hidden tab, and a part never types the text it
  * mounts with (KRTX-2933, `initialReveal`).
  *
@@ -42,8 +43,8 @@ export const STREAM_END_LAG_MS = 120;
  * on a low-end Android phone. Word steps 48 ms apart still read as typing.
  */
 export const STREAM_COMMIT_MS = 48;
-/** Mobile has no per-word fade (see the header), so the end settles as soon as the text is complete. */
-export const STREAM_FADE_MS = 0;
+/** The last words finish their fade (`reveal-fade.ts`) before the message renders as settled. */
+export const STREAM_FADE_MS = REVEAL_FADE_MS;
 /**
  * KRTX-2933: text present when a part mounts shows at once; only text that
  * arrives after the mount is typed. A remount (a session switch, list

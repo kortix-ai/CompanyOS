@@ -15,7 +15,7 @@ describe('pinnedPermission', () => {
 
 describe('permissionPromptTitle', () => {
   test('known permission types get their question-style title', () => {
-    expect(permissionPromptTitle('bash')).toBe('Run a command in the sandbox?');
+    expect(permissionPromptTitle('bash')).toBe('Run this command?');
     expect(permissionPromptTitle('edit')).toBe('Edit a file?');
     expect(permissionPromptTitle('write')).toBe('Write a file?');
     expect(permissionPromptTitle('read')).toBe('Read a file?');
@@ -38,7 +38,7 @@ describe('permissionPromptTitle', () => {
 
   test('a known type wins over metadata.title', () => {
     expect(permissionPromptTitle('bash', { title: 'Something else' })).toBe(
-      'Run a command in the sandbox?',
+      'Run this command?',
     );
   });
 });

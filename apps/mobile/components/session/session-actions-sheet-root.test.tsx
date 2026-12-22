@@ -119,7 +119,7 @@ function mount(onOpenSubAgents?: () => void) {
   return ref;
 }
 
-test('the open thread with sub-agents: Subagents leads the options with its count, then opens their list', () => {
+test('the open thread with sub-agents: Subagents sits under Find in chat with its count, then opens their list', () => {
   let opened = 0;
   const ref = mount(() => {
     opened += 1;
@@ -128,10 +128,10 @@ test('the open thread with sub-agents: Subagents leads the options with its coun
   const rows = tree?.root.findAll((node) => String(node.type) === 'row') ?? [];
   const labels = rows.map((row) => row.props.label);
   expect(labels.filter((label) => label === 'Subagents')).toHaveLength(1);
-  expect(labels[0]).toBe('Subagents');
-  expect(rows[0].props.value).toBe('2');
+  expect(labels.slice(0, 2)).toEqual(['findInChat.title', 'Subagents']);
+  expect(rows[1].props.value).toBe('2');
 
-  act(() => rows[0].props.onPress());
+  act(() => rows[1].props.onPress());
   // The sheet closes first; the list opens only once it has (never two overlays).
   expect(dismissed).toBe(1);
   expect(opened).toBe(0);

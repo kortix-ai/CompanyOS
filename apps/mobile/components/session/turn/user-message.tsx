@@ -58,6 +58,10 @@ import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { detectCommandFromText } from '@/lib/session/detect-command';
 import { formatMegabytes } from '@kortix/sdk/react';
+import { promptFindKey, promptFindText, useFindScope } from '@/lib/session/find-in-chat';
+import { useReportActiveMatch } from '@/components/markdown/marked-text';
+import { markdownPalette } from '@/components/markdown/markdown-theme';
+import { findRanges, markSpans, type FindRange } from '@/lib/markdown/text-marks';
 import { buildMentionSegments } from '@/lib/session/mention-segments';
 import { participantName, type AvatarPerson } from '@/lib/session/participants';
 import {
@@ -110,6 +114,45 @@ const useSafeReducedMotion: () => boolean = (() => {
   return () => false;
 })();
 
+/** A message sent this recently is the reader's own send, not history scrolling in. */
+const SEND_FRESH_MS = 1500;
+/** How far below its place a sent bubble starts: it leaves the chat input and rises into the thread. */
+const SEND_RISE = 36;
+const SEND_RISE_MS = 380;
+/** The last bubble that rose. Its durable copy can mount under a new id: it must not rise twice. */
+let lastEntrance = { text: '', at: 0 };
+
+/** 0 → 1 once, when the bubble of a message just sent mounts. Everything else starts at 1. */
+function useSentEntrance(sentAt: number | null, text: string, reduceMotion: boolean) {
+  const [fresh] = useState(() => {
+    const now = Date.now();
+    if (sentAt === null || Math.abs(now - sentAt) > SEND_FRESH_MS) return false;
+    return !(lastEntrance.text === text && now - lastEntrance.at < 10_000);
+  });
+  const progress = useSharedValue(fresh ? 0 : 1);
+  useEffect(() => {
+    if (!fresh) return;
+    lastEntrance = { text, at: Date.now() };
+    // From the second frame: the one that mounts the turn is long, and would
+    // use up the fast start of the rise before it is on screen.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        progress.value = withTiming(1, {
+          duration: reduceMotion ? 180 : SEND_RISE_MS,
+          easing: Easing.bezier(0.23, 1, 0.32, 1),
+        });
+      });
+    });
+    // Never left half way: a cancelled entrance is a bubble in its place.
+    return () => {
+      cancelAnimationFrame(frame);
+      progress.value = 1;
+    };
+    // The entrance runs once, for the bubble that mounted.
+  }, []);
+  return progress;
+}
+
 import type { ResolvedAccentTint } from '@/lib/ui/accent-tint';
 
 const DEFAULT_ACCENT_TINT: ResolvedAccentTint = {
@@ -146,6 +189,8 @@ const useSafeAccentTint: () => ResolvedAccentTint = (() => {
 interface BubbleTextContextValue {
   textColor?: string;
   selectionColor?: string;
+  /** Find in chat's matches in the bubble's text. */
+  ranges?: readonly FindRange[] | null;
 }
 
 const BubbleTextContext = createContext<BubbleTextContextValue>({});
@@ -172,16 +217,16 @@ const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.convers
 /** The full-message sheet opens full screen. Gorhom needs a stable array. */
 const FULL_SCREEN = ['100%'];
 /**
- * ChatGPT iOS proportions (Jay, 2026-12-21): 16pt sides and 11pt above and
+ * Proportions (Jay, 2026-12-21): 16pt sides and 11pt above and
  * below, so a one-character message is a 44 × 48pt near-circle, not a tall
  * narrow pill.
  */
 const BUBBLE_PADDING_X = 16;
 const BUBBLE_PADDING_Y = 11;
 /**
- * 28pt with the continuous curve, measured on ChatGPT iOS (Jay, 2026-12-21).
+ * 28pt with the continuous curve (Jay, 2026-12-21).
  * Over half a one-line bubble (48pt), so one line is a full pill; longer
- * messages keep ChatGPT's large soft corners. The edit card shares it.
+ * messages keep large soft corners. The edit card shares it.
  */
 const BUBBLE_RADIUS = 28;
 /** Web's 4px top-right corner under the sender's avatar (`--radius` 10 minus 6). */
@@ -301,11 +346,36 @@ function ChannelSourcePill({ info }: { info: ChannelMessageInfo }) {
   );
 }
 
+/** A run of the bubble's text, `start` characters into it, with Find in chat's matches lit. */
+function BubbleRun({ text, start = 0, style }: { text: string; start?: number; style: React.ComponentProps<typeof Text>['style'] }) {
+  const { ranges } = useContext(BubbleTextContext);
+  const { colorScheme } = useColorScheme();
+  if (!ranges) return <Text style={style}>{text}</Text>;
+  const palette = markdownPalette(colorScheme === 'dark');
+  return (
+    <Text style={style}>
+      {markSpans(text, start, 0, { ranges }).map((span, index) => (
+        <Text
+          // biome-ignore lint/suspicious/noArrayIndexKey: Spans carry no state; positions are their identity.
+          key={index}
+          style={[
+            style,
+            span.match === 'none'
+              ? null
+              : { backgroundColor: span.match === 'active' ? palette.findActive : palette.findMatch },
+          ]}>
+          {span.text}
+        </Text>
+      ))}
+    </Text>
+  );
+}
+
 /** Plain text inside a user bubble that inherits the active accent bubble ink. */
 function BubblePlainText({ children }: { children: string }) {
   const { textColor } = useContext(BubbleTextContext);
   const style = textColor ? [BUBBLE_TEXT_STYLE, { color: textColor }] : BUBBLE_TEXT_STYLE;
-  return <Text style={style}>{children}</Text>;
+  return <BubbleRun text={children} style={style} />;
 }
 
 /**
@@ -322,14 +392,15 @@ function ChannelMessageText({ text }: { text: string }) {
   return (
     <Text style={textStyle}>
       {parts.map((part, i) => {
-        const key = `${offset}`;
+        const start = offset;
+        const key = `${start}`;
         offset += part.length;
         const previous = i > 0 ? parts[i - 1] : '';
         const isMention = part.startsWith('@') && (previous === '' || /\s$/.test(previous));
         return isMention ? (
           <MentionChip key={key} kind="agent" label={part.slice(1)} />
         ) : (
-          <Text key={key} style={textStyle}>{part}</Text>
+          <BubbleRun key={key} text={part} start={start} style={textStyle} />
         );
       })}
     </Text>
@@ -447,6 +518,13 @@ function UserMessageImpl({
   const commandText = commandInfo ? commandMessageText(commandInfo.name, commandInfo.args) : null;
   const bodyText = commandText ? commandText.body : content.text;
 
+  const findScope = useFindScope(promptFindKey(turn.id));
+  const find = useMemo(() => {
+    if (!findScope) return null;
+    const text = promptFindText(message, commands);
+    return { ranges: findRanges(text, findScope.query, findScope.active), length: text.length };
+  }, [findScope, message, commands]);
+
   /** The text the editor starts from and Copy writes. */
   const promptText = commandText ? commandText.prompt : content.text;
 
@@ -505,7 +583,11 @@ function UserMessageImpl({
           easing: Easing.bezier(...MOTION.easing.default),
         });
   }, [queueState, dim, reduceMotion]);
-  const dimStyle = useAnimatedStyle(() => ({ opacity: dim.value }));
+  const entrance = useSentEntrance(timestamp, promptText, reduceMotion);
+  const dimStyle = useAnimatedStyle(() => ({
+    opacity: dim.value * Math.min(1, entrance.value * 1.6),
+    transform: [{ translateY: reduceMotion ? 0 : (1 - entrance.value) * SEND_RISE }],
+  }));
 
   const statusLabel = queueState ? queuedPromptStatusLabel(queueState) : null;
 
@@ -592,6 +674,7 @@ function UserMessageImpl({
             <View className="items-end">
               <UserMessageBubble
                 isDark={isDark}
+                find={find}
                 onLongPress={selecting ? undefined : longPress}
                 fullText={selecting ? undefined : fullText}
               >
@@ -686,6 +769,7 @@ function UserMessageImpl({
               <View className="items-end" style={failed ? FAILED_BUBBLE_STYLE : undefined}>
                 <UserMessageBubble
                   isDark={isDark}
+                  find={find}
                   tail={!!sender}
                   quotes={content.quotes}
                   fullText={selecting ? undefined : promptText}
@@ -905,6 +989,7 @@ export function MessageBody({
         </>
       ) : null}
       {segments.map((seg) => {
+        const start = offset;
         const key = `${offset}-${seg.type ?? 'text'}`;
         offset += seg.text.length;
         const label = seg.text.replace(/^@/, '');
@@ -932,7 +1017,7 @@ export function MessageBody({
         if (seg.type === 'agent') {
           return <MentionChip key={key} kind="agent" label={label} />;
         }
-        return <Text key={key} style={textStyle}>{seg.text}</Text>;
+        return <BubbleRun key={key} text={seg.text} start={start} style={textStyle} />;
       })}
     </Text>
   );
@@ -956,9 +1041,12 @@ export function UserMessageBubble({
   children,
   onLongPress,
   fullText,
+  find,
   tail = false,
 }: {
   isDark: boolean;
+  /** Find in chat: the matches in the bubble's text, and that text's length. */
+  find?: { ranges: readonly FindRange[] | null; length: number } | null;
   /** The sender's avatar sits above: the top-right corner, under it, is 4pt, as web. */
   tail?: boolean;
   /** Quoted passages above the text. Omitted by the connecting screen's pending-prompt bubble. */
@@ -978,12 +1066,15 @@ export function UserMessageBubble({
     () => ({
       textColor: hasCustomAccent ? accent.bubbleText : undefined,
       selectionColor,
+      ranges: find?.ranges,
     }),
-    [hasCustomAccent, accent.bubbleText, selectionColor],
+    [hasCustomAccent, accent.bubbleText, selectionColor, find],
   );
+  const matchRef = useReportActiveMatch(find?.ranges, find?.length ?? 0);
   const [contentHeight, setContentHeight] = useState(0);
   // Only a long message clamps: a short one with many lines shows whole.
-  const long = (fullText?.length ?? 0) > SHOW_MORE_MIN_CHARS;
+  // It opens whole while the match the reader is on stands in it.
+  const long = (fullText?.length ?? 0) > SHOW_MORE_MIN_CHARS && !find?.ranges?.some((range) => range.active);
   const clamped = long && contentHeight > CLAMP_HEIGHT + 2;
   const sheetRef = useRef<BottomSheetModal>(null);
   const opensSheet = clamped && !!fullText;
@@ -1057,7 +1148,7 @@ export function UserMessageBubble({
                 'scroll' measures the full text and still clips it (no
                 ScrollView, nothing scrolls). */}
             <View style={long ? CLAMP_STYLE : undefined}>
-              <View onLayout={onContentLayout}>
+              <View ref={matchRef} onLayout={onContentLayout}>
                 <BubbleTextContext.Provider value={bubbleContext}>
                   {children}
                 </BubbleTextContext.Provider>
@@ -1068,7 +1159,8 @@ export function UserMessageBubble({
               <LinearGradient
                 pointerEvents="none"
                 colors={[transparentFadeOf(surface), surface]}
-                style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: FADE_HEIGHT }}
+                // 1pt past the clamp: its edge falls between pixels, and a row of bright text showed under the fade.
+                style={{ position: 'absolute', left: 0, right: 0, bottom: -1, height: FADE_HEIGHT + 1 }}
               />
             ) : null}
           </View>

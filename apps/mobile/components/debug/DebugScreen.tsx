@@ -207,6 +207,12 @@ export function DebugScreen() {
           <Button variant="secondary" size="sm" className="rounded-full" onPress={() => router.push('/session-fixture')}>
             <Text>Session fixture</Text>
           </Button>
+          <Button variant="secondary" size="sm" className="rounded-full" onPress={() => router.push('/session-states')}>
+            <Text>Session states</Text>
+          </Button>
+          <Button variant="secondary" size="sm" className="rounded-full" onPress={() => router.push('/markdown-sample')}>
+            <Text>Markdown sample</Text>
+          </Button>
           <Button variant="secondary" size="sm" className="rounded-full" onPress={() => router.push('/mfa-preview')}>
             <Text>MFA code screen</Text>
           </Button>

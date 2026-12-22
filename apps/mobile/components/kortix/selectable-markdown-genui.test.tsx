@@ -34,7 +34,7 @@ mock.module('react-native', () => ({
 mock.module('react-native-uitextview', () => ({ UITextView: host('uitextview') }));
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('gh-scroll') }));
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('linear-gradient') }));
-mock.module('react-native-reanimated', () => ({ default: { View: host('animated-view') }, Easing: { bezier: () => 0 }, Keyframe: class { duration() { return this; } } }));
+mock.module('react-native-reanimated', () => ({ default: { View: host('animated-view') }, Easing: { bezier: () => 0 }, useReducedMotion: () => false, Keyframe: class { duration() { return this; } } }));
 mock.module('@gorhom/bottom-sheet', () => ({ BottomSheetModal: none, BottomSheetView: none, TouchableOpacity: none }));
 mock.module('@/components/kortix/sheet', () => ({ KortixBottomSheetModal: none }));
 mock.module('@/components/kortix/sheet-parts', () => ({ SheetView: none, SheetScrollView: none, SheetTouchableOpacity: none }));
@@ -42,7 +42,7 @@ mock.module('expo-haptics', () => ({}));
 mock.module('expo-clipboard', () => ({}));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-mock.module('@/lib/icons', () => ({ CopyIcon: none }));
+mock.module('@/lib/icons', () => ({ CopyIcon: none, CaretRightIcon: none, CheckIcon: none }));
 // Any theme token path resolves; this test reads no colour value.
 const tokens = (): unknown => new Proxy(() => '#000', { get: (_t, key) => (key === Symbol.toPrimitive ? () => '#000' : tokens()) });
 mock.module('@/lib/utils/theme', () => ({ MOTION: { easing: { out: [0, 0, 1, 1] }, duration: { moderate: 200 } }, THEME: tokens(), withAlpha: (c: string) => c }));
@@ -65,7 +65,8 @@ mock.module('react-native-markdown-display', () => ({
     if (match) return <>{rules.fence({ key: 'fence', content: `${match[2]}\n`, sourceInfo: match[1] })}</>;
     return React.createElement('markdown', { images: React.useContext(ImagesContext) }, children);
   },
-  MarkdownIt: () => ({ use: () => ({}) }),
+  MarkdownIt: () => ({ use() { return this; } }),
+  parser: (_source: string, render: (nodes: unknown[]) => unknown) => render([]),
 }));
 mock.module('@/components/markdown/code-block', () => ({
   CodeBlock: host('code-block'),

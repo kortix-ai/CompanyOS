@@ -10,15 +10,10 @@
  */
 import type { SessionStartResult } from '@kortix/sdk';
 
-/** Structurally `SessionConnectError` (components/session/SessionConnecting). */
-export interface ConnectFailure {
-  title: string;
-  message: string;
-  /** Raw error text, shown verbatim under the message. */
-  detail?: string;
-  /** The provider removed the box: the action continues the session on a new computer (`recover`), not a restart. */
-  lost?: boolean;
-}
+import { requestIssue, startIssue, type SessionConnectError, type SessionIssue } from './session-issue';
+
+/** What the loop reports when it stops: the issue the reader sees, and the raw cause for the log. */
+export type ConnectFailure = SessionConnectError;
 
 export type ConnectStep =
   /** Not ready yet: wait, then call `/start` again. */
@@ -27,10 +22,6 @@ export type ConnectStep =
   | { kind: 'open' }
   /** Stop the loop and show this failure. */
   | { kind: 'fail'; failure: ConnectFailure };
-
-const LOST_TITLE = "This session's computer was lost";
-const LOST_MESSAGE =
-  'Its cloud sandbox disappeared on the provider side. Continue the session on a new computer: it starts from the session branch and brings this conversation back. Work that was not committed and pushed stays lost.';
 
 /** Failed `/start` requests in a row before the loop gives up. */
 export const MAX_START_REQUEST_FAILURES = 3;
@@ -45,13 +36,10 @@ type StartAnswer = Pick<SessionStartResult, 'stage' | 'retriable' | 'failure' | 
 export function connectStepFromStart(start: StartAnswer): ConnectStep {
   // The provider removed the box and no in-place recovery answered (KRTX-2419).
   if (start.reason === 'runtime_identity_unavailable') {
-    return { kind: 'fail', failure: { title: LOST_TITLE, message: LOST_MESSAGE, lost: true } };
+    return fail('lost', start.failure?.message);
   }
   if (start.stage === 'failed' || start.sandbox?.status === 'error') {
-    return fail(
-      'Session failed to start',
-      start.failure?.message ?? 'The sandbox could not be provisioned.',
-    );
+    return fail(startIssue(start.failure), start.failure?.message);
   }
   if (start.sandbox?.status === 'active' && start.sandbox.external_id) {
     return { kind: 'open' };
@@ -63,10 +51,7 @@ export function connectStepFromStart(start: StartAnswer): ConnectStep {
     return { kind: 'poll' };
   }
   if (start.stage === 'stopped' || start.retriable === false) {
-    return fail(
-      'Session is not running',
-      start.failure?.message ?? 'The session runtime stopped. Restart it to continue.',
-    );
+    return fail('stopped', start.failure?.message);
   }
   return { kind: 'poll' };
 }
@@ -85,13 +70,9 @@ export function connectStepFromRequestError(
   const message = error instanceof Error && error.message ? error.message : null;
   // No HTTP status: the request never reached the API (DNS, refused, offline).
   if (status === null) {
-    return fail(
-      'Could not reach the server',
-      'The app could not connect to the Kortix API. Check the connection and try again.',
-      message ?? undefined,
-    );
+    return fail('offline', message ?? undefined);
   }
-  return fail('Could not start session', message ?? `Request failed (${status})`);
+  return fail(requestIssue(status), message ?? `Request failed (${status})`);
 }
 
 function statusOf(error: unknown): number | null {
@@ -99,8 +80,8 @@ function statusOf(error: unknown): number | null {
   return typeof status === 'number' ? status : null;
 }
 
-function fail(title: string, message: string, detail?: string): ConnectStep {
-  return { kind: 'fail', failure: detail ? { title, message, detail } : { title, message } };
+function fail(issue: SessionIssue, detail?: string): ConnectStep {
+  return { kind: 'fail', failure: detail ? { issue, detail } : { issue } };
 }
 
 /** Maximum cooldown pause respected from `failure.evidence.next_retry_at`. */

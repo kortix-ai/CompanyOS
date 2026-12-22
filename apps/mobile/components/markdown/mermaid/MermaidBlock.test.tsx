@@ -1,6 +1,6 @@
 /**
  * MermaidBlock shows the diagram once the queue resolves, and the regular code
- * block until then — or forever when Mermaid rejects the source. The renderer
+ * block for good when Mermaid rejects the source; until then it holds the diagram's place. The renderer
  * host is the test's fake: the real shared queue (the module the cache fix
  * changed) answers from `handleMessage` exactly as the WebView page posts, and
  * the sent scripts prove what the queue asked the renderer to render.
@@ -35,15 +35,14 @@ mock.module('react-native-webview', () => ({
 }));
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('scroll') }));
 mock.module('expo-clipboard', () => ({ setStringAsync: async () => {} }));
-mock.module('@/components/ui/button', () => ({ Button: host('button') }));
-mock.module('@/components/ui/dialog', () => ({
-  Dialog: host('dialog'),
-  DialogClose: host('dialogclose'),
-  DialogContent: host('dialogcontent'),
-  DialogTitle: host('dialogtitle'),
-}));
+mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
+mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
+mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
+mock.module('@/components/kortix/sheet-parts', () => ({ SheetScrollView: host('sheet-scroll') }));
+mock.module('@/components/ui/tabs', () => ({ Tabs: host('tabs'), TabsList: host('tabs-list'), TabsTrigger: host('tabs-trigger') }));
+mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
-mock.module('@/lib/haptics', () => ({ haptics: { tap: () => {}, success: () => {} } }));
+mock.module('@/lib/haptics', () => ({ haptics: { tap: () => {}, selection: () => {}, success: () => {} } }));
 mock.module('@/lib/icons', () => ({ CopyIcon: null, XIcon: null }));
 mock.module('@/lib/logger', () => ({ log: { error: () => {} } }));
 mock.module('@/lib/markdown/markdown-layout', () => ({ RADIUS: { lg: 12, md: 8 }, web: (n: number) => n }));
@@ -54,7 +53,13 @@ mock.module('@/lib/utils/theme', () => ({
 mock.module('@/lib/code-theme', () => ({ languageLabel: () => 'mermaid' }));
 mock.module('@/lib/highlight/shiki', () => ({ ensureLanguage: async () => {} }));
 mock.module('@/lib/highlight/use-code-tokens', () => ({ useCodeTokens: () => null }));
-mock.module('../code-block', () => ({ CodeBlock: host('codeblock') }));
+mock.module('../code-block', () => ({
+  CodeBlock: ({ caption }: { caption?: React.ReactNode }) => React.createElement('codeblock', null, caption),
+  CodeCard: ({ caption, actions, children }: Record<string, React.ReactNode>) =>
+    React.createElement('codecard', null, caption, actions, children),
+  ExpandButton: host('expand'),
+  WrappedCode: host('wrapped-code'),
+}));
 mock.module('../copy-button', () => ({ CopyButton: none }));
 mock.module('../markdown-theme', () => ({ markdownPalette: () => ({ border: '#ccc', strong: '#000' }) }));
 mock.module('./MermaidRendererHost', () => ({ MermaidRendererPortal: none }));
@@ -120,8 +125,9 @@ const answer = (svg: string) => {
 describe('MermaidBlock', () => {
   test('a directive-first chart renders a diagram, not the code block', async () => {
     renderBlock(DIRECTIVE_CHART);
-    // Until the diagram has rendered, the block is the regular code block.
-    expect(codeblocks()).toBe(1);
+    // Until the diagram has rendered, its card holds the place with a loader.
+    expect(codeblocks()).toBe(0);
+    expect(tree!.root.findAll(isNode('loader'))).toHaveLength(1);
 
     mermaidRenderQueue.attach(inject);
     // The queue asked the renderer to render the chart it received: no client
@@ -191,6 +197,23 @@ describe('MermaidBlock', () => {
     expect(webviews()).toBe(2);
     expect(webviewSources[1].html).toContain('mermaid-container');
     expect(webviewSources[1].html).toContain(DIAGRAM_SVG);
+  });
+
+  test('Code shows the source with the same control, and Preview brings the diagram back', async () => {
+    renderBlock('flowchart TD;Code-->Preview');
+    mermaidRenderQueue.attach(inject);
+    await answer(DIAGRAM_SVG);
+    fireLayout();
+    const pick = (view: string) =>
+      act(() => (tree!.root.find(isNode('tabs')).props as { onValueChange: (next: string) => void }).onValueChange(view));
+
+    pick('code');
+    expect(codeblocks()).toBe(1);
+    expect(svgXmls()).toBe(0);
+    pick('preview');
+    fireLayout();
+    expect(codeblocks()).toBe(0);
+    expect(svgXmls()).toBe(1);
   });
 
   test('garbage source still ends as a code block through the renderer failure mapping', async () => {

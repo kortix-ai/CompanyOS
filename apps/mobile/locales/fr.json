@@ -1340,17 +1340,18 @@
     "details": "Détails de l'image"
   },
   "sessionImage": {
-    "title": "Préparation de l’image du sandbox",
+    "title": "Préparation de votre espace de travail",
     "states": {
-      "resolving": "Choix de l’image pour cette session.",
-      "serving_last_ready": "Démarrage à partir de la dernière image prête. La nouvelle se construit en arrière-plan.",
-      "waiting_for_build": "La première image de cet espace de travail est en cours de construction. La session démarre dès qu’elle est prête.",
-      "building": "Construction de la première image de cet espace de travail. Cela n’arrive qu’une fois et prend quelques minutes.",
-      "copying_to_region": "Copie de l’image vers la région de cette session.",
-      "waiting_for_provider": "L’image est en cours de finalisation. La session démarre dès qu’elle est prête."
+      "resolving": "Mise en place.",
+      "serving_last_ready": "Presque prêt.",
+      "waiting_for_build": "La première fois prend quelques minutes. Ensuite, c'est rapide.",
+      "building": "La première fois prend quelques minutes. Ensuite, c'est rapide.",
+      "copying_to_region": "Presque prêt.",
+      "waiting_for_provider": "Dernières étapes."
     }
   },
   "workspace": {
+    "sidebar": "Barre latérale",
     "switcherTitle": "Espaces de travail",
     "create": "Créer un espace de travail",
     "newWorkspace": "Nouvel espace de travail",
@@ -1731,5 +1732,90 @@
       "answerInThread": "Répondre",
       "answerFailed": "Impossible d'envoyer la réponse. Réessayez."
     }
+  },
+  "findInChat": {
+    "title": "Rechercher dans le chat",
+    "position": "{{index}} sur {{total}}",
+    "none": "Aucun résultat",
+    "next": "Résultat suivant",
+    "previous": "Résultat précédent",
+    "close": "Fermer la recherche"
+  },
+  "sessionIssue": {
+    "offline": {
+      "title": "Connexion impossible pour le moment",
+      "message": "Vérifiez votre connexion internet, puis réessayez."
+    },
+    "start": {
+      "title": "La session n'a pas pu s'ouvrir",
+      "message": "Un problème est survenu de notre côté."
+    },
+    "slow": {
+      "title": "C'est plus long que d'habitude",
+      "message": "Votre session se prépare encore."
+    },
+    "stopped": {
+      "title": "Cette session est en pause",
+      "message": "Votre conversation est conservée. Reprenez-la pour continuer."
+    },
+    "lost": {
+      "title": "Cette session doit repartir à neuf",
+      "message": "Votre conversation est conservée. Des modifications de fichiers non enregistrées peuvent manquer."
+    },
+    "repository": {
+      "title": "Impossible d'ouvrir vos fichiers",
+      "message": "Kortix n'a pas pu accéder à votre dépôt de code. Vérifiez sa connexion dans les paramètres de l'espace de travail, puis réessayez."
+    },
+    "missing": {
+      "title": "Cette session n'est pas disponible",
+      "message": "Elle a peut-être été supprimée ou n'est plus partagée avec vous."
+    },
+    "signedOut": {
+      "title": "Vous avez été déconnecté",
+      "message": "Reconnectez-vous pour continuer à discuter."
+    },
+    "dropped": {
+      "title": "Connexion perdue",
+      "message": "Le contact avec cette session est perdu. Réessayez pour vous reconnecter."
+    },
+    "actions": {
+      "tryAgain": "Réessayer",
+      "resume": "Reprendre",
+      "continue": "Continuer la session",
+      "reconnect": "Se reconnecter",
+      "restart": "Redémarrer la session",
+      "back": "Retour à l'espace",
+      "wait": "Un instant…"
+    },
+    "askToRestart": "Demandez au propriétaire de la session ou à un gestionnaire de l'espace de la redémarrer.",
+    "messagesFailed": "Impossible de charger vos messages",
+    "messagesSlow": "Vos messages sont en cours de chargement"
+  },
+  "turnProblem": {
+    "busy": {
+      "title": "Le modèle est occupé pour le moment",
+      "message": "Patientez un instant, puis renvoyez votre message."
+    },
+    "account": {
+      "title": "Ce modèle doit être reconnecté",
+      "message": "Vérifiez sa connexion dans les paramètres de l'espace de travail, ou choisissez un autre modèle."
+    },
+    "tooLong": {
+      "title": "Cette session est trop longue pour le modèle",
+      "message": "Démarrez une nouvelle session ou choisissez un autre modèle."
+    },
+    "connection": {
+      "title": "La connexion a été interrompue",
+      "message": "Renvoyez votre message pour continuer."
+    },
+    "model": {
+      "title": "Ce modèle n'est pas disponible",
+      "message": "Choisissez un autre modèle, puis renvoyez votre message."
+    },
+    "other": {
+      "title": "Un problème est survenu",
+      "message": "Renvoyez votre message pour continuer."
+    },
+    "details": "Détails"
   }
 }

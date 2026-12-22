@@ -24,7 +24,7 @@ export function pinnedPermission<T extends { id: string }>(permissions: readonly
 
 /** Web `ui/types.ts` `PERMISSION_LABELS` keys, phrased as the card's question. */
 const PERMISSION_PROMPT_TITLES: Record<string, string> = {
-  bash: 'Run a command in the sandbox?',
+  bash: 'Run this command?',
   edit: 'Edit a file?',
   write: 'Write a file?',
   read: 'Read a file?',

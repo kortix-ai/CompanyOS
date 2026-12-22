@@ -126,7 +126,7 @@ describe('composer control row', () => {
     expect(props.placeholder).toBe('Ask anything');
     expect(props.multiline).toBe(true);
     expect(props.allowFontScaling).not.toBe(false);
-    expect({ fontSize, lineHeight }).toEqual({ fontSize: 16.5, lineHeight: 23 });
+    expect({ fontSize, lineHeight }).toEqual({ fontSize: 17, lineHeight: 23 });
     // An empty field rests at one line; the measured height grows up to the cap.
     expect(height).toBe(lineHeight + paddingTop + paddingBottom);
     expect(maxHeight).toBeGreaterThan(height);

@@ -1341,17 +1341,18 @@
     "details": "Image details"
   },
   "sessionImage": {
-    "title": "Preparing the sandbox image",
+    "title": "Getting your workspace ready",
     "states": {
-      "resolving": "Choosing the image for this session.",
-      "serving_last_ready": "Starting from the last ready image. The new one builds in the background.",
-      "waiting_for_build": "The first image for this workspace is building. The session starts when it is ready.",
-      "building": "Building the first image for this workspace. This happens once and takes a few minutes.",
-      "copying_to_region": "Copying the image to this session's region.",
-      "waiting_for_provider": "The image is finishing. The session starts when it is ready."
+      "resolving": "Setting things up.",
+      "serving_last_ready": "Almost there.",
+      "waiting_for_build": "The first time takes a few minutes. After that it's quick.",
+      "building": "The first time takes a few minutes. After that it's quick.",
+      "copying_to_region": "Almost there.",
+      "waiting_for_provider": "Finishing up."
     }
   },
   "workspace": {
+    "sidebar": "Sidebar",
     "switcherTitle": "Workspaces",
     "create": "Create workspace",
     "newWorkspace": "New workspace",
@@ -1732,5 +1733,90 @@
       "answerInThread": "Answer",
       "answerFailed": "Couldn't send the answer. Try again."
     }
+  },
+  "findInChat": {
+    "title": "Find in chat",
+    "position": "{{index}} of {{total}}",
+    "none": "No results",
+    "next": "Next match",
+    "previous": "Previous match",
+    "close": "Close search"
+  },
+  "sessionIssue": {
+    "offline": {
+      "title": "Can't connect right now",
+      "message": "Check your internet connection, then try again."
+    },
+    "start": {
+      "title": "This session couldn't open",
+      "message": "Something went wrong on our side."
+    },
+    "slow": {
+      "title": "Taking longer than usual",
+      "message": "Your session is still getting ready."
+    },
+    "stopped": {
+      "title": "This session is paused",
+      "message": "Your conversation is safe. Resume it to keep going."
+    },
+    "lost": {
+      "title": "This session needs a fresh start",
+      "message": "Your conversation is safe. File changes that weren't saved may be missing."
+    },
+    "repository": {
+      "title": "Can't open your project files",
+      "message": "Kortix couldn't reach your code repository. Check its connection in the workspace settings, then try again."
+    },
+    "missing": {
+      "title": "This session isn't available",
+      "message": "It may have been deleted, or it's no longer shared with you."
+    },
+    "signedOut": {
+      "title": "You've been signed out",
+      "message": "Reconnect to keep chatting."
+    },
+    "dropped": {
+      "title": "Connection lost",
+      "message": "We lost touch with this session. Try again to reconnect."
+    },
+    "actions": {
+      "tryAgain": "Try again",
+      "resume": "Resume",
+      "continue": "Continue session",
+      "reconnect": "Reconnect",
+      "restart": "Restart session",
+      "back": "Back to workspace",
+      "wait": "One moment…"
+    },
+    "askToRestart": "Ask the session's owner or a workspace manager to restart it.",
+    "messagesFailed": "Couldn't load your messages",
+    "messagesSlow": "Still loading your messages"
+  },
+  "turnProblem": {
+    "busy": {
+      "title": "The model is busy right now",
+      "message": "Wait a moment, then send your message again."
+    },
+    "account": {
+      "title": "This model needs to be reconnected",
+      "message": "Check its connection in the workspace settings, or pick another model."
+    },
+    "tooLong": {
+      "title": "This session is too long for the model",
+      "message": "Start a new session, or pick another model."
+    },
+    "connection": {
+      "title": "The connection dropped",
+      "message": "Send your message again to continue."
+    },
+    "model": {
+      "title": "This model isn't available",
+      "message": "Pick another model, then send your message again."
+    },
+    "other": {
+      "title": "Something went wrong",
+      "message": "Send your message again to continue."
+    },
+    "details": "Details"
   }
 }

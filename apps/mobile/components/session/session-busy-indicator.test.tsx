@@ -1,4 +1,4 @@
-/** The busy indicator's only motion is the dot matrix; its label never shimmers. */
+/** The busy indicator: the session's dot matrix and a shimmering label. */
 
 import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
 import React from 'react';
@@ -39,13 +39,13 @@ afterEach(() => {
 });
 
 describe('SessionBusyIndicator', () => {
-  test('renders the dot matrix and a static label, no TextShimmer', () => {
+  test('renders the dot matrix and a shimmering label', () => {
     act(() => {
       tree = create(React.createElement(SessionBusyIndicator, { statusText: 'Reading files' }));
     });
     const types = tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
     expect(types).toContain('dot-matrix');
-    expect(types).not.toContain('text-shimmer');
-    expect(tree!.root.findAllByType('text' as never).some((node) => node.props.children === 'Reading files')).toBe(true);
+    expect(types).toContain('text-shimmer');
+    expect(tree!.root.findAllByType('text-shimmer' as never).some((node) => node.props.children === 'Reading files')).toBe(true);
   });
 });

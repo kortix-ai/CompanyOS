@@ -255,7 +255,7 @@ export function permissionLabel(permission: string): string {
 
 /** Web `text-shimmer.tsx`: `duration={2}`, `repeatDelay` 0.5s, `bg-[length:250%]`, `spread={2}`. */
 export const SHIMMER = {
-  sweepMs: 2000,
+  sweepMs: 1400,
   holdMs: 500,
   backgroundScale: 2.5,
   spreadPerChar: 2,

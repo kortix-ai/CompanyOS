@@ -1,6 +1,6 @@
 import { useToast } from '@/components/kortix/toast-provider';
 import type { ProjectHomeSubmit } from '@/components/session/ProjectHome';
-import type { SessionConnectError } from '@/components/session/SessionConnecting';
+import type { SessionConnectError } from '@/lib/session/session-issue';
 import { log } from '@/lib/logger';
 import { requestPushPermissionOnce } from '@/lib/notifications/registration';
 import { listCreatedSession, useCreateProjectSession } from '@/lib/projects/hooks';

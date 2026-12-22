@@ -1,0 +1,224 @@
+/**
+ * The web port of a worktree stack without a `next dev` behind it most of the time.
+ *
+ * `next dev` on apps/web holds 2-5 GB. Agents started 191 stacks in 13 days (2026-12) and a page was being
+ * loaded in about half of the web server's uptime, so two idle stacks were enough to push a 24 GB Mac into swap.
+ * The `worktree start` process therefore answers the web port itself. The first page request frees the port,
+ * boots `next dev` on it and answers with a redirect to the same URL; after `idleMs` without CPU use the server
+ * is stopped and the port held again. Nothing is proxied: an awake server owns its port, so streaming, HMR and
+ * cookies behave exactly as before. The price: the port refuses NEW connections for the 2-3 s in which `next dev`
+ * binds it, as it always did after `worktree start`. The request that woke it is already accepted and waits.
+ */
+import { readFileSync } from 'node:fs';
+import http from 'node:http';
+import { sh } from './exec';
+import { expandTree, killTree, psTable, type KillResult } from './procs';
+
+export type WebState = 'asleep' | 'waking' | 'awake';
+
+export interface SleepyWeb {
+  state(): WebState;
+  /** pid of the running `next dev` launcher, or null while asleep. */
+  pid(): number | null;
+  wake(): Promise<void>;
+  sleep(): Promise<void>;
+  /** Stops the server and releases the port for good. */
+  stop(): Promise<KillResult>;
+}
+
+type Child = ReturnType<typeof Bun.spawn>;
+
+export const DEFAULT_WEB_IDLE_MS = 10 * 60_000;
+const PRESSURE_IDLE_MS = 2 * 60_000;
+const SAMPLE_MS = 30_000;
+const BOOT_TIMEOUT_MS = 180_000;
+/** Below this share of one core the server is idle. An open tab's 60 s maintenance poll stays under it. */
+const IDLE_CPU_SHARE = 0.03;
+
+/**
+ * Whether a request on the port of a sleeping server is worth a `next dev`. A tab somebody forgot keeps polling
+ * and reconnecting its HMR socket; that must not wake it. Anything a person or an agent did must.
+ */
+export function shouldWake(req: Request): boolean {
+  const { pathname } = new URL(req.url);
+  if (pathname.startsWith('/_next/')) return pathname.startsWith('/_next/static/');
+  if (req.headers.has('next-router-prefetch')) return false;
+  const mode = req.headers.get('sec-fetch-mode');
+  if (!mode || mode === 'navigate' || req.headers.has('rsc')) return true;
+  if (req.method !== 'GET' && req.method !== 'HEAD') return true;
+  return pathname.startsWith('/api/auth/');
+}
+
+/** `KORTIX_WORKTREE_WEB_IDLE`: `<n>s|m|h`, or `off` for a web server that boots with the stack and never sleeps. */
+export function parseIdleMs(raw: string | undefined): number | null {
+  if (!raw) return DEFAULT_WEB_IDLE_MS;
+  if (raw === 'off') return null;
+  const m = raw.match(/^(\d+)(s|m|h)$/);
+  if (!m || Number(m[1]) === 0) throw new Error(`KORTIX_WORKTREE_WEB_IDLE=${raw}: expected <n>s, <n>m, <n>h or off`);
+  return Number(m[1]) * { s: 1_000, m: 60_000, h: 3_600_000 }[m[2] as 's' | 'm' | 'h'];
+}
+
+export function idleWindowMs(idleMs: number, pressure: boolean): number {
+  return pressure ? Math.min(idleMs, PRESSURE_IDLE_MS) : idleMs;
+}
+
+/** macOS: the kernel's own pressure level (2 = warning). Linux: under 15% of memory available. */
+function underMemoryPressure(): boolean {
+  if (process.platform === 'darwin') return Number(sh(['sysctl', '-n', 'kern.memorystatus_vm_pressure_level']).stdout) >= 2;
+  const info = readFileSync('/proc/meminfo', 'utf8');
+  const kb = (key: string) => Number(info.match(new RegExp(`^${key}:\\s+(\\d+)`, 'm'))?.[1] ?? 0);
+  return kb('MemTotal') > 0 && kb('MemAvailable') / kb('MemTotal') < 0.15;
+}
+
+/** `ps` CPU time in seconds: `M:SS.cc` on macOS, `[D-]HH:MM:SS` on Linux. */
+export function parsePsTime(text: string): number {
+  const [days, clock] = text.includes('-') ? text.split('-') : ['0', text];
+  return Number(days) * 86_400 + clock!.split(':').reduce((sum, part) => sum * 60 + Number(part), 0);
+}
+
+export function cpuSecondsByPid(stdout: string): Map<number, number> {
+  const out = new Map<number, number>();
+  for (const line of stdout.split('\n')) {
+    const m = line.trim().match(/^(\d+)\s+(\S+)$/);
+    if (m) out.set(Number(m[1]), parsePsTime(m[2]!));
+  }
+  return out;
+}
+
+export function treeCpuDelta(pids: number[], before: Map<number, number>, after: Map<number, number>): number {
+  return pids.reduce((sum, pid) => sum + (after.has(pid) ? Math.max(0, after.get(pid)! - (before.get(pid) ?? 0)) : 0), 0);
+}
+
+const sampleCpu = () => cpuSecondsByPid(sh(['ps', '-Ao', 'pid=,time=']).stdout);
+
+async function portAnswers(port: number): Promise<boolean> {
+  try {
+    const socket = await Bun.connect({ hostname: 'localhost', port, socket: { data() {}, open(s) { s.end(); } } });
+    socket.end();
+    return true;
+  } catch { return false; }
+}
+
+export async function startSleepyWeb(opts: { port: number; spawn: () => Child; idleMs: number; log: (line: string) => void }): Promise<SleepyWeb> {
+  const { port, spawn, idleMs, log } = opts;
+  // Bun answers 431 above 16 KB of headers. Cookies are shared by every localhost port, so they pass that.
+  (http as { maxHeaderSize: number }).maxHeaderSize = 65_536; // typed read-only; Bun honours the write
+
+  let holder: ReturnType<typeof Bun.serve> | null = null;
+  let child: Child | null = null;
+  let state: WebState = 'asleep';
+  let waking: Promise<void> | null = null;
+  let stopped = false;
+  let sampler: ReturnType<typeof setInterval> | null = null;
+
+  const answer = async (req: Request): Promise<Response> => {
+    if (!shouldWake(req)) return new Response('the web server of this worktree sleeps; open a page to wake it\n', { status: 503, headers: { 'cache-control': 'no-store' } });
+    try { await wake(); } catch (error) {
+      return new Response(`${(error as Error).message}\nThe worktree start log has the reason. Reload to try again.\n`, { status: 502, headers: { 'cache-control': 'no-store', connection: 'close' } });
+    }
+    const { pathname, search } = new URL(req.url);
+    return new Response(null, { status: 307, headers: { location: pathname + search, 'cache-control': 'no-store', connection: 'close' } });
+  };
+
+  const hold = async (): Promise<void> => {
+    for (let attempt = 0; !stopped; attempt++) {
+      try {
+        holder = Bun.serve({
+          port, idleTimeout: 0,
+          fetch(req, server) {
+            // A silent open socket keeps a forgotten tab quiet: without it Next's client reloads the page, and wakes us, after 25 tries.
+            if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') return server.upgrade(req, { data: undefined }) ? undefined : new Response(null, { status: 400 });
+            return answer(req);
+          },
+          websocket: { message() {} },
+        });
+        return;
+      } catch (error) {
+        if (attempt >= 20) throw error;
+        await Bun.sleep(100); // the old listener is still closing
+      }
+    }
+  };
+
+  const reap = async (): Promise<KillResult> => {
+    if (sampler) clearInterval(sampler);
+    sampler = null;
+    const pid = child?.pid;
+    child = null; // first: its exit is ours, not a crash
+    return pid ? await killTree([pid], { rows: psTable() }) : { targeted: [], survived: [] };
+  };
+
+  const watchIdle = () => {
+    let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now();
+    sampler = setInterval(() => {
+      if (!child) return;
+      const now = Date.now(), cpu = sampleCpu();
+      const used = treeCpuDelta(expandTree([child.pid], psTable()), last, cpu);
+      if (used / ((now - lastAt) / 1000) > IDLE_CPU_SHARE) busyAt = now;
+      last = cpu; lastAt = now;
+      if (now - busyAt >= idleWindowMs(idleMs, underMemoryPressure())) void sleep();
+    }, SAMPLE_MS);
+    sampler.unref();
+  };
+
+  const boot = async (): Promise<void> => {
+    state = 'waking';
+    log('web: waking for a page request');
+    const held = holder;
+    holder = null;
+    held?.stop(false); // frees the port; requests already accepted stay open until answered
+    const mine = spawn();
+    child = mine;
+    const deadline = Date.now() + BOOT_TIMEOUT_MS;
+    let failure = '';
+    while (!(await portAnswers(port))) {
+      if (mine.exitCode !== null) failure = `next dev exited with code ${mine.exitCode} before it answered on :${port}`;
+      else if (Date.now() > deadline) failure = `next dev did not answer on :${port} in ${BOOT_TIMEOUT_MS / 1000} s`;
+      if (failure || stopped) break;
+      await Bun.sleep(100);
+    }
+    // Drops the held HMR sockets once the waiting pages have their redirect, so those tabs reconnect to the real server.
+    setTimeout(() => { void held?.stop(true); }, 500);
+    if (stopped) return;
+    if (failure) {
+      await reap();
+      state = 'asleep';
+      await hold();
+      throw new Error(failure);
+    }
+    state = 'awake';
+    watchIdle();
+    void mine.exited.then(async (code) => {
+      if (stopped || child !== mine) return;
+      log(`web: next dev exited with code ${code}; the next page request starts it again`);
+      await reap();
+      state = 'asleep';
+      await hold();
+    });
+  };
+
+  const wake = async (): Promise<void> => {
+    if (state === 'awake') return;
+    waking ??= boot().finally(() => { waking = null; });
+    await waking;
+  };
+
+  const sleep = async (): Promise<void> => {
+    if (state !== 'awake') return;
+    state = 'asleep';
+    log('web: idle, stopped to free its memory; the next page request starts it again');
+    await reap();
+    await hold();
+  };
+
+  const stop = async (): Promise<KillResult> => {
+    stopped = true;
+    const res = await reap();
+    await holder?.stop(true);
+    holder = null;
+    return res;
+  };
+
+  await hold();
+  return { state: () => state, pid: () => child?.pid ?? null, wake, sleep, stop };
+}

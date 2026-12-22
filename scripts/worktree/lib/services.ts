@@ -208,6 +208,22 @@ export function startDocsBuild(worktreePath: string, logPath: string): boolean {
   }
 }
 
+/**
+ * Native packages for this Mac that pnpm recorded as skipped. An optional dependency whose download fails is
+ * dropped with exit code 0, stays in `skipped`, and no later `pnpm install` retries it: 3 of 7 checkouts on one Mac
+ * had no Tailwind native, so every page answered 500 (2026-12-22). `--force` refetches them.
+ * macOS only: on Linux the list legitimately holds the other libc's builds.
+ */
+export function skippedNativePackages(worktreePath: string, platform: string = process.platform, arch: string = process.arch): string[] {
+  if (platform !== 'darwin') return [];
+  let yaml: string;
+  try { yaml = readFileSync(join(worktreePath, 'node_modules', '.modules.yaml'), 'utf8'); } catch { return []; }
+  const from = yaml.search(/^\s*"?skipped"?:/m);
+  if (from < 0) return [];
+  const names = yaml.slice(from).match(new RegExp(`/?(@[\\w.-]+/)?[\\w.-]+-darwin-${arch}(?=[/@])`, 'g')) ?? [];
+  return [...new Set(names.map((n) => n.replace(/^\//, '')))];
+}
+
 const TURBOPACK_CACHE = join('apps', 'web', '.next', 'dev', 'cache');
 
 /**

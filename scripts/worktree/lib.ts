@@ -37,3 +37,4 @@ export * from './lib/autoclean-schedule';
 export * from './lib/services';
 export * from './lib/deps';
 export * from './lib/supabase-cli';
+export * from './lib/web-sleep';

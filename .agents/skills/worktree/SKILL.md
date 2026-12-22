@@ -131,7 +131,7 @@ pnpm worktree create <n>        [flags]   # positional name also works
 | `--no-start` | off | **Provision only, don't boot servers.** Use this for agent/CI runs. |
 | `--yes` | off | Auto-install missing deps; non-interactive. |
 | `--no-tunnel` | off | Skip the Cloudflare tunnel (offline; cloud sandboxes won't be reachable). |
-| `--no-web` | off | Boot without `next dev` (also on `start`). Use it for API/CLI-only work; each `next dev` holds GBs of RAM. Open the UI later with `pnpm worktree web <n>`. |
+| `--no-web` | off | Boot without a web port (also on `start`). Rarely needed: `next dev` runs only while pages are used (see "The web server sleeps"). Open the UI later with `pnpm worktree web <n>`. |
 
 What it does, in order: `autoclean`, the disk guard and the 15-min schedule (see `autoclean` below;
 exit `2` below 4 GB free) → toolchain preflight → allocate the lowest slot that no
@@ -152,7 +152,28 @@ the one exception is `--db` on a `--full-supabase` worktree (see above).
 ```sh
 pnpm worktree start <n> [--stripe] [--no-tunnel] [--no-web]
 pnpm worktree web <n> [--billing]   # only `next dev`, for a stack started with --no-web
+pnpm worktree restart <n>           # only the API of a running stack
 ```
+
+**The web server sleeps.** `next dev` holds 2-5 GB, so `start` does not boot it. The `start` process
+holds the web port, and the first page request boots `next dev` on it. The request waits, then a `307` to
+the same URL lands on the real server. After 10 min without CPU use (2 min when the machine is short of
+memory) the server is stopped and the port is held again. The next page request wakes it from its disk cache.
+
+- Use the same URL and commands as before. Do not start `next dev` yourself and do not restart the stack
+  because the web server is "gone": open the page.
+- `curl` gets the `307` first: pass `-L`. A `503` from the web port means the server sleeps and the request
+  was a background poll. A `502` carries the reason `next dev` did not start.
+- Client `import()`s compile when the page first asks for them. Before a screenshot, wait for text of the
+  content you check (`agent-browser wait --text "…"`), not for the page load: a skeleton is a loaded page.
+- `KORTIX_WORKTREE_WEB_IDLE` sets the idle time (`<n>s|m|h`); `off` boots the server with the stack and
+  keeps it running.
+
+**The API hangs, or needs new env or merged code?** `pnpm worktree restart <n>` replaces only the API. A
+second `start` also throws away a warm web server, its memory peak included.
+
+**Native packages.** pnpm drops an optional package whose download failed and never retries it, and without
+Tailwind's native every page answers `500`. `create` and `start` find such packages and reinstall them.
 
 First runs `autoclean`, the disk guard (warn only) and the 15-min schedule check, then deletes an `apps/web/.next` over the 3 GB cap. In shared-DB mode, ensures the primary local Supabase is reachable, checks that
 the `kortix` schema exists, then runs **api + web in the foreground and blocks
@@ -190,9 +211,8 @@ gone before recording the stop. Shared-DB mode leaves the primary Supabase runni
 Isolated-DB mode also stops the worktree's Supabase. Data (DB volume for isolated
 mode, branch, files) is preserved; `start` resumes it.
 
-**Stop what you are not using.** A stack holds ~19 processes and a few GB that
-Turbopack never gives back, so a handful of forgotten stacks will exhaust swap and
-get something OOM-killed. `stop --all` is the end-of-day sweep and the way back
+**Stop what you are not using.** An idle stack without its web server still holds the
+API, the gateway and a tunnel (~1 GB), so forgotten stacks add up. `stop --all` is the end-of-day sweep and the way back
 from stacks orphaned by an OOM kill (their supervisor is gone, so there is no
 `Ctrl+C` left to press). `pnpm worktree doctor` shows what is actually running,
 including worktrees whose recorded status has drifted from reality.

@@ -1,0 +1,103 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { createServer } from 'node:net';
+import { cpuSecondsByPid, idleWindowMs, parseIdleMs, parsePsTime, shouldWake, startSleepyWeb, treeCpuDelta, type SleepyWeb } from '../lib/web-sleep';
+
+const req = (path: string, headers: Record<string, string> = {}, method = 'GET') => new Request(`http://localhost:1${path}`, { headers, method });
+
+describe('shouldWake: which request is worth a next dev', () => {
+  test.each([
+    ['a page opened in a browser', req('/workspaces/x', { 'sec-fetch-mode': 'navigate' })],
+    ['curl and scripts, which send no sec-fetch-mode', req('/')],
+    ['a client-side navigation in an open tab', req('/workspaces/x?_rsc=1', { 'sec-fetch-mode': 'cors', rsc: '1' })],
+    ['a chunk an open tab needs after a click', req('/_next/static/chunks/a.js', { 'sec-fetch-mode': 'no-cors' })],
+    ['a server action', req('/workspaces/x', { 'sec-fetch-mode': 'cors', 'next-action': 'a' }, 'POST')],
+    ['a token refresh, so an open tab keeps working', req('/api/auth/session', { 'sec-fetch-mode': 'cors' })],
+  ])('wakes for %s', (_n, r) => expect(shouldWake(r)).toBe(true));
+
+  test.each([
+    ['the 60 s maintenance poll of a forgotten tab', req('/api/maintenance', { 'sec-fetch-mode': 'cors' })],
+    ['a link prefetch', req('/workspaces/x?_rsc=1', { 'sec-fetch-mode': 'cors', rsc: '1', 'next-router-prefetch': '1' })],
+    ['an HMR reconnect', req('/_next/hmr?id=1')],
+    ['a dev-overlay call', req('/_next/original-stack-frames')],
+  ])('stays asleep for %s', (_n, r) => expect(shouldWake(r)).toBe(false));
+});
+
+describe('idle detection', () => {
+  test('parses macOS and Linux ps times', () => {
+    expect(parsePsTime('0:01.50')).toBe(1.5);
+    expect(parsePsTime('1289:46.11')).toBeCloseTo(77386.11);
+    expect(parsePsTime('01:02:03')).toBe(3723);
+    expect(parsePsTime('2-01:00:00')).toBe(176400);
+  });
+  test('sums only the CPU a tree used since the last sample; an exited worker never counts as negative', () => {
+    const before = cpuSecondsByPid('  10 0:10.00\n  11 0:05.00\n  99 9:00.00\n');
+    const after = cpuSecondsByPid('  10 0:11.00\n  12 0:00.50\n  99 9:30.00\n');
+    expect(treeCpuDelta([10, 11, 12], before, after)).toBeCloseTo(1.5);
+  });
+  test('the idle window is configurable, can be turned off, and shrinks when the machine is short of memory', () => {
+    expect(parseIdleMs(undefined)).toBe(600_000);
+    expect(parseIdleMs('3m')).toBe(180_000);
+    expect(parseIdleMs('off')).toBeNull();
+    expect(() => parseIdleMs('soon')).toThrow('KORTIX_WORKTREE_WEB_IDLE');
+    expect(idleWindowMs(600_000, false)).toBe(600_000);
+    expect(idleWindowMs(600_000, true)).toBe(120_000);
+    expect(idleWindowMs(60_000, true)).toBe(60_000);
+  });
+});
+
+describe('startSleepyWeb: one port, handed between the holder and next dev', () => {
+  let web: SleepyWeb | null = null;
+  afterEach(async () => { await web?.stop(); web = null; });
+  const freePort = () => new Promise<number>((r) => { const s = createServer().listen(0, () => { const p = (s.address() as { port: number }).port; s.close(() => r(p)); }); });
+  const fakeNext = (port: number, body = 'next') => () => Bun.spawn([process.execPath, '-e', `Bun.serve({ port: ${port}, fetch: () => new Response('${body}') })`], { stdout: 'ignore', stderr: 'ignore' });
+  const logs: string[] = [];
+  const start = (port: number, spawn: () => ReturnType<typeof Bun.spawn>) => startSleepyWeb({ port, spawn, idleMs: 600_000, log: (s) => logs.push(s) });
+
+  test('boots nothing until a page is opened, then answers at the same URL', async () => {
+    const port = await freePort();
+    web = await start(port, fakeNext(port));
+    expect(web.state()).toBe('asleep');
+    const poll = await fetch(`http://localhost:${port}/api/maintenance`, { headers: { 'sec-fetch-mode': 'cors' } });
+    expect(poll.status).toBe(503);
+    expect(web.state()).toBe('asleep');
+    expect(await fetch(`http://localhost:${port}/workspaces/x?tab=1`).then((r) => [r.url, r.text()] as const).then(async ([u, t]) => [u, await t])).toEqual([`http://localhost:${port}/workspaces/x?tab=1`, 'next']);
+    expect(web.state()).toBe('awake');
+  });
+
+  test('accepts a cookie header bigger than the 16 KB default (localhost cookies of many worktrees pile up)', async () => {
+    const port = await freePort();
+    web = await start(port, fakeNext(port));
+    const r = await fetch(`http://localhost:${port}/api/maintenance`, { headers: { 'sec-fetch-mode': 'cors', cookie: `a=${'x'.repeat(30_000)}` } });
+    expect(r.status).toBe(503);
+  });
+
+  test('sleeps again, frees the process, holds the HMR socket of an open tab, and wakes a second time', async () => {
+    const port = await freePort();
+    web = await start(port, fakeNext(port));
+    await fetch(`http://localhost:${port}/`);
+    const pid = web.pid()!;
+    await web.sleep();
+    expect(web.state()).toBe('asleep');
+    expect(() => process.kill(pid, 0)).toThrow();
+    const ws = new WebSocket(`ws://localhost:${port}/_next/hmr?id=1`);
+    await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+    expect(web.state()).toBe('asleep');
+    const closed = new Promise((r) => { ws.onclose = r; });
+    expect(await fetch(`http://localhost:${port}/`).then((r) => r.text())).toBe('next');
+    await closed; // the tab reconnects to the real server
+  });
+
+  test('a next dev that dies says so and the next page tries again; the rest of the stack is not touched', async () => {
+    const port = await freePort();
+    let boots = 0;
+    const good = fakeNext(port);
+    web = await start(port, () => (++boots === 1 ? Bun.spawn([process.execPath, '-e', 'process.exit(3)']) : good()));
+    const failed = await fetch(`http://localhost:${port}/`);
+    expect(failed.status).toBe(502);
+    expect(await failed.text()).toContain('exited with code 3');
+    expect(await fetch(`http://localhost:${port}/`).then((r) => r.text())).toBe('next');
+    process.kill(web.pid()!, 'SIGKILL');
+    for (let i = 0; i < 50 && web.state() !== 'asleep'; i++) await Bun.sleep(100);
+    expect(web.state()).toBe('asleep');
+  });
+});

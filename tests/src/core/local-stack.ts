@@ -604,6 +604,9 @@ export function localWebEnvironment(options: {
     // every remaining spec fails with ERR_CONNECTION_REFUSED and names itself
     // instead of the real cause. See apps/web/next.config.ts.
     KORTIX_TURBOPACK_FS_CACHE: "off",
+    // Compile a page's client import() targets with the page, as before the
+    // lazy default of `next dev`: a spec must not wait for a compile mid-test.
+    KORTIX_TURBOPACK_LAZY: "off",
   };
 }
 

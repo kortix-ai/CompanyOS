@@ -4,12 +4,13 @@ import fs from 'fs';
 import { homeCatalog } from './src/i18n/home-catalog';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
-import { PHASE_PRODUCTION_BUILD } from 'next/constants';
+import { PHASE_DEVELOPMENT_SERVER, PHASE_PRODUCTION_BUILD } from 'next/constants';
 import createNextIntlPlugin from 'next-intl/plugin';
 import path from 'path';
 import { buildBlumeDocs, getBlumeDocsOutputPaths } from './scripts/blume-docs.mjs';
 import { BLOG_ORIGIN } from './src/config/blog-origin';
 import { resolveTurbopackFileSystemCacheForBuild } from './src/config/turbopack-build-cache';
+import { turbopackDevSettings } from './src/config/turbopack-dev';
 import { relativizeTurbopackLoaders } from './src/config/turbopack-portable-loaders';
 import { locales } from './src/i18n/catalog.mjs';
 import { DESKTOP_SHELL_HEADER, workspaceRedirects } from './src/lib/workspace-redirects';
@@ -141,15 +142,15 @@ if (missingEmojibaseOutputs.length > 0) {
 function ensureBlumeDocsBuilt(phase: string) {
   // Runs for BOTH `next build` and `next dev`. /docs is served by THIS app out
   // of public/docs/ in every environment — there is deliberately no second
-  // server. buildBlumeDocs() no-ops when public/docs/ is already newer than
-  // content/docs/ and blume.config.ts, so a warm `next dev` pays nothing; a
-  // cold one pays a single ~6s Astro build instead of serving a 404.
+  // server. `next build` rebuilds when content/docs/ or blume.config.ts is newer
+  // than public/docs/; `next dev` builds only when public/docs/ is missing.
   // Editing a doc while `next dev` is running does NOT hot-reload: run
-  // `pnpm docs:build` (or restart) to refresh public/docs/.
+  // `pnpm docs:build` to refresh public/docs/.
   const isBuild = phase === PHASE_PRODUCTION_BUILD;
   let blumeDocsError: unknown = null;
   try {
-    buildBlumeDocs();
+    // A stale /docs is good enough for `next dev`; a rebuild held its start for up to 38 s after a merge.
+    if (isBuild || getBlumeDocsOutputPaths().some((output) => !fs.existsSync(output))) buildBlumeDocs();
   } catch (err) {
     blumeDocsError = err;
   }
@@ -284,7 +285,7 @@ const ALLOWED_PROXY_ORIGINS =
         ...EXTRA_ALLOWED_ORIGINS,
       ];
 
-const nextConfig = (): NextConfig => ({
+const nextConfig = (phase: string): NextConfig => ({
   poweredByHeader: false,
   // The frontend data layer lives in the @kortix/sdk workspace package (TS
   // source), so Next must transpile it.
@@ -450,23 +451,10 @@ const nextConfig = (): NextConfig => ({
     serverActions: {
       allowedOrigins: ALLOWED_PROXY_ORIGINS,
     },
-    // Escape hatch for memory-constrained machines. 16.3 advertises "up to 90%
-    // less dev RAM". That number is eviction-OFF vs eviction-ON within 16.3
-    // (see the chart in /blog/next-16-3-turbopack), not 16.2 vs 16.3. It did
-    // not reproduce here in EITHER framing. Dev-server tree RSS, 24GB Mac,
-    // same 46 routes, sampled 30s after the last compile:
-    //   16.2.0                       5085 MB   (swap 17.9G used at sample)
-    //   16.3.0 eviction false        5559 MB   (swap 15.0G)  <- upstream "Before"
-    //   16.3.0 eviction 'full'       5382 MB   (swap 14.6G)
-    //   16.3.0 eviction 'auto'       7842 MB   (swap 10.7G)  <- shipped default
-    // Turning eviction OFF was not 10x worse; it was the CHEAPEST 16.3 config.
-    // Note the swap column: the run with the MOST free RAM produced the HIGHEST
-    // RSS. On a machine this size the reading tracks OS memory pressure more
-    // than the flag, so treat the deltas as indicative, not exact. The safe
-    // claim: no 16.3 config measured below 16.2, and 90% never appeared.
-    // Default stays 'auto' (upstream's). Set KORTIX_TURBOPACK_EVICTION=full
-    // when the laptop is thrashing. Disk cost is real either way:
-    // .next/dev/cache grew 3.8GB -> 14-15GB.
+    // Escape hatch: KORTIX_TURBOPACK_EVICTION=full|false. 'full' lowers what the
+    // dev server keeps between compiles; it does not lower the peak. Measure with
+    // `footprint -p <pid>`, not RSS: under memory pressure macOS compresses the
+    // Turbopack heap and RSS drops while the memory is still in use.
     turbopackMemoryEviction: resolveTurbopackMemoryEviction(),
     // Upstream's default (on) unless KORTIX_TURBOPACK_FS_CACHE=off. The
     // deterministic test stack turns it off because a failed cache restore
@@ -496,6 +484,7 @@ const nextConfig = (): NextConfig => ({
       'motion',
       '@base-ui/react',
     ],
+    ...turbopackDevSettings(phase === PHASE_DEVELOPMENT_SERVER),
   },
 
   // Enable compression
@@ -1344,7 +1333,7 @@ export default function config(phase: string) {
   ensureBlumeDocsBuilt(phase);
 
   // Relative loader paths keep the Turbopack dev cache valid in another worktree (see turbopack-portable-loaders.ts).
-  return withSentryConfig(withBetterStack(relativizeTurbopackLoaders(withMDX(withNextIntl(nextConfig())), __dirname)), {
+  return withSentryConfig(withBetterStack(relativizeTurbopackLoaders(withMDX(withNextIntl(nextConfig(phase))), __dirname)), {
     // Suppresses source map uploading logs during build
     silent: true,
 

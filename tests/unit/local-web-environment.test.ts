@@ -26,6 +26,12 @@ describe("localWebEnvironment", () => {
     expect(localWebEnvironment(options).KORTIX_TURBOPACK_FS_CACHE).toBe("off");
   });
 
+  // The suite opens every page once on a cold server, so a chunk that compiles
+  // on first use only moves the wait into a spec's own timeout.
+  it("compiles client import() targets with their page", () => {
+    expect(localWebEnvironment(options).KORTIX_TURBOPACK_LAZY).toBe("off");
+  });
+
   it("points the web app at the local api, supabase, and its own origin", () => {
     const env = localWebEnvironment(options);
     expect(env.NEXT_PUBLIC_BACKEND_URL).toBe("http://127.0.0.1:8008/v1");

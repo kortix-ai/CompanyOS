@@ -99,7 +99,7 @@ export function SessionsToolbar({
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             ref={searchInputRef}
-            className="max-sm:min-h-12 max-sm:text-base"
+            className="pr-9 max-sm:min-h-12 max-sm:text-base"
             size="sm"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
@@ -113,7 +113,15 @@ export function SessionsToolbar({
             placeholder="Search sessions or ID"
             aria-label={tI18nComplete.raw('text8cb650539ec8')}
           />
-          {search ? <InputGroupSearchClear onClick={() => onSearchChange('')} /> : null}
+          {search ? (
+            <InputGroupSearchClear
+              className="opacity-100"
+              onClick={() => {
+                onSearchChange('');
+                searchInputRef?.current?.focus();
+              }}
+            />
+          ) : null}
         </InputGroupSearch>
 
         <DropdownMenu>

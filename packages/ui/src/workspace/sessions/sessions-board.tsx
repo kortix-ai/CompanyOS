@@ -302,7 +302,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
           </InputGroupSearchIcon>
           <InputGroupSearchInput
             ref={searchInputRef}
-            className="max-sm:min-h-12 max-sm:text-base"
+            className="pr-9 max-sm:min-h-12 max-sm:text-base"
             size="sm"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
@@ -316,7 +316,15 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
             placeholder="Search sessions or ID"
             aria-label={tI18nComplete.raw('text8cb650539ec8')}
           />
-          {search ? <InputGroupSearchClear onClick={() => setSearch('')} /> : null}
+          {search ? (
+            <InputGroupSearchClear
+              className="opacity-100"
+              onClick={() => {
+                setSearch('');
+                searchInputRef.current?.focus();
+              }}
+            />
+          ) : null}
         </InputGroupSearch>
 
         <Select value={stateFilter} onValueChange={setStateFilter}>

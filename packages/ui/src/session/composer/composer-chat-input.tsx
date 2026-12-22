@@ -376,7 +376,8 @@ export function ComposerChatInput({
         });
       }}
       promptAttachments={promptAttachments}
-      onCommand={onCommand ? (cmd, args) => onCommand(cmd, args, options()) : undefined}
+      // A pick that is still switching the session keeps a command in the box.
+      onCommand={onCommand ? (cmd, args) => (local.agent.pendingSwitch() ? false : onCommand(cmd, args, options())) : undefined}
       clearOnSend={clearOnSend}
       isBusy={isBusy}
       sessionWorking={sessionWorking}

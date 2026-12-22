@@ -9,11 +9,11 @@ export interface SessionAgentSwitch {
   /** Switch the session. A refusal goes to `onRefused` and changes nothing. */
   switchAgent: (agentName: string) => void;
   /**
-   * The pick that is still switching, else null. It settles once this host
-   * reads the session row again: true when the session runs the picked agent,
-   * false when the switch was refused. A send awaits it, so a message written
-   * right after a pick runs the picked agent (and its default model), or is
-   * not sent at all.
+   * Null when no pick is still switching the session. Else it settles once no
+   * pick is, also none made during the wait, and this host read the session row
+   * again: true when the session runs the last picked agent, false when that
+   * switch was refused. A send awaits it, so a message written right after a
+   * pick runs the picked agent (and its default model), or is not sent at all.
    */
   pendingSwitch: () => Promise<boolean> | null;
 }
@@ -29,7 +29,8 @@ export function useSessionAgentSwitch(
   onRefused: (error: Error) => void,
 ): SessionAgentSwitch {
   const queryClient = useQueryClient();
-  const pending = useRef<{ projectSessionId: string; settled: Promise<boolean> } | null>(null);
+  /** The last pick of each session that is still switching. */
+  const pending = useRef(new Map<string, Promise<boolean>>());
   const refused = useRef(onRefused);
   refused.current = onRefused;
   const { mutateAsync } = useMutation({
@@ -60,18 +61,24 @@ export function useSessionAgentSwitch(
         );
         // The query cache notifies on a timer: let the readers of the row render first.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        if (pending.current === pick) pending.current = null;
+        if (pending.current.get(projectSessionId) === pick) pending.current.delete(projectSessionId);
         return ran;
       };
-      const pick = { projectSessionId, settled: settle() };
-      pending.current = pick;
+      const pick = settle();
+      pending.current.set(projectSessionId, pick);
     },
     [projectId, projectSessionId, mutateAsync],
   );
   const pendingSwitch = useCallback(
     () => {
-      const pick = pending.current;
-      return pick && pick.projectSessionId === projectSessionId ? pick.settled : null;
+      const last = () => (projectSessionId ? pending.current.get(projectSessionId) : undefined);
+      const settled = async (pick: Promise<boolean>): Promise<boolean> => {
+        const ran = await pick;
+        const next = last();
+        return next ? settled(next) : ran;
+      };
+      const pick = last();
+      return pick ? settled(pick) : null;
     },
     [projectSessionId],
   );

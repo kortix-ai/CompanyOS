@@ -1,5 +1,5 @@
 import { IntlTestProvider } from '../../test-utils/intl';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, mock, spyOn, test } from 'bun:test';
 import { createElement, type ComponentProps } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -61,10 +61,10 @@ let agentCommandsData: { name: string }[] | undefined = [];
 /** The options the last render passed to `useRuntimeAgents`. */
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
-let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand'] } | undefined;
+let composerProps: { commandsResolved?: boolean; isSending?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange']; onCommand?: SessionChatInputProps['onCommand'] } | undefined;
 // Query data keeps its reference between renders, as react-query's does.
 const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
-const RUNTIME_PROVIDERS = { data: [], isLoading: false };
+const RUNTIME_PROVIDERS: { data: unknown; isLoading: boolean } = { data: [], isLoading: false };
 mock.module('@kortix/sdk/react', () => ({
   ...realSdk,
   useSessionTurnOutcome: () => persistedOutcome,
@@ -120,6 +120,7 @@ mock.module('../composer/composer', () => ({
     inputSlot?: React.ReactNode;
     lockForApproval?: boolean;
     commandsResolved?: boolean;
+    isSending?: boolean;
     onSend?: SessionChatInputProps['onSend'];
     onModelChange?: SessionChatInputProps['onModelChange'];
     onAgentChange?: SessionChatInputProps['onAgentChange'];
@@ -1041,11 +1042,21 @@ test('a message sent right after an agent pick waits for the switch: it is poste
   const originalFetch = globalThis.fetch;
   configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
   let answer = Promise.withResolvers<Response>();
+  let saved = 'kortix';
+  let switches = 0;
+  // A cache change renders before the next timer, as in react-dom. This renderer alone schedules the render as a task of its own.
+  notifyManager.setNotifyFunction((notify) => { act(notify); });
+  const until = async (ready: () => boolean) => {
+    for (const deadline = Date.now() + 4_000; !ready() && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 2));
+  };
+  /** A send waits for a pick: the composer shows it as sending. */
+  const sendWaits = () => until(() => composerProps?.isSending === true);
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (request.method === 'PUT') return answer.promise;
-    return Response.json({ turns: {}, models: [], providers: [], sessions: [], prompts: [], accountDefault: null, projectDefault: null, platformDefault: 'model-a', agentDefaults: {}, freeTier: false });
+    if (request.method === 'PUT') { switches += 1; return answer.promise; }
+    return Response.json({ turns: {}, models: [], providers: [], sessions: [], prompts: [], agent_name: saved, accountDefault: null, projectDefault: null, platformDefault: 'kortix/generic-model', agentDefaults: { review: 'review-model' }, freeTier: false });
   }, { preconnect: originalFetch.preconnect });
+  RUNTIME_PROVIDERS.data = { all: [{ id: 'kortix', name: 'Kortix', models: { 'generic-model': { id: 'generic-model', name: 'A' }, 'review-model': { id: 'review-model', name: 'B' } } }], connected: ['kortix'], default: {} };
   const posted: CreateSessionPromptInput[] = [];
   enqueuePrompt = async (input) => { posted.push(input); return { state: 'queued' }; };
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1060,18 +1071,16 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     await act(async () => {
       composerProps?.onAgentChange?.('build');
       void Promise.resolve(send(text)).then(() => { outcome = 'sent'; }, () => { outcome = 'kept'; });
-      await new Promise((resolve) => setTimeout(resolve, 20));
     });
+    await sendWaits();
     expect(outcome).toBe('waits');
     // A `/` command stays in the composer meanwhile: it is not dispatched.
     let dispatched: unknown;
     await act(async () => { dispatched = composerProps?.onCommand?.({ name: 'review', template: '', hints: [] }, ''); });
     expect(dispatched).toBe(false);
     return async (response: Response) => {
-      await act(async () => {
-        answer.resolve(response);
-        await new Promise((resolve) => setTimeout(resolve, 60));
-      });
+      answer.resolve(response);
+      await until(() => outcome !== 'waits');
       answer = Promise.withResolvers<Response>();
       return outcome;
     };
@@ -1089,7 +1098,46 @@ test('a message sent right after an agent pick waits for the switch: it is poste
     expect(posted).toHaveLength(1);
     expect(await panel(Response.json({ agent_name: 'build', previous_agent: 'build', applied_live: true }))).toBe('sent');
     expect(posted).toHaveLength(2);
+
+    // A second pick made while the message waits for the first: it waits for both.
+    const first = answer;
+    let last = 'waits';
+    await act(async () => {
+      composerProps?.onAgentChange?.('build');
+      void Promise.resolve(composerSend('not while a pick runs')).then(() => { last = 'sent'; }, () => { last = 'kept'; });
+    });
+    await sendWaits();
+    await act(async () => { composerProps?.onAgentChange?.('review'); });
+    answer = Promise.withResolvers<Response>();
+    const beforeSecond = switches;
+    first.resolve(Response.json({ agent_name: 'build', previous_agent: 'build', applied_live: true }));
+    await until(() => switches > beforeSecond);
+    expect(last).toBe('waits');
+    answer.resolve(Response.json({ error: 'This session is working.', code: 'SESSION_BUSY' }, { status: 409 }));
+    await until(() => last !== 'waits');
+    expect(last).toBe('kept');
+    expect(posted).toHaveLength(2);
+
+    // A pick made while a sent message's upload runs: the message carries the picked agent's model.
+    const upload = Promise.withResolvers<[]>();
+    const noop = () => {};
+    let uploading = false;
+    const whenReady = () => { uploading = true; return upload.promise; };
+    answer = Promise.withResolvers<Response>();
+    await act(async () => { void composerProps?.onSend?.('with a file', [], undefined, { submittedIds: ['upload-1'], readyAtSend: false, whenReady, retry: noop, resubmit: noop, release: noop }); });
+    await until(() => uploading);
+    await act(async () => {
+      composerProps?.onAgentChange?.('review');
+      upload.resolve([]);
+    });
+    expect(posted).toHaveLength(2);
+    saved = 'review';
+    answer.resolve(Response.json({ agent_name: 'review', previous_agent: 'build', applied_live: true }));
+    await until(() => posted.length > 2);
+    expect(posted.map((input) => input.overrides?.model)).toEqual(['generic-model', 'generic-model', 'review-model'].map((modelID) => ({ providerID: 'kortix', modelID })));
   } finally {
+    RUNTIME_PROVIDERS.data = [];
+    notifyManager.setNotifyFunction((notify) => { notify(); });
     await act(async () => mounted?.unmount());
     enqueuePrompt = async () => undefined;
     client.clear();

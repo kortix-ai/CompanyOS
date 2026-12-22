@@ -77,12 +77,13 @@ let busy = false;
 /** Overrides the busy/idle status the session store reports. */
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
-type ComposerProps = { onSend: (text: string, options: { model?: unknown }) => Promise<void>; onAgentChange: (name: string) => void };
+type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown }) => Promise<void>; onAgentChange: (name: string) => void };
 let composer: ComposerProps | undefined;
 const posted: unknown[] = [];
 const picks: string[] = [];
 let pendingSwitch: Promise<boolean> | null = null;
 let resolvedModel: { providerID: string; modelID: string } | null = null;
+let resolvedAgent: { name: string } | null = null;
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
@@ -142,7 +143,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
   '@/lib/session/local-config': {
-    useResolvedConfig: () => ({ agent: null, agents: [], model: null, modelKey: resolvedModel, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
+    useResolvedConfig: () => ({ agent: resolvedAgent, agents: [], model: null, modelKey: resolvedModel, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
   },
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
@@ -465,9 +466,17 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   await act(async () => { pick.resolve(true); await settled(); });
   expect(posted).toEqual([{ agent: null, model: { providerID: 'kortix', modelID: 'model-b' }, variant: null }]);
 
+  // A pick that settled after Send (its uploads ran): the message carries the picked agent's model too.
+  pendingSwitch = null;
+  resolvedAgent = { name: 'reviewer' };
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { void composer?.onSend('sent before the pick', { agent: 'generic', model: { providerID: 'kortix', modelID: 'model-a' } }); await settled(); });
+  expect(posted.at(-1)).toEqual({ agent: null, model: { providerID: 'kortix', modelID: 'model-b' }, variant: null });
+  resolvedAgent = null;
+
   pendingSwitch = Promise.resolve(false);
   await act(async () => { void composer?.onSend('not for the old agent', { model: resolvedModel }); await settled(); });
-  expect(posted).toHaveLength(1);
+  expect(posted).toHaveLength(2);
   // Kept in the thread as "Not sent · Try again".
   expect(calls).toEqual(['failed msg_test']);
 

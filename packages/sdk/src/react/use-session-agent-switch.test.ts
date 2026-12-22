@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { configureKortix } from '../core/http/config';
 import { KortixWorkspaceProvider } from './route-project';
 import { useSessionModelSelection, type SessionModelSelection } from './use-session-model-selection';
@@ -15,6 +15,12 @@ import type { ProjectSession } from '../core/rest/projects-client/sessions';
 // saves. Without a durable session the pick stays local.
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+// A cache change renders before the next timer, as in react-dom and React
+// Native. This renderer alone schedules the render as a task of its own.
+notifyManager.setNotifyFunction((notify) => { act(notify); });
+const until = async (ready: () => boolean) => {
+  for (const deadline = Date.now() + 4_000; !ready() && Date.now() < deadline; ) await new Promise((resolve) => setTimeout(resolve, 2));
+};
 const agent = (name: string): Agent => ({ name, mode: 'primary', permission: [], options: {} });
 const AGENTS = [agent('kortix'), agent('reviewer')];
 const model = (modelID: string) => ({ providerID: 'kortix', modelID });
@@ -216,7 +222,8 @@ test('a send right after a pick waits for it: it then reads the picked agent and
   const send = selection?.agent.pendingSwitch()?.then((ran) => { sent = [ran, selection?.agent.current?.name, selection?.model.sendKey]; });
   await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
   expect(sent).toBeNull();
-  await act(async () => { request.resolve(); await send; });
+  request.resolve();
+  await send;
   expect(sent).toEqual([true, 'reviewer', model('model-b')]);
   expect(selection?.agent.pendingSwitch()).toBeNull();
   client.clear();
@@ -231,6 +238,41 @@ test('a send right after a refused pick is told so, and the next send is not hel
   expect(ran).toBe(false);
   expect(toasts).toEqual(['This session is working.']);
   expect(selection?.agent.pendingSwitch()).toBeNull();
+  client.clear();
+});
+
+test('a send waits for every pick made before the session settles, and the last pick decides it', async () => {
+  mockApi();
+  agentDefaults = { kortix: 'model-a', reviewer: 'model-b' };
+  const client = await mount();
+  const pickTwiceAroundASend = async (first: string, second: string) => {
+    const firstRequest = Promise.withResolvers<void>();
+    const secondRequest = Promise.withResolvers<void>();
+    let sent: unknown = null;
+    hold = firstRequest.promise;
+    await act(async () => { selection?.agent.set(first); });
+    void selection?.agent.pendingSwitch()?.then((ran) => { sent = [ran, selection?.agent.current?.name, selection?.model.sendKey]; });
+    await act(async () => { selection?.agent.set(second); });
+    hold = secondRequest.promise;
+    const before = writes.length;
+    firstRequest.resolve();
+    await until(() => writes.length > before);
+    // The first pick is done; the second is still switching the session.
+    expect(sent).toBeNull();
+    return async () => {
+      secondRequest.resolve();
+      await until(() => sent !== null);
+      expect(selection?.agent.pendingSwitch()).toBeNull();
+      return sent;
+    };
+  };
+  const accepted = await pickTwiceAroundASend('kortix', 'reviewer');
+  expect(await accepted()).toEqual([true, 'reviewer', model('model-b')]);
+
+  const refusedLast = await pickTwiceAroundASend('reviewer', 'kortix');
+  refuse = { status: 409, body: { error: 'This session is working.', code: 'SESSION_BUSY' } };
+  expect(await refusedLast()).toEqual([false, 'reviewer', model('model-b')]);
+  expect(toasts).toEqual(['This session is working.']);
   client.clear();
 });
 

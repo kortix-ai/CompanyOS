@@ -259,8 +259,9 @@ export interface SessionChatInputProps {
    * `split` is where the chip sat in `args` — display only. Without it every
    * consumer rebuilds the sent message as `/name` + args, so a command typed
    * mid-sentence (`explain /webapp to me`) came back reordered to the front.
+   * A host that returns `false` did not take the command: its draft stays.
    */
-  onCommand?: (command: Command, args?: string, split?: { before: string; after: string }) => void;
+  onCommand?: (command: Command, args?: string, split?: { before: string; after: string }) => boolean | void;
   /**
    * Hold a command the session cannot run yet (a turn is running, or the box
    * is waking) and run it when it can — `held-commands.ts`. A host without it
@@ -1962,7 +1963,7 @@ function ComposerImpl(props: SessionChatInputProps) {
           );
           return;
         } else {
-          onCommand?.(plan.command, plan.args, plan.split);
+          if (onCommand?.(plan.command, plan.args, plan.split) === false) return;
         }
         // The command is on its way; the draft that produced it is spent.
         // Deliberately NOT on either refusal path above (`guard.kind ===

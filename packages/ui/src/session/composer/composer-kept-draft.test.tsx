@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import React, { act } from 'react';
+import React, { act, type ComponentProps } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 
@@ -48,6 +48,7 @@ const { readDraft, writeDraft } = await import('./draft/composer-draft-store');
 const { configureKortix } = await import('@kortix/sdk');
 type DraftScope = import('./draft/composer-draft').DraftScope;
 type Editor = import('@tiptap/core').Editor;
+type JSONContent = import('@tiptap/core').JSONContent;
 
 const VIEWER = 'synthetic-viewer';
 const PROJECT = 'synthetic-project';
@@ -83,9 +84,9 @@ const UPLOAD = {
   isImage: false,
 };
 
-async function mount(uploads: (typeof UPLOAD)[] = []) {
+async function mount(uploads: (typeof UPLOAD)[] = [], draft: JSONContent = doc(DRAFT), props: Partial<ComponentProps<typeof Composer>> = {}) {
   // The draft a person typed earlier on this page, as the store keeps it.
-  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: doc(DRAFT), files: [], uploads });
+  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: draft, files: [], uploads });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const created = createRoot(container);
@@ -104,6 +105,7 @@ async function mount(uploads: (typeof UPLOAD)[] = []) {
                 projectId={PROJECT}
                 draftScope={SCOPE}
                 clearOnSend={false}
+                {...props}
               />
             </TooltipProvider>
           </QueryClientProvider>
@@ -112,7 +114,7 @@ async function mount(uploads: (typeof UPLOAD)[] = []) {
     );
   });
   // TipTap mounts its editor in an effect (`immediatelyRender: false`), then the draft restores.
-  for (let i = 0; i < 30 && editor()?.textContent !== DRAFT; i++) await tick();
+  for (let i = 0; i < 30 && !editor()?.textContent?.includes(DRAFT); i++) await tick();
 }
 
 const isEditor = (value: unknown): value is Editor =>
@@ -159,6 +161,30 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   root = null;
+});
+
+// KRTX-5912: a host that is still switching the session's agent does not take a `/` command.
+test('a `/` command its host does not take stays in the composer, and the next Enter sends it', async () => {
+  let takes = false;
+  const onCommand = mock(() => takes);
+  const draft = doc(DRAFT);
+  const command = { type: 'mention', attrs: { kind: 'command', label: 'review', value: 'review' } };
+  await mount([], { ...draft, content: [{ type: 'paragraph', content: [command, { type: 'text', text: ` ${DRAFT}` }] }] }, {
+    onCommand,
+    commands: [{ name: 'review', template: '', hints: [] }],
+    clearOnSend: true,
+  });
+  await pressEnter();
+  expect(onCommand).toHaveBeenCalledTimes(1);
+  expect(editor()?.textContent).toContain(DRAFT);
+  expect(JSON.stringify(stored())).toContain(DRAFT);
+
+  takes = true;
+  await tick();
+  await pressEnter();
+  expect(onCommand).toHaveBeenCalledTimes(2);
+  expect(editor()?.textContent).not.toContain(DRAFT);
+  expect(onSend).not.toHaveBeenCalled();
 });
 
 describe('a composer that keeps the sent text on screen', () => {

@@ -712,7 +712,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (picked && !(await picked)) throw new Error('The agent switch was refused');
     // The page shows another thread by now: its model is not this session's.
     if (shownSessionRef.current !== sessionId) return { agent: null, model: null, variant: null };
-    const { modelKey, variant } = picked ? resolvedRef.current : { modelKey: options.model, variant: options.variant };
+    // Also a pick that settled while this send's uploads ran.
+    const switched = picked || (options.agent && options.agent !== resolvedRef.current.agent?.name);
+    const { modelKey, variant } = switched ? resolvedRef.current : { modelKey: options.model, variant: options.variant };
     return { agent: null, model: modelKey ?? null, variant: variant ?? null };
   }, [pendingSwitch, sessionId]);
 

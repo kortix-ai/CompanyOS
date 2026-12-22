@@ -81,13 +81,17 @@ describe('ComposerChatInput, a send right after an agent pick', () => {
       projectId: 'synthetic-project',
       sessionId: 'synthetic-session',
       onSend: async (_text, _files, options) => { sent.push(options?.model); },
+      onCommand: (_command, _args, options) => { sent.push(options.model); },
     };
+    const review = { name: 'review', template: '', hints: [] };
     currentKey = { providerID: 'kortix', modelID: 'model-a' };
     const pick = Promise.withResolvers<boolean>();
     pendingSwitch = pick.promise;
     let tree: ReturnType<typeof create> | undefined;
     await act(async () => { tree = create(createElement(ComposerChatInput, props)); });
     const sending = inner.onSend('hello');
+    // A `/` command stays in the box until the pick settled.
+    expect(inner.onCommand?.(review)).toBe(false);
     expect(sent).toEqual([]);
     currentKey = { providerID: 'kortix', modelID: 'model-b' };
     await act(async () => { tree?.update(createElement(ComposerChatInput, { ...props })); });
@@ -99,6 +103,8 @@ describe('ComposerChatInput, a send right after an agent pick', () => {
     await expect(Promise.resolve(inner.onSend('again'))).rejects.toThrow('refused');
     expect(sent).toHaveLength(1);
     pendingSwitch = null;
+    inner.onCommand?.(review);
+    expect(sent).toHaveLength(2);
     currentKey = undefined;
   });
 });

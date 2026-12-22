@@ -3580,6 +3580,10 @@ export function SessionChat({
     if (!ran) throw new Error('The agent switch was refused');
   }, [pendingAgentSwitch]);
 
+  // The newest render's selections, for a send that waits on its uploads.
+  const selectionRef = useRef({ agent: composerAgentName, model: local.model.sendKey, variant: local.model.variant.current });
+  selectionRef.current = { agent: composerAgentName, model: local.model.sendKey, variant: local.model.variant.current };
+
   const sendNow = useCallback(
     async (
       rawText: string,
@@ -3835,6 +3839,15 @@ export function SessionChat({
             markHeldSendFailed(err);
             return messageID;
           }
+        }
+        // A pick made while this send waited (uploads, an earlier send) switches
+        // the session first, so the message runs that agent: with its model, not
+        // the one the old agent had at Send. A refused pick leaves the send as it was.
+        await pendingAgentSwitch();
+        const now = selectionRef.current;
+        if (now.agent !== composerAgentName) {
+          if (overrideModel === undefined) options.model = now.model;
+          if (overrideVariant === undefined) options.variant = now.variant;
         }
         const parts: SessionPromptPart[] = [textPrompt];
         try {
@@ -4125,6 +4138,7 @@ export function SessionChat({
       noteSendReceipt,
       acceptSendReceipt,
       clearSendReceipt,
+      pendingAgentSwitch,
       composerAgentName,
       local.model.currentKey,
       local.model.sendKey,

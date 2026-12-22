@@ -339,7 +339,7 @@ for (const locale of [
         page.getByRole("heading", { name: locale.agenda }),
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: locale.security }),
+        page.getByRole("main").getByRole("link", { name: locale.security }),
       ).toHaveAttribute("href", locale.securityHref);
       const calendar = page.getByRole("region", { name: locale.calendar });
       const frame = calendar.locator("iframe");

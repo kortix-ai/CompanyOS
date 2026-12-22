@@ -1684,7 +1684,9 @@ jobs:
   deploy-web-vercel:
     name: Deploy prod web to Vercel (after API is live)
     needs: [version, verify-live-version]
-    runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
+    # 32 GB, as the other web builds on the release path (#14811): on the 16 GB
+    # tier the kernel killed this build's page workers (2026-12-22).
+    runs-on: ${{ vars.CI_RUNNER_XL || 'ubuntu-24.04' }}
     # This runner builds the web app; Vercel only hosts the output.
     timeout-minutes: 30
     steps:
@@ -1720,6 +1722,9 @@ jobs:
       - name: Build the release frontend on this runner and deploy it to production
         env:
           npm_config_engine_strict: "false"
+          # Next.js starts CIRCLE_NODE_TOTAL - 1 static-page workers (else one per
+          # CPU - 1: 7 on the XL runner). 3 workers keep ~8 GB per process.
+          CIRCLE_NODE_TOTAL: "4"
         run: |
           set -euo pipefail
           # Vercel runs no build: this runner builds, Vercel only hosts the

@@ -10,23 +10,20 @@ import {
   AlertDescription as BannerAlertDescription,
   AlertMedia as BannerAlertMedia,
 } from '../../primitives/alert';
-import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import { UserAvatar } from '../../primitives/user-avatar';
-import { cn } from '../../internal/lib/utils';
 import { useUiViewer } from '../../providers/ui-provider';
 import { runtimeSessionsOf, type ProjectSession } from '@kortix/sdk';
 import {
-  ArrowSquareOutIcon,
-  CaretDownIcon,
   ChatTeardropTextIcon,
   CheckIcon,
   WarningIcon,
 } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useTranslations } from '../../i18n';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { sessionSource } from '../../session/actions/session-label';
 import { SOURCE_ICONS } from '../sidebar/session-source-icons';
+import { visibleSessionLabels } from '../sidebar/modal/session-labels';
 import { SESSION_ACCESS_ICONS } from '../sidebar/session-filter-menu';
 
 import { sessionAccessMeta, sessionOwnerLabel } from './project-sessions-helpers';
@@ -61,6 +58,31 @@ function CopyableMonoValue({ value, label }: { value: string; label: string }) {
   );
 }
 
+function DetailItem({
+  label,
+  narrowOnly = false,
+  children,
+}: {
+  label: string;
+  /** Already a column of the row on wide screens. */
+  narrowOnly?: boolean;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      className={
+        narrowOnly
+          ? 'flex min-h-7 min-w-0 items-center gap-3 @3xl/sessions:hidden'
+          : 'flex min-h-7 min-w-0 items-center gap-3'
+      }
+    >
+      <dt className="text-muted-foreground w-28 shrink-0 text-xs">{label}</dt>
+      <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-xs">{children}</dd>
+    </div>
+  );
+}
+
+/** What the row cannot show: when it started, and the IDs to copy. */
 export function SessionDetail({
   projectId,
   session,
@@ -68,12 +90,11 @@ export function SessionDetail({
 }: {
   projectId: string;
   session: ProjectSession;
-  formatted: { created: string; updated: string; deleted: string | null };
+  formatted: { created: string; deleted: string | null };
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tFilter = useTranslations('sidebar.filter');
   const user = useUiViewer();
-  const [techOpen, setTechOpen] = useState(false);
 
   const access = sessionAccessMeta(session, tI18nComplete);
   const source = sessionSource(session, tI18nComplete);
@@ -88,6 +109,7 @@ export function SessionDetail({
   const agentSlug = session.agent_name || null;
   const href = uiRoutes().session(projectId, session.session_id);
 
+  const labels = visibleSessionLabels(session.labels);
   const conversations = runtimeSessionsOf(session);
   const archivedCount = conversations.filter((item) => item.archived_at).length;
 
@@ -112,11 +134,10 @@ export function SessionDetail({
   }
 
   return (
-    <div className="space-y-2 py-2 pr-2 pl-7 @max-sm/sessions:pl-8">
-      <dl className="grid gap-x-6 gap-y-2 @sm/sessions:grid-cols-2 @3xl/sessions:flex @3xl/sessions:flex-wrap @3xl/sessions:gap-x-8">
-        <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
-          <dt className="text-muted-foreground text-xs">Agent</dt>
-          <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
+    <div className="space-y-3 pt-1 pr-2 pb-3 pl-18.5 @max-sm/sessions:pl-10">
+      <div className="flex flex-col items-start gap-3 @3xl/sessions:flex-row @3xl/sessions:gap-6">
+        <dl className="grid w-full min-w-0 flex-1">
+          <DetailItem label="Agent" narrowOnly>
             {agentSlug ? (
               <>
                 <AgentInlineMark slug={agentSlug} size={14} known />
@@ -125,12 +146,8 @@ export function SessionDetail({
             ) : (
               <span className="text-muted-foreground">Default</span>
             )}
-          </dd>
-        </div>
-
-        <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
-          <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('text4b1b8aa3608a')}</dt>
-          <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
+          </DetailItem>
+          <DetailItem label={tI18nComplete.raw('text4b1b8aa3608a')} narrowOnly>
             <UserAvatar
               size="xs"
               name={isViewer && typeof metadataName === 'string' ? metadataName : ownerName}
@@ -141,46 +158,41 @@ export function SessionDetail({
               }
             />
             <span className="truncate">{ownerName}</span>
-          </dd>
-        </div>
-
-        <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
-          <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('text0e570ca6fabe')}</dt>
-          <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
+          </DetailItem>
+          <DetailItem label={tI18nComplete.raw('text0e570ca6fabe')} narrowOnly>
             <SourceIcon className="text-muted-foreground size-3.5 shrink-0" />
             <span className="truncate">
               {source.triggerSlug ? `${source.label} · ${source.triggerSlug}` : source.label}
             </span>
-          </dd>
-        </div>
-
-        <div className="min-w-0 space-y-0.5">
-          <dt className="text-muted-foreground text-xs">Access</dt>
-          <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
+          </DetailItem>
+          <DetailItem label="Access" narrowOnly>
             <AccessIcon className="text-muted-foreground size-3.5 shrink-0" />
             <span className="truncate">{accessLabel}</span>
-          </dd>
-        </div>
-
-        <div className="min-w-0 space-y-0.5">
-          <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('text06475633ed3e')}</dt>
-          <dd className="text-foreground text-sm tabular-nums">{formatted.updated}</dd>
-        </div>
-
-        <div className="min-w-0 space-y-0.5">
-          <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('textd70b9e24bca2')}</dt>
-          <dd className="text-foreground text-sm tabular-nums">{formatted.created}</dd>
-        </div>
-
-        {(session.labels ?? []).length > 0 ? (
-          <div className="min-w-0 space-y-0.5 @sm/sessions:col-span-2">
-            <dt className="text-muted-foreground text-xs">Labels</dt>
-            <dd>
+          </DetailItem>
+          <DetailItem label={tI18nComplete.raw('textd70b9e24bca2')}>
+            <span className="truncate tabular-nums">{formatted.created}</span>
+          </DetailItem>
+          {techItems.map((item) => (
+            <DetailItem key={item.label} label={item.label}>
+              {item.copyable ? (
+                <CopyableMonoValue value={item.value} label={item.label} />
+              ) : (
+                <span className="truncate">{item.value}</span>
+              )}
+            </DetailItem>
+          ))}
+          {labels.length > 0 ? (
+            <DetailItem label="Labels" narrowOnly={labels.length <= 2}>
               <SessionLabelBadges session={session} max={6} className="flex-wrap" />
-            </dd>
-          </div>
+            </DetailItem>
+          ) : null}
+        </dl>
+        {access.canOpen ? (
+          <Button variant="outline" asChild className="shrink-0 pointer-coarse:min-h-11">
+            <Link href={href}>{tI18nComplete.raw('textb205bb47f81a')}</Link>
+          </Button>
         ) : null}
-      </dl>
+      </div>
 
       {session.error ? (
         <BannerAlert variant="destructive">
@@ -212,48 +224,6 @@ export function SessionDetail({
           <BannerAlertDescription>{tI18nComplete.raw('text1f5bdc1c9cf0')}</BannerAlertDescription>
         </BannerAlert>
       ) : null}
-
-      <Disclosure open={techOpen} onOpenChange={setTechOpen}>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <DisclosureTrigger>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="text-muted-foreground hover:text-foreground -ml-2 pointer-coarse:min-h-11"
-            >
-              Technical details
-              <CaretDownIcon
-                className={cn('transition-transform duration-fast', techOpen && 'rotate-180')}
-              />
-            </Button>
-          </DisclosureTrigger>
-          {access.canOpen ? (
-            <Button variant="outline" asChild className="shrink-0 pointer-coarse:min-h-11">
-              <Link href={href}>
-                {tI18nComplete.raw('textb205bb47f81a')}
-                <ArrowSquareOutIcon />
-              </Link>
-            </Button>
-          ) : null}
-        </div>
-        <DisclosureContent>
-          <dl className="grid gap-y-1 pt-3">
-            {techItems.map((item) => (
-              <div key={item.label} className="grid min-h-7 min-w-0 items-center gap-x-4 @md/sessions:grid-cols-[8rem_minmax(0,1fr)]">
-                <dt className="text-muted-foreground text-xs">{item.label}</dt>
-                <dd className="flex min-w-0 items-center">
-                  {item.copyable ? (
-                    <CopyableMonoValue value={item.value} label={item.label} />
-                  ) : (
-                    <span className="text-foreground truncate text-xs">{item.value}</span>
-                  )}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        </DisclosureContent>
-      </Disclosure>
     </div>
   );
 }

@@ -833,16 +833,14 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     const time = timestamps.get(session.session_id) ?? formatTimestamp(sessionLastActivityAt(session));
     const isOpen = expanded === session.session_id;
     const childCount = topLevel ? (session.child_count ?? 0) : 0;
-    // Inspecting a parent temporarily hides its children without losing the saved expansion.
-    const showChildren = childCount > 0 && isParentOpen(session);
-    const childrenOpen = showChildren && !isOpen;
+    const childrenOpen = childCount > 0 && isParentOpen(session);
     return (
       <div
         key={session.session_id}
         className={cn(
           'space-y-0.5',
-          childrenOpen && 'bg-foreground/[0.025] rounded-xl',
-          !topLevel && 'group/child relative before:absolute before:start-0.5 before:-inset-y-px before:bg-foreground/25 before:w-px last:before:hidden',
+          // One quiet surface holds a row with whatever it opened.
+          (childrenOpen || isOpen) && 'bg-foreground/[0.025] rounded-xl',
         )}
       >
         <SessionRow
@@ -866,10 +864,12 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           childCount={childCount}
           childrenOpen={childrenOpen}
           onToggleChildren={
-            isOpen
+            // Opening the children closes the details, so the first child sits
+            // directly under its parent.
+            isOpen && !childrenOpen
               ? (id) => {
                   handleToggleOpen(id, false);
-                  if (!showChildren) handleToggleChildren(id);
+                  handleToggleChildren(id);
                 }
               : handleToggleChildren
           }
@@ -880,7 +880,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
               session={session}
               formatted={{
                 created: formatTimestamp(session.created_at).exact,
-                updated: time.exact,
                 deleted: session.deleted_at ? formatTimestamp(session.deleted_at).exact : null,
               }}
             />

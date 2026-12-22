@@ -38,9 +38,7 @@ import {
 import {
   ArchiveIcon,
   ArrowCounterClockwiseIcon,
-  CaretRightIcon,
   ChatTeardropTextIcon,
-  InfoIcon,
   DotsThreeIcon,
   PencilSimpleIcon,
   PushPinIcon,
@@ -188,7 +186,8 @@ function SessionOwnerCell({ session }: { session: ProjectSession }) {
   );
 }
 
-/** The count of the sessions this one spawned, as the toggle. */
+/** The count of the sessions this one spawned, as the toggle. No caret, as in
+ *  the sidebar: the darker count says it is open. */
 function SessionChildrenToggle({
   count,
   open,
@@ -211,12 +210,6 @@ function SessionChildrenToggle({
     >
       <CountBadge
         count={count}
-        icon={
-          <CaretRightIcon
-            aria-hidden
-            className="size-3 motion-safe:transition-transform group-aria-expanded/count:rotate-90"
-          />
-        }
         className="group-hover/count:bg-foreground/12 group-aria-expanded/count:bg-foreground/12"
       />
     </button>
@@ -287,6 +280,7 @@ export interface SessionRowProps {
   stopping: boolean;
   actions: SessionRowActions;
   needsYouCount?: number;
+  /** A spawned session under its parent: same columns, quieter ink, no icon tile. */
   isChild?: boolean;
   childCount?: number;
   childrenOpen?: boolean;
@@ -362,20 +356,9 @@ function SessionRowImpl({
         className={cn(
           SESSION_TABLE_GRID,
           'group/row relative min-h-11 @max-sm/sessions:min-h-14 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
-          selected || open ? 'bg-active' : 'hover:bg-hover',
-          childrenOpen && 'font-medium',
-          childrenOpen && !selected && 'bg-hover',
+          selected ? 'bg-active' : 'hover:bg-hover',
         )}
       >
-        {isChild && (
-          <span
-            aria-hidden
-            className={cn(
-              'pointer-events-none absolute start-0.5 top-0 bottom-1/2 w-1.5 border-b border-foreground/25 group-last/child:rounded-es-md group-last/child:border-s',
-              !hasSelection && 'w-7 group-hover/row:w-1.5 group-focus-within/row:w-1.5 @max-sm/sessions:w-1.5 [@media(hover:none)]:w-1.5',
-            )}
-          />
-        )}
         {/* Select checkbox gutter — Members table pattern */}
         <span
           role="cell"
@@ -402,7 +385,7 @@ function SessionRowImpl({
           <span
             className={cn(
               'flex size-7 shrink-0 items-center justify-center rounded-md @max-[21rem]/sessions:hidden',
-              statusTile.tile,
+              !isChild && statusTile.tile,
             )}
             title={statusTile.label}
             aria-label={statusTile.label}
@@ -418,13 +401,19 @@ function SessionRowImpl({
               })}
               className="flex min-w-0 items-center gap-1.5 text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
             >
-              <span className="text-foreground min-w-0 truncate text-sm @max-sm/sessions:line-clamp-2 @max-sm/sessions:whitespace-normal @max-sm/sessions:wrap-anywhere @max-sm/sessions:text-base">
+              <span
+                className={cn(
+                  'min-w-0 truncate text-sm @max-sm/sessions:line-clamp-2 @max-sm/sessions:whitespace-normal @max-sm/sessions:wrap-anywhere @max-sm/sessions:text-base',
+                  isChild
+                    ? 'text-muted-foreground group-hover/row:text-foreground'
+                    : 'text-foreground',
+                )}
+              >
                 <TypedTitle text={title} />
                 {source.triggerSlug ? (
                   <span className="text-muted-foreground"> · {source.triggerSlug}</span>
                 ) : null}
               </span>
-              {childCount > 0 && <InfoIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />}
             </button>
           </DisclosureTrigger>
           {session.pinned_at ? (
@@ -615,11 +604,7 @@ function SessionRowImpl({
         </span>
       </div>
 
-      {!childrenOpen && (
-        <DisclosureContent contentClassName="mx-2 mb-1 border-b border-border">
-          {children}
-        </DisclosureContent>
-      )}
+      <DisclosureContent>{children}</DisclosureContent>
     </Disclosure>
   );
 }

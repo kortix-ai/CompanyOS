@@ -2,8 +2,10 @@
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { folderAccessAtLeast } from '../../drives/folders';
+import { agentGrantWithoutSession } from '../../drives/caller-grants';
 import { accessAt, getDrive, groupIdsOf, listFolderGrants } from '../../drives/service';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { actorFor } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import type { AppEnv } from '../../types';
 import { loadProjectForUser } from '../lib/access';
@@ -58,15 +60,18 @@ export function folderReaderFor(userId: string, accountId: string, peopleGrants:
 /**
  * Which goals the person behind the request may read, for naming one (a tab):
  * the goals they manage, and those whose folder they read. A session answers
- * for the person it works for, without their admin reach. Null when goals are
- * off in the workspace.
+ * for the person it works for, without their admin reach. A token of an agent
+ * with no session reads none, as on the goal routes. Null when goals are off in
+ * the workspace.
  */
 export async function namedGoalReaderOf(
   c: Context<AppEnv>,
   loaded: { userId: string; row: { projectId: string; accountId: string; metadata: unknown } },
 ): Promise<((goal: GoalRow) => Promise<boolean>) | null> {
   if (!resolveFeatureFlag(loaded.row.metadata, 'goals')) return null;
-  const isAdmin = !callerKortixSessionId(c) && (await isProjectAdmin(c, loaded.row.projectId));
+  const bound = callerKortixSessionId(c);
+  if (await agentGrantWithoutSession((await actorFor(c, loaded.row.accountId)) ?? null, bound)) return async () => false;
+  const isAdmin = !bound && (await isProjectAdmin(c, loaded.row.projectId));
   const reader = folderReaderFor(loaded.userId, loaded.row.accountId, peopleGrantsFor(c, loaded.row.metadata));
   return (goal) => mayReadGoal(goal, { kind: 'user', userId: loaded.userId, isAdmin }, reader);
 }

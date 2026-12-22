@@ -714,6 +714,15 @@ describe("the agent adds an App, a goal and a workspace page to its page's tabs"
         expect([ref, added.status, added.body.tabs ?? added.body.error]).toEqual([ref, 200, [tab(kind, stored)]]);
       }
 
+      // A goal tab follows the goal routes: a token of an agent with no session reaches no goal, by title or id.
+      const sessionless = (await createAccountToken({ accountId: ACCOUNT, userId: OWNER, projectId: PROJECT, name: 'chat-threads-tabs-sessionless', agentGrant: { agent: 'ledger', connectors: [], permissions: 'all' } as never })).secretKey;
+      expect((await req('GET', `/goals/${launch.goalId}`, sessionless)).status).toBe(404);
+      expect((await put([])).status).toBe(200);
+      for (const ref of ['launch the site', launch.goalId]) {
+        const refused = await req('PUT', '/bots/ledger/tabs', sessionless, { tabs: [tab('goal', ref)] });
+        expect([refused.status, String(refused.body.error).startsWith('No goal ')]).toEqual([400, true]);
+      }
+
       expect((await put([])).status).toBe(200);
       for (const [kind, ref] of [['app', 'Payroll'], ['app', secret.appId], ['app', 'nope'], ['goal', 'Private plan'], ['goal', others.goalId], ['goal', foreign.goalId], ['goal', 'nope'], ['page', 'settings']] as const) {
         const refused = await put([tab(kind, ref)]);

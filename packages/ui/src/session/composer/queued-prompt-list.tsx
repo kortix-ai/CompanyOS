@@ -422,7 +422,6 @@ export function QueuedPromptList({
                               <DropdownMenuItem
                                 variant={action.key === 'remove' ? 'destructive' : 'default'}
                                 onSelect={action.run}
-                                className="gap-2"
                               >
                                 {ACTION_ICON[action.key]}
                                 {actionLabel[action.key]}

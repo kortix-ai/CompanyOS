@@ -264,7 +264,7 @@ function AgentsSection({ projectId, space, editable }: { projectId: string; spac
           addable.map((agent) => (
             <DropdownMenuItem
               key={agent.name}
-              className="gap-2.5"
+              className="md:gap-2.5"
               onSelect={() =>
                 // An empty list ran on the project's default: adding keeps that agent first, so the default does not move.
                 save(

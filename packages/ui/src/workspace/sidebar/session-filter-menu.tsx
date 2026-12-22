@@ -850,7 +850,7 @@ function AgentFilterOptions({
 
   return (
     <>
-      <div className="p-0.5">
+      <div className="p-0.5 max-md:px-0 max-md:pb-2">
         <InputGroupSearch>
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />

@@ -289,8 +289,8 @@ export interface SessionFilterMenuProps {
   side?: 'top' | 'right' | 'bottom' | 'left';
   /** Which list this menu drives. The two surfaces share this component but NOT
    *  their state — narrowing the sessions page must not narrow the sidebar you
-   *  navigate with. A surface with no choice of its own inherits the sidebar's,
-   *  so the page opens matching the sidebar and diverges on first change. */
+   *  navigate with. A surface with no choice of its own inherits the sidebar's
+   *  until its first change, except for Source: the page lists every source. */
   surface?: SessionViewSurface;
   /** Review-center `needs_you` counts, keyed by session id. Optional and
    *  defaulted to `{}` so existing call sites keep compiling, but a caller

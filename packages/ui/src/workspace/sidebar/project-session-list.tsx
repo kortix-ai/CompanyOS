@@ -446,8 +446,8 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const toggleExpanded = useSessionExpandedStore((state) => state.toggleExpanded);
   const setExpanded = useSessionExpandedStore((state) => state.setExpanded);
 
-  // The session you are in is never hidden: its parent opens, and so does the
-  // section it lives in, once per session you navigate to.
+  // The session you are in is never folded away: its parent opens, and so does
+  // the section that lists it, once per session you navigate to.
   const viewerId = useUiViewerId();
   const { data: activeRow } = useProjectSession(projectId, activeSessionId ?? undefined);
   const activeParentId = activeRow ? sessionParentId(activeRow) : null;

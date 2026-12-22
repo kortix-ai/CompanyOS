@@ -7,7 +7,6 @@ import {
 import { oneLine } from '../drives/folders';
 import { DriveStorageError } from '../drives/volumes';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { ttlMemo } from '../shared/ttl-memo';
 import { checkSecrets, headOf, isDeletedMemoryPage, isPageRel, layerFiles, pagePath, parsePage, safeRel, type PageFile, type ParsedPage, updatedOf } from './files';
 import { joinFrontMatter, setFrontMatter, type FrontMatterItem } from './front-matter';
 import { pageHistory } from './history';
@@ -26,7 +25,6 @@ type Entry = MemoryStoreEntry;
 type Page = MemoryStorePage;
 type Hit = { file: PageFile; entry: Entry; shareable: boolean; declaredName: string; migratedFrom: string; deleted: boolean };
 const cap = (store: MemoryStore) => store === 'me' ? MY_KORTIX_MEMORY_LIMITS.pages : MEMORY_LIMITS.pages_per_layer;
-const keyOf = (layer: StoreLayer) => `${layer.drive.driveId}\n${layer.store}\n${layer.root}`;
 const safeSharedType = (type: string) => type === 'profile' || type === 'preferences';
 const shareable = (page: ParsedPage) => safeSharedType(pageString(page, 'type'));
 const canSee = (layer: StoreLayer, hit: Hit) => !hit.deleted && (layer.personal !== 'shared' || hit.shareable);
@@ -78,9 +76,10 @@ function findByName(rows: Hit[], name: string): Hit | undefined {
 }
 
 async function collect(layer: StoreLayer): Promise<Hit[]> {
+  // List live files: edits through Files, another replica, or a mount do not go through this service.
   const { pages } = await layerFiles(layer);
   const files = layer.store === 'me' ? pages.filter(({ rel }) => isFlat(rel) || legacyPersonalPage(rel)) : pages;
-  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file)));
+  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file, false)));
   const copied = new Set(rows.filter(({ file, migratedFrom }) => isFlat(file.rel) && migratedFrom).map(({ migratedFrom }) => migratedFrom));
   const visible = rows.filter(({ entry, file }) => entry.name && (layer.store !== 'me' || !copied.has(file.rel)));
   // Use the source path for a copy so a pre-migration My Kortix address keeps
@@ -104,15 +103,8 @@ async function collect(layer: StoreLayer): Promise<Hit[]> {
   return visible.sort((a, b) => Number(b.entry.pin) - Number(a.entry.pin) || b.entry.updated_at.localeCompare(a.entry.updated_at) || a.file.rel.localeCompare(b.file.rel));
 }
 
-const sharedIndex = ttlMemo({ ttlMs: 30_000, maxEntries: 1000, keyFn: keyOf, loader: collect, staleWhileRevalidate: true });
-const personalIndex = ttlMemo({ ttlMs: 30_000, maxEntries: 1000, keyFn: keyOf, loader: collect });
-const indexFor = (layer: StoreLayer) => layer.store === 'me' ? personalIndex : sharedIndex;
-const index = (layer: StoreLayer) => indexFor(layer)(layer);
-
-export const invalidateStore = (layer: StoreLayer) => indexFor(layer).invalidate(keyOf(layer));
-
 export async function listStore(layer: StoreLayer): Promise<MemoryStoreIndex> {
-  const visible = (await index(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current');
+  const visible = (await collect(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current');
   const n = cap(layer.store);
   return { entries: visible.slice(0, n).map(({ entry }) => entry), folder: layer.root, can_write: layer.canWrite, truncated: visible.length > n };
 }
@@ -201,7 +193,6 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
       if (attempt || input.etag) throw versionConflict();
       continue;
     }
-    invalidateStore(layer);
     const file = { path, rel, mtime: Date.now(), size: Buffer.byteLength(text, 'utf8') };
     const parsed = parsePage(text, rel, null);
     const written = hitOf(layer.store, file, parsed);
@@ -227,7 +218,6 @@ export async function deleteStorePage(layer: StoreLayer, name: string, etag?: st
     if (storageConflict(error)) throw versionConflict();
     throw error;
   }
-  invalidateStore(layer);
   return { ok: true, name };
 }
 
@@ -240,7 +230,7 @@ export async function storePageHistory(layer: StoreLayer, name: string) {
 
 export async function searchStores(layers: StoreLayer[], query: string): Promise<MemoryStoreSearchResult> {
   const q = query.toLowerCase();
-  const listed = await Promise.all(layers.map(async (layer) => (await index(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current').map((hit) => ({ layer, hit }))));
+  const listed = await Promise.all(layers.map(async (layer) => (await collect(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current').map((hit) => ({ layer, hit }))));
   const files = listed.flat().sort((a, b) => b.hit.file.mtime - a.hit.file.mtime).slice(0, 300);
   const results = await mapWithConcurrency(files, 8, async ({ layer, hit }) => {
     // Re-check the fresh type before returning a search hit or its snippet.

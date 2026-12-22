@@ -32,7 +32,7 @@ import {
 } from '@kortix/sdk';
 import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
-import { isMemoryShortcut } from './drive-memory';
+import { isMemoryMarkdown, isMemoryShortcut } from './drive-memory';
 import { CONFIG_TREE_ROOT, isConfigTreePath, listedDecidingPath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
@@ -284,35 +284,42 @@ function useDriveBlob(filePath: string | null) {
  * Save an edit over `filePath`, conditional on the version the viewer read: a
  * file someone changed since is refused (409 `file_changed`), never clobbered.
  */
-async function saveDriveEdit(queryClient: QueryClient, driveId: string, filePath: string, file: File) {
-  const read = queryClient.getQueryData<{ blob: Blob; version: string | null }>(blobKey(driveId, filePath));
-  await uploadDriveFile(driveId, toDrivePath(filePath), file, { ifMatch: read?.version ?? null });
-  await queryClient.invalidateQueries({ queryKey: blobKey(driveId, filePath) });
+async function saveDriveEdit(queryClient: QueryClient, driveId: string, filePath: string, file: File, revision?: string) {
+  const written = await uploadDriveFile(driveId, toDrivePath(filePath), file, { ifMatch: revision });
+  await queryClient.invalidateQueries({ queryKey: blobKey(driveId, filePath), refetchType: 'none' });
+  return { revision: written.version };
+}
+
+async function driveFileContent(read: { blob: Blob; version: string | null }) {
+  return { ...(await blobToFileContent(read.blob)), revision: read.version ?? undefined };
 }
 
 function useDriveFileContent(filePath: string | null): FileContentResult {
   const blob = useDriveBlob(filePath);
-  const [data, setData] = useState<FileContentResult['data']>(undefined);
+  const [decoded, setDecoded] = useState<{ path: string | null; content: Awaited<ReturnType<typeof driveFileContent>>; updatedAt: number }>();
   useEffect(() => {
     let cancelled = false;
-    const b = blob.data?.blob;
-    if (!b) {
-      setData(undefined);
-      return;
-    }
-    void blobToFileContent(b).then((content) => {
-      if (!cancelled) setData(content);
+    const read = blob.data;
+    if (!read) return;
+    void driveFileContent(read).then((content) => {
+      if (!cancelled) setDecoded({ path: filePath, content, updatedAt: blob.dataUpdatedAt });
     });
     return () => {
       cancelled = true;
     };
-  }, [blob.data]);
+  }, [blob.data, blob.dataUpdatedAt, filePath]);
+  // While a refresh decodes new bytes, keep displaying the previous bytes with their own revision.
+  const current = blob.data && decoded?.path === filePath ? decoded : undefined;
+  const data = current?.content;
   return {
     data,
     isLoading: blob.isLoading || (!!blob.data && !data),
     error: blob.error,
-    refetch: blob.refetch,
-    dataUpdatedAt: blob.dataUpdatedAt,
+    refetch: async () => {
+      const refreshed = await blob.refetch();
+      return { data: refreshed.data ? await driveFileContent(refreshed.data) : undefined };
+    },
+    dataUpdatedAt: current?.updatedAt,
   };
 }
 
@@ -378,16 +385,17 @@ function useAnnounceSuggestion(projectId: string | undefined): (held: ConfigChan
 }
 
 function useDriveFileViewerSource(): FileSource {
-  const { driveId, projectId, configTree } = useDriveFilesContext();
+  const { driveId, projectId, personalFolder, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
-  // With the config tree in Files, a config file opens in the editor: Save writes it at edit, and the API
-  // holds a save at view as a suggestion (202 `drive_write_held`). Every other file previews as before.
-  const selected = useFilesStore((s) => s.selectedFilePath);
-  const editConfig = configTree && !!selected && isConfigTreePath(toDrivePath(selected));
-  // The caller's level on that file, from the access read the share panel shows: at view, Save reads "Suggest".
-  const access = useFolderAccess(driveId, editConfig ? toDrivePath(selected) : '', editConfig);
+  const memoryOn = useFeatureFlag(projectId, 'memory_v2').enabled;
+  const path = toDrivePath(useFilesStore((s) => s.selectedFilePath));
+  const editConfig = configTree && isConfigTreePath(path);
+  const memoryMarkdown = memoryOn && isMemoryMarkdown(path, personalFolder);
+  const access = useFolderAccess(driveId, editConfig || memoryMarkdown ? path : '', editConfig || memoryMarkdown);
+  // Config can offer a suggestion at read access; Memory uses the existing raw Files write permission only.
   const suggests = editConfig && access.data?.access === 'read';
+  const editable = editConfig || (memoryMarkdown && (access.data?.access === 'write' || access.data?.access === 'manage'));
   const announce = useAnnounceSuggestion(projectId);
   return useMemo<FileSource>(
     () => ({
@@ -398,9 +406,10 @@ function useDriveFileViewerSource(): FileSource {
       useListedRefusal: useDriveListedRefusal,
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
-      save: async (filePath, file) => {
+      save: async (filePath, file, revision) => {
+        if (memoryMarkdown && !revision) throw new Error('Reload the file before saving.');
         try {
-          await saveDriveEdit(queryClient, driveId, filePath, file);
+          return await saveDriveEdit(queryClient, driveId, filePath, file, revision);
         } catch (error) {
           const held = configTree ? driveWriteHeld(error) : null;
           if (!held) throw error;
@@ -408,10 +417,10 @@ function useDriveFileViewerSource(): FileSource {
           return FILE_SAVE_SUGGESTED;
         }
       },
-      ...(editConfig ? { editablePreview: true } : {}),
+      ...(editable ? { editablePreview: true } : {}),
       ...(suggests ? { suggests: true } : {}),
     }),
-    [driveId, upload, queryClient, editConfig, configTree, suggests, announce],
+    [driveId, upload, queryClient, editable, memoryMarkdown, configTree, suggests, announce],
   );
 }
 

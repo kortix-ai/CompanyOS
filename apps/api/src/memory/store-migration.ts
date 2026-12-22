@@ -6,7 +6,7 @@ import { isDeletedMemoryPage, isPageRel, layerFiles, parsePage, slugOf } from '.
 import { joinFrontMatter, setFrontMatter } from './front-matter';
 import { assertWrites, notFound } from './layers';
 import { nameOf, pageString } from './page-names';
-import { invalidateStore, legacyPersonalPage, type StoreLayer } from './stores';
+import { legacyPersonalPage, type StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -65,7 +65,6 @@ export async function migratePersonalStore(layer: StoreLayer, dryRun: boolean) {
     if (!dryRun) {
       try {
         await volumeOps().write(layer.drive, `${layer.root}/${destination}`, text, { overwrite: false });
-        invalidateStore(layer);
       } catch (error) {
         if (!(error instanceof DriveStorageError && error.status === 409)) throw error;
         outcome = 'conflict';

@@ -57,7 +57,7 @@ import {
 
 const { app } = await import('../index');
 const { memoryStoreTurn } = await import('../memory/store-turn');
-const { headOf, platinum } = await import('./helpers/config-import');
+const { headOf, platinum, putFakeFile } = await import('./helpers/config-import');
 const { accounts } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { invalidateSessionOversight } = await import('../iam/session-oversight');
@@ -148,15 +148,24 @@ test('a plain Markdown Files edit reaches the real memory CLI and next-turn inde
     expect(exit, stderr).toBe(0);
     return JSON.parse(stdout);
   };
+  const wasShared = platinum.sharedDrives;
+  platinum.sharedDrives = true;
   try {
     expect(await index()).not.toContain('manual-files-note');
+    expect((await cli()).entries.some((entry: { name: string }) => entry.name === 'manual-files-note')).toBe(false);
     expect((await upload(WRITER, path, '# Manual Files note\n\nFirst synthetic text.')).status).toBe(200);
     expect(await cli()).toMatchObject({ entries: expect.arrayContaining([expect.objectContaining({ name: 'manual-files-note', title: 'Manual Files note', type: 'note', path })]) });
     expect(await index()).toContain('manual-files-note — First synthetic text.');
-    expect((await upload(WRITER, path, '# Manual Files note\n\nSecond synthetic text.')).status).toBe(200);
-    expect(await index()).toContain('manual-files-note — Second synthetic text.');
+    // Same-size edits: even an unchanged/coarse mtime cannot hide a new file version.
+    expect((await upload(WRITER, path, '# Manual Files note\n\nAfter synthetic text.')).status).toBe(200);
+    expect(await cli()).toMatchObject({ entries: expect.arrayContaining([expect.objectContaining({ name: 'manual-files-note', description: 'After synthetic text.' })]) });
+    expect(await index()).toContain('manual-files-note — After synthetic text.');
+    // The mounted writer does not go through the Files route to signal an invalidation.
+    putFakeFile(volumeName, path, Buffer.from('# Manual Files note\n\nMount synthetic text.'));
+    expect(await index()).toContain('manual-files-note — Mount synthetic text.');
   } finally {
     await remove(WRITER, path);
+    platinum.sharedDrives = wasShared;
     await setProject({ configVolume: true, made: true });
     await server.stop(true);
   }

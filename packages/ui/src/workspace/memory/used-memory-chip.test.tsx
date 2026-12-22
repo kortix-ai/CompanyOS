@@ -19,7 +19,7 @@ for (const [key, value] of Object.entries({
   Object.defineProperty(globalThis, key, { configurable: true, value });
 }
 
-// One Memory v2 store layer (an agent's) and one v1 layer (the Company layer).
+// Memory v2 store rows and a v1 Company row share the same chip.
 const usage: SessionMemoryUsage = {
   loaded_at: '2026-12-22T00:00:00.000Z',
   layers: [
@@ -28,9 +28,11 @@ const usage: SessionMemoryUsage = {
       scope: 'company',
       name: 'Engineering memory',
       store: { kind: 'agent', agent: 'engineering' },
-      pages: [{ page_id: 'p-gotcha', type: 'gotcha' as never, title: 'Flaky DB suite', name: 'flaky-db-suite', path: '/Project/Memory/agents/engineering/notes/Flaky DB.md' }],
+      pages: [{ page_id: 'p-gotcha', type: 'other', title: 'Flaky DB suite', name: 'flaky-db-suite', path: '/Project/Memory/agents/engineering/notes/Flaky DB.md' }],
     },
-    { layer_key: 'company', scope: 'company', name: 'Company', pages: [{ page_id: 'p-1', type: 'decisions', title: 'Trunk branch' }] },
+    { layer_key: 'company', scope: 'company', name: 'Wiki', store: { kind: 'workspace', agent: null }, pages: [{ page_id: 'p-wiki', type: 'decisions', title: 'Wiki plan', path: '/Project/Memory/wiki.md' }] },
+    { layer_key: 'memory-me', scope: 'dm', name: 'Only me', store: { kind: 'me', agent: null }, pages: [{ page_id: 'p-me', type: 'other', title: 'My note', path: '/Users/me/Memory/personal.md' }] },
+    { layer_key: 'company-legacy', scope: 'company', name: 'Company', pages: [{ page_id: 'p-1', type: 'decisions', title: 'Trunk branch' }] },
   ],
 };
 const listReads: { key: string; enabled: boolean }[] = [];
@@ -79,7 +81,8 @@ test('a Memory v2 store page links to the exact Markdown file in Files and reads
   await act(async () => new Promise((resolve) => setTimeout(resolve, 20)));
   const links = Array.from(document.querySelectorAll('a')).map((a) => [a.textContent, a.getAttribute('href')]);
   expect(links).toContainEqual(['Flaky DB suite', '/workspaces/p-1/drive?path=Project/Memory/agents/engineering/notes&file=Flaky+DB.md']);
+  expect(links).toContainEqual(['Wiki plan', '/workspaces/p-1/drive?path=Project/Memory&file=wiki.md']);
+  expect(links).toContainEqual(['My note', '/workspaces/p-1/drive?path=Users/me/Memory&file=personal.md']);
   expect(links).toContainEqual(['Trunk branch', '/legacy/p-1']);
-  expect(listReads.filter((read) => read.key === 'agent:engineering' && read.enabled)).toEqual([]);
-  expect(listReads.some((read) => read.key === 'company' && read.enabled)).toBe(true);
+  expect(new Set(listReads.filter((read) => read.enabled).map((read) => read.key))).toEqual(new Set(['company-legacy']));
 });

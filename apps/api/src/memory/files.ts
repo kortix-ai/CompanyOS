@@ -248,6 +248,7 @@ export interface PageFile {
   path: string;
   mtime: number;
   size: number;
+  version?: string;
 }
 
 export const agentSegmentOf = (layer: Pick<Layer, 'root' | 'agentFolder'>) => (layer.agentFolder ? layer.agentFolder.slice(layer.root.length + 1) : null);
@@ -266,7 +267,7 @@ export async function layerFiles(layer: Layer): Promise<{ pages: PageFile[]; oth
     if (entry.type !== 'file' || !pathWithinFolder(entry.path, layer.root) || entry.path === layer.root) continue;
     if (layer.skip.some((folder) => pathWithinFolder(entry.path, folder))) continue;
     const rel = entry.path.slice(layer.root.length + 1);
-    if (isPageRel(rel)) pages.push({ rel, path: entry.path, mtime: Number(entry.mtime), size: Number(entry.size) });
+    if (isPageRel(rel)) pages.push({ rel, path: entry.path, mtime: Number(entry.mtime), size: Number(entry.size), ...(entry.version ? { version: entry.version } : {}) });
     // Conflict copies are the Files page's to show (it names them); hidden files are nobody's.
     else if (!rel.split('/').some((part) => part.startsWith('.')) && conflictOriginal(rel) === null && !isIndexFile(rel)) otherFiles++;
   }
@@ -277,14 +278,15 @@ export async function layerFiles(layer: Layer): Promise<{ pages: PageFile[]; oth
 
 const HEAD_BYTES = 4096;
 const HEAD_CACHE_MAX = 5000;
-// replica-local: parsed file heads by (drive, path, mtime, size); a changed file has a new key.
+// replica-local: parsed file heads are immutable for a storage version; legacy callers may use mtime and size.
 const heads = new Map<string, ParsedPage>();
 
 /** Title, summary, type and front-matter of a file from its first 4 KiB (all of it when the front-matter runs longer). */
-export async function headOf(layer: Layer, file: PageFile): Promise<ParsedPage> {
-  const key = `${layer.drive.driveId}\n${file.path}\n${file.mtime}\n${file.size}\n${agentSegmentOf(layer) ?? ''}`;
-  const hit = heads.get(key);
-  if (hit) {
+export async function headOf(layer: Layer, file: PageFile, cacheWithoutVersion = true): Promise<ParsedPage> {
+  const key = file.version || cacheWithoutVersion
+    ? JSON.stringify([layer.drive.driveId, file.path, file.version ?? [file.mtime, file.size], agentSegmentOf(layer)]) : null;
+  const hit = key ? heads.get(key) : undefined;
+  if (key && hit) {
     heads.delete(key);
     heads.set(key, hit);
     return hit;
@@ -295,8 +297,10 @@ export async function headOf(layer: Layer, file: PageFile): Promise<ParsedPage> 
     read = await volumeOps().read(layer.drive, file.path);
   }
   const parsed = parsePage(read?.text ?? '', file.rel, agentSegmentOf(layer));
-  heads.set(key, parsed);
-  if (heads.size > HEAD_CACHE_MAX) heads.delete(heads.keys().next().value!);
+  if (key) {
+    heads.set(key, parsed);
+    if (heads.size > HEAD_CACHE_MAX) heads.delete(heads.keys().next().value!);
+  }
   return parsed;
 }
 

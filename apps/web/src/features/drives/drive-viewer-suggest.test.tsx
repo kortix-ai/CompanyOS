@@ -28,6 +28,7 @@ let level: 'read' | 'write' | 'manage' = 'read';
 const accessReads: Array<[string, boolean]> = [];
 /** What the next upload does: `null` saves, an error is thrown. */
 let uploadThrows: unknown = null;
+const uploadConditions: Array<string | null | undefined> = [];
 /** Toasts shown, as [kind, title, options]. */
 const toasts: Array<[string, string, { description?: string; actions?: Array<{ label: string; onClick: () => void }> } | undefined]> = [];
 /** Paths the router went to. */
@@ -45,7 +46,8 @@ const heldError = () => new ApiError(HELD.message, { status: 202, code: 'drive_w
 const sdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...sdk,
-  uploadDriveFile: async () => {
+  uploadDriveFile: async (...args: Parameters<typeof sdk.uploadDriveFile>) => {
+    uploadConditions.push(args[3]?.ifMatch);
     if (uploadThrows) throw uploadThrows;
     return { path: '/Config/agents/foo.yaml', size: 1, version: 'v2' };
   },
@@ -103,7 +105,7 @@ async function open(path: string) {
     root!.render(
       <QueryClientProvider client={client}>
         <UiProvider navigation={navigation}>
-          <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1">
+          <DriveFilesProvider driveId="drive-1" projectId="proj-1" userId="user-1" personalFolder="/Users/me">
             <Probe />
           </DriveFilesProvider>
         </UiProvider>
@@ -120,6 +122,7 @@ beforeEach(() => {
   level = 'read';
   accessReads.length = 0;
   uploadThrows = null;
+  uploadConditions.length = 0;
   toasts.length = 0;
   pushes.length = 0;
 });
@@ -196,4 +199,45 @@ test('config tree on, a Files folder outside the config tree: no access read, no
   expect(accessReads.every(([, enabled]) => !enabled)).toBe(true);
   expect(s.editablePreview).toBeUndefined();
   expect(s.suggests).toBeUndefined();
+});
+
+for (const path of ['/Project/Memory/wiki.md', '/Project/Memory/agents/helper/notes/agent.md', '/Users/me/Memory/personal.md']) {
+  test(`Memory Markdown uses the revision the draft opened: ${path}`, async () => {
+    flags.memory_v2 = true;
+    level = 'write';
+    const s = await open(path);
+    expect(accessReads.at(-1)).toEqual([path, true]);
+    expect(s.editablePreview).toBe(true);
+    expect(s.suggests).toBeUndefined();
+    const file = new File(['# Markdown\n'], 'note.md');
+    await expect(s.save!(path, file)).rejects.toThrow();
+    expect(uploadConditions).toEqual([]);
+    await s.save!(path, file, '"opened"');
+    expect(uploadConditions).toEqual(['"opened"']);
+  });
+}
+
+test('Memory preview is read-only without per-file write or with memory_v2 off', async () => {
+  const path = '/Project/Memory/wiki.md';
+  const s = await open(path);
+  expect(s.editablePreview).toBeUndefined();
+  expect(accessReads.at(-1)?.[1]).toBe(false);
+  await act(async () => root?.unmount());
+  flags.memory_v2 = true;
+  const readOnly = await open(path);
+  expect(accessReads.at(-1)).toEqual([path, true]);
+  expect(readOnly.editablePreview).toBeUndefined();
+  expect(readOnly.suggests).toBeUndefined();
+});
+
+test('Memory preview leaves ordinary Files, other personal folders, and channel tabs unchanged', async () => {
+  flags.memory_v2 = true;
+  level = 'manage';
+  for (const path of ['/Project/Memoryish/no.md', '/Project/Memory/data.json', '/Users/other/Memory/no.md', '/Company/Channels/demo/Memory/legacy.md']) {
+    const s = await open(path);
+    expect(accessReads.at(-1)?.[1]).toBe(false);
+    expect(s.editablePreview).toBeUndefined();
+    await act(async () => root?.unmount());
+    root = null;
+  }
 });

@@ -32,6 +32,24 @@ for (const personal of ['private', 'shared'] as const) {
   });
 }
 
+test('a warm shared listing of a Disk reads again only the pages it would show', async () => {
+  const volume = new FakeVolume();
+  const layer: StoreLayer = {
+    store: 'me', agent: null, personal: 'shared', key: 'person', scope: 'dm', name: 'Personal',
+    drive: { driveId: 'turn-shared-reads' } as DriveRow, projectId: 'demo', spaceId: null,
+    root: '/Users/person/Memory', skip: [], agentFolder: null, canWrite: true, readOnly: false, isDefault: false,
+  };
+  setVolumeOpsForTests(volume);
+  volume.put(`${layer.root}/about.md`, '---\ntype: profile\n---\n# About');
+  for (let i = 0; i < 40; i++) volume.put(`${layer.root}/private-${i}.md`, '---\ntype: feedback\n---\n# Private');
+  await collect(layer, true);
+  const read = volume.read.bind(volume);
+  const paths: string[] = [];
+  volume.read = async (drive, path) => { paths.push(path); return read(drive, path); };
+  expect((await listStore(layer, collect(layer, true))).entries.map(({ name }) => name)).toEqual(['about']);
+  expect(paths).toEqual([`${layer.root}/about.md`]);
+});
+
 for (const versioned of [true, false]) {
   test(`search observes equal-size mounted edits with unchanged mtime (${versioned ? 'versioned' : 'unversioned'})`, async () => {
     const volume = new FakeVolume();

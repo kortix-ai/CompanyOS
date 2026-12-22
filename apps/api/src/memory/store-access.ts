@@ -45,7 +45,7 @@ export async function memorySession(projectId: string, sessionId: string): Promi
 }
 
 /** A valid bound bearer is not sufficient after its turn has ended. */
-export async function memoryTurnActive(sessionId: string): Promise<boolean> {
+async function memoryTurnActive(sessionId: string): Promise<boolean> {
   const [row] = await db.select({ active: activeTurnAuthorityPredicate() }).from(sessionSandboxes)
     .where(and(eq(sessionSandboxes.sessionId, sessionId), inArray(sessionSandboxes.status, ['provisioning', 'active']))).limit(1);
   return row?.active === true;

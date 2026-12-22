@@ -77,13 +77,18 @@ function findByName(rows: Hit[], name: string): Hit | undefined {
 
 /**
  * Every page of a store, before anyone's view of it. `cacheWithoutVersion`: a turn's index accepts an unchanged mtime and size as an
- * unchanged header where storage lists no version (a Disk), except shared personal pages whose type controls visibility.
+ * unchanged header where storage lists no version (a Disk). A shared view shows a personal page by its type, so a page such a header
+ * would show is read again; one it hides stays hidden.
  */
 export async function collect(layer: StoreLayer, cacheWithoutVersion = false): Promise<Hit[]> {
   // List live files: edits through Files, another replica, or a mount do not go through this service.
   const { pages } = await layerFiles(layer);
   const files = layer.store === 'me' ? pages.filter(({ rel }) => isFlat(rel) || legacyPersonalPage(rel)) : pages;
-  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file, cacheWithoutVersion && layer.personal !== 'shared')));
+  const rows = await mapWithConcurrency(files, 8, async (file) => {
+    const page = await headOf(layer, file, cacheWithoutVersion);
+    const confirm = cacheWithoutVersion && !file.version && layer.personal === 'shared' && shareable(page);
+    return hitOf(layer.store, file, confirm ? await headOf(layer, file, false) : page);
+  });
   const copied = new Set(rows.filter(({ file, migratedFrom }) => isFlat(file.rel) && migratedFrom).map(({ migratedFrom }) => migratedFrom));
   const visible = rows.filter(({ entry, file }) => entry.name && (layer.store !== 'me' || !copied.has(file.rel)));
   // Use the source path for a copy so a pre-migration My Kortix address keeps

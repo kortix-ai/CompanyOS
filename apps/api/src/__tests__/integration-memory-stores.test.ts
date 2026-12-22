@@ -280,7 +280,7 @@ test('shared turns hide reclassified personal pages after same-size unversioned 
   }
 });
 
-test('unversioned wiki headers are reused while shared personal visibility is reread', async () => {
+test('unversioned headers are reused, except the personal pages a shared view would show', async () => {
   const run = await box('writer', A);
   await rendered(run.sessionId, A, 'writer');
   const read = volume.read.bind(volume);
@@ -291,7 +291,7 @@ test('unversioned wiki headers are reused while shared personal visibility is re
     expect(await rendered(run.sessionId, A, 'writer')).toContain('wiki Canary');
     expect(paths.filter((path) => path.startsWith('/Project/'))).toEqual(['/Project/Memory/wiki.md']);
     expect(paths.some((path) => path.endsWith('/a-profile.md'))).toBe(true);
-    expect(paths.some((path) => path.endsWith('/a-private.md'))).toBe(true);
+    expect(paths.some((path) => path.endsWith('/a-private.md'))).toBe(false);
   } finally {
     volume.read = read;
     volume.put('/Project/Memory/wiki.md', page('decision', 'wiki canary'));

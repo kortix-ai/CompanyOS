@@ -59,20 +59,24 @@ describe('public trust badges', () => {
     ['enterprise', EnterprisePage, '#trust'],
     ['contact', ContactPage, '#hero'],
   ] as const) {
-    test(`${name} links to security with exactly three named badges`, () => {
+    test(`${name} links the official SOC 2 seal to AICPA and the GDPR badge to security`, () => {
       const document = new Window().document;
       document.body.innerHTML = renderToStaticMarkup(<Page />);
-      const badges = [...document.querySelectorAll(`${section} a[href="/security"][aria-label]`)];
-      if (name !== 'footer') {
-        const copy = document.querySelector(section)?.textContent;
-        expect(copy).toContain('SOC 2 Type II verified');
-        expect(copy).not.toMatch(/Prescient Assurance|31 Oct 2026|Security only|out of scope/i);
-      }
-      expect(badges.map((badge) => badge.getAttribute('aria-label'))).toEqual([
-        'SOC 2 Type II verified',
-        'SOC 2 Type I',
-        'GDPR operated',
-      ]);
+      const trustSection = document.querySelector(section);
+      expect(trustSection).not.toBeNull();
+      if (!trustSection) return;
+      const seals = trustSection.querySelectorAll('a[href="https://www.aicpa.org/soc4so"]');
+      expect(seals).toHaveLength(1);
+      const seal = seals[0];
+      expect(seal?.getAttribute('target')).toBe('_blank');
+      expect(seal?.getAttribute('rel')).toBe('noopener noreferrer');
+      const image = seal?.querySelector('img');
+      expect(image?.getAttribute('src')).toBe('/marketing/trust/aicpa-soc2-seal-black.png');
+      expect(image?.getAttribute('alt')).toBe('SOC 2 Type II verified');
+      const securityBadges = trustSection.querySelectorAll('a[href="/security"][aria-label]');
+      expect([...securityBadges].map((badge) => badge.getAttribute('aria-label'))).toEqual(['GDPR operated']);
+      expect(trustSection.textContent?.match(/SOC 2 Type II verified/g) ?? []).toHaveLength(name === 'security' ? 1 : 0);
+      expect(trustSection.textContent).not.toMatch(/Prescient Assurance|31 Oct 2026|Security only|out of scope/i);
     });
   }
 });

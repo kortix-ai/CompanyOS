@@ -1,10 +1,6 @@
 import Link from '@/components/site-link';
 import { useTranslations } from '@/i18n/use-translations';
-
-const SOC_TYPES = [
-  { type: 'II', messageKey: 'soc2TypeII' },
-  { type: 'I', messageKey: 'soc2TypeI' },
-] as const;
+import Image from 'next/image';
 
 const LINK_CLASS = 'outline-ring block rounded-md focus-visible:outline-2 focus-visible:outline-offset-2';
 const SVG_CLASS = 'text-foreground size-14';
@@ -16,25 +12,23 @@ export function TrustBadges({ linkOrigin = '' }: { linkOrigin?: string } = {}) {
 
   return (
     <ul className="flex shrink-0 flex-wrap items-center gap-2">
-      {SOC_TYPES.map(({ type, messageKey }) => (
-        <li key={type}>
-          <Link href={href} aria-label={t(messageKey)} className={LINK_CLASS}>
-            <svg viewBox="0 0 56 56" aria-hidden className={SVG_CLASS}>
-              <path
-                d="M28 3 49 9v17c0 12-9 22-21 27C16 48 7 38 7 26V9Z"
-                className={OUTLINE_CLASS}
-                strokeLinejoin="round"
-              />
-              <text x="28" y="25" textAnchor="middle" fontSize="12" fontWeight="600" fill="currentColor">
-                {t('soc2Mark')}
-              </text>
-              <text x="28" y="37" textAnchor="middle" fontSize="9" fontWeight="500" className="fill-muted-foreground">
-                {t('typeMark', { type })}
-              </text>
-            </svg>
-          </Link>
-        </li>
-      ))}
+      <li>
+        {/* The AICPA seal authorization expires 18 Dec 2027. Renew or remove it by then.
+            The official PNG must be served unchanged and link directly to AICPA. */}
+        <a href="https://www.aicpa.org/soc4so" target="_blank" rel="noopener noreferrer" className={`${LINK_CLASS} grid size-14 place-items-center`}>
+          {/* The square fits inside the circle without clipping the registration mark. */}
+          <span className="grid size-12 place-items-center rounded-full bg-white">
+            <Image
+              src="/marketing/trust/aicpa-soc2-seal-black.png"
+              alt={t('soc2TypeII')}
+              width={32}
+              height={32}
+              className="size-8"
+              unoptimized
+            />
+          </span>
+        </a>
+      </li>
       <li>
         <Link href={href} aria-label={t('gdpr')} className={LINK_CLASS}>
           <svg viewBox="0 0 56 56" aria-hidden className={SVG_CLASS}>

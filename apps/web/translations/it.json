@@ -21922,10 +21922,6 @@
       "text848b9c5d2fbe": "Cerca ruoli",
       "textdf796c655f6f": "Nuovo gruppo",
       "textc387ca55e6a6": "Qual è lo stato di Kortix rispetto a SOC 2 e GDPR?",
-      "text9a6fd40a5b7c": "GDPR applicato nelle operazioni. Le pagine Conformità e Sicurezza contengono i dettagli.",
-      "text26b8b4cf916b": "GDPR applicato nelle operazioni. La pagina Sicurezza descrive il modello completo.",
-      "textfc68c7197a72": "SOC 2 Tipo II verificato",
-      "text9053968f1e23": "GDPR applicato nelle operazioni. Non possediamo altre certificazioni e non lasciamo intendere il contrario.",
       "text47e279aa3086": "SOC 2 Tipo II verificato. Applichiamo il GDPR nelle nostre operazioni: non è una certificazione. Non possediamo altre certificazioni.",
       "text62527ba1ce9a": "Open source · SOC 2 Tipo II verificato · SOC 2 Tipo I · SSO SAML e SCIM · Qualsiasi modello, con le tue chiavi",
       "text652131b48f88": "Kortix è open source. SOC 2 Tipo II verificato. I segreti sono cifrati per progetto. Scegli tu dove eseguirlo: Kortix Cloud, la tua VPC o la tua infrastruttura locale."
@@ -31988,11 +31984,7 @@
   },
   "trustBadges": {
     "soc2TypeII": "SOC 2 Tipo II verificato",
-    "soc2TypeI": "SOC 2 Tipo I",
     "gdpr": "GDPR applicato nelle operazioni",
-    "soc2Mark": "SOC 2",
-    "typeMark": "TYPE {type}",
-    "gdprMark": "GDPR",
-    "homeNote": "GDPR applicato nelle operazioni. Il codice è aperto, così il tuo team può leggerne ogni riga."
+    "gdprMark": "GDPR"
   }
 }

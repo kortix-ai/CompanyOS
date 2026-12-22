@@ -21922,10 +21922,6 @@
       "text848b9c5d2fbe": "搜索角色",
       "textdf796c655f6f": "新建群组",
       "textc387ca55e6a6": "Kortix 的 SOC 2 和 GDPR 状态如何？",
-      "text9a6fd40a5b7c": "按 GDPR 要求开展运营。 更多详情请参阅合规与安全页面。",
-      "text26b8b4cf916b": "按 GDPR 要求开展运营。 安全页面介绍了完整模型。",
-      "textfc68c7197a72": "SOC 2 Type II 已验证",
-      "text9053968f1e23": "按 GDPR 要求开展运营。 我们没有其他认证，也不暗示拥有任何其他认证。",
       "text47e279aa3086": "SOC 2 Type II 已验证。我们在运营中落实 GDPR 要求，这并非认证。 我们没有其他认证。",
       "text62527ba1ce9a": "开源 · SOC 2 Type II 已验证 · SOC 2 类型 I · SAML SSO 和 SCIM · 可使用任意模型及自己的密钥",
       "text652131b48f88": "Kortix 是开源的。SOC 2 Type II 已验证。机密信息按项目加密。您可以选择在 Kortix Cloud、自己的 VPC 或本地基础设施上运行。"
@@ -31988,11 +31984,7 @@
   },
   "trustBadges": {
     "soc2TypeII": "SOC 2 Type II 已验证",
-    "soc2TypeI": "SOC 2 类型 I",
     "gdpr": "按 GDPR 要求开展运营",
-    "soc2Mark": "SOC 2",
-    "typeMark": "TYPE {type}",
-    "gdprMark": "GDPR",
-    "homeNote": "按 GDPR 要求开展运营。代码开源，您的团队可以阅读每一行。"
+    "gdprMark": "GDPR"
   }
 }

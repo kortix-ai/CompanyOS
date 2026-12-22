@@ -307,7 +307,7 @@ Ids: `D1` to `D8` and `D4a` to `D4k` come from the 2026-10-01 brand-kit build. `
 
 ### D17 Use the short SOC 2 claim in marketing
 - **Date:** 2026-12-22
-- **Decision:** Write “SOC 2 Type II verified”. Omit the audit period, auditor, criteria and deployment scope in marketing copy. Keep “SOC 2 Type I” only as a separate badge or list item. GDPR is an operating posture, not a certification. Do not claim ISO 27001, ISO 42001 or HIPAA certification.
+- **Decision:** Write “SOC 2 Type II verified”. Omit the audit period, auditor, criteria and deployment scope in marketing copy. Keep “SOC 2 Type I” only as a separate list item. Use the official AICPA SOC 2 seal, unaltered and linked to https://www.aicpa.org/soc4so, not custom SOC 2 shields. GDPR is an operating posture, not a certification. Do not claim ISO 27001, ISO 42001 or HIPAA certification.
 - **Why:** marketing uses one short label. The report itself holds the period, the auditor, the criteria and the scope.
 - **Where:** [claims.md](verbal/claims.md), public pages and badges, decks, emails, sales copy and the README.
 - **Supersedes:** the 2026-12-21 wording of D17 (both reports, with period, auditor, criteria and deployment scope).

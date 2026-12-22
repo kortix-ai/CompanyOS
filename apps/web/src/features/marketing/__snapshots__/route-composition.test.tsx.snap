@@ -109,12 +109,8 @@ exports[`shipped marketing route composition home retains its rendered sections,
       "/framework",
     ],
     [
-      "SOC 2TYPE II",
-      "/security",
-    ],
-    [
-      "SOC 2TYPE I",
-      "/security",
+      "",
+      "https://www.aicpa.org/soc4so",
     ],
     [
       "GDPR",
@@ -207,6 +203,11 @@ exports[`shipped marketing route composition home retains its rendered sections,
     [
       "/media/case-studies/asset-management.svg?v=54485925",
       "An asset management symbol",
+      null,
+    ],
+    [
+      "/marketing/trust/aicpa-soc2-seal-black.png",
+      "SOC 2 Type II verified",
       null,
     ],
   ],

@@ -551,7 +551,7 @@ function ArtifactRows({ projectId, href, go, onKeep }: RowsProps) {
   const Deck = KIND_GLYPH.slides;
   return (
     <>
-      <InputGroupSearch className="mb-1">
+      <InputGroupSearch className="mb-1 max-md:mb-2">
         <InputGroupSearchIcon>
           <MagnifyingGlassIcon />
         </InputGroupSearchIcon>

@@ -409,7 +409,7 @@ function EnvironmentItem({
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   return (
-    <DropdownMenuItem className="flex items-start gap-2" onSelect={onSelect}>
+    <DropdownMenuItem className="items-start" onSelect={onSelect}>
       <CubeIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

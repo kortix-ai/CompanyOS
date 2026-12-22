@@ -30,7 +30,11 @@ const { getFileIcon } =
 const files = await import('@kortix/ui/files');
 const sdkReact = await import('@kortix/sdk/react');
 const useFeatureFlag = sdkReact.useFeatureFlag;
-mock.module('@kortix/sdk/react', () => ({ ...sdkReact, useFeatureFlag: (id: string, key: Parameters<typeof useFeatureFlag>[1]) => key === 'memory_v2' ? { enabled: memoryFlag } : useFeatureFlag(id, key) }));
+const useMockFeatureFlag: typeof useFeatureFlag = (id, key) => {
+  const flag = useFeatureFlag(id, key);
+  return key === 'memory_v2' ? { enabled: memoryFlag, isLoading: false } : flag;
+};
+mock.module('@kortix/sdk/react', () => ({ ...sdkReact, useFeatureFlag: useMockFeatureFlag }));
 mock.module('@kortix/ui/files', () => ({
   ...files,
   getFileIcon,

@@ -65,6 +65,13 @@ export interface MergeClassification {
    * A null reads as every agent.
    */
   agentsChanged: string[] | null;
+  /**
+   * Set when the caller passed `skipUnchangedManifest` and the merge changes
+   * no file the manifest is built from: neither manifest was read, `required`
+   * is empty and both grant maps are empty, because the manifest is the same
+   * at both ends.
+   */
+  manifestUnchanged?: true;
 }
 
 /** What the classification reads besides the base and the head. */
@@ -76,6 +83,25 @@ export interface ClassifyOptions {
    * the agent boundary from it; the Review risk rating never reads it.
    */
   agentsChanged?: boolean;
+  /**
+   * Default false. True skips both manifest reads when the merge changes no
+   * file the manifest is built from ({@link changesManifest}): reading a
+   * kortix.yaml that imports many files costs about five git processes per
+   * imported file at each end. The Review risk rating sets it; the merge and
+   * the revert read both manifests on every classification.
+   */
+  skipUnchangedManifest?: boolean;
+}
+
+/**
+ * Whether a merge that changes `paths` can change the manifest. The manifest
+ * is the root file and the `.yaml`/`.yml` files it imports, alone or by
+ * directory (`@kortix/manifest-schema` imports), so a change to no such file
+ * and no candidate root leaves it as it is. Unknown paths (null) can.
+ */
+export function changesManifest(paths: readonly string[] | null, candidates: readonly string[]): boolean {
+  if (!paths) return true;
+  return paths.some((path) => /\.(ya?ml|toml)$/i.test(path) || candidates.includes(path));
 }
 
 /** The two branch tips a classification reads, in the mirror that holds them. */
@@ -139,6 +165,7 @@ export async function classifyCommits(
   options: ClassifyOptions = {},
 ): Promise<MergeClassification> {
   const withAgents = options.agentsChanged !== false;
+  const skipUnchangedManifest = options.skipUnchangedManifest === true;
   const { baseSha, headSha } = input;
   const cr = { baseRef: input.baseRef };
   const { manifestCandidatePaths } = await import('@kortix/manifest-schema');
@@ -153,20 +180,23 @@ export async function classifyCommits(
         .then((r) => r.stdout.trim() || null)
         .catch(() => null);
   const manifestRef = landed ?? headSha;
-  const [before, after, secrets, changedPaths] = await Promise.all([
-    // git-only: the git merge at commit shas; a served workspace refuses a merge that changes config (`mergeBranches`).
-    readManifestFromRepo(project, candidates, mergeBase ?? baseSha, { strictRef: true }),
-    // git-only: the landed git commit (or the head commit) of the same merge.
-    readManifestFromRepo(project, candidates, manifestRef, { strictRef: true }),
-    scanSecrets(repoPath, { baseRef: cr.baseRef, baseSha, headSha, landed }),
-    // `-z`: raw paths, NUL-separated. Without it git C-quotes a path with
-    // unusual bytes (`"skills/\303\251/SKILL.md"`), which no registry matches.
-    // Only the agent boundary reads them.
-    withAgents
+  // `-z`: raw paths, NUL-separated. Without it git C-quotes a path with
+  // unusual bytes (`"skills/\303\251/SKILL.md"`), which no registry matches.
+  // The agent boundary reads them, and `skipUnchangedManifest` decides from them.
+  const changedPathsRead: Promise<string[] | null> =
+    withAgents || skipUnchangedManifest
       ? runGit(['diff', '--name-only', '-z', '--no-renames', mergeBase ?? baseSha, manifestRef], repoPath, false)
           .then((r) => r.stdout.split('\0').filter(Boolean))
           .catch(() => null)
-      : null,
+      : Promise.resolve(null);
+  const readManifests = !skipUnchangedManifest || changesManifest(await changedPathsRead, candidates);
+  const [before, after, secrets, changedPaths] = await Promise.all([
+    // git-only: the git merge at commit shas; a served workspace refuses a merge that changes config (`mergeBranches`).
+    readManifests ? readManifestFromRepo(project, candidates, mergeBase ?? baseSha, { strictRef: true }) : null,
+    // git-only: the landed git commit (or the head commit) of the same merge.
+    readManifests ? readManifestFromRepo(project, candidates, manifestRef, { strictRef: true }) : null,
+    scanSecrets(repoPath, { baseRef: cr.baseRef, baseSha, headSha, landed }),
+    withAgents ? changedPathsRead : null,
   ]);
   const baseText = before?.content ?? null;
   const headText = after?.content ?? null;
@@ -174,11 +204,12 @@ export async function classifyCommits(
     headSha,
     baseSha,
     manifestRef,
-    required: requiredManifestActions(baseText, headText, after?.path ?? before?.path ?? null),
+    required: readManifests ? requiredManifestActions(baseText, headText, after?.path ?? before?.path ?? null) : [],
     grantsBefore: grantsOfManifestText(baseText),
     grantsAfter: grantsOfManifestText(headText),
     secrets,
     agentsChanged: changedPaths ? await agentsChangedWithClosure(project, repoPath, [mergeBase ?? baseSha, manifestRef], baseText, headText, changedPaths) : null,
+    ...(readManifests ? {} : { manifestUnchanged: true as const }),
   };
 }
 

@@ -539,22 +539,22 @@ const storePage = (workspaceId: string, store: MemoryStore, name: string) => `${
 
 /** List the visible pages of a memory store. An agent may omit its own name. */
 export async function listMemoryStore(workspaceId: string, store: MemoryStore, agent?: string): Promise<MemoryStoreIndex> {
-  return unwrap(await backendApi.get<MemoryStoreIndex>(storePath(workspaceId, store) + appendQuery({ agent }), quiet));
+  return unwrap(await backendApi.get<MemoryStoreIndex>(`${storePath(workspaceId, store)}${appendQuery({ agent })}`, quiet));
 }
 
 /** Read one page by slug. */
 export async function getMemoryStorePage(workspaceId: string, store: MemoryStore, name: string, agent?: string): Promise<MemoryStorePage> {
-  return unwrap(await backendApi.get<MemoryStorePage>(storePage(workspaceId, store, name) + appendQuery({ agent }), quiet));
+  return unwrap(await backendApi.get<MemoryStorePage>(`${storePage(workspaceId, store, name)}${appendQuery({ agent })}`, quiet));
 }
 
 /** Replace one page, or create it. Set `input.etag` to reject a stale edit. */
 export async function saveMemoryStorePage(workspaceId: string, store: MemoryStore, name: string, input: MemoryStorePageInput, agent?: string): Promise<MemoryStorePage> {
-  return unwrap(await backendApi.put<MemoryStorePage>(storePage(workspaceId, store, name) + appendQuery({ agent }), input, quiet));
+  return unwrap(await backendApi.put<MemoryStorePage>(`${storePage(workspaceId, store, name)}${appendQuery({ agent })}`, input, quiet));
 }
 
 /** Delete one page. Pass the ETag from the page view to reject a stale edit. */
 export async function deleteMemoryStorePage(workspaceId: string, store: MemoryStore, name: string, agent?: string, etag?: string): Promise<{ ok: true; name: string }> {
-  return unwrap(await backendApi.delete<{ ok: true; name: string }>(storePage(workspaceId, store, name) + appendQuery({ agent, etag }), quiet));
+  return unwrap(await backendApi.delete<{ ok: true; name: string }>(`${storePage(workspaceId, store, name)}${appendQuery({ agent, etag })}`, quiet));
 }
 
 /** Read the Drive history of one page. */
@@ -565,4 +565,12 @@ export async function listMemoryStorePageHistory(workspaceId: string, store: Mem
 /** Search one memory store or all stores the caller can read. */
 export async function searchMemoryStore(workspaceId: string, store: MemoryStore | 'all', q: string, agent?: string): Promise<MemoryStoreSearchResult> {
   return unwrap(await backendApi.get<MemoryStoreSearchResult>(`${storePath(workspaceId, store)}/search${appendQuery({ q, agent })}`, quiet));
+}
+
+/** Preview or copy legacy pages into the caller's personal store. */
+export async function migrateMemoryStore(workspaceId: string, apply = false): Promise<{
+  dry_run: boolean; scanned: number;
+  pages: { source: string; destination: string | null; sha256: string; outcome: 'copy' | 'copied' | 'already_copied' | 'full' | 'conflict' }[];
+}> {
+  return unwrap(await backendApi.post(`${storePath(workspaceId, 'me')}/migrate${appendQuery({ apply: String(apply) })}`, undefined, quiet));
 }

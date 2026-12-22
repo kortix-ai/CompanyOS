@@ -35,6 +35,8 @@ beforeAll(async () => {
   const drive = await ensureProjectDrive(project.accountId, project.projectId);
   const rootA = `${await ensurePersonalFolder(drive, A)}/Memory`;
   const rootB = `${await ensurePersonalFolder(drive, B)}/Memory`;
+  volume.put(`${rootA}/mykortix/legacy-mykortix.md`, page('work', 'legacy My Kortix canary'));
+  volume.put(`${rootA}/worker/nested/legacy-worker.md`, page('feedback', 'legacy worker canary'));
   volume.put(`${rootA}/a-private.md`, page('work', 'private canary A'));
   volume.put(`${rootA}/a-profile.md`, page('profile', 'profile canary A'));
   volume.put(`${rootB}/b-private.md`, page('work', 'private canary B'));
@@ -49,13 +51,14 @@ afterAll(async () => {
   await db.execute(sql`delete from auth.users where id in (${A}::uuid, ${B}::uuid)`);
 });
 
-async function box(agent: string, person: string | null, options: { shared?: boolean; mayWrite?: boolean; backend?: boolean } = {}) {
+async function box(agent: string, person: string | null, options: { shared?: boolean; mayWrite?: boolean; backend?: boolean; slackChannel?: string } = {}) {
   const sessionId = crypto.randomUUID();
   const tokenId = crypto.randomUUID();
   const grant: AgentGrant = { agent, permissions: ['project.file.read', 'project.file.write', ...(options.mayWrite ? ['project.memory.write'] : [])], connectors: [], env: [] };
   const serviceAccountId = await ensureAgentServiceAccount({ ...project, agentName: agent });
   await db.insert(projectSessions).values({ ...project, sessionId, agentName: agent, branchName: `session/${sessionId}`,
-    createdBy: A, visibility: options.shared ? 'project' : 'private', origin: options.backend ? 'backend' : person ? 'user' : 'trigger' });
+    createdBy: A, visibility: options.shared ? 'project' : 'private', origin: options.backend ? 'backend' : person ? 'user' : 'trigger',
+    ...(options.slackChannel ? { metadata: { source: 'slack', slack: { channel: options.slackChannel } } } : {}) });
   await db.insert(accountTokens).values({ ...project, tokenId, userId: person ?? serviceAccountId, onBehalfOfUserId: person,
     serviceAccountId, name: agent, sessionId, agentGrant: grant, publicKey: `pk-${tokenId}`, secretKeyHash: `hash-${tokenId}` });
   await db.insert(sessionSandboxes).values({ ...project, sandboxId: sessionId, sessionId, provider: 'platinum', status: 'active', externalId: `box-${sessionId}`,
@@ -68,7 +71,7 @@ async function box(agent: string, person: string | null, options: { shared?: boo
 const rendered = async (sessionId: string, person: string | null, agent: string) => {
   // Boot warms the same per-store index; the test doesn't depend on DB startup speed.
   if (person) await prewarmMemoryTurn(project, sessionId, person);
-  return (await memoryStoreTurn(project, sessionId, person, agent)).join('\n');
+  return (await memoryStoreTurn(project, sessionId, person, agent, 5_000)).join('\n');
 };
 
 test('turns contain the workspace wiki, only the running agent’s store, and the bound person’s store', async () => {
@@ -78,6 +81,8 @@ test('turns contain the workspace wiki, only the running agent’s store, and th
   expect(a).toContain('writer-only');
   expect(a).not.toContain('reader-only');
   expect(a).toContain('a-private');
+  expect(a).toContain('legacy-mykortix');
+  expect(a).toContain('legacy-worker');
   expect(a).not.toContain('b-private');
   const reader = await box('reader', B, { shared: true });
   const b = await rendered(reader.sessionId, B, 'reader');
@@ -125,4 +130,18 @@ test('a backend launch with a borrowed identity does not get that person’s mem
   const access = await storeAccess(project, run.caller, 'api');
   await expect(access.resolve('me')).rejects.toMatchObject({ status: 404 });
   expect(await rendered(run.sessionId, A, 'writer')).not.toContain('a-private');
+});
+
+
+test('linked Slack one-to-one turns retain private notes; channel turns do not', async () => {
+  const previous = config.SLACK_REQUIRE_USER_IDENTITY;
+  config.SLACK_REQUIRE_USER_IDENTITY = true;
+  try {
+    const dm = await box('writer', A, { slackChannel: 'D123' });
+    const channel = await box('writer', A, { slackChannel: 'C123' });
+    expect(await rendered(dm.sessionId, A, 'writer')).toContain('legacy-mykortix');
+    expect(await rendered(channel.sessionId, A, 'writer')).not.toContain('legacy-mykortix');
+  } finally {
+    config.SLACK_REQUIRE_USER_IDENTITY = previous;
+  }
 });

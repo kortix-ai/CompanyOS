@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   MEMORY_LIMITS, MEMORY_STORE_TYPES, MY_KORTIX_MEMORY_LIMITS, MyKortixMemoryNameSchema, StoreSourceSchema,
   type MemoryStore, type MemoryStoreEntry, type MemoryStoreIndex, type MemoryStorePage, type MemoryStorePageInput,
@@ -23,11 +24,11 @@ export interface StoreLayer extends Layer {
 
 type Entry = MemoryStoreEntry;
 type Page = MemoryStorePage;
-type Hit = { file: PageFile; entry: Entry; shareable: boolean };
+type Hit = { file: PageFile; entry: Entry; shareable: boolean; declaredName: string; migratedFrom: string };
 const cap = (store: MemoryStore) => store === 'me' ? MY_KORTIX_MEMORY_LIMITS.pages : MEMORY_LIMITS.pages_per_layer;
 const keyOf = (layer: StoreLayer) => `${layer.drive.driveId}\n${layer.store}\n${layer.root}`;
-const safeSharedType = (type: Entry['type']) => type === 'profile' || type === 'preferences';
-const shareable = (page: ParsedPage) => ['profile', 'preferences'].includes(pageString(page, 'type'));
+const safeSharedType = (type: string) => type === 'profile' || type === 'preferences';
+const shareable = (page: ParsedPage) => safeSharedType(pageString(page, 'type'));
 const canSee = (layer: StoreLayer, hit: Hit) => layer.personal !== 'shared' || hit.shareable;
 
 const legacyTypes: Partial<Record<MemoryStore, Record<string, Entry['type']>>> = {
@@ -51,15 +52,39 @@ function entryOf(store: MemoryStore, file: PageFile, page: ParsedPage): Entry {
   };
 }
 
+/** Legacy personal notes remain readable in place; a copied page's receipt takes over its source. */
+export const legacyPersonalPage = (rel: string) => rel.includes('/') && rel.split('/')[0] !== 'bots';
+
+const isFlat = (rel: string) => !rel.includes('/');
+
+function hitOf(store: MemoryStore, file: PageFile, page: ParsedPage): Hit {
+  const entry = entryOf(store, file, page);
+  return { file, entry, shareable: shareable(page), declaredName: entry.name, migratedFrom: pageString(page, 'migrated_from') };
+}
+
 async function collect(layer: StoreLayer): Promise<Hit[]> {
   const { pages } = await layerFiles(layer);
-  // Personal v2 pages are flat. Legacy folders stay on disk for flag-off rollback.
-  const files = layer.store === 'me' ? pages.filter(({ rel }) => !rel.includes('/')) : pages;
-  const rows = await mapWithConcurrency(files, 8, async (file) => {
-    const page = await headOf(layer, file);
-    return { file, entry: entryOf(layer.store, file, page), shareable: shareable(page) };
-  });
-  return rows.filter(({ entry }) => entry.name).sort((a, b) => Number(b.entry.pin) - Number(a.entry.pin) || b.entry.updated_at.localeCompare(a.entry.updated_at) || a.file.rel.localeCompare(b.file.rel));
+  const files = layer.store === 'me' ? pages.filter(({ rel }) => isFlat(rel) || legacyPersonalPage(rel)) : pages;
+  const rows = await mapWithConcurrency(files, 8, async (file) => hitOf(layer.store, file, await headOf(layer, file)));
+  const copied = new Set(rows.filter(({ file, migratedFrom }) => isFlat(file.rel) && migratedFrom).map(({ migratedFrom }) => migratedFrom));
+  const visible = rows.filter(({ entry, file }) => entry.name && (layer.store !== 'me' || !copied.has(file.rel)));
+  // Preserve old My Kortix addresses ahead of newer sources with the same slug.
+  const priority = (rel: string) => layer.store === 'me' && rel.startsWith('mykortix/') ? 0 : rel.includes('/') ? 2 : 1;
+  visible.sort((a, b) => priority(a.file.rel) - priority(b.file.rel) || a.file.rel.localeCompare(b.file.rel));
+  const names = new Set(visible.map(({ entry }) => entry.name));
+  const seen = new Set<string>();
+  for (const { entry, file } of visible) {
+    if (seen.has(entry.name)) {
+      const suffix = createHash('sha256').update(file.rel).digest('hex').slice(0, 12);
+      const stem = entry.name.slice(0, 47).replace(/-+$/, '');
+      let alternate = `${stem}-${suffix}`;
+      for (let n = 1; names.has(alternate); n++) alternate = `${stem.slice(0, 40)}-${suffix}-${n}`;
+      entry.name = alternate;
+      names.add(alternate);
+    }
+    seen.add(entry.name);
+  }
+  return visible.sort((a, b) => Number(b.entry.pin) - Number(a.entry.pin) || b.entry.updated_at.localeCompare(a.entry.updated_at) || a.file.rel.localeCompare(b.file.rel));
 }
 
 const sharedIndex = ttlMemo({ ttlMs: 30_000, maxEntries: 1000, keyFn: keyOf, loader: collect, staleWhileRevalidate: true });
@@ -69,13 +94,8 @@ const index = (layer: StoreLayer) => indexFor(layer)(layer);
 
 export const invalidateStore = (layer: StoreLayer) => indexFor(layer).invalidate(keyOf(layer));
 
-function unique(rows: Hit[]): Hit[] {
-  const names = new Set<string>();
-  return rows.filter(({ entry }) => !names.has(entry.name) && !!names.add(entry.name));
-}
-
 export async function listStore(layer: StoreLayer): Promise<MemoryStoreIndex> {
-  const visible = unique(await index(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current');
+  const visible = (await index(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current');
   const n = cap(layer.store);
   return { entries: visible.slice(0, n).map(({ entry }) => entry), folder: layer.root, can_write: layer.canWrite, truncated: visible.length > n };
 }
@@ -93,8 +113,8 @@ async function readHit(layer: StoreLayer, hit: Hit) {
   if (!read) throw notFound();
   const parsed = parsePage(read.text, hit.file.rel, null);
   const entry = entryOf(layer.store, hit.file, parsed);
-  if (entry.name !== hit.entry.name || (layer.personal === 'shared' && !shareable(parsed))) throw notFound();
-  return { parsed, page: withBody(entry, parsed, read.etag) };
+  if (entry.name !== hit.declaredName || (layer.personal === 'shared' && !shareable(parsed))) throw notFound();
+  return { parsed, page: withBody({ ...entry, name: hit.entry.name }, parsed, read.etag) };
 }
 
 async function find(layer: StoreLayer, name: string) {
@@ -160,8 +180,7 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     invalidateStore(layer);
     const file = { path, rel, mtime: Date.now(), size: Buffer.byteLength(text, 'utf8') };
     const parsed = parsePage(text, rel, null);
-    const entry = entryOf(layer.store, file, parsed);
-    return { created: !hit, page: (await readHit(layer, { file, entry, shareable: shareable(parsed) })).page };
+    return { created: !hit, page: (await readHit(layer, hitOf(layer.store, file, parsed))).page };
   }
 }
 
@@ -170,6 +189,14 @@ export async function deleteStorePage(layer: StoreLayer, name: string, etag?: st
   const hit = await find(layer, name);
   const { page } = await readHit(layer, hit);
   if (etag && etag !== page.etag) throw versionConflict();
+  if (layer.store === 'me' && isFlat(hit.file.rel) && legacyPersonalPage(hit.migratedFrom)) {
+    if (layer.personal === 'shared') throw notFound();
+    // Deleting a migrated page also removes its old source; otherwise the
+    // compatibility reader would bring the page back on the next list.
+    await volumeOps().remove(layer.drive, pagePath(layer, hit.migratedFrom)).catch((error: unknown) => {
+      if (!(error instanceof DriveStorageError && error.status === 404)) throw error;
+    });
+  }
   // The Drive DELETE contract has no conditional delete. The read above checks the caller's version.
   await volumeOps().remove(layer.drive, hit.file.path);
   invalidateStore(layer);
@@ -184,12 +211,12 @@ export async function storePageHistory(layer: StoreLayer, name: string) {
 
 export async function searchStores(layers: StoreLayer[], query: string): Promise<MemoryStoreSearchResult> {
   const q = query.toLowerCase();
-  const listed = await Promise.all(layers.map(async (layer) => unique(await index(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current').map((hit) => ({ layer, hit }))));
+  const listed = await Promise.all(layers.map(async (layer) => (await index(layer)).filter((hit) => canSee(layer, hit) && hit.entry.status === 'current').map((hit) => ({ layer, hit }))));
   const files = listed.flat().sort((a, b) => b.hit.file.mtime - a.hit.file.mtime).slice(0, 300);
   const results = await mapWithConcurrency(files, 8, async ({ layer, hit }) => {
     // Re-check the fresh type before returning a search hit or its snippet.
     const parsed = parsePage(await textOf(layer, hit.file), hit.file.rel, null);
-    const entry = entryOf(layer.store, hit.file, parsed);
+    const entry = { ...entryOf(layer.store, hit.file, parsed), name: hit.entry.name };
     if ((layer.personal === 'shared' && !shareable(parsed)) || entry.status === 'superseded') return null;
     const inTitle = `${entry.name} ${entry.title}`.toLowerCase().includes(q);
     if (!inTitle && !`${entry.description}\n${parsed.body}`.toLowerCase().includes(q)) return null;

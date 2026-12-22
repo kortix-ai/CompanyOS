@@ -1,6 +1,8 @@
 import { MyKortixMemoryNameSchema, type MemoryStore } from '@kortix/api-contract';
 import { accountTokens, projectSessions, projectSpaces, readStoredAgentGrant, sessionSandboxes } from '@kortix/db';
 import { canonicalAgentName } from '@kortix/shared';
+import { slackChannelIsDm } from '../channels/slack/util';
+import { config } from '../config';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
 import { personProjectFolderLevel, projectFolderMade } from '../drives/project-folder';
 import { ensurePersonalFolder, ensureProjectDrive, findProjectDrive, listFolderGrants, memberPersonalFolder, type DriveRow } from '../drives/service';
@@ -29,11 +31,15 @@ export async function memorySession(projectId: string, sessionId: string): Promi
     origin: projectSessions.origin,
     kind: projectSpaces.kind,
     source: sql<string | null>`${projectSessions.metadata}->>'source'`,
+    slackChannel: sql<string | null>`${projectSessions.metadata}->'slack'->>'channel'`,
+    teamsOneToOne: sql<boolean>`${projectSessions.metadata}->'teams'->'personal' = 'true'::jsonb`,
   }).from(projectSessions)
     .leftJoin(projectSpaces, and(eq(projectSpaces.spaceId, projectSessions.spaceId), eq(projectSpaces.projectId, projectSessions.projectId)))
     .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId))).limit(1);
   if (!row) return null;
-  const external = row.source === 'slack' || row.source === 'teams' || row.source === 'bot' || (OUTSIDE_SENDER_SOURCES as readonly string[]).includes(row.source ?? '');
+  const external = row.source === 'slack' ? !config.SLACK_REQUIRE_USER_IDENTITY || !slackChannelIsDm(row.slackChannel ?? '')
+    : row.source === 'teams' ? !config.TEAMS_REQUIRE_USER_IDENTITY || row.teamsOneToOne !== true
+    : row.source === 'bot' || (OUTSIDE_SENDER_SOURCES as readonly string[]).includes(row.source ?? '');
   return { id: sessionId, agent: canonicalAgentName(row.agent), owner: row.owner, channel: row.kind === 'channel', external, origin: row.origin };
 }
 

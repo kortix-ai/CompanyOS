@@ -6,7 +6,7 @@ import { isPageRel, layerFiles, parsePage, slugOf } from './files';
 import { joinFrontMatter, setFrontMatter } from './front-matter';
 import { assertWrites, notFound } from './layers';
 import { nameOf, pageString } from './page-names';
-import { invalidateStore, type StoreLayer } from './stores';
+import { invalidateStore, legacyPersonalPage, type StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
 const digest = (text: string) => createHash('sha256').update(text).digest('hex');
@@ -17,7 +17,7 @@ export async function migratePersonalStore(layer: StoreLayer, dryRun: boolean) {
   assertWrites(layer);
   const { pages } = await layerFiles(layer);
   const roots = pages.filter(({ rel }) => !rel.includes('/'));
-  const legacy = pages.filter(({ rel }) => rel.split('/').length === 2 && rel.split('/')[0] !== 'bots')
+  const legacy = pages.filter(({ rel }) => legacyPersonalPage(rel))
     .sort((a, b) => a.rel.localeCompare(b.rel));
   const occupied = new Set(roots.map(({ rel }) => slugOf(rel.slice(0, -3))));
   const copied = new Set<string>();

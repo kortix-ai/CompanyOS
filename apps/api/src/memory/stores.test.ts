@@ -34,7 +34,7 @@ test('index excludes other store paths and superseded pages; sort pins before ne
 test('shared personal access checks the page type for direct reads and writes', async () => {
   const shared: StoreLayer = { ...me, personal: 'shared' };
   volume.put(`${me.root}/private.md`, '---\ntype: work\ndescription: Private canary\n---\n# Hidden');
-  volume.put(`${me.root}/legacy/buried.md`, '---\ntype: profile\n---\n# Only migrated pages');
+  volume.put(`${me.root}/legacy/buried.md`, '---\ntype: feedback\n---\n# Hidden legacy page');
   volume.put(`${me.root}/legacy-user.md`, '---\ntype: user\n---\n# Legacy personal profile');
   volume.put(`${me.root}/profile.md`, '---\ntype: profile\n---\n# Visible');
   expect((await listStore(shared)).entries.map((p) => p.name)).toEqual(['profile']);
@@ -77,7 +77,6 @@ test('personal migration dry run changes nothing, then copies once with a collis
   expect(volume.files.size).toBe(4);
 });
 
-
 test('index keeps complete lines within its budget and points to the omitted pages', async () => {
   await saveStorePage(wiki, 'pinned', 'Editor', { ...input, description: 'First item', pin: true });
   await saveStorePage(wiki, 'long-description', 'Editor', { ...input, description: 'x'.repeat(175) });
@@ -86,4 +85,26 @@ test('index keeps complete lines within its budget and points to the omitted pag
   expect(text).not.toContain('long-description');
   expect(text).toContain('1 more: `kortix memory ls --store workspace`');
   expect(text.length).toBeLessThanOrEqual(115);
+});
+
+test('legacy personal and nested DM pages resolve without a copy; same slugs get separate readable addresses', async () => {
+  volume.put(`${me.root}/mykortix/tone.md`, '---\ntype: feedback\n---\n# Tone\n\nOld note');
+  volume.put(`${me.root}/worker/archive/tone.md`, '# Tone\n\nAgent note');
+  volume.put(`${me.root}/bots/bot.md`, '# Bot\n\nUnchanged');
+  const { entries } = await listStore(me);
+  expect(entries).toHaveLength(2);
+  expect((await getStorePage(me, 'tone')).body).toBe('Old note');
+  const worker = entries.find((entry) => entry.name !== 'tone');
+  expect(worker?.name).toMatch(/^tone-[a-f0-9]+$/);
+  expect((await getStorePage(me, worker?.name ?? '')).body).toBe('Agent note');
+  await expect(getStorePage(me, 'bot')).rejects.toMatchObject({ status: 404 });
+});
+
+
+test('two wiki subfolders with the same slug keep separate readable pages', async () => {
+  volume.put(`${wiki.root}/decisions/ship.md`, '# Ship\n\nDecision');
+  volume.put(`${wiki.root}/playbooks/ship.md`, '# Ship\n\nPlaybook');
+  const { entries } = await listStore(wiki);
+  expect(entries.map((entry) => entry.name).sort()).toEqual(['ship', expect.stringMatching(/^ship-[a-f0-9]+$/)]);
+  expect((await Promise.all(entries.map(async ({ name }) => (await getStorePage(wiki, name)).body))).sort()).toEqual(['Decision', 'Playbook']);
 });

@@ -976,10 +976,10 @@ One table per domain. The route column shows the method and route template. `any
 | `project.memory.page.read` | Viewed memory page | `GET /v1/workspaces/:workspaceId/memory/pages/:pageId` (also `GET /v1/projects/:workspaceId/memory/pages/:pageId`) |
 | `project.memory.page.update` | Edited memory page | `PATCH /v1/workspaces/:workspaceId/memory/pages/:pageId` (also `PATCH /v1/projects/:workspaceId/memory/pages/:pageId`) |
 | `project.memory.search` | Searched memory | `GET /v1/workspaces/:workspaceId/memory/search` (also `GET /v1/projects/:workspaceId/memory/search`) |
-| `project.memory.store.delete` | Deleted memory page | `DELETE /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name` (also `DELETE /v1/projects/:workspaceId/memory/stores/:store/pages/:name`) |
-| `project.memory.store.history` | Viewed memory page history | `GET /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history` (also `GET /v1/projects/:workspaceId/memory/stores/:store/pages/:name/history`) |
-| `project.memory.store.list` | Listed memory pages | `GET /v1/workspaces/:workspaceId/memory/stores/:store` (also `GET /v1/projects/:workspaceId/memory/stores/:store`) |
-| `project.memory.store.read` | Viewed memory page | `GET /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name` (also `GET /v1/projects/:workspaceId/memory/stores/:store/pages/:name`) |
+| `project.memory.store.delete` | Deleted memory store page | `DELETE /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name` (also `DELETE /v1/projects/:workspaceId/memory/stores/:store/pages/:name`) |
+| `project.memory.store.history` | Viewed memory store page history | `GET /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history` (also `GET /v1/projects/:workspaceId/memory/stores/:store/pages/:name/history`) |
+| `project.memory.store.list` | Listed memory store pages | `GET /v1/workspaces/:workspaceId/memory/stores/:store` (also `GET /v1/projects/:workspaceId/memory/stores/:store`) |
+| `project.memory.store.read` | Opened memory store page | `GET /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name` (also `GET /v1/projects/:workspaceId/memory/stores/:store/pages/:name`) |
 | `project.memory.store.save` | Saved memory page | `PUT /v1/workspaces/:workspaceId/memory/stores/:store/pages/:name` (also `PUT /v1/projects/:workspaceId/memory/stores/:store/pages/:name`) |
 | `project.memory.store.search` | Searched memory pages | `GET /v1/workspaces/:workspaceId/memory/stores/:store/search` (also `GET /v1/projects/:workspaceId/memory/stores/:store/search`) |
 | `project.memory.usage.read` | Viewed memory a thread used | `GET /v1/workspaces/:workspaceId/sessions/:sessionId/memory-usage` (also `GET /v1/projects/:workspaceId/sessions/:sessionId/memory-usage`) |

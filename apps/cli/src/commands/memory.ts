@@ -1,12 +1,12 @@
 import { parseArgs } from 'node:util';
 import {
-  deleteMemoryStorePage, getMemoryStorePage, listMemoryStore, listMemoryStorePageHistory, saveMemoryStorePage, searchMemoryStore,
+  deleteMemoryStorePage, getMemoryStorePage, migrateMemoryStore, listMemoryStore, listMemoryStorePageHistory, saveMemoryStorePage, searchMemoryStore,
   MEMORY_STORE_TYPES, type MemoryStorePageInput, type MemoryStorePageType, type MemoryStoreSource,
 } from '@kortix/sdk';
 import { withKortixScope } from '../api/sdk.ts';
 import { emitJson, fail, resolveProjectContext, surfaceApiError } from '../command-helpers.ts';
 
-const HELP = `Usage: kortix memory <ls|get|set|rm|search|history> [<name>|<query>] [options]
+const HELP = `Usage: kortix memory <ls|get|set|rm|search|history|migrate> [<name>|<query>] [options]
 
   --store workspace|agent|me   Defaults to workspace. Search also accepts all.
   --agent <name>               Agent store; defaults to this session's agent.
@@ -16,6 +16,7 @@ set: --description <line> --type <type> --body <Markdown|-> [--title <title>]
      [--pin|--no-pin] [--source session:<id>|<url>] [--folder <folder>]
      [--status current|superseded] [--superseded-by <name>] [--etag <etag>]
 rm:  [--etag <etag>]
+migrate [--apply]: preview or copy your legacy personal pages; no originals are removed.
 
 Use --body - to read the page from stdin. See the kortix-memory skill for store types.`;
 
@@ -36,20 +37,25 @@ export async function runMemory(argv: string[]): Promise<number> {
       workspace: { type: 'string' }, project: { type: 'string' }, host: { type: 'string' }, json: { type: 'boolean' },
       body: { type: 'string' }, description: { type: 'string' }, type: { type: 'string' }, title: { type: 'string' },
       pin: { type: 'boolean' }, 'no-pin': { type: 'boolean' }, source: { type: 'string', multiple: true },
-      status: { type: 'string' }, 'superseded-by': { type: 'string' }, folder: { type: 'string' }, etag: { type: 'string' },
+      apply: { type: 'boolean' }, status: { type: 'string' }, 'superseded-by': { type: 'string' }, folder: { type: 'string' }, etag: { type: 'string' },
     } });
     const [verb, name] = positionals;
     const { store, agent } = values;
-    if (!verb || !['ls', 'get', 'set', 'rm', 'search', 'history'].includes(verb)) return fail('Choose ls, get, set, rm, search or history.');
+    if (!verb || !['ls', 'get', 'set', 'rm', 'search', 'history', 'migrate'].includes(verb)) return fail('Choose ls, get, set, rm, search, history or migrate.');
     if (store !== 'workspace' && store !== 'agent' && store !== 'me' && !(verb === 'search' && store === 'all')) return fail('Choose --store workspace, agent, or me; search also accepts all.');
-    if (verb !== 'ls' && !name) return fail('Name a memory page, or enter a search query.');
-    if (positionals.length > (verb === 'ls' ? 1 : 2)) return fail('Pass one page name or quote the whole search query.');
+    if (verb !== 'ls' && verb !== 'migrate' && !name) return fail('Name a memory page, or enter a search query.');
+    if (positionals.length > (verb === 'ls' || verb === 'migrate' ? 1 : 2)) return fail('Pass one page name or quote the whole search query.');
     if (values.pin && values['no-pin']) return fail('Use --pin or --no-pin, not both.');
     const context = await resolveProjectContext({ projectArg: values.workspace ?? values.project, hostArg: values.host });
     if (!context) return 1;
     const { projectId, auth } = context;
     const print = (payload: unknown, text: string) => values.json ? emitJson(payload) : process.stdout.write(`${text}\n`);
     return await withKortixScope(auth, async () => {
+      if (verb === 'migrate') {
+        const report = await migrateMemoryStore(projectId, values.apply === true);
+        print(report, `${report.dry_run ? 'Dry run' : 'Applied'}: ${report.scanned} legacy pages\n${report.pages.map(({ source, destination, outcome }) => `${outcome} ${source}${destination ? ` → ${destination}` : ''}`).join('\n')}`);
+        return 0;
+      }
       if (verb === 'search' && name) {
         const data = await searchMemoryStore(projectId, store, name, agent);
         print(data, data.hits.map((hit) => `${hit.store}${hit.agent ? `/${hit.agent}` : ''}\t${hit.name}\t${hit.description}`).join('\n'));

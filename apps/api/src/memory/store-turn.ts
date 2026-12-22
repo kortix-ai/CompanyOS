@@ -31,10 +31,10 @@ export function storeIndexText(heading: string, command: string, index: MemorySt
 }
 
 /** A cold or unavailable Drive must not hold turn delivery. A later turn can use the completed index. */
-async function bounded<T>(pending: Promise<T>): Promise<T | null> {
+async function bounded<T>(pending: Promise<T>, budgetMs: number): Promise<T | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    return await Promise.race([pending, new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 80); })]);
+    return await Promise.race([pending, new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), budgetMs); })]);
   } finally {
     clearTimeout(timer);
   }
@@ -75,6 +75,7 @@ export async function prewarmMemoryTurn(project: Project, sessionId: string, del
 
 export async function memoryStoreTurn(
   project: Project, sessionId: string, deliveryPerson: string | null, agent: string | null,
+  budgetMs = 80,
 ): Promise<string[]> {
   const started = performance.now();
   // Pending stores have only generic pointers. Authorization must resolve before
@@ -103,7 +104,7 @@ export async function memoryStoreTurn(
   })().catch(() => {
     for (const { store, heading } of sections) results.set(store, { text: storeIndexPointer(heading, store), fallback: 'unavailable' });
   });
-  await bounded(load);
+  await bounded(load, budgetMs);
   const rendered = sections.map(({ store, heading }) => ({ store, ...(results.get(store) ?? { text: storeIndexPointer(heading, store), fallback: 'deadline' }) }));
   logger.info('memory.v2.turn_index', {
     session_id: sessionId, elapsed_ms: Math.round(performance.now() - started),

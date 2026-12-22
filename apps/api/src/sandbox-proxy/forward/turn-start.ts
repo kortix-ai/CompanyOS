@@ -471,7 +471,11 @@ export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuf
         otherMemoryTurnContext(projectId, sessionId, req.sandboxAuthored ? null : req.userId),
         myKortix ? chatThreadBoardTurn(projectId, sessionId, req.userId) : null,
       ]);
-      put([...v2, board, other]);
+      // Channel and Bot memory (including the thread board) is more specific
+      // than the wiki. Leave the wiki at the tail of the shared text budget.
+      const [directions, ...stores] = v2;
+      const wiki = stores.find((section) => section.startsWith('## Workspace wiki\n'));
+      put([board, other, directions, ...stores.filter((section) => section !== wiki), wiki]);
       return state.requestBody;
     }
 

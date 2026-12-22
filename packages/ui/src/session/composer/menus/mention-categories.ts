@@ -21,6 +21,7 @@ export type MentionCategoryId =
   | 'people'
   | 'artifacts'
   | 'apps'
+  | 'goals'
   | 'review';
 
 /** Render order for the category list and the `+` menu. */
@@ -30,6 +31,7 @@ export const MENTION_CATEGORY_ORDER: readonly MentionCategoryId[] = [
   'skills',
   'artifacts',
   'apps',
+  'goals',
   'review',
   'sessions',
   'agents',
@@ -43,6 +45,8 @@ export interface MentionCategoryContext {
   drive: boolean;
   /** A project to read Artifacts, Apps and People from. */
   project: boolean;
+  /** The workspace has goals on. */
+  goals?: boolean;
 }
 
 /** Which categories this composer can list. */
@@ -50,6 +54,7 @@ export function availableMentionCategories(ctx: MentionCategoryContext): Mention
   if (ctx.space) return ['agents', 'people'];
   return MENTION_CATEGORY_ORDER.filter((id) => {
     if (id === 'drive') return ctx.drive;
+    if (id === 'goals') return ctx.project && !!ctx.goals;
     if (id === 'artifacts' || id === 'apps' || id === 'review' || id === 'people') return ctx.project;
     return true;
   });

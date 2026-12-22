@@ -323,13 +323,14 @@ export function BotSidebarRow({
 
 /**
  * The row's ⋯ menu, on hover or focus: Copy link, Pin to top, Pin to left
- * rail and Chat settings (the agent editor on General). The
+ * rail (only with the icon rail, `sidebar_rail`) and Chat settings (the agent editor on General). The
  * pins are this person's, kept in this browser (`bot-pins.ts`). The settings
  * rows open the agent editor here, for a viewer who may configure the Agent.
  */
 function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: string; bot: Bot; href: string; compact?: boolean }) {
   const t = useTranslations('botPage.sidebar');
   const pins = useBotPins(projectId);
+  const railOn = useFeatureFlag(projectId, 'sidebar_rail').enabled === true;
   const [editorRow, setEditorRow] = useState<AgentEditorRow | null>(null);
   const editorMounted = useMountAfterOpen(editorRow !== null);
   const pinnedTop = pins.top.includes(bot.bot_id);
@@ -368,10 +369,12 @@ function BotRowMenu({ projectId, bot, href, compact = false }: { projectId: stri
             {pinnedTop ? <PushPinSlashIcon /> : <PushPinIcon />}
             {pinnedTop ? t('unpinTop') : t('pinTop')}
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => pins.toggle('rail', bot.bot_id)}>
-            <RailPinIcon />
-            {pinnedRail ? t('unpinRail') : t('pinRail')}
-          </DropdownMenuItem>
+          {railOn ? (
+            <DropdownMenuItem onSelect={() => pins.toggle('rail', bot.bot_id)}>
+              <RailPinIcon />
+              {pinnedRail ? t('unpinRail') : t('pinRail')}
+            </DropdownMenuItem>
+          ) : null}
           {canConfigure ? (
             <DropdownMenuItem onSelect={() => setEditorRow('general')}>
               <SlidersHorizontalIcon />

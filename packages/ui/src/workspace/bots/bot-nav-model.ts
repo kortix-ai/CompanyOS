@@ -82,7 +82,7 @@ export function botIdForAgentChat(agentName?: string | null): string | null {
 /**
  * Whether the sidebar lists the Bots on a Bot page, so the page draws no
  * column of its own: the plain sidebar lists them under its Bots row, and the
- * icon rail (`kortix_v2_ux` on desktop) in its Bots panel. The agent rail (`agent_rail`)
+ * icon rail (`sidebar_rail`) in its Bots panel. The agent rail (`agent_rail`)
  * takes over the sidebar and shows an agent there, so the Bots page keeps its
  * own column. On a phone the chat stands alone.
  */

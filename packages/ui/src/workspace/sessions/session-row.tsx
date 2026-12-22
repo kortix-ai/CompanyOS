@@ -38,7 +38,9 @@ import {
 import {
   ArchiveIcon,
   ArrowCounterClockwiseIcon,
+  CaretRightIcon,
   ChatTeardropTextIcon,
+  InfoIcon,
   DotsThreeIcon,
   PencilSimpleIcon,
   PushPinIcon,
@@ -61,11 +63,11 @@ import { SessionStarterMark, useSessionStarter } from './session-starter-mark';
 /**
  * Shared CSS grid for the Sessions table header and every row (modeled on
  * Settings → People `MEMBER_GRID`): select gutter · Session · Agent · Source ·
- * Owner · Updated · Actions. On containers under `@2xl/sessions`, middle meta
+ * Owner · Updated · Actions. On containers under `@3xl/sessions`, middle meta
  * columns drop cleanly so the session title keeps at least half the row.
  */
 export const SESSION_TABLE_GRID =
-  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @max-sm/sessions:grid-cols-[calc(var(--spacing)*10)_minmax(0,1fr)_3rem_3rem] @max-sm/sessions:px-0 @2xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
+  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center @max-sm/sessions:grid-cols-[calc(var(--spacing)*10)_minmax(0,1fr)_3rem_3rem] @max-sm/sessions:px-0 @3xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
 
 export function SessionTableHead({
   selectedCount,
@@ -107,13 +109,13 @@ export function SessionTableHead({
       <span role="columnheader" className={cn(head, 'pr-3')}>
         Session
       </span>
-      <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
+      <span role="columnheader" className={cn(head, 'pr-3 @max-3xl/sessions:hidden')}>
         Agent
       </span>
-      <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
+      <span role="columnheader" className={cn(head, 'pr-3 @max-3xl/sessions:hidden')}>
         Source
       </span>
-      <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
+      <span role="columnheader" className={cn(head, 'pr-3 @max-3xl/sessions:hidden')}>
         Owner
       </span>
       <span role="columnheader" className={cn(head, 'justify-self-end whitespace-nowrap pr-1 text-right overflow-visible')}>
@@ -204,14 +206,19 @@ function SessionChildrenToggle({
       aria-expanded={open}
       aria-label={label}
       data-session-children-toggle="true"
-      className="group/count focus-visible:ring-ring inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-transparent focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-11"
-      onClick={(event) => {
-        event.stopPropagation();
-        onToggle();
-      }}
-      onKeyDown={(event) => event.stopPropagation()}
+      className="group/count relative z-10 focus-visible:ring-ring inline-flex min-h-6 min-w-6 shrink-0 cursor-pointer items-center justify-center rounded-md bg-transparent focus-visible:ring-2 focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+      onClick={onToggle}
     >
-      <CountBadge count={count} className="group-hover/count:bg-foreground/12 group-aria-expanded/count:bg-foreground/12" />
+      <CountBadge
+        count={count}
+        icon={
+          <CaretRightIcon
+            aria-hidden
+            className="size-3 motion-safe:transition-transform group-aria-expanded/count:rotate-90"
+          />
+        }
+        className="group-hover/count:bg-foreground/12 group-aria-expanded/count:bg-foreground/12"
+      />
     </button>
   );
 }
@@ -347,251 +354,259 @@ function SessionRowImpl({
       onOpenChange={(next) => onToggleOpen(session.session_id, next)}
       className="group/session [content-visibility:auto] [contain-intrinsic-size:auto_44px]"
     >
-      <DisclosureTrigger>
-        <div
-          role="row"
-          aria-selected={rowSelectable ? selected : undefined}
-          aria-label={tI18nComplete('text1c8c818388dd', {
-            value0: open ? 'Hide' : 'Show',
-            value1: title,
-          })}
-          className={cn(
-            SESSION_TABLE_GRID,
-            'group/row min-h-11 @max-sm/sessions:min-h-14 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
-            selected || open ? 'bg-active' : 'hover:bg-hover',
-          )}
+      <div
+        role="row"
+        aria-selected={rowSelectable ? selected : undefined}
+        className={cn(
+          SESSION_TABLE_GRID,
+          'group/row relative min-h-11 @max-sm/sessions:min-h-14 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
+          selected || open ? 'bg-active' : 'hover:bg-hover',
+        )}
+      >
+        {/* Select checkbox gutter — Members table pattern */}
+        <span
+          role="cell"
+          className="relative z-10 flex items-center justify-center"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
         >
-          {/* Select checkbox gutter — Members table pattern */}
-          <span
-            role="cell"
-            className="relative z-10 flex items-center justify-center"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            {rowSelectable ? (
-              <Checkbox
-                checked={selected}
-                onCheckedChange={() => onToggleSelect(session.session_id)}
-                aria-label={title}
-                className={cn(
-                  "relative max-sm:size-5 after:absolute after:-inset-2 max-sm:after:-inset-3.5 after:content-['']",
-                  !hasSelection &&
-                    '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
-                )}
-              />
-            ) : null}
-          </span>
-
-          {/* Session title + status mark + child count + human labels */}
-          <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3 @max-sm/sessions:gap-1.5 @max-sm/sessions:pr-1">
-            <span
+          {rowSelectable ? (
+            <Checkbox
+              checked={selected}
+              onCheckedChange={() => onToggleSelect(session.session_id)}
+              aria-label={title}
               className={cn(
-                'flex size-7 shrink-0 items-center justify-center rounded-md @max-[21rem]/sessions:hidden',
-                statusTile.tile,
+                "relative max-sm:size-5 after:absolute after:-inset-2 max-sm:after:-inset-3.5 after:content-['']",
+                !hasSelection &&
+                  '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
               )}
-              title={statusTile.label}
-              aria-label={statusTile.label}
-            >
-              <SourceIcon className={cn('size-3.5', statusTile.icon)} />
-            </span>
-            <span className="text-foreground min-w-0 truncate text-sm @max-sm/sessions:line-clamp-2 @max-sm/sessions:whitespace-normal @max-sm/sessions:wrap-anywhere @max-sm/sessions:text-base">
-              <TypedTitle text={title} />
-              {source.triggerSlug ? (
-                <span className="text-muted-foreground"> · {source.triggerSlug}</span>
-              ) : null}
-            </span>
-            {session.pinned_at ? (
-              <PushPinIcon
-                role="img"
-                aria-label={tPinArchive('pinnedMark')}
-                className="text-muted-foreground size-3.5 shrink-0"
-              />
-            ) : null}
-            {childCount > 0 && onToggleChildren ? (
-              <SessionChildrenToggle
-                count={childCount}
-                open={childrenOpen}
-                onToggle={() => onToggleChildren(session.session_id)}
-              />
-            ) : null}
-            <SessionLabelBadges session={session} max={2} className="@max-xl/sessions:hidden" />
-          </span>
+            />
+          ) : null}
+        </span>
 
-          {/* Agent column: real agent icon + human name */}
+        {/* Session title + status mark + child count + human labels */}
+        <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3 @max-sm/sessions:gap-1.5 @max-sm/sessions:pr-1">
           <span
-            role="cell"
-            className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs @max-2xl/sessions:hidden"
-            title={agentLabel ?? undefined}
-          >
-            {agentSlug ? (
-              <>
-                <AgentInlineMark slug={agentSlug} size={14} known />
-                <span className="min-w-0 truncate">{agentLabel}</span>
-              </>
-            ) : (
-              <span>—</span>
+            className={cn(
+              'flex size-7 shrink-0 items-center justify-center rounded-md @max-[21rem]/sessions:hidden',
+              statusTile.tile,
             )}
-          </span>
-
-          {/* Source column: icon + human source label */}
-          <span
-            role="cell"
-            className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs @max-2xl/sessions:hidden"
-            title={source.triggerSlug ? `${source.label} · ${source.triggerSlug}` : source.label}
+            title={statusTile.label}
+            aria-label={statusTile.label}
           >
-            <SourceIcon className="size-3.5 shrink-0" />
-            <span className="min-w-0 truncate">{source.label}</span>
+            <SourceIcon className={cn('size-3.5', statusTile.icon)} />
           </span>
-
-          {/* Owner column: avatar + owner name + access icon */}
-          <span role="cell" className="min-w-0 @max-2xl/sessions:hidden">
-            <SessionOwnerCell session={session} />
-          </span>
-
-          {/* Updated timestamp — always stays visible in its own aligned column */}
-          <span role="cell" className="pr-1 text-right">
-            {relativeLabel ? (
-              <time
-                className="text-muted-foreground block truncate text-xs tabular-nums"
-                dateTime={time.exact}
-                title={tI18nComplete('texta680491a9229', { value0: time.exact })}
-                aria-label={tI18nComplete('texta680491a9229', { value0: relativeLabel })}
-              >
-                {relativeLabel}
-              </time>
-            ) : null}
-          </span>
-
-          {/* Actions kebab — hover-reveal like MemberKebab */}
-          <span
-            role="cell"
-            className="relative z-10 flex justify-end"
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            {hasActions ? (
-              <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                <DropdownMenuTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-xs"
-                    aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
-                    className={cn(
-                      'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
-                      '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
-                      '@max-sm/sessions:size-12',
-                    )}
-                    onClick={(event) => {
-                      event.preventDefault();
-                      event.stopPropagation();
-                    }}
-                  >
-                    <DotsThreeIcon />
-                  </Button>
-                </DropdownMenuTrigger>
-                {menuOpen ? (
-                  <DropdownMenuContent align="end">
-                    {hasLifecycleActions ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onSelect={() =>
-                          deferAfterClose(() => actions.onRename(session.session_id, title))
-                        }
-                      >
-                        <PencilSimpleIcon />
-                        {tI18nComplete.raw('text3064d79a295c')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {hasLifecycleActions ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onSelect={() => deferAfterClose(() => actions.onEditLabels(session))}
-                      >
-                        <TagIcon />
-                        {tLabels('menu')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {showAccessEntry ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onSelect={() => deferAfterClose(() => actions.onShare(session))}
-                      >
-                        <ShareNetworkIcon />
-                        {canManageSharing ? 'Share' : tI18nComplete.raw('textadc01d813da0')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {hasLifecycleActions && session.pinned_at !== undefined ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onSelect={() =>
-                          deferAfterClose(() => actions.onPin(session.session_id, !session.pinned_at))
-                        }
-                      >
-                        {session.pinned_at ? <PushPinSlashIcon /> : <PushPinIcon />}
-                        {tPinArchive(session.pinned_at ? 'unpin' : 'pin')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {hasLifecycleActions && session.pinned_at !== undefined ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        onSelect={() =>
-                          deferAfterClose(() =>
-                            actions.onArchive(session.session_id, !session.archived_at),
-                          )
-                        }
-                      >
-                        <ArchiveIcon />
-                        {tPinArchive(session.archived_at ? 'unarchive' : 'archive')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {canManageLifecycle ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        disabled={restarting}
-                        onSelect={() =>
-                          deferAfterClose(() => actions.onRestart(session.session_id, title))
-                        }
-                      >
-                        {restarting ? <Loading /> : <ArrowCounterClockwiseIcon />}
-                        {tI18nComplete.raw('text6b983a81e5e8')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {sessionCanBeStopped(session) && canManageLifecycle ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        disabled={stopping}
-                        onSelect={() =>
-                          deferAfterClose(() => actions.onStop(session.session_id, title))
-                        }
-                      >
-                        {stopping ? <Loading /> : <SquareIcon />}
-                        {tI18nComplete.raw('textcae7d57bc067')}
-                      </DropdownMenuItem>
-                    ) : null}
-                    {canManageLifecycle ? (
-                      <DropdownMenuItem
-                        className="cursor-pointer"
-                        variant="destructive"
-                        onSelect={() =>
-                          deferAfterClose(() => actions.onDelete(session.session_id, title))
-                        }
-                      >
-                        <TrashIcon />
-                        {tI18nComplete.raw('texte2d0a54968ea')}
-                      </DropdownMenuItem>
-                    ) : null}
-                  </DropdownMenuContent>
+          <DisclosureTrigger>
+            <button
+              type="button"
+              aria-label={tI18nComplete('text1c8c818388dd', {
+                value0: open ? 'Hide' : 'Show',
+                value1: title,
+              })}
+              className="flex min-w-0 items-center gap-1.5 text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+            >
+              <span className="text-foreground min-w-0 truncate text-sm @max-sm/sessions:line-clamp-2 @max-sm/sessions:whitespace-normal @max-sm/sessions:wrap-anywhere @max-sm/sessions:text-base">
+                <TypedTitle text={title} />
+                {source.triggerSlug ? (
+                  <span className="text-muted-foreground"> · {source.triggerSlug}</span>
                 ) : null}
-              </DropdownMenu>
-            ) : null}
-          </span>
-        </div>
-      </DisclosureTrigger>
+              </span>
+              {childCount > 0 && <InfoIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />}
+            </button>
+          </DisclosureTrigger>
+          {session.pinned_at ? (
+            <PushPinIcon
+              role="img"
+              aria-label={tPinArchive('pinnedMark')}
+              className="text-muted-foreground size-3.5 shrink-0"
+            />
+          ) : null}
+          {childCount > 0 && onToggleChildren ? (
+            <SessionChildrenToggle
+              count={childCount}
+              open={childrenOpen}
+              onToggle={() => onToggleChildren(session.session_id)}
+            />
+          ) : null}
+          <SessionLabelBadges session={session} max={2} className="@max-xl/sessions:hidden" />
+        </span>
 
-      <DisclosureContent contentClassName="ml-7 mt-1 mb-2 rounded-xl border border-border bg-popover">
-        {children}
-      </DisclosureContent>
+        {/* Agent column: real agent icon + human name */}
+        <span
+          role="cell"
+          className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs @max-3xl/sessions:hidden"
+          title={agentLabel ?? undefined}
+        >
+          {agentSlug ? (
+            <>
+              <AgentInlineMark slug={agentSlug} size={14} known />
+              <span className="min-w-0 truncate">{agentLabel}</span>
+            </>
+          ) : (
+            <span>—</span>
+          )}
+        </span>
+
+        {/* Source column: icon + human source label */}
+        <span
+          role="cell"
+          className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs @max-3xl/sessions:hidden"
+          title={source.triggerSlug ? `${source.label} · ${source.triggerSlug}` : source.label}
+        >
+          <SourceIcon className="size-3.5 shrink-0" />
+          <span className="min-w-0 truncate">{source.label}</span>
+        </span>
+
+        {/* Owner column: avatar + owner name + access icon */}
+        <span role="cell" className="min-w-0 @max-3xl/sessions:hidden">
+          <SessionOwnerCell session={session} />
+        </span>
+
+        {/* Updated timestamp — always stays visible in its own aligned column */}
+        <span role="cell" className="pr-1 text-right">
+          {relativeLabel ? (
+            <time
+              className="text-muted-foreground block truncate text-xs tabular-nums"
+              dateTime={time.exact}
+              title={tI18nComplete('texta680491a9229', { value0: time.exact })}
+              aria-label={tI18nComplete('texta680491a9229', { value0: relativeLabel })}
+            >
+              {relativeLabel}
+            </time>
+          ) : null}
+        </span>
+
+        {/* Actions kebab — hover-reveal like MemberKebab */}
+        <span
+          role="cell"
+          className="relative z-10 flex justify-end"
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+        >
+          {hasActions ? (
+            <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
+                  className={cn(
+                    'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
+                    '[@media(hover:none)]:opacity-100 @max-sm/sessions:opacity-100 opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+                    '@max-sm/sessions:size-12',
+                  )}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                  }}
+                >
+                  <DotsThreeIcon />
+                </Button>
+              </DropdownMenuTrigger>
+              {menuOpen ? (
+                <DropdownMenuContent align="end">
+                  {hasLifecycleActions ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onSelect={() =>
+                        deferAfterClose(() => actions.onRename(session.session_id, title))
+                      }
+                    >
+                      <PencilSimpleIcon />
+                      {tI18nComplete.raw('text3064d79a295c')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {hasLifecycleActions ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onSelect={() => deferAfterClose(() => actions.onEditLabels(session))}
+                    >
+                      <TagIcon />
+                      {tLabels('menu')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {showAccessEntry ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onSelect={() => deferAfterClose(() => actions.onShare(session))}
+                    >
+                      <ShareNetworkIcon />
+                      {canManageSharing ? 'Share' : tI18nComplete.raw('textadc01d813da0')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {hasLifecycleActions && session.pinned_at !== undefined ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onSelect={() =>
+                        deferAfterClose(() => actions.onPin(session.session_id, !session.pinned_at))
+                      }
+                    >
+                      {session.pinned_at ? <PushPinSlashIcon /> : <PushPinIcon />}
+                      {tPinArchive(session.pinned_at ? 'unpin' : 'pin')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {hasLifecycleActions && session.pinned_at !== undefined ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      onSelect={() =>
+                        deferAfterClose(() =>
+                          actions.onArchive(session.session_id, !session.archived_at),
+                        )
+                      }
+                    >
+                      <ArchiveIcon />
+                      {tPinArchive(session.archived_at ? 'unarchive' : 'archive')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canManageLifecycle ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      disabled={restarting}
+                      onSelect={() =>
+                        deferAfterClose(() => actions.onRestart(session.session_id, title))
+                      }
+                    >
+                      {restarting ? <Loading /> : <ArrowCounterClockwiseIcon />}
+                      {tI18nComplete.raw('text6b983a81e5e8')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {sessionCanBeStopped(session) && canManageLifecycle ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      disabled={stopping}
+                      onSelect={() =>
+                        deferAfterClose(() => actions.onStop(session.session_id, title))
+                      }
+                    >
+                      {stopping ? <Loading /> : <SquareIcon />}
+                      {tI18nComplete.raw('textcae7d57bc067')}
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canManageLifecycle ? (
+                    <DropdownMenuItem
+                      className="cursor-pointer"
+                      variant="destructive"
+                      onSelect={() =>
+                        deferAfterClose(() => actions.onDelete(session.session_id, title))
+                      }
+                    >
+                      <TrashIcon />
+                      {tI18nComplete.raw('texte2d0a54968ea')}
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              ) : null}
+            </DropdownMenu>
+          ) : null}
+        </span>
+      </div>
+
+      {!childrenOpen && (
+        <DisclosureContent contentClassName="mx-2 mb-1 border-b border-border">
+          {children}
+        </DisclosureContent>
+      )}
     </Disclosure>
   );
 }

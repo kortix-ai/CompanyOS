@@ -51,6 +51,7 @@ function CopyableMonoValue({ value, label }: { value: string; label: string }) {
         type="button"
         variant="ghost"
         size="icon-xs"
+        className="pointer-coarse:size-11"
         aria-label={`Copy ${label}`}
         onClick={copy}
       >
@@ -111,10 +112,9 @@ export function SessionDetail({
   }
 
   return (
-    <div className="space-y-4 px-4 py-4">
-      {/* Human-friendly summary for every user (non-technical first) */}
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="min-w-0 space-y-1">
+    <div className="space-y-2 px-2 py-2 @sm/sessions:pl-7">
+      <dl className="grid gap-x-6 gap-y-2 @sm/sessions:grid-cols-2 @3xl/sessions:flex @3xl/sessions:flex-wrap @3xl/sessions:gap-x-8">
+        <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
           <dt className="text-muted-foreground text-xs">Agent</dt>
           <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
             {agentSlug ? (
@@ -128,7 +128,7 @@ export function SessionDetail({
           </dd>
         </div>
 
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
           <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('text4b1b8aa3608a')}</dt>
           <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
             <UserAvatar
@@ -144,7 +144,7 @@ export function SessionDetail({
           </dd>
         </div>
 
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5 @3xl/sessions:hidden">
           <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('text0e570ca6fabe')}</dt>
           <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
             <SourceIcon className="text-muted-foreground size-3.5 shrink-0" />
@@ -154,7 +154,7 @@ export function SessionDetail({
           </dd>
         </div>
 
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5">
           <dt className="text-muted-foreground text-xs">Access</dt>
           <dd className="text-foreground flex min-w-0 items-center gap-1.5 text-sm">
             <AccessIcon className="text-muted-foreground size-3.5 shrink-0" />
@@ -162,18 +162,18 @@ export function SessionDetail({
           </dd>
         </div>
 
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5">
           <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('text06475633ed3e')}</dt>
           <dd className="text-foreground text-sm tabular-nums">{formatted.updated}</dd>
         </div>
 
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 space-y-0.5">
           <dt className="text-muted-foreground text-xs">{tI18nComplete.raw('textd70b9e24bca2')}</dt>
           <dd className="text-foreground text-sm tabular-nums">{formatted.created}</dd>
         </div>
 
         {(session.labels ?? []).length > 0 ? (
-          <div className="min-w-0 space-y-1 sm:col-span-2">
+          <div className="min-w-0 space-y-0.5 @sm/sessions:col-span-2">
             <dt className="text-muted-foreground text-xs">Labels</dt>
             <dd>
               <SessionLabelBadges session={session} max={6} className="flex-wrap" />
@@ -213,14 +213,14 @@ export function SessionDetail({
         </BannerAlert>
       ) : null}
 
-      <Disclosure open={techOpen} onOpenChange={setTechOpen} className="border-border border-t pt-3">
+      <Disclosure open={techOpen} onOpenChange={setTechOpen}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <DisclosureTrigger>
             <Button
               type="button"
               variant="ghost"
               size="xs"
-              className="text-muted-foreground hover:text-foreground -ml-2"
+              className="text-muted-foreground hover:text-foreground -ml-2 pointer-coarse:min-h-11"
             >
               Technical details
               <CaretDownIcon
@@ -229,7 +229,7 @@ export function SessionDetail({
             </Button>
           </DisclosureTrigger>
           {access.canOpen ? (
-            <Button variant="outline" asChild className="shrink-0">
+            <Button variant="outline" asChild className="shrink-0 pointer-coarse:min-h-11">
               <Link href={href}>
                 {tI18nComplete.raw('textb205bb47f81a')}
                 <ArrowSquareOutIcon />

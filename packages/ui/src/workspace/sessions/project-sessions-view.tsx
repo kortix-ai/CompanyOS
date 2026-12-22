@@ -154,9 +154,9 @@ function SessionListSkeleton() {
             <Skeleton className="size-7 shrink-0 rounded-md py-0" />
             <Skeleton className={cn('h-3.5 py-0', width)} />
           </span>
-          <Skeleton className="h-3 w-20 py-0 @max-2xl/sessions:hidden" />
-          <Skeleton className="h-3 w-14 py-0 @max-2xl/sessions:hidden" />
-          <Skeleton className="h-3 w-20 py-0 @max-2xl/sessions:hidden" />
+          <Skeleton className="h-3 w-20 py-0 @max-3xl/sessions:hidden" />
+          <Skeleton className="h-3 w-14 py-0 @max-3xl/sessions:hidden" />
+          <Skeleton className="h-3 w-20 py-0 @max-3xl/sessions:hidden" />
           <Skeleton className="ml-auto h-3 w-8 py-0" />
           <span />
         </div>
@@ -802,7 +802,9 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     const time = timestamps.get(session.session_id) ?? formatTimestamp(sessionLastActivityAt(session));
     const isOpen = expanded === session.session_id;
     const childCount = topLevel ? (session.child_count ?? 0) : 0;
-    const childrenOpen = childCount > 0 && isParentOpen(session);
+    // Inspecting a parent temporarily hides its children without losing the saved expansion.
+    const showChildren = childCount > 0 && isParentOpen(session);
+    const childrenOpen = showChildren && !isOpen;
     return (
       <div key={session.session_id} className="space-y-0.5">
         <SessionRow
@@ -824,7 +826,14 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
           needsYouCount={needsYouBySession[session.session_id] ?? 0}
           childCount={childCount}
           childrenOpen={childrenOpen}
-          onToggleChildren={childCount > 0 ? handleToggleChildren : undefined}
+          onToggleChildren={
+            isOpen
+              ? (id) => {
+                  handleToggleOpen(id, false);
+                  if (!showChildren) handleToggleChildren(id);
+                }
+              : handleToggleChildren
+          }
         >
           {isOpen ? (
             <SessionDetail

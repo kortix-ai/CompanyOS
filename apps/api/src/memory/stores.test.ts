@@ -87,11 +87,13 @@ test('personal migration dry run changes nothing, then copies once with a collis
   volume.put(`${me.root}/handle.md`, '# Existing page');
   volume.put(`${me.root}/mykortix/handle.md`, '---\ntype: user\nsummary: Handle for replies\n---\n# Legacy\n\nExample');
   volume.put(`${me.root}/bots/bot.md`, '# Bot unchanged');
+  const addresses = await Promise.all((await listStore(me)).entries.map(async ({ name }) => ({ name, body: (await getStorePage(me, name)).body })));
   const plan = await migratePersonalStore(me, true);
   expect(plan.pages).toEqual([{ source: 'mykortix/handle.md', destination: 'handle-mykortix.md', sha256: expect.stringMatching(/^[a-f0-9]{64}$/), outcome: 'copy' }]);
   expect(volume.files.size).toBe(3);
   expect((await migratePersonalStore(me, false)).pages[0]?.outcome).toBe('copied');
-  expect((await getStorePage(me, 'handle-mykortix')).description).toBe('Handle for replies');
+  expect((await getStorePage(me, 'handle')).description).toBe('Handle for replies');
+  expect(await Promise.all(addresses.map(async ({ name }) => ({ name, body: (await getStorePage(me, name)).body })))).toEqual(addresses);
   expect((await migratePersonalStore(me, false)).pages[0]?.outcome).toBe('already_copied');
   expect(volume.files.size).toBe(4);
 });

@@ -57,7 +57,8 @@ export async function migratePersonalStore(layer: StoreLayer, dryRun: boolean) {
     count++;
     const destination = `${name}.md`;
     const text = joinFrontMatter(setFrontMatter(page.split.entries, {
-      name, description: oneLine(pageString(page, 'description') || page.summary || page.title).slice(0, MY_KORTIX_MEMORY_LIMITS.description_chars),
+      // A collision changes the destination filename, not the public address.
+      name: base, description: oneLine(pageString(page, 'description') || page.summary || page.title).slice(0, MY_KORTIX_MEMORY_LIMITS.description_chars),
       migrated_from: file.rel,
     }), page.split.content);
     let outcome: (typeof report)[number]['outcome'] = dryRun ? 'copy' : 'copied';

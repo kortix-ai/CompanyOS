@@ -56,6 +56,7 @@ import {
   runtimeCliBinaryPath,
   runtimeEntrypointPath,
 } from './manifest';
+import { documentOf, sendDocument } from '../shared/encoded-document';
 
 // Re-exported so server startup can warm the digest memo off the request path
 // (see the call in src/index.ts). Hashing ~200 MB of binaries inside the 25s
@@ -437,6 +438,6 @@ runtimeAssetsApp.openapi(
     c.header('ETag', etag);
     c.header('Cache-Control', 'no-cache');
     if (etagMatches(c.req.header('If-None-Match'), etag)) return c.body(null, 304);
-    return c.json({ hash: overlay.hash, files: overlay.files });
+    return sendDocument(c, documentOf(overlay, () => JSON.stringify({ hash: overlay.hash, files: overlay.files }))) as never;
   },
 );

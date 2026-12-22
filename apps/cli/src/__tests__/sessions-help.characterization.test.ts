@@ -37,7 +37,8 @@ const trailingNewlines = (s: string) => /(\n+)$/.exec(s)?.[1].length ?? 0;
 type Pin = [number, string, number, ('help' | 'empty')?];
 
 const PINS: Record<string, Pin> = {
-  chat: [1, '53ac2cd37bf635481e1db17ddd449b5f5d798700d8c70939731c099a8c6102d9', 2, 'empty'],
+  // `--agent` switches the session (KRTX-5912).
+  chat: [1, '957720a021092b660a130217f252af7fa8065c414d72a0f3ba0669fe078a97a0', 2, 'empty'],
   log: [1, '1c2aa839ede4a9bb2df73c8a8574f6fd150d27e4008de41e9534f4783669f1c1', 2, 'empty'],
   status: [1, '5f209fc572d0a7acb8d95907588435959c13c2cdf13b74503b603524afdb59a3', 2, 'empty'],
   digest: [1, '1b98706b9b37fff00642271c6dab8ed12e0c236d4cf58cf3c05a80835803e029', 2, 'empty'],

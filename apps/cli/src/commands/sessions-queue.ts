@@ -122,12 +122,7 @@ export async function queueSessionPrompt(
     delivery: 'steer',
     placement: 'composer',
   };
-  if (defaults.agent || defaults.model) {
-    body.overrides = {
-      ...(defaults.agent ? { agent: defaults.agent } : {}),
-      ...(defaults.model ? { model: defaults.model } : {}),
-    };
-  }
+  if (defaults.model) body.overrides = { model: defaults.model };
   return client.post<CreateSessionPromptResult>(
     `/workspaces/${projectId}/sessions/${session.session_id}/prompts`,
     body,

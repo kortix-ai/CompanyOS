@@ -960,23 +960,16 @@ async function sendPromptToSession(
   text: string,
 ): Promise<void> {
   const handle = kortixFromAuth(ctx.auth).session(ctx.projectId, session.session_id);
-  // Carry the session's persisted model + agent: a prompt delivered without
-  // them lets the runtime fall back to a model Kortix sandboxes don't provision.
-  const defaults = sessionPromptDefaults(session);
+  // Carry the session's persisted model: a prompt delivered without it lets
+  // the runtime fall back to a model Kortix sandboxes don't provision.
+  const { model } = sessionPromptDefaults(session);
   await handle.prompts.create({
     clientMessageId: randomUUID(),
     messageId: wireMessageId(),
     // The CLI cannot read the transcript; the server places the id.
     remintOnDelivery: true,
     parts: [{ type: 'text', text }],
-    ...(defaults.agent || defaults.model
-      ? {
-          overrides: {
-            ...(defaults.agent ? { agent: defaults.agent } : {}),
-            ...(defaults.model ? { model: defaults.model } : {}),
-          },
-        }
-      : {}),
+    ...(model ? { overrides: { model } } : {}),
   });
 }
 

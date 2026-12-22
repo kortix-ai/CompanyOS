@@ -95,6 +95,8 @@ export function bindSessionLifecycleResources(ctx: SessionBindingContext) {
      */
     switchAgent: (agentName: string) => {
       ctx.forgetReady();
+      // The handle follows the saved agent from now on, not an older `setAgent` pick.
+      ctx.agent = undefined;
       return P.switchWorkspaceSessionAgent(ctx.projectId, ctx.sessionId, agentName);
     },
     setSharing: (intent: Parameters<typeof P.setWorkspaceSessionSharing>[2]) =>

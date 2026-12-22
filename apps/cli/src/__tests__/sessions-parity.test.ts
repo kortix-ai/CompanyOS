@@ -956,8 +956,8 @@ describe('kortix sessions chat --queue', () => {
     expect(body.message_id).toMatch(/^msg_[0-9a-f]{12}[A-Za-z0-9]{14}$/);
     expect(body.client_message_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.parts).toEqual([{ type: 'text', text: 'ship the thing' }]);
+    // The saved agent runs without being named: a named agent is a switch (KRTX-5912).
     expect(body.overrides).toEqual({
-      agent: 'kortix',
       model: { providerID: 'kortix', modelID: 'glm-5.3-flash' },
     });
     expect(typeof body.client_sent_at_ms).toBe('number');

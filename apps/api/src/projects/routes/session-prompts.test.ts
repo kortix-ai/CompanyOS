@@ -15,6 +15,7 @@ import { HTTPException } from 'hono/http-exception';
 import * as realWatchers from '../../notifications/watchers';
 import * as realProducers from '../events/producers';
 import * as realAccess from '../lib/access';
+import * as realAgentAccess from '../lib/agent-access';
 import * as realLifecycle from '../session-lifecycle';
 import * as realHoldSettle from '../session-lifecycle/inbox-hold-settle';
 import * as realTurnLifecycle from '../sandbox-turn-lifecycle';
@@ -352,6 +353,7 @@ const agentAccessCalls: Array<{ requested: unknown; sessionAgent: unknown }> = [
 /** Set to make the agent gate refuse, as it does for a withdrawn grant. */
 let agentRefused = false;
 mock.module('../lib/agent-access', () => ({
+  namedAgent: realAgentAccess.namedAgent,
   resolveAndAuthorizeAgent: async (
     _c: unknown,
     _loaded: unknown,
@@ -570,7 +572,8 @@ describe('POST .../prompts', () => {
     expect(enqueued[0].clientMessageId).toBe('q_1');
     expect(enqueued[0].parts).toEqual([{ type: 'text', text: 'say hi' }]);
     expect(enqueued[0].overrides).toEqual({
-      agent: 'build',
+      // The named agent switched the session; the row runs the session's saved agent (KRTX-5912).
+      agent: null,
       model: { providerID: 'p', modelID: 'm' },
       variant: null,
       directory: '/workspace',
@@ -703,7 +706,8 @@ describe('POST .../prompts', () => {
     expect((await post({ ...validBody, overrides: { agent: 'reviewer' } })).status).toBe(202);
     expect(switchCalls).toEqual([{ to: 'reviewer', queuedBefore: 0 }]);
     expect(enqueued).toHaveLength(1);
-    expect((enqueued[0].overrides as { agent: string }).agent).toBe('reviewer');
+    // The row names no agent: a retry after a later switch runs the session's agent then, never this one.
+    expect(enqueued[0].overrides).toMatchObject({ agent: null });
   });
 
   test('a refused switch answers with its status and code and queues nothing', async () => {

@@ -34,11 +34,11 @@ export function bindSessionActionsSecurity(ctx: SessionBindingContext) {
      */
     send: async (text: string, opts?: { model?: SessionModel; agent?: string }) => {
       await ctx.ensureReady();
-      const selectedModel = opts?.model ?? ctx.model;
-      const selectedAgent = opts?.agent ?? ctx.agent;
-      const persisted = selectedModel && selectedAgent ? {} : await ctx.persistedPromptDefaults();
-      const model = selectedModel ?? persisted.model;
-      const agent = selectedAgent ?? persisted.agent;
+      const model = opts?.model ?? ctx.model ?? (await ctx.persistedPromptDefaults()).model;
+      // Named only when this call or `setAgent` picks one. Otherwise the
+      // server runs the session's saved agent: naming a cached copy of it
+      // would switch back a session another client switched.
+      const agent = opts?.agent ?? ctx.agent;
       // Minted with no transcript to place it against, so the server places
       // it at delivery (`remintOnDelivery`), as the CLI does.
       const messageId = mintWireMessageId();

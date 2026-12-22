@@ -5,9 +5,8 @@ import { claudeSubscriptionRequiredBody, missingClaudeSubscription, promptModelR
 import { auth, errors, json, lenientBody } from '../../openapi';
 import { createRoute, z } from '@hono/zod-openapi';
 import { assertProjectCapability, loadProjectForUser, loadVisibleSession, sessionIsTombstoned } from '../lib/access';
-import { resolveAndAuthorizeAgent } from '../lib/agent-access';
+import { namedAgent, resolveAndAuthorizeAgent } from '../lib/agent-access';
 import { switchSessionAgentForRequest } from '../lib/http-agent-access';
-import { sessionAgentNamed } from '../lib/session-agent-switch';
 import { promptModelOverride } from '../lib/prompt-model';
 import { clearRestoredModelPin } from '../lib/session-model-fallback-revert';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -374,14 +373,15 @@ export function registerSessionPromptsRoutes(): void {
       // agent moves, and this prompt and every later one run it. A refused
       // switch queues nothing and names why; it never falls back to the
       // session's agent. Last of the refusals, because a switch restarts the box.
-      const requestedAgent = sessionAgentNamed(overrides.agent);
-      const currentAgent =
-        sessionAgentNamed(visible.row.agentName) ??
-        sessionAgentNamed(normalizeString(loaded.row.metadata?.default_agent));
+      const requestedAgent = namedAgent(overrides.agent);
+      const currentAgent = namedAgent(visible.row.agentName) ?? namedAgent(loaded.row.metadata?.default_agent);
       if (requestedAgent && requestedAgent !== currentAgent) {
         const switched = await switchSessionAgentForRequest(c, loaded, visible, projectId, sessionId, requestedAgent);
         if (!switched.ok) return c.json(switched.body, switched.status);
       }
+      // The row names no agent: it runs the session's saved agent, which now is
+      // the one asked for. A retry after a later switch never runs the old one.
+      const queuedOverrides = { ...overrides, agent: null };
 
       // The unique index on `idempotency_key` IS the "retry = same
       // clientMessageId = same row" contract — enforced by the database, not by a
@@ -434,7 +434,7 @@ export function registerSessionPromptsRoutes(): void {
           ? { clientSentAtMs: Math.trunc(body.client_sent_at_ms) }
           : {}),
         parts,
-        overrides,
+        overrides: queuedOverrides,
         authorSessionId,
       };
       // Write first: the message is an event (`session.message.received`), and

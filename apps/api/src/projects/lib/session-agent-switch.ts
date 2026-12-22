@@ -47,12 +47,6 @@ const refused = (status: SessionAgentSwitchRefused['status'], code: string, erro
   body: { error, code },
 });
 
-/** The agent a session row names, or null for none (`default` is the workspace default, not a name). */
-export function sessionAgentNamed(agentName: string | null | undefined): string | null {
-  const name = agentName?.trim();
-  return name && name !== 'default' ? name : null;
-}
-
 /** The project and session fields the switch reads. */
 type SwitchProject = Pick<ProjectRow, 'projectId' | 'accountId' | 'repoUrl' | 'defaultBranch' | 'manifestPath' | 'metadata'>;
 type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRef' | 'spaceId'>;

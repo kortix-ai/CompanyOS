@@ -239,7 +239,8 @@ session (or starts one with --new).
   --json                  One-shot only: print the reply as JSON (for scripts /
                           synchronous subagent calls).
   --new                   Start a fresh session and chat with it.
-  --agent <name>          Agent to run for this turn (defaults to the session's).
+  --agent <name>          Switch the session to this agent first: this and every
+                          later prompt run it. Refused while the session works.
   --workspace <id>        Operate on this workspace id (default: linked).
   --host <name>           Operate against a non-default Kortix host.
   -h, --help              Show this help.

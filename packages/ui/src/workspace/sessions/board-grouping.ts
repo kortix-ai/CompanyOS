@@ -3,6 +3,8 @@
  * project grouped by what it needs from the person, as Claude Code's agent view
  * groups background sessions. Pure functions; the board component renders them.
  */
+import { canonicalAgentName } from '@kortix/shared';
+import { matchesAgentFilter } from './sessions-url-state';
 import { agentDisplayName } from '../../internal/components/agent-mark';
 import { resolveSessionTitle, UNTITLED_SESSION_LABEL } from '../../internal/lib/session-summary';
 import { visibleSessionLabels } from '../sidebar/modal/session-labels';
@@ -96,7 +98,7 @@ export function boardSessionTitle(session: ProjectSession): string {
 
 /** The agent a row names: the handle an agent gave it, else the agent it runs. */
 export function boardAgentOf(session: ProjectSession): string | null {
-  return session.agent_handle || session.agent_name || null;
+  return canonicalAgentName(session.agent_handle || session.agent_name || null);
 }
 
 /** The agent a row shows: the handle an agent gave it, else the agent it runs as a person reads it ("My Kortix"). */
@@ -113,8 +115,7 @@ export function matchesBoardFilters(
 ): boolean {
   if (filters.states?.length && !filters.states.includes(boardStateOf(session, needsYouCount))) return false;
   if (filters.agents?.length) {
-    const names = [session.agent_handle, session.agent_name].filter((name): name is string => !!name);
-    if (!filters.agents.some((agent) => names.some((name) => name.toLowerCase() === agent.toLowerCase()))) return false;
+    if (!filters.agents.some((agent) => matchesAgentFilter(session, agent))) return false;
   }
   const text = filters.text?.trim().toLowerCase();
   if (text) {

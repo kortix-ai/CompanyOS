@@ -1,5 +1,6 @@
 'use client';
 
+import { canonicalAgentName } from '@kortix/shared';
 import {
   stopProjectSession,
   type ProjectSession,
@@ -166,7 +167,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
   const needsYou = useSessionNeedsYouCounts(projectId);
   const projectAgents = useVisibleAgents({ projectId });
   const knownAgentSlugs = useMemo(
-    () => new Set(projectAgents.map((agent) => agent.name)),
+    () => new Set(projectAgents.map((agent) => canonicalAgentName(agent.name))),
     [projectAgents],
   );
 

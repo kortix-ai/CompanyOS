@@ -1,5 +1,6 @@
 'use client';
 
+import { canonicalAgentName } from '@kortix/shared';
 import type { SessionsTab } from '../sessions/sessions-url-state';
 import { uiRoutes } from '../../lib/routes';
 import { resolveSectionLabels } from './session-section-labels';
@@ -336,9 +337,9 @@ export function SessionFilterMenu({
   const visibleWorkspaceAgents = useVisibleAgents({ projectId: pageAgentFacet ? projectId : null });
   const pageAgents = pageAgentFacet
     ? (() => {
-        const slugs = new Set<string>(visibleWorkspaceAgents.map((agent) => agent.name));
+        const slugs = new Set<string>(visibleWorkspaceAgents.map((agent) => canonicalAgentName(agent.name)));
         for (const session of sessions) {
-          if (session.agent_name) slugs.add(session.agent_name);
+          if (session.agent_name) slugs.add(canonicalAgentName(session.agent_name));
         }
         return [...slugs]
           .map((slug) => ({ slug, label: agentDisplayName(slug) }))

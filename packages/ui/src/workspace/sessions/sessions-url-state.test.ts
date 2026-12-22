@@ -63,6 +63,13 @@ describe('sessions-url-state', () => {
     expect(cleared).toBe('foo=1');
   });
 
+  test('old My Kortix links and sessions use the current agent filter', () => {
+    expect(parseSessionsUrlState(new URLSearchParams('agent=meta')).agent).toBe('mykortix');
+    expect(matchesAgentFilter({ agent_name: 'meta', agent_handle: null }, 'mykortix')).toBe(true);
+    expect(matchesAgentFilter({ agent_name: 'mykortix', agent_handle: null }, 'meta')).toBe(true);
+    expect(matchesAgentFilter({ agent_name: 'kortix', agent_handle: null }, 'mykortix')).toBe(false);
+  });
+
   test('matchesAgentFilter checks both agent_name and agent_handle case-insensitively', () => {
     expect(matchesAgentFilter({ agent_name: 'product-designer', agent_handle: null }, 'Product-Designer')).toBe(true);
     expect(matchesAgentFilter({ agent_name: 'kortix', agent_handle: 'reviewer' }, 'reviewer')).toBe(true);

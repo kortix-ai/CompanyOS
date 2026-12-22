@@ -1,3 +1,4 @@
+import { canonicalAgentName } from '@kortix/shared';
 import type { ProjectSession, SessionBoardState } from '@kortix/sdk';
 
 import type { SessionSourceFilter, SessionStatusFilter } from '../../session/actions/session-label';
@@ -80,7 +81,7 @@ export function parseSessionsUrlState(
   const access = parseList<SessionAccessFilter>(searchParams?.get('access') ?? null, VALID_ACCESS);
   const labels = searchParams?.getAll('label').filter(Boolean) ?? [];
   const agentRaw = searchParams?.get('agent')?.trim() ?? '';
-  const agent = agentRaw || null;
+  const agent = canonicalAgentName(agentRaw || null);
   const stateRaw = searchParams?.get('state')?.trim() ?? '';
   const boardState = VALID_BOARD_STATES.has(stateRaw) ? (stateRaw as SessionBoardState) : null;
 
@@ -152,9 +153,9 @@ export function matchesAgentFilter(
   agent: string | null | undefined,
 ): boolean {
   if (!agent) return true;
-  const target = agent.toLowerCase();
+  const target = canonicalAgentName(agent.toLowerCase());
   return (
-    session.agent_name?.toLowerCase() === target ||
-    session.agent_handle?.toLowerCase() === target
+    canonicalAgentName(session.agent_name?.toLowerCase()) === target ||
+    canonicalAgentName(session.agent_handle?.toLowerCase()) === target
   );
 }

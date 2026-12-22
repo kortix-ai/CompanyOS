@@ -147,6 +147,9 @@ describe('groupBoard', () => {
 describe('filters', () => {
   test('by state, by agent (handle or agent name, any case), and by text', () => {
     const reviewer = session({ board_state: 'working', agent_handle: 'reviewer', agent_name: 'code-review', result_excerpt: 'Found 3 issues' });
+    const legacy = session({ agent_name: 'meta', agent_handle: null });
+    expect(boardAgentOf(legacy)).toBe('mykortix');
+    expect(matchesBoardFilters(legacy, { agents: ['mykortix'] }, 'Audit')).toBe(true);
     expect(boardAgentOf(reviewer)).toBe('reviewer');
     expect(boardAgentOf(session({ agent_handle: null, agent_name: 'writer' }))).toBe('writer');
     expect(matchesBoardFilters(reviewer, { states: ['working'] }, 'Audit')).toBe(true);

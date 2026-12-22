@@ -193,7 +193,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
   const boot = async (): Promise<void> => {
     state = 'waking';
     unwatch();
-    log('web: waking for a page request');
+    log('web: waking');
     await turns?.take(() => stopped); // the port stays held, so the requests that woke us wait here
     if (stopped) { turns?.release(); return; }
     const held = holder;

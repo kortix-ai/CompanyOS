@@ -1,5 +1,6 @@
 'use client';
 
+import type { SessionsTab } from '../sessions/sessions-url-state';
 import { uiRoutes } from '../../lib/routes';
 import { resolveSectionLabels } from './session-section-labels';
 
@@ -269,6 +270,13 @@ function FacetActiveDot() {
 }
 
 export interface SessionFilterMenuProps {
+  scope?: {
+    label: string;
+    value: SessionsTab;
+    labels: Record<SessionsTab, string>;
+    onChange: (value: SessionsTab) => void;
+    onReset?: () => void;
+  };
   projectId: string;
   sessions: ProjectSession[];
   align?: 'start' | 'center' | 'end';
@@ -290,6 +298,7 @@ export interface SessionFilterMenuProps {
 }
 
 export function SessionFilterMenu({
+  scope,
   projectId,
   sessions,
   align = 'start',
@@ -344,7 +353,8 @@ export function SessionFilterMenu({
   // while the sidebar is the viewer's own working set.
   const pageFacets = surface !== 'sidebar';
   // A space's list is one flat history: it is ordered and filtered, never grouped.
-  const grouped = surface !== 'space';
+  const deleted = scope?.value === 'deleted';
+  const grouped = surface !== 'space' && !deleted;
   const ownerLabels = { you: t('ownerValue.you'), unknown: t('ownerValue.unknown') };
   const setGroupMode = useSessionFilterStore((s) => s.setGroupMode);
   const setOrderMode = useSessionFilterStore((s) => s.setOrderMode);
@@ -463,6 +473,7 @@ export function SessionFilterMenu({
     showOwnerFacet ||
     showAccessFacet;
   const hasActiveFacets =
+    (scope != null && scope.value !== 'all') ||
     statusFilters.length > 0 ||
     sourceFilters.length > 0 ||
     labelFilters.length > 0 ||
@@ -506,27 +517,29 @@ export function SessionFilterMenu({
       </FilterSubmenu>
       )}
 
-      <FilterSubmenu
-        icon={<ArrowsDownUpIcon />}
-        trigger={
-          <>
-            <span className="min-w-0 flex-1 truncate">{t('ordering')}</span>
-            <span className="text-muted-foreground truncate text-xs">{orderLabel}</span>
-          </>
-        }
-        className="w-40 p-1"
-      >
-        <DropdownMenuRadioGroup
-          value={orderMode}
-          onValueChange={(value) => setOrderMode(projectId, value as SessionOrderMode, surface)}
+      {!deleted && (
+        <FilterSubmenu
+          icon={<ArrowsDownUpIcon />}
+          trigger={
+            <>
+              <span className="min-w-0 flex-1 truncate">{t('ordering')}</span>
+              <span className="text-muted-foreground truncate text-xs">{orderLabel}</span>
+            </>
+          }
+          className="w-40 p-1"
         >
-          {localizedOrderModes.map((mode) => (
-            <FilterRadioItem key={mode.value} value={mode.value}>
-              {orderLabels[mode.value]}
-            </FilterRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </FilterSubmenu>
+          <DropdownMenuRadioGroup
+            value={orderMode}
+            onValueChange={(value) => setOrderMode(projectId, value as SessionOrderMode, surface)}
+          >
+            {localizedOrderModes.map((mode) => (
+              <FilterRadioItem key={mode.value} value={mode.value}>
+                {orderLabels[mode.value]}
+              </FilterRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </FilterSubmenu>
+      )}
 
       {grouped && showOptions.length > 0 && (
         <FilterSubmenu
@@ -550,9 +563,9 @@ export function SessionFilterMenu({
         </FilterSubmenu>
       )}
 
-      {showFiltersSection && (
+      {(scope || showFiltersSection) && (
         <>
-          <DropdownMenuSeparator />
+          {!deleted && <DropdownMenuSeparator />}
           <div className="flex items-center justify-between gap-2 pr-1">
             <DropdownMenuLabel className="flex-1">{t('filters')}</DropdownMenuLabel>
             <DropdownMenuItem
@@ -563,13 +576,38 @@ export function SessionFilterMenu({
                 // mid-adjustment in — same "stay open" contract as every
                 // checkbox row below.
                 event.preventDefault();
-                resetFilters(projectId, surface);
+                if (scope?.onReset) scope.onReset();
+                else resetFilters(projectId, surface);
               }}
             >
               {t('reset')}
             </DropdownMenuItem>
           </div>
-          {showAgentFacet && (
+          {scope && (
+            <FilterSubmenu
+              icon={<UserCircleIcon />}
+              trigger={
+                <>
+                  <span className="min-w-0 flex-1 truncate">{scope.label}</span>
+                  {scope.value !== 'all' && <FacetActiveDot />}
+                </>
+              }
+              className="min-w-56 p-1"
+            >
+              <DropdownMenuRadioGroup
+                value={scope.value}
+                onValueChange={(value) => scope.onChange(value as SessionsTab)}
+              >
+                {(['all', 'me', 'others', 'automated'] as const).map((value) => (
+                  <FilterRadioItem key={value} value={value}>{scope.labels[value]}</FilterRadioItem>
+                ))}
+                <DropdownMenuSeparator />
+                <FilterRadioItem value="archived">{scope.labels.archived}</FilterRadioItem>
+                <FilterRadioItem value="deleted">{scope.labels.deleted}</FilterRadioItem>
+              </DropdownMenuRadioGroup>
+            </FilterSubmenu>
+          )}
+          {!deleted && showAgentFacet && (
             <FilterSubmenu
               icon={<AgentIcon />}
               trigger={
@@ -599,7 +637,7 @@ export function SessionFilterMenu({
               />
             </FilterSubmenu>
           )}
-          {statusOptions.length > 0 && (
+          {!deleted && statusOptions.length > 0 && (
             <FilterSubmenu
               icon={<CircleDashedIcon />}
               trigger={
@@ -625,7 +663,7 @@ export function SessionFilterMenu({
               ))}
             </FilterSubmenu>
           )}
-          {sourceOptions.length > 0 && (
+          {!deleted && sourceOptions.length > 0 && (
             <FilterSubmenu
               icon={<ArrowSquareInIcon />}
               trigger={
@@ -652,7 +690,7 @@ export function SessionFilterMenu({
               })}
             </FilterSubmenu>
           )}
-          {labelOptions.length > 0 && (
+          {!deleted && labelOptions.length > 0 && (
             <FilterSubmenu
               icon={<TagIcon />}
               trigger={
@@ -676,7 +714,7 @@ export function SessionFilterMenu({
               ))}
             </FilterSubmenu>
           )}
-          {showOwnerFacet && (
+          {!deleted && showOwnerFacet && (
             <FilterSubmenu
               icon={<UserCircleIcon />}
               trigger={
@@ -714,7 +752,7 @@ export function SessionFilterMenu({
               })}
             </FilterSubmenu>
           )}
-          {showAccessFacet && (
+          {!deleted && showAccessFacet && (
             <FilterSubmenu
               icon={<LockSimpleIcon />}
               trigger={

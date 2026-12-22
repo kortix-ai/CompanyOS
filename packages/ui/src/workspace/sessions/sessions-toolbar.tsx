@@ -5,7 +5,6 @@ import { newSessionHref } from '../../lib/routes';
 import { Button } from '../../primitives/button';
 import { CountBadge } from '../../primitives/count-badge';
 import { DropdownMenu, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
-import Hint from '../../primitives/hint';
 import {
   InputGroupSearch,
   InputGroupSearchClear,
@@ -13,6 +12,7 @@ import {
   InputGroupSearchInput,
 } from '../../primitives/input-group';
 import Loading from '../../primitives/loading';
+import type { SessionsTab } from './sessions-url-state';
 import { SessionFilterMenu } from '../sidebar/session-filter-menu';
 import type { ProjectSession } from '@kortix/sdk';
 import {
@@ -38,12 +38,13 @@ export function SessionsToolbar({
   search,
   onSearchChange,
   searchInputRef,
-  activeFilters = [],
+  activeFilters: facets = [],
+  scope,
+  onScopeChange,
   onClearAllFilters,
   onNewSession,
   creatingSession,
   showNewSession = true,
-  showFilters = true,
 }: {
   projectId: string;
   sessions: ProjectSession[];
@@ -61,12 +62,33 @@ export function SessionsToolbar({
   creatingSession: boolean;
   /** False under `chat`: work starts from a channel's composer. */
   showNewSession?: boolean;
-  /** False on Recently deleted where client facets do not apply. */
-  showFilters?: boolean;
+  scope: SessionsTab;
+  onScopeChange: (scope: SessionsTab) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const startedBy = useTranslations('sidebar.startedBy');
+  const archived = useTranslations('sidebar.pinArchive');
+  const deleted = useTranslations('sidebar.recentlyDeleted');
+  const labels = {
+    all: startedBy('all'),
+    me: startedBy('me'),
+    others: startedBy('others'),
+    automated: startedBy('automated'),
+    archived: archived('view'),
+    deleted: deleted('view'),
+  };
+  const activeFilters = scope === 'all' ? facets : [
+    {
+      key: 'scope',
+      category: scope === 'archived' || scope === 'deleted'
+        ? tI18nComplete.raw('text6fa3cbf451b2')
+        : startedBy('label'),
+      label: labels[scope],
+      onRemove: () => onScopeChange('all'),
+    },
+    ...facets,
+  ];
   const activeCount = activeFilters.length;
-  const canOpenFilterMenu = showFilters && (sessions.length > 0 || activeCount > 0);
 
   return (
     <div className="space-y-2.5">
@@ -94,35 +116,29 @@ export function SessionsToolbar({
           {search ? <InputGroupSearchClear onClick={() => onSearchChange('')} /> : null}
         </InputGroupSearch>
 
-        {canOpenFilterMenu ? (
-          // The SAME menu component the sidebar's Sessions header mounts, with
-          // its OWN surface="page" state. Hint stays OUTSIDE DropdownMenuTrigger
-          // so asChild forwards click/ref to the Button (guarded by sessions-toolbar.test.tsx).
-          <DropdownMenu>
-            <Hint label={tI18nComplete.raw('text6c03b504d991')} side="bottom">
-              <DropdownMenuTrigger asChild>
-                <Button
-                  type="button"
-                  variant="outline"
-                  aria-label={tI18nComplete.raw('text6c03b504d991')}
-                  className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
-                >
-                  <FunnelSimpleIcon />
-                  {tI18nComplete.raw('text638e249f4a15')}
-                  {activeCount > 0 ? <CountBadge count={activeCount} /> : null}
-                </Button>
-              </DropdownMenuTrigger>
-            </Hint>
-            <SessionFilterMenu
-              projectId={projectId}
-              sessions={sessions}
-              reviewCountBySession={reviewCountBySession}
-              align="start"
-              side="bottom"
-              surface="page"
-            />
-          </DropdownMenu>
-        ) : null}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              type="button"
+              variant="outline"
+              aria-label={tI18nComplete.raw('text6c03b504d991')}
+              className="max-sm:min-h-12 transition-[scale] duration-normal active:scale-[0.96]"
+            >
+              <FunnelSimpleIcon />
+              {tI18nComplete.raw('text638e249f4a15')}
+              {activeCount > 0 ? <CountBadge count={activeCount} /> : null}
+            </Button>
+          </DropdownMenuTrigger>
+          <SessionFilterMenu
+            projectId={projectId}
+            sessions={sessions}
+            reviewCountBySession={reviewCountBySession}
+            align="start"
+            side="bottom"
+            scope={{ value: scope, label: startedBy('label'), labels, onChange: onScopeChange, onReset: onClearAllFilters }}
+            surface="page"
+          />
+        </DropdownMenu>
 
         {!showNewSession ? null : (
           <div className="ml-auto flex shrink-0 items-center">

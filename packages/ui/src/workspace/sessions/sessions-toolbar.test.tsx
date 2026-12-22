@@ -36,6 +36,8 @@ function render(overrides: Partial<Parameters<typeof SessionsToolbar>[0]> = {}) 
           projectId="p1"
           sessions={SESSIONS}
           reviewCountBySession={{}}
+          scope="all"
+          onScopeChange={() => {}}
           search=""
           onSearchChange={() => {}}
           onNewSession={() => {}}
@@ -75,8 +77,14 @@ describe('SessionsToolbar — filter trigger wiring & inline search', () => {
     expect(markup).toContain('placeholder="Search sessions or ID"');
   });
 
-  test('no sessions and no active filters means no view-options trigger', () => {
-    expect(buttonWithLabel(render({ sessions: [] }), 'Session view options')).toBeNull();
+  test('keeps scope navigation reachable when there are no sessions', () => {
+    expect(buttonWithLabel(render({ sessions: [] }), 'Session view options')).not.toBeNull();
+  });
+
+  test('shows the shared link scope even on an empty list', () => {
+    const markup = render({ sessions: [], scope: 'me' });
+    expect(markup).toContain('Started by:');
+    expect(markup).toContain('Mine');
   });
 
   test('renders active filter chips and keeps filter trigger reachable when results are empty', () => {

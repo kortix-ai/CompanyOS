@@ -11,7 +11,6 @@ import { ButtonGroup } from '../../primitives/button-group';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { Skeleton } from '../../primitives/skeleton';
-import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast, successToast, warningToast } from '../../primitives/toast';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
@@ -101,7 +100,6 @@ import {
   patchSessionsUrlSearch,
   type SessionsLayout,
   type SessionsTab,
-  type StartedByTab,
 } from './sessions-url-state';
 import { UNKNOWN_OWNER_KEY } from './session-owner-filters';
 
@@ -128,7 +126,6 @@ const RESTORE_DAYS = 30;
 const SURFACE = 'page' as const;
 const SEARCH_DEBOUNCE_MS = 250;
 const CHILDREN_PAGE_SIZE = 20;
-const STARTED_BY_FILTERS: readonly StartedByTab[] = ['all', 'me', 'others', 'automated'];
 const DELETE_CONCURRENCY = 4;
 
 function formatTimestamp(value: string): { relative: string; exact: string } {
@@ -311,6 +308,15 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     replaceUrl({ tab });
   };
 
+  const clearPageFilters = (clearSearch = false) => {
+    setSelected(new Set());
+    if (clearSearch) setSearch('');
+    replaceUrl({
+      tab: 'all', statuses: [], sources: [], owners: [], access: [], labels: [], agent: null,
+      ...(clearSearch ? { q: '' } : {}),
+    });
+  };
+
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Restore the menu from the URL before subscribing to user changes. This also
@@ -378,7 +384,6 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const toggleAccessFilter = useSessionFilterStore((s) => s.toggleAccessFilter);
   const toggleLabelFilter = useSessionFilterStore((s) => s.toggleLabelFilter);
   const setAgentFilter = useSessionFilterStore((s) => s.setAgentFilter);
-  const resetFilters = useSessionFilterStore((s) => s.resetFilters);
 
   const manage = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MEMBERS_MANAGE);
   const listFilters = {
@@ -917,32 +922,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
             </Suspense>
           ) : (
             <>
-              {/* Clean underline scope tabs — same rhythm as Settings → People (never xs compact) */}
-              <Tabs
-                value={startedBy}
-                onValueChange={(value) => selectTab(value as SessionsTab)}
-                className="shrink-0 gap-0"
-              >
-                <TabsList
-                  type="underline"
-                  className="w-full min-w-0 justify-start gap-4 overflow-x-auto overscroll-x-contain whitespace-nowrap max-sm:h-12"
-                  aria-label={tSidebar('startedBy.label')}
-                >
-                  {STARTED_BY_FILTERS.map((value) => (
-                    <TabsTrigger key={value} value={value} className="w-fit flex-none px-0 max-sm:h-12">
-                      {tSidebar(`startedBy.${value}`)}
-                    </TabsTrigger>
-                  ))}
-                  <TabsTrigger value="archived" className="w-fit flex-none px-0 max-sm:h-12">
-                    {tPinArchive('view')}
-                  </TabsTrigger>
-                  <TabsTrigger value="deleted" className="w-fit flex-none px-0 max-sm:h-12">
-                    {tDeleted('view')}
-                  </TabsTrigger>
-                </TabsList>
-              </Tabs>
-
-              <div className="shrink-0 pt-4 pb-2">
+              <div className="shrink-0 pt-1 pb-2">
                 <SessionsToolbar
                   projectId={projectId}
                   sessions={sessions}
@@ -951,10 +931,11 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
                   onSearchChange={setSearch}
                   searchInputRef={searchInputRef}
                   activeFilters={activeFilterChips}
-                  onClearAllFilters={() => resetFilters(projectId, SURFACE)}
+                  scope={startedBy}
+                  onScopeChange={selectTab}
+                  onClearAllFilters={() => clearPageFilters()}
                   creatingSession={creatingSession}
                   showNewSession={!channelsOn}
-                  showFilters={!deletedTab}
                 />
               </div>
 
@@ -1015,11 +996,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
                   action={
                     <Button
                       variant="outline"
-                      onClick={() => {
-                        resetFilters(projectId, SURFACE);
-                        setSearch('');
-                        selectTab('all');
-                      }}
+                      onClick={() => clearPageFilters(true)}
                     >
                       {tI18nComplete.raw('text7179ea0035fc')}
                     </Button>

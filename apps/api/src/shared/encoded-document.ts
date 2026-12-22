@@ -1,4 +1,4 @@
-import type { Context } from 'hono';
+import type { Context, TypedResponse } from 'hono';
 import { COMPRESSION_MIN_BYTES, negotiateEncoding } from './response-encoding';
 
 /**
@@ -27,6 +27,12 @@ export function documentOf(source: object, serialize: () => string): EncodedDocu
   let document = documents.get(source);
   if (!document) documents.set(source, (document = encodedDocument(serialize())));
   return document;
+}
+
+/** Preserve the JSON payload type when serving its pre-encoded document. */
+export async function sendJsonDocument<T>(c: Context, source: object, data: T): Promise<Response & TypedResponse<T, 200, 'json'>> {
+  const response = await sendDocument(c, documentOf(source, () => JSON.stringify(data)));
+  return Object.assign(response, { _data: data, _status: 200 as const, _format: 'json' as const });
 }
 
 /** Answer 200 with the document, compressed as the client asked. */

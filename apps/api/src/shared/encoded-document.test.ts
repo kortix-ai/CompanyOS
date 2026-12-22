@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { Hono } from 'hono';
 import { compressResponse } from '../middleware/compress';
-import { documentOf, sendDocument } from './encoded-document';
+import { documentOf, sendDocument, sendJsonDocument } from './encoded-document';
 
 const gunzip = (res: Response) => new Response(res.body!.pipeThrough(new DecompressionStream('gzip'))).text();
 
@@ -44,6 +44,24 @@ test('a document is serialized and compressed once, and goes away with its sourc
   catalog = { models: 'b'.repeat(4096) };
   expect(await gunzip(await get(1))).toBe(JSON.stringify(catalog));
   expect([serialized, compressed]).toEqual([2, 2]);
+});
+
+test('the typed JSON response serves the cached payload with request-local headers', async () => {
+  const payload = { hash: 'fixture', files: { 'skill.md': 'a'.repeat(4096) } };
+  const app = new Hono();
+  app.get('/', async (c) => {
+    c.header('Cache-Control', `private, max-age=${c.req.query('age')}`);
+    const response = await sendJsonDocument(c, payload, payload);
+    expect(response._data).toBe(payload);
+    expect(response._status).toBe(200);
+    expect(response._format).toBe('json');
+    return response;
+  });
+  for (const age of [1, 2]) {
+    const response = await app.request(`/?age=${age}`, { headers: { 'accept-encoding': 'gzip' } });
+    expect(response.headers.get('cache-control')).toBe(`private, max-age=${age}`);
+    expect(JSON.parse(await gunzip(response))).toEqual(payload);
+  }
 });
 
 test('a document under the compression floor keeps the normal path', async () => {

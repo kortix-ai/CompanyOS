@@ -45,7 +45,7 @@ import { claudeSubscriptionPickerGroup } from '../claude-subscription/picker';
 import { checkClaudeAgentRef } from '../../llm-gateway/resolution/claude-agent';
 import { workspaceIdParam } from '../../shared/route-params';
 import { projectsView } from '../../workspaces/rows';
-import { documentOf, sendDocument } from '../../shared/encoded-document';
+import { documentOf, sendDocument, sendJsonDocument } from '../../shared/encoded-document';
 
 // Explicit inference controls are separate from legacy picker visibility.
 const modelAccessChangeBody = z.object({
@@ -208,7 +208,7 @@ export function registerModelsRoutes(): void {
         : false;
       const models = gatewayModelCatalog(projectId, { freeManagedOnly });
       // One of a few fixed catalogs, rebuilt only when the catalog refreshes.
-      return sendDocument(c, documentOf(models, () => JSON.stringify({ models }))) as never;
+      return sendJsonDocument(c, models, { models });
     },
   );
 

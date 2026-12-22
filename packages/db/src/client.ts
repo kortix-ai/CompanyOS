@@ -84,6 +84,9 @@ const STATEMENT_TIMEOUT_MS = intFromEnv('DB_STATEMENT_TIMEOUT_MS', 25_000);
  */
 const PREPARE_STATEMENTS = process.env.DB_PREPARE_STATEMENTS === 'true';
 
+/** What one reported operation holds: a statement, or a transaction's connection from BEGIN to COMMIT. */
+export type DbOperationKind = 'statement' | 'transaction';
+
 /**
  * Observability hooks for {@link createDb}.
  *
@@ -93,7 +96,7 @@ const PREPARE_STATEMENTS = process.env.DB_PREPARE_STATEMENTS === 'true';
  * inside it. Hooks must never throw; they run on every query.
  */
 export interface DbHooks {
-  onQuery?: () => () => void;
+  onQuery?: (kind: DbOperationKind) => () => void;
 }
 
 type AnySql = postgres.Sql<{}>;
@@ -106,12 +109,12 @@ const QUERY_SETTLE_METHODS = ['then', 'catch', 'finally'] as const;
  * starts there. The settle observer uses the base `Promise.prototype.then`,
  * which neither starts the query a second time nor leaves a rejection unhandled.
  */
-function observeQuery<Q extends object>(query: Q, onQuery: () => () => void): Q {
+function observeQuery<Q extends object>(query: Q, onQuery: (kind: DbOperationKind) => () => void): Q {
   let started = false;
   const start = () => {
     if (started) return;
     started = true;
-    const end = onQuery();
+    const end = onQuery('statement');
     Promise.prototype.then.call(query, end, end);
   };
   const target = query as Record<string, unknown>;
@@ -131,7 +134,7 @@ function observeQuery<Q extends object>(query: Q, onQuery: () => () => void): Q 
  * statement), `begin` (transactions) and `savepoint` (nested transactions) —
  * so `onQuery` sees every round trip. Everything else passes through.
  */
-export function instrumentSql<S extends object>(sql: S, onQuery: () => () => void): S {
+export function instrumentSql<S extends object>(sql: S, onQuery: (kind: DbOperationKind) => () => void): S {
   return new Proxy(sql, {
     get(target, property, receiver) {
       const value = Reflect.get(target, property, receiver);
@@ -146,7 +149,7 @@ export function instrumentSql<S extends object>(sql: S, onQuery: () => () => voi
           if (typeof callback === 'function') {
             args[last] = (inner: object) => callback(instrumentSql(inner, onQuery));
           }
-          const end = onQuery();
+          const end = onQuery('transaction');
           const pending = (value as (...a: unknown[]) => Promise<unknown>).apply(target, args);
           pending.then(end, end);
           return pending;

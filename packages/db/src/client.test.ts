@@ -59,9 +59,9 @@ class LazyQuery extends Promise<unknown> {
 function recorder() {
   const events: string[] = [];
   let open = 0;
-  const onQuery = () => {
+  const onQuery = (kind: string) => {
     open++;
-    events.push('start');
+    events.push(`start ${kind}`);
     return () => {
       open--;
       events.push('end');
@@ -82,7 +82,7 @@ describe('instrumentSql', () => {
     // internal state without calling `then`, so it would never start the query.
     expect(await query.values()).toEqual([1]);
 
-    expect(rec.events).toEqual(['start', 'end']);
+    expect(rec.events).toEqual(['start statement', 'end']);
     expect((query as LazyQuery).runs).toBe(1); // observing it never re-runs it
   });
 
@@ -98,7 +98,7 @@ describe('instrumentSql', () => {
       caught = error;
     }
     expect((caught as Error).message).toBe('statement timeout');
-    expect(rec.events).toEqual(['start', 'end']);
+    expect(rec.events).toEqual(['start statement', 'end']);
     expect(rec.open()).toBe(0);
   });
 
@@ -115,7 +115,8 @@ describe('instrumentSql', () => {
       await tx.unsafe('insert 2');
     });
 
-    expect(rec.events).toEqual(['start', 'start', 'end', 'start', 'end', 'end']);
+    // The transaction holds its connection from BEGIN to COMMIT: the pool-holder log names it as one.
+    expect(rec.events).toEqual(['start transaction', 'start statement', 'end', 'start statement', 'end', 'end']);
     expect(rec.open()).toBe(0);
   });
 

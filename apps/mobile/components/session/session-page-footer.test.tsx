@@ -176,7 +176,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     }),
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
-      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useSessionWorkingStore'].map((name) => [name, noop]),
+      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useSessionWorkingStore', 'qk'].map((name) => [name, noop]),
     ),
   },
 };

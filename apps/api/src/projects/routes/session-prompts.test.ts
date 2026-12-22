@@ -365,6 +365,18 @@ mock.module('../lib/agent-access', () => ({
   },
 }));
 
+// One agent switch (KRTX-5912): a prompt that names another agent switches the
+// session first, through `switchSessionAgentForRequest` (its own contract is
+// SESS-71 and SESS-68). Here it is observable and can refuse.
+const switchCalls: Array<{ to: string; queuedBefore: number }> = [];
+let switchRefusal: { status: 409; body: { error: string; code: string } } | null = null;
+mock.module('../lib/http-agent-access', () => ({
+  switchSessionAgentForRequest: async (_c: unknown, _loaded: unknown, _visible: unknown, _projectId: string, _sessionId: string, to: string) => {
+    switchCalls.push({ to, queuedBefore: enqueued.length });
+    return switchRefusal ? { ok: false, ...switchRefusal } : { ok: true, agent_name: to, previous_agent: 'kortix', applied_live: false };
+  },
+}));
+
 // The Stop's first request is the hold, and the hold's background settle can
 // abort the runtime before the client's own abort leaves the browser. So the hold
 // must stamp the requested stop on the open turn BEFORE the settle starts.
@@ -487,6 +499,8 @@ beforeEach(() => {
   loadProjectCalls = [];
   capabilityCalls = [];
   agentAccessCalls.length = 0;
+  switchCalls.length = 0;
+  switchRefusal = null;
   stopLog.length = 0;
   loadedProject = { row: { accountId: ACCOUNT_ID, projectId: PROJECT_ID }, userId: USER_ID };
   visibleSession = { row: { sessionId: SESSION_ID, metadata: {} } };
@@ -682,6 +696,36 @@ describe('POST .../prompts', () => {
     // The REQUESTED agent is what gets checked; the session's own agent is only
     // the fallback for a send that names none.
     expect(agentAccessCalls).toEqual([{ requested: 'other-agent', sessionAgent: 'kortix' }]);
+  });
+
+  test('a prompt that names another agent switches the session before it is queued (KRTX-5912)', async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: 'kortix' } };
+    expect((await post({ ...validBody, overrides: { agent: 'reviewer' } })).status).toBe(202);
+    expect(switchCalls).toEqual([{ to: 'reviewer', queuedBefore: 0 }]);
+    expect(enqueued).toHaveLength(1);
+    expect((enqueued[0].overrides as { agent: string }).agent).toBe('reviewer');
+  });
+
+  test('a refused switch answers with its status and code and queues nothing', async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: 'kortix' } };
+    switchRefusal = { status: 409, body: { error: 'This session is working.', code: 'SESSION_BUSY' } };
+    const res = await post({ ...validBody, overrides: { agent: 'reviewer' } });
+    expect(res.status).toBe(409);
+    expect(((await res.json()) as { code: string }).code).toBe('SESSION_BUSY');
+    expect(enqueued).toEqual([]);
+  });
+
+  test("a prompt naming the session's own agent, the workspace default or none switches nothing", async () => {
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: 'kortix' } };
+    await post({ ...validBody, client_message_id: 'q_own', overrides: { agent: 'kortix' } });
+    await post({ ...validBody, client_message_id: 'q_default', overrides: { agent: 'default' } });
+    await post({ ...validBody, client_message_id: 'q_none' });
+    // A legacy session with no agent runs the workspace default: naming it is no switch.
+    visibleSession = { row: { sessionId: SESSION_ID, metadata: {}, agentName: null } };
+    loadedProject = { row: { accountId: ACCOUNT_ID, projectId: PROJECT_ID, metadata: { default_agent: 'kortix' } }, userId: USER_ID };
+    await post({ ...validBody, client_message_id: 'q_legacy', overrides: { agent: 'kortix' } });
+    expect(switchCalls).toEqual([]);
+    expect(enqueued).toHaveLength(4);
   });
 
   test('a prompt with no message_id gets a server-minted id, placed on delivery (R5.2)', async () => {

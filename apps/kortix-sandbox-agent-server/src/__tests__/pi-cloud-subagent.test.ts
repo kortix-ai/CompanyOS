@@ -15,7 +15,7 @@
  * `task_stop` by id and by name (`cloudStopChild`). No real time, no network.
  */
 import { describe, expect, spyOn, test } from 'bun:test'
-import { FRONT_TOOLS, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
+import { FRONT_TOOLS, dispatchAgentsSection, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
 import { FORK_PROMPT } from '@/harness/pi/extensions/subagents'
 import {
   childToolAllowlist,
@@ -975,6 +975,12 @@ describe('the router (front.ts) — routing', () => {
     expect(section).toContain('(5 more agents are not listed.)')
     expect(section).not.toContain('- a40')
     expect(section).toContain(`${'d'.repeat(239)}…`)
+  })
+
+  test("My Kortix's roster: the agents and what to say about one that is not there, nothing when there are none, and where to read them when the list did not load", () => {
+    expect(dispatchAgentsSection([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])).toBe('## Agents you can hand work to\n- researcher: Finds facts\n- bare\nWhen the person names an agent that is not listed, say first that it is not available here.')
+    expect(dispatchAgentsSection([])).toBeNull()
+    expect(dispatchAgentsSection(null)).toContain('did not load. Read it with `kortix agents ls`')
   })
 
   test('fetchFrontAgents reads /v1/workspaces/:id/detail with the box token, and answers null on a failure', async () => {

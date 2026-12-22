@@ -22,7 +22,8 @@
  * (`config.agents`: the same list `kortix agents ls` and the web Agents page
  * read) at the start of each turn, cached for `FRONT_AGENTS_TTL_MS`. A failed
  * read keeps the last list; with no list, any name passes and the API
- * authorizes it when it creates the session.
+ * authorizes it when it creates the session. My Kortix reads the same roster
+ * for its own turns (`dispatchAgentsSection`).
  *
  * The API marks a front session with `kortix.front` in its runtime_context
  * (`FRONT_CONTEXT_KEY`) from server-side state only; a person cannot set a
@@ -254,12 +255,24 @@ export function frontAgentsSection(agents: readonly FrontAgent[] | null): string
   const lines = ['## Agents you can hand work to', `- ${FRONT_DEFAULT_AGENT} (the default): My Kortix, a general assistant with every tool and connector. Use it when no agent below fits.`]
   if (agents === null) return [...lines, 'The list of this project\'s other agents did not load. Hand work to ' + FRONT_DEFAULT_AGENT + ', unless the person names an agent.'].join('\n')
   if (agents.length === 0) return [...lines, 'This project has no other agents: hand everything to ' + FRONT_DEFAULT_AGENT + '.'].join('\n')
-  for (const agent of agents.slice(0, ROSTER_MAX)) {
+  return [...lines, ...rosterLines(agents)].join('\n')
+}
+
+/** The roster section of My Kortix's turn prompt: the workspace's other agents, which its own prompt routes work to first. Null when there are none. */
+export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): string | null {
+  if (agents === null) return '## Agents you can hand work to\nThe list did not load. Read it with `kortix agents ls` before you start work that an agent here may be made for.'
+  if (agents.length === 0) return null
+  return ['## Agents you can hand work to', ...rosterLines(agents), 'When the person names an agent that is not listed, say first that it is not available here.'].join('\n')
+}
+
+/** One line per agent: its name and what it is for. */
+function rosterLines(agents: readonly FrontAgent[]): string[] {
+  const lines = agents.slice(0, ROSTER_MAX).map((agent) => {
     const description = agent.description && agent.description.length > DESCRIPTION_MAX ? `${agent.description.slice(0, DESCRIPTION_MAX - 1)}…` : agent.description
-    lines.push(`- ${agent.name}${description ? `: ${description}` : ''}`)
-  }
+    return `- ${agent.name}${description ? `: ${description}` : ''}`
+  })
   if (agents.length > ROSTER_MAX) lines.push(`(${agents.length - ROSTER_MAX} more agents are not listed.)`)
-  return lines.join('\n')
+  return lines
 }
 
 /** Read the roster from `GET /v1/projects/:id/detail`. Null on any failure; never throws. */

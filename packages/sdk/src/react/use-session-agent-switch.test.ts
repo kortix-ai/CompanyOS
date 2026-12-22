@@ -28,7 +28,7 @@ const writes: Array<{ path: string; body: unknown }> = [];
 const toasts: string[] = [];
 
 function Probe() {
-  selection = useSessionModelSelection({ agents: AGENTS, sessionId: 'ses_synthetic_runtime', projectSessionId, boundAgentName: 'kortix' });
+  selection = useSessionModelSelection({ agents: AGENTS, sessionId: 'ses_synthetic_runtime', projectSessionId, boundAgentName: 'kortix', defaultAgentName: 'kortix' });
   return null;
 }
 afterEach(() => {
@@ -110,5 +110,30 @@ test('a composer with no durable session (a new chat) keeps the pick local and w
   await act(async () => { selection?.agent.set('reviewer'); });
   expect(writes).toEqual([]);
   expect(selection?.agent.current?.name).toBe('reviewer');
+  client.clear();
+});
+
+test("a saved agent outside this person's roster is still the one shown", async () => {
+  mockApi();
+  savedAgent = 'outsider';
+  const client = await mount();
+  expect(selection?.agent.current?.name).toBe('outsider');
+  client.clear();
+});
+
+test('a session on the workspace default shows the default, never an older local pick', async () => {
+  mockApi();
+  // A local pick for this thread, made before it had a durable session.
+  projectSessionId = undefined;
+  const local = await mount();
+  await act(async () => { selection?.agent.set('reviewer'); });
+  expect(selection?.agent.current?.name).toBe('reviewer');
+  act(() => root?.unmount());
+  local.clear();
+  projectSessionId = 'synthetic-project-session';
+  savedAgent = 'default';
+  const client = await mount();
+  expect(selection?.agent.current?.name).toBe('kortix');
+  expect(writes).toEqual([]);
   client.clear();
 });

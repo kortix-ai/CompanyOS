@@ -1075,7 +1075,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const resolved = useResolvedConfig({
     agents: rawAgents,
-    boundAgent: boundAgentName,
+    // A root thread runs its project session's saved agent, else the workspace
+    // default: never this phone's older pick (KRTX-5912).
+    boundAgent: boundAgentName ?? (projectSessionId && !isSubThread ? projectConfig?.default_agent : null),
     latestAgent,
     defaultAgent: projectConfig?.default_agent,
     models,

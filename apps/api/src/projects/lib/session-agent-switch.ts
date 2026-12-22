@@ -53,9 +53,13 @@ export function sessionAgentNamed(agentName: string | null | undefined): string 
   return name && name !== 'default' ? name : null;
 }
 
+/** The project and session fields the switch reads. */
+type SwitchProject = Pick<ProjectRow, 'projectId' | 'accountId' | 'repoUrl' | 'defaultBranch' | 'manifestPath' | 'metadata'>;
+type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRef' | 'spaceId'>;
+
 export async function switchSessionAgentInPlace(input: {
-  loaded: { row: ProjectRow; userId: string };
-  visible: { row: ProjectSessionRow; canManageLifecycle: boolean };
+  loaded: { row: SwitchProject; userId: string };
+  visible: { row: SwitchSession; canManageLifecycle: boolean };
   projectId: string;
   sessionId: string;
   to: string;
@@ -69,7 +73,7 @@ export async function switchSessionAgentInPlace(input: {
   if (!mayChangeSessionModel(visible)) {
     return refused(403, 'SESSION_AGENT_FORBIDDEN', 'Only the session owner or a workspace manager can switch this session agent');
   }
-  const from = visible.row.agentName ?? null;
+  const from = visible.row.agentName;
   if (to === from) {
     return { ok: true, agent_name: to, previous_agent: from, applied_live: false, detail: 'The session already runs this agent.' };
   }
@@ -119,7 +123,7 @@ export async function switchSessionAgentInPlace(input: {
   });
   if (result.reason === 'session is mid-turn' || result.reason === 'could not confirm the session is idle') {
     // A turn started between the check and the swap: put the agent back.
-    await switchSessionAgent(subject, to, from ?? to, loaded.userId);
+    await switchSessionAgent(subject, to, from, loaded.userId);
     return refused(409, 'SESSION_BUSY', 'This session started working. Switch the agent when it is idle.');
   }
   return { ok: true, agent_name: to, previous_agent: from, applied_live: true, detail: reloadDetail(result) };

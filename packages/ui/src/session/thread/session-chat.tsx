@@ -1466,9 +1466,12 @@ export function SessionChat({
    * `undefined` on an empty one, which rendered no agent in the picker while
    * the send still went out under the server's manifest default.
    */
+  // The agent the session row saves outranks the host's: any client's switch
+  // moves it (KRTX-5912), and it may be outside this person's roster.
+  const rowAgent = projectSessionRow?.agent_name?.trim();
   const composerAgent = resolveComposerAgent({
     agents,
-    boundAgent: boundAgentName,
+    boundAgent: rowAgent && rowAgent !== 'default' ? rowAgent : boundAgentName,
     defaultAgent: projectConfig?.default_agent,
     selectedAgent: local.agent.current?.name ?? null,
   });

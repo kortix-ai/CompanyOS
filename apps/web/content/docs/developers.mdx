@@ -6344,15 +6344,15 @@ const { prompt_id, state, message_id } = await s.send('Refactor the auth module.
 - `send()` throws an `ApiError` with `code: 'PROMPT_FAILED'` when the inbox row already failed.
 - No helper sends a prompt and waits for the reply. [Get the reply](#get-the-reply) shows the pattern.
 
-Pick the model and agent per call or per handle:
+Pick the model per call or per handle. Switch the agent for the session:
 
 ```ts
-await s.send('Write the tests.', { agent: 'tester' }); // this call only
+await s.switchAgent('reviewer'); // the session runs reviewer from now on; the conversation stays
+await s.send('Write the tests.', { model: { providerID: 'kortix', modelID: 'glm-5.3-flash' } }); // this call only
 s.setModel({ providerID: 'kortix', modelID: 'glm-5.3-flash' }); // later send() calls on this handle
-s.setAgent('reviewer');
 ```
 
-Precedence: the `send()` option, then `setModel()` / `setAgent()` on this handle, then the session's saved default. Model ids come from `kortix.projects.modelPicker(projectId)`. Agent names come from `kortix.projects.detail(projectId)`, in `config.agents`. To change the saved model, see [Control the session](#control-the-session).
+Model precedence: the `send()` option, then `setModel()` on this handle, then the session's saved default. An agent named by `send()` or `setAgent()` is a switch, the same one `switchAgent()` makes: the session saves it, and every later prompt from every client runs it. A switch is refused while the session works or a message waits in its queue (`ApiError` `409 SESSION_BUSY`); the refused `send()` queues nothing. Model ids come from `kortix.projects.modelPicker(projectId)`. Agent names come from `kortix.projects.detail(projectId)`, in `config.agents`. To change the saved model, see [Control the session](#control-the-session).
 
 #### Sending while the agent works
 
@@ -6601,7 +6601,8 @@ The session's computer can have a desktop, streamed on port `6901`. The daemon l
 | Method | What it does |
 | --- | --- |
 | `s.abort()` | Ends the running turn. The session stays. |
-| `s.setModel(model)` / `s.setAgent(agent)` | The model and agent for later `send()` calls on this handle only. |
+| `s.setModel(model)` / `s.setAgent(agent)` | The model for later `send()` calls on this handle. The agent of later `send()` calls, which switch the session to it. |
+| `s.switchAgent(agent)` | Saves another agent for the session and keeps the conversation (`PUT …/sessions/:id/agent`). Refused while the session works or a message waits (`409 SESSION_BUSY`), for an agent the workspace does not turn on (`400 AGENT_NOT_DECLARED`), and for an agent you or the session owner may not run (`403`). |
 | `s.changeModel(modelId)` | Saves a new model for the session. See below. |
 | `s.compact(model?)` | Starts a fresh context: with `session.context_record`, the agent continues and searches the session's full record; otherwise the conversation is summarized with `model`. Needs `session.compact`. |
 | `s.restart()` | Stops and starts the sandbox in place. Clears a failed-start verdict. |
@@ -9696,7 +9697,7 @@ See [Computers](/docs/guide#computers).
 | Stored reads | `log({ thread?, before_seq?, limit?, live? }?)` | One page of the stored session log, or `null` when the session has none. It answers while the sandbox is stopped. With `live: true`, the API answers the running sandbox's own newest page (`source: 'box'`), and its stored log (`source: 'store'`) when the sandbox is not running or does not answer within 2 s. |
 | Stored reads | `liveLog({ thread?, before_seq?, limit? }?)` | One page of a thread of the sandbox's own session log, ahead of `log()` while a turn runs. |
 | Stored reads | `messageAuthors()` · `modelUsage()` · `usage()` · `cost()` · `audit(limit?, options?)` | Who wrote each message · which model answered each turn and what Kortix billed · what the session and every session it started cost, in USD (model calls, plus `compute_cost` for its boxes and `billed_cost`, everything Kortix debited) · the session's usage record · the session's audit actions. |
-| Model and agent | `setModel({ providerID, modelID } \| undefined)` · `setAgent(agent)` | The model or agent of every later `send` on this handle. `send(text, { model, agent })` overrides it for one prompt. |
+| Model and agent | `setModel({ providerID, modelID } \| undefined)` · `setAgent(agent)` | The model or agent of every later `send` on this handle. `send(text, { model })` overrides the model for one prompt. An agent other than the session's switches the session to it (`switchAgent`). |
 | Model and agent | `changeModel('provider/model')` | Persists the model without restarting pi. |
 | Scope | `scope()` · `rescope(scope)` | Read · change the session's scope. |
 | Scope | `providerSecretPool.list()` · `.get(providerId)` · `.set(providerId, secretIds \| null)` | The pooled provider secrets this session may use. |
@@ -10152,6 +10153,10 @@ CLI: `kortix sessions model get [session-id]`, `set [session-id] <model>`,
 and `switch [session-id] <model> --prompt "Continue verification" --idempotency-key verification-model-1`.
 The new verbs default to `KORTIX_SESSION_ID`. The existing `sessions model <session-id> <model>` remains supported.
 Never send a peer message to yourself to continue a model switch.
+
+### Switch a session's agent
+
+`session.switchAgent(agent)` (`PUT …/sessions/:id/agent`) saves another agent for an existing session and keeps the conversation. Every client switches through it: the web and mobile pickers, **Switch agent** under an answer in a Slack thread, a prompt that names another agent, and `kortix sessions agent <session-id> <agent>` (`kortix sessions agent <session-id>` prints the saved agent). The switch is refused, and changes nothing, while the session works or a message waits in its queue (`409 SESSION_BUSY`), for an agent the workspace does not turn on (`400 AGENT_NOT_DECLARED`), and for an agent the caller or the session owner may not run (`403`). A channel's agent for new threads (`/kortix agents`) and a new chat's starting agent are defaults: changing one never switches a running conversation, and a switch never changes them.
 
 
 ### Session inventory permission

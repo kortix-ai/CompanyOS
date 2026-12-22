@@ -83,9 +83,8 @@ async function storedPromptAgent(args: Args, project: () => Promise<ProjectRow |
 }
 
 /**
- * The agent a prompt is delivered as: its overrides as delivery completes
- * them (`continuationOverrides`: a prompt with no model takes the newest
- * model pick's, its agent included), else the session's agent.
+ * The agent a prompt is delivered as: its own `overrides.agent`, else the
+ * session's agent (`continuationOverrides` completes only the model).
  */
 async function deliveredAgent(sessionId: unknown, own: Args | null, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   if (typeof sessionId !== 'string') return ['*'];

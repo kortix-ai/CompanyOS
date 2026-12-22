@@ -110,9 +110,12 @@ async function repairPlacement(row: SessionLifecycleCommandRow, wireMessageId: s
 /**
  * A continuation that names no model (approval resume, connector connected,
  * secret submitted, auto-recovery, a trigger without its own model) runs on the
- * agent/model/variant of the session's newest turn that named one. Without
- * this the runtime falls back to its default model (`KORTIX_MODEL`, else the
- * agent's own `model:` pin), which can be a model the user no longer uses or the gateway cannot serve.
+ * model/variant of the session's newest turn that named one. Without this the
+ * runtime falls back to its default model (`KORTIX_MODEL`, else the agent's own
+ * `model:` pin), which can be a model the user no longer uses or the gateway
+ * cannot serve. The agent is not inherited: the session's saved agent runs,
+ * which only `session-agent-switch.ts` moves (KRTX-5912), so a turn queued
+ * before a switch never brings the old agent back.
  */
 export async function continuationOverrides(
   sessionId: string,
@@ -134,7 +137,6 @@ export async function continuationOverrides(
   const picked = last?.overrides ?? undefined;
   if (!picked?.model) return own;
   return {
-    ...(picked.agent ? { agent: picked.agent } : {}),
     model: picked.model,
     ...(picked.variant ? { variant: picked.variant } : {}),
     // The continuation's own non-null picks (e.g. a directory) still win.

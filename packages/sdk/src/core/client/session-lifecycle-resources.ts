@@ -91,7 +91,7 @@ export function bindSessionLifecycleResources(ctx: SessionBindingContext) {
     /**
      * Switch this session's agent and keep the conversation. The runtime
      * reloads, so readiness is resolved again, as after `reloadConfig`.
-     * Not `setAgent`: that one picks the agent `send` names, per prompt.
+     * A `send` that names another agent makes the same switch.
      */
     switchAgent: (agentName: string) => {
       ctx.forgetReady();

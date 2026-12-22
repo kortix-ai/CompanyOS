@@ -57,6 +57,7 @@ const PINS: Record<string, Pin> = {
   restore: [2, '4ef80b50c8cd6ab9e2ca1523a8dc863c7af7dfcab6bc0b9770e1fd7fb23369ee', 2],
   recover: [2, '830ab1b89ca9a3907a29e2329b3b04f5dc6c61c97a9f39aa2d41157fdda35080', 2],
   model: [2, '771511ba280e0a606b36a83cd0cba29dba939cb134470f81bada615b27539884', 2],
+  agent: [2, 'cb553a3d24a154f7eb98c53f1c66fa6014fdbc84a8704a627f7ea537089a989f', 2],
   compact: [2, 'a5d0b1abfd4003235499140032d54cdbf0c181a08718b80fdc1ffd498d6fd4cb', 2],
   queue: [2, '165125be3cb823515f69e2a44143ac1d80d646d39832382d974066a2247729af', 2],
   files: [2, '49f8fa5645ff956545afdcbec8a577c8de1b127a1abcff4fcab39a9e0308aaf7', 2],
@@ -73,7 +74,8 @@ const PINS: Record<string, Pin> = {
  *  guard and the group's own `--help` all print the same bytes. */
 // PR #12798 added space-related session flags to the group help. The terminal
 // protocol with resume added `shell -- <command>`. `resize` added its line.
-const GROUP_HELP_SHA = '1e7143480e2ad985eca397c2291560ba76c59bbbe45908c1fcc0ff4f77f90e21';
+// `agent` added its line (KRTX-5912).
+const GROUP_HELP_SHA = '58487191a5cf28c59c8dbee7e4113fd77cff4844c8f2d4a1b3daeed162f52f69';
 
 async function runCli(args: string[]) {
   const env: Record<string, string | undefined> = {

@@ -60,8 +60,8 @@ function scopeKey(projectId: string, surface: SessionViewSurface): string {
  * `??` and not `||`: a surface that has explicitly chosen "no filters" stores
  * an empty array, and that is a real answer, not an absent one. Only
  * `undefined` — never chosen here — falls through to the sidebar. So the page
- * opens showing exactly what the sidebar shows, and stops tracking it the
- * moment you change something on the page.
+ * opens with the sidebar's choices (but its Source filter and its folds), and
+ * stops tracking each the moment you change it on the page.
  */
 function readScoped<V>(
   map: Record<string, V>,
@@ -178,7 +178,8 @@ export const selectOrderMode = makeScopedSelector('orderByProject', 'activity');
 
 export const selectStatusFilters = makeScopedSelector('statusFiltersByProject', EMPTY_LIST);
 
-export const selectSourceFilters = makeScopedSelector('sourceFiltersByProject', EMPTY_LIST);
+// All sessions must not inherit the sidebar's source visibility choices.
+export const selectSourceFilters = makeScopedSelector('sourceFiltersByProject', EMPTY_LIST, false);
 
 export const selectOwnerFilters = makeScopedSelector('ownerFiltersByProject', EMPTY_LIST);
 
@@ -195,7 +196,7 @@ export const selectAgentFilter =
     s.agentFilterByProject[scopeKey(projectId, surface)] || null;
 
 /**
- * The ONE piece of state a surface does not inherit: every section starts
+ * Collapse is surface-local, as source visibility is: every section starts
  * expanded, and a fold only applies where it was made.
  *
  * Grouping, ordering and the filters are preferences — how you want sessions
@@ -246,7 +247,7 @@ export const useSessionFilterStore = create<State & Actions>()(
       toggleStatusFilter: toggleScoped('statusFiltersByProject'),
 
       sourceFiltersByProject: {},
-      toggleSourceFilter: toggleScoped('sourceFiltersByProject'),
+      toggleSourceFilter: toggleScoped('sourceFiltersByProject', false),
 
       ownerFiltersByProject: {},
       toggleOwnerFilter: toggleScoped('ownerFiltersByProject'),

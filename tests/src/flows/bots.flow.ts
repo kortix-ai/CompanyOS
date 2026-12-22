@@ -267,15 +267,16 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
     });
 
     await ctx.step("tabs: the owner PUTs → 200 and every member reads them; a member with use only → 403; bad input → 400 bot_invalid; the agent's own session → 200; its session on another agent's page writes nothing", async () => {
-      const plan = { id: 'plan', title: 'Plan', kind: 'goal', ref: 'g1' };
+      const plan = { id: 'plan', title: 'Plan', kind: 'page', ref: 'triggers' };
       const drive = { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' };
       (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', []).has('$.can_edit', true);
       (await world.owner.put(BOT_TABS, { tabs: [plan, drive] }, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', [plan, drive]);
       (await asMember.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]).has('$.can_edit', false);
       (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]);
       (await asMember.put(BOT_TABS, { tabs: [] }, { params: ledger })).status(403).body().has('$.code', 'bot_forbidden');
-      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind: 'page', ref: 'settings' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
-      // An artifact tab names an artifact of this workspace.
+      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, ref: 'settings' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      // An artifact, App or goal tab names one of this workspace.
+      for (const kind of ['app', 'goal']) (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind, ref: 'none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
       (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind: 'artifact', ref: '/Users/nobody/Artifacts/none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
       (await world.owner.put(BOT_TABS, { tabs: [plan, { ...drive, id: 'plan' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
       (await task.client.put(BOT_TABS, { tabs: [drive] }, { params: ledger })).status(200).body().has('$.tabs', [drive]).has('$.can_edit', true);

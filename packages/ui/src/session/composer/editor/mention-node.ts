@@ -11,6 +11,11 @@ export function reviewText(number: unknown, title: unknown): string {
   return `change request #${String(number ?? '')} (${String(title ?? '')})`;
 }
 
+/** A goal as the message says it: `goal "Launch the site"`. */
+export function goalText(title: unknown): string {
+  return `goal "${String(title ?? '')}"`;
+}
+
 /** An agent's face as DOM, 14px: its image, else (My Kortix, no canvas) the figure `AgentMarkGlyph` draws. */
 function agentMarkSpec(slug: string, faceImage: string | null) {
   if (faceImage) {
@@ -166,6 +171,7 @@ export const MentionNode = Node.create<MentionNodeOptions>({
   renderText({ node }) {
     if (node.attrs.kind === 'command') return '';
     if (node.attrs.kind === 'person' || node.attrs.kind === 'agent' || node.attrs.kind === 'app') return `@${node.attrs.value || node.attrs.label}`;
+    if (node.attrs.kind === 'goal') return goalText(node.attrs.label);
     if (node.attrs.kind === 'review') return reviewText(node.attrs.value, node.attrs.label);
     return `@${node.attrs.label}`;
   },

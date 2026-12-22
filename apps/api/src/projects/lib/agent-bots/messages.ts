@@ -27,7 +27,7 @@
  * The chat is found from the session (`agent_chat_runs.session_id`, else
  * `agent_chats.current_session_id`), never from the request body.
  */
-import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, BotTab, PostChatMessageBody } from '@kortix/api-contract';
+import type { BotMessage, BotMessageAuthor, BotMessageSource, BotMessagesQuery, BotMessagesResponse, PostChatMessageBody } from '@kortix/api-contract';
 import { BOT_LIMITS } from '@kortix/api-contract';
 import { sessionLifecycleCommands, sessionSandboxes, sessionTurns } from '@kortix/db';
 import { agentChatMessages, agentChatRuns, agentChats, agentChatTasks, artifacts, projectSessions } from '@kortix/db/schema';
@@ -499,7 +499,7 @@ export async function namedArtifacts(projectId: string, refs: readonly string[],
 }
 
 /** The id of the artifact `raw` names (its id, its URL, or its path in Files), when `viewer` may view it; else `400 bot_invalid`. */
-async function availableArtifactId(projectId: string, raw: string, viewer: Viewer | null): Promise<string> {
+export async function availableArtifactId(projectId: string, raw: string, viewer: Viewer | null): Promise<string> {
   const ref = artifactRefOf(raw);
   if (viewer && ref && (!ref.projectId || ref.projectId === projectId.toLowerCase())) {
     const row = await getArtifact(projectId, ref.artifactId);
@@ -510,24 +510,6 @@ async function availableArtifactId(projectId: string, raw: string, viewer: Viewe
     }
   }
   throw botInvalid(`No artifact ${raw.trim().slice(0, 200)} is available here in this workspace. Pass the id or URL of an artifact of this workspace: kortix artifacts ls --search <title> lists them.`);
-}
-
-/**
- * The tabs as they are stored: each new `artifact` tab holds the artifact's id,
- * also when it was named by URL or by its path in Files. A target the page
- * already has (`stored`) is kept as it is, so a tab of a deleted artifact never
- * blocks a change to the others. `viewer` is read only for a new one.
- */
-export async function resolvedTabs(projectId: string, tabs: readonly BotTab[], stored: readonly BotTab[], viewer: () => Promise<Viewer | null>): Promise<BotTab[]> {
-  const kept = new Set(stored.filter((tab) => tab.kind === 'artifact').map((tab) => tab.ref));
-  const out: BotTab[] = [];
-  for (const tab of tabs) {
-    const ref = tab.kind === 'artifact' && !kept.has(tab.ref) ? await availableArtifactId(projectId, tab.ref, await viewer()) : tab.ref;
-    const twin = tabs.find((other) => other !== tab && other.kind === tab.kind && other.ref === ref) ?? out.find((other) => other.kind === tab.kind && other.ref === ref);
-    if (twin) throw botInvalid(`This page already has that ${tab.kind} as the tab "${twin.title}".`);
-    out.push({ ...tab, ref });
-  }
-  return out;
 }
 
 /** No earlier message of `chatId` carries the outer `artifacts` row (one jsonb containment probe). */

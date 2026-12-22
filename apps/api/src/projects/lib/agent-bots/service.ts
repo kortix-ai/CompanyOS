@@ -35,7 +35,6 @@ import { canonicalAgentName } from '@kortix/shared';
 import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
-import type { Viewer } from '../../../artifacts/service';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
 import { filterAccessibleObjects } from '../../../iam/authorize';
 import { db } from '../../../shared/db';
@@ -49,7 +48,8 @@ import { agentChatStamp } from './session-hooks';
 import { postPersonMessage } from './threads';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
 import { chatUnread, loadChatMessageTails, loadChatTails, type ChatTail } from './last-message';
-import { listChatMessages, resolvedTabs } from './messages';
+import { listChatMessages } from './messages';
+import { resolvedTabs, type TabAccess } from './tab-targets';
 import {
   capabilityListToStore,
   finishBotProfile,
@@ -570,7 +570,7 @@ export async function getAgentBotTabs(project: ProjectRow, actor: BotActor, botI
  * `403 bot_forbidden` for a caller who may only read them. A new artifact tab
  * is checked with the caller's own artifact access (`resolvedTabs`).
  */
-export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[], artifactViewer: () => Promise<Viewer | null>): Promise<BotTabsResponse> {
+export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[], access: TabAccess): Promise<BotTabsResponse> {
   const { bot, profile, canEdit } = await botTabsAccess(project, actor, botId);
   if (!canEdit) {
     throw botForbidden(
@@ -579,7 +579,7 @@ export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botI
         : "Only the agent's owner or a person who may edit agents changes its tabs.",
     );
   }
-  const resolved = await resolvedTabs(project.projectId, tabs, profile.tabs, artifactViewer);
+  const resolved = await resolvedTabs(project.projectId, tabs, profile.tabs, access);
   return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, resolved), can_edit: true };
 }
 

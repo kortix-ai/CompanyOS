@@ -3,11 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { availableMentionCategories, categoryTrigger, parseMentionQuery } from './mention-categories';
 import { buildMentionSections } from './menu-items';
 
-const all = availableMentionCategories({ space: false, drive: true, project: true });
+const all = availableMentionCategories({ space: false, drive: true, project: true, goals: true });
 
 describe('mention categories', () => {
   test('a composer with Drive and a project offers every category', () => {
-    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'review', 'sessions', 'agents', 'people']);
+    expect(all).toEqual(['files', 'drive', 'skills', 'artifacts', 'apps', 'goals', 'review', 'sessions', 'agents', 'people']);
   });
 
   test('no Drive and no project drops Drive, artifacts, Apps and People', () => {
@@ -17,6 +17,10 @@ describe('mention categories', () => {
       'sessions',
       'agents',
     ]);
+  });
+
+  test('Goals are offered only where the workspace has them on', () => {
+    expect(availableMentionCategories({ space: false, drive: true, project: true })).not.toContain('goals');
   });
 
   test('`files:read` scopes to files and searches the rest', () => {
@@ -130,6 +134,20 @@ describe('nameFromEmail', () => {
     const { nameFromEmail } = await import('./mention-menu');
     expect(nameFromEmail('jay.suthar@example.test')).toBe('Jay Suthar');
     expect(nameFromEmail('raju@example.test')).toBe('Raju');
+  });
+});
+
+describe('goals', () => {
+  test('@goals: lists goals by title, and a chip sends the title as text', async () => {
+    const sections = buildMentionSections({
+      agents: [], sessions: [], files: [], currentSessionId: undefined, categories: all, query: 'launch', scope: 'goals',
+      goals: [{ goalId: 'g-1', title: 'Launch the site' }, { goalId: 'g-2', title: 'Hire a designer' }],
+    });
+    expect(sections[0].items.map((row) => [row.kind, row.label, row.value])).toEqual([['goal', 'Launch the site', 'g-1']]);
+    const { goalText } = await import('../editor/mention-node');
+    const { collectMentions } = await import('../editor/serialize');
+    expect(goalText('Launch the site')).toBe('goal "Launch the site"');
+    expect(collectMentions([{ type: 'mention', attrs: { kind: 'goal', label: 'Launch the site', value: 'g-1' } }])).toEqual([]);
   });
 });
 

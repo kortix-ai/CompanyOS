@@ -2367,7 +2367,7 @@ export function SessionChat({
     enabled: Boolean(projectId && projectSessionId),
   }).asks;
   // Only questions and permission asks merge into the runtime's own cards.
-  // A connector approval docks as `SessionApprovalPrompt`, colleague access
+  // A connector approval docks as `SessionApprovalPrompt`, colleague and standing access
   // as `SessionAccessPrompt`; neither is answered by request id.
   const parkedAskIdByRequest = useMemo(
     () =>
@@ -2378,7 +2378,7 @@ export function SessionChat({
       ),
     [parkedAsks],
   );
-  const accessAsks = useMemo(() => parkedAsks.filter((ask) => ask.kind === 'access'), [parkedAsks]);
+  const accessAsks = useMemo(() => parkedAsks.filter((ask) => ask.kind === 'access' || ask.kind === 'grant'), [parkedAsks]);
   const pendingPermissions = useMemo(() => {
     const live = new Set(livePermissions.map((p) => p.id));
     const parked = parkedAsks

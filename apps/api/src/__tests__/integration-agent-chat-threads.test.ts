@@ -646,14 +646,14 @@ describe('artifacts on replies', () => {
         .returning();
       const tab = (ref: string, id = 'factory') => ({ id, title: 'Factory', kind: 'artifact', ref });
       const put = (tabs: unknown[]) => req('PUT', '/bots/ledger/tabs', token, { tabs });
-      for (const ref of [shared, `${shared}/index.html`, url(factory!.artifactId), factory!.artifactId]) {
+      for (const ref of [shared, `${shared}/index.html`, url(factory!.artifactId), factory!.artifactId, 'factory']) {
         expect((await put([])).status).toBe(200);
         const added = await put([tab(ref)]);
         expect([added.status, added.body.tabs ?? added.body.error]).toEqual([200, [tab(factory!.artifactId)]]);
       }
       const twice = await put([tab(factory!.artifactId), tab(shared, 'again')]);
       expect([twice.status, twice.body.error]).toEqual([400, 'This page already has that artifact as the tab "Factory".']);
-      for (const ref of ['/Users/a/Artifacts/none', foreign.artifactId, 'Factory']) expect((await put([tab(ref)])).status).toBe(400);
+      for (const ref of ['/Users/a/Artifacts/none', foreign.artifactId, 'Elsewhere']) expect((await put([tab(ref)])).status).toBe(400);
       // A tab whose artifact is gone stays, and never blocks the others.
       await db.delete(artifacts).where(eq(artifacts.artifactId, factory!.artifactId));
       expect((await put([tab(factory!.artifactId), { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' }])).status).toBe(200);
@@ -662,6 +662,79 @@ describe('artifacts on replies', () => {
       config.PLATINUM_API_KEY = platinumKey;
       await db.delete(artifacts).where(eq(artifacts.driveId, driveId));
       await db.delete(drives).where(eq(drives.driveId, driveId));
+    }
+  });
+});
+
+describe("the agent adds an App, a goal and a workspace page to its page's tabs", () => {
+  test('by name, link, slug or id, stored as its id; hidden, foreign, unknown and ambiguous ones are one 400', async () => {
+    const { apps, projectGoals } = await import('@kortix/db');
+    const { config } = await import('../config');
+    const platinumKey = config.PLATINUM_API_KEY;
+    const token = (await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-tabs' })).secretKey;
+    const put = (tabs: unknown[]) => req('PUT', '/bots/ledger/tabs', token, { tabs });
+    const tab = (kind: string, ref: string, id = 'one') => ({ id, title: 'One', kind, ref });
+    const app = async (name: string, slug: string, over: Record<string, unknown> = {}) =>
+      (await db.insert(apps).values({ projectId: PROJECT, accountId: ACCOUNT, name, slug, routeKey: crypto.randomUUID().replaceAll('-', '').slice(0, 16), accessMode: 'project', createdBy: OWNER, ...over }).returning())[0]!;
+    const goal = async (title: string, by: string, projectId = PROJECT) => {
+      const slug = crypto.randomUUID();
+      return (await db.insert(projectGoals).values({ goalId: crypto.randomUUID(), projectId, accountId: ACCOUNT, title, createdByUserId: by, driveId: crypto.randomUUID(), folder: `/Users/a/Goals/${slug}`, boxFolder: `/drives/me/Goals/${slug}`, slug }).returning())[0]!;
+    };
+    try {
+      const board = await app('Status Board', 'status-board');
+      const site = await app('Docs site', 'docs-site', { externalUrl: 'https://docs.example.test/start' });
+      const secret = await app('Payroll', 'payroll', { accessMode: 'private' });
+      await app('Twin', 'twin-a');
+      await app('Twin', 'twin-b');
+      // An agent that may not read Apps is told what to ask for.
+      const narrow = (await createAccountToken({ accountId: ACCOUNT, userId: A, projectId: PROJECT, sessionId: workerA, name: 'chat-threads-tabs-narrow', agentGrant: { agent: 'ledger', connectors: [], permissions: ['project.read'] } })).secretKey;
+      const unread = await req('PUT', '/bots/ledger/tabs', narrow, { tabs: [tab('app', 'Status Board')] });
+      expect([unread.status, unread.body.code, String(unread.body.error).includes('kortix access ask permission project.app.read')]).toEqual([400, 'bot_invalid', true]);
+
+      // Goals live in Files, so they need a Drive on this Kortix.
+      config.PLATINUM_API_KEY = 'not-a-real-platinum-key-agent-tabs';
+      const launch = await goal('Launch the site', A);
+      const others = await goal('Private plan', OWNER);
+      const foreign = await goal('Elsewhere', A, FLAG_OFF_PROJECT);
+
+      const off = await put([tab('goal', launch.goalId)]);
+      expect([off.status, off.body.error]).toEqual([400, 'Goals are off in this workspace, so a tab cannot open one.']);
+      await db.update(projects).set({ metadata: { experimental: { ...FLAGS.experimental, goals: true } } }).where(eq(projects.projectId, PROJECT));
+
+      const { appPublicUrl } = await import('../apps/hostnames');
+      const named: Array<[string, string, string]> = [
+        ...[board.appId, 'status-board', 'status board', appPublicUrl(board), `${appPublicUrl(board)}/today?x=1`, `/workspaces/${PROJECT}/apps?app=${board.appId}`].map((ref): [string, string, string] => ['app', ref, board.appId]),
+        ['app', 'https://docs.example.test/start', site.appId],
+        ...[launch.goalId, 'launch the site', `/workspaces/${PROJECT}/goals/${launch.goalId}`].map((ref): [string, string, string] => ['goal', ref, launch.goalId]),
+        ...['drive', 'review', 'skills', 'triggers', 'connectors'].map((ref): [string, string, string] => ['page', ref, ref]),
+      ];
+      for (const [kind, ref, stored] of named) {
+        expect((await put([])).status).toBe(200);
+        const added = await put([tab(kind, ref)]);
+        expect([ref, added.status, added.body.tabs ?? added.body.error]).toEqual([ref, 200, [tab(kind, stored)]]);
+      }
+
+      expect((await put([])).status).toBe(200);
+      for (const [kind, ref] of [['app', 'Payroll'], ['app', secret.appId], ['app', 'nope'], ['goal', 'Private plan'], ['goal', others.goalId], ['goal', foreign.goalId], ['goal', 'nope'], ['page', 'settings']] as const) {
+        const refused = await put([tab(kind, ref)]);
+        expect([ref, refused.status, refused.body.code]).toEqual([ref, 400, 'bot_invalid']);
+      }
+      expect((await put([tab('app', 'Twin')])).body.error).toStartWith('2 Apps are named "Twin". Pass the id of one: ');
+      const twice = await put([tab('app', board.appId), tab('app', 'Status Board', 'two')]);
+      expect([twice.status, twice.body.error]).toEqual([400, 'This page already has that app as the tab "One".']);
+
+      // A tab whose App and goal are gone stays, and never blocks the others.
+      const both = [tab('app', board.appId), tab('goal', launch.goalId, 'two')];
+      expect((await put(both)).status).toBe(200);
+      await db.delete(apps).where(eq(apps.appId, board.appId));
+      await db.delete(projectGoals).where(eq(projectGoals.goalId, launch.goalId));
+      expect((await put([...both, tab('page', 'drive', 'three')])).status).toBe(200);
+      expect((await put([])).status).toBe(200);
+    } finally {
+      config.PLATINUM_API_KEY = platinumKey;
+      await db.update(projects).set({ metadata: FLAGS }).where(eq(projects.projectId, PROJECT));
+      await db.delete(apps).where(eq(apps.projectId, PROJECT));
+      await db.delete(projectGoals).where(inArray(projectGoals.projectId, [PROJECT, FLAG_OFF_PROJECT]));
     }
   });
 });

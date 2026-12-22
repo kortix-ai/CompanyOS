@@ -18,6 +18,8 @@ mock.module('./session-chat-input', () => ({
 }));
 const sdkReact = await import('@kortix/sdk/react');
 const noop = () => undefined;
+let pendingSwitch: Promise<boolean> | null = null;
+let currentKey: { providerID: string; modelID: string } | undefined;
 mock.module('@kortix/sdk/react', () => ({
   ...sdkReact,
   useRuntimeAgents: () => ({ data: [] }),
@@ -31,10 +33,10 @@ mock.module('@kortix/sdk/react', () => ({
     commands: [{ name: 'review', path: 'commands/review.md', description: 'Review changes' }],
   }),
   useSessionModelSelection: () => ({
-    agent: { set: noop, current: undefined, list: [] },
+    agent: { set: noop, current: undefined, list: [], pendingSwitch: () => pendingSwitch },
     model: {
       set: noop,
-      currentKey: undefined,
+      currentKey,
       list: [],
       variant: { set: noop, current: undefined },
     },
@@ -68,6 +70,36 @@ describe('ComposerChatInput, a first message', () => {
     expect(sent[0]).toContain('read @README.md, then ask @reviewer');
     expect(sent[0]).toContain('<file_ref path="README.md" name="README.md" />');
     expect(sent[0]).toContain('<agent_ref name="reviewer" />');
+  });
+});
+
+// A pick switches an existing session (KRTX-5912): a send right after it waits for the switch.
+describe('ComposerChatInput, a send right after an agent pick', () => {
+  test('carries the model of the picked agent, and a refused pick sends nothing', async () => {
+    const sent: unknown[] = [];
+    const props: ComponentProps<typeof ComposerChatInput> = {
+      projectId: 'synthetic-project',
+      sessionId: 'synthetic-session',
+      onSend: async (_text, _files, options) => { sent.push(options?.model); },
+    };
+    currentKey = { providerID: 'kortix', modelID: 'model-a' };
+    const pick = Promise.withResolvers<boolean>();
+    pendingSwitch = pick.promise;
+    let tree: ReturnType<typeof create> | undefined;
+    await act(async () => { tree = create(createElement(ComposerChatInput, props)); });
+    const sending = inner.onSend('hello');
+    expect(sent).toEqual([]);
+    currentKey = { providerID: 'kortix', modelID: 'model-b' };
+    await act(async () => { tree?.update(createElement(ComposerChatInput, { ...props })); });
+    pick.resolve(true);
+    await sending;
+    expect(sent).toEqual([{ providerID: 'kortix', modelID: 'model-b' }]);
+
+    pendingSwitch = Promise.resolve(false);
+    await expect(Promise.resolve(inner.onSend('again'))).rejects.toThrow('refused');
+    expect(sent).toHaveLength(1);
+    pendingSwitch = null;
+    currentKey = undefined;
   });
 });
 

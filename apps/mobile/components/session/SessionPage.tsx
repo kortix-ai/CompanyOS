@@ -125,11 +125,10 @@ import {
   useSessionMessages,
   useSessionSync,
   useSessionWorkingStore,
-  qk,
+  useSessionAgentSwitch,
 } from '@kortix/sdk/react';
 import {
   createSessionPrompt,
-  switchWorkspaceSessionAgent,
   latestPromptModel,
   notifyHostSignal,
   SESSION_LOG_MINOR,
@@ -700,6 +699,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const threadRef = useRef(thread);
   threadRef.current = thread;
 
+  const { switchAgent, pendingSwitch } = useSessionAgentSwitch(projectId, projectSessionId, (error) =>
+    toast.error(extractSendErrorMessage(error) || 'Could not switch the agent.'),
+  );
+  // What a send names. A pick that is still switching the session settles
+  // first (KRTX-5912): the message runs the picked agent, with its model, or
+  // is not sent. The row names the agent, so the send names none.
+  const promptOverrides = useCallback(async (options: PromptOptions) => {
+    const picked = pendingSwitch();
+    if (picked && !(await picked)) throw new Error('The agent switch was refused');
+    const { modelKey, variant } = picked ? resolvedRef.current : { modelKey: options.model, variant: options.variant };
+    return { agent: null, model: modelKey ?? null, variant: variant ?? null };
+  }, [pendingSwitch]);
+
   // The composer calls this while a turn runs: the running turn reads the
   // message at its next step (`steer`, D9.1). A prompt request from another
   // screen waits for the turn (`queue`).
@@ -727,8 +739,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       const result = await createSessionPrompt(projectId, projectSessionId, {
         clientMessageId, messageId, parts: [{ type: 'text', text: finalText }],
         delivery, clientSentAtMs: nowMs,
-        // The session runs the agent its row saves; a pick switched it first.
-        overrides: { agent: null, model: options.model ?? null, variant: options.variant ?? null },
+        overrides: await promptOverrides(options),
       });
       if (result.state === 'failed') throw new Error('Prompt delivery was refused');
       void refreshQueue();
@@ -737,7 +748,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       toast.error('Could not queue the message. Try again.');
       throw error;
     }
-  }, [projectId, projectSessionId, sessionId, refreshQueue, toast]);
+  }, [projectId, projectSessionId, sessionId, refreshQueue, toast, promptOverrides]);
 
   // The draft a question set aside, with the thread it belongs to: an in-place
   // thread swap must not hand it to another thread's composer.
@@ -904,12 +915,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           clientMessageId,
           messageId,
           parts: promptParts(finalText, attachments?.fileParts ?? []),
-          overrides: {
-            // The session runs the agent its row saves; a pick switched it first.
-            agent: null,
-            model: options.model ?? null,
-            variant: options.variant ?? null,
-          },
+          overrides: await promptOverrides(options),
           clientSentAtMs: sentAtMs,
         });
         if (result.state === 'failed') throw new Error('Prompt delivery was refused');
@@ -924,7 +930,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         markFailed();
       }
     },
-    [sessionId, projectId, projectSessionId, isSubThread, toast],
+    [sessionId, projectId, projectSessionId, isSubThread, toast, promptOverrides],
   );
 
   // "Try again" on a failed send: the failed copy leaves the thread and the
@@ -1010,7 +1016,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [projectId, projectSessionId, retryQueued, toast]);
 
-  const queryClient = useQueryClient();
   // Agent/model/variant config — web's inputs, `@kortix/sdk`'s rules.
   // Agents: the project's own, from the Kortix project config (`threadAgents`,
   // the SDK's `selectableProjectAgents`, #8007) — never the sandbox's `/agent`
@@ -1148,11 +1153,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       resolvedRef.current.setAgent(name);
       return;
     }
-    switchWorkspaceSessionAgent(projectId, projectSessionId, name).then(
-      () => queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(projectId) }),
-      (error: unknown) => toast.error(extractSendErrorMessage(error) || 'Could not switch the agent.'),
-    );
-  }, [projectId, projectSessionId, isSubThread, queryClient, toast]);
+    switchAgent(name);
+  }, [projectId, projectSessionId, isSubThread, switchAgent]);
   const handleModelChange = useCallback(
     (providerID: string, modelID: string) => resolvedRef.current.setModel(providerID, modelID),
     [],
@@ -1267,6 +1269,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     enabled: Boolean(projectSessionId),
     poll: isBusy,
   });
+  const queryClient = useQueryClient();
   const reviewWasBusyRef = useRef(isBusy);
   useEffect(() => {
     const wasBusy = reviewWasBusyRef.current;

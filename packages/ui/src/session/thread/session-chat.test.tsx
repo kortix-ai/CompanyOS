@@ -61,7 +61,7 @@ let agentCommandsData: { name: string }[] | undefined = [];
 /** The options the last render passed to `useRuntimeAgents`. */
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
-let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange'] } | undefined;
+let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; onAgentChange?: SessionChatInputProps['onAgentChange'] } | undefined;
 // Query data keeps its reference between renders, as react-query's does.
 const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
 const RUNTIME_PROVIDERS = { data: [], isLoading: false };
@@ -122,6 +122,7 @@ mock.module('../composer/composer', () => ({
     commandsResolved?: boolean;
     onSend?: SessionChatInputProps['onSend'];
     onModelChange?: SessionChatInputProps['onModelChange'];
+    onAgentChange?: SessionChatInputProps['onAgentChange'];
   }) => {
     composerProps = props;
     return (
@@ -1023,6 +1024,63 @@ test('a confirmed model pick clears a stale provider failure from the mounted tr
     globalThis.fetch = originalFetch;
     fixtureMessages = baseFixtureMessages;
     persistedOutcome = {};
+  }
+});
+
+test('a message sent right after an agent pick waits for the switch: it is posted once the session runs the agent, and never after a refusal (KRTX-5912)', async () => {
+  const { Window } = await import('happy-dom');
+  const browser = new Window();
+  Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
+  Object.defineProperty(globalThis, 'document', { value: browser.document, configurable: true });
+  for (const name of ['Element', 'HTMLElement', 'Node', 'ShadowRoot']) {
+    Object.defineProperty(globalThis, name, { value: Reflect.get(browser, name), configurable: true });
+  }
+  const { act, create } = await import('react-test-renderer');
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  const originalFetch = globalThis.fetch;
+  configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
+  let answer = Promise.withResolvers<Response>();
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const request = new Request(input, init);
+    if (request.method === 'PUT') return answer.promise;
+    return Response.json({ turns: {}, models: [], providers: [], sessions: [], prompts: [], accountDefault: null, projectDefault: null, platformDefault: 'model-a', agentDefaults: {}, freeTier: false });
+  }, { preconnect: originalFetch.preconnect });
+  const posted: CreateSessionPromptInput[] = [];
+  enqueuePrompt = async (input) => { posted.push(input); return { state: 'queued' }; };
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
+  let mounted: ReturnType<typeof create> | undefined;
+  const pickAndSend = async (text: string) => {
+    let outcome = 'waits';
+    await act(async () => {
+      composerProps?.onAgentChange?.('build');
+      void Promise.resolve(composerProps?.onSend?.(text, [])).then(() => { outcome = 'sent'; }, () => { outcome = 'kept'; });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(outcome).toBe('waits');
+    return async (response: Response) => {
+      await act(async () => {
+        answer.resolve(response);
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      });
+      answer = Promise.withResolvers<Response>();
+      return outcome;
+    };
+  };
+  try {
+    await act(async () => { mounted = create(tree); });
+    const refused = await pickAndSend('not for the old agent');
+    expect(await refused(Response.json({ error: 'This session is working.', code: 'SESSION_BUSY' }, { status: 409 }))).toBe('kept');
+    expect(posted).toEqual([]);
+    const accepted = await pickAndSend('for the picked agent');
+    expect(posted).toEqual([]);
+    expect(await accepted(Response.json({ agent_name: 'build', previous_agent: 'kortix', applied_live: true }))).toBe('sent');
+    expect(posted).toHaveLength(1);
+  } finally {
+    await act(async () => mounted?.unmount());
+    enqueuePrompt = async () => undefined;
+    client.clear();
+    globalThis.fetch = originalFetch;
   }
 });
 

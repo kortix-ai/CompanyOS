@@ -240,7 +240,8 @@ export function ComposerChatInput({
    */
   const agentResolution = resolveComposerAgent({
     agents,
-    boundAgent: boundAgentName,
+    // An existing session shows the agent it runs, also one outside this person's roster.
+    boundAgent: boundAgentName ?? (sessionId ? local.agent.current?.name : undefined),
     defaultAgent: startAgent,
     selectedAgent: lockAgent && boundAgentName ? null : (local.agent.current?.name ?? null),
   });
@@ -355,14 +356,25 @@ export function ComposerChatInput({
     if (!sessionId && Object.keys(newProviderSecretPools).length > 0) o.providerSecretPools = newProviderSecretPools;
     return o;
   };
+  // The newest render's selections: after a pick settled, the picked agent's model.
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
 
   return (
     <SessionChatInput
       // A first message has no session send to write the `@` mention blocks
       // (`session-chat.tsx` `handleSend`), so they go into the text here.
-      onSend={(text, files, mentions, attachments, placement) =>
-        onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...options(), placement }, attachments)
-      }
+      onSend={(text, files, mentions, attachments, placement) => {
+        const send = () =>
+          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...optionsRef.current(), placement }, attachments);
+        // A pick that is still switching the session runs this message, or keeps it as the draft.
+        const picked = local.agent.pendingSwitch();
+        if (!picked) return send();
+        return picked.then((ran) => {
+          if (!ran) throw new Error('The agent switch was refused');
+          return send();
+        });
+      }}
       promptAttachments={promptAttachments}
       onCommand={onCommand ? (cmd, args) => onCommand(cmd, args, options()) : undefined}
       clearOnSend={clearOnSend}

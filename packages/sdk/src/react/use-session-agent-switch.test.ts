@@ -32,6 +32,8 @@ let savedAgent = 'kortix';
 let sessionMetadata: Record<string, unknown> = {};
 let agents: Agent[] | undefined = AGENTS;
 let agentDefaults: Record<string, string> = {};
+/** Set to hold the switch request until it resolves. */
+let hold: Promise<void> | null = null;
 let refuse: { status: number; body: Record<string, string> } | null = null;
 const writes: Array<{ path: string; body: unknown }> = [];
 const toasts: string[] = [];
@@ -50,6 +52,7 @@ afterEach(() => {
   sessionMetadata = {};
   agents = AGENTS;
   agentDefaults = {};
+  hold = null;
   refuse = null;
   writes.length = 0;
   toasts.length = 0;
@@ -64,6 +67,7 @@ function mockApi() {
     if (request.method === 'PUT' && path === `${SESSION_PATH}/agent`) {
       const body: { agent_name: string } = await request.json();
       writes.push({ path, body });
+      await hold;
       if (refuse) return Response.json(refuse.body, { status: refuse.status });
       const previous = savedAgent;
       savedAgent = body.agent_name;
@@ -193,5 +197,35 @@ test("the saved agent's own model applies when the roster arrives after the sess
   agents = [agent('kortix'), { ...agent('reviewer'), model: model('model-b') }];
   await act(async () => { root?.update(tree(client)); });
   expect(selection?.model.sendKey).toEqual(model('model-b'));
+  client.clear();
+});
+
+test('a send right after a pick waits for it: it then reads the picked agent and its model; nothing is pending after', async () => {
+  mockApi();
+  agentDefaults = { kortix: 'model-a', reviewer: 'model-b' };
+  const client = await mount();
+  expect(selection?.agent.pendingSwitch()).toBeNull();
+  const request = Promise.withResolvers<void>();
+  hold = request.promise;
+  let sent: unknown = null;
+  await act(async () => { selection?.agent.set('reviewer'); });
+  const send = selection?.agent.pendingSwitch()?.then((ran) => { sent = [ran, selection?.agent.current?.name, selection?.model.sendKey]; });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+  expect(sent).toBeNull();
+  await act(async () => { request.resolve(); await send; });
+  expect(sent).toEqual([true, 'reviewer', model('model-b')]);
+  expect(selection?.agent.pendingSwitch()).toBeNull();
+  client.clear();
+});
+
+test('a send right after a refused pick is told so, and the next send is not held', async () => {
+  mockApi();
+  refuse = { status: 409, body: { error: 'This session is working.', code: 'SESSION_BUSY' } };
+  const client = await mount();
+  let ran: boolean | undefined;
+  await act(async () => { selection?.agent.set('reviewer'); ran = (await selection?.agent.pendingSwitch()) ?? undefined; });
+  expect(ran).toBe(false);
+  expect(toasts).toEqual(['This session is working.']);
+  expect(selection?.agent.pendingSwitch()).toBeNull();
   client.clear();
 });

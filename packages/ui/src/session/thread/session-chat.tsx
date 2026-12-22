@@ -5362,6 +5362,11 @@ export function SessionChat({
   );
   const queueEditRef = useRef(queueEdit);
   queueEditRef.current = queueEdit;
+  // The newest render's send: after a pick settled it carries the picked agent's model.
+  const handleSendRef = useRef(handleSend);
+  handleSendRef.current = handleSend;
+  const pendingAgentSwitch = local.agent.pendingSwitch;
+  const [awaitsAgentSwitch, setAwaitsAgentSwitch] = useState(false);
   const handleComposerSend = useCallback(
     async (
       text: string,
@@ -5371,8 +5376,16 @@ export function SessionChat({
       placement?: Parameters<typeof composerSendDelivery>[0],
     ) => {
       if (await queueEditRef.current.save(text)) return;
+      // A pick that is still switching runs this message, or keeps it as the
+      // draft: a refusal says why in its own toast (KRTX-5912).
+      const picked = pendingAgentSwitch();
+      if (picked) {
+        setAwaitsAgentSwitch(true);
+        const ran = await picked.finally(() => setAwaitsAgentSwitch(false));
+        if (!ran) throw new Error('The agent switch was refused');
+      }
       // Enter or Cmd/Ctrl+Enter while a turn runs steers it (one delivery mode).
-      await handleSend(
+      await handleSendRef.current(
         text,
         files,
         mentions,
@@ -5380,7 +5393,7 @@ export function SessionChat({
         composerSendDelivery(placement ?? 'transcript', isBusyRef.current),
       );
     },
-    [handleSend],
+    [pendingAgentSwitch],
   );
   const handleComposerPrefillApplied = useCallback(
     (id: number) => {
@@ -6049,6 +6062,7 @@ export function SessionChat({
                 draftActive={!deferComposerFocus}
                 attachRequestId={attachRequestId}
                 isBusy={isBusy}
+                isSending={awaitsAgentSwitch}
                 // The ONE projection, not the 300 ms busy fade: it is what
                 // decides whether a `/` command may be dispatched, and a fade
                 // timer that has already lapsed would let one abort a live turn.

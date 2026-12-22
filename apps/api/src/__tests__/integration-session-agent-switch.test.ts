@@ -86,7 +86,7 @@ function send(runsAgent: string, key: string = crypto.randomUUID()) {
 /** A message no composer sent (a Slack follow-up, a trigger): it names no agent and no client id. */
 function automation(key: string) {
   return enqueueContinueSessionCommand({
-    source: 'trigger', projectId: PROJECT, accountId: ACCOUNT, sessionId: SESSION, actorUserId: PERSON, text: 'the report is due', idempotencyKey: key,
+    source: 'trigger:cron', projectId: PROJECT, accountId: ACCOUNT, sessionId: SESSION, actorUserId: PERSON, text: 'the report is due', idempotencyKey: key,
   });
 }
 const delivered = () => db.update(sessionLifecycleCommands).set({ status: 'succeeded' }).where(eq(sessionLifecycleCommands.sessionId, SESSION));

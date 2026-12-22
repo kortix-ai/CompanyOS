@@ -13,13 +13,15 @@ import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { platformConfig } from '../core/http/config';
 import { ApiError } from '../core/http/api/errors';
-import { setWorkspaceSessionModel, switchWorkspaceSessionAgent, type ProjectSession } from '../core/rest/projects-client/sessions';
+import { setWorkspaceSessionModel } from '../core/rest/projects-client/sessions';
 import { modelKeyToWire, type ModelKey } from './use-model-store';
 import { qk } from './query-keys';
 import { useKortixRouteWorkspaceId } from './route-project';
 import { useWorkspaceSession } from './use-project-session';
+import { useSessionAgentSwitch, type SessionAgentSwitch } from './use-session-agent-switch';
 
 export interface SessionModelSelection extends RuntimeLocal {
+  agent: RuntimeLocal['agent'] & Pick<SessionAgentSwitch, 'pendingSwitch'>;
   model: RuntimeLocal['model'] & {
     defaults: UseModelDefaults;
   };
@@ -121,28 +123,16 @@ export function useSessionModelSelection(
     [projectId, projectSessionId, baseModelSet, persistMutate],
   );
 
-  const switchAgent = useMutation({
-    scope: { id: `session-agent:${projectId}:${projectSessionId}` },
-    // The pick carries its own session: a switch that finishes after the thread navigated applies to the session it was picked in.
-    mutationFn: (pick: { projectId: string; projectSessionId: string; agent: string }) =>
-      switchWorkspaceSessionAgent(pick.projectId, pick.projectSessionId, pick.agent),
-    onSuccess: (result, pick) => {
-      queryClient.setQueryData<ProjectSession>(qk.project.session(pick.projectId, pick.projectSessionId), (row) =>
-        row ? { ...row, agent_name: result.agent_name } : row,
-      );
-      // The lists name each session's agent too.
-      void queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(pick.projectId) });
-    },
-    onError: (error) => platformConfig().onToast?.('error', error.message),
-  });
+  const { switchAgent, pendingSwitch } = useSessionAgentSwitch(projectId, projectSessionId, (error) =>
+    platformConfig().onToast?.('error', error.message),
+  );
   const baseAgentSet = base.agent.set;
-  const switchAgentMutate = switchAgent.mutate;
   const setAgent = useCallback<RuntimeLocal['agent']['set']>(
     (name) => {
-      if (name && projectId && projectSessionId) switchAgentMutate({ projectId, projectSessionId, agent: name });
+      if (name && projectId && projectSessionId) switchAgent(name);
       else baseAgentSet(name);
     },
-    [projectId, projectSessionId, baseAgentSet, switchAgentMutate],
+    [projectId, projectSessionId, baseAgentSet, switchAgent],
   );
 
   return useMemo(
@@ -151,6 +141,7 @@ export function useSessionModelSelection(
       agent: {
         ...base.agent,
         set: setAgent,
+        pendingSwitch,
       },
       model: {
         ...base.model,
@@ -158,6 +149,6 @@ export function useSessionModelSelection(
         defaults,
       },
     }),
-    [base, setAgent, setModel, defaults],
+    [base, setAgent, pendingSwitch, setModel, defaults],
   );
 }

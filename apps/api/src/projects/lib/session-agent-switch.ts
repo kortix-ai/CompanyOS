@@ -131,7 +131,7 @@ export async function switchSessionAgentInPlace(input: {
   }
   if (claim.outcome === 'already') return { ok: true, agent_name: to, previous_agent: from, applied_live: false };
   if (claim.outcome === 'waiting') {
-    return refused(409, 'SESSION_BUSY', 'A message is waiting to run in this session. Switch the agent after it runs, or remove it from the queue.');
+    return refused(409, 'SESSION_BUSY', 'A message is waiting to run in this session. Switch the agent after it runs.');
   }
   if (claim.outcome === 'changed') {
     return refused(409, 'AGENT_CHANGED', 'The session agent changed meanwhile. Read the session and try again.');

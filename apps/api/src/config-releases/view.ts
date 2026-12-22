@@ -63,7 +63,7 @@ import { grantReaches, type FolderGrant } from '../drives/folders';
 import { objectRuleFor, type ObjectRule } from '../iam';
 import { PROJECT_ACTIONS } from '../iam/actions';
 import { actorForUser } from '../iam/actor';
-import { agentPrincipalMay, authorize, configAudienceOf, loadObjectGrants } from '../iam/authorize';
+import { agentPrincipalMay, agentPrincipalsMay, authorize, configAudienceOf, loadObjectGrants } from '../iam/authorize';
 import {
   CONFIG_TREE,
   configAccessLevel,
@@ -458,10 +458,12 @@ export async function agentMayReadFiles(projectId: string, agent: string, servic
   return grantReadsFiles(row.accountId, projectId, serviceAccountId, grant);
 }
 
-/** IAM's `project.file.read` for an agent's grant from the manifest and its service account (the one ask both readers make). */
+/** IAM's `project.file.read` in an agent's answer (the one ask both readers make). */
+const readsFiles = (may: (action: string) => boolean): boolean => may(PROJECT_ACTIONS.PROJECT_FILE_READ);
+
+/** {@link readsFiles} for an agent's grant from the manifest and its service account. */
 async function grantReadsFiles(accountId: string, projectId: string, serviceAccountId: string | null, grant: AgentGrant): Promise<boolean> {
-  const may = await agentPrincipalMay({ accountId, projectId, serviceAccountId, grant });
-  return may(PROJECT_ACTIONS.PROJECT_FILE_READ);
+  return readsFiles(await agentPrincipalMay({ accountId, projectId, serviceAccountId, grant }));
 }
 
 /**
@@ -499,19 +501,25 @@ export async function agentsOwnReads(
   }
   const grants = grantsByAgent(loaded);
   const on = new Set(loaded.specs.filter((s) => s.enabled).map((s) => s.name));
-  const { CONFIG_FILE_READ, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
-  await Promise.all(
-    wanted.map(async ({ agent, serviceAccountId, shared, files }) => {
-      const grant = grants.get(agent);
-      if (!grant || !on.has(agent)) return;
-      if (!shared) return void out.set(agent, { shared: false, files: false });
-      const [runs, iam] = await Promise.all([
-        agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: CONFIG_FILE_READ, agentName: agent }),
-        files ? grantReadsFiles(row.accountId, projectId, serviceAccountId, grant) : false,
-      ]);
-      out.set(agent, { shared: runs, files: runs && iam });
-    }),
-  );
+  const { CONFIG_FILE_READ, agentOperationsRunAhead } = await import('../iam/agent-rules-ahead');
+  const asked = wanted.flatMap((want) => {
+    const grant = grants.get(want.agent);
+    if (!grant || !on.has(want.agent)) return [];
+    if (!want.shared) {
+      out.set(want.agent, { shared: false, files: false });
+      return [];
+    }
+    return [{ ...want, grant }];
+  });
+  // The rules of every asked agent in one read (never three statements per agent), and IAM's file read
+  // of the agents asked for files beside it, from one read of their activations (never two per agent).
+  const reading = asked.filter(({ files }) => files);
+  const [runs, mays] = await Promise.all([
+    agentOperationsRunAhead({ projectId, agents: asked.map(({ agent, grant }) => ({ agentName: agent, grant })), operation: CONFIG_FILE_READ }),
+    agentPrincipalsMay({ accountId: row.accountId, projectId, agents: reading.map(({ serviceAccountId, grant }) => ({ serviceAccountId, grant })) }),
+  ]);
+  const reads = new Map(reading.map(({ agent }, i) => [agent, readsFiles(mays[i]!)]));
+  asked.forEach(({ agent }, i) => out.set(agent, { shared: runs[i]!, files: runs[i]! && reads.get(agent) === true }));
   return out;
 }
 

@@ -21924,7 +21924,7 @@
       "textc387ca55e6a6": "Qual è lo stato di Kortix rispetto a SOC 2 e GDPR?",
       "text47e279aa3086": "SOC 2 Tipo II verificato. Applichiamo il GDPR nelle nostre operazioni: non è una certificazione. Non possediamo altre certificazioni.",
       "text62527ba1ce9a": "Open source · SOC 2 Tipo II verificato · SOC 2 Tipo I · SSO SAML e SCIM · Qualsiasi modello, con le tue chiavi",
-      "text652131b48f88": "Kortix è open source. SOC 2 Tipo II verificato. I segreti sono cifrati per progetto. Scegli tu dove eseguirlo: Kortix Cloud, la tua VPC o la tua infrastruttura locale."
+      "texta91d166b8b9d": "Kortix è open source. SOC 2 Tipo II verificato. Scegli tu dove eseguirlo: Kortix Cloud, la tua VPC o la tua infrastruttura locale."
     },
     "publicShareConfirm": {
       "title": "Creare un link pubblico?",

@@ -21924,7 +21924,7 @@
       "textc387ca55e6a6": "Wie ist der Stand bei Kortix zu SOC 2 und DSGVO?",
       "text47e279aa3086": "SOC 2 Typ II geprüft. Wir setzen die DSGVO praktisch um. Das ist keine Zertifizierung. Wir haben keine weiteren Zertifizierungen.",
       "text62527ba1ce9a": "Open Source · SOC 2 Typ II geprüft · SOC 2 Typ I · SAML-SSO und SCIM · Beliebige Modelle mit eigenen Schlüsseln",
-      "text652131b48f88": "Kortix ist Open Source. SOC 2 Typ II geprüft. Geheimnisse werden pro Projekt verschlüsselt. Sie haben die Wahl: Kortix Cloud, Ihre VPC oder Ihre eigene Infrastruktur."
+      "texta91d166b8b9d": "Kortix ist Open Source. SOC 2 Typ II geprüft. Sie haben die Wahl: Kortix Cloud, Ihre VPC oder Ihre eigene Infrastruktur."
     },
     "publicShareConfirm": {
       "title": "Öffentlichen Link erstellen?",

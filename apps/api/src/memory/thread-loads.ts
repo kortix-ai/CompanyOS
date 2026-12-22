@@ -5,15 +5,63 @@
  */
 import type { MemoryLayerScope, MemoryPageType, MemoryUsage } from '@kortix/api-contract';
 import { type MemoryThreadLoadLayer, memoryThreadLoads } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
-import { pageIdOf } from './files';
-import { WORKSPACE_MEMORY_LAYER_KEY } from './layers';
+import { pageIdOf, typeOf } from './files';
+import { MemoryError, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
+import { getStorePage, type StoreLayer } from './stores';
 import { threadTurnLayers } from './turn-context';
 
 /** Record the layers and pages of a thread's first turn; later turns change nothing. */
 export async function recordThreadLoad(sessionId: string, layers: MemoryThreadLoadLayer[]): Promise<void> {
   await db.insert(memoryThreadLoads).values({ sessionId, firstLoadedAt: new Date(), layers }).onConflictDoNothing();
+}
+
+/** Merge one successful v2 GET into the existing per-thread usage row. */
+export async function recordStoreRead(sessionId: string, layer: StoreLayer, name: string, person: string | null): Promise<void> {
+  const owner = layer.store === 'me' ? person : null;
+  if (layer.store === 'me' && !owner) return;
+  const layerId = owner ? `${layer.key}:${owner}` : layer.key;
+  const loaded: MemoryThreadLoadLayer = {
+    layer_id: layerId, scope: layer.scope, name: layer.name, version: 0, page_ids: [name],
+    store: { kind: layer.store, agent: layer.agent, owner },
+  };
+  await db.insert(memoryThreadLoads).values({ sessionId, firstLoadedAt: new Date(), layers: [loaded] }).onConflictDoUpdate({
+    target: memoryThreadLoads.sessionId,
+    set: { layers: sql`CASE
+      WHEN EXISTS (SELECT 1 FROM jsonb_array_elements(${memoryThreadLoads.layers}) e WHERE e->>'layer_id' = ${layerId} AND e ? 'store')
+      THEN (SELECT jsonb_agg(CASE WHEN e->>'layer_id' = ${layerId} AND e ? 'store' AND NOT (e->'page_ids' ? ${name})
+        THEN jsonb_set(e, '{page_ids}', (e->'page_ids') || jsonb_build_array(${name}::text)) ELSE e END ORDER BY n)
+        FROM jsonb_array_elements(${memoryThreadLoads.layers}) WITH ORDINALITY AS rows(e, n))
+      ELSE ${memoryThreadLoads.layers} || ${JSON.stringify([loaded])}::jsonb END` },
+  });
+}
+
+export async function threadStoreUsage(sessionId: string, viewerUserId: string, resolve: (store: StoreLayer['store'], agent?: string) => Promise<StoreLayer>): Promise<MemoryUsage> {
+  const [load] = await db.select().from(memoryThreadLoads).where(eq(memoryThreadLoads.sessionId, sessionId)).limit(1);
+  if (!load) return { loaded_at: null, layers: [] };
+  const layers = await Promise.all(load.layers.map(async (layer): Promise<MemoryUsage['layers'][number] | null> => {
+    const store = layer.store;
+    if (!store || (store.owner && store.owner !== viewerUserId)) return null;
+    try {
+      const target = await resolve(store.kind, store.agent ?? undefined);
+      const pages: MemoryUsage['layers'][number]['pages'] = [];
+      for (const name of layer.page_ids) {
+        const page = await getStorePage(target, name).catch((error: unknown) => {
+          if (error instanceof MemoryError && error.status === 404) return null;
+          throw error;
+        });
+        if (page) pages.push({ page_id: pageIdOf(target.key, page.path.slice(target.root.length + 1)), name: page.name,
+          type: typeOf(page.type, page.path, null), title: page.title });
+      }
+      if (!pages.length) return null;
+      return { layer_key: target.key, scope: layer.scope, name: layer.name, store: { kind: store.kind, agent: store.agent }, pages };
+    } catch (error) {
+      if (error instanceof MemoryError && error.status === 404) return null;
+      throw error;
+    }
+  }));
+  return { loaded_at: load.firstLoadedAt.toISOString(), layers: layers.filter((layer) => layer !== null) };
 }
 
 export interface UsageLayerRow {
@@ -48,7 +96,7 @@ export function usageOf(
     loaded_at: load.firstLoadedAt.toISOString(),
     layers: load.layers.flatMap((loaded) => {
       const layer = layerById.get(loaded.layer_id);
-      if (!layer || (loaded.scope === 'dm' && layer.dmUserId !== viewerUserId)) return [];
+      if (loaded.store || !layer || (loaded.scope === 'dm' && layer.dmUserId !== viewerUserId)) return [];
       const pages = loaded.page_ids.flatMap((id) => {
         const page = pageById.get(id);
         return page && page.layerId === loaded.layer_id ? [{ page_id: page.pageId, type: page.type, title: page.title }] : [];

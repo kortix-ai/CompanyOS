@@ -76,7 +76,7 @@ export async function forwardToSandbox(
   // forwards (`postPrompt`, KRTX-5121). The turn start writes it as the body's
   // `author` and drops any `author` a client sent (`addMemoryTurnLayers`). No
   // HTTP edge sets it.
-  opts: { originMode?: boolean; record?: SandboxRecord; promptSource?: string; promptAuthor?: string | null; promptFileDeliverySessionId?: string } = {},
+  opts: { originMode?: boolean; record?: SandboxRecord; promptSource?: string; promptAuthor?: string | null; memoryPrompter?: string | null; promptFileDeliverySessionId?: string } = {},
 ): Promise<Response> {
   let requestBody = body;
 
@@ -379,6 +379,7 @@ export async function forwardToSandbox(
       turnIdentity,
       turnStartEnvSync,
       promptAuthor: opts.promptAuthor ?? null,
+      memoryPrompter: opts.memoryPrompter,
       turn: createTurnLifecycle(sandboxId, turnIdentity, opts.promptSource),
     },
     requestBody,

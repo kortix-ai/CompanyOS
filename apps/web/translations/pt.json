@@ -1407,6 +1407,10 @@
           "name": "Volume de configuração",
           "description": "A configuração deste espaço de trabalho (kortix.yaml, agents/, skills/) fica em um volume Platinum versionado em vez de no git. A Kortix ativa, um espaço de trabalho por vez."
         },
+        "memory_v2": {
+          "name": "Memória v2",
+          "description": "A memória tem três áreas: a wiki, uma memória por agente e Só eu. Os agentes veem cada índice a cada turno e abrem as páginas de que precisam. Requer o volume de configuração. A Kortix ativa, um workspace por vez."
+        },
         "change_request_automerge": {
           "name": "Mesclagem automática de solicitações de alteração",
           "description": "Uma solicitação de alteração de um agente com a permissão `project.config.automerge` é mesclada sozinha em vez de esperar uma revisão. A Kortix ativa, um espaço de trabalho por vez."
@@ -28169,6 +28173,75 @@
         "workstreams": "Projetos",
         "playbooks": "Como trabalhamos",
         "note": "Notas"
+      },
+      "stores": {
+        "subtitle": "Os agentes veem este índice a cada turno e abrem as páginas de que precisam.",
+        "tab": {
+          "workspace": "Wiki",
+          "agent": "Agentes",
+          "me": "Só eu"
+        },
+        "visibility": {
+          "workspace": "Todos neste espaço de trabalho podem ler a wiki. Cada agente vê o índice dela.",
+          "agent": "Todos neste espaço de trabalho podem ler estas páginas. Cada agente vê só o próprio índice.",
+          "me": "Só você pode ver estas páginas. Os agentes as veem só quando é você quem pede."
+        },
+        "count": "{count, plural, one {# página} other {# páginas}}",
+        "new": "Nova página",
+        "newFor": "Nova página para {agent}",
+        "empty": "Nenhuma página ainda.",
+        "noAgents": "Este espaço de trabalho ainda não tem agentes.",
+        "pick": "Abra uma página para ler.",
+        "truncated": "Só as páginas mais recentes aparecem.",
+        "pinned": "Fixada",
+        "pinnedFirst": "Fixada, aparece primeiro",
+        "superseded": "Substituída",
+        "supersededBy": "Substituída por {name}",
+        "updatedBy": "{time} por {author}",
+        "session": "Sessão",
+        "meta": {
+          "description": "Descrição",
+          "type": "Tipo",
+          "updated": "Atualizada",
+          "file": "Arquivo",
+          "pin": "Índice",
+          "status": "Status",
+          "sources": "Fontes"
+        },
+        "field": {
+          "title": "Título",
+          "description": "Descrição",
+          "pin": "Fixar no topo do índice",
+          "superseded": "Substituída por uma página mais nova",
+          "supersededBy": "Nome da página mais nova"
+        },
+        "type": {
+          "company": "Empresa",
+          "person": "Pessoa",
+          "customer": "Cliente",
+          "decision": "Decisão",
+          "playbook": "Playbook",
+          "workstream": "Frente de trabalho",
+          "reference": "Referência",
+          "note": "Nota",
+          "gotcha": "Armadilha",
+          "profile": "Perfil",
+          "preferences": "Preferências",
+          "feedback": "Feedback",
+          "work": "Trabalho"
+        },
+        "error": {
+          "conflict": "Alguém alterou esta página. Recarregue para ver.",
+          "secret": "Isso parece um segredo. Guarde segredos em Segredos.",
+          "tooLarge": "Esta página está longa demais. Encurte-a.",
+          "full": "Esta memória está cheia. Exclua ou junte páginas primeiro.",
+          "notImported": "A wiki pode ser alterada quando a pasta do espaço de trabalho estiver pronta.",
+          "forbidden": "Você não pode alterar esta memória.",
+          "invalid": "Confira os campos e tente de novo.",
+          "failed": "Não foi possível salvar a página. Tente de novo.",
+          "name": "Dê à página um título com letras ou dígitos.",
+          "taken": "Já existe uma página chamada {name}. Escolha outro título."
+        }
       }
     },
     "create": {

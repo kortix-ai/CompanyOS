@@ -37,7 +37,7 @@ export function snippetOf(body: string, q: string): string {
 // replica-local: file texts by (drive, path, mtime, size); a changed file has a new key.
 const texts = new Map<string, string>();
 
-async function textOf(layer: Layer, file: PageFile): Promise<string> {
+export async function textOf(layer: Layer, file: PageFile): Promise<string> {
   const key = `${layer.drive.driveId}\n${file.path}\n${file.mtime}\n${file.size}`;
   const hit = texts.get(key);
   if (hit !== undefined) return hit;

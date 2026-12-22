@@ -229,14 +229,15 @@ async function spaceTurnLayers(
   row: ThreadRow,
   sessionId: string,
   prompterUserId: string | null,
-  on: { spaces: boolean },
+  on: { spaces: boolean; includeDm?: boolean },
 ): Promise<{ layers: TurnLayer[]; loaded: boolean } | null> {
   const plan = threadPlan(row);
   if (!plan) return botTurnLayers(row, sessionId, prompterUserId);
   if (!on.spaces) return null;
   const drive = await findProjectDrive(row.project_id);
   if (!drive) return null;
-  const read = prompterUserId === null ? plan : promptLayers(plan, prompterUserId);
+  const visible = prompterUserId === null ? plan : promptLayers(plan, prompterUserId);
+  const read = on.includeDm === false ? visible.filter((layer) => layer.scope !== 'dm') : visible;
   const needsGrants = read.some((layer) => layer.scope === 'dm');
   const [grants, mounts] = await Promise.all([needsGrants ? listFolderGrants(drive) : [], readSessionDriveMounts(sessionId)]);
   // The thread's own layer leads the plan (`threadPlan`); a private channel thread's DM follows it.
@@ -331,4 +332,12 @@ async function personalTurnNote(projectId: string, sessionId: string): Promise<s
   if (!row || row.project_id !== projectId) return null;
   const workspace = await workspaceTurnLayer(row, sessionId, true);
   return workspace && 'note' in workspace ? memorySystem([], workspace.note).system : null;
+}
+
+/** Keep channel and Bot layers during the v2 cutover, without a second personal or workspace index. */
+export async function otherMemoryTurnContext(projectId: string, sessionId: string, prompterId: string | null): Promise<string | null> {
+  const row = await readThreadRow(sessionId);
+  if (!row || row.project_id !== projectId) return null;
+  const thread = await spaceTurnLayers(row, sessionId, prompterId, { spaces: await memoryChannelsOn(projectId), includeDm: false });
+  return thread?.layers.length ? memorySystem(thread.layers).system : null;
 }

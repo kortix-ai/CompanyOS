@@ -1273,6 +1273,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name",
+    "typed": true,
+    "operation_id": "memory.stores.pages.delete",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Delete a memory page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/model-defaults",
     "typed": true,
     "operation_id": "model_defaults.delete",
@@ -6491,6 +6503,54 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store",
+    "typed": true,
+    "operation_id": "memory.stores.list",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "List the current pages in a memory store",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name",
+    "typed": true,
+    "operation_id": "memory.stores.pages.get",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Read one memory page by name",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history",
+    "typed": true,
+    "operation_id": "memory.stores.pages.history",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Read the Drive versions of a memory page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/search",
+    "typed": true,
+    "operation_id": "memory.stores.search",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Search readable memory by text",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/model-access",
     "typed": true,
     "operation_id": "model_access.get",
@@ -6990,7 +7050,7 @@
     "operation_id": "sessions.memory_usage.get",
     "action": "project.session.start",
     "exposure": "human",
-    "summary": "List the memory files a thread’s agent was listed",
+    "summary": "List the memory used in a thread",
     "tags": [
       "workspaces"
     ]
@@ -12805,6 +12865,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/me/migrate",
+    "typed": true,
+    "operation_id": "memory.stores.me.migrate",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Preview or copy your legacy personal memory pages",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/oauth/:provider/complete",
     "typed": true,
     "operation_id": "oauth.provider_logins.complete",
@@ -14785,6 +14857,18 @@
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "Save one thing My Kortix remembers about you",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name",
+    "typed": true,
+    "operation_id": "memory.stores.pages.set",
+    "action": "none",
+    "exposure": "agent",
+    "summary": "Save a page in a memory store",
     "tags": [
       "workspaces"
     ]

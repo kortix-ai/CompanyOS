@@ -14,7 +14,6 @@ import {
   MEMORY_LIMITS,
   MY_KORTIX_MEMORY_LAYER_KEY,
   MY_KORTIX_MEMORY_LIMITS,
-  MY_KORTIX_MEMORY_NAME_RE,
   type MyKortixMemoryEntry,
   type MyKortixMemoryIndex,
   type MyKortixMemoryPage,
@@ -36,12 +35,13 @@ import {
   pageIdOf,
   type ParsedPage,
   parsePage,
-  slugOf,
   updatedOf,
 } from './files';
 import { joinFrontMatter, setFrontMatter } from './front-matter';
 import { assertWrites, type Layer, MemoryError, MY_KORTIX_DISPLAY_NAME, notFound, type Project, resolveLayer, type Viewer } from './layers';
 import { volumeOps } from './volume-ops';
+import { assertMemoryName, nameOf, pageString, titleOfName } from './page-names';
+export { assertMemoryName } from './page-names';
 
 /** The front-matter author of a page My Kortix wrote: read back as the agent (`authorFromFrontMatter`). */
 export const MY_KORTIX_AUTHOR = `${MY_KORTIX_AGENT_NAME} (agent)`;
@@ -49,13 +49,6 @@ export const MY_KORTIX_AUTHOR = `${MY_KORTIX_AGENT_NAME} (agent)`;
 /** `:agent` of a `/memory/me/agent/:agent` route: My Kortix only (its old slug `meta` too); anything else is 404. */
 export function assertMyKortixAgent(agent: string): void {
   if (canonicalAgentName(agent) !== MY_KORTIX_AGENT_NAME) throw notFound();
-}
-
-/** 400 for a name that is not a slug: never a path, never an option. */
-export function assertMemoryName(name: string): void {
-  if (name.length > MY_KORTIX_MEMORY_LIMITS.name_chars || !MY_KORTIX_MEMORY_NAME_RE.test(name)) {
-    throw new MemoryError(400, 'invalid_input', 'name: a lower-case slug of letters, digits and single dashes, at most 64 characters.');
-  }
 }
 
 /** Is `sessionId` a My Kortix session of the project? Only its token may use the person's My Kortix memory. */
@@ -71,23 +64,11 @@ export async function isMyKortixSession(projectId: string, sessionId: string): P
 /** The viewer's My Kortix memory layer: 403 with Files off, 404 without a personal folder. */
 export const myKortixLayer = (project: Project, viewer: Viewer) => resolveLayer(project, MY_KORTIX_MEMORY_LAYER_KEY, viewer);
 
-const str = (page: ParsedPage, key: string) => {
-  const value = page.split.data[key];
-  return typeof value === 'string' ? value.trim() : '';
-};
-
-/** The page's name: front-matter `name` when it is a slug, else its file name as a slug. */
-export function nameOf(page: ParsedPage, rel: string): string {
-  const declared = str(page, 'name');
-  if (MY_KORTIX_MEMORY_NAME_RE.test(declared) && declared.length <= MY_KORTIX_MEMORY_LIMITS.name_chars) return declared;
-  return slugOf(rel.slice(rel.lastIndexOf('/') + 1).replace(/\.[^.]+$/, '')).slice(0, MY_KORTIX_MEMORY_LIMITS.name_chars).replace(/-+$/, '');
-}
-
 function entryOf(layer: Pick<Layer, 'key'>, file: PageFile, page: ParsedPage): MyKortixMemoryEntry {
   return {
     name: nameOf(page, file.rel),
     title: page.title,
-    description: (str(page, 'description') || page.summary).slice(0, MY_KORTIX_MEMORY_LIMITS.description_chars),
+    description: (pageString(page, 'description') || page.summary).slice(0, MY_KORTIX_MEMORY_LIMITS.description_chars),
     type: page.type,
     page_id: pageIdOf(layer.key, file.rel),
     path: file.path,
@@ -166,12 +147,6 @@ export async function viewMyMemory(layer: Layer, name: string): Promise<MyKortix
 }
 
 const conflictOn = (error: unknown) => error instanceof DriveStorageError && error.status === 409;
-
-/** A name as a title: dashes as spaces, the first letter upper-case. */
-const titleOfName = (name: string) => {
-  const words = name.replace(/-+/g, ' ');
-  return words.charAt(0).toUpperCase() + words.slice(1);
-};
 
 /**
  * `PUT …/pages/:name`: replace the page with that name, or create

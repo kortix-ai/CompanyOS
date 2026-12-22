@@ -902,6 +902,10 @@ const catalog = {
           "name": "Config volume",
           "description": "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Kortix turns it on, one workspace at a time."
         },
+        "memory_v2": {
+          "name": "Memory v2",
+          "description": "Memory is three stores: the Wiki, one memory per agent and Only me. Agents see each index on every turn and open the pages they need. Needs Config volume. Kortix turns it on, one workspace at a time."
+        },
         "change_request_automerge": {
           "name": "Change request auto-merge",
           "description": "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time."
@@ -11209,6 +11213,75 @@ const catalog = {
         "workstreams": "Projects",
         "playbooks": "How we work",
         "note": "Notes"
+      },
+      "stores": {
+        "subtitle": "Agents see this index on every turn and open the pages they need.",
+        "tab": {
+          "workspace": "Wiki",
+          "agent": "Agents",
+          "me": "Only me"
+        },
+        "visibility": {
+          "workspace": "Everyone in this workspace can read the wiki. Every agent sees its index.",
+          "agent": "Everyone in this workspace can read these. Each agent sees only its own index.",
+          "me": "Only you can see these. Agents see them only when you are the one asking."
+        },
+        "count": "{count, plural, one {# page} other {# pages}}",
+        "new": "New page",
+        "newFor": "New page for {agent}",
+        "empty": "No pages yet.",
+        "noAgents": "This workspace has no agents yet.",
+        "pick": "Open a page to read it.",
+        "truncated": "Only the newest pages are listed.",
+        "pinned": "Pinned",
+        "pinnedFirst": "Pinned, listed first",
+        "superseded": "Superseded",
+        "supersededBy": "Superseded by {name}",
+        "updatedBy": "{time} by {author}",
+        "session": "Session",
+        "meta": {
+          "description": "Description",
+          "type": "Type",
+          "updated": "Updated",
+          "file": "File",
+          "pin": "Index",
+          "status": "Status",
+          "sources": "Sources"
+        },
+        "field": {
+          "title": "Title",
+          "description": "Description",
+          "pin": "Pin to the top of the index",
+          "superseded": "Superseded by a newer page",
+          "supersededBy": "Newer page name"
+        },
+        "type": {
+          "company": "Company",
+          "person": "Person",
+          "customer": "Customer",
+          "decision": "Decision",
+          "playbook": "Playbook",
+          "workstream": "Workstream",
+          "reference": "Reference",
+          "note": "Note",
+          "gotcha": "Gotcha",
+          "profile": "Profile",
+          "preferences": "Preferences",
+          "feedback": "Feedback",
+          "work": "Work"
+        },
+        "error": {
+          "conflict": "Someone changed this page. Reload to see it.",
+          "secret": "That looks like a secret. Keep secrets in Secrets.",
+          "tooLarge": "This page is too long. Make it shorter.",
+          "full": "This memory is full. Delete or merge pages first.",
+          "notImported": "The wiki can be changed once the workspace folder is set up.",
+          "forbidden": "You can't change this memory.",
+          "invalid": "Check the fields and try again.",
+          "failed": "Could not save the page. Try again.",
+          "name": "Give the page a title with letters or digits.",
+          "taken": "A page named {name} exists. Pick another title."
+        }
       }
     },
     "tabs": {

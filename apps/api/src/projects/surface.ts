@@ -596,3 +596,5 @@ export {
 
 // Review automation (flag `review_automation`): the reminder and dismiss passes (consumed by worker/jobs/review-*).
 export { runReviewRemindersTick, runReviewStaleDismissTick } from './review-waiting-tick';
+
+export { activeTurnAuthorityPredicate } from './reaping/box-queries';

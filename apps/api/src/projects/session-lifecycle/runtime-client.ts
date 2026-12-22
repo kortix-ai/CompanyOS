@@ -495,6 +495,7 @@ export async function postPrompt(
     boundCredentialSessionId?: string | null;
     /** The queued row's source: the turn this prompt starts records it. */
     source?: string;
+    memoryPrompter?: string | null;
     /** Hand the message to the RUNNING turn (`POST .../steer`) instead of
      *  starting one. Kortix route only; throws {@link SteerNotTaken}. */
     steer?: boolean;
@@ -617,7 +618,7 @@ export async function postPrompt(
       config.KORTIX_URL ?? '',
       undefined,
       undefined,
-      { record: prompt?.sandboxRecord, promptSource: prompt?.source, promptAuthor: prompt?.author ?? null },
+      { record: prompt?.sandboxRecord, promptSource: prompt?.source, promptAuthor: prompt?.author ?? null, memoryPrompter: prompt?.memoryPrompter },
     );
   };
   try {

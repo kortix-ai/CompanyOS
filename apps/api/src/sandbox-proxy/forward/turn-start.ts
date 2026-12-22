@@ -41,7 +41,7 @@ import {
 } from '../prompt-dedupe';
 import { recordSessionActivity } from '../../projects/session-activity';
 import { MEMORY_TURN_SYSTEM_MAX_CHARS } from '@kortix/api-contract';
-import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem, workspaceMemoryOn } from '../../memory/turn-body';
+import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, memoryV2Metadata, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem, workspaceMemoryOn } from '../../memory/turn-body';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { isPlatinumConfigured } from '../../shared/platinum';
@@ -406,10 +406,12 @@ async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Pr
 
 /** What the turn-start layers read of a request: the proxy's, or the boot claim's (boot-claim.ts). */
 export interface TurnLayerRequest {
-  record: Pick<SandboxRecord, 'projectId' | 'sessionId' | 'agentName'>;
+  record: Pick<SandboxRecord, 'projectId' | 'accountId' | 'sessionId' | 'agentName'>;
   userId: string;
   sandboxAuthored: boolean;
   promptAuthor?: string | null;
+  /** The resolved person of a queued delivery; null when it has none. */
+  memoryPrompter?: string | null;
 }
 
 /**
@@ -421,7 +423,16 @@ export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuf
   const state = { requestBody: withoutClientSystem(input) };
   // Who wrote the prompt, from the API's own delivery only (KRTX-5121).
   if (req.promptAuthor) state.requestBody = withPromptAuthor(state.requestBody, req.promptAuthor);
-  const sessionId = req.record.sessionId;
+  const { projectId, accountId, sessionId, agentName } = req.record;
+  // Identity and mounts are already settled by admission. Read the indexes in
+  // parallel with the other turn sections, not after them.
+  const memoryV2 = memoryV2Metadata(projectId).then(async (metadata) => {
+    if (metadata === undefined) return null;
+    const { memoryStoreTurn } = await import('../../memory/store-turn');
+    const person = req.memoryPrompter !== undefined ? req.memoryPrompter : req.sandboxAuthored ? null : req.userId;
+    return memoryStoreTurn({ projectId, accountId, metadata }, sessionId, person, agentName);
+  });
+  memoryV2.catch(() => undefined);
   // The prompter: the caller's person, never a sandbox's own request (no person: the owner rule alone).
   const where = await sessionWhereTurn(req.record.projectId, sessionId, req.sandboxAuthored ? null : req.userId).catch((error: unknown) => {
     logger.warn('[turn] turn start forwarded without its origin block', {
@@ -453,6 +464,17 @@ export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuf
   };
   try {
     const myKortix = isMyKortixAgentName(req.record.agentName);
+    const v2 = await memoryV2;
+    if (v2) {
+      const { otherMemoryTurnContext } = await import('../../memory/turn-context');
+      const [other, board] = await Promise.all([
+        otherMemoryTurnContext(projectId, sessionId, req.sandboxAuthored ? null : req.userId),
+        myKortix ? chatThreadBoardTurn(projectId, sessionId, req.userId) : null,
+      ]);
+      put([...v2, board, other]);
+      return state.requestBody;
+    }
+
     if (myKortix && myKortixTurnMemory(where?.space ?? null, isMyKortixAgentName) === 'personal') {
       const [memory, board] = await Promise.all([
         isPlatinumConfigured()

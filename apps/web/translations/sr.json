@@ -1407,6 +1407,10 @@
           "name": "Volumen konfiguracije",
           "description": "Konfiguracija ovog radnog prostora (kortix.yaml, agents/, skills/) nalazi se na jednom Platinum volumenu sa verzijama umesto u gitu. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "memory_v2": {
+          "name": "Memorija v2",
+          "description": "Memorija ima tri dela: viki, memoriju svakog agenta i Samo ja. Agenti vide svaki indeks u svakom koraku i otvaraju stranice koje su im potrebne. Potreban je konfiguracioni volumen. Kortix ga uključuje, jedan radni prostor po jedan."
+        },
         "change_request_automerge": {
           "name": "Automatsko spajanje zahteva za izmenu",
           "description": "Zahtev za izmenu agenta koji ima dozvolu `project.config.automerge` spaja se sam umesto da čeka pregled. Kortix ga uključuje, jedan radni prostor po jedan."
@@ -28169,6 +28173,75 @@
         "workstreams": "Projekti",
         "playbooks": "Kako radimo",
         "note": "Beleške"
+      },
+      "stores": {
+        "subtitle": "Агенти виде овај индекс у сваком кораку и отварају странице које су им потребне.",
+        "tab": {
+          "workspace": "Вики",
+          "agent": "Агенти",
+          "me": "Само ја"
+        },
+        "visibility": {
+          "workspace": "Сви у овом радном простору могу да читају вики. Сваки агент види његов индекс.",
+          "agent": "Сви у овом радном простору могу да читају ове странице. Сваки агент види само свој индекс.",
+          "me": "Само ти их видиш. Агенти их виде само када ти питаш."
+        },
+        "count": "{count, plural, one {# страница} few {# странице} other {# страница}}",
+        "new": "Нова страница",
+        "newFor": "Нова страница за агента {agent}",
+        "empty": "Још нема страница.",
+        "noAgents": "Овај радни простор још нема агенте.",
+        "pick": "Отвори страницу да је прочиташ.",
+        "truncated": "Приказане су само најновије странице.",
+        "pinned": "Закачено",
+        "pinnedFirst": "Закачено, приказано прво",
+        "superseded": "Замењено",
+        "supersededBy": "Замењено страницом {name}",
+        "updatedBy": "{time}, {author}",
+        "session": "Сесија",
+        "meta": {
+          "description": "Опис",
+          "type": "Врста",
+          "updated": "Ажурирано",
+          "file": "Датотека",
+          "pin": "Индекс",
+          "status": "Статус",
+          "sources": "Извори"
+        },
+        "field": {
+          "title": "Наслов",
+          "description": "Опис",
+          "pin": "Закачи на врх индекса",
+          "superseded": "Замењено новијом страницом",
+          "supersededBy": "Назив новије странице"
+        },
+        "type": {
+          "company": "Компанија",
+          "person": "Особа",
+          "customer": "Клијент",
+          "decision": "Одлука",
+          "playbook": "Приручник",
+          "workstream": "Ток рада",
+          "reference": "Референца",
+          "note": "Белешка",
+          "gotcha": "Замка",
+          "profile": "Профил",
+          "preferences": "Склоности",
+          "feedback": "Повратна информација",
+          "work": "Посао"
+        },
+        "error": {
+          "conflict": "Неко је променио ову страницу. Поново учитај да је видиш.",
+          "secret": "То изгледа као тајна. Чувај тајне у Тајнама.",
+          "tooLarge": "Ова страница је предугачка. Скрати је.",
+          "full": "Ова меморија је пуна. Прво обриши или споји странице.",
+          "notImported": "Вики може да се мења када се фасцикла радног простора подеси.",
+          "forbidden": "Не можеш да мењаш ову меморију.",
+          "invalid": "Провери поља и покушај поново.",
+          "failed": "Чување странице није успело. Покушај поново.",
+          "name": "Дај страници наслов са словима или цифрама.",
+          "taken": "Страница {name} већ постоји. Изабери други наслов."
+        }
       }
     },
     "create": {

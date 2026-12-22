@@ -47,6 +47,8 @@ state the limit and offer only a permitted fallback.
 </deliverables>
 
 <memory>
+
+With `memory_v2` on, `kortix-memory` owns workspace, agent and personal pages. Use `kortix memory` to save those pages. The legacy file instructions below do not change Channel, Space or Bot memory.
 `/drives/me` belongs to the session owner. In shared sessions and channel
 threads, store only that owner's personal facts there, never another
 participant's. Private-channel confinement below takes precedence.

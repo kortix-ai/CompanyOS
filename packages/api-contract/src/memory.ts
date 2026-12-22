@@ -293,16 +293,21 @@ export type MemorySearchResult = z.infer<typeof MemorySearchResultSchema>;
  * agent at its first turn ("Used memory"). Files deleted since are left out;
  * `loaded_at` is null before the first turn.
  */
+export const MEMORY_STORES = ['workspace', 'agent', 'me'] as const;
+export const MemoryStoreSchema = z.enum(MEMORY_STORES);
+export type MemoryStore = z.infer<typeof MemoryStoreSchema>;
+
 export const MemoryUsageSchema = z
   .object({
     loaded_at: z.string().nullable(),
     layers: z.array(
       z
         .object({
-          layer_key: MemoryLayerKeySchema,
+          layer_key: z.union([MemoryLayerKeySchema, z.string().regex(/^memory-(?:me|agent:[a-z0-9-]+)$/)]),
+          store: z.object({ kind: MemoryStoreSchema, agent: z.string().nullable() }).optional(),
           scope: MemoryLayerScopeSchema,
           name: z.string(),
-          pages: z.array(z.object({ page_id: z.string(), type: MemoryPageTypeSchema, title: z.string() }).strict()),
+          pages: z.array(z.object({ page_id: z.string(), name: z.string().optional(), type: MemoryPageTypeSchema, title: z.string() }).strict()),
         })
         .strict(),
     ),
@@ -393,3 +398,62 @@ export type MyKortixMemorySaveResult = z.infer<typeof MyKortixMemorySaveResultSc
 
 export const MyKortixMemoryDeleteResultSchema = z.object({ ok: z.literal(true), name: z.string(), title: z.string() }).strict();
 export type MyKortixMemoryDeleteResult = z.infer<typeof MyKortixMemoryDeleteResultSchema>;
+
+export const MEMORY_STORE_TYPES = {
+  workspace: ['company', 'person', 'customer', 'decision', 'playbook', 'workstream', 'reference', 'note'],
+  agent: ['playbook', 'gotcha', 'note'],
+  me: ['profile', 'preferences', 'feedback', 'work', 'note'],
+} as const satisfies Record<MemoryStore, readonly string[]>;
+
+const StorePageTypeSchema = z.enum([...MEMORY_STORE_TYPES.workspace, 'gotcha', ...MEMORY_STORE_TYPES.me]);
+const StorePageStatusSchema = z.enum(['current', 'superseded']);
+export const StoreSourceSchema = z.union([
+  z.object({ session: z.string().uuid(), message: z.string().min(1).max(128).optional() }).strict(),
+  z.object({ url: z.string().max(MEMORY_LIMITS.url_chars).url().regex(/^https?:\/\//i) }).strict(),
+]);
+export const MemoryStoreEntrySchema = z.object({
+  name: MyKortixMemoryNameSchema,
+  title: z.string(),
+  description: z.string(),
+  type: StorePageTypeSchema,
+  pin: z.boolean(),
+  status: StorePageStatusSchema,
+  superseded_by: MyKortixMemoryNameSchema.optional(),
+  updated_by: z.string().nullable(),
+  updated_at: z.string(),
+  path: z.string(),
+});
+export const MemoryStorePageSchema = MemoryStoreEntrySchema.extend({
+  body: z.string(),
+  etag: z.string().nullable(),
+  sources: z.array(StoreSourceSchema),
+});
+export const MemoryStoreIndexSchema = z.object({
+  entries: z.array(MemoryStoreEntrySchema),
+  can_write: z.boolean(),
+  folder: z.string(),
+  truncated: z.boolean(),
+});
+export const MemoryStorePageInputSchema = z.object({
+  title: TitleInput.optional(),
+  description: MyKortixMemorySaveInputSchema.shape.description,
+  type: StorePageTypeSchema,
+  body: z.string(),
+  pin: z.boolean().optional(),
+  status: StorePageStatusSchema.optional(),
+  superseded_by: MyKortixMemoryNameSchema.optional(),
+  sources: z.array(StoreSourceSchema).max(10).optional(),
+  etag: z.string().min(1).max(256).optional(),
+  folder: z.string().max(256).optional(),
+}).strict();
+export const MemoryStoreSearchResultSchema = z.object({ hits: z.array(MemoryStoreEntrySchema.extend({
+  store: MemoryStoreSchema,
+  agent: z.string().nullable(),
+  snippet: z.string(),
+})) });
+export const MemoryStoreDeleteResultSchema = z.object({ ok: z.literal(true), name: MyKortixMemoryNameSchema });
+export type MemoryStoreEntry = z.infer<typeof MemoryStoreEntrySchema>;
+export type MemoryStorePage = z.infer<typeof MemoryStorePageSchema>;
+export type MemoryStoreIndex = z.infer<typeof MemoryStoreIndexSchema>;
+export type MemoryStorePageInput = z.infer<typeof MemoryStorePageInputSchema>;
+export type MemoryStoreSearchResult = z.infer<typeof MemoryStoreSearchResultSchema>;

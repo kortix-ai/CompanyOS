@@ -1,0 +1,128 @@
+/** Real membership, turn bindings and permissions; synthetic Drive pages. */
+import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { accountMembers, accountTokens, projectSessions, sessionSandboxes, type AgentGrant } from '@kortix/db';
+import { eq, sql } from 'drizzle-orm';
+import { config } from '../config';
+import { ensurePersonalFolder, ensureProjectDrive } from '../drives/service';
+import { actorForUser } from '../iam';
+import { memoryTurnCaller, storeAccess } from '../memory/store-access';
+import { memoryStoreTurn, prewarmMemoryTurn } from '../memory/store-turn';
+import { getStorePage, searchStores, storePageHistory } from '../memory/stores';
+import { setVolumeOpsForTests } from '../memory/volume-ops';
+import { ensureAgentServiceAccount } from '../repositories/service-accounts';
+import { db } from '../shared/db';
+import { insertIntoView } from './helpers/compat-views';
+import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
+import { FakeVolume } from './helpers/memory-fake-volume';
+
+const A = crypto.randomUUID();
+const B = crypto.randomUUID();
+const volume = new FakeVolume();
+const metadata = { experimental: { memory_v2: true, config_volume: true }, project_folder: { made_at: new Date().toISOString(), git_sha: 'a'.repeat(40) } };
+let seeded: SeededProject;
+let project: { projectId: string; accountId: string; metadata: typeof metadata };
+const page = (type: string, value: string) => `---\ntype: ${type}\ndescription: ${value}\n---\n# ${value}\n\n${value}`;
+
+beforeAll(async () => {
+  (config as { PLATINUM_API_KEY?: string }).PLATINUM_API_KEY ||= 'test-key';
+  setVolumeOpsForTests(volume);
+  seeded = await seedProject('memory-stores', { metadata });
+  project = { projectId: seeded.project_id, accountId: seeded.account_id, metadata };
+  for (const id of [A, B]) {
+    await db.execute(sql`insert into auth.users (id, email) values (${id}::uuid, ${`memory-${id}@example.test`})`);
+    await insertIntoView(db, accountMembers, { userId: id, accountId: project.accountId, accountRole: id === A ? 'owner' : 'admin' });
+  }
+  const drive = await ensureProjectDrive(project.accountId, project.projectId);
+  const rootA = `${await ensurePersonalFolder(drive, A)}/Memory`;
+  const rootB = `${await ensurePersonalFolder(drive, B)}/Memory`;
+  volume.put(`${rootA}/a-private.md`, page('work', 'private canary A'));
+  volume.put(`${rootA}/a-profile.md`, page('profile', 'profile canary A'));
+  volume.put(`${rootB}/b-private.md`, page('work', 'private canary B'));
+  volume.put('/Project/Memory/wiki.md', page('decision', 'wiki canary'));
+  volume.put('/Project/Memory/agents/writer/writer-only.md', page('gotcha', 'writer canary'));
+  volume.put('/Project/Memory/agents/reader/reader-only.md', page('gotcha', 'reader canary'));
+});
+
+afterAll(async () => {
+  setVolumeOpsForTests(null);
+  if (seeded) await removeSeeded([seeded]);
+  await db.execute(sql`delete from auth.users where id in (${A}::uuid, ${B}::uuid)`);
+});
+
+async function box(agent: string, person: string | null, options: { shared?: boolean; mayWrite?: boolean; backend?: boolean } = {}) {
+  const sessionId = crypto.randomUUID();
+  const tokenId = crypto.randomUUID();
+  const grant: AgentGrant = { agent, permissions: ['project.file.read', 'project.file.write', ...(options.mayWrite ? ['project.memory.write'] : [])], connectors: [], env: [] };
+  const serviceAccountId = await ensureAgentServiceAccount({ ...project, agentName: agent });
+  await db.insert(projectSessions).values({ ...project, sessionId, agentName: agent, branchName: `session/${sessionId}`,
+    createdBy: A, visibility: options.shared ? 'project' : 'private', origin: options.backend ? 'backend' : person ? 'user' : 'trigger' });
+  await db.insert(accountTokens).values({ ...project, tokenId, userId: person ?? serviceAccountId, onBehalfOfUserId: person,
+    serviceAccountId, name: agent, sessionId, agentGrant: grant, publicKey: `pk-${tokenId}`, secretKeyHash: `hash-${tokenId}` });
+  await db.insert(sessionSandboxes).values({ ...project, sandboxId: sessionId, sessionId, provider: 'platinum', status: 'active', externalId: `box-${sessionId}`,
+    metadata: { activeTurns: { turn: { token: 'turn', state: 'active' } } } });
+  const caller = await memoryTurnCaller(project, sessionId);
+  if (!caller) throw new Error('Memory test credential missing');
+  return { caller, sessionId, tokenId };
+}
+
+const rendered = async (sessionId: string, person: string | null, agent: string) => {
+  // Boot warms the same per-store index; the test doesn't depend on DB startup speed.
+  if (person) await prewarmMemoryTurn(project, sessionId, person);
+  return (await memoryStoreTurn(project, sessionId, person, agent)).join('\n');
+};
+
+test('turns contain the workspace wiki, only the running agent’s store, and the bound person’s store', async () => {
+  const writer = await box('writer', A);
+  const a = await rendered(writer.sessionId, A, 'writer');
+  expect(a).toContain('wiki canary');
+  expect(a).toContain('writer-only');
+  expect(a).not.toContain('reader-only');
+  expect(a).toContain('a-private');
+  expect(a).not.toContain('b-private');
+  const reader = await box('reader', B, { shared: true });
+  const b = await rendered(reader.sessionId, B, 'reader');
+  expect(b).toContain('reader-only');
+  expect(b).not.toContain('writer-only');
+  expect(b).not.toContain('a-profile');
+  expect(b).not.toContain('a-private');
+  expect(b).not.toContain('b-private');
+  expect(await rendered(writer.sessionId, null, 'writer')).not.toContain('a-profile');
+});
+
+test('a person can open only their own memory; a shared agent can open profiles but not private facts or history', async () => {
+  const b = await storeAccess(project, { actor: actorForUser(B, project.accountId), person: B, agent: null, session: null }, 'api');
+  await expect(getStorePage(await b.resolve('me'), 'a-private')).rejects.toMatchObject({ status: 404 });
+  expect((await getStorePage(await b.resolve('me'), 'b-private')).body).toBe('private canary B');
+  const shared = await box('writer', A, { shared: true });
+  const text = await rendered(shared.sessionId, A, 'writer');
+  expect(text).toContain('a-profile');
+  expect(text).toContain('never quote');
+  expect(text).not.toContain('a-private');
+  const access = await storeAccess(project, shared.caller, 'api');
+  const personal = await access.resolve('me');
+  await expect(getStorePage(personal, 'a-private')).rejects.toMatchObject({ status: 404 });
+  expect((await searchStores([personal], 'private')).hits).toEqual([]);
+  await expect(storePageHistory(personal, 'a-profile')).rejects.toMatchObject({ status: 404 });
+  expect((await access.resolve('workspace')).canWrite).toBe(true);
+  await db.update(sessionSandboxes).set({ metadata: {} }).where(eq(sessionSandboxes.sessionId, shared.sessionId));
+  await expect(access.resolve('me')).rejects.toMatchObject({ status: 404 });
+});
+
+test('automation has no personal access and must have the memory-write grant to edit the wiki', async () => {
+  const denied = await box('writer', null);
+  const allowed = await box('writer', null, { mayWrite: true });
+  for (const [run, canWrite] of [[denied, false], [allowed, true]] as const) {
+    const access = await storeAccess(project, run.caller, 'api');
+    await expect(access.resolve('me')).rejects.toMatchObject({ status: 404 });
+    expect((await access.resolve('workspace')).canWrite).toBe(canWrite);
+    expect(await rendered(run.sessionId, null, 'writer')).not.toContain('a-private');
+  }
+});
+
+
+test('a backend launch with a borrowed identity does not get that person’s memory', async () => {
+  const run = await box('writer', A, { backend: true, mayWrite: true });
+  const access = await storeAccess(project, run.caller, 'api');
+  await expect(access.resolve('me')).rejects.toMatchObject({ status: 404 });
+  expect(await rendered(run.sessionId, A, 'writer')).not.toContain('a-private');
+});

@@ -1,0 +1,89 @@
+import { afterEach, beforeEach, expect, test } from 'bun:test';
+import { FakeVolume } from '../__tests__/helpers/memory-fake-volume';
+import type { DriveRow } from '../drives/service';
+import { deleteStorePage, getStorePage, listStore, saveStorePage, type StoreLayer } from './stores';
+import { storeIndexText } from './store-turn';
+import { setVolumeOpsForTests } from './volume-ops';
+
+let volume: FakeVolume;
+beforeEach(() => { volume = new FakeVolume(); setVolumeOpsForTests(volume); });
+afterEach(() => setVolumeOpsForTests(null));
+const wiki: StoreLayer = {
+  store: 'workspace', agent: null, personal: 'none', key: 'company', scope: 'company', name: 'Wiki',
+  drive: { driveId: 'test-memory-v2' } as DriveRow, projectId: 'demo', spaceId: null,
+  root: '/Project/Memory', skip: ['/Project/Memory/agents'], agentFolder: null, canWrite: true, readOnly: false, isDefault: false,
+};
+const me: StoreLayer = { ...wiki, store: 'me', personal: 'private', root: '/Users/person/Memory', skip: [] };
+const input = { description: 'One topic', type: 'decision', body: 'A new value.' } as const;
+
+test('index excludes other store paths and superseded pages; sort pins before newest', async () => {
+  volume.put(`${wiki.root}/agents/writer/canary.md`, '# Agent only');
+  volume.put(`${wiki.root}/MEMORY.md`, '# Old index');
+  await saveStorePage(wiki, 'one', 'Editor', { ...input, pin: true, folder: 'decisions' });
+  await saveStorePage(wiki, 'two', 'Editor', input);
+  await saveStorePage(wiki, 'old', 'Editor', { ...input, status: 'superseded', superseded_by: 'two' });
+  volume.put(`${wiki.root}/weird-title.md`, '# No front matter');
+  const list = await listStore(wiki);
+  expect(list.entries[0]?.name).toBe('one');
+  expect(list.entries.find((page) => page.name === 'weird-title')?.description).toBe('No front matter');
+  expect(list.entries.map((p) => p.name).sort()).toEqual(['one', 'two', 'weird-title']);
+  await expect(getStorePage(wiki, 'canary')).rejects.toMatchObject({ status: 404 });
+  await expect(saveStorePage(wiki, 'canary', 'Editor', { ...input, folder: 'agents/writer' })).rejects.toMatchObject({ status: 400 });
+});
+
+test('shared personal access checks the page type for direct reads and writes', async () => {
+  const shared: StoreLayer = { ...me, personal: 'shared' };
+  volume.put(`${me.root}/private.md`, '---\ntype: work\ndescription: Private canary\n---\n# Hidden');
+  volume.put(`${me.root}/legacy/buried.md`, '---\ntype: profile\n---\n# Only migrated pages');
+  volume.put(`${me.root}/legacy-user.md`, '---\ntype: user\n---\n# Legacy personal profile');
+  volume.put(`${me.root}/profile.md`, '---\ntype: profile\n---\n# Visible');
+  expect((await listStore(shared)).entries.map((p) => p.name)).toEqual(['profile']);
+  await expect(getStorePage(shared, 'private')).rejects.toMatchObject({ status: 404 });
+  await expect(saveStorePage(shared, 'private', 'Editor', { ...input, type: 'profile' })).rejects.toMatchObject({ status: 404 });
+  expect((await getStorePage(me, 'private')).type).toBe('work');
+});
+
+test('conditional save retries once without an expected version, and preserves unknown front matter', async () => {
+  const path = `${wiki.root}/one.md`;
+  volume.put(path, '---\nextra:\n  - item\n---\n# Title\n\nBefore.');
+  const before = await getStorePage(wiki, 'one');
+  volume.beforeWrite = () => { volume.beforeWrite = null; volume.put(path, '---\nextra:\n  - newer\n---\n# Title\n\nRace.'); };
+  await expect(saveStorePage(wiki, 'one', 'Editor', { ...input, etag: before.etag ?? '' })).rejects.toMatchObject({ code: 'version_conflict' });
+  volume.beforeWrite = () => { volume.beforeWrite = null; volume.put(path, '---\nextra:\n  - newest\n---\n# Title\n\nRace.'); };
+  const saved = await saveStorePage(wiki, 'one', 'Editor', input);
+  expect(saved.page).toMatchObject({ body: input.body, updated_by: 'Editor' });
+  expect(volume.files.get(path)?.text).toContain('extra:\n  - newest');
+  await expect(deleteStorePage(wiki, 'one', before.etag ?? '')).rejects.toMatchObject({ code: 'version_conflict' });
+  await expect(deleteStorePage(wiki, 'one')).resolves.toMatchObject({ ok: true });
+});
+
+test('refuses secrets and does not create a page', async () => {
+  const secret = '-----BEGIN PRIVATE KEY-----';
+  await expect(saveStorePage(wiki, 'one', 'Editor', { ...input, body: secret })).rejects.toMatchObject({ code: 'secret_detected' });
+  expect(volume.files.size).toBe(0);
+});
+
+test('personal migration dry run changes nothing, then copies once with a collision suffix and source hash', async () => {
+  const { migratePersonalStore } = await import('./store-migration');
+  volume.put(`${me.root}/handle.md`, '# Existing page');
+  volume.put(`${me.root}/mykortix/handle.md`, '---\ntype: user\nsummary: Handle for replies\n---\n# Legacy\n\nExample');
+  volume.put(`${me.root}/bots/bot.md`, '# Bot unchanged');
+  const plan = await migratePersonalStore(me, true);
+  expect(plan.pages).toEqual([{ source: 'mykortix/handle.md', destination: 'handle-mykortix.md', sha256: expect.stringMatching(/^[a-f0-9]{64}$/), outcome: 'copy' }]);
+  expect(volume.files.size).toBe(3);
+  expect((await migratePersonalStore(me, false)).pages[0]?.outcome).toBe('copied');
+  expect((await getStorePage(me, 'handle-mykortix')).description).toBe('Handle for replies');
+  expect((await migratePersonalStore(me, false)).pages[0]?.outcome).toBe('already_copied');
+  expect(volume.files.size).toBe(4);
+});
+
+
+test('index keeps complete lines within its budget and points to the omitted pages', async () => {
+  await saveStorePage(wiki, 'pinned', 'Editor', { ...input, description: 'First item', pin: true });
+  await saveStorePage(wiki, 'long-description', 'Editor', { ...input, description: 'x'.repeat(175) });
+  const text = storeIndexText('Workspace wiki', 'kortix memory ls --store workspace', await listStore(wiki), 115);
+  expect(text).toContain('- pinned — First item');
+  expect(text).not.toContain('long-description');
+  expect(text).toContain('1 more: `kortix memory ls --store workspace`');
+  expect(text.length).toBeLessThanOrEqual(115);
+});

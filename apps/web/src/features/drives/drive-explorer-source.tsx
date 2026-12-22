@@ -32,7 +32,7 @@ import {
 } from '@kortix/sdk';
 import { changeRequestsKey, driveFolderQueryOptions, qk, useFeatureFlag, useWorkspaceSearch } from '@kortix/sdk/react';
 import { useTranslations } from '@/i18n/use-translations';
-import { isMemoryMarkdown, isMemoryShortcut } from './drive-memory';
+import { isMemoryShortcut, isMemoryTextPage, useFilesMemory } from './drive-memory';
 import { CONFIG_TREE_ROOT, isConfigTreePath, listedDecidingPath } from './folder-audience';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ScopedCache } from '@kortix/ui/internal/lib/storage/managed-storage';
@@ -213,8 +213,8 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (!scope || !query.data || query.dataUpdatedAt === 0) return;
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
-  const memoryOn = useFeatureFlag(projectId, 'memory_v2').enabled;
-  const missingMemory = memoryOn && isMemoryShortcut(path, personalFolder) && (query.error as { status?: number } | null)?.status === 404;
+  const { enabled: memoryOn, v2 } = useFilesMemory(projectId);
+  const missingMemory = memoryOn && isMemoryShortcut(path, personalFolder, v2) && (query.error as { status?: number } | null)?.status === 404;
   const memoryAccess = useFolderAccess(driveId, path, missingMemory);
   const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined);
   const listed = path === '/' ? held.entries : query.data?.entries;
@@ -388,14 +388,14 @@ function useDriveFileViewerSource(): FileSource {
   const { driveId, projectId, personalFolder, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
-  const memoryOn = useFeatureFlag(projectId, 'memory_v2').enabled;
+  const { enabled: memoryOn } = useFilesMemory(projectId);
   const path = toDrivePath(useFilesStore((s) => s.selectedFilePath));
   const editConfig = configTree && isConfigTreePath(path);
-  const memoryMarkdown = memoryOn && isMemoryMarkdown(path, personalFolder);
-  const access = useFolderAccess(driveId, editConfig || memoryMarkdown ? path : '', editConfig || memoryMarkdown);
+  const memoryPage = memoryOn && isMemoryTextPage(path, personalFolder);
+  const access = useFolderAccess(driveId, editConfig || memoryPage ? path : '', editConfig || memoryPage);
   // Config can offer a suggestion at read access; Memory uses the existing raw Files write permission only.
   const suggests = editConfig && access.data?.access === 'read';
-  const editable = editConfig || (memoryMarkdown && (access.data?.access === 'write' || access.data?.access === 'manage'));
+  const editable = editConfig || (memoryPage && (access.data?.access === 'write' || access.data?.access === 'manage'));
   const announce = useAnnounceSuggestion(projectId);
   return useMemo<FileSource>(
     () => ({
@@ -407,7 +407,9 @@ function useDriveFileViewerSource(): FileSource {
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
       save: async (filePath, file, revision) => {
-        if (memoryMarkdown && !revision) throw new Error('Reload the file before saving.');
+        if (memoryOn && isMemoryTextPage(toDrivePath(filePath), personalFolder) && !revision) {
+          throw new Error('Reload the file before saving.');
+        }
         try {
           return await saveDriveEdit(queryClient, driveId, filePath, file, revision);
         } catch (error) {
@@ -420,7 +422,7 @@ function useDriveFileViewerSource(): FileSource {
       ...(editable ? { editablePreview: true } : {}),
       ...(suggests ? { suggests: true } : {}),
     }),
-    [driveId, upload, queryClient, editable, memoryMarkdown, configTree, suggests, announce],
+    [driveId, upload, queryClient, editable, memoryOn, personalFolder, configTree, suggests, announce],
   );
 }
 

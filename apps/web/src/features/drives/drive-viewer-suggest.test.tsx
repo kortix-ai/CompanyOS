@@ -217,13 +217,30 @@ for (const path of ['/Project/Memory/wiki.md', '/Project/Memory/agents/helper/no
   });
 }
 
-test('Memory preview is read-only without per-file write or with memory_v2 off', async () => {
+test.each(['/Project/Memory/wiki.md', '/Project/Memory/legacy.markdown', '/Project/Memory/legacy.txt', '/Users/me/Memory/personal.md'])('config_volume without memory_v2 keeps conditional editing in Files: %s', async (path) => {
+  flags.config_volume = true;
+  level = 'write';
+  const s = await open(path);
+  expect(accessReads.at(-1)).toEqual([path, true]);
+  expect(s.editablePreview).toBe(true);
+  const file = new File(['# Markdown\n'], 'note.md');
+  const save = s.save;
+  if (!save) throw new Error('Memory must use the Files save adapter');
+  await expect(save(path, file)).rejects.toThrow();
+  expect(uploadConditions).toEqual([]);
+  expect(await save(path, file, 'opened-version')).toEqual({ revision: 'v2' });
+  expect(uploadConditions).toEqual(['opened-version']);
+});
+
+test('Memory preview is read-only without per-file write or with both flags off', async () => {
   const path = '/Project/Memory/wiki.md';
+  level = 'write';
   const s = await open(path);
   expect(s.editablePreview).toBeUndefined();
   expect(accessReads.at(-1)?.[1]).toBe(false);
   await act(async () => root?.unmount());
-  flags.memory_v2 = true;
+  flags.config_volume = true;
+  level = 'read';
   const readOnly = await open(path);
   expect(accessReads.at(-1)).toEqual([path, true]);
   expect(readOnly.editablePreview).toBeUndefined();

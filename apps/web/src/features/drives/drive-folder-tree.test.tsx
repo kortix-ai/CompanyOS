@@ -119,22 +119,27 @@ test('Workspace and a user-made Workspace folder keep distinct labels', async ()
   expect(document.querySelector('button[title="Project"]')).toBeNull();
 });
 
-test('Files Memory is flag gated and only offers readable folders', async () => {
+test.each([
+  { configVolume: false, v2: false, agentsReadable: true, choices: [] },
+  { configVolume: true, v2: false, agentsReadable: true, choices: ['Wiki', 'Only me'] },
+  { configVolume: true, v2: true, agentsReadable: false, choices: ['Wiki', 'Only me'] },
+  { configVolume: true, v2: true, agentsReadable: true, choices: ['Wiki', 'Agents', 'Only me'] },
+])('Files Memory: config_volume=$configVolume, memory_v2=$v2, readable Agents=$agentsReadable', async ({ configVolume, v2, agentsReadable, choices }) => {
   const mine = { ...drive, personalFolder: '/Users/synthetic' };
+  const client = new QueryClient();
+  client.setQueryData(qk.project.summary(drive.projectId), { experimental: { config_volume: configVolume } });
+  memoryFlag = v2;
   readableMemory.add('/Project/Memory');
   readableMemory.add('/Users/synthetic/Memory');
+  if (agentsReadable) readableMemory.add('/Project/Memory/agents');
   const open = mock(() => {});
-  await render([], status, new QueryClient(), mine, undefined, open);
+  await render([], status, client, mine, undefined, open);
   const buttons = () => [...document.querySelectorAll('button')];
-  expect(buttons().find((button) => button.textContent === 'Memory')).toBeUndefined();
-  await act(async () => root?.unmount());
-  memoryFlag = true;
-  await render([], status, new QueryClient(), mine, undefined, open);
   const trigger = buttons().find((button) => button.textContent === 'Memory');
-  expect(trigger).toBeDefined();
-  await act(async () => trigger?.click());
-  expect(buttons().find((button) => button.textContent === 'Agents')).toBeUndefined();
-  expect(buttons().find((button) => button.textContent === 'Wiki')).toBeDefined();
+  expect(Boolean(trigger)).toBe(choices.length > 0);
+  if (!trigger) return;
+  await act(async () => trigger.click());
+  expect([...document.querySelectorAll('[data-state="open"][role="dialog"] button')].map((button) => button.textContent)).toEqual([...choices]);
   await act(async () => buttons().find((button) => button.textContent === 'Only me')?.click());
   expect(open).toHaveBeenCalledWith('/Users/synthetic/Memory');
 });

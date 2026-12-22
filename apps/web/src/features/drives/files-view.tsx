@@ -71,7 +71,7 @@ import {
   useDriveFileSearch,
 } from './drive-explorer-source';
 import { useBoxPaths } from './drive-box-path';
-import { isMemoryShortcut } from './drive-memory';
+import { isMemoryShortcut, useFilesMemory } from './drive-memory';
 import { DriveFolderTree } from './drive-folder-tree';
 const FolderAccessDialog = dynamic(
   () => import('./folder-access-dialog').then((m) => m.FolderAccessDialog),
@@ -254,8 +254,8 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
   const path = toDrivePath(currentPath);
   const folder = useDriveFolder(drive.driveId, path);
-  const memoryOn = useFeatureFlag(projectId, 'memory_v2').enabled;
-  const memoryShortcut = memoryOn && isMemoryShortcut(path, drive.personalFolder);
+  const { enabled: memoryOn, v2 } = useFilesMemory(projectId);
+  const memoryShortcut = memoryOn && isMemoryShortcut(path, drive.personalFolder, v2);
   const isMissing = folder.isError && (folder.error as { status?: number } | null)?.status === 404;
   const readableEmpty = useFolderAccess(drive.driveId, path, memoryShortcut && isMissing);
   const access = folder.isError ? (memoryShortcut && isMissing && readableEmpty.isSuccess ? readableEmpty.data.access : 'none') : folder.data?.access ?? 'none';

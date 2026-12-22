@@ -1198,11 +1198,11 @@ export function CommandPalette({
   // per-project feature flags this gates on.
   const { flags: projectFlags } = useFeatureFlags(open ? projectId : null);
 
-  // Channel and DM memory (`chat`): the server's search, at 2 characters
-  // or more. Hits of an older query stay in the hook while the next loads, so
-  // a query cut below 2 characters shows none.
+  // Legacy memory search: chat layers or the Wiki on a config volume.
+  // Hits of an older query stay in the hook while the next loads.
   const tMemory = useTranslations('spaces.memory');
-  const memoryOn = open && !!projectId && projectFlags.chat && page === 'root';
+  const searchWiki = projectFlags.config_volume && !projectFlags.memory_v2;
+  const memoryOn = open && !!projectId && (projectFlags.chat || searchWiki) && page === 'root';
   const memorySearch = useProjectMemorySearch(
     projectId ?? '',
     { q: debouncedQuery, limit: 5 },
@@ -1214,13 +1214,16 @@ export function CommandPalette({
     () =>
       memoryOn && memoryQueryLongEnough
         ? (memorySearch.data?.hits ?? []).flatMap((hit) => {
-          if (hit.scope === 'company') return [];
-          const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
-          const place = hit.scope === 'dm' ? capitalizeWords(hit.layer_name) : hit.layer_name;
+          const workspace = hit.scope === 'company';
+          if (workspace && !searchWiki) return [];
+          const href = workspace
+            ? `/workspaces/${projectId}/memory?${new URLSearchParams({ page: hit.page_id })}`
+            : memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
+          const place = workspace ? tMemory('used.company') : hit.scope === 'dm' ? capitalizeWords(hit.layer_name) : hit.layer_name;
           return href ? [{ hit, href, place }] : [];
         })
         : [],
-    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref],
+    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, projectId, searchWiki, tMemory],
   );
 
   const allModels = useMemo(

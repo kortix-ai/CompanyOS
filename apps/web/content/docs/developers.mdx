@@ -804,7 +804,10 @@ kortix config pull cfg                              # the config's files, and cf
 kortix config push cfg -m "Rename the support agent"
 kortix config log                                   # the newest versions
 kortix config restore vc_… agents/support.md -m "Bring back the old prompt"
+kortix config revert vc_… -m "The new skill broke the support agent"
 ```
+
+`restore` puts paths back to how a version had them, so it also drops every later change to those paths. `revert` undoes one version and keeps every version after it: each file the version changed goes back to its parent's content, and a file it added is removed. When a later version changed one of those files again, `revert` exits `1`, names the files and saves nothing. An agent session's revert can wait for a person like any change, and exits `3`. On a workspace whose config is in Git, `revert` runs `git revert` in your clone, and `push` saves it.
 
 `pull` records the folder on this machine, in `config-folders.json` beside the CLI config, by its real path. `push`, a later `pull` into the folder and `kortix ship` there save to `--workspace` or to that recorded workspace, never to one a file in the folder names. A folder someone hands you (a zip, a shared drive) brings its own `.kortix/config-state.json` and maybe a `.kortix/link.json`, so it cannot choose where your login saves config and secrets: without `--workspace` it exits `1` and sends nothing, and a folder whose files name another workspace than the target exits `1` too.
 

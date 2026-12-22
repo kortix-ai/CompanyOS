@@ -4,12 +4,11 @@ import { readFileSync } from 'node:fs';
 import { turbopackDevSettings } from './turbopack-dev';
 
 const LAZY = {
-  turbopackLazyDynamicImports: true,
   turbopackLazyDynamicImportsSSR: true,
   turbopackPluginRuntimeStrategy: 'workerThreads',
 } as const;
 
-test('next dev compiles import() targets on first use, unless KORTIX_TURBOPACK_LAZY=off', () => {
+test('next dev compiles server-side import() targets on first use, unless KORTIX_TURBOPACK_LAZY=off', () => {
   expect(turbopackDevSettings(true, undefined)).toEqual(LAZY);
   expect(turbopackDevSettings(true, '')).toEqual(LAZY);
   expect(turbopackDevSettings(true, 'off')).toEqual({});

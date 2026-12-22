@@ -155,7 +155,7 @@ pnpm worktree web <n> [--billing]   # only `next dev`, for a stack started with 
 pnpm worktree restart <n>           # only the API of a running stack
 ```
 
-**The web server sleeps.** `next dev` holds 2-5 GB, so `start` does not boot it. The `start` process
+**The web server sleeps.** `next dev` peaks at ~6 GB, so `start` does not boot it. The `start` process
 holds the web port, and the first page request boots `next dev` on it. The request waits, then a `307` to
 the same URL lands on the real server. After 10 min without CPU use (2 min when the machine is short of
 memory) the server is stopped and the port is held again. The next page request wakes it from its disk cache.
@@ -164,16 +164,16 @@ memory) the server is stopped and the port is held again. The next page request 
   because the web server is "gone": open the page.
 - `curl` gets the `307` first: pass `-L`. A `503` from the web port means the server sleeps and the request
   was a background poll. A `502` carries the reason `next dev` did not start.
-- Client `import()`s compile when the page first asks for them. Before a screenshot, wait for text of the
-  content you check (`agent-browser wait --text "…"`), not for the page load: a skeleton is a loaded page.
+- Before a screenshot, wait for text of the content you check (`agent-browser wait --text "…"`), not for the
+  page load: after a wake a page compiles for up to a minute, and a skeleton is a loaded page.
 - `KORTIX_WORKTREE_WEB_IDLE` sets the idle time (`<n>s|m|h`); `off` boots the server with the stack and
   keeps it running.
 
 **The API hangs, or needs new env or merged code?** `pnpm worktree restart <n>` replaces only the API. A
 second `start` also throws away a warm web server, its memory peak included.
 
-**Native packages.** pnpm drops an optional package whose download failed and never retries it, and without
-Tailwind's native every page answers `500`. `create` and `start` find such packages and reinstall them.
+**Native packages.** pnpm can skip an optional package and never retry it, and without Tailwind's native
+every page answers `500`. `create` and `start` reinstall the ones missing on disk.
 
 First runs `autoclean`, the disk guard (warn only) and the 15-min schedule check, then deletes an `apps/web/.next` over the 3 GB cap. In shared-DB mode, ensures the primary local Supabase is reachable, checks that
 the `kortix` schema exists, then runs **api + web in the foreground and blocks

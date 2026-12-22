@@ -26,9 +26,7 @@ describe("localWebEnvironment", () => {
     expect(localWebEnvironment(options).KORTIX_TURBOPACK_FS_CACHE).toBe("off");
   });
 
-  // The suite opens every page once on a cold server, so a chunk that compiles
-  // on first use only moves the wait into a spec's own timeout.
-  it("compiles client import() targets with their page", () => {
+  it("keeps the upstream Turbopack defaults instead of the laptop memory settings", () => {
     expect(localWebEnvironment(options).KORTIX_TURBOPACK_LAZY).toBe("off");
   });
 

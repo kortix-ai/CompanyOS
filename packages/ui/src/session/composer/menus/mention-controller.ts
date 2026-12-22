@@ -209,7 +209,7 @@ export function createMentionSuggestion(
       if (row.kind === 'skill') return insertCommandChip(editor, row.value);
       // An artifact chip shows its title; the send turns it into a file
       // reference to its Files path (`serialize.ts`).
-      if (row.kind === 'artifact') return insertMention(editor, { kind: 'artifact', label: row.label, value: row.value });
+      if (row.kind === 'artifact') return insertMention(editor, { kind: 'artifact', label: row.label, value: row.value, artifactId: row.artifactId });
       // An agent from outside the space only gets named: the composer asks to add it after the send.
       insertMention(editor, { kind: row.kind, label: row.label, value: row.value });
       // A Drive file rides as an attachment: the composer fetches it with the viewer's access.

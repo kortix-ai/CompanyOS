@@ -1,5 +1,5 @@
 // Main exports
-export { createDb, connectRetry, instrumentSql, type Database, type DbHooks } from './client';
+export { createDb, connectRetry, instrumentSql, type Database, type DbHooks, type DbOperationKind } from './client';
 export { requiresTls, supabaseTls, verifiedSupabaseUrl } from './tls';
 export { SUPABASE_ROOT_CAS } from './supabase-ca';
 export * as schema from './schema';

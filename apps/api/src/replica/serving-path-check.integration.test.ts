@@ -9,7 +9,8 @@ import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../__tests__/helpers/integration-fixtures';
-import { checkServingPathOnce, POOL_SIZE, servingPathDeps } from './serving-path-check';
+import { checkServingPathOnce, servingPathDeps } from './serving-path-check';
+import { POOL_SIZE } from '../shared/db-holders';
 
 const seeded: SeededProject[] = [];
 let project: SeededProject;

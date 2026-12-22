@@ -156,7 +156,7 @@ describe('agentChatNote', () => {
       expect(note).toContain('Its first sentence is the outcome in their words.');
       expect(note).toContain('a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`');
       expect(note).toContain('A page is always an artifact, never an `.html` file.');
-      expect(note).toContain('`kortix agents tabs add <artifact|app|goal> "<title>" <id>`');
+      expect(note).toContain('`kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`');
       expect(note).toContain('never sources, zips, notes, review or handoff files');
       expect(note).toContain('one ```openui block after the first sentence (`kortix-genui` skill)');
       // Room left under the cap kortixd cuts at, so a longer agent name keeps the last line.

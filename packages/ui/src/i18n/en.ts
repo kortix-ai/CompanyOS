@@ -1824,6 +1824,7 @@ const catalog = {
       "catApps": "Apps",
       "uploadFiles": "Upload files",
       "attachOrMention": "Attach or mention",
+      "catGoals": "Goals",
       "catReview": "Review"
     },
     "history": {

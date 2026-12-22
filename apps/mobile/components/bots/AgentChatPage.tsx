@@ -45,6 +45,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useTranslation } from 'react-i18next';
+import { stripReferenceBlocks } from '@kortix/shared';
 import type { Bot, BotMessageArtifact, SessionAskAnswer } from '@kortix/sdk';
 import {
   useAnswerSessionAsk,
@@ -865,16 +866,18 @@ const ChatRow = React.memo(function ChatRow({
     />
   ) : null;
   if (message.author === 'person') {
+    // The reference blocks of `@` mentions are for the agent.
+    const text = stripReferenceBlocks(message.text);
     return (
       <View className={`${gap} px-4`}>
         <View className="items-end self-end gap-1.5" style={{ maxWidth: '80%' }}>
-          {message.text ? (
-            <UserMessageBubble isDark={isDark} fullText={message.text}>
+          {text ? (
+            <UserMessageBubble isDark={isDark} fullText={text}>
               <MarkdownText
                 selectable
                 style={[PERSON_MESSAGE_TEXT_STYLE, { color: THEME[isDark ? 'dark' : 'light'].foreground }]}
               >
-                {message.text}
+                {text}
               </MarkdownText>
             </UserMessageBubble>
           ) : null}

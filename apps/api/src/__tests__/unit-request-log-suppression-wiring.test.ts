@@ -21,15 +21,6 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 type LogCall = { level: string; message: string };
 const logCalls: LogCall[] = [];
 
-// The middleware chain mounts the audit boundary, whose synchronous test-env
-// write needs a database this unit test does not own. Stub it: the boundary's
-// behavior is covered by the audit suites; this test needs only the chain.
-const realAudit = await import('../middleware/audit');
-mock.module('../middleware/audit', () => ({
-  ...realAudit,
-  auditApiRequest: async (_c: unknown, next: () => Promise<unknown>) => next(),
-}));
-
 // lib/logger ships every level through Logtail; capture there — its WARN level
 // goes to the module-bound original console.warn, invisible to a console hook.
 mock.module('@logtail/node', () => ({
@@ -53,6 +44,17 @@ mock.module('@logtail/node', () => ({
 
 process.env.BETTERSTACK_API_LOG_TOKEN = 'log-token-test';
 process.env.BETTERSTACK_API_LOG_HOST = 'logs.example.test';
+
+// The middleware chain mounts the audit boundary, whose synchronous test-env
+// write needs a database this unit test does not own. Stub it: the boundary's
+// behavior is covered by the audit suites; this test needs only the chain.
+// Imported after the Logtail stub and the log token: its import graph reaches
+// lib/logger (through shared/db), which reads both once, when it loads.
+const realAudit = await import('../middleware/audit');
+mock.module('../middleware/audit', () => ({
+  ...realAudit,
+  auditApiRequest: async (_c: unknown, next: () => Promise<unknown>) => next(),
+}));
 
 const PROXIED_GET = '/v1/p/ext-1/8000/lsp/diagnostics';
 

@@ -307,10 +307,10 @@ export async function runChat(argv: string[]): Promise<number> {
         return fail(`--file ${file}: no such file.`);
       }
       if (!isFile) return fail(`--file ${file}: not a file.`);
-      // A lone page file shows without its styles and images. Beside its artifact the source may go along.
-      if (/\.html?$/i.test(path) && flags.artifacts.length === 0) {
+      // A lone page file shows without its styles and images. The API refuses it too.
+      if (/\.html?$/i.test(path)) {
         return fail(
-          `--file ${file}: a page goes out as an artifact, with its styles and images. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>.`,
+          `--file ${file}: a page goes out as an artifact, with its styles and images. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`,
         );
       }
       files.push({ path });

@@ -314,7 +314,7 @@ describe('nothing re-hard-codes the band', () => {
 
   test('the collapsed shell opener paints above page titlebar drag regions', () => {
     const layout = shell.slice(shell.indexOf('const ProjectSheelLayout ='));
-    // `!rail`: with the icon rail (`kortix_v2_ux` on desktop) the rail carries the toggle and this opener stands down.
+    // `!rail`: with the icon rail (`sidebar_rail`) the rail carries the toggle and this opener stands down.
     expect(layout.indexOf('{desktopShell && !isExpanded && !rail && (')).toBeGreaterThan(
       layout.indexOf('{children}'),
     );

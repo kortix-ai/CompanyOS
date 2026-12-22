@@ -38,12 +38,8 @@ function render(overrides: Partial<Parameters<typeof SessionsToolbar>[0]> = {}) 
           reviewCountBySession={{}}
           search=""
           onSearchChange={() => {}}
-          searchOpen={false}
-          onSearchOpenChange={() => {}}
-          onEnterSelectMode={() => {}}
           onNewSession={() => {}}
           creatingSession={false}
-          canSelect
           {...overrides}
         />
       </TooltipProvider>
@@ -57,7 +53,7 @@ function buttonWithLabel(markup: string, label: string): string | null {
   return match?.[0] ?? null;
 }
 
-describe('SessionsToolbar — filter trigger wiring', () => {
+describe('SessionsToolbar — filter trigger wiring & inline search', () => {
   test('the filter button is the dropdown trigger, not a plain button', () => {
     const filterButton = buttonWithLabel(render(), 'Session view options');
 
@@ -73,16 +69,23 @@ describe('SessionsToolbar — filter trigger wiring', () => {
     expect(filterButton).toContain('type="button"');
   });
 
-  test('the search button is NOT a menu trigger — it toggles search directly', () => {
-    // Proves the assertion above discriminates: this button is also wrapped in
-    // a Hint, and must not pick up menu semantics.
-    const searchButton = buttonWithLabel(render(), 'Search sessions');
-
-    expect(searchButton).not.toBeNull();
-    expect(searchButton).not.toContain('aria-haspopup');
+  test('renders an inline search input with accessible label directly', () => {
+    const markup = render();
+    expect(markup).toContain('aria-label="Search sessions"');
+    expect(markup).toContain('placeholder="Search sessions or ID"');
   });
 
-  test('no sessions means no view-options trigger at all', () => {
+  test('no sessions and no active filters means no view-options trigger', () => {
     expect(buttonWithLabel(render({ sessions: [] }), 'Session view options')).toBeNull();
+  });
+
+  test('renders active filter chips and keeps filter trigger reachable when results are empty', () => {
+    const markup = render({
+      sessions: [],
+      activeFilters: [{ key: 'source:email', category: 'Source', label: 'Email', onRemove: () => {} }],
+    });
+    expect(buttonWithLabel(markup, 'Session view options')).not.toBeNull();
+    expect(markup).toContain('Source:');
+    expect(markup).toContain('Email');
   });
 });

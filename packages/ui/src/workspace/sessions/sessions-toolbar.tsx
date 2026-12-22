@@ -1,7 +1,9 @@
 'use client';
 
+import type { RefObject } from 'react';
 import { newSessionHref } from '../../lib/routes';
 import { Button } from '../../primitives/button';
+import { CountBadge } from '../../primitives/count-badge';
 import { DropdownMenu, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import Hint from '../../primitives/hint';
 import {
@@ -12,11 +14,22 @@ import {
 } from '../../primitives/input-group';
 import Loading from '../../primitives/loading';
 import { SessionFilterMenu } from '../sidebar/session-filter-menu';
-import { cn } from '../../internal/lib/utils';
 import type { ProjectSession } from '@kortix/sdk';
-import { MagnifyingGlassIcon, PlusIcon } from '@phosphor-icons/react';
+import {
+  FunnelSimpleIcon,
+  MagnifyingGlassIcon,
+  PlusIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
 import { UiLink as Link } from '../../providers/ui-provider';
+
+export interface ActiveSessionFilterChip {
+  key: string;
+  category: string;
+  label: string;
+  onRemove: () => void;
+}
 
 export function SessionsToolbar({
   projectId,
@@ -24,160 +37,153 @@ export function SessionsToolbar({
   reviewCountBySession,
   search,
   onSearchChange,
-  searchOpen,
-  onSearchOpenChange,
-  onEnterSelectMode,
+  searchInputRef,
+  activeFilters = [],
+  onClearAllFilters,
   onNewSession,
   creatingSession,
-  canSelect,
   showNewSession = true,
+  showFilters = true,
 }: {
   projectId: string;
   sessions: ProjectSession[];
   reviewCountBySession: Record<string, number>;
   search: string;
   onSearchChange: (search: string) => void;
-  searchOpen: boolean;
-  onSearchOpenChange: (open: boolean) => void;
-  onEnterSelectMode: () => void;
+  searchInputRef?: RefObject<HTMLInputElement | null>;
+  activeFilters?: readonly ActiveSessionFilterChip[];
+  onClearAllFilters?: () => void;
   /**
    * Click-time side effects for "New". The control is an anchor to the project
    * composer, so the navigation itself is not this handler's job.
    */
   onNewSession?: () => void;
   creatingSession: boolean;
-  canSelect: boolean;
   /** False under `chat`: work starts from a channel's composer. */
   showNewSession?: boolean;
+  /** False on Recently deleted where client facets do not apply. */
+  showFilters?: boolean;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  const closeSearch = () => {
-    onSearchChange('');
-    onSearchOpenChange(false);
-  };
+  const activeCount = activeFilters.length;
+  const canOpenFilterMenu = showFilters && (sessions.length > 0 || activeCount > 0);
 
-  if (searchOpen) {
-    return (
-      // Fixed width, not flex-1: the section header wraps its action slot in
-      // `shrink-0`, so a flex-1 child would collapse to its content width.
-      <div className="flex items-center gap-2">
-        <InputGroupSearch className="w-[min(20rem,60vw)]">
+  return (
+    <div className="space-y-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <InputGroupSearch className="w-full sm:max-w-80">
           <InputGroupSearchIcon>
             <MagnifyingGlassIcon />
           </InputGroupSearchIcon>
           <InputGroupSearchInput
-            autoFocus
-            variant="popover"
+            ref={searchInputRef}
+            size="sm"
             value={search}
             onChange={(event) => onSearchChange(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
                 event.preventDefault();
-                closeSearch();
+                if (search) onSearchChange('');
+                else event.currentTarget.blur();
               }
             }}
-            size="sm"
-            placeholder={tI18nComplete.raw('textb65a63353da6')}
+            placeholder="Search sessions or ID"
             aria-label={tI18nComplete.raw('text8cb650539ec8')}
           />
           {search ? <InputGroupSearchClear onClick={() => onSearchChange('')} /> : null}
         </InputGroupSearch>
-        <Button type="button" variant="ghost" onClick={closeSearch}>
-          {tI18nComplete.raw('text19766ed6ccb2')}
-        </Button>
-      </div>
-    );
-  }
 
-  return (
-    <div className="flex items-center gap-1.5">
-      <Hint label={tI18nComplete.raw('text8cb650539ec8')} side="bottom">
-        <Button
-          type="button"
-          variant="outline"
-          size="icon"
-          aria-label={tI18nComplete.raw('text8cb650539ec8')}
-          onClick={() => onSearchOpenChange(true)}
-          className="transition-[scale] duration-normal active:scale-[0.96]"
-        >
-          <MagnifyingGlassIcon className="size-4 shrink-0" />
-        </Button>
-      </Hint>
+        {canOpenFilterMenu ? (
+          // The SAME menu component the sidebar's Sessions header mounts, with
+          // its OWN surface="page" state. Hint stays OUTSIDE DropdownMenuTrigger
+          // so asChild forwards click/ref to the Button (guarded by sessions-toolbar.test.tsx).
+          <DropdownMenu>
+            <Hint label={tI18nComplete.raw('text6c03b504d991')} side="bottom">
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  variant="outline"
+                  aria-label={tI18nComplete.raw('text6c03b504d991')}
+                  className="transition-[scale] duration-normal active:scale-[0.96]"
+                >
+                  <FunnelSimpleIcon />
+                  {tI18nComplete.raw('text638e249f4a15')}
+                  {activeCount > 0 ? <CountBadge count={activeCount} /> : null}
+                </Button>
+              </DropdownMenuTrigger>
+            </Hint>
+            <SessionFilterMenu
+              projectId={projectId}
+              sessions={sessions}
+              reviewCountBySession={reviewCountBySession}
+              align="start"
+              side="bottom"
+              surface="page"
+            />
+          </DropdownMenu>
+        ) : null}
 
-      {sessions.length > 0 ? (
-        // The SAME component the sidebar's Sessions header mounts — Grouping,
-        // Ordering, Show, both faceted filters, Collapse all. Not a lookalike:
-        // one menu, so the two surfaces cannot drift in what they OFFER. What
-        // they do not share is state — see the `surface` prop below.
-        <DropdownMenu>
-          {/* Hint OUTSIDE the trigger. `Hint` spreads its extra props onto the
-              Tooltip ROOT, so a `DropdownMenuTrigger asChild` wrapping it hands
-              its onClick and ref to a component that discards them — the button
-              renders and clicking it does nothing. Guarded by
-              sessions-toolbar.test.tsx. */}
-          <Hint label={tI18nComplete.raw('text6c03b504d991')} side="bottom">
-            <DropdownMenuTrigger asChild>
+        {!showNewSession ? null : (
+          <div className="ml-auto flex shrink-0 items-center">
+            {creatingSession ? (
               <Button
                 type="button"
-                variant="outline"
-                aria-label={tI18nComplete.raw('text6c03b504d991')}
+                variant="secondary"
+                className="transition-[scale] duration-normal active:scale-[0.96]"
+                disabled
+                aria-busy
+              >
+                <Loading />
+                {tI18nComplete.raw('text18fdd549b2ed')}
+              </Button>
+            ) : (
+              <Button
+                asChild
+                variant="secondary"
                 className="transition-[scale] duration-normal active:scale-[0.96]"
               >
-                {tI18nComplete.raw('text638e249f4a15')}
+                <Link href={newSessionHref(projectId)} prefetch onClick={onNewSession}>
+                  <PlusIcon />
+                  {tI18nComplete.raw('text18fdd549b2ed')}
+                </Link>
               </Button>
-            </DropdownMenuTrigger>
-          </Hint>
-          <SessionFilterMenu
-            projectId={projectId}
-            sessions={sessions}
-            reviewCountBySession={reviewCountBySession}
-            align="end"
-            side="bottom"
-            // Same menu as the sidebar, its OWN state. Inherits the sidebar's
-            // values until something is changed here.
-            surface="page"
-          />
-        </DropdownMenu>
-      ) : null}
+            )}
+          </div>
+        )}
+      </div>
 
-      {canSelect ? (
-        <Button
-          type="button"
-          variant="outline"
-          onClick={onEnterSelectMode}
-          className="transition-[scale] duration-normal active:scale-[0.96]"
-        >
-          {tI18nComplete.raw('text2a78025de6aa')}
-        </Button>
+      {activeCount > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+          {activeFilters.map((chip) => (
+            <span
+              key={chip.key}
+              className="border-border bg-secondary/60 text-foreground inline-flex h-6 items-center gap-1 rounded-md border px-2 text-xs"
+            >
+              <span className="text-muted-foreground">{chip.category}:</span>
+              <span className="max-w-36 truncate font-medium">{chip.label}</span>
+              <button
+                type="button"
+                aria-label={`Remove ${chip.category} filter ${chip.label}`}
+                onClick={chip.onRemove}
+                className="text-muted-foreground hover:text-foreground -mr-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-sm transition-colors duration-fast"
+              >
+                <XIcon className="size-3" />
+              </button>
+            </span>
+          ))}
+          {onClearAllFilters && activeCount > 1 ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground"
+              onClick={onClearAllFilters}
+            >
+              Clear all
+            </Button>
+          ) : null}
+        </div>
       ) : null}
-
-      {/* An anchor, not a button: the composer route is known at render time,
-          so <Link> holds its payload in the segment cache and the click never
-          runs a cold RSC fetch. The in-flight state stays a real <button> so
-          `disabled` still holds. */}
-      {!showNewSession ? null : creatingSession ? (
-        <Button
-          type="button"
-          variant="secondary"
-          className="transition-[scale] duration-normal active:scale-[0.96]"
-          disabled
-          aria-busy
-        >
-          <Loading />
-          {tI18nComplete.raw('text18fdd549b2ed')}
-        </Button>
-      ) : (
-        <Button
-          asChild
-          variant="secondary"
-          className="transition-[scale] duration-normal active:scale-[0.96]"
-        >
-          <Link href={newSessionHref(projectId)} prefetch onClick={onNewSession}>
-            <PlusIcon />
-            {tI18nComplete.raw('text18fdd549b2ed')}
-          </Link>
-        </Button>
-      )}
     </div>
   );
 }

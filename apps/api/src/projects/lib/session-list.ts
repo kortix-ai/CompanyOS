@@ -171,7 +171,9 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
               or owner_users.raw_user_meta_data->>'full_name' ilike ${pattern}
               or owner_users.raw_user_meta_data->>'name' ilike ${pattern})
     )
-    or ${t.sessionId} ilike ${`${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`}
+    or ${t.sessionId} ilike ${pattern}
+    or ${t.branchName} ilike ${pattern}
+    or ${t.runtimeSessionId} ilike ${pattern}
     or exists (select 1 from jsonb_array_elements_text(${t.labels}) as l(label) where l.label ilike ${pattern})
     or exists (
       select 1 from jsonb_array_elements(
@@ -447,7 +449,7 @@ export function sessionRowMatchesSearch(row: ProjectSessionRow, q: string, owner
   const agentKey = agentSearchKey(q);
   if (agentKey && typeof row.agentName === 'string' && agentSearchKey(row.agentName).includes(agentKey)) return true;
   if (ownerText.some(hit)) return true;
-  if (row.sessionId.toLowerCase().startsWith(needle)) return true;
+  if (hit(row.sessionId) || hit(row.branchName) || hit(row.runtimeSessionId)) return true;
   if ((row.labels ?? []).some(hit)) return true;
   const snapshot = Array.isArray(meta.runtime_sessions) ? meta.runtime_sessions : [];
   return snapshot.some((entry) => hit((entry as Record<string, unknown> | null)?.title));

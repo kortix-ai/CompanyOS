@@ -7,6 +7,7 @@ import {
   sessionSource,
   type SessionDisplayStatus,
 } from '../../session/actions/session-label';
+import { AgentInlineMark, agentDisplayName } from '../../internal/components/agent-mark';
 import { Button } from '../../primitives/button';
 import { Checkbox } from '../../primitives/checkbox';
 import { CountBadge } from '../../primitives/count-badge';
@@ -20,6 +21,7 @@ import {
 } from '../../primitives/dropdown-menu';
 import Loading from '../../primitives/loading';
 import { TypedTitle } from '../../primitives/typed-title';
+import { UserAvatar } from '../../primitives/user-avatar';
 import {
   getSessionDisplayTitle,
   shortRelative,
@@ -27,6 +29,7 @@ import {
 import type { UiTranslator } from '../../i18n';
 import { useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
+import { useUiViewer } from '../../providers/ui-provider';
 import {
   SESSION_LIST_STATUS,
   type ProjectSession,
@@ -48,52 +51,142 @@ import {
 import { memo, useState, type ReactNode } from 'react';
 
 import { SESSION_ACCESS_ICONS } from '../sidebar/session-filter-menu';
-
 import { SOURCE_ICONS } from '../sidebar/session-source-icons';
 
-import { sessionAccessMeta } from './project-sessions-helpers';
+import { sessionAccessMeta, sessionOwnerLabel } from './project-sessions-helpers';
 import { SessionLabelBadges } from './session-label-badges';
 import { sessionAccessKind, sessionOwnerKey } from './session-owner-filters';
 import { SessionStarterMark, useSessionStarter } from './session-starter-mark';
 
 /**
- * Whose session this is, and who else can open it — on every row of the
- * Sessions page. An account admin with session oversight sees every member's
- * work here, so the owner has to be readable at a glance, not only inside the
- * expanded detail panel.
- *
- * Keeps `data-session-shared` on sessions the viewer does not own: that marker
- * (formerly `SessionSharedIcon`) is what the browser journeys key on.
+ * Shared CSS grid for the Sessions table header and every row (modeled on
+ * Settings → People `MEMBER_GRID`): select gutter · Session · Agent · Source ·
+ * Owner · Updated · Actions. On containers under `@2xl/sessions`, middle meta
+ * columns drop cleanly so the session title keeps at least half the row.
  */
-function SessionOwnerChip({ session }: { session: ProjectSession }) {
+export const SESSION_TABLE_GRID =
+  'grid grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_3.75rem_2rem] items-center pr-1 @2xl/sessions:grid-cols-[calc(var(--spacing)*7)_minmax(0,1fr)_9.5rem_7rem_9.5rem_3.75rem_2rem]';
+
+export function SessionTableHead({
+  selectedCount,
+  selectableCount,
+  allSelected,
+  onToggleSelectAll,
+}: {
+  selectedCount: number;
+  selectableCount: number;
+  allSelected: boolean;
+  onToggleSelectAll: () => void;
+}) {
+  const head = 'text-muted-foreground truncate text-xs font-medium';
+  const hasSelection = selectedCount > 0;
+  const checked: boolean | 'indeterminate' = allSelected
+    ? true
+    : hasSelection
+      ? 'indeterminate'
+      : false;
+
+  return (
+    <div
+      role="row"
+      className={cn(SESSION_TABLE_GRID, 'group/head border-border h-9 border-b px-2')}
+    >
+      <span role="cell" className="relative z-10 flex items-center justify-center">
+        {selectableCount > 0 ? (
+          <Checkbox
+            checked={checked}
+            onCheckedChange={onToggleSelectAll}
+            aria-label={allSelected ? 'Clear selection' : 'Select all sessions'}
+            className={cn(
+              "relative after:absolute after:-inset-2 after:content-['']",
+              !hasSelection && 'opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100',
+            )}
+          />
+        ) : null}
+      </span>
+      <span role="columnheader" className={cn(head, 'pr-3')}>
+        Session
+      </span>
+      <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
+        Agent
+      </span>
+      <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
+        Source
+      </span>
+      <span role="columnheader" className={cn(head, 'pr-3 @max-2xl/sessions:hidden')}>
+        Owner
+      </span>
+      <span role="columnheader" className={cn(head, 'pr-1 text-right')}>
+        Updated
+      </span>
+      <span aria-hidden />
+    </div>
+  );
+}
+
+/**
+ * Owner cell: always shows the human/account owner's avatar and name (e.g.
+ * "You" or "Jay Suthar") plus the sharing access icon, separated from Source so
+ * Email/Slack/Trigger runs never disguise the owner.
+ */
+function SessionOwnerCell({ session }: { session: ProjectSession }) {
   const t = useTranslations('sidebar.filter');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const user = useUiViewer();
   const starter = useSessionStarter(session);
   const isViewer = session.is_owner !== false;
   const access = sessionAccessKind(session);
   const AccessIcon = SESSION_ACCESS_ICONS[access];
   const accessLabel = t(`accessValue.${access}`);
-  const label = t('ownerAccess', { owner: starter.label, access: accessLabel });
+
+  const hasHumanOwner = Boolean(session.owner_name || session.owner_email || session.is_owner === true);
+  const ownerDisplay =
+    starter.type === 'member'
+      ? starter.label
+      : hasHumanOwner
+        ? session.is_owner === true
+          ? t('ownerValue.you')
+          : sessionOwnerLabel(session, tI18nComplete)
+        : starter.label;
+
+  const tooltip = t('ownerAccess', { owner: ownerDisplay, access: accessLabel });
+  const metadataName = user?.metadata?.full_name ?? user?.metadata?.name;
+  const metadataAvatar = user?.metadata?.avatar_url;
 
   return (
-    <Hint label={label} side="top" sideOffset={6}>
+    <Hint label={tooltip} side="top" sideOffset={6}>
       <span
-        className="text-muted-foreground flex max-w-48 shrink-0 items-center gap-1.5 text-xs"
-        aria-label={label}
+        className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs"
+        aria-label={tooltip}
         data-session-owner={sessionOwnerKey(session)}
         data-session-starter={starter.type}
         data-session-shared={isViewer ? undefined : 'true'}
       >
-        <SessionStarterMark session={session} starter={starter} />
-        <span className="hidden min-w-0 truncate sm:inline">{starter.label}</span>
-        <AccessIcon className="size-3.5 shrink-0" />
+        {starter.type === 'member' || hasHumanOwner ? (
+          <UserAvatar
+            size="xs"
+            name={
+              isViewer && typeof metadataName === 'string'
+                ? metadataName
+                : (session.owner_name ?? ownerDisplay)
+            }
+            email={isViewer ? (user?.email ?? '') : (session.owner_email ?? '')}
+            avatarUrl={
+              session.owner_avatar_url ??
+              (isViewer && typeof metadataAvatar === 'string' ? metadataAvatar : null)
+            }
+          />
+        ) : (
+          <SessionStarterMark session={session} starter={starter} iconClassName="size-3.5 shrink-0" />
+        )}
+        <span className="min-w-0 flex-1 truncate">{ownerDisplay}</span>
+        <AccessIcon className="size-3.5 shrink-0 opacity-75" />
       </span>
     </Hint>
   );
 }
 
-/** The count of the sessions this one spawned, as the toggle. No caret, as in
- *  the sidebar. Sits inside the row's own toggle, so it stops the event before
- *  it opens the detail panel. */
+/** The count of the sessions this one spawned, as the toggle. */
 function SessionChildrenToggle({
   count,
   open,
@@ -110,10 +203,11 @@ function SessionChildrenToggle({
       <Button
         type="button"
         variant="ghost"
+        size="xs"
         aria-expanded={open}
         aria-label={label}
         data-session-children-toggle="true"
-        className="text-muted-foreground px-1"
+        className="text-muted-foreground"
         onClick={onToggle}
       >
         <CountBadge count={count} className={cn(open && 'bg-foreground/12')} />
@@ -122,24 +216,17 @@ function SessionChildrenToggle({
   );
 }
 
-/** Fixed slot shared by relative time and the ⋯ trigger — same overlay swap as
- *  the sidebar session list so the row never reflows on hover. */
-const SESSION_RELATIVE_TIME_CLASS =
-  'text-muted-foreground block w-10 min-w-10 max-w-10 shrink-0 truncate text-right text-xs tabular-nums';
-
 interface StatusTile {
   label: string;
   tile: string;
   icon: string;
 }
 
-/** Resting / idle — secondary surface, muted icon. Matches design-system idle. */
 const SECONDARY_TILE: Pick<StatusTile, 'tile' | 'icon'> = {
   tile: 'bg-secondary',
   icon: 'text-muted-foreground',
 };
 
-/** Tile colour per status tone: green only for live or actionable, never for finished. */
 const TONE_TILE: Record<SessionStatusTone, Pick<StatusTile, 'tile' | 'icon'>> = {
   live: { tile: 'bg-kortix-green/15', icon: 'text-kortix-green' },
   actionable: { tile: 'bg-kortix-green/15', icon: 'text-kortix-green' },
@@ -148,14 +235,6 @@ const TONE_TILE: Record<SessionStatusTone, Pick<StatusTile, 'tile' | 'icon'>> = 
   muted: SECONDARY_TILE,
 };
 
-/**
- * Status colour on the source-icon tile. Deleted wins over lifecycle status.
- *
- * The lifecycle word is the one every list uses (`sessionDisplayStatus`): this
- * page used to name the raw sandbox status ("Queued", "Branching",
- * "Provisioning", "Completed") where the sidebar beside it said "Starting" and
- * "Done" for the same session.
- */
 function sessionStatusTile(
   session: ProjectSession,
   options: { deleted: boolean; metadataOnly: boolean; needsYouCount: number },
@@ -183,36 +262,27 @@ export interface SessionRowActions {
   onDelete: (sessionId: string, label: string) => void;
   onRestart: (sessionId: string, label: string) => void;
   onStop: (sessionId: string, label: string) => void;
-  /** Pin (`true`) or unpin the session in the viewer's own list. */
   onPin: (sessionId: string, pinned: boolean) => void;
-  /** Archive (`true`) or unarchive the session in the viewer's own list. */
   onArchive: (sessionId: string, archived: boolean) => void;
 }
 
 export interface SessionRowProps {
   session: ProjectSession;
-  /** Preformatted last-activity stamp. Formatting stays in the container so
-   *  every row shares one `date-fns` pass instead of one per row. */
   time: { relative: string; exact: string };
   open: boolean;
-  /** Takes the session id so the container can pass ONE stable callback to
-   *  every row. A per-row `(open) => setExpanded(...)` closure is a new
-   *  function on each parent render, which defeats the memo below. */
   onToggleOpen: (sessionId: string, open: boolean) => void;
-  selectMode: boolean;
+  /** True when at least one session in the list is selected — keeps checkboxes visible. */
+  hasSelection: boolean;
   selected: boolean;
+  canSelect?: boolean;
   onToggleSelect: (sessionId: string) => void;
   restarting: boolean;
   stopping: boolean;
   actions: SessionRowActions;
-  /** Review items, agent questions and approvals that wait on the viewer
-   *  (`useSessionNeedsYouCounts`). Above 0 the tile reads `needs-you`. */
   needsYouCount?: number;
-  /** Spawned sessions under this one (`child_count`). 0 or absent: no toggle. */
   childCount?: number;
   childrenOpen?: boolean;
   onToggleChildren?: (sessionId: string) => void;
-  /** Detail panel — the container renders it only while expanded. */
   children: ReactNode;
 }
 
@@ -221,8 +291,9 @@ function SessionRowImpl({
   time,
   open,
   onToggleOpen,
-  selectMode,
+  hasSelection,
   selected,
+  canSelect = true,
   onToggleSelect,
   restarting,
   stopping,
@@ -238,23 +309,22 @@ function SessionRowImpl({
   const tLabels = useTranslations('sidebar.labels');
   const tPinArchive = useTranslations('sidebar.pinArchive');
   const [menuOpen, setMenuOpen] = useState(false);
+
   const title = getSessionDisplayTitle(session);
   const source = sessionSource(session, tI18nComplete);
   const SourceIcon = source.kind === 'chat' ? ChatTeardropTextIcon : SOURCE_ICONS[source.kind];
   const access = sessionAccessMeta(session, tI18nComplete);
   const isDeleted = Boolean(session.deleted_at);
-  // `can_manage_sharing` answers ONE question — may this viewer change who can
-  // open the session — and it is the owner's call, not a manager's. It does not
-  // gate the entry itself: everyone who can open the session sees it, the owner
-  // to change access and everyone else to read who else has it.
   const canManageSharing = session.can_manage_sharing !== false && !isDeleted;
   const hasLifecycleActions = access.canOpen && !isDeleted;
-  // Restart, Stop and Delete are the owner's or a project manager's; the server
-  // answers anyone else 403. Opening the session is not enough.
   const canManageLifecycle = hasLifecycleActions && session.can_manage_lifecycle !== false;
   const showAccessEntry = hasLifecycleActions;
   const hasActions = hasLifecycleActions;
   const relativeLabel = time.relative ? shortRelative(time.relative) : '';
+  const agentSlug = session.agent_name || null;
+  const agentLabel = agentSlug ? agentDisplayName(agentSlug) : null;
+  const rowSelectable = canSelect && !isDeleted && session.can_access !== false;
+
   const statusTile = sessionStatusTile(
     session,
     {
@@ -271,118 +341,118 @@ function SessionRowImpl({
     requestAnimationFrame(() => fn());
   };
 
-  const identity = (
-    <>
-      <span
-        className={cn(
-          'flex size-8 shrink-0 items-center justify-center rounded-md',
-          statusTile.tile,
-        )}
-        title={statusTile.label}
-        aria-label={statusTile.label}
-      >
-        <SourceIcon className={cn('size-4', statusTile.icon)} />
-      </span>
-      <span className="flex min-w-0 flex-1 items-center gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm">
-          {/* Types itself in when the name changes — a session created moments
-              ago reads "New session" until the agent names it, and this is what
-              shows that the name was written rather than swapped. Plain text at
-              rest, so the row is unchanged (and still ellipsises) until then. */}
-          <TypedTitle text={title} />
-          {source.triggerSlug ? (
-            <span className="text-muted-foreground"> · {source.triggerSlug}</span>
-          ) : null}
-        </span>
-        {session.pinned_at ? (
-          <PushPinIcon
-            role="img"
-            aria-label={tPinArchive('pinnedMark')}
-            className="text-muted-foreground size-3.5 shrink-0"
-          />
-        ) : null}
-        {childCount > 0 && onToggleChildren ? (
-          <SessionChildrenToggle
-            count={childCount}
-            open={childrenOpen}
-            onToggle={() => onToggleChildren(session.session_id)}
-          />
-        ) : null}
-        <SessionLabelBadges session={session} className="max-sm:hidden" />
-        <SessionOwnerChip session={session} />
-      </span>
-    </>
-  );
-
-  if (selectMode) {
-    return (
-      // A label, not a button: the row wraps a real Checkbox, and nesting a
-      // button (the Checkbox renders one) inside a button is invalid.
-      <label
-        className={cn(
-          'hover:bg-muted/40 flex h-11 w-full cursor-pointer items-center gap-3 rounded-lg px-3 text-left [content-visibility:auto] [contain-intrinsic-size:auto_44px]',
-          'transition-none',
-          'has-disabled:pointer-events-none has-disabled:opacity-50',
-          selected && 'bg-primary/[0.06]',
-        )}
-      >
-        <Checkbox
-          checked={selected}
-          disabled={isDeleted}
-          onCheckedChange={() => onToggleSelect(session.session_id)}
-          aria-label={title}
-          // This redesign removes the blue accent: the black variant.
-          variant="black"
-        />
-        {identity}
-        {relativeLabel ? (
-          <time
-            className={SESSION_RELATIVE_TIME_CLASS}
-            dateTime={time.exact}
-            title={tI18nComplete('texta680491a9229', { value0: time.exact })}
-          >
-            {relativeLabel}
-          </time>
-        ) : null}
-      </label>
-    );
-  }
-
   return (
     <Disclosure
       open={open}
       onOpenChange={(next) => onToggleOpen(session.session_id, next)}
-      variant="outline"
-      className="group/session bg-popover overflow-hidden [content-visibility:auto] [contain-intrinsic-size:auto_48px]"
+      className="group/session [content-visibility:auto] [contain-intrinsic-size:auto_44px]"
     >
-      <DisclosureTrigger variant="outline">
-        {/* A div, not a button: DisclosureTrigger clones this child and applies
-            role="button" + tabIndex itself. Nesting a real button here would
-            produce button-in-button. */}
+      <DisclosureTrigger>
         <div
+          role="row"
+          aria-selected={rowSelectable ? selected : undefined}
           aria-label={tI18nComplete('text1c8c818388dd', {
             value0: open ? 'Hide' : 'Show',
             value1: title,
           })}
-          className="hover:bg-muted/40 group/row flex w-full cursor-pointer items-center gap-3 rounded-lg px-3 py-2 transition-none"
+          className={cn(
+            SESSION_TABLE_GRID,
+            'group/row h-11 w-full cursor-pointer rounded-xl px-2 text-left transition-colors duration-fast',
+            selected || open ? 'bg-active' : 'hover:bg-hover',
+          )}
         >
-          {identity}
+          {/* Select checkbox gutter — Members table pattern */}
+          <span
+            role="cell"
+            className="relative z-10 flex items-center justify-center"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
+            {rowSelectable ? (
+              <Checkbox
+                checked={selected}
+                onCheckedChange={() => onToggleSelect(session.session_id)}
+                aria-label={title}
+                className={cn(
+                  "relative after:absolute after:-inset-2 after:content-['']",
+                  !hasSelection &&
+                    'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100',
+                )}
+              />
+            ) : null}
+          </span>
 
-          {/* Same fixed slot as the sidebar: relative time fades out on hover /
-              open menu; the ⋯ trigger fades in over the same w-10. */}
-          <div className="relative w-10 min-w-10 shrink-0">
+          {/* Session title + status mark + child count + human labels */}
+          <span role="cell" className="flex min-w-0 items-center gap-2.5 pr-3">
+            <span
+              className={cn(
+                'flex size-7 shrink-0 items-center justify-center rounded-md',
+                statusTile.tile,
+              )}
+              title={statusTile.label}
+              aria-label={statusTile.label}
+            >
+              <SourceIcon className={cn('size-3.5', statusTile.icon)} />
+            </span>
+            <span className="text-foreground min-w-0 truncate text-sm">
+              <TypedTitle text={title} />
+              {source.triggerSlug ? (
+                <span className="text-muted-foreground"> · {source.triggerSlug}</span>
+              ) : null}
+            </span>
+            {session.pinned_at ? (
+              <PushPinIcon
+                role="img"
+                aria-label={tPinArchive('pinnedMark')}
+                className="text-muted-foreground size-3.5 shrink-0"
+              />
+            ) : null}
+            {childCount > 0 && onToggleChildren ? (
+              <SessionChildrenToggle
+                count={childCount}
+                open={childrenOpen}
+                onToggle={() => onToggleChildren(session.session_id)}
+              />
+            ) : null}
+            <SessionLabelBadges session={session} max={2} className="max-sm:hidden" />
+          </span>
+
+          {/* Agent column: real agent icon + human name */}
+          <span
+            role="cell"
+            className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs @max-2xl/sessions:hidden"
+            title={agentLabel ?? undefined}
+          >
+            {agentSlug ? (
+              <>
+                <AgentInlineMark slug={agentSlug} size={14} known />
+                <span className="min-w-0 truncate">{agentLabel}</span>
+              </>
+            ) : (
+              <span>—</span>
+            )}
+          </span>
+
+          {/* Source column: icon + human source label */}
+          <span
+            role="cell"
+            className="text-muted-foreground flex min-w-0 items-center gap-1.5 pr-3 text-xs @max-2xl/sessions:hidden"
+            title={source.triggerSlug ? `${source.label} · ${source.triggerSlug}` : source.label}
+          >
+            <SourceIcon className="size-3.5 shrink-0" />
+            <span className="min-w-0 truncate">{source.label}</span>
+          </span>
+
+          {/* Owner column: avatar + owner name + access icon */}
+          <span role="cell" className="min-w-0 @max-2xl/sessions:hidden">
+            <SessionOwnerCell session={session} />
+          </span>
+
+          {/* Updated timestamp — always stays visible in its own aligned column */}
+          <span role="cell" className="pr-1 text-right">
             {relativeLabel ? (
               <time
-                className={cn(
-                  SESSION_RELATIVE_TIME_CLASS,
-                  'pr-1.5 transition-opacity duration-normal',
-                  hasActions &&
-                    cn(
-                      'opacity-100 group-hover/row:opacity-0 group-has-data-[state=open]/row:opacity-0',
-                      // Touch has no hover — cede the slot to the always-visible ⋯.
-                      '[@media(hover:none)]:opacity-0',
-                    ),
-                )}
+                className="text-muted-foreground block truncate text-xs tabular-nums"
                 dateTime={time.exact}
                 title={tI18nComplete('texta680491a9229', { value0: time.exact })}
                 aria-label={tI18nComplete('texta680491a9229', { value0: relativeLabel })}
@@ -390,165 +460,140 @@ function SessionRowImpl({
                 {relativeLabel}
               </time>
             ) : null}
+          </span>
 
+          {/* Actions kebab — hover-reveal like MemberKebab */}
+          <span
+            role="cell"
+            className="relative z-10 flex justify-end"
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+          >
             {hasActions ? (
-              // Stops the row's toggle from firing when the menu is used.
-              <span
-                onClick={(event) => event.stopPropagation()}
-                onKeyDown={(event) => event.stopPropagation()}
-              >
-                <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
-                      className={cn(
-                        'absolute top-1/2 right-0.5 -translate-y-1/2 transition-opacity duration-normal',
-                        'active:scale-[0.96]',
-                        relativeLabel
-                          ? cn(
-                              'pointer-events-none opacity-0',
-                              'group-hover/row:pointer-events-auto group-hover/row:opacity-100',
-                              // Tab reaches it too: a focused control must be visible.
-                              'focus-visible:pointer-events-auto focus-visible:opacity-100',
-                              'data-[state=open]:pointer-events-auto data-[state=open]:opacity-100',
-                              // Touch has no hover — keep the only path visible.
-                              '[@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100',
-                            )
-                          : 'opacity-100',
-                      )}
-                      onClick={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                      }}
-                    >
-                      <DotsThreeIcon className="size-3.5 shrink-0" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  {menuOpen ? (
-                    <DropdownMenuContent align="end" className="w-44">
-                      {hasLifecycleActions ? (
-                        <DropdownMenuItem
-                          className="cursor-pointer"
-                          onSelect={() =>
-                            deferAfterClose(() => actions.onRename(session.session_id, title))
-                          }
-                        >
-                          <PencilSimpleIcon />
-                          {tI18nComplete.raw('text3064d79a295c')}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {hasLifecycleActions ? (
-                        <DropdownMenuItem
-                          className="cursor-pointer"
-                          onSelect={() => deferAfterClose(() => actions.onEditLabels(session))}
-                        >
-                          <TagIcon />
-                          {tLabels('menu')}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {showAccessEntry ? (
-                        <DropdownMenuItem
-                          className="cursor-pointer"
-                          onSelect={() => deferAfterClose(() => actions.onShare(session))}
-                        >
-                          <ShareNetworkIcon />
-                          {canManageSharing ? 'Share' : tI18nComplete.raw('textadc01d813da0')}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {/* The viewer's own list (KRTX-2418): anyone who can open
-                          the session. Absent `pinned_at` = no list state. */}
-                      {hasLifecycleActions && session.pinned_at !== undefined ? (
-                        <>
-                          <DropdownMenuItem
-                            className="cursor-pointer"
-                            onSelect={() =>
-                              deferAfterClose(() => actions.onPin(session.session_id, !session.pinned_at))
-                            }
-                          >
-                            {session.pinned_at ? <PushPinSlashIcon /> : <PushPinIcon />}
-                            {tPinArchive(session.pinned_at ? 'unpin' : 'pin')}
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="cursor-pointer"
-                            onSelect={() =>
-                              deferAfterClose(() =>
-                                actions.onArchive(session.session_id, !session.archived_at),
-                              )
-                            }
-                          >
-                            <ArchiveIcon />
-                            {tPinArchive(session.archived_at ? 'unarchive' : 'archive')}
-                          </DropdownMenuItem>
-                        </>
-                      ) : null}
-                      {canManageLifecycle ? (
-                        <DropdownMenuItem
-                          className="cursor-pointer"
-                          disabled={restarting}
-                          onSelect={() =>
-                            deferAfterClose(() => actions.onRestart(session.session_id, title))
-                          }
-                        >
-                          {restarting ? (
-                            <Loading className="size-4 shrink-0" />
-                          ) : (
-                            <ArrowCounterClockwiseIcon />
-                          )}
-                          {tI18nComplete.raw('text6b983a81e5e8')}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {sessionCanBeStopped(session) && canManageLifecycle ? (
-                        <DropdownMenuItem
-                          className="cursor-pointer"
-                          disabled={stopping}
-                          onSelect={() =>
-                            deferAfterClose(() => actions.onStop(session.session_id, title))
-                          }
-                        >
-                          {stopping ? <Loading className="size-4 shrink-0" /> : <SquareIcon />}
-                          {tI18nComplete.raw('textcae7d57bc067')}
-                        </DropdownMenuItem>
-                      ) : null}
-                      {canManageLifecycle ? (
-                        <DropdownMenuItem
-                          className="cursor-pointer"
-                          variant="destructive"
-                          onSelect={() =>
-                            deferAfterClose(() => actions.onDelete(session.session_id, title))
-                          }
-                        >
-                          <TrashIcon />
-                          {tI18nComplete.raw('texte2d0a54968ea')}
-                        </DropdownMenuItem>
-                      ) : null}
-                    </DropdownMenuContent>
-                  ) : null}
-                </DropdownMenu>
-              </span>
+              <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+                <DropdownMenuTrigger asChild>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-xs"
+                    aria-label={tI18nComplete('text33da220b1a34', { value0: title })}
+                    className={cn(
+                      'text-muted-foreground hover:text-foreground data-[state=open]:text-foreground',
+                      'opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100',
+                      '[@media(hover:none)]:opacity-100',
+                    )}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      event.stopPropagation();
+                    }}
+                  >
+                    <DotsThreeIcon />
+                  </Button>
+                </DropdownMenuTrigger>
+                {menuOpen ? (
+                  <DropdownMenuContent align="end">
+                    {hasLifecycleActions ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={() =>
+                          deferAfterClose(() => actions.onRename(session.session_id, title))
+                        }
+                      >
+                        <PencilSimpleIcon />
+                        {tI18nComplete.raw('text3064d79a295c')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {hasLifecycleActions ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={() => deferAfterClose(() => actions.onEditLabels(session))}
+                      >
+                        <TagIcon />
+                        {tLabels('menu')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {showAccessEntry ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={() => deferAfterClose(() => actions.onShare(session))}
+                      >
+                        <ShareNetworkIcon />
+                        {canManageSharing ? 'Share' : tI18nComplete.raw('textadc01d813da0')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {hasLifecycleActions && session.pinned_at !== undefined ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={() =>
+                          deferAfterClose(() => actions.onPin(session.session_id, !session.pinned_at))
+                        }
+                      >
+                        {session.pinned_at ? <PushPinSlashIcon /> : <PushPinIcon />}
+                        {tPinArchive(session.pinned_at ? 'unpin' : 'pin')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {hasLifecycleActions && session.pinned_at !== undefined ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        onSelect={() =>
+                          deferAfterClose(() =>
+                            actions.onArchive(session.session_id, !session.archived_at),
+                          )
+                        }
+                      >
+                        <ArchiveIcon />
+                        {tPinArchive(session.archived_at ? 'unarchive' : 'archive')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {canManageLifecycle ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        disabled={restarting}
+                        onSelect={() =>
+                          deferAfterClose(() => actions.onRestart(session.session_id, title))
+                        }
+                      >
+                        {restarting ? <Loading /> : <ArrowCounterClockwiseIcon />}
+                        {tI18nComplete.raw('text6b983a81e5e8')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {sessionCanBeStopped(session) && canManageLifecycle ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        disabled={stopping}
+                        onSelect={() =>
+                          deferAfterClose(() => actions.onStop(session.session_id, title))
+                        }
+                      >
+                        {stopping ? <Loading /> : <SquareIcon />}
+                        {tI18nComplete.raw('textcae7d57bc067')}
+                      </DropdownMenuItem>
+                    ) : null}
+                    {canManageLifecycle ? (
+                      <DropdownMenuItem
+                        className="cursor-pointer"
+                        variant="destructive"
+                        onSelect={() =>
+                          deferAfterClose(() => actions.onDelete(session.session_id, title))
+                        }
+                      >
+                        <TrashIcon />
+                        {tI18nComplete.raw('texte2d0a54968ea')}
+                      </DropdownMenuItem>
+                    ) : null}
+                  </DropdownMenuContent>
+                ) : null}
+              </DropdownMenu>
             ) : null}
-          </div>
+          </span>
         </div>
       </DisclosureTrigger>
 
-      <DisclosureContent variant="outline" contentClassName="border-border border-t">
+      <DisclosureContent contentClassName="ml-7 mt-1 mb-2 rounded-xl border border-border bg-popover">
         {children}
       </DisclosureContent>
     </Disclosure>
   );
 }
 
-/**
- * Memoised: a project inventory renders every session at once, and without this
- * one keystroke in the toolbar's search re-rendered all of them — each row
- * resolving its source, access meta and status tile again to produce identical
- * output. Every prop the container passes is now referentially stable across
- * renders (`time` is cached, the callbacks take the session id), so a row
- * re-renders only when its own data or its own row state changes.
- *
- * `children` is deliberately part of that contract: the container passes `null`
- * for a collapsed row, so it stays stable until the row is actually expanded.
- */
 export const SessionRow = memo(SessionRowImpl);

@@ -29,7 +29,9 @@ import {
 } from '../../primitives/dropdown-menu';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { AgentIcon } from '../../icons';
+import { AgentInlineMark, agentDisplayName } from '../../internal/components/agent-mark';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { formatSessionLabel } from './modal/session-labels';
 import {
   matchesAccessFilters,
   matchesOwnerFilters,
@@ -58,7 +60,7 @@ import {
   type SessionViewSurface,
 } from '../../internal/stores/session-filter-store';
 import type { ProjectSession } from '@kortix/sdk';
-import { useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag, useVisibleAgents } from '@kortix/sdk/react';
 import {
   ArchiveIcon,
   ArrowSquareInIcon,
@@ -313,14 +315,27 @@ export function SessionFilterMenu({
   const toggleAccessFilter = useSessionFilterStore((s) => s.toggleAccessFilter);
   const labelFilters = useSessionFilterStore(selectLabelFilters(projectId, surface));
   const toggleLabelFilter = useSessionFilterStore((s) => s.toggleLabelFilter);
-  // The Agent facet (`kortix_v2_ux`), on the sidebar only: one Agent's sessions, the ones it made
-  // for its chats. The Agents come from the cache entry the rail and the Agents page read.
+  // The Agent facet: on the sidebar (`kortix_v2_ux`) it filters agent-chat workers;
+  // on the Sessions page it filters sessions by the agent that ran them.
   const agentChatFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const agentFacet = surface === 'sidebar' && agentChatFlag.enabled;
-  const bots = useBots(agentFacet ? projectId : null, { archived: true });
-  const agents = agentFacet ? (bots.data ?? []).filter((bot) => !bot.archived_at) : [];
+  const sidebarAgentFacet = surface === 'sidebar' && agentChatFlag.enabled;
+  const pageAgentFacet = surface === 'page';
+  const bots = useBots(sidebarAgentFacet ? projectId : null, { archived: true });
+  const sidebarAgents = sidebarAgentFacet ? (bots.data ?? []).filter((bot) => !bot.archived_at) : [];
+  const visibleWorkspaceAgents = useVisibleAgents({ projectId: pageAgentFacet ? projectId : null });
+  const pageAgents = pageAgentFacet
+    ? (() => {
+        const slugs = new Set<string>(visibleWorkspaceAgents.map((agent) => agent.name));
+        for (const session of sessions) {
+          if (session.agent_name) slugs.add(session.agent_name);
+        }
+        return [...slugs]
+          .map((slug) => ({ slug, label: agentDisplayName(slug) }))
+          .sort((a, b) => a.label.localeCompare(b.label));
+      })()
+    : [];
   const agentFilter = useSessionFilterStore(selectAgentFilter(projectId, surface));
-  const activeAgent = agentFacet ? agentFilter : null;
+  const activeAgent = sidebarAgentFacet || pageAgentFacet ? agentFilter : null;
   const setAgentFilter = useSessionFilterStore((s) => s.setAgentFilter);
   // Owner and Access are the page's facets: the page lists every session the
   // viewer may open (for an account admin with session oversight, everyone's),
@@ -436,7 +451,8 @@ export function SessionFilterMenu({
   const labelOptions = resolveLabelFacetOptions(sessions, labelFilters);
   const labelFilterSet = new Set(labelFilters);
   // The facet stays while its filter is on, so a picked Agent can always be cleared.
-  const showAgentFacet = agents.length > 0 || activeAgent !== null;
+  const showAgentFacet =
+    sidebarAgents.length > 0 || pageAgents.length > 0 || activeAgent !== null;
   const showFiltersSection =
     statusOptions.length > 0 ||
     sourceOptions.length > 0 ||
@@ -463,7 +479,7 @@ export function SessionFilterMenu({
   const sourceFilterSet = new Set(sourceFilters);
 
   return (
-    <DropdownMenuContent align={align} side={side} className="w-56 p-1">
+    <DropdownMenuContent align={align} side={side} className="min-w-56 p-1">
       {grouped && (
       <FilterSubmenu
         icon={<SquaresFourIcon />}
@@ -573,12 +589,21 @@ export function SessionFilterMenu({
                   </span>
                   <span className="min-w-0 flex-1 truncate">{tI18nComplete.raw('text54c32d3e2cfa')}</span>
                 </FilterRadioItem>
-                {agents.map((bot) => (
-                  <FilterRadioItem key={bot.bot_id} value={bot.bot_id}>
-                    <BotMarkTile bot={bot} tile={18} />
-                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                  </FilterRadioItem>
-                ))}
+                {sidebarAgentFacet
+                  ? sidebarAgents.map((bot) => (
+                      <FilterRadioItem key={bot.bot_id} value={bot.bot_id}>
+                        <BotMarkTile bot={bot} tile={18} />
+                        <span className="min-w-0 flex-1 truncate">{bot.name}</span>
+                      </FilterRadioItem>
+                    ))
+                  : pageAgents.map((agent) => (
+                      <FilterRadioItem key={agent.slug} value={agent.slug}>
+                        <span className="flex size-4.5 shrink-0 items-center justify-center">
+                          <AgentInlineMark slug={agent.slug} size={14} known />
+                        </span>
+                        <span className="min-w-0 flex-1 truncate">{agent.label}</span>
+                      </FilterRadioItem>
+                    ))}
               </DropdownMenuRadioGroup>
             </FilterSubmenu>
           )}
@@ -653,7 +678,7 @@ export function SessionFilterMenu({
                   onCheckedChange={() => toggleLabelFilter(projectId, option.value, surface)}
                 >
                   <TagIcon className="size-4" />
-                  <span className="min-w-0 flex-1 truncate">{option.value}</span>
+                  <span className="min-w-0 flex-1 truncate">{formatSessionLabel(option.value)}</span>
                   <CountBadge count={option.count} className="ml-auto" />
                 </FilterCheckboxItem>
               ))}

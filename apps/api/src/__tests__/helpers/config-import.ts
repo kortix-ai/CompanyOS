@@ -25,7 +25,8 @@
  * exit 1). `onSandboxRequest` runs before each of those is answered. `unlistedMounts`
  * leaves guest paths out of the mount list while the sandbox still holds them,
  * and `refusedAttaches` answers a hot attach at a guest path with a refusal;
- * `reset()` clears both.
+ * `reset()` clears both. `refusedWrites` answers a single-file write of a
+ * volume path with a refusal, a set number of times.
  *
  * A plan's `removes` go with the commit, and `GET …/commits` and `GET …/diff`
  * answer a volume's versions and what changed between two of them (files
@@ -122,11 +123,14 @@ export const platinum = {
   now: null as (() => number) | null,
   /** When set, runs before a single-file write or a delete of `path` lands. */
   onWrite: null as ((method: string, path: string) => void) | null,
+  /** Single-file writes of a volume path answer this refusal instead of landing, `times` times (storage that is busy, or a path it refuses). */
+  refusedWrites: new Map<string, { status: number; code: string; times: number }>(),
   reset() {
     this.sharedDrives = false;
     this.servableIds = false;
     this.now = null;
     this.onWrite = null;
+    this.refusedWrites = new Map();
     this.onSandboxRequest = null;
     this.unlistedMounts = new Set();
     this.refusedAttaches = new Map();
@@ -286,6 +290,11 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
   if (method === 'PUT' && rest === 'files/content') {
     const path = url.searchParams.get('path')!;
     platinum.onWrite?.(method, path);
+    const refused = platinum.refusedWrites.get(path);
+    if (refused && refused.times > 0) {
+      refused.times -= 1;
+      return refuse(refused.status, refused.code);
+    }
     const files = new Map(headOf(vol).files);
     if (url.searchParams.get('overwrite') === 'false' && files.has(path)) return refuse(409, 'path_exists');
     if ([...files.keys()].some((p) => p.startsWith(`${path}/`) || path.startsWith(`${p}/`))) return refuse(409, 'is_a_directory');

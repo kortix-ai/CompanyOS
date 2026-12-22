@@ -96,6 +96,9 @@ export function createDbHolders({ poolSize, now, warn }: DbHoldersDeps) {
  * The work that issues an operation: `METHOD /route/:template`, a WebSocket upgrade's class, `worker:<job>`,
  * `unrouted request` (a preview or App origin, a probe, a path no route matches), or `background`. Never the
  * request path: it carries names and link credentials.
+ *
+ * ponytail: an API call the `kortix` connector runs in process (shared/in-process-caller.ts) shares its caller's
+ * scope, so its label has the caller's METHOD. Give that call its own scope if the line misleads.
  */
 export function holderLabel(): string {
   const scope = currentInboundAuditScope();

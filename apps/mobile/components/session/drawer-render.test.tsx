@@ -122,6 +122,7 @@ const real = new Set([
   '@/lib/session/project-stack',
   '@/lib/session/nav-access',
   '@/stores/session-tree-store',
+  '@kortix/shared/session/session-starter',
   '@/components/session/SessionSubsessionTree',
 ]);
 const named = new Map<string, Set<string>>();
@@ -742,5 +743,85 @@ describe('ProjectLeftDrawer past page one', () => {
       .map((node: any) => node.props.accessibilityLabel);
     expect(labels.some((label: string) => label.startsWith('sessions.pinnedSection'))).toBe(false);
     expect(labels.filter((label: string) => label.startsWith('s-1, '))).toHaveLength(1);
+  });
+});
+
+// KRTX-5918: Slack-started sessions stay out of the sidebar, with no control
+// to bring them back. A linked sender's session is the member's own row; an
+// unlinked one is the channel's, among the automated rows.
+describe('Slack-started sessions in the sidebar (KRTX-5918)', () => {
+  const linked = (id: string, extra: Record<string, unknown> = {}) => row(id, { metadata: { source: 'slack' }, ...extra });
+  const channel = (id: string) => row(id, { initiator: { type: 'channel', id: 'slack', label: 'Slack' } });
+  const scheduled = (id: string) => row(id, { initiator: { type: 'trigger', id: 'nightly', label: 'nightly' } });
+  const labels = (): string[] =>
+    tree.root.findAll((node: any) => node.type === 'Pressable').map((node: any) => String(node.props.accessibilityLabel));
+  const shows = (id: string) => labels().some((label) => label.startsWith(`${id}, `));
+  const texts = (): string[] =>
+    tree.root.findAll((node: any) => node.type === 'Text').map((node: any) => (node.children ?? []).join(''));
+  const showMore = () =>
+    tree.root.findAll((node: any) => node.type === 'Button' && node.findAll((n: any) => n.type === 'Text' && n.children[0] === 'Show more').length > 0);
+  const mount = async (projectId: string, extra: Record<string, unknown> = {}) => {
+    const { useSessionTreeStore, sectionKey } = await import('@/stores/session-tree-store');
+    for (const section of ['shared', 'automated'] as const) useSessionTreeStore.getState().setChoice(sectionKey(projectId, section), true);
+    await act(async () => {
+      tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId, ...handlers, open: true, ...extra }));
+    });
+  };
+
+  test('in-app and automated rows show, Slack rows do not, and no control mentions Slack, also after a restart', async () => {
+    paged.me = page([row('in-app'), linked('slack-mine')]);
+    paged.others = page([row('teammate'), linked('slack-shared')]);
+    paged.automated = page([channel('slack-channel'), scheduled('nightly-run')]);
+    const needsYouBySession = new Map([['slack-mine', { newestAt: 1 }]]);
+    for (let start = 0; start < 2; start++) {
+      await mount('slack-hidden', { needsYouBySession });
+      expect(['in-app', 'teammate', 'nightly-run'].filter(shows)).toEqual(['in-app', 'teammate', 'nightly-run']);
+      expect(['slack-mine', 'slack-shared', 'slack-channel'].filter(shows)).toEqual([]);
+      expect([...labels(), ...texts()].filter((label) => /slack/i.test(label))).toEqual([]);
+      expect(tree.root.findAll((node: any) => node.type === 'Switch')).toHaveLength(0);
+      if (start === 0) await act(async () => tree.unmount());
+    }
+  });
+
+  test('a Slack session the viewer pinned stays under Pinned', async () => {
+    paged.me = page([row('in-app'), linked('slack-pinned')]);
+    paged.pinned = page([linked('slack-pinned', { pinned_at: at, archived_at: null })]);
+    await mount('slack-pinned');
+    expect(labels().filter((label) => label.startsWith('slack-pinned, '))).toHaveLength(1);
+  });
+
+  test.each([
+    ['others', 'Shared', () => row('older')],
+    ['automated', 'Automated', () => scheduled('older')],
+  ] as const)('%s: Slack-only pages keep Show more until an older row is reached', async (list, title, older) => {
+    const pages: any[] = [{ items: [linked('slack-0')], next_cursor: 'c' }];
+    let reads = 0;
+    const projectId = `slack-pages-${list}`;
+    const fetchNextPage = async () => {
+      reads++;
+      // The drawer's own bounded read is 5 pages; the older row is on the 6th.
+      const last = reads === 6;
+      pages.push({ items: [last ? older() : linked(`slack-${reads}`)], next_cursor: last ? null : 'c' });
+      paged[list] = { ...paged[list], sessions: pages.flatMap((p) => p.items), hasNextPage: !last };
+      return { data: { pages: [...pages] }, hasNextPage: !last, isError: false };
+    };
+    paged = { me: page([]), others: page([]), automated: page([]), pinned: page([]) };
+    paged[list] = { ...page(pages[0].items), hasNextPage: true, fetchNextPage };
+    await mount(projectId);
+    expect(reads).toBe(5);
+    expect(labels()).toContain(`${title}, collapse`);
+    expect(labels()).not.toContain('No sessions yet');
+    expect(tree.root.findAll((node: any) => node.props.accessibilityLabel === 'No sessions yet')).toHaveLength(0);
+    await act(async () => showMore()[0].props.onPress());
+    expect(reads).toBe(6);
+    expect(shows('older')).toBe(true);
+    expect(showMore()).toHaveLength(0);
+  });
+
+  test('only Slack sessions and no next page: the empty sidebar, no bare section header', async () => {
+    paged = { me: page([linked('slack-1')]), others: page([]), automated: page([channel('slack-2')]), pinned: page([]) };
+    await mount('slack-only');
+    expect(labels().filter((label) => /, (collapse|expand)$/.test(label))).toEqual([]);
+    expect(tree.root.findAll((node: any) => typeof node.type === 'string' && node.props.accessibilityLabel === 'No sessions yet')).toHaveLength(1);
   });
 });

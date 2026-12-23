@@ -125,9 +125,10 @@ test('a main-session show card keeps the active computer', async () => {
 });
 
 
-test('an embedded HTML file with a removed computer renders from its own volume in an opaque frame', async () => {
+test.each(['none', 'running'] as const)('an embedded HTML file with box=%s renders from its own volume in an opaque frame', async (box) => {
   childVolumeStatus = 200;
-  childSandboxUrl = null;
+  childVolumeBox = box;
+  if (box === 'none') childSandboxUrl = null;
   const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child">{show(HTML_FILE)}</ProjectScope>);
   const src = await frameSrc(host, 'blob:');
   expect(src).toStartWith('blob:');
@@ -146,11 +147,4 @@ test('an embedded HTML file with an ambiguous volume lookup never requests a san
   const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child">{show(HTML_FILE)}</ProjectScope>);
   expect(await frameSrc(host, 'child-box')).toBe('');
   expect(traffic.filter((url) => url.includes('/sessions/') && !url.includes('/workspace-volume'))).toEqual([]);
-});
-
-test('an embedded HTML file whose computer runs on its volume frames it from the child computer, so its assets resolve', async () => {
-  childVolumeStatus = 200;
-  childVolumeBox = 'running';
-  const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child">{show(HTML_FILE)}</ProjectScope>);
-  expect(await frameSrc(host, 'child-box')).toStartWith('https://api.example.test/v1/p/child-box/3211/');
 });

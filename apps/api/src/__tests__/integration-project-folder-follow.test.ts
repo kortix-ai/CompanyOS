@@ -29,6 +29,8 @@ const { createAccountToken } = await import('../repositories/account-tokens');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
 const { toggleEffectsSettled } = await import('../feature-flags/toggle-effects');
 const publishModule = await import('../config-releases/publish');
+const archiveStore = await import('../config-releases/store');
+const { MemoryConfigArchiveStore } = await import('../config-releases/__tests__/fakes');
 const convergence = await import('../projects/lib/session-config-convergence');
 const networkApply = await import('../projects/lib/session-network-apply');
 const { repositoryAccessFollowsSettled } = await import('../projects/lib/session-repository-access');
@@ -102,6 +104,8 @@ const launcherReads = (on: boolean) =>
 // The kill switch of Drive-style access: config_volume on would switch it too (the fold, A8.5) and move every
 // agent into its own file, saved as the account owner, whom this suite's account lacks.
 // integration-path-access-fold.test.ts runs that switch.
+const archives = new MemoryConfigArchiveStore();
+const archive = spyOn(archiveStore, 'getConfigArchiveStore').mockReturnValue(archives);
 const savedPathAccess = config.KORTIX_PATH_ACCESS;
 beforeAll(async () => {
   if (!process.env.TEST_DATABASE_URL) throw new Error('Run through pnpm test -- --db-only project-folder-follow');
@@ -149,6 +153,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  archive.mockRestore();
   config.KORTIX_PATH_ACCESS = savedPathAccess;
   platinum.sandboxes.delete(EXT);
   removeFakePlatinum();
@@ -199,6 +204,8 @@ describe("a running box's /drives/project follows the flag and its repository ac
     expect(await repositoryAccess()).toBe(true);
     expect(box().get(MOUNT)).toMatchObject({ read_only: true, subdir: '/Project' });
     expect(platinum.requests).toContain(`POST ${MOUNT_REQUEST}`);
+    // Reattaching builds a file-bearing release: keep its archive write local too.
+    expect(archives.puts).toBeGreaterThan(0);
   });
 
   test('config_volume written on again: nothing is republished, and a box that lost /drives/project gets it back', async () => {

@@ -59,6 +59,24 @@ test('conditional save retries once without an expected version, and preserves u
   await expect(deleteStorePage(wiki, 'one')).resolves.toMatchObject({ ok: true });
 });
 
+test.each(['created', 'replaced'])('a %s page answers with its own text and version when another writer saves right after it', async (outcome) => {
+  const path = `${wiki.root}/one.md`;
+  if (outcome === 'replaced') await saveStorePage(wiki, 'one', 'Editor', input);
+  volume.afterWrite = () => { volume.afterWrite = null; volume.put(path, '# One\n\nLater writer.'); };
+  const saved = await saveStorePage(wiki, 'one', 'Editor', { ...input, body: 'My write.' });
+  expect(saved.page).toMatchObject({ name: 'one', body: 'My write.', updated_by: 'Editor' });
+  await expect(saveStorePage(wiki, 'one', 'Editor', { ...input, body: 'My next draft.', etag: saved.page.etag ?? '' })).rejects.toMatchObject({ code: 'version_conflict' });
+  expect((await getStorePage(wiki, 'one')).body).toBe('Later writer.');
+});
+
+test('the version a save answers with is the one the next save names', async () => {
+  const first = await saveStorePage(wiki, 'one', 'Editor', input);
+  expect(first.page).toEqual(await getStorePage(wiki, 'one'));
+  const second = await saveStorePage(wiki, 'one', 'Editor', { ...input, body: 'Second.', etag: first.page.etag ?? '' });
+  expect(second.page).toEqual(await getStorePage(wiki, 'one'));
+  expect(second.page.etag).not.toBe(first.page.etag);
+});
+
 test('delete refuses a newer write at mutation time, and the deleted address can be reused', async () => {
   const path = `${wiki.root}/one.md`;
   const saved = await saveStorePage(wiki, 'one', 'Editor', input);

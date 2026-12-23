@@ -21,6 +21,8 @@ export class FakeVolume implements VolumeOps {
   private seq = 0;
   /** Called before each write lands: a test makes another writer win the race here. */
   beforeWrite: ((path: string) => void) | null = null;
+  /** Called after each write lands: a test makes the next writer save here. */
+  afterWrite: ((path: string) => void) | null = null;
   beforeRemove: ((path: string) => void) | null = null;
   /** `author.kind` of the next commits. */
   author = 'user';
@@ -68,12 +70,15 @@ export class FakeVolume implements VolumeOps {
     return file ? { path, type: 'file', size: Buffer.byteLength(file.text), mtime: file.mtime, version: file.version } : null;
   }
 
-  async write(_drive: DriveRow, path: string, text: string, opts: { overwrite: boolean; ifMatch?: string }): Promise<void> {
+  async write(_drive: DriveRow, path: string, text: string, opts: { overwrite: boolean; ifMatch?: string }): Promise<string> {
     this.beforeWrite?.(path);
     const current = this.files.get(path);
     if (current && !opts.overwrite) throw new DriveStorageError(409, 'A file or folder with that name already exists');
     if (opts.ifMatch && (!current || `"${current.version}"` !== opts.ifMatch)) throw new DriveStorageError(409, 'changed', 'file_changed');
     this.put(path, text);
+    const etag = `"v${this.seq}"`;
+    this.afterWrite?.(path);
+    return etag;
   }
 
   async remove(_drive: DriveRow, path: string): Promise<void> {

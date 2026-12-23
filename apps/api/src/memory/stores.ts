@@ -202,8 +202,9 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
       ...(input.sources === undefined ? {} : { sources: input.sources.map((source): FrontMatterItem => ({ ...source })) }),
     };
     const text = joinFrontMatter(setFrontMatter(previous?.parsed.split.entries ?? null, stamp), `# ${title}\n\n${input.body.trimEnd()}\n`);
+    let etag: string | null;
     try {
-      await volumeOps().write(layer.drive, path, text, { overwrite: !!hit,
+      etag = await volumeOps().write(layer.drive, path, text, { overwrite: !!hit,
         ...(previous?.page.etag ? { ifMatch: previous.page.etag } : {}) });
     } catch (error) {
       if (!storageConflict(error)) throw error;
@@ -214,7 +215,7 @@ export async function saveStorePage(layer: StoreLayer, name: string, author: str
     const parsed = parsePage(text, rel, null);
     const written = hitOf(layer.store, file, parsed);
     if (hit) written.entry.name = hit.entry.name;
-    return { created: creating, page: (await readHit(layer, written)).page };
+    return { created: creating, page: withBody(written.entry, parsed, etag) };
   }
 }
 

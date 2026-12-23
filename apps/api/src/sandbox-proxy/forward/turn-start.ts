@@ -23,8 +23,8 @@ import {
   requestedPromptAgent,
   requestedPromptManagedModelId,
   runPrePromptEnvSync,
-  withPromptAgent,
 } from '../pre-prompt-env-sync';
+import { withPromptAgent } from '../prompt-body';
 import {
   PROMPT_TRANSCRIPT_READ_LIMIT,
   WIRE_ID_PLACED_HEADER,

@@ -62,7 +62,6 @@ export {
   bodyWithoutPromptAgent,
   requestedPromptAgent,
   requestedPromptManagedModelId,
-  withPromptAgent,
 } from './prompt-body';
 export { isTurnStartEnvSync } from '../projects/turn-start-request';
 

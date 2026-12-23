@@ -48,21 +48,22 @@ const ERROR_END = ['. Check its effect before you repeat it.', '. Repeat the cal
 const NOTE = 'Message from the approver:\n';
 /** Opens the line that tells an agent serving several chat threads where to answer (the Slack approval card writes it). */
 export const APPROVAL_THREAD_LEAD = 'This session may serve several threads.';
-/** All that may follow: the call it is about, its result, a note, the chat thread to answer in. Anything else is a person's text. */
-const AFTER = new RegExp(`^\\s*(?:$|This session asked for it|Result:\n|${NOTE}|${APPROVAL_THREAD_LEAD})`);
+/** All that may follow: one line on the call it is about, then its result, a note or the chat thread to answer in. Anything else is a person's text. */
+const AFTER = new RegExp(`^\\s*(?:This session asked for it[^\n]*(?:\n\\s*|$))?(?:$|Result:\n|${NOTE}|${APPROVAL_THREAD_LEAD})`);
 
 /**
  * The first match names the failure, the most specific first: a rate limit and
- * a rejected sign-in both can come as a 403 or say "access denied". A wrapped
- * answer can carry an outer 502 around the app's own 403, so an `upstream_5xx`
- * counts only without a body.
+ * a rejected sign-in both can come as a 403 or say "access denied", and an
+ * expired sign-in can say "timed out". A wrapped answer can carry an outer 502
+ * around the app's own 403, so an `upstream_5xx` counts only without a body.
  */
 const FAILURES: ReadonlyArray<[RegExp, ApprovalNoticeReason]> = [
-  [/^upstream_timeout\b|\btimed out\b/i, 'timeout'],
+  [/^upstream_timeout\b|^upstream_504$/i, 'timeout'],
   [/^composio_upstream_unavailable\b|^upstream_5\d\d$|\bservice unavailable\b/i, 'unavailable'],
-  [/\bupstream_429\b|\btoo many requests\b|rate[_ ]?limit/i, 'rate_limited'],
+  [/\bupstream_429\b|\btoo many requests\b|(?:\b|_)rate[_ ]?limit/i, 'rate_limited'],
   [/^credential_rejected\b|\bupstream_401\b|\bunauthori[sz]ed\b|\bunauthenticated\b|\binvalid_grant\b/i, 'sign_in'],
   [/\bupstream_403\b|\bforbidden\b|\binsufficient[^.]{0,40}(?:scope|permission)|\b(?:permission|access)[_ ]denied\b|\bmissing_scope\b/i, 'permission'],
+  [/\btimed out\b/i, 'timeout'],
 ];
 
 /** The error as a sentence, without the code in front of it; null for a code, a URL or a piece of a response body. */

@@ -476,13 +476,11 @@ export function useRuntimeLocal({
     sessionPickKey && modelStore.getSessionModelFallbackAt(sessionPickKey) !== undefined
       ? sessionPick(sessionPickKey)
       : undefined;
+  const ranLast = (model: ModelKey) =>
+    lastPromptModel?.providerID === model.providerID && lastPromptModel.modelID === model.modelID;
   // The transcript shows the pick was sent: from here a newer fallback outranks it.
   const pickWasSent =
-    !!personPick &&
-    !!sessionPickKey &&
-    modelStore.isSessionModelUnsent(sessionPickKey) &&
-    lastPromptModel?.providerID === personPick.providerID &&
-    lastPromptModel.modelID === personPick.modelID;
+    !!personPick && !!sessionPickKey && modelStore.isSessionModelUnsent(sessionPickKey) && ranLast(personPick);
   useEffect(() => {
     if (pickWasSent && sessionPickKey) modelStore.setSessionModel(sessionPickKey, personPick, Math.max(switchAtMs, 0), true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -591,7 +589,7 @@ export function useRuntimeLocal({
           modelStore.setSessionModel(scopedSessionModelKey, next);
         }
       } else if (next && sessionPickKey) {
-        modelStore.setSessionModel(sessionPickKey, next, sessionSwitch?.atMs ?? (sessionRowLoaded ? 0 : Date.now()));
+        modelStore.setSessionModel(sessionPickKey, next, sessionSwitch?.atMs ?? (sessionRowLoaded ? 0 : Date.now()), ranLast(next));
       }
       if (options?.recent && model) {
         modelStore.pushRecent(model);
@@ -601,7 +599,7 @@ export function useRuntimeLocal({
         // for NEW sessions even when they change model in an existing session.
       }
     },
-    [agentModelSlotKey, scopedSessionModelKey, sessionPickKey, fallbackModel, modelStore, isModelValid, switchAtMs, sessionRowLoaded],
+    [agentModelSlotKey, scopedSessionModelKey, sessionPickKey, fallbackModel, modelStore, isModelValid, switchAtMs, sessionRowLoaded, lastPromptModel?.providerID, lastPromptModel?.modelID],
   );
 
   // ---- Agent set (matching SolidJS local.tsx:52-63) ----

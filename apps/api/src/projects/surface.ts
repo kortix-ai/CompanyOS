@@ -41,10 +41,13 @@ export {
 } from './config-source';
 export { configOneTreeFlag } from './config-source';
 
+// Whether a sandbox credential acts on a session (consumed by config-releases/sandbox-session).
+export { sandboxTokenMayActOnSession } from './lib/sandbox-token-session';
+
 // A config volume at one version (consumed by config-releases: the release of a volume version).
 export { VOLUME_VERSION_ID } from './config-source/volume';
 // `whileIndexPending`: a read right after a commit, again while storage builds its file index.
-export { findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
+export { CONFIG_LIST_PAGE_ENTRIES, CONFIG_LISTING_TOO_LARGE_CODE, configFileChanges, findConfigVolume, isVersionNotInVolume, readConfigFileBytes, readConfigHead, readConfigTree, whileIndexPending } from './config-volume';
 
 // Git-proxy public API (consumed by ../git-proxy).
 export {

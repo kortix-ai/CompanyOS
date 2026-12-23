@@ -25,11 +25,11 @@ export const SESSION_TREE_STATE_PATH = `${SESSION_TREE_META_DIR}/state.json`;
 /** Agent memory: a mount of the `/Memory` folder of Files, never a file of the tree. */
 export const SESSION_TREE_MEMORY_DIR = 'memory';
 
-/** The most files and bytes one tree holds. Past either the API answers 413 `config_tree_too_large`, never a part of the tree. */
+/** The most files and bytes one tree holds (the largest known repository: about 8,000 files, 75 MB). Past either the API answers 413 `config_tree_too_large`, never a part of the tree. */
 export const SESSION_TREE_MAX_FILES = 20_000;
-export const SESSION_TREE_MAX_BYTES = 200 * 1024 * 1024;
+export const SESSION_TREE_MAX_BYTES = 150 * 1024 * 1024;
 /** The most bytes of a tree's archive. */
-export const SESSION_TREE_MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
+export const SESSION_TREE_MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 /** The most files and bytes one `changes` answer carries. Past either the API answers the whole tree. */
 export const SESSION_TREE_MAX_CHANGED_FILES = 2_000;
 export const SESSION_TREE_MAX_CHANGED_BYTES = 25 * 1024 * 1024;

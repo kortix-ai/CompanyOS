@@ -1780,14 +1780,15 @@ export interface HeldMergePreview {
  *
  * `hide` and `viewHides` are the diff's ({@link heldChangeDiff}): a
  * conflicting path they hide is left out of `conflicts`, and `can_merge`
- * stays false. `hide` is asked only when a path conflicts.
+ * stays false. Both are asked only when a path conflicts, and within the
+ * limit below: they read the served manifest, so they wait for storage too.
  *
  * When the volume does not answer within {@link PREVIEW_BUDGET_MS}, the
  * request's page still opens: `can_merge` true and no conflict, as for a
  * change nothing overlaps, with `checked: false`. The merge does its own
  * check and refuses without an answer, so nothing lands on this guess.
  */
-export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow, hide?: HeldScope, viewHides: HiddenPaths = null): Promise<HeldMergePreview> {
+export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow, hide?: HeldScope, viewHides?: () => Promise<HiddenPaths>): Promise<HeldMergePreview> {
   const record = heldChangeOf(cr);
   const base = record?.base ?? '';
   if (cr.status !== 'open' || !record) {
@@ -1805,7 +1806,7 @@ export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow
     const conflicts = await movedSinceTheirBases(cv, head, files);
     if (!conflicts.length) return at(head, files.length > 0, []);
     const scoped = hide ? await hiddenInHeldChange(cv, async () => head, project, record, files, hide) : null;
-    const hidden = eitherHides(scoped, viewHides);
+    const hidden = eitherHides(scoped, viewHides ? await viewHides() : null);
     return at(head, false, hidden ? conflicts.filter((path) => !hidden(path)) : conflicts);
   };
   try {

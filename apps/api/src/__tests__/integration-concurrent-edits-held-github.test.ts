@@ -13,6 +13,7 @@
 import { describe, expect, spyOn, test } from 'bun:test';
 import { DriveStorageError } from '../drives/volumes';
 import * as volume from '../projects/config-volume';
+import * as access from '../projects/lib/workspace-git-access';
 import { setHeldPreviewBudgetForTests } from '../projects/held-changes';
 import { changeRequestPath, configWorld, FILE, headAs, promptAs, PROPOSES, pullAndPush, request, saveAs, WORLDS } from './helpers/concurrent-edits';
 import { branchFiles, configFiles, everOnBranch, installRepoSyncSuite, settle } from './helpers/repo-sync';
@@ -93,3 +94,23 @@ test.each([
     down.mockRestore();
   }
 });
+
+// What the caller may see is worked out from the served manifest, so it waits for storage too: it is inside the same limit.
+test('while working out what the caller may see is slow, the merge preview still answers in time', async () => {
+  const w = await configWorld(true);
+  const drafter = await w.agent('drafter', PROPOSES);
+  const held = await saveAs(w, drafter, await headAs(w, drafter), { [FILE]: promptAs(w, 'Agent proposal.') });
+  const { cr_id: crId } = held.body.change_request as { cr_id: string };
+  await pullAndPush(w.ws.repo, { [FILE]: promptAs(w, 'GitHub text.') });
+  await settle();
+  const slow = spyOn(access, 'viewHistoryHides').mockImplementation(() => new Promise<never>(() => {}));
+  setHeldPreviewBudgetForTests(300);
+  try {
+    // Nobody knows yet which conflicts the caller may see: it names none, and says it did not check.
+    expect(await request(w.owner, 'GET', changeRequestPath(w.ws, `/${crId}/merge-preview`))).toMatchObject({ status: 200, body: { conflicts: [], checked: false } });
+    expect(slow).toHaveBeenCalled();
+  } finally {
+    setHeldPreviewBudgetForTests(null);
+    slow.mockRestore();
+  }
+}, 15_000);

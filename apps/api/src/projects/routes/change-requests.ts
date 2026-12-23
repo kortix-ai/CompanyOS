@@ -111,8 +111,7 @@ async function heldPreview(
   loaded: Parameters<typeof heldChangeScope>[0] & { row: Parameters<typeof heldMergePreview>[0] },
   cr: typeof changeRequests.$inferSelect,
 ) {
-  const viewHides = await viewHistoryHides(loaded.actor, loaded.row, false, sessionReadsConfigOnly(c));
-  return heldMergePreview(loaded.row, cr, heldChangeScope(loaded), viewHides);
+  return heldMergePreview(loaded.row, cr, heldChangeScope(loaded), () => viewHistoryHides(loaded.actor, loaded.row, false, sessionReadsConfigOnly(c)));
 }
 
 /**

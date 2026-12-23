@@ -523,7 +523,7 @@ async function signInConnector(connectionId: string): Promise<
   return {
     projectId: row.projectId,
     slug: row.slug,
-    // The same app name the finalize poll tells the agent, so its prompt reads alike.
+    // The app name the agent is told.
     app: catalogApp?.slug ?? (typeof cfg.app === 'string' && cfg.app ? cfg.app : row.slug),
     name: row.name || catalogApp?.name || row.slug,
     iconSlug: catalogApp?.icon ? catalogApp.slug : null,
@@ -531,9 +531,9 @@ async function signInConnector(connectionId: string): Promise<
 }
 
 /**
- * Tell the agent that asked for this sign-in that it landed. The callback is
- * the only step an MCP sign-in is sure to reach: a raw link the agent handed
- * out opens no Kortix page, so no finalize poll ever runs for it.
+ * Tell the agent that asked for this sign-in that it landed. Storing the
+ * credential is the only step an MCP sign-in is sure to reach: a raw link the
+ * agent handed out opens no Kortix page, so no finalize poll ever runs for it.
  */
 async function notifyWaitingSession(waiting: string | null, connectionId: string, initiatedBy: string): Promise<void> {
   if (!waiting) return;
@@ -753,13 +753,14 @@ async function finishAuthorizationCodeSession(
       // A revoke that landed after this sign-in started wins.
       startedAt: claimed.createdAt,
     });
+    // Told now, not after the lookups below: the request is already spent.
+    await notifyWaitingSession(waiting, loaded.connectionId, claimed.initiatedBy);
     // Connected: a repeated callback reports it now, not after the refresh below.
     await recordAuthorizationCodeOutcome(claimed.sessionId, { ok: true });
     await recordSignedInIdentity(loaded.connectionId, loaded.application, token.access_token);
     // The catalog was last fetched WITHOUT this credential, so the connector is
     // very likely sitting on a 401. Refetch before the user sees the result.
     await rematerializeAfterOAuthCompletion(loaded.connectionId);
-    await notifyWaitingSession(waiting, loaded.connectionId, claimed.initiatedBy);
     return { connector: shown, redirectUri: claimed.successRedirectUri, ok: true };
   } catch (error) {
     // The redirect only carries `token_exchange_failed`; the cause lives here.
@@ -886,9 +887,8 @@ export async function pollDeviceAuthorizationSession(input: {
         .where(eq(connectionOAuthSessions.sessionId, session.sessionId));
       return { status: 'error' as const, error_code: result.status };
     }
-    let waiting: string | null;
     try {
-      waiting = await upsertConnectionCredential({
+      const waiting = await upsertConnectionCredential({
         projectId: loaded.projectId,
         connectorId: loaded.connectorId,
         connectionId: loaded.connectionId,
@@ -898,6 +898,7 @@ export async function pollDeviceAuthorizationSession(input: {
         // A revoke that landed after this sign-in started wins.
         startedAt: session.createdAt,
       });
+      await notifyWaitingSession(waiting, loaded.connectionId, session.initiatedBy);
     } catch (error) {
       if (!(error instanceof ConnectionRevokedError)) throw error;
       await tx
@@ -911,7 +912,6 @@ export async function pollDeviceAuthorizationSession(input: {
       .update(connectionOAuthSessions)
       .set({ status: 'active', consumedAt: new Date(), updatedAt: new Date() })
       .where(eq(connectionOAuthSessions.sessionId, session.sessionId));
-    await notifyWaitingSession(waiting, loaded.connectionId, session.initiatedBy);
     return {
       status: 'active' as const,
       expires_at: new Date(result.token.expires_at).toISOString(),

@@ -1,12 +1,16 @@
 /**
  * Real-Postgres contract for a session's MCP sign-in request on an account that
  * an earlier sign-in already left a token on: only THIS request's sign-in
- * settles its Connect card and its finalize, never the older token.
+ * settles its Connect card and both finalize routes, never the older token.
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { accounts, connectorConnections, connectors, projects } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { accountMembers, connectorConnections, connectors, sessionLifecycleCommands } from '@kortix/db';
+import { eq, like } from 'drizzle-orm';
+import { insertIntoView } from '../__tests__/helpers/compat-views';
+import { type SeededProject, removeSeeded, seedProject, seedSession } from '../__tests__/helpers/integration-fixtures';
+import { app } from '../index';
+import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { upsertConnectionCredential } from './credentials';
 import { dbConnectorRouterDeps } from './db-deps';
@@ -19,8 +23,6 @@ import {
   registerConnectionOAuth2Client,
 } from './oauth2-store';
 
-const ACCOUNT = crypto.randomUUID();
-const PROJECT = crypto.randomUUID();
 const USER = crypto.randomUUID();
 const CONNECTOR = crypto.randomUUID();
 const CONNECTION = crypto.randomUUID();
@@ -28,31 +30,24 @@ const CALLBACK = 'https://api.kortix.test/v1/connectors/oauth2/callback';
 /** A name that resolves (the egress guard looks it up); no request reaches it. */
 const PROVIDER_HOST = 'example.com';
 const realFetch = globalThis.fetch;
-
-/** The provider: a token for every redeemed code, 401 for the MCP server itself. */
-function stubProvider() {
-  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-    const url = new URL(String(input instanceof Request ? input.url : input));
-    const host = new Headers(init?.headers).get('host') ?? url.host;
-    if (host !== PROVIDER_HOST) return realFetch(input, init);
-    if (url.pathname !== '/token') return new Response('{}', { status: 401 });
-    return Response.json({ token_type: 'bearer', expires_in: 3600, access_token: 'new-access', refresh_token: 'new-refresh' });
-  }) as typeof fetch;
-}
+let project: SeededProject;
+let token = '';
 
 beforeAll(async () => {
-  await db.insert(accounts).values({ accountId: ACCOUNT, name: 'mcp-connect-request' });
-  await db.insert(projects).values({ projectId: PROJECT, accountId: ACCOUNT, name: 'mcp-connect-request', repoUrl: 'https://example.test/r.git' });
+  project = await seedProject('mcp-connect-request');
+  const { account_id: accountId, project_id: projectId } = project;
+  await insertIntoView(db, accountMembers, { accountId, userId: USER, accountRole: 'owner' });
+  token = (await createAccountToken({ accountId, userId: USER, projectId, name: 'person', agentGrant: null })).secretKey;
   await db.insert(connectors).values({
-    connectorId: CONNECTOR, accountId: ACCOUNT, projectId: PROJECT, slug: 'cloudflare', name: 'Cloudflare', providerType: 'mcp',
-    config: { url: 'https://example.com/mcp', transport: 'http', auth: { type: 'bearer' } },
+    connectorId: CONNECTOR, accountId, projectId, slug: 'cloudflare', name: 'Cloudflare', providerType: 'mcp',
+    config: { url: `https://${PROVIDER_HOST}/mcp`, transport: 'http', auth: { type: 'bearer' } },
   });
   await db.insert(connectorConnections).values({
-    connectionId: CONNECTION, accountId: ACCOUNT, projectId: PROJECT, connectorId: CONNECTOR, ownerType: 'member', ownerId: USER, label: 'Private connection',
+    connectionId: CONNECTION, accountId, projectId, connectorId: CONNECTOR, ownerType: 'member', ownerId: USER, label: 'Private connection',
   });
   await registerConnectionOAuth2Client(
     {
-      identity: { accountId: ACCOUNT, projectId: PROJECT, connectorId: CONNECTOR, connectionId: CONNECTION },
+      identity: { accountId, projectId, connectorId: CONNECTOR, connectionId: CONNECTION },
       registration: {
         registration_endpoint: `https://${PROVIDER_HOST}/register`,
         authorization_url: `https://${PROVIDER_HOST}/authorize`,
@@ -64,25 +59,40 @@ beforeAll(async () => {
     },
     { fetchImpl: async () => Response.json({ client_id: 'synthetic-client', token_endpoint_auth_method: 'none' }, { status: 201 }) },
   );
-  stubProvider();
+  // The provider: a token for every redeemed code, 401 for the MCP server itself, no sign-in metadata.
+  globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input instanceof Request ? input.url : input));
+    const host = new Headers(init?.headers).get('host') ?? url.host;
+    if (host !== PROVIDER_HOST) return realFetch(input, init);
+    if (url.pathname !== '/token') return new Response('{}', { status: 401 });
+    return Response.json({ token_type: 'bearer', expires_in: 3600, access_token: 'new-access', refresh_token: 'new-refresh' });
+  }) as typeof fetch;
 });
 
 afterAll(async () => {
   globalThis.fetch = realFetch;
-  await db.delete(projects).where(eq(projects.projectId, PROJECT));
-  await db.delete(accounts).where(eq(accounts.accountId, ACCOUNT));
+  await removeSeeded([project]);
 });
 
 /** What the session's Connect card reads. */
 async function cardConnected(sessionId: string) {
-  const rows = await dbConnectorRouterDeps.listSessionConnectRequests?.(PROJECT, sessionId, USER);
+  const rows = await dbConnectorRouterDeps.listSessionConnectRequests?.(project.project_id, sessionId, USER);
   return rows?.map((row) => row.connected);
 }
 
-/** What the card's Connect asks before it opens a sign-in page, and polls after. */
+/** What Connect asks before it opens a sign-in page and polls after: the account's own route, then the connector's. */
 async function finalizeConnected() {
-  const result = await dbConnectorRouterDeps.connectorFinalize?.(PROJECT, 'cloudflare', USER, { connectionId: CONNECTION }, 'me');
-  return (result as { connected?: boolean } | null | undefined)?.connected;
+  const post = async (path: string, body: Record<string, string>) => {
+    const response = await app.request(path, {
+      method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    expect(response.status).toBe(200);
+    return ((await response.json()) as { connected: boolean }).connected;
+  };
+  return [
+    await post(`/v1/projects/${project.project_id}/connections/${CONNECTION}/connect/finalize`, {}),
+    await post(`/v1/connectors/projects/${project.project_id}/connectors/cloudflare/connect/finalize`, { owner: 'me', connection_id: CONNECTION }),
+  ];
 }
 
 /** One trip to the provider's page: consent, or the person cancels there. */
@@ -97,36 +107,57 @@ async function signIn(outcome: { code: string } | { providerError: string }) {
   });
 }
 
+async function openRequest() {
+  const [row] = await db.select({ metadata: connectorConnections.metadata }).from(connectorConnections).where(eq(connectorConnections.connectionId, CONNECTION));
+  return readRequestingSessionId(row?.metadata);
+}
+
+/** The "connected" messages queued for the session's agent. */
+const told = (sessionId: string) =>
+  db.select({ key: sessionLifecycleCommands.idempotencyKey }).from(sessionLifecycleCommands)
+    .where(like(sessionLifecycleCommands.idempotencyKey, `connector-connected:${sessionId}:%`));
+
 test('an older token never settles a new sign-in request: not before, not after a cancel, only its own success', async () => {
-  const earlier = crypto.randomUUID();
-  const current = crypto.randomUUID();
+  const earlier = await seedSession(project, USER);
+  const current = await seedSession(project, USER);
   const loaded = await loadOAuth2Application(CONNECTION);
   if (!loaded) throw new Error('no application');
 
   // An earlier session asked, and its sign-in landed.
   await mergeRequestingSession(CONNECTION, earlier);
   await upsertConnectionCredential({
-    projectId: PROJECT, connectorId: CONNECTOR, connectionId: CONNECTION, kind: 'oauth2_delegated', startedAt: new Date(),
+    projectId: project.project_id, connectorId: CONNECTOR, connectionId: CONNECTION, kind: 'oauth2_delegated', startedAt: new Date(),
     value: createStoredDelegatedCredential(loaded.application, { access_token: 'old-access', token_type: 'bearer', expires_at: Date.now() + 3_600_000, scopes: [] }),
   });
   expect(await cardConnected(earlier)).toEqual([true]);
-  expect(await finalizeConnected()).toBe(true);
+  expect(await finalizeConnected()).toEqual([true, true]);
 
   // A new session asks for the same account: its card offers Connect.
   await mergeRequestingSession(CONNECTION, current);
   expect(await cardConnected(current)).toEqual([false]);
-  expect(await finalizeConnected()).toBe(false);
+  expect(await finalizeConnected()).toEqual([false, false]);
   expect(await cardConnected(earlier)).toEqual([true]);
 
   // The person cancels at the provider: still nothing to settle on.
   expect((await signIn({ providerError: 'access_denied' })).ok).toBe(false);
   expect(await cardConnected(current)).toEqual([false]);
-  expect(await finalizeConnected()).toBe(false);
+  expect(await finalizeConnected()).toEqual([false, false]);
+  expect(await told(current)).toHaveLength(0);
 
-  // The retry succeeds: both read connected, and the request is spent.
+  // The retry succeeds: all read connected, the request is spent, and the agent is told once.
   expect((await signIn({ code: 'fresh-code' })).ok).toBe(true);
   expect(await cardConnected(current)).toEqual([true]);
-  expect(await finalizeConnected()).toBe(true);
-  const [row] = await db.select({ metadata: connectorConnections.metadata }).from(connectorConnections).where(eq(connectorConnections.connectionId, CONNECTION));
-  expect(readRequestingSessionId(row?.metadata)).toBeNull();
+  expect(await finalizeConnected()).toEqual([true, true]);
+  expect(await openRequest()).toBeNull();
+  expect(await told(current)).toHaveLength(1);
+});
+
+test('a sign-in that cannot start leaves no open request on a working account', async () => {
+  const session = await seedSession(project, USER);
+  const started = await dbConnectorRouterDeps
+    .connectorConnect?.(project.project_id, 'cloudflare', USER, undefined, session, 'me')
+    .catch(() => null);
+  expect(started).toBeNull();
+  expect(await openRequest()).toBeNull();
+  expect(await finalizeConnected()).toEqual([true, true]);
 });

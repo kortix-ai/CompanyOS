@@ -12,6 +12,7 @@
  * Two finalize surfaces share this: the hosted setup-link page
  * (setup-links/public-app.ts) and the in-session Connect button, which reaches
  * POST /connectors/projects/:projectId/connectors/:slug/connect/finalize.
+ * An MCP sign-in is told when its OAuth credential is stored (oauth2-store.ts).
  *
  * Best-effort by construction. The credential is saved before this runs; a
  * failure here must never turn a successful connect into an error.

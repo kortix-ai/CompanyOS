@@ -27,6 +27,7 @@ import {
   type OAuth2AccessToken,
 } from './oauth2';
 import { DEFAULT_MEMBER_LABEL, DEFAULT_SLOT_KEY } from './connection-identity';
+import { takeRequestingSession } from './connect-request';
 import { resolveStoredDelegatedCredential } from './oauth2-delegated';
 
 /* ─── credentials (split per user) ────────────────────────────────────────── */
@@ -504,6 +505,7 @@ export async function connectionCredentialExists(input: {
   return !!row;
 }
 
+/** Store/replace one account's credential. Resolves to the session whose sign-in request it settled, if one was open. */
 export async function upsertConnectionCredential(input: {
   projectId: string;
   connectorId: string;
@@ -516,12 +518,14 @@ export async function upsertConnectionCredential(input: {
    * By default the write is an in-flight completion (an OAuth callback, a
    * device poll, a hosted-connect finalize): a revoke that landed after
    * `startedAt`, or any revoke when `startedAt` is unset, wins
-   * (`ConnectionRevokedError`, nothing is stored).
+   * (`ConnectionRevokedError`, nothing is stored). A session that asked after
+   * `startedAt` keeps waiting for its own sign-in; unset (a pasted secret), the
+   * credential settles its request.
    */
   startedAt?: Date;
   /** A person sets this credential at request time (a pasted secret): it (re)connects a revoked account. */
   connectNow?: boolean;
-}): Promise<void> {
+}): Promise<string | null> {
   const [connection] = await db
     .select({ connectionId: connectorConnections.connectionId })
     .from(connectorConnections)
@@ -535,7 +539,7 @@ export async function upsertConnectionCredential(input: {
     .limit(1);
   if (!connection) throw new Error('Connection not found');
   const valueEnc = encryptProjectSecret(input.projectId, input.value);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // The status first: it locks the row, so a revoke cannot land between the
     // check and the credential write. A new credential is no longer the one
     // the upstream rejected, and the account is no longer revoked.
@@ -557,6 +561,7 @@ export async function upsertConnectionCredential(input: {
       targetWhere: sql`${connectionCredentials.connectionId} is not null`,
       set: { valueEnc, kind: input.kind ?? 'secret', updatedAt: new Date() },
     });
+    return takeRequestingSession(input.connectionId, tx, input.startedAt);
   });
 }
 
@@ -838,6 +843,7 @@ export async function upsertCredential(opts: {
     .update(connectorConnections)
     .set({ metadata: sql`${connectorConnections.metadata} - 'credential_rejected_at'` })
     .where(eq(connectorConnections.connectionId, connectionId));
+  await takeRequestingSession(connectionId);
   // Reflect "connected" in the connector status.
   await db
     .update(connectors)

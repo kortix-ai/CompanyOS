@@ -49,11 +49,12 @@ export function useProjectFileSource(opts?: { enabled?: boolean }): FileSource {
       editablePreview: canWrite,
       save: ctx && canWrite ? async (filePath, file, revision) => {
         if (!revision) throw new Error('Reload the file before saving.');
-        await writeProjectFile(ctx.projectId, {
+        const { revision: written } = await writeProjectFile(ctx.projectId, {
           path: filePath.replace(/^\/workspace\//, '').replace(/^\//, ''), ref: ctx.ref,
           content: await file.text(), expected_revision: revision,
         });
         await queryClient.invalidateQueries({ queryKey: fileContentKeys.all });
+        return { revision: written };
       } : undefined,
       Breadcrumbs: FilePathBreadcrumbs,
     }),

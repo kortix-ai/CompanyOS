@@ -243,9 +243,9 @@ export type InboxPromptEdit =
 /**
  * The row's payload, marked with who wrote its text. An agent session is the
  * author (`authorSessionId`) and never moves the turn to the person's identity
- * (`bindTurnIdentity`); delivery still checks that person's agent grant
- * (`checkSenderAgent`), and the box may not take the row at boot, a path for a
- * person's own words (`bootClaimHoldEligible`). A person who rewrites an
+ * (`bindTurnIdentity`); a row whose person's agent grant delivery checked keeps
+ * that check (`checkSenderAgent`), and the box may not take the row at boot, a
+ * path for a person's own words (`bootClaimHoldEligible`). A person who rewrites an
  * agent's text is its author again, and a notice batch then takes no more
  * agents' reports into the row (`enqueueSessionNotice`).
  */

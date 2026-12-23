@@ -231,7 +231,9 @@ export interface QueuedContinueSessionPayload {
    * (`bootClaimHold`). ONE-SHOT: the box's claim, the drain's claim
    * (`claimDueLifecycleCommands`) and the release (`releaseBootHold`) each
    * remove it in the same statement that takes the row. Whoever removes it
-   * from a `queued` row delivers it, and nothing can put it back.
+   * from a `queued` row delivers it, and nothing can put it back. One write
+   * removes it and delivers nothing: an agent session's edit
+   * (`editInboxPrompt`) leaves the row due now, for the drain.
    */
   bootClaimUntil?: string;
 }

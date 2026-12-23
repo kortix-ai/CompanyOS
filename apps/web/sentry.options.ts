@@ -14,7 +14,8 @@ import * as Sentry from '@sentry/nextjs';
 // The browser reads the runtime config first: a standalone image is built once
 // without a DSN and gets its values from the container env. The config script is
 // inline in <head> and Next starts the client entry from an inline script in
-// <body>, so the config is always set here. The build-time value covers Vercel.
+// <body>, so it has always run by now. The build-time value covers the pages
+// without that script, such as the root 404.
 const runtimeConfig = typeof window === 'undefined' ? undefined : window.__KORTIX_RUNTIME_CONFIG;
 
 export const SENTRY_DSN = runtimeConfig?.SENTRY_DSN || process.env.NEXT_PUBLIC_SENTRY_DSN;

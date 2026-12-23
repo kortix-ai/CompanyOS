@@ -142,6 +142,13 @@ describe('dmConversation: the chat drawn from its stored DM', () => {
     expect(shape(items)).toEqual(['person:Draft it', 'bot:Drafted.', 'reminder:Check the inbox', 'task:task:t1', 'task:task:t2', 'person:Thanks', 'failed:f1:failed']);
   });
 
+  test('an approval outcome joins the DM by time, as its status', () => {
+    const outcome = message('n1', 'user', [text('n1:t', 'Your approved call gmail.create_filter ran once. Do not repeat it.')], 150);
+    const messages = [stored('person', 'Draft it', 100), stored('agent', 'I asked for approval.', 140), stored('person', 'Thanks', 200)];
+    const { items } = dmConversation(input({ messages, thread: [user('m3', 'Draft it', 100), outcome] }));
+    expect(shape(items)).toEqual(['person:Draft it', 'bot:I asked for approval.', 'approval:n1', 'person:Thanks']);
+  });
+
   test('Retry on a failed reply in the DM answers the nearest prompt above it, by text', () => {
     const failed = message('f1', 'assistant', [], 210, { status: 'error', reply_to: 'msg_log_only' });
     const messages = [stored('person', 'Draft it', 100)];

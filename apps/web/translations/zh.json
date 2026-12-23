@@ -23895,6 +23895,27 @@
     "calendarUpcomingSr": "即将触发",
     "onEvent": "事件触发"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "已批准，尚未执行",
+      "denied": "已拒绝",
+      "succeeded": "成功",
+      "failed": "失败",
+      "unknown": "可能已执行",
+      "not_run": "已批准，但未执行"
+    },
+    "reason": {
+      "permission": "已连接的账户没有执行此操作的权限。",
+      "sign_in": "应用未接受已连接账户的登录。",
+      "rate_limited": "应用限制了使用频率。请稍后再试。",
+      "timeout": "应用未及时响应。再次执行前请先检查应用。",
+      "unavailable": "应用当前不可用。请稍后再试。",
+      "app_error": "应用返回了错误。",
+      "content_changed": "内容在批准后发生了变化，需要重新批准。",
+      "expired": "批准在操作开始前已过期。"
+    },
+    "checkFirst": "Kortix 无法确认此操作的结果。再次执行前请先检查应用。"
+  },
   "chrome": {
     "pill": "Chrome 中的 Kortix",
     "connectTitle": "将 Kortix 添加到 Chrome",
@@ -29567,7 +29588,11 @@
     "onlyOnHeader": "仅在",
     "projectDefault": "工作区默认 · 所有请求",
     "kortixPicks": "Kortix 选择",
-    "useMyOwn": "使用我的"
+    "useMyOwn": "使用我的",
+    "agentTitle": "模型失败时",
+    "agentInherits": "沿用工作区的路由。",
+    "agentOwn": "已为此智能体单独设置。",
+    "agentReset": "使用工作区路由"
   },
   "sessionModelSwitch": {
     "agentSession": "智能体会话 · {id}",

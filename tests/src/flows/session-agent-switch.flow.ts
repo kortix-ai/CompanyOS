@@ -106,12 +106,12 @@ function promptNaming(agent: string | null, text = 'hello') {
   };
 }
 
-// SESS-71 (KRTX-5912): every client switches an existing session's agent
+// SESS-72 (KRTX-5912): every client switches an existing session's agent
 // through ONE contract. A prompt that names another agent is that switch, not
 // a per-message override: the saved agent moves, so a reload and the next
 // prompt keep it, and a refused switch queues nothing.
 flow(
-  'SESS-71',
+  'SESS-72',
   {
     domain: 'sessions',
     routes: [`POST ${PROMPTS}`, `GET ${PROMPTS}`, `PUT ${AGENT}`, `GET ${SESSION}`],

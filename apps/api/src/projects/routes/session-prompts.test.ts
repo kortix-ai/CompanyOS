@@ -372,7 +372,7 @@ mock.module('../lib/agent-access', () => ({
 
 // One agent switch (KRTX-5912): a prompt that names another agent switches the
 // session first, through `switchSessionAgentForRequest` (its own contract is
-// SESS-71 and SESS-68). Here it is observable and can refuse.
+// SESS-72 and SESS-68). Here it is observable and can refuse.
 /** A key the first send gets accepted while its retry asks for the switch. */
 let acceptedDuringSwitch: string | null = null;
 const switchCalls: Array<{ to: string; queuedBefore: number }> = [];

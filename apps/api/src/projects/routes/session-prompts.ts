@@ -783,6 +783,9 @@ export function registerSessionPromptsRoutes(): void {
       if (body.text === undefined && body.delivery === undefined) {
         return c.json({ error: 'text or delivery is required' }, 400);
       }
+      const agent = await deliveredAgent(sessionId, await inboxPromptOverrides(sessionId, promptId));
+      await resolveAndAuthorizeAgent(c, loaded, projectId, agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+
       let outcome: Awaited<ReturnType<typeof editInboxPrompt>> | null = null;
       if (body.text !== undefined) {
         // The same limits a sent text part meets.
@@ -792,10 +795,13 @@ export function registerSessionPromptsRoutes(): void {
         if (!text.trim()) return c.json({ error: 'text is required' }, 400);
         // No drain kick and no hold release: an edit changes a waiting message,
         // it does not send one. `POST /prompts` would do both.
-        outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId });
+        // An agent's text is its session's, from the credential, never the person's it acts for.
+        const agentSessionId = callerKortixSessionId(c) ?? undefined;
+        outcome = await editInboxPrompt(sessionId, promptId, text, { userId: loaded.userId, agentSessionId });
         // A Bot chat's DM shows the person's message as edited (`kortix_v2_ux`), also when the interrupt below
-        // finds the row already with the agent: the text changed. Never throws.
-        if (outcome.outcome === 'edited') await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
+        // finds the row already with the agent: the text changed. An agent's edit is not the person's message.
+        // Never throws.
+        if (outcome.outcome === 'edited' && !agentSessionId) await editPersonMessage(loaded.row.metadata, outcome.row.commandId, text);
       }
       if (body.delivery === 'interrupt' && (!outcome || outcome.outcome === 'edited')) {
         outcome = await interruptInboxPrompt(sessionId, promptId, { userId: loaded.userId });

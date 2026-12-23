@@ -3,10 +3,13 @@
 import { MEGA_MENUS, type MegaMenu, MegaMenuPanel } from '@/components/home/product-menu';
 import { KortixLogo } from '@/components/sidebar/kortix-logo';
 import Link from '@/components/site-link';
-import { useRequestDemo } from '@/features/contact/request-demo-provider';
+import {
+  useWorkingSessionCopy,
+  useWorkingSessionHref,
+  WORKING_SESSION_PATH,
+} from '@/features/contact/working-session-copy';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
 import { MARKETING_CONTAINER } from '@/features/marketing/kit/section';
-import { SiteSwitcher } from '@/features/marketing/kit/site-switcher';
 import { useAuth } from '@/features/providers/auth-provider';
 import { useGitHubStars } from '@/hooks/use-github-stars';
 import { SITE_CONFIG_TRANSLATION_KEYS } from '@/i18n/site-config-translation-keys.generated';
@@ -101,7 +104,9 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const router = useRouter();
   const pathname = usePathname();
   const reduceMotion = useReducedMotion();
-  const openDemo = useRequestDemo();
+  const working = useWorkingSessionCopy();
+  const workingSessionHref = useWorkingSessionHref();
+  const onWorkingSessionPage = pathname === workingSessionHref;
   const { stars, formattedStars, loading: starsLoading } = useGitHubStars('kortix-ai', 'kortix');
 
   const [scrolled, setScrolled] = useState(false);
@@ -145,20 +150,24 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
   const menus = localizeUiCatalog(MEGA_MENUS, tI18nComplete, SITE_CONFIG_TRANSLATION_KEYS).map(
     (menu) => ({
       ...menu,
-      groups: menu.groups.map((group) => ({
-        ...group,
-        links: group.links.filter(
-          (link) =>
-            (USE_CASES_ENABLED || link.href !== '/use-cases') && showsMarketingLink(link.href),
-        ),
-      })),
+      label: menu.id === 'solutions' ? working('solutions') : menu.label,
+      groups: menu.groups
+        .map((group) => ({
+          ...group,
+          links: group.links
+            .map((link) =>
+              link.href === WORKING_SESSION_PATH ? { ...link, href: workingSessionHref, label: working('cta') } : link,
+            )
+            .filter(
+              (link) =>
+                (USE_CASES_ENABLED || !link.href.startsWith('/use-cases')) &&
+                showsMarketingLink(link.href),
+            ),
+        }))
+        .filter((group) => group.links.length > 0),
     }),
   );
-  const plainLinks = localizeUiCatalog(
-    PLAIN_LINKS,
-    tI18nComplete,
-    SITE_CONFIG_TRANSLATION_KEYS,
-  ).filter((link) => USE_CASES_ENABLED || link.href !== '/use-cases');
+  const plainLinks = localizeUiCatalog(PLAIN_LINKS, tI18nComplete, SITE_CONFIG_TRANSLATION_KEYS);
 
   const solid = solidAtTop || scrolled || openMenu !== null || isDrawerOpen;
 
@@ -472,7 +481,9 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
             overBand && 'dark',
           )}
         >
-          <div className={cn(MARKETING_CONTAINER, 'relative flex h-16 items-center justify-between')}>
+          <div
+            className={cn(MARKETING_CONTAINER, 'relative flex h-16 items-center justify-between')}
+          >
             <ContextMenu>
               <ContextMenuTrigger asChild className="group/kortix-logo">
                 <Link
@@ -516,14 +527,8 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               </ContextMenuContent>
             </ContextMenu>
 
-            {/* The CompanyOS / Services switcher: centred in the bar from xl,
-                after the logo below it. Centred at lg (1024 px), it covers
-                "Pricing". Below sm (640 px) it moves into the drawer, so the
-                GitHub link and the CTA keep their room in the bar. */}
-            <SiteSwitcher className="ml-4 hidden sm:mr-auto sm:flex lg:mr-0 xl:absolute xl:left-1/2 xl:m-0 xl:-translate-x-1/2" />
-
             {/* The links sit right after the logo; `mr-auto` pushes the actions to the end. */}
-            <nav className="hidden items-center gap-1 lg:mr-auto lg:ml-8 lg:flex">
+            <nav aria-label={tHardcodedUi('componentsHomeNavbar.mainNavLabel')} className="hidden items-center gap-1 lg:mr-auto lg:ml-6 lg:flex">
               {menus.map((menu) => (
                 <button
                   key={menu.id}
@@ -563,16 +568,19 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               ))}
             </nav>
 
-            <div className="ml-auto flex items-center justify-end gap-1" onPointerEnter={closeOnEnter}>
-              {/* The GitHub link shows at every width, phones included. The
-                  count joins it once it loads. `stars`, not `formattedStars`:
-                  the formatter returns an en dash for a missing count. */}
+            <div
+              className="ml-auto flex items-center justify-end gap-2"
+              onPointerEnter={closeOnEnter}
+            >
+              {/* The GitHub link also lives in Resources. The desktop shortcut has
+                  room only after the account and working-session actions fit. */}
               <Link
                 href="https://github.com/kortix-ai/CompanyOS"
                 target="_blank"
                 rel="noopener noreferrer"
                 data-github-link=""
-                className={cn(BAR_LINK, 'hit-area-y-3 mr-2 gap-1.5 lg:mr-4 lg:gap-2')}
+                aria-label="GitHub"
+                className={cn(BAR_LINK, 'hit-area-y-3 mr-2 hidden gap-1.5 xl:flex')}
               >
                 <Github className="size-4 shrink-0" />
                 {stars !== null && !starsLoading && (
@@ -580,22 +588,35 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                 )}
               </Link>
               {user ? (
-                <MarketingButton asChild className="hit-area-y-3">
+                <MarketingButton
+                  variant="secondary"
+                  asChild
+                  className="hit-area-y-3 hidden sm:inline-flex"
+                >
                   <Link href={projectsHref} prefetch>
                     {projectsLabel}
                   </Link>
                 </MarketingButton>
               ) : (
                 <>
-                  <MarketingButton variant="secondary" asChild className="hidden lg:inline-flex">
-                    <Link href={CTA_LINK}>{signInLabel}</Link>
-                  </MarketingButton>
-                  <MarketingButton variant="primary" asChild className="hit-area-y-3">
+                  <Link href={CTA_LINK} className={cn(BAR_LINK, 'hidden px-2 lg:inline-flex')}>
+                    {signInLabel}
+                  </Link>
+                  <MarketingButton
+                    variant="secondary"
+                    asChild
+                    className="hit-area-y-3 hidden sm:inline-flex"
+                  >
                     <Link href={GET_STARTED_LINK} onClick={trackCtaSignup}>
                       {getStartedLabel}
                     </Link>
                   </MarketingButton>
                 </>
+              )}
+              {!onWorkingSessionPage && (
+                <MarketingButton asChild className="hit-area-y-3">
+                  <Link href={workingSessionHref}>{working('cta')}</Link>
+                </MarketingButton>
               )}
               <button
                 ref={drawerTriggerRef}
@@ -667,7 +688,6 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
               <KortixLogo size={15} variant="logomark" />
               {isPending('/') && <Loading variant="spokes" />}
             </Link>
-            <SiteSwitcher className="mr-auto ml-4 sm:hidden" />
             <button
               ref={drawerCloseRef}
               type="button"
@@ -717,20 +737,6 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                         </Link>
                       </li>
                     ))}
-                    {section.id === 'kortix' ? (
-                      <li>
-                        <button
-                          type="button"
-                          className={cn(DRAWER_ROW, 'w-full')}
-                          onClick={() => {
-                            setIsDrawerOpen(false);
-                            openDemo();
-                          }}
-                        >
-                          {tHardcodedUi.raw('componentsHomeNavbar.line301JsxTextRequestDemo')}
-                        </button>
-                      </li>
-                    ) : null}
                   </ul>
                 </div>
               ))}
@@ -744,7 +750,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
             )}
           >
             {user ? (
-              <MarketingButton size="md" asChild className="col-span-2">
+              <MarketingButton size="md" variant="secondary" asChild className="col-span-2">
                 <Link href={projectsHref} prefetch onClick={handleDrawerNavClick(projectsHref)}>
                   {projectsLabel}
                   {isPending(projectsHref) && <Loading variant="spokes" />}
@@ -758,7 +764,7 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                     {isPending(CTA_LINK) && <Loading variant="spokes" />}
                   </Link>
                 </MarketingButton>
-                <MarketingButton size="md" asChild>
+                <MarketingButton size="md" variant="secondary" asChild>
                   <Link
                     href={GET_STARTED_LINK}
                     onClick={(e) => {
@@ -770,6 +776,17 @@ export function Navbar({ solidAtTop = false }: { solidAtTop?: boolean } = {}) {
                   </Link>
                 </MarketingButton>
               </>
+            )}
+            {!onWorkingSessionPage && (
+              <MarketingButton size="md" asChild className="col-span-2">
+                <Link
+                  href={workingSessionHref}
+                  onClick={handleDrawerNavClick(workingSessionHref)}
+                >
+                  {working('cta')}
+                  {isPending(workingSessionHref) && <Loading variant="spokes" />}
+                </Link>
+              </MarketingButton>
             )}
           </div>
         </div>

@@ -23,11 +23,10 @@ import {
   UsersIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useReducedMotion } from 'motion/react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { AppBoard, Composer, HeaderTools } from './session-window';
-import { useBeats } from './use-beats';
+import { useBeats, useWalkthroughReducedMotion } from './use-beats';
 
 /**
  * Workspace mode of the hero walkthrough: one Arcadia session chat that runs
@@ -104,7 +103,7 @@ function Chat({ step, play }: { step: number; play: boolean }) {
   const tMarketing = useTranslations('hardcodedUi.i18nComplete');
 
   const landed = useBeats(play, TIMES[step]);
-  const reduced = Boolean(useReducedMotion());
+  const reduced = useWalkthroughReducedMotion();
   const scroller = useRef<HTMLDivElement>(null);
   const settled = useRef(false);
 

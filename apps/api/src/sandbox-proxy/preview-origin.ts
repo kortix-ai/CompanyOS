@@ -25,6 +25,8 @@
  *      X-Kortix-User-Context, auto-wake retries.
  */
 
+import { actorForToken, type Actor } from '../iam/actor';
+import { validateAccountTokenById } from '../repositories/account-tokens';
 import { authenticatePreviewPrincipalResult, extractPreviewToken } from './preview-auth';
 import { ADMIN_MFA_REQUIRED_CODE, ADMIN_MFA_REQUIRED_MESSAGE } from '../shared/admin-mfa';
 import { bindPreviewResource, bindPreviewSession } from './preview-audit';
@@ -383,6 +385,7 @@ async function authorizePreviewSession(
       port: target.port,
       userId: principal.userId,
       principalKind: principal.principalKind,
+      ...(principal.credential ? { credential: principal.credential } : {}),
       // A non-null sessionId here means the credential is BOUND to a session —
       // i.e. it is the sandbox's own token (see PreviewPrincipal). Every other
       // branch returns null, and dropping it would let a sandbox-authored
@@ -397,6 +400,20 @@ async function authorizePreviewSession(
     },
     opener: `user:${principal.userId}`,
   };
+}
+
+/** Recheck a signed cookie's token row before authorizing a file mutation. */
+async function previewWorkspaceWriteActor(session: PreviewSession, accountId: string): Promise<Actor | null> {
+  if (session.kind !== 'principal' || !session.credential) return null;
+  const credential = session.credential;
+  if (credential.kind === 'pat') {
+    const token = await validateAccountTokenById(credential.tokenId);
+    if (!token.isValid || token.userId !== session.userId || token.accountId !== accountId) return null;
+    const binding = { projectId: token.projectId ?? null, sessionId: token.sessionId ?? null, serviceAccountId: token.serviceAccountId ?? null, agentGrant: token.agentGrant ?? null, scopes: token.scopes ?? null, onBehalfOfUserId: token.onBehalfOfUserId ?? null };
+    const actor = await actorForToken(session.userId, accountId, credential.tokenId, { sessionId: token.sessionId, known: binding });
+    return { ...actor, validatedBinding: { ...binding, tokenId: credential.tokenId } };
+  }
+  return { userId: session.userId, accountId, credential, ctx: { mfaAal: session.adminMfaVerified ? 'aal2' : undefined } };
 }
 
 /** Set-Cookie values that persist a freshly established session. */
@@ -612,6 +629,7 @@ export async function handlePreviewOriginRequest(
         ? {
             kind: 'principal',
             userId: session.userId,
+            workspaceWriteActor: (accountId) => previewWorkspaceWriteActor(session, accountId),
             callerSessionId: session.callerSessionId,
             // `callerSessionId` here is only ever the SANDBOX's own token
             // binding — a Supabase login never reaches it — so it is also the

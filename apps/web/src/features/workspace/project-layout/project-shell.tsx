@@ -22,6 +22,7 @@ import { SidebarEdgePeek, useSidebar } from '@kortix/ui/sidebar';
 import { useBrandingScope } from '@kortix/ui/internal/branding/branding-provider';
 import { AppProviders } from '@/features/layout/app-providers';
 import { useAuth } from '@/features/providers/auth-provider';
+import { settingsPageHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { useCustomizePrefetch } from '@kortix/ui/customize/shared/use-customize-prefetch';
 import { parseSidebarStateCookie } from '@kortix/ui/workspace/layout/sidebar-cookie';
 import { useDesktopShell } from '@kortix/ui/internal/layout/sidebar-opener';
@@ -36,6 +37,7 @@ import { useProjectShellShortcuts } from '@/hooks/projects/use-project-shell-sho
 import { useSignedOutRedirect } from '@/lib/auth/use-signed-out-redirect';
 import { writeLastProjectId } from '@kortix/ui/internal/lib/onboarding/last-project-cookie';
 import { cn, uiRoutes } from '@kortix/ui';
+import { AgentFacesProvider } from '@kortix/ui/workspace';
 import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
 import { useProjectSessionTabsStore } from '@/stores/project-session-tabs-store';
 import { getProject, getProjectDetail } from '@kortix/sdk';
@@ -82,8 +84,8 @@ function readSidebarOpenCookie(): boolean | undefined {
   return parseSidebarStateCookie(document.cookie);
 }
 
-/** Isolated sibling so `useSearchParams()` (`?customize=` redirect) does not re-render `ProjectShell` on every route change. */
-function LegacyCustomizeRedirect({
+/** Isolated sibling so `useSearchParams()` (legacy settings links) does not re-render `ProjectShell` on every route change. */
+function LegacySettingsRedirect({
   projectId,
   projectAccountId,
 }: {
@@ -98,6 +100,10 @@ function LegacyCustomizeRedirect({
   const shellAccountId = useSettingsAccountId(projectAccountId);
 
   useEffect(() => {
+    if (searchParams.get('apps') === '1') {
+      router.replace(settingsPageHref(projectId, 'connect'));
+      return;
+    }
     const raw = searchParams.get('customize');
     if (!raw) return;
     if (isAccountGraduatedSection(raw) && !shellAccountId) return;
@@ -233,42 +239,44 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
       accountId={projectAccountId ?? null}
       resolved={!!projectAccountId}
     >
-      <LegacyCustomizeRedirect projectId={projectId} projectAccountId={projectAccountId} />
-      <ActiveSessionTabTracker projectId={projectId} />
-      <AppProviders
-        showSidebar
-        showGlobalUserSettingsModal={false}
-        defaultSidebarOpen={resolvedSidebarOpen}
-        sidebarContent={<ProjectShellSidebar projectId={projectId} />}
-      >
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <CommandPaletteHost />
+      <AgentFacesProvider projectId={projectId}>
+        <LegacySettingsRedirect projectId={projectId} projectAccountId={projectAccountId} />
+        <ActiveSessionTabTracker projectId={projectId} />
+        <AppProviders
+          showSidebar
+          showGlobalUserSettingsModal={false}
+          defaultSidebarOpen={resolvedSidebarOpen}
+          sidebarContent={<ProjectShellSidebar projectId={projectId} />}
+        >
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <CommandPaletteHost />
 
-          <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
-        </div>
+            <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
+          </div>
 
-        <SettingsPanel projectId={projectId} />
+          <SettingsPanel projectId={projectId} />
 
-        {/* Drive uploads report here, on every page of the project, so a batch
-            started in one folder still shows its progress after the user moves
-            on. Empty, it renders nothing. */}
-        <DriveUploadTray />
+          {/* Drive uploads report here, on every page of the project, so a batch
+              started in one folder still shows its progress after the user moves
+              on. Empty, it renders nothing. */}
+          <DriveUploadTray />
 
-        {/* A voice call placed from an agent's page (flag `voice_call`): it goes on wherever the person goes in the
-            project. Without a call, nothing. */}
-        <VoiceCallCard />
+          {/* A voice call placed from an agent's page (flag `voice_call`): it goes on wherever the person goes in the
+              project. Without a call, nothing. */}
+          <VoiceCallCard />
 
-        {/* App previews and artifact pages load here in the background and
-            stay loaded while the project is open, so the Apps and Artifacts
-            pages show them at once. Not started by a settings page. */}
-        <PreviewPool projectId={projectId} />
+          {/* App previews and artifact pages load here in the background and
+              stay loaded while the project is open, so the Apps and Artifacts
+              pages show them at once. Not started by a settings page. */}
+          <PreviewPool projectId={projectId} />
 
-        <Suspense fallback={null}>
-          <PresentationViewerWrapper />
-        </Suspense>
+          <Suspense fallback={null}>
+            <PresentationViewerWrapper />
+          </Suspense>
 
-        <PersonalOnboardingWelcome projectId={projectId} />
-      </AppProviders>
+          <PersonalOnboardingWelcome projectId={projectId} />
+        </AppProviders>
+      </AgentFacesProvider>
     </BillingAccountProvider>
   );
 }
@@ -319,10 +327,11 @@ const ProjectSheelLayout = ({
   // The desktop window's tab strip owns the title-bar band; every project view
   // renders below it. Every window width, down to the 720 × 480 minimum (where
   // the sidebar is a sheet and the shell's toggle still opens it).
-  // Behind the project's `desktop_tabs` flag. A strip that throws turns
-  // itself off for this window (`stripFailed`), and the title bar is back.
+  // Behind the person's Tabs preference (Settings > Preferences, on by
+  // default). A strip that throws turns itself off for this window
+  // (`stripFailed`), and the title bar is back.
   const [stripFailed, setStripFailed] = useState(false);
-  const tabsEnabled = useDesktopTabsEnabled(projectId);
+  const tabsEnabled = useDesktopTabsEnabled();
   const tabs = !!desktopShell && tabsEnabled && !stripFailed;
   const tabsVisible = useDesktopTabsVisible(projectId);
   return (
@@ -351,6 +360,8 @@ const ProjectSheelLayout = ({
       // The toggle below is followed by Back and Forward: a collapsed view's
       // title-bar row clears all three (globals.css, `[data-kx-titlebar-nav]`).
       data-kx-titlebar-nav={desktopShell && !rail ? '' : undefined}
+      // With the icon rail the band holds none of those: a collapsed row clears the window controls only.
+      data-kx-titlebar-rail={desktopShell && rail ? '' : undefined}
     >
       {/* Collapsed: an invisible strip on the viewport's left edge summons
           the sidebar as a hover flyout; it self-hides while docked open. With

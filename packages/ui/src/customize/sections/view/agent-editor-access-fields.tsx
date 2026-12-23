@@ -79,10 +79,13 @@ export function RequiredConnectorToggle({
 export function ManageButton({
   tab,
   href,
+  label,
 }: {
   tab?: 'skills' | 'connectors' | 'secrets';
   /** A page `tab` cannot name, such as Apps. */
   href?: (projectId: string) => string | null;
+  /** Names the destination when "Manage" would not. */
+  label?: string;
 }) {
   const tEditor = useI18nTranslations('agentEditor');
   const projectId = useKortixRouteProjectId();
@@ -97,7 +100,7 @@ export function ManageButton({
   return (
     <Button asChild variant="secondary">
       <Link href={target} prefetch>
-        {tEditor('manage')}
+        {label ?? tEditor('manage')}
       </Link>
     </Button>
   );
@@ -304,7 +307,7 @@ export function WorkspaceSection(props: EnvironmentRowsProps) {
 /**
  * The agent's sandbox environment (`environment`) and that environment's
  * network, as two rows. The Workspace section holds them; the simple editor
- * (`kortix_bot` on) puts them in General's Properties.
+ * (`kortix_v2_ux` on) puts them in General's Properties.
  */
 export function EnvironmentRows({ draft, set, environments, defaultEnvironment }: EnvironmentRowsProps) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
@@ -406,7 +409,7 @@ function EnvironmentItem({
 }) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   return (
-    <DropdownMenuItem className="flex items-start gap-2" onSelect={onSelect}>
+    <DropdownMenuItem className="items-start" onSelect={onSelect}>
       <CubeIcon className="text-muted-foreground mt-0.5 size-4 shrink-0" />
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-2">

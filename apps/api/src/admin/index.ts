@@ -544,7 +544,9 @@ adminApp.openapi(
         content: {
           'application/json': {
             schema: z.object({
-              feature: z.string().openapi({ description: 'Flag key, for example `goals`.' }),
+              feature: z.string().openapi({
+                description: 'Flag key, for example `goals`. A withdrawn key writes the flag it is withdrawn into (`kortix_bot` writes `kortix_v2_ux`).',
+              }),
               enabled: z.boolean().nullable().openapi({ description: '`true`/`false` sets the override; `null` clears it.' }),
             }),
           },
@@ -555,7 +557,7 @@ adminApp.openapi(
       200: json(
         z.object({
           project_id: z.string(),
-          feature: z.string(),
+          feature: z.string().openapi({ description: 'The flag key written: for a withdrawn key, the flag it is withdrawn into.' }),
           override: z.boolean().nullable(),
           enabled: z.boolean().openapi({ description: 'Effective state after the write.' }),
         }),
@@ -566,9 +568,11 @@ adminApp.openapi(
   }),
   async (c) => {
     const { id: projectId } = c.req.valid('param');
-    const { feature, enabled } = c.req.valid('json');
-    const { isFeatureFlagKey, resolveFeatureFlag } = await import('../feature-flags/registry');
-    if (!isFeatureFlagKey(feature)) return c.json({ error: `Unknown feature flag '${feature}'` }, 400);
+    const { feature: requested, enabled } = c.req.valid('json');
+    const { featureFlagWriteKey, isFeatureFlagKey, resolveFeatureFlag } = await import('../feature-flags/registry');
+    if (!isFeatureFlagKey(requested)) return c.json({ error: `Unknown feature flag '${requested}'` }, 400);
+    // A withdrawn key writes the flag it is withdrawn into, as PATCH /v1/projects/:id/features does.
+    const feature = featureFlagWriteKey(requested);
     if (!isUuid(projectId)) return c.json({ error: 'Not found' }, 404);
     const before = await findProject(projectId);
     if (!before || before.status === 'archived') return c.json({ error: 'Not found' }, 404);

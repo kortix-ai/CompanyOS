@@ -9,8 +9,7 @@
 import { recordInitialPromptClaim, recordPromptTurnEnd } from '../speed/session-timings';
 import { produce, sessionEventContext, sessionTurnEndedEvent } from '../events/producers';
 import { ABORT_END_ERROR_NAMES } from '../session-turn-ledger';
-import { SUBAGENT_NOTIFY_PARENT_KEY, type TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';
-import { TEAM_LEAD_KEY } from '@kortix/api-contract/multi-agent';
+import type { TurnStreamRelayBody } from '@kortix/api-contract/runtime-relay';
 import { isTurnErrorCode } from '@kortix/api-contract/transcript';
 import { projectSessions } from '@kortix/db';
 import { genuiToMarkdown } from '@kortix/sdk/genui';
@@ -54,7 +53,7 @@ import {
   turnEndWorkDue,
 } from '../session-turn-ledger';
 import { onPeerTurnEnded } from '../peer-messages/service';
-import { autoPostTurnReply } from '../lib/agent-bots/messages';
+import { settleTurnReply } from '../lib/agent-bots/messages';
 import { agentChatOwnerOfSession } from '../lib/agent-bots/runs';
 import { settleThreadWorkerTurn } from '../lib/agent-bots/threads';
 import { notifyParentOfSubagentTurn, notifyTaskReady } from '../subagent-notice';
@@ -620,24 +619,26 @@ async function publishTurnEnd(
         promotedPromptKey: promotedPromptId,
       }),
     );
-    // A Bot chat's turn ended: its last visible text is posted to the person's DM, unless the agent
-    // already posted it this turn (`kortix board post`). One row per turn, so a re-sent end writes
-    // nothing. Only a chat's own session (a task session never posts), only while `kortix_bot` is on.
-    // Tracked, never awaited, never throws.
+    // An Agent chat's turn ended. The agent answers with its own post (`kortix board post`); a turn that
+    // posted nothing for a person who asked gets the safety net (`settleTurnReply`). One row per turn, so
+    // a re-sent end writes nothing. Only a chat's own session (a task session never posts), only while
+    // `kortix_v2_ux` is on. Tracked, never awaited, never throws.
     // A thread's worker then settles: it is no longer working (unless a queued prompt runs next), and a task's
     // thread reaches Ready for review with a push (agent-bots/threads.ts).
     const aborted = status === 'error' && Boolean(errorInfo?.name && ABORT_END_ERROR_NAMES.includes(errorInfo.name));
     const endedAt = new Date();
     trackDetached(
-      autoPostTurnReply({ sessionId, status, finalText, turnMessageId }).then(async () => {
+      settleTurnReply({ sessionId, status, finalText, turnMessageId }).then(async (posted) => {
+        const reply = posted ?? finalText;
         const ready = await settleThreadWorkerTurn(sessionId, {
           promoted: promotedPromptId !== null,
           failed: status === 'error' && !aborted,
-          finalText,
+          stopped: aborted,
+          reply,
           turnMessageId,
           endedAt,
         });
-        if (ready) await notifyTaskReady(ready, finalText ?? '');
+        if (ready) await notifyTaskReady(ready, reply ?? '');
       }),
     );
   }
@@ -681,19 +682,18 @@ export async function settleTurnEnd(
   trackDetached(refreshSessionListAtTurnEnd(ctx));
   const promotedPromptId = await promoteAfterTurnEnd(ctx, body, settled);
   const response = await publishTurnEnd(c, ctx, body, settled, promotedPromptId);
-  // THE TURN ENDED, SO A BACKGROUND SUBAGENT'S PARENT HEARS IT (subagent-notice.ts).
+  // THE TURN ENDED, SO A CHILD SETTLES ITS BOT RUN AND A BACKGROUND SUBAGENT'S
+  // PARENT HEARS IT (subagent-notice.ts).
   // After the promotion: a prompt queued for this child starts its next turn
   // first, so the child is not finished yet. Tracked, never awaited.
-  // A teammate (agent teams: `team_lead`) always tells its lead.
+  // A teammate (agent teams: `team_lead`) always tells its lead. A foreground
+  // child tells nobody but still settles its Bot run there, so the Bot chat
+  // stops showing it as work.
   // Also for `already_closed` while no turn runs, as below: the parent's agents
   // line polls its children, and that session-list read closes the child's turn
   // just before this frame. The notice key carries the turn id, so a re-sent end
   // writes nothing.
-  if (
-    turnEndWorkDue(settled.turnCompletion) &&
-    ctx.childSession &&
-    (ctx.turnStreamMetadata[SUBAGENT_NOTIFY_PARENT_KEY] === true || typeof ctx.turnStreamMetadata[TEAM_LEAD_KEY] === 'string')
-  ) {
+  if (turnEndWorkDue(settled.turnCompletion) && ctx.childSession) {
     trackDetached(
       notifyParentOfSubagentTurn({
         sessionId: ctx.sessionId,

@@ -20,7 +20,8 @@ import {
   splitAgentsForPathAccess,
   stampHeldRevisions,
 } from '../projects/surface';
-import { botFoldersInAgents, refuseReservedDriveNames } from '../drives/reserved-names';
+import { refuseReservedDriveNames } from '../drives/reserved-names';
+import { bindAgentDefaultRolesFor } from '../iam/agent-default-role';
 import { isOperatorOnlyFeatureFlag, pathAccessFoldsIn, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
 import { runFeatureFlagToggleEffects } from './toggle-effects';
 import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
@@ -73,7 +74,7 @@ export async function writeProjectFeatureFlag(
   } = {},
 ) {
   const actorUserId = opts.actorUserId ?? null;
-  if (isOperatorOnlyFeatureFlag(feature) && !opts.operatorChecked) throw new FeatureFlagOperatorOnlyError(feature);
+  if (isOperatorOnlyFeatureFlag(feature, enabled) && !opts.operatorChecked) throw new FeatureFlagOperatorOnlyError(feature);
   await refuseWithoutRequiredFlag(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
@@ -81,13 +82,16 @@ export async function writeProjectFeatureFlag(
   const writes: FlagWrites = folds ? { [feature]: enabled, path_access: true } : { [feature]: enabled };
   const split = await splitBeforePathAccessOn(projectId, writes);
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
-  const earlier = RENAMED_FROM[feature] ?? [];
+  // A mirrored earlier key is written with the flag's value instead, and cleared only by a reset.
+  const mirrored = enabled === null ? [] : (MIRRORED_EARLIER[feature] ?? []);
+  const earlier = (RENAMED_FROM[feature] ?? []).filter((key) => !mirrored.includes(key));
+  const mirror = Object.fromEntries(mirrored.map((key) => [key, enabled]));
   const metadataExpr =
     enabled === null
       ? folds
         ? metadataMergeSubtree('experimental', { path_access: true }, [feature, ...earlier])
         : metadataClearSubtreeKey('experimental', [feature, ...earlier])
-      : metadataMergeSubtree('experimental', writes, earlier);
+      : metadataMergeSubtree('experimental', { ...mirror, ...writes }, earlier);
   // The value before the write and the write itself in one transaction (row lock), so a
   // toggle effect tells "turned on again" from a repeated "on" even under concurrent PATCHes.
   // `updated_at` is the DB clock truncated to ms: the effect compares `#general`'s
@@ -169,14 +173,17 @@ async function importBeforeConfigVolumeOn(projectId: string, enabled: boolean | 
  * on under a stored `path_access` on splits the tree it just imported. The
  * split reads the project as it will be after the write (its `metadata`):
  * the volume serves it then. It throws its refusal, and nothing is written.
- * Before the split: a Drive that holds a top-level `Agents`, `Skills` or
- * `Config` (any case) refuses the switch (decision AD30,
- * drives/reserved-names.ts), and nothing is split or written. With
- * `kortix_bot` on, a Drive `/Agents` that holds only Bot folders passes:
- * they stay beside the agents' definitions (decision AD36).
+ * Before the split: a Drive that holds a top-level `Config` (any case)
+ * refuses the switch (decision AD30, drives/reserved-names.ts), and nothing
+ * is split or written. The Drive's `/Agents` (each agent's own folder) is
+ * no config folder (decision AD81). A root manifest in a folder refuses the
+ * split (409 `path_access_root_in_folder`, projects/agent-split.ts).
  * Then each agent's live config rule is written as config grants and the
  * project is marked seeded (projects/path-access-seed.ts, A2.3): a seed that
- * fails throws too, and the flag stays off. Every off→on seeds again. Last,
+ * fails throws too, and the flag stays off. Each agent that holds no role
+ * then gets the explicit `agent-default` row (iam/agent-default-role.ts
+ * `bindAgentDefaultRolesFor`): with the flag on, an agent with no role is a
+ * member, so without it the switch would narrow every such agent. Every off→on seeds again. Last,
  * the workspace's Drive shares with a person or a team made before
  * 2026-11-03 go (drives/service.ts `deleteOldPeopleGrants`, decision AD16):
  * with the flag on, a share with a person counts, and those must not. They
@@ -201,19 +208,29 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites): P
   if (!row || resolveFeatureFlag(row.metadata, 'path_access')) return null;
   const metadata = metadataAfterWrite(row.metadata, writes);
   if (!resolveFeatureFlag(metadata, 'path_access')) return null;
-  await refuseReservedDriveNames(projectId, botFoldersInAgents(metadata));
+  await refuseReservedDriveNames(projectId);
   const split = await splitAgentsForPathAccess({ ...row, metadata });
   const seed = await seedPathAccess({ ...row, metadata });
+  // AD86: with the flag on an agent with no role is a member (fail closed). Each agent with none gets the explicit
+  // agent-default row first, the seed having made its service account, so nothing changes at the switch.
+  const agentDefaults = await bindAgentDefaultRolesFor(projectId);
   // With the flag on, a merge of a session's held change names its revision: each open one gets revision 1.
   const stamped = await stampHeldRevisions(projectId);
   const oldPeople = await deleteOldPeopleGrants(projectId);
   // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
   const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
-    `[path-access-switch] project ${projectId}: ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
+    `[path-access-switch] project ${projectId}: ${agentDefaults} agent(s) with no role given agent-default; ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
   );
   return { accessHash: split.access.hash, versionId: split.versionId };
 }
+
+/**
+ * Earlier keys (registry.ts RENAMED_FROM) a write stores with the flag's value instead of clearing:
+ * an API replica or a rollback that still reads the old key sees the same choice. `kortix_bot`
+ * stays stored with `kortix_v2_ux` until no released API reads it; then delete this entry.
+ */
+const MIRRORED_EARLIER: Partial<Record<FeatureFlagKey, readonly string[]>> = { kortix_v2_ux: ['kortix_bot'] };
 
 /** The flags one write stores: the one asked for and, by the fold, `path_access` with `config_volume`. */
 type FlagWrites = Partial<Record<FeatureFlagKey, boolean | null>>;
@@ -223,7 +240,10 @@ function metadataAfterWrite(metadata: unknown, writes: FlagWrites): Record<strin
   const base = metadata && typeof metadata === 'object' ? (metadata as Record<string, unknown>) : {};
   const experimental = { ...(base.experimental && typeof base.experimental === 'object' ? (base.experimental as Record<string, unknown>) : {}) };
   for (const [feature, enabled] of Object.entries(writes) as Array<[FeatureFlagKey, boolean | null]>) {
-    for (const key of RENAMED_FROM[feature] ?? []) delete experimental[key];
+    for (const key of RENAMED_FROM[feature] ?? []) {
+      if (enabled !== null && MIRRORED_EARLIER[feature]?.includes(key)) experimental[key] = enabled;
+      else delete experimental[key];
+    }
     if (enabled === null) delete experimental[feature];
     else experimental[feature] = enabled;
   }

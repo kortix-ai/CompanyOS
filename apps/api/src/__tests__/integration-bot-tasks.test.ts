@@ -1,6 +1,6 @@
 /**
  * Integration test (real local DB, real routes, real git): Bot tasks v1 (flag
- * `kortix_bot`, projects/lib/agent-bots/tasks.ts).
+ * `kortix_v2_ux`, projects/lib/agent-bots/tasks.ts).
  *
  * People: OWNER (account owner), A and B (members with a grant on `ledger`).
  *
@@ -14,8 +14,9 @@
  * - PATCH: done (the session's reminders switch off), re-open (`started`, the
  *   reminders its close switched off come back),
  *   rename, archive. Another person's task is `404 bot_task_not_found`.
- * - Needs you lists A's ready task as `task_ready`; a done task leaves it, and
- *   so do the open asks of a done task (Needs you and GET /asks); a re-open brings them back.
+ * - Needs you lists no task, open or done: the Bot reports its result in the
+ *   chat. A task's open ask is listed; a done task's asks leave (Needs you and
+ *   GET /asks); a re-open brings them back.
  * - Flag off: `403 feature_disabled`.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
@@ -51,7 +52,7 @@ agents:
     tools: "*"
 `;
 
-const FLAGS = { experimental: { kortix_bot: true } };
+const FLAGS = { experimental: { kortix_v2_ux: true } };
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const FLAG_OFF_PROJECT = crypto.randomUUID();
@@ -300,30 +301,27 @@ describe('list and get derive the status', () => {
     expect(detail.body).toMatchObject({ report: 'The total is 1,200. Two invoices had no date.', outputs: [{ path: '/drives/me/total.csv', kind: 'file' }], reminders: [], open_ask_ids: [] });
   });
 
-  test("Needs you lists the caller's ready task as task_ready, for that person only", async () => {
+  test('Needs you lists no ready task and counts none on its Bot: the Bot reports the result in the chat', async () => {
     const mine = await req('GET', '/needs-you', A);
     expect(mine.status).toBe(200);
-    const item = mine.body.items.find((entry: { id: string }) => entry.id === `task:${TASK}`);
-    expect(item).toMatchObject({ kind: 'task_ready', bot_id: 'ledger', title: 'Total the invoices', detail: 'The total is 1,200.', session_id: taskSession, href: `/tasks?task=${TASK}` });
+    expect(mine.body.items.some((entry: { kind: string }) => entry.kind === 'task_ready')).toBe(false);
+    expect(mine.body.by_bot.ledger ?? 0).toBe(mine.body.items.filter((entry: { bot_id: string | null }) => entry.bot_id === 'ledger').length);
     expect(mine.body.failed_sources ?? []).toEqual([]);
-    const theirs = await req('GET', '/needs-you', B);
-    expect(theirs.body.items.some((entry: { id: string }) => entry.id === `task:${TASK}`)).toBe(false);
+    // The task itself is kept and stays ready for review in the task routes.
+    expect((await req('GET', `/bot-tasks/${TASK}`, A)).body).toMatchObject({ status: 'ready_for_review' });
   });
 
-  test('a Bot the person may no longer use: its ready task leaves Needs you, as it leaves the task routes', async () => {
+  test('a Bot the person may no longer use: its task leaves the task routes', async () => {
     const grant = (await listResourceGrants(PROJECT)).find((row) => row.resourceType === 'agent' && row.resourceId === 'ledger' && row.principalId === A);
     await deleteResourceGrant(grant!.grantId, PROJECT, ACCOUNT);
     invalidateIamCacheForProjectResources(PROJECT);
     try {
       expect((await req('GET', `/bot-tasks/${TASK}`, A)).status).toBe(404);
-      const feed = await req('GET', '/needs-you', A);
-      expect(feed.status).toBe(200);
-      expect(feed.body.items.some((entry: { id: string }) => entry.id === `task:${TASK}`)).toBe(false);
     } finally {
       await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'ledger', userId: A, grantedBy: OWNER });
       invalidateIamCacheForProjectResources(PROJECT);
     }
-    expect((await req('GET', '/needs-you', A)).body.items.some((entry: { id: string }) => entry.id === `task:${TASK}`)).toBe(true);
+    expect((await req('GET', `/bot-tasks/${TASK}`, A)).status).toBe(200);
   });
 
   test('an active reminder on the task session makes it scheduled, with next_at', async () => {
@@ -354,9 +352,7 @@ describe('update', () => {
     expect(reminders.map((row) => row.enabled)).toEqual([false]);
     expect((await req('GET', '/bot-tasks', A)).body.tasks).toEqual([]);
     expect((await req('GET', '/bot-tasks?view=done', A)).body.tasks.map((task: { task_id: string }) => task.task_id)).toEqual([TASK]);
-    const needsYou = await req('GET', '/needs-you', A);
-    expect(needsYou.body.items.some((entry: { id: string }) => entry.id === `task:${TASK}`)).toBe(false);
-    expect(needsYou.body.resolved_today.some((entry: { id: string }) => entry.id === `task:${TASK}`)).toBe(true);
+    expect((await req('GET', '/needs-you', A)).body.resolved_today.some((entry: { kind: string }) => entry.kind === 'task_ready')).toBe(false);
   });
 
   test('started re-opens it without a new turn and turns its reminder back on, with its next fire: scheduled again', async () => {

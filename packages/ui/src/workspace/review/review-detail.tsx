@@ -1,5 +1,7 @@
 'use client';
 
+import { useFeatureFlag } from '@kortix/sdk/react';
+import { reviewArtifactUrl, ReviewArtifact } from './review-artifact';
 import { createPortal } from 'react-dom';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
 import { useTranslations } from '../../i18n';
@@ -71,12 +73,14 @@ import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix
 import Loading from '../../primitives/loading';
 import { DiffStat } from '../../primitives/status';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
+import { WorkPreview } from './work-preview';
+import { WorkReview } from './work-review';
 import { ChangeOutputPreview } from './change-output-preview';
 import { isPreviewableOutput } from './change-output-tiles';
 import { ChangeOutputs, type ChangeOutputFile } from './change-outputs';
 import { DismissReasonPopover } from './dismiss-reason-popover';
 import { isSuggestionItem, isSuggestionRef } from './map';
-import { readMergeError } from './merge-failure';
+import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
 import { outputKind, outputShape } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
@@ -84,10 +88,18 @@ import { formatItemAgeLong } from './review-actions';
 import { ReviewChoices } from './review-choices';
 import { KeyCap, ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH, ROW_TILE } from './review-meta';
-import { ReviewOutputsSkeleton } from './review-skeleton';
-import { canReplyOn, changeChoices, isMergeChoice, mergeNeedsConfirm, riskRefusalKey } from './review-v2';
-import { PROPERTY } from './risk-badge';
-import { riskReasonLines } from './risk-copy';
+import { REVIEW_BAR, ReviewOutputsSkeleton } from './review-skeleton';
+import {
+  askedAnchorLine,
+  canReplyOn,
+  changeChoices,
+  isMergeChoice,
+  isUnrated,
+  mergeNeedsConfirm,
+  riskRefusalKey,
+} from './review-v2';
+import { PROPERTY } from '../../files/project/components/risk-badge';
+import { riskReasonLines } from '../../files/project/risk-copy';
 import { RiskMenu, type SettableRisk } from './risk-menu';
 import {
   isSafeRisk,
@@ -96,7 +108,8 @@ import {
   type ReviewItem,
   type ReviewStatus,
 } from './types';
-import { mergeNote } from './undo-copy';
+import { mergeNote } from '../../files/project/undo-copy';
+import { parseOutcomeLine, type OutcomeFileLine } from '@kortix/shared/outcome-line';
 
 export interface ReviewActions {
   /** `reviewed`: a change's Merge, the revision captured when the person decided. */
@@ -154,34 +167,7 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 /** A diff file, as the pane reads it: the live diff's list, else the item's own. */
 type DiffFile = { path: string; status: string };
 
-/** The file an outcome line names, and what the agent says about it. */
-export interface OutcomeFileLine {
-  path: string;
-  description?: string;
-}
-
-// A path is one token with a folder or an extension, optionally in backticks:
-// `reports/q3.pdf`, `index.html`. A short lead-in may come first ("New page
-// community/board.md: …"). A sentence with a word and a colon ("Note: …")
-// names no file.
-const OUTCOME_FILE_LINE =
-  /^(?:[-*•]\s*)?(?:([^:`]{1,40}?)\s+)?`?([^\s:`]*\/[^\s:`]+|[^\s:/`]+\.[A-Za-z][A-Za-z0-9]{0,7})`?\s*(?::\s+(.+))?$/;
-
-/**
- * Reads one "What changed" line as `path: description`. Null for a line that
- * names no file: it renders as plain text. A lead-in before the path stays
- * in the description.
- */
-export function parseOutcomeLine(line: string): OutcomeFileLine | null {
-  const match = OUTCOME_FILE_LINE.exec(line.trim());
-  if (!match) return null;
-  const [, lead, path, note] = match;
-  // "Format script in package.json": with no note, the whole line says what
-  // happened to the file.
-  if (lead && !note) return { path, description: line.trim().replace(/^[-*•]\s*/, '') };
-  const description = [lead?.trim(), note?.trim()].filter(Boolean).join(' · ');
-  return description ? { path, description } : { path };
-}
+export { parseOutcomeLine, type OutcomeFileLine };
 
 /** How many output paths a list row reads. */
 const ROW_OUTPUTS = 6;
@@ -234,6 +220,7 @@ function ChangeBody({
   nothingToMerge,
   mergeLine,
   talk,
+  embedded = false,
 }: {
   item: Extract<ReviewItem, { kind: 'change' }>;
   actions: ReviewActions;
@@ -242,6 +229,7 @@ function ChangeBody({
   /** How the merge landed, for a merged change ("Merged into main"). */
   mergeLine: string | null;
   talk?: ChangeTalk;
+  embedded?: boolean;
 }) {
   const tComments = useTranslations('hardcodedUi.reviewV2.comments');
   const comments = useOutputComments();
@@ -264,12 +252,13 @@ function ChangeBody({
   };
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const tPage = useTranslations('hardcodedUi.reviewPage');
+  const tAsked = useTranslations('hardcodedUi.reviewV2');
   const d = item.detail;
   const warnings = (d.verification ?? []).filter((v) => v.tone === 'warning');
   const translate = (key: string, values?: Record<string, string | number>) =>
     tRisk(key as never, values as never);
   // Shared with the counts and `ChangeFiles` (same query key): no extra request.
-  const diff = useChangeRequestDiff(d.crId ?? null);
+  const diff = useChangeRequestDiff(d.crId ?? null, d.advanced.headRef);
   const diffFiles = diff.data?.files ?? d.advanced.files;
   // Files the change reports before its diff arrives: they hold a skeleton in
   // the outputs' shape. A text-only change reports none and shows none.
@@ -356,7 +345,13 @@ function ChangeBody({
     setFocus((prev) => ({ path, seq: (prev?.seq ?? 0) + 1 }));
   };
   const diffNode = d.crId ? (
-    <ChangeFiles crId={d.crId} focus={focus} onPreviewFile={openPreview} include={include} />
+    <ChangeFiles
+      crId={d.crId}
+      headRef={d.advanced.headRef}
+      focus={focus}
+      onPreviewFile={openPreview}
+      include={include}
+    />
   ) : null;
 
   const question = changeQuestion({
@@ -406,7 +401,7 @@ function ChangeBody({
         <ol data-pane-part="rounds" className="relative space-y-3 pl-5">
           <span aria-hidden className="bg-border absolute top-1.5 bottom-1.5 left-[3px] w-px" />
           {rounds.map((round, i) => (
-            <li key={round.at ?? `${i}-${round.text}`} className="relative text-sm">
+            <li key={round.at ?? `${i}-${round.text}`} data-testid="asked-change" className="relative text-sm">
               <span
                 aria-hidden
                 className="bg-muted-foreground/50 absolute top-1.5 -left-5 size-[7px] rounded-full"
@@ -415,7 +410,21 @@ function ChangeBody({
               {round.at ? (
                 <span className="text-muted-foreground"> · {formatItemAgeLong(round.at)}</span>
               ) : null}
-              <p className="text-muted-foreground mt-0.5 text-pretty">“{round.text}”</p>
+              <p className="text-muted-foreground mt-0.5 text-pretty">
+                “<span data-testid="asked-text">{round.text}</span>”
+              </p>
+              {round.anchors && round.anchors.length > 0 ? (
+                <ul className="mt-1 space-y-0.5">
+                  {round.anchors.map((anchor, index) => (
+                    <li key={index} data-testid="asked-anchor" className="text-muted-foreground text-xs">
+                      <span className="text-foreground" title={anchor.path}>
+                        {askedAnchorLine(anchor, (key, values) => tAsked(key, values))}
+                      </span>
+                      <span className="block">{anchor.note}</span>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </li>
           ))}
         </ol>
@@ -521,7 +530,7 @@ function ChangeBody({
           <div data-pane-part="changes">{diffNode}</div>
         ) : null}
 
-        {previewUrl ? (
+        {previewUrl && !embedded ? (
           <a
             href={previewUrl}
             target="_blank"
@@ -872,6 +881,7 @@ export function OutputBody({ item }: { item: Extract<ReviewItem, { kind: 'output
   const projectId = useProjectContext()?.projectId;
   const sessionId = item.sessionId;
   const d = item.detail;
+  if (d.work && projectId && d.work.files[0]) return <WorkPreview projectId={projectId} file={d.work.files[0]} />;
   const files = d.files ?? [];
   const readable = (path: string) =>
     !!projectId && !!sessionId && sessionDriveMountPath(path) !== null;
@@ -1088,7 +1098,7 @@ function ActionBar({
   actions: ReviewActions;
   onBack: () => void;
   conflicts: string[];
-  /** A change's Merge: the pane's own path, which asks first on medium or high risk. */
+  /** A change's Merge: the pane's own path, which asks first on high risk. */
   onMerge?: () => void;
   /** The change is already in its base: a merge would be refused. */
   nothingToMerge: boolean;
@@ -1121,7 +1131,7 @@ function ActionBar({
         {tI18nComplete.raw('textb205bb47f81a')}
       </Button>
     ) : null;
-  const overflow = item.kind === 'change' ? <ChangeOverflowMenu item={item} actions={actions} /> : null;
+  const overflow = item.kind === 'change' ? <ReviewOverflowMenu item={item} actions={actions} /> : null;
   if (item.status !== 'needs_you') {
     // A change names its state in the body's property row.
     return (
@@ -1214,16 +1224,12 @@ function ActionBar({
   );
 }
 
-/**
- * A change's quiet actions, in the bar's ⋯ menu: open what it points at
- * (its session, its preview), then copy what people share (a link to this
- * change, its branch). Verdicts and Dismiss live in the action pill.
- */
-function ChangeOverflowMenu({
+// Keep session and sharing actions in the header. Verdicts stay in the action pill.
+function ReviewOverflowMenu({
   item,
   actions,
 }: {
-  item: Extract<ReviewItem, { kind: 'change' }>;
+  item: Extract<ReviewItem, { kind: 'change' | 'output' }>;
   actions: ReviewActions;
 }) {
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
@@ -1232,7 +1238,7 @@ function ChangeOverflowMenu({
   const previewUrl = httpUrl(item.detail.previewUrl);
   // A git branch to copy; a person's suggestion (`held:…`) has none.
   const branch =
-    item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
+    item.kind === 'change' && item.detail.advanced.headRef && !isSuggestionRef(item.detail.advanced.headRef)
       ? item.detail.advanced.headRef
       : null;
   const copy = (text: string, done: string) =>
@@ -1370,7 +1376,7 @@ function ChangeMeta({ item }: { item: Extract<ReviewItem, { kind: 'change' }> })
   const tOutcome = useTranslations('hardcodedUi.reviewOutcome');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const adv = item.detail.advanced;
-  const diff = useChangeRequestDiff(item.detail.crId ?? null);
+  const diff = useChangeRequestDiff(item.detail.crId ?? null, adv.headRef);
   const files = diff.data?.files_changed ?? item.detail.filesChanged ?? adv.files.length;
   const additions = diff.data?.additions ?? adv.additions;
   const deletions = diff.data?.deletions ?? adv.deletions;
@@ -1641,16 +1647,17 @@ export function ClosePaneButton({
   );
 }
 
-/** The Review page's top bar: where you are on the left, the item's controls on the right. */
-export const REVIEW_BAR =
-  'border-border bg-background sticky top-0 z-10 flex h-12 shrink-0 items-center gap-1 border-b px-3';
+/** The Review page's top bar (review-skeleton.tsx holds it, so the route skeleton draws the same bar). */
+export { REVIEW_BAR };
 
 /** "Review / <view> / #145 Title": the trail of the open item. */
 export function ReviewCrumb({
+  inSidebar,
   viewMenu,
   number,
   title,
 }: {
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   number?: number | null;
   title?: string;
@@ -1665,25 +1672,25 @@ export function ReviewCrumb({
     <nav
       data-testid="pane-crumb"
       aria-label={tPage('breadcrumb')}
-      className="flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm"
+      className="@container/crumb flex min-w-0 flex-1 items-center gap-1.5 px-1.5 text-sm sm:px-0"
     >
-      <span className="text-muted-foreground shrink-0">{tPage('review')}</span>
-      {viewMenu ? (
-        <>
-          {slash}
-          {viewMenu}
-        </>
+      {!inSidebar ? (
+        <span className={cn('text-muted-foreground shrink-0 items-center gap-1.5', viewMenu ? 'hidden @[12rem]/crumb:flex' : 'flex')}>
+          {tPage('review')}
+          {viewMenu && slash}
+        </span>
       ) : null}
+      {viewMenu}
       {title ? (
-        <>
-          {slash}
+        <span className={cn('min-w-0 items-center gap-1.5', inSidebar ? 'flex' : 'hidden @[16rem]/crumb:flex')}>
+          {!inSidebar && slash}
           {number != null ? (
             <span className="text-muted-foreground shrink-0 tabular-nums">#{number}</span>
           ) : null}
           <span className="text-foreground min-w-0 truncate" title={title}>
             {title}
           </span>
-        </>
+        </span>
       ) : null}
     </nav>
   );
@@ -1707,6 +1714,8 @@ export function ReviewDetail({
   paneRef,
   onPrev,
   onNext,
+  stepper = true,
+  inSidebar,
   viewMenu,
   tools,
   lead,
@@ -1718,6 +1727,7 @@ export function ReviewDetail({
   onBack: () => void;
   onResolved: () => void;
   /** The view switcher between "Review" and the item in the breadcrumb (the Review page). */
+  inSidebar?: boolean;
   viewMenu?: React.ReactNode;
   /** False on the Review page, where an item is always open: no back or close. */
   closable?: boolean;
@@ -1733,6 +1743,8 @@ export function ReviewDetail({
   /** Open the item above or below in the list. Absent: the arrow is disabled. */
   onPrev?: () => void;
   onNext?: () => void;
+  /** False: no ↑ ↓ in the bar (an item opened from the cards returns to the deck). */
+  stepper?: boolean;
 }) {
   const composerProjectId = useProjectContext()?.projectId ?? '';
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -1788,6 +1800,10 @@ export function ReviewDetail({
                 : mergeNote(item.detail, (key, values) => tChange(key as never, values as never));
 
   const change = item.kind === 'change' ? item : null;
+  // The artifact panel beside a change is part of Review outcomes (flag review_outcome).
+  const outcomeOn = useFeatureFlag(composerProjectId, 'review_outcome').enabled === true;
+  const artifactUrl = outcomeOn && change ? reviewArtifactUrl(change.detail.previewUrl, composerProjectId) : null;
+  const versioned = item.kind === 'output' && item.detail.work;
 
   // ── Review v2: reply, choices, risk, Dismiss with a reason ──
   // The server answered 409 CR_NO_SESSION: the change has no session to reply to.
@@ -1836,7 +1852,7 @@ export function ReviewDetail({
   );
 
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
-  // Medium or high risk asks first; low risk merges at once and keeps Undo.
+  // High risk asks first; low and medium risk merge at once and keep Undo.
   const [confirmMerge, setConfirmMerge] = useState(false);
   const runMerge = () => {
     actions.resolve(item.id, 'approved', `${item.primaryAction} · done`);
@@ -1844,7 +1860,8 @@ export function ReviewDetail({
   };
   const merge = () => {
     if (!actions.allows(item, 'approve') || nothingToMerge || conflicts.length > 0) return false;
-    if (mergeNeedsConfirm(shownChange ?? item)) {
+    // The server's rating counts until a lower level the person picked is accepted.
+    if (mergeNeedsConfirm(item) || (shownChange && mergeNeedsConfirm(shownChange))) {
       setConfirmMerge(true);
       return true;
     }
@@ -1903,7 +1920,9 @@ export function ReviewDetail({
   const confirmReason = confirmChange
     ? riskReasonLines(confirmChange.detail, (key, values) => tRisk(key as never, values as never))[0]
     : undefined;
-  const confirmLevel = confirmChange?.risk === 'high' ? 'high' : 'medium';
+  // Not rated yet (no reasons from the server, no level set by a person): say so, not a level.
+  // The server's rating, as the gate reads it: a level picked but not yet saved does not hide it.
+  const confirmUnrated = change ? isUnrated(change) : false;
 
   // The inbox's keys, called from its keydown handler.
   const requestSeq = useRef(0);
@@ -1969,7 +1988,7 @@ export function ReviewDetail({
                 }
               : null
             : {
-                label: tPage('mergeIt'),
+                label: tV2('mergeConfirm.merge'),
                 onClick: () => void merge(),
                 keyshortcuts: 'M',
               }
@@ -1987,9 +2006,10 @@ export function ReviewDetail({
         <header className={REVIEW_BAR}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
-          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : <SidebarToggle />}
+          {!closable || barTarget ? <SidebarToggle /> : null}
+          {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
-          <ReviewCrumb viewMenu={viewMenu} number={number} title={item.title} />
+          <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />
           <div className="flex shrink-0 items-center gap-0.5">
             {tools ? (
               <>
@@ -1997,34 +2017,38 @@ export function ReviewDetail({
                 <span aria-hidden className="bg-border mx-1 h-4 w-px" />
               </>
             ) : null}
-            <Hint label={tPage('previous')} side="bottom">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={tPage('previous')}
-                aria-keyshortcuts="K"
-                disabled={!onPrev}
-                onClick={onPrev}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <CaretUp className="size-4" />
-              </Button>
-            </Hint>
-            <Hint label={tPage('next')} side="bottom">
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={tPage('next')}
-                aria-keyshortcuts="J"
-                disabled={!onNext}
-                onClick={onNext}
-                className="text-muted-foreground hover:text-foreground"
-              >
-                <CaretDown className="size-4" />
-              </Button>
-            </Hint>
-            {change ? (
-              <ChangeOverflowMenu item={change} actions={actions} />
+            {stepper ? (
+              <>
+                <Hint label={tPage('previous')} side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={tPage('previous')}
+                    aria-keyshortcuts="K"
+                    disabled={!onPrev}
+                    onClick={onPrev}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <CaretUp className="size-4" />
+                  </Button>
+                </Hint>
+                <Hint label={tPage('next')} side="bottom">
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={tPage('next')}
+                    aria-keyshortcuts="J"
+                    disabled={!onNext}
+                    onClick={onNext}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
+                    <CaretDown className="size-4" />
+                  </Button>
+                </Hint>
+              </>
+            ) : null}
+            {item.kind === 'change' || (item.kind === 'output' && versioned) ? (
+              <ReviewOverflowMenu item={item} actions={actions} />
             ) : (
               <ActionBar
                 item={item}
@@ -2049,58 +2073,70 @@ export function ReviewDetail({
   );
 
   return (
-    <article className="flex min-h-full w-full flex-col">
+    <article className={cn('flex w-full flex-col', artifactUrl ? 'h-full min-h-0' : 'min-h-full')}>
       {/* The bar: back, where this is, then previous / next and the quiet
           actions. Verdicts live in the pill at the bottom. */}
       {barTarget ? createPortal(bar, barTarget) : bar}
 
-      <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
-        <div className="space-y-3">
-          <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
-            {item.title}
-          </h1>
-          {change ? (
-            <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
-          ) : (
-            <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
-              <AgentMark slug={item.agent} hint={false} />
-              <span className="text-foreground font-medium">{item.agent}</span>
-              <span>{formatItemAgeLong(item.createdAt)}</span>
+      {versioned && item.kind === 'output' ? (
+        <WorkReview key={item.id} item={item} projectId={composerProjectId} work={versioned} onPrev={onPrev} onNext={onNext} />
+      ) : (
+        <ReviewArtifact
+          key={artifactUrl || item.id}
+          url={artifactUrl}
+          risk={change ? <RiskMenu item={shownChange ?? change} onSetRisk={setRisk} /> : null}
+        >
+          <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
+            <div className="space-y-3">
+              <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
+                {item.title}
+              </h1>
+              {change ? (
+                <ChangeProperties item={shownChange ?? change} mergeLine={merged} onSetRisk={setRisk} conflicted={conflicts.length > 0} />
+              ) : (
+                <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+                  <AgentMark slug={item.agent} hint={false} />
+                  <span className="text-foreground font-medium">{item.agent}</span>
+                  <span>{formatItemAgeLong(item.createdAt)}</span>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <div className="mt-8 space-y-6">
-          {composing && secondaryLabel && item.kind !== 'approval' && (
-            <ChangesComposer
-              item={item}
-              actions={actions}
-              onCancel={() => setComposing(false)}
-              onSent={onResolved}
-            />
-          )}
-          {change ? (
-            <>
-              {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
-              <ChangeBody
-                item={change}
-                actions={actions}
-                conflicts={conflicts}
-                nothingToMerge={nothingToMerge}
-                mergeLine={change.detail.revertedAt ? null : merged}
-                talk={talk}
-              />
-            </>
-          ) : (
-            <div className="space-y-4">
-              <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+            <div className="mt-8 space-y-6">
+              {composing && secondaryLabel && item.kind !== 'approval' && (
+                <ChangesComposer
+                  item={item}
+                  actions={actions}
+                  onCancel={() => setComposing(false)}
+                  onSent={onResolved}
+                />
+              )}
+              {change ? (
+                <>
+                  {record ? <ChangeRequestOutcomeNote cr={record} /> : null}
+                  <ChangeBody
+                    item={change}
+                    actions={actions}
+                    conflicts={conflicts}
+                    nothingToMerge={nothingToMerge}
+                    mergeLine={change.detail.revertedAt ? null : merged}
+                    embedded={!!artifactUrl}
+                    talk={talk}
+                  />
+                </>
+              ) : (
+                <div className="space-y-4">
+                  <KindBody item={item} actions={actions} onClose={onResolved} conflicts={conflicts} />
+                </div>
+              )}
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        </ReviewArtifact>
+      )}
 
       {change ? (
         <ReviewActionPill
+          docked={!!artifactUrl}
           primary={primary}
           onReply={replyAvailable ? openReply : undefined}
           dismiss={
@@ -2158,9 +2194,11 @@ export function ReviewDetail({
               : tV2('mergeConfirm.titleNoNumber')
           }
           description={
-            confirmReason
-              ? tV2(`mergeConfirm.${confirmLevel}`, { reason: confirmReason })
-              : tV2(`mergeConfirm.${confirmLevel}NoReason`)
+            confirmUnrated
+              ? tRisk('notRated')
+              : confirmReason
+                ? tV2('mergeConfirm.high', { reason: confirmReason })
+                : tV2('mergeConfirm.highNoReason')
           }
           confirmLabel={tV2('mergeConfirm.merge')}
           cancelLabel={tV2('mergeConfirm.cancel')}

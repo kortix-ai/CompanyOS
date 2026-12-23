@@ -40,7 +40,8 @@
  */
 import { TEAM_LEAD_KEY } from '@kortix/api-contract/multi-agent';
 import { SUBAGENT_NOTIFY_PARENT_KEY } from '@kortix/api-contract/runtime-relay';
-import { projectSessions } from '@kortix/db';
+import { botRuns, projectSessions } from '@kortix/db';
+import { agentChatRuns } from '@kortix/db/schema';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { logger } from '../lib/logger';
 import { finishBotRun } from './lib/bots/runs';
@@ -71,9 +72,23 @@ export function isTeammateRow(row: Pick<ProjectSessionRow, 'parentSessionId' | '
 /** The parent this child reports to, or null when it is neither a background subagent nor a teammate. */
 export function noticeParentOf(row: Pick<ProjectSessionRow, 'parentSessionId' | 'metadata'>): string | null {
   const meta = (row.metadata ?? {}) as Record<string, unknown>;
-  if ((meta[SUBAGENT_NOTIFY_PARENT_KEY] !== true && !isTeammateRow(row)) || typeof meta.deletedAt === 'string') return null;
-  const parent = row.parentSessionId;
-  return parent && meta.spawned_by_session === parent ? parent : null;
+  if (meta[SUBAGENT_NOTIFY_PARENT_KEY] !== true && !isTeammateRow(row)) return null;
+  return childOfParent(row) ? row.parentSessionId : null;
+}
+
+/** A live child whose parent link the server wrote: its parent's own box started it. */
+function childOfParent(row: Pick<ProjectSessionRow, 'parentSessionId' | 'metadata'>): boolean {
+  const meta = (row.metadata ?? {}) as Record<string, unknown>;
+  return !!row.parentSessionId && meta.spawned_by_session === row.parentSessionId && typeof meta.deletedAt !== 'string';
+}
+
+/** The session is a Bot run that still runs (`agent_chat_runs` or `bot_runs`): its turn end has one to settle. */
+async function holdsRunningRun(sessionId: string): Promise<boolean> {
+  const [chat, bot] = await Promise.all([
+    db.select({ sessionId: agentChatRuns.sessionId }).from(agentChatRuns).where(and(eq(agentChatRuns.sessionId, sessionId), eq(agentChatRuns.status, 'running'))).limit(1),
+    db.select({ sessionId: botRuns.sessionId }).from(botRuns).where(and(eq(botRuns.sessionId, sessionId), eq(botRuns.status, 'running'))).limit(1),
+  ]);
+  return chat.length > 0 || bot.length > 0;
 }
 
 /**
@@ -125,8 +140,11 @@ export function subagentNoticeText(input: {
 }
 
 /**
- * A turn of `sessionId` ended (`settleTurnEnd`). Deliver the notice to its
- * parent when it is a settled background subagent. True when a row was written.
+ * A turn of `sessionId` ended (`settleTurnEnd`). A settled child its parent
+ * started settles its Bot run, foreground or background: session create
+ * records every such child as a run (`recordAgentChatChildRun`), and a run
+ * left `running` shows as work in the Bot chat. Only a background subagent or
+ * a teammate then tells its parent. True when a notice row was written.
  */
 export async function notifyParentOfSubagentTurn(input: {
   sessionId: string;
@@ -136,13 +154,15 @@ export async function notifyParentOfSubagentTurn(input: {
 }): Promise<boolean> {
   try {
     const child = await loadSession(input.sessionId);
-    const parentId = child && noticeParentOf(child);
-    if (!child || !parentId) return false;
+    if (!child || !childOfParent(child)) return false;
+    const parentId = noticeParentOf(child);
+    // A foreground child with no Bot run (most of them) has nothing to do here: skip the log read.
+    if (!parentId && !(await holdsRunningRun(child.sessionId))) return false;
     if (await stillWorking(child.sessionId)) return false;
     const aborted = !!input.errorInfo && (ABORT_END_ERROR_NAMES.includes(input.errorInfo.name ?? '') || input.errorInfo.code === 'aborted');
     const status: SubagentNoticeStatus = input.status === 'idle' ? 'completed' : aborted ? 'stopped' : 'error';
     const read = await readReport(child);
-    // A Bot's child run settles with its turn (`kortix_bot`, lib/bots/runs.ts). A no-op for any other session.
+    // A Bot's child run settles with its turn (`kortix_v2_ux`, lib/bots/runs.ts). A no-op for any other session.
     await finishBotRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed');
     // The same for a v1 Bot chat's child run (lib/agent-bots/runs.ts), with its report and the files it names.
     const ready = await finishAgentChatRun(child.sessionId, status === 'completed' && !read.error ? 'done' : 'failed', {
@@ -150,6 +170,8 @@ export async function notifyParentOfSubagentTurn(input: {
       outputs: reportOutputs(read.text),
     });
     if (ready) void notifyTaskReady(ready, read.text);
+    // A foreground child: its parent already holds the answer as the tool result.
+    if (!parentId) return false;
     const turnError = input.status === 'error' ? [input.errorInfo?.name, input.errorInfo?.message].filter(Boolean).join(': ') : '';
     return await deliver(child, parentId, input.turnMessageId ?? `ended:${Date.now()}`, {
       status: read.error && status === 'completed' ? 'error' : status,

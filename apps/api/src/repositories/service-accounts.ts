@@ -160,8 +160,8 @@ export async function createServiceAccount(args: {
   return { ...mapRow(row), secret: args.issueBearer === false ? '' : secret };
 }
 
-/** True when `serviceAccountId` is a service account of `accountId` that is active and not expired. */
-export async function isServiceAccountActive(accountId: string, serviceAccountId: string): Promise<boolean> {
+/** Active, unexpired identity; presented hashes also require its currently issued bearer. */
+export async function isServiceAccountActive(accountId: string, serviceAccountId: string, secretHashes?: readonly string[]): Promise<boolean> {
   const [row] = await db
     .select({ id: serviceAccounts.serviceAccountId })
     .from(serviceAccounts)
@@ -171,6 +171,7 @@ export async function isServiceAccountActive(accountId: string, serviceAccountId
         eq(serviceAccounts.serviceAccountId, serviceAccountId),
         eq(serviceAccounts.status, 'active'),
         or(isNull(serviceAccounts.expiresAt), gt(serviceAccounts.expiresAt, new Date())),
+        secretHashes ? and(eq(serviceAccounts.bearerIssued, true), inArray(serviceAccounts.secretHash, [...secretHashes])) : undefined,
       ),
     )
     .limit(1);

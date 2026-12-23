@@ -1,5 +1,5 @@
 /**
- * `kortix config`: pull, push, log, diff and restore the workspace's config
+ * `kortix config`: pull, push, log, diff, restore and revert the workspace's config
  * (Config Volume Plan P4.7). Skills run the same commands on both kinds of
  * workspace:
  *
@@ -15,7 +15,11 @@
  *   commits every change, pushes the session's branch (or `--branch`) and
  *   opens a change request; with nothing to commit, it still pushes commits
  *   the default branch lacks. `status` lists the changes push commits; `log`,
- *   `diff` and `restore` run git.
+ *   `diff`, `restore` and `revert` run git.
+ *
+ * `restore` puts paths back to how a version had them, undoing every version
+ * after it there. `revert` undoes one version and keeps every version after
+ * it (`POST /config/versions/:id/revert`).
  */
 import { existsSync, readdirSync } from 'node:fs';
 import { fetchWorkspaceFileRaw } from '@kortix/sdk';
@@ -69,6 +73,11 @@ Subcommands:
                                Restore paths (every path when none) to a version,
                                as one new version. In git: checks them out in
                                your clone; push saves them.
+  revert <version> [-m <message>]
+                               Undo one version as one new version; the versions
+                               after it stay. A file changed again since that
+                               version: exit 1, nothing saved. In git: git
+                               revert in your clone; push saves it.
 
 On a config volume, pull records the folder on this machine, beside the CLI
 config (by its real path). Push and a later pull there take the workspace from
@@ -117,6 +126,13 @@ interface VersionDetail {
   files_truncated: boolean;
   diff: Array<{ path: string; status: string; patch: string | null; patch_omitted: string | null }>;
 }
+interface VersionFilesPage {
+  files: ConfigFileEntry[];
+  next_cursor: string | null;
+}
+
+/** The most pages of `GET /config/versions/:id/files` one read follows: 100,000 files. The API's own listing bound is 50,000 entries. */
+const VERSION_FILES_MAX_PAGES = 100;
 interface Applied {
   status: 'applied';
   version: { id: string };
@@ -128,6 +144,93 @@ const codeOf = (err: unknown) => (err instanceof ApiError ? ((err.body as { code
 const isVolumeOff = (err: unknown) => err instanceof ApiError && err.status === 409 && codeOf(err) === 'config_volume_off';
 /** The most file reads one pull or conflict runs at once. */
 const READS_AT_ONCE = 8;
+
+/**
+ * Request starts per second of one command's config reads (the file list and
+ * each file), after a first burst of {@link READ_BURST}: under the API edge
+ * budget of 300 requests a minute per caller (at most 248 a minute here), with
+ * room for the caller's other calls. `KORTIX_CONFIG_READS_PER_SECOND` sets
+ * another rate, for an API with another budget.
+ */
+const READS_PER_SECOND = (() => {
+  const value = Number(process.env.KORTIX_CONFIG_READS_PER_SECOND);
+  return Number.isFinite(value) && value > 0 ? value : 4;
+})();
+const READ_BURST = READS_AT_ONCE;
+/** The most tries of one config read the API answers 429 (rate limited): the first and five more. */
+const READ_TRIES = 6;
+/** The longest wait between two tries, whatever the API asks. */
+const READ_WAIT_MAX_MS = 60_000;
+/** How often a long pull says how far it is, at most. */
+const PROGRESS_EVERY_MS = 5_000;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A token bucket of `burst` starts, refilled at `perSecond`: each call waits for its start, in call order. */
+function pacer(perSecond: number, burst: number): () => Promise<void> {
+  let tokens = burst;
+  let at = Date.now();
+  let chain: Promise<void> = Promise.resolve();
+  const take = async () => {
+    const now = Date.now();
+    tokens = Math.min(burst, tokens + ((now - at) / 1000) * perSecond);
+    at = now;
+    if (tokens < 1) {
+      await sleep(Math.ceil(((1 - tokens) / perSecond) * 1000));
+      tokens = 1;
+      at = Date.now();
+    }
+    tokens -= 1;
+  };
+  return () => (chain = chain.then(take, take));
+}
+
+/** One pacer for every config read of this process. */
+const paceRead = pacer(READS_PER_SECOND, READ_BURST);
+
+/**
+ * How long to wait before another try of a read the API answered 429, or null
+ * for any other failure: the response's `Retry-After`, else the body's
+ * `retry_after_seconds`, else 1 s doubling per try; at most
+ * {@link READ_WAIT_MAX_MS}, plus up to 250 ms of jitter so parallel reads do not
+ * come back at once.
+ */
+function rateLimitWait(err: unknown, attempt: number): number | null {
+  if ((err as { status?: unknown } | null)?.status !== 429) return null;
+  let hinted: number | null = err instanceof ApiError ? err.retryAfterMs : null;
+  if (hinted === null) {
+    const header = Number((err as { response?: Response }).response?.headers?.get?.('retry-after') ?? NaN);
+    if (Number.isFinite(header) && header >= 0) hinted = header * 1000;
+  }
+  if (hinted === null) {
+    let body: unknown = err instanceof ApiError ? err.body : null;
+    if (body === null && err instanceof Error) {
+      try {
+        body = JSON.parse(err.message);
+      } catch {
+        body = null;
+      }
+    }
+    const seconds = (body as { retry_after_seconds?: unknown } | null)?.retry_after_seconds;
+    if (typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0) hinted = seconds * 1000;
+  }
+  const wait = Math.min(READ_WAIT_MAX_MS, hinted ?? 1000 * 2 ** (attempt - 1));
+  return wait + Math.floor(Math.random() * 250);
+}
+
+/** `read`, paced ({@link paceRead}), again after each 429 the API answers, at most {@link READ_TRIES} tries. */
+async function pacedRead<T>(read: () => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    await paceRead();
+    try {
+      return await read();
+    } catch (err) {
+      const wait = rateLimitWait(err, attempt);
+      if (wait === null || attempt >= READ_TRIES) throw err;
+      await sleep(wait);
+    }
+  }
+}
 
 /** Every value this command prints passes through it: a path, a version, a message, git's output (`terminal-text.ts`). */
 const shown = terminalText;
@@ -175,22 +278,65 @@ async function inBatches<T, R>(items: T[], limit: number, work: (item: T) => Pro
 
 /** The bytes of `path` at `ref` (the raw file route), through the SDK as the CLI's own credential. */
 async function fetchRaw(ctx: Ctx, path: string, ref: string): Promise<Uint8Array> {
-  const blob = await withKortixScope(ctx.auth, () => fetchWorkspaceFileRaw(ctx.projectId, path, ref));
-  return new Uint8Array(await blob.arrayBuffer());
+  return pacedRead(async () => {
+    const blob = await withKortixScope(ctx.auth, () => fetchWorkspaceFileRaw(ctx.projectId, path, ref));
+    return new Uint8Array(await blob.arrayBuffer());
+  });
+}
+
+/**
+ * Every file of `version` that the caller may read, a page of 1,000 at a time
+ * (`GET /config/versions/:id/files`). `complete: false` when the pages stopped
+ * early. An API without that route (an older self-hosted one: a 404 that is not
+ * `config_version_not_found`) answers with the version detail: its first 1,000
+ * files, `complete` unless it says `files_truncated`.
+ */
+async function versionFileList(ctx: Ctx, version: string): Promise<{ files: ConfigFileEntry[]; complete: boolean; paged: boolean }> {
+  const files: ConfigFileEntry[] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < VERSION_FILES_MAX_PAGES; page++) {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : '';
+    let body: VersionFilesPage;
+    try {
+      body = await pacedRead(() => ctx.client.get<VersionFilesPage>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}/files${query}`));
+    } catch (err) {
+      if (page > 0 || !routeMissing(err)) throw err;
+      const detail = await pacedRead(() => ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}`));
+      return { files: detail.files, complete: !detail.files_truncated, paged: false };
+    }
+    files.push(...body.files);
+    // A cursor that does not move would page forever: the list stops there, incomplete.
+    if (!body.next_cursor || body.next_cursor === cursor) return { files, complete: !body.next_cursor, paged: true };
+    cursor = body.next_cursor;
+  }
+  return { files, complete: false, paged: true };
+}
+
+/** A 404 from a route the API does not have: not the refusal of a version it does not hold. */
+function routeMissing(err: unknown): boolean {
+  if (!(err instanceof ApiError) || err.status !== 404) return false;
+  const code = err.body && typeof err.body === 'object' ? (err.body as { code?: unknown }).code : undefined;
+  return code !== 'config_version_not_found';
 }
 
 /** The head and its files; null when the workspace keeps its config in git. */
 async function headFiles(ctx: Ctx): Promise<{ head: string; files: ConfigFileEntry[] } | null> {
   let list: VersionList;
   try {
-    list = await ctx.client.get<VersionList>(`${configBase(ctx)}/versions?limit=1`);
+    list = await pacedRead(() => ctx.client.get<VersionList>(`${configBase(ctx)}/versions?limit=1`));
   } catch (err) {
     if (isVolumeOff(err)) return null;
     throw err;
   }
-  const detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(list.head)}`);
-  if (detail.files_truncated) throw new Error('The config holds more than 1,000 files: kortix config reads at most 1,000.');
-  return { head: list.head, files: detail.files };
+  const listed = await versionFileList(ctx, list.head);
+  if (!listed.complete) {
+    throw new Error(
+      listed.paged
+        ? `The config holds more than ${VERSION_FILES_MAX_PAGES * 1000} files: kortix config reads at most ${VERSION_FILES_MAX_PAGES * 1000}.`
+        : 'The config holds more than 1,000 files, and this API lists at most 1,000 of them: update the API to pull the whole config.',
+    );
+  }
+  return { head: list.head, files: listed.files };
 }
 
 /** Bring `dir` to `head`: write each file that moved and that you did not change; a file both changed keeps yours as .mine. */
@@ -227,7 +373,18 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
       toFetch.push(file.path);
     }
   }
-  const fetched = await inBatches(toFetch, READS_AT_ONCE, (path) => fetchRaw(ctx, path, head));
+  // A long pull says how far it is on stderr, at most every PROGRESS_EVERY_MS.
+  let done = 0;
+  let said = Date.now();
+  const fetched = await inBatches(toFetch, READS_AT_ONCE, async (path) => {
+    const bytes = await fetchRaw(ctx, path, head);
+    done += 1;
+    if (done < toFetch.length && Date.now() - said >= PROGRESS_EVERY_MS) {
+      said = Date.now();
+      process.stderr.write(`${status.info(`pulled ${done} of ${toFetch.length} files`)}\n`);
+    }
+    return bytes;
+  });
   toFetch.forEach((path, i) => {
     writeLocal(dir, path, fetched[i]!);
     hashes[path] = sha256(fetched[i]!);
@@ -272,15 +429,15 @@ async function syncTo(ctx: Ctx, dir: string, head: string, allFiles: ConfigFileE
  * the pull removes them as before.
  */
 async function hiddenSince(ctx: Ctx, version: string, paths: string[]): Promise<Set<string>> {
-  let detail: VersionDetail;
+  let listed: Awaited<ReturnType<typeof versionFileList>>;
   try {
-    detail = await ctx.client.get<VersionDetail>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}`);
+    listed = await versionFileList(ctx, version);
   } catch {
     return new Set();
   }
-  if (detail.files_truncated) return new Set();
-  const listed = new Set(detail.files.map((file) => file.path));
-  return new Set(paths.filter((path) => !listed.has(path)));
+  if (!listed.complete) return new Set();
+  const named = new Set(listed.files.map((file) => file.path));
+  return new Set(paths.filter((path) => !named.has(path)));
 }
 
 // ─── volume ──────────────────────────────────────────────────────────────────
@@ -439,6 +596,21 @@ async function volumeRestore(ctx: Ctx, version: string, paths: string[], message
   return 0;
 }
 
+async function volumeRevert(ctx: Ctx, version: string, message: string | undefined): Promise<number> {
+  let result: Applied;
+  try {
+    result = await ctx.client.post<Applied>(`${configBase(ctx)}/versions/${encodeURIComponent(version)}/revert`, message ? { message } : {});
+  } catch (err) {
+    return surface(err);
+  }
+  process.stdout.write(
+    result.noop
+      ? `Nothing changed: the head already holds what was there before version ${shown(version)}.\n`
+      : `${status.ok(`Saved version ${shown(result.version.id)}`)}: version ${shown(version)} is undone. Run ${C.cyan}kortix config pull${C.reset} to bring your copy to it.\n`,
+  );
+  return 0;
+}
+
 // ─── git ─────────────────────────────────────────────────────────────────────
 
 const isGitClone = (dir: string) => runGit(dir, ['rev-parse', '--is-inside-work-tree']).stdout.trim() === 'true';
@@ -575,10 +747,11 @@ export async function runConfig(argv: string[]): Promise<number> {
   }
   const unknown = rest.filter((arg) => arg.startsWith('-'));
   if (unknown.length) return fail(`Unknown option ${unknown[0]}. Run kortix config --help.`);
-  if (!['pull', 'push', 'status', 'log', 'diff', 'restore'].includes(sub ?? '')) {
+  if (!['pull', 'push', 'status', 'log', 'diff', 'restore', 'revert'].includes(sub ?? '')) {
     process.stderr.write(`${status.err(sub ? `unknown subcommand "${shown(sub)}"` : 'Pass a subcommand.')}\n\n${HELP}`);
     return 2;
   }
+  if (sub === 'revert' && rest.length !== 1) return fail('Pass one version to revert: kortix config revert <version> [-m <message>].');
   if (sub === 'status') {
     const dir = rest[0] ?? '.';
     return !readState(dir) && isGitClone(dir) ? gitStatus(dir) : volumeStatus(dir);
@@ -641,6 +814,15 @@ export async function runConfig(argv: string[]): Promise<number> {
         if (mode) return volumeRestore(ctx, version, rest.slice(1), message);
         if (!gitOrFail('.', ['checkout', version, '--', ...(rest.length > 1 ? rest.slice(1) : ['.'])])) return 1;
         process.stdout.write(`Restored in your clone. Run ${C.cyan}kortix config push${C.reset} to save it.\n`);
+        return 0;
+      }
+      case 'revert': {
+        const version = rest[0]!;
+        const mode = await volumeMode(ctx);
+        if (mode === null) return 1;
+        if (mode) return volumeRevert(ctx, version, message);
+        if (!gitOrFail('.', ['revert', '--no-edit', version])) return 1;
+        process.stdout.write(`Reverted in your clone. Run ${C.cyan}kortix config push${C.reset} to save it.\n`);
         return 0;
       }
     }

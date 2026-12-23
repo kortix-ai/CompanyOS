@@ -44,6 +44,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useColorScheme } from 'nativewind';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useTranslation } from 'react-i18next';
+import { stripReferenceBlocks } from '@kortix/shared';
 import type { Bot } from '@kortix/sdk';
 import type { SessionAskAnswer } from '@kortix/sdk';
 import {
@@ -581,12 +582,14 @@ const ChatRow = React.memo(function ChatRow({
   }
   const files = message.files.length > 0 ? <MessageFiles paths={message.files.map((f) => f.path)} /> : null;
   if (message.author === 'person') {
+    // The reference blocks of `@` mentions are for the agent.
+    const text = stripReferenceBlocks(message.text);
     return (
       <View className={`${gap} px-4`}>
         <View className="items-end self-end gap-1.5" style={{ maxWidth: '80%' }}>
-          {message.text ? (
-            <UserMessageBubble isDark={isDark} fullText={message.text}>
-              <MessageBody text={message.text} sessions={NO_SESSIONS} />
+          {text ? (
+            <UserMessageBubble isDark={isDark} fullText={text}>
+              <MessageBody text={text} sessions={NO_SESSIONS} />
             </UserMessageBubble>
           ) : null}
           {files}

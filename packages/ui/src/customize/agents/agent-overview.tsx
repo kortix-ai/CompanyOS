@@ -18,12 +18,13 @@
  */
 
 import { isPrimaryAgent, type AgentCapabilityGrant, type AgentConfigBlock, type ProjectConfigSummary } from '@kortix/sdk';
-import { EyedropperIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { EyedropperIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { useAgentFeedback, useFeatureFlag } from '@kortix/sdk/react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
 
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { agentDisplayName } from '../../internal/components/agent-mark';
+import { Button } from '../../primitives/button';
 import { cn } from '../../internal/lib/utils';
 import { InlineCodeText } from '../../markdown/inline-code-text';
 import { Input } from '../../primitives/input';
@@ -342,6 +343,8 @@ export function OverviewSettings({
   projectId,
   identityElsewhere = false,
   environment,
+  onDelete,
+  identityRows,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -357,12 +360,17 @@ export function OverviewSettings({
    * so no Color row here, and the sidebar switch reads "In sidebar".
    */
   identityElsewhere?: boolean;
-  /** The agent's environment rows, after Space (the simple editor, `kortix_bot` on). */
+  /** The agent's environment rows, after Space (the simple editor, `kortix_v2_ux` on). */
   environment?: ReactNode;
+  /** Ask for the agent to be deleted: the last row of the page. Absent: no such row. */
+  onDelete?: () => void;
+  /** Rows at the top of Properties (the General page's Description and Color). */
+  identityRows?: ReactNode;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPrimary = useI18nTranslations('agentPrimary');
   const tSettings = useI18nTranslations('agentSettings.general');
+  const tCommon = useI18nTranslations('common');
   const primaryLabel = identityElsewhere ? tSettings('inSidebar') : tPrimary('showInSidebar');
   const behavior = block.behavior ?? {};
   const enabled = block.enabled !== false;
@@ -379,6 +387,7 @@ export function OverviewSettings({
   return (
     <>
       <EditorSection title={t('properties')}>
+        {identityRows}
         <SettingRow label={t('enabled')} help={t('enabledHelp', { name: agentDisplayName(agent.name, agent.title) })}>
           <div className="flex sm:justify-end">
             {editor ? (
@@ -474,6 +483,14 @@ export function OverviewSettings({
         <SettingRow label={t('sourceInstructions')}>
           <SourceValue value={sourcePath} />
         </SettingRow>
+        {onDelete ? (
+          <SettingRow label={t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}>
+            <Button variant="secondary" onClick={onDelete}>
+              <TrashIcon />
+              {tCommon('delete')}
+            </Button>
+          </SettingRow>
+        ) : null}
       </EditorSection>
     </>
   );

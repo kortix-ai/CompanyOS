@@ -48,6 +48,7 @@ const ENV_KEYS: [RegExp, Use][] = [
   [/^(TAVILY|SERPER|FIRECRAWL)_/, { rows: ['Tavily; Serper; Firecrawl'] }],
   [/^STAAN_/, { needsRow: 'European Perspective SAS (Staan): held out 2026-12-09, the current offer keeps a US fallback' }],
   [/^TREG_/, { rows: ['Superdesign Dev Pty Ltd'] }],
+  [/^TYPESAFE_/, { needsRow: 'TypeSafe (the agent chat thread router): no row yet, so prod never calls it (threadRouterNoticeServed)' }],
   [/^STRIPE_/, { rows: ['Stripe, Inc.'] }],
   [/^TELNYX_/, { rows: ['Telnyx LLC'] }],
   [/^COMPOSIO_/, { rows: ['Composio'] }],

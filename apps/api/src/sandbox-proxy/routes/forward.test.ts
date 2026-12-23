@@ -25,6 +25,9 @@ import * as realPreviewOwnership from '../../shared/preview-ownership';
 import * as realRetryBudget from '../preview-retry-budget';
 import { PROXY_ATTEMPT_TIMEOUT_MS, PROXY_IMPORT_ATTEMPT_TIMEOUT_MS } from '../preview-retry-budget';
 
+const realIam = await import('../../iam');
+mock.module('../../iam', () => ({ ...realIam, authorize: async () => ({ allowed: true, reason: 'allowed' }) }));
+
 const ACTIVE_RECORD = {
   status: 'active',
   serviceKey: 'svc-key',
@@ -55,6 +58,14 @@ mock.module('../../shared/preview-ownership', () => ({
   canAccessPreviewSandbox: async () => true,
   canAccessSandboxSession: async () => true,
 }));
+// No pending mounts, sidebar or open asks in this fixture. The real adapters
+// otherwise wait on Postgres even though every sandbox response is queued.
+const followPendingMountPass = mock(async (_sessionId: string) => {});
+const recordSessionActivity = mock(async (_input: { sessionId: string; projectId: string }) => {});
+const clearOpenQuestions = mock(async (_sessionId: string, _scope: { requestId: string; keepParked: boolean }) => 0);
+const realDrives = await import('../../drives/service');
+mock.module('../../drives/service', () => ({ ...realDrives, followPendingMountPass }));
+mock.module('../../projects/session-activity', () => ({ recordSessionActivity }));
 const realSandboxEnvSync = await import('../../projects/lib/sandbox-env-sync');
 mock.module('../../projects/lib/sandbox-env-sync', () => ({
   // Spread the real module: a hand-listed stub deletes every other export —
@@ -157,6 +168,7 @@ mock.module('../../projects/session-turn-ledger', () => ({
 let boxKeepsMessageIds = false;
 let keepsIdsAsks: Array<{ externalId: string; userId: string | null }> = [];
 mock.module('../../projects/surface', () => ({
+  clearOpenQuestions,
   sandboxKeepsMessageIds: async (externalId: string, userId: string | null) => {
     keepsIdsAsks.push({ externalId, userId });
     return boxKeepsMessageIds;
@@ -184,6 +196,7 @@ const ORIGINAL_SET_TIMEOUT = globalThis.setTimeout;
 
 const principal = {
   kind: 'principal' as const,
+  workspaceWriteActor: async (accountId: string) => ({ userId: 'u1', accountId, credential: { kind: 'jwt' as const }, ctx: {} }),
   userId: 'u1',
   callerSessionId: null,
   boundCredentialSessionId: null,
@@ -208,6 +221,9 @@ function queueFetch(...responses: Response[]) {
 
 beforeEach(() => {
   __resetPromptDedupe();
+  followPendingMountPass.mockClear();
+  recordSessionActivity.mockClear();
+  clearOpenQuestions.mockClear();
   begunTurns = [];
   boxKeepsMessageIds = false;
   keepsIdsAsks = [];
@@ -259,6 +275,8 @@ describe('forwardToSandbox — prompt delivery is never double-sent', () => {
     ] as const;
     const first = await forwardToSandbox(...args);
     const second = await forwardToSandbox(...args);
+    expect(followPendingMountPass.mock.calls).toEqual([['sess-1']]);
+    expect(recordSessionActivity.mock.calls).toEqual([[{ sessionId: 'sess-1', projectId: 'proj-1' }]]);
     // Only the first reached the upstream; the second was deduped.
     expect(fetchCalls).toBe(1);
     expect(first.status).toBe(200);
@@ -379,6 +397,7 @@ describe('forwardToSandbox — the box\'s own credential never decides an ask (G
     queueFetch(new Response('true', { status: 200 }));
     expect((await send(principal, 'POST', '/kortix/runtime/questions/que_1/reject', undefined)).status).toBe(200);
     expect(fetchCalls).toBe(1);
+    expect(clearOpenQuestions.mock.calls).toEqual([['sess-1', { requestId: 'que_1', keepParked: false }]]);
   });
 
   test('a sandbox-authored park is not a decision: forwarded', async () => {

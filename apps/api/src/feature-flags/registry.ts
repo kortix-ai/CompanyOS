@@ -109,7 +109,8 @@
  * see (gate.ts). `config_volume`, `change_request_automerge` and
  * `change_request_lifecycle` are hidden today (the Config Volume Plan,
  * `.agents/skills/learnings/work/config-volume/README.md`), and `path_access`
- * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`);
+ * (the Drive-style Access Plan, `.agents/skills/learnings/work/drive-access/README.md`),
+ * and the legacy `channels` (Spaces-based, superseded by `kortix_v2_ux`, deleted with Spaces);
  * the last one before them, `workspace_volume` (stateless sandboxes), graduated
  * on 2026-11-23.
  */
@@ -134,6 +135,9 @@ export type { FeatureFlagKey, FeatureFlagStability } from '@kortix/api-contract'
  *                   the decision. Use sparingly.
  */
 export type FeatureFlagEnforcement = 'routes' | 'behavioral' | 'ui-only';
+
+/** The flags another flag can be withdrawn into: `chat` into `channels`, `kortix_bot` into `kortix_v2_ux`. */
+export type WithdrawnInto = Extract<FeatureFlagKey, 'channels' | 'kortix_v2_ux'>;
 
 export interface FeatureFlagDef {
   key: FeatureFlagKey;
@@ -164,12 +168,20 @@ export interface FeatureFlagDef {
    */
   catalogHidden?: true;
   /**
+   * With `catalogHidden`: only turning it on is operator-only. A project admin
+   * may still turn it off or reset it, so released clients that switch it off
+   * keep working ({@link isOperatorOnlyFeatureFlag}).
+   */
+  adminMayTurnOff?: true;
+  /**
    * Removed from the product as a switch: the catalog never lists it and no
    * project can turn it on. `off`: it always resolves false (its code stays
-   * dormant). `channels`: it resolves exactly as the `channels` flag (merged
-   * into it); its own stored override is ignored.
+   * dormant). A flag key (`channels`, `kortix_v2_ux`): it resolves exactly as
+   * that flag (merged into it), and PATCH /features with it writes that flag.
+   * Its own stored override counts only where the target names it in
+   * {@link RENAMED_FROM} (`kortix_bot` for `kortix_v2_ux`); `chat`'s is ignored.
    */
-  withdrawn?: 'off' | 'channels';
+  withdrawn?: 'off' | WithdrawnInto;
   /**
    * IAM actions that exist only with this flag. The account permission catalog
    * (`GET /accounts/:id/iam/permissions`) leaves them out until a project of the
@@ -197,6 +209,21 @@ const GENERIC_SURFACES_NOTE =
  * `computer` connector. The platform-wide `TUNNEL_ENABLED` env is the only gate.
  */
 const FLAGS: readonly FeatureFlagDef[] = [
+  // `desktop_tabs` graduated (2026-12-15): the desktop app shows browser-style
+  // tabs in the title bar for every project. Each person turns them off on
+  // their device in Settings > Preferences (`desktopTabs` in the user
+  // preferences store). The web app never read it. A stored
+  // `experimental.desktop_tabs` override is inert; the API still sends `true`
+  // to older clients.
+  // `review_home` graduated (2026-12-15): Review leads the sidebar for every
+  // project. Since 2026-12-18 the workspace URL opens the workspace home, not
+  // Review. A stored `experimental.review_home: false` is inert; the API still
+  // sends `true` to older clients.
+  // `artifact_feature_flag` graduated (2026-12-21): docs, sheets and slides
+  // open as editors for every project, Create and the sidebar + make them, and
+  // a share to edit grants write (projects/lib/artifact-access.ts). A stored
+  // `experimental.artifact_feature_flag: false` is inert; the API still sends
+  // `true` to older clients.
   // `desktop_toolbar` graduated (2026-12-07): in the desktop app the title bar
   // holds the sidebar toggle with Back and Forward, the sidebar foot holds the
   // workspace, Search and Help in one row, and Settings shows the same toolbar.
@@ -410,15 +437,25 @@ const FLAGS: readonly FeatureFlagDef[] = [
   // serializer keeps sending `true` for older clients.
   {
     key: 'channels',
-    name: 'Channels',
+    name: 'Legacy channels',
     description:
-      "Slack-style channels and a chat with each of the workspace's agents, in one sidebar: Agents and Channels. Every message in a channel starts a thread. Replaces the session list; existing sessions move into #general.",
+      'The earlier channels on Spaces: Slack-style channels and agent chats in one sidebar, existing sessions in #general. ' +
+      'Replaced by v2 UX (`kortix_v2_ux`). Removed with Spaces.',
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
+    // Hidden 2026-12-15 (Kortix core v2, Track 2 item 1): Settings shows one switch, `kortix_v2_ux`.
+    // Resolution is unchanged; a project that has it on keeps it, listed read-only. It is deleted with
+    // Spaces in the Channels release (.agents/skills/learnings/work/kortix-core-v2/README.md, Board core item 6).
+    catalogHidden: true,
+    // Released clients still turn Channels off by `channels`, `chat` or `project_channels`: a project admin may.
+    adminMayTurnOff: true,
     enforcement: 'routes',
     enforcementNote:
+      'LEGACY: the Spaces-based channels, superseded by `kortix_v2_ux` and removed with Spaces. Hidden: listed only while on. ' +
+      'Turning it on is operator-only: PATCH /features with `channels`, `chat` or `project_channels` and `enabled: true` answers 403 ' +
+      'feature_operator_only to anyone else; a project admin may still write false or null. WEB: while `kortix_v2_ux` is on, the v2 layout wins over this sidebar. ' +
       'The one switch for channels, DMs and agent chats (product owner, 2026-11-26). `chat` is withdrawn into it: `chat` resolves exactly as `channels`, ' +
       'so every `chat` gate below (spaces routes, chat threads, session filing, thread files, memory) follows this flag. A stored `experimental.chat` ' +
       'override no longer counts: a project that had `chat` on turns `channels` on. PATCH /features with `chat` or `project_channels` writes `channels` ' +
@@ -645,20 +682,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'rows and the Evals folder in Files stay.',
   },
   {
-    key: 'desktop_tabs',
-    name: 'Desktop tabs',
-    description:
-      'The desktop app shows browser-style tabs in the title bar: each session, artifact and page opens in its own tab, and ⌘T, ⌘W and ⌘1–9 work like a browser. The web app is unchanged.',
-    stability: 'beta',
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: tabs are window chrome in the desktop app (apps/web/src/features/desktop-tabs). They own no data and no route, so the server has nothing to refuse. ' +
-      'Off, the desktop title bar is the one it was before, and the tabs saved in the window\'s local storage stay until the flag is on again.',
-  },
-  {
     key: 'review_swipe',
     name: 'Review cards',
     description:
@@ -729,7 +752,7 @@ const FLAGS: readonly FeatureFlagDef[] = [
     key: 'sidebar_rail',
     name: 'Sidebar rail',
     description:
-      'On desktop, a fixed icon rail sits beside the sidebar: Home, Search and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on a row puts that page on the rail. With the panel collapsed, hovering Home, Spaces or Customize shows the panel on that list.',
+      'On desktop, a fixed icon rail sits beside the sidebar: the Kortix logo, Home, Agents, Artifacts, Review and More at the top, Help, Customize and the panel toggle at the bottom. More lists every other page, and a pin on Drive, Apps or Goals puts that page on the rail. Review shows a dot while something waits on you. With the panel collapsed, hovering Home, Agents, Artifacts or Customize shows the panel on that list.',
     stability: 'experimental',
     wip: true,
     available: () => true,
@@ -740,23 +763,49 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'Off, the sidebar is unchanged. Mobile never shows the rail. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
-    key: 'kortix_bot',
-    name: 'Agents',
+    // The one switch for the v2 UX (Kortix core v2, Track 2; .agents/skills/learnings/work/kortix-core-v2/README.md).
+    // Off equals today's product (unit-feature-flags.test.ts asserts it). `kortix_bot` is withdrawn into it.
+    key: 'kortix_v2_ux',
+    name: 'v2 UX',
     description:
-      'Agents: an agent in the sidebar is one you chat with. Each person has their own one-to-one chat with each agent. The agent does the work in ' +
-      'background tasks, lists what waits on you under Needs you, and keeps its files in its own Drive folder. ' +
-      'Not ready yet: it still needs testing across different use cases before it is turned on for a workspace.',
+      'The agent-first workspace: Agents you chat with one to one, and Channels where every message starts a thread and an @mentioned agent works on it. ' +
+      "Off: today's product.",
     stability: 'experimental',
     wip: true,
     available: () => true,
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:
-      'API: every /bots, /bot-runs, /bot-tasks and /needs-you route answers 403 feature_disabled while off. A Bot is a primary agent in kortix.yaml; ' +
+      'RESOLUTION: `kortix_bot` (Bots v1) is withdrawn into this flag: it resolves exactly as `kortix_v2_ux`, and a stored `experimental.kortix_bot` ' +
+      'counts as this flag\'s earlier key (RENAMED_FROM): a project that had `kortix_bot` on has `kortix_v2_ux` on. PATCH /features with `kortix_bot` writes ' +
+      '`kortix_v2_ux` (released clients); a write stores `kortix_bot` with the same value (an older API replica or a rollback reads it) and a reset clears both. The experimental map and KORTIX_FEATURE_FLAGS keep sending ' +
+      '`kortix_bot` equal to this flag for released clients, CLIs and boxes. ' +
+      'API: every /bots, /bot-runs, /bot-tasks and /needs-you route answers 403 feature_disabled ' +
+      'while off. An Agent is a primary agent in kortix.yaml; ' +
       'tables agent_profiles, agent_chats, agent_chat_runs (migration 20261210094330822_agent_bots.sql) hold its owner, switches, per-person chat and runs; ' +
       'agent_chat_tasks (migration 20261211173254000_agent_chat_tasks.sql) holds the tasks a person sees, opens and closes; ' +
-      'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored DM of each chat. ' +
-      'Turning it off hides the Bots surfaces and the /Agents/<slug> Drive mount; a stored per-Bot capability list stays enforced. No data is lost.',
+      'agent_chat_messages (migration 20261211173255000_agent_chat_messages.sql) holds the stored messages of each chat. ' +
+      'WEB: with it on, the v2 layout wins over the legacy `channels` sidebar. ' +
+      'Turning it off hides the Agents surfaces and the /Agents/<slug> Drive mount; a stored per-agent capability list stays enforced. No data is lost.',
+  },
+  {
+    key: 'kortix_bot',
+    // Withdrawn into `kortix_v2_ux` (2026-12-15, Kortix core v2 Track 2 item 1): one switch. It resolves
+    // exactly as `kortix_v2_ux` and is never listed. A stored `experimental.kortix_bot` counts for
+    // `kortix_v2_ux` (RENAMED_FROM). Delete it once no released client or box reads it.
+    withdrawn: 'kortix_v2_ux',
+    name: 'Agents',
+    description:
+      'Agents: an agent in the sidebar is one you chat with. Withdrawn into v2 UX (`kortix_v2_ux`).',
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'RESOLUTION: exactly `kortix_v2_ux` (withdrawn). Every gate that read this key reads `kortix_v2_ux`. ' +
+      'Still sent in the experimental map and KORTIX_FEATURE_FLAGS, equal to `kortix_v2_ux`: released mobile builds, CLIs, ' +
+      'kortixd and managed skills (`kortix-feature-flag: kortix_bot`) gate on it.',
   },
   {
     key: 'agent_rail',
@@ -961,23 +1010,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       '(projects/routes/project-settings.ts).',
   },
   {
-    key: 'library',
-    name: 'Library',
-    description: 'One Library page for everything agents make: the Apps they deploy and the docs, slides, sheets and pages they publish share one grid, one search and one set of folders, with a tab per kind and Create for slides and sheets. Off, Apps and Artifacts are two pages with their own sidebar rows. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-05): Apps and artifacts merged into one Library at /apps
-    // (#13600). Off, the web app keeps Apps and Artifacts as two pages until the merged
-    // view and its new artifact kinds (slides, sheets) are ready.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'ui-only',
-    enforcementNote:
-      'UI-ONLY: on, the web sidebar shows one Library row and /apps lists Apps and artifacts together, by kind and in folders; ' +
-      '/artifacts redirects there. Off, the sidebar shows an Apps row and an Artifacts row, /apps lists Apps only and /artifacts ' +
-      'lists artifacts with their folders. No route reads it. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
-  },
-  {
     key: 'untrusted_sessions',
     name: 'Untrusted sessions',
     description:
@@ -992,25 +1024,6 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BEHAVIORAL: channel delivery always marks the session untrusted (shared/session-trust.ts). While the flag is off the agent rule gate ' +
       '(middleware/agent-operation-gate.ts) and the connector gateway (connectors/db-deps-gateway.ts sessionTrust) read every session as a principal, ' +
       'so nothing is held or refused for it; on, the untrusted rules apply (iam/kortix-rules.ts untrustedDecision, gateway writes ask).',
-  },
-  {
-    key: 'artifact_feature_flag',
-    name: 'Artifact editors',
-    description:
-      'Docs, sheets and slides open as editors: a doc as a page with tabs and a toolbar, an Excel or CSV file as a spreadsheet with formulas and formatting, each with a chat beside it. Create and the sidebar make a blank doc or sheet, or ask an agent for slides. Off, docs and sheets open read-only and Create makes none of them. Work in progress.',
-    stability: 'experimental',
-    // Work in progress (2026-12-08): the doc page editor (#14056) and the sheet editor ship dark
-    // until they are tested further; slides join this flag when they are built.
-    wip: true,
-    available: () => true,
-    platformDefault: () => false,
-    enforcement: 'behavioral',
-    enforcementNote:
-      'BEHAVIORAL: off, PATCH …/artifacts/:id refuses a new editor in edit_user_ids (403 feature_disabled) and a share to edit grants no write ' +
-      '(artifacts/service.ts sharedToEdit reads Viewer.editShares). UI: on, the web app opens a doc artifact in the page editor and an .xlsx/.csv/.tsv artifact in the sheet editor, ' +
-      'and the library Create menu and the sidebar + make a doc or a sheet and offer Slides (a new agent session). Off, a doc opens as its rendered page ' +
-      'and a sheet in the read-only file preview, Create offers none of the three, and the sidebar + is hidden. The publish and save routes stay open: an agent ' +
-      'still publishes and edits docs and sheets. BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
     key: 'canvas',
@@ -1030,6 +1043,23 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'lists no canvas type (artifacts/service.ts, routes/artifacts.ts). A canvas made while the flag was on stays a listed artifact and its served page still opens read-only. ' +
       'BOX: off, a session box has no kortix-canvas skill and its CLI hides `kortix canvas` (KORTIX_FEATURE_FLAGS → kortixd). ' +
       'UI: off, the web app offers no Canvas in Create, no Canvas tab, and opens a canvas as its read-only page instead of the editor; mobile shows no Canvas filter.',
+  },
+  {
+    key: 'google_ai_ultra',
+    name: 'Google AI Ultra sign-in',
+    description:
+      'Members connect a personal Google AI Ultra plan under Providers → Google and run Gemini models on it through the LLM gateway, without a Gemini API key. The login is stored as the Gemini key of the account that signed in.',
+    stability: 'experimental',
+    // Dark until a real Google AI Ultra account signed in on this deployment.
+    wip: true,
+    // The sign-in needs this deployment's own Google OAuth client for the
+    // Gemini per-user-quota scope (llm-gateway/credentials/google-plan.ts).
+    available: () => Boolean(config.GOOGLE_AI_ULTRA_CLIENT_ID && config.GOOGLE_AI_ULTRA_CLIENT_SECRET),
+    platformDefault: () => false,
+    enforcement: 'routes',
+    enforcementNote:
+      'ROUTES: POST /v1/workspaces/:id/oauth/google/start and …/oauth/google/complete answer 403 `feature_disabled` when off (projects/routes/provider-oauth.ts). ' +
+      'UI: off, Providers → Google offers only the API key. A login made while the flag was on stays a Google key: the gateway keeps serving it, and removing it works as for any key.',
   },
   {
     key: 'review_automation',
@@ -1052,19 +1082,20 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
   },
   {
-    key: 'review_home',
-    name: 'Review home',
+    key: 'review_outcome',
+    name: 'Review outcomes',
     description:
-      'Review becomes the workspace home: opening the workspace lands on Review (proposed changes, agent questions and approvals), ranked by what needs you, and Review sits first in the sidebar. New session still opens the composer, and the session list stays. On by default; a workspace can turn it off. Work in progress.',
+      'Agents send their finished work to Review as outputs: each new version, its preview and its activity stay in one review, and a person approves it, asks for changes or hands it to another reviewer. Each agent gets review settings (Human review, Agent review or Automatic), questions can show a picture of each option, and with the sidebar rail on, the Review list moves into the sidebar.',
     stability: 'experimental',
     wip: true,
     available: () => true,
-    platformDefault: () => true,
-    enforcement: 'behavioral',
+    platformDefault: () => false,
+    enforcement: 'routes',
     enforcementNote:
-      'UI ONLY: on, /workspaces/:id redirects to /workspaces/:id/review (resolveHomeLanding in apps/web), except with ?new=1 (New session, Cmd+J), and the sidebar lists Review first. ' +
-      'Off, the workspace opens its home composer (or the person\'s space with `chat` on) as before. No route reads it. ' +
-      'BOX: listed in KORTIX_FEATURE_FLAGS like every enabled flag; nothing in the box reads it.',
+      'ROUTES: POST /v1/workspaces/:id/review-items with `work`, and a verdict on a review item that holds `work`, answer 403 `feature_disabled` when off (projects/routes/review-items.ts). ' +
+      'PATCH of an agent with `review_policy` answers 403 `feature_disabled`, and a Bot read omits `review_policy` (projects/lib/agent-bots/service.ts). ' +
+      'BEHAVIORAL: off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'UI: off, the agent page hides Review settings and its suggestion, and the Review list stays in the page (no sidebar list). Stored policies and submitted outputs are kept.',
   },
 ];
 
@@ -1093,13 +1124,25 @@ function overridesOf(metadata: unknown): Record<string, unknown> {
 
 /**
  * A flag's earlier keys: a workspace that set one keeps its choice, and a write of the flag clears them
- * (./write.ts). `agent_vault` was `agent_authenticator` until 2026-12-02. `platinum_browser` merged
- * `browser_accounts` and `session_browser` on 2026-12-05: either one on turns it on.
+ * (./write.ts), except `kortix_bot`, which a write stores with the flag's value (write.ts MIRRORED_EARLIER). `agent_vault` was `agent_authenticator` until 2026-12-02. `platinum_browser` merged
+ * `browser_accounts` and `session_browser` on 2026-12-05: either one on turns it on. `kortix_v2_ux`
+ * took over `kortix_bot` on 2026-12-15 (`kortix_bot` is withdrawn into it and still resolves, equal to it).
  */
 export const RENAMED_FROM: Partial<Record<FeatureFlagKey, readonly string[]>> = {
   agent_vault: ['agent_authenticator'],
   platinum_browser: ['browser_accounts', 'session_browser'],
+  kortix_v2_ux: ['kortix_bot'],
 };
+
+/**
+ * The key a write of `key` stores: the flag it is withdrawn into (`chat` ->
+ * `channels`, `kortix_bot` -> `kortix_v2_ux`), else `key`. Released clients
+ * still toggle by the old key (projects/routes/project-settings.ts).
+ */
+export function featureFlagWriteKey(key: FeatureFlagKey): FeatureFlagKey {
+  const into = FLAG_BY_KEY[key]?.withdrawn;
+  return into && into !== 'off' ? into : key;
+}
 
 /**
  * The project's own stored choice for `key`, or undefined when it stored
@@ -1125,8 +1168,9 @@ export function resolveFeatureFlag(metadata: unknown, key: FeatureFlagKey): bool
   const def = FLAG_BY_KEY[key];
   if (!def || !def.available()) return false;
   if (def.withdrawn === 'off') return false;
-  // Withdrawn into `channels`: exactly its value. The flag's own stored override no longer counts.
-  if (def.withdrawn === 'channels') return resolveFeatureFlag(metadata, 'channels');
+  // Withdrawn into another flag (`chat` -> `channels`, `kortix_bot` -> `kortix_v2_ux`): exactly its value.
+  // The flag's own stored override counts only as the target's earlier key (RENAMED_FROM).
+  if (def.withdrawn) return resolveFeatureFlag(metadata, def.withdrawn);
   if (def.requires && !resolveFeatureFlag(metadata, def.requires)) return false;
   return explicitOverride(metadata, key) ?? def.platformDefault();
 }
@@ -1252,7 +1296,13 @@ export function requiredFeatureFlag(key: FeatureFlagKey): FeatureFlagKey | null 
   return FLAG_BY_KEY[key]?.requires ?? null;
 }
 
-/** True when only a platform operator may write this flag. */
-export function isOperatorOnlyFeatureFlag(key: FeatureFlagKey): boolean {
-  return FLAG_BY_KEY[key]?.catalogHidden === true;
+/**
+ * True when only a platform operator may write this flag. With `enabled`, the
+ * answer is for that write: an `adminMayTurnOff` flag is operator-only only when
+ * turned on. Without it, whether any write of the flag is operator-only.
+ */
+export function isOperatorOnlyFeatureFlag(key: FeatureFlagKey, enabled?: boolean | null): boolean {
+  const def = FLAG_BY_KEY[key];
+  if (def?.catalogHidden !== true) return false;
+  return !(def.adminMayTurnOff && enabled !== undefined && enabled !== true);
 }

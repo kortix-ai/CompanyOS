@@ -262,7 +262,7 @@ export function ModelPickerPanel({
     // `bg-surface`: a hair below the white canvas (#fcfcfc light), so the
     // popover reads as a surface of its own; `card` (#f4f4f4) was too dark.
     // It covers the `Command` root's `bg-popover`, which matches the page.
-    <div ref={rootRef} className="bg-surface flex min-h-0 flex-col sm:flex-row" onKeyDown={onKeyDown}>
+    <div ref={rootRef} className="bg-surface flex min-h-0 flex-col md:flex-row" onKeyDown={onKeyDown}>
       <div className="flex h-[min(22rem,55vh)] min-w-0 flex-1">
         <div
           role="tablist"
@@ -315,7 +315,7 @@ export function ModelPickerPanel({
           choices={effort.choices}
           selectedVariant={effort.selectedVariant}
           onVariantChange={effort.onChange}
-          className="border-t sm:w-44 sm:shrink-0 sm:border-t-0 sm:border-l"
+          className="border-t md:w-44 md:shrink-0 md:border-t-0 md:border-l"
         />
       ) : null}
     </div>

@@ -81,7 +81,6 @@ export const NEEDS_YOU_HREF = {
   review: (inboxId: string) => `/review?id=${encodeURIComponent(inboxId)}`,
   goal: (goalId: string) => `/goals/${encodeURIComponent(goalId)}`,
   bot: (slug: string) => `/bot/${encodeURIComponent(slug)}`,
-  task: (taskId: string) => `/tasks?task=${encodeURIComponent(taskId)}`,
   accessRequest: (requestId: string) => `/settings/access?request=${encodeURIComponent(requestId)}`,
 } as const;
 
@@ -91,10 +90,25 @@ export const NEEDS_YOU_ID = {
   cr: (crId: string) => `cr:${crId}`,
   call: (executionId: string) => `call:${executionId}`,
   goal: (goalId: string) => `goal:${goalId}`,
-  task: (taskId: string) => `task:${taskId}`,
 } as const;
 
-const newestFirst = (key: 'created_at' | 'resolved_at') => (a: SourceItem, b: SourceItem) => {
+type PageKey = Pick<SourceItem, 'created_at' | 'id'>;
+
+/** The key includes the id so simultaneous asks sort deterministically. */
+export function decodeNeedsYouCursor(cursor: string): PageKey | null {
+  if (!cursor || cursor.length > 2048) return null;
+  try {
+    const key: unknown = JSON.parse(Buffer.from(cursor, 'base64url').toString());
+    if (!Array.isArray(key) || key.length !== 2) return null;
+    const [created_at, id] = key;
+    if (typeof created_at !== 'string' || new Date(created_at).toISOString() !== created_at || typeof id !== 'string' || !id) return null;
+    return { created_at, id };
+  } catch {
+    return null;
+  }
+}
+
+const newestFirst = (key: 'created_at' | 'resolved_at') => (a: PageKey & { resolved_at?: string | null }, b: PageKey & { resolved_at?: string | null }) => {
   const x = a[key] ?? '';
   const y = b[key] ?? '';
   return x < y ? 1 : x > y ? -1 : a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
@@ -128,6 +142,7 @@ export function assembleNeedsYou(input: {
   attribution: ReadonlyMap<string, Attribution>;
   bot: string | null;
   failed?: readonly NeedsYouSource[];
+  after?: PageKey | null;
 }): NeedsYouResponse {
   const attributed = (item: SourceItem): NeedsYouItem => {
     const who = (item.session_id ? input.attribution.get(item.session_id) : undefined) ?? NO_ATTRIBUTION;
@@ -140,8 +155,20 @@ export function assembleNeedsYou(input: {
   const byBot: Record<string, number> = {};
   for (const item of open) if (item.bot_id) byBot[item.bot_id] = (byBot[item.bot_id] ?? 0) + 1;
   const keep = (item: NeedsYouItem) => input.bot === null || item.bot_id === input.bot;
+  const matching = open.filter(keep);
+  const after = input.after;
+  const compare = newestFirst('created_at');
+  const remaining = after ? matching.filter(item => compare(item, after) > 0) : matching;
+  const items = remaining.slice(0, NEEDS_YOU_LIMITS.items_max);
+  const last = items.at(-1);
   return {
-    items: open.filter(keep).slice(0, NEEDS_YOU_LIMITS.items_max),
+    items,
+    total: matching.length,
+    review_total: matching.filter(item => item.kind !== 'goal' && item.kind !== 'task_ready').length,
+    oldest_open_at: matching.at(-1)?.created_at ?? null,
+    next_cursor: last && remaining.length > items.length
+      ? Buffer.from(JSON.stringify([last.created_at, last.id])).toString('base64url')
+      : null,
     resolved_today: resolved.filter(keep).slice(0, NEEDS_YOU_LIMITS.resolved_max),
     by_bot: byBot,
     failed_sources: [...new Set(input.failed ?? [])],
@@ -155,22 +182,3 @@ export function sessionIdsOf(...lists: ReadonlyArray<readonly SourceItem[]>): st
   return [...ids];
 }
 
-/**
- * The feed for a client that has no Tasks page (the mobile app until its Tasks screen ships): a
- * `task_ready` item becomes a `review` of the task's session (`/sessions/<id>`), a kind and a link that
- * client already opens. An item without a session is left out. `by_bot` is unchanged: the item still
- * waits on the person. Pure.
- */
-export function withoutTaskItems(body: NeedsYouResponse): NeedsYouResponse {
-  const map = (items: readonly NeedsYouItem[]) =>
-    items.flatMap((item): NeedsYouItem[] => {
-      if (item.kind !== 'task_ready') return [item];
-      return item.session_id ? [{ ...item, kind: 'review', href: NEEDS_YOU_HREF.session(item.session_id) }] : [];
-    });
-  return { ...body, items: map(body.items), resolved_today: map(body.resolved_today) };
-}
-
-/** The request comes from the mobile app (`X-Kortix-Client-Version: mobile/<version>`). A compatibility switch, never access. */
-export function isMobileClient(clientVersion: string | null | undefined): boolean {
-  return /^mobile\//i.test(clientVersion?.trim() ?? '');
-}

@@ -149,15 +149,15 @@ describe('YAML_KEY_ROW', () => {
   });
 });
 
-// ─── The one agent editor (flag `kortix_bot`) ───────────────────────────────
+// ─── The one agent editor (flag `kortix_v2_ux`) ───────────────────────────────
 
 const row = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: readonly AgentEditorRow[] = AGENT_EDITOR_ROWS) =>
   resolveAgentEditorRow({ tab: params.tab ?? null, view: params.view ?? null, section: params.section ?? null }, rows);
 
 describe('the one editor nav', () => {
-  test('five groups hold all eighteen rows once, in nav order', () => {
+  test('five groups hold all nineteen rows once, in nav order', () => {
     expect(AGENT_EDITOR_GROUPS.flatMap((group) => group.rows)).toEqual([...AGENT_EDITOR_ROWS]);
-    expect(AGENT_EDITOR_ROWS).toHaveLength(18);
+    expect(AGENT_EDITOR_ROWS).toHaveLength(19);
     expect(AGENT_EDITOR_GROUPS.map((group) => group.key)).toEqual(['agent', 'reach', 'work', 'boundary', 'build']);
   });
 
@@ -233,8 +233,8 @@ describe('the one editor nav', () => {
 
   test("the Bot modal's panes and the rows' first names map onto rows", () => {
     expect(row({ tab: 'general' }).row).toBe('general');
-    expect(row({ tab: 'capabilities' }).row).toBe('identity');
-    expect(row({ tab: 'abilities' }).row).toBe('identity');
+    expect(row({ tab: 'capabilities' }).row).toBe('browser');
+    expect(row({ tab: 'abilities' }).row).toBe('browser');
     // The modal's Apps pane was the connector grant.
     expect(row({ tab: 'access', view: 'connectors' }).row).toBe('connections');
     expect(row({ tab: 'apps' }).row).toBe('apps');
@@ -279,7 +279,7 @@ describe('the one editor nav', () => {
   });
 });
 
-// ─── The simple nav (flag `kortix_bot` on): three groups, merged rows ───────
+// ─── The simple nav (flag `kortix_v2_ux` on): three groups, merged rows ───────
 
 const simple = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: readonly AgentEditorRow[] = AGENT_EDITOR_ROWS_SIMPLE) =>
   resolveAgentEditorRow({ tab: params.tab ?? null, view: params.view ?? null, section: params.section ?? null }, rows, { simple: true });
@@ -288,7 +288,7 @@ describe('the simple editor nav', () => {
   test('three plain groups: Agent, Access, Work', () => {
     expect(AGENT_EDITOR_GROUPS_SIMPLE.map((group) => [group.key, [...group.rows]])).toEqual([
       ['agent', ['general', 'instructions', 'model', 'identity']],
-      ['access', ['people', 'connections', 'apps', 'files', 'secrets', 'kortix']],
+      ['access', ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix']],
       ['work', ['triggers', 'channels', 'skills', 'extensions', 'tools']],
     ]);
     expect([...AGENT_EDITOR_ROWS_SIMPLE]).toEqual(AGENT_EDITOR_GROUPS_SIMPLE.flatMap((group) => [...group.rows]));

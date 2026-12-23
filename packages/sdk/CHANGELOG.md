@@ -5,6 +5,40 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (GitHub sync: the repository, the config and `/Project` in step, both ways)
+- `getGitSync`, `setGitSyncEnabled`, `runGitSync` and `confirmGitSyncDeletes`, on the client as
+  `workspace(id).gitSync` (`get`, `setEnabled`, `run`, `confirmDeletes`), and React
+  `useGitSync(workspaceId)`, with the types `GitSyncState`, `GitSyncConflict` and `GitSyncRunResult`.
+  Off by default; for a workspace served from its config volume (else 409 `config_volume_off`).
+
+### Added (stream one workspace file's raw bytes to disk)
+- `workspaceFileRawRequest(workspaceId, path, ref?)` (`AuthenticatedRequest`): the
+  `GET /workspaces/:id/files/raw` read of `fetchWorkspaceFileRaw` as `{ url, headers }`, for a host
+  that streams the file to disk itself (React Native's `FileSystem.downloadAsync`), like
+  `workspaceArchiveRequest` for the zip.
+
+### Fixed (a session's live-stream state follows its one connection; no type changes)
+- `subscribeRuntimeStream`: for a session view (`useSession`), `open` and `lost` now follow the
+  session's shared connection (`GET .../events`). Its first frame, the 15 s heartbeat on an idle
+  session, is the `open`; its drop is the `lost`. Before, `open` waited for a runtime event, so an
+  idle session stayed `connecting` and a host read it as "live updates paused".
+- `notifyHostSignal('retry')` replaces the session stream's connection at once, at the same
+  cursors, also over a socket that died without an error; `'retry'` and `'online'` skip a backoff
+  wait. Before, a retry re-joined the same connection and waited out its backoff (up to 30 s).
+
+### Changed (the config in Files is one folder, `/Config`; flag `path_access`; no type changes)
+- With `path_access` on, Files shows the workspace config in one folder, `/Config`, that mirrors the
+  repository path for path: `/Config/kortix.yaml`, `/Config/agents/<name>.yaml`,
+  `/Config/skills/<slug>/SKILL.md`, `/Config/workflows/...`. The tree paths `/Agents/<name>.yaml` and
+  `/Skills/<slug>` are gone: pass `/Config/agents/...` and `/Config/skills/...` to `getFolderAccess`,
+  `shareFolder`, `uploadDriveFile`, `listConfigSuggestions({ path })` and the other Files calls.
+  `HeldConfigChangeRequirements.paths[].tree` and `.reads` name the new paths.
+- `/Agents/<agent>` is only each agent's own Files folder. `Agents` and `Skills` are no reserved
+  Drive names: `files_reserved_name_taken` (409) names only a top-level folder that looks like
+  `Config`.
+- `general_role_top_folder_only` (400): a role's general access row stands on `/Config` or on a file
+  or folder directly in it (`/Config/agents`, `/Config/skills`, `/Config/workflows`).
+
 ### Added (ask for access to one resource)
 - `requestAccess(workspaceId, { resourceType, resourceId, level?, reason? })`, `listGrantRequests`,
   `decideGrantRequest` (`GrantRequest`, `GrantRequestDecision`, `GrantResourceType`, `GrantLevel`):
@@ -55,7 +89,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   202, `code` `agent_config_held`) instead of resolving it as saved. Before, a caller read it as a
   saved block. With the flag off a held answer comes only from an agent session's save.
 - `AgentConfigResponse.access` (`AgentConfigAccess`): with `path_access` on, for a person, their level
-  on `/Agents/<name>.yaml` (`read`, `write`, `manage`) and the keys their save applies (`saves`).
+  on `/Config/agents/<name>.yaml` (`read`, `write`, `manage`) and the keys their save applies (`saves`).
   A change of any other key at `write` is a suggestion a person with manage accepts. At `read`,
   `saves` is empty: every change is a suggestion.
 - `AgentConfigResponse.suggestion` (`AgentConfigSuggestion`): the caller's own open suggestion that
@@ -163,8 +197,8 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   the writer does not read its file, and an accept is refused (403, `action` `project.file.read`)
   when the accepter does not.
 - `HeldConfigChangeRequirements.reads` (optional): the Files paths an accepter must read: a skill's
-  folder (`/Skills/<name>`, or `/Skills` for a list that gives an agent every skill), or the file of
-  a prompt, a tool, an extension or a command (`/Config/...`).
+  folder (`/Config/skills/<name>`, or `/Config/skills` for a list that gives an agent every skill), or
+  the file of a prompt, a tool, an extension or a command (`/Config/...`).
 
 ### Added (Bots v1: Bots = Agents; flag `kortix_bot`)
 - `markBotRead`, `listAllBotRuns` and `getNeedsYou`, on the client

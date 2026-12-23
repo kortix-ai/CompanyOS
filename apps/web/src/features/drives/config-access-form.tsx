@@ -11,14 +11,13 @@ import { useAccountRoles } from '@kortix/ui/access/access/index';
 import { EMPTY_PRINCIPAL_SELECTION, type PrincipalSelection } from '@kortix/ui/access/access/principal-picker';
 import { PrincipalPicker } from '@kortix/ui/access';
 import { useTranslations } from '@/i18n/use-translations';
-import type { FolderAccessView, FolderLevel } from '@kortix/sdk';
+import type { FolderAccessView, FolderGeneralLevel, FolderLevel } from '@kortix/sdk';
 import { IdentificationBadgeIcon, UsersThreeIcon, XIcon } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 
-import { AccessRow, GrantAvatar, LevelSelect } from './access-rows';
+import { AccessRow, GrantAvatar, LevelSelect, levelKey } from './access-rows';
 import { SHARE_PICK_LEVEL, usePickedPrincipals } from './use-picked-principals';
 import {
-  CONFIG_TREE_TOPS,
   type ConfigAccessDraft,
   type NamedAccess,
   configAudience,
@@ -26,6 +25,7 @@ import {
   generalRoleId,
   grantKey,
   isGeneralAccessRole,
+  isGeneralRoleTree,
   maxLevel,
   namedKey,
   planConfigAccess,
@@ -38,11 +38,12 @@ import { useSaveAccess } from './use-save-access';
 const CONFIG_KINDS = ['member', 'group', 'agent'] as const;
 
 /**
- * Who reaches one path of the workspace config in Files (`/Agents`,
- * `/Skills`, `/Config`; `path_access` on): its people, teams and agents,
- * each at view, edit or share; and its general access, which a person with
- * share edits: everyone in the workspace on any path, each role that gets
- * more on a top folder only. Rows set above show, muted, and only add.
+ * Who reaches one path of the workspace config in Files (`/Config` and
+ * everything in it; `path_access` on): its people, teams and agents, each at
+ * view, edit or share; and its general access, which a person with share
+ * edits: everyone in the workspace on any path, each role that gets more on
+ * an area folder or an entry directly in `/Config` only
+ * ({@link isGeneralRoleTree}). Rows set above show, muted, and only add.
  */
 export function ConfigAccessForm({
   driveId,
@@ -68,9 +69,9 @@ export function ConfigAccessForm({
 
   const canManage = view.access === 'manage';
   const editGeneral = canManage && current.generalStored;
-  const top = CONFIG_TREE_TOPS.includes(path);
+  const roleRows = isGeneralRoleTree(path);
   const pick = usePickedPrincipals(driveId, projectId, canManage, CONFIG_KINDS);
-  const roles = useAccountRoles(accountId, editGeneral && top);
+  const roles = useAccountRoles(accountId, editGeneral && roleRows);
   const { saving, save } = useSaveAccess(driveId, path, true);
   const plan = planConfigAccess(current, draft);
   const dirty = plan.put.length + plan.remove.length > 0;
@@ -102,9 +103,12 @@ export function ConfigAccessForm({
     (r) => isGeneralAccessRole(r, accountId) && !draft.roles.some((x) => rowNamesRole(x, r)),
   );
 
-  const levelText = (level: FolderLevel | 'none') => (
-    <span className="text-muted-foreground shrink-0 text-xs">{level === 'none' ? t('folderShare.noAccess') : t(`level.${level}`)}</span>
+  // AD96: a config path names each level by what a save does there.
+  const levelText = (level: FolderGeneralLevel | 'none') => (
+    <span className="text-muted-foreground shrink-0 text-xs">{level === 'none' ? t('folderShare.noAccess') : t(levelKey(level, true))}</span>
   );
+  // AD82: "Can list" for everyone in the workspace. Not on the agents area, where each person reaches only the agents they may use (AD45).
+  const listable = reach.kind === 'workspace';
   const removeButton = (name: string, onClick: () => void) => (
     <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label={t('removeAccess', { name })} disabled={locked} onClick={onClick}>
       <XIcon className="size-3.5" />
@@ -127,7 +131,7 @@ export function ConfigAccessForm({
                   action={
                     canManage ? (
                       <div className="flex items-center gap-1">
-                        <LevelSelect wide value={n.level} disabled={locked} label={t('levelFor', { name: n.label })} onChange={(level) => setNamed(n, level)} />
+                        <LevelSelect config value={n.level} disabled={locked} label={t('levelFor', { name: n.label })} onChange={(level) => setNamed(n, level)} />
                         {removeButton(n.label, () => setNamed(n, null))}
                       </div>
                     ) : (
@@ -173,9 +177,10 @@ export function ConfigAccessForm({
               meta={everyoneMeta}
               action={
                 editGeneral ? (
-                  <LevelSelect<FolderLevel | 'none'>
+                  <LevelSelect<FolderGeneralLevel | 'none'>
                     allowNone
-                    wide
+                    allowList={listable}
+                    config
                     floor={current.workspaceInherited.level}
                     value={everyone}
                     disabled={locked}
@@ -196,8 +201,9 @@ export function ConfigAccessForm({
                 action={
                   editGeneral ? (
                     <div className="flex items-center gap-1">
-                      <LevelSelect
-                        wide
+                      <LevelSelect<FolderGeneralLevel>
+                        config
+                        allowList={listable || r.level === 'list'}
                         value={r.level}
                         disabled={locked}
                         label={t('levelFor', { name: r.label })}
@@ -222,7 +228,7 @@ export function ConfigAccessForm({
               />
             ))}
           </ul>
-          {editGeneral && top && addable.length > 0 ? (
+          {editGeneral && roleRows && addable.length > 0 ? (
             <Select
               value=""
               disabled={locked}

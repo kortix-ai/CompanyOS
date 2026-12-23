@@ -1,12 +1,13 @@
 /**
  * `kortix board post|history` — an agent's DM with one person (workspace flag
- * `kortix_bot`).
+ * `kortix_v2_ux`).
  *
  * The DM is stored apart from the sessions that do the work, Slack style: it
- * holds every prompt the person sends and every message the agent posts. The
- * platform posts the last message of each thread worker's turn in its thread; `post`
- * is for a message before that (a question while working, a file, the result
- * of long work) and for a task session, which never posts by itself.
+ * holds every prompt the person sends and every message the agent posts.
+ * `post` is how the agent answers: the person never sees the text a session
+ * writes for itself. A post is the outcome in words, with what shows it: files,
+ * Kortix artifacts, or an ```openui block in the text (the API refuses one that
+ * does not render and says why).
  *
  * Wire contract: `BOT_MESSAGE_ROUTES` in packages/api-contract/src/bots.ts.
  * - Inside a session (KORTIX_SESSION_ID): `/workspaces/:id/sessions/:sid/chat-messages`
@@ -21,6 +22,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { genuiToMarkdown } from '@kortix/sdk/genui';
 import { clientFromAuth } from '../api/client.ts';
 import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import {
@@ -46,11 +48,18 @@ const HELP = help`Usage: kortix board post|history [<agent>] [options]
 An agent's chat with a person holds every prompt the person sends and every
 message the agent posts; the work runs in the sessions it links to.
 
-The chat has threads, and each thread has its own session. In it, the last
-message of each turn is posted in that thread for you. Post earlier with
-kortix board post (it posts in your thread): a question while you work, a
-file, the result of long work. A task session never posts by itself: post
-from it.
+The person sees only what is posted: the text a session writes for itself
+never reaches them. End each turn with one post. Its first sentence is the
+outcome; what shows it goes with it:
+
+  an artifact   --artifact: slides, a doc, a sheet or a page, as a live
+                preview. One this session made, or one whose link is in the
+                text, is attached by itself once per chat.
+  a file        --file: the finished file they asked for, never sources,
+                zips, notes or a report about the work.
+  a block       an \`\`\`openui block in the text, for figures, a comparison, a
+                ranking or steps (syntax: the kortix-genui skill). A block
+                that does not render is refused with the reason.
 
 Subcommands:
   post "<text>"             Post a message to the person now. "-" reads the
@@ -68,7 +77,12 @@ Subcommands:
 Options:
   <agent>                   history, outside a session: the agent's slug.
   --file <path>             post: attach a file from this computer. Repeat it
-                            for more files (at most 10).
+                            for more files (at most 10). An .html file needs
+                            its artifact in the same post: hand over a page
+                            with kortix artifacts publish and --artifact.
+  --artifact <id|url>       post: hand over a Kortix artifact of this
+                            workspace, by its id or its link. Repeat it for
+                            more artifacts (at most 10).
   --limit <n>               history: messages per page, 1 to 200 (default 50).
   --before <seq>            history: only messages before this one.
   --search <text>           history: only messages that contain this text.
@@ -89,7 +103,15 @@ Options:
 Examples:
   kortix board post "The report is ready: 3 of 4 checks pass."
   kortix board post "Here is the deck." --file /workspace/out/deck.pdf
-  kortix board post - < summary.md
+  kortix board post "The Q3 deck: 12 slides." --artifact 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19
+  kortix board post - <<'EOF'
+  Signups grew every day this week, to 170 on Wednesday.
+
+  \`\`\`openui
+  root = BarChart(["Mon", "Tue", "Wed"], [s], "the signups export", "users")
+  s = Series("Signups", [120, 150, 170])
+  \`\`\`
+  EOF
   kortix board history --search invoice
   kortix board history --thread 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19
   kortix board history ledger --limit 20
@@ -98,13 +120,16 @@ Examples:
 `;
 
 /** The workspace flag every route here exists behind. */
-const FLAG = 'kortix_bot';
+const FLAG = 'kortix_v2_ux';
 /** `BOT_LIMITS.message_text_max` in packages/api-contract/src/bots.ts. */
 const TEXT_MAX = 20_000;
 /** `BOT_LIMITS.messages_page_max`. */
 const PAGE_MAX = 200;
 /** `PostChatMessageBodySchema.files` max. */
 const FILES_MAX = 10;
+/** `PostChatMessageBodySchema.artifacts` max, and the longest value it takes. */
+const ARTIFACTS_MAX = 10;
+const ARTIFACT_REF_MAX = 1_024;
 /** `BotMessagesQuerySchema.q` max. */
 const SEARCH_MAX = 200;
 /** `BotMessagesQuerySchema.thread_root_id`: a message id. */
@@ -124,6 +149,8 @@ export interface ChatMessage {
   thread_root_id?: string | null;
   text: string;
   files: Array<{ path: string; kind: string }>;
+  /** Kortix artifacts it hands over; optional on the wire for an older API. */
+  artifacts?: Array<{ artifact_id: string; url: string }>;
   source: 'person' | 'cli' | 'auto' | 'notice';
   created_at: string;
 }
@@ -156,8 +183,9 @@ export function renderHistory(page: ChatMessagesPage, reader: ChatReader, opts: 
     // A reply names its thread, so `--thread <root_id>` can read the rest of it; a thread read names none.
     const thread = message.thread_root_id && !opts.thread ? ` · in thread ${message.thread_root_id}` : '';
     out.push(`${C.bold}#${message.seq}${C.reset}  ${authorLabel(message, reader)} ${C.dim}· ${formatUtcInstant(message.created_at)}${thread}${C.reset}`);
-    for (const line of terminalText(message.text).split('\n')) out.push(`  ${line}`);
+    for (const line of terminalText(genuiToMarkdown(message.text)).split('\n')) out.push(`  ${line}`);
     for (const file of message.files) out.push(`  ${C.dim}file${C.reset}  ${terminalName(file.path)}`);
+    for (const artifact of message.artifacts ?? []) out.push(`  ${C.dim}artifact${C.reset}  ${terminalName(artifact.url)}`);
     out.push('');
   }
   if (page.has_more) {
@@ -216,11 +244,12 @@ export async function runChat(argv: string[]): Promise<number> {
   }
   if (verb !== 'post' && verb !== 'send' && verb !== 'history' && verb !== 'remind') return fail(`Unknown subcommand ${verb}. Run kortix board --help.`);
   const isPost = verb === 'post' || verb === 'send';
-  let flags: { files: string[]; limit?: string; before?: string; search?: string; thread?: string; project?: string; host?: string };
+  let flags: { files: string[]; artifacts: string[]; limit?: string; before?: string; search?: string; thread?: string; project?: string; host?: string };
   let json = false;
   try {
     flags = {
       files: takeFlagValues(rest, ['--file']),
+      artifacts: takeFlagValues(rest, ['--artifact']),
       limit: takeFlagValue(rest, ['--limit']),
       before: takeFlagValue(rest, ['--before']),
       search: takeFlagValue(rest, ['--search']),
@@ -240,6 +269,7 @@ export async function runChat(argv: string[]): Promise<number> {
   // Every input is checked before any request.
   let text = '';
   const files: Array<{ path: string }> = [];
+  const artifacts: string[] = [];
   let limit: number | undefined;
   let before: number | undefined;
   let search: string | undefined;
@@ -277,10 +307,24 @@ export async function runChat(argv: string[]): Promise<number> {
         return fail(`--file ${file}: no such file.`);
       }
       if (!isFile) return fail(`--file ${file}: not a file.`);
+      // A lone page file shows without its styles and images. The API refuses it too.
+      if (/\.html?$/i.test(path)) {
+        return fail(
+          `--file ${file}: a page goes out as an artifact, with its styles and images. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`,
+        );
+      }
       files.push({ path });
+    }
+    if (flags.artifacts.length > ARTIFACTS_MAX) return fail(`At most ${ARTIFACTS_MAX} --artifact per post; got ${flags.artifacts.length}.`);
+    for (const raw of flags.artifacts) {
+      const ref = raw.trim();
+      // The API checks the artifact itself: it is of this workspace and this session may read it.
+      if (!ref || ref.length > ARTIFACT_REF_MAX) return fail(`--artifact takes an artifact id or link of 1-${ARTIFACT_REF_MAX} characters.`);
+      if (!artifacts.includes(ref)) artifacts.push(ref);
     }
   } else {
     if (flags.files.length > 0) return fail('--file is for kortix board post.');
+    if (flags.artifacts.length > 0) return fail('--artifact is for kortix board post.');
     if (rest.length > 1) return fail('Pass at most one agent: kortix board history [<agent>].');
     agent = rest[0];
     if (flags.limit !== undefined) {
@@ -321,7 +365,7 @@ export async function runChat(argv: string[]): Promise<number> {
     : own.projectId
       ? { projectArg: flags.project ?? own.projectId, hostArg: flags.host, envPin: !flags.project && !flags.host }
       : ownSessionContext(own.sessionId, { projectArg: flags.project, hostArg: flags.host });
-  // A workspace whose flags are known and lack kortix_bot has no agent chats.
+  // A workspace whose flags are known and lack kortix_v2_ux has no agent chats.
   // Unknown flags leave the answer to the API.
   const flagArgs = [...(ctxOpts.projectArg ? ['--workspace', ctxOpts.projectArg] : []), ...(flags.host ? ['--host', flags.host] : [])];
   const enabled = await enabledFeatureFlags(flagArgs);
@@ -337,11 +381,17 @@ export async function runChat(argv: string[]): Promise<number> {
   try {
     if (isPost && own) {
       // The id is minted here, so a retried post (a lost answer) returns the same message.
-      const body = { text, message_id: randomUUID(), ...(files.length > 0 ? { files } : {}) };
+      const body = { text, message_id: randomUUID(), ...(files.length > 0 ? { files } : {}), ...(artifacts.length > 0 ? { artifacts } : {}) };
       const answer = await client.post<{ message: ChatMessage }>(`${base}/sessions/${encodeURIComponent(own.sessionId)}/chat-messages`, body);
       if (json) emitJson(answer);
       else {
-        const attached = files.length === 0 ? '' : ` with ${files.length} file${files.length === 1 ? '' : 's'}`;
+        // The answer's artifacts: the ones named and the ones the API attached by itself.
+        const handed = answer.message.artifacts?.length ?? 0;
+        const parts = [
+          ...(files.length > 0 ? [`${files.length} file${files.length === 1 ? '' : 's'}`] : []),
+          ...(handed > 0 ? [`${handed} artifact${handed === 1 ? '' : 's'}`] : []),
+        ];
+        const attached = parts.length === 0 ? '' : ` with ${parts.join(' and ')}`;
         process.stdout.write(`${status.ok(`Posted to the chat${attached} (#${answer.message.seq}).`)}\n`);
       }
       return 0;

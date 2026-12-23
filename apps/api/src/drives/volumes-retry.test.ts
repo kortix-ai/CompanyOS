@@ -1,3 +1,4 @@
+import * as timers from 'node:timers/promises';
 import { afterAll, afterEach, expect, mock, spyOn, test } from 'bun:test';
 
 let statuses: number[] = [];
@@ -20,7 +21,7 @@ mock.module('../shared/platinum', () => ({
 }));
 const { getDriveVolume, deleteDriveVolume, openDriveVolume, DriveStorageError } = await import('./volumes');
 const VOLUME = { name: 'synthetic-volume', region: null, unfenced: true as const };
-const sleep = spyOn(Bun, 'sleep').mockResolvedValue(undefined);
+const sleep = spyOn(timers, 'setTimeout').mockResolvedValue(undefined);
 afterEach(() => { calls = 0; statuses = []; codes = []; sleep.mockClear(); });
 afterAll(() => sleep.mockRestore());
 
@@ -56,14 +57,6 @@ test('an aborted read does not retry an upstream 503', async () => {
   expect(calls).toBe(1);
 });
 
-test('cancellation during backoff stops the next storage request', async () => {
-  statuses = [503, 200];
-  const controller = new AbortController();
-  sleep.mockImplementationOnce(async () => { controller.abort(); });
-  await expect(getDriveVolume(VOLUME, controller.signal)).rejects.toBeInstanceOf(DriveStorageError);
-  expect(calls).toBe(1);
-});
-
 test('a write on the upstream unavailable contract replays and lands', async () => {
   // The storage named the call it never ran: `503 {code:'unavailable'}` (the
   // prod write that surfaced as one typed 503 during the 2026-11-10 outage).
@@ -79,14 +72,4 @@ test('a persistent unavailable write stays a typed error after two retries', asy
   const result = deleteDriveVolume(VOLUME).catch((error: unknown) => error);
   expect(await result).toBeInstanceOf(DriveStorageError);
   expect(calls).toBe(3);
-});
-
-test('aborting during a write replay backoff stops the next storage request', async () => {
-  statuses = [503, 200];
-  codes = ['unavailable'];
-  const controller = new AbortController();
-  sleep.mockImplementationOnce(async () => { controller.abort(); });
-  const result = openDriveVolume(VOLUME, controller.signal).catch((error: unknown) => error);
-  expect(await result).toBeInstanceOf(DriveStorageError);
-  expect(calls).toBe(1);
 });

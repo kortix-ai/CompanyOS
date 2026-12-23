@@ -85,6 +85,8 @@ const OUTPUT = mockItem('rv-output-1');
 /** A change request: a `cr:` id merges through its own route. No `crId`, so no diff query. */
 const CHANGE = { ...mockItem('rv-change-1'), id: 'cr:42' } as ReviewItem;
 const CONFLICTED = { ...mockItem('rv-change-conflict'), id: 'cr:43' } as ReviewItem;
+/** A change request an agent session proposed: Reply writes to that session. */
+const PROPOSED = { ...CHANGE, sessionId: 'ses_origin' } as ReviewItem;
 
 const { PROJECT_WRITE, PROJECT_GITOPS_PUSH, PROJECT_GITOPS_MERGE, PROJECT_REVIEW_ACT } =
   PROJECT_ACTIONS;
@@ -126,6 +128,9 @@ function mount(items: ReviewItem[], cans: Leaves) {
             }}
             verdictAllowed={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
             onOpenSession={(sessionId) => calls.push(`open ${sessionId}`)}
+            onReply={async (id, input) => {
+              calls.push(`reply ${id} ${input.mode}`);
+            }}
           />
         </NextIntlClientProvider>
       </QueryClientProvider>,
@@ -148,11 +153,11 @@ const press = (key: string) =>
   act(() => {
     window.dispatchEvent(new KeyboardEvent('keydown', { key }));
   });
-/** The visible label of every enabled button on the page. */
+/** The name of every enabled button on the page: its aria-label, else its text. Icon buttons have only the label. */
 const buttons = () =>
   [...document.querySelectorAll('button')]
     .filter((button) => !button.disabled)
-    .map((button) => button.textContent?.trim() ?? '');
+    .map((button) => button.getAttribute('aria-label') ?? button.textContent?.trim() ?? '');
 const text = () => document.body.textContent ?? '';
 
 describe('the inbox shortcuts a, e and d', () => {
@@ -228,18 +233,52 @@ describe('the review page of one item', () => {
     expect(buttons()).toContain('Request changes');
   });
 
+  // A change request's one verb is in the pane's action pill: "Merge".
+  // Ask for changes is a mode of Reply, the composer that writes to the
+  // session that proposed the change; E opens it in that mode.
+  /** The pane's reply composer, or null while the pill is closed. */
+  const composer = () => document.querySelector<HTMLElement>('article [data-pane-part="composer"]');
+  /** Reply in the pane's action pill: grows it into the composer. */
+  function openReply() {
+    const reply = document.querySelector<HTMLButtonElement>('article [data-testid="pill-reply"]');
+    if (!reply) throw new Error('no Reply in the action pill');
+    act(() => reply.click());
+  }
+  /** Opens the composer's mode menu and returns its rows. No menu: Ask only, no rows. */
+  function openModeMenu(): HTMLElement[] {
+    const trigger = document.querySelector<HTMLButtonElement>('[data-testid="composer-mode"]');
+    if (!trigger) return [];
+    act(() => {
+      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+      trigger.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
+    });
+    return [...document.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+  }
+
   test('a merge-only role gets Merge and no Ask for changes on a change request', () => {
-    search = `id=${CHANGE.id}`;
-    mount([CHANGE], MERGER);
+    search = `id=${PROPOSED.id}`;
+    mount([PROPOSED], MERGER);
     expect(buttons()).toContain('Merge');
-    expect(buttons()).not.toContain('Ask for changes');
+    // E opens nothing and sends nothing.
+    press('e');
+    expect(composer()).toBeNull();
+    expect(calls).toEqual([]);
+    // Reply asks a question only: no mode menu.
+    openReply();
+    expect(composer()?.getAttribute('data-mode')).toBe('ask');
+    expect(openModeMenu()).toEqual([]);
   });
 
   test('a reviewer gets Ask for changes and no Merge on a change request', () => {
-    search = `id=${CHANGE.id}`;
-    mount([CHANGE], REVIEWER);
-    expect(buttons()).toContain('Ask for changes');
+    search = `id=${PROPOSED.id}`;
+    mount([PROPOSED], REVIEWER);
     expect(buttons()).not.toContain('Merge');
+    press('e');
+    expect(composer()?.getAttribute('data-mode')).toBe('changes');
+    const changes = openModeMenu().find((row) => row.dataset.testid === 'composer-changes');
+    expect(changes?.textContent).toStartWith('Ask for changes');
+    expect(changes?.getAttribute('aria-checked')).toBe('true');
   });
 
   /** Opens the change pane's ⋯ menu and returns its rows. */
@@ -254,12 +293,10 @@ describe('the review page of one item', () => {
     return [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')];
   }
 
-  // The pane keeps one primary and one secondary in view: Open session and
-  // Dismiss sit in its ⋯ menu.
+  // The pane's action pill holds the verdicts: Open session sits in its ⋯ menu.
   test('a change request opens the session that proposed it from the ⋯ menu', () => {
-    const fromSession = { ...CHANGE, sessionId: 'ses_origin' } as ReviewItem;
-    search = `id=${fromSession.id}`;
-    mount([fromSession], REVIEWER);
+    search = `id=${PROPOSED.id}`;
+    mount([PROPOSED], REVIEWER);
     expect(buttons()).not.toContain('Open session');
     const open = openPaneMenu().find((row) => row.textContent?.includes('Open session'));
     expect(open).toBeDefined();
@@ -269,14 +306,14 @@ describe('the review page of one item', () => {
 
   // Dismiss on a change request closes it. The pane had no control for it: the
   // row menu's Dismiss only said "skipped", and the close handler had no caller.
-  test('a reviewer gets Dismiss in the pane\'s ⋯ menu, and it sends dismiss', () => {
+  // It is the eye-slash icon in the pane's action pill (key D).
+  test('a reviewer gets Dismiss in the pane\'s action pill, and it sends dismiss', () => {
     search = `id=${CHANGE.id}`;
     mount([CHANGE], REVIEWER);
-    expect(buttons()).not.toContain('Dismiss');
-    const dismiss = openPaneMenu().find((row) => row.textContent?.startsWith('Dismiss'));
-    expect(dismiss?.textContent).toContain('Close without merging. You can reopen it.');
+    const dismiss = document.querySelector<HTMLButtonElement>('article [data-testid="action-pill"] [aria-label="Dismiss"]');
+    expect(dismiss?.getAttribute('aria-keyshortcuts')).toBe('D');
     act(() => dismiss!.click());
-    expect(calls).toContain(`act ${CHANGE.id} dismiss`);
+    expect(calls).toEqual([`act ${CHANGE.id} dismiss`]);
   });
 
   test('a merge-only role gets no Dismiss on a change request', () => {
@@ -287,10 +324,12 @@ describe('the review page of one item', () => {
   });
 
   test('a built-in member gets neither on a change request', () => {
-    search = `id=${CHANGE.id}`;
-    mount([CHANGE], MEMBER);
-    expect(buttons()).not.toContain('Ask for changes');
+    search = `id=${PROPOSED.id}`;
+    mount([PROPOSED], MEMBER);
     expect(buttons()).not.toContain('Merge');
+    openReply();
+    expect(composer()?.getAttribute('data-mode')).toBe('ask');
+    expect(openModeMenu()).toEqual([]);
   });
 
   // A connector call: the API lets a project manager or the session's launcher
@@ -384,16 +423,18 @@ describe('the review page of one item', () => {
     );
   });
 
-  // Resolving the conflicts stands in for Merge, the same rule as mobile.
+  // Fix conflicts stands in for Merge, the same rule as mobile.
   test('a conflicted change offers the conflict fix only to a viewer who may merge', () => {
     search = `id=${CONFLICTED.id}`;
     mount([CONFLICTED], REVIEWER);
-    expect(buttons()).not.toContain('Solve with agent');
-    expect(buttons()).toContain('Ask for changes');
+    expect(buttons()).not.toContain('Fix conflicts');
+    // The reviewer still gets the verdict they hold.
+    expect(buttons()).toContain('Dismiss');
     act(() => root?.unmount());
     document.body.innerHTML = '';
     mount([CONFLICTED], MANAGER);
-    expect(buttons()).toContain('Solve with agent');
+    expect(buttons()).toContain('Fix conflicts');
+    expect(buttons()).not.toContain('Merge');
   });
 });
 

@@ -36,11 +36,13 @@ export { DriveExplorer } from './project/components/drive-explorer';
 export { DriveUploadTray } from './project/components/drive-upload-tray';
 export { FileExplorerPage } from './project/components/file-explorer-page';
 export { FileThumbnail } from './project/components/file-thumbnail';
+export { ListedItemDialog } from './project/components/listed-item';
 export { ProjectFilesProvider, useProjectContext } from './project/context';
 export {
   FileExplorerSourceProvider,
   type ExplorerQueryResult,
   type FileExplorerSource,
+  type ListedAccessRequest,
 } from './project/explorer-source';
 export { gitRefExplorerSource } from './project/git-ref-explorer-source';
 export { useChangeRequestRecovery } from './project/hooks/use-change-request-recovery';

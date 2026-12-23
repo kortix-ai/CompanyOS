@@ -25,7 +25,15 @@
  * exit 1). `onSandboxRequest` runs before each of those is answered. `unlistedMounts`
  * leaves guest paths out of the mount list while the sandbox still holds them,
  * and `refusedAttaches` answers a hot attach at a guest path with a refusal;
- * `reset()` clears both.
+ * `reset()` clears both. `refusedWrites` answers a single-file write of a
+ * volume path with a refusal, a set number of times.
+ *
+ * A plan's `removes` go with the commit, and `GET …/commits` and `GET …/diff`
+ * answer a volume's versions and what changed between two of them (files
+ * only). `sharedDrives` makes every volume but a config volume (`kc-…`) a
+ * shared one: no commit to read at, a head stamp, a version and a
+ * modification time (`now`) per file, and `If-Match` on a write. `onWrite`
+ * runs before a single-file write or delete lands: another writer in between.
  */
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
@@ -44,12 +52,15 @@ export const PT = 'https://api.platinum.test';
 export interface FakeFile {
   bytes: Uint8Array;
   mode: number;
+  /** When it was written (Unix ms), where a test sets `platinum.now`. */
+  mtime?: number;
 }
 export interface FakeCommit {
   id: string;
   files: Map<string, FakeFile>;
   on_behalf_of: unknown;
   message: string | null;
+  at?: number;
 }
 export interface FakeVolume {
   id: string;
@@ -66,6 +77,7 @@ export interface FakeSandboxMount {
 }
 export interface FakePlan {
   files: Array<{ path: string; size: number; blocks: string[]; mode?: number }>;
+  removes?: string[];
   on_behalf_of?: unknown;
   message?: string;
   /** The commit the save must land on (Platinum's P2.3 contract): echoed, and checked against the head. */
@@ -103,7 +115,22 @@ export const platinum = {
   refuseExec: null as ((script: string) => boolean) | null,
   /** A Platinum that predates the P2.3 contract: the plan answer has no `base_id` echo (no base check) and no `removes` count. */
   legacy: { noBaseEcho: false, noRemovesCount: false },
+  /** Every volume but a config volume is a shared one. */
+  sharedDrives: false,
+  /** Version ids have Platinum's full form, so a config volume's head is served; false: `vc_<n>`, which no switch serves. */
+  servableIds: false,
+  /** The time storage gives a write (Unix ms); null: 0, as a test that reads no time expects. */
+  now: null as (() => number) | null,
+  /** When set, runs before a single-file write or a delete of `path` lands. */
+  onWrite: null as ((method: string, path: string) => void) | null,
+  /** Single-file writes of a volume path answer this refusal instead of landing, `times` times (storage that is busy, or a path it refuses). */
+  refusedWrites: new Map<string, { status: number; code: string; times: number }>(),
   reset() {
+    this.sharedDrives = false;
+    this.servableIds = false;
+    this.now = null;
+    this.onWrite = null;
+    this.refusedWrites = new Map();
     this.onSandboxRequest = null;
     this.unlistedMounts = new Set();
     this.refusedAttaches = new Map();
@@ -126,48 +153,97 @@ export const platinum = {
 const uploads = new Map<string, { vol: FakeVolume; plan: FakePlan }>();
 const blocks = new Map<string, Uint8Array>();
 let seq = 0;
+const versionId = () => `vc_${platinum.servableIds ? String(++seq).padStart(26, '0') : ++seq}`;
 
 const answer = (body: unknown, status = 200) => Response.json(body, { status });
+const isShared = (vol: FakeVolume) => platinum.sharedDrives && !vol.name.startsWith('kc-');
+const written = (bytes: Uint8Array, mode: number): FakeFile => ({ bytes: new Uint8Array(bytes), mode, ...(platinum.now ? { mtime: platinum.now() } : {}) });
+
+/** A shared volume's file version: one per write. Beside the file, so a suite compares files by what it wrote. */
+const fileVersions = new WeakMap<FakeFile, string>();
+const fileVersion = (file: FakeFile): string => {
+  if (!fileVersions.has(file)) fileVersions.set(file, `fv_${++seq}`);
+  return fileVersions.get(file)!;
+};
+const infoOf = (vol: FakeVolume) => ({
+  id: vol.id,
+  type: isShared(vol) ? 'sharedfs' : 'block',
+  ...(isShared(vol) ? { head_stamp: vol.commits.length > 1 ? headOf(vol).id : null } : {}),
+  head_commit_id: isShared(vol) ? null : headOf(vol).id,
+  retention: vol.retention ?? null,
+});
+const commitOf = (vol: FakeVolume, commit: FakeCommit) => ({
+  id: commit.id,
+  kind: 'commit',
+  author: { kind: 'api_key', id: null },
+  on_behalf_of: commit.on_behalf_of,
+  message: commit.message,
+  parent_id: vol.commits[vol.commits.indexOf(commit) - 1]?.id ?? null,
+  created_at: new Date(commit.at ?? Date.now()).toISOString(),
+});
+const sideOf = (f: FakeFile | undefined) => (f ? { type: 'file', size: f.bytes.byteLength, mode: f.mode, mtime: f.mtime ?? 0 } : null);
+/** The files that differ between two versions, in path order. */
+function diffOf(from: FakeCommit | undefined, to: FakeCommit) {
+  const before = from?.files ?? new Map<string, FakeFile>();
+  return [...new Set([...before.keys(), ...to.files.keys()])].sort().flatMap((path) => {
+    const [was, is] = [before.get(path), to.files.get(path)];
+    if (was && is && was.mode === is.mode && Buffer.compare(was.bytes, is.bytes) === 0) return [];
+    return [{ status: !was ? 'added' : !is ? 'deleted' : 'modified', path, old_path: null, type: 'file', before: sideOf(was), after: sideOf(is) }];
+  });
+}
 const refuse = (status: number, code: string) => answer({ error: code, code }, status);
 export const headOf = (vol: FakeVolume) => vol.commits.at(-1)!;
 
-function serve(method: string, url: URL, body: Uint8Array | string | undefined): Response {
+function serve(method: string, url: URL, body: Uint8Array | string | undefined, ifMatch: string | null): Response {
   const parts = url.pathname.split('/').slice(3).map(decodeURIComponent); // after /v1/volumes
   if (method === 'GET' && parts.length === 1 && parts[0] === 'limits' && platinum.limits) return answer(platinum.limits);
   const vol = platinum.volumes.get(parts[0]!) ?? [...platinum.volumes.values()].find((v) => v.id === parts[0]);
   const rest = parts.slice(1).join('/');
   if (method === 'PUT' && parts.length === 1) {
-    if (vol) return answer({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id, retention: vol.retention ?? null });
-    const created: FakeVolume = { id: `vol_${++seq}`, name: parts[0]!, commits: [{ id: `vc_${++seq}`, files: new Map(), on_behalf_of: null, message: null }] };
+    if (vol) return answer(infoOf(vol));
+    const created: FakeVolume = { id: `vol_${++seq}`, name: parts[0]!, commits: [{ id: versionId(), files: new Map(), on_behalf_of: null, message: null }] };
     platinum.volumes.set(created.name, created);
-    return answer({ id: created.id, type: 'block', head_commit_id: headOf(created).id, retention: null }, 201);
+    return answer(infoOf(created), 201);
   }
   if (!vol) return refuse(404, 'volume_not_found');
   const at = url.searchParams.get('at');
   const version = at ? vol.commits.find((c) => c.id === at) : headOf(vol);
-  if (method === 'GET' && parts.length === 1) return answer({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id, retention: vol.retention ?? null });
+  if (method === 'GET' && parts.length === 1) return answer(infoOf(vol));
   if (method === 'PATCH' && parts.length === 1) {
     vol.retention = (JSON.parse(String(body)) as { retention?: unknown }).retention ?? null;
-    return answer({ id: vol.id, type: 'block', head_commit_id: headOf(vol).id, retention: vol.retention });
+    return answer(infoOf(vol));
   }
   // One commit, as Platinum answers it: who the write was for, and why.
   if (method === 'GET' && parts.length === 3 && parts[1] === 'commits') {
     const commit = vol.commits.find((c) => c.id === parts[2]);
     if (!commit) return refuse(404, 'commit_not_found');
-    return answer({ id: commit.id, kind: 'commit', author: { kind: 'api_key', id: null }, on_behalf_of: commit.on_behalf_of, message: commit.message, created_at: new Date().toISOString() });
+    return answer(commitOf(vol, commit));
+  }
+  if (method === 'GET' && rest === 'commits') {
+    const before = url.searchParams.get('before');
+    const listed = before ? vol.commits.slice(0, vol.commits.findIndex((c) => c.id === before)) : vol.commits;
+    return answer({ commits: [...listed].reverse().slice(0, Number(url.searchParams.get('limit') ?? 100)).map((c) => commitOf(vol, c)) });
+  }
+  if (method === 'GET' && rest === 'diff') {
+    const to = vol.commits.findIndex((c) => c.id === url.searchParams.get('to'));
+    const named = url.searchParams.get('from');
+    const from = named ? vol.commits.findIndex((c) => c.id === named) : to - 1;
+    if (to < 0 || (named && from < 0)) return refuse(404, 'commit_not_found');
+    return answer({ changes: diffOf(vol.commits[from], vol.commits[to]!), next_cursor: null });
   }
   if (method === 'POST' && rest === 'files/upload') {
     const plan = JSON.parse(String(body)) as FakePlan;
     platinum.plans.push(plan);
     const legacy = platinum.legacy;
     if (!legacy.noBaseEcho && plan.base_id !== undefined && plan.base_id !== headOf(vol).id) return refuse(409, 'head_moved');
+    if ((plan.removes ?? []).some((path) => !headOf(vol).files.has(path))) return refuse(409, 'path_not_found');
     const id = `up_${++seq}`;
     uploads.set(id, { vol, plan: legacy.noBaseEcho ? { ...plan, base_id: undefined } : plan });
     return answer({
       upload_id: id,
       missing: [...new Set(plan.files.flatMap((f) => f.blocks))].filter((b) => !blocks.has(b)),
       ...(plan.base_id !== undefined && !legacy.noBaseEcho ? { base_id: plan.base_id } : {}),
-      ...(legacy.noRemovesCount ? {} : { removes: 0 }),
+      ...(legacy.noRemovesCount ? {} : { removes: (plan.removes ?? []).length }),
     });
   }
   if (method === 'DELETE' && /^files\/upload\/[^/]+$/.test(rest)) {
@@ -185,10 +261,11 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
     const { base_id } = (body ? JSON.parse(String(body)) : {}) as { base_id?: string };
     if (base_id !== undefined && base_id !== headOf(vol).id) return refuse(409, 'head_moved');
     const files = new Map(headOf(vol).files);
-    for (const f of upload.plan.files) files.set(f.path, { bytes: new Uint8Array(Buffer.concat(f.blocks.map((b) => blocks.get(b)!))), mode: f.mode ?? 0o644 });
+    for (const path of upload.plan.removes ?? []) files.delete(path);
+    for (const f of upload.plan.files) files.set(f.path, written(Buffer.concat(f.blocks.map((b) => blocks.get(b)!)), f.mode ?? 0o644));
     if (platinum.extraOnCommit) files.set(platinum.extraOnCommit, { bytes: new TextEncoder().encode('Not from the upload.\n'), mode: 0o644 });
     // Production Platinum makes a new commit also for bytes equal to the head.
-    const c: FakeCommit = { id: `vc_${++seq}`, files, on_behalf_of: upload.plan.on_behalf_of ?? null, message: upload.plan.message ?? null };
+    const c: FakeCommit = { id: versionId(), files, on_behalf_of: upload.plan.on_behalf_of ?? null, message: upload.plan.message ?? null, ...(platinum.now ? { at: platinum.now() } : {}) };
     vol.commits.push(c);
     platinum.pending = platinum.pendingAfterCommit;
     return answer({ commit_id: c.id, outcome: 'fast', head_commit_id: c.id });
@@ -201,34 +278,43 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
     const path = url.searchParams.get('path')!;
     const file = version.files.get(path);
     if (!file) return refuse(404, 'path_not_found');
-    return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes));
+    return new Response(platinum.tamper === path ? Buffer.from('tampered') : Buffer.from(file.bytes), isShared(vol) ? { headers: { ETag: `"${fileVersion(file)}"` } } : {});
   }
   if (method === 'GET' && rest === 'files/stat') {
     const path = url.searchParams.get('path')!;
     const file = version.files.get(path);
-    if (file) return answer({ path, type: 'file', size: file.bytes.byteLength, mtime: 0, version: version.id });
+    if (file) return answer({ path, type: 'file', size: file.bytes.byteLength, mtime: file.mtime ?? 0, version: isShared(vol) ? fileVersion(file) : version.id });
     if ([...version.files.keys()].some((p) => p.startsWith(`${path}/`))) return answer({ path, type: 'dir', size: 0, mtime: 0 });
     return refuse(404, 'path_not_found');
   }
   if (method === 'PUT' && rest === 'files/content') {
     const path = url.searchParams.get('path')!;
+    platinum.onWrite?.(method, path);
+    const refused = platinum.refusedWrites.get(path);
+    if (refused && refused.times > 0) {
+      refused.times -= 1;
+      return refuse(refused.status, refused.code);
+    }
     const files = new Map(headOf(vol).files);
     if (url.searchParams.get('overwrite') === 'false' && files.has(path)) return refuse(409, 'path_exists');
+    if ([...files.keys()].some((p) => p.startsWith(`${path}/`) || path.startsWith(`${p}/`))) return refuse(409, 'is_a_directory');
+    if (isShared(vol) && ifMatch && ifMatch !== (files.has(path) ? fileVersion(files.get(path)!) : undefined)) return refuse(412, 'precondition_failed');
     const mode = url.searchParams.get('mode');
-    files.set(path, { bytes: new Uint8Array(body as Uint8Array), mode: mode ? Number.parseInt(mode, 8) : (files.get(path)?.mode ?? 0o644) });
-    const c: FakeCommit = { id: `vc_${++seq}`, files, on_behalf_of: null, message: null };
+    files.set(path, written(body as Uint8Array, mode ? Number.parseInt(mode, 8) : (files.get(path)?.mode ?? 0o644)));
+    const c: FakeCommit = { id: versionId(), files, on_behalf_of: null, message: null };
     vol.commits.push(c);
-    return answer({ path, size: files.get(path)!.bytes.byteLength, version: c.id });
+    return answer({ path, size: files.get(path)!.bytes.byteLength, version: isShared(vol) ? fileVersion(files.get(path)!) : c.id });
   }
   if (method === 'DELETE' && rest === 'files') {
     const path = url.searchParams.get('path')!;
+    platinum.onWrite?.(method, path);
     const files = new Map(headOf(vol).files);
     const under = [...files.keys()].filter((p) => p.startsWith(`${path}/`));
     if (files.has(path)) files.delete(path);
     else if (!under.length) return refuse(404, 'path_not_found');
     else if (url.searchParams.get('recursive') !== 'true') return refuse(409, 'directory_not_empty');
     else for (const p of under) files.delete(p);
-    vol.commits.push({ id: `vc_${++seq}`, files, on_behalf_of: null, message: null });
+    vol.commits.push({ id: versionId(), files, on_behalf_of: null, message: null });
     return new Response(null, { status: 204 });
   }
   if (method === 'POST' && rest === 'files/move') {
@@ -241,14 +327,14 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
       files.delete(p);
       files.set(`${dst}${p.slice(src.length)}`, f);
     }
-    vol.commits.push({ id: `vc_${++seq}`, files, on_behalf_of: null, message: null });
+    vol.commits.push({ id: versionId(), files, on_behalf_of: null, message: null });
     return answer({ src, dst });
   }
   if (method === 'POST' && rest === 'restore') {
     const { to } = JSON.parse(String(body)) as { to: string };
     const target = vol.commits.find((c) => c.id === to);
     if (!target) return refuse(404, 'commit_not_found');
-    const c: FakeCommit = { id: `vc_${++seq}`, files: new Map(target.files), on_behalf_of: null, message: null };
+    const c: FakeCommit = { id: versionId(), files: new Map(target.files), on_behalf_of: null, message: null };
     vol.commits.push(c);
     return answer({ id: c.id });
   }
@@ -258,7 +344,7 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined):
     const root = (url.searchParams.get('path') ?? '/').replace(/^\/+|\/+$/g, '');
     const under = [...version.files].filter(([path]) => !root || path.replace(/^\/+/, '').startsWith(`${root}/`));
     if (root && !under.length) return refuse(404, 'path_not_found');
-    const fileEntry = (path: string, f: FakeFile) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}) });
+    const fileEntry = (path: string, f: FakeFile) => ({ path, type: 'file', size: f.bytes.byteLength, mtime: f.mtime ?? 0, uid: 0, gid: 0, ...(platinum.listModes ? { mode: f.mode } : {}), ...(isShared(vol) ? { version: fileVersion(f) } : {}) });
     if (url.searchParams.get('recursive') !== 'false') return answer({ entries: under.map(([path, f]) => fileEntry(path, f)), next_cursor: null });
     const entries: Array<Record<string, unknown>> = [];
     const dirs = new Set<string>();
@@ -308,8 +394,8 @@ function serveSandbox(method: string, url: URL, body: Uint8Array | string | unde
 export function putFakeFile(volumeName: string, path: string, bytes: Uint8Array, mode = 0o644): void {
   const vol = platinum.volumes.get(volumeName)!;
   const files = new Map(headOf(vol).files);
-  files.set(path, { bytes: new Uint8Array(bytes), mode });
-  vol.commits.push({ id: `vc_${++seq}`, files, on_behalf_of: null, message: null });
+  files.set(path, written(bytes, mode));
+  vol.commits.push({ id: versionId(), files, on_behalf_of: null, message: null });
 }
 
 const realFetch = globalThis.fetch;
@@ -324,7 +410,7 @@ export function installFakePlatinum(): void {
     const method = (init?.method ?? 'GET').toUpperCase();
     platinum.requests.push(`${method} ${url.pathname}`);
     const body = init?.body as Uint8Array | string | undefined;
-    if (!url.pathname.startsWith('/v1/sandboxes/')) return serve(method, url, body);
+    if (!url.pathname.startsWith('/v1/sandboxes/')) return serve(method, url, body, new Headers(init?.headers).get('if-match'));
     if (platinum.onSandboxRequest) await platinum.onSandboxRequest(method, url.pathname);
     return serveSandbox(method, url, body);
   }) as typeof fetch;
@@ -371,3 +457,11 @@ export const refusalOf = (promise: Promise<unknown>) =>
     () => null,
     (err: unknown) => err as Error & { code?: string; status?: number; detail?: Record<string, unknown>; paths?: string[] },
   );
+
+/** A delete the code under test did not make: one commit. */
+export function removeFakeFile(volumeName: string, path: string): void {
+  const vol = platinum.volumes.get(volumeName)!;
+  const files = new Map(headOf(vol).files);
+  files.delete(path);
+  vol.commits.push({ id: versionId(), files, on_behalf_of: null, message: null });
+}

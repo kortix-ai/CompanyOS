@@ -31,6 +31,7 @@ import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
@@ -66,7 +67,7 @@ const END_SLACK_PX = 64;
 /** The paced read of the live thread, as the session transcript paces it. */
 const THREAD_THROTTLE_MS = 50;
 /** How long the "New" line stays once it is on screen with the tab visible (ms). */
-const UNREAD_CLEAR_MS = 2000;
+const UNREAD_CLEAR_MS = 4000;
 /** The key of the bubble drawn for a prompt the server gave up delivering. */
 const FAILED_PROMPT_KEY = 'unsent:inbox';
 
@@ -164,11 +165,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     seenMark.current = threadMark;
     void refetchRuns();
   }, [threadMark, refetchRuns]);
-  // The stored DM (`kortix_bot`): every prompt and every post of the chat, across its sessions.
+  // The stored DM (`kortix_v2_ux`): every prompt and every post of the chat, across its sessions.
   // With no stored message yet (a chat from before the DM, or the flag off), the chat draws the
   // session log exactly as before. The DM re-reads when the chat session's log says it may hold
   // something new, and every 5 s while the chat or one of its tasks works.
-  const dmFlag = useFeatureFlag(session.projectId, 'kortix_bot').enabled === true;
+  const dmFlag = useFeatureFlag(session.projectId, 'kortix_v2_ux').enabled === true;
   const taskRunning = useMemo(() => (runList ?? []).some((run) => run.trigger === 'child' && run.status === 'running'), [runList]);
   const dm = useBotMessages(session.projectId, bot.bot_id, { enabled: dmFlag, sessionId: session.sessionId, live: busy || taskRunning });
   // A failed re-read keeps the last good pages (react-query holds `data` on error): the stored chat stays on screen.
@@ -429,10 +430,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   // What the busy turn does now ("Reading files..."), under the live reply. Empty: the rotating working labels.
-  const statusText = liveReply?.activity || undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, onReply, senderName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, onReply, senderName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, bot.name, onReply, senderName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet
@@ -463,10 +463,10 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }
 
   const lastItem = shown[shown.length - 1];
-  // Three dots in the Bot's lane while it works and no reply streams in. A turn held on
-  // the person (a question, an approval) shows the ask's own "needs you" line instead.
-  // In the DM, a step the turn runs after its text (a tool call) shows under the live reply.
-  const typing = working && !ask.waiting && (!(lastItem?.kind === 'bot' && lastItem.streaming) || !!statusText);
+  // Three dots in the Bot's lane until its first words: once it has answered, a step it still
+  // runs shows nothing. A turn held on the person (a question, an approval) shows the ask's
+  // own "needs you" line instead.
+  const typing = working && !ask.waiting && lastItem?.kind !== 'bot';
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;
@@ -516,17 +516,16 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                     row={row}
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
-                    statusText={index === rows.length - 1 ? statusText : undefined}
                     retry={retry}
                     resend={canChat && confirmed ? resendUnsent : undefined}
                     unread={unread}
                   />
                 </Fragment>
               ))}
-              {typingAlone ? <BotGroup {...groupProps} items={[]} typing statusText={statusText} retry={undefined} unread={unread} /> : null}
+              {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
               {canChat ? <BotAsks session={session} ask={ask} /> : null}
-              <ElsewhereAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
+              <OtherSessionAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
             </div>
           )}
         </div>
@@ -572,18 +571,19 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
  */
 export function useMarkReadWhenSeen(
   projectId: string,
-  bot: Pick<Bot, 'bot_id' | 'unread'>,
+  /** Null: nothing to mark. */
+  bot: Pick<Bot, 'bot_id' | 'unread'> | null,
   lastReplyKey: string | null,
   loaded: boolean,
   atEnd: { readonly current: boolean },
 ): () => void {
   const { mutate } = useMarkBotRead(projectId);
-  const botId = bot.bot_id;
-  const unread = bot.unread === true;
+  const botId = bot?.bot_id ?? '';
+  const unread = bot?.unread === true;
   // The last reply this view marked read through, and whether the Bot read as unread then; a Bot switch starts over.
   const marked = useRef<{ botId: string; key: string | null; unread: boolean } | null>(null);
   const mark = useCallback(() => {
-    if (!loaded || !atEnd.current) return;
+    if (!botId || !loaded || !atEnd.current) return;
     if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
     const fresh = marked.current?.botId !== botId || marked.current.key !== lastReplyKey;
     // Unread again with no new reply drawn: one more mark, never a loop on a refusal.
@@ -601,43 +601,12 @@ export function useMarkReadWhenSeen(
 }
 
 /**
- * One quiet line for the Bot's asks this chat cannot show: an ask of an
- * earlier chat or of a task, a connector approval decided in Review, or an
- * ask of a chat the viewer cannot answer here. It reads the Bot's own feed
- * (`bot`), so the workspace feed's cap never drops one. An ask this chat
- * answers links to the Bot (`/bot/<slug>`) and draws as its card; every other
- * item with a link counts. A connector approval of this chat's session draws
- * as its approval card here, even when its link goes to Review: it is matched
- * by its execution id (`call:<execution_id>`) and does not count. Open goes to
- * the newest one. Nothing when there is none.
+ * The Agent's asks that come from another session than this chat's (a
+ * background task, an earlier chat), answered here with the same cards.
  */
-export function ElsewhereAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
-  const t = useTranslations('botPage');
-  const items = useNeedsYou(projectId, { bot: botId }).data?.items;
-  // The approvals the chat's approval card draws: the same audit read as `BotAsks`. No session: no card here.
-  const { data: audit } = useSessionAudit(projectId, sessionId ?? undefined);
-  const drawnHere = useMemo(() => new Set(approvalNoticeRows(audit?.actions ?? [], {}).map((row) => `call:${row.action.execution_id}`)), [audit]);
-  const elsewhere = useMemo(
-    () =>
-      (items ?? []).filter(
-        // A ready task is no ask: its task card header in this chat says it.
-        (item) =>
-          item.bot_id === botId && item.kind !== 'task_ready' && !item.href.startsWith('/bot/') && !drawnHere.has(item.id) && needsYouHref(projectId, item) !== null,
-      ),
-    [items, botId, projectId, drawnHere],
-  );
-  const first = elsewhere[0];
-  const href = first ? needsYouHref(projectId, first) : null;
-  if (!href) return null;
-  return (
-    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
-      <span className="text-pretty">{t('chat.waitsElsewhere', { count: elsewhere.length })}</span>
-      <span aria-hidden>·</span>
-      <Link href={href} className="text-foreground hover:underline">
-        {t('chat.openAsk')}
-      </Link>
-    </p>
-  );
+function OtherSessionAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
+  const plan = useBotAskPlan(projectId, botId, undefined, sessionId);
+  return <BotAskCards projectId={projectId} plan={plan} />;
 }
 
 /** The composer slot of a chat the viewer can no longer write to. */
@@ -691,6 +660,8 @@ export interface ConversationScroll {
   unseen: boolean;
   /** The reader is more than one screen above the end. */
   far: boolean;
+  /** The reader left the end. */
+  away: boolean;
   /** The reader is at the end (a ref: read it in effects, not in render). */
   atEnd: { readonly current: boolean };
   /** Stick to the end again (the person just sent). */
@@ -821,6 +792,7 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
     onScroll,
     unseen,
     far,
+    away: leftAt !== undefined,
     atEnd,
     follow,
     jump,
@@ -832,7 +804,7 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
 /**
  * The first message of the Bot that arrived while the reader was away (the
  * tab hidden, or scrolled up from the end). The "New" line sits above it and
- * clears 2 s after it is on screen with the tab visible. Client only: a
+ * clears 4 s after it is on screen with the tab visible. Client only: a
  * reload forgets it.
  */
 export function useUnreadMarker(items: ConversationItem[], loaded: boolean, atEnd: { readonly current: boolean }) {

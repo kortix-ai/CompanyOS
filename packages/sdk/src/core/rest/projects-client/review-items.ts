@@ -16,18 +16,22 @@
 
 import type {
   ApiReviewItem,
+  ApiReviewWork,
   ReviewItemRisk,
   ReviewItemSource,
   ReviewItemStatus,
   ReviewSegment,
   ReviewVerdict,
 } from './review';
+import type { ChangeRequestReplyAnchor } from './change-requests';
 
 /** One recorded "please change this" note, delivered back to the change's agent. */
 export interface ReviewRequestedChange {
   text: string;
   by?: string;
   at?: string;
+  /** The notes the person pinned on the outputs with the request. Absent on a request without any. */
+  anchors?: ChangeRequestReplyAnchor[];
 }
 
 /** `kind: 'change'` — a Change Request. */
@@ -63,6 +67,8 @@ export interface ReviewChangeDetail {
   checked?: string[];
   /** When the merge was reverted. Absent while the merge stands. */
   revertedAt?: string;
+  mergeMode?: string;
+  autoMergeAgent?: string;
   /** Choices the agent offers, in order; at most one recommended. Absent when it offered none. */
   options?: { label: string; recommended: boolean }[];
   /**
@@ -143,6 +149,7 @@ export interface ReviewApprovalDetail {
 
 /** `kind: 'output'` — an artifact the agent submits for feedback. */
 export interface ReviewOutputDetail {
+  work?: ApiReviewWork;
   artifactKind: 'page' | 'document' | 'api_result' | 'image' | 'data';
   artifactLabel: string;
   previewUrl?: string;
@@ -333,6 +340,37 @@ function isFileKind(value: unknown): value is NonNullable<ReviewChangeDetail['fi
   return typeof value === 'string' && FILE_KINDS.includes(value);
 }
 
+const wholeNumber = (value: unknown): number | undefined =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : undefined;
+
+/** One pinned note, or null when it has no path or no note. Bad optional fields are dropped. */
+function requestedAnchorOf(value: unknown): ChangeRequestReplyAnchor | null {
+  const raw = asRecord(value);
+  const path = asString(raw.path);
+  const note = asString(raw.note);
+  if (!path || !note) return null;
+  const anchor: ChangeRequestReplyAnchor = { path, note };
+  for (const key of ['page', 'slide', 'line'] as const) {
+    const n = wholeNumber(raw[key]);
+    if (n !== undefined) anchor[key] = n;
+  }
+  if (asString(raw.sheet)) anchor.sheet = asString(raw.sheet);
+  if (asString(raw.cell)) anchor.cell = asString(raw.cell);
+  return anchor;
+}
+
+/** `requested_changes` with each entry's pinned notes kept; an entry without any stays as it was. */
+function requestedChangesOf(value: unknown): ReviewRequestedChange[] {
+  return (asArray<ReviewRequestedChange>(value) ?? []).map((entry) => {
+    const raw = asRecord(entry);
+    if (!Array.isArray(raw.anchors)) return entry;
+    const anchors = raw.anchors.map(requestedAnchorOf).filter((a): a is ChangeRequestReplyAnchor => a !== null);
+    const rest = { ...entry };
+    delete rest.anchors;
+    return anchors.length > 0 ? { ...rest, anchors } : rest;
+  });
+}
+
 const RISKS: readonly string[] = ['low', 'medium', 'high'];
 const asRisk = (value: unknown): ReviewItemRisk | undefined =>
   typeof value === 'string' && RISKS.includes(value) ? (value as ReviewItemRisk) : undefined;
@@ -389,11 +427,13 @@ function changeDetail(detail: AnyRecord, row: ApiReviewItem): ReviewChangeDetail
     verification: asArray<ReviewChangeDetail['verification'][number]>(detail.verification) ?? [],
     previewUrl: asString(detail.previewUrl) ?? asString(detail.preview_url),
     conflicts: asArray<string>(detail.conflicts),
-    requestedChanges: asArray<ReviewRequestedChange>(detail.requested_changes) ?? [],
+    requestedChanges: requestedChangesOf(detail.requested_changes),
     ...riskFacts(detail),
     outcomeSummary: asString(detail.outcome_summary),
     checked: asArray<string>(detail.checked),
     revertedAt: asString(detail.reverted_at),
+    mergeMode: asString(detail.merge_mode),
+    autoMergeAgent: asString(asRecord(detail.auto_merge).agent),
     ...reviewV2Facts(detail),
     advanced: {
       headRef: asString(advanced.headRef) ?? asString(detail.head_ref) ?? '',
@@ -530,6 +570,7 @@ function outputDetail(detail: AnyRecord, row: ApiReviewItem): ReviewOutputDetail
     artifactLabel: asString(detail.artifactLabel) ?? 'Output',
     previewUrl: asString(detail.previewUrl) ?? asString(detail.preview_url),
     preview: asString(detail.preview) ?? asString(detail.description),
+    ...(row.metadata?.work ? { work: row.metadata.work } : {}),
     files: outputFiles(detail),
     note: asString(detail.note) ?? row.summary ?? '',
   };

@@ -513,6 +513,12 @@ const envSchema = z.object({
   // their web search answers 403 data_boundary.
   STAAN_API_URL: optUrl('https://api.staan.ai'),
   STAAN_API_KEY: optStr,
+  // TypeSafe (Jev): picks the thread of a plain agent chat message
+  // (projects/lib/agent-bots/thread-router.ts). It runs in the United States
+  // only, so it is never called for an account inside the EU data boundary.
+  // Unset: the time rules of threads.ts pick the thread.
+  TYPESAFE_API_URL: optUrl('https://api.typesafe.ai'),
+  TYPESAFE_API_KEY: optStr,
 
   // ── Proxy Providers (optional) ───────────────────────────────────────────
   FIRECRAWL_API_URL: optUrl('https://api.firecrawl.dev'),
@@ -568,6 +574,12 @@ const envSchema = z.object({
   // behavior (absence of `[[agents]]` → unrestricted) untouched.
   KORTIX_REQUIRE_DECLARED_AGENTS: optBoolFalse,
 
+  // ── Google AI Ultra plan sign-in (optional) ──────────────────────────────
+  // This deployment's Google OAuth client for the Gemini per-user-quota scope.
+  // Unset: the `google_ai_ultra` flag is unavailable and the sign-in is off.
+  GOOGLE_AI_ULTRA_CLIENT_ID: optStr,
+  GOOGLE_AI_ULTRA_CLIENT_SECRET: optStr,
+
   // ── Channels — Slack adapter (optional) ──────────────────────────────────
   SLACK_SIGNING_SECRET: optStr,
   SLACK_CLIENT_ID: optStr,
@@ -618,11 +630,11 @@ const envSchema = z.object({
   // ── Channels — Telegram Bot API. Overridable for tests. ──
   TELEGRAM_API_URL: optUrl('https://api.telegram.org'),
 
-  // ── Channels — Bots over iMessage (flag kortix_bot + a provider) ─────────
+  // ── Channels — Bots over iMessage (flag kortix_v2_ux + a provider) ─────────
   // One hosted line (a phone number or Apple ID email) for every workspace.
   // `linq`: a hosted iMessage provider. `local`: a dev-only fake (never prod)
   // that signs webhooks with IMESSAGE_WEBHOOK_SECRET and records sends.
-  // Unset: iMessage is off for every workspace, kortix_bot or not.
+  // Unset: iMessage is off for every workspace, kortix_v2_ux or not.
   IMESSAGE_PROVIDER: z.enum(['', 'linq', 'local']).optional().default(''),
   // UNVERIFIED base URL: confirm in the provider trial.
   IMESSAGE_API_URL: optUrl('https://api.linqapp.com/api/partner/v3'),
@@ -1810,6 +1822,8 @@ export const config = {
   SERPER_API_KEY: env.SERPER_API_KEY,
   STAAN_API_URL: env.STAAN_API_URL,
   STAAN_API_KEY: env.STAAN_API_KEY,
+  TYPESAFE_API_URL: env.TYPESAFE_API_URL,
+  TYPESAFE_API_KEY: env.TYPESAFE_API_KEY,
 
   // ─── Proxy Providers ──────────────────────────────────────────────────────
   FIRECRAWL_API_URL: env.FIRECRAWL_API_URL,
@@ -1825,6 +1839,10 @@ export const config = {
   CODE_STORAGE_API_BASE: env.CODE_STORAGE_API_BASE,
   CODE_STORAGE_GIT_HOST: env.CODE_STORAGE_GIT_HOST,
   KORTIX_REQUIRE_DECLARED_AGENTS: env.KORTIX_REQUIRE_DECLARED_AGENTS,
+
+  // ─── Google AI Ultra plan sign-in ─────────────────────────────────────────
+  GOOGLE_AI_ULTRA_CLIENT_ID: env.GOOGLE_AI_ULTRA_CLIENT_ID,
+  GOOGLE_AI_ULTRA_CLIENT_SECRET: env.GOOGLE_AI_ULTRA_CLIENT_SECRET,
 
   // ─── Channels (Slack) ─────────────────────────────────────────────────────
   SLACK_SIGNING_SECRET: env.SLACK_SIGNING_SECRET,

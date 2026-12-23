@@ -1,7 +1,7 @@
 /** The connector router's request authorizers: who is calling, read from the Hono request. */
 import { sessionWithheldCapabilities } from './kortix-agent/agent-capabilities-db';
 import { joinAgentConnectorAccess } from './agent-access';
-import { eq } from 'drizzle-orm';
+import { gateProject } from './project-policies';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { authorize, PROJECT_ACTIONS } from '../iam';
@@ -14,7 +14,7 @@ import { loadProjectForUser } from '../projects/lib/access';
 import { loadProjectRow, loadVisibleSession, servedConfigVolumeHead } from '../projects/surface';
 import { callerKortixSessionId } from '../middleware/caller-session';
 import { reconcileStoredSessionAgentGrant } from '../projects/lib/session-token-grant';
-import { db } from '../shared/db';
+
 import { markTiming } from '../lib/server-timing';
 import { isUuid } from '../shared/validate';
 import { getRequestOnBehalfOf } from '../projects/lib/on-behalf-of';
@@ -138,17 +138,7 @@ export async function resolveProjectPrincipal(
     // reconcile's git columns: the row lands here, the reconcile takes it
     // from the hint below instead of re-selecting it. Same request, same
     // freshness as the account_id this branch already read.
-    const [project] = await db
-      .select({
-        accountId: projectsView.accountId,
-        repoUrl: projectsView.repoUrl,
-        defaultBranch: projectsView.defaultBranch,
-        manifestPath: projectsView.manifestPath,
-        metadata: projectsView.metadata,
-      })
-      .from(projectsView)
-      .where(eq(projectsView.projectId, projectId))
-      .limit(1);
+    const project = await gateProject(projectId);
     if (!project || !accountId || project.accountId !== accountId) return null;
     accountId = project.accountId;
     projectRow = {
@@ -224,6 +214,7 @@ export async function resolveProjectPrincipal(
     // the auth middleware, so a clear by a foreign prompt applies at once.
     agentPrincipal: tokenProjectId
       ? await tokenAgentPrincipalScope({
+          validatedBinding: c.get('iamTokenBinding'),
           projectId,
           tokenId,
           agentGrant,
@@ -289,7 +280,7 @@ export async function assertProjectUserWith(
 /**
  * The gate of a route that writes agent `agentName`'s permission lines outside
  * its file (Drive-style Access Plan AD13, M4): manage on the agent's file
- * `/Agents/<name>.yaml`. IAM's `project.agent.write` gives manage (the role
+ * `/Config/agents/<name>.yaml`. IAM's `project.agent.write` gives manage (the role
  * rule). With `path_access` on and the config volume serving the workspace,
  * after IAM refused for the role, the person's level on the file decides
  * (`personAgentFileLevel`, A2.11; PR4b, A7.4): any level the person reads

@@ -9,7 +9,9 @@ import {
   type Session,
   useArtifacts,
   useChangeRequests,
+  useFeatureFlag,
   useProjectSearch,
+  useWorkspaceGoals,
   useWorkspaceApps,
   useWorkspaceSessions,
 } from '@kortix/sdk/react';
@@ -24,7 +26,7 @@ import {
   GitPullRequestIcon,
   HardDrivesIcon,
   LightningIcon,
-  RobotIcon,
+  TargetIcon,
   UserIcon,
 } from '@phosphor-icons/react';
 import { useTranslations } from '../../../i18n';
@@ -42,6 +44,7 @@ import { KIND_GLYPH } from '../../../primitives/kind-glyphs';
 import { UserAvatar } from '../../../primitives/user-avatar';
 import { buildSpaceMentionSections, type SpaceMentionSource } from './space-mentions';
 import { availableMentionCategories, type MentionCategoryId, parseMentionQuery } from './mention-categories';
+import { AgentIcon } from '../../../icons';
 
 /**
  * Purely presentational — every prop is already the final thing to render.
@@ -219,12 +222,14 @@ export function MentionCategoryIcon({ id, className = ICON }: { id: MentionCateg
       return <CardsThreeIcon className={className} />;
     case 'apps':
       return <GlobeSimpleIcon className={className} />;
+    case 'goals':
+      return <TargetIcon className={className} />;
     case 'review':
       return <GitPullRequestIcon className={className} />;
     case 'sessions':
       return <ChatTeardropDotsIcon className={className} />;
     case 'agents':
-      return <RobotIcon className={className} />;
+      return <AgentIcon className={className} />;
     case 'people':
       return <UserIcon className={className} />;
   }
@@ -239,6 +244,7 @@ function RowIcon({ row }: { row: MenuRow }) {
     return Glyph ? <Glyph className="size-4 shrink-0" /> : <CardsThreeIcon className={ICON} />;
   }
   if (row.kind === 'app') return <GlobeSimpleIcon className={ICON} />;
+  if (row.kind === 'goal') return <TargetIcon className={ICON} />;
   // The agent's pixel mark, the face it has in the agent picker and everywhere else.
   if (row.kind === 'agent') return <AgentMark slug={row.value} size={14} />;
   if (row.kind === 'session') return <ChatTeardropDotsIcon className={ICON} />;
@@ -304,6 +310,8 @@ export function useMentionCategoryLabel(): (id: MentionCategoryId) => string {
           return t('catArtifacts');
         case 'apps':
           return t('catApps');
+        case 'goals':
+          return t('catGoals');
         case 'review':
           return t('catReview');
         case 'sessions':
@@ -371,10 +379,11 @@ export function MentionMenuHost({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('sessionUi.composerMenus');
   const categoryLabel = useMentionCategoryLabel();
+  const goalsOn = useFeatureFlag(projectId, 'goals').enabled === true;
   // A bare `@` lists these; `@files:` narrows to one (`mention-categories.ts`).
   const categories = useMemo(
-    () => (spaceMentions ? [] : availableMentionCategories({ space: false, drive: !!drive, project: !!projectId })),
-    [spaceMentions, drive, projectId],
+    () => (spaceMentions ? [] : availableMentionCategories({ space: false, drive: !!drive, project: !!projectId, goals: goalsOn })),
+    [spaceMentions, drive, projectId, goalsOn],
   );
   const { category: scope, rest } = parseMentionQuery(query, categories);
   // A bare `@` shows only the category list: nothing to search yet.
@@ -384,6 +393,8 @@ export function MentionMenuHost({
   const extrasShown = (id: MentionCategoryId) => !spaceMentions && (scope === id || (!scope && rest.trim() !== ''));
   const artifactsQuery = useArtifacts(extrasShown('artifacts') ? projectId : null);
   const appsQuery = useWorkspaceApps(extrasShown('apps') ? projectId : null);
+  const goalsQuery = useWorkspaceGoals(goalsOn && extrasShown('goals') ? projectId : null);
+  const goals = useMemo(() => (goalsQuery.data ?? []).map((goal) => ({ goalId: goal.goalId, title: goal.record.title })), [goalsQuery.data]);
   // The workspace's people, the viewer excluded: one can't mention oneself.
   const viewerId = useUiViewerId();
   // The workspace members list: an email and a face each, no name. The
@@ -464,6 +475,7 @@ export function MentionMenuHost({
         skills,
         artifacts: artifactsQuery.data,
         apps: appsQuery.data,
+        goals,
         people,
         changeRequests,
         categories,
@@ -472,7 +484,7 @@ export function MentionMenuHost({
       }),
     [
       agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
-      skills, artifactsQuery.data, appsQuery.data, people, changeRequests, categories, scope, categoryLabel,
+      skills, artifactsQuery.data, appsQuery.data, goals, people, changeRequests, categories, scope, categoryLabel,
     ],
   );
   const sessionsLoading = sessionsShown && workspaceSessions.isLoading;

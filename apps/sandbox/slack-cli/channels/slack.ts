@@ -289,6 +289,8 @@ async function send(opts: {
   threadTs?: string;
   files: SendFile[];
   blocks?: unknown[];
+  /** With `threadTs`: also show the reply in the channel (Slack `reply_broadcast`). */
+  broadcast?: boolean;
 }) {
   if (opts.files.length > 0) {
     const files = opts.files.map(({ path, title }) => {
@@ -334,6 +336,7 @@ async function send(opts: {
   body.text = opts.text ?? deriveFallbackText(opts.blocks);
   if (opts.blocks && opts.blocks.length > 0) body.blocks = opts.blocks;
   if (opts.threadTs) body.thread_ts = opts.threadTs;
+  if (opts.broadcast) body.reply_broadcast = true;
   const data = await apiPost('chat.postMessage', body);
   if (!data.ok) throw new CliError(data.error ?? 'send failed');
   // The API binds the thread to this session on a successful post, so a human
@@ -577,6 +580,16 @@ async function main(): Promise<void> {
       );
     }
     case 'send': {
+      // Checked before any post. `--broadcast <word>` would swallow the word as
+      // its value, so the flag takes none.
+      const broadcast = flags.broadcast !== undefined;
+      if (broadcast) {
+        if (flags.broadcast !== 'true') {
+          throw new CliError('--broadcast takes no value: put it after the message text or before another flag');
+        }
+        if (!flags.thread || !flags.channel) throw new CliError('--broadcast needs --thread and --channel');
+        if (process.argv.includes('--file')) throw new CliError('--broadcast does not work with --file yet');
+      }
       const text = readTextFlag(flags) ?? args[0];
       const blocks = readBlocksFlag(flags);
       const files = readFileFlags(process.argv.slice(2));
@@ -615,6 +628,7 @@ async function main(): Promise<void> {
           blocks,
           threadTs: flags.thread,
           files,
+          broadcast,
         }),
       );
       break;
@@ -713,8 +727,9 @@ Turn commands (use these when answering a Slack message):
   send         "<answer>"                # deliver your reply — finalizes the live update
 
 Commands:
-  send         (--channel, [--text|--text-file], [--blocks|--blocks-file], [--thread], [--file [--file-title]]...)
+  send         (--channel, [--text|--text-file], [--blocks|--blocks-file], [--thread [--broadcast]], [--file [--file-title]]...)
                # binds the thread to this session: @mention replies (any DM reply) come back here (see thread_binding)
+               # --broadcast (needs --thread, not with --file): the thread reply also shows in the channel ("Also send to channel")
                # --file repeats (up to 10, 80 MB in total): all files post as ONE message, --text is its comment.
                # --file-title <title> after a --file titles that file (default: its filename), e.g.
                #   slack send --channel C --thread T --text "Done" --file a.png --file-title "After: a" --file b.png

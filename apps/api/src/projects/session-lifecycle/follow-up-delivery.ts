@@ -66,6 +66,7 @@ export async function deliverThroughQueue(
     // Slack opened a plan before enqueuing. Give the plan a durable prompt
     // identity while letting the drain place the message above the live log.
     ...(command.source === 'slack' ? { wireMessageId: mintWireMessageId({ nowMs: Date.now() }).id, remintOnDelivery: true } : {}),
+    authorSessionId: command.authorSessionId,
     directFollowUp: true,
   });
   // `wait: false`: the row is durable now, so the caller answers at once and

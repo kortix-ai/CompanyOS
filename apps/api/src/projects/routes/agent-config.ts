@@ -39,7 +39,7 @@ import { db } from '../../shared/db';
 import { resolveTemplateBySlug } from '../../snapshots/templates';
 import { extractAgents, agentNotDeclaredError, grantsByAgent } from '../agents';
 import { builtinAgentConfigView, builtinAgentWriteRefusal, enabledBuiltinAgentKey, projectBuiltinAgents } from '../lib/my-kortix-agent';
-import { changedPolicySet } from '../../iam/agent-grant-ceiling';
+import { changedPolicySet, kortixPermissionBeyondCaller } from '../../iam/agent-grant-ceiling';
 import { assertNoGrantEscalation } from '../../middleware/agent-grant-ceiling';
 import { isRepoFileNotFoundError } from '../git';
 import { configReaderAt, configReferences, rethrowConfigVolumeUnavailable, type ConfigRefReader } from '../config-source';
@@ -51,6 +51,7 @@ import {
   assertProjectCapability,
   loadProjectForUser,
 } from '../lib/access';
+import { CONFIG_VOLUME_ROUTE, sessionReadsConfigOnly } from '../lib/http-project-access';
 import {
   type AgentBlock,
   agentConfigViewV3,
@@ -291,7 +292,7 @@ export function registerAgentConfigRoutes(): void {
       tags: ['projects'],
       summary: 'Get an agent\'s configuration',
       description:
-        'With `path_access` on and the config volume serving the workspace, a person\'s answer adds `access` (their level on `/Agents/<name>.yaml`: `read`, `write` or `manage`, and `saves`, the keys a save at write applies) and, when their own open suggestion holds the agent\'s file, `suggestion` (`cr_id`, `number`, `revision`): `block` is then the suggestion\'s copy, and the next save joins it. An agent the caller may run and whose file is not shared with them: 403 `agent_config_not_shared`.',
+        'With `path_access` on and the config volume serving the workspace, a person\'s answer adds `access` (their level on `/Config/agents/<name>.yaml`: `read`, `write` or `manage`, and `saves`, the keys a save at write applies) and, when their own open suggestion holds the agent\'s file, `suggestion` (`cr_id`, `number`, `revision`): `block` is then the suggestion\'s copy, and the next save joins it. An agent the caller may run and whose file is not shared with them: 403 `agent_config_not_shared`.',
       ...auth,
       request: { params: z.object({ workspaceId: z.string(), agentName: z.string() }) },
       responses: { 200: json(z.any(), 'The agent config block'), ...errors(400, 403, 404, 409) },
@@ -301,7 +302,8 @@ export function registerAgentConfigRoutes(): void {
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
+      // In view mode the agent's file is read at the config volume head, at the session's level (M1 is git only).
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row, CONFIG_VOLUME_ROUTE);
 
       // The manifest read stays forced: a GET right after a PUT may land on
       // another replica, and the editor must read back what was saved. It proves the default branch
@@ -438,7 +440,8 @@ export function registerAgentConfigRoutes(): void {
       const projectId = workspaceIdParam(c);
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
+      // In view mode the save is on the config volume, at the session's level on the root manifest (M1 is git only).
+      await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row, CONFIG_VOLUME_ROUTE);
       await assertProjectCapability(
         c,
         loaded.userId,
@@ -475,7 +478,10 @@ export function registerAgentConfigRoutes(): void {
 
       // A declared agent outside the caller's agent scope is not made the default: it answers as an undeclared one.
       const hidden = await hiddenResourcesForWrite({ actor: loaded.actor, projectId, row: loaded.row }, manifest);
-      const closed = hidden?.agent(agentName) ?? false;
+      // In view mode a session reaches this route (M1 is git only): it makes the default only an agent whose file it
+      // reads. Any other name answers as an undeclared one, declared or not, so the form tells no hidden name.
+      const unseen = sessionReadsConfigOnly(c) ? await hiddenResourcesForRequest({ actor: loaded.actor, projectId, row: loaded.row }) : null;
+      const closed = (hidden?.agent(agentName) ?? false) || (unseen?.agentConfig(agentName) ?? false);
       const applied = applyDefaultAgentV2(closed ? withoutAgent(manifest, agentName) : manifest, agentName);
       if (!applied.ok) {
         return c.json({ error: applied.error, code: 'invalid_config', ...boundedIssues(applied.issues) }, 400);
@@ -485,14 +491,22 @@ export function registerAgentConfigRoutes(): void {
         const issues: ManifestIssue[] = [{ path: 'default_agent', message: `"${agentName}" is not a declared agent.`, severity: 'error' }];
         return c.json({ error: `default_agent: "${agentName}" is not a declared agent.`, code: 'invalid_config', ...boundedIssues(issues) }, 400);
       }
-      // A governed agent points the `default` session only at an agent whose
-      // grant it holds: every `default` session runs with that grant
+      // A writer points the `default` session only at an agent whose grant it
+      // holds (a governed agent: the whole grant; a person: its Kortix
+      // permissions): every `default` session runs with that grant
       // (iam/agent-grant-ceiling.ts). Checked before anything is written: here
       // on git; on the config volume by the write path (check 4, the same
       // rule and the same default-session target), which holds an agent's
       // escalation for a person (202, Config Volume Plan P4.4).
       if (!isVolumeVersion(manifest.commit)) {
-        await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(extractAgents({ ...manifest, raw: applied.raw })));
+        // With `builtin_agents` read: a `default_agent` that names My Kortix runs its platform grant.
+        await assertNoGrantEscalation(
+          c,
+          loaded.actor,
+          projectId,
+          grantsByAgent({ ...extractAgents(manifest), builtinAgents: projectBuiltinAgents(manifest.raw) }),
+          grantsByAgent({ ...extractAgents({ ...manifest, raw: applied.raw }), builtinAgents: projectBuiltinAgents(applied.raw) }),
+        );
       }
 
       manifest.raw = applied.raw;
@@ -563,6 +577,7 @@ export function registerAgentConfigRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Set an agent\'s configuration',
+      description: 'A Kortix permission the save adds to the agent needs the caller to hold it (403 `grant_exceeds_own_access` naming it), as `POST /agents/{agentName}/grants` asks.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string(), agentName: z.string() }),
@@ -579,6 +594,8 @@ export function registerAgentConfigRoutes(): void {
       const agentName = c.req.param('agentName');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
+      // In view mode too (M1): the form takes a name, and its answers would tell a session whether an agent whose file
+      // it may not read exists. A session edits an agent file it may write with `kortix config push` or Files.
       await assertAgentSessionWorkspaceAllowsRepository(c, loaded.row.accountId, projectId, loaded.row);
       // `project.agent.write`; with `path_access` on, read on the agent's file (the save decides: config-write-gate.ts).
       await assertConfigWriteGate(c, loaded, 'agent', () => [agentTreePath(agentName)]);
@@ -723,6 +740,12 @@ export function registerAgentConfigRoutes(): void {
       // Changing which policy set an agent runs under is a rule edit: a name, an inline set's content, or its accounts (`changedPolicySet`).
       const grantBefore = grantsByAgent(extractAgents(manifest)).get(agentName);
       const grantAfter = grantsByAgent(parsedCheck).get(agentName);
+      // Any caller, a person included, gives the agent only Kortix permissions it holds: the rule of
+      // `POST /agents/:name/grants`. On the config volume the write path asks it of every writer (check 4).
+      const beyond = checkedByStore ? null : await kortixPermissionBeyondCaller(loaded.actor, projectId, grantBefore, grantAfter);
+      if (beyond) {
+        return c.json({ error: `You do not hold ${beyond} yourself, so you cannot give it to an agent.`, code: 'grant_exceeds_own_access', action: beyond }, 403);
+      }
       if (!checkedByStore && grantAfter && changedPolicySet(grantBefore, grantAfter) !== null) {
         await assertProjectCapability(
           c,
@@ -738,8 +761,8 @@ export function registerAgentConfigRoutes(): void {
       if (!checkedByStore && (writtenBlock?.environment ?? null) !== environmentBefore) {
         await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE);
       }
-      // An agent grants only what it holds (iam/agent-grant-ceiling.ts).
-      if (!checkedByStore) await assertNoGrantEscalation(c, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
+      // A writer grants only what it holds, to this agent and to the `default` session (iam/agent-grant-ceiling.ts).
+      if (!checkedByStore) await assertNoGrantEscalation(c, loaded.actor, projectId, grantsByAgent(extractAgents(manifest)), grantsByAgent(parsedCheck));
       // `project.config.automerge` lets the agent's change requests merge with
       // no review where the project flag `change_request_automerge` is on.
       // A save after which the agent newly holds it (an entry, a group

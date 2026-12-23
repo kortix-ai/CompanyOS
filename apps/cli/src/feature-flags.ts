@@ -11,7 +11,7 @@
  *     means the flags are unknown, and a flagged item stays hidden.
  */
 import { resolveProjectAuth, takeFlagValue } from './command-helpers.ts';
-import { clientFromAuth } from './api/client.ts';
+import { createApiClient } from './api/client.ts';
 import { resolveProjectRef } from './project-link.ts';
 
 export const FEATURE_FLAGS_ENV_NAME = 'KORTIX_FEATURE_FLAGS';
@@ -60,7 +60,8 @@ export async function enabledFeatureFlags(
   const ref = resolveProjectRef(projectArg);
   const { auth } = resolveProjectAuth({ hostArg });
   if (!ref?.projectId || !auth?.token) return null;
-  const read = clientFromAuth(auth)
+  const deadline = AbortSignal.timeout(opts.timeoutMs ?? 10_000);
+  return createApiClient({ apiBase: auth.api_base, token: auth.token, signal: deadline })
     .get<{ experimental?: Record<string, unknown>; experimental_features?: FeatureRow[] }>(`/workspaces/${ref.projectId}`)
     .then((project) => {
       const flags = new Set((project.experimental_features ?? []).filter((r) => r.enabled).map((r) => r.key));
@@ -68,8 +69,6 @@ export async function enabledFeatureFlags(
       return flags;
     })
     .catch(() => null);
-  const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), opts.timeoutMs ?? 10_000).unref?.());
-  return Promise.race([read, timeout]);
 }
 
 /** True for an unflagged item, or a flag in `flags`. */
@@ -77,8 +76,11 @@ export function featureShown(flag: string | null | undefined, flags: Set<string>
   return !flag || flags?.has(flag) === true || (flags !== null && (ALSO_SHOWN_BY[flag] ?? []).some((other) => flags.has(other)));
 }
 
-/** A box token that shows a flagged item too: `goal_mode` (a chat binds its own goal) needs `kortix goals` without the `goals` flag. */
-const ALSO_SHOWN_BY: Record<string, string[]> = { goals: ['goal_mode'] };
+/**
+ * A flag that shows a flagged item too: `goal_mode` (a chat binds its own goal) needs `kortix goals` without the `goals` flag.
+ * `kortix_bot` shows what `kortix_v2_ux` gates: an older or self-hosted API sends only `kortix_bot`.
+ */
+const ALSO_SHOWN_BY: Record<string, string[]> = { goals: ['goal_mode'], kortix_v2_ux: ['kortix_bot'] };
 
 
 /** The one line a hidden item prints instead of itself. */

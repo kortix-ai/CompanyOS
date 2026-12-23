@@ -23,6 +23,7 @@ import {
   removeBotImessageHandle,
   removeBotMember,
   resolveBotInboxItem,
+  setBotTabs,
   unarchiveBot,
   updateBot,
   type Bot,
@@ -32,6 +33,8 @@ import {
   type BotInboxStatus,
   type BotMemberPrincipalType,
   type BotRun,
+  type BotTab,
+  type BotTabsResponse,
   type BotUpdateInput,
 } from '../core/rest/projects-client';
 import { addWorkspaceMemoryNote } from '../core/rest/projects-client/memory';
@@ -39,7 +42,7 @@ import { prefetchSessionOpen } from './prefetch-session-open';
 import { contract } from './query-contracts';
 import { qk } from './query-keys';
 
-// Every hook takes `null` ids while the project's `kortix_bot` flag is off: nothing loads.
+// Every hook takes `null` ids while the project's `kortix_v2_ux` flag is off: nothing loads.
 type Id = string | null | undefined;
 type ReadOptions = { enabled?: boolean };
 
@@ -384,6 +387,50 @@ export function useUpdateBot(projectId: string) {
   });
 }
 
+/**
+ * The mutation of `useSetBotTabs` (not exported from `./react`). Optimistic: every
+ * cached copy of the Bot (its entry and its row in each list) shows the new
+ * tabs at once; a refusal puts the earlier ones back; the answer writes the
+ * tabs as stored. A read of the Bot already in flight is stopped first, so it
+ * cannot bring the old tabs back. Only the latest change to a Bot's tabs
+ * settles them: an older answer reads the Bot again instead.
+ */
+export function setBotTabsMutation(queryClient: QueryClient, projectId: string) {
+  return {
+    // One queue per workspace, shared by every hook: a later change waits for the earlier one,
+    // so an add then a remove can never land on the server in reverse order.
+    scope: { id: `bot-tabs:${projectId}` },
+    mutationFn: (args: { botId: string; tabs: BotTab[] }) => setBotTabs(projectId, args.botId, args.tabs),
+    onMutate: async (args: { botId: string; tabs: BotTab[] }) => {
+      const seq = nextEdit(projectId, `${args.botId}#tabs`);
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: qk.project.bot(projectId, args.botId) }),
+        queryClient.cancelQueries({ queryKey: qk.project.botLists(projectId) }),
+      ]);
+      return { seq, snapshot: patchBot(queryClient, projectId, args.botId, (bot) => ({ ...bot, tabs: args.tabs })) };
+    },
+    onError: (_error: unknown, args: { botId: string }, context: { seq: number; snapshot: Snapshot } | undefined) => {
+      if (context && isLatestEdit(projectId, `${args.botId}#tabs`, context.seq)) restore(queryClient, context.snapshot);
+      else refresh(queryClient, qk.project.bot(projectId, args.botId), qk.project.botLists(projectId));
+    },
+    onSuccess: (stored: BotTabsResponse, args: { botId: string }, context: { seq: number } | undefined) => {
+      if (!context || isLatestEdit(projectId, `${args.botId}#tabs`, context.seq)) patchBot(queryClient, projectId, args.botId, (bot) => ({ ...bot, tabs: stored.tabs }));
+      else refresh(queryClient, qk.project.bot(projectId, args.botId), qk.project.botLists(projectId));
+    },
+  };
+}
+
+/**
+ * Replace an Agent page's tabs after Chat, by Bot id (`setBotTabs`): every
+ * member who opens the agent sees the new list. Needs `access.configure`.
+ * Optimistic, with the earlier tabs put back on a refusal
+ * (`setBotTabsMutation`). The caller shows the refusal: no generic toast.
+ */
+export function useSetBotTabs(projectId: string) {
+  const queryClient = useQueryClient();
+  return useMutation(setBotTabsMutation(queryClient, projectId));
+}
+
 /** The fields whose change can replace the chat's session or change who is in it. */
 const CHAT_FIELDS = ['visibility', 'name', 'instructions', 'model', 'drive_enabled'] as const satisfies readonly (keyof BotUpdateInput)[];
 
@@ -553,7 +600,7 @@ const IMESSAGE_POLL_MS = 2_000;
  * server offers iMessage (`available`: false when it has no iMessage
  * provider). `poll: true` re-reads every 2 s, so a phone that texts its
  * pairing code appears without a reload. The error is an `ApiError`: 403
- * `feature_disabled` when `kortix_bot` is off; refusals are not retried.
+ * `feature_disabled` when `kortix_v2_ux` is off; refusals are not retried.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently.
  */
 export function useBotImessageHandles(projectId: Id, botId: Id, options?: ReadOptions & { poll?: boolean }) {

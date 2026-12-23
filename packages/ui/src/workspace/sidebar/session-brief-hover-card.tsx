@@ -2,12 +2,12 @@
 
 import type { Artifact, ChangeRequest, ChangeRequestStatus, ProjectGoal } from '@kortix/sdk';
 import { useArtifact, useArtifacts, useFeatureFlag, useSessionGoal, useWorkspaceEvent } from '@kortix/sdk/react';
-import { ArrowsSplitIcon, BroadcastIcon, GitDiffIcon, RobotIcon, TargetIcon } from '@phosphor-icons/react';
+import { ArrowsSplitIcon, BroadcastIcon, GitDiffIcon, TargetIcon } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { Slot } from '../../lib/base-ui-compat';
 import { useEffect, useLayoutEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { goalHref, goalPaused, GoalStatusBadge } from '../../internal/goals/goal-meta';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
@@ -34,6 +34,7 @@ import { SOURCE_ICONS } from './session-source-icons';
 import { workspaceEventHref } from '../../customize/triggers/events/events-href';
 import { isReviewOverdue, SessionStatusMark } from '../../session/list/session-status-mark';
 import { prefersReducedMotion } from '../../internal/hooks/use-reduced-motion';
+import { AgentIcon } from '../../icons';
 
 const DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   year: 'numeric',
@@ -111,18 +112,20 @@ function useStatusLabel(status: SessionDisplayStatus, waitingOn?: 'answer' | 're
 }
 
 function SessionCreatedTime({ createdAt, className }: { createdAt: string; className?: string }) {
+  const locale = useLocale();
   return (
     <time dateTime={createdAt} className={className}>
-      <LocalTime value={createdAt} options={DATE_TIME_OPTIONS} fallback="—" />
+      <LocalTime value={createdAt} options={DATE_TIME_OPTIONS} locale={locale} fallback="—" />
     </time>
   );
 }
 
 function RelativeCreatedTime({ createdAt }: { createdAt: string }) {
+  const locale = useLocale();
   const createdDate = new Date(createdAt);
   const relativeTime = Number.isNaN(createdDate.getTime())
     ? '—'
-    : shortRelative(formatDistanceToNowStrict(createdDate, { addSuffix: false }));
+    : shortRelative(formatDistanceToNowStrict(createdDate, { addSuffix: false }), locale);
 
   return (
     <time
@@ -359,7 +362,7 @@ function SessionBriefContentInner({
 
         {subagentCount > 0 && (
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            <RobotIcon aria-hidden className="size-4 shrink-0" />
+            <AgentIcon aria-hidden className="size-4 shrink-0" />
             <span>{t('subAgentCount', { count: subagentCount })}</span>
           </div>
         )}
@@ -677,7 +680,7 @@ export function SubagentHoverCard({
             {createdIso && <RelativeCreatedTime createdAt={createdIso} />}
           </div>
           <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            <RobotIcon aria-hidden className="size-4 shrink-0" />
+            <AgentIcon aria-hidden className="size-4 shrink-0" />
             <span>{t('subAgent')}</span>
           </div>
           {createdIso && (

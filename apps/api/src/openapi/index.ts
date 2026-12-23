@@ -13,6 +13,7 @@ import type { Env } from 'hono';
 import { Scalar } from '@scalar/hono-api-reference';
 import { PUBLIC_OPERATIONS } from '../shared/openapi-public-operations';
 import { computeEtag, etagMatches } from '../shared/http-cache';
+import { encodedDocument, sendDocument, type EncodedDocument } from '../shared/encoded-document';
 
 /** Permissive error envelope — matches the platform's `{error,message,status}` 404 shape. */
 export const ErrorSchema = ErrorEnvelopeSchema.openapi('Error');
@@ -335,20 +336,20 @@ export function mountOpenApiDocs(app: OpenAPIHono<any, any, any>, version: strin
   // copy (973 KB, no ETag, no Cache-Control — pentest 2026-10-22). It cannot
   // change at runtime: routes are registered before the first request, and the
   // registry is frozen at that point. Revalidation is answered with a 304.
-  let cachedSpec: { body: string; etag: string } | undefined;
-  app.get('/v1/openapi.json', (c) => {
+  let cachedSpec: { document: EncodedDocument; etag: string } | undefined;
+  app.get('/v1/openapi.json', async (c) => {
     if (!cachedSpec) {
-      const body = JSON.stringify(
+      const document = encodedDocument(
         markPublicOperations(restoreLegacyParamNames(markWorkspaceAliases(filterSpecPaths(buildSpec(version))))),
       );
-      cachedSpec = { body, etag: computeEtag(body) };
+      cachedSpec = { document, etag: computeEtag(document.body) };
     }
     c.header('ETag', cachedSpec.etag);
     c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=86400');
     if (etagMatches(c.req.header('if-none-match'), cachedSpec.etag)) {
       return c.body(null, 304);
     }
-    return c.body(cachedSpec.body, 200, { 'Content-Type': 'application/json' });
+    return sendDocument(c, cachedSpec.document);
   });
 
   function buildSpec(specVersion: string) {

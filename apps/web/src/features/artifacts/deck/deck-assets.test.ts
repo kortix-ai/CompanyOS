@@ -228,11 +228,14 @@ describe('stripAssets', () => {
 });
 
 describe('isAssetRefusal', () => {
-  test('a refusal of the file itself: too large, storage full, a bad file', () => {
-    for (const code of ['file_too_large', 'publish_too_large', 'storage_limit_exceeded', 'invalid_file', 'invalid_path'])
+  test('a refusal of the file itself: too large, a bad file', () => {
+    for (const code of ['file_too_large', 'publish_too_large', 'invalid_file', 'invalid_path'])
       expect(isAssetRefusal({ status: 413, code })).toBe(true);
     expect(isAssetRefusal({ status: 415 })).toBe(true);
-    expect(isAssetRefusal({ status: 507 })).toBe(true);
+  });
+  test('full storage is not the file: the saver holds the edit and tries again', () => {
+    for (const err of [{ status: 403, code: 'storage_limit_exceeded' }, { status: 403, code: 'quota_exceeded' }, { status: 507 }])
+      expect(isAssetRefusal(err)).toBe(false);
   });
   test('a conflict, a server error, a network error or an uncoded 400/413 is not the file', () => {
     for (const err of [{ status: 409, code: 'version_conflict' }, { status: 500 }, { status: 400 }, { status: 413 }, new Error('net'), null])

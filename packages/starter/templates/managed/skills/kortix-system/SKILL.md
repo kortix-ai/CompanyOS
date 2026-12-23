@@ -20,17 +20,17 @@ A flag-gated skill exists only while its flag is on.
 - A **session** is one unit of agent work: one sandbox and one Git branch,
   `$KORTIX_BRANCH_NAME`. Sessions run in parallel and share no sandbox.
 - An **agent** is one block under `agents:` in `kortix.yaml` or
-  `agents/<name>.yaml`: prompt, model, permission rules, and the things it may use.
+  `agents/<name>.yaml`: prompt, model, tool permissions, and the things it may use.
 - Every session starts from the current config. A change reaches other sessions only when it is saved: a new config version, or a merged CR.
 - `/workspace` starts empty: Kortix checks out the repository there only when
   your agent's environment declares a clone in `repos` (your prompt then names
   it and its setup progress). Otherwise `kortix workspaces clone` clones the
   repository onto your session branch. Send it with `kortix cr`; config: `<config>`.
 - Only your session branch accepts your push. The push needs
-  `workspace.gitops.read` in your agent's `kortix_permissions`.
+  `workspace.gitops.read` in your agent's Kortix permissions (`kortix_permissions`).
 - You hold your own access, like a person: never your person's private accounts, keys or secrets. Refused something a grant fixes (`403` with
   `request_access` and `ask`)? Run the `ask` line once: `kortix access ask <app|connector|secret|permission|skill|command|extension|tool|folder> <id> --reason "<why>"`
-  (a folder: `<drive id>:<path>`, `--level read|write|manage`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
+  (a folder: `<drive id>:<path>`, `--level read|write|manage`; also a name you see at `list`, `403 list_only`). A person decides; you get a message. Tell the user what waits; go on or end the turn.
   A refusal with no `ask` (people-only, ceiling, a call to another agent) no grant fixes: tell the person.
 - Asked what Kortix can do: answer as `references/capabilities.md` says.
 </overview>
@@ -56,11 +56,11 @@ Explicit download formats and other file outputs use `kortix-drives`; do not sub
 </deliverables>
 <config>
 ## Change the config
-`kortix.yaml` and the files it names (prompts, skills, tools, commands, extensions, triggers) change only with `kortix config`, on every workspace. Never clone, branch or `git push` for config.
-1. `kortix config pull <dir>`: a new folder the first time; pull again before each change (your edits stay). Edit there until `kortix validate` exits 0.
+1. Change `kortix.yaml` and the files it names only with `kortix config`, in every workspace. Never clone, branch or `git push` for config. Run `kortix config pull <dir>` into a new folder the first time; pull again before each change (your edits stay). Edit there until `kortix validate` exits 0.
 2. `kortix config push <dir> -m "<imperative summary>"`, then do what it prints. `Saved version vc_…`: live in new sessions and, when idle, in running ones. Report it; ask nobody to approve it.
-   Exit 3, `A person must merge change request #<n>`: nothing saved, the change waits as a suggestion. Where Drive-style access is on, write on a path saves and read suggests; the permission lines of an agent (`kortix_permissions`, `connectors`, `secrets`, `apps`, `policy_sets`, `tools`, `skills`) need manage on its file (`/Agents/<name>.yaml`). A person with write accepts it (`kortix cr ls --suggestions`). Tell the user the reason in one line, and who may give you write (`kortix drive access <path>`), then end the turn; the merge wakes you. Exit 1 with `<path>.mine`: merge it into `<path>`, delete it, push again.
-   Config in Git: push opens a CR as `kortix cr open` does; go on at `<change-requests>` step 5. Its merge wakes you too: add no loop or trigger for it. `kortix config restore <version>` only when the user asks.
+   Exit 3, `A person must merge change request #<n>`: nothing saved, the change waits as a suggestion. Where Drive-style access is on, write on a path saves and read suggests; the permission lines of an agent (`kortix_permissions`, `connectors`, `secrets`, `apps`, `policy_sets`, `tools`, `skills`) need manage on its file (`/Config/agents/<name>.yaml`). A person with write accepts it (`kortix cr ls --suggestions`). Tell the user the reason in one line, and who may give you write (`kortix drive access <path>`), then end the turn; the merge wakes you. Exit 1 with `<path>.mine`: merge it into `<path>`, delete it, push again.
+   Git-backed config: push opens a CR like `kortix cr open`; follow `<change-requests>` step 5. The merge wakes you; add no loop or trigger.
+3. Undo, only when the user asks or a version you saved broke something: find it with `kortix config log`, then `kortix config revert <version> -m "<why>"`. It undoes that one version as a new version; later versions stay. Exit 1 names files changed since: edit them with pull and push instead. `kortix config restore <version> [<path>...]` puts paths back to an older version and also drops every later change there. Exit 3: held, as in step 2.
 </config>
 <change-requests>
 ## Land work through a change request
@@ -113,7 +113,7 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Post to and read your chat with a person (flag `kortix_bot`) | `kortix board post "…" [--file <path>]`, `kortix board history [--search …] [--thread <root_id>]`, `kortix board suggest "…" --detail "…"` (a task the person can start), `kortix board remind "…" --in 30m` (a reminder in this chat): `references/agent-chat.md` |
 | Hand a task to another agent | The `agent` tool (default `session: "separate"`: its own session). From a session a person started it runs in the background: the report arrives later as a message. Deeper, one call waits up to 30 min. A follow-up goes to the same agent: `send_message` to its name, or `agent` with its `task_id` or name; a new agent only for separate parallel work. Not `sessions new` + `wait-for` |
 | Tell another session something; a team's task list | `send_message` (`list_agents` lists who you can reach), `task_create`/`task_list`/`task_update` (flag `agent_teams`; a teammate starts with `agent({ name, team: true })`, its role is for its session only); from a shell `kortix sessions message <to> "…"`, `sessions reachable`, `sessions inbound <id> accept\|hold\|refuse`, `kortix tasks ls\|add\|claim\|done` |
-| Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls` |
+| Change requests, the review inbox | `kortix cr ls\|show\|diff\|merge-preview\|revert`, `kortix review ls\|show\|submit\|act`; submit a deliverable for review (flag `review_outcome`): `references/review.md` |
 | Events: read, emit, claim (`<events>`) | `kortix events ls\|show\|types\|tail\|emit\|claim\|release\|watch` |
 | Triggers; loops on this session (`<scheduling>`) | `kortix triggers ls\|info\|fire\|add\|set\|enable\|disable`; `kortix loop "…" --in 24h`, `kortix loops ls\|pause\|resume\|rm` |
 | Secrets | `kortix secrets ls\|set\|request\|create-service-account\|sync`; create and store App service accounts directly after approval, without asking the person to paste a key |
@@ -121,7 +121,7 @@ Use it for Kortix cloud state and the config (`<config>`). Use `git` and the fil
 | Apps: sites, servers, backends | `kortix apps …` (the `kortix-apps` skill) |
 | Drive files and sharing | `kortix drive …` (the `kortix-drives` skill) |
 | Connect Slack or Teams | `kortix channels connect` (the `kortix-slack` skill) |
-| Agents and models | `kortix agents ls\|default\|config\|scope`, `kortix models ls\|default <model-id>` |
+| Agents and models | `kortix agents ls\|default\|config\|scope`, `kortix agents tabs [add\|rm\|move\|set]` (your own agent page's tabs), `kortix models ls\|default <model-id>` |
 | Tools, feature flags | `kortix tools ls\|eject <name>`, `kortix workspaces features [enable <flag>]` |
 | The manifest | `kortix validate [--scopes]`, `kortix schema` |
 | Score an agent on tasks (flag `evals`, `<evals>`) | `kortix evals datasets\|tasks\|run\|jobs\|show\|compare\|rerun\|judge` |
@@ -236,7 +236,7 @@ agents:
     description: Front-door agent.
     primary: true                         # shown up front (sidebar); leave it out otherwise
     prompt_file: agents/kortix.md         # or prompt: "…"
-    permission: { bash: { "git push --force *": ask, "*": allow } }
+    tool_permissions: { bash: { "git push --force *": ask, "*": allow } }
     tools: "*"                            # "*" is every name; `all` is the same
     skills: "*"                           # omitted = none, Kortix skills too
     commands: [standup]
@@ -274,10 +274,10 @@ triggers:
 - `tools`: set it on every agent: `all`, `none`, a list, or `{ exclude:
   [names] }`. Omitted, the agent gets every tool and `kortix validate` warns.
   A `tools:` registry entry with a Kortix tool's name replaces that tool.
-- `permission`: per key `allow | ask | deny`, or a pattern map where the
-  longest matching pattern wins. Omitted: `allow`.
-- `kortix_permissions`: what the agent may do to the workspace.
-  `kortix validate --scopes` lists the values. You grant only what you hold.
+- `tool_permissions` (old name `permission`): per key `allow | ask | deny`,
+  or a pattern map where the longest matching pattern wins. Omitted: `allow`.
+- `kortix_permissions`: what the agent may do to the workspace, within its role. With
+  Drive-style access: rules in `policy_sets.kortix` (`kortix-yaml.md`). `--scopes` lists values. You grant only what you hold.
 - `env.required`: a session starts without it; its prompt names a missing one (`<credentials>`).
 - A skill: `skills/<name>/SKILL.md`, the folder named like the skill, not
   `kortix-*`; frontmatter `name` and a quoted `description` that says when

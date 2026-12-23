@@ -229,6 +229,7 @@ export {
   useRemoveBotImessageHandle,
   useRemoveBotMember,
   useResolveBotInboxItem,
+  useSetBotTabs,
   useUnarchiveBot,
   useUpdateBot,
 } from './use-bots';
@@ -251,6 +252,16 @@ export {
   type BotTaskReplyBubble,
 } from './use-bot-tasks';
 export { useBotMessages, useSendBotMessage, type BotMessageDraft, type BotMessagesView } from './use-bot-messages';
+export {
+  useBoardChannel,
+  useBoardChannelMessages,
+  useBoardChannels,
+  useBoardChannelWorkers,
+  useCreateBoardChannel,
+  usePostBoardChannelMessage,
+  useUpdateBoardChannel,
+  type BoardChannelMessageDraft,
+} from './use-board-channels';
 export {
   useWorkspaceCalendarActions,
   useWorkspaceCalendarItem,
@@ -293,6 +304,7 @@ export { useChangeRequests, changeRequestsKey, useConfigSuggestions } from './us
 export { useGrantRequests, useRequestAccess } from './use-grant-requests';
 export { useConfigVersion, useConfigVersions } from './use-config-versions';
 export { useConfigExport } from './use-config-export';
+export { useGitSync } from './use-git-sync';
 export { useGatewayRoutingPolicy, gatewayRoutingPolicyKey } from './use-gateway-routing-policy';
 export {
   useWorkspaceApps, useProjectApps,

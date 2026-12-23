@@ -3,6 +3,7 @@ import { normalizeDrivePath } from '../../drives/access';
 import { assertDriveFilesFit, assertDriveWriteFits, forgetDriveUsage } from '../../drives/limits';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { type RecordedDriveCopies, copyAllows, copyListed, copyShowsDir, recordedDriveCopies } from '../../drives/own-files';
+import { pathWithinFolder } from '../../drives/folders';
 import {
   type DriveRow,
   type RecordedDriveMount,
@@ -10,11 +11,14 @@ import {
   authorizedSyncMounts,
   driveVolume,
   getDrive,
+  listFolderGrants,
+  listFolderListRows,
   openVolumeFor,
   readDriveVolume,
   sessionDriveNotes,
   writeDriveVolume,
 } from '../../drives/service';
+import { DrivePathBusyError, withDrivePathLease } from '../../drives/path-leases';
 import { isDriveSyncBox, syncMountAllows, syncVersionToken, withSyncPathLock } from '../../drives/sync';
 import {
   type UploadPlanRecord,
@@ -37,6 +41,7 @@ import {
   statVolumeFile,
   writeVolumeFile,
 } from '../../drives/volumes';
+import { projectFeatureFlagEnabled } from '../../feature-flags/for-project';
 import { isSessionSandboxCredential } from '../../middleware/session-sandbox-credential';
 import { isUuid } from '../../shared/validate';
 import { logger } from '../../lib/logger';
@@ -163,6 +168,41 @@ async function driveFor(
   const drive = await getDrive(driveId);
   if (!drive || drive.accountId !== scope.accountId) return refuse(c, 404, 'Drive not found');
   return { drive, path, scope };
+}
+
+/**
+ * A folder's sharing goes with it (drives/routes.ts `sharingTakenAlong`): a
+ * stored share with a person, a team or an agent on `path` or below it, or a
+ * "Can list" row (AD82). Changing who reaches a folder needs manage, and a
+ * session never changes sharing. So a box neither moves nor deletes such a
+ * folder: a person who manages it does, in Files, where its sharing moves or
+ * goes with it. A refusal, or null.
+ */
+async function refuseSharedFolder(c: Ctx, drive: DriveRow, path: string): Promise<Response | null> {
+  if (!drive.projectId) return null;
+  const [grants, listRows] = await Promise.all([listFolderGrants(drive, { people: true }), listFolderListRows(drive)]);
+  const shared = grants.some((g) => g.grantId && g.source !== 'system' && pathWithinFolder(g.path, path)) || listRows.some((r) => pathWithinFolder(r.path, path));
+  if (!shared) return null;
+  return refuse(c, 403, 'This folder is shared: a person who manages it moves or deletes it in Files');
+}
+
+/**
+ * AD98: with `path_access` on, a box's move or delete holds the drive path
+ * lease on its paths, as a move or a delete in Files does
+ * (drives/path-leases.ts). Its sharing check ({@link refuseSharedFolder})
+ * reads under the lease, and a share asked on those paths meanwhile answers
+ * 409 `folder_busy`: no share lands on a folder the box moves or deletes. A
+ * lease another move or delete holds answers the box 409 `folder_busy`, and
+ * its next pass tries again.
+ */
+async function underPathLease(c: Ctx, drive: DriveRow, paths: string[], run: () => Promise<Response>): Promise<Response> {
+  if (!drive.projectId || !(await projectFeatureFlagEnabled(drive.projectId, 'path_access'))) return run();
+  try {
+    return await withDrivePathLease(drive.driveId, paths, run);
+  } catch (err) {
+    if (err instanceof DrivePathBusyError) return c.json({ error: err.message, code: 'folder_busy' }, 409);
+    throw err;
+  }
 }
 
 async function storage<T>(c: Ctx, op: () => Promise<T>): Promise<T | Response> {
@@ -466,26 +506,34 @@ export function registerSessionDriveSyncRoutes(): void {
     const dst = await driveFor(c, 'write', typeof body?.dst === 'string' ? body.dst : undefined);
     if (dst instanceof Response) return dst;
     if (src.path === '/' || dst.path === '/') return refuse(c, 400, 'Invalid path');
-    const r = await storage(c, () => writeDriveVolume(src.drive, (volume) => moveVolumeFile(volume, src.path, dst.path)));
-    if (r instanceof Response) return r;
-    noteDriveWrite(src.drive.driveId);
-    return c.json({ ok: true });
+    return underPathLease(c, src.drive, [src.path, dst.path], async () => {
+      const shared = await refuseSharedFolder(c, src.drive, src.path);
+      if (shared) return shared;
+      const r = await storage(c, () => writeDriveVolume(src.drive, (volume) => moveVolumeFile(volume, src.path, dst.path)));
+      if (r instanceof Response) return r;
+      noteDriveWrite(src.drive.driveId);
+      return c.json({ ok: true });
+    });
   });
 
   projectsApp.delete(`${base}/:driveId/files`, async (c: Ctx) => {
     const got = await driveFor(c, 'write', c.req.query('path'));
     if (got instanceof Response) return got;
     if (got.path === '/') return refuse(c, 400, 'The drive root cannot be removed');
-    // `expect`: the version the box saw when it decided to delete. A change on
-    // the drive since then is kept: the delete answers 409 and the box pulls it back.
-    const r = await storage(c, () =>
-      conditionalWrite(got.drive, got.path, c.req.query('expect'), () =>
-        readDriveVolume(got.drive, (volume) => removeVolumeFile(volume, got.path, c.req.query('recursive') === 'true'), () => undefined),
-      ),
-    );
-    if (r instanceof Response) return r;
-    if (r === REMOTE_CHANGED) return remoteChanged(c);
-    noteDriveWrite(got.drive.driveId);
-    return c.json({ ok: true });
+    return underPathLease(c, got.drive, [got.path], async () => {
+      const shared = await refuseSharedFolder(c, got.drive, got.path);
+      if (shared) return shared;
+      // `expect`: the version the box saw when it decided to delete. A change on
+      // the drive since then is kept: the delete answers 409 and the box pulls it back.
+      const r = await storage(c, () =>
+        conditionalWrite(got.drive, got.path, c.req.query('expect'), () =>
+          readDriveVolume(got.drive, (volume) => removeVolumeFile(volume, got.path, c.req.query('recursive') === 'true'), () => undefined),
+        ),
+      );
+      if (r instanceof Response) return r;
+      if (r === REMOTE_CHANGED) return remoteChanged(c);
+      noteDriveWrite(got.drive.driveId);
+      return c.json({ ok: true });
+    });
   });
 }

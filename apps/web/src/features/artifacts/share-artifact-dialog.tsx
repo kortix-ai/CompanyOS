@@ -1,8 +1,8 @@
 'use client';
 
 import { listProjectAccess, type Artifact, type ArtifactVisibility } from '@kortix/sdk';
-import { contract, qk, useArtifact, useArtifactMutations, useFeatureFlag } from '@kortix/sdk/react';
-import { ShareOption } from '@kortix/ui/access/sharing-picker';
+import { contract, qk, useArtifact, useArtifactMutations } from '@kortix/sdk/react';
+import { AudienceChoice } from '@kortix/ui/access';
 import { Button } from '@kortix/ui/button';
 import Hint from '@kortix/ui/hint';
 import { Input } from '@kortix/ui/input';
@@ -10,9 +10,8 @@ import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '@
 import { Label } from '@kortix/ui/label';
 import Loading from '@kortix/ui/loading';
 import { menuRow } from '@kortix/ui/menu-recipe';
-import { Modal, ModalBody, ModalContent, ModalDescription, ModalFooter, ModalHeader, ModalTitle } from '@kortix/ui/modal';
+import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '@kortix/ui/modal';
 import { Popover, PopoverAnchor, PopoverContent } from '@kortix/ui/popover';
-import { RadioGroup } from '@kortix/ui/radio-group';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@kortix/ui/select';
 import { errorToast, successToast } from '@kortix/ui/toast';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
@@ -41,6 +40,7 @@ export function ShareArtifactDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   const t = useTranslations('artifacts');
+  const tSharing = useTranslations('accessSharing');
   const { update } = useArtifactMutations(projectId);
   // Focus goes back to the Share button only when the keyboard closed the dialog (Esc, Enter): there
   // it shows its focus ring. After a click (Cancel, ✕, Done, outside) focus stays off the button: the
@@ -69,13 +69,12 @@ export function ShareArtifactDialog({
   const modes = MODES.filter((value) => value !== 'public' || canPublic || saved.visibility === 'public');
   const [mode, setMode] = useState<ArtifactVisibility>(artifact.visibility);
   const [people, setPeople] = useState<string[]>(artifact.shared_with_user_ids);
-  // Can view / Can edit per person is part of `artifact_feature_flag`. The API also refuses a new
-  // editor from anyone without write access to the path in Files: the choice shows only for them
-  // (a list item has no `can_edit_files`: read the detail while the dialog is open).
-  const editorsOn = useFeatureFlag(projectId, 'artifact_feature_flag').enabled === true;
+  // Can view / Can edit per person. The API refuses a new editor from anyone without write access
+  // to the path in Files: the choice shows only for them (a list item has no `can_edit_files`: read
+  // the detail while the dialog is open).
   const own = (artifact as Artifact & { can_edit_files?: boolean }).can_edit_files;
-  const detail = useArtifact(projectId, editorsOn && open && own === undefined ? artifact.artifact_id : null);
-  const canGrantEdit = editorsOn && (own ?? detail.data?.can_edit_files) === true;
+  const detail = useArtifact(projectId, open && own === undefined ? artifact.artifact_id : null);
+  const canGrantEdit = (own ?? detail.data?.can_edit_files) === true;
   // Of the people added, who may also edit (an older API sends no list: none).
   const savedEditors = saved.edit_user_ids ?? [];
   const [editors, setEditors] = useState<string[]>(savedEditors);
@@ -188,22 +187,20 @@ export function ShareArtifactDialog({
       >
         <ModalHeader>
           <ModalTitle>{t('shareTitle', { title: artifact.title })}</ModalTitle>
-          <ModalDescription>{t('shareHint')}</ModalDescription>
         </ModalHeader>
         <ModalBody className="max-h-[65vh] space-y-4 overflow-y-auto">
-          <div className="space-y-2">
-            <Label>{t('generalAccess')}</Label>
-            <RadioGroup value={mode} onValueChange={(v) => setMode(v as ArtifactVisibility)} className="space-y-2">
-              {modes.map((value) => (
-                <ShareOption key={value} value={value} label={t(`visibility.${value}`)} desc={t(`visibilityHint.${value}`)} />
-              ))}
-            </RadioGroup>
-            {dropsPeople ? (
-              <p className="text-muted-foreground text-xs">
-                {t('shareDropsPeople', { count: people.length })}
-              </p>
-            ) : null}
-          </div>
+          <AudienceChoice<ArtifactVisibility>
+            label={tSharing('whoCanOpen')}
+            value={mode}
+            onChange={setMode}
+            disabled={update.isPending}
+            note={dropsPeople ? t('shareDropsPeople', { count: people.length }) : undefined}
+            options={modes.map((value) => ({
+              value,
+              label: t(`visibility.${value}`),
+              description: t(`visibilityHint.${value}`),
+            }))}
+          />
           {mode === 'private' ? (
             <div className="space-y-2">
               <Label htmlFor="artifact-share-add">{t('people')}</Label>

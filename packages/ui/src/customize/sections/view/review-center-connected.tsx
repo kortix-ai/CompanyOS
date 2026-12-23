@@ -1,6 +1,6 @@
 'use client';
 
-import { useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
+import { useReviewQueueTotal, useReviewSessionSummary } from '../../../internal/hooks/use-review-session-summary';
 import { GrantRequestsSection } from '../../../access/grant-requests/grant-requests-section';
 import { useTranslations } from '../../../i18n';
 /**
@@ -33,6 +33,7 @@ import {
   type ChangeRequestDismissInput,
   type ReviewSegment,
   type ReviewVerdict,
+  changeRequestControlsFrom,
   closeChangeRequest,
   listProjectSessions,
   listReviewItems,
@@ -45,7 +46,7 @@ import {
 } from '@kortix/sdk';
 import { clearStartStash, contract, qk, reviewItemsOf, useFeatureFlag, useSessionAsks } from '@kortix/sdk/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
+import { useUiPathname, useUiRouter, useUiSearchParams } from '../../../providers/ui-provider';
 import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
 import {
   invalidateReviewInbox,
@@ -63,21 +64,21 @@ import {
   isApprovalExpiredError,
   itemDeepLink,
 } from '../../../workspace/review/review-actions';
-import { DECK_KINDS, deckOrder } from '../../../session/prompts/ask-deck-model';
+import { DECK_KINDS, deckOrder, isAskLink } from '../../../session/prompts/ask-deck-model';
 import { ReviewCenter } from '../../../workspace/review/review-center';
-import { readMergeError, isStillMerging } from '../../../workspace/review/merge-failure';
+import { readMergeError, isStillMerging } from '../../../files/project/merge-failure';
 import {
   useMergeFeedback,
   useUndoMerge,
   waitForChangeRequest,
-} from '../../../workspace/review/merge-feedback';
+} from '../../../files/project/merge-feedback';
 
 const AskDeck = lazy(() =>
   import('../../../session/prompts/ask-deck').then((mod) => ({ default: mod.AskDeck })),
 );
 import { REVIEW_VERDICT_ANNOUNCED } from '../../../workspace/review/review-reducer';
 import type { ReviewedAccept } from '../../../workspace/review/types';
-import { isEasyApply } from '../../../workspace/review/risk-copy';
+import { isEasyApply } from '../../../files/project/risk-copy';
 
 /** Pages Merge all reads at most (200 items each): a bound on a runaway walk. */
 const MERGE_ALL_MAX_PAGES = 20;
@@ -104,20 +105,16 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   // role still sees the inbox, with no verdict control. The inbox stays live
   // for every viewer: an unresolved probe offers no verdict.
   const cans = useProjectCans(projectId, REVIEW_CONTROL_ACTIONS);
-  const deckEnabled = useFeatureFlag(projectId, 'review_swipe').enabled;
-  // Behind `review_home`: the Review page shows one item at a time, the first one open.
-  const focusLayout = useFeatureFlag(projectId, 'review_home').enabled === true;
+  const deckFlag = useFeatureFlag(projectId, 'review_swipe');
+  const deckEnabled = deckFlag.enabled;
   // The deck claims the inbox's empty pane only while an agent asks something
   // (or the asks still load). With none, its own "Nothing waits on you" would
   // sit beside rows that do wait, so the pane shows "Select an item" instead.
   // Same query as the deck's own: a cache hit, not a second request.
   const asks = useSessionAsks(projectId, { enabled: Boolean(projectId) });
-  const [selectedAskId, setSelectedAskId] = useState<string | null>(null);
   const [currentAskId, setCurrentAskId] = useState<string | null>(null);
   const [hiddenAskIds, setHiddenAskIds] = useState<ReadonlySet<string>>(() => new Set());
   const deckAsks = deckOrder((asks.data?.asks ?? []).filter((ask) => DECK_KINDS.has(ask.kind)), [], hiddenAskIds);
-  const deckShows =
-    asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const qc = useQueryClient();
   const router = useUiRouter();
   const closeCustomize = useSettingsPanelStore((s) => s.close);
@@ -140,10 +137,25 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const lowRiskReadyTotal = segment === 'needs_you' ? data?.pages[0]?.low_risk_ready_total : undefined;
   // A link names one item (`?id=cr:…` from a session's change list). It may be
   // in another segment or past the loaded pages: read it by id.
-  const idParam = useUiSearchParams()?.get('id') ?? null;
+  const search = useUiSearchParams();
+  const pathname = useUiPathname();
+  const idParam = search?.get('id') ?? null;
+  // An ask's Review link (`?id=question:…`) opens its card in the deck. An
+  // ask is not a review item: it has no by-id read.
+  const askParam = isAskLink(idParam) ? idParam : null;
+  // A link to an ask shows the deck even when no ask is open: the deck says
+  // the linked one is no longer open instead of showing nothing.
+  const deckShows =
+    Boolean(askParam) || asks.isLoading || asks.isError || (asks.data?.asks ?? []).some((ask) => DECK_KINDS.has(ask.kind));
   const linkedMissing = Boolean(
-    idParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
+    idParam && !askParam && isFetched && !rows.some((row) => row.review_item_id === idParam),
   );
+  // Answered or skipped: the link no longer names the card on show.
+  const clearAskLink = () => {
+    const params = new URLSearchParams(search?.toString() ?? '');
+    params.delete('id');
+    router.replace(params.size > 0 ? `${pathname}?${params}` : pathname, { scroll: false });
+  };
   // An opened connector approval is read by id too, even when it is on the
   // page: that read loads its content once (a legacy row's draft or pull
   // request). The list item shows until it answers, then its detail swaps in.
@@ -240,7 +252,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       },
       closeCustomize,
       // The Review page stays put: the prompt goes to the session, a toast links to it.
-      focusLayout,
+      true,
     );
   }
 
@@ -458,6 +470,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   }
 
   // The Needs you tab's count: review items waiting on the viewer (the server's total, every page).
+  const queueTotal = useReviewQueueTotal(projectId);
   const { totalNeedsYou: needsYouTotal, segmentTotals } = useReviewSessionSummary(projectId, {
     enabled: !!projectId,
   });
@@ -468,10 +481,9 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       sessionAsks={deckAsks}
       needsYouRequests={projectId ? <GrantRequestsSection workspaceId={projectId} sessionlessOnly /> : undefined}
       selectedAskId={currentAskId}
-      onSelectAsk={setSelectedAskId}
       needsYouDeck={
         projectId && deckShows
-          ? ({ paused }) => (
+          ? ({ paused, visibleAskIds }) => (
               // `empty={null}`: in the 5 s Undo window after the last card,
               // the deck draws nothing (the inbox shows its own empty state)
               // rather than "Nothing waits on you" beside rows that do.
@@ -481,26 +493,29 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
                   onOpenSession={openSession}
                   empty={null}
                   paused={paused}
+                  visibleAskIds={visibleAskIds}
                   onCurrentAskChange={setCurrentAskId}
                   onHiddenAskIdsChange={setHiddenAskIds}
-                  selectedAskId={selectedAskId}
-                  onClearSelection={() => setSelectedAskId(null)}
+                  selectedAskId={askParam}
+                  onClearSelection={askParam ? clearAskLink : undefined}
                 />
               </Suspense>
             )
           : undefined
       }
       initialItems={items}
-      // Behind `review_swipe`: the Review page opens on the swipe deck.
+      // Behind `review_swipe`: Needs you opens on the swipe deck.
       deckEnabled={deckEnabled}
-      layout={focusLayout ? 'focus' : 'panes'}
+      // The Review page shows one item at a time, the first one open (or the cards).
+      layout="focus"
       defaultView={deckEnabled ? 'cards' : 'list'}
       segment={segment}
       onSegmentChange={setSegment}
       loadMore={
         hasNextPage
           ? {
-              onLoadMore: () => void fetchNextPage(),
+              pages: data?.pages.length,
+              onLoadMore: () => void fetchNextPage({ cancelRefetch: false }),
               isLoading: isFetchingNextPage,
               isError: isFetchNextPageError,
             }
@@ -509,14 +524,15 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       isLoading={isLoading}
       isFetching={isFetching}
       // A linked item outside the pages holds the skeleton until its own read settles.
-      isFetched={isFetched && (!linkedMissing || linked.isFetched)}
+      // The Cards flag settles first too: Cards opens on the deck, not on the first item.
+      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched)}
       isError={isError}
       sessionLabels={sessionLabels}
       onAct={handleAct}
       onBulkAct={handleBulkAct}
       // Merge all in the Low risk section: one merge per change, low risk only.
       // The server rates each one again on the commits it lands.
-      onMergeLowRisk={async (id) => {
+      onMergeLowRisk={!changeRequestControlsFrom(cans).canMerge ? undefined : async (id) => {
         const crId = crChangeRequestId(id);
         if (!crId) throw new Error('Not a change request');
         try {
@@ -538,18 +554,24 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
         }
       }}
       onMergeLowRiskDone={refreshInbox}
-      verdictAllowed={(item, verdict) => reviewVerdictAllowed(item, verdict, cans)}
+      // Work decisions need the displayed revision. Neither a swipe nor a bulk action carries it.
+      verdictAllowed={(item, verdict) => !(item.kind === 'output' && item.detail.work) && reviewVerdictAllowed(item, verdict, cans)}
       onRefresh={() => void refetch()}
       recoveringCrId={startingCrId}
       onRecoverChange={recoverChange}
       onOpenSession={openSession}
       lowRiskReadyTotal={lowRiskReadyTotal}
-      needsYouTotal={needsYouTotal}
+      needsYouTotal={queueTotal ?? (needsYouTotal + deckAsks.length)}
       segmentTotals={segmentTotals}
       listLowRiskReady={listLowRiskReady}
       onPrefetch={(item) => {
         const crId = crChangeRequestId(item.id);
-        if (crId) prefetchChange(crId, { mergePreview: item.status === 'needs_you' });
+        if (crId) {
+          prefetchChange(crId, {
+            mergePreview: item.status === 'needs_you',
+            headRef: item.kind === 'change' ? item.detail.advanced.headRef : undefined,
+          });
+        }
       }}
       onReply={async (id, input) => {
         const crId = crChangeRequestId(id);

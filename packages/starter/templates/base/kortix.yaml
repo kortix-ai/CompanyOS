@@ -8,14 +8,14 @@ project:
   name: "{{projectName}}"
   description: A Kortix workspace.
 
-# Built-in agents. My Kortix, the agent you talk to, does the work itself and
-# brings in the agents below for parallel work. Delete this key or set it to
-# false to leave it out.
+# Built-in agents. My Kortix, the agent you talk to, hands each task to the
+# agent below made for it and does the rest itself. Delete this key or set it
+# to false to leave it out.
 builtin_agents:
   my_kortix: true
 
 # The agent a session or trigger runs when it names none. My Kortix hands
-# work to `worker` by name; a helper it starts without naming an agent works
+# work to an agent by name; a helper it starts without naming an agent works
 # with My Kortix's own access.
 default_agent: mykortix
 
@@ -27,7 +27,7 @@ agents:
   worker:
     description: "General-purpose worker: coding, research, writing, ops and data work, done end to end in its own sandbox."
     primary: true
-    permission: allow
+    tool_permissions: allow
     prompt_file: agents/worker.md
     # "*" is every name (quoted: a bare * is a YAML alias). `all` means the same.
     tools: "*"

@@ -146,11 +146,14 @@ export async function mutateProjectConnectorManifest(
   writer?: ConfigWriterRef,
   /** Filled with the id of the config version the save made (`commitManifest`). */
   savedVersion?: { id?: string },
+  /** True: the edit changed nothing and the database already holds it, so nothing is synced. Asked after the edit. */
+  upToDate?: () => Promise<boolean>,
 ): Promise<CrudResult> {
   const row = await loadRow(projectId);
   if (!row) return { ok: false, error: 'project not found', status: 404 };
   const result = await mutateManifestWithRetry(row, operation, mutate, writer, savedVersion);
   if (!result.ok) return result;
+  if (await upToDate?.()) return { ok: true };
   const sync = await syncProjectConnectors(projectId, accountId, onlySlug ? { onlySlugs: new Set([onlySlug]) } : {});
   return { ok: true, sync: await readableSync(sync, projectId, async () => (await writer?.())?.actor) };
 }

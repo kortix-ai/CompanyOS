@@ -1,3 +1,6 @@
+import { jsonRows } from '../shared/json-rows';
+import { projectsView } from '../workspaces/rows';
+import { peekRequestMemo } from '../lib/request-context';
 /**
  * The workspace's project-level rules (`policies:` in kortix.yaml), and the
  * `kortix` connector's own rules, as the rule engine reads them. Small on
@@ -6,7 +9,7 @@
  */
 import { requestMemo } from '../lib/request-context';
 import { agentConnectorAccess, connectorPolicies, connectorPolicySets, connectorProjectPolicies, connectors } from '@kortix/db';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { type Policy, type PolicyAction, parseStoredConditions } from './policy';
 import { config } from '../config';
@@ -53,6 +56,34 @@ export function loadProjectPoliciesFor(projectId: string): Promise<Policy[]> {
 
 export const projectPoliciesMemoKey = (projectId: string) => `connector_project_policies:${projectId}`;
 
+/** One gate read. Keep the project/account pair together for the session principal check. */
+export function gateProject(projectId: string) {
+  return requestMemo(`gate-project:${projectId}`, async () => {
+    const policies = db.select({ match: connectorProjectPolicies.match, action: connectorProjectPolicies.action,
+      position: connectorProjectPolicies.position, conditions: connectorProjectPolicies.conditions })
+      .from(connectorProjectPolicies).where(eq(connectorProjectPolicies.projectId, projectId));
+    const [row] = await db.select({ accountId: projectsView.accountId, repoUrl: projectsView.repoUrl,
+      defaultBranch: projectsView.defaultBranch, manifestPath: projectsView.manifestPath, metadata: projectsView.metadata,
+      policies: jsonRows(policies), platformId: connectors.connectorId })
+      .from(projectsView).leftJoin(connectors, and(eq(connectors.projectId, projectsView.projectId),
+        eq(connectors.slug, KORTIX_CONNECTOR_SLUG))).where(eq(projectsView.projectId, projectId)).limit(1);
+    return row;
+  });
+}
+
+export async function primeGateReads(projectId: string): Promise<void> {
+  const project = await gateProject(projectId);
+  await requestMemo(projectPoliciesMemoKey(projectId), async () => project?.policies.map(toPolicy) ?? []);
+  await requestMemo(`project-metadata:${projectId}`, async () => project?.metadata);
+}
+
+/** The rules {@link loadPlatformConnectorRules} answers for one agent. */
+export interface PlatformConnectorRules {
+  connectorPolicies: Policy[];
+  /** Undefined: no set assigned. Null: assigned but missing (the caller blocks). */
+  setPolicies: Policy[] | null | undefined;
+}
+
 /**
  * A platform connector's own rules and, when the agent is assigned one, its
  * rule set on it, by project. The gate decides a direct API call with them,
@@ -66,42 +97,74 @@ export async function loadPlatformConnectorRules(
   manifestSetName: string | null,
   /** The calling agent: its access row on this connector, when it has one, names the set. */
   agentName?: string | null,
-): Promise<{ connectorPolicies: Policy[]; setPolicies: Policy[] | null | undefined }> {
-  const [row] = await db
+): Promise<PlatformConnectorRules> {
+  const [rules] = await loadPlatformConnectorRulesForAgents(projectId, slug, [{ agentName: agentName ?? null, manifestSetName }]);
+  return rules!;
+}
+
+/**
+ * {@link loadPlatformConnectorRules} for many agents at once, in the order of
+ * `agents`: the same answer for each, in at most four statements however many
+ * agents there are (the connector, its rules, the agents' access rows, the
+ * named sets). A reader that decides every agent of a workspace (what each
+ * agent reads on its own, decision AD83) reads with this, never once per agent.
+ */
+export async function loadPlatformConnectorRulesForAgents(
+  projectId: string,
+  slug: string,
+  agents: ReadonlyArray<{ agentName: string | null; manifestSetName: string | null }>,
+): Promise<PlatformConnectorRules[]> {
+  if (agents.length === 0) return [];
+  const gate = slug === KORTIX_CONNECTOR_SLUG ? peekRequestMemo<Awaited<ReturnType<typeof gateProject>>>(`gate-project:${projectId}`) : undefined;
+  const [row] = gate ? [{ id: (await gate)?.platformId }] : await db
     .select({ id: connectors.connectorId })
     .from(connectors)
     .where(and(eq(connectors.projectId, projectId), eq(connectors.slug, slug)))
     .limit(1);
-  if (!row) return { connectorPolicies: [], setPolicies: manifestSetName ? null : undefined };
-  const [access] = agentName
-    ? await db
-        .select({ policySet: agentConnectorAccess.policySet })
-        .from(agentConnectorAccess)
-        .where(
-          and(
-            eq(agentConnectorAccess.projectId, projectId),
-            eq(agentConnectorAccess.agentName, agentName),
-            eq(agentConnectorAccess.connectorId, row.id),
-            isNull(agentConnectorAccess.connectionId),
-          ),
-        )
-        .limit(1)
-    : [];
-  const setName = access ? access.policySet : manifestSetName;
-  const [rules, set] = await Promise.all([
-    db.select().from(connectorPolicies).where(eq(connectorPolicies.connectorId, row.id)),
-    setName
+  const connectorId = row?.id;
+  if (!connectorId) return agents.map(({ manifestSetName }) => ({ connectorPolicies: [], setPolicies: manifestSetName ? null : undefined }));
+  const names = [...new Set(agents.flatMap(({ agentName }) => (agentName ? [agentName] : [])))];
+  const access = new Map<string, string | null>();
+  if (names.length > 0) {
+    const rows = await db
+      .select({ agentName: agentConnectorAccess.agentName, policySet: agentConnectorAccess.policySet })
+      .from(agentConnectorAccess)
+      .where(
+        and(
+          eq(agentConnectorAccess.projectId, projectId),
+          inArray(agentConnectorAccess.agentName, names),
+          eq(agentConnectorAccess.connectorId, connectorId),
+          isNull(agentConnectorAccess.connectionId),
+        ),
+      );
+    // One row per agent: the access row with no connection (the single read took the first).
+    for (const r of rows) if (!access.has(r.agentName)) access.set(r.agentName, r.policySet);
+  }
+  const setNameOf = ({ agentName, manifestSetName }: { agentName: string | null; manifestSetName: string | null }) =>
+    agentName && access.has(agentName) ? access.get(agentName)! : manifestSetName;
+  const setNames = [...new Set(agents.flatMap((agent) => {
+    const name = setNameOf(agent);
+    return name ? [name] : [];
+  }))];
+  const [rules, sets] = await Promise.all([
+    db.select().from(connectorPolicies).where(eq(connectorPolicies.connectorId, connectorId)),
+    setNames.length > 0
       ? db
-          .select({ policies: connectorPolicySets.policies })
+          .select({ name: connectorPolicySets.name, policies: connectorPolicySets.policies })
           .from(connectorPolicySets)
-          .where(and(eq(connectorPolicySets.connectorId, row.id), eq(connectorPolicySets.name, setName)))
-          .limit(1)
-      : Promise.resolve(null),
+          .where(and(eq(connectorPolicySets.connectorId, connectorId), inArray(connectorPolicySets.name, setNames)))
+      : Promise.resolve([]),
   ]);
-  return {
-    connectorPolicies: rules.map((r) => toPolicy({ ...r, action: r.action as PolicyAction })),
-    setPolicies: set === null ? undefined : set[0] ? policiesOfStoredSet(set[0].policies) : null,
-  };
+  const connectorRules = rules.map((r) => toPolicy({ ...r, action: r.action as PolicyAction }));
+  const setByName = new Map<string, unknown>();
+  for (const set of sets) if (!setByName.has(set.name)) setByName.set(set.name, set.policies);
+  return agents.map((agent) => {
+    const name = setNameOf(agent);
+    return {
+      connectorPolicies: connectorRules,
+      setPolicies: !name ? undefined : setByName.has(name) ? policiesOfStoredSet(setByName.get(name)) : null,
+    };
+  });
 }
 
 /**

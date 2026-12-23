@@ -1,5 +1,5 @@
 /**
- * Needs you: `GET /v1/workspaces/:workspaceId/needs-you` (flag `kortix_bot`).
+ * Needs you: `GET /v1/workspaces/:workspaceId/needs-you` (flag `kortix_v2_ux`).
  *
  * One list of everything that waits on the caller, from the stores that hold
  * it: parked session asks (questions, permission asks, connector approvals,
@@ -66,6 +66,11 @@ export type NeedsYouSource = z.infer<typeof NeedsYouSourceSchema>;
 export const NeedsYouResponseSchema = z.object({
   /** Open items, newest first, at most `NEEDS_YOU_LIMITS.items_max`. */
   items: z.array(NeedsYouItemSchema),
+  /** Counts after attribution and Bot filtering, before paging. */
+  total: z.number().int().nonnegative().optional(),
+  review_total: z.number().int().nonnegative().optional(),
+  next_cursor: z.string().nullable().optional(),
+  oldest_open_at: z.string().nullable().optional(),
   /** Items the caller may decide, resolved today by anyone, newest first, at most `NEEDS_YOU_LIMITS.resolved_max`. */
   resolved_today: z.array(NeedsYouItemSchema),
   /** Open items per Bot slug (items with no Bot are not counted here). */

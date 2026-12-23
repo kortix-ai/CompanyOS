@@ -1,4 +1,17 @@
 {
+  "workspaceSessions": {
+    "conversationId": "对话 ID",
+    "ownerId": "所有者 ID",
+    "selectAll": "选择所有会话",
+    "searchById": "搜索会话或 ID",
+    "activeFilters": "已启用的筛选条件",
+    "removeFilter": "移除{category}筛选条件“{label}”",
+    "clearAll": "全部清除",
+    "showDetails": "显示“{title}”的详细信息",
+    "hideDetails": "隐藏“{title}”的详细信息",
+    "deletedBy": "（操作者：{name}）",
+    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个"
+  },
   "agentNavPrototype": {
     "variantRail": "左侧栏（当前）",
     "variantTabs": "分组下划线标签",
@@ -46,12 +59,9 @@
     "saveChanges": "保存更改",
     "unsavedChanges": "密钥更改尚未保存",
     "creationDescription": "值会保持加密。保存前请选择谁可以使用此连接。",
-    "whoCanUse": "谁可以使用此连接？",
     "everyoneInProject": "此工作区中的所有成员",
     "everyoneDescription": "任何工作区成员都可以在会话中选择此连接。",
-    "specificMembers": "指定成员",
     "specificDescription": "只有指定的工作区成员和连接所有者可以使用。",
-    "accessDescription": "选择整个工作区均可访问，或仅允许指定成员访问。",
     "selectedMembersCount": "{count, plural, other {# members}}",
     "providerDisabled": "此提供商已在当前会话中禁用。",
     "unavailableKeys": "{count, plural, other {有#个所选密钥不可用。}} 请移除不可用的密钥或恢复访问权限。",
@@ -90,6 +100,7 @@
     "reconnectDescription": "请重新登录 ChatGPT。账户的名称、访问权限和会话选择保持不变。",
     "needsReconnection": "需要重新连接",
     "refusedByAnthropic": "被 Anthropic 拒绝",
+    "refusedByOpenAi": "被 OpenAI 拒绝",
     "accountLabelPlaceholder": "例如：我的 ChatGPT 账户",
     "chooseProvider": "请选择提供商。",
     "saved": "密钥已保存",
@@ -112,6 +123,7 @@
     "keyVerified": "已验证：{provider} 接受了此密钥",
     "keyInvalid": "{provider} 拒绝了此密钥：{message}",
     "loginForbidden": "Anthropic 拒绝了此账户：{message} 每次被拒绝后，Kortix 会跳过它 15 分钟。",
+    "loginModelRefused": "OpenAI 拒绝了此账户使用某个模型：{message} 请检查其 ChatGPT 套餐是否有效。Kortix 会优先使用其他账户。",
     "keyUnchecked": "未验证：{message}",
     "checkKey": "重新检查",
     "savedVerified": "密钥已保存并验证",
@@ -135,10 +147,8 @@
     "cancel": "取消",
     "saving": "正在保存…",
     "saveKey": "保存密钥",
-    "accessTo": "{label} 的访问权限",
     "grantedMembers": "选择整个工作区的访问权限，或选定的工作区成员。",
     "oauthGrantedMembers": "选择整个工作区的访问权限，或选定的工作区成员。",
-    "done": "完成",
     "deleteConfirmTitle": "要为所有人删除此密钥吗？",
     "deleteAccountConfirmTitle": "为所有人删除此 ChatGPT 账户？",
     "deleteConfirmDescription": "{label} 将从所有会话密钥池中移除。其他密钥仍可使用。",
@@ -668,8 +678,11 @@
       "languageDescription": "应用程序中随处显示语言 Kortix。",
       "motionTitle": "减弱动态效果",
       "motionDescription": "停止整个应用中的闪光、脉冲和过渡动画。加载指示器仍会转动。",
+      "tabsTitle": "标签页",
+      "tabsDescription": "在标题栏的标签页中打开会话、工件和页面。",
       "keyboardTitle": "键盘快捷键",
       "keyboardDescription": "用于选项卡切换的修饰键以及应用程序中的每个快捷方式。",
+      "languageGroupTitle": "语言和动效",
       "modifierKey": "修饰键",
       "quickEntryTitle": "Quick Entry",
       "quickEntryDescription": "在任意应用中打开提示栏的快捷键。",
@@ -692,7 +705,9 @@
         "toggleLeftSidebar": "切换左侧边栏",
         "toggleRightSidebar": "切换右侧边栏",
         "toggleSessionActionPanel": "切换会话操作面板"
-      }
+      },
+      "contextRingTitle": "显示上下文窗口用量",
+      "contextRingDescription": "消息框旁的圆环会显示智能体能记住这段对话的多少内容。"
     },
     "profile": {
       "profilePicture": "个人资料图片",
@@ -1380,10 +1395,6 @@
           "name": "Evals",
           "description": "Run your agents on a list of tasks and score the results. A task is an instruction, a sandbox and a test script that writes a score (the Harbor task format). Declare a set of tasks under `evals:` in kortix.yaml, run it against any agent and model, and compare runs to see whether a change made the agent better or worse."
         },
-        "desktop_tabs": {
-          "name": "桌面标签页",
-          "description": "桌面应用在标题栏中显示类似浏览器的标签页：每个会话、工件和页面都在各自的标签页中打开，⌘T、⌘W 和 ⌘1–9 的用法与浏览器相同。网页版保持不变。"
-        },
         "review_swipe": {
           "name": "审阅卡片",
           "description": "审阅页面的“待你处理”以卡片堆显示：每张卡片一项。向右滑动批准或合并，向左滑动附上修改意见退回给智能体。"
@@ -1412,13 +1423,13 @@
           "name": "不受信任的会话",
           "description": "读取过工作区外部人员消息（电子邮件、Telegram 或 Discord 消息、没有 Kortix 身份的聊天用户）的会话，在每次写入前都会询问人员，且无法访问密钥、令牌、成员或账单。该消息可能企图劫持智能体。关闭：会话仍会被标记，但不会被拦截。"
         },
-        "artifact_feature_flag": {
-          "name": "制品编辑器",
-          "description": "文档、表格和幻灯片以编辑器打开，旁边有聊天，“创建”可新建空白文档或表格。关闭时以只读方式打开。"
-        },
         "canvas": {
           "name": "画布",
           "description": "在无限画布上编辑 HTML 画板、便签、形状和任务。智能体可以通过 kortix canvas 更新画布。"
+        },
+        "google_ai_ultra": {
+          "name": "Google AI Ultra 登录",
+          "description": "成员在“提供商 → Google”中连接个人 Google AI Ultra 方案，无需 Gemini API 密钥即可运行 Gemini 模型。"
         },
         "change_request_lifecycle": {
           "name": "变更请求生命周期",
@@ -1448,21 +1459,21 @@
           "name": "电话渠道",
           "description": "智能体在 Telnyx 上获得电话号码：可以发短信、打电话并实时通话，人们可以通过短信或电话联系它们。开发中。"
         },
+        "kortix_v2_ux": {
+          "name": "v2 UX",
+          "description": "以智能体为中心的工作区：与智能体一对一聊天，以及频道：每条消息都会开启一个线程，被 @提及的智能体会处理它。关闭：当前的产品。"
+        },
         "kortix_bot": {
           "name": "智能体",
           "description": "侧边栏中“首页”下方的智能体页面。每个人都可以和智能体私聊。智能体在后台工作，需要你时会询问，并带回结果。"
-        },
-        "library": {
-          "name": "Library",
-          "description": "一个 Library 页面汇集代理创建的所有内容：它们部署的应用，以及发布的文档、幻灯片、表格和页面，共用一个网格、一个搜索和一套文件夹，每种类型一个标签页，并可新建幻灯片和表格。关闭后，应用和 Artifacts 是两个页面，在侧边栏中各占一行。仍在开发中。"
         },
         "review_automation": {
           "description": "提议的更改等待审查时会通知相关人员：第 2 个工作日通知发起会话的人，第 5 个工作日还会通知可以合并的人。在最后一次活动约一周后、最后一次提醒一天后，仍在等待的更改会被忽略；其工作会保留，重新打开即可恢复并重新开始等待。不会因为时间长而合并任何更改。",
           "name": "审查提醒"
         },
-        "review_home": {
-          "name": "审阅作为首页",
-          "description": "打开工作区时进入审阅页，按需要你处理的事项排序，审阅位于侧边栏首位。新建会话仍会打开输入框。"
+        "review_outcome": {
+          "name": "审阅成果",
+          "description": "智能体把完成的工作作为成果提交到审阅：每个新版本、预览和活动都保留在同一个审阅中，由人来批准、要求修改或转交给其他审阅人。每个智能体都有审阅设置（人工审阅、智能体审阅或自动），问题可以为每个选项显示图片；开启侧边栏后，审阅列表会移到侧边栏。"
         }
       },
       "channelsSwitch": {
@@ -1806,11 +1817,21 @@
       "pinTab": "显示标签页",
       "unpinTab": "隐藏标签页",
       "appsEmpty": "还没有工件",
+      "searchApps": "搜索应用",
+      "noApps": "还没有应用",
+      "sortFilter": "排序和筛选",
+      "sortHeading": "排序",
+      "sortUpdated": "最近更新",
+      "sortCreated": "最新",
+      "sortName": "名称",
+      "kindHeading": "类型",
+      "kindAll": "全部",
       "goalsEmpty": "还没有目标",
       "loadError": "无法加载此列表",
       "searchGoals": "搜索目标",
       "noMatches": "没有匹配项",
-      "bot": "智能体"
+      "bot": "智能体",
+      "unpinBot": "从左侧栏取消固定"
     },
     "customize": "自定义",
     "sessions": "会话",
@@ -2062,7 +2083,7 @@
       "openSession": "打开会话"
     },
     "drive": "云盘",
-    "repo": "Repo",
+    "repo": "代码",
     "searchApps": "搜索工件",
     "appsNoMatches": "无匹配项",
     "spaces": {
@@ -2112,7 +2133,14 @@
     },
     "tasks": "任务",
     "tasksCount": "任务，{count} 项待处理",
-    "botTemplates": "智能体模板"
+    "botTemplates": "智能体模板",
+    "agentSwitcher": {
+      "switch": "切换智能体"
+    },
+    "spacesTabs": {
+      "label": "侧边栏分区",
+      "reviewEmpty": "没有需要你处理的事项"
+    }
   },
   "dashboard": {
     "title": "仪表板",
@@ -2314,9 +2342,10 @@
     "secrets": {
       "unavailableTitle": "无法访问密钥",
       "unavailableDescription": "当前密钥选择保持不变。",
-      "useProjectDefault": "使用工作区默认设置",
+      "useProjectDefault": "使用智能体默认设置",
       "empty": "此智能体没有可用的密钥。",
-      "loading": "正在加载密钥…"
+      "loading": "正在加载密钥…",
+      "yours": "你的"
     },
     "connectors": {
       "unavailableTitle": "无法访问连接器",
@@ -2330,6 +2359,13 @@
       "connectionAria": "{connector} 的连接",
       "currentConnection": "当前连接",
       "default": "默认"
+    },
+    "layers": {
+      "fromAgent": "来自此智能体",
+      "fromYou": "来自你",
+      "addYourAccess": "添加你的访问权限",
+      "fromYouHint": "从下一条消息起适用于此聊天。",
+      "myKortix": "My Kortix 以你的身份工作。你能访问的，它都能访问。"
     }
   },
   "sessionUi": {
@@ -2393,6 +2429,7 @@
       "catApps": "应用",
       "uploadFiles": "上传文件",
       "attachOrMention": "附加或提及",
+      "catGoals": "目标",
       "catReview": "审查"
     },
     "history": {
@@ -2525,7 +2562,8 @@
     }
   },
   "home": {
-    "heroPlaceholder": "描述你想让你的 Worker 完成的任务..."
+    "heroPlaceholder": "描述你想让你的 Worker 完成的任务...",
+    "heroDescription": "为 AI 原生企业打造的操作系统。连接所有数据源、编排智能体，并将它们的技能、记忆和连接器集中在一处，供整个团队共享。开源，支持任何模型（BYOK），可使用我们托管的云服务，也可在自己的基础设施上自行托管。"
   },
   "showcase": {
     "title": "Kortix：您的自主AI工作器",
@@ -2695,7 +2733,8 @@
     "collapseQueue": "折叠等待中的消息",
     "expandQueue": "展开等待中的消息",
     "chatInputReset": "Reset",
-    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。"
+    "queuedDisconnected": "此会话与 Kortix 的连接已断开。请开始新会话以继续。",
+    "chatReachTitle": "此聊天可以访问的内容"
   },
   "billing": {
     "ledger": {
@@ -4871,7 +4910,7 @@
       "gridInfraTitle": "专用、隔离的基础设施",
       "gridInfraDescription": "每个会话都在自己的临时沙箱中运行，容量可按需扩展。没有共享状态，也没有影响扩散。",
       "gridComplianceTitle": "合规与安全",
-      "gridComplianceDescription": "SOC 2 Type II 审计正在进行，支持 GDPR 和 DPA，全程加密密钥，并默认提供安全审查支持。",
+      "gridComplianceDescription": "SOC 2 Type II 已验证。 按 GDPR 要求开展运营, 支持 DPA 并加密保护机密信息。 可应要求提供安全审查资料。",
       "gridConnectorsTitle": "自定义连接器",
       "gridConnectorsDescription": "连接任意内部工具或系统。在已支持的 3,000+ 工具之外，还可添加任何 MCP、OpenAPI 或 GraphQL 来源。",
       "gridSupportTitle": "企业级支持",
@@ -4913,7 +4952,7 @@
       "trustTitle": "为通过你的安全审查而构建。",
       "trustDescription": "先进的控制能力保护你的数据和智能体，防止被滥用。",
       "trustSoc2Title": "SOC 2",
-      "trustSoc2Description": "Type II 审计正在进行。",
+      "trustSoc2Description": "SOC 2 Type II 已验证",
       "trustGdprTitle": "GDPR",
       "trustGdprDescription": "可提供 DPA。",
       "trustEncryptedTitle": "已加密",
@@ -5274,9 +5313,9 @@
       "enterpriseAccordionAuditTitle": "全面审计",
       "enterpriseAccordionAuditTeaser": "日志、预算与 Git 历史",
       "enterpriseAccordionAuditBody": "每次模型调用经 LLM 网关 — 完整日志、成本追踪、团队预算。每次变更 — 人工或 agent — 落地为可审查、diff 和 revert 的 Git 提交。审计轨迹不是后装功能，就是仓库本身。",
-      "enterpriseAccordionSoc2Title": "SOC 2 Type II — 进行中",
-      "enterpriseAccordionSocTeaserLabel": "审计进行中，控制已上线",
-      "enterpriseAccordionSocBody": "SOC 2 Type II 审计正在进行。其所衡量的控制 — 隔离执行、限定凭证、完整审计轨迹、访问管理 — 已是 Kortix 的构建方式，而非事后补丁。安全审查文档可应要求提供。",
+      "enterpriseAccordionSoc2Title": "SOC 2 Type II 已验证",
+      "enterpriseAccordionSocTeaserLabel": "SOC 2 Type II 已验证",
+      "enterpriseAccordionSocBody": "SOC 2 Type II 已验证。 可应要求提供安全审查资料。",
       "enterpriseAccordionSelfhostTitle": "一条命令自托管",
       "enterpriseAccordionSelfhostTeaser": "托管云 · VPC · 本地 · 离线隔离",
       "enterpriseAccordionSelfhostBody": "kortix self-host init 从 Docker 镜像运行整个平台 — 托管云、您的 VPC、本地部署，甚至完全离线。处处相同的产品，无需回传数据。您的数据、模型与密钥，尽在您掌控的基础设施上。",
@@ -5290,7 +5329,7 @@
       "enterpriseStageSoc2Control1": "限定凭证",
       "enterpriseStageSoc2Control2": "完整审计轨迹",
       "enterpriseStageSoc2Control3": "访问管理",
-      "enterpriseStageSocBadge": "SOC 2 Type II · 进行中",
+      "enterpriseStageSocBadge": "SOC 2 Type II 已验证",
       "enterpriseStageSelfhostHost0": "kortix 托管云",
       "enterpriseStageSelfhostHost1": "你的 VPC",
       "enterpriseStageSelfhostHost2": "on-prem",
@@ -7438,6 +7477,7 @@
       "line221JsxTextDownloadSymbol": "下载标志符号",
       "line239JsxTextDownloadWordmark": "下载文字标志",
       "line259JsxTextDesignSystem": "设计系统",
+      "mainNavLabel": "主导航",
       "line301JsxTextRequestDemo": "申请演示",
       "line312JsxTextGetStarted": "开始使用",
       "line322JsxAttrAriaLabelOpenMenu": "打开菜单",
@@ -10359,7 +10399,7 @@
     "autoAppPresentationSlidesPlatformJsxAttrTitleOneToken5d68cf6a": "一枚代币",
     "autoAppPresentationSlidesPlatformJsxAttrBodyYourAPIKeyscd9e6087": "您的 API 密钥永远不会进入沙箱。轮换一份凭证即可撤销所有内容。",
     "autoAppPresentationSlidesPlatformJsxAttrBodyEveryModelCall8c86019e": "每个模型调用都会记录成本；每次更改 git 提交都可以恢复。",
-    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "自托管、VPC、本地或气隙。 SOC 2 Type II 正在进行中。",
+    "autoAppPresentationSlidesPlatformJsxAttrBodySelfHostVPC21d0cda0": "自托管、VPC 或本地部署。 SOC 2 Type II 已验证。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowWhoItSaacd126b": "为谁而设",
     "autoAppPresentationSlidesPlatformJsxAttrTitleOnePlatformFour98163905": "一个平台，四种进路。",
     "autoAppPresentationSlidesPlatformJsxAttrEyebrowHowThisBecomesd07e3c68": "这如何成为一项业务",
@@ -10778,7 +10818,6 @@
     "autoFeaturesCoWorkerProjectSidebarFooterProjectSandboxAlertJsx8794c0a3": "重试构建",
     "autoFeaturesCoWorkerProjectSidebarModalRenameSessionModalJsx19d80686": "为此会话命名。留空则使用自动标题。",
     "autoFeaturesCoWorkerProjectSidebarModalRenameSessionModalJsx2412472b": "会话名称",
-    "autoFeaturesCoWorkerProjectSidebarModalShareSessionModalJsxc5c9cc41": "会话访问权限",
     "autoFeaturesCoWorkerProjectSidebarModalShareSessionModalJsxb29062b4": "选择谁可以打开此会话。拥有访问权限的人可以阅读并继续该对话。",
     "autoFeaturesWorkspaceProjectSidebarModalShareSessionModalDelegateDescription": "此会话由 {owner} 创建。作为工作区管理员，由你管理它的访问权限。",
     "autoFeaturesWorkspaceProjectSidebarModalShareSessionModalViewerDescription": "此会话归 {owner} 所有。只有所有者才能更改谁可以打开它。",
@@ -10954,6 +10993,8 @@
       "driveFilePending": "请等待云盘文件附加完成后再发送。"
     },
     "i18nComplete": {
+      "text73c2c404f25d": "预约与我们团队通话",
+      "textfdfba0e36067": "预约与 Kortix 团队的 30 分钟视频通话：了解平台，讨论部署、安全和价格。",
       "noModelAddProviderKey": "添加提供商密钥",
       "noModelUpgradePlan": "升级套餐",
       "authEmailRateLimit": "无法发送邮件。请在大约一小时后重试。",
@@ -11498,7 +11539,6 @@
       "text10a92a8ad3ee": "请求修改",
       "text10bf2c029ba5": "Kortix 蓝",
       "text10c837fe427c": "工作区中的每位成员都已加入此群组。",
-      "text10d206f6ba36": "SOC 2 Type II 认证进行中",
       "text10d33709a797": "{value0} 必需 {value1} 未设置",
       "text10d67f48de99": "工具调用",
       "text10d9cd688efc": "由你批准",
@@ -11739,9 +11779,7 @@
       "text17e9f72b9ba8": "将",
       "text17eb3c0168d0": "已禁用",
       "text17f204181cdb": "enterpriseAccordionSocBody",
-      "text180041804cd1": "更改 {value0} 在 {value1} 中可以执行的操作。",
       "text1801bed8cea5": "复制失败 — 请手动选择并复制",
-      "text18038f7fc7e0": "授权会在此时间自动移除。",
       "text1803aa5595d8": "正在加载你的工作区…",
       "text1806843c0554": "开源的 CompanyOS",
       "text18093cad2644": "模态框",
@@ -11893,7 +11931,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: 人设初稿",
       "text1c85c12229a4": "声明",
       "text1c8a00d1f262": "启动恢复会话失败",
-      "text1c8c818388dd": "{value1} 的 {value0} 详细信息",
       "text1c92f49889dd": "此工作区中的成员",
       "text1ca52f90af41": "群组映射",
       "text1ca8b28b3e6a": "在 Cloudflare Access 中添加 SaaS 应用",
@@ -12134,7 +12171,6 @@
       "text237f1a28cf06": "所选群组的每位成员也会在此工作区中获得此角色。",
       "text2380f018cc45": "搜索模型…",
       "text23922935b1f8": "连接已保存",
-      "text2395784386a5": "选择可打开的用户",
       "text239ee7bae236": "一名成员",
       "text23ac944be61d": "userName",
       "text23ad3a862df5": "会话通过您自己的域名或隧道，调用您自己栈内的网关。Kortix 在该路径中没有凭据，也无法看到其中内容。",
@@ -12241,7 +12277,7 @@
       "text26ce5a84b480": "撤销会话失败",
       "text26eb1bc45b53": "默认拒绝",
       "text26ecc76c0ce9": "删除此令牌？",
-      "text26ee1166df63": "更改将在下次提示时生效。",
+      "text26ee1166df63": "更改将在下一条消息时生效。",
       "text27042f4e6eca": "右",
       "text270ba743dc3c": "Cron 计划和签名 Webhook 可在无人值守时启动 Kortix 会话。每个触发器都会指定运行它的代理、携带提示模板，并通过人员批准的变更请求提交工作。",
       "text271189ae389a": "开始时间",
@@ -12413,7 +12449,7 @@
       "text2bde665563d3": "把没人接手的工单交给它。",
       "text2bf4ee86ea70": "测试单点登录",
       "text2bf623481fd8": "设置你想要的默认值",
-      "text2bf70270bfde": "开源的 CompanyOS：您的智能体、技能、记忆和连接器，集中在您拥有的一个仓库中。支持任何模型。可自行托管或使用云端。",
+      "text2bf70270bfde": "开源的 CompanyOS：连接数据、编排智能体，在团队内共享技能、记忆和连接器。支持任何模型（BYOK），可使用托管云服务或自行托管。",
       "text2bfc3471571e": "审批",
       "text2c014f8f8986": "光标",
       "text2c063e7ab5f6": "运行会话的机器的配方，以及每次 Kortix 准备会话的记录。",
@@ -12881,7 +12917,6 @@
       "text3a5ecca188c0": "更新时间",
       "text3a63271cafc1": "目录不可用",
       "text3a6a2dbef581": "已授予访问权限",
-      "text3a71ebb2d593": "使用此角色的工作区——他们会自动继承该角色。请在工作区的 Members 标签页中进行管理。",
       "text3a75b0a948e2": "环境 + 状态文本",
       "text3a78695388b3": "主页",
       "text3a7b0ad6b2a8": "SSO、SCIM、RBAC 和审计权利。",
@@ -13849,7 +13884,6 @@
       "text5570cd1f7f25": "Single sign-on → 第 3 部分“SAML Certificates”→ App Federation Metadata Url",
       "text55753f229be3": "简短。一个开放问题就能完成这项工作。",
       "text55898449eb74": "健康",
-      "text558b36e065df": "若要向特定人员授予访问权限，请将其（或群组）分配到一个",
       "text558bb9bf0163": "部分字段需要检查。",
       "text5593abac2c15": "有构建证明的依赖升级",
       "text5594b58d2173": "付款对账",
@@ -13860,7 +13894,6 @@
       "text55afa51cc456": "应计、预付、递延收入、固定资产滚动表。机械、基于规则，并在每个期间从来源重新推导，而不是沿用自 2023 年以来一直复制的工作簿。",
       "text55e970c35216": "获取设备代码",
       "text55fa9981994c": "显示最近的",
-      "text56000ae371ac": "。应用默认为私有。",
       "text561257c019e5": "系统提示词",
       "text56185876d445": "已撤销 SCIM 用户邀请",
       "text56244b12a992": "应用图标",
@@ -14174,7 +14207,6 @@
       "text5fb6a47e368e": "共",
       "text5fbb9e647dca": "一个 compose 项目",
       "text5fc781030fd9": "Kortix 自动化",
-      "text5fc96c2deb9a": "选择成员",
       "text5fceeb638441": "群组已从工作区分离",
       "text5fcf2002eb0b": "不再敏感",
       "text5fd0f0afed3f": "接收方（ACS URL）",
@@ -14347,7 +14379,6 @@
       "text64e855d33cce": "访问请求已拒绝",
       "text64f160413fef": "使用提供的 SVG/PNG 文件",
       "text64f405e80a8d": "遵循工作区默认设置。",
-      "text64f4c4bd39c9": "目前仍直接与特定成员共享（旧版）。请切换为 Workspace-wide 或 Private——现在，定向访问权限会通过代理分配生效。",
       "text64fb165d6a22": "它比较文档描述的行为和实际行为，让文档匹配代码，或标记代码为错误所在。在这里两者都是同一种提交类型——一切都是文件。",
       "text6506d9ea4341": "{value0} 未连接",
       "text650e4f3bbda1": "会话错误",
@@ -14939,6 +14970,7 @@
       "text765544af41fd": "创建工作区并安装",
       "text765b240c2900": "拒绝 — 未授予任何权限。",
       "text765f388e2ce6": "此代理可以调用的工具。允许会立即运行，询问会暂停并等待您的批准，拒绝会阻止调用。",
+      "textecb48af54c2d": "此代理可以调用的工具。允许会立即运行，询问会暂停并等待您的批准，阻止会停止调用。",
       "text7673a45d3385": "无法删除秘密",
       "text76768949196e": "包含 App Federation Metadata Url 的 SAML Certificates 区域",
       "text7689a34422be": "已超出预算",
@@ -15453,7 +15485,6 @@
       "text86781ce4c5b4": "{value0} 再次遵循默认模型",
       "text86889fb8fa90": "希望访问你的 Kortix 账户。",
       "text8693768c7e08": "授予访问权限",
-      "text869903a43092": "应用访问权限",
       "text869cc2438ce5": "{value0} {value1} 单独参数审核。",
       "text86a9a827d7f4": "每个 token 只认证一个 IdP 连接——生成新 token 并撤销旧 token 即可轮换。",
       "text86c15f03c03a": "已于 {time} 忽略",
@@ -16144,7 +16175,6 @@
       "text999f23fcd7be": "身份",
       "text99a52df3ff3d": "键",
       "text99a7026172d4": "浅色",
-      "text99ad9cd03506": "选中的成员和群组",
       "text99b7920a96a2": "max(calc(var(--spacing) * 2), env(safe-area-inset-top, 0px))",
       "text99b8d444065d": "96,200",
       "text99c40ab40592": "日期",
@@ -17023,7 +17053,6 @@
       "textb2a34791ddd7": "已更新 SCIM 组",
       "textb2a81951f5ec": "停用用户",
       "textb2a8625a332e": "时间轴上显示三个已排程的触发器，并标出当前时刻和下一次运行。",
-      "textb2ac0da7c543": "整个团队",
       "textb2c0cab20dc3": "不支持 JSON-RPC 批处理",
       "textb2c293b68745": "connectors/routes.toml",
       "textb2c5bc52374a": "秘密已删除",
@@ -19063,7 +19092,6 @@
       "textec89d54062ea": "通过身份提供商处理域名登录——配置流程会逐步引导你完成 Entra、Okta、Google 等服务的设置，包括 IdP 要求的所有内容。",
       "textec9036582701": "访问已更新",
       "textec90ac92e442": "面向数据科学团队的 Kortix",
-      "textec91fdd9256c": "可选",
       "textec963ffc911b": "检查中…",
       "textec9f8a9109ec": "允许本会话使用",
       "texteca0eeacbef7": "在下面 callback 字段中的“Settings”JSON 对象内设置两项：(1)“audience”= Kortix 的 Entity ID；(2) 强制 NameID 使用用户 email——默认是无法关联的 Auth0 user_id（auth0|…）。添加：“audience”: “…/saml/metadata”，“nameIdentifierFormat”: “urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress”，“nameIdentifierProbes”: [“http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress”]。然后向下滚动并点击“Enable”。",
@@ -21887,7 +21915,17 @@
       "fileScopeInvalid": "无法使用你选择的文件。请选择你自己文件夹中的文件。",
       "fileScopeUnavailable": "此工作区已关闭文件选择。请刷新后重新发送。",
       "requestAccess": "请求访问",
-      "requestAccessSent": "已请求 — 由有权授予的人决定"
+      "requestAccessSent": "已请求 — 由有权授予的人决定",
+      "text6b6482a28be8": "搜索群组",
+      "text848b9c5d2fbe": "搜索角色",
+      "textdf796c655f6f": "新建群组",
+      "textc387ca55e6a6": "Kortix 的 SOC 2 和 GDPR 状态如何？",
+      "text47e279aa3086": "SOC 2 Type II 已验证。我们在运营中落实 GDPR 要求，这并非认证。 我们没有其他认证。",
+      "text62527ba1ce9a": "开源 · SOC 2 Type II 已验证 · SOC 2 类型 I · SAML SSO 和 SCIM · 可使用任意模型及自己的密钥",
+      "texta91d166b8b9d": "Kortix 是开源的。SOC 2 Type II 已验证。您可以选择在 Kortix Cloud、自己的 VPC 或本地基础设施上运行。",
+      "text88baed7e33b7": "整个工作区",
+      "texte451b6b0d9ab": "指定的人员或群组",
+      "text12f182a18ed9": "仅限你选择的人员和群组。"
     },
     "publicShareConfirm": {
       "title": "创建公开链接？",
@@ -21980,6 +22018,10 @@
     "askDeck": {
       "label": "等待你处理",
       "remaining": "{count, plural, other {# 项等待你处理}}",
+      "copyLink": "复制链接",
+      "unavailableTitle": "此请求已不再开放",
+      "unavailableDescription": "它已被处理、已过期，或不由你决定。",
+      "showAll": "显示等你处理的事项",
       "yes": "是",
       "no": "否",
       "skip": "跳过",
@@ -22324,12 +22366,15 @@
       "mergeConfirm": {
         "title": "合并 #{number}？",
         "titleNoNumber": "合并此更改？",
-        "medium": "它被评为中风险：{reason}。",
-        "mediumNoReason": "它被评为中风险。",
         "high": "它被评为高风险：{reason}。",
         "highNoReason": "它被评为高风险。",
         "merge": "合并",
         "cancel": "取消"
+      },
+      "asked": {
+        "page": "第 {n} 页",
+        "slide": "幻灯片 {n}",
+        "line": "第 {n} 行"
       }
     },
     "reviewOutcome": {
@@ -22360,6 +22405,78 @@
       "copyLink": "复制链接",
       "linkCopied": "已复制链接",
       "copyFailed": "无法复制"
+    },
+    "reviewWork": {
+      "closeActivity": "关闭活动",
+      "reassign": "重新分配",
+      "reassignFailed": "无法重新分配此审查。请重试。",
+      "noReviewers": "没有其他成员可以审查此工作。",
+      "checkingReviewers": "正在检查访问权限…",
+      "waitingForChanges": "正在等待智能体提交修订版本。",
+      "waitingForReviewer": "正在等待指定的审查者。",
+      "autoMergedBy": "由 {agent} 自动合并",
+      "approvedBy": "由 {agent} 批准",
+      "rejectedBy": "由 {agent} 拒绝",
+      "version": "版本 {number}",
+      "latest": "打开最新版本 (v{number})",
+      "draft": "返回草稿",
+      "you": "你",
+      "reviewer": "审查者",
+      "unavailable": "无法加载此版本。",
+      "retry": "重试",
+      "expand": "全屏",
+      "pin": "在图片上标记一个点，或描述位置。",
+      "compare": "比较",
+      "hideComparison": "隐藏比较",
+      "newFile": "此文件在下一个版本中添加。",
+      "approve": "批准 v{number}",
+      "history": "活动",
+      "allFiles": "批准此版本前，请打开每个文件。",
+      "more": "更多操作",
+      "takeover": "接管审查",
+      "failed": "无法确认你的回复。重试前请先查看活动。",
+      "saving": "正在保存…",
+      "location": "位置",
+      "cancel": "取消",
+      "mode": {
+        "ask": "询问智能体",
+        "changes": "请求更改",
+        "reject": "拒绝此版本",
+        "comment": "添加评论"
+      },
+      "send": {
+        "ask": "发送问题",
+        "changes": "请求更改",
+        "reject": "拒绝版本",
+        "comment": "发布评论"
+      },
+      "event": {
+        "reassign": "重新分配了",
+        "submitted": "提交了",
+        "ask": "询问了",
+        "comment": "评论了",
+        "changes": "请求更改",
+        "approve": "批准了",
+        "reject": "拒绝了",
+        "takeover": "接管了审查",
+        "escalate": "请求人工审查"
+      },
+      "delivery": {
+        "pending": "正在等待智能体。",
+        "sent": "已发送给智能体。",
+        "failed": "已保存，但智能体尚未收到。"
+      },
+      "receipt": {
+        "reassign": "审查已重新分配。",
+        "submitted": "已提交新版本。",
+        "ask": "问题已保存。审查保持打开。",
+        "changes": "已请求更改。",
+        "approve": "版本已批准。",
+        "reject": "版本已拒绝。",
+        "comment": "评论已保存。",
+        "takeover": "你正在审查此版本。",
+        "escalate": "此版本需要人工审查。"
+      }
     },
     "reviewPage": {
       "review": "审查",
@@ -22434,12 +22551,24 @@
       },
       "filter": {
         "title": "筛选",
+        "search": "搜索审核",
+        "type": "类型",
+        "sort": "排序方式",
+        "default": "推荐",
+        "newest": "最新优先",
+        "oldest": "最早优先",
+        "highest": "高风险优先",
+        "lowest": "低风险优先",
+        "dates": "自定义日期范围",
+        "from": "开始日期",
+        "to": "结束日期",
         "active": "{count, plural, other {已启用 # 个筛选}}",
         "clear": "清除筛选",
         "emptyTitle": "没有匹配项",
         "emptyDescription": "此视图中没有符合这些筛选条件的项目。",
         "risk": {
           "title": "风险",
+          "none": "无风险",
           "high": "高风险",
           "medium": "中风险",
           "low": "低风险"
@@ -22872,7 +23001,8 @@
     "enabledToast": "管理员现在可以打开私密会话、频道和文件夹",
     "disabledToast": "私密工作再次仅限所有者",
     "failedToast": "无法更新此设置",
-    "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。"
+    "shareDisclosure": "无论你在这里如何选择，工作区所有者和管理员都可以打开此工作区中的所有会话。",
+    "shareSaveUnconfirmed": "无法确认访问权限是否已更改。请重新加载页面，确认谁有访问权限后再保存。"
   },
   "dataBoundary": {
     "label": "欧盟数据边界",
@@ -23009,9 +23139,13 @@
     "allLabel": "本工作区中的每个应用，包括之后新增的。",
     "needsGrant": "由授权决定",
     "openWithoutGrant": "无需授权",
-    "grantNote": "智能体的 Kortix 权限还需要包含 project.app.read。",
+    "grantNote": "智能体的 Kortix 权限还需要包含 <code>project.app.read</code>。",
     "emptyTitle": "尚无应用",
-    "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。"
+    "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。",
+    "viewLabel": "显示哪些应用",
+    "viewAll": "所有应用",
+    "mineEmptyTitle": "此智能体尚未创建应用",
+    "mineEmptyDescription": "此智能体部署的应用会显示在这里。打开“所有应用”可为它分配其他应用。"
   },
   "agentScope": {
     "modeAll": "全部",
@@ -23068,30 +23202,18 @@
     "everyone": "{project} 中的所有人",
     "everyoneRoleNote": "每个人保留自己的工作区角色。你选择的代理适用于 {project} 中的所有人。",
     "shareTitle": "共享 {label}",
-    "shareDescription": "选择谁可以使用此账户。只选择自己即可仅供自己使用。",
     "whoCanUse": "谁可以使用",
-    "add": "添加人员或组",
-    "everyoneDefaultMeta": "直到你添加一个组或一个人",
     "everyoneMeta": "所有可以访问该工作区的人",
     "groupMeta": "组",
     "agentMeta": "智能体",
     "memberMeta": "成员",
     "remove": "移除 {name}",
-    "keep": "保留",
-    "removedMeta": "保存时移除",
-    "resultEveryone": "{project} 中的所有人都可以使用此账户。",
-    "resultNarrowed": "只有你选择的人可以在其私密会话中使用此账户。",
     "save": "保存",
     "saved": "访问权限已更新",
     "saveFailed": "无法更新访问权限",
     "manageAccess": "管理访问权限",
     "sharedWith": "已与 {names} 共享",
     "notSharedWithYou": "未与你共享",
-    "removeEveryoneTitle": "停止与所有人共享 {agent}？",
-    "removeEveryoneDescription": "只有被授予 {agent} 的人员和组可以继续使用。其他成员将失去访问权限。",
-    "removeEveryone": "停止共享",
-    "removed": "已移除",
-    "removeFailed": "无法移除访问权限",
     "accountsTitle": "账户",
     "addAccount": "添加账户",
     "addAccountTitle": "添加 {connector} 账户",
@@ -23102,7 +23224,7 @@
     "onlyRequesterUnnamed": "仅发起请求的人",
     "onlyRequesterDescription": "只有此人可以直接或在其自己的私人会话中使用它。",
     "specificPeople": "指定的人员、群组或智能体",
-    "specificPeopleDescription": "仅限你选择的人员、群组和智能体。人员在其私人会话中使用；智能体在其所有会话中使用。",
+    "specificPeopleDescription": "仅限你选择的对象。人员在其私人会话中使用。",
     "agentShareHint": "智能体会在其所有会话（包括触发器）中使用它。任何可以运行该智能体的人都可以通过该智能体使用它。",
     "shareRequiresManage": "共享账户需要管理工作区连接的权限。",
     "nameTaken": "名为 {label} 的账户已存在。",
@@ -23112,11 +23234,28 @@
     "visibilityNamedMore": "{names} +{count}",
     "savedAs": "已保存为 {label}",
     "connectFailed": "无法连接账户，请重试。",
-    "sharePrivateDescription": "选择还有谁可以使用你的账户。它会变为共享账户，工作区的连接管理员也可以管理它。",
-    "ownerMeta": "你的账户",
     "pickerEmpty": "此工作区还没有成员或群组。",
     "pickerAllAdded": "所有人都已添加。",
-    "thisWorkspace": "此工作区"
+    "thisWorkspace": "此工作区",
+    "whoCanUseName": "谁可以使用 {name}",
+    "whoCanOpenName": "谁可以打开 {name}",
+    "whoCanOpen": "谁可以打开",
+    "whoCanOpenSession": "谁可以打开此会话",
+    "specificPeopleGroups": "指定的人员或群组",
+    "specificPeopleOnly": "指定的人员",
+    "specificPeopleGroupsDescription": "仅限你选择的人员和群组。",
+    "specificPeopleOnlyDescription": "仅限你选择的人员。",
+    "agentSpecificDescription": "仅限你选择的对象。所有者和管理员始终可以使用。",
+    "agentNobody": "未选择任何人。只有工作区管理者可以使用。",
+    "agentNobodyOpen": "未选择任何人。工作区中的所有人都可以使用。",
+    "agentInviteNote": "受邀者需先加入工作区。加入后再在此处添加。",
+    "roleForName": "{name} 的角色和有效期。",
+    "roleForAdded": "你添加的人员和群组的角色和有效期。",
+    "roleForNameAndAdded": "{name} 及新添加对象的角色和有效期。",
+    "becomesShared": "它会变为共享账户。连接管理员也可以管理它。",
+    "onlyYouOpenDescription": "其他人无法打开。",
+    "loadFailed": "无法加载访问权限",
+    "roleKept": "已在工作区中的人员和群组会保留其角色。"
   },
   "mfaStepUp": {
     "title": "验证你的身份",
@@ -24028,6 +24167,35 @@
     "peopleMore": "此会话中的成员：{names}，另有 {count} 人",
     "more": "另有 {count} 人可以打开此会话"
   },
+  "workingSession": {
+    "cta": "预约沟通",
+    "solutions": "解决方案"
+  },
+  "workingSessionPage": {
+    "title": "预约与我们团队通话。",
+    "subtitle": "了解 Kortix 如何运作，以及它能为贵公司做什么。30 分钟视频通话。",
+    "bookingTitle": "选择日期和时间",
+    "openCalendar": "在新标签页中打开",
+    "calendarLoading": "正在加载可预约时间…",
+    "calendarUnavailable": "未能加载日历。请在新标签页中打开并选择时间。",
+    "agendaTitle": "通话内容",
+    "agenda1Title": "您的目标",
+    "agenda1Body": "告诉我们您希望 AI 智能体承担哪些工作。",
+    "agenda2Title": "实时演示",
+    "agenda2Body": "现场了解平台，随时提问。",
+    "agenda3Title": "落地实施",
+    "agenda3Body": "讨论部署、安全、价格和后续步骤。",
+    "securityLabel": "安全",
+    "proofSecurity": "SOC 2 Type II 已验证",
+    "deploymentLabel": "部署",
+    "proofDeployment": "支持云端、VPC 或本地部署",
+    "starsLabel": "开源",
+    "proofStars": "GitHub 星标超过 2 万",
+    "microsoftLabel": "融资",
+    "proofMicrosoft": "获 Microsoft 投资支持",
+    "contact": "更想书面联系？",
+    "contactLink": "联系我们"
+  },
   "demoBooking": {
     "meetingTitle": "Kortix 演示",
     "stepDetails": "你的信息",
@@ -24263,15 +24431,31 @@
     "followsRepository": "跟随仓库访问权限",
     "givenByKortix": "由 Kortix 授予",
     "projectFolderNotGrantable": "此文件夹跟随仓库访问权限：可以读取工作区仓库的人可以打开它，可以推送到仓库的人可以编辑它。无法在此共享。",
-    "audienceRepositoryDescription": "可以读取仓库的人可以打开它。在你添加智能体之前，没有智能体会获得它。",
+    "audienceRepositoryDescription": "工作区角色可读取文件的人员和智能体可以打开它。以“可编辑”添加智能体，即可让它修改此文件夹。",
     "resultRepository": "可以读取工作区仓库的人可以打开此文件夹。",
     "audienceDerivedDescription": "由 Kortix 决定谁可以打开它。在你添加智能体之前，没有智能体会获得它。",
     "resultDerived": "由 Kortix 决定谁可以打开此文件夹。",
     "ownFolder": "其个人文件夹",
     "level": {
+      "list": "可列出",
       "read": "可查看",
       "write": "可编辑",
-      "manage": "可共享"
+      "manage": "可管理"
+    },
+    "configLevel": {
+      "list": "可列出",
+      "read": "可查看并提议更改",
+      "write": "可编辑并无需批准即可合并",
+      "manage": "可管理"
+    },
+    "listed": {
+      "mark": "可列出",
+      "hint": "仅名称。可从其菜单请求访问。",
+      "title": "请求访问 {name}",
+      "fileDescription": "你可以看到此文件的名称，但无法打开它。管理它的人可以授予访问权限。",
+      "folderDescription": "你可以看到此文件夹中的名称，但无法打开其内容。管理它的人可以授予访问权限。",
+      "requestAccess": "请求访问",
+      "close": "关闭"
     },
     "addAccess": "添加智能体",
     "notGrantable": "此文件夹是整个目录树的根基，无法共享。请共享其中的文件夹。",
@@ -24374,7 +24558,7 @@
       "addPeopleAgents": "添加成员、团队或智能体",
       "addPeople": "添加成员或团队",
       "resultSpecific": "{count, plural, other {工作区管理者和你选择的 # 项可以打开此文件夹。}}",
-      "viewOnly": "只有可以共享此项的人才能更改访问权限。",
+      "viewOnly": "只有可以管理此项的人才能更改访问权限。",
       "noAccess": "无访问权限",
       "everyone": "工作区中的所有人",
       "everyoneAgentsMeta": "仅限每个人可使用的智能体",
@@ -24389,20 +24573,21 @@
       "panelConfigDescription": "有访问权限的成员、团队和智能体可以访问此项及其中的全部内容。工作区中的所有人获得常规访问级别。",
       "panelDescription": "有访问权限的成员、团队和智能体可以获得此文件夹及其中的全部内容。",
       "agentsLevel": {
-        "read": "可查看其使用的智能体",
-        "write": "可编辑其使用的智能体",
-        "manage": "可共享其使用的智能体"
+        "list": "可列出其使用的智能体",
+        "read": "可查看其使用的智能体并提议更改",
+        "write": "可编辑其使用的智能体并无需批准即可合并",
+        "manage": "可管理其使用的智能体"
       },
       "titleAgentUsers": "所有可以使用 {agent} 的人：{level}"
     },
     "refusal": {
-      "share_needs_manage": "只有可以共享此项的人才能更改访问权限。",
+      "share_needs_manage": "只有可以管理此项的人才能更改访问权限。",
       "level_insufficient": "你在此处的访问权限不允许此更改。",
       "principal_not_accepted": "无法与此类成员共享。",
       "session_cannot_share": "会话无法更改访问权限。请在“文件”中更改。",
       "key_scope_insufficient": "你的访问密钥不允许更改此处的访问权限。",
       "grantee_not_in_workspace": "此人不在该工作区中。请先将其添加到工作区，然后再共享。",
-      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Agents 中该智能体的文件。",
+      "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Config/agents 中该智能体的文件。",
       "project_folder_not_shareable": "/Project 跟随仓库访问权限，无法在此共享。",
       "project_folder_follows_repository": "/Project 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
       "agent_view_follows_release": "此智能体的视图跟随其已发布版本。请改为修改智能体。",
@@ -24411,7 +24596,8 @@
       "config_tree_folder_needs_file": "工作区设置中的文件夹在包含文件后才会显示。请在其中保存一个文件。",
       "config_tree_block_upload": "工作区设置中的文件需整体保存。请打开并保存，而不是上传。",
       "general_access_not_stored": "此工作区尚未保存常规访问权限。请让工作区所有者关闭再重新开启路径访问。",
-      "general_role_top_folder_only": "角色的访问权限只能在 /Agents、/Skills 或 /Config 上设置。"
+      "general_role_top_folder_only": "角色的访问权限只能在 /Config 或 /Config 下一级的文件或文件夹上设置。",
+      "folder_busy": "此文件夹正在移动或删除。请稍后重试。"
     },
     "suggestion": {
       "sent": "已作为建议发送",
@@ -26221,12 +26407,12 @@
       "colorCustom": "自定义颜色",
       "ruleAllow": "允许",
       "ruleAsk": "询问",
-      "ruleDeny": "拒绝",
+      "ruleDeny": "阻止",
       "ruleCustom": "规则",
-      "approvalTitle": "审批规则",
+      "approvalTitle": "工具权限",
       "approvalAsk": "{count, plural, other {# 个工具}}在运行前会询问。",
-      "approvalDenied": "{list} 被拒绝。",
-      "approvalNone": "没有审批规则。每个工具都遵循运行时默认设置。",
+      "approvalDenied": "已阻止：{list}",
+      "approvalNone": "没有规则。每个工具都无需询问即可运行。",
       "editRules": "编辑规则",
       "hideRules": "隐藏规则",
       "addConnector": "添加连接器",
@@ -26379,9 +26565,10 @@
         "triggers": "触发器",
         "connections": "连接",
         "apps": "应用",
-        "files": "文件",
+        "files": "文件夹",
         "secrets": "密钥",
         "identity": "身份",
+        "browser": "浏览器",
         "kortix": "Kortix 内",
         "rules": "规则",
         "skills": "技能",
@@ -26414,8 +26601,8 @@
       "personal": "个人智能体",
       "team": "团队智能体",
       "ownedByYou": "归你所有",
-      "inSidebar": "在侧边栏中",
-      "inSidebarFor": "在 {count, plural, other {# 人}}的侧边栏中",
+      "inSidebar": "主要",
+      "inSidebarFor": "{count, plural, other {# 人}}的主要智能体",
       "defaultAgent": "默认智能体",
       "off": "关",
       "builtinNote": "{name} 的指令和模型由 Kortix 管理。",
@@ -26427,7 +26614,8 @@
       "instructionsTitle": "指令",
       "noInstructions": "还没有指令",
       "instructionsUnavailable": "无法读取说明文件。请稍后重试。",
-      "usesTitle": "它可以使用的内容"
+      "usesTitle": "它可以使用的内容",
+      "changeAvatar": "更换头像"
     },
     "people": {
       "manage": "管理访问",
@@ -26444,34 +26632,46 @@
       "ownedHint": "{name} 归你所有。被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
       "grantsTitle": "谁可以使用",
       "grantsHint": "被授予 {name} 的人都可以使用它，各自在自己的聊天中。",
-      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。"
+      "grantsCount": "已授予 {count, plural, =0 {尚无任何人} other {# 个人或群组}}。每个人都有自己与 {name} 的聊天。",
+      "accessTitle": "有权访问的人员",
+      "emptyHint": "还没有人有访问权限。你添加的每个人都会有与 {name} 的单独聊天。"
     },
     "identity": {
       "failed": "无法更改设置",
-      "followsWorkspace": "在此更改之前沿用工作区设置。",
-      "vault": {
-        "title": "保险库",
-        "hint": "保存并使用自己的密码和密钥。"
-      },
-      "payments": {
-        "title": "支付卡",
-        "hint": "用别人共享给它的卡付款。"
-      },
-      "browser": {
-        "title": "浏览器账号",
-        "hint": "在云浏览器中登录并工作。"
-      },
       "drive": {
         "title": "云盘文件夹",
         "hint": "它在云盘中的专属文件夹，在它的会话中位于 /drives/agent。"
-      }
+      },
+      "notSetUp": "未设置",
+      "slackShared": "{workspace}，由工作区共享",
+      "slackSharedShort": "已连接，由工作区共享",
+      "setUp": "设置",
+      "manage": "管理",
+      "manageItem": "管理 {name}",
+      "copied": "已复制",
+      "copyFailed": "无法复制",
+      "copyAddress": "复制地址",
+      "copyNumber": "复制号码",
+      "remove": "移除",
+      "removeTitle": "移除 {name}？",
+      "loadFailed": "无法加载",
+      "retry": "重试",
+      "emailTitle": "{name} 的邮箱地址",
+      "emailAddress": "地址",
+      "emailSendersTeam": "只有与你邮箱域名相同的人可以来信。之后可以更改。",
+      "emailSendersMe": "只有你可以来信。之后可以更改。",
+      "emailSendersAnyone": "任何人都可以来信。之后可以更改。",
+      "cancel": "取消",
+      "save": "保存"
     },
     "folder": {
       "title": "专属文件夹",
       "hint": "它的文件和笔记。它的会话在 /drives/agent 中看到它。",
       "pathHint": "文件夹在 Drive 中的位置",
       "open": "打开",
-      "failed": "无法更改文件夹设置"
+      "failed": "无法更改文件夹设置",
+      "ownTitle": "专属文件夹",
+      "ownHint": "{name} 保存文件和笔记的地方。"
     },
     "linkOut": {
       "triggers": "启动 {name} 的触发器会在它的完整设置页面中打开。",
@@ -26492,6 +26692,56 @@
       "discard": "放弃",
       "loadError": "无法加载 {name} 的设置",
       "retry": "重试"
+    },
+    "inherits": {
+      "missing": "此连接器已不在工作区中。",
+      "noAccounts": "尚未连接账户。",
+      "noAccountNeeded": "无需账户即可使用。",
+      "personal": "个人",
+      "shared": "共享",
+      "state": {
+        "disabled": "已关闭",
+        "error": "无法使用",
+        "needs_account": "需要账户"
+      }
+    },
+    "browser": {
+      "failed": "无法更改设置",
+      "loadFailed": "无法加载浏览器设置",
+      "retry": "重试",
+      "access": "使用 {name} 的人可以使用它的浏览器和已保存的登录信息。",
+      "accessOwn": "你的对话使用你自己的浏览器和登录信息，以及共享给所有人的那些。",
+      "off": "已关闭。{name} 无法使用。",
+      "notInstalled": "此工作区尚未安装。请在<link>连接器</link>中添加。",
+      "needsAdmin": "此智能体使用的内容由管理员管理。",
+      "defaults": "浏览器设置",
+      "defaultsShared": "由此工作区的所有智能体共用，不仅限于这一个。",
+      "giveFailed": "浏览器已保存，但 {name} 未能获得它。请在“连接”中添加。",
+      "browser": {
+        "title": "智能体浏览器",
+        "add": "添加浏览器",
+        "hint": "网站登录状态会保留到下一次会话。打开的标签页不会保留。",
+        "empty": "还没有浏览器",
+        "onlyYou": "仅自己",
+        "signIn": "登录",
+        "signInAgain": "重新登录",
+        "manage": "{label} 的选项",
+        "remove": "移除",
+        "removeTitle": "移除 {label}？"
+      },
+      "vault": {
+        "title": "已保存的登录信息",
+        "empty": "还没有保存的登录信息",
+        "emptyOwn": "你的个人保险库会在首次使用时创建。",
+        "failed": "无法为此智能体创建保险库",
+        "add": "添加登录信息"
+      },
+      "payments": {
+        "title": "已保存的支付卡",
+        "add": "添加卡片",
+        "empty": "还没有保存的卡片"
+      },
+      "hidden": "这里没有与你共享的内容"
     }
   },
   "turnShare": {
@@ -26580,7 +26830,7 @@
     "visibilityHint": {
       "private": "仅你和你添加的人可见。",
       "project": "此工作区中的所有成员。",
-      "public": "任何拥有链接的人，无需登录。"
+      "public": "任何拥有链接的人，无需登录。只有放入文件夹后，其他人才会在工件中看到它。"
     },
     "actions": "操作",
     "actionsFor": "{name} 的操作",
@@ -26591,8 +26841,6 @@
     "share": "分享",
     "rename": "重命名",
     "shareTitle": "分享“{title}”",
-    "shareHint": "选择谁可以打开此工件。",
-    "generalAccess": "常规访问权限",
     "people": "有权访问的人员",
     "appLink": "链接",
     "publicLink": "公开链接",
@@ -26615,6 +26863,9 @@
     "bulletList": "项目符号列表",
     "link": "链接",
     "linkPrompt": "链接地址",
+    "openLink": "打开链接",
+    "editLink": "编辑链接",
+    "removeLink": "移除链接",
     "fullScreen": "全屏",
     "exitFullScreen": "退出全屏",
     "askAgent": "询问 Kortix",
@@ -26631,8 +26882,16 @@
       "conflict": "已在别处更改",
       "tooLarge": "未保存。文件过大",
       "storageFull": "未保存。文件空间已满",
+      "storageCapacity": "未保存。存储空间已达上限",
       "denied": "未保存。没有编辑权限"
     },
+    "storageFullTitle": "文件空间已满",
+    "storageFullHint": "此工作区的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullAccountHint": "你账户的文件已使用 {used}，上限为 {limit}。释放空间后，此标签页中的更改会自动保存。",
+    "storageFullHintNoNumbers": "在文件中释放空间后，此标签页中的更改会自动保存。",
+    "storageCapacityTitle": "Kortix 存储空间已达上限",
+    "storageCapacityHint": "这不是你套餐的文件上限。你的更改会保留在此标签页中，有空间后会自动保存。",
+    "storageRetry": "重试",
     "placeholder": "输入内容，或键入 / 插入块",
     "placeholderHeading": "标题",
     "strike": "删除线",
@@ -26736,6 +26995,7 @@
       "editing": "编辑中",
       "viewing": "查看中",
       "zoomLabel": "缩放",
+      "copyMarkdown": "复制为 Markdown",
       "fit": "适应",
       "findReplace": "查找和替换",
       "find": "查找",
@@ -27804,7 +28064,7 @@
     "emptyProjectExtensions": "没有工作区扩展。请在 kortix.yaml 的 extensions 下注册。",
     "allBut": "除 {count} 项外全部",
     "allExcept": "除 {list} 外全部",
-    "rulesTitle": "审批规则",
+    "rulesTitle": "规则",
     "builtinOn": "{on} of {total} on",
     "toolsAccess": "此智能体的工具访问权限",
     "emptyProjectTools": "没有工作区工具。请在 kortix.yaml 的 tools 下注册。",
@@ -28803,30 +29063,37 @@
     "readOnly": "Read only",
     "readWrite": "Read and write",
     "levelFor": "Access to {path}",
-    "unmount": "Unmount",
-    "unmountLabel": "Unmount {path}",
-    "unmountTitle": "Unmount {path}?",
+    "unmount": "移除",
+    "unmountLabel": "移除 {path}",
+    "unmountTitle": "移除 {path}？",
     "unmountDescription": "New sessions of {agent} stop mounting this folder, and running ones lose it now. The files stay in Files.",
-    "skipped": "Not mounted, past the {slots} mount slots: {list}",
-    "emptyTitle": "No folders mounted",
+    "skipped": "超出 {slots} 个文件夹的上限，会话无法打开：{list}",
+    "emptyTitle": "还没有共享文件夹",
     "emptyDescription": "还没有共享文件夹。",
-    "projectEmptyDescription": "从“文件”挂载文件夹，将其文件提供给每个新会话。",
-    "pickerTitle": "Mount a folder",
+    "pickerTitle": "添加文件夹",
     "pickerDescription": "Pick a folder in Files. Sessions of {agent} see it under /drives.",
     "pickerPath": "Folder path",
     "pickerRoot": "Files",
     "pickerEmpty": "No folders here.",
     "pickerChoose": "Choose a folder",
-    "pickerMount": "Mount {path}",
-    "alreadyMounted": "Mounted",
-    "changeFailed": "无法更改此挂载。",
+    "pickerMount": "添加 {path}",
+    "alreadyMounted": "已添加",
+    "changeFailed": "无法更改此文件夹。",
     "loadError": "无法加载此智能体的挂载。",
-    "projectLoadError": "无法加载已挂载的文件夹。",
+    "projectLoadError": "无法加载共享文件夹。",
     "retry": "Try again",
-    "title": "Drives",
-    "projectLead": "每个新会话挂载的 Files 文件夹。",
-    "unmountProjectDescription": "新会话将不再挂载此文件夹，正在运行的会话会立即失去访问权限。文件仍保留在“文件”中。",
-    "pickerProjectDescription": "在文件中选择一个文件夹。此工作区的每个会话都会在 /drives 下看到它。"
+    "title": "共享文件夹",
+    "projectLead": "这里的所有人和每个新会话都能打开。",
+    "unmountProjectDescription": "工作区所有人及其会话会立即失去此共享访问权限。文件仍保留在“文件”中。",
+    "pickerProjectDescription": "工作区所有人和每个新会话都将获得访问权限。",
+    "agentTitle": "可打开的文件夹",
+    "agentLead": "{name} 工作时可以打开的文件中的文件夹。",
+    "canView": "可查看",
+    "canEdit": "可编辑",
+    "whoAgent": "仅此智能体",
+    "whoProject": "此工作区的所有人",
+    "sessionPath": "在其会话中：{path}",
+    "openFiles": "打开“文件”"
   },
   "projectAdmin": {
     "tools": "Tools",
@@ -29129,6 +29396,27 @@
     "connectClaude": "连接 Claude",
     "reconnectClaude": "重新连接 Claude"
   },
+  "googleAiUltra": {
+    "title": "Google AI Ultra 方案",
+    "description": "使用你个人的 Google AI Ultra 方案（而不是 Gemini API 密钥）运行 Gemini 模型。只有你可以使用此连接。",
+    "signIn": "使用 Google 登录",
+    "cancel": "取消",
+    "defaultLabel": "Google AI Ultra · {name}",
+    "connected": "已连接 Google AI Ultra 方案",
+    "expired": "登录已过期。请重新登录。",
+    "startError": "无法开始 Google 登录。请重试。",
+    "starting": "正在打开 Google…",
+    "stepApproveTitle": "在 Google 上批准",
+    "stepApproveDescription": "选择拥有 Google AI Ultra 方案的个人 Google 账号。保持勾选“Use your Google Account to access generative AI capabilities”。",
+    "stepCopyTitle": "复制无法加载的页面地址",
+    "stepCopyDescription": "批准后，Google 会打开一个无法加载的 127.0.0.1 页面。这是正常的。复制它的完整地址。",
+    "stepPasteTitle": "在此粘贴地址",
+    "stepPasteDescription": "粘贴地址后 Google AI Ultra 才会连接。登录 15 分钟内有效。",
+    "codePlaceholder": "http://127.0.0.1:8765/oauth2callback?…",
+    "codeLabel": "Google 打开的页面地址",
+    "connect": "连接",
+    "connecting": "正在连接…"
+  },
   "chatgptDeviceCode": {
     "title": "请先在 ChatGPT 中允许设备代码",
     "description": "在开启设备代码登录之前，ChatGPT 会拒绝此代码。请在 ChatGPT 中打开 Settings → Security and login，并开启“Enable device code sign-in for Codex”。只需设置一次。",
@@ -29162,7 +29450,7 @@
     },
     "compliance": {
       "label": "合规",
-      "description": "单点登录、目录同步、角色和审计日志。已通过 SOC 2 Type I 验证。"
+      "description": "单点登录、目录同步、角色和审计日志。SOC 2 Type II 已验证。"
     },
     "imprint": {
       "label": "法律声明",
@@ -29205,6 +29493,10 @@
     "cardLinearIssue": "Linear 议题",
     "cardGithubUser": "GitHub 账户",
     "cardGithubRepo": "代码仓库"
+  },
+  "markdownSessionLinks": {
+    "working": "工作中",
+    "untitled": "新会话"
   },
   "subscriptionUsage": {
     "fiveHour": "5 小时",
@@ -29335,6 +29627,7 @@
     "settings": {
       "title": "工作区设置",
       "groups": {
+        "personal": "个人",
         "workspace": "工作区",
         "agents": "智能体",
         "automation": "自动化",
@@ -29373,7 +29666,7 @@
         "apps": "应用",
         "drives": "Drives",
         "capture": "Capture",
-        "repo": "代码仓库",
+        "repo": "代码",
         "dangerZone": "危险区域",
         "evalDatasets": "数据集",
         "evalTasks": "任务",
@@ -29424,6 +29717,7 @@
         "description": "用于脚本、CI 和集成的密钥。密钥以你、某个代理或某个机器人的身份运行。除非你选择所有工作区，否则它只在此工作区生效。",
         "newKey": "新建密钥",
         "count": "{count, plural, other {# 个密钥}}",
+        "appCount": "{count, plural, other {# 个应用}}",
         "emptyTitle": "没有 API 密钥",
         "emptyDescription": "为脚本、CI 任务或集成创建密钥。",
         "actsAs": "运行身份",
@@ -29458,7 +29752,19 @@
         "accessCustomHint": "仅限你选择的权限。每项权限都必须在密钥运行身份的权限范围内。"
       },
       "searchPlaceholder": "搜索设置",
-      "searchNoResults": "没有匹配的设置"
+      "searchNoResults": "没有匹配的设置",
+      "pages": {
+        "account": "账户",
+        "preferences": "偏好设置",
+        "connect": "连接",
+        "security": "安全"
+      },
+      "tabs": {
+        "keys": "密钥",
+        "folders": "共享文件夹",
+        "rules": "规则",
+        "workspace": "工作区"
+      }
     },
     "cli": {
       "noWorkspaceTitle": "创建工作区以登录 CLI",
@@ -29492,19 +29798,25 @@
       "count": "{count, plural, other {# 个角色}}",
       "owner": {
         "label": "所有者",
-        "blurb": "完全控制:账单、成员和删除工作区。"
+        "blurb": "完全控制:账单、成员和删除工作区。",
+        "agents": "可以创建和更改智能体。"
       },
       "admin": {
         "label": "管理员",
-        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。"
+        "blurb": "账单和成员。除删除工作区或转让所有权外的一切。",
+        "agents": "可以创建和更改智能体。"
       },
       "manager": {
         "label": "经理",
-        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。"
+        "blurb": "自定义及其中的一切:每个智能体、技能、连接器、密钥和触发器。",
+        "agents": "可以创建和更改智能体。",
+        "agentsFolder": "经理角色可以创建和更改智能体。“文件”中的 /Config/agents 文件夹的访问权限可能会限制这一点。"
       },
       "member": {
         "label": "成员",
-        "blurb": "在会话中使用授予他们的智能体工作。"
+        "blurb": "在会话中使用授予他们的智能体工作。",
+        "agents": "不能创建智能体。选择经理即可允许。",
+        "agentsFolder": "成员角色不能创建智能体。“文件”中的 /Config/agents 文件夹的访问权限、自定义角色或群组仍可允许。"
       }
     },
     "invite": {
@@ -29533,7 +29845,9 @@
       "cancel": "取消",
       "save": "保存",
       "savedToast": "{name} 现在是 {role}",
-      "saveFailed": "无法更改角色。"
+      "saveFailed": "无法更改角色。",
+      "agentsByGrant": "可以通过自定义角色或群组创建智能体，而不是通过成员角色。",
+      "agentsMemberBaseline": "成员角色不能创建智能体。自定义角色或群组仍可允许。"
     },
     "splitNotice": {
       "movedTitle": "它现在是独立的工作区",
@@ -29939,7 +30253,7 @@
       "apps": "应用",
       "triggers": "触发器",
       "models": "模型",
-      "repo": "仓库",
+      "repo": "代码",
       "review": "审核",
       "reminders": "循环",
       "members": "成员",
@@ -30029,10 +30343,6 @@
     "gateDescription": "将相关会话归入共享文件和上下文的空间。",
     "loadMore": "加载更多",
     "share": "共享",
-    "shareTitle": "共享 {name}",
-    "shareDescription": "你添加的每个人都能看到此空间中的每个会话及其文件。",
-    "shareEveryone": "此工作区中的所有人",
-    "shareSearch": "搜索成员",
     "shared": "共享设置已更新",
     "shareFailed": "无法更改可查看该空间的人",
     "shareNotMember": "只能与此工作区的成员共享空间。",
@@ -30060,21 +30370,11 @@
     "yesterday": "昨天",
     "thisWeek": "本周",
     "earlier": "更早",
-    "shareAddPlaceholder": "按姓名或邮箱添加成员…",
-    "sharePeopleWithAccess": "有权访问的成员",
     "shareOwner": "所有者",
-    "shareRemove": "移除",
-    "shareGeneralAccess": "常规访问权限",
-    "shareRestricted": "仅限已添加的成员",
-    "shareRestrictedHint": "只有上方的成员可以打开此空间。",
-    "shareEveryoneHint": "此工作区中的所有人都可以打开此空间。",
     "copyLink": "复制链接",
     "linkCopied": "链接已复制",
     "linkCopyFailed": "无法复制链接",
-    "shareRemoveTitle": "移除访问权限？",
-    "shareRemoveDescription": "{name} 将无法再打开此空间及其会话和文件。你之后可以再次添加。",
     "roleMember": "成员",
-    "shareChange": "更改",
     "spaceMember": "此空间成员",
     "workspaceOwner": "工作区所有者",
     "workspaceAdmin": "工作区管理员",
@@ -30130,17 +30430,6 @@
       "memoryUpdateFailed": "无法更新记忆",
       "memoryAutoFailed": "无法更改自动更新"
     }
-  },
-  "sessionShare": {
-    "addPlaceholder": "按姓名或邮箱添加成员或群组…",
-    "peopleWithAccess": "有权访问的成员",
-    "owner": "所有者",
-    "member": "成员",
-    "group": "群组",
-    "groupMembers": "{count, plural, other {# 名成员}}",
-    "remove": "移除",
-    "share": "共享",
-    "notMember": "会话只能与此工作区的成员共享。"
   },
   "listSort": {
     "sortBy": "排序：{mode}",
@@ -30208,7 +30497,6 @@
     },
     "columnKind": "类型",
     "filterBy": "筛选：{scope}",
-    "library": "资料库",
     "createMore": "更多创建选项",
     "folderMore": "另外 {count} 项",
     "typeSection": "类型",
@@ -30350,13 +30638,13 @@
     "description": "先编辑请求，再发送。在你点击发送之前，不会发送或更改任何内容。"
   },
   "agentPrimary": {
-    "primaryTitle": "在侧边栏中",
+    "primaryTitle": "主要",
     "primaryHint": "出现在每个人的侧边栏和输入框中。人们与它们对话。",
     "primaryTooMany": "侧边栏中有 {count} 个智能体。最多 7 个时效果最好。",
     "otherTitle": "其他智能体",
     "otherHint": "不在侧边栏中。它们的工作方式相同：人、触发器、频道和其他智能体都可以启动它们。在输入框中搜索即可启动。",
-    "showInSidebar": "在侧边栏中显示",
-    "showInSidebarHelp": "让它出现在每个人的侧边栏和输入框中。无论是否显示，人、触发器、频道和其他智能体都可以启动它。",
+    "showInSidebar": "主要",
+    "showInSidebarHelp": "开启：出现在每个人的侧边栏和输入框中。关闭：功能不变，可通过搜索找到。",
     "shown": "已显示",
     "notShown": "未显示"
   },
@@ -30441,6 +30729,33 @@
     "trigger": "触发器"
   },
   "botPage": {
+    "reviewSettings": {
+      "title": "审查",
+      "edit": "审查设置",
+      "suggest": "让审查者检查今后的工作",
+      "explain": "第二个智能体可以请求修复。只有你的自动合并设置允许的更改才能自动合并。",
+      "dismiss": "暂不",
+      "setup": "设置审查者",
+      "future": "适用于 {name} 今后的工作。",
+      "workflow": "工作流",
+      "default": "智能体默认",
+      "mode": "审查模式",
+      "inherit": "使用智能体默认 ({name})",
+      "human": "人工审查",
+      "agent": "智能体审查",
+      "automatic": "自动",
+      "reviewer": "审查者",
+      "builtin": "Kortix 审查者",
+      "unavailable": "审查者不可用",
+      "instructions": "审查者应检查什么？",
+      "humanHint": "由人决定接受哪些版本。保存人工审查也会暂停此智能体的自动合并。",
+      "defaultMode": "工作由人工审查。现有自动合并设置仍然适用。",
+      "automaticHint": "现有权限和自动合并规则仍然适用。需要人处理的工作会留在审查中。",
+      "failed": "无法保存审查设置。请检查审查者后重试。",
+      "cancel": "取消",
+      "saving": "正在保存…",
+      "save": "保存更改"
+    },
     "title": "智能体",
     "description": "智能体在后台工作，并把结果带给你。",
     "newBot": "新建智能体",
@@ -30494,7 +30809,8 @@
         "operations": "运营"
       },
       "showAll": "显示全部模板",
-      "customTitle": "你自己的智能体"
+      "customTitle": "你自己的智能体",
+      "customizeAvatar": "自定义智能体头像"
     },
     "chat": {
       "privateHint": "私聊。只有你能看到。",
@@ -30539,7 +30855,7 @@
       "earlierFailed": "无法加载更早的消息。",
       "dismissFailed": "无法关闭此问题。请重试。",
       "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
-      "threadNeedsInput": "{count, plural, other {# 个会话串需要你的回复}}",
+      "threadNeedsInput": "{count, plural, other {# 项需要你的回复}}",
       "answerInThread": "回答",
       "openAsk": "打开",
       "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}",
@@ -30552,19 +30868,39 @@
       "remindPrompt": "提醒我：{text}",
       "reminderSet": "已设置 {time} 的提醒",
       "reminderFailed": "提醒未能设置",
-      "threadReplies": "{count, plural, other {# 条回复}}",
-      "threadMoreReplies": "{count, plural, other {另外 # 条回复}}",
+      "answers": "回复：{text}",
       "threadWorking": "工作中",
-      "openThread": "打开话题",
-      "threadTitle": "话题",
-      "closeThread": "关闭话题",
-      "threadPlaceholder": "在话题中回复",
+      "slowStart": "启动时间比平时长",
+      "doneCount": "{count, plural, other {# 项已完成}}",
+      "workingCount": "{count} 项进行中",
+      "waitingCount": "{count} 项等待中",
       "viewWork": "查看工作",
-      "threadLimit": "{name} 已在处理 5 个话题。请在其中一个话题中回复，或等其中一个完成后再试。",
-      "threadsHint": "每条消息都会开启一个话题。",
+      "startedWork": "已开始 <b>{title}</b>",
+      "workNoMessages": "这里还没有内容。",
+      "modelSaveFailed": "无法更改模型。",
+      "threadLimit": "{name} 已在处理 25 项任务。请等其中一项完成后再试。",
       "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",
       "uploadFailed": "文件未上传。请重试。",
-      "threadLoadFailed": "无法加载此话题"
+      "workingOn": "正在处理 <b>{title}</b>"
+    },
+    "add": {
+      "label": "添加",
+      "tabsLabel": "智能体标签页",
+      "chat": "聊天",
+      "new": "新建{kind}",
+      "newGoal": "新建目标",
+      "import": "导入",
+      "all": "查看全部",
+      "drive": "云盘",
+      "review": "审核",
+      "skills": "技能",
+      "triggers": "触发器",
+      "connectors": "连接器",
+      "saveFailed": "标签页未保存，请重试。",
+      "options": "{name} 的选项",
+      "removeTab": "移除标签页",
+      "removed": "已移除 {name}",
+      "undo": "撤销"
     },
     "panel": {
       "label": "{name} 的详情",
@@ -30701,7 +31037,15 @@
       "allBots": "所有智能体",
       "showBots": "显示智能体",
       "hideBots": "隐藏智能体",
-      "showArchived": "显示已归档"
+      "showArchived": "显示已归档",
+      "compactView": "紧凑视图",
+      "copyLink": "复制链接",
+      "linkCopied": "链接已复制",
+      "pinTop": "置顶",
+      "unpinTop": "取消置顶",
+      "pinRail": "固定到左侧栏",
+      "unpinRail": "从左侧栏取消固定",
+      "chatSettings": "聊天设置"
     },
     "home": {
       "templates": "从模板开始",
@@ -30713,7 +31057,8 @@
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索智能体"
+      "search": "搜索智能体",
+      "allAgents": "所有智能体和子智能体"
     },
     "header": {
       "settings": "设置",
@@ -30734,6 +31079,13 @@
       "nameLabel": "名称",
       "descriptionLabel": "描述",
       "nameRequired": "名称为必填项"
+    },
+    "files": {
+      "open": "打开",
+      "openFile": "打开 {name}",
+      "copyLink": "复制链接",
+      "copied": "已复制",
+      "download": "下载"
     },
     "media": {
       "empty": "{name} 还没有分享任何内容",
@@ -30808,6 +31160,25 @@
       "open": "打开任务 {title}，{status}",
       "planning": "正在规划步骤…",
       "earlierSteps": "{count, plural, other {# 个之前的步骤}}"
+    },
+    "sections": {
+      "label": "{name} 的分区"
+    },
+    "myKortix": {
+      "subtitle": "你的个人代理",
+      "title": "My Kortix 是你自己的代理。",
+      "worksAsYou": "它以你的身份工作，可以使用你能使用的一切：已连接的账号、文件、应用和密钥。",
+      "showsAsYou": "它执行的操作会显示为由你完成。",
+      "personalOnly": "其他人无法使用它。如需共享工作，请单独创建一个代理。",
+      "whatCanItReach": "它可以访问什么？",
+      "aboutTitle": "My Kortix 如何工作",
+      "reachTitle": "它可以访问的内容",
+      "reach": {
+        "connectedAccounts": "已连接的账号",
+        "apps": "应用",
+        "files": "文件",
+        "keys": "密钥"
+      }
     }
   },
   "botTasks": {
@@ -30963,9 +31334,6 @@
     "newNameLabel": "仓库名称",
     "newNameHint": "Kortix 会用此名称创建一个空仓库。",
     "newNameInvalid": "请使用字母、数字、点、短横线和下划线。",
-    "managedTitle": "此工作区使用 Kortix 管理的 Git",
-    "managedDescription": "将其迁移到你自己的 {providers} 仓库。所有分支和提交都会一起迁移。",
-    "managedDescriptionAnyHost": "将其迁移到你自己的 Git 仓库。所有分支和提交都会一起迁移。",
     "migrateAction": "迁移仓库",
     "migrateTitle": "迁移仓库",
     "migrateDescription": "Kortix 会将所有分支和提交复制到你的仓库，之后的新会话将使用它。",
@@ -30985,7 +31353,8 @@
     "migrateRowDescriptionAnyHost": "将每个分支和提交复制到一个空的 Git 仓库，然后从那里运行。",
     "connectRowTitle": "连接现有仓库",
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
-    "connectAction": "连接"
+    "connectAction": "连接",
+    "managedByKortix": "由 Kortix 管理。"
   },
   "configExport": {
     "title": "Git 导出",
@@ -31031,6 +31400,86 @@
     "resumedToast": "导出已恢复",
     "pauseFailed": "无法暂停导出",
     "resumeFailed": "无法恢复导出"
+  },
+  "gitSync": {
+    "title": "GitHub 同步",
+    "description": "让此仓库与工作区双向保持一致。",
+    "switchLabel": "与 GitHub 同步",
+    "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。任何能编辑 Project 文件夹的人都会更改该仓库。",
+    "onTitle": "开启 GitHub 同步？",
+    "onDescription": "在 Kortix 中的更改会成为 <code>{branch}</code> 上的提交。推送到 <code>{branch}</code> 会更改配置和 Project 文件夹。双方更改相同的行时，保留较新的更改，另一份保存在历史记录中。",
+    "onAction": "开启同步",
+    "onToast": "GitHub 同步已开启",
+    "offToast": "GitHub 同步已关闭",
+    "changeFailed": "无法更改 GitHub 同步",
+    "statusLabel": "状态",
+    "status": {
+      "off": "已关闭",
+      "starting": "正在启动",
+      "inSync": "已同步",
+      "syncing": "正在同步",
+      "retrying": "正在重试",
+      "needsAttention": "需要处理"
+    },
+    "detail": {
+      "starting": "首次同步会比较所有文件。",
+      "syncing": "更改正在同步。",
+      "inSync": "双方与 <code>{branch}</code> 上的提交 <code>{commit}</code> 一致。"
+    },
+    "askManager": "所有者或管理员可以解决。",
+    "problem": {
+      "configInvalid": "GitHub 中的配置无效，因此工作区保留上一个有效配置。请在 GitHub 中修复。",
+      "accessChange": "某次推送更改了谁拥有访问权限，或连接器发送凭据的地址，因此未被应用。请在 Kortix 中进行该更改，同步随后会继续。",
+      "validator": "配置声明了验证器，因此在 Kortix 中所做的配置更改不会到达 GitHub。请在仓库中更改。",
+      "pushRejected": "GitHub 拒绝了推送。允许 Kortix GitHub App 推送到此分支，然后重新同步。",
+      "largeDelete": "一次删除了许多文件。在有人确认之前，它们会保留在另一侧。",
+      "repositoryChanged": "仓库或其默认分支已更改。关闭同步后重新开启即可跟随。",
+      "repositoryMissing": "此工作区没有仓库。连接一个仓库，然后重新同步。",
+      "branchMissing": "仓库中不存在默认分支。创建该分支，然后重新同步。",
+      "folderTaken": "“文件”中已有名为 Project 的文件夹。将其中的文件移到别处，然后重新同步。",
+      "storageFull": "“文件”空间已满，因此部分 GitHub 文件未被复制。释放空间，然后重新同步。",
+      "tooManyFiles": "Project 文件夹中的文件数超过同步上限。删除一些文件，然后重新同步。",
+      "other": "上次同步未完成。它会自动重试。"
+    },
+    "runAction": "立即同步",
+    "runToast": "同步已排队",
+    "runFailed": "无法启动同步",
+    "deletesLabel": "待确认的删除",
+    "deletesFrom": {
+      "github": "GitHub 中删除了 {total} 个文件中的 {count} 个。在你确认之前，它们会保留在 Kortix 中。",
+      "kortix": "Kortix 中删除了 {total} 个文件中的 {count} 个。在你确认之前，它们会保留在 GitHub 中。"
+    },
+    "deletesReview": "查看删除",
+    "deletesTitle": {
+      "github": "也在 Kortix 中删除这些文件？",
+      "kortix": "也在 GitHub 中删除这些文件？"
+    },
+    "deletesKeep": {
+      "github": "它们已在 GitHub 中删除。要保留它们，请在 GitHub 中重新添加。无论如何，仓库历史记录都会保留它们。",
+      "kortix": "它们已在 Kortix 中删除。要保留它们，请在 Kortix 中重新添加。无论如何，仓库历史记录都会保留它们。"
+    },
+    "deletesAction": "删除文件",
+    "deletesToast": "删除已确认",
+    "deletesFailed": "无法确认删除",
+    "conflictsLabel": "双方都已更改",
+    "conflictsDescription": "保留了一份副本。另一份保存在历史记录中。",
+    "kept": {
+      "github": "保留了 GitHub 的副本。",
+      "kortix": "保留了 Kortix 的副本。"
+    },
+    "otherInVersions": "另一份在“版本”中。",
+    "otherInCommit": "另一份在提交 <code>{commit}</code> 中。",
+    "leftOutLabel": "未同步",
+    "leftOutDescription": "这些文件只保留在原来的位置。",
+    "leftOut": {
+      "secret": "它似乎包含密钥。",
+      "tooLarge": "文件太大。",
+      "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
+      "configPath": "配置中此路径已有文件。",
+      "link": "链接和子模块不会被复制。",
+      "name": "文件名或文件夹无法在双方使用。"
+    },
+    "more": "{count, plural, other {另外 # 个文件}}"
   },
   "configVersions": {
     "title": "版本",
@@ -31110,6 +31559,8 @@
     "pendingDescription": "可能需要一分钟。请重试。",
     "canceledTitle": "你的试用尚未开始",
     "canceledDescription": "未产生任何扣款。准备好后随时开始 7 天免费试用。",
+    "resumingTitle": "正在打开你的免费试用",
+    "resumingDescription": "今天不会扣款。",
     "startAction": "开始免费试用",
     "retryAction": "重试",
     "offerTitle": "开始你的 {days} 天免费试用",
@@ -31191,12 +31642,13 @@
     "roleHidden": "管理员可见",
     "noIdentity": "Kortix 会在此智能体的首次会话中创建其身份。",
     "defaultRole": "智能体默认",
+    "defaultRoleBlurb": "智能体可拥有的所有操作。选择一个角色来缩小范围。",
     "roleSaved": "已保存 {agent} 的角色。",
     "roleFailed": "无法保存角色。",
-    "legacyTitle": "kortix.yaml 中的限制",
-    "legacyDescription": "{count, plural, other {kortix.yaml 允许此智能体使用 # 个 Kortix 操作。}} 列出的操作会运行，其余全部被阻止。",
-    "legacyListLabel": "列出的操作",
-    "legacyListHelp": "Kortix 会在每次调用和每次 git push 时执行此列表：不在列表中的操作会被拒绝，无论角色和规则允许什么。请在 kortix.yaml 中修改。",
+    "legacyTitle": "允许的 Kortix 操作",
+    "legacyDescription": "{count, plural, other {# 个 Kortix 操作被允许。}} 其他操作均被阻止。",
+    "legacyListLabel": "允许的操作",
+    "legacyListHelp": "Kortix 在每次调用和每次 git push 时执行此设置：此处未允许的操作会被拒绝，无论角色和其他规则允许什么。请在智能体的文件中修改。",
     "kortixOff": "{agent} 的 Kortix 已关闭。",
     "limitedNote": "受 kortix.yaml 限制",
     "dialogTitle": "{agent} 的角色",
@@ -31210,9 +31662,9 @@
     "sectionTitle": "Kortix",
     "kortixOn": "开启",
     "kortixOffShort": "关闭",
-    "builtInAgentsIntro": "每个智能体都拥有此连接器。在这里为每个智能体选择规则。在每个智能体的连接器页面开启或关闭 Kortix API。",
+    "builtInAgentsIntro": "每个智能体都拥有此连接器。在这里为每个智能体选择规则。在智能体的页面上允许或阻止其 Kortix API。",
     "kortixApi": "Kortix API",
-    "kortixApiHelp": "关闭：{agent} 完全无法通过 CLI、MCP 或 API 使用 Kortix。",
+    "kortixApiHelp": "针对每个 Kortix 操作的规则。阻止：{agent} 完全无法使用 Kortix，无论通过 CLI、MCP 还是 API。允许所能达到的范围以其角色为上限。",
     "rulesTitle": "规则",
     "rulesDescription": "哪些直接运行、哪些先询问、哪些被阻止。",
     "configureSelf": "配置自身",
@@ -31344,7 +31796,7 @@
   "agentChannels": {
     "title": "渠道",
     "description": "以 {agent} 身份回复的号码、收件箱和会话。",
-    "manage": "管理渠道",
+    "platforms": "平台",
     "empty": "尚无以 {agent} 身份回复的渠道。",
     "phoneNumbers": "电话号码",
     "emailInboxes": "电子邮箱",
@@ -31354,14 +31806,7 @@
     "nav": {
       "you": "你：{text}",
       "unread": "未读",
-      "working": "工作中",
-      "workingFor": "工作中 · {duration}",
-      "minutes": "{minutes} 分钟",
-      "hours": "{hours} 小时 {minutes} 分钟",
-      "done": "已完成",
-      "failed": "失败",
-      "progress": "{done}/{total}",
-      "untitledTask": "未命名任务"
+      "working": "工作中"
     },
     "home": {
       "title": "所有智能体",
@@ -31473,9 +31918,6 @@
     "none": "不使用你的文件",
     "choose": "选择文件…",
     "picked": "已选 {count} 项",
-    "chipAll": "你的文件：全部",
-    "chipNone": "你的文件：无",
-    "chipPicked": "你的文件：已选 {count} 项",
     "pickerTitle": "选择你的文件",
     "pickerSessionDescription": "此会话只能看到你选择的内容。Memory 始终保留。",
     "pickerAgentDescription": "你用 {agent} 启动的会话只能看到你选择的内容。Memory 始终保留。",
@@ -31494,7 +31936,12 @@
     "retry": "重试",
     "sectionTitle": "你的会话",
     "rowHelp": "你自己启动的会话的默认值。Memory 始终保留。",
-    "savedToast": "默认值已保存"
+    "savedToast": "默认值已保存",
+    "rowDescription": "此会话可以看到你的哪些文件。会话开始后固定。Memory 始终保留。",
+    "noneHint": "仅智能体自己的视图",
+    "allHint": "你文件夹中的全部内容",
+    "chooseHint": "仅你选择的文件和文件夹",
+    "resetDefault": "恢复为智能体默认设置"
   },
   "grantRequests": {
     "title": "{count, plural, other {# 个访问请求}}",
@@ -31533,5 +31980,35 @@
       "sent": "已请求 — 由有权授予的人决定",
       "failed": "请求未能发送。"
     }
+  },
+  "sessionSimple": {
+    "memoryTitle": "上下文窗口",
+    "memoryDescription": "智能体一次能记住这段对话的多少内容。",
+    "showEarlierMessages": "显示之前的消息",
+    "reloadAgentSettings": "重新加载智能体设置",
+    "startFresh": "重新开始",
+    "startFreshTitle": "要重新开始吗？",
+    "startFreshDescription": "智能体会清空对这段对话的记忆并重新开始。需要细节时，它仍可以查看之前的消息，这段对话也会原样保留在这里。",
+    "myKortixExplained": "My Kortix 是你在 Kortix 中的专属助手。它以你的身份、用你的权限工作，所以你能做的它都能做：读取你的文件、使用你已连接的应用、运行你的其他智能体，以及在你有权限时邀请成员或更改设置。管理员可以在工作区设置文件中关闭它。",
+    "usage": "用量",
+    "agentSettings": "智能体设置"
+  },
+  "pixelBot": {
+    "characters": "角色",
+    "icons": "图标",
+    "shuffle": "随机",
+    "close": "关闭",
+    "characterShape": "角色形状",
+    "searchIcons": "搜索图标",
+    "loadingIcons": "正在加载图标…",
+    "noIcons": "没有与“{query}”匹配的图标",
+    "iconFrame": "图标边框",
+    "color": "颜色",
+    "customColor": "自定义颜色"
+  },
+  "trustBadges": {
+    "soc2TypeII": "SOC 2 Type II 已验证",
+    "gdpr": "按 GDPR 要求开展运营",
+    "gdprMark": "GDPR"
   }
 }

@@ -14,48 +14,24 @@ import { useQuery } from '@tanstack/react-query';
 import { useCallback, useState } from 'react';
 import { sandboxWakingRefetchInterval } from '../../../internal/files/file-read-retry';
 import { sessionDriveMountPath } from '../../../internal/files/session-drive-files';
+import { useWorkspaceVolumeSource, workspaceVolumePath } from '../../../internal/files/session-workspace-volume';
+import { useSessionIds } from '../../../providers/session-ids';
+import type { FileOwner } from '../../../internal/stores/file-preview-store';
 import type { MediaStreamResult } from '../../viewer/file-source';
+import { useFilesScope } from './use-files-scope';
 import { useServerHealth } from './use-server-health';
 import { useUiHostConfig } from '../../../providers/ui-provider';
 
 /** The preview cookie holds the bearer for up to an hour; re-mint well inside it. */
 const COOKIE_REFRESH_MS = 5 * 60_000;
 
-/**
- * A video or audio file on the active session's computer, played by the browser
- * straight from the daemon's `GET /file/raw`. The daemon answers a `Range` with
- * 206, so the first frame needs only the first bytes and a seek fetches only its
- * own; a Blob read waited for the whole file first (KRTX-5752).
- *
- * A media element cannot send the bearer. The API's `__preview_session` cookie
- * (`Path=/v1/p/`, `SameSite=Lax`) authorizes the request, so no credential
- * enters the URL. One query mints it for every player on the page and renews
- * it; the configured backend, not the runtime URL, decides where it may go.
- *
- * The address carries the file's revision (the daemon's metadata ETag: inode,
- * size, modification time). The revision query sits under the file's Blob key,
- * so every refresh of the file (the viewer's and the card's Refresh,
- * `file.edited`, a write) re-reads it, and the player reloads only when that
- * revision changed. A refresh that finds the file gone (404) ends the stream.
- *
- * While the computer is still starting, the revision read polls like the Blob
- * read does and the preview stays pending, then streams once it answers.
- *
- * Inactive, so the caller reads the Blob as before: for no file, a stored
- * `kortix-attachment://` copy, a drive file (the drive API serves it), no bound
- * computer, a first revision read that failed for another reason (a missing
- * file), a later one that found the file gone, and after the stream failed once
- * (an API the cookie does not reach).
- * The Blob read owns the retry and error states of those.
- */
-export function useMediaStream(filePath: string | null): MediaStreamResult {
+/** Legacy sessions and paths outside /workspace still stream via the daemon. */
+function useDaemonMediaStream(filePath: string | null): MediaStreamResult {
   const serverUrl = useRuntimeStore((s) => s.getActiveServerUrl());
+  const scope = useFilesScope();
   const { parked } = useServerHealth();
   const [failed, setFailed] = useState<string | null>(null);
-  const address =
-    filePath && serverUrl && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath)
-      ? fileRawUrl(filePath, serverUrl)
-      : null;
+  const address = filePath && serverUrl ? fileRawUrl(filePath, serverUrl) : null;
   const wanted = !!address && address !== failed;
   const cookie = useQuery({
     queryKey: ['preview-session-cookie', serverUrl],
@@ -69,7 +45,7 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
     retry: false,
   });
   const revision = useQuery({
-    queryKey: [...binaryBlobKeys.file(serverUrl, filePath ?? ''), 'stream-revision'],
+    queryKey: [...binaryBlobKeys.file(scope, filePath ?? ''), 'stream-revision', serverUrl],
     queryFn: ({ signal }) => fileRawRevision(filePath ?? '', serverUrl, signal),
     enabled: wanted,
     staleTime: 30_000,
@@ -89,6 +65,50 @@ export function useMediaStream(filePath: string | null): MediaStreamResult {
       ? `${address}&v=${encodeURIComponent(revision.data)}`
       : null;
   return { active, url, onError };
+}
+
+/** A one-byte range reads the current ETag without buffering an entire file. */
+async function probeVolumeMedia(address: string, signal: AbortSignal) {
+  const response = await fetch(address, { headers: { Range: 'bytes=0-0' }, signal });
+  if (response.status === 404) {
+    const body: { code?: string } | null = await response.json().catch(() => null);
+    return { legacy: body?.code === 'no_workspace_volume', version: null };
+  }
+  await response.body?.cancel();
+  return { legacy: false, version: response.status === 206 ? response.headers.get('etag') ?? '' : null };
+}
+
+/** A scoped /workspace file uses the volume in every box state. Only an explicit
+ * no-volume response may send it to the daemon; errors go to the volume Blob read. */
+export function useMediaStream(filePath: string | null, owner?: FileOwner): MediaStreamResult {
+  const ids = useSessionIds();
+  const { projectId, sessionId } = owner ?? ids;
+  const scope = useFilesScope();
+  const { sessionWorkspaceMediaPath } = useUiHostConfig();
+  const impersonation = useImpersonation();
+  const [failed, setFailed] = useState<string | null>(null);
+  const file = filePath && !isSessionAttachmentRef(filePath) && !sessionDriveMountPath(filePath) ? filePath : null;
+  const path = file && workspaceVolumePath(file);
+  const address = projectId && sessionId && path && sessionWorkspaceMediaPath && !impersonation
+    ? `${sessionWorkspaceMediaPath}/${encodeURIComponent(projectId)}/${encodeURIComponent(sessionId)}?${new URLSearchParams({ path })}`
+    : null;
+  const wanted = address !== null && address !== failed;
+  const revision = useQuery({
+    queryKey: [...binaryBlobKeys.file(scope, file ?? ''), 'volume-stream-revision', address],
+    queryFn: ({ signal }) => probeVolumeMedia(address ?? '', signal),
+    enabled: wanted,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 30_000,
+  });
+  const legacySource = useWorkspaceVolumeSource(false, !owner && !address ? file : null);
+  const legacy = !owner && (address ? revision.data?.legacy === true && !revision.isError : legacySource === 'other');
+  const daemon = useDaemonMediaStream(legacy ? file : null);
+  const onError = useCallback(() => setFailed(address), [address]);
+  if (legacy) return daemon;
+  const version = revision.data?.version;
+  const active = wanted && (revision.isPending || (revision.isSuccess && version != null));
+  return { active, url: active && version != null ? `${address}&v=${encodeURIComponent(version)}` : null, onError };
 }
 
 /** The web host forwards its own session cookie to the API's normal read gate.

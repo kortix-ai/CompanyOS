@@ -11,6 +11,10 @@ const win = new Window();
 Object.defineProperty(globalThis, 'window', { value: win, configurable: true });
 Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
+// The request-access dialog reads the DOM's classes (MutationObserver, …) from the global scope.
+for (const key of Object.getOwnPropertyNames(win)) {
+  if (/^[A-Z]/.test(key) && !(key in globalThis)) Reflect.set(globalThis, key, Reflect.get(win, key));
+}
 let entries: DriveEntry[] = [];
 const folderEntries = new Map<string, DriveEntry[]>();
 let status = { isLoading: false, isError: false, isSuccess: true, isFetching: false };
@@ -110,6 +114,18 @@ test('selecting a file opens the shared preview with its sibling file list', asy
   expect(store.getState().view).toBe('viewer');
 });
 
+test('a file seen by name only ("Can list", AD82) asks for access, as in the grid, and never opens the preview', async () => {
+  folderEntries.set('/Config', [{ ...entry('kortix.yaml', 'file'), path: '/Config/kortix.yaml', access: 'list' }]);
+  await render([entry('Config', 'dir')]);
+  await act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="Open Config"]')?.click());
+  await act(async () => document.querySelector<HTMLButtonElement>('button[title="kortix.yaml"]')?.click());
+  const dialog = document.querySelector('[data-testid="listed-item-dialog"]');
+  expect(dialog?.textContent).toContain('Request access to kortix.yaml');
+  expect(dialog?.querySelector('[data-testid="request-access"]')).not.toBeNull();
+  expect(store.getState().view).not.toBe('viewer');
+  expect(store.getState().selectedFilePath).toBeNull();
+});
+
 test('Users groups people and disambiguates names without merging identities', async () => {
   const person = entry('Sample Person', 'dir');
   folderEntries.set('/Users', [
@@ -145,7 +161,7 @@ test('members see one navigation without a separate share shelf or unrelated fol
   expect(nav?.textContent).toContain('My files');
   expect(nav?.textContent).toContain('Users');
   expect(nav?.textContent).not.toContain('Company');
-  expect(nav?.textContent).not.toContain('Repo');
+  expect(nav?.textContent).not.toContain('Code');
   expect(nav?.querySelectorAll('button[title="Marketing"]')).toHaveLength(1);
 });
 
@@ -153,11 +169,21 @@ test('members see one navigation without a separate share shelf or unrelated fol
 test('Repo is an optional source in the same navigation and opens independently', async () => {
   const onOpen = mock(() => {});
   await render([entry('Marketing', 'dir')], status, new QueryClient(), drive, { active: true, onOpen });
-  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Repo');
+  const row = Array.from(document.querySelectorAll('nav button')).find((button) => button.textContent === 'Code');
   expect(row?.getAttribute('aria-current')).toBe('location');
   if (!(row instanceof window.HTMLButtonElement)) throw new Error('Missing Repo button');
   await act(async () => row.click());
   expect(onOpen).toHaveBeenCalledTimes(1);
+});
+
+test('config tree on (AD81): /Config is a plain folder, /Agents gives way to each agent’s own drive, /Skills is a drive of its own', async () => {
+  const client = new QueryClient();
+  client.setQueryData(qk.project.summary(drive.projectId), { experimental: { path_access: true, config_volume: true } });
+  client.setQueryData(qk.drives.files(drive.driveId, '/Agents'), { entries: [{ ...entry('scout', 'dir'), path: '/Agents/scout' }], access: 'none' });
+  await render([entry('Config', 'dir'), entry('Agents', 'dir'), entry('Skills', 'dir')], status, client);
+  // Drives first, then folders: the agent's drive and /Skills are drives; /Config is the one config folder.
+  const names = [...document.querySelectorAll('nav button[title]')].map((b) => b.getAttribute('title'));
+  expect(names).toEqual(['scout', 'Skills', 'Config']);
 });
 
 test('a private channel folder shows its name once, beside the channel glyph', async () => {
@@ -273,5 +299,5 @@ test('Repo open marks only Repo; your own folder is marked once, on My files', a
   expect(marked()).toEqual(['My files']);
   await act(async () => root?.unmount());
   await show('/Users/me', { currentDrive: { ...drive, personalFolder: '/Users/me' }, repo: { active: true, onOpen: () => {} } });
-  expect(marked()).toEqual(['Repo']);
+  expect(marked()).toEqual(['Code']);
 });

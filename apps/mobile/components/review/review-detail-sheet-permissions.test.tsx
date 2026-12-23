@@ -54,6 +54,7 @@ let choicesProps: any;
 let riskSheetProps: any;
 let dismissSheetProps: any;
 let sheetOpens: string[] = [];
+let presents = 0;
 let replyCalls: any[] = [];
 let replyResult: () => Promise<unknown> = () => Promise.resolve({ sent: true });
 let riskCalls: any[] = [];
@@ -83,7 +84,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/kortix/sheet': {
     KortixBottomSheetModal: React.forwardRef((props: any, ref: any) => {
       React.useImperativeHandle(ref, () => ({
-        present() {},
+        present: () => void (presents += 1),
         // The queued verdict's dialog opens from `onDismiss` after the close.
         dismiss: () => props.onDismiss?.(),
       }));
@@ -253,7 +254,8 @@ const base = {
   createdAt: '2026-10-13T08:00:00.000Z',
   sessionId: null,
 };
-const CHANGE = { ...base, id: 'cr:42', kind: 'change', detail: { crId: '42', number: 7 } };
+// Rated (riskReasons present): a change with no reasons and no override reads as not rated yet.
+const CHANGE = { ...base, id: 'cr:42', kind: 'change', detail: { crId: '42', number: 7, riskReasons: [] } };
 const OUTPUT = { ...base, id: 'rv-1', kind: 'output', detail: {} };
 const DECISION = { ...base, id: 'rv-2', kind: 'decision', detail: { options: [] } };
 const APPROVAL = { ...base, id: 'call:exec-1', kind: 'approval', detail: { actions: [] } };
@@ -276,6 +278,7 @@ function renderAs(item: unknown, next: Record<string, Can>, requireLiveApproval 
   riskSheetProps = undefined;
   dismissSheetProps = undefined;
   sheetOpens = [];
+  presents = 0;
   replyCalls = [];
   replyResult = () => Promise.resolve({ sent: true });
   riskCalls = [];
@@ -452,9 +455,9 @@ describe('review sheet verdicts', () => {
     act(() => button.props.onPress());
   };
 
-  const MEDIUM = {
+  const HIGH = {
     ...CHANGE,
-    risk: 'medium',
+    risk: 'high',
     detail: { ...CHANGE.detail, riskReasons: [{ code: 'runs_code', count: 3, paths: [] }], blocked: null },
   };
 
@@ -515,8 +518,17 @@ describe('review sheet verdicts', () => {
     expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', plan: { call: 'merge', changeRequestId: '42' } });
   });
 
-  test('Merge on a medium-risk change confirms with its number and first reason before the request goes out', () => {
-    renderAs(MEDIUM, MANAGER);
+  test('Merge on a medium-risk change goes at once, with no confirm', () => {
+    renderAs({ ...HIGH, risk: 'medium' }, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    expect(alertOpen).toBe(false);
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve' });
+  });
+
+  test('Merge on a high-risk change confirms with its number and first reason before the request goes out', () => {
+    renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.open()); // the parent presents the sheet
     pressVerdict('Merge');
     // The sheet closed with the verdict queued: no request yet, the dialog up.
@@ -525,7 +537,7 @@ describe('review sheet verdicts', () => {
     const dialog = tree.root.findByType('alert-dialog');
     expect(String(dialog.findByType('alert-title').props.children)).toBe('review.v2.mergeConfirm.title {"number":7}');
     expect(String(dialog.findByType('alert-description').props.children)).toBe(
-      'review.v2.mergeConfirm.medium {"reason":"review.risk.reason.runs_code {\\"count\\":3}"}',
+      'review.v2.mergeConfirm.high {"reason":"review.risk.reason.runs_code {\\"count\\":3}"}',
     );
     const confirm = dialog.findAllByType('Button').find((b: any) =>
       b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.mergeConfirm.merge'));
@@ -534,8 +546,40 @@ describe('review sheet verdicts', () => {
     expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
   });
 
+  test('Merge on a change not rated yet says so in the confirm', () => {
+    renderAs({ ...CHANGE, risk: 'medium', detail: { crId: '42', number: 7 } }, MANAGER);
+    act(() => sheetRef.current.open());
+    pressVerdict('Merge');
+    expect(alertOpen).toBe(true);
+    const dialog = tree.root.findByType('alert-dialog');
+    expect(String(dialog.findByType('alert-description').props.children)).toBe('review.v2.mergeConfirm.notRated');
+  });
+
+  test("the deck's right swipe opens the same Merge confirm without the sheet; Cancel leaves the sheet closed", () => {
+    revisionOnScreen = 4;
+    renderAs(HIGH, MANAGER);
+    act(() => sheetRef.current.confirmMerge(HIGH));
+    expect(sendCalls).toEqual([]);
+    expect(alertOpen).toBe(true);
+    const dialog = tree.root.findByType('alert-dialog');
+    expect(String(dialog.findByType('alert-title').props.children)).toBe('review.v2.mergeConfirm.title {"number":7}');
+    const cancel = tree.root.findByType('alert-cancel').findAllByType('Button')[0];
+    act(() => cancel.props.onPress());
+    expect(sendCalls).toEqual([]);
+    expect(alertOpen).toBe(false);
+    expect(presents).toBe(0);
+    act(() => sheetRef.current.confirmMerge(HIGH));
+    const confirm = tree.root.findByType('alert-dialog').findAllByType('Button').find((b: any) =>
+      b.findAllByType('Text').some((t: any) => String(t.props.children) === 'review.v2.mergeConfirm.merge'));
+    act(() => confirm.props.onPress());
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve', kind: 'change', number: 7 });
+    // The swipe captured the revision the card showed: a held change needs it.
+    expect(JSON.stringify(sendCalls[0])).toContain('"expectedRevision":4');
+  });
+
   test('canceling the Merge confirm sends nothing and closes the dialog', () => {
-    renderAs({ ...MEDIUM, risk: 'high' }, MANAGER);
+    renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.open());
     pressVerdict('Merge');
     expect(alertOpen).toBe(true);
@@ -651,16 +695,16 @@ describe('review sheet verdicts', () => {
     expect(texts).toContain('review.risk.level.low');
     expect(texts.some((text: string) => text.startsWith('review.risk.reason'))).toBe(false);
   });
-  test('iOS: Merge on a medium-risk change confirms in the native alert, with its number and reason', () => {
+  test('iOS: Merge on a high-risk change confirms in the native alert, with its number and reason', () => {
     nativeConfirm = true;
-    renderAs(MEDIUM, MANAGER);
+    renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.open());
     pressVerdict('Merge');
     expect(sendCalls).toEqual([]);
     expect(nativeRequests).toHaveLength(1);
     expect(nativeRequests[0]).toMatchObject({
       title: 'review.v2.mergeConfirm.title {"number":7}',
-      description: 'review.v2.mergeConfirm.medium {"reason":"review.risk.reason.runs_code {\\"count\\":3}"}',
+      description: 'review.v2.mergeConfirm.high {"reason":"review.risk.reason.runs_code {\\"count\\":3}"}',
       confirmLabel: 'review.v2.mergeConfirm.merge',
       cancelLabel: 'review.v2.mergeConfirm.cancel',
       // Merge is the approve verdict: the default style, as on Android.
@@ -685,7 +729,7 @@ describe('review sheet verdicts', () => {
   // diff on screen; the confirm sends that one, whatever is read meanwhile.
   test('a re-read inside the Merge confirm window does not change the revision sent', () => {
     revisionOnScreen = 2;
-    renderAs(MEDIUM, MANAGER);
+    renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.open());
     pressVerdict('Merge');
     // The sheet closed; the diff is read again while the dialog is up.
@@ -701,7 +745,7 @@ describe('review sheet verdicts', () => {
   test('iOS: a re-read inside the native confirm does not change the revision sent', () => {
     nativeConfirm = true;
     revisionOnScreen = 2;
-    renderAs(MEDIUM, MANAGER);
+    renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.open());
     pressVerdict('Merge');
     revisionOnScreen = 3;
@@ -726,7 +770,7 @@ describe('review sheet verdicts', () => {
 
   test('iOS: Cancel in the native alert sends nothing', () => {
     nativeConfirm = true;
-    renderAs(MEDIUM, MANAGER);
+    renderAs(HIGH, MANAGER);
     act(() => sheetRef.current.open());
     pressVerdict('Merge');
     act(() => nativeRequests[0].onCancel?.());
@@ -798,13 +842,24 @@ describe('Review v2 in the sheet', () => {
     expect(toasts.at(-1)).toEqual({ type: 'error', text: 'review.v2.composer.failed' });
   });
 
-  test('choices: a label asks for changes with its text; "Merge it" on medium risk opens the merge confirm', async () => {
+  test('choices: a label asks for changes with its text; "Merge it" on medium risk merges at once', async () => {
     renderAs(TALK, MANAGER);
     act(() => sheetRef.current.open());
     expect(choicesProps.choices).toEqual(OPTIONS);
     act(() => choicesProps.onChoose(1));
     await flush();
     expect(replyCalls[0]).toMatchObject({ crId: '42', input: { mode: 'changes', text: 'Add a Gantt sheet' } });
+    act(() => choicesProps.onChoose(0));
+    expect(alertOpen).toBe(false);
+    expect(sendCalls).toHaveLength(1);
+    expect(sendCalls[0]).toMatchObject({ itemId: 'cr:42', verdict: 'approve' });
+  });
+
+  test('a lower level the server has not accepted yet does not skip the high-risk confirm', () => {
+    renderAs({ ...TALK, risk: 'high' }, MANAGER);
+    act(() => sheetRef.current.open());
+    riskOutcome = () => undefined;
+    act(() => riskSheetProps.onPick('medium'));
     act(() => choicesProps.onChoose(0));
     expect(sendCalls).toEqual([]);
     expect(alertOpen).toBe(true);

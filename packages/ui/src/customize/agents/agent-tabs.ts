@@ -19,6 +19,7 @@
  * the Share dialog open (`open`).
  */
 
+import type { Bot } from '@kortix/sdk';
 import type { AGENT_BLOCK_KEYS_V3 } from '@kortix/manifest-schema';
 
 import type { AgentConfigSectionKey } from '../sections/view/agent-editor';
@@ -138,6 +139,7 @@ export const YAML_KEY_ROW = {
   primary: 'basics',
   space: 'basics',
   color: 'basics',
+  avatar: 'basics',
   model: 'model',
   variant: 'model',
   temperature: 'model',
@@ -149,7 +151,7 @@ export const YAML_KEY_ROW = {
   tools: 'tools',
   codemode: 'tools',
   context: 'tools',
-  permission: 'tools',
+  tool_permissions: 'tools',
   skills: 'skills',
   // Deprecated: which agents this one calls is a rule in its Agents view.
   subagents: 'agents',
@@ -173,6 +175,8 @@ const WIRE_KEY: Record<string, string> = {
   connectors_personal: 'connectors_required',
   // The deprecated wire name of `environment` (a template slug is the environment of that name).
   sandbox: 'environment',
+  // The old name of `tool_permissions` (AD93).
+  'behavior.permission': 'tool_permissions',
 };
 
 function fields(block: Record<string, unknown>): Map<string, string> {
@@ -211,14 +215,14 @@ export function changedItems(draft: object, baseline: object): AgentRailKey[] {
   return [...changed];
 }
 
-// ─── The one agent editor (flag `kortix_bot`) ───────────────────────────────
+// ─── The one agent editor (flag `kortix_v2_ux`) ───────────────────────────────
 //
-// With `kortix_bot` on, the workspace settings agent page and the chat's
+// With `kortix_v2_ux` on, the workspace settings agent page and the chat's
 // settings dialog render ONE editor (`agent-editor.tsx`). Its nav is three
-// plain groups (`AGENT_EDITOR_GROUPS_SIMPLE`): Agent, Access and Work, fifteen
+// plain groups (`AGENT_EDITOR_GROUPS_SIMPLE`): Agent, Access and Work, sixteen
 // rows. Rules lives in In Kortix, Commands in Skills, Workspace in General
 // (`MERGED_EDITOR_ROW`). `AGENT_EDITOR_GROUPS` is the earlier five-group nav
-// (eighteen rows); the editor draws it only while the flag reads off. A row
+// (nineteen rows); the editor draws it only while the flag reads off. A row
 // holds every sub-section that used to be its own rail row, under section
 // headings. The address is `?tab=<row>[&view=<focus>]`: `view` names the
 // sub-section a link points at. Every old `?tab=` / `?view=` / `?section=`
@@ -237,6 +241,7 @@ export const AGENT_EDITOR_ROWS = [
   'files',
   'secrets',
   'identity',
+  'browser',
   'kortix',
   'rules',
   'skills',
@@ -247,23 +252,23 @@ export const AGENT_EDITOR_ROWS = [
 ] as const;
 export type AgentEditorRow = (typeof AGENT_EDITOR_ROWS)[number];
 
-/** The five-group nav, in order: each group has a heading. Drawn while `kortix_bot` reads off. */
+/** The five-group nav, in order: each group has a heading. Drawn while `kortix_v2_ux` reads off. */
 export const AGENT_EDITOR_GROUPS = [
   { key: 'agent', rows: ['general', 'instructions', 'model'] },
   { key: 'reach', rows: ['people', 'channels', 'triggers'] },
-  { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity'] },
+  { key: 'work', rows: ['connections', 'apps', 'files', 'secrets', 'identity', 'browser'] },
   { key: 'boundary', rows: ['kortix', 'rules'] },
   { key: 'build', rows: ['skills', 'tools', 'extensions', 'commands', 'workspace'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 
 /**
- * The simple nav (`kortix_bot` on): three plain groups. What the agent is,
+ * The simple nav (`kortix_v2_ux` on): three plain groups. What the agent is,
  * what it may reach, and what it does. Rules, Commands and Workspace are no
  * rows here: they are sections of In Kortix, Skills and General.
  */
 export const AGENT_EDITOR_GROUPS_SIMPLE = [
   { key: 'agent', rows: ['general', 'instructions', 'model', 'identity'] },
-  { key: 'access', rows: ['people', 'connections', 'apps', 'files', 'secrets', 'kortix'] },
+  { key: 'access', rows: ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix'] },
   { key: 'work', rows: ['triggers', 'channels', 'skills', 'extensions', 'tools'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 
@@ -349,9 +354,10 @@ const EDITOR_LOCATION_OF: Record<string, AgentEditorLocation> = {
   extensions: { row: 'extensions' },
   tools: { row: 'tools' },
   workspace: { row: 'workspace' },
-  // The Bot modal's Capabilities pane, and the row's first name.
-  capabilities: { row: 'identity' },
-  abilities: { row: 'identity' },
+  browser: { row: 'browser' },
+  // The Bot modal's Capabilities pane: its logins, cards and browsers.
+  capabilities: { row: 'browser' },
+  abilities: { row: 'browser' },
 };
 
 /** The location one word names, or null for a word no link ever carried. */
@@ -407,6 +413,7 @@ export const YAML_KEY_EDITOR_ROW = {
   primary: 'general',
   space: 'general',
   color: 'general',
+  avatar: 'general',
   prompt: EDITOR_LOCATION_OF.instructions.row,
   prompt_file: 'instructions',
   model: 'model',
@@ -429,7 +436,7 @@ export const YAML_KEY_EDITOR_ROW = {
   tools: 'tools',
   codemode: 'tools',
   context: 'tools',
-  permission: 'tools',
+  tool_permissions: 'tools',
   skills: 'skills',
   commands: 'commands',
   extensions: 'extensions',
@@ -485,4 +492,83 @@ export function closestAgentName(missing: string, names: readonly string[]): str
     if (!best || d < best.d) best = { name, d };
   }
   return best && best.d <= Math.max(2, Math.floor(missing.length / 3)) ? best.name : null;
+}
+
+export type AgentEditorMode = 'config' | 'bot' | 'read';
+
+/**
+ * The mode a viewer edits in. `config` needs the agent-config write and an
+ * editable answer; `bot` is the owner of a Personal agent (the Bot API's
+ * `access.configure`) without it. My Kortix is never written here. Pure.
+ */
+export function agentEditorMode({
+  canWriteConfig,
+  bot,
+}: {
+  /** `project.agent.write` and an editable agent-config answer. */
+  canWriteConfig: boolean;
+  bot: Pick<Bot, 'access' | 'builtin'> | null;
+}): AgentEditorMode {
+  if (bot?.builtin) return 'read';
+  if (canWriteConfig) return 'config';
+  return bot?.access.configure ? 'bot' : 'read';
+}
+
+/**
+ * The rows one viewer gets, in nav order. Pure.
+ *
+ *  - Connections, Apps, Secrets, Skills, Tools, Extensions, Commands and
+ *    Workspace write kortix.yaml: `config` only.
+ *    Apps also needs the host's Kortix Apps screen (`appsScreen`).
+ *  - Files is the agent's own folder (a Bot) and its drive grants (`drives`, `config`).
+ *  - Identity is where people reach a Bot: its email, phone and Slack.
+ *  - Browser is what a Bot signs in and pays with: shown while a capability is on in the workspace.
+ *  - My Kortix (`builtin`): General, and Browser while a capability is on; Kortix owns the rest.
+ *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
+ *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Commands or Workspace.
+ */
+export function agentEditorRows({
+  mode,
+  isBot,
+  builtin = false,
+  drivesOn,
+  capabilities,
+  appsScreen = true,
+  simple = false,
+}: {
+  mode: AgentEditorMode;
+  isBot: boolean;
+  builtin?: boolean;
+  drivesOn: boolean;
+  /** A capability is on in the workspace (or the flags still load). */
+  capabilities: boolean;
+  /** The host renders Kortix Apps here, or links out to a page that does. */
+  appsScreen?: boolean;
+  /** The simple nav (`kortix_v2_ux` on). */
+  simple?: boolean;
+}): AgentEditorRow[] {
+  if (builtin) return capabilities ? ['general', 'browser'] : ['general'];
+  const offered = (row: AgentEditorRow): boolean => {
+    switch (row) {
+      case 'connections':
+      case 'secrets':
+      case 'skills':
+      case 'tools':
+      case 'extensions':
+      case 'commands':
+      case 'workspace':
+        return mode === 'config';
+      case 'apps':
+        return mode === 'config' && appsScreen;
+      case 'files':
+        return isBot || (drivesOn && mode === 'config');
+      case 'identity':
+        return isBot;
+      case 'browser':
+        return isBot && capabilities;
+      default:
+        return true;
+    }
+  };
+  return (simple ? AGENT_EDITOR_ROWS_SIMPLE : AGENT_EDITOR_ROWS).filter(offered);
 }

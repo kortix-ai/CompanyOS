@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import type { ReactNode } from 'react';
 
 import { IntlTestProvider } from '../../test-utils/intl';
 
@@ -9,6 +10,7 @@ import { TooltipProvider } from '../../primitives/tooltip';
 import type { Agent } from '@kortix/sdk/react';
 import { UiProvider } from '../../providers/ui-provider';
 import { COMPOSER_SHELL_CLASS, ComposerUnderbar } from './index';
+import { ContextUsageCard } from './token-progress';
 
 /**
  * Matrix row 18 — `TokenProgress` must render at EVERY viewport.
@@ -220,16 +222,17 @@ describe('ComposerUnderbar — the denied roster looks like an ordinary picker',
   });
 
   test('keeps the caret, so it reads as a picker and not a notice', () => {
-    // The denied row has every <svg> of the populated row, the caret included,
-    // bar the agent's pixel mark: only a real agent has a face.
+    // The denied row has every <svg> of the populated row, the caret included.
+    // The agent's face is a canvas, and only a real agent has one.
     const denied = render({ noAccessibleAgents: true });
     expect((denied.match(/<svg/g) ?? []).length).toBe(
       (
         render({ agents: [{ name: 'kortix', mode: 'primary' } as unknown as Agent] }).match(
           /<svg/g,
         ) ?? []
-      ).length - 1,
+      ).length,
     );
+    expect(denied).not.toContain('data-slot="agent-mark"');
   });
 
   test('says why in the tooltip, in one line', () => {
@@ -393,5 +396,43 @@ describe('ComposerUnderbar — host config (white-label hosts)', () => {
     expect(html).not.toContain('Lumen counsel');
     expect(html).not.toContain('Kortix');
     expect(hosted({}, 'lumen-counsel')).toContain('Lumen counsel');
+  });
+});
+
+describe('ComposerUnderbar — the ring and its card say "Context window"', () => {
+  const intl = (node: ReactNode) =>
+    renderToStaticMarkup(
+      <IntlTestProvider messages={messages} onError={noop}>
+        {node}
+      </IntlTestProvider>,
+    );
+  const breakdown = { input: 1_000, cache: 0, output: 200, reasoning: 0, total: 1_200 };
+
+  test('the ring the composer draws is named Context window', () => {
+    const html = intl(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TooltipProvider>
+          <ComposerUnderbar
+            onAttachClick={noop}
+            agents={[]}
+            selectedAgent={null}
+            messages={[]}
+            models={[]}
+            selectedModel={null}
+            onContextClick={noop}
+            plainContextCard
+          />
+        </TooltipProvider>
+      </QueryClientProvider>,
+    );
+    expect(html).toContain('aria-label="Context window — 0% full"');
+  });
+
+  test('its card is titled Context window, never chat memory', () => {
+    const html = intl(
+      <ContextUsageCard breakdown={breakdown} limit={100_000} ratio={0.012} tone="info" modelName={null} interactive={false} plain />,
+    );
+    expect(html).toContain('>Context window<');
+    expect(html.toLowerCase()).not.toContain('chat memory');
   });
 });

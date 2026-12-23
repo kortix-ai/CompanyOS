@@ -17,7 +17,8 @@ import {
   DropdownMenuTrigger,
 } from '../../primitives/dropdown-menu';
 import { cn } from '../../internal/lib/utils';
-import { RiskBadge, RiskPendingBadge, RiskSignal } from './risk-badge';
+import { RiskBadge, RiskPendingBadge, RiskSignal } from '../../files/project/components/risk-badge';
+import { riskReasonLines } from '../../files/project/risk-copy';
 import type { ReviewItem, ReviewRisk } from './types';
 
 type Change = Extract<ReviewItem, { kind: 'change' }>;
@@ -36,7 +37,17 @@ export function RiskMenu({
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const waiting = item.status === 'needs_you';
   const rated = item.detail.riskReasons !== undefined || item.detail.riskOverride !== undefined;
-  const badge = rated ? <RiskBadge risk={item.risk} pending={waiting} /> : <RiskPendingBadge pending={waiting} />;
+  // Why the change is not low risk, strongest first: the badge names the
+  // first reason, the menu lists them all.
+  const reasons =
+    item.risk === 'medium' || item.risk === 'high'
+      ? riskReasonLines(item.detail, (key, values) => tRisk(key as never, values as never))
+      : [];
+  const badge = rated ? (
+    <RiskBadge risk={item.risk} reason={reasons[0]} pending={waiting} />
+  ) : (
+    <RiskPendingBadge pending={waiting} />
+  );
   if (!onSetRisk) return badge;
   const override = item.detail.riskOverride;
   const current: ReviewRisk | null = rated ? item.risk : null;
@@ -48,7 +59,7 @@ export function RiskMenu({
           data-testid="risk-menu"
           aria-label={t('label')}
           className={cn(
-            'hover:text-foreground focus-visible:ring-ring duration-fast -mx-1 inline-flex items-center rounded-sm px-1 transition-colors focus-visible:ring-2 focus-visible:outline-none',
+            'hover:text-foreground focus-visible:ring-ring duration-fast -mx-1 inline-flex min-w-0 max-w-full items-center rounded-sm px-1 transition-colors focus-visible:ring-2 focus-visible:outline-none',
             '[&_[data-testid=risk-badge]]:hover:text-foreground',
           )}
         >
@@ -69,6 +80,18 @@ export function RiskMenu({
             {tRisk(`level.${level}`)}
           </DropdownMenuCheckboxItem>
         ))}
+        {reasons.length > 0 ? (
+          <>
+            <DropdownMenuSeparator />
+            <ul data-testid="risk-reasons" className="text-muted-foreground max-w-72 px-2 py-1.5 text-xs text-pretty">
+              {reasons.map((reason) => (
+                <li key={reason} className="py-0.5">
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : null}
         {override ? (
           <>
             <DropdownMenuSeparator />

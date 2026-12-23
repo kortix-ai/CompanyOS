@@ -194,6 +194,7 @@ flow(
     routes: [
       'POST /v1/workspaces/:projectId/oauth/:provider/start',
       'POST /v1/workspaces/:projectId/oauth/:provider/poll',
+      'POST /v1/workspaces/:projectId/oauth/:provider/complete',
       'GET /v1/workspaces/:projectId/oauth',
       'DELETE /v1/workspaces/:projectId/oauth/:provider',
     ],
@@ -239,6 +240,30 @@ flow(
           { params: { projectId: p.id, provider: 'openai' } },
         );
       r.status(200).body().has('$.status', 'expired');
+    });
+    // `complete` ends a redirect sign-in (Google AI Ultra) with the pasted address.
+    const complete = (who: typeof ctx.P.OWNER, body: Record<string, string>) =>
+      ctx.client.as(who).post('/v1/workspaces/:projectId/oauth/:provider/complete', body, {
+        params: { projectId: p.id, provider: 'openai' },
+      });
+    const flowId = '00000000-0000-4000-a000-000000000000';
+    const callbackUrl = 'http://127.0.0.1/?code=synthetic&state=synthetic';
+    await ctx.step('complete missing flow_id → 400', async () => {
+      const r = await complete(ctx.P.OWNER, { callback_url: callbackUrl });
+      r.status(400).body().has('$.error', 'flow_id is required');
+    });
+    await ctx.step('complete missing callback_url → 400', async () => {
+      const r = await complete(ctx.P.OWNER, { flow_id: flowId });
+      r.status(400).body().has('$.error', 'callback_url is required');
+    });
+    await ctx.step('complete for a device-flow provider → 400 (no redirect sign-in)', async () => {
+      const r = await complete(ctx.P.OWNER, { flow_id: flowId, callback_url: callbackUrl });
+      r.status(400).body().has('$.error', 'OAuth redirect sign-in is not available for "openai"');
+    });
+    await ctx.step('NONMEMBER complete → 404, ANON complete → 401', async () => {
+      const body = { flow_id: flowId, callback_url: callbackUrl };
+      (await complete(ctx.P.NONMEMBER, body)).status([403, 404]);
+      (await complete(ctx.P.ANON, body)).status(401);
     });
     await ctx.step('list configured OAuth → 200 items', async () => {
       const r = await ctx.client

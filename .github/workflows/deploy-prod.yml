@@ -235,7 +235,8 @@ jobs:
     name: Re-tag staged → v${{ needs.version.outputs.version }}
     needs: version
     runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
-    timeout-minutes: 15
+    # Room for several 210 s Docker Hub retries in the re-tag and signing steps.
+    timeout-minutes: 30
     steps:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -343,8 +344,19 @@ jobs:
           VERSION: ${{ needs.version.outputs.version }}
         run: |
           set -euo pipefail
+          # Docker Hub answered 429 here on 2026-12-20 (v0.18.21), with every
+          # image already tagged: the same retry as the re-tag above.
+          hub() {
+            local pause
+            for pause in 30 60 120 0; do
+              "$@" && return 0
+              [ "$pause" -gt 0 ] || return 1
+              echo "::warning::$* failed; retrying in ${pause} s" >&2
+              sleep "$pause"
+            done
+          }
           for IMAGE in kortix/kortix-api kortix/kortix-gateway kortix/kortix-frontend; do
-            DIGEST="$(docker buildx imagetools inspect "$IMAGE:${VERSION}" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
+            DIGEST="$(hub docker buildx imagetools inspect "$IMAGE:${VERSION}" --format '{{json .Manifest}}' | jq -r '.digest // empty')"
             case "$DIGEST" in sha256:*) ;; *) echo "::error::could not resolve digest for $IMAGE:${VERSION} (got: ${DIGEST:-<empty>})"; exit 1 ;; esac
             # Sign by digest, never by tag: the tag is mutable, the digest is
             # the exact manifest this release verified above.
@@ -407,9 +419,20 @@ jobs:
             echo "::error::No RELEASE_SOURCE_SHA to verify against — refusing to deploy unverified images."
             exit 1
           fi
+          # Docker Hub can answer 429 to a logged-in runner: the same retry as
+          # the re-tag job.
+          hub() {
+            local pause
+            for pause in 30 60 120 0; do
+              "$@" && return 0
+              [ "$pause" -gt 0 ] || return 1
+              echo "::warning::$* failed; retrying in ${pause} s" >&2
+              sleep "$pause"
+            done
+          }
           fail=0
           for IMAGE in kortix/kortix-api kortix/kortix-gateway; do
-            docker pull --quiet "$IMAGE:${VERSION}" >/dev/null
+            hub docker pull --quiet "$IMAGE:${VERSION}" >/dev/null
             baked="$(docker run --rm --entrypoint sh "$IMAGE:${VERSION}" -c 'printf "%s" "$KORTIX_COMMIT"' || true)"
             echo "$IMAGE:${VERSION} baked KORTIX_COMMIT=${baked:-<empty>}  expected=${SOURCE_SHA}"
             if [ "$baked" != "$SOURCE_SHA" ]; then
@@ -1661,7 +1684,9 @@ jobs:
   deploy-web-vercel:
     name: Deploy prod web to Vercel (after API is live)
     needs: [version, verify-live-version]
-    runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
+    # 32 GB, as the other web builds on the release path (#14811): on the 16 GB
+    # tier the kernel killed this build's page workers (2026-12-22).
+    runs-on: ${{ vars.CI_RUNNER_XL || 'ubuntu-24.04' }}
     # This runner builds the web app; Vercel only hosts the output.
     timeout-minutes: 30
     steps:
@@ -1697,6 +1722,9 @@ jobs:
       - name: Build the release frontend on this runner and deploy it to production
         env:
           npm_config_engine_strict: "false"
+          # Next.js starts CIRCLE_NODE_TOTAL - 1 static-page workers (else one per
+          # CPU - 1: 7 on the XL runner). 3 workers keep ~8 GB per process.
+          CIRCLE_NODE_TOTAL: "4"
         run: |
           set -euo pipefail
           # Vercel runs no build: this runner builds, Vercel only hosts the

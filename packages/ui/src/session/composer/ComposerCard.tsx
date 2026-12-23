@@ -41,6 +41,7 @@ import { shouldFocusEditorFromPadding } from './composer-logic';
 import { ComposerToolbar } from './composer-toolbar';
 import { ComposerUnderbar, type ComposerUnderbarProps } from './composer-underbar';
 import type { ContextUsage } from './context-usage';
+import { useContextRingVisible } from './context-ring-visibility';
 import { ChatInputOverridesProvider } from './chat-input/chat-input-overrides';
 import type { ComposerEditorHandle } from './editor/composer-editor';
 import { controlToOpenFor, type SlashAction } from './menus/slash-actions';
@@ -238,7 +239,7 @@ export function ComposerCard({
   call,
   inline = false,
   hideAgentPicker = false,
-  hideContextMeter = false,
+  hideContextMeter: hideContextMeterProp = false,
 }: ComposerCardProps) {
   const connectionsAbove = useContext(ModelConnectionLayoutContext) === 'above';
   const cardRef = useRef<HTMLDivElement>(null);
@@ -342,14 +343,18 @@ export function ComposerCard({
   // The agent rail (`agent_rail`, desktop): the agent is the one picked on the rail, whose
   // sidebar is open, so the composer offers no second way to change it.
   const agentRailOn = useFeatureFlag(projectId ?? null, 'agent_rail').enabled;
+  // The context window ring shows unless turned off in Settings › Appearance.
+  const contextRingVisible = useContextRingVisible();
+  const hideContextMeter = hideContextMeterProp || !contextRingVisible;
   const isMobile = useIsMobile();
   const noAgentPicker = hideAgentPicker || (agentRailOn && !isMobile);
   // Inside a space the `@` menu is its people and agents (`menus/space-mentions.ts`).
   const spaceMentions = useContext(SpaceMentionContext);
+  const goalsOn = useFeatureFlag(mentionProjectId ?? null, 'goals').enabled === true;
   // The `+` menu's categories: the same list a bare `@` shows.
   const mentionCategories = useMemo(
-    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId }),
-    [spaceMentions, driveMentions, mentionProjectId],
+    () => availableMentionCategories({ space: !!spaceMentions, drive: !!driveMentions, project: !!mentionProjectId, goals: goalsOn }),
+    [spaceMentions, driveMentions, mentionProjectId, goalsOn],
   );
   const handleMentionCategory = useCallback(
     (id: MentionCategoryId) => editorRef.current?.typeTrigger?.(categoryTrigger(id)),
@@ -655,6 +660,7 @@ export function ComposerCard({
                   models={models}
                   selectedModel={availableSelectedModel}
                   onContextClick={hideContextMeter ? undefined : onContextClick}
+                  plainContextCard
                   agentsSlot={underbarSlot}
                   chatInput={chatInput}
                 />
@@ -755,6 +761,7 @@ export function ComposerCard({
         models={models}
         selectedModel={availableSelectedModel}
         onContextClick={hideContextMeter ? undefined : onContextClick}
+        plainContextCard
         toolbarSlot={toolbarSlot}
         agentsSlot={underbarSlot}
         chatInput={chatInput}

@@ -202,7 +202,7 @@ function SpaceAgents({ projectId, agents }: { projectId: string; agents: string[
     <span role="group" aria-label={t('agents')} className="flex items-center -space-x-1">
       {agents.slice(0, PILE).map((name) => (
         <Link key={name} href={agentHref(projectId, name)} className="rounded-md" aria-label={t('openAgent', { name })}>
-          <AgentMark slug={name} tile={22} className="ring-background ring-2" />
+          <AgentMark slug={name} tile={22} className="bg-background ring-background ring-2" />
         </Link>
       ))}
       {agents.length > PILE ? <PileMore count={agents.length - PILE} /> : null}

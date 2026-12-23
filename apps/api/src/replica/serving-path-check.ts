@@ -26,14 +26,12 @@
  * A refusal (403, 404) is an answer: the path works. Only a throw fails it. A
  * failed attempt is retried every `RETRY_MS`; each attempt is cut off after
  * `ATTEMPT_TIMEOUT_MS`. Readiness stays 503 until one attempt passes, so a task
- * that cannot serve never takes traffic. The load balancer marks it unhealthy
- * after 3 failed checks 15 s apart and ECS replaces it; the old tasks keep
- * serving meanwhile (minimum healthy 100 %).
+ * that cannot serve never takes traffic. When it is still unhealthy after the
+ * 120 s grace period (infra/terraform/modules/ecs-api), ECS replaces it; the
+ * old tasks keep serving meanwhile (minimum healthy 100 %).
  */
 import { randomBytes } from 'node:crypto';
-import { config } from '../config';
 import { projectSessions } from '@kortix/db';
-import { DEFAULT_DB_POOL_MAX } from '@kortix/db/connection-defaults';
 import { isNotNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import type { Actor } from '../iam/actor';
@@ -41,13 +39,12 @@ import { logger } from '../lib/logger';
 import { validateAccountToken } from '../repositories/account-tokens';
 import { isApiKeySecretConfigured } from '../shared/crypto';
 import { db } from '../shared/db';
+import { POOL_SIZE } from '../shared/db-holders';
 
 export const ATTEMPT_TIMEOUT_MS = 5_000;
 export const RETRY_MS = 2_000;
 /** Sessions sampled per attempt: a session of an archived workspace has no read. */
 const SAMPLE = 5;
-/** The main pool's size, read as `@kortix/db` reads it. */
-export const POOL_SIZE = Number.parseInt(config.DB_POOL_MAX, 10) || DEFAULT_DB_POOL_MAX;
 
 export interface SampledSession {
   sessionId: string;

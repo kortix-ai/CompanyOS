@@ -80,6 +80,8 @@ export interface ComposerUnderbarProps {
   models: FlatModel[];
   selectedModel: { providerID: string; modelID: string } | null;
   onContextClick?: () => void;
+  /** the ring's card in plain words, without the token breakdown. */
+  plainContextCard?: boolean;
   /**
    * `'row'` (default) is the rail beneath the card: `justify-between`, so what
    * you bring sits left and what it costs sits hard right.
@@ -124,6 +126,7 @@ export function ComposerUnderbar({
   models,
   selectedModel,
   onContextClick,
+  plainContextCard = false,
   variant = 'row',
   agentPickerCompact = false,
   toolbarSlot,
@@ -240,6 +243,7 @@ export function ComposerUnderbar({
             models={models}
             selectedModel={selectedModel}
             onContextClick={onContextClick}
+            plain={plainContextCard}
           />
         )}
 

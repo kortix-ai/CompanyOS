@@ -1,9 +1,6 @@
 'use client';
 
 import type { ProjectSessionGroup } from '@kortix/sdk';
-import { listProjectAccess } from '@kortix/sdk';
-import { contract, qk } from '@kortix/sdk/react';
-import { useQuery } from '@tanstack/react-query';
 
 import { useTranslations } from '../../i18n';
 
@@ -45,22 +42,6 @@ export function spacePeople(space: ProjectSessionGroup): Map<string, WorkspacePe
     out.set(person.user_id, { email: person.email ?? '', name: person.name?.trim() || null, avatarUrl: person.avatar_url });
   }
   return out;
-}
-
-/** The workspace's people by id, for avatars: email, name and picture. A viewer who may not read the list gets an empty map. */
-export function useWorkspacePeople(projectId: string, enabled: boolean): Map<string, WorkspacePerson> {
-  const access = useQuery({
-    queryKey: qk.project.access(projectId),
-    queryFn: () => listProjectAccess(projectId),
-    enabled,
-    retry: false,
-    ...contract('inventory'),
-  });
-  const people = new Map<string, WorkspacePerson>();
-  for (const member of access.data?.members ?? []) {
-    people.set(member.user_id, { email: member.email ?? '', name: member.name?.trim() || null, avatarUrl: member.avatar_url ?? null });
-  }
-  return people;
 }
 
 /** A space's people in the shape of the session header's avatar stack (`SessionParticipantStack`), creator first. */

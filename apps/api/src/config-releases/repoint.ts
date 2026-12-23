@@ -30,6 +30,10 @@ import { filterAccessibleObjects } from '../iam/authorize';
 import { logger } from '../lib/logger';
 import { recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
+import type { GitBackedProject } from '../projects/surface';
+import { loadAgentRosterAtCommit } from './agent-roster';
+import { resolveSessionReleaseAgent } from './session-agent';
+import { viewModeOn } from './view-mode';
 
 export interface RepointSubject {
   projectId: string;
@@ -160,4 +164,46 @@ export async function switchSessionAgent(
     logger.warn('[sessions] agent switch audit failed', { session_id: subject.sessionId, error: error.message }),
   );
   return true;
+}
+
+/**
+ * The agent a NEW box for this session runs (a reopen or restart that provisions).
+ *
+ * The descriptor route re-points a dropped agent on the daemon's first request,
+ * but a new box never gets that far: its env build compiles the stored agent
+ * first and throws "Agent … is not declared", so the box never starts and the
+ * session can never open again. This takes the same decision before the build,
+ * with the same IAM check and the same audited writer.
+ *
+ * Returns the stored name whenever nothing is re-pointed: an undropped agent,
+ * view mode (a session keeps its agent, AD32), an owner who may not run the
+ * default, or a manifest read that failed. The build then fails or runs as before.
+ */
+export async function agentForNewBox(
+  project: { projectId: string; accountId: string; repoUrl: string; defaultBranch: string; manifestPath: string | null; metadata?: unknown },
+  session: { sessionId: string; agentName: string | null; baseRef: string | null; createdBy?: string | null },
+  deps = { commitAt: newBoxCommit, loadRoster: loadAgentRosterAtCommit, ownerMayUseAgent, repoint: repointSessionAgentToDeclaredDefault },
+): Promise<string | null> {
+  const stored = session.agentName;
+  if (!stored || viewModeOn(project)) return stored;
+  const subject: RepointSubject = { projectId: project.projectId, accountId: project.accountId, sessionId: session.sessionId, ownerUserId: session.createdBy ?? null };
+  const gitProject = { projectId: project.projectId, repoUrl: project.repoUrl, defaultBranch: project.defaultBranch, manifestPath: project.manifestPath ?? 'kortix.yaml', gitAuthToken: null, metadata: project.metadata };
+  try {
+    const roster = await deps.loadRoster(gitProject, await deps.commitAt(gitProject, session.baseRef ?? project.defaultBranch));
+    const decision = resolveSessionReleaseAgent(stored, roster);
+    if (decision.kind !== 'repoint' || !(await deps.ownerMayUseAgent(subject, decision.agent))) return stored;
+    return (await deps.repoint(subject, decision.dropped, decision.agent)) ? decision.agent : stored;
+  } catch (error) {
+    logger.warn('[config-releases] could not decide the agent of a new box; it keeps the stored agent', {
+      session_id: session.sessionId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return stored;
+  }
+}
+
+/** The commit the env build compiles at: the served config volume head, else the base ref's tip. */
+async function newBoxCommit(project: GitBackedProject & { metadata?: unknown }, baseRef: string): Promise<string> {
+  const { resolveCommitSha, servedConfigVolumeHead } = await import('../projects/surface');
+  return (await servedConfigVolumeHead(project)) ?? (await resolveCommitSha(project, baseRef, 'tip-proof'));
 }

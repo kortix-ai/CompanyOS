@@ -8,6 +8,7 @@ import { Input, InputProps, inputSurfaceClasses, inputTransitionClasses } from '
 import { Textarea, type AutosizeTextAreaProps } from './textarea';
 import { Close } from '../icons/close';
 import { cn } from '../lib/utils';
+import { useUiStrings } from '../providers/ui-provider';
 
 // An InputGroup holds a field with its addons, buttons and text. The surface and the
 // focus ring are `Input`'s (`inputSurfaceClasses`), so a group and a bare field look the same.
@@ -188,16 +189,17 @@ function InputGroupSearchClear({
   size = 'icon',
   ...props
 }: Omit<React.ComponentProps<typeof Button>, 'children'>) {
+  const { clear } = useUiStrings();
   return (
     <Button
       type="button"
       variant={variant}
       size={size}
-      aria-label="Clear"
+      aria-label={clear}
       data-slot="input-group-search-clear"
       className={cn(
         // InputGroupButton's `icon-xs`: 22px, the radius less 3px.
-        'absolute top-1/2 right-2 size-6 -translate-y-1/2 rounded-md opacity-0 peer-focus:opacity-100 focus-visible:opacity-100',
+        'absolute inset-y-0 right-2 my-auto size-6 rounded-md opacity-0 peer-focus:opacity-100 focus-visible:opacity-100',
         className,
       )}
       {...props}

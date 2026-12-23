@@ -19,7 +19,7 @@
 
 import { Monitor as MonitorIcon } from '@/features/icon/icons/monitor';
 import { Moon } from '@/features/icon/icons/moon';
-import { SidebarGlyph as PanelLeftClose } from '@kortix/ui/icons';
+import { SidebarGlyph as PanelLeftClose, AgentIcon as Bot, AgentIcon as Robot } from '@kortix/ui/icons';
 import { Sun } from '@/features/icon/icons/sun';
 import type { UiTranslator } from '@/i18n/translator';
 import { TERMINAL_THEMES, type InterfaceThemeId } from '@/lib/interface-themes';
@@ -32,7 +32,6 @@ import type { RuntimeCapability } from '@kortix/sdk';
 import {
   ActivityIcon as Activity,
   AlarmIcon as AlarmClock,
-  RobotIcon as Bot,
   ChatCircleIcon as ChatCircle,
   GearSixIcon as CogOne,
   CoinsIcon as Coins,
@@ -45,7 +44,6 @@ import {
   FolderOpenIcon as FolderOpen,
   GitDiffIcon as GitCompareArrows,
   GlobeIcon as Globe,
-  BooksIcon as Books,
   CardsThreeIcon as GalleryVerticalEnd,
   HardDrivesIcon as HardDrives,
   KeyIcon as KeyRound,
@@ -65,8 +63,6 @@ import {
   MagnifyingGlassIcon as Search,
   ShieldCheckIcon as ShieldCheck,
   SlidersHorizontalIcon as SlidersHorizontal,
-  RobotIcon as Robot,
-  ListChecksIcon as ListChecks,
   TargetIcon as Target,
   ChartBarIcon as ChartBar,
   CalendarBlankIcon as CalendarBlank,
@@ -222,8 +218,9 @@ export interface MenuItemDef {
    *  project detail is unresolved. */
   requiresFlag?: FeatureFlagKey;
   /** If set, the item is hidden while the named per-project feature flag is
-   *  on: the surface it opens is replaced by the flag's own. */
-  hiddenByFlag?: FeatureFlagKey;
+   *  on: the flag moved its page elsewhere (`kortix_v2_ux` moves Agents,
+   *  Skills, Triggers and Connectors onto each Agent's pages). */
+  hiddenWhenFlag?: FeatureFlagKey;
 }
 
 // ============================================================================
@@ -588,6 +585,7 @@ export const menuRegistry: MenuItemDef[] = [
     // Workspace settings › Agents (2026-11-08); `/customize/agents` redirects.
     href: '/workspaces/{projectId}/admin/agents',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'agents subagents ai',
   },
   {
@@ -599,6 +597,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/admin/skills',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'skills abilities',
   },
   // Agents and Skills are declared BEFORE Connectors here, unlike the tab bar
@@ -614,6 +613,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/admin/connectors',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     // 'apps' removed: it is the label of `proj-apps` (deployments), so the
     // one-word query for that page returned Connectors as well. 'connector' /
     // 'connectors' / 'connections' still cover everything this row is called.
@@ -649,6 +649,7 @@ export const menuRegistry: MenuItemDef[] = [
     // 'connections' stays off this bag — it names `proj-connectors`.
     href: '/workspaces/{projectId}/admin/connectors?scope=channels',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'channels channel slack teams discord email telegram phone sms text call number inbox inbound messaging',
   },
   {
@@ -665,6 +666,7 @@ export const menuRegistry: MenuItemDef[] = [
     // this entry now reaches the destination its label names.
     href: '/workspaces/{projectId}/admin/connectors?rules=1',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'policies approval block require_approval rules tools connector guardrails',
   },
   {
@@ -681,6 +683,7 @@ export const menuRegistry: MenuItemDef[] = [
     // redirect here via `legacySectionRedirect`.
     href: '/workspaces/{projectId}/admin/triggers',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     // The combined bag both retired rows carried, so neither query goes dark.
     keywords:
       'triggers trigger automations automation schedules schedule cron scheduled tasks webhooks webhook http endpoint incoming request triggers timed recurring loops loop reminders reminder remind check back later follow up repeat nudge change request merged',
@@ -759,7 +762,7 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'spaces space folders groups session groups organize',
   },
   {
-    // The workspace's Bots (flag `kortix_bot`), "All agents" in the UI: the sidebar Agents row
+    // The workspace's Bots (flag `kortix_v2_ux`), "All agents" in the UI: the sidebar Agents row
     // (`project-bots-nav.tsx`) and the rail's Agents button, same icon, same route, same gate.
     // Not "Agents": `proj-agents` (Workspace settings › Agents) holds that label.
     id: 'proj-bots',
@@ -768,24 +771,10 @@ export const menuRegistry: MenuItemDef[] = [
     group: 'navigation',
     showIn: ['commandPalette'],
     kind: 'navigate',
-    href: '/workspaces/{projectId}/bot',
+    href: '/workspaces/{projectId}/agent',
     requiresProject: true,
-    requiresFlag: 'kortix_bot',
+    requiresFlag: 'kortix_v2_ux',
     keywords: 'agents agent all agents bots bot assistant teammate chat needs you sessions point of contact',
-  },
-  {
-    // The caller's Bot tasks (flag `kortix_bot`): the sidebar Tasks row, same
-    // icon, same route, same gate. `c` on the page adds a task.
-    id: 'proj-tasks',
-    label: 'Tasks',
-    icon: ListChecks,
-    group: 'navigation',
-    showIn: ['commandPalette'],
-    kind: 'navigate',
-    href: '/workspaces/{projectId}/tasks',
-    requiresProject: true,
-    requiresFlag: 'kortix_bot',
-    keywords: 'tasks task to do todo agents bots work ready for review needs you scheduled reminders done',
   },
   {
     // The project's goals (flag `goals`): the sidebar Goals row
@@ -815,11 +804,11 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'evals eval benchmark score harbor terminal-bench tasks leaderboard',
   },
   {
-    // The repo browser under Customize → Repo, where it moved with Drive
+    // The repo browser at Settings → Code, where it moved with Drive
     // (#10258). `command-palette.tsx` gates the row on
     // the tab's own verdict, so it shows exactly when the tab does.
     id: 'proj-repo',
-    label: 'Repo',
+    label: 'Code',
     icon: FolderGit2,
     group: 'navigation',
     showIn: ['commandPalette'],
@@ -829,22 +818,7 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'repo repository git files browser explorer code',
   },
   {
-    // The library (flag `library`): the Apps agents deploy and the docs,
-    // slides, sheets and pages they publish, named Library, at `/apps`.
-    id: 'proj-library',
-    label: 'Library',
-    icon: Books,
-    group: 'navigation',
-    showIn: ['commandPalette'],
-    kind: 'navigate',
-    href: '/workspaces/{projectId}/apps',
-    requiresProject: true,
-    requiresFlag: 'library',
-    keywords:
-      'apps deploy deployments serverless docker static hosting urls artifacts artefacts artefact docs doc slides deck presentation sheet board design dashboard page pdf published share folders library',
-  },
-  {
-    // `library` off: the Apps page lists the project's Apps only.
+    // The Apps page lists the project's Apps.
     id: 'proj-apps',
     label: 'Apps',
     icon: Globe,
@@ -853,12 +827,11 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'navigate',
     href: '/workspaces/{projectId}/apps',
     requiresProject: true,
-    hiddenByFlag: 'library',
     keywords: 'apps deploy deployments serverless docker static hosting urls',
   },
   {
-    // `library` off: the project's artifacts (flag `artifacts`), docs, slides
-    // and pages published as pages, on their own page.
+    // The project's artifacts (flag `artifacts`), docs, slides and pages
+    // published as pages, on their own page.
     id: 'proj-artifacts',
     label: 'Artifacts',
     icon: GalleryVerticalEnd,
@@ -868,7 +841,6 @@ export const menuRegistry: MenuItemDef[] = [
     href: '/workspaces/{projectId}/artifacts',
     requiresProject: true,
     requiresFlag: 'artifacts',
-    hiddenByFlag: 'library',
     keywords: 'artifacts artefacts artefact docs doc slides deck presentation board design dashboard page published share folders',
   },
   // `proj-config-general`, `proj-config-sandbox`, `proj-config-feature-flags`
@@ -1375,6 +1347,7 @@ export const menuRegistry: MenuItemDef[] = [
     kind: 'action',
     actionId: 'customizeSidebar',
     requiresProject: true,
+    hiddenWhenFlag: 'kortix_v2_ux',
     keywords: 'sidebar customize reorder hide show rows',
   },
   {

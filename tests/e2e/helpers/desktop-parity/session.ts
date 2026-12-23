@@ -317,12 +317,11 @@ function defineSessionParity(desktop: boolean): void {
         if (desktop) {
           expect(box!.y, "workspace selector shares the traffic-light row").toBeLessThan(40);
         }
-        // The desktop app is a slide of the sidebar's promo card (its dot
-        // carries the slide title), never inside the desktop app (it is the
-        // download).
-        const desktopSlide = page.getByRole("button", { name: "Get the desktop app", exact: true });
-        if (desktop) await expect(desktopSlide).toHaveCount(0);
-        else await expect(desktopSlide.first()).toBeVisible();
+        // The promo card (its dots carry the slide titles) shows on phones
+        // only, so no page in a desktop-size window draws it.
+        await expect(
+          page.getByRole("button", { name: "Get the desktop app", exact: true }),
+        ).toHaveCount(0);
         await switcher.click();
         await page.getByRole("menuitem", { name: /^Settings/ }).click();
         const dialog = page.getByRole("dialog");
@@ -761,7 +760,7 @@ function defineSessionParity(desktop: boolean): void {
         await expect(page.getByRole('menuitem', { name: 'Manage access' })).toBeVisible();
         await page.keyboard.press('Escape');
         await page.goto(`${baseURL}/workspaces/${project.id}`);
-        await page.getByRole('button', { name: 'Session overrides' }).click();
+        await page.getByRole('button', { name: 'What this chat can reach' }).click();
         await page.getByRole('button', { name: /Provider keys/ }).click();
         await expect(page.getByRole('checkbox', { name: 'Desktop pooled key' })).toBeVisible();
       } finally {

@@ -1,5 +1,5 @@
 /**
- * The Bots of a workspace (v1, flag `kortix_bot`): the primary agents of its
+ * The Bots of a workspace (v1, flag `kortix_v2_ux`): the primary agents of its
  * kortix.yaml, My Kortix first when `builtin_agents.my_kortix` is on. One rule
  * (D1): `agents.<slug>.primary: true`. A non-primary agent is never a Bot,
  * also when it is the `default_agent`.
@@ -15,6 +15,7 @@
  * Imports no session-lifecycle code: session create reads it (`session-hooks.ts`).
  */
 import { MY_KORTIX_AGENT_NAME, MY_KORTIX_DISPLAY_NAME, agentDisplayName } from '@kortix/shared';
+import { normalizeBotAvatar, type BotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import type { Actor } from '../../../iam/actor';
 import { logger } from '../../../lib/logger';
 import { extractAgents } from '../../agents';
@@ -37,6 +38,7 @@ export interface BotAgent {
   title: string | null;
   description: string;
   color: string | null;
+  avatar: BotAvatar | null;
   model: string | null;
   enabled: boolean;
   /** My Kortix: platform-owned prompt, name and model. */
@@ -70,6 +72,7 @@ function myKortixBot(): BotAgent {
     title: null,
     description: MY_KORTIX_DESCRIPTION,
     color: null,
+    avatar: null,
     model: null,
     enabled: true,
     builtin: true,
@@ -95,6 +98,7 @@ export function botRosterOf(manifest: ParsedManifest | null, project: { name?: s
       title,
       description: text(block.description) ?? '',
       color: text(block.color),
+      avatar: normalizeBotAvatar(block.avatar),
       model: text(block.model),
       enabled: spec.enabled,
       builtin: false,

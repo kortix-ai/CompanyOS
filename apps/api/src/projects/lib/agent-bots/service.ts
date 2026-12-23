@@ -1,5 +1,5 @@
 /**
- * Bots v1 (flag `kortix_bot`): a Bot is a primary agent of kortix.yaml. The
+ * Bots v1 (flag `kortix_v2_ux`): a Bot is a primary agent of kortix.yaml. The
  * Bot routes (`routes/bots.ts`) call this file with a {@link BotActor}; it
  * reads the roster (roster.ts), the agent grants (grants.ts), the agent
  * profiles (profiles.ts) and the caller's chats, and never the v0 `bots` /
@@ -15,8 +15,24 @@
  * facts). A per-Bot action (chat, read, runs, the checks
  * of an update) reads the access facts only.
  */
-import type { Bot, BotChat, BotCreateInput, BotMessage, BotMessagesQuery, BotMessagesResponse, BotRun, BotRunStep, BotUpdateInput, PostPersonMessageBody } from '@kortix/api-contract';
-import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
+import { resolveFeatureFlag } from '../../../feature-flags/registry';
+import type {
+  Bot,
+  BotChat,
+  BotCreateInput,
+  BotTab,
+  BotTabsResponse,
+  BotMessage,
+  BotMessagesQuery,
+  BotMessagesResponse,
+  BotRun,
+  BotRunStep,
+  BotUpdateInput,
+  PostPersonMessageBody,
+} from '@kortix/api-contract';
+import { agentChatRuns, agentChats, agentProfiles, projectSessions } from '@kortix/db/schema';
+import { canonicalAgentName } from '@kortix/shared';
+import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
@@ -33,6 +49,7 @@ import { postPersonMessage } from './threads';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
 import { chatUnread, loadChatMessageTails, loadChatTails, type ChatTail } from './last-message';
 import { listChatMessages } from './messages';
+import { resolvedTabs, type TabAccess } from './tab-targets';
 import {
   capabilityListToStore,
   finishBotProfile,
@@ -41,6 +58,7 @@ import {
   reserveBotProfile,
   profileOf,
   setAgentProfileOwnerIfNone,
+  setAgentProfileTabs,
   upsertAgentProfileSwitches,
   type AgentProfile,
 } from './profiles';
@@ -97,7 +115,8 @@ async function loadChats(projectId: string, userId: string): Promise<Map<string,
     })
     .from(agentChats)
     .where(and(eq(agentChats.projectId, projectId), eq(agentChats.userId, userId)));
-  return new Map(rows.map((row) => [row.agentName, row]));
+  // A person's chats are 1:1s: a channel has no person of its own, so it never matches.
+  return new Map(rows.flatMap((row) => (row.agentName ? [[row.agentName, { ...row, agentName: row.agentName }] as const] : [])));
 }
 
 /** The sessions of `ids` the caller may open (`BotActor.visibleSessions`); every one when the actor has no check. */
@@ -243,6 +262,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     updated_at: stamp,
     archived_at: bot.enabled ? null : stamp,
     color: bot.color,
+    avatar: bot.avatar,
     builtin: bot.builtin,
     personal: !bot.builtin && profile.ownerUserId !== null && profile.ownerUserId === actor.userId,
     last_message: tail?.lastMessage ?? null,
@@ -257,6 +277,8 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     capabilities: resolveAgentCapabilities(project.metadata, profile.capabilities),
     capabilities_limited: profile.capabilities !== null,
     model: bot.model,
+    review_policy: resolveFeatureFlag(project.metadata, 'review_outcome') && accessOf(bot, actor, facts).configure ? profile.reviewPolicy : undefined,
+    tabs: profile.tabs,
   };
 }
 
@@ -321,7 +343,8 @@ async function agentSlugState(projectId: string, userId: string): Promise<{ take
     db.selectDistinct({ name: agentChats.agentName }).from(agentChats).where(eq(agentChats.projectId, projectId)),
     loadAgentGrants(projectId),
   ]);
-  const chatNames = new Set(chats.map((row) => row.name));
+  // A channel row has no agent of its own.
+  const chatNames = new Set(chats.flatMap((row) => (row.name ? [row.name] : [])));
   const mine = new Set(
     profiles
       .filter(
@@ -379,7 +402,14 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
       actor: actor.iam,
       slug,
       create: true,
-      block: { title: input.name.trim(), description: input.description ?? '', prompt: instructions, model: input.model ?? undefined, color: input.color ?? undefined },
+      block: {
+        title: input.name.trim(),
+        description: input.description ?? '',
+        prompt: instructions,
+        model: input.model ?? undefined,
+        color: input.color ?? undefined,
+        avatar: input.avatar ?? undefined,
+      },
     });
   }
   // The grant makes the Bot complete; a failure before it leaves a pending create the next try resumes.
@@ -392,6 +422,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId, capabilities)) && ownerUserId === null) {
     await releaseBotProfileOwner(project.projectId, slug, actor.userId);
   }
+  if (capabilities.includes('vault')) await provisionVault(project, slug);
   try {
     return await getAgentBot(project, actor, slug);
   } catch (error) {
@@ -403,6 +434,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
       title: input.name.trim(),
       description: input.description ?? '',
       color: input.color ?? null,
+      avatar: normalizeBotAvatar(input.avatar),
       model: input.model ?? null,
       enabled: true,
       builtin: false,
@@ -412,13 +444,19 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
     const facts = await loadBotFacts(project, actor, { ...roster, bots: [bot] });
     facts.mayRun.add(slug);
     facts.grants.set(slug, visibility === 'workspace' ? [{ principalType: 'project', principalId: project.projectId }] : [{ principalType: 'user', principalId: actor.userId }]);
-    facts.profiles.set(slug, { ownerUserId: visibility === 'private' ? actor.userId : null, driveEnabled: true, capabilities: [...capabilities], createdAt: new Date(), updatedAt: new Date() });
+    facts.profiles.set(slug, { ownerUserId: visibility === 'private' ? actor.userId : null, driveEnabled: true, capabilities: [...capabilities], tabs: [], createdAt: new Date(), updatedAt: new Date() });
     facts.prompts.set(slug, instructions);
     return serializeBot(project, bot, actor, facts);
   }
 }
 
-/** Change a Bot. Needs `configure`. My Kortix takes only `capabilities`. */
+/** Make the agent's own vault now, so a person can save a login in it. Loaded on demand, as the gateway does. */
+async function provisionVault(project: ProjectRow, slug: string): Promise<void> {
+  const { provisionAgentVault } = await import('../../../connectors/kortix-agent/provision');
+  await provisionAgentVault(project.projectId, project.accountId, slug);
+}
+
+/** Change a Bot. Needs `configure`. My Kortix takes `capabilities` and `review_policy`. */
 export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId: string, input: BotUpdateInput): Promise<Bot> {
   const { bot, facts } = await visibleAgentBot(project, actor, botId);
   const profile = profileOf(facts.profiles, bot.slug);
@@ -431,6 +469,19 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   if (input.blocked_connectors && input.blocked_connectors.length > 0) {
     throw botInvalid("Change the agent's connectors in its settings, under Connections.");
   }
+  if (input.review_policy) {
+    const rules = [input.review_policy, ...Object.values(input.review_policy.workflows ?? {})];
+    const reviewers = new Set(rules.flatMap(rule => rule.mode === 'agent' && rule.reviewer ? [rule.reviewer] : []));
+    if (reviewers.size) {
+      if (reviewers.has(bot.slug)) throw botInvalid('Choose a different reviewer.');
+      const roster = await loadBotRoster(project);
+      const bots = roster.bots.filter(candidate => candidate.enabled && reviewers.has(candidate.slug));
+      const access = await loadBotAccessFacts(project, actor, { ...roster, bots });
+      if (bots.length !== reviewers.size || bots.some(candidate => !accessOf(candidate, actor, access).use)) {
+        throw botInvalid('Choose an available reviewer.');
+      }
+    }
+  }
   const visibilityChange = input.visibility !== undefined && input.visibility !== botVisibilityOf(facts.grants.get(bot.slug)) ? input.visibility : null;
   if (visibilityChange === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents makes an agent a Team agent.');
   const block = {
@@ -439,6 +490,7 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     prompt: await instructionsToWrite(project, actor, facts.roster, bot, input.instructions),
     model: input.model,
     color: input.color,
+    avatar: input.avatar,
   };
   if (Object.values(block).some((value) => value !== undefined)) {
     await writeBotBlock({ project, actor: actor.iam, slug: bot.slug, create: false, block });
@@ -457,7 +509,11 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     if (visibilityChange === 'private') await setAgentProfileOwnerIfNone(project.projectId, bot.slug, ownerUserId);
   }
   const capabilities = input.capabilities === undefined ? undefined : capabilityListToStore(project.metadata, input.capabilities, profile.capabilities);
-  await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities });
+  await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities, reviewPolicy: input.review_policy });
+  // Only the vault the person asked for: a workspace whose flag is off keeps the capability but makes no vault.
+  if (input.capabilities?.includes('vault') && resolveAgentCapabilities(project.metadata, capabilities).includes('vault')) {
+    await provisionVault(project, bot.slug);
+  }
   const driveSwitched = input.drive_enabled !== undefined && input.drive_enabled !== profile.driveEnabled;
   // Made Personal: the people who lost the workspace grant lose the folder in their running sessions too.
   if (driveSwitched || visibilityChange === 'private') {
@@ -465,6 +521,66 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     await onAgentDriveSwitch(project.projectId, bot.slug).catch(() => 0);
   }
   return getAgentBot(project, actor, bot.slug);
+}
+
+/**
+ * The agent a session runs (`project_sessions.agent_name`), as a Bot slug; null
+ * when the session is not one of this workspace's.
+ */
+async function sessionAgentSlug(projectId: string, sessionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ agentName: projectSessions.agentName })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.projectId, projectId), eq(projectSessions.sessionId, sessionId)))
+    .limit(1);
+  return row ? canonicalAgentName(row.agentName.toLowerCase()) : null;
+}
+
+/**
+ * Who may read and replace an Agent page's tabs. A session-bound credential
+ * (the agent in its sandbox) may replace its own agent's tabs, and reads them
+ * even when its credential may not run that agent: `kortix agents tabs` works
+ * inside the session. Any other agent's tabs it reads only when it may see
+ * that Bot, and never replaces. A person reads the tabs of a Bot they may
+ * use or configure, and replaces them with `configure` (the Personal Bot's
+ * owner, or `project.agent.write`), the same right as changing the agent.
+ */
+async function botTabsAccess(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot: BotAgent; profile: AgentProfile; canEdit: boolean }> {
+  if (actor.sessionId) {
+    const roster = await loadBotRoster(project);
+    const bot = roster.bots.find((entry) => entry.slug === botId);
+    if (bot && (await sessionAgentSlug(project.projectId, actor.sessionId)) === bot.slug) {
+      const profiles = await loadAgentProfiles(project.projectId, [bot.slug]);
+      return { bot, profile: profileOf(profiles, bot.slug), canEdit: true };
+    }
+  }
+  const { bot, facts } = await visibleAgentBot(project, actor, botId);
+  return { bot, profile: profileOf(facts.profiles, bot.slug), canEdit: accessOf(bot, actor, facts).configure };
+}
+
+/** The Agent page's tabs after Chat (`GET /bots/:botId/tabs`). */
+export async function getAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string): Promise<BotTabsResponse> {
+  const { bot, profile, canEdit } = await botTabsAccess(project, actor, botId);
+  return { bot_id: bot.slug, tabs: profile.tabs, can_edit: canEdit };
+}
+
+/**
+ * Replace the Agent page's tabs (`PUT /bots/:botId/tabs`): the whole ordered
+ * list, the same for every member. The rule is `botTabsAccess`;
+ * `403 bot_forbidden` for a caller who may only read them. A new artifact tab
+ * is checked with the caller's own artifact access (`resolvedTabs`).
+ */
+export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[], access: TabAccess): Promise<BotTabsResponse> {
+  const { bot, profile, canEdit } = await botTabsAccess(project, actor, botId);
+  if (!canEdit) {
+    throw botForbidden(
+      actor.sessionBound
+        ? "A session changes the tabs of its own agent's page only."
+        : "Only the agent's owner or a person who may edit agents changes its tabs.",
+    );
+  }
+  const resolved = await resolvedTabs(project.projectId, tabs, profile.tabs, access);
+  return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, resolved), can_edit: true };
 }
 
 /**
@@ -598,7 +714,7 @@ export async function listAgentBotMessages(project: ProjectRow, actor: BotActor,
     .where(and(eq(agentChats.projectId, project.projectId), eq(agentChats.agentName, bot.slug), eq(agentChats.userId, actor.userId)))
     .limit(1);
   if (!chat) throw botNotFound();
-  return listChatMessages(chat.chatId, query);
+  return listChatMessages(chat.chatId, project.projectId, query);
 }
 
 /**

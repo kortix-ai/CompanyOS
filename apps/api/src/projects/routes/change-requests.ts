@@ -16,6 +16,7 @@ import {
   AUTO_MERGE_ORIGIN_KEY,
   listChangeRequestsForProject,
   OPENED_BY_SESSION_KEY,
+  REVIEW_AUTHOR_KEY,
   recordRequestedChange,
   serializeChangeRequest,
   supersededByFor,
@@ -49,7 +50,7 @@ import { requestDeadlineAt } from '../../middleware/request-deadline';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { ChangeRequestListSchema, ChangeRequestSchema, projectsApp } from '../lib/app';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { changeRequestHideAt, changeRequestVisibleTo, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, changeRequestVisibleTo, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
 import { readsConfigVolumeHead } from '../lib/config-volume-files';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
@@ -169,7 +170,7 @@ export function registerChangeRequestsRoutes(): void {
               'Only held config changes: `person` (a person\'s suggestion, `head_ref` `held:person`), `session` (an agent session\'s, `held:<session_id>`) or `any`. Anything else is a 400.',
             ),
             path: queryText(
-              'Only the held config changes that change this Files tree path or a path below it (`/Agents`, `/Skills`, `/Config` and below). A merged or closed one keeps no held files and never matches. Anything else is a 400.',
+              'Only the held config changes that change this Files tree path or a path below it (`/Config` and below). A merged or closed one keeps no held files and never matches. Anything else is a 400.',
             ),
           })
           .passthrough(),
@@ -227,7 +228,7 @@ export function registerChangeRequestsRoutes(): void {
       }
       const rawPath = normalizeString(c.req.query('path'));
       const tree = rawPath != null ? suggestionTreePath(rawPath) : null;
-      if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Agents, /Skills or /Config' }, 400);
+      if (rawPath != null && tree == null) return c.json({ error: 'Invalid path: name a path in /Config' }, 400);
       // In view mode, a held change's record names no path the caller may not read, and a path it may not read
       // filters as one no held change touches (M1, `viewHeldRecordHides`); an agent session's, at its level (A4.6).
       const hidden = await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c));
@@ -323,9 +324,10 @@ export function registerChangeRequestsRoutes(): void {
       let originSessionId = originDecision.originSessionId;
       let sessionBaseRef: string | null = null;
       let sessionBranch: string | null = null;
+      let reviewAuthor: string | null = null;
       if (originSessionId) {
         const [sessionRow] = await db
-          .select({ sessionId: projectSessions.sessionId, baseRef: projectSessions.baseRef, branchName: projectSessions.branchName })
+          .select({ sessionId: projectSessions.sessionId, baseRef: projectSessions.baseRef, branchName: projectSessions.branchName, agentName: projectSessions.agentName })
           .from(projectSessions)
           .where(
             and(
@@ -348,6 +350,7 @@ export function registerChangeRequestsRoutes(): void {
           }
           sessionBaseRef = normalizeString(sessionRow.baseRef);
           sessionBranch = sessionRow.branchName;
+          reviewAuthor = sessionRow.agentName;
         }
       }
 
@@ -450,6 +453,7 @@ export function registerChangeRequestsRoutes(): void {
       // its next open and expires (change-request-lifecycle.ts). A person who
       // names a session as the origin writes no mark.
       const marks = {
+        ...(reviewAuthor ? { [REVIEW_AUTHOR_KEY]: reviewAuthor } : {}),
         ...(actorIsSession && originSessionId ? { [OPENED_BY_SESSION_KEY]: originSessionId } : {}),
         ...(automergeOrigin ? { [AUTO_MERGE_ORIGIN_KEY]: automergeOrigin } : {}),
         // The agent's report and choices (review v2, change-request-outcome.ts).
@@ -730,19 +734,22 @@ export function registerChangeRequestsRoutes(): void {
       let cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
 
+      // Only an open request has live tips, so only it needs the git credential.
       // A held config change has no branch: no tips to refresh (held-changes.ts).
-      if (!isHeldChangeRequest(cr)) {
+      if (cr.status === 'open' && !isHeldChangeRequest(cr)) {
         await refreshCrTips({
           cr,
           project: await withProjectGitAuth(loaded.row),
         });
         cr = (await getCrById(crId, projectId))!;
       }
-      const view = await projectReadView(c, loaded);
-      const replaced = await supersededByFor(projectId, [cr], await changeRequestVisibleTo(c, loaded, view));
+      // Only a closed request can be superseded. The filter tests every open suggestion, so no other request builds it.
+      const replaced = cr.status === 'closed'
+        ? await supersededByFor(projectId, [cr], await changeRequestReadFilter(c, loaded))
+        : null;
 
       // In view mode, its held change's record names no path the caller may not read (M1, `viewHeldRecordHides`).
-      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c))) });
+      return c.json({ change_request: serializeChangeRequest(cr, replaced?.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c))) });
     },
   );
 
@@ -907,6 +914,8 @@ export function registerChangeRequestsRoutes(): void {
             // words (an agent or another person may have written it), so it stays out.
             text: `Please revise change request #${cr.number} based on this feedback:\n\n${feedback}`,
             userId: loaded.userId,
+            // A session token's note is its agent's, not the person's.
+            authorSessionId: callerKortixSessionId(c),
             // Delivery checks again that the person (a session token's person
             // too) may run the agent it runs: a newer prompt can change it.
             checkSenderAgent: true,
@@ -1031,7 +1040,8 @@ export function registerChangeRequestsRoutes(): void {
       const crId = c.req.param('crId');
       const loaded = await loadProjectForUser(c, projectId, 'read');
       if (!loaded) return c.json({ error: 'Not found' }, 404);
-      const cr = await readableCr(c, loaded, crId);
+      // In view mode an agent session previews its own held config change (A4.6, `ownHeldChangeRequest`).
+      const cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
       // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
       if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));

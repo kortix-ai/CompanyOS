@@ -1,5 +1,5 @@
 /**
- * Bot task suggestions (flag `kortix_bot`): work a Bot proposes from what is
+ * Bot task suggestions (flag `kortix_v2_ux`): work a Bot proposes from what is
  * open in the person's connected tools (issues, pull requests, mail, calendar,
  * tickets). A suggestion is an `agent_chat_tasks` row with `state: suggested`,
  * `origin: suggestion` and no session (tasks.ts starts and dismisses it).
@@ -11,7 +11,8 @@
  *   `BOT_TASK_LIMITS.suggestions_max` suggestions.
  * - The person asks for suggestions (`requestBotSuggestions`): one hidden
  *   message goes into the chat session, and the Bot answers it with
- *   `kortix board suggest` calls and one short line. At most one request per
+ *   `kortix board suggest` calls and one post that lists them, since the chat
+ *   is where the person sees and starts them. At most one request per
  *   chat session and minute. The message names the connected apps the Bot
  *   holds (`suggestionApps`): a Bot may not list the workspace's connectors
  *   itself. With no app, nothing is queued.
@@ -113,7 +114,7 @@ export function agentSuggestionsRequestNote(apps: readonly SuggestionApp[] | nul
     'Suggest only work you can do with what is connected. Do not start the work now.',
     'The command never adds a task this chat already holds: there is nothing to list or check first.',
     named.length ? 'If nothing is open, suggest nothing and say so.' : 'If nothing is connected, suggest nothing and name the connector that would help.',
-    'Then reply with ONE short line: how many tasks you suggested, or that nothing is open. Do not list them: the Tasks panel shows them.',
+    'Then post them in ONE message: each title with its one line, and ask which to start; or say that nothing is open.',
   ];
   return `${BOT_HANDOFF_OPEN}\n${body.join('\n')}\n${BOT_HANDOFF_CLOSE}`;
 }

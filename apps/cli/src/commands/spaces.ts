@@ -71,7 +71,7 @@ Examples:
   kortix spaces post "Can you approve the draft? @ana" --thread 3f2a1b9c-… --ask
 `;
 
-interface SpaceTab {
+export interface SpaceTab {
   id: string;
   title: string;
   kind: string;
@@ -95,7 +95,7 @@ interface Space {
 const TAB_KINDS = ['file', 'folder', 'artifact', 'app', 'link'] as const;
 const AGENTS_DEPRECATED = '`kortix spaces agents` is deprecated and does nothing: a channel has no agents, and any agent can be called from it.';
 const SUBCOMMANDS = ['ls', 'list', 'get', 'rename', 'describe', 'tabs', 'members', 'post'] as const;
-const TAB_VERBS = new Set(['add', 'rm', 'remove', 'move', 'set']);
+export const TAB_VERBS: ReadonlySet<string> = new Set(['add', 'rm', 'remove', 'move', 'set']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** Which positional args name the space: the first, when more are given than the subcommand needs (pure). */
@@ -143,26 +143,36 @@ export function tabIdFor(title: string, taken: ReadonlySet<string>): string {
   return id;
 }
 
-/** The tabs after one `tabs` verb (pure); a string is the refusal. */
-export function editTabs(tabs: readonly SpaceTab[], verb: string, args: readonly string[]): SpaceTab[] | string {
+/**
+ * The tabs after one `tabs` verb (pure); a string is the refusal. `kinds` and
+ * `where` default to a space's; `kortix agents tabs` passes an Agent page's.
+ */
+export function editTabs(
+  tabs: readonly SpaceTab[],
+  verb: string,
+  args: readonly string[],
+  opts: { kinds?: readonly string[]; where?: string } = {},
+): SpaceTab[] | string {
+  const kinds = opts.kinds ?? TAB_KINDS;
+  const where = opts.where ?? 'this space';
   const strip = (t: SpaceTab): SpaceTab => ({ id: t.id, title: t.title, kind: t.kind, ref: t.ref });
   const list = tabs.map(strip);
   const find = (key: string) => list.findIndex((t) => t.id === key || t.title.toLowerCase() === key.toLowerCase());
   if (verb === 'add') {
     const [kind, title, ref] = args;
     if (!kind || !title || !ref) return 'tabs add needs <kind> <title> <ref>';
-    if (!(TAB_KINDS as readonly string[]).includes(kind)) return `kind must be one of: ${TAB_KINDS.join(', ')}`;
+    if (!kinds.includes(kind)) return `kind must be one of: ${kinds.join(', ')}`;
     return [...list, { id: tabIdFor(title, new Set(list.map((t) => t.id))), title, kind, ref }];
   }
   if (verb === 'rm' || verb === 'remove') {
     const at = args[0] ? find(args[0]) : -1;
-    if (at < 0) return `No tab "${args[0] ?? ''}" in this space.`;
+    if (at < 0) return `No tab "${args[0] ?? ''}" in ${where}.`;
     return list.filter((_, i) => i !== at);
   }
   if (verb === 'move') {
     const at = args[0] ? find(args[0]) : -1;
     const position = Number(args[1]);
-    if (at < 0) return `No tab "${args[0] ?? ''}" in this space.`;
+    if (at < 0) return `No tab "${args[0] ?? ''}" in ${where}.`;
     if (!Number.isInteger(position) || position < 1 || position > list.length) return `position must be 1 to ${list.length}`;
     const next = list.filter((_, i) => i !== at);
     next.splice(position - 1, 0, list[at]!);

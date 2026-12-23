@@ -147,7 +147,7 @@ export type FeatureFlagKey =
   | 'program_agents'
   /** Evals: run agents on Harbor-format tasks and score them (`evals:` in kortix.yaml, `kortix evals`). Experimental, off by default. */
   | 'evals'
-  /** Desktop tabs: the desktop app shows browser-style tabs in the title bar for this project's pages. Client-only, off by default. */
+  /** @deprecated Graduated 2026-12-15 — the desktop app shows tabs in the title bar for every project; each person turns them off in Preferences. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_tabs')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_tabs'
   /** Review cards: the Review page's Needs you opens as a swipe deck, one item at a time (right approves, left sends it back with feedback). Client-only, off by default. */
   | 'review_swipe'
@@ -159,6 +159,9 @@ export type FeatureFlagKey =
   | 'managed_pi'
   /** Sidebar rail: a fixed icon rail (Home, Search, More) beside the sidebar panel on desktop. Client-only, off by default. */
   | 'sidebar_rail'
+  /** v2 UX: Agents you chat with one to one and Channels on the Board. Off: today's product. Experimental, off by default. */
+  | 'kortix_v2_ux'
+  /** Withdrawn into `kortix_v2_ux` (2026-12-15): the API sends it equal to that flag, for released clients and boxes. */
   | 'kortix_bot'
   /** Agent rail: the rail lists the project and its primary agents; each opens its own sidebar (sessions, Customize). Client-only, off by default. */
   | 'agent_rail'
@@ -176,24 +179,28 @@ export type FeatureFlagKey =
   | 'agent_payments'
   /** Platinum browser: agents browse in a Platinum browser a person can watch and take over, through the Browser connector. Work in progress, off by default. */
   | 'platinum_browser'
-  /** Library: Apps and artifacts in one page at /apps, with a tab per kind and shared folders. Client-only, off by default. */
-  | 'library'
   /** @deprecated Graduated 2026-12-07 — the desktop app's title bar holds the sidebar toggle with Back and Forward for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'desktop_toolbar')` reports `enabled: true`. Removed in the next major. */
   | 'desktop_toolbar'
   /** Untrusted sessions: a session that read a message from someone outside the workspace (an email, a Telegram or Discord message) asks a person before every write and cannot reach secrets, keys, members or billing. Off by default. */
   | 'untrusted_sessions'
-  /** Artifact editors: docs, sheets and slides open as editors in the app, and Create makes them. Off, they open read-only. Client-only, off by default. */
+  /** @deprecated Graduated 2026-12-21 — docs, sheets and slides open as editors for every project. The API sends `true` for every project, so `useFeatureFlag(id, 'artifact_feature_flag')` reports `enabled: true`. Removed in the next major. */
   | 'artifact_feature_flag'
   /** Canvas: the canvas artifact type (canvas.json with HTML artboards), its editor, its ops API (`getCanvas`, `applyCanvasOps`), `kortix canvas` and the kortix-canvas skill. Off by default. */
   | 'canvas'
+  /** Google AI Ultra plan sign-in: a member connects a personal Google AI Ultra plan under Providers → Google and runs Gemini models on it, without a Gemini API key. Off by default; available only where the deployment has its Google OAuth client. */
+  | 'google_ai_ultra'
   /** Review reminders: people hear about proposed changes that wait for review on working day 2 and 5, and a change still waiting after 7 days is dismissed (work kept; Reopen brings it back). Experimental, off by default. */
   | 'review_automation'
-  /** Review home: opening the workspace lands on Review, and Review sits first in the sidebar. The home composer and the session list stay. Client-only, experimental, off by default. */
+  /** Review outcomes: agents submit outputs for review (versions, previews, reassign), per-agent review settings, question previews and the Review sidebar. Experimental, off by default. */
+  | 'review_outcome'
+  /** @deprecated Settings is permanent. Older clients receive true. */
+  | 'simple_workspace'
+  /** @deprecated Graduated 2026-12-15 — Review sits first in the sidebar for every project. Since 2026-12-18 opening the workspace lands on the workspace home, not Review. The API sends `true` for every project, so `useFeatureFlag(id, 'review_home')` reports `enabled: true`. Removed in the next major. */
   | 'review_home'
   /** @deprecated Withdrawn — agents messaging people left the product. The API no longer lists, resolves, or accepts it. Removed in the next major. */
   | 'human_messaging';
 
-/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
+/** The keys of {@link FeatureFlagKey} that are no flag: the API never sends them, or (`llm_gateway`, `session_log`, `session_log_restore`, `pi_harness`, `genui`, `meta_agent`, `notification_center`, `pooled_provider_secrets`, `secrets_egress`, `desktop_toolbar`, `artifact_feature_flag`, `desktop_tabs`, `review_home`, `simple_workspace`) sends a constant `true`, or (`volumes`, `drives`, `artifacts`) sends whether the platform stores a Drive, or (`workspace_volume`) sends whether new sessions get a /workspace volume, or (`chrome`) sends whether the platform serves Kortix in Chrome, or (`artifact_comments`) sends a constant `false`. */
 type GraduatedFeatureFlagKey =
   | 'agent_tunnel'
   | 'marketplace'
@@ -226,6 +233,10 @@ type GraduatedFeatureFlagKey =
   | 'pooled_provider_secrets'
   | 'secrets_egress'
   | 'desktop_toolbar'
+  | 'artifact_feature_flag'
+  | 'desktop_tabs'
+  | 'review_home'
+  | 'simple_workspace'
   | 'artifacts'
   | 'artifact_comments'
   | 'workspace_volume'
@@ -256,11 +267,11 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'spaces_proactive',
   'program_agents',
   'evals',
-  'desktop_tabs',
   'review_swipe',
   'platinum_cache',
   'managed_pi',
   'sidebar_rail',
+  'kortix_v2_ux',
   'kortix_bot',
   'agent_rail',
   'config_volume',
@@ -270,12 +281,11 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'agent_vault',
   'agent_payments',
   'platinum_browser',
-  'library',
   'untrusted_sessions',
-  'artifact_feature_flag',
   'canvas',
+  'google_ai_ultra',
   'review_automation',
-  'review_home',
+  'review_outcome',
 ] as const;
 
 /**

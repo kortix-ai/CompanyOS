@@ -1487,6 +1487,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.delete",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Delete a file or folder of the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/spaces/:spaceId/links/:linkId",
     "typed": true,
     "operation_id": "spaces.links.delete",
@@ -4589,6 +4601,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Read the tabs of an agent's page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/branches",
     "typed": true,
     "operation_id": "branches.list",
@@ -5279,6 +5303,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/config/versions/:versionId/files",
+    "typed": true,
+    "operation_id": "config.versions.files",
+    "action": "project.file.read",
+    "exposure": "agent",
+    "summary": "List every file of one config version, a page at a time",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/connections",
     "typed": true,
     "operation_id": "connections.list",
@@ -5861,6 +5897,18 @@
     "action": "project.settings.write",
     "exposure": "human",
     "summary": "List repositories the Git hosting connection can reach",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.get",
+    "action": "project.gitops.read",
+    "exposure": "agent",
+    "summary": "Read GitHub sync",
     "tags": [
       "workspaces"
     ]
@@ -7225,6 +7273,54 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "The session’s Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List a folder of the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.content.get",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Download a file of the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/find",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.find",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Search the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/snapshots",
     "typed": true,
     "operation_id": "snapshots.list",
@@ -7375,6 +7471,18 @@
     "action": "project.trigger.read",
     "exposure": "agent",
     "summary": "List a trigger's runs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/triggers/:slug/runs/:run_id/outcome",
+    "typed": true,
+    "operation_id": "triggers.runs.outcome",
+    "action": "project.trigger.read",
+    "exposure": "agent",
+    "summary": "Read one trigger execution outcome",
     "tags": [
       "workspaces"
     ]
@@ -8388,6 +8496,16 @@
   {
     "method": "POST",
     "path": "/internal/gateway/claude-refused",
+    "typed": false,
+    "operation_id": null,
+    "action": null,
+    "exposure": null,
+    "summary": null,
+    "tags": []
+  },
+  {
+    "method": "POST",
+    "path": "/internal/gateway/codex-model-refused",
     "typed": false,
     "operation_id": null,
     "action": null,
@@ -12197,6 +12315,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/deletes/confirm",
+    "typed": true,
+    "operation_id": "git.sync.deletes.confirm",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Confirm a large delete in GitHub sync",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/git/sync/run",
+    "typed": true,
+    "operation_id": "git.sync.run",
+    "action": "project.gitops.push",
+    "exposure": "agent",
+    "summary": "Run GitHub sync now",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/goals",
     "typed": true,
     "operation_id": "goals.create",
@@ -12669,6 +12811,18 @@
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "Create a memory page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/oauth/:provider/complete",
+    "typed": true,
+    "operation_id": "oauth.provider_logins.complete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Complete an LLM provider OAuth login with the pasted redirect",
     "tags": [
       "workspaces"
     ]
@@ -13431,6 +13585,30 @@
     "action": "project.session.read",
     "exposure": "agent",
     "summary": "Add a task to a team",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.mkdir",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Create a folder in the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/move",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.move",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Rename or move a file or folder in the Workspace Volume",
     "tags": [
       "workspaces"
     ]
@@ -14265,6 +14443,18 @@
   },
   {
     "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId/tabs",
+    "typed": true,
+    "operation_id": "bots.tabs.set",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Replace the tabs of an agent's page",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
     "path": "/v1/workspaces/:workspaceId/branding",
     "typed": true,
     "operation_id": "branding.set",
@@ -14535,6 +14725,18 @@
     "action": "project.settings.write",
     "exposure": "agent",
     "summary": "Replace the Git repository for an existing workspace",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/git/sync",
+    "typed": true,
+    "operation_id": "git.sync.set",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Turn GitHub sync on or off",
     "tags": [
       "workspaces"
     ]
@@ -14927,6 +15129,18 @@
     "action": "project.session.read",
     "exposure": "human",
     "summary": "Follow or mute a session's notifications",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.content.put",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Write a file to the Workspace Volume",
     "tags": [
       "workspaces"
     ]

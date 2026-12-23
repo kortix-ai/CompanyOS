@@ -16,6 +16,7 @@
 import { type SQL, and, asc, desc, eq, getTableColumns, gt, inArray, isNull, like, lt, ne, sql } from 'drizzle-orm';
 import type { ChangeRequest } from '@kortix/api-contract';
 import { changeRequests, configHeldFiles } from '@kortix/db';
+import { agentTreePath, skillTreePath } from '../iam/path-access';
 import { db, withDbTransaction } from '../shared/db';
 import { isUniqueViolation } from '../shared/postgres-errors';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
@@ -100,6 +101,8 @@ const AUTO_MERGE_KEY = 'auto_merge';
  * - `last_activity_at`: the last activity (`lastActivitySql`).
  */
 export const OPENED_BY_SESSION_KEY = 'opened_by_session';
+/** Server-resolved author at creation. A session may switch agents later. */
+export const REVIEW_AUTHOR_KEY = 'review_author';
 const LAST_ACTIVITY_KEY = 'last_activity_at';
 /** The move a merge stored before its push (`recordMergePending`). */
 const MERGE_PENDING_KEY = 'merge_pending';
@@ -124,7 +127,7 @@ export const HELD_CHANGE_KEY = 'held_change';
 export const HELD_MERGE_KEY = 'held_merge';
 
 /** Internal keys: auto-merge's are served as the top-level `auto_merge` and `merge_mode`; none is in `metadata`. */
-const INTERNAL_KEYS = [AUTO_MERGE_KEY, AUTO_MERGE_LEASE_KEY, AUTO_MERGE_ORIGIN_KEY, OPENED_BY_SESSION_KEY, LAST_ACTIVITY_KEY, MERGE_PENDING_KEY, HELD_MERGE_KEY];
+const INTERNAL_KEYS = [AUTO_MERGE_KEY, AUTO_MERGE_LEASE_KEY, AUTO_MERGE_ORIGIN_KEY, OPENED_BY_SESSION_KEY, REVIEW_AUTHOR_KEY, LAST_ACTIVITY_KEY, MERGE_PENDING_KEY, HELD_MERGE_KEY];
 
 /** A held config change: its `head_ref` names no branch and its metadata holds the record (P4.4). */
 export function isHeldChangeRequest(row: Pick<ChangeRequestRow, 'headRef' | 'metadata'>): boolean {
@@ -171,8 +174,8 @@ export function withLastActivity(at: Date, metadata: SQL = sql`coalesce(${change
 }
 
 /**
- * The Files tree paths (`/Agents/<name>.yaml`, `/Skills/<slug>`,
- * `/Config/<path>`) a reader may not read in view mode (projects/lib/workspace-git-access.ts
+ * The Files tree paths (`/Config/<path>`: `/Config/agents/<name>.yaml`,
+ * `/Config/skills/<slug>`) a reader may not read in view mode (projects/lib/workspace-git-access.ts
  * `viewHeldRecordHides`): a held change's record names none of them.
  * `readsFiles`: the reader holds `project.file.read` and only some paths are
  * closed to them, so a record that names none of those is served whole.
@@ -216,14 +219,14 @@ function heldRecordFor(record: Record<string, unknown>, hidden: HiddenTreePath):
     const text = (item: unknown) => (typeof item === 'string' ? item : null);
     const paths = keep(r.paths, (item) => (item && typeof item === 'object' && typeof (item as { tree?: unknown }).tree === 'string' ? (item as { tree: string }).tree : null));
     const reads = keep(r.reads, text);
-    const agents = keep(r.agents, (item) => (typeof item === 'string' ? `/Agents/${item}.yaml` : null));
-    const skills = keep(r.skills, (item) => (typeof item === 'string' ? `/Skills/${item}` : null));
+    const agents = keep(r.agents, (item) => (typeof item === 'string' ? agentTreePath(item) : null));
+    const skills = keep(r.skills, (item) => (typeof item === 'string' ? skillTreePath(item) : null));
     out.requires = { ...r, ...(paths ? { paths } : {}), ...(reads ? { reads } : {}), ...(agents ? { agents } : {}), ...(skills ? { skills } : {}) };
   }
   if ('detail' in record) {
     const detail = String(record.detail ?? '');
     const at = LEVEL_SENTENCE.exec(detail)?.[1];
-    const quoted = [...detail.matchAll(QUOTED_AGENT)].map((match) => `/Agents/${match[1]}.yaml`);
+    const quoted = [...detail.matchAll(QUOTED_AGENT)].map((match) => agentTreePath(match[1]!));
     const endsOnce = detail.split(LEVEL_SENTENCE_END).length === 2;
     const readable = hidden.readsFiles && (at ? endsOnce && !hidden(at) : !!requires && whole) && !quoted.some(hidden);
     if (!readable) out.detail = null;
@@ -260,7 +263,7 @@ function publicMetadata(metadata: unknown, hidden: HiddenTreePath | null = null)
  */
 function autoMergeFor(record: AutoMergeRecord, hidden: HiddenTreePath | null): AutoMergeRecord {
   if (!hidden) return record;
-  return { ...record, reason: null, agent: record.agent !== null && hidden(`/Agents/${record.agent}.yaml`) ? null : record.agent };
+  return { ...record, reason: null, agent: record.agent !== null && hidden(agentTreePath(record.agent)) ? null : record.agent };
 }
 
 export const CR_LATER_HEAD_NOT_MERGED = 'CR_LATER_HEAD_NOT_MERGED';
@@ -1142,6 +1145,8 @@ export interface RequestedChange {
   text: string;
   by: string; // userId
   at: string; // ISO
+  /** Notes pinned on the outputs with the request (Review reply, mode `changes`): at most 20, each note at most 500 characters. */
+  anchors?: Array<{ path: string; page?: number; slide?: number; sheet?: string; cell?: string; line?: number; note: string }>;
 }
 
 /** Read the requested-changes log off a CR's metadata (safe on any shape). */

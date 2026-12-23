@@ -1,7 +1,8 @@
 'use client';
 
-import type { Drive } from '@kortix/sdk';
-import { getFileIcon, useDriveFolder } from '@kortix/ui/files';
+import type { Drive, DriveEntry } from '@kortix/sdk';
+import { getFileIcon, ListedItemDialog, useDriveFolder } from '@kortix/ui/files';
+import type { FileNode } from '@kortix/ui/internal/files/types';
 import { useFilesStore } from '@kortix/ui/internal/stores/files-store';
 import { ErrorState } from '@kortix/ui/error-state';
 import { Button } from '@kortix/ui/button';
@@ -13,7 +14,7 @@ import { type ComponentType, type CSSProperties, type Dispatch, type ReactNode, 
 
 import { useTranslations } from '@/i18n/use-translations';
 
-import { distinguishPeople, driveFolderTest, toDrivePath, useConfigTreeInFiles, useHeldDrives } from './drive-explorer-source';
+import { distinguishPeople, driveFolderTest, toDrivePath, useConfigTreeInFiles, useDriveListedAccessFor, useHeldDrives } from './drive-explorer-source';
 
 const USERS = '/Users';
 
@@ -80,7 +81,11 @@ export function DriveFolderTree({
   const openFile = useFilesStore((s) => (s.view === 'viewer' && s.selectedFilePath ? toDrivePath(s.selectedFilePath) : null));
   const [drawn, setDrawn] = useState<string | null>(null);
   const marked = repo?.active ? null : openFile && drawn === openFile ? openFile : path;
-  const tree = { drive, isDrive, current: repo?.active ? null : path, openFile, onDrawn: setDrawn, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen };
+  // "Can list" (AD82): a file seen by name only asks for access, in the dialog the grid opens, never the preview.
+  const listedAccess = useDriveListedAccessFor(drive.driveId, drive.projectId);
+  const [listed, setListed] = useState<FileNode | null>(null);
+  const onListed = useCallback((e: DriveEntry) => setListed({ name: e.name, path: e.path, absolute: e.path, type: 'file', ignored: false, listOnly: true }), []);
+  const tree = { drive, isDrive, current: repo?.active ? null : path, openFile, onDrawn: setDrawn, marked, expanded, leaves, onToggle: toggle, onLeaf: markLeaf, onOpen, onListed };
 
   return (
     // Absolute, so the tree scrolls by itself and never sets the page's height:
@@ -102,6 +107,9 @@ export function DriveFolderTree({
         </li>
         {repo ? <PlaceRow icon={GitBranchIcon} label={tSidebar('repo')} active={repo.active} onClick={repo.onOpen} /> : null}
       </ul>
+      {listedAccess ? (
+        <ListedItemDialog node={listed} workspaceId={listedAccess.workspaceId} request={listed ? listedAccess.requestFor(listed) : null} onClose={() => setListed(null)} />
+      ) : null}
     </nav>
   );
 }
@@ -156,15 +164,16 @@ interface TreeProps {
   onToggle: (path: string) => void;
   onLeaf: (path: string, leaf: boolean) => void;
   onOpen: (path: string) => void;
+  /** A file at "Can list" (AD82) was picked: ask for access to it. */
+  onListed: (entry: DriveEntry) => void;
 }
 
 function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; depth: number }) {
   const t = useTranslations('drives');
   const { drive, onLeaf } = tree;
   const list = useDriveFolder(drive.driveId, parent);
-  // People stay under Users; other holder folders give way to their named drives (not the config tree's `/Agents`).
-  const configTree = useConfigTreeInFiles(drive.projectId);
-  const held = useHeldDrives(drive.driveId, parent === '/' ? list.data?.entries : undefined, configTree);
+  // People stay under Users; other holder folders give way to their named drives.
+  const held = useHeldDrives(drive.driveId, parent === '/' ? list.data?.entries : undefined);
   const listed = parent === '/' ? held.entries : list.data?.entries;
   const openFileWithList = useFilesStore((s) => s.openFileWithList);
   const entries = (parent === USERS ? distinguishPeople(listed ?? []) : listed ?? [])
@@ -201,6 +210,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
     <>
       {entries.map((e) => {
         if (e.type !== 'dir') {
+          const listOnly = e.access === 'list';
           return (
             <FileRow
               key={e.path}
@@ -210,7 +220,10 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
               active={tree.marked === e.path}
               open={tree.openFile === e.path}
               onDrawn={tree.onDrawn}
+              // Asking for access moves nothing, so the tree's sheet stays open under the dialog.
+              pick={!listOnly}
               onClick={() => {
+                if (listOnly) return tree.onListed(e);
                 if (tree.current === null) tree.onOpen(parent);
                 openFileWithList(e.path, files, files.indexOf(e.path));
               }}
@@ -231,7 +244,7 @@ function TreeChildren({ parent, depth, ...tree }: TreeProps & { parent: string; 
 }
 
 /** A file's row; the one the preview shows tells the tree it is drawn, before paint. */
-function FileRow({ path, name, depth, active, open, onDrawn, onClick }: { path: string; name: string; depth: number; active: boolean; open: boolean; onDrawn: TreeProps['onDrawn']; onClick: () => void }) {
+function FileRow({ path, name, depth, active, open, onDrawn, pick, onClick }: { path: string; name: string; depth: number; active: boolean; open: boolean; onDrawn: TreeProps['onDrawn']; pick: boolean; onClick: () => void }) {
   useLayoutEffect(() => {
     if (!open) return;
     onDrawn(path);
@@ -241,7 +254,7 @@ function FileRow({ path, name, depth, active, open, onDrawn, onClick }: { path: 
   return (
     <li className={cn(ROW, rowFill(active))} style={indent(depth)}>
       <span aria-hidden className={SLOT} />
-      <button type="button" title={name} aria-current={active ? 'true' : undefined} {...PICK} onClick={onClick} className={ROW_TARGET}>
+      <button type="button" title={name} aria-current={active ? 'true' : undefined} {...(pick ? PICK : {})} onClick={onClick} className={ROW_TARGET}>
         {icon}
         <span className="truncate">{name}</span>
       </button>

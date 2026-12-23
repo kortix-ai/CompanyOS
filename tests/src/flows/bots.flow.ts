@@ -1,6 +1,6 @@
 /**
  * Bots v1 — a Bot is a primary agent of kortix.yaml (`primary: true`), behind
- * `kortix_bot`. Spec: tests/spec/end-to-end.md § 7a4. Source of truth:
+ * `kortix_v2_ux`. Spec: tests/spec/end-to-end.md § 7a4. Source of truth:
  * apps/api/src/projects/routes/bots.ts + projects/lib/agent-bots/; wire
  * contract @kortix/api-contract bots.ts.
  *
@@ -33,6 +33,7 @@ import {
   BotRunSchema,
   BotSchema,
   BotSuggestionCreateResponseSchema,
+  BotTabsResponseSchema,
   BotTaskDetailSchema,
   BotTaskListResponseSchema,
   BotTaskSchema,
@@ -58,6 +59,8 @@ const ROUTES = [
   'POST /v1/projects/:projectId/bots/:botId/chat',
   'POST /v1/projects/:projectId/bots/:botId/read',
   'GET /v1/projects/:projectId/bots/:botId/runs',
+  'GET /v1/projects/:projectId/bots/:botId/tabs',
+  'PUT /v1/projects/:projectId/bots/:botId/tabs',
   'GET /v1/projects/:projectId/bot-runs',
   'PUT /v1/projects/:projectId/sessions/:sessionId/plan',
   'POST /v1/projects/:projectId/bots/:botId/tasks',
@@ -101,6 +104,7 @@ const TASKS = '/v1/workspaces/:projectId/bot-tasks';
 const TASK = `${TASKS}/:taskId`;
 const BOT_TASKS = `${BOT}/tasks`;
 const BOT_MESSAGES = `${BOT}/messages`;
+const BOT_TABS = `${BOT}/tabs`;
 const CHAT_MESSAGES = '/v1/workspaces/:projectId/sessions/:sessionId/chat-messages';
 const BOT_SUGGESTIONS = `${BOT}/suggestions`;
 const CHAT_SUGGESTIONS = '/v1/workspaces/:projectId/sessions/:sessionId/chat-suggestions';
@@ -133,10 +137,10 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
   const ledger = { ...params, botId: 'ledger' };
   const chatIds: string[] = [];
   try {
-    await ctx.step('with kortix_bot off (the default), GET /bots and POST /bots → 403 feature_disabled', async () => {
-      (await world.owner.get(BOTS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+    await ctx.step('with kortix_v2_ux off (the default), GET /bots and POST /bots → 403 feature_disabled', async () => {
+      (await world.owner.get(BOTS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
       (await world.owner.post(BOTS, { name: 'Off' }, { params })).status(403).body().has('$.code', 'feature_disabled');
-      (await world.owner.get(TASKS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+      (await world.owner.get(TASKS, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
       (await world.owner.get(TASK, { params: { ...params, taskId: crypto.randomUUID() } })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.post(BOT_TASKS, { task_id: crypto.randomUUID(), title: 'Off' }, { params: ledger })).status(403).body().has('$.code', 'feature_disabled');
       (await world.owner.patch(TASK, { state: 'done' }, { params: { ...params, taskId: crypto.randomUUID() } })).status(403).body().has('$.code', 'feature_disabled');
@@ -152,7 +156,7 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       (await ctx.client.as(ctx.P.ANON).get(BOTS, { params })).status(401);
     });
 
-    await world.setFeature('kortix_bot', true);
+    await world.setFeature('kortix_v2_ux', true);
     const member = await team.addMember('member');
     await team.grantProjectRole(project.id, member.userId!, 'member');
     const asMember = ctx.client.as(member);
@@ -260,6 +264,27 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       if (all.map((run) => run.session_id).join(',') !== task.sessionId) throw new Error(`all runs ${JSON.stringify(all)}`);
       (await world.owner.get(ALL_RUNS, { params })).status(200).body().has('$.runs', []);
       (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.working_count', 1).has('$.sessions_count', 1).has('$.status', 'working');
+    });
+
+    await ctx.step("tabs: the owner PUTs → 200 and every member reads them; a member with use only → 403; bad input → 400 bot_invalid; the agent's own session → 200; its session on another agent's page writes nothing", async () => {
+      const plan = { id: 'plan', title: 'Plan', kind: 'page', ref: 'triggers' };
+      const drive = { id: 'drive', title: 'Drive', kind: 'page', ref: 'drive' };
+      (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', []).has('$.can_edit', true);
+      (await world.owner.put(BOT_TABS, { tabs: [plan, drive] }, { params: ledger })).status(200).body().schema(BotTabsResponseSchema).has('$.tabs', [plan, drive]);
+      (await asMember.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]).has('$.can_edit', false);
+      (await asMember.get(BOT, { params: ledger })).status(200).body().has('$.tabs', [plan, drive]);
+      (await asMember.put(BOT_TABS, { tabs: [] }, { params: ledger })).status(403).body().has('$.code', 'bot_forbidden');
+      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, ref: 'settings' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      // An artifact, App or goal tab names one of this workspace.
+      for (const kind of ['app', 'goal']) (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind, ref: 'none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await world.owner.put(BOT_TABS, { tabs: [{ ...plan, kind: 'artifact', ref: '/Users/nobody/Artifacts/none' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await world.owner.put(BOT_TABS, { tabs: [plan, { ...drive, id: 'plan' }] }, { params: ledger })).status(400).body().has('$.code', 'bot_invalid');
+      (await task.client.put(BOT_TABS, { tabs: [drive] }, { params: ledger })).status(200).body().has('$.tabs', [drive]).has('$.can_edit', true);
+      // Another agent's page: 403 when the session may see that Bot, 404 when it may not; never written.
+      const desk = { ...params, botId: 'team-desk' };
+      (await task.client.put(BOT_TABS, { tabs: [plan] }, { params: desk })).status([403, 404]);
+      (await world.owner.get(BOT_TABS, { params: desk })).status(200).body().has('$.tabs', []);
+      (await world.owner.get(BOT_TABS, { params: ledger })).status(200).body().has('$.tabs', [drive]);
     });
 
     const steps = [
@@ -552,11 +577,11 @@ flow('BOT-2', flowMeta('spaces', RETIRED_ROUTES, { timeoutMs: 60_000 }), async (
     return world.owner.post(path, {}, { params: p });
   };
   try {
-    await ctx.step('with kortix_bot off, every retired route → 403 feature_disabled', async () => {
+    await ctx.step('with kortix_v2_ux off, every retired route → 403 feature_disabled', async () => {
       for (const [method, path] of retired) (await call(method, path)).status(403).body().has('$.code', 'feature_disabled');
     });
-    await world.setFeature('kortix_bot', true);
-    await ctx.step('with kortix_bot on, every retired route → 410 bot_route_retired', async () => {
+    await world.setFeature('kortix_v2_ux', true);
+    await ctx.step('with kortix_v2_ux on, every retired route → 410 bot_route_retired', async () => {
       for (const [method, path] of retired) (await call(method, path)).status(410).body().has('$.code', 'bot_route_retired');
     });
   } finally {
@@ -570,14 +595,14 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
   const { project, world } = await openWorld(ctx);
   const params = { projectId: project.id };
   try {
-    await ctx.step('with kortix_bot off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
-      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_bot');
+    await ctx.step('with kortix_v2_ux off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
+      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
       (await ctx.client.as(ctx.P.ANON).get(NEEDS_YOU, { params })).status(401);
     });
 
-    await world.setFeature('kortix_bot', true);
+    await world.setFeature('kortix_v2_ux', true);
 
-    await ctx.step('with kortix_bot on, the owner reads what waits on them → 200, the contract shape, on both mounts', async () => {
+    await ctx.step('with kortix_v2_ux on, the owner reads what waits on them → 200, the contract shape, on both mounts', async () => {
       for (const path of [NEEDS_YOU, '/v1/projects/:projectId/needs-you'] as const) {
         const res = await world.owner.get(path, { params, query: { tz: 'Europe/Berlin' } });
         res.status(200).body().schema(NeedsYouResponseSchema);

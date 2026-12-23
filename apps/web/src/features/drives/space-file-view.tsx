@@ -81,6 +81,7 @@ function DriveFile({ path, title, missing }: { path: string; title: string; miss
         filePath={filePath}
         showHeader={false}
         readOnly
+        docMarkdown
         className="h-full min-h-0"
         errorFallback={(error) => failed(error, () => window.location.reload())}
       />

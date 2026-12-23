@@ -155,7 +155,7 @@ export function usePrefetchChangeRequest() {
   const qc = useQueryClient();
   const ctx = useProjectContext();
   const projectId = ctx?.projectId ?? '';
-  return (crId: string, options?: { mergePreview?: boolean }) => {
+  return (crId: string, options?: { mergePreview?: boolean; headRef?: string }) => {
     if (!projectId || !crId) return;
     void qc.prefetchQuery({
       queryKey: changeRequestKeys.detail(projectId, crId),
@@ -164,7 +164,7 @@ export function usePrefetchChangeRequest() {
     });
     void qc.prefetchQuery({
       queryKey: changeRequestKeys.diff(projectId, crId),
-      queryFn: () => readDiffWithRevision(qc, projectId, crId),
+      queryFn: () => readDiffWithRevision(qc, projectId, crId, options?.headRef),
       staleTime: DIFF_STALE_MS,
     });
     // Review's Merge waits on this check: an open change asks for it too.
@@ -285,18 +285,36 @@ const DIFF_STALE_MS = 10_000;
  *
  * A cached record (a detail, or a list row of any age) gives the `head_ref`:
  * a git change request never becomes held, so its diff reads alone and pairs
- * no revision. A held change, or one with no cached record, reads its record
+ * no revision. With no cached record, a git `headRef` (the caller's Review
+ * item carries it) gives it instead: the diff starts at once, beside the
+ * record read, which joins the pane's own detail query (one request). A failed
+ * record read still fails the diff, as when the record was read first. A held
+ * change, one with neither, or one whose record read failed (a retry of this
+ * query: the detail query already spent its own retries) reads its record
  * first. A refetch of this query reads both again, as one pair.
  */
 async function readDiffWithRevision(
   qc: QueryClient,
   projectId: string,
   crId: string,
+  headRef?: string,
 ): Promise<ChangeRequestDiffWithRevision> {
+  const detailKey = changeRequestKeys.detail(projectId, crId);
   const cached =
-    qc.getQueryData<ChangeRequestDetailResponse>(changeRequestKeys.detail(projectId, crId))?.change_request ??
+    qc.getQueryData<ChangeRequestDetailResponse>(detailKey)?.change_request ??
     cachedChangeRequest(qc, projectId, crId)?.data.change_request;
-  return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
+  if (cached || !headRef || headRef.startsWith('held:') || qc.getQueryState(detailKey)?.status === 'error') {
+    return fetchChangeRequestDiffWithRevision(projectId, crId, cached?.head_ref);
+  }
+  const [read] = await Promise.all([
+    fetchChangeRequestDiffWithRevision(projectId, crId, headRef),
+    qc.fetchQuery({
+      queryKey: detailKey,
+      queryFn: () => fetchChangeRequest(projectId, crId),
+      staleTime: 5_000,
+    }),
+  ]);
+  return read;
 }
 
 /**
@@ -332,7 +350,11 @@ export interface ReviewedMerge {
 /** `useChangeRequestDiff` hands its readers the diff; the revision stays in the cache entry. */
 const selectDiff = (read: ChangeRequestDiffWithRevision): ChangeRequestDiffResponse => read.diff;
 
-export function useChangeRequest(crId: string | null, options?: { enabled?: boolean }) {
+/**
+ * `poll: false` stops the reads `changeRequestPollMs` would make by itself (a
+ * card off screen); the first read and every invalidation still read.
+ */
+export function useChangeRequest(crId: string | null, options?: { enabled?: boolean; poll?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -344,7 +366,7 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
     queryFn: () => fetchChangeRequest(projectId, crId as string),
     enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: 5_000,
-    refetchInterval: (query) => changeRequestPollMs(query.state.data?.change_request),
+    refetchInterval: (query) => (options?.poll === false ? false : changeRequestPollMs(query.state.data?.change_request)),
     // Opening a CR from the panel paints its header on the click frame. The
     // dialog's merge-preview query is gated on `status === 'open'`, so this
     // also breaks a detail -> preview waterfall into two parallel requests.
@@ -356,8 +378,10 @@ export function useChangeRequest(crId: string | null, options?: { enabled?: bool
 /**
  * The diff of `crId`. Its cache entry also holds the revision an accept names
  * (`readDiffWithRevision`); `useMergeChangeRequest` reads it from there.
+ * `headRef`: the change request's `head_ref` when the caller already knows it
+ * (a Review item); a git one lets a cold diff skip reading the record first.
  */
-export function useChangeRequestDiff(crId: string | null) {
+export function useChangeRequestDiff(crId: string | null, headRef?: string, options?: { enabled?: boolean }) {
   const ctx = useProjectContext();
   const qc = useQueryClient();
   const projectId = ctx?.projectId ?? '';
@@ -365,8 +389,8 @@ export function useChangeRequestDiff(crId: string | null) {
     queryKey: crId
       ? changeRequestKeys.diff(projectId, crId)
       : ['project-files', 'change-requests', 'diff', 'idle'],
-    queryFn: () => readDiffWithRevision(qc, projectId, crId as string),
-    enabled: Boolean(projectId && crId),
+    queryFn: () => readDiffWithRevision(qc, projectId, crId as string, headRef),
+    enabled: Boolean(projectId && crId) && options?.enabled !== false,
     staleTime: DIFF_STALE_MS,
     select: selectDiff,
   });

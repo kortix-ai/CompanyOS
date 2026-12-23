@@ -166,6 +166,8 @@ export async function commitFileToBranch(
     authorName?: string;
     authorEmail?: string;
     expectedFileRevision?: ExpectedFileRevision;
+    /** The branch tip the caller checked: a branch that moved since is a revision conflict. */
+    expectedCommit?: string;
   },
 ): Promise<{ commitSha: string; parentSha: string | null }> {
   if (!normalizeTreePath(opts.path)) throw new Error('File path is required');
@@ -176,6 +178,7 @@ export async function commitFileToBranch(
     authorName: opts.authorName,
     authorEmail: opts.authorEmail,
     expectedFileRevision: opts.expectedFileRevision,
+    ...(opts.expectedCommit === undefined ? {} : { expectedCommit: opts.expectedCommit }),
   });
   return { commitSha, parentSha };
 }

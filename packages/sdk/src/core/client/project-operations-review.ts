@@ -76,13 +76,13 @@ export function bindProjectOperationsReview(projectId: string) {
     },
 
     /**
-     * What waits on the caller across the workspace (`kortix_bot` flag):
+     * What waits on the caller across the workspace (`kortix_v2_ux` flag):
      * `{ items, resolved_today, by_bot }`. `{ bot }` keeps one Bot's items.
      */
     needsYou: (options?: P.NeedsYouOptions) => P.getNeedsYou(projectId, options),
 
     /**
-     * Bots (`kortix_bot` flag). v1: a Bot is a primary agent; `bot_id` is its
+     * Bots (`kortix_v2_ux` flag). v1: a Bot is a primary agent; `bot_id` is its
      * slug. `chat(botId)` gets or creates the caller's one-to-one chat; open
      * its `session_id` as a session.
      */
@@ -92,6 +92,8 @@ export function bindProjectOperationsReview(projectId: string) {
       create: (input: P.BotCreateInput) => P.createBot(projectId, input),
       get: (botId: string) => P.getBot(projectId, botId),
       update: (botId: string, input: P.BotUpdateInput) => P.updateBot(projectId, botId, input),
+      /** Replace the Agent page's tabs after Chat (the whole ordered list, at most 20) → `{ bot_id, tabs, can_edit }`. */
+      setTabs: (botId: string, tabs: P.BotTab[]) => P.setBotTabs(projectId, botId, tabs),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       archive: (botId: string) => P.archiveBot(projectId, botId),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
@@ -139,6 +141,24 @@ export function bindProjectOperationsReview(projectId: string) {
         add: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) => P.addBotMember(projectId, botId, principalType, principalId),
         remove: (botId: string, principalType: P.BotMemberPrincipalType, principalId: string) =>
           P.removeBotMember(projectId, botId, principalType, principalId),
+      },
+    },
+
+    /** @deprecated Channels were removed: every call rejects with a 404. Kept permanently. */
+    board: {
+      channels: {
+        /** The workspace's channels, newest activity first. */
+        list: () => P.listBoardChannels(projectId),
+        create: (input: P.BoardChannelCreateInput) => P.createBoardChannel(projectId, input),
+        get: (channelId: string) => P.getBoardChannel(projectId, channelId),
+        /** Change the topic, or replace the agents. */
+        update: (channelId: string, input: P.BoardChannelUpdateInput) => P.updateBoardChannel(projectId, channelId, input),
+        /** One page of the channel's messages, oldest first: `{ messages, has_more }`. `{ thread_root_id }` reads one thread. */
+        messages: (channelId: string, options?: P.BotMessageListOptions) => P.listBoardChannelMessages(projectId, channelId, options),
+        /** Post a person's message: `{ message_id, text, files?, thread_root_id?, agent_name? }` → the stored message. */
+        post: (channelId: string, body: P.BoardChannelMessageInput) => P.postBoardChannelMessage(projectId, channelId, body),
+        /** The sessions working on the channel's threads, running first. */
+        workers: (channelId: string) => P.listBoardChannelWorkers(projectId, channelId),
       },
     },
 
@@ -200,7 +220,7 @@ export function bindProjectOperationsReview(projectId: string) {
         P.listReviewItems(projectId, params),
       /** The needs-you counts, in total and by session. For a badge, not the list. */
       summary: () => P.getReviewSummary(projectId),
-      get: (reviewItemId: string) => P.getReviewItem(projectId, reviewItemId),
+      get: (...a: DropFirst<Parameters<typeof P.getReviewItem>>) => P.getReviewItem(projectId, ...a),
       submit: (input: Parameters<typeof P.submitReviewItem>[1]) =>
         P.submitReviewItem(projectId, input),
       act: (...a: DropFirst<Parameters<typeof P.actReviewItem>>) =>

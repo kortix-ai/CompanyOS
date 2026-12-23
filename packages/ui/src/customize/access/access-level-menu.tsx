@@ -12,6 +12,7 @@ import { CaretDownIcon, CheckIcon, PlusIcon } from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { ButtonGroup } from '../../primitives/button-group';
+import Loading from '../../primitives/loading';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import { humanizeToolName } from '../connectors/tools/tool-groups';
 import type { AccessLevel } from './access-level';
@@ -51,23 +52,26 @@ export function GiveAccessButton({
   onPick,
   onCustomize,
   disabled,
+  saving = false,
 }: {
   /** The account, for the accessible name. */
   label: string;
   onPick: (level: Preset) => void;
   onCustomize: () => void;
   disabled?: boolean;
+  /** This account is being given: a spinner takes the plus's place. */
+  saving?: boolean;
 }) {
   const t = useTranslations('agentConnections');
   return (
     <ButtonGroup>
-      <Button variant="outline" disabled={disabled} onClick={() => onPick('read')} aria-label={t('giveReadAccess', { account: label })}>
-        <PlusIcon className="size-3.5 shrink-0" />
+      <Button variant="outline" disabled={disabled || saving} aria-busy={saving || undefined} onClick={() => onPick('read')} aria-label={t('giveReadAccess', { account: label })}>
+        {saving ? <Loading className="size-3.5 shrink-0" /> : <PlusIcon className="size-3.5 shrink-0" />}
         {t('readAccess')}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button variant="outline" size="icon" disabled={disabled} aria-label={t('moreLevels', { account: label })}>
+          <Button variant="outline" size="icon" disabled={disabled || saving} aria-label={t('moreLevels', { account: label })}>
             <CaretDownIcon className="size-3.5" />
           </Button>
         </DropdownMenuTrigger>
@@ -87,6 +91,7 @@ export function AccessLevelMenu({
   onPick,
   onCustomize,
   disabled,
+  saving = false,
 }: {
   value: AccessLevel | null;
   /** A rule set that is not a level (named by hand in kortix.yaml): shown by its name. */
@@ -96,6 +101,8 @@ export function AccessLevelMenu({
   onPick: (level: Preset) => void;
   onCustomize: () => void;
   disabled?: boolean;
+  /** The level shown is being saved: a spinner takes the caret's place. */
+  saving?: boolean;
 }) {
   const t = useTranslations('agentConnections');
   const tSets = useTranslations('connectorPolicySets');
@@ -112,9 +119,9 @@ export function AccessLevelMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button variant="ghost" disabled={disabled} aria-label={t('accessFor', { account: label, level: current })} className="text-muted-foreground hover:text-foreground">
+        <Button variant="ghost" disabled={disabled || saving} aria-busy={saving || undefined} aria-label={t('accessFor', { account: label, level: current })} className="text-muted-foreground hover:text-foreground">
           {current}
-          <CaretDownIcon className="size-3.5 shrink-0" />
+          {saving ? <Loading className="size-3.5 shrink-0" /> : <CaretDownIcon className="size-3.5 shrink-0" />}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">

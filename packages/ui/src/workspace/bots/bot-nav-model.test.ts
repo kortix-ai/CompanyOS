@@ -5,16 +5,12 @@ import {
   botIdForAgentChat,
   botRowSignal,
   chatSidebarLayout,
-  tasksNavCount,
   botRowPreview,
   botsInTab,
   botsTabOf,
-  elapsedMinutes,
   groupRunsByBot,
   groupRunsOfBots,
   needsYouPath,
-  ownBotCount,
-  runProgress,
   runsOfBot,
   sidebarBotRows,
   sidebarListsBots,
@@ -88,12 +84,9 @@ describe('Needs you', () => {
 
 describe('Bots column host', () => {
   test('the plain sidebar and the icon rail list the Bots; the agent rail and a phone do not', () => {
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: false })).toBe(true);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: true, mobile: false })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: true, agentRail: false, mobile: true })).toBe(false);
-    expect(sidebarListsBots({ sidebarRail: false, agentRail: false, mobile: true })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: false })).toBe(true);
+    expect(sidebarListsBots({ agentRail: true, mobile: false })).toBe(false);
+    expect(sidebarListsBots({ agentRail: false, mobile: true })).toBe(false);
   });
 });
 
@@ -135,46 +128,10 @@ describe('Sessions', () => {
     expect(groupRunsOfBots(runs, [bot('a')]).map((g) => g.botId)).toEqual(['a']);
   });
 
-  test('progress counts completed steps; a finished task counts all; no plan is null', () => {
-    const steps = [
-      { title: 'One', status: 'completed' as const },
-      { title: 'Two', status: 'in_progress' as const },
-      { title: 'Three', status: 'pending' as const },
-    ];
-    expect(runProgress(run('x', { status: 'running', steps }))).toEqual({ done: 1, total: 3 });
-    expect(runProgress(run('x', { status: 'done', steps }))).toEqual({ done: 3, total: 3 });
-    expect(runProgress(run('x'))).toBeNull();
-  });
-
-  test('elapsed minutes floor and never go negative', () => {
-    const now = Date.parse('2026-12-09T10:03:59Z');
-    expect(elapsedMinutes('2026-12-09T10:00:00Z', now)).toBe(3);
-    expect(elapsedMinutes('2026-12-09T11:00:00Z', now)).toBe(0);
-    expect(elapsedMinutes('not a date', now)).toBe(0);
-  });
 });
 
-describe('ownBotCount', () => {
-  test('a Personal Bot shared with the workspace still counts, so the first-Bot shortcuts stay away', () => {
-    const shared = bot('notes', { personal: true, visibility: 'workspace' });
-    expect(botsInTab([bot('mykortix'), shared], 'personal').length).toBe(1);
-    expect(ownBotCount([bot('mykortix'), shared], 'user-1')).toBe(1);
-  });
-
-  test('a Bot the viewer owns counts in either tab; My Kortix and other people\'s Bots never do', () => {
-    const bots = [
-      bot('mykortix', { owner_user_id: 'user-1' }),
-      bot('support', { owner_user_id: 'user-1', visibility: 'workspace' }),
-      bot('sales', { owner_user_id: 'user-2', visibility: 'workspace' }),
-    ];
-    expect(ownBotCount(bots, 'user-1')).toBe(1);
-    expect(ownBotCount(bots, 'user-2')).toBe(1);
-    expect(ownBotCount(bots, undefined)).toBe(0);
-  });
-});
-
-describe('sidebar layout by kortix_bot', () => {
-  test('chat layout: only with chat on and kortix_bot off', () => {
+describe('sidebar layout by kortix_v2_ux', () => {
+  test('chat layout: only with chat on and kortix_v2_ux off', () => {
     expect(chatSidebarLayout({ chat: true, kortixBot: false })).toBe(true);
     expect(chatSidebarLayout({ chat: true, kortixBot: true })).toBe(false);
     expect(chatSidebarLayout({ chat: false, kortixBot: false })).toBe(false);
@@ -182,24 +139,14 @@ describe('sidebar layout by kortix_bot', () => {
   });
 });
 
-describe('tasksNavCount', () => {
-  test('needs you plus ready for review; working and scheduled do not count', () => {
-    expect(tasksNavCount({ needs_you: 2, ready: 3 })).toBe(5);
-    expect(tasksNavCount({ needs_you: 0, ready: 0, working: 4, scheduled: 1 } as never)).toBe(0);
-  });
-
-  test('no answer yet is 0', () => {
-    expect(tasksNavCount(undefined)).toBe(0);
-    expect(tasksNavCount(null)).toBe(0);
-  });
-});
-
 describe('botRowSignal', () => {
-  test('unread wins over working; a needs-you count is never a signal', () => {
-    expect(botRowSignal(bot('a', { unread: true, working_count: 2, needs_you_count: 4 } as Partial<Bot>))).toBe('unread');
-    expect(botRowSignal(bot('a', { working_count: 1, needs_you_count: 4 } as Partial<Bot>))).toBe('working');
+  test('needs-you wins over unread, unread over working', () => {
+    expect(botRowSignal(bot('a', { unread: true, working_count: 2, needs_you_count: 4 } as Partial<Bot>))).toBe('needs_you');
+    expect(botRowSignal(bot('a', { status: 'waiting' } as Partial<Bot>))).toBe('needs_you');
+    expect(botRowSignal(bot('a', { unread: true, working_count: 2 } as Partial<Bot>))).toBe('unread');
+    expect(botRowSignal(bot('a', { working_count: 1 } as Partial<Bot>))).toBe('working');
     expect(botRowSignal(bot('a', { status: 'working' } as Partial<Bot>))).toBe('working');
-    expect(botRowSignal(bot('a', { needs_you_count: 4, open_inbox_count: 3 } as Partial<Bot>))).toBeNull();
+    expect(botRowSignal(bot('a', { open_inbox_count: 3 } as Partial<Bot>))).toBeNull();
   });
 
   test('an archived Bot shows nothing', () => {

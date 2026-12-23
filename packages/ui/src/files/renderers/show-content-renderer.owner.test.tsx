@@ -42,6 +42,8 @@ const previousConfig = platformConfig();
 beforeAll(() => configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   childReads.push(url);
+  // Neither session keeps /workspace on a Workspace Volume here: both read their computer, as before.
+  if (url.endsWith('/workspace-volume')) return Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
   if (url.includes('/sessions/ses_child')) return Response.json({ session_id: 'ses_child', sandbox_url: 'https://api.example.test/v1/p/child-box/8000' });
   if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES', { headers: { 'content-type': 'application/octet-stream' } });
   if (url.includes('/p/child-box/8000/file/content')) return Response.json({ type: 'text', content: 'name\nchild' });
@@ -59,8 +61,8 @@ beforeEach(() => {
 /** Every query key the page invalidated (the card's Refresh). */
 const invalidated: unknown[] = [];
 
-/** Mounts `node` in a transcript of `sessionId` while `ses_parent` is the active session. */
-async function mount(sessionId: string, node: ReactNode, run: (container: HTMLElement) => Promise<void>) {
+/** Mounts `node` in a transcript while the parent computer is active or still attaching. */
+async function mount(sessionId: string, node: ReactNode, run: (container: HTMLElement) => Promise<void>, embedded = false) {
   const win = new Window();
   const globals: Record<string, unknown> = {
     window: win, document: win.document, navigator: win.navigator, HTMLElement: win.HTMLElement,
@@ -70,7 +72,7 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
   const saved = new Map(Object.keys(globals).map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
   for (const [key, value] of Object.entries(globals)) Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   const previous = useKortixComputerStore.getState();
-  useKortixComputerStore.setState({ _activeProjectSessionId: 'ses_parent' });
+  useKortixComputerStore.setState({ _activeProjectSessionId: embedded ? null : 'ses_parent' });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -85,7 +87,7 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
       <IntlTestProvider locale="en" onError={() => {}}>
         <QueryClientProvider client={client}>
           <TooltipProvider>
-            <SessionIdsProvider projectId="proj_synthetic" sessionId={sessionId}>
+            <SessionIdsProvider projectId="proj_synthetic" sessionId={sessionId} embedded={embedded}>
               {node}
             </SessionIdsProvider>
           </TooltipProvider>
@@ -108,21 +110,20 @@ async function mount(sessionId: string, node: ReactNode, run: (container: HTMLEl
 const inDom = (sessionId: string, props: ShowContentProps, run: (container: HTMLElement) => Promise<void>) =>
   mount(sessionId, <ShowContentRenderer {...props} />, run);
 
-/** The first `selector` match's `src`, once the card's (async) read is in. */
-async function drawnSrc(container: HTMLElement, selector: string): Promise<string> {
-  for (let i = 0; i < 40; i++) {
-    const src = container.querySelector(selector)?.getAttribute('src');
-    if (src) return src;
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+/** Waits until `done` holds, at most 5 s: the card's reads are async, and the file viewer is a lazy import that a busy machine loads slowly. */
+async function until(done: () => boolean): Promise<void> {
+  for (const deadline = Date.now() + 5_000; !done() && Date.now() < deadline;) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 5)); });
   }
-  throw new Error(`${selector} never drew.`);
 }
 
-/** Waits until `done` holds: the card's reads are async. */
-async function until(done: () => boolean): Promise<void> {
-  for (let i = 0; i < 40 && !done(); i++) {
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
-  }
+/** The first `selector` match's `src`, once the card's (async) read is in. */
+async function drawnSrc(container: HTMLElement, selector: string): Promise<string> {
+  const src = () => container.querySelector(selector)?.getAttribute('src');
+  await until(() => !!src());
+  const drawn = src();
+  if (!drawn) throw new Error(`${selector} never drew.`);
+  return drawn;
 }
 
 const bytesAt = async (src: string) => (await fetch(src)).text();
@@ -164,6 +165,16 @@ describe('ShowContentRenderer — an embedded child card reads its own session',
     expect(activeBlobReads).toEqual([]);
   });
 
+  test('an inline report loads from the embedded child before the main runtime attaches', async () => {
+    await mount('ses_child', <ShowContentRenderer type="markdown" path="/workspace/output/report.md" />, async (container) => {
+      await until(() => !!container.textContent?.includes('child'));
+      expect(container.textContent).toContain('child');
+      expect(container.textContent).not.toContain('parent');
+    }, true);
+    expect(activeTextReads).toEqual([]);
+    expect(childRawReads().some((url) => url.endsWith('output%2Freport.md'))).toBe(true);
+  });
+
   test('a stored attachment copy keeps its platform read', async () => {
     const attachment = 'kortix-attachment://11111111-1111-4111-8111-111111111111/22222222-2222-4222-8222-222222222222/33333333-3333-4333-8333-333333333333';
     await inDom('ses_child', { type: 'video', path: '/workspace/output/clip.mp4', attachment }, async (container) => {
@@ -180,7 +191,8 @@ describe('ShowContentRenderer — a main-session card keeps the active runtime r
       expect(await bytesAt(await drawnSrc(container, 'img'))).toBe('PARENT BYTES');
     });
     expect(new Set(activeBlobReads)).toEqual(new Set(['/workspace/output/chart.png']));
-    expect(childReads).toEqual([]);
+    // The Workspace Volume state check is not a file read.
+    expect(childReads.filter((url) => !url.endsWith('/workspace-volume'))).toEqual([]);
   });
 
   test('a video and a CSV read the active runtime and no session source', async () => {
@@ -190,7 +202,8 @@ describe('ShowContentRenderer — a main-session card keeps the active runtime r
     await inDom('ses_parent', { type: 'csv', path: '/workspace/output/table.csv' }, async () => {});
     expect(new Set(activeBlobReads)).toEqual(new Set(['/workspace/output/clip.mp4']));
     expect(new Set(activeTextReads)).toEqual(new Set(['/workspace/output/table.csv']));
-    expect(childReads).toEqual([]);
+    // The Workspace Volume state check is not a file read.
+    expect(childReads.filter((url) => !url.endsWith('/workspace-volume'))).toEqual([]);
   });
 });
 

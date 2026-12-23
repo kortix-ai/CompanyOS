@@ -32,6 +32,7 @@ export * from './git-history';
 export * from './change-requests';
 export * from './config-versions';
 export * from './config-export';
+export * from './git-sync';
 export * from './sessions';
 export * from './manifest-spaces';
 export * from './session-groups';
@@ -77,11 +78,17 @@ export * from './apps';
 export * from './apps-fleet';
 export * from './apps-domains';
 export * from './drives';
+export {
+  WORKSPACE_VOLUME_MOUNTED_CODE, deleteWorkspaceVolumeFile, findWorkspaceVolumeFiles, findWorkspaceVolumeText,
+  getWorkspaceVolume, listWorkspaceVolumeFiles, makeWorkspaceVolumeFolder, moveWorkspaceVolumeFile, readWorkspaceVolumeFile, writeWorkspaceVolumeFile,
+  type WorkspaceVolume, type WorkspaceVolumeEntry,
+} from './workspace-volume';
 export * from './project-search';
 export * from './goals';
 export * from './events';
 export * from './evals';
 export * from './bots';
+export * from './board';
 export * from './needs-you';
 export * from './calendar';
 export * from './goal-file';

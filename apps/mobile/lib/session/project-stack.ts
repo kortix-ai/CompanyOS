@@ -336,16 +336,17 @@ export function threadOpenTarget(
  * The route param that marks a drawer swap: the drawer opened this route, so
  * the screen appears in place under the closing drawer, with no push slide.
  * A sidebar destination is a peer of the page it replaces, not a level
- * deeper (the Claude / ChatGPT iOS sidebar). A push from the page itself
- * (the home bell, a composer send, a Sessions row) keeps the slide. The
- * route keeps the param, so its pop matches its push.
+ * deeper (the Claude / ChatGPT iOS sidebar). First-message creation also
+ * reuses this in-place transition. Other pushes (the home bell or a
+ * Sessions row) keep the slide. The route keeps the param, so its pop
+ * matches its push.
  */
 export const DRAWER_SWAP_PARAM = 'swap';
 
 /** The params a drawer swap adds to a route. */
 export const DRAWER_SWAP_PARAMS = { [DRAWER_SWAP_PARAM]: '1' } as const;
 
-/** The native-stack animation of a project route: none for a drawer swap. */
+/** The native-stack animation: none for an in-place transition. */
 export function projectRouteAnimation(params: unknown): 'none' | 'default' {
   const value = (params as Record<string, unknown> | undefined)?.[DRAWER_SWAP_PARAM];
   return value === '1' ? 'none' : 'default';
@@ -375,8 +376,8 @@ export function drawerRowSwapKey(
 
 /**
  * A push of the view swaps in with no slide only when the store shows the
- * exact view a drawer tap recorded. Any other push — a composer send, a
- * Sessions row, a notification, or a tap that moved no route — slides.
+ * exact view a drawer tap recorded. First-message creation is handled by
+ * ProjectHomeRoute separately; it never consumes a recorded drawer move.
  */
 export function drawerSwapApplies(recorded: string | null, viewKey: string | null): boolean {
   return recorded !== null && recorded === viewKey;

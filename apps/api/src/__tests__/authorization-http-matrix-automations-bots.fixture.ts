@@ -213,4 +213,4 @@ export const legacy = {
   },
 } satisfies Record<string, (cell: AuthorizationMatrixCell) => Promise<void>>;
 
-export const options = { repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_bot: true, channels: true } } };
+export const options = { repoUrl: upstream.repoUrl, metadata: { experimental: { kortix_v2_ux: true, channels: true } } };

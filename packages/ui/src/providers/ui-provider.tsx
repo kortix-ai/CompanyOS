@@ -46,6 +46,8 @@ export interface UiStrings {
   close: string;
   /** A phone menu sheet's Back, from a submenu to its parent. */
   back: string;
+  /** Screen-reader label of a search field's clear button. */
+  clear: string;
   /** CommandDialog screen-reader title. */
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
@@ -57,6 +59,7 @@ export const defaultUiStrings: UiStrings = {
   cancel: 'Cancel',
   close: 'Close',
   back: 'Back',
+  clear: 'Clear',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
 };
@@ -217,6 +220,8 @@ export const defaultUiNavigation: UiNavigation = {
 export interface UiHostConfig {
   /** Same-origin route prefix for authenticated stored audio/video (no token in the URL). */
   sessionAttachmentMediaPath?: string;
+  /** Same-origin media range requests for a session workspace volume. */
+  sessionWorkspaceMediaPath?: string;
   /**
    * The backend serves the hosted app-connector catalog ("Easy connect").
    * False hides that catalog; custom connectors stay. Default: true.
@@ -452,6 +457,8 @@ export interface UiHostComponents {
     onClose: () => void;
     /** The session whose panel shows it: in the session that made it, the panel has no Chat of its own. */
     sessionId?: string;
+    /** The panel sits beside the chat that made it (an Agent chat, a channel): no Chat of its own either. */
+    besideChat?: boolean;
     /** The panel can fill the window (desktop): the expand control does that instead of leaving the session. */
     expandable?: boolean;
   }>;

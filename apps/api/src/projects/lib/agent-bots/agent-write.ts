@@ -1,5 +1,5 @@
 /**
- * Write a Bot's agent block in kortix.yaml (v1, flag `kortix_bot`).
+ * Write a Bot's agent block in kortix.yaml (v1, flag `kortix_v2_ux`).
  *
  * The same store path `PUT /agents/:name/config` takes (`routes/agent-config.ts`):
  * the manifest is read for edit (`loadManifestForEdit`), the block is edited,
@@ -21,6 +21,7 @@
  * App, subagent or Kortix permission.
  */
 import { EVERY_GRANT } from '@kortix/manifest-schema';
+import { normalizeBotAvatar, type BotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import type { AgentGrant } from '@kortix/db';
 import { authorize } from '../../../iam/authorize';
 import type { Actor } from '../../../iam/actor';
@@ -48,6 +49,7 @@ export interface BotBlockInput {
   prompt?: string;
   model?: string | null;
   color?: string | null;
+  avatar?: BotAvatar | null;
 }
 
 type Table = Record<string, unknown>;
@@ -85,6 +87,11 @@ export function applyBotBlock(block: Table, input: BotBlockInput): { path: strin
   if (input.color !== undefined) {
     if (input.color) block.color = input.color;
     else delete block.color;
+  }
+  if (input.avatar !== undefined) {
+    const normalized = normalizeBotAvatar(input.avatar);
+    if (normalized) block.avatar = normalized;
+    else delete block.avatar;
   }
   block.primary = true;
   if (input.prompt === undefined) return null;

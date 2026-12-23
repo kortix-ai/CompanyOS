@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { NEEDS_YOU_LIMITS, NeedsYouResponseSchema } from '@kortix/api-contract';
 import { askListable, inboxItem, openAskItem } from './items';
-import { type SourceItem, assembleNeedsYou, isMobileClient, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay, withoutTaskItems } from './map';
+import { type SourceItem, assembleNeedsYou, decodeNeedsYouCursor, isTimeZone, isoOf, itemDetail, itemTitle, plainText, sessionIdsOf, startOfDay } from './map';
 
 const QID = '11111111-1111-4111-8111-111111111111';
 const CALL = '22222222-2222-4222-8222-222222222222';
@@ -249,6 +249,23 @@ describe('assembleNeedsYou', () => {
     expect(assembleNeedsYou({ open: [], resolved: [], attribution, bot: null }).failed_sources).toEqual([]);
   });
 
+  test('a removed cursor row and a new arrival do not skip or duplicate pending decisions', () => {
+    const open = Array.from({ length: NEEDS_YOU_LIMITS.items_max + 2 }, (_, i) => item(String(i).padStart(4, '0')));
+    const input = { open, resolved: [], attribution, bot: null };
+    const first = assembleNeedsYou(input);
+    expect(first.total).toBe(open.length);
+    const after = decodeNeedsYouCursor(first.next_cursor!);
+    expect(after).toBeTruthy();
+    const next = assembleNeedsYou({
+      ...input, after,
+      open: [item('new', { kind: 'goal' }), ...open.filter(row => row.id !== first.items.at(-1)?.id)],
+    });
+    expect(next.items.map(row => row.id)).toEqual(['0001', '0000']);
+    expect(next.next_cursor).toBeNull();
+    expect(next.review_total).toBe(open.length - 1);
+    expect(decodeNeedsYouCursor('invalid')).toBeNull();
+  });
+
   test('caps items and resolved_today at the contract limits', () => {
     const many = Array.from({ length: NEEDS_YOU_LIMITS.items_max + 20 }, (_, i) => item(`i${i}`, { resolved_at: '2026-12-09T01:00:00.000Z' }));
     const out = assembleNeedsYou({ open: many, resolved: many, attribution, bot: null });
@@ -258,29 +275,5 @@ describe('assembleNeedsYou', () => {
 
   test('sessionIdsOf collects each session once', () => {
     expect(sessionIdsOf([item('a', { session_id: 's1' }), item('b')], [item('c', { session_id: 's1' }), item('d', { session_id: 's2' })])).toEqual(['s1', 's2']);
-  });
-});
-
-describe('a client without a Tasks page', () => {
-  test('reads a ready task as a review of its session; one with no session is left out; other items stay', () => {
-    const base = { agent_name: 'ledger', bot_id: 'ledger' };
-    const ready = { ...item('task:t1', { kind: 'task_ready', session_id: 's1', href: '/tasks?task=t1' }), ...base };
-    const lost = { ...item('task:t2', { kind: 'task_ready', session_id: null, href: '/tasks?task=t2' }), ...base };
-    const ask = { ...item('ask:question:q1'), ...base };
-    const out = withoutTaskItems({ items: [ready, lost, ask], resolved_today: [{ ...ready, resolved_at: '2026-12-09T11:00:00.000Z' }], by_bot: { ledger: 3 } });
-    expect(out.items.map((entry) => [entry.id, entry.kind, entry.href])).toEqual([
-      ['task:t1', 'review', '/sessions/s1'],
-      ['ask:question:q1', 'question', '/sessions/x'],
-    ]);
-    expect(out.resolved_today[0]).toMatchObject({ kind: 'review', href: '/sessions/s1' });
-    expect(out.by_bot).toEqual({ ledger: 3 });
-  });
-
-  test('the mobile app is the client with no Tasks page', () => {
-    expect(isMobileClient('mobile/1.6.23')).toBe(true);
-    expect(isMobileClient(' Mobile/2.0.0')).toBe(true);
-    expect(isMobileClient('web/1.0.0')).toBe(false);
-    expect(isMobileClient('desktop/1.0.0')).toBe(false);
-    expect(isMobileClient(undefined)).toBe(false);
   });
 });

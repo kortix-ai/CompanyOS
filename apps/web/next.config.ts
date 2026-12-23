@@ -1,6 +1,7 @@
 import { withBetterStack } from '@logtail/next';
 import { withSentryConfig } from '@sentry/nextjs';
 import fs from 'fs';
+import { homeCatalog } from './src/i18n/home-catalog';
 import { createMDX } from 'fumadocs-mdx/next';
 import type { NextConfig } from 'next';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
@@ -301,6 +302,8 @@ const nextConfig = (): NextConfig => ({
   // Inline the resolved version so NEXT_PUBLIC_KORTIX_VERSION is available in
   // both the server (runtime-config) and client bundles, even on Vercel.
   env: {
+    NEXT_PUBLIC_HOME_MESSAGES: JSON.stringify(homeCatalog()),
+    NEXT_PUBLIC_UI_HOST_I18N: 'true',
     NEXT_PUBLIC_KORTIX_VERSION: KORTIX_VERSION,
     NEXT_PUBLIC_KORTIX_COMMIT: KORTIX_COMMIT,
   },
@@ -1239,6 +1242,10 @@ const nextConfig = (): NextConfig => ({
       // Private media must not become an active document on the app origin.
       {
         source: '/api/session-attachment-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
+      },
+      {
+        source: '/api/session-workspace-media/:path*',
         headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
       },
       // The session page is framed by host pages for a living (the Share

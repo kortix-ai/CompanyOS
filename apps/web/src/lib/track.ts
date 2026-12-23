@@ -113,6 +113,13 @@ export const PERFORMANCE_EVENTS = [
    * `fetches`: React Query fetches it took.
    */
   'screen_ready',
+  /**
+   * A screen never showed its data: requests still in flight a minute after it opened, or
+   * when it was left after 10 s. Kept out of `screen_ready`, whose charts hold shown screens
+   * only. Its fields, plus `in_flight` (requests still running) and `token_wait_ms` (how
+   * long the auth token read the requests wait on had been pending).
+   */
+  'screen_stalled',
 ] as const;
 
 /**
@@ -134,6 +141,11 @@ export const BILLING_EVENTS = [
    * `amount_usd` for a plan amount.
    */
   'billing_modal_clicked',
+  /**
+   * The button of a signup trial reminder email landed (`SignupTrialReturnWatcher`), right
+   * before the trial Checkout opens. `step`: 1 | 2, the API's `trial_reminder_sent` step.
+   */
+  'trial_reminder_clicked',
 ] as const;
 
 export type PanelEvent = (typeof PANEL_EVENTS)[number];

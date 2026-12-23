@@ -19,6 +19,7 @@ import { createPiDiagnosticsService } from './diagnostics'
 import { createPiQueryService } from './queries'
 import { registerRuntimeStateReader, scheduleRuntimeProjectionPush } from '../shared/projection-relay'
 import { stopSessionLogJournal } from '../shared/session-log-journal'
+import { onWorkspaceViewNote } from '@/services/workspace-view'
 import { PiRuntime, parseCompiledAgentConfig, type PiRuntimeHooks } from './runtime'
 import { createPiSurface } from './surface'
 import { createPiTurnService } from './turns'
@@ -48,6 +49,7 @@ export function createPiHarnessService(
   let started = false
   const live = () => (started ? runtime : null)
   registerPiSkillReload(async () => live()?.reloadSkills())
+  onWorkspaceViewNote(() => live()?.refreshSystemPrompt())
   const surface = createPiSurface(live)
   registerRuntimeStateReader(async () => {
     const rt = live()

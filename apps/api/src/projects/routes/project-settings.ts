@@ -9,6 +9,7 @@ import { releaseProjectEventSubscriptions } from '../trigger-events/subscription
 import { releaseProjectChannels } from '../../channels/install-store';
 import { ACCOUNT_ACTIONS, PROJECT_ACTIONS, assertAuthorized, authorize } from '../../iam';
 import { actorFor, actorOf } from '../../iam/actor';
+import { assertMayBringAgentsInto, assertMayLeaveAgentWithoutRole } from '../../iam/assignments';
 import { approvedOperationPerson } from '../../iam/approved-operation-person';
 import { PERSON_APPROVED_OPERATION } from '../../iam/kortix-rules';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
@@ -41,6 +42,7 @@ import {
 } from '../lib/effort-default';
 import {
   featureFlagDef,
+  featureFlagWriteKey,
   isFeatureFlagKey,
   isOperatorOnlyFeatureFlag,
   resolveFeatureFlag,
@@ -171,8 +173,11 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   }
   // `project_channels` merged into `chat`, and `chat` is withdrawn into `channels`
   // (2026-11): released TUI, mobile and CLI builds still toggle Channels by the
-  // old keys, so both write `channels`.
-  const feature = body.feature === 'project_channels' || body.feature === 'chat' ? 'channels' : body.feature;
+  // old keys, so both write `channels`. `kortix_bot` is withdrawn into
+  // `kortix_v2_ux` (2026-12-15): released mobile builds toggle Agents by it, so it
+  // writes `kortix_v2_ux` (registry.ts featureFlagWriteKey).
+  const feature =
+    body.feature === 'project_channels' ? 'channels' : isFeatureFlagKey(body.feature) ? featureFlagWriteKey(body.feature) : body.feature;
   const enabled = body.enabled;
   // Floor 'read' (membership); project.settings.write is the gate below.
   const loaded = await loadProjectForUser(c, projectId, 'read');
@@ -209,7 +214,7 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   // acting in a customer project through impersonation passes (`userId`
   // stays the operator's). A platform admin whose session did not pass TOTP
   // gets the coded step-up 403 (CASA ASVS 3.3.1).
-  if (isOperatorOnlyFeatureFlag(feature)) {
+  if (isOperatorOnlyFeatureFlag(feature, enabled)) {
     const standing = isProjectSessionPrincipal(c) ? 'none' : await platformAdminStanding(c);
     if (standing === 'mfa_required') throw adminMfaRequiredError();
     if (standing !== 'verified') {
@@ -632,6 +637,10 @@ export function registerProjectSettingsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['projects'],
       summary: 'Transfer the project to another account',
+      description:
+        'The project moves with its project-scoped system role rows. Custom-role, group and pending rows of the source account are dropped. ' +
+        'An agent left with no role by that reaches every action an agent may hold: the transfer then needs a caller who holds every one, else 403 grant_exceeds_own_access names the agent. Give it a system role first. ' +
+        'The workspace becomes the target account\'s one workspace, and its agents act on that account: the caller must also hold, in the target account, every account action an agent may hold (of the built-in roles, owner), else 403 grant_exceeds_own_access.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -682,12 +691,17 @@ export function registerProjectSettingsRoutes(): void {
       const verdict = targetActor
         ? await authorize(targetActor, ACCOUNT_ACTIONS.PROJECT_CREATE)
         : { allowed: false as const, reason: 'not_a_member' as const };
-      if (!verdict.allowed) {
+      if (!verdict.allowed || !targetActor) {
         return c.json(
           { error: 'You do not have permission to create projects in the target account' },
           403,
         );
       }
+      // Gate 3 — the workspace becomes the target's one workspace, and its
+      // agents act on the account that holds it: the caller holds there every
+      // account action an agent may hold (iam/assignments.ts
+      // `assertMayBringAgentsInto`), else 403 grant_exceeds_own_access.
+      await assertMayBringAgentsInto(targetActor);
       // The target must be able to take one more project, exactly as a fresh
       // create there: 409 `workspace_has_project` when it already holds its one
       // active project (Workspaces 1:1), else 403 at the plan's project cap.
@@ -699,12 +713,23 @@ export function registerProjectSettingsRoutes(): void {
       // new owner and break that repository's access.
       await assertGitHostingSourceDeletable({ projectId });
 
+      // A plain transfer drops the project's custom-role rows: an agent left with no role reaches every agent action,
+      // so that needs a caller who holds every one (iam/assignments.ts `assertMayLeaveAgentWithoutRole`).
+      const sourceActor = await actorFor(c, loaded.row.accountId);
+      if (!sourceActor) return c.json({ error: 'Not found' }, 404);
       try {
-        const result = await transferProjectOwnership({
-          projectId,
-          fromAccountId: loaded.row.accountId,
-          toAccountId: targetAccountId,
-        });
+        const result = await transferProjectOwnership(
+          {
+            projectId,
+            fromAccountId: loaded.row.accountId,
+            toAccountId: targetAccountId,
+          },
+          {
+            mayEndAgentRoles: async (agents) => {
+              for (const agent of agents) await assertMayLeaveAgentWithoutRole(sourceActor, projectId, agent.agentName);
+            },
+          },
+        );
         return c.json({ ok: true, project_id: result.projectId, account_id: result.accountId }, 200);
       } catch (error) {
         // A create in the target won the race past the check above.

@@ -657,7 +657,7 @@ async function fireSessionReminder(
     : 'no-session';
   if (typeof outcome === 'object') return outcome;
   if (outcome === 'queued' || outcome === 'deduped') {
-    // A fire into a Bot task's session re-opens its run, and a done task (`kortix_bot`). Never throws.
+    // A fire into a Bot task's session re-opens its run, and a done task (`kortix_v2_ux`). Never throws.
     if (outcome === 'queued') await reopenAgentChatRun(project.metadata, sessionId!);
     return { status: 'queued', sessionId: sessionId!, deduped: outcome === 'deduped', reason: 'prompt queued for delivery' };
   }

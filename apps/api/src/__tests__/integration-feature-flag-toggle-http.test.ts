@@ -150,8 +150,15 @@ describe('PATCH /v1/projects/:projectId/features', () => {
     );
   });
 
-  test('the withdrawn chat and project_channels keys write channels, for released clients', async () => {
-    const on = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'project_channels', enabled: true }));
+  test('the withdrawn chat and project_channels keys write channels, for released clients; only an operator turns it on, a manager may turn it off', async () => {
+    for (const feature of ['channels', 'chat', 'project_channels']) {
+      const refused = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature, enabled: true }));
+      expect(refused.status).toBe(403);
+      expect(await refused.json()).toMatchObject({ code: 'feature_operator_only' });
+    }
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+
+    const on = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'project_channels', enabled: true }), operatorSecret);
     expect(on.status).toBe(200);
     const body = await on.json();
     expect([body.experimental.channels, body.experimental.chat, body.experimental.project_channels]).toEqual([true, true, true]);
@@ -163,7 +170,45 @@ describe('PATCH /v1/projects/:projectId/features', () => {
     expect([offBody.experimental.channels, offBody.experimental.chat, offBody.experimental.project_channels]).toEqual([false, false, false]);
     expect(await storedOverrides(PROJECT)).toEqual({ channels: false });
 
-    await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'channels', enabled: null }));
+    const reset = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'channels', enabled: null }));
+    expect(reset.status).toBe(200);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
+  test('kortix_v2_ux: a write stores kortix_bot with the same value (older replicas, rollback); a reset clears both', async () => {
+    const on = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'kortix_v2_ux', enabled: true }));
+    expect(on.status).toBe(200);
+    const onBody = await on.json();
+    expect([onBody.experimental.kortix_v2_ux, onBody.experimental.kortix_bot]).toEqual([true, true]);
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: true, kortix_bot: true });
+
+    // A released client toggles by kortix_bot: it writes kortix_v2_ux, and kortix_bot stays stored with it.
+    const off = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'kortix_bot', enabled: false }));
+    expect(off.status).toBe(200);
+    const offBody = await off.json();
+    expect([offBody.experimental.kortix_v2_ux, offBody.experimental.kortix_bot]).toEqual([false, false]);
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: false, kortix_bot: false });
+
+    const reset = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'kortix_v2_ux', enabled: null }));
+    expect(reset.status).toBe(200);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
+  test('sidebar_rail and kortix_v2_ux are separate switches: a write of one leaves the other as it was', async () => {
+    const rail = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: true }));
+    expect(rail.status).toBe(200);
+    const railBody = await rail.json();
+    expect([railBody.experimental.sidebar_rail, railBody.experimental.kortix_v2_ux]).toEqual([true, false]);
+    expect(await storedOverrides(PROJECT)).toEqual({ sidebar_rail: true });
+
+    expect((await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'kortix_v2_ux', enabled: true }))).status).toBe(200);
+    const off = await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature: 'sidebar_rail', enabled: false }));
+    const offBody = await off.json();
+    expect([offBody.experimental.sidebar_rail, offBody.experimental.kortix_v2_ux]).toEqual([false, true]);
+
+    for (const feature of ['sidebar_rail', 'kortix_v2_ux']) {
+      expect((await patch(`/v1/projects/${PROJECT}/features`, JSON.stringify({ feature, enabled: null }))).status).toBe(200);
+    }
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 
@@ -448,6 +493,17 @@ describe('PUT /v1/admin/api/projects/:id/features', () => {
   test('a non-operator gets 403 and nothing is stored', async () => {
     const res = await put(PROJECT, { feature: 'review_swipe', enabled: true }, secret);
     expect(res.status).toBe(403);
+    expect(await storedOverrides(PROJECT)).toBeUndefined();
+  });
+
+  test('a withdrawn key writes the flag it is withdrawn into: kortix_bot on and reset write kortix_v2_ux', async () => {
+    const on = await put(PROJECT, { feature: 'kortix_bot', enabled: true }, operatorSecret);
+    expect(on.status).toBe(200);
+    expect(await on.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: true, enabled: true });
+    expect(await storedOverrides(PROJECT)).toEqual({ kortix_v2_ux: true, kortix_bot: true });
+
+    const reset = await put(PROJECT, { feature: 'kortix_bot', enabled: null }, operatorSecret);
+    expect(await reset.json()).toEqual({ project_id: PROJECT, feature: 'kortix_v2_ux', override: null, enabled: false });
     expect(await storedOverrides(PROJECT)).toBeUndefined();
   });
 

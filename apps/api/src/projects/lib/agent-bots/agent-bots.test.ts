@@ -9,6 +9,7 @@ import { SLUG_RE } from '@kortix/manifest-schema';
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, stampBotSender } from '@kortix/shared';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { applyBotBlock } from './agent-write';
+import { botRosterOf } from './roster';
 import { POINTER_MAX_RETRIES, agentChatPointerKey, pointerRepairAction } from './chat';
 import { agentChatBaseKey, newestFailedAttempt } from './chat-key';
 import { config } from '../../../config';
@@ -52,15 +53,16 @@ describe('botSlugFor', () => {
 });
 
 describe('agentChatNote', () => {
+  const PROJECT_ID = '00000000-0000-4000-8000-0000000000aa';
+  const WEB_URL = 'https://app.example.test';
   test('DM style, the agent tool for long work, files, decisions, memory, the earlier log', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true });
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
     expect(note).toContain('You are Ledger.');
-    expect(note).toContain('1-3 short sentences');
-    expect(note).toContain('ONE line with the outcome');
+    expect(note).toContain('1-4 short sentences in their language');
+    expect(note).toContain('do it, then post the outcome');
     expect(note).toContain('`run_in_background: true`');
     expect(note).toContain('`/drives/agent/Files/`');
-    expect(note).toContain('`show`');
     expect(note).toContain('`question` tool');
     expect(note).toContain('one fact per Markdown file in `/drives/agent/Memory/`');
     // The mount plan can still omit the folder: the agent checks it exists before it names it.
@@ -69,21 +71,24 @@ describe('agentChatNote', () => {
     expect(note).toContain('Never guess');
   });
 
-  test('a DM: the last message of a turn is posted; earlier posts and the history go through kortix chat', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true });
-    expect(note).toContain('in a direct chat');
-    expect(note).toContain('The last message of each of your turns is posted for you');
-    expect(note).toContain('`kortix board post "<text>"`, with `--file <path>` for each file');
-    expect(note).toContain('A task session you start can post here the same way.');
-    expect(note).toContain('do not post it again with `kortix board post`');
-    expect(note).toContain('`kortix board history` (`--search <words>`, `--before <seq>`, `--limit <n>`)');
+  test('the answer is a post the agent writes: the text of its session never reaches the person', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const threadRootId of [null, root]) {
+      const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId });
+      expect(note).toContain('They see only what you post with `kortix board post`; the text you write in this session never reaches them.');
+      expect(note).toContain("End every turn with one post, then stop without more text: `kortix board post - <<'EOF'`");
+      // The platform posts nothing for it, and the note never says it does.
+      expect(note).not.toContain('is posted');
+      expect(note).not.toContain('do not post it again');
+      expect(note).toContain('`kortix board history` (`--search <words>`, `--before <seq>`');
+    }
   });
 
   test('a reminder: the Bot sets it itself with kortix board remind, answers in one line, and never promises a fire while triggers are paused', () => {
     for (const input of [
-      { name: 'Ledger', driveEnabled: true, driveAvailable: true },
-      { name: 'Ledger', driveEnabled: true, driveAvailable: false },
-      { name: 'Ledger', driveEnabled: false },
+      { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true },
+      { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: false },
+      { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false },
     ]) {
       const note = agentChatNote(input);
       expect(note).toContain("`kortix board remind '<the message they get then, for example: Call the vendor>' --in 30m`");
@@ -92,7 +97,7 @@ describe('agentChatNote', () => {
       expect(note).toContain('never a UTC clock time');
       expect(note).toContain('never start a background task for it');
       expect(note).toContain('Never say it will fire.');
-      expect(note).toContain('When a reminder fires, its text arrives as a message. Send ONE short line');
+      expect(note).toContain('When a reminder fires, its text arrives as a message: post ONE short line');
       // The whole note fits: its last line is never cut off.
       expect(note.endsWith('piped to `rg` or `jq`.')).toBe(true);
       expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
@@ -100,20 +105,20 @@ describe('agentChatNote', () => {
   });
 
   test('a question shows in this chat and in Needs you, never in a Review inbox', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false });
     expect(note).toContain('Your question shows in this chat and in the person\'s Needs you list.');
     expect(note).toContain('Never point them to a Review inbox.');
   });
 
   test('drive off: files stay in /workspace and the note says so; no memory folder', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: false });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false });
     expect(note).toContain('`/workspace/`');
     expect(note).toContain('Drive folder is turned off');
     expect(note).not.toContain('/drives/agent');
   });
 
   test('switch on but no Drive storage: the folder cannot mount, so the note names /workspace only', () => {
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: false });
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: false });
     expect(note).not.toContain('/drives/agent');
     expect(note).toContain('`/workspace/`');
     expect(note).toContain('no Drive storage');
@@ -124,7 +129,7 @@ describe('agentChatNote', () => {
     const before = settings.PLATINUM_API_KEY;
     settings.PLATINUM_API_KEY = 'test-key';
     try {
-      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
+      const myKortix = { slug: 'mykortix', name: 'My Kortix', title: null, description: '', color: null, avatar: null, model: null, enabled: true, builtin: true, inlinePrompt: null, promptFile: null };
       const { note } = await agentChatStamp({} as never, null, myKortix, { ...DEFAULT_AGENT_PROFILE, driveEnabled: true });
       expect(note).not.toContain('/drives/agent');
       expect(note).toContain('`/workspace/`');
@@ -135,19 +140,68 @@ describe('agentChatNote', () => {
     }
   });
 
-  test('a thread worker posts its files: `show` draws only in its hidden session', () => {
+  test('a thread worker reads its own thread, and its note is never cut off', () => {
     const root = '00000000-0000-4000-8000-000000000001';
-    const note = agentChatNote({ name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root });
-    expect(note).toContain('then post them: `kortix board post "<one line>" --file <path>`');
-    expect(note).not.toContain('`show`');
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId: root });
     expect(note).toContain(`--thread ${root}`);
     // The whole note fits: its last line is never cut off.
     expect(note.endsWith('`kortix sessions log <session_id> -n 50 --json`.')).toBe(true);
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
   });
 
+  test('every note shows the outcome: the first sentence, then an artifact, a file or an openui block, never a report about it', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const threadRootId of [null, root]) {
+      const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true, threadRootId });
+      expect(note).toContain('Its first sentence is the outcome in their words.');
+      expect(note).toContain('a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`');
+      expect(note).toContain('A page is always an artifact, never an `.html` file.');
+      expect(note).toContain('`kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`');
+      expect(note).toContain('never sources, zips, notes, review or handoff files');
+      expect(note).toContain('one ```openui block after the first sentence (`kortix-genui` skill)');
+      // Room left under the cap kortixd cuts at, so a longer agent name keeps the last line.
+      expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    }
+  });
+
   test('a very long name keeps the note within the limit', () => {
-    expect(agentChatNote({ name: 'n'.repeat(10_000), driveEnabled: true }).length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
+    expect(agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'n'.repeat(10_000), driveEnabled: true }).length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
+  });
+
+  test("a thread worker's note for the longest name keeps 80 characters spare under the cap, and its last line", () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    const note = agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'n'.repeat(10_000), driveEnabled: true, driveAvailable: true, threadRootId: root });
+    expect(note.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    expect(note.endsWith('`kortix sessions log <session_id> -n 50 --json`.')).toBe(true);
+  });
+
+  test('a 1:1 note: a line first, one titled background session per deliverable, each result at once, a finished session as a link', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const note of [
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false, threadRootId: root }),
+    ]) {
+      expect(note).toContain('post one short line ("Starting it.")');
+      expect(note).toContain('one background session per deliverable (a website and a deck are two)');
+      expect(note).toContain('a brief whose first sentence is a short title');
+      expect(note).toContain('one post per deliverable; never wait for the others.');
+      // The full address with the real workspace id, so the link opens the session on web and mobile.
+      expect(note).toContain(`ending with its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
+      expect(note).toContain('Asked something while work runs: answer at once; `kortix board history` says what is going on.');
+      expect(note).not.toContain('Never mention sessions');
+    }
+  });
+
+  test('work they did not ask for is offered in the chat, never filed as a task the chat no longer shows', () => {
+    const root = '00000000-0000-4000-8000-000000000001';
+    for (const note of [
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true }),
+      agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: false, threadRootId: root }),
+    ]) {
+      expect(note).toContain('Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.');
+      expect(note).not.toContain('kortix board suggest');
+      expect(note).not.toContain('Tasks');
+    }
   });
 });
 
@@ -183,7 +237,7 @@ describe('agentChatVersion', () => {
     expect(agentChatVersion({ ...base, model: 'anthropic/claude-opus' })).not.toBe(v);
   });
   test('the description is no part of it: editing it never replaces a chat session', async () => {
-    const bot = { slug: 'ledger', name: 'Ledger', title: null, description: 'books', color: null, model: null, enabled: true, builtin: false, inlinePrompt: 'p', promptFile: null };
+    const bot = { slug: 'ledger', name: 'Ledger', title: null, description: 'books', color: null, avatar: null, model: null, enabled: true, builtin: false, inlinePrompt: 'p', promptFile: null };
     const before = await agentChatStamp({} as never, null, bot, DEFAULT_AGENT_PROFILE);
     const after = await agentChatStamp({} as never, null, { ...bot, description: 'ledgers and more' }, DEFAULT_AGENT_PROFILE);
     expect(after.version).toBe(before.version);
@@ -335,13 +389,11 @@ describe('runs', () => {
     expect(runTitleFromBrief('x'.repeat(400)).length).toBe(200);
   });
 
+  const now = new Date('2026-01-01T00:00:00Z');
+  const row = { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', threadRootId: null, requestedByUserId: 'u', agentName: null, title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null, report: null, outputs: [], updatedAt: now };
+
   test('a run on the wire: bot_id is the slug, no channel', () => {
-    const now = new Date('2026-01-01T00:00:00Z');
-    const run = serializeAgentChatRun(
-      { runId: 'r', chatId: 'c', sessionId: 's', parentSessionId: 'p', trigger: 'child', threadRootId: null, requestedByUserId: 'u', title: 't', status: 'running', steps: [], createdAt: now, finishedAt: null, report: null, outputs: [], updatedAt: now },
-      'ledger',
-    );
-    expect(run).toEqual({
+    expect(serializeAgentChatRun(row, 'ledger')).toEqual({
       run_id: 'r',
       bot_id: 'ledger',
       session_id: 's',
@@ -354,6 +406,71 @@ describe('runs', () => {
       created_at: now.toISOString(),
       finished_at: null,
       steps: [],
+    });
+  });
+});
+
+describe('bot avatar persistence in kortix.yaml blocks', () => {
+  test('applyBotBlock writes normalized avatar and deletes it when set to null', () => {
+    const block: Record<string, unknown> = { title: 'Scout', primary: true };
+    applyBotBlock(block, {
+      avatar: {
+        kind: 'pixel-bot',
+        shape: 'saturn-orb',
+        finish: 'flat2d',
+        color: '#2563eb',
+        grid_size: 28,
+        display_mode: 'icon',
+        icon_name: 'Rocket',
+      },
+    });
+    expect(block.avatar).toEqual({
+      kind: 'pixel-bot',
+      shape: 'saturn-orb',
+      finish: 'flat2d',
+      color: '#2563eb',
+      grid_size: 28,
+      display_mode: 'icon',
+      icon_name: 'Rocket',
+    });
+
+    applyBotBlock(block, { avatar: null });
+    expect(block.avatar).toBeUndefined();
+  });
+
+  test('botRosterOf reads normalized avatar from kortix.yaml agent blocks', () => {
+    const roster = botRosterOf(
+      {
+        path: 'kortix.yaml',
+        commit: 'abc1234',
+        raw: {
+          schema: 3,
+          agents: {
+            scout: {
+              title: 'Scout',
+              primary: true,
+              prompt: 'Help out.',
+              color: '#7c3aed',
+              avatar: {
+                shape: 'vinyl-neko',
+                finish: 'voxel',
+                grid_size: 24,
+                eye_style: 'happy',
+                led_color: 'mint',
+              },
+            },
+          },
+        },
+      } as never,
+      { name: 'test-ws' },
+    );
+    const scout = roster.bots.find((b) => b.slug === 'scout');
+    expect(scout?.avatar).toEqual({
+      shape: 'vinyl-neko',
+      finish: 'voxel',
+      grid_size: 24,
+      eye_style: 'happy',
+      led_color: 'mint',
     });
   });
 });

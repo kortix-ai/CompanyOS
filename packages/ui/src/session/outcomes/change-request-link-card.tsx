@@ -41,10 +41,11 @@ import {
 } from '../../primitives/dropdown-menu';
 import { errorToast, infoToast, successToast, undoToast } from '../../primitives/toast';
 import { UiLink } from '../../providers/ui-provider';
-import { FAILURE_TOAST_MS, useMergeFeedback, useUndoMerge } from '../../workspace/review/merge-feedback';
-import { RiskBadge } from '../../workspace/review/risk-badge';
-import { changeRequestRisk, riskReasonLines } from '../../workspace/review/risk-copy';
-import { autoDismissedAfterDays } from '../../workspace/review/undo-copy';
+import { useOnScreen } from '../../hooks/use-near-viewport';
+import { FAILURE_TOAST_MS, useMergeFeedback, useUndoMerge } from '../../files/project/merge-feedback';
+import { RiskBadge } from '../../files/project/components/risk-badge';
+import { changeRequestRisk, riskReasonLines } from '../../files/project/risk-copy';
+import { autoDismissedAfterDays } from '../../files/project/undo-copy';
 
 /** The two halves of the split button: square inner corners (`--radius` − 6px, the button group's), a 1px seam. */
 const JOIN_LEFT = 'rounded-r-sm';
@@ -54,12 +55,15 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
   const t = useTranslations('sessionUi.changeRequest');
   const tCommon = useTranslations('hardcodedUi.i18nComplete');
   const locale = useLocale();
-  const detail = useChangeRequest(crId);
+  // A transcript can hold dozens of these cards: only a card near the screen polls its
+  // request, and a card loads its diff and merge preview once it first comes near.
+  const [screenRef, near, seen] = useOnScreen<HTMLDivElement>();
+  const detail = useChangeRequest(crId, { poll: near });
   const cr = detail.data?.change_request ?? null;
   const open = cr?.status === 'open';
-  const preview = useChangeRequestMergePreview(crId, open);
+  const preview = useChangeRequestMergePreview(crId, open && seen);
   // What it changes: files and lines, the facts a merge decision needs.
-  const diff = useChangeRequestDiff(crId);
+  const diff = useChangeRequestDiff(crId, undefined, { enabled: seen });
   const merge = useMergeChangeRequest();
   const close = useCloseChangeRequest();
   const reopen = useReopenChangeRequest();
@@ -168,6 +172,7 @@ export function ChangeRequestLinkCard({ projectId, crId }: { projectId: string; 
 
   return (
     <div
+      ref={screenRef}
       data-testid="change-request-link-card"
       data-cr-id={cr.cr_id}
       aria-busy={busy || undefined}

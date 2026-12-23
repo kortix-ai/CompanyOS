@@ -125,7 +125,7 @@ RUN printf '{"name":"kortix-cli-build","private":true,"workspaces":["apps/cli","
 # the two equal. The package matches the image's architecture: staging and
 # prod build arm64, and an x64 binary there fails with "Exec format error".
 FROM ${DOCKER_HUB}/library/node:22-slim AS claude-code
-ARG CLAUDE_AGENT_SDK_VERSION=0.3.316
+ARG CLAUDE_AGENT_SDK_VERSION=0.3.354
 ARG TARGETARCH
 WORKDIR /tmp/claude
 RUN case "${TARGETARCH:-amd64}" in \
@@ -349,6 +349,7 @@ COPY apps/kortix-sandbox-agent-server/src ./apps/kortix-sandbox-agent-server/src
 # hashes it here too. Without it every session start failed with ENOENT (dev, 2026-11-03).
 COPY packages/voice/src ./packages/voice/src
 COPY apps/cli/package.json ./apps/cli/package.json
+COPY apps/cli/scripts/build.sh ./apps/cli/scripts/build.sh
 COPY apps/cli/src ./apps/cli/src
 
 # Copy the app (source + its node_modules if any)

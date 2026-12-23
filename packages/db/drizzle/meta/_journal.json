@@ -2255,6 +2255,62 @@
       "when": 1797319484028,
       "tag": "20261215072444_review_waiting_notification_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "7",
+      "when": 1797341344320,
+      "tag": "20261215143100_board_channels",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1797345706424,
+      "tag": "20261215144146_agent_chat_message_artifacts",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1797445177330,
+      "tag": "20261216181937_agent_file_defaults_all",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1797527042048,
+      "tag": "20261217170402_signup_trial_reminders",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1797630569062,
+      "tag": "20261218214929_drive_path_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1797691834402,
+      "tag": "20261219145034_repo_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1797837220087,
+      "tag": "20261221071340_agent_review_policy",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "7",
+      "when": 1797853272085,
+      "tag": "20261221114112_agent_profile_tabs",
+      "breakpoints": true
     }
   ]
 }

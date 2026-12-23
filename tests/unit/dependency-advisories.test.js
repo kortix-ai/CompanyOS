@@ -19,6 +19,8 @@ const FIXED = {
   'happy-dom': '>=21.0.4',
   // GHSA-rj75-hqrm-r3gf (quadratic selector parsing)
   'postcss-selector-parser': '>=6.1.5',
+  // GHSA-rwwr-mcmf-whxp (plist parser)
+  plist: '>=5.0.1',
 };
 
 function resolved(keys, name, prefix) {

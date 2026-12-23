@@ -4,10 +4,12 @@ import type { ReviewItem } from '@kortix/sdk';
 import {
   alsoRevertedNumbers,
   apiErrorCode,
+  askedAnchorLine,
   canReplyOn,
   changeChoices,
   dismissInput,
   isMergeChoice,
+  isUnrated,
   mergeNeedsConfirm,
   riskRefusalKey,
 } from './review-v2';
@@ -51,8 +53,8 @@ test('a reply needs an origin session and a change still in review', () => {
   expect(canReplyOn(change({ status: 'dismissed' }))).toBe(false);
 });
 
-test('only medium or high risk asks before a merge', () => {
-  expect(mergeNeedsConfirm('medium')).toBe(true);
+test('only high risk asks before a merge', () => {
+  expect(mergeNeedsConfirm('medium')).toBe(false);
   expect(mergeNeedsConfirm('high')).toBe(true);
   expect(mergeNeedsConfirm('low')).toBe(false);
   expect(mergeNeedsConfirm('none')).toBe(false);
@@ -84,4 +86,26 @@ test('an API error reads its code from the error or its details', () => {
     data: { code: 'CR_RISK_OVERRIDE_REFUSED', reason: 'not_content' },
   });
   expect(apiErrorCode(null).code).toBeUndefined();
+});
+
+describe('the notes pinned on a request for changes', () => {
+  const t = (key: string, values?: Record<string, unknown>) => `${key.replace('review.v2.askedAnchor.', '')} ${values?.n ?? ''}`.trim();
+  test('a cell reads as Sheet!Cell, a page, slide or line by its word, the file by its name only', () => {
+    expect(askedAnchorLine({ path: 'data/onboarding-tasks.xlsx', sheet: 'Onboarding Tasks', cell: 'E5', note: 'x' }, t)).toBe(
+      'onboarding-tasks.xlsx · Onboarding Tasks!E5',
+    );
+    expect(askedAnchorLine({ path: 'onboarding-plan.docx', page: 2, note: 'x' }, t)).toBe('onboarding-plan.docx · page 2');
+    expect(askedAnchorLine({ path: 'deck.pptx', slide: 4, note: 'x' }, t)).toBe('deck.pptx · slide 4');
+    expect(askedAnchorLine({ path: 'src/a.ts', line: 8, note: 'x' }, t)).toBe('a.ts · line 8');
+    expect(askedAnchorLine({ path: 'book.xlsx', sheet: 'Q1', note: 'x' }, t)).toBe('book.xlsx · Q1');
+    expect(askedAnchorLine({ path: 'notes.md', note: 'x' }, t)).toBe('notes.md');
+  });
+});
+
+describe('a change not rated yet', () => {
+  test('no reasons and no level set by a person', () => {
+    expect(isUnrated(change({ risk: 'medium' }, { riskReasons: undefined }))).toBe(true);
+    expect(isUnrated(change({ risk: 'medium' }, { riskReasons: [] }))).toBe(false);
+    expect(isUnrated(change({ risk: 'high' }, { riskOverride: { level: 'high' } }))).toBe(false);
+  });
 });

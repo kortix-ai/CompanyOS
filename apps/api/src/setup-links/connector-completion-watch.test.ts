@@ -87,7 +87,7 @@ test('no session waiting → no watch, because there is nobody to tell', async (
   watchConnectorCompletion({ ...base, sid: null, sleep: noSleep });
   await settle();
   expect(notified).toHaveLength(0);
-  expect(connectorCompletionWatchActive('p1', 'gmail')).toBe(false);
+  expect(connectorCompletionWatchActive({ ...base, sid: null })).toBe(false);
 });
 
 test('reopening the link does not stack a second watch', async () => {
@@ -96,11 +96,29 @@ test('reopening the link does not stack a second watch', async () => {
   let release!: () => void;
   const held = new Promise<void>((r) => { release = r; });
   watchConnectorCompletion({ ...base, slug: 'held', sleep: () => held });
-  expect(connectorCompletionWatchActive('p1', 'held')).toBe(true);
+  expect(connectorCompletionWatchActive({ ...base, slug: 'held' })).toBe(true);
   watchConnectorCompletion({ ...base, slug: 'held', sleep: () => held });
   release();
   await settle();
   expect(notified).toHaveLength(1);
+});
+
+test('every open link of a connector is watched: another session, and a newer link of the same one', async () => {
+  finalizeCalls = 0; notified.length = 0;
+  finalizeResults = [{ connected: true, signInId: 'sign-in-1' }, { connected: true, signInId: 'sign-in-1' }, { connected: true, signInId: 'sign-in-2' }];
+  let release!: () => void;
+  const held = new Promise<void>((r) => { release = r; });
+  const first = { ...base, slug: 'shared', since: new Date('2026-08-07T12:00:00.000Z'), sleep: () => held };
+  watchConnectorCompletion(first);
+  watchConnectorCompletion({ ...first, sid: 's2' });
+  watchConnectorCompletion({ ...first, since: new Date('2026-08-07T12:01:00.000Z') });
+  release();
+  await settle();
+  expect(notified.map((n) => n.idempotencyKey)).toEqual([
+    'connector-connected:s1:shared:sign-in-1',
+    'connector-connected:s2:shared:sign-in-1',
+    'connector-connected:s1:shared:sign-in-2',
+  ]);
 });
 
 test('the window closes instead of polling forever', async () => {
@@ -115,5 +133,5 @@ test('the window closes instead of polling forever', async () => {
   });
   await settle();
   expect(notified).toHaveLength(0);
-  expect(connectorCompletionWatchActive('p1', 'never')).toBe(false);
+  expect(connectorCompletionWatchActive({ ...base, slug: 'never' })).toBe(false);
 });

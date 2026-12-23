@@ -28,7 +28,7 @@ import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
 const POLL_INTERVAL_MS = 5_000;
 const WINDOW_MS = 5 * 60_000;
 
-/** One watch per connector per project — reopening the link must not stack them. */
+/** One watch per link — reopening it must not stack them. */
 const active = new Set<string>();
 
 export interface ConnectorCompletionWatch {
@@ -47,13 +47,17 @@ export interface ConnectorCompletionWatch {
   sleep?: (ms: number) => Promise<void>;
 }
 
+/** Each link settles on its own sign-in, for its own session: another link's watch does not answer for it. */
+const watchKey = ({ projectId, slug, sid, since }: Pick<ConnectorCompletionWatch, 'projectId' | 'slug' | 'sid' | 'since'>) =>
+  [projectId, slug, sid, since?.getTime()].join(':');
+
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
 export function watchConnectorCompletion(input: ConnectorCompletionWatch): void {
   // Nothing to tell anyone. The credential still lands through the browser poll
   // or the next finalize; there is just no agent waiting on the answer.
   if (!input.sid) return;
-  const key = `${input.projectId}:${input.slug}`;
+  const key = watchKey(input);
   if (active.has(key)) return;
   active.add(key);
   void runWatch(input, key).catch(() => {
@@ -82,7 +86,7 @@ async function runWatch(input: ConnectorCompletionWatch, key: string): Promise<v
   }
 }
 
-/** Exported for tests: is a watch running for this connector? */
-export function connectorCompletionWatchActive(projectId: string, slug: string): boolean {
-  return active.has(`${projectId}:${slug}`);
+/** Exported for tests: is a watch running for this link? */
+export function connectorCompletionWatchActive(link: Parameters<typeof watchKey>[0]): boolean {
+  return active.has(watchKey(link));
 }

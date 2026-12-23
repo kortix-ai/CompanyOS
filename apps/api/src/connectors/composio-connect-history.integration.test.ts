@@ -66,6 +66,12 @@ async function finalize() {
   if (!dbConnectorRouterDeps.connectorFinalize) throw new Error('missing finalize boundary');
   return dbConnectorRouterDeps.connectorFinalize(projectId, 'calendar', userId, { connectionId }, 'project');
 }
+/** What the account's own route does: load it, then finalize. */
+async function finalizeAccount() {
+  const connection = await loadConnectionForMutation(projectId, connectionId, accountId);
+  if (!connection) throw new Error('missing synthetic connection');
+  return finalizeComposioConnect(projectId, connectionId, connection, 'googlecalendar', userId);
+}
 async function reset(sid: string) {
   active = false;
   onToolkitRead = undefined;
@@ -154,7 +160,10 @@ test('repeated completion deduplicates history and revoked rows never confirm', 
   expect(await listed(first)).toEqual([]);
 });
 
-test('a session is told once per sign-in it asked for, and never of one it did not', async () => {
+test.each([
+  ['connector', finalize],
+  ['account', finalizeAccount],
+] as const)('a session is told once per sign-in it asked for, and never of one it did not: %s route', async (_route, complete) => {
   const sid = crypto.randomUUID();
   await db.insert(projectSessions).values({ sessionId: sid, accountId, projectId, branchName: `session/${sid}`, createdBy: userId });
   const told = async () =>
@@ -164,8 +173,8 @@ test('a session is told once per sign-in it asked for, and never of one it did n
   const signIn = async (providerId: string, expected: number) => {
     active = true;
     providerAccount = providerId;
-    await finalize();
-    await finalize();
+    await complete();
+    await complete();
     active = false;
     for (let i = 0; i < 100 && (await told()) < expected; i++) await Bun.sleep(20);
     await Bun.sleep(50);

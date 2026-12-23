@@ -1,6 +1,6 @@
 ---
 title: Concurrent edits by agents (A5) — agents against GitHub, persons and each other
-status: tested on branch `config-concurrent-edits` (2026-12-23); 4 of 6 cells as expected, cell 2 with bug B2, cell 5 differs (bug B1); no product code changed
+status: tested on branch `config-concurrent-edits` (2026-12-23); 4 of 6 cells as expected, cell 2 had bug B2 (fixed 2026-12-23 on branch `one-tree-migration`), cell 5 differs (bug B1)
 owner: Dimitrije
 updated: 2026-12-23
 ---
@@ -26,12 +26,12 @@ Two writers change the same file at about the same time. One of them is an agent
 - **Not covered by an automated test.** The fake Platinum of the DB suites has no mounts, and a fake that made conflict copies (or did not) would only assert the fake. The manual dev plan below has the end-to-end steps.
 - **Fix needs a decision, not a test change.** Options: (a) storage keeps a version per closed write of a shared file, so the loser is restorable; (b) the agent tools write `/Project` through the Files API with `If-Match` (cell 6 already refuses a stale write there); (c) change the expected result to "the last write wins; earlier writes are not kept". Recommendation: (b) for agent tool writes, plus (a) for shell writes, which no API sees.
 
-### B2 — cell 2: after the merge answers 409, the change request itself names no conflict
+### B2 — cell 2: the change request named no conflict before the merge (fixed 2026-12-23)
 
-- **Expected:** the change request stays open "with a clear reason".
-- **Observed (both worlds):** the merge answers 409 `MERGE_CONFLICT` with `conflicts: ["agents/saver.yaml"]` and a clear error text. Only the caller of that merge sees it. The change request records nothing: its status stays `open`, `metadata.held_change.reason` keeps the reason it was held (`agent_scope_insufficient` with auto-merge, `config_level_insufficient` with `path_access`), and its merge preview still answers `can_merge: true`, `conflicts: []` (`base_sha`, the head, differs from `merge_base`, the held base). The next person who opens it sees a request that merges, and gets the same 409 again.
-- **Why:** `heldMergePreview` in `apps/api/src/projects/held-changes.ts` reads Postgres only and never names a conflict while the request is open (its doc comment says so). The 409 path does not write the conflict back to the request.
-- **Repro:** `integration-concurrent-edits-held-github.test.ts`, test `B2: …` (`test.failing`). An agent without the automerge right saves `agents/saver.yaml` → 202 held. A push to GitHub changes the same line. The sync runs. The owner merges (with `expected_revision` under `path_access`) → 409. Then `GET …/change-requests/<cr_id>/merge-preview` answers `can_merge: true`, `conflicts: []`; expected `can_merge: false`, `conflicts: ["agents/saver.yaml"]`. Made a plain `test`, the file fails at exactly that assertion (local run 2026-12-23).
+- **Was:** the merge preview of an open held change read Postgres only and answered `can_merge: true`, `conflicts: []`. Only the caller of the merge saw the 409 `MERGE_CONFLICT`.
+- **Now:** `heldMergePreview` (`apps/api/src/projects/held-changes.ts`) runs the merge's own check against the live head: `can_merge: false` and the moved files in `conflicts`. `GET …/change-requests/<cr_id>` says the same in `change_request.held_merge` (`can_merge`, `conflicts`) for an open held change. A file the diff route hides from the caller is left out of `conflicts`; `can_merge` stays false.
+- **Cost:** one live head read per preview; the paths are compared only when the head is not the held base. The preview answers 503 when the config volume does not answer (as the diff does); the single read then leaves `held_merge` out.
+- **Test:** the last test of `integration-concurrent-edits-held-github.test.ts`.
 - **Related, not a bug of this matrix:** the 409 text says "Close it; the agent makes the change again on the current config." Closing deletes the held files, so after a close the proposal lives only in the agent's session.
 
 ## The matrix
@@ -41,7 +41,7 @@ Two writers change the same file at about the same time. One of them is an agent
 | # | Writer 1 | Writer 2 | File in | Expected | Actual | Verdict |
 |---|---|---|---|---|---|---|
 | 1 | agent session config save (auto-merge on) | GitHub push, same file | Config | the newer wins, as for a person; the loser stays in history; the agent's next save on the old version gets 409 `config_conflict` | GitHub newer: GitHub's copy on the volume and the branch; the conflict names `winner: github`, `reason: newer` and the agent's version, which still holds the agent's text; the agent's next save on that version answers 409 `config_conflict` and the volume does not move. Agent newer: the agent's copy on both sides; the pushed commit stays in the branch history; the conflict names `winner: kortix` and the pushed commit | as expected |
-| 2 | agent session save held for a person | GitHub push to the same file before the merge | Config | the merge answers 409 naming the file; nothing lost; the change request stays open with a clear reason | save 202 held; the sync never sends the held change to GitHub; GitHub's copy lands on the volume; the merge answers 409 `MERGE_CONFLICT`, `conflicts: [file]`; the volume keeps GitHub's copy; the request stays `open` and its diff still holds the agent's text; the request names no conflict (B2) | as expected except the reason: **B2** |
+| 2 | agent session save held for a person | GitHub push to the same file before the merge | Config | the merge answers 409 naming the file; nothing lost; the change request stays open with a clear reason | save 202 held; the sync never sends the held change to GitHub; GitHub's copy lands on the volume; the merge answers 409 `MERGE_CONFLICT`, `conflicts: [file]`; the volume keeps GitHub's copy; the request stays `open` and its diff still holds the agent's text; before the merge the request and its preview name the conflict (B2, fixed) | as expected |
 | 3 | agent A save | agent B save, same base | Config | the second gets 409 `config_conflict`; never a silent overwrite | one after the other: A 200, B 409 `config_conflict`, the head holds A. At the same moment (`Promise.all`): one 200, one 409 `config_conflict`, the head holds the winner. Two different files on the same base: both 200, both in the head (the save rebases) | as expected |
 | 4 | agent session write through `/drives/project` | GitHub push | Project | the sync waits for quiet (60 s, max 10 min), then the newer wins; loser in history | while the agent writes less than 60 s apart, nothing moves (the branch tip stays the push, the folder keeps the agent's text); 60 s after the last write the newer copy wins on both sides and the other copy is a commit in the branch history (`winner: github` or `kortix`, `reason: newer`). An agent that never stops: the sync runs 10 min after the first write. Fake Platinum; the mount-write behavior it models was checked on real Platinum | as expected |
 | 5 | agent A mount write | agent B mount write | Project | Platinum keeps the last write and a `(conflict …)` copy | the last write only; no conflict copy; the overwritten write is in no version | **differs: B1** |
@@ -57,12 +57,11 @@ All in `apps/api/src/__tests__/`, on the GitHub sync world of `helpers/repo-sync
 |---|---|---|
 | `integration-concurrent-edits-github-newer.test.ts` | 1, GitHub newer | 2 (one per world) |
 | `integration-concurrent-edits-agent-newer.test.ts` | 1, agent newer | 2 |
-| `integration-concurrent-edits-held-github.test.ts` | 2 | 3 (one per world, plus B2 as `test.failing`) |
+| `integration-concurrent-edits-held-github.test.ts` | 2 | 3 (one per world, plus the conflict before the merge) |
 | `integration-concurrent-edits-agents.test.ts` | 3 | 2 |
 | `integration-concurrent-edits-project-github.test.ts` | 4 | 3 (GitHub newer, agent newer, the 10 min cap) |
 | `integration-concurrent-edits-project-files.test.ts` | 6 | 2 (write before the save, write inside the save) |
 
-- B2 is a `test.failing`: the runner fails a DB suite with a skipped or todo test (`tests/src/core/db-suites.ts`), and Bun reports a `test.failing` that fails as a pass. When B2 is fixed, the test passes, Bun reports it as a failure, and it becomes a plain `test`.
 - The config world uses the layout the `path_access` switch writes (`agents/<name>.yaml`, prompt inline). The switch splits the config and the sync exports the split as a commit; the GitHub writer pulls before it pushes.
 - `ageConfigHistory` (in `helpers/repo-sync.ts`) dates the setup versions a day back. Git dates a commit by the second: a setup version saved in the second of a push reads as the newer side. Without it, the Drive-style cell 1 failed 1 run in 3.
 - Run: `pnpm test -- --db-only apps/api/src/__tests__/integration-concurrent-edits-<name>.test.ts` (one file or all six). Each file takes 12–25 s with 6 at once (about 5 s of it is Bun start). The existing `integration-repo-sync-conflicts.test.ts` takes 27.8 s for 7 tests: the synced workspace is the floor.

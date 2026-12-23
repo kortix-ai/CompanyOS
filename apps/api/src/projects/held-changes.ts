@@ -1756,19 +1756,43 @@ export interface HeldMergePreview {
 }
 
 /**
- * The merge preview of held request `cr`, read from Postgres only (no volume
- * read): `base_sha` the recorded head, `merge_base` the held base. Open on a
- * workspace served from its volume: `can_merge` true and no conflict named;
- * a file another write moved since the base shows at the merge (409
- * `MERGE_CONFLICT`). Merged or closed: `can_merge` false.
+ * The merge preview of held request `cr`. Open, on a workspace served from
+ * its volume: the merge's own check, before anyone merges. `base_sha` is the
+ * live head, `merge_base` the held base; a held path another write moved
+ * since the base it was written on is a conflict ({@link movedSinceTheirBases},
+ * which reads nothing for a base that is the head), and `can_merge` is then
+ * false. Merged or closed: `can_merge` false, no conflict, no volume read.
+ *
+ * `hide` and `viewHides` are the diff's ({@link heldChangeDiff}): a
+ * conflicting path they hide is left out of `conflicts`, and `can_merge`
+ * stays false. `hide` is asked only when a path conflicts.
+ *
+ * Throws 503 `config_volume_unavailable` when the volume does not answer, as
+ * the diff and the merge do: "it merges" is never a guess.
  */
-export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow): Promise<HeldMergePreview> {
+export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow, hide?: HeldScope, viewHides: HiddenPaths = null): Promise<HeldMergePreview> {
   const record = heldChangeOf(cr);
   const base = record?.base ?? '';
   if (cr.status !== 'open' || !record) {
     return { base_sha: record?.version_id ?? base, head_sha: '', merge_base: base || null, can_fast_forward: false, can_merge: false, conflicts: [], is_up_to_date: cr.status === 'merged' };
   }
   const cv = await servedConfigVolume(project);
-  const head = cv?.head ?? base;
-  return { base_sha: head, head_sha: '', merge_base: base, can_fast_forward: head === base, can_merge: cv !== null, conflicts: [], is_up_to_date: false };
+  const at = (head: string, can: boolean, conflicts: string[]): HeldMergePreview => ({
+    base_sha: head, head_sha: '', merge_base: base, can_fast_forward: head === base, can_merge: can, conflicts, is_up_to_date: false,
+  });
+  if (!cv) return at(base, false, []);
+  try {
+    const head = servableVolumeHead(await readLiveConfigHead(cv));
+    if (!head) return at(cv.head ?? base, false, []);
+    const files = await heldFilesOf(cr.crId);
+    const conflicts = await movedSinceTheirBases(cv, head, files);
+    if (!conflicts.length) return at(head, files.length > 0, []);
+    const scoped = hide ? await hiddenInHeldChange(cv, async () => head, project, record, files, hide) : null;
+    const hidden = eitherHides(scoped, viewHides);
+    return at(head, false, hidden ? conflicts.filter((path) => !hidden(path)) : conflicts);
+  } catch (error) {
+    // A base the volume no longer knows: the merge answers that the base is unavailable.
+    if (isUnknownVersion(error)) return at(cv.head ?? base, false, []);
+    throw volumeReadUnavailable(project.projectId, error) ?? error;
+  }
 }

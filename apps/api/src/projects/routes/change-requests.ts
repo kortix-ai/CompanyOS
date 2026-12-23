@@ -102,6 +102,20 @@ const OutcomeBodySchema = z
 const BRANCH_NOT_FOUND_ANSWER = { error: 'fatal: Needed a single revision' } as const;
 
 /**
+ * The merge preview of a held config change for this caller: a conflicting
+ * path the diff route hides from them is left out (their agent and skill
+ * scope, and in view mode their level), and `can_merge` stays false.
+ */
+async function heldPreview(
+  c: Parameters<typeof sessionReadsConfigOnly>[0],
+  loaded: Parameters<typeof heldChangeScope>[0] & { row: Parameters<typeof heldMergePreview>[0] },
+  cr: typeof changeRequests.$inferSelect,
+) {
+  const viewHides = await viewHistoryHides(loaded.actor, loaded.row, false, sessionReadsConfigOnly(c));
+  return heldMergePreview(loaded.row, cr, heldChangeScope(loaded), viewHides);
+}
+
+/**
  * Refresh the CR's cached head/base SHAs against the live git tips. Used by
  * read endpoints so the UI never shows stale "X commits behind" state, and
  * `head_commit_sha` names the commit a merge would land. No-op when the SHAs
@@ -749,7 +763,12 @@ export function registerChangeRequestsRoutes(): void {
         : null;
 
       // In view mode, its held change's record names no path the caller may not read (M1, `viewHeldRecordHides`).
-      return c.json({ change_request: serializeChangeRequest(cr, replaced?.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c))) });
+      const body = serializeChangeRequest(cr, replaced?.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c)));
+      if (cr.status !== 'open' || !isHeldChangeRequest(cr)) return c.json({ change_request: body });
+      // An open held change says here already whether it still merges. Without an answer from the volume the request
+      // reads as before; its merge preview and its merge then answer 503.
+      const preview = await heldPreview(c, loaded, cr).catch(() => null);
+      return c.json({ change_request: preview ? { ...body, held_merge: { can_merge: preview.can_merge, conflicts: preview.conflicts } } : body });
     },
   );
 
@@ -1032,7 +1051,7 @@ export function registerChangeRequestsRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'OK'),
-        ...errors(400, 404),
+        ...errors(400, 404, 503),
       },
     }),
     async (c) => {
@@ -1043,8 +1062,8 @@ export function registerChangeRequestsRoutes(): void {
       // In view mode an agent session previews its own held config change (A4.6, `ownHeldChangeRequest`).
       const cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
-      // A held config change: read from Postgres only (held-changes.ts). It names no conflicting file.
-      if (isHeldChangeRequest(cr)) return c.json(await heldMergePreview(loaded.row, cr));
+      // A held config change: its files against the config's head (held-changes.ts), with the diff route's scope.
+      if (isHeldChangeRequest(cr)) return c.json(await heldPreview(c, loaded, cr));
       // In view mode, a conflicting file the caller may not read at its level is left out (M1, `viewHistoryHides`).
       const viewHides = await viewHistoryHides(loaded.actor, loaded.row);
 

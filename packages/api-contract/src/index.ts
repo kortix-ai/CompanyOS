@@ -3003,6 +3003,12 @@ export const ChangeRequestSchema = z.object({
       retryable: z.boolean().optional(),
     })
     .optional(),
+  /** Whether an open held config change still merges, on the single read of
+   *  the request: `can_merge` false with the files another write changed since
+   *  it was held in `conflicts` (a file the caller may not read is left out).
+   *  Absent in a list, on every other request, and when the config volume
+   *  does not answer. */
+  held_merge: z.object({ can_merge: z.boolean(), conflicts: z.array(z.string()) }).optional(),
   /** The commit that undid this request's merge on `base_ref`
    *  (`POST .../change-requests/:crId/revert`). The request keeps
    *  `status: 'merged'`. Absent when it was not reverted. A revert of one

@@ -308,13 +308,14 @@ export function useFileContentState({
       if (readOnly) return;
       const generation = draftGeneration.current;
       const replaced = [...(lastSave?.path === filePath ? lastSave.replaced : []), fileContent?.content ?? ''];
+      const sentRevision = draftRevisionRef.current;
       let writtenRevision: string | undefined;
       setIsSaving(true);
       try {
         const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
         const file = new File([blob], fileName, { type: 'text/plain' });
         if (source.save) {
-          const outcome = await source.save(filePath, file, draftRevisionRef.current);
+          const outcome = await source.save(filePath, file, sentRevision);
           if (outcome === FILE_SAVE_SUGGESTED) {
             // Nothing was saved and the source said where the change went: back to the file's own content.
             if (draftGeneration.current !== generation) return;
@@ -330,8 +331,9 @@ export function useFileContentState({
         }
         // Once the person opens another file, its draft and revision are not this save's.
         if (openPathRef.current === filePath) {
-          // A draft typed during the save starts from the text just written, never from a later writer's.
-          draftRevisionRef.current = writtenRevision ?? draftRevisionRef.current;
+          // A draft typed during the save starts from the text just written, never from a later writer's. When a
+          // read moved the revision before this answer came, the editor already shows that read.
+          if (writtenRevision && draftRevisionRef.current === sentRevision) draftRevisionRef.current = writtenRevision;
           setLastSave({
             path: filePath,
             written: { ...fileContent, type: 'text', content, ...(writtenRevision ? { revision: writtenRevision } : {}) },

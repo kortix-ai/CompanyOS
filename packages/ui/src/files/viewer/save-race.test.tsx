@@ -116,6 +116,7 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
   // A second file, nobody else writes it.
   let other = { content: 'other', revision: 'o1' };
   let hold: Promise<void> | undefined;
+  let holdAnswer: Promise<void> | undefined;
   const plain: FileSource = {
     id: 'plain',
     useFileContent: (path) => useQuery({
@@ -129,7 +130,11 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     upload: async () => undefined,
     save: async (path, saved, revision) => {
       const next = await saved.text();
-      if (path !== 'other.yaml') return store.write(next, revision);
+      if (path !== 'other.yaml') {
+        const written = store.write(next, revision);
+        await holdAnswer;
+        return written;
+      }
       if (revision !== other.revision) throw new Error('409 file_changed');
       other = { content: next, revision: 'o2' };
       return { revision: 'o2' };
@@ -166,6 +171,8 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     open,
     /** Holds every read from now on until the returned call. */
     holdReads: () => { const gate = Promise.withResolvers<void>(); hold = gate.promise; return async () => { hold = undefined; gate.resolve(); await settle(); }; },
+    /** The next save lands, its answer waits for the returned call. */
+    holdAnswer: () => { const gate = Promise.withResolvers<void>(); holdAnswer = gate.promise; return async () => { holdAnswer = undefined; gate.resolve(); await settle(); }; },
     /** A read and the next key, in one render. */
     readThenKeys: async (next: string) => {
       await act(async () => {
@@ -371,5 +378,24 @@ for (const end of ['save', 'discard'] as const) {
     await editor.type('other, edited');
     await editor.save.button();
     expect(editor.other()).toBe('other, edited');
+  });
+}
+
+for (const typing of ['after', 'before'] as const) {
+  test(`a save answered after two later reads: an edit typed ${typing} the answer saves over the text on screen`, async () => {
+    const editor = await openEditor('original');
+    await editor.type('mine');
+    const answer = editor.holdAnswer();
+    await editor.save.button();
+    await editor.refetch();
+    editor.otherWriter('theirs');
+    await editor.refetch();
+    expect(editor.shown()).toBe('theirs');
+    if (typing === 'before') await editor.type('theirs+');
+    await answer();
+    if (typing === 'after') await editor.type('theirs+');
+    expect(editor.shown()).toBe('theirs+');
+    await editor.save.button();
+    expect(editor.file()).toBe('theirs+');
   });
 }

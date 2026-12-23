@@ -167,6 +167,13 @@ describe('titleSourceForCreate', () => {
     expect(titleSourceForCreate({ initialPrompt: 'ship it' })).toBe('ship it');
   });
 
+  it("falls back to a composer's pending_prompt text, after the other two", () => {
+    expect(titleSourceForCreate({ pending_prompt: { text: '  ship it  ' } })).toBe('ship it');
+    expect(titleSourceForCreate({ initial_prompt: 'baked', pending_prompt: { text: 'typed' } })).toBe('baked');
+    expect(titleSourceForCreate({ pending_prompt: { text: ' ' } })).toBeNull();
+    expect(titleSourceForCreate({ pending_prompt: null })).toBeNull();
+  });
+
   it('is null when the body carries neither, or only blanks', () => {
     expect(titleSourceForCreate({})).toBeNull();
     expect(titleSourceForCreate({ name: 'Fix sandbox build' })).toBeNull();

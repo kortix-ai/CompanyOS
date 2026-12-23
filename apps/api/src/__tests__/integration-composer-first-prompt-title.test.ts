@@ -61,7 +61,8 @@ async function bootedComposerSession(body: Record<string, unknown> = {}) {
   const sessionId = created.session_id;
   await db.insert(sessionSandboxes).values({ sandboxId: sessionId, sessionId, accountId: w.accountId, projectId: w.projectId, provider: 'platinum', externalId: `sbx-title-${sessionId.slice(0, 8)}`, status: 'active' });
   const claim = await claimBootPrompt({ sessionId, sandboxId: sessionId, projectId: w.projectId, agentName: 'helper' });
-  expect(claim?.prompt).toBe(PROMPT);
+  if (!claim) throw new Error('the box took no prompt at boot');
+  expect(claim.prompt).toBe(PROMPT);
 
   const read = async () => (await (await call(launcher.key, 'GET', `${sessions}/${sessionId}`)).json()) as { name: string | null };
   /** The title once the fire-and-forget write landed; null when none came in 3 s. */
@@ -80,7 +81,7 @@ async function bootedComposerSession(body: Record<string, unknown> = {}) {
       name: `Session ${sessionId.slice(0, 8)}`, agentGrant: MERGE_GRANT, onBehalfOfUserId: launcher.userId,
     });
     const ended = await call(secretKey, 'POST', `/v1/projects/${w.projectId}/turn-stream`, {
-      session_id: sessionId, kind: 'turn_end', status: 'idle', turn_message_id: claim!.messageId,
+      session_id: sessionId, kind: 'turn_end', status: 'idle', turn_message_id: claim.messageId,
     });
     expect({ status: ended.status, text: await ended.text() }).toMatchObject({ status: 200 });
   };

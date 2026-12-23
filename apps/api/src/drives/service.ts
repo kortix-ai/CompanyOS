@@ -24,7 +24,7 @@ import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR,
 import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
 import { type SQL, and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
-import { projectFeatureFlagEnabled, projectMetadataOf } from '../feature-flags/for-project';
+import { projectFeatureFlagEnabled, projectMetadataOf, requestProjectMetadata } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
 import { SYSTEM_ACTOR, assignRole, refuseImpersonatedGrantor, revokeAssignment, type Writer } from '../iam/assignments';
@@ -1015,15 +1015,17 @@ export async function driveSubjectFor(
    * own folder (`agentFolderGrantsFor`).
    */
   mayWriteAgents: () => Promise<boolean> = async () => false,
+  /** What this request read already: the project row's drive state, and the session `bound` names. Absent: read here. */
+  known: { state?: ProjectDriveState; session?: SessionFacts } = {},
 ): Promise<DriveCaller> {
-  const state = await projectDriveState(drive.projectId!);
+  const state = known.state ?? (await projectDriveState(drive.projectId!));
   const shared = state.sharedDrives;
   const [admin, groupIds, agents] = await Promise.all([
     may('write'),
     groupIdsOf(userId, drive.accountId),
     // AD83 (`path_access` on): a person reads what each agent they may use reads, `shared_drives` on or off; a key that
     // acts as an agent uses none, and an agent whose rules do not read Files passes nothing on.
-    bound ? (shared ? sessionFacts(bound).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [],
+    bound ? (shared ? Promise.resolve(known.session ?? sessionFacts(bound)).then((s) => (s?.agentName ? [s.agentName] : [])) : []) : state.pathAccess ? usableAgents({ person: true }) : shared ? usableAgents() : [],
   ]);
   // `path_access` on: a share with the person or a team of theirs counts (A2.6), never for a session-bound credential (AD12).
   const people = { people: state.pathAccess };
@@ -1031,15 +1033,23 @@ export async function driveSubjectFor(
   const personalFolder = await ensurePersonalFolder(drive, userId, grants);
   if (!grants.some((g) => g.path === personalFolder)) grants = await listFolderGrants(drive, people);
   // A session-bound credential: AD12, and with `path_access` on its file scope (AD24). One helper for every reader (drives/caller-grants.ts).
-  grants = (await callerGrants(grants, { userId, bound, pathAccess: state.pathAccess, personalFolder })).grants;
-  const agentIds = await agentServiceAccountIds(drive.accountId, drive.projectId!, agents);
+  grants = (await callerGrants(grants, { userId, bound, pathAccess: state.pathAccess, personalFolder, ...(known.session ? { boundMetadata: known.session.metadata } : {}) })).grants;
+  // Two independent chains at once: a session's agent folder is the longest one.
+  const [boundAgentFolder, { agentIds, folders, projectGrants, channelFolder }] = await Promise.all([
+    bound !== null && state.kortixBot && drive.kind === 'project' ? sessionAgentFolder(drive.projectId!, bound) : null,
+    (async () => ({
+      agentIds: await agentServiceAccountIds(drive.accountId, drive.projectId!, agents),
+      folders: await privateChannelFoldersFor(drive.projectId!, userId, bound),
+      projectGrants: await projectFolderGrantsFor(drive, state, userId, bound, projectRights, known.session),
+      channelFolder: bound ? await sessionPrivateChannelFolder(bound) : null,
+    }))(),
+  ]);
   // Membership is the key to a private channel's folder; its grant
   // (`syncPrivateChannelGrants`) only mirrors it. A grant whose channel the
   // caller may not see (left, removed, a session token of another thread)
   // counts for nothing, even before it is gone. Only the folders of the
   // project's private channels are reserved: any other path under `/Channels`
   // is an ordinary folder.
-  const folders = await privateChannelFoldersFor(drive.projectId!, userId, bound);
   grants = onlyVisiblePrivateGrants(grants, folders);
   // Seeing a Space is the key to its folder: a grant computed now, never
   // stored, so sharing and unsharing take effect on the next request.
@@ -1049,7 +1059,7 @@ export async function driveSubjectFor(
   }
   // The project folder follows repository access the same way (`projectFolderGrantsFor`).
   // The admin rule stops there (`projectFolderMade`) while `path_access` is off (AD98).
-  grants = [...grants, ...(await projectFolderGrantsFor(drive, state, userId, bound, projectRights))];
+  grants = [...grants, ...projectGrants];
   const { projectFolderMade, pathAccess } = state;
   // Using a Bot is the key to its folder (`/Bots/<bot_id>`: its files and memory), the
   // same way: read for a Bot the person uses, write for one they configure. A
@@ -1066,8 +1076,7 @@ export async function driveSubjectFor(
   if (state.kortixBot && drive.kind === 'project' && drive.projectId) {
     const own = (path: string, level: 'read' | 'write'): FolderGrant => ({ path, level, principalType: 'user', principalId: userId, source: 'system' });
     if (bound !== null) {
-      const folder = await sessionAgentFolder(drive.projectId, bound);
-      if (folder) grants = [...grants, own(folder, 'write')];
+      if (boundAgentFolder) grants = [...grants, own(boundAgentFolder, 'write')];
     } else if (!admin) {
       // As AD83 reads them with `path_access` on (`agents`, `shared_drives` on or off); else, without it, as before.
       const usable = shared || state.pathAccess ? async () => agents : usableAgents;
@@ -1077,7 +1086,6 @@ export async function driveSubjectFor(
   const privateChannelFolders = folders.all;
   // A private channel's thread writes only its channel's folder (the twin of
   // `sessionMountCandidates`): its person's write elsewhere, admin included, is read here.
-  const channelFolder = bound ? await sessionPrivateChannelFolder(bound) : null;
   if (channelFolder) {
     return {
       userId,
@@ -1113,10 +1121,11 @@ export async function projectFolderGrantsFor(
   userId: string,
   bound: string | null,
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
+  boundSession?: SessionFacts,
 ): Promise<FolderGrant[]> {
   if (!projectFolderLive(state)) return [];
   if (bound) {
-    const levels = await boundProjectFolderLevels(drive, state, bound);
+    const levels = await boundProjectFolderLevels(drive, state, bound, boundSession);
     return levels ? projectFolderGrants(userId, levels) : [];
   }
   const level = projectRights ? await personProjectFolderLevel(projectRights) : null;
@@ -1124,8 +1133,8 @@ export async function projectFolderGrantsFor(
 }
 
 /** A session-bound credential's levels on the project folder: its session's mount levels (`planSessionDrives`). */
-async function boundProjectFolderLevels(drive: DriveRow, state: ProjectDriveState, sessionId: string): Promise<ProjectFolderLevels | null> {
-  const session = await sessionFacts(sessionId);
+async function boundProjectFolderLevels(drive: DriveRow, state: ProjectDriveState, sessionId: string, known?: SessionFacts): Promise<ProjectFolderLevels | null> {
+  const session = known ?? (await sessionFacts(sessionId));
   if (!session || session.projectId !== drive.projectId) return null;
   return sessionProjectFolderLevels({ accountId: drive.accountId, projectId: drive.projectId, sessionId, session, pathAccess: state.pathAccess });
 }
@@ -1628,7 +1637,11 @@ export async function sessionFilesScopeFor(
 ): Promise<{ scope: 'person' | 'session'; session: SessionFacts } | null> {
   const session = await sessionFacts(sessionId);
   let scope = sessionFilesScope(session, tokenUserId);
-  if (scope === 'person' && (await isBotSession(session!.projectId, sessionId))) scope = 'session';
+  // The auth layer reads the project row once per request (`requestProjectMetadata`): the flag costs nothing there.
+  if (scope === 'person') {
+    const metadata = await requestProjectMetadata(session!.projectId);
+    if (await isBotSession(session!.projectId, sessionId, metadata !== undefined && resolveFeatureFlag(metadata, 'kortix_v2_ux'))) scope = 'session';
+  }
   return scope && session ? { scope, session } : null;
 }
 
@@ -1644,8 +1657,8 @@ function botFolderOfSession(projectId: string, sessionId: string, on?: boolean):
 }
 
 /** A session of a Bot (flag `kortix_v2_ux`): never one person's own, whoever created it. */
-async function isBotSession(projectId: string, sessionId: string): Promise<boolean> {
-  return (await botFolderOfSession(projectId, sessionId)) !== null;
+async function isBotSession(projectId: string, sessionId: string, on?: boolean): Promise<boolean> {
+  return (await botFolderOfSession(projectId, sessionId, on)) !== null;
 }
 
 async function inAccount(userId: string, accountId: string): Promise<boolean> {

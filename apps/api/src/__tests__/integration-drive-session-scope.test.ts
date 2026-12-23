@@ -228,6 +228,17 @@ describe("the person's own private session keeps the person's access", () => {
     const written = await put(PRIVATE, `${OTHER}/q3.md`);
     expect(written.status).toBe(200);
   });
+
+  test('a listing takes the project row and the session from the request, and reads neither again', async () => {
+    const list = () => as(PRIVATE, `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Company')}`);
+    await list();
+    const res = await list();
+    expect(res.status).toBe(200);
+    const statements = Number(/\bdb;[^,]*desc="n=(\d+)/.exec(res.headers.get('server-timing') ?? '')?.[1]);
+    expect(statements).toBeGreaterThan(0);
+    // Measured on this fixture (2026-12-23): 29 before, 26 after.
+    expect(statements).toBeLessThanOrEqual(27);
+  });
 });
 
 // Drive-style Access Plan A2.6 and AD12: with `path_access` on, a folder

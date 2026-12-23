@@ -406,7 +406,7 @@ async function appSourceRules(row: ProjectRow): Promise<AppSourceRules> {
 }
 
 /** The paths the files the served config names read in turn (nested-references.ts `nestedReadsOf`), at the head. */
-async function nestedReadsAt(row: ProjectRow, raw: Record<string, unknown>): Promise<(path: string) => boolean> {
+export async function nestedReadsAt(row: ProjectRow, raw: Record<string, unknown>): Promise<(path: string) => boolean> {
   const [{ configReaderAt }, { boundedRefFiles }, { nestedReadsOf }] = await Promise.all([
     import('../config-source'),
     import('../config-source/bounded-ref-files'),

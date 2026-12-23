@@ -44,17 +44,16 @@ import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
 import { CONFIG_EXPORT_MAX_BYTES, CONFIG_EXPORT_TREE_MAX_FILES } from '../config-git-export/export';
 import { isExportablePath } from '../config-git-export/writer';
-import { isConfigPath } from '../config-source/config-paths';
 import { CONFIG_FILE_MAX_BYTES, CONFIG_SAVE_MAY_HAVE_LANDED, type ConfigFileBytes, type ConfigVolume, configTreePages, findConfigVolume, readConfigFileBytes, reconcileConfigHead, stageConfigVersionBytes } from '../config-volume';
 import { CONFIG_IMPORT_SCRIPT } from '../config-volume/import';
 import { recordVersionPaths } from '../config-volume/paths';
-import { servedConfigWriteRule } from '../lib/config-volume-head';
 import { loadProjectRow } from '../lib/project-access';
 import type { ProjectRow } from '../lib/serializers';
 import { type FolderFile, type FolderListing, listProjectFolder, readFolderFile, writeFolderFiles } from '../repo-sync/folder-side';
 import { blobOid, repositoryPath } from '../repo-sync/plan';
 import { claimSyncLink, findSyncLink, moveFolderRecordsToConfig, renewSyncLease, type SyncLink, writeSyncLink } from '../repo-sync/store';
 import { accessChanges, planAccess } from './access';
+import { servedConfigTest } from './config-rule';
 import { accessInput, type AccessWorld, readAccessAt, readRows, type RowChange, rowChanges, type StoredAccess, writeAccess } from './audiences';
 import { OneTreeRefusedError } from './errors';
 import { beginSwitch, endSwitch, keepSwitch, renewSwitch, settlingSwitch, type Switch, SwitchLostError, takeOverSwitch } from './intent';
@@ -176,8 +175,10 @@ async function plan(projectId: string, opts: OneTreeOptions, apply: boolean): Pr
 
   const held = new Map<string, { executable: boolean | null; size: number }>();
   for await (const page of configTreePages(cv, head)) for (const entry of page) held.set(entry.path, { executable: entry.mode === undefined ? null : (entry.mode & 0o111) !== 0, size: Number(entry.size ?? 0) });
-  const rules = (await servedConfigWriteRule(project))?.rules ?? { manifestPath: project.manifestPath };
-  const moves = planMoves(folder.files.values(), folder.links, new Set(held.keys()), { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig: (path) => isConfigPath(path, rules), exportable: isExportablePath });
+  const isConfig = await servedConfigTest(project).catch(() => {
+    throw refused('one_tree_not_ready', 'The config of this workspace cannot be read whole, so the switch cannot tell config from other files. Fix the config, then switch again. Nothing was changed.');
+  });
+  const moves = planMoves(folder.files.values(), folder.links, new Set(held.keys()), { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig, exportable: isExportablePath });
 
   const { add, same, collisions } = await compare(moves, drive, cv, head, (path) => held.get(path)?.executable ?? null);
   const clashes = [...new Set([...collisions, ...moves.clashes])].sort();

@@ -9,7 +9,10 @@
  *   written over or removed. Each write checks the file again just before it.
  * - A write is a temporary file in the tree's own folder and a rename, so no
  *   reader sees half a file.
- * - A path never leaves the tree: every folder on the way is a real folder.
+ * - A path never leaves the tree: every folder on the way is a real folder,
+ *   looked at again right before each change. A process that swaps a folder for
+ *   a link in that instant is not stopped (Node has no `openat`): kortixd runs
+ *   as the agent's own user in the agent's own box, so it gains nothing.
  * - The state file is written before the first write or removal (`pending`,
  *   `removing`) and after the last. One process at a time holds the lock.
  * - The state file is in the box, so the agent can write it: a path in it that
@@ -487,7 +490,7 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
   const written = new Set(plan.write.map(([path]) => path));
   for (const [path, mode] of Object.entries(plan.chmod)) {
     // Gone since: the box's own deletion.
-    if (!written.has(path) && (await disk.reachable(path))) await setMode(disk.full(path), mode);
+    if (!written.has(path) && (await new Disk(dir).reachable(path))) await setMode(disk.full(path), mode);
   }
   for (const path of plan.remove) {
     if (!(await still(path))) {

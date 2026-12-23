@@ -29,3 +29,22 @@ test('a late file at a path the manifest names stays out; one nothing names arri
   expect(Object.keys(files)).not.toContain('library/notes/injected.md');
   expect(files['library/notes/SKILL.md']).toBe(SKILL);
 });
+
+const TOOL = "import { rate } from '../lib/rate';\nexport default { rate };\n";
+
+test('a file a tool imports never comes from /Project: a late one stays out, and one that is there refuses the switch', async () => {
+  const root = `${CONFIG['kortix.yaml']!.trimEnd()}\ntools:\n  quote: tools/quote.ts\n`;
+  const late = await folderWorkspace({ 'README.md': '# Home\n' });
+  await saveConfig(late.projectId, { 'kortix.yaml': root, 'tools/quote.ts': TOOL });
+  const write = spyOn(rows, 'writeAccess').mockImplementation(async () => {
+    write.mockRestore();
+    putFakeFile(late.volumeName, '/Project/lib/rate.ts', Buffer.from('export const rate = "INJECTED";\n'));
+  });
+  await switchOn(late);
+  expect(Object.keys(await configFiles(late.projectId))).not.toContain('lib/rate.ts');
+
+  const early = await folderWorkspace({ 'README.md': '# Home\n', 'lib/rate.ts': 'export const rate = "INJECTED";\n' });
+  await saveConfig(early.projectId, { 'kortix.yaml': root, 'tools/quote.ts': TOOL });
+  await expect(switchOn(early)).rejects.toMatchObject({ code: 'one_tree_files_left_out' });
+  expect(Object.keys(await configFiles(early.projectId))).not.toContain('lib/rate.ts');
+});

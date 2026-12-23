@@ -92,7 +92,8 @@ function movedLevelOf(c: Context, row: ProjectRow, userId: string): MovedLevel {
       return actor ? loadConfigTree(row, configTreeCallerOf(c, row, actor, userId)) : null;
     })();
     const loaded = await tree;
-    return loaded ? configTreeAccess(loaded, path) : 'none';
+    // An agent session without repository access sees no config folder (the Files routes answer it 403).
+    return loaded?.repository ? configTreeAccess(loaded, path) : 'none';
   };
 }
 

@@ -24,25 +24,34 @@ let agents: Record<string, Chain>;
 let canWrite: boolean;
 let saved: unknown[];
 let reset: unknown[];
+/** What `useModelDefaults` returns; `data` is undefined until the defaults load. */
+let defaults: { data: object | undefined; isLoading: boolean };
+/** The inherited route of one model, as the preview route answers it. */
+let inheritedOf: (model: string) => Promise<Chain>;
+let workspaceModel: string;
+let client: QueryClient;
 
 const idle = { isPending: false, variables: undefined };
 const realSdk = await import('@kortix/sdk');
 mock.module('@kortix/sdk', () => ({
   ...realSdk,
-  previewGatewayRoute: async (_project: string, { requestedModel }: { requestedModel: string }) => ({
-    route: { policyId: 'project:default', primaryModel: requestedModel, fallbackModels: ['acme/backup'], fallbackOn: 'transient' },
-    models: [{ model: requestedModel, available: requestedModel !== 'acme/off' }, { model: 'acme/backup', available: true }],
-  }),
+  previewGatewayRoute: async (_project: string, { requestedModel }: { requestedModel: string }) => {
+    const { models, fallbackOn } = await inheritedOf(requestedModel);
+    return {
+      route: { policyId: 'project:default', primaryModel: requestedModel, fallbackModels: models, fallbackOn },
+      models: [requestedModel, ...models].map((model) => ({ model, available: model !== 'acme/off' })),
+    };
+  },
 }));
 const realReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...realReact,
   useGatewayRoutingPolicy: () => ({
-    data: { agents, effective: { defaultModel: 'acme/main', defaultFallback: { models: [], fallbackOn: 'transient' } } },
+    data: { agents, effective: { defaultModel: workspaceModel, defaultFallback: { models: ['acme/workspace-backup'], fallbackOn: 'transient' } } },
     setAgent: { ...idle, mutate: (input: unknown) => saved.push(input) },
     resetAgent: { ...idle, mutate: (name: unknown) => reset.push(name) },
   }),
-  useModelDefaults: () => ({ resolveDefaultFor: () => undefined }),
+  useModelDefaults: () => ({ ...defaults, resolveDefaultFor: () => undefined }),
   useProjectModels: () => [],
 }));
 mock.module('../../internal/lib/use-project-can', () => ({ useProjectCan: () => ({ allowed: canWrite }) }));
@@ -50,18 +59,18 @@ const { AgentRoutingSection } = await import('./agent-routing-section');
 
 let root: Root;
 let host: HTMLElement;
-const show = async () => {
+const settle = () => act(async () => { await Bun.sleep(0); });
+const show = async (pinnedModel?: string) => {
   await act(async () => {
     root.render(
-      <QueryClientProvider client={new QueryClient()}>
-        <AgentRoutingSection projectId="synthetic-project" agentName="reviewer" />
+      <QueryClientProvider client={client}>
+        <AgentRoutingSection projectId="synthetic-project" agentName="reviewer" pinnedModel={pinnedModel} />
       </QueryClientProvider>,
     );
   });
-  await act(async () => {
-    await Bun.sleep(0);
-  });
+  await settle();
 };
+const click = (label: string) => act(async () => button(label)?.click());
 const button = (label: string) =>
   [...host.querySelectorAll('button')].find((b) => b.textContent?.trim() === label || b.getAttribute('aria-label') === label);
 
@@ -70,6 +79,10 @@ beforeEach(() => {
   canWrite = true;
   saved = [];
   reset = [];
+  defaults = { data: {}, isLoading: false };
+  inheritedOf = async () => ({ models: ['acme/backup'], fallbackOn: 'transient' });
+  workspaceModel = 'acme/main';
+  client = new QueryClient();
   host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -112,4 +125,113 @@ test('a person who may not change models sees the chain without controls', async
   for (const label of ['Use workspace routing', 'Use my own', 'Add', 'Remove acme/second']) {
     expect(button(label)).toBeUndefined();
   }
+});
+
+/** KRTX-5962 review: only the current model's own preview may become the agent's chain. */
+const pinnedRoute = { models: ['acme/pinned-backup'], fallbackOn: 'any-error' };
+
+test('while the inherited route loads, no chain is shown and Use my own saves nothing', async () => {
+  const preview = Promise.withResolvers<Chain>();
+  inheritedOf = () => preview.promise;
+  await show('acme/pinned');
+  expect(host.textContent).not.toContain('acme/workspace-backup');
+  expect(button('Use my own')?.disabled).toBe(true);
+  await click('Use my own');
+  expect(saved).toEqual([]);
+  preview.resolve(pinnedRoute);
+  await settle();
+  await click('Use my own');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: pinnedRoute }]);
+});
+
+test('a failed preview says so, saves nothing, and Retry loads the route', async () => {
+  inheritedOf = () => Promise.reject(new Error('synthetic failure'));
+  await show('acme/pinned');
+  expect(host.textContent).toContain('Could not load the routing policy.');
+  expect(host.textContent).not.toContain('acme/workspace-backup');
+  await click('Use my own');
+  expect(saved).toEqual([]);
+  inheritedOf = async () => pinnedRoute;
+  await click('Retry');
+  await settle();
+  expect(host.textContent).not.toContain('Could not load the routing policy.');
+  await click('Use my own');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: pinnedRoute }]);
+});
+
+test("after a model change, the previous model's route is neither shown nor saved", async () => {
+  await show('acme/first');
+  expect(host.textContent).toContain('acme/backup');
+  const preview = Promise.withResolvers<Chain>();
+  inheritedOf = () => preview.promise;
+  await show('acme/pinned');
+  expect(host.textContent).not.toContain('acme/backup');
+  await click('Use my own');
+  expect(saved).toEqual([]);
+  preview.resolve(pinnedRoute);
+  await settle();
+  expect(host.textContent).toContain('acme/pinned-backup');
+  await click('Use my own');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: pinnedRoute }]);
+});
+
+test('while a routing change is read again, the old route cannot be saved', async () => {
+  await show('acme/pinned');
+  const preview = Promise.withResolvers<Chain>();
+  inheritedOf = () => preview.promise;
+  await act(async () => void client.invalidateQueries());
+  await click('Use my own');
+  expect(saved).toEqual([]);
+  preview.resolve(pinnedRoute);
+  await settle();
+  await click('Use my own');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: pinnedRoute }]);
+});
+
+test("the workspace default never stands in for the agent's model while the model defaults are unknown", async () => {
+  defaults = { data: undefined, isLoading: true };
+  await show();
+  await click('Use my own');
+  expect(host.textContent).not.toContain('acme/backup');
+  defaults = { data: undefined, isLoading: false };
+  await show();
+  await click('Use my own');
+  expect(host.textContent).toContain('Could not load the routing policy.');
+  expect(saved).toEqual([]);
+  // A pinned model does not need the defaults.
+  await show('acme/pinned');
+  await click('Use my own');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: { models: ['acme/backup'], fallbackOn: 'transient' } }]);
+});
+
+test('while the model defaults are read again, the old model cannot decide the chain', async () => {
+  await show();
+  const read = Promise.withResolvers<object>();
+  const reading = client.fetchQuery({ queryKey: ['model-defaults', 'synthetic-project'], queryFn: () => read.promise });
+  await settle();
+  await click('Use my own');
+  expect(saved).toEqual([]);
+  await act(async () => {
+    read.resolve({});
+    await reading;
+  });
+  await settle();
+  await click('Use my own');
+  expect(saved).toHaveLength(1);
+});
+
+test('in a workspace with no default model, Use my own starts from the workspace chain', async () => {
+  workspaceModel = '';
+  await show();
+  await click('Use my own');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: { models: ['acme/workspace-backup'], fallbackOn: 'transient' } }]);
+});
+
+test("an agent's own chain stays editable while its preview fails", async () => {
+  agents = { reviewer: { models: ['acme/second'], fallbackOn: 'any-error' } };
+  inheritedOf = () => Promise.reject(new Error('synthetic failure'));
+  await show();
+  expect(host.textContent).not.toContain('Could not load the routing policy.');
+  await click('Remove acme/second');
+  expect(saved).toEqual([{ agentName: 'reviewer', chain: { models: [], fallbackOn: 'any-error' } }]);
 });

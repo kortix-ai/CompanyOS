@@ -15,12 +15,13 @@ import {
   useModelDefaults,
   useProjectModels,
 } from '@kortix/sdk/react';
-import { useQuery } from '@tanstack/react-query';
+import { useIsFetching, useQueries, useQueryClient } from '@tanstack/react-query';
 
 import { useTranslations } from '../../i18n';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { Button } from '../../primitives/button';
+import { Skeleton } from '../../primitives/skeleton';
 import { errorToast } from '../../primitives/toast';
 import { EditorSection, SettingBlock, SettingRow } from '../sections/view/agent-editor-primitives';
 import { AddModelButton, ConditionSelect, isSelectableModel } from '../sections/view/gateway/routing-parts';
@@ -37,6 +38,8 @@ export function AgentRoutingSection({
   pinnedModel?: RuntimeAgentConfig['model'];
 }) {
   const t = useTranslations('gatewayRouting');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const queryClient = useQueryClient();
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_MODEL_WRITE).allowed === true;
   const routing = useGatewayRoutingPolicy(projectId);
   const defaults = useModelDefaults(projectId);
@@ -47,26 +50,40 @@ export function AgentRoutingSection({
   const saving = routing.setAgent.isPending ? routing.setAgent.variables : undefined;
   const own = saving?.agentName === agentName ? saving.chain : stored;
 
+  // Unknown until the defaults load: the workspace default must not stand in for the agent's own model.
+  const defaultsKey = ['model-defaults', projectId];
+  const modelKnown = !!pinnedModel || !!defaults.data;
   const model = pinnedModel ? modelRefToKey(pinnedModel) : defaults.resolveDefaultFor(agentName);
-  const primary = model ? modelKeyToWire(model) : (routing.data?.effective.defaultModel ?? null);
+  const workspaceModel = modelKnown ? routing.data?.effective.defaultModel : undefined;
+  const primary = (model ? modelKeyToWire(model) : workspaceModel) || null;
   // The preview carries no agent session, so it answers the route this agent inherits.
-  const targets = primary ? [primary, ...(own?.models ?? [])] : [];
-  const preview = useQuery({
+  const targets = primary && routing.data ? [...new Set([primary, ...(own?.models ?? [])])] : [];
+  const previews = useQueries({
+    // One entry per model, so one model's route never stands in for another's.
     // Under the policy's key, so every routing change refreshes it.
-    queryKey: [...gatewayRoutingPolicyKey(projectId), 'agent-preview', targets],
-    queryFn: () => Promise.all(targets.map((requestedModel) => previewGatewayRoute(projectId, { requestedModel, imageInput: false }))),
-    enabled: targets.length > 0 && !!routing.data,
-    placeholderData: (previous) => previous,
-    retry: false,
+    queries: targets.map((requestedModel) => ({
+      queryKey: [...gatewayRoutingPolicyKey(projectId), 'agent-preview', requestedModel],
+      queryFn: () => previewGatewayRoute(projectId, { requestedModel, imageInput: false }),
+      retry: false,
+    })),
   });
+
+  // A save starts from settled reads only. The policy's key covers the previews too.
+  const reading =
+    useIsFetching({ queryKey: gatewayRoutingPolicyKey(projectId) }) + useIsFetching({ queryKey: defaultsKey }) > 0;
 
   if (!routing.data) return null;
 
-  const inherited: GatewayFallbackChain = preview.data?.[0]
-    ? { models: preview.data[0].route.fallbackModels, fallbackOn: preview.data[0].route.fallbackOn }
-    : routing.data.effective.defaultFallback;
+  // The first target is the primary: its route is what the agent inherits.
+  const primaryPreview = previews[0];
+  const failed = modelKnown ? primaryPreview?.isError : !defaults.isLoading;
+  const route = failed ? undefined : primaryPreview?.data?.route;
+  const workspaceChain = modelKnown ? routing.data.effective.defaultFallback : undefined;
+  const inherited: GatewayFallbackChain | undefined = primary
+    ? route && { models: route.fallbackModels, fallbackOn: route.fallbackOn }
+    : workspaceChain;
   const availability = Object.fromEntries(
-    (preview.data ?? []).flatMap((route) => route.models.map((entry) => [entry.model, entry.available])),
+    previews.flatMap(({ data }) => (data?.models ?? []).map((entry) => [entry.model, entry.available])),
   );
   const chain = own ?? inherited;
   const onError = (error: Error) => errorToast(error.message);
@@ -90,24 +107,46 @@ export function AgentRoutingSection({
     >
       <SettingBlock label={t('tryInOrder')} help={own ? t('agentOwn') : t('agentInherits')}>
         <div className="flex flex-wrap items-center gap-2">
-          <ChainCell
-            primary={primary}
-            chain={chain}
-            models={models}
-            selectableModels={models.filter(isSelectableModel)}
-            availability={availability}
-            disabled={!own || !canWrite}
-            onChange={save}
-          />
-          {!own && canWrite ? (
+          {chain ? (
+            <ChainCell
+              primary={primary}
+              chain={chain}
+              models={models}
+              selectableModels={models.filter(isSelectableModel)}
+              availability={availability}
+              disabled={!own || !canWrite}
+              onChange={save}
+            />
+          ) : failed ? (
+            <>
+              <p className="text-destructive text-sm">{tI18nComplete.raw('textb728bd912cde')}</p>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  modelKnown
+                    ? primaryPreview?.refetch()
+                    : queryClient.invalidateQueries({ queryKey: defaultsKey })
+                }
+              >
+                {tI18nComplete.raw('text942087cc2d41')}
+              </Button>
+            </>
+          ) : (
+            <Skeleton className="h-9 w-40 motion-reduce:animate-none" />
+          )}
+          {!own && canWrite && !failed ? (
             <AddModelButton
               label={t('useMyOwn')}
-              onClick={() => save({ ...inherited, models: inherited.models.filter((model) => model !== primary) })}
+              disabled={!inherited || reading}
+              onClick={() =>
+                inherited && save({ ...inherited, models: inherited.models.filter((model) => model !== primary) })
+              }
             />
           ) : null}
         </div>
       </SettingBlock>
-      {chain.models.length > 0 ? (
+      {chain?.models.length ? (
         <SettingRow label={t('onlyOnHeader')}>
           <ConditionSelect
             value={chain.fallbackOn}

@@ -3,7 +3,14 @@ import { afterAll, beforeEach, describe, expect, jest, test } from 'bun:test';
 
 import { ApiError } from '@kortix/sdk';
 
-import { type BuildInfo, type ErrorHost, FATAL_REPORT_TIMEOUT_MS, MAX_REPORTS_PER_LAUNCH, scrub, startErrorReporting } from './reporter';
+import {
+  type BuildInfo,
+  type ErrorHost,
+  FATAL_REPORT_TIMEOUT_MS,
+  MAX_REPORTS_PER_LAUNCH,
+  scrub,
+  startErrorReporting,
+} from './reporter';
 
 interface Sent {
   url: URL;
@@ -19,7 +26,15 @@ interface Sent {
         type: string;
         value: string;
         mechanism: { type: string; handled: boolean };
-        stacktrace: { frames: { function: string; filename: string; lineno: number; colno: number; in_app: boolean }[] };
+        stacktrace: {
+          frames: {
+            function: string;
+            filename: string;
+            lineno: number;
+            colno: number;
+            in_app: boolean;
+          }[];
+        };
       }[];
     };
   };
@@ -47,7 +62,7 @@ const RELEASE: BuildInfo = {
   dev: false,
   platform: 'android',
   osVersion: '35',
-  appVersion: '1.6.128',
+  appVersion: '1.6.129',
   origin: `http://127.0.0.1:${server.port}`,
 };
 
@@ -62,7 +77,8 @@ function newHost() {
       setGlobalHandler: (next: typeof handler) => void (handler = next),
     },
     HermesInternal: {
-      enablePromiseRejectionTracker: (options: { onUnhandled: typeof rejection }) => void (rejection = options.onUnhandled),
+      enablePromiseRejectionTracker: (options: { onUnhandled: typeof rejection }) =>
+        void (rejection = options.onUnhandled),
     },
   } satisfies ErrorHost;
   return {
@@ -120,8 +136,8 @@ describe('a release build on Kortix cloud reports', () => {
     expect(event).toMatchObject({
       level: 'fatal',
       environment: 'prod',
-      release: 'kortix-mobile@1.6.128',
-      tags: { surface: 'mobile', platform: 'android', app_version: '1.6.128' },
+      release: 'kortix-mobile@1.6.129',
+      tags: { surface: 'mobile', platform: 'android', app_version: '1.6.129' },
     });
     expect(event.exception.values).toEqual([
       {
@@ -130,8 +146,20 @@ describe('a release build on Kortix cloud reports', () => {
         mechanism: { type: 'uncaught', handled: false },
         stacktrace: {
           frames: [
-            { function: 'anonymous', filename: 'app:///main.jsbundle', lineno: 1, colno: 99, in_app: true },
-            { function: 'onPress', filename: 'app:///main.jsbundle', lineno: 1, colno: 2345, in_app: true },
+            {
+              function: 'anonymous',
+              filename: 'app:///main.jsbundle',
+              lineno: 1,
+              colno: 99,
+              in_app: true,
+            },
+            {
+              function: 'onPress',
+              filename: 'app:///main.jsbundle',
+              lineno: 1,
+              colno: 2345,
+              in_app: true,
+            },
           ],
         },
       },
@@ -192,13 +220,17 @@ describe('a release build on Kortix cloud reports', () => {
     await report?.(new Error('same'), 'render');
     await report?.(new Error('same'), 'render');
     expect(sent).toHaveLength(1);
-    for (let i = 0; i < MAX_REPORTS_PER_LAUNCH * 2; i++) await report?.(new Error(`other ${i}`), 'render');
+    for (let i = 0; i < MAX_REPORTS_PER_LAUNCH * 2; i++)
+      await report?.(new Error(`other ${i}`), 'render');
     expect(sent).toHaveLength(MAX_REPORTS_PER_LAUNCH);
   });
 
   test('nothing personal leaves the phone', async () => {
     const report = startErrorReporting(newHost().host, RELEASE);
-    await report?.(new Error('Could not open "Acme salaries.pdf" for jane.doe@example.com'), 'render');
+    await report?.(
+      new Error('Could not open "Acme salaries.pdf" for jane.doe@example.com'),
+      'render'
+    );
     await report?.(new ApiError('No access to Secret Project', { status: 403 }), 'render');
     await report?.('typed by a person', 'uncaught');
     await report?.(hermesError('undefined is not a function'), 'uncaught');
@@ -209,7 +241,8 @@ describe('a release build on Kortix cloud reports', () => {
       'A string was thrown',
       'undefined is not a function',
     ]);
-    for (const secret of ['Acme', 'jane', 'Secret Project', 'typed by', '/data/user']) expect(raw).not.toContain(secret);
+    for (const secret of ['Acme', 'jane', 'Secret Project', 'typed by', '/data/user'])
+      expect(raw).not.toContain(secret);
     for (const { event } of sent) {
       expect(event.user).toBeUndefined();
       expect(event.sdk.settings.infer_ip).toBe('never');
@@ -237,7 +270,10 @@ describe('every other build sends nothing and hooks nothing', () => {
 
 describe('scrub', () => {
   test.each([
-    ["Property 'useWorkspaceSettingsNavigation' doesn't exist", "Property 'useWorkspaceSettingsNavigation' doesn't exist"],
+    [
+      "Property 'useWorkspaceSettingsNavigation' doesn't exist",
+      "Property 'useWorkspaceSettingsNavigation' doesn't exist",
+    ],
     ['GET https://api.kortix.com/v1/projects/42?token=abc failed', 'GET <url> failed'],
     ['no row 3f2a77c1-9d1e-4b7e-8a53-0d7c5b1e9f10', 'no row <id>'],
     ['bad key kortix_pat_a1b2c3d4e5f6a7b8c9', 'bad key <id>'],

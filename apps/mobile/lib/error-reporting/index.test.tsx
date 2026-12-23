@@ -9,9 +9,12 @@ import { act, create } from 'react-test-renderer';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true, __DEV__: false });
 mock.module('react-native', () => ({ Platform: { OS: 'ios', Version: '18.0' } }));
-mock.module('expo-constants', () => ({ default: { expoConfig: { version: '1.6.128' } } }));
+mock.module('expo-constants', () => ({ default: { expoConfig: { version: '1.6.129' } } }));
 mock.module('@/api/config', () => ({ API_URL: 'https://api.kortix.com/v1' }));
-mock.module('expo-router', () => ({ ErrorBoundary: ({ error }: { error: Error }) => React.createElement('screen', null, error.message) }));
+mock.module('expo-router', () => ({
+  ErrorBoundary: ({ error }: { error: Error }) =>
+    React.createElement('screen', null, error.message),
+}));
 
 const requests: { url: string; body: string }[] = [];
 const realFetch = globalThis.fetch;
@@ -20,7 +23,7 @@ globalThis.fetch = Object.assign(
     requests.push({ url: String(url), body: String(init?.body) });
     return Response.json({});
   },
-  { preconnect: realFetch.preconnect },
+  { preconnect: realFetch.preconnect }
 );
 afterAll(() => {
   globalThis.fetch = realFetch;
@@ -39,7 +42,9 @@ test('the error screen shows a render error and reports it once to the EU endpoi
   expect(new URL(requests[0].url).hostname).toEndWith('.eu-central-1a.betterstackdata.com');
   const event = JSON.parse(requests[0].body.split('\n')[2]);
   expect(event).toMatchObject({
-    release: 'kortix-mobile@1.6.128',
-    exception: { values: [{ value: 'Rendered fewer hooks than expected', mechanism: { type: 'render' } }] },
+    release: 'kortix-mobile@1.6.129',
+    exception: {
+      values: [{ value: 'Rendered fewer hooks than expected', mechanism: { type: 'render' } }],
+    },
   });
 });

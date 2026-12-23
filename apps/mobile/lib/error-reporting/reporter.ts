@@ -20,7 +20,7 @@ const INGEST_ORIGIN = 'https://s2871734.eu-central-1a.betterstackdata.com';
 const DSN_USER = '6f4NMwjEPjvrsJ6Dbvba8fgr';
 
 /** How the error reached us: past every handler, from a screen's render, or from a promise nobody caught. */
-export type Mechanism = 'uncaught' | 'render' | 'unhandled_rejection';
+type Mechanism = 'uncaught' | 'render' | 'unhandled_rejection';
 
 export interface BuildInfo {
   /** The API base the app talks to (`API_URL`). */
@@ -36,13 +36,16 @@ export interface BuildInfo {
 }
 
 /** Resolves once the report left, or failed to. Never rejects. */
-export type Report = (error: unknown, mechanism: Mechanism, fatal?: boolean) => Promise<void>;
+type Report = (error: unknown, mechanism: Mechanism, fatal?: boolean) => Promise<void>;
 
 type GlobalHandler = (error: unknown, isFatal?: boolean) => void;
 
 /** The React Native globals the hooks use. Neither exists on web. */
 export interface ErrorHost {
-  ErrorUtils?: { getGlobalHandler(): GlobalHandler; setGlobalHandler(handler: GlobalHandler): void };
+  ErrorUtils?: {
+    getGlobalHandler(): GlobalHandler;
+    setGlobalHandler(handler: GlobalHandler): void;
+  };
   HermesInternal?: {
     enablePromiseRejectionTracker?(options: {
       allRejections: boolean;
@@ -77,18 +80,21 @@ function isRequestFailure(error: unknown): boolean {
 
 /** Hermes release frames (`at name (address at <bundle path>:1:2345)`), oldest call first as Sentry wants them. */
 function framesOf(stack: string | undefined) {
-  return [...(stack ?? '').matchAll(/^\s*at (.+?) \(.*:(\d+):(\d+)\)$/gm)].reverse().map(([, name, line, column]) => ({
-    function: name,
-    // One bundle per app. Its path on the phone differs per install and says nothing.
-    filename: 'app:///main.jsbundle',
-    lineno: Number(line),
-    colno: Number(column),
-    in_app: true,
-  }));
+  return [...(stack ?? '').matchAll(/^\s*at (.+?) \(.*:(\d+):(\d+)\)$/gm)]
+    .reverse()
+    .map(([, name, line, column]) => ({
+      function: name,
+      // One bundle per app. Its path on the phone differs per install and says nothing.
+      filename: 'app:///main.jsbundle',
+      lineno: Number(line),
+      colno: Number(column),
+      in_app: true,
+    }));
 }
 
 function exceptionOf(error: unknown) {
-  if (!(error instanceof Error)) return { type: 'Error', value: `A ${typeof error} was thrown`, frames: [] };
+  if (!(error instanceof Error))
+    return { type: 'Error', value: `A ${typeof error} was thrown`, frames: [] };
   // A request's message is the server's answer, which can hold workspace content.
   const value = isRequestFailure(error) ? 'A request failed' : scrub(String(error.message));
   return { type: error.name, value, frames: framesOf(error.stack) };
@@ -117,14 +123,27 @@ function createReporter(options: BuildInfo): Report {
         tags: { surface: 'mobile', platform: options.platform, app_version: options.appVersion },
         contexts: { os: { name: options.platform, version: options.osVersion } },
         // The server must not store the phone's address.
-        sdk: { name: 'kortix.mobile', version: options.appVersion, settings: { infer_ip: 'never' } },
-        exception: { values: [{ type, value, mechanism: { type: mechanism, handled: false }, stacktrace: { frames } }] },
+        sdk: {
+          name: 'kortix.mobile',
+          version: options.appVersion,
+          settings: { infer_ip: 'never' },
+        },
+        exception: {
+          values: [
+            { type, value, mechanism: { type: mechanism, handled: false }, stacktrace: { frames } },
+          ],
+        },
       };
-      await fetch(`${options.origin ?? INGEST_ORIGIN}/api/1/envelope/?sentry_version=7&sentry_key=${DSN_USER}`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/x-sentry-envelope' },
-        body: [{ event_id: eventId }, { type: 'event' }, event].map((part) => JSON.stringify(part)).join('\n'),
-      });
+      await fetch(
+        `${options.origin ?? INGEST_ORIGIN}/api/1/envelope/?sentry_version=7&sentry_key=${DSN_USER}`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/x-sentry-envelope' },
+          body: [{ event_id: eventId }, { type: 'event' }, event]
+            .map((part) => JSON.stringify(part))
+            .join('\n'),
+        }
+      );
     } catch {
       // Telemetry must never take a feature down with it.
     }

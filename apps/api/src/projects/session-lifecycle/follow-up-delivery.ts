@@ -18,6 +18,7 @@ import { db } from '../../shared/db';
 import { drainSessionLifecycleQueue } from './drain';
 import { sessionIsTombstoned } from '../lib/session-visibility';
 import { enqueueContinueSessionCommand } from './enqueue-commands';
+import { mintWireMessageId } from '../wire-message-id';
 import { DELIVERY_FAILURE_COPY, type ContinueSessionCommand } from './types';
 
 /**
@@ -62,6 +63,9 @@ export async function deliverThroughQueue(
     ...(command.parts ? { parts: command.parts } : {}),
     ...(command.overrides ? { overrides: command.overrides } : {}),
     ...(command.checkSenderAgent ? { checkSenderAgent: true } : {}),
+    // Slack opened a plan before enqueuing. Give the plan a durable prompt
+    // identity while letting the drain place the message above the live log.
+    ...(command.source === 'slack' ? { wireMessageId: mintWireMessageId({ nowMs: Date.now() }).id, remintOnDelivery: true } : {}),
     authorSessionId: command.authorSessionId,
     directFollowUp: true,
   });

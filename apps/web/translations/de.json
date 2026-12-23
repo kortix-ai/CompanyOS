@@ -1439,6 +1439,10 @@
           "name": "Zugriff wie in Drive",
           "description": "Personen, Teams und Agenten erhalten Lesen, Schreiben oder Verwalten für einzelne Dateien und Ordner der Konfiguration und der Dateien dieses Workspaces, wie in Google Drive. Benötigt Konfigurations-Volume. Kortix schaltet es ein, Workspace für Workspace."
         },
+        "config_one_tree": {
+          "name": "Ein Baum",
+          "description": "Jede Datei des Repositorys dieses Workspaces außer memory/ liegt in seiner Konfiguration, unter ihrem Repository-Pfad, und wird wie die Konfiguration geteilt: pro Datei oder Ordner, mit Personen, Teams und Agenten. Es gibt keinen Project-Ordner. Benötigt Zugriff wie in Drive. Kortix schaltet es ein, Workspace für Workspace."
+        },
         "agent_rail": {
           "name": "Agenten-Leiste",
           "description": "Auf dem Desktop zeigt die Leiste den Workspace, My Kortix und die primären Agenten, die gemeinsamen Seiten (Prüfen, Alle Sitzungen, Drive, Apps, Ziele) und Anpassen. Ein Agent öffnet seine eigene Seitenleiste: Neue Sitzung, direkt darunter seine Einstellungen (Anweisungen, Trigger, Konnektoren, Skills, Mehr) und seine Sitzungen."

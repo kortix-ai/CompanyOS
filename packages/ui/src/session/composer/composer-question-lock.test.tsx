@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
-import { act, Activity, useState } from 'react';
+import { act, Activity, useEffect, useState } from 'react';
 import { type Root, createRoot } from 'react-dom/client';
 import type { SessionChatInputProps } from './composer';
 
@@ -62,6 +62,13 @@ const text = () => document.querySelector('[role="textbox"]')?.textContent;
 
 type View = { shown: boolean; asking: boolean };
 
+/** The chat locks the composer one effect after it has the question, so also after its view shows. */
+function Chat({ asking }: { asking: boolean }) {
+  const [locked, setLocked] = useState(asking);
+  useEffect(() => setLocked(asking), [asking]);
+  return <Composer {...CHAT} lockForQuestion={locked} />;
+}
+
 /** A chat with a stored draft, kept as the session layout keeps it: hiding it destroys its editor. */
 async function openChat(asking = false) {
   localStorage.clear();
@@ -78,7 +85,7 @@ async function openChat(asking = false) {
     setView = set;
     return (
       <Activity mode={view.shown ? 'visible' : 'hidden'}>
-        <Composer {...CHAT} lockForQuestion={view.asking} />
+        <Chat asking={view.asking} />
       </Activity>
     );
   }

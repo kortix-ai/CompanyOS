@@ -1681,11 +1681,13 @@ function ComposerImpl(props: SessionChatInputProps) {
   ]);
 
   // A question takes the draft out of the editor, its end puts it back. Hiding a
-  // kept chat destroys its editor, so a change made without a live one waits for
-  // `editorElement` to bring the next, after the stored draft is back in it.
+  // kept chat destroys its editor, and the next one gets the stored draft back when
+  // `editorElement` reports it: until then the change waits, or the draft would
+  // land in the answer.
   useEffect(() => {
     const editor = editorRef.current;
-    if (lockForQuestion === questionLockAppliedRef.current || !editor?.getElement()) return;
+    if (lockForQuestion === questionLockAppliedRef.current) return;
+    if (!editorElement || editor?.getElement() !== editorElement) return;
     questionLockAppliedRef.current = lockForQuestion;
     if (lockForQuestion) {
       savedDocBeforeQuestionRef.current = editor.isEmpty() ? null : editor.getDocument();

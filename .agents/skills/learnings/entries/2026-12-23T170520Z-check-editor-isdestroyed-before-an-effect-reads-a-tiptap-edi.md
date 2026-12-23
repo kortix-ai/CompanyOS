@@ -4,7 +4,7 @@ incident_date: 2026-12-20
 ---
 # Check editor.isDestroyed before an effect reads a Tiptap editor
 
-**Rule:** In an effect, return early on `!editor || editor.isDestroyed` before you read `editor.commands`, `chain()`, `view` or `state`. A non-null editor from `useEditor` can be destroyed. `useEditor` renders its replacement next, so an effect with `editor` in its dependencies runs again. When the effect reacts to another change, record in a ref what reached the editor: a change that arrives while no editor is live must still reach the next one.
+**Rule:** In an effect, return early on `!editor || editor.isDestroyed` before you read `editor.commands`, `chain()`, `view` or `state`. A non-null editor from `useEditor` can be destroyed. `useEditor` renders its replacement next, so an effect with `editor` in its dependencies runs again. When the effect reacts to another change, record in a ref what reached the editor: a change that arrives while no editor is live must still reach the next one, after anything else that waits for that editor.
 
 **Trigger surface:** Writing a React effect that calls a Tiptap editor, above all with `immediatelyRender: true`, with a `useEditor` dependency array, in a component loaded with `lazy()` under `Suspense`, or in a view kept in an `<Activity>`.
 

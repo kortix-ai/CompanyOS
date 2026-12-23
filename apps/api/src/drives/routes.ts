@@ -43,6 +43,7 @@ import {
   configTreeShown,
   GENERAL_WORKSPACE_LABEL,
   configTreeTopEntries,
+  configTreeCallerOf,
   configTreeWriter,
   isVolumeVersion,
   listConfigTreeFolder,
@@ -779,16 +780,7 @@ async function shareAgentIdentity(caller: Caller, name: string): Promise<string 
  */
 async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree | null> {
   const { row, actor } = caller.project;
-  // IAM's answers as the raw config routes ask them: an agent session's repository gate runs for the repository actions.
-  // The tree serves only the config volume head, at the caller's level: in view mode the gate does not refuse a
-  // session (M1 is git only; `ConfigVolumeRequest`).
-  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action, CONFIG_VOLUME_ROUTE);
-  return loadConfigTree(row, {
-    actor,
-    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
-    may,
-    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row, CONFIG_VOLUME_ROUTE),
-  });
+  return loadConfigTree(row, configTreeCallerOf(c, row, actor, caller.userId));
 }
 
 /**

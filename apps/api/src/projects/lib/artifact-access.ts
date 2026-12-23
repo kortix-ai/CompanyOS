@@ -25,8 +25,11 @@ import { callerKortixSessionId } from '../../middleware/caller-session';
 import { adminRuleReaches, agentGrantWithoutSession } from '../../drives/caller-grants';
 import { privateChannelFoldersFor, sessionPrivateChannelFolder } from '../../drives/service';
 import { driveStorageAvailable } from '../../drives/volumes';
+import { movedArtifact, type MovedLevel } from '../../artifacts/moved';
 import { artifactSight, canManage, getArtifact, mayWrite, type Viewer } from '../../artifacts/service';
-import { assertProjectCapability, loadProjectForUser, projectCapabilityAllowed } from './access';
+import { configTreeAccess, loadConfigTree } from '../config-tree';
+import { assertProjectCapability, configTreeCallerOf, loadProjectForUser, projectCapabilityAllowed } from './access';
+import type { ProjectRow } from './serializers';
 
 /**
  * Load the project and assert the read or write leaf. Artifacts are paths in
@@ -75,8 +78,22 @@ export async function authorizeArtifactCaller(c: Context, projectId: string, mod
     // `/Project` follows repository access as in the Drive routes: a session's level, or the person's project rights.
     boundSessionId: bound,
     projectRights: (action) => projectCapabilityAllowed(c, loaded.userId as string, loaded.row.accountId, projectId, action),
+    ...(resolveFeatureFlag(loaded.row.metadata, 'config_one_tree') ? { movedLevel: movedLevelOf(c, loaded.row, loaded.userId as string) } : {}),
   };
   return { ok: true as const, loaded, viewer, can };
+}
+
+/** The caller's level on a `/Config` path, as the Files tree answers it. The tree loads on the first artifact there. */
+function movedLevelOf(c: Context, row: ProjectRow, userId: string): MovedLevel {
+  let tree: ReturnType<typeof loadConfigTree> | undefined;
+  return async (path) => {
+    tree ??= (async () => {
+      const actor = await actorFor(c, row.accountId);
+      return actor ? loadConfigTree(row, configTreeCallerOf(c, row, actor, userId)) : null;
+    })();
+    const loaded = await tree;
+    return loaded ? configTreeAccess(loaded, path) : 'none';
+  };
 }
 
 /**
@@ -111,7 +128,8 @@ export async function loadArtifactForCaller(
 ) {
   const access = await authorizeArtifactCaller(c, projectId, mode === 'read' || mode === 'content' || mode === 'pin' ? 'read' : 'write');
   if (!access.ok) return access;
-  const row = await getArtifact(projectId, artifactId);
+  const stored = await getArtifact(projectId, artifactId);
+  const row = stored && access.viewer.movedLevel ? movedArtifact(stored) : stored;
   const sight = row ? await artifactSight(row, access.viewer) : 'hidden';
   if (!row || sight === 'hidden' || (sight === 'unpublished' && mode === 'content')) {
     return { ok: false as const, response: c.json({ error: 'Artifact not found' }, 404) };

@@ -161,6 +161,8 @@ export async function settleConfigImportAfterSwitch(
 
 // The switch to `config_one_tree` moves `/Project` onto the config volume, and never goes back (One Tree Plan P5; consumed by feature-flags/write.ts and scripts/config-volume-import.ts).
 export type { OneTreeOptions, OneTreeReport } from './one-tree/move';
+export { destinationOf } from './one-tree/paths';
+export { RepoFileNotFoundError } from './git/files';
 export { ONE_TREE_ROUTE_LIMITS, OneTreeRefusedError, oneTreeHttpAnswer } from './one-tree/errors';
 export function loadOneTreeMove(): Promise<typeof import('./one-tree/move')> {
   return import('./one-tree/move');
@@ -309,6 +311,7 @@ export {
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
   CONFIG_VOLUME_ROUTE,
+  configTreeCallerOf,
   loadProjectForUser,
   projectCapabilityAllowed,
 } from './lib/access';

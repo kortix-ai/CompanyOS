@@ -917,7 +917,7 @@
       "count": 4
     },
     "kortix-api/path-access-read-gate": {
-      "count": 2
+      "count": 1
     }
   },
   "src/ensure-schema.ts": {

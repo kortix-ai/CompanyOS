@@ -27,6 +27,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { auth, errors, json } from '../../openapi';
 import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { config } from '../../config';
+import { movedArtifact } from '../../artifacts/moved';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { projectCapabilityAllowed, resolveUserIdentities } from '../lib/access';
@@ -194,7 +195,8 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
     const who = people.get(userId);
     return { user_id: userId, name: who?.displayName ?? null, email: who?.email ?? null, avatar_url: who?.avatarUrl ?? null };
   };
-  return rows.map((row) => {
+  return rows.map((stored) => {
+    const row = viewer.movedLevel ? movedArtifact(stored) : stored;
     const isPublic = row.visibility === 'public';
     return {
       artifact_id: row.artifactId,

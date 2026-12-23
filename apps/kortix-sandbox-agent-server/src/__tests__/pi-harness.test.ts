@@ -2704,6 +2704,68 @@ describe('pi subagents extension', () => {
     }
   })
 
+  // KRTX-5919: My Kortix answered work with advice. Its prompt never named the workspace's agents, and the `agent` tool told it "When in doubt, do not spawn".
+  test('My Kortix sees the workspace\'s agents each turn and its agent tool says to hand their work over first; a hand-off carries the request; its own subagents see neither', async () => {
+    const creates: unknown[] = []
+    const agents: Array<Record<string, unknown>> = [
+      { name: 'mykortix', platform: true, description: 'The one agent you talk to.' },
+      { name: 'writer', description: 'Writes client emails in our voice.' },
+      { name: 'retired', description: 'Writes press releases.', enabled: false },
+    ]
+    const server = Bun.serve({
+      port: 0,
+      fetch: async (req) => {
+        const path = new URL(req.url).pathname
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/detail') return Response.json({ config: { agents } })
+        if (req.method === 'POST' && path === '/v1/workspaces/proj-pi-test/sessions') {
+          creates.push(await req.json())
+          return Response.json({ session_id: `cloud-child-${creates.length}` }, { status: 201 })
+        }
+        if (req.method === 'GET' && path === '/v1/workspaces/proj-pi-test/sessions') return Response.json([])
+        return new Response('not found', { status: 404 })
+      },
+    })
+    const env = {
+      KORTIX_COMPILED_AGENT_CONFIG: JSON.stringify({ agent: { mykortix: { mode: 'primary', prompt: 'You are My Kortix.' } } }),
+      KORTIX_API_URL: `http://127.0.0.1:${server.port}/v1`,
+      KORTIX_AGENT_NAME: 'mykortix',
+      KORTIX_META_AGENT: '1',
+    }
+    try {
+      const top = await boot({ script: [TASK({ description: 'Welcome email', prompt: 'Draft a welcome email for new bread subscribers.', subagent_type: 'writer' }), { text: 'The writer has it.' }], env })
+      let from = gateway.sent.length
+      await promptAndSettle(top, 'Draft a welcome email for new bread subscribers.')
+      const first = systemSent(gateway.sent[from] ?? [])
+      const agentTool = gateway.toolDescriptions[from]?.agent
+      expect(first).toContain('## Agents you can hand work to\n')
+      expect(first).toContain('- writer: Writes client emails in our voice.')
+      // An agent that is switched off is not offered, and My Kortix never hands work to itself.
+      expect(first).not.toContain('- retired')
+      expect(first).not.toContain('- mykortix')
+      expect(agentTool).toContain('hand it over before you start it yourself')
+      expect(agentTool).not.toContain('When in doubt, do not spawn')
+      expect(creates).toMatchObject([{ agent_name: 'writer', initial_prompt: 'Draft a welcome email for new bread subscribers.' }])
+
+      // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".
+      // An agent made since the last turn is on the list at once.
+      agents.push({ name: 'translator', description: 'Translates into French.' })
+      from = gateway.sent.length
+      gateway.script([TASK({ description: 'Renewal email', prompt: 'Draft a renewal email.', subagent_type: 'writer', session: 'same' }), { text: 'The writer has it.' }])
+      await promptAndSettle(top, 'Draft a renewal email.')
+      expect(creates.at(-1)).toMatchObject({ agent_name: 'writer', initial_prompt: 'Draft a renewal email.' })
+      expect(systemSent(gateway.sent[from] ?? [])).toContain('- translator: Translates into French.')
+
+      // A session My Kortix started does its one task itself: no roster, and the tool text every agent gets.
+      const child = await boot({ script: [{ text: 'done' }], env: { ...env, KORTIX_SESSION_CONTEXT: JSON.stringify({ 'kortix.subagent.depth': 1, 'kortix.agent.instructions': 'You check one thing.' }) } })
+      from = gateway.sent.length
+      await promptAndSettle(child, 'check it')
+      expect(systemSent(gateway.sent[from] ?? [])).not.toContain('## Agents you can hand work to')
+      expect(gateway.toolDescriptions[from]?.agent).toContain('When in doubt, do not spawn')
+    } finally {
+      server.stop(true)
+    }
+  })
+
   test('a project agent this box does not compile runs as itself in its own session; the API refusal (agent_boundary) is the tool result', async () => {
     const creates: Array<Record<string, any>> = []
     const server = Bun.serve({

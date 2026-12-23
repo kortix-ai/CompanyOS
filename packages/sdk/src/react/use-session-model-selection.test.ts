@@ -127,14 +127,17 @@ test('a pick stays in its own session', async () => {
   expect(selection?.model.sendKey).toEqual(B);
 });
 
-test('a pick made while an older one settles is not overwritten', async () => {
+test('a pick made while an older one settles is not overwritten, and still counts as unsent', async () => {
   mockApi();
-  await render({ ...THREAD, projectSession: undefined });
+  await render({ ...THREAD, projectSession: { metadata: {} }, lastPromptModel: A });
   pick(B);
-  // The session row loads, which settles B; the person picks C before that write runs.
-  onCommit = () => selection?.model.set(C, { recent: true });
-  await render({ ...THREAD, projectSession: { metadata: {} } });
-  expect(selection?.model.sendKey).toEqual(C);
+  // The prompt that carried B reaches the transcript, which settles B; the person picks A before that write runs.
+  onCommit = () => selection?.model.set(A, { recent: true });
+  await render({ ...THREAD, projectSession: { metadata: {} }, lastPromptModel: B });
+  expect(selection?.model.sendKey).toEqual(A);
+  // B's fallback says nothing about A.
+  await render({ ...THREAD, projectSession: fellBack('model-b', 2_000), lastPromptModel: B });
+  expect(selection?.model.sendKey).toEqual(A);
 });
 
 test('switching to an agent that has its own model keeps the pick', async () => {

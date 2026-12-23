@@ -69,10 +69,10 @@ export function AgentRoutingSection({
   });
 
   // Use my own copies the route on screen, so it waits until that route is settled.
-  const readingRoute = useIsFetching({ queryKey: gatewayRoutingPolicyKey(projectId) }) > 0;
-  const readingDefaults = useIsFetching({ queryKey: defaultsKey }) > 0;
-  const savingDefaults = useIsMutating({ mutationKey: defaultsKey }) > 0;
-  const settled = !readingRoute && !readingDefaults && !savingDefaults;
+  const routingKey = gatewayRoutingPolicyKey(projectId);
+  const reads = useIsFetching({ queryKey: routingKey }) + useIsFetching({ queryKey: defaultsKey });
+  const saves = useIsMutating({ mutationKey: routingKey }) + useIsMutating({ mutationKey: defaultsKey });
+  const settled = reads + saves === 0;
 
   if (!routing.data) return null;
 

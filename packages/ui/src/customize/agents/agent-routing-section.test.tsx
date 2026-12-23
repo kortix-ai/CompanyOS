@@ -220,11 +220,14 @@ test('while the model defaults are read again, the old model cannot decide the c
   expect(saved).toHaveLength(1);
 });
 
-test("while another model is being saved for the agent, the old model's chain cannot be saved", async () => {
+test.each([
+  ['another model for the agent', 'model-defaults'],
+  ['the workspace routing', 'gateway-routing-policy'],
+])('while %s is being saved, the old chain cannot be saved', async (_change, key) => {
   await show();
   const put = Promise.withResolvers<void>();
   const saving = client.getMutationCache()
-    .build(client, { mutationKey: ['model-defaults', 'synthetic-project'], mutationFn: () => put.promise })
+    .build(client, { mutationKey: [key, 'synthetic-project'], mutationFn: () => put.promise })
     .execute(undefined);
   await settle();
   await click('Use my own');

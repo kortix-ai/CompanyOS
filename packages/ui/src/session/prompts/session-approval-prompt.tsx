@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
+import { timeAgo } from '../../internal/lib/relative-time';
 /**
  * In-session "agent needs your approval" card, pinned above the composer.
  *
@@ -60,7 +61,6 @@ import {
   type DecidedApproval,
 } from './session-approval-review';
 import {
-  relativeTime,
   useResolveApproval,
   useSessionAudit,
 } from '../panel/session-audit-shared';
@@ -218,6 +218,7 @@ export function SessionApprovalNotice({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tCommon = useTranslations('common');
   const tWaiting = useTranslations('hardcodedUi.approvalWaiting');
+  const locale = useLocale();
   const [collapsed, setCollapsed] = useState(false);
   if (rows.length === 0) return null;
 
@@ -401,7 +402,7 @@ export function SessionApprovalNotice({
                 </span>
               ) : null}
               <span className="text-muted-foreground ml-auto shrink-0 text-xs">
-                {relativeTime(action.at)}
+                {timeAgo(action.at, locale)}
               </span>
             </div>
             <ApprovalAgentContext dense context={request.approvalContext} />

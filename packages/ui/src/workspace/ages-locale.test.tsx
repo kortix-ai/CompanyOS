@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, mock, test } from 'bun:test';
-import type { ChangeRequest, ProjectSession, ProjectSessionGroup } from '@kortix/sdk';
+import type { ApiReviewWork, ChangeRequest, ProjectCommitDetail, ProjectSession, ProjectSessionGroup, SessionAuditAction } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import { act, type ReactNode } from 'react';
@@ -15,6 +15,8 @@ Object.assign(globalThis, {
   Event: win.Event, CustomEvent: win.CustomEvent,
   getComputedStyle: win.getComputedStyle.bind(win),
   MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver,
+  requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
+  HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, DOMRect: win.DOMRect, CSS: win.CSS,
 });
 
 /** Half a minute past the hour, so a slow run cannot reach the next unit. */
@@ -35,6 +37,21 @@ const CHANGE_REQUEST: ChangeRequest = {
   head_ref: 'fix', status: 'open', head_commit_sha: null, base_commit_sha: null, origin_session_id: null,
   created_by: 'u1', merged_at: null, merged_by: null, merge_commit_sha: null, closed_at: null, closed_by: null,
   metadata: {}, created_at: HOURS_AGO(3), updated_at: HOURS_AGO(3),
+};
+const COMMIT: ProjectCommitDetail = {
+  hash: 'a'.repeat(40), short_hash: 'aaaaaaa', parents: [], author_name: 'Ada', author_email: 'ada@example.test',
+  authored_at: HOURS_AGO(3), committer_name: 'Ada', committer_email: 'ada@example.test', committed_at: HOURS_AGO(3),
+  subject: 'Save', body: '', files: [],
+};
+const ACTION: SessionAuditAction = {
+  execution_id: 'e1', action: 'gmail.send_email', connector_id: null, status: 'ok', risk: null, acted_by: null,
+  acted_by_email: null, resolved_by: null, resolved_by_email: null, result_summary: null, at: HOURS_AGO(3), resolved_at: null,
+};
+const PENDING: SessionAuditAction = { ...ACTION, execution_id: 'e2', status: 'pending_approval' };
+const EVENT = { event_id: 'ev1', action: 'session.started', source: 'api', occurred_at: HOURS_AGO(3) };
+const WORK: ApiReviewWork = {
+  revision: 1, files: [{ path: 'clip.mp4', ref: 'b'.repeat(40) }], reviewer_id: 'u1', can_act: true, next: '',
+  events: [{ id: '1', revision: 1, kind: 'submitted', at: HOURS_AGO(3), actor_id: 'u1', files: [{ path: 'clip.mp4', ref: 'b'.repeat(40) }] }],
 };
 
 const query = <T,>(data: T) => ({ data, isLoading: false, isError: false, error: null, refetch: () => undefined });
@@ -57,6 +74,27 @@ const changeRequests = await import('../files/project/hooks/use-change-requests'
 mock.module('../files/project/hooks/use-change-requests', () => ({
   ...changeRequests,
   useChangeRequest: () => query({ change_request: CHANGE_REQUEST }),
+  useChangeRequestPages: () => query({ pages: [{ change_requests: [
+    CHANGE_REQUEST,
+    { ...CHANGE_REQUEST, cr_id: 'cr2', status: 'merged', merged_at: HOURS_AGO(2) },
+    { ...CHANGE_REQUEST, cr_id: 'cr3', status: 'closed', closed_at: HOURS_AGO(1) },
+  ] }] }),
+}));
+const commits = await import('../files/project/hooks/use-commits');
+mock.module('../files/project/hooks/use-commits', () => ({
+  ...commits,
+  useCommits: () => query({ commits: [COMMIT], hasMore: false }),
+  useCommit: () => query(COMMIT),
+}));
+const explorer = await import('../files/project/explorer-source');
+mock.module('../files/project/explorer-source', () => ({
+  ...explorer,
+  useFileExplorerSource: () => ({
+    useFileHistory: () => query({ hasMore: false, commits: [{
+      hash: COMMIT.hash, shortHash: 'aaaaaaa', author: 'Ada', authorEmail: '', date: HOURS_AGO(3),
+      timestamp: Date.parse(HOURS_AGO(3)), subject: 'Save', body: '',
+    }] }),
+  }),
 }));
 
 const { IntlTestProvider } = await import('../test-utils/intl');
@@ -67,7 +105,29 @@ const { SpacesPage } = await import('./session-spaces/spaces-page');
 const { SpaceDetailPage } = await import('./session-spaces/space-detail-page');
 const { SpaceMemoryPane } = await import('./session-spaces/space-memory-pane');
 const { ChangeRequestDetailDialog } = await import('../files/project/components/change-request-detail-dialog');
+const { ChangeRequestsPanel } = await import('../files/project/components/change-requests-panel');
+const { CheckpointsPanel } = await import('../files/project/components/checkpoints-panel');
+const { CheckpointDetailDialog } = await import('../files/project/components/checkpoint-detail-dialog');
+const { FileHistoryPopoverContent } = await import('../files/project/components/file-history-popover');
 const { SessionTurnMeta } = await import('../session/thread/session-turn-meta');
+const { MentionMenuHost } = await import('../session/composer/menus/mention-menu');
+const { MessageTimeLabel } = await import('../session/turn/message-time-label');
+const { SessionAuditPanel } = await import('../session/panel/session-audit-panel');
+const { sessionAuditKey } = await import('../session/panel/session-audit-shared');
+const { SessionPendingApprovalsIndicator } = await import('../session/header/session-pending-approvals-indicator');
+const { SessionApprovalNotice } = await import('../session/prompts/session-approval-prompt');
+const { SessionIdsProvider } = await import('../providers/session-ids');
+const { MOCK_ITEMS } = await import('./review/mock-data');
+const { ReviewCenter } = await import('./review/review-center');
+const { ReviewDetail } = await import('./review/review-detail');
+const { ReviewSwipeDeck } = await import('./review/review-swipe-deck');
+const { WorkReview } = await import('./review/work-review');
+
+const [CHANGE, OUTPUT] = (['change', 'output'] as const).map((kind) => {
+  const item = MOCK_ITEMS.find((candidate) => candidate.kind === kind);
+  if (!item) throw new Error(`no mock ${kind} item`);
+  return { ...item, createdAt: HOURS_AGO(3) };
+});
 
 let root: Root | undefined;
 afterEach(async () => {
@@ -79,6 +139,10 @@ const MESSAGES = { en: undefined, de: deMessages, fr: frMessages };
 async function textOf(node: ReactNode, locale: keyof typeof MESSAGES) {
   root = createRoot(document.body.appendChild(document.createElement('div')));
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+  client.setQueryData(sessionAuditKey('p1', 's1'), { actions: [ACTION, PENDING] });
+  client.setQueryData(['session-audit-timeline', 'p1', 's1'], { pages: [{ events: [] }], pageParams: [undefined] });
+  client.setQueryData(sessionAuditKey('p1', 's2'), { actions: [] });
+  client.setQueryData(['session-audit-timeline', 'p1', 's2'], { pages: [{ events: [EVENT] }], pageParams: [undefined] });
   await act(async () => root?.render(
     <QueryClientProvider client={client}>
       <IntlTestProvider locale={locale} messages={MESSAGES[locale]}>
@@ -86,7 +150,7 @@ async function textOf(node: ReactNode, locale: keyof typeof MESSAGES) {
       </IntlTestProvider>
     </QueryClientProvider>,
   ));
-  await act(async () => document.querySelector<HTMLElement>('[data-testid="session-turn-meta-trigger"]')?.click());
+  await act(async () => document.querySelector<HTMLElement>('[data-testid="session-turn-meta-trigger"], [data-testid="approvals"] button')?.click());
   return document.body.textContent;
 }
 
@@ -98,11 +162,39 @@ describe('ages follow the reader language', () => {
     ['Space memory', () => <SpaceMemoryPane projectId="p1" space={SPACE} />, 'Updated about 3 hours ago', 'Aktualisiert vor 3 Stunden'],
     ['change request dialog', () => <ChangeRequestDetailDialog crId="cr1" onClose={() => undefined} />, 'Proposed 3 hours ago', 'vor 3 Stunden vorgeschlagen'],
     ['turn details', () => <SessionTurnMeta endedAt={Date.parse(HOURS_AGO(3))} durationMs={null} cost={null} />, '3 hours ago', 'vor 3 Stunden'],
+    ['message time', () => <MessageTimeLabel timestamp={Date.parse(HOURS_AGO(3))} />, '3 hours ago', 'vor 3 Stunden'],
+    ['@ menu', () => (
+      <MentionMenuHost query="sessions:" agents={[]} sessions={[]} currentSessionId={undefined} drive={null} projectId="p1" now={Date.now()}
+        selectedIndex={0} onSelect={() => undefined} onRowsChange={() => undefined} />
+    ), '3h ago', 'vor 3 Std.'],
+    ['session audit panel', () => <SessionAuditPanel projectId="p1" projectSessionId="s1" />, 'agent · 3h ago', 'agent · vor 3 Std.'],
+    ['session audit timeline', () => <SessionAuditPanel projectId="p1" projectSessionId="s2" />, 'api · 3h ago', 'api · vor 3 Std.'],
+    ['pending approvals', () => (
+      <SessionIdsProvider projectId="p1" sessionId="s1">
+        <div data-testid="approvals"><SessionPendingApprovalsIndicator sessionId="s1" /></div>
+      </SessionIdsProvider>
+    ), 'agent · 3h ago', 'agent · vor 3 Std.'],
+    ['approval prompt', () => (
+      <SessionApprovalNotice rows={[{ action: PENDING, decision: null }]} current={null} busy={{}} onSelect={() => undefined} onDecide={() => undefined} />
+    ), '3h ago', 'vor 3 Std.'],
+    ['proposed changes list', () => <ChangeRequestsPanel open onClose={() => undefined} />, 'Proposed 3h ago', 'vor 3 Std. vorgeschlagen'],
+    ['applied change', () => <ChangeRequestsPanel open onClose={() => undefined} />, 'Applied 2h ago', 'vor 2 Std. angewendet'],
+    ['dismissed change', () => <ChangeRequestsPanel open onClose={() => undefined} />, 'Dismissed 1h ago', 'vor 1 Std. verworfen'],
+    ['checkpoints list', () => <CheckpointsPanel open onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
+    ['checkpoint dialog', () => <CheckpointDetailDialog sha={COMMIT.hash} onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
+    ['file history', () => <FileHistoryPopoverContent filePath="a.md" onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
+    ['review list', () => <ReviewCenter initialItems={[OUTPUT]} />, '3h', '3 Std.'],
+    ['review swipe card', () => <ReviewSwipeDeck items={[OUTPUT]} allows={() => true} onDecide={() => undefined} onOpen={() => undefined} />, '3h', '3 Std.'],
+    ['review detail', () => <ReviewDetail item={CHANGE} actions={{ resolve: () => undefined, decideAction: () => undefined, connected: true, allows: () => true }} onBack={() => undefined} onResolved={() => undefined} />, '3h ago', 'vor 3 Std.'],
+    ['work review', () => (
+      <WorkReview projectId="p1" work={WORK} onPrev={() => undefined} onNext={() => undefined}
+        item={{ ...OUTPUT, kind: 'output', detail: { work: WORK, artifactKind: 'page', artifactLabel: 'Clip', note: '' } }} />
+    ), '3h ago', 'vor 3 Std.'],
   ];
   test.each(surfaces)('German: %s', async (_name, node, _english, german) => {
     expect(await textOf(node(), 'de')).toContain(german);
   });
-  test.each(surfaces)('English is unchanged: %s', async (_name, node, english) => {
+  test.each(surfaces)('English: %s', async (_name, node, english) => {
     expect(await textOf(node(), 'en')).toContain(english);
   });
   // Intl's French age brings its own "il y a", so the sentence around it has no "à".

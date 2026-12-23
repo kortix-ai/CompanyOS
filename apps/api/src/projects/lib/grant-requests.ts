@@ -42,6 +42,7 @@ import { extractAgents } from '../agents';
 import { widenAgentGrantV2 } from './agent-config-v2';
 import type { ParsedManifest } from '../triggers';
 import { db } from '../../shared/db';
+import { errorSqlstate } from '../../shared/error-cause';
 import { isUuid } from '../../shared/validate';
 import { requestInProcess } from '../../shared/in-process-caller';
 import {
@@ -151,51 +152,52 @@ export async function createGrantRequest(input: {
   reason: string | null;
 }): Promise<{ row: GrantRequestRow; created: boolean }> {
   const r = input.requester;
-  const open = await db
-    .select()
-    .from(accessGrantRequests)
-    .where(
-      and(
-        eq(accessGrantRequests.projectId, input.projectId),
-        eq(accessGrantRequests.requesterType, r.type),
-        r.type === 'agent' ? eq(accessGrantRequests.agentName, r.agentName) : eq(accessGrantRequests.requesterUserId, r.userId),
-        eq(accessGrantRequests.resourceType, input.resourceType),
-        eq(accessGrantRequests.resourceId, input.resourceId),
-        eq(accessGrantRequests.level, input.level),
-        isNull(accessGrantRequests.decidedAt),
-        pendingAskNotExpired(accessGrantRequests.expiresAt),
-      ),
-    )
-    .limit(1);
-  if (open[0]) return { row: open[0], created: false };
-  try {
-    const [row] = await db
-      .insert(accessGrantRequests)
-      .values({
-        accountId: input.accountId,
-        projectId: input.projectId,
-        requesterType: r.type,
-        requesterUserId: r.type === 'agent' ? r.onBehalfOfUserId : r.userId,
-        agentName: r.type === 'agent' ? r.agentName : null,
-        serviceAccountId: r.type === 'agent' ? r.serviceAccountId : null,
-        sessionId: r.sessionId ?? null,
-        surfaceSessionId: r.surfaceSessionId ?? null,
-        resourceType: input.resourceType,
-        resourceId: input.resourceId,
-        level: input.level,
-        reason: input.reason,
-        expiresAt: askExpiresAt(),
-      })
-      .returning();
-    return { row: row!, created: true };
-  } catch (error) {
-    // An expired open row still holds the unique slot: close it and retry once.
-    if ((error as { code?: string }).code !== '23505') throw error;
-    await db
-      .update(accessGrantRequests)
-      .set({ decidedAt: sql`now()`, decision: 'deny', updatedAt: sql`now()` })
-      .where(and(eq(accessGrantRequests.projectId, input.projectId), isNull(accessGrantRequests.decidedAt), sql`${accessGrantRequests.expiresAt} <= now()`));
-    return createGrantRequest(input);
+  const open = and(
+    eq(accessGrantRequests.projectId, input.projectId),
+    eq(accessGrantRequests.requesterType, r.type),
+    r.type === 'agent' ? eq(accessGrantRequests.agentName, r.agentName) : eq(accessGrantRequests.requesterUserId, r.userId),
+    eq(accessGrantRequests.resourceType, input.resourceType),
+    eq(accessGrantRequests.resourceId, input.resourceId),
+    eq(accessGrantRequests.level, input.level),
+    isNull(accessGrantRequests.decidedAt),
+  );
+  for (let attempt = 0; ; attempt++) {
+    const [existing] = await db
+      .select()
+      .from(accessGrantRequests)
+      .where(and(open, pendingAskNotExpired(accessGrantRequests.expiresAt)))
+      .limit(1);
+    if (existing) return { row: existing, created: false };
+    try {
+      const [row] = await db
+        .insert(accessGrantRequests)
+        .values({
+          accountId: input.accountId,
+          projectId: input.projectId,
+          requesterType: r.type,
+          requesterUserId: r.type === 'agent' ? r.onBehalfOfUserId : r.userId,
+          agentName: r.type === 'agent' ? r.agentName : null,
+          serviceAccountId: r.type === 'agent' ? r.serviceAccountId : null,
+          sessionId: r.sessionId ?? null,
+          surfaceSessionId: r.surfaceSessionId ?? null,
+          resourceType: input.resourceType,
+          resourceId: input.resourceId,
+          level: input.level,
+          reason: input.reason,
+          expiresAt: askExpiresAt(),
+        })
+        .returning();
+      return { row: row!, created: true };
+    } catch (error) {
+      // Drizzle wraps the driver's 23505, so read the SQLSTATE through the cause.
+      // An expired open row still holds the partial unique slot: close it and
+      // retry; a concurrent live insert is returned by the next SELECT.
+      if (errorSqlstate(error) !== '23505' || attempt >= 2) throw error;
+      await db
+        .update(accessGrantRequests)
+        .set({ decidedAt: sql`now()`, decision: 'deny', updatedAt: sql`now()` })
+        .where(and(open, sql`${accessGrantRequests.expiresAt} <= now()`));
+    }
   }
 }
 

@@ -1,5 +1,7 @@
 import type { ChangeRequest } from '@kortix/sdk';
 import { describe, expect, mock, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { act } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 // The docked card's data, set per test: the request's risk, its preview, what the viewer may do.
@@ -115,4 +117,35 @@ describe('SessionChangeRequestPrompt', () => {
     expect(buttons(markup)).not.toContain('Merge');
     expect(render([request()], { probing: true })).not.toContain('Waiting for someone');
   });
+});
+
+test('a newer request never takes the place of the one on screen; a settled one gives way', async () => {
+  const window = new Window();
+  Object.assign(globalThis, {
+    window,
+    document: window.document,
+    HTMLElement: window.HTMLElement,
+    HTMLInputElement: window.HTMLInputElement,
+    navigator: window.navigator,
+    IS_REACT_ACT_ENVIRONMENT: true,
+  });
+  const { createRoot } = await import('react-dom/client');
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const show = (requests: ChangeRequest[]) =>
+    act(async () =>
+      root.render(
+        <UndoMergeHost>
+          <SessionChangeRequestPrompt projectId="proj-1" requests={requests} onOpen={() => {}} />
+        </UndoMergeHost>,
+      ),
+    );
+  const shown = () => host.querySelector('[data-cr-id]')?.getAttribute('data-cr-id');
+
+  await show([request({ cr_id: 'first' })]);
+  await show([request({ cr_id: 'newer' }), request({ cr_id: 'first' })]);
+  expect(shown()).toBe('first');
+  await show([request({ cr_id: 'newer' })]);
+  expect(shown()).toBe('newer');
+  await act(async () => root.unmount());
 });

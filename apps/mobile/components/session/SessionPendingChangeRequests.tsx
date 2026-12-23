@@ -32,6 +32,8 @@ export function SessionPendingChangeRequests({
   );
   const index = Math.max(0, pending.findIndex((item) => item.id === currentId));
   const current = pending[index];
+  // Stay on the one shown when a newer one arrives: the button must not change under a tap.
+  if (current && current.id !== currentId) setCurrentId(current.id);
   if (!current) return null;
 
   return (

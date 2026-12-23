@@ -23,14 +23,16 @@ function mount(items: ChangeItem[], checking: string[] = []) {
   const context = {
     recordOf: (id: string) => ({ auto_merge: checking.includes(id) ? { status: 'checking' } : undefined }),
   } as unknown as React.ContextType<typeof SessionChangeRequestsContext>;
+  const view = (list: ChangeItem[]) => (
+    <SessionChangeRequestsContext.Provider value={context}>
+      <SessionPendingChangeRequests items={list} onOpen={(id) => opened.push(id)} />
+    </SessionChangeRequestsContext.Provider>
+  );
   let tree!: ReactTestRenderer;
   act(() => {
-    tree = create(
-      <SessionChangeRequestsContext.Provider value={context}>
-        <SessionPendingChangeRequests items={items} onOpen={(id) => opened.push(id)} />
-      </SessionChangeRequestsContext.Provider>,
-    );
+    tree = create(view(items));
   });
+  const update = (list: ChangeItem[]) => act(() => tree.update(view(list)));
   const press = (label: string) =>
     act(() => {
       const button = tree.root
@@ -38,7 +40,7 @@ function mount(items: ChangeItem[], checking: string[] = []) {
         .find((node) => node.findAll((child) => String(child.type) === 'text' && child.props.children === label).length);
       button!.props.onPress();
     });
-  return { tree, opened, press };
+  return { tree, opened, press, update };
 }
 
 test('asks for the newest open request first, steps to the next, and opens it', () => {
@@ -52,4 +54,13 @@ test('asks for the newest open request first, steps to the next, and opens it', 
 test('nothing shows when no request waits on this person', () => {
   expect(mount([item('merged', 'approved'), item('elsewhere', 'waiting')]).tree.toJSON()).toBeNull();
   expect(mount([item('checking')], ['checking']).tree.toJSON()).toBeNull();
+});
+
+test('a newer request does not replace the one on screen; a settled one gives way', () => {
+  const { opened, press, update } = mount([item('first')]);
+  update([item('first'), item('newer')]);
+  press('first');
+  update([item('first', 'approved'), item('newer')]);
+  press('newer');
+  expect(opened).toEqual(['cr:first', 'cr:newer']);
 });

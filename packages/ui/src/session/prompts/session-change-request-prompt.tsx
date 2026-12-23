@@ -64,13 +64,15 @@ export function SessionChangeRequestPrompt({
 }) {
   const t = useTranslations('sessionUi.changeRequest');
   const tCommon = useTranslations('common');
-  const [currentId, setCurrentId] = useState<string | null>(null);
+  const [currentId, setCurrentId] = useState(requests[0]?.cr_id);
   const [collapsed, setCollapsed] = useState(false);
   const panelId = useId();
 
-  // A request that merged or closed leaves the list; the next one takes its place.
+  // The card stays on the request it shows when a newer one arrives: Merge must
+  // never move to another request under the cursor. Only a settled one gives way.
   const index = Math.max(0, requests.findIndex((cr) => cr.cr_id === currentId));
   const current = requests[index];
+  if (current && current.cr_id !== currentId) setCurrentId(current.cr_id);
   if (!current) return null;
   const total = requests.length;
 

@@ -6173,6 +6173,7 @@ export function SessionChat({
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
                 inputSlot={changeRequestDock}
+                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}

@@ -1678,18 +1678,20 @@ function ComposerImpl(props: SessionChatInputProps) {
     restorePastes,
   ]);
 
+  // A question takes the draft out of the editor until its answer. Only a live
+  // editor counts: hiding a kept chat destroys its editor, and `editorElement`
+  // runs this again on the next one.
   useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor?.getElement()) return;
     if (lockForQuestion) {
-      // A hidden chat shown again runs this once more: the text saved first stays.
-      if (editorRef.current && !editorRef.current.isEmpty()) {
-        savedDocBeforeQuestionRef.current ??= editorRef.current.getDocument();
-      }
-      editorRef.current?.clear();
+      if (!editor.isEmpty()) savedDocBeforeQuestionRef.current ??= editor.getDocument();
+      editor.clear();
     } else if (savedDocBeforeQuestionRef.current) {
-      setDocumentWithoutStealingFocus(editorRef.current, savedDocBeforeQuestionRef.current);
+      setDocumentWithoutStealingFocus(editor, savedDocBeforeQuestionRef.current);
       savedDocBeforeQuestionRef.current = null;
     }
-  }, [lockForQuestion]);
+  }, [lockForQuestion, editorElement]);
 
   // Each quote request appends to the list, at once — locked, disabled or
   // not, editor mounted or not. The list is not the editor document, so the

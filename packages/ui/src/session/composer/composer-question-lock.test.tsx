@@ -61,7 +61,12 @@ const text = () => document.querySelector('[role="textbox"]')?.textContent;
 
 // The session layout keeps chats mounted in an `<Activity>`. Hiding one destroys
 // its editor; showing it runs the question lock's effect again, on that editor.
-test('coming back to a chat with an open question keeps the unsent draft', async () => {
+test.each([
+  ['answered after coming back', [{ shown: true, asking: true }, { shown: true, asking: false }]],
+  ['answered on coming back', [{ shown: true, asking: false }]],
+  ['answered while hidden', [{ shown: false, asking: false }, { shown: true, asking: false }]],
+])('leaving a chat with an open question keeps the unsent draft: %s', async (_case, views) => {
+  localStorage.clear();
   writeDraft(SCOPE, {
     v: 1,
     u: VIEWER,
@@ -104,8 +109,8 @@ test('coming back to a chat with an open question keeps the unsent draft', async
   await settle(() => setView({ shown: true, asking: true }));
   expect(text()).toBe('');
   await settle(() => setView({ shown: false, asking: true }));
-  await settle(() => setView({ shown: true, asking: true }));
-  expect(text()).toBe('');
-  await settle(() => setView({ shown: true, asking: false }));
-  expect(text()).toBe(DRAFT);
+  for (const view of views) {
+    await settle(() => setView(view));
+    if (view.shown) expect(text()).toBe(view.asking ? '' : DRAFT);
+  }
 });

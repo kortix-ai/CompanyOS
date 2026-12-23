@@ -452,14 +452,6 @@ export function insertTextAtCursor(editor: Editor | null, text: string): void {
   editor.commands.insertContent(content);
 }
 
-/**
- * The editor, or null once Tiptap destroyed it (its `commands` then throw). A
- * hidden view's effects run again on the handle of before, when it shows again.
- */
-function alive(editor: Editor | null): Editor | null {
-  return editor && !editor.isDestroyed ? editor : null;
-}
-
 /** The dismiss shortcut as the person's keyboard prints it. */
 function dismissKeyLabel(): string {
   const platform = typeof navigator !== 'undefined' ? navigator.platform || navigator.userAgent : '';
@@ -755,7 +747,7 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         getContent: () =>
           editor ? serializeDocument(editor.state.doc) : { text: '', mentions: [] },
         setContent: (text, caret = 'end') => {
-          if (!editor || editor.isDestroyed) return;
+          if (!editor) return;
           const paragraphs = textToParagraphs(text);
           editor.commands.setContent({ type: 'doc', content: paragraphs });
           /*
@@ -787,8 +779,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
         },
         getDocument: () => getEditorDocument(editor),
         getEditingState: () => editor?.state ?? null,
-        setDocument: (doc, focus) => setEditorDocument(alive(editor), doc, focus),
-        insertAtCursor: (text) => insertTextAtCursor(alive(editor), text),
+        setDocument: (doc, focus) => setEditorDocument(editor, doc, focus),
+        insertAtCursor: (text) => insertTextAtCursor(editor, text),
         typeTrigger: (trigger) => {
           if (!editor || editor.isDestroyed) return;
           editor.commands.focus();
@@ -796,8 +788,8 @@ export const ComposerEditor = forwardRef<ComposerEditorHandle, ComposerEditorPro
           const before = from > 1 ? editor.state.doc.textBetween(from - 1, from, '\n', ' ') : '';
           editor.commands.insertContent(before && !/\s/.test(before) ? ` ${trigger}` : trigger);
         },
-        clear: () => alive(editor)?.commands.setContent(EMPTY_DOC),
-        focus: () => alive(editor)?.commands.focus('end'),
+        clear: () => editor?.commands.setContent(EMPTY_DOC),
+        focus: () => editor?.commands.focus('end'),
         isEmpty: () => editor?.isEmpty ?? true,
         getElement: () => (editor && !editor.isDestroyed ? editor.view.dom : null),
       }),

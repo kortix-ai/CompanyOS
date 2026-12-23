@@ -195,6 +195,7 @@ test('a sign-in that was already open when the session asked never settles its r
   await mergeRequestingSession(CONNECTION, older);
   const finishOlder = await openSignIn();
   const pollOlder = await openDeviceSignIn();
+  await Bun.sleep(5); // Both times are kept to the millisecond.
   await mergeRequestingSession(CONNECTION, newer);
 
   // Both older sign-ins land: their token is stored, and the newer request stays open.

@@ -14,9 +14,12 @@ export function readRequestingSessionId(metadata: unknown): string | null {
   return typeof value === 'string' && value ? value : null;
 }
 
-/** Stamp the requesting session, and when it asked, onto a connection row without
- *  disturbing the rest of its metadata. A session that asks again while its
- *  request is open keeps that request: its person may be signing in already. */
+/**
+ * Stamp the requesting session, and when it asked (UTC, as `Date.toISOString`
+ * writes it), onto a connection row without disturbing the rest of its
+ * metadata. A session that asks again while its request is open keeps that
+ * request: its person may be signing in already.
+ */
 export async function mergeRequestingSession(
   connectionId: string,
   requestingSessionId: string | null | undefined,
@@ -26,7 +29,8 @@ export async function mergeRequestingSession(
     .update(connectorConnections)
     .set({
       metadata: sql`coalesce(${connectorConnections.metadata}, '{}'::jsonb)
-        || jsonb_build_object('requesting_session_id', ${requestingSessionId}::text, 'requesting_session_at', date_trunc('milliseconds', now()))`,
+        || jsonb_build_object('requesting_session_id', ${requestingSessionId}::text,
+          'requesting_session_at', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'))`,
       updatedAt: sql`now()`,
     })
     .where(
@@ -56,12 +60,12 @@ export async function takeRequestingSession(
          'connect_session_ids', coalesce(c.metadata->'connect_session_ids', '[]'::jsonb)
            || jsonb_build_array(old.waiting))
       from (select connection_id, metadata->>'requesting_session_id' as waiting,
-                   (metadata->>'requesting_session_at')::timestamptz as asked_at
+                   metadata->>'requesting_session_at' as asked_at
               from kortix.connector_connections
              where connection_id = ${connectionId}
                for update) old
      where c.connection_id = old.connection_id and old.waiting is not null
-       and coalesce(old.asked_at <= ${startedAt?.toISOString() ?? null}::timestamptz, true)
+       and coalesce(old.asked_at <= ${startedAt?.toISOString() ?? null}::text, true)
     returning old.waiting as waiting`)) as unknown as Array<{ waiting: string }>;
   return rows[0]?.waiting ?? null;
 }

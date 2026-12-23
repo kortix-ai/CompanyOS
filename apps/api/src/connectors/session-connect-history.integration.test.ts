@@ -106,7 +106,7 @@ test('a new session stamp preserves a completion committed while the stamp waits
 });
 
 test('public connection views omit internal session references without mutating stored metadata', () => {
-  const metadata = { requesting_session_id: sessionId, connect_session_ids: [sessionId], provider: 'composio' };
+  const metadata = { requesting_session_id: sessionId, requesting_session_at: '2026-01-01T00:00:00.000Z', connect_session_ids: [sessionId], provider: 'composio' };
   const view = serializeConnection({ connectionId, connectorAlias: 'calendar', ownerType: 'project',
     ownerId: null, label: 'Calendar', status: 'active', isDefault: true, metadata });
   expect(view.metadata).toEqual({ provider: 'composio' });

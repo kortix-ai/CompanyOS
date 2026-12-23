@@ -31,6 +31,15 @@ The last two were measured later, on base `8f452f75`, with 241 requests a round.
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
 
+**Config release** (`config-releases/base-tip.ts`). Every running box asks once a minute, and each ask took a project lock and a row lock in a six-statement transaction, which also wrote to the WAL. A base tip proven inside the interval is now one read; everything else still goes through the lock. 19 to 15 statements per ask. Base `c28292f4`, 40 sessions of 4 workspaces. p50 / p95 / p99 in ms:
+
+| Rate | Requests a round | Base | Candidate | p99 gain |
+|---|---:|---|---|---:|
+| 30/s | 1,800 | 12.6/19.3/32.7, 11.5/21.9/32.7 | 10.3/19.4/29.5, 9.4/14.9/26.4 | 10% |
+| 60/s | 3,600 | 11.5/22.1/36.0, 11.4/23.5/35.1 | 10.0/19.3/29.9, 9.5/19.8/31.2 | 11% |
+
+A first run at 60/s is discarded: the disk of the test computer stopped the database for 13 s in one base round.
+
 **Session search** (`projects/lib/session-list.ts`). Each session's stored record is read once instead of once per searched field. Base `8ca515cf`, 24,000 sessions with records of 8 to 60 KB, 241 requests a round at 1/s, query compilation (`jit`) off in both. p50 / p95 / p99 in ms:
 
 | Search | Base | Candidate | p99 gain |
@@ -47,6 +56,16 @@ It still visits every session. With the records on a cold disk the first search 
 **All endpoints together**, 60/s for 180 s, 10,800 requests a round, before the last two changes: p50 8.9/9.1 to 8.7/8.2 ms, p95 77/77 to 46/43 ms, p99 192/195 to 85/80 ms. No errors, no dropped arrivals.
 
 **One at a time**, 265 endpoints at 80 requests a round: p99 is then the second slowest request, and two rounds understate its noise. 16 endpoints looked slower; with 1,200 requests a round, none did. Use at least 1,200 for a p99 verdict on a fast endpoint.
+
+**One change request** (`projects/routes/change-requests.ts`). The Git credential is read only for an open request, the read filter only for a closed one: the filter tests every open suggestion of the workspace. A member's read of a merged request runs 5 statements, not 12. Base `c28292f4`, 24 open suggestions, 1,200 requests a round at 20/s. p50 / p95 / p99 in ms:
+
+| Request | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| merged | 15.1/24.7/36.0, 15.4/30.8/40.6 | 8.9/16.9/27.3, 9.0/14.8/28.6 | 21% |
+| closed | 17.3/30.5/39.5, 21.0/37.5/55.0 | 14.3/23.3/34.8, 14.0/23.9/32.9 | not claimed, base noise 15 |
+| open | 29.7/47.1/58.2, 29.3/50.5/73.2 | 26.0/42.2/51.7, 29.8/47.6/62.4 | no change |
+
+Predicted from the code: about 89 statements before. Measured: 12. Git itself is not in these numbers, the fixture has no upstream.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 

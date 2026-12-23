@@ -110,7 +110,7 @@ my-agent/
 └── .gitignore
 ```
 
-- `kortix.yaml` turns on My Kortix (`builtin_agents: { my_kortix: true }`) and sets `default_agent: mykortix`. A session that names no agent runs My Kortix, and My Kortix hands project work to `worker` by name.
+- `kortix.yaml` turns on My Kortix (`builtin_agents: { my_kortix: true }`) and sets `default_agent: mykortix`. A session that names no agent runs My Kortix, and My Kortix hands each task to the agent made for it.
 - `worker` is a general-purpose agent. Every grant it has is `"*"`: every name. A workspace created before `worker` existed keeps its `kortix` agent.
 - Each session starts with an empty `/workspace`. To work on the repository, `worker` runs `kortix workspaces clone` in its sandbox. The clone is on the session's own branch.
 - `kortix-cli` is the one Kortix skill in the folder. The other `kortix-*` skills are always registered and come with every session. The `skills` key in `kortix.yaml` lists the other 10.
@@ -192,7 +192,7 @@ A session is one unit of agent work. It runs in its own sandbox, on its own bran
 kortix sessions new --prompt "Add a skill that drafts the weekly status report"
 ```
 
-Without `--agent`, the session runs My Kortix, which hands the work to `worker`. When the workspace turns My Kortix off, the session runs the `default_agent` from `kortix.yaml`. `--agent <name>` and `--model <id>` override the agent and the model. In a terminal, the CLI then prints the `kortix sessions chat` command for the new session. In the web app, type the prompt on the workspace page.
+Without `--agent`, the session runs My Kortix, which hands the work to the agent made for it or does it itself. When the workspace turns My Kortix off, the session runs the `default_agent` from `kortix.yaml`. `--agent <name>` and `--model <id>` override the agent and the model. In a terminal, the CLI then prints the `kortix sessions chat` command for the new session. In the web app, type the prompt on the workspace page.
 
 On the Credits plan or Enterprise, a session runs on the platform default model. On Free, connect your own provider key or a ChatGPT subscription first. See [Models](/docs/guide#models).
 

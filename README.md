@@ -9,6 +9,8 @@
 
 **The open-source CompanyOS: the operating system for the AI-native company.**
 
+The leading open-source alternative to Claude Cowork and ChatGPT Work.
+
 Open Source &nbsp;·&nbsp; Extensible &nbsp;·&nbsp; Multiplayer &nbsp;·&nbsp; Sovereign
 
 Connect every data source, orchestrate agents, and keep their skills, memory and connectors in one

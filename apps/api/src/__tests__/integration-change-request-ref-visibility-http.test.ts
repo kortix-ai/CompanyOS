@@ -72,7 +72,7 @@ const rowsNaming = (ref: string) =>
     ));
 
 /** A request row WRITER created, as an old row written before the create refused it. */
-async function insertRequest(number: number, headRef: string, baseRef = 'main', status: 'open' | 'closed' = 'open'): Promise<void> {
+async function insertRequest(number: number, headRef: string, baseRef = 'main', status: 'open' | 'closed' | 'merged' = 'open'): Promise<void> {
   await db.insert(changeRequests).values({
     accountId: world.project.account_id,
     projectId: world.project.project_id,
@@ -249,6 +249,22 @@ describe('what names other requests leaves out a request on a branch the caller 
     await insertRequest(111, 'writer-revised', hidden.branch);
     expect(await supersededBy(110, writer)).toBeNull();
     expect(await supersededBy(110, manager)).toMatchObject({ number: 111 });
+  });
+
+  test('GET reads the git credential and the read filter only for a request that uses them', async () => {
+    await insertRequest(115, 'writer-work');
+    await insertRequest(116, 'writer-work', 'main', 'merged');
+    /** The database statements of one GET (`Server-Timing: db;desc="n=…"`), its caches warm. */
+    const statements = async (number: number): Promise<number> => {
+      await send('GET', `${number}`, writer);
+      const res = await send('GET', `${number}`, writer);
+      expect(res.status, await res.clone().text()).toBe(200);
+      const count = /\bdb;[^,]*desc="n=(\d+)/.exec(res.headers.get('server-timing') ?? '')?.[1];
+      expect(count, 'Server-Timing names the statement count').toBeDefined();
+      return Number(count);
+    };
+    // The open one reads its credential and its row again; a merged one has no live tips and no replacement.
+    expect((await statements(115)) - (await statements(116))).toBeGreaterThanOrEqual(4);
   });
 
   test('also_merged and also_reverted: a merge and its revert that carried a request on a hidden branch do not name it', async () => {

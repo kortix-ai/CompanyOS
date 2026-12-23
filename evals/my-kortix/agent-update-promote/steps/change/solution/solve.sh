@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 kortix agents config support-replies --json | python3 -c "
 import json,sys
 cfg=json.load(sys.stdin); b=cfg.get('block') or {}; be=dict(b.get('behavior') or {})

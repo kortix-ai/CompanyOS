@@ -74,14 +74,45 @@ Today a path is config (`manifest`, `convention`, `reference`, `closure`), conte
     not wait for it.
   - Turn start: when the head moved, the daemon applies the changes in its view to every
     file it has not changed itself.
-  - Turn end, and `kortix config push` with no folder: the files changed since the
-    baseline go through `POST /config/changes` on the baseline version. 200: new
-    baseline. 409 `config_conflict`: the server's copy is written, the agent's kept as
-    `<path>.mine`, the agent is told. 202 held: kept locally, the agent and the person
-    are told.
-  - Never saved: paths `.gitignore` ignores, `node_modules/`, and anything over the
-    per-change bounds (500 paths, 25 MiB): the agent is told.
+  - Saving is explicit: `kortix config push -m "…"` with no folder sends the files
+    changed since the baseline as one version through `POST /config/changes`. Nothing
+    is saved by itself, because an automatic save would publish scratch files and
+    half-finished edits. A turn that ends with changes the agent was not told of gets
+    one hidden note with their count and the command.
+  - 409 `config_conflict`: the workspace's copy is written and the agent's is kept as
+    `<path>.mine`. 202 held: exit 3, and the edits stay unsaved in the box.
+  - Never saved: paths `.gitignore` ignores, `node_modules/`, `.git/`, `memory/`.
+  - One push is one version. Past the bounds of one change (500 paths, 25 MiB) it is
+    refused and names the folders; `--only <path>` splits. The CLI does not split by
+    itself: an agent file saved without its skill is a broken config that runs.
+- A change carries a file's text or its bytes (`content_base64`) and its mode. A
+  `.yaml`, `.json`, `.toml` or `.md` file must be UTF-8.
 - Memory: `/Memory` mounted and bound at `/workspace/memory`, as today.
+
+- Code: `packages/shared/src/workspace-tree*.ts` (format, plan, sync; the daemon and the
+  CLI run the same), `config-releases/session-tree*.ts` (the routes `config-tree` and
+  `config-tree/archive`), kortixd `services/workspace-tree/`, CLI
+  `commands/config-tree.ts`.
+- Bounds of a session's tree: 20,000 files, 150 MiB raw, 100 MiB packed. Past them the
+  route answers 413 `config_tree_too_large` and the box gets no tree.
+- A session whose `/workspace` already holds a declared clone gets no tree.
+
+### Who may save app source
+
+An agent's save that may configure another agent waits for a person. App source
+(`apps/<slug>/…`) names no agent, so it saves with write access alone, unless the
+manifest or a sandbox template's Dockerfile names it. Every other path outside the
+config folders (`scripts/`, documents) still waits: a skill or a tool can ship it.
+
+### P4: Apps
+
+`kortix apps source`, `stage` and `deploy` use `/workspace/apps/<slug>`; `stage` makes no
+copy. A deploy records `source_ref: tree:<path>@<version>`. `source_ref` is opaque to the
+API, so older `drive:` values stay readable. A deploy over a newer live version is
+refused without `--force`; one with unsaved edits warns.
+
+Agents learn all of this from the managed skill `kortix-workspace-files`, which only a
+box with the flag has. The other skills point to it and describe no flagged behavior.
 
 ### P1 rules worth knowing
 
@@ -101,9 +132,9 @@ Today a path is config (`manifest`, `convention`, `reference`, `closure`), conte
 |---|---|
 | P0 | Measure (done) |
 | P1 | The flag; path classes; saves, Files, access, versions, export and GitHub sync take every non-memory path; the release keeps runtime config only |
-| P2 | The writable `/workspace` copy in the box; the archive route; the save at turn end |
+| P2 | The writable `/workspace` copy in the box; the archive route; the explicit save (built, branch `one-tree-session`) |
 | P3 | `/Project/Memory` → `/Memory` |
-| P4 | Apps: `kortix apps source/stage` read `/workspace/apps/<slug>`; deploy source is the tree path |
+| P4 | Apps: `kortix apps source/stage` read `/workspace/apps/<slug>`; deploy source is the tree path (built, branch `one-tree-session`) |
 | P5 | Migration of a workspace with `/Project`: dry run, files to the volume at their repository paths (in batches of the per-change bounds), memory to `/Memory` |
 | P6 | GitHub sync: one mapping, repository ↔ tree, plus `memory/` ↔ `/Memory` |
 | P7 | Delete `/Project`: project folder import and access, the `/drives/project` mount, labels, skills, docs |

@@ -31385,7 +31385,8 @@
     "connectRowTitle": "既存のリポジトリを接続",
     "connectRowDescription": "このワークスペースを既存の GitHub リポジトリに接続します。ルートにマニフェストファイルが必要です。",
     "connectAction": "接続",
-    "managedByKortix": "Kortix が管理しています。"
+    "managedByKortix": "Kortix が管理しています。",
+    "configVolumeDescription": "このワークスペースに連携しているリポジトリです。設定は Kortix に保存されています。"
   },
   "configExport": {
     "title": "Git エクスポート",
@@ -31510,7 +31511,13 @@
       "link": "リンクとサブモジュールはコピーされません。",
       "name": "名前またはフォルダーが両側で使えません。"
     },
-    "more": "{count, plural, other {他 # 件のファイル}}"
+    "more": "{count, plural, other {他 # 件のファイル}}",
+    "oneTree": {
+      "warning": "オンの間は、リポジトリにプッシュできる人なら誰でも、Kortix のアクセス権がなくてもエージェントとそのプロンプトや権限を変更できます。ワークスペースのファイルを編集できる人は、リポジトリも変更できます。",
+      "onDescription": "Kortix での変更は <code>{branch}</code> へのコミットになります。<code>{branch}</code> へのプッシュはワークスペースのファイルとメモリを変更します。両側が同じ行を変更した場合は新しい変更が残り、もう一方は履歴に残ります。",
+      "folderTaken": "ファイルには既に Memory という名前のフォルダーがあります。中のファイルを移動してから、もう一度同期してください。",
+      "tooManyFiles": "ワークスペースのファイル数が同期の上限を超えています。いくつか削除してから、もう一度同期してください。"
+    }
   },
   "configVersions": {
     "title": "バージョン",

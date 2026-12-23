@@ -31385,7 +31385,8 @@
     "connectRowTitle": "Connecter un dépôt existant",
     "connectRowDescription": "Associez cet espace de travail à un dépôt GitHub que vous avez déjà. Il doit contenir un fichier manifeste à sa racine.",
     "connectAction": "Connecter",
-    "managedByKortix": "Géré par Kortix."
+    "managedByKortix": "Géré par Kortix.",
+    "configVolumeDescription": "Le dépôt lié à cet espace de travail. La configuration, elle, se trouve dans Kortix."
   },
   "configExport": {
     "title": "Export Git",
@@ -31510,7 +31511,13 @@
       "link": "Les liens et les sous-modules ne sont pas copiés.",
       "name": "Son nom ou son dossier ne fonctionne pas des deux côtés."
     },
-    "more": "{count, plural, one {# autre fichier} other {# autres fichiers}}"
+    "more": "{count, plural, one {# autre fichier} other {# autres fichiers}}",
+    "oneTree": {
+      "warning": "Tant qu’elle est activée, toute personne pouvant pousser vers le dépôt peut modifier les agents, leurs prompts et leurs autorisations, même sans accès dans Kortix. Toute personne pouvant modifier les fichiers de l’espace de travail modifie le dépôt.",
+      "onDescription": "Les modifications dans Kortix deviennent des commits sur <code>{branch}</code>. Les push vers <code>{branch}</code> modifient les fichiers de l’espace de travail et sa mémoire. Si les deux côtés modifient les mêmes lignes, la modification la plus récente reste et l’autre est conservée dans l’historique.",
+      "folderTaken": "Fichiers contient déjà un dossier nommé Memory. Déplacez ses fichiers, puis relancez la synchronisation.",
+      "tooManyFiles": "L’espace de travail contient plus de fichiers que la synchronisation n’en accepte. Supprimez-en, puis relancez la synchronisation."
+    }
   },
   "configVersions": {
     "title": "Versions",

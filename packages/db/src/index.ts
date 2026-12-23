@@ -210,6 +210,8 @@ export {
   configGitExports,
   repoSyncConflicts,
   repoSyncFiles,
+  oneTreeSwitches,
+  type OneTreeSwitchFiles,
   repoSyncLinks,
   type RepoSyncDeletes,
   // The files of a held config change, one row per path (P4.4)

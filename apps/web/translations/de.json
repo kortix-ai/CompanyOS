@@ -31385,7 +31385,8 @@
     "connectRowTitle": "Bestehendes Repository verbinden",
     "connectRowDescription": "Verknüpft diesen Workspace mit einem vorhandenen GitHub-Repository. Es braucht eine Manifestdatei im Stammverzeichnis.",
     "connectAction": "Verbinden",
-    "managedByKortix": "Von Kortix verwaltet."
+    "managedByKortix": "Von Kortix verwaltet.",
+    "configVolumeDescription": "Das Repository, das mit diesem Arbeitsbereich verbunden ist. Die Konfiguration selbst liegt in Kortix."
   },
   "configExport": {
     "title": "Git-Export",
@@ -31510,7 +31511,13 @@
       "link": "Links und Submodule werden nicht kopiert.",
       "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten."
     },
-    "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}"
+    "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}",
+    "oneTree": {
+      "warning": "Solange dies an ist, kann jede Person mit Push-Zugriff auf das Repository Agents, ihre Prompts und ihre Berechtigungen ändern, auch ohne Zugriff in Kortix. Wer die Dateien des Arbeitsbereichs bearbeiten kann, ändert damit das Repository.",
+      "onDescription": "Änderungen in Kortix werden zu Commits auf <code>{branch}</code>. Pushes auf <code>{branch}</code> ändern die Dateien des Arbeitsbereichs und sein Gedächtnis. Wenn beide Seiten dieselben Zeilen ändern, bleibt die neuere Änderung und die andere bleibt im Verlauf erhalten.",
+      "folderTaken": "In Dateien gibt es schon einen Ordner namens Memory. Verschiebe seine Dateien und synchronisiere dann erneut.",
+      "tooManyFiles": "Der Arbeitsbereich enthält mehr Dateien, als der Sync unterstützt. Lösche einige und synchronisiere dann erneut."
+    }
   },
   "configVersions": {
     "title": "Versionen",

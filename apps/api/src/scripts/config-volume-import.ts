@@ -38,6 +38,16 @@
  *                         `would_copy`, `refused`, `failed`), its counts and its skipped and
  *                         uncopyable paths (at most 200 each); a re-run skips the workspaces it
  *                         records as done for this step.
+ *   --one-tree            turn `config_one_tree` on (One Tree Plan P5): every file of `/Project`
+ *                         moves to its repository path on the config volume, `/Project/Memory` to
+ *                         `/Memory`, with the access on them. Run it after `--project-folder`. The
+ *                         flag's operator route does the same for at most 500 files and 25 MB.
+ *                         `--dry-run` writes nothing and names every refusal at once. A record
+ *                         names `step: "one_tree"`, its state (`moved`, `already_moved`,
+ *                         `would_move`, `refused`, `failed`), its counts, collisions and left-out
+ *                         files. `/Project` stays in storage, hidden, as the backup.
+ *   --accept-left-out     with `--one-tree`: switch although some files cannot move (over the
+ *                         size limit, a path the config volume refuses). They stay in the backup.
  *
  * Standard output: one line per workspace with only its id, state, code and
  * counts (no repository URL, no file path, no error text), then the totals
@@ -50,7 +60,7 @@
 import { appendFile, readFile } from 'node:fs/promises';
 
 const USAGE =
-  'usage: bun run src/scripts/config-volume-import.ts [--dry-run] [--project-folder] [--out <file.jsonl>] [--max-failures <n>] [--concurrency <n>] (<project id>… | --file <ids.txt>)';
+  'usage: bun run src/scripts/config-volume-import.ts [--dry-run] [--project-folder | --one-tree [--accept-left-out]] [--out <file.jsonl>] [--max-failures <n>] [--concurrency <n>] (<project id>… | --file <ids.txt>)';
 
 type State = 'imported' | 'already_imported' | 'would_import' | 'copied' | 'already_copied' | 'would_copy' | 'refused' | 'failed' | 'skipped';
 
@@ -58,6 +68,8 @@ interface Args {
   ids: string[];
   dryRun: boolean;
   projectFolder: boolean;
+  oneTree: boolean;
+  acceptLeftOut: boolean;
   out: string | null;
   maxFailures: number;
   concurrency: number;
@@ -65,12 +77,14 @@ interface Args {
 
 /** The arguments, or null for a usage error. */
 async function parseArgs(argv: string[]): Promise<Args | null> {
-  const args: Args = { ids: [], dryRun: false, projectFolder: false, out: null, maxFailures: Infinity, concurrency: 2 };
+  const args: Args = { ids: [], dryRun: false, projectFolder: false, oneTree: false, acceptLeftOut: false, out: null, maxFailures: Infinity, concurrency: 2 };
   const count = (value: string | undefined) => (value && /^\d+$/.test(value) && Number(value) > 0 ? Number(value) : null);
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]!;
     if (arg === '--dry-run') args.dryRun = true;
     else if (arg === '--project-folder') args.projectFolder = true;
+    else if (arg === '--one-tree') args.oneTree = true;
+    else if (arg === '--accept-left-out') args.acceptLeftOut = true;
     else if (arg === '--out') {
       args.out = argv[++i] ?? null;
       if (!args.out) return null;
@@ -87,9 +101,17 @@ async function parseArgs(argv: string[]): Promise<Args | null> {
     } else if (arg.startsWith('--')) return null;
     else args.ids.push(arg);
   }
+  if ((args.oneTree && args.projectFolder) || (args.acceptLeftOut && !args.oneTree)) return null;
   args.ids = [...new Set(args.ids)];
   return args.ids.length ? args : null;
 }
+
+/** The states that end a step: of a dry run, then of a run. */
+const DONE_STATES = {
+  config: ['would_import', 'imported', 'already_imported'],
+  project_folder: ['would_copy', 'copied', 'already_copied'],
+  one_tree: ['would_move', 'moved', 'already_moved'],
+} as const;
 
 /**
  * The ids the result file records as done for this mode and step, and whether
@@ -97,7 +119,7 @@ async function parseArgs(argv: string[]): Promise<Args | null> {
  * not a whole JSON record is skipped with a warning on standard error. A
  * record without `step` is the config import's.
  */
-async function doneIds(out: string | null, dryRun: boolean, projectFolder = false): Promise<{ done: Set<string>; openLine: boolean }> {
+async function doneIds(out: string | null, dryRun: boolean, step: keyof typeof DONE_STATES = 'config'): Promise<{ done: Set<string>; openLine: boolean }> {
   const done = new Set<string>();
   if (!out) return { done, openLine: false };
   let text = '';
@@ -109,15 +131,15 @@ async function doneIds(out: string | null, dryRun: boolean, projectFolder = fals
   }
   text.split('\n').forEach((line, index) => {
     if (!line.trim()) return;
-    let record: { project_id?: string; state?: State; dry_run?: boolean; step?: string };
+    let record: { project_id?: string; state?: string; dry_run?: boolean; step?: string };
     try {
       record = JSON.parse(line);
     } catch {
       console.error(`${out}: line ${index + 1} is not a whole record (a run stopped while writing it); skipped, its workspace runs again`);
       return;
     }
-    if ((record.step === 'project_folder') !== projectFolder) return;
-    const [would, ...real] = projectFolder ? (['would_copy', 'copied', 'already_copied'] as const) : (['would_import', 'imported', 'already_imported'] as const);
+    if ((record.step ?? 'config') !== step) return;
+    const [would, ...real] = DONE_STATES[step];
     const finished = dryRun ? record.dry_run === true && record.state === would : record.dry_run !== true && (real as readonly string[]).includes(record.state ?? '');
     if (record.project_id && finished) done.add(record.project_id);
   });
@@ -133,6 +155,7 @@ async function main(): Promise<number> {
   // Before the API modules load: their info log lines would share standard output.
   process.env.LOG_LEVEL ??= 'warn';
   if (args.projectFolder) return projectFolderMain(args);
+  if (args.oneTree) return oneTreeMain(args);
   const { loadConfigImport } = await import('../projects/surface');
   const { mapWithConcurrency } = await import('../shared/map-with-concurrency');
   const m = await loadConfigImport();
@@ -215,7 +238,7 @@ async function projectFolderMain(args: Args): Promise<number> {
   const { loadProjectFolderImport } = await import('../projects/surface');
   const { mapWithConcurrency } = await import('../shared/map-with-concurrency');
   const m = await loadProjectFolderImport();
-  const { done, openLine } = await doneIds(args.out, args.dryRun, true);
+  const { done, openLine } = await doneIds(args.out, args.dryRun, 'project_folder');
   if (args.out && openLine) await appendFile(args.out, '\n');
 
   const states = new Map<string, number>();
@@ -286,6 +309,26 @@ async function projectFolderMain(args: Args): Promise<number> {
   console.log(`codes: ${line(codes)}`);
   console.log(`files: copied ${totals.copied} (${totals.copied_bytes} bytes), unchanged ${totals.unchanged}, skipped ${totals.skipped}, uncopyable ${totals.uncopyable}`);
   if (!args.dryRun) {
+    const { shutdownAuditEvents } = await import('../shared/audit');
+    await shutdownAuditEvents();
+  }
+  return failures ? 1 : 0;
+}
+
+/** `--one-tree`: the switch to one tree of each workspace, without the route's bound. */
+async function oneTreeMain(args: Args): Promise<number> {
+  const { runOneTreeBatch } = await import('./one-tree-batch');
+  const { out, dryRun, acceptLeftOut, maxFailures, concurrency } = args;
+  const { done, openLine } = await doneIds(out, dryRun, 'one_tree');
+  if (out && openLine) await appendFile(out, '\n');
+  const failures = await runOneTreeBatch(args.ids, {
+    dryRun, acceptLeftOut, maxFailures, concurrency, done,
+    print: (line) => console.log(line),
+    record: async (entry) => {
+      if (out) await appendFile(out, `${JSON.stringify(entry)}\n`);
+    },
+  });
+  if (!dryRun) {
     const { shutdownAuditEvents } = await import('../shared/audit');
     await shutdownAuditEvents();
   }

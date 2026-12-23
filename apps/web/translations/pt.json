@@ -31385,7 +31385,8 @@
     "connectRowTitle": "Conectar um repositório existente",
     "connectRowDescription": "Aponte este workspace para um repositório do GitHub que você já tem. Ele precisa de um arquivo de manifesto na raiz.",
     "connectAction": "Conectar",
-    "managedByKortix": "Gerenciado pela Kortix."
+    "managedByKortix": "Gerenciado pela Kortix.",
+    "configVolumeDescription": "O repositório vinculado a este espaço de trabalho. A configuração fica no Kortix."
   },
   "configExport": {
     "title": "Exportação para Git",
@@ -31510,7 +31511,13 @@
       "link": "Links e submódulos não são copiados.",
       "name": "O nome ou a pasta não funciona nos dois lados."
     },
-    "more": "{count, plural, one {Mais # arquivo} other {Mais # arquivos}}"
+    "more": "{count, plural, one {Mais # arquivo} other {Mais # arquivos}}",
+    "oneTree": {
+      "warning": "Enquanto estiver ativada, qualquer pessoa que possa fazer push no repositório pode alterar os agentes, os prompts e as permissões deles, mesmo sem acesso no Kortix. Qualquer pessoa que possa editar os arquivos do espaço de trabalho altera o repositório.",
+      "onDescription": "As alterações no Kortix viram commits em <code>{branch}</code>. Os pushes para <code>{branch}</code> alteram os arquivos do espaço de trabalho e a memória dele. Quando os dois lados alteram as mesmas linhas, a alteração mais recente fica e a outra é guardada no histórico.",
+      "folderTaken": "Arquivos já tem uma pasta chamada Memory. Mova os arquivos dela e sincronize de novo.",
+      "tooManyFiles": "O espaço de trabalho tem mais arquivos do que a sincronização aceita. Exclua alguns e sincronize de novo."
+    }
   },
   "configVersions": {
     "title": "Versões",

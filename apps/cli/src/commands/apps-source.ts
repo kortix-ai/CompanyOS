@@ -12,6 +12,7 @@ import { sandboxEnvValue } from '../api/sandbox-env.ts';
 import { resolveProjectContext } from '../command-helpers.ts';
 import { hasTerminalControl, terminalSafe } from '../token-denial.ts';
 import type { ContextOptions } from './apps-deploy.ts';
+import { oneTreeOn } from './apps-tree.ts';
 
 // Where an App's source lives (Config Volume Plan P6.3).
 //
@@ -31,6 +32,10 @@ import type { ContextOptions } from './apps-deploy.ts';
 // (`skipped` as too_large, unavailable, region or moving, or not listed) is an
 // error, never a read of the checkout: the checkout holds only the copy from
 // the import commit.
+//
+// With the flag `config_one_tree` on, neither is read: the session's workspace
+// files hold `apps/<slug>`, and the "checkout" below is that folder
+// (apps-tree.ts).
 //
 // `kortix.yaml` keeps `path: apps/<name>` in both cases: the path is the App's
 // place in the workspace, and the rule maps it to the folder that holds the
@@ -517,9 +522,9 @@ function importRecord(project: Pick<KortixProject, 'metadata'>): { made_at?: unk
   return project.metadata?.project_folder as { made_at?: unknown; git_sha?: unknown } | undefined;
 }
 
-/** The project folder is live: the flag `config_volume` is on and the import made the folder. */
+/** The project folder is live: the flag `config_volume` is on, the import made the folder, and the repository's files are not one tree (apps-tree.ts). */
 export function projectFolderLive(project: Pick<KortixProject, 'experimental' | 'metadata'>): boolean {
-  return project.experimental?.config_volume === true && typeof importRecord(project)?.made_at === 'string';
+  return !oneTreeOn(project) && project.experimental?.config_volume === true && typeof importRecord(project)?.made_at === 'string';
 }
 
 /** The commit the import copied into the project folder, or null. */

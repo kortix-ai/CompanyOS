@@ -36,7 +36,9 @@
  * path the parent commit holds and the version does not. Either way only a
  * path the volume held is removed: a person's own file on the branch stays,
  * also under a folder the volume removed. App source and memory
- * (`isContentPath`) are never written or removed.
+ * (`isContentPath`) are never written or removed. With one tree
+ * (`config_one_tree`) app source is written, and a file the repository
+ * ignores or one that adds a secret stays out (tree-files.ts).
  *
  * A file of the version at a path where the branch holds a folder (with a
  * file the commit does not remove) is left out: git would replace the folder
@@ -160,6 +162,7 @@ import { getProjectGitConnection, getProjectGitRemote, withProjectGitAuth } from
 import type { ProjectRow } from '../lib/serializers';
 import { isAncestor } from '../repo-sync/git';
 import { findSyncLink, makeRepoSyncDue } from '../repo-sync/store';
+import { withoutPrivateFiles } from './tree-files';
 import {
   CONFIG_VERSION_TRAILER,
   ConfigExportError,
@@ -789,8 +792,14 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
           : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline, tree);
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
+      const writes = tree.oneTree
+        ? await withoutPrivateFiles({ cv, at: commit.id, target, parent, writes: change.writes, rules: { manifestPath: project.manifestPath, ...tree }, heldAt, signal: deadline.signal })
+        : change.writes;
+      if (writes.length < change.writes.length) {
+        logger.warn(`[config-git-export] project ${project.projectId}: ${change.writes.length - writes.length} file(s) of version ${commit.id} stay in Kortix: the repository ignores them, or they hold what looks like a secret`);
+      }
       const next = await buildExportCommit(target, parent, {
-        writes: change.writes,
+        writes,
         deletes: change.deletes,
         held: change.held,
         authorName: gitAuthorName(author.label),

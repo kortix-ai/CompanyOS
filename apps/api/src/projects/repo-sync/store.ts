@@ -226,6 +226,20 @@ export async function moveConfigStamps(linkId: string, from: ReadonlyArray<strin
     .where(and(eq(repoSyncFiles.linkId, linkId), eq(repoSyncFiles.side, 'config'), inArray(repoSyncFiles.stamp, versions)));
 }
 
+/**
+ * The switch to one tree (projects/one-tree/move.ts): every `/Project` file
+ * but memory is on the config volume now, so its record says so and keeps the
+ * last copy both sides held. Without it the next pass had no common state and
+ * could not tell a deletion from a new file. A file the volume does not hold
+ * (`leftOut`) loses its record: its absence there is no deletion.
+ */
+export async function moveFolderRecordsToConfig(linkId: string, leftOut: readonly string[]): Promise<void> {
+  await removeSyncFiles(linkId, leftOut);
+  const moved = and(eq(repoSyncFiles.linkId, linkId), eq(repoSyncFiles.side, 'folder'), sql`${repoSyncFiles.path} not like 'memory/%'`);
+  await db.delete(repoSyncFiles).where(and(moved, isNull(repoSyncFiles.oid)));
+  await db.update(repoSyncFiles).set({ side: 'config', stamp: null, holdReason: null, holdKey: null, updatedAt: sql`now()` }).where(moved);
+}
+
 export async function removeSyncFiles(linkId: string, paths: readonly string[]): Promise<void> {
   for (let i = 0; i < paths.length; i += ROWS_PER_STATEMENT) {
     await db.delete(repoSyncFiles).where(and(eq(repoSyncFiles.linkId, linkId), inArray(repoSyncFiles.path, paths.slice(i, i + ROWS_PER_STATEMENT))));

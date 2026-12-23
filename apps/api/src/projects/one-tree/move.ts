@@ -61,8 +61,8 @@ import { servedConfigWriteRule } from '../lib/config-volume-head';
 import { loadProjectRow } from '../lib/project-access';
 import type { ProjectRow } from '../lib/serializers';
 import { type FolderFile, type FolderListing, listProjectFolder, readFolderFile, removeFolderFiles, writeFolderFiles } from '../repo-sync/folder-side';
-import { blobOid } from '../repo-sync/plan';
-import { claimSyncLink, findSyncLink, renewSyncLease, type SyncLink, writeSyncLink } from '../repo-sync/store';
+import { blobOid, repositoryPath } from '../repo-sync/plan';
+import { claimSyncLink, findSyncLink, moveFolderRecordsToConfig, renewSyncLease, type SyncLink, writeSyncLink } from '../repo-sync/store';
 import { accessChanges, planAccess } from './access';
 import { accessInput, type AccessWorld, readAccess, readRows, type RowChange, rowChanges, type StoredAccess, writeAccess } from './audiences';
 import { OneTreeRefusedError } from './errors';
@@ -344,6 +344,7 @@ async function switchOnce<T>(projectId: string, write: () => Promise<T>, opts: O
           landed = true;
           await recordVersionPaths(projectId, saved.version.id, files.map((f) => f.path), AUTHOR, MESSAGE, new Date(saved.version.created_at));
         } else if ((await reconcileConfigHead(cv)) !== p.head) throw new MovedError();
+        if (lease) await moveFolderRecordsToConfig(lease.linkId, p.moves.leftOut.flatMap((f) => repositoryPath(f.drivePath) ?? []));
         await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({ [ONE_TREE_METADATA_KEY]: { moved_at: new Date().toISOString() } }) });
         return write();
       });

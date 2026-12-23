@@ -5,11 +5,11 @@
  * says so, and the job `one-tree-switch` or the next switch undoes it.
  */
 import { describe, expect, spyOn, test } from 'bun:test';
-import { beginSwitch } from '../projects/one-tree/intent';
 import { runOneTreeSwitchTick } from '../projects/one-tree/recover';
+import { withDrivePathLease } from '../drives/path-leases';
 import * as undo from '../projects/one-tree/undo';
 import { putFakeFile, refusalOf } from './helpers/config-import';
-import { expectUndone, FOLDER, leaseRanOut, MOVED, stoppedBeforeTheFlag, switchRow } from './helpers/one-tree-interrupted';
+import { expectUndone, FOLDER, leaseRanOut, MOVED, stopsAtWrite, stoppedBeforeTheFlag, switchRow } from './helpers/one-tree-interrupted';
 import { CONFIG, driveFiles, folderWorkspace, installOneTreeSuite, switchOn } from './helpers/one-tree-switch';
 import { configFiles, saveConfig } from './helpers/repo-sync';
 
@@ -45,8 +45,8 @@ describe('a switch whose process stopped before the flag', () => {
 
   test('it stopped during the memory copy: a new switch starts over', async () => {
     const ws = await folderWorkspace(FOLDER);
-    await beginSwitch(ws.projectId, 'vc_00000000000000000000000001');
-    putFakeFile(ws.volumeName, '/Memory/notes.md', Buffer.from('# Notes\n'));
+    expect(await stopsAtWrite(1, 'after', () => switchOn(ws))).toBe(true);
+    expect(Object.keys(driveFiles(ws, '/Memory')).length).toBeLessThan(2);
     await leaseRanOut(ws);
     await switchOn(ws);
     expect(driveFiles(ws, '/Memory')).toEqual({ '/Memory/notes.md': '# Notes\n', '/Memory/deals/open.md': '# Open\n' });
@@ -60,6 +60,17 @@ describe('a switch whose process stopped before the flag', () => {
     await runOneTreeSwitchTick();
     expect(driveFiles(ws, '/Memory')).toEqual({ '/Memory/notes.md': '# Edited here\n' });
     expect(await configFiles(ws.projectId)).toEqual(CONFIG);
+  });
+
+  test('somebody holds a file of /Memory: the clean-up waits for them, and leaves nothing behind', async () => {
+    const ws = await folderWorkspace(FOLDER);
+    await stoppedBeforeTheFlag(ws);
+    await leaseRanOut(ws);
+    await withDrivePathLease(ws.driveId, ['/Memory/notes.md'], () => runOneTreeSwitchTick());
+    expect(await switchRow(ws)).toMatchObject({ phase: 'undoing', attempts: 2 });
+    await leaseRanOut(ws);
+    await runOneTreeSwitchTick();
+    await expectUndone(ws);
   });
 
   test('a clean-up that fails waits, and is tried again', async () => {

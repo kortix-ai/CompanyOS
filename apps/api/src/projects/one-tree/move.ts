@@ -9,17 +9,21 @@
  * sees. The steps, in order:
  * 1. Refuse. Every reason not to switch is found before the first write
  *    ({@link OneTreeRefusedError}); a dry run answers them all.
- * 2. Copy memory to `/Memory`, and send the other files to the config volume
- *    as one save that nobody sees yet.
+ * 2. Record every file it will write, by its content. Copy memory to
+ *    `/Memory`, and send the other files to the config volume as one save
+ *    that nobody sees yet.
  * 3. List `/Project` again. A file that changed meanwhile starts a new round.
  * 4. In one database transaction: the access rows, the volume version, the
- *    flag. When it fails, the files of the version and the copies go (undo.ts).
+ *    flag. When it fails, the files of the version and the copies go
+ *    (undo.ts). When it was stored and only the reply was lost, the switch
+ *    goes on: the row of the switch says which.
  * 5. Settle: a file changed or deleted in `/Project` between step 3 and the
  *    moment the boxes let go of it is brought over (settle.ts).
  *
- * The switch is on record from step 2 to the end of step 5 (intent.ts). When
- * its process stops, a job undoes it, or finishes it once the flag is stored
- * (recover.ts). GitHub sync and the git export do not run before the flag.
+ * The switch is on record from step 2 to the end of step 5 (intent.ts), which
+ * says what each moment between them leaves behind. When its process stops, a
+ * job undoes it, or finishes it once the flag is stored (recover.ts). GitHub
+ * sync and the git export do not run before the flag.
  *
  * Access (`access.ts`): each audience keeps the level it had on each file.
  */
@@ -56,7 +60,7 @@ import { OneTreeRefusedError } from './errors';
 import { beginSwitch, endSwitch, keepSwitch, renewSwitch, settlingSwitch, type Switch, SwitchLostError, takeOverSwitch } from './intent';
 import { memoryFolder, MOVE_AUTHOR, MOVE_MESSAGE } from './names';
 import { type LeftOutReason, type MovePlan, planMoves } from './paths';
-import { gaveUp } from './recover';
+import { gaveUp, recoverSwitch } from './recover';
 import { modeOf, settleLateEdits } from './settle';
 import { undoSwitch } from './undo';
 
@@ -278,13 +282,15 @@ class MovedError extends Error {}
 
 /** Switch `projectId`; `write` stores the flag and runs inside the last transaction. */
 export async function switchToOneTree<T>(projectId: string, write: () => Promise<T>, opts: OneTreeOptions = {}): Promise<OneTreeSwitch<T>> {
-  const lease = await holdRepoSync(projectId);
+  let lease = await holdRepoSync(projectId);
   try {
-    // A switch that stopped before its flag: nobody asked for its files yet.
+    // A switch that stopped: before its flag its files go, after it this one has nothing to do.
     const stopped = await takeOverSwitch(projectId);
-    if (stopped) await undoOrLeave(stopped);
+    if (stopped && (await recoverSwitch(stopped)) === 'finished') throw alreadyOn();
     for (let round = 1; ; round++) {
       try {
+        // Turned on since the last round.
+        lease ??= await holdRepoSync(projectId);
         return await switchOnce(projectId, write, opts, lease);
       } catch (err) {
         if (!(err instanceof MovedError)) throw err;
@@ -297,10 +303,12 @@ export async function switchToOneTree<T>(projectId: string, write: () => Promise
   }
 }
 
-/** Undo `s`. When that fails the job goes on from it, and this throws. */
-async function undoOrLeave(s: Switch, cause?: unknown): Promise<void> {
+const alreadyOn = () => refused('one_tree_already_on', 'This workspace has one tree already.');
+
+/** Undo `s`; false when its flag is stored. When that fails the job goes on from it, and this throws. */
+async function undoOrLeave(s: Switch, cause: unknown): Promise<boolean> {
   try {
-    await undoSwitch(s, { unsure: MAY_HAVE_LANDED.has(String((cause as { code?: unknown } | null | undefined)?.code)) });
+    return await undoSwitch(s, { unsure: MAY_HAVE_LANDED.has(String((cause as { code?: unknown } | null | undefined)?.code)) });
   } catch (err) {
     await gaveUp(s, err);
     throw err;
@@ -318,23 +326,44 @@ async function switchOnce<T>(projectId: string, write: () => Promise<T>, opts: O
     await renewSwitch(s);
     if (lease) await renewSyncLease(lease);
   };
-  try {
-    s.files = { seen: stampsOf(p.folder), added: Object.fromEntries(p.add.map((f) => [f.path, blobOid(f.bytes)])), memory: await copyMemory(drive, p, alive) };
-    const written = await land(s, p, drive, write, lease, alive);
-    s.phase = 'settling';
+  // What the transaction wrote: it counts once the row says the transaction was stored, whatever became of its reply.
+  let stored: { value: T } | null = null;
+  const switched = (value: T): OneTreeSwitch<T> => {
     logger.info(`[one-tree] project ${projectId}: ${p.add.length} file(s) moved to the config volume, ${p.moves.memory.length} to ${memoryFolder.to}, ${p.same} there already, ${p.moves.leftOut.length} left out; ${p.rows.length} access row(s) changed`);
-    return { written, report: reportOf(p, 'moved'), ...settlers(s, stop) };
+    return { written: value, report: reportOf(p, 'moved'), ...settlers(s, stop) };
+  };
+  try {
+    await refuseSwitchedMeanwhile(projectId, drive);
+    const memory = await hashMemory(drive, p);
+    s.files = { ...s.files, seen: stampsOf(p.folder), added: Object.fromEntries(p.add.map((f) => [f.path, blobOid(f.bytes)])), memory };
+    await renewSwitch(s, s.files);
+    await copyMemory(drive, p, memory, alive);
+    const written = await land(s, p, drive, async () => (stored = { value: await write() }).value, lease, alive);
+    s.phase = 'settling';
+    return switched(written);
   } catch (err) {
+    let undone = true;
     try {
-      // Another process has it: that one undoes it.
-      if (!(err instanceof SwitchLostError)) await undoOrLeave(s, err);
+      // Another process has it: that one goes on from it.
+      if (!(err instanceof SwitchLostError)) undone = await undoOrLeave(s, err);
     } catch (undoErr) {
-      if (err instanceof MovedError) throw undoErr;
-    } finally {
       stop();
+      throw err instanceof MovedError ? undoErr : err;
     }
+    if (!undone && stored) {
+      logger.warn(`[one-tree] project ${projectId}: the switch is stored, and its reply was lost; it goes on`, { error: err instanceof Error ? err.name : typeof err });
+      return switched((stored as { value: T }).value);
+    }
+    stop();
     throw err;
   }
+}
+
+/** Another switch, or a person who made `/Memory`, can have come between the plan and the record of this switch. From the record on, no other switch can. */
+async function refuseSwitchedMeanwhile(projectId: string, drive: DriveRow): Promise<void> {
+  const project = await loadProjectRow(projectId);
+  if (!project || resolveFeatureFlag(project.metadata, ONE_TREE)) throw alreadyOn();
+  if ((await memoryNames(drive)).length) throw new MovedError();
 }
 
 /** Store the version, the access rows and the flag at one moment. */
@@ -342,7 +371,6 @@ async function land<T>(s: Switch, p: Plan, drive: DriveRow, write: () => Promise
   const { project, cv } = p;
   const { projectId } = project;
   const files: ConfigFileBytes[] = p.add.map(({ path, bytes, mode }) => ({ path, bytes, mode }));
-  await renewSwitch(s, s.files);
   await alive();
   const staged = files.length ? await stageConfigVersionBytes(cv, { files, base: p.head, author: MOVE_AUTHOR, message: MOVE_MESSAGE }) : null;
   try {
@@ -353,6 +381,8 @@ async function land<T>(s: Switch, p: Plan, drive: DriveRow, write: () => Promise
       const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).for('no key update');
       // The flags the plan was made for, and no other switch in between.
       if (!row || resolveFeatureFlag(row.metadata, ONE_TREE) || !resolveFeatureFlag(row.metadata, 'path_access')) throw new MovedError();
+      // GitHub sync turned on since: this switch does not hold it.
+      if (!lease && (await findSyncLink(projectId))?.enabled) throw new MovedError();
       // Holds the record of the switch until the commit: nobody takes it over meanwhile.
       await settlingSwitch(s);
       await withConfigGrantLock(projectId, async () => {
@@ -414,16 +444,34 @@ async function holdRepoSync(projectId: string): Promise<SyncLink | null> {
 
 // ─── Memory ─────────────────────────────────────────────────────────────────
 
-/** Copy `/Project/Memory` to `/Memory`, which holds nothing yet. Answers the stamp of each file there. */
-async function copyMemory(drive: DriveRow, p: Plan, alive: () => Promise<void>): Promise<Record<string, string>> {
+/** The blob id of each file of `/Project/Memory`, by its path in `/Memory`: what the copy will write. */
+async function hashMemory(drive: DriveRow, p: Plan): Promise<Record<string, string>> {
+  const oids: Record<string, string> = { [`${memoryFolder.to}/${FOLDER_MARKER}`]: blobOid(NO_BYTES()) };
+  await mapWithConcurrency(p.moves.memory, READ_CONCURRENCY, async ({ path, source }) => {
+    const bytes = await readFolderFile(drive, source);
+    if (!bytes) throw new MovedError();
+    oids[path] = blobOid(bytes);
+  });
+  return oids;
+}
+
+const NO_BYTES = () => new Uint8Array(new ArrayBuffer(0));
+
+/** Copy `/Project/Memory` to `/Memory`, which holds nothing yet: only the content `oids` names. */
+async function copyMemory(drive: DriveRow, p: Plan, oids: Readonly<Record<string, string>>, alive: () => Promise<void>): Promise<void> {
+  // Changed since it was recorded: not written, and the round starts again.
+  const planned = async (path: string, source: FolderFile) => {
+    const bytes = await readFolderFile(drive, source);
+    return bytes && blobOid(bytes) === oids[path] ? bytes : null;
+  };
   const empty = [...p.folder.folders].filter((folder) => folder.startsWith(`${memoryFolder.from}/`) && ![...p.folder.files.keys()].some((file) => file.startsWith(`${folder}/`)));
   // Storage keeps an empty folder by a marker file, and `/Memory` itself is there with no memory yet.
   const markers = [memoryFolder.to, ...empty.map((folder) => `${memoryFolder.to}${folder.slice(memoryFolder.from.length)}`)].map((folder) => `${folder}/${FOLDER_MARKER}`);
   const copied = await writeFolderFiles(
     drive,
     [
-      ...markers.map((drivePath) => ({ drivePath, mode: 0o644, replaces: null, bytes: async () => new Uint8Array(new ArrayBuffer(0)) })),
-      ...p.moves.memory.map(({ path, source }) => ({ drivePath: path, mode: modeOf(source.executable), replaces: null, bytes: () => readFolderFile(drive, source) })),
+      ...markers.map((drivePath) => ({ drivePath, mode: 0o644, replaces: null, bytes: async () => NO_BYTES() })),
+      ...p.moves.memory.map(({ path, source }) => ({ drivePath: path, mode: modeOf(source.executable), replaces: null, bytes: () => planned(path, source) })),
     ],
     alive,
     Infinity,
@@ -433,7 +481,6 @@ async function copyMemory(drive: DriveRow, p: Plan, alive: () => Promise<void>):
   if (failed.length) throw new MovedError();
   noteDriveWrite(drive.driveId);
   forgetDriveUsage(drive.platinumVolumeName);
-  return stampsOf(await listProjectFolder(drive, memoryFolder.to));
 }
 
 /** Whoever reached `/Project/Memory` through a share reaches `/Memory` the same way. */

@@ -10569,12 +10569,13 @@ export const configVolumes = kortixSchema.table('config_volumes', {
  * A switch of a workspace to one tree (flag `config_one_tree`,
  * apps/api/src/projects/one-tree/intent.ts) that has not finished: written
  * before its first write to storage, gone when the switch is done or undone.
- * - `phase`: `switching` until the flag is stored, `settling` after it (the
- *   same transaction changes both). A process that stopped is undone in the
- *   first and finished in the second, by the job `one-tree-switch`.
+ * - `phase`: `switching` until it is decided, then `settling` (the flag is
+ *   stored: the same transaction changes both; only finished from here) or
+ *   `undoing` (it will not be; only undone from here). Each change names the
+ *   phase it leaves. The job `one-tree-switch` goes on from a stopped one.
  * - `base_version_id`: the config volume head the switch lands on.
- * - `files`: what it read and wrote, by path (stamps and blob ids, never
- *   content). `json`: no query reads inside it.
+ * - `files`: what it read, and every write to storage before it is made, by
+ *   path (stamps and blob ids, never content). `json`: no query reads inside it.
  * - `lease_*`: the process that works on it; past `lease_until` another may.
  * The workspace twin is SQL-managed: one_tree_switches_project_id_workspaces_fk
  * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
@@ -10589,7 +10590,7 @@ export const oneTreeSwitches = kortixSchema.table('one_tree_switches', {
   attempts: integer('attempts').default(0).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 }, (table) => [
-  check('one_tree_switches_phase_check', sql`${table.phase} IN ('switching', 'settling')`),
+  check('one_tree_switches_phase_check', sql`${table.phase} IN ('switching', 'undoing', 'settling')`),
 ]).enableRLS();
 
 /** `one_tree_switches.files`. */
@@ -10598,8 +10599,12 @@ export interface OneTreeSwitchFiles {
   seen: Record<string, string>;
   /** The files the switch put on the config volume: their blob ids, by repository path. */
   added: Record<string, string>;
-  /** Each file of `/Memory` after the copy: its stamp, by its path in Files. */
+  /** The files the switch put in `/Memory`: their blob ids, by path in Files. */
   memory: Record<string, string>;
+  /** Late edits on their way: the blob id each place of `added` or `memory` gets next. Until that is known to be done, either id is the switch's. */
+  writing: Record<string, string>;
+  /** The version that takes the switch back: what it removes, and the version it lands on. */
+  undo?: { base: string; removes: string[] };
 }
 
 /**

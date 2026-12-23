@@ -223,8 +223,8 @@ export async function removeFolderFiles(drive: DriveRow, files: readonly FolderF
     });
   } catch (err) {
     if (!(err instanceof DrivePathBusyError)) throw err;
-    // A person moves or deletes the same paths now: the next pass reads what that left.
-    for (const path of paths) if (!results.has(path)) results.set(path, 'changed');
+    // Somebody moves or deletes the same paths now, or a process that did stopped a moment ago: tried again later.
+    for (const path of paths) if (!results.has(path)) results.set(path, 'busy');
   }
   return results;
 }

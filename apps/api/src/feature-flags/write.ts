@@ -116,6 +116,8 @@ export async function writeProjectFeatureFlag(
       .where(eq(projectsView.projectId, projectId))
       .for(lock);
     if (!before) return null;
+    // A switch to one tree can store its flag between the first check and this lock.
+    if (takesOneTree(feature, enabled)) refuseOneTreeOff(before.metadata, metadataAfterWrite(before.metadata, writes));
     // The access rows the split moved into the agents' files are still the rows (M5): else 409, and nothing is written.
     // And the head is still the version the switch checked (A4.9): a save in between ran with the flag off.
     if (split) {
@@ -163,9 +165,12 @@ async function turnsOneTreeOn(projectId: string, writes: FlagWrites): Promise<bo
   return !!row && !resolveFeatureFlag(row.metadata, 'config_one_tree') && resolveFeatureFlag(metadataAfterWrite(row.metadata, writes), 'config_one_tree');
 }
 
+/** Whether the write can turn one tree off: of the flag itself, or of one it needs. */
+const takesOneTree = (feature: FeatureFlagKey, enabled: boolean | null) => enabled !== true && (feature === 'config_one_tree' || feature === 'path_access' || feature === 'config_volume');
+
 /** Refuse a write that takes one tree away: of the flag itself, or of one it needs. */
 async function refuseOneTreeOffBy(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
-  if (enabled === true || (feature !== 'config_one_tree' && feature !== 'path_access' && feature !== 'config_volume')) return;
+  if (!takesOneTree(feature, enabled)) return;
   const row = await loadProjectRow(projectId);
   if (row) refuseOneTreeOff(row.metadata, metadataAfterWrite(row.metadata, { [feature]: enabled }));
 }

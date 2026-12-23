@@ -42,7 +42,7 @@ describe('a switch that fails after its version landed', () => {
     expect(await refusalOf(switchOn(ws))).toMatchObject({ code: 'config_save_unknown' });
     platinum.loseCommitAnswer = null;
     expect(await configFiles(ws.projectId)).toEqual(CONFIG);
-    expect(await switchRow(ws)).toMatchObject({ phase: 'switching' });
+    expect(await switchRow(ws)).toMatchObject({ phase: 'undoing' });
     await leaseRanOut(ws);
     await runOneTreeSwitchTick();
     await expectUndone(ws);

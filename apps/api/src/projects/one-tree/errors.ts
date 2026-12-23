@@ -19,6 +19,8 @@ export type OneTreeRefusal =
   | 'one_tree_sync_busy'
   /** Another switch of the workspace runs, or one that stopped waits for its clean-up. */
   | 'one_tree_running'
+  /** The workspace has one tree already. */
+  | 'one_tree_already_on'
   /** Somebody kept changing the files. */
   | 'one_tree_files_moving'
   /** Files is full: memory could not be copied. */

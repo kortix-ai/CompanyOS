@@ -125,6 +125,13 @@ export const platinum = {
   onWrite: null as ((method: string, path: string) => void) | null,
   /** When set, that commit call of an upload and every repeated one answer 404: `landed` made its version, `not_landed` did not, and nobody learns which. */
   loseCommitAnswer: null as ((plan: FakePlan) => 'landed' | 'not_landed' | null) | null,
+  /** Storage that keeps no author and no message of a version, as production does. */
+  anonymous: false,
+  /** When set, asked for each write to a volume, in order (0, 1, …). `before` and `after` the write lands, its caller never hears back: its process stopped there. */
+  stopAt: null as ((nth: number) => 'before' | 'after' | null) | null,
+  volumeWrites: 0,
+  /** Resolves when a write stopped its caller. */
+  stopped: Promise.withResolvers<void>(),
   /** Single-file writes of a volume path answer this refusal instead of landing, `times` times (storage that is busy, or a path it refuses). */
   refusedWrites: new Map<string, { status: number; code: string; times: number }>(),
   reset() {
@@ -133,6 +140,8 @@ export const platinum = {
     this.now = null;
     this.onWrite = null;
     this.loseCommitAnswer = null;
+    this.anonymous = false;
+    this.goOn();
     lostAnswers.clear();
     this.refusedWrites = new Map();
     this.onSandboxRequest = null;
@@ -149,6 +158,12 @@ export const platinum = {
     this.extraOnCommit = null;
     this.listings = [];
     this.legacy = { noBaseEcho: false, noRemovesCount: false };
+  },
+  /** The next process: no write stops, and the count starts again. */
+  goOn() {
+    this.stopAt = null;
+    this.volumeWrites = 0;
+    this.stopped = Promise.withResolvers<void>();
   },
   writes() {
     return this.requests.filter((r) => /^(POST|PUT|DELETE) /.test(r));
@@ -182,8 +197,8 @@ const commitOf = (vol: FakeVolume, commit: FakeCommit) => ({
   id: commit.id,
   kind: 'commit',
   author: { kind: 'api_key', id: null },
-  on_behalf_of: commit.on_behalf_of,
-  message: commit.message,
+  on_behalf_of: platinum.anonymous ? null : commit.on_behalf_of,
+  message: platinum.anonymous ? null : commit.message,
   parent_id: vol.commits[vol.commits.indexOf(commit) - 1]?.id ?? null,
   created_at: new Date(commit.at ?? Date.now()).toISOString(),
 });
@@ -421,7 +436,13 @@ export function installFakePlatinum(): void {
     const method = (init?.method ?? 'GET').toUpperCase();
     platinum.requests.push(`${method} ${url.pathname}`);
     const body = init?.body as Uint8Array | string | undefined;
-    if (!url.pathname.startsWith('/v1/sandboxes/')) return serve(method, url, body, new Headers(init?.headers).get('if-match'));
+    if (!url.pathname.startsWith('/v1/sandboxes/')) {
+      const stop = method === 'GET' ? null : (platinum.stopAt?.(platinum.volumeWrites++) ?? null);
+      const served = stop === 'before' ? null : serve(method, url, body, new Headers(init?.headers).get('if-match'));
+      if (!stop) return served!;
+      platinum.stopped.resolve();
+      return new Promise<Response>(() => {});
+    }
     if (platinum.onSandboxRequest) await platinum.onSandboxRequest(method, url.pathname);
     return serveSandbox(method, url, body);
   }) as typeof fetch;

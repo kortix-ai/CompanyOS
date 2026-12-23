@@ -5,7 +5,9 @@
 import { configVolumes, repoSyncConflicts, repoSyncFiles, repoSyncLinks } from '@kortix/db';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { projectsView } from '../../workspaces/rows';
+import type { ProjectRow } from '../lib/serializers';
 import { unfinishedSwitch } from '../one-tree/intent';
 import type { Copy, FileMode, SyncSide } from './plan';
 
@@ -56,12 +58,26 @@ export async function dueSyncLinks(limit: number): Promise<SyncLink[]> {
   return rows.map((row) => row.link);
 }
 
-/** Take the link for one pass; null when another pass holds it, or it was turned off. */
-export async function claimSyncLink(linkId: string): Promise<SyncLink | null> {
+/** `config_one_tree` as the row stores it, as text; empty: not stored. */
+const storedOneTree = (metadata: unknown): string => String((metadata as { experimental?: Record<string, unknown> } | null)?.experimental?.config_one_tree ?? '');
+
+/**
+ * Take the link for one pass; null when another pass holds it, or it was
+ * turned off. `as`: the workspace the pass was planned for; null too when it
+ * went to one tree since, or is on its way there. Part of the claim, because
+ * a whole switch fits between the read of the workspace and this.
+ */
+export async function claimSyncLink(linkId: string, as?: Pick<ProjectRow, 'metadata'>): Promise<SyncLink | null> {
+  const planned = as
+    ? and(
+        not(unfinishedSwitch(repoSyncLinks.projectId)),
+        sql`exists (select 1 from ${projectsView} where ${projectsView.projectId} = ${qualifiedColumn(repoSyncLinks.projectId)} and coalesce(${projectsView.metadata} -> 'experimental' ->> 'config_one_tree', '') = ${storedOneTree(as.metadata)})`,
+      )
+    : undefined;
   const [claimed] = await db
     .update(repoSyncLinks)
     .set({ leaseId: crypto.randomUUID(), leaseUntil: leaseEnd(), lastCheckedAt: sql`now()` })
-    .where(and(eq(repoSyncLinks.linkId, linkId), repoSyncLinks.enabled, or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`))))
+    .where(and(eq(repoSyncLinks.linkId, linkId), planned, repoSyncLinks.enabled, or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`))))
     .returning();
   return claimed ?? null;
 }

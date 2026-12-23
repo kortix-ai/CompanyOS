@@ -783,6 +783,9 @@ export function registerSessionPromptsRoutes(): void {
       if (body.text === undefined && body.delivery === undefined) {
         return c.json({ error: 'text or delivery is required' }, 400);
       }
+      const agent = await deliveredAgent(sessionId, await inboxPromptOverrides(sessionId, promptId));
+      await resolveAndAuthorizeAgent(c, loaded, projectId, agent, visible.row.agentName, undefined, visible.row.spaceId, visible.row.sessionId);
+
       let outcome: Awaited<ReturnType<typeof editInboxPrompt>> | null = null;
       if (body.text !== undefined) {
         // The same limits a sent text part meets.

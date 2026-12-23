@@ -209,7 +209,7 @@ test('a token the person pastes settles the request, on their own account and on
   expect(await cardConnected(other)).toEqual([true]);
 });
 
-test('a device-code sign-in settles the request too, and tells the agent once', async () => {
+test('a device-code sign-in settles the request too, and tells the agent once per sign-in', async () => {
   const session = await seedSession(project, USER);
   await mergeRequestingSession(CONNECTION, session);
   expect(await cardConnected(session)).toEqual([false]);
@@ -218,6 +218,10 @@ test('a device-code sign-in settles the request too, and tells the agent once', 
   expect((await poll()).status).toBe('active');
   expect(await cardConnected(session)).toEqual([true]);
   expect(await told(session)).toHaveLength(1);
+
+  await mergeRequestingSession(CONNECTION, session);
+  expect((await (await openDeviceSignIn())()).status).toBe('active');
+  expect(await told(session)).toHaveLength(2);
 });
 
 test('a sign-in that was already open when the session asked never settles its request', async () => {

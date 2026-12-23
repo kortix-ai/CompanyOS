@@ -10,7 +10,7 @@
 import { describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { configGitExports } from '@kortix/db';
-import { runConfigGitExportTick } from '../projects/config-git-export/export';
+import { makeConfigExportDue, runConfigGitExportTick } from '../projects/config-git-export/export';
 import { db } from '../shared/db';
 import { putFakeFile, removeFakeFile } from './helpers/config-import';
 import { driveFiles, folderWorkspace, installOneTreeSuite, type OneTreeWorkspace, switchOn } from './helpers/one-tree-switch';
@@ -131,4 +131,19 @@ test('without the sync, the one-way export sends the moved files, and neither an
   expect(files).toMatchObject({ 'scripts/run.sh': 'echo 1\n' });
   expect(Object.keys(files).filter((path) => ['scripts/env.local', 'scripts/key.py'].includes(path))).toEqual([]);
   expect(await tick()).toBe(0);
+});
+
+test('without the sync, what GitHub Actions runs stays as the repository has it: neither a write nor a delete goes', async () => {
+  const workflow = '.github/workflows/build.yml';
+  const repo = { [workflow]: 'on: push\n', '.github/actions/setup/action.yml': 'name: Setup\n', '.github/CODEOWNERS': '* @example\n' };
+  const ws = await folderWorkspace({ ...repo, '.github/workflows/new.yml': 'on: push\n', 'scripts/run.sh': 'echo 1\n' }, { repo });
+  await switchOn(ws);
+  await runConfigGitExportTick();
+  const github = () => Object.fromEntries(Object.entries(branchFiles(ws.repo)).filter(([path]) => path.startsWith('.github/')));
+  expect(branchFiles(ws.repo)['scripts/run.sh']).toBe('echo 1\n');
+  expect(github()).toEqual(repo);
+  await saveConfig(ws.projectId, { [workflow]: 'on: [push, pull_request]\n', '.github/CODEOWNERS': '* @other\n' }, ['.github/actions/setup/action.yml']);
+  await makeConfigExportDue(ws.projectId);
+  await runConfigGitExportTick();
+  expect(github()).toEqual({ ...repo, '.github/CODEOWNERS': '* @other\n' });
 });

@@ -766,9 +766,9 @@ export function registerChangeRequestsRoutes(): void {
       const body = serializeChangeRequest(cr, replaced?.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c)));
       if (cr.status !== 'open' || !isHeldChangeRequest(cr)) return c.json({ change_request: body });
       // An open held change says here already whether it still merges. Without an answer from the volume the request
-      // reads as before; its merge preview and its merge then answer 503.
+      // reads as before, and only its merge answers 503.
       const preview = await heldPreview(c, loaded, cr).catch(() => null);
-      return c.json({ change_request: preview ? { ...body, held_merge: { can_merge: preview.can_merge, conflicts: preview.conflicts } } : body });
+      return c.json({ change_request: preview && preview.checked !== false ? { ...body, held_merge: { can_merge: preview.can_merge, conflicts: preview.conflicts } } : body });
     },
   );
 
@@ -1051,7 +1051,7 @@ export function registerChangeRequestsRoutes(): void {
       },
       responses: {
         200: json(z.any(), 'OK'),
-        ...errors(400, 404, 503),
+        ...errors(400, 404),
       },
     }),
     async (c) => {

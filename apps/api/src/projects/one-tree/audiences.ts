@@ -23,6 +23,8 @@ import { CONFIG_TREE, CONFIG_TREE_ROOT, configRestTrees, levelTreePath, listConf
 import { accountCustomRoles, roleActionRows } from '../../iam/role-read';
 import { activeAgentServiceAccountId, ensureAgentServiceAccount } from '../../repositories/service-accounts';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
+import { grantsOfManifestText } from '../agents/grants';
+import { configReaderAt } from '../config-source';
 import type { ProjectRow } from '../lib/serializers';
 import { type AccessInput, type AccessPlan, type TreeFile, type TreeLevel, type TreeRow } from './access';
 import { destinationOf } from './paths';
@@ -78,12 +80,19 @@ export async function readRows(projectId: string, drive: DriveRow | null): Promi
 }
 
 /** Read it all. `agents`: every agent the config declares. `apply` false makes no service account. */
-export async function readAccess(project: ProjectRow, drive: DriveRow | null, agents: ReadonlyMap<string, AgentGrant>, topEntries: readonly string[], apply: boolean): Promise<AccessWorld> {
+async function readAccess(project: ProjectRow, drive: DriveRow | null, agents: ReadonlyMap<string, AgentGrant>, topEntries: readonly string[], apply: boolean): Promise<AccessWorld> {
   const root = project.manifestPath ?? 'kortix.yaml';
   const stored = await readRows(project.projectId, drive);
   const base = await baseLevels(project, agents, apply);
   const narrowed = await addPeople(project, base);
   return { root, ...stored, base, fixed: [CONFIG_TREE.agents, CONFIG_TREE.skills, ...configRestTrees(root, topEntries)], narrowed };
+}
+
+/** {@link readAccess} with what config version `head` declares; `held`: the paths whose top folders the rest's fixed rows stand on. */
+export async function readAccessAt(project: ProjectRow, drive: DriveRow | null, head: string, held: Iterable<string>, apply: boolean): Promise<AccessWorld> {
+  const manifest = await (await configReaderAt(project, head, { gitAuth: 'none' })).readManifestFile({ strictRef: true });
+  const top = [...new Set([...held].map((path) => path.split('/')[0]!))];
+  return readAccess(project, drive, grantsOfManifestText(manifest?.content ?? null), top, apply);
 }
 
 /** The level of the workspace, of each role and of each agent. */

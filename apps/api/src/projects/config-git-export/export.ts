@@ -140,7 +140,7 @@
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
 import { configGitExports, configVolumes, repoSyncLinks } from '@kortix/db';
-import { and, asc, eq, isNotNull, isNull, lte, ne, notExists, or, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull, lte, ne, not, notExists, or, sql } from 'drizzle-orm';
 import { DriveStorageError, listVolumeCommits, volumeCommitChangedPaths, type VolumeCommit } from '../../drives/volumes';
 import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
@@ -156,12 +156,14 @@ import { servableVolumeHead } from '../config-source/volume';
 import { authorKindOf, configTreePages, findConfigVolume, readConfigFileBytes, statConfigFileMode, type ConfigVolume } from '../config-volume';
 import { CONFIG_IMPORT_AUTHOR, unexportedHead } from '../config-volume/import';
 import { indexedPaths, versionRecords, type ConfigPathChange } from '../config-volume/paths';
+import { unfinishedSwitch } from '../one-tree/intent';
 import { RepoFileNotFoundError } from '../git/files';
 import type { GitBackedProject } from '../git/types';
 import { getProjectGitConnection, getProjectGitRemote, withProjectGitAuth } from '../lib/git';
 import type { ProjectRow } from '../lib/serializers';
 import { isAncestor } from '../repo-sync/git';
 import { findSyncLink, makeRepoSyncDue } from '../repo-sync/store';
+import { MOVE_MESSAGES, UndoneMoves } from './undone-moves';
 import { withoutPrivateFiles } from './tree-files';
 import {
   CONFIG_VERSION_TRAILER,
@@ -337,6 +339,8 @@ async function selectCandidates(now: Date, limit: number): Promise<Candidate[]> 
         isNotNull(v.headVersionId),
         // With GitHub sync on, the sync writes the config to git (projects/repo-sync); one writer per branch.
         notExists(db.select({ one: sql`1` }).from(repoSyncLinks).where(and(eq(repoSyncLinks.projectId, v.projectId), repoSyncLinks.enabled))),
+        // A switch to one tree that has not stored its flag: its files may be on the volume, and go again when it fails.
+        not(unfinishedSwitch(v.projectId)),
         // A paused export (P7.2) is never looked at: no run, no row write, until a person resumes it.
         isNull(e.pausedAt),
         sql`${v.headVersionId} IS DISTINCT FROM ${e.lastVersionId}`,
@@ -459,6 +463,9 @@ interface VersionChange {
    */
   unkeepable: number | 'carried' | null;
 }
+
+/** A version that changes nothing in git: its commit names it, so the next run starts after it. */
+const NOTHING: VersionChange = { writes: [], deletes: [], held: new Set(), unkeepable: 'carried' };
 
 /** The path index up to the version being exported, read on first use. */
 type HeldAt = () => Promise<ReadonlySet<string>>;
@@ -777,30 +784,35 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   let unkeepable = known;
   let dropped = 0;
   let shadowed = 0;
+  // One tree off: the files of a switch that was taken back are not config.
+  const undone = tree.oneTree ? null : new UndoneMoves(cv);
   for (let i = 0; i < batch.length; i++) {
     const commit = batch[i]!;
     try {
       deadline.check();
       // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
       let held: Set<string> | undefined;
-      const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id))));
+      const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id)), undone ? MOVE_MESSAGES : []));
       // The branch's config changed after the last export: the first commit restores the whole version.
       if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt, tree))) previous = null;
+      const record = records.get(commit.id);
+      const skip = await undone?.covers(commit, record, deadline.signal);
       const change =
-        previous !== null && commit.parent_id === previous
+        skip ? NOTHING
+        : previous !== null && commit.parent_id === previous
           ? await changedSinceParent(cv, commit.id, target, parent, heldAt, deadline, tree)
           : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline, tree);
-      const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
-      const writes = tree.oneTree
-        ? await withoutPrivateFiles({ cv, at: commit.id, target, parent, writes: change.writes, rules: { manifestPath: project.manifestPath, ...tree }, heldAt, signal: deadline.signal })
-        : change.writes;
-      if (writes.length < change.writes.length) {
-        logger.warn(`[config-git-export] project ${project.projectId}: ${change.writes.length - writes.length} file(s) of version ${commit.id} stay in Kortix: the repository ignores them, or they hold what looks like a secret`);
+      const { writes, deletes } = undone
+        ? { writes: await undone.without(change.writes, heldAt), deletes: change.deletes }
+        : await withoutPrivateFiles({ cv, at: commit.id, target, parent, writes: change.writes, deletes: change.deletes, rules: { manifestPath: project.manifestPath, ...tree }, heldAt, signal: deadline.signal });
+      const stays = change.writes.length - writes.length + change.deletes.length - deletes.length;
+      if (stays) {
+        logger.warn(`[config-git-export] project ${project.projectId}: ${stays} change(s) of version ${commit.id} stay in Kortix: ${undone ? 'a switch to one tree that was taken back wrote them' : 'the repository ignores the file, it holds what looks like a secret, or GitHub Actions runs it'}`);
       }
       const next = await buildExportCommit(target, parent, {
         writes,
-        deletes: change.deletes,
+        deletes,
         held: change.held,
         authorName: gitAuthorName(author.label),
         authoredAt: record?.createdAt ?? commit.created_at,
@@ -813,7 +825,8 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
       dropped += next.dropped;
       shadowed += next.shadowed;
       parent = next.sha;
-      previous = commit.id;
+      // A drifted branch still waits for a whole version.
+      if (!skip || previous !== null) previous = commit.id;
     } catch (err) {
       const code = runErrorCode(err, deadline);
       if (REFUSALS.has(code)) throw err;

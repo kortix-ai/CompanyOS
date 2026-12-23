@@ -186,7 +186,8 @@ async function removeFolderFile(drive: DriveRow, file: FolderFile): Promise<Fold
   }
 }
 
-async function stillThere(drive: DriveRow, drivePath: string): Promise<boolean> {
+/** Whether storage still holds the path, asked now. */
+export async function stillThere(drive: DriveRow, drivePath: string): Promise<boolean> {
   try {
     await statVolumeFile(driveVolume(drive), drivePath);
     return true;

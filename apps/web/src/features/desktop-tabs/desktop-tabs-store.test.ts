@@ -374,6 +374,16 @@ describe('desktop tabs: open and close', () => {
     expect(closeTab(s, blank).navigateTo).toBe(models);
   });
 
+  test('a New Tab that opened a page is an ordinary tab: closing it selects the right neighbour', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openBlankTab(s, home, g));
+    s = nav(s, s2);
+    expect(paths(s)).toEqual([s1, s2, models]);
+    expect(closeTab(s, s.activeId!).navigateTo).toBe(models);
+  });
+
   test('a page opened in front clears the old link opener', () => {
     let s = nav(empty, s1);
     s = via(s, openTab(s, models));

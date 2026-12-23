@@ -445,14 +445,19 @@ export function useDesktopTabNavigation(projectId: string) {
       if (e.altKey || e.shiftKey) return null;
       const digit = e.code.match(/^Digit([1-9])$/)?.[1];
       if (digit) return `select-tab-${digit}`;
-      // Electron's accelerator is the sole source of Close Tab, including
-      // inside frames. A time window can swallow a real second close.
-      if (e.code === 'KeyW' && !closeTabWindow()) return 'close-tab';
+      if (e.code === 'KeyW') return 'close-tab';
       return null;
     };
     const onKey = (e: KeyboardEvent) => {
       const action = actionFor(e);
       if (!action) return;
+      if (action === 'close-tab' && closeTabWindow()) {
+        // Electron's accelerator is the sole source of Close Tab, including
+        // inside frames: a time window can swallow a real second close. Keep
+        // the key from the page, or a focused terminal cancels it first.
+        e.stopPropagation();
+        return;
+      }
       if (!run(action, 'key')) return;
       e.preventDefault();
       e.stopPropagation();

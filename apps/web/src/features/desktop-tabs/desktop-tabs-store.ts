@@ -41,7 +41,7 @@ export interface DesktopTab {
   preview?: boolean;
   /** Live only: the tab that opened this link or a fresh blank tab. */
   openerId?: string;
-  /** A fresh blank tab keeps its opener only until you switch away. */
+  /** A fresh blank tab keeps its opener only until you switch away or open a page in it. */
   forgetOpenerOnBlur?: boolean;
   /** Closed tabs only: where it stood, so reopening puts it back there. */
   index?: number;
@@ -134,9 +134,14 @@ export function syncPath(
   const active = state.tabs.find((t) => t.id === state.activeId);
   if (active?.path === path) return state;
   const activeGroup = active ? groupOf(active.path) : null;
+  // A quick New Tab that opens a page becomes an ordinary tab, without an opener.
   const moveActive = (preview?: boolean): ProjectTabs => ({
     ...state,
-    tabs: state.tabs.map((t) => (t.id === active?.id ? { ...t, path, preview } : t)),
+    tabs: state.tabs.map((t) => {
+      if (t.id !== active?.id) return t;
+      const openerId = t.forgetOpenerOnBlur ? undefined : t.openerId;
+      return { ...t, path, preview, openerId, forgetOpenerOnBlur: undefined };
+    }),
   });
   const owner = state.tabs.find((t) => t.id !== active?.id && groupOf(t.path) === group);
   const focusOwner = (tabs: DesktopTab[], to: DesktopTab): ProjectTabs =>

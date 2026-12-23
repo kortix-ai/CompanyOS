@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from 'bun:test';
+import { afterEach, expect, spyOn, test } from 'bun:test';
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -129,11 +129,12 @@ test('a CLI or API model switch outranks an older pick, and a pick made after it
   expect(selection?.model.sendKey).toEqual(B);
 });
 
+const fellBack = (from: string, atMs: number) => ({ metadata: { model: 'kortix/model-c', model_source: 'fallback', model_fallback_from: `kortix/${from}`, model_fallback_at: atMs } });
+
 // The gateway moves a session off a model that cannot serve. That says nothing
 // about a pick no prompt has carried yet.
 test('a fallback of the running turn leaves an unsent pick alone, and outranks it once it was sent', async () => {
   mockApi();
-  const fellBack = (from: string, atMs: number) => ({ metadata: { model: 'kortix/model-c', model_source: 'fallback', model_fallback_from: `kortix/${from}`, model_fallback_at: atMs } });
   await render({ ...THREAD, projectSession: { metadata: {} }, lastPromptModel: A });
   pick(B);
   await render({ ...THREAD, projectSession: fellBack('model-a', 1_000), lastPromptModel: A });
@@ -148,12 +149,33 @@ test('a fallback of the running turn leaves an unsent pick alone, and outranks i
   expect(selection?.model.sendKey).toEqual(C);
 });
 
-test('a pick made before the session row loads outranks a switch the row already had', async () => {
+test.each(['together', 'row first', 'transcript first'])('a pick that fell back while the thread was closed yields to the fallback (%s)', async (order) => {
   mockApi();
-  await render({ ...THREAD, projectSession: undefined });
+  await render({ ...THREAD, projectSession: { metadata: {} }, lastPromptModel: A });
   pick(B);
-  await render({ ...THREAD, projectSession: { metadata: { model: 'kortix/model-a', model_source: 'explicit', model_picked_at: Date.now() - 60_000 } } });
-  expect(selection?.model.sendKey).toEqual(B);
+  // B was sent and could not serve; the reopened thread learns both at once or one by one.
+  if (order === 'row first') await render({ ...THREAD, projectSession: fellBack('model-b', 2_000) });
+  if (order === 'transcript first') await render({ ...THREAD, projectSession: undefined, lastPromptModel: B });
+  await render({ ...THREAD, projectSession: fellBack('model-b', 2_000), lastPromptModel: B });
+  expect(selection?.model.sendKey).toEqual(C);
+});
+
+// Switch times are the server's: a browser clock an hour off must not matter.
+test.each([-3_600_000, 3_600_000])('a pick made before the session row loads stands until a later switch (clock off by %d ms)', async (skew) => {
+  mockApi();
+  const server = Date.now();
+  const switched = (atMs: number) => ({ metadata: { model: 'kortix/model-a', model_source: 'explicit', model_picked_at: atMs } });
+  const now = spyOn(Date, 'now').mockReturnValue(server + skew);
+  try {
+    await render({ ...THREAD, projectSession: undefined });
+    pick(B);
+    await render({ ...THREAD, projectSession: switched(server - 60_000) });
+    expect(selection?.model.sendKey).toEqual(B);
+    await render({ ...THREAD, projectSession: switched(server + 60_000) });
+    expect(selection?.model.sendKey).toEqual(A);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 test("a boot composer's leftover seed does not outrank the session's own model", async () => {

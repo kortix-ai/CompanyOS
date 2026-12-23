@@ -185,6 +185,13 @@ export function formatPromptModel(model: ModelKey): ModelKey {
   return model;
 }
 
+/** The stamp of a pick made before the session row loaded: it stands over any switch the row then shows. */
+const PICKED_BEFORE_ROW = Number.MAX_SAFE_INTEGER;
+
+function sameModel(a: ModelKey | undefined, b: ModelKey | undefined): boolean {
+  return !!a && a.providerID === b?.providerID && a.modelID === b.modelID;
+}
+
 function isRemovedAutoModel(model: ModelKey | undefined): boolean {
   return model?.modelID === 'auto' || model?.modelID === 'kortix/auto';
 }
@@ -472,19 +479,24 @@ export function useRuntimeLocal({
       ? modelStore.getSessionModel(key)
       : undefined;
   // Only a stamped entry is a person's pick; an unstamped one is a seed of the boot composer.
-  const personPick =
-    sessionPickKey && modelStore.getSessionModelFallbackAt(sessionPickKey) !== undefined
-      ? sessionPick(sessionPickKey)
-      : undefined;
-  const ranLast = (model: ModelKey) =>
-    lastPromptModel?.providerID === model.providerID && lastPromptModel.modelID === model.modelID;
-  // The transcript shows the pick was sent: from here a newer fallback outranks it.
-  const pickWasSent =
-    !!personPick && !!sessionPickKey && modelStore.isSessionModelUnsent(sessionPickKey) && ranLast(personPick);
+  const pickAtMs = sessionPickKey ? modelStore.getSessionModelFallbackAt(sessionPickKey) : undefined;
+  const personPick = pickAtMs === undefined ? undefined : sessionPick(sessionPickKey);
+  // Settle the pick as the row and the transcript arrive. Once the row loads, the pick
+  // stands over the switch it shows. Once a prompt carried the pick, a newer fallback
+  // outranks it; until then a fallback of another model is one the pick was made over.
+  const pickUnsent = !!sessionPickKey && modelStore.isSessionModelUnsent(sessionPickKey);
+  const pickRanLast = !!personPick && sameModel(personPick, lastPromptModel);
+  const settledAtMs =
+    pickAtMs === PICKED_BEFORE_ROW
+      ? sessionRowLoaded ? Math.max(switchAtMs, 0) : pickAtMs
+      : pickUnsent && lastPromptModel && !pickRanLast && !sameModel(personPick, sessionFallback?.from)
+        ? Math.max(switchAtMs, pickAtMs ?? 0)
+        : pickAtMs;
+  const settles = !!personPick && (settledAtMs !== pickAtMs || (pickUnsent && pickRanLast));
   useEffect(() => {
-    if (pickWasSent && sessionPickKey) modelStore.setSessionModel(sessionPickKey, personPick, Math.max(switchAtMs, 0), true);
+    if (settles && sessionPickKey) modelStore.setSessionModel(sessionPickKey, personPick, settledAtMs, !pickUnsent || pickRanLast);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pickWasSent, sessionPickKey]);
+  }, [settles, sessionPickKey, settledAtMs]);
 
   // ---- Model resolution — the framework-free chain (`resolveComposerModel`):
   // explicit (session slots > the session's own model > per-agent slots) >
@@ -582,14 +594,13 @@ export function useRuntimeLocal({
       }
       // Also persist per-session so the selection survives page reload. A person's
       // pick records the switch it was made over (0: none), so it outranks that
-      // switch and no newer one; before the session row loads, that is any switch
-      // up to now. A seed records nothing and never replaces a pick.
+      // switch and no newer one. A seed records nothing and never replaces a pick.
       if (next && options?.autoSeed) {
         if (scopedSessionModelKey && modelStore.getSessionModelFallbackAt(scopedSessionModelKey) === undefined) {
           modelStore.setSessionModel(scopedSessionModelKey, next);
         }
       } else if (next && sessionPickKey) {
-        modelStore.setSessionModel(sessionPickKey, next, sessionSwitch?.atMs ?? (sessionRowLoaded ? 0 : Date.now()), ranLast(next));
+        modelStore.setSessionModel(sessionPickKey, next, sessionRowLoaded ? Math.max(switchAtMs, 0) : PICKED_BEFORE_ROW, sameModel(next, lastPromptModel));
       }
       if (options?.recent && model) {
         modelStore.pushRecent(model);

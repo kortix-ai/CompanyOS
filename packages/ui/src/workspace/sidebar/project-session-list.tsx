@@ -2,7 +2,7 @@
 
 import { isSlackSession } from '@kortix/shared/session/session-starter';
 import { newSessionHref, sessionIdFromPath, uiRoutes } from '../../lib/routes';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import {
@@ -190,7 +190,7 @@ interface ProjectSessionListProps {
 }
 
 const SESSION_RELATIVE_TIME_CLASS =
-  'text-muted-foreground block w-10 min-w-10 max-w-10 shrink-0 truncate text-right text-xs tabular-nums';
+  'text-muted-foreground block min-w-10 shrink-0 text-right text-xs whitespace-nowrap tabular-nums';
 
 /** The same trigger on a device that cannot hover (touch).
  *
@@ -1741,6 +1741,7 @@ function ProjectSessionRow({
   const t = useTranslations('sidebar');
   const tPinArchive = useTranslations('sidebar.pinArchive');
   const tGroups = useTranslations('sidebar.sessionGroups');
+  const tSpaces = useTranslations('sessionSpaces');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuMounted = useMountAfterOpen(menuOpen);
   const descriptionId = useId();
@@ -2045,7 +2046,7 @@ function ProjectSessionRow({
               >
                 <Share />
                 {session.can_manage_sharing !== false
-                  ? 'Share'
+                  ? tSpaces('share')
                   : tI18nComplete.raw('textadc01d813da0')}
               </DropdownMenuItem>
               {/* The viewer's own list, so anyone who can open the session.
@@ -2191,8 +2192,9 @@ function ProjectSubsessionRow({
   createdAt: number | null;
   updatedAt: number | null;
 }) {
+  const locale = useLocale();
   const relative = updatedAt
-    ? shortRelative(formatDistanceToNowStrict(new Date(updatedAt), { addSuffix: false }))
+    ? shortRelative(formatDistanceToNowStrict(new Date(updatedAt), { addSuffix: false }), locale)
     : '';
 
   return (

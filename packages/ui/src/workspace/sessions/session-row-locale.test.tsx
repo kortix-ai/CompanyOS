@@ -114,6 +114,9 @@ describe('session list labels in German', () => {
       );
     expect(row(false)).toContain('aria-label="Details zu Bericht anzeigen"');
     expect(row(true)).toContain('aria-label="Details zu Bericht ausblenden"');
+    expect(row(false)).toContain('aria-label="Letzte Aktivität: 5 Min.">5 Min.</time>');
+    // The fixture's last activity is epoch + 1 ms.
+    expect(row(false)).toContain('dateTime="1970-01-01T00:00:00.001Z"');
   });
 
   test('the detail names every field, its copy buttons and the archived count', () => {

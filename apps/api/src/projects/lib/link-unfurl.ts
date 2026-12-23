@@ -19,7 +19,7 @@ import { db } from '../../shared/db';
 import { enqueueJobs, registerJobHandler } from '../../shared/job-queue';
 import { assertSafeEgressUrl, safeEgressFetch, UnsafeEgressError } from '../../shared/ssrf-guard';
 import { errorMessage } from '../../shared/error-message';
-import { parseLinkMeta, readCapped, type LinkMeta } from '../../shared/html-link-meta';
+import { decodeHtml, parseLinkMeta, readCapped, type LinkMeta } from '../../shared/html-link-meta';
 
 export { parseLinkMeta, type LinkMeta };
 
@@ -80,7 +80,7 @@ export async function fetchLinkMeta(
         await res.body?.cancel().catch(() => {});
         return { title: null, siteName: null, iconUrl: null, description: null, imageUrl: null };
       }
-      const html = new TextDecoder().decode(await readCapped(res, UNFURL_MAX_BYTES));
+      const html = decodeHtml(await readCapped(res, UNFURL_MAX_BYTES), type);
       const meta = parseLinkMeta(html, url);
       if (meta.iconUrl) {
         // The icon is stored only when it is https on 443 and its host passes the same address check.

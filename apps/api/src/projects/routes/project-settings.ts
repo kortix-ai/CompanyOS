@@ -51,6 +51,7 @@ import { FEATURE_OPERATOR_ONLY_CODE } from '../../feature-flags/gate';
 import type { AppEnv } from '../../types';
 import { FeatureFlagRequiresError, writeProjectFeatureFlag } from '../../feature-flags/write';
 import { agentSplitHttpAnswer } from '../agent-split';
+import { ONE_TREE_ROUTE_LIMITS, oneTreeHttpAnswer } from '../one-tree/errors';
 import { filesReservedNameHttpAnswer } from '../../drives/reserved-names';
 import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
 import { deleteManagedProjectRepo, purgeProjectConnectors } from '../lib/project-deletion';
@@ -231,13 +232,13 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
   try {
     // An operator-only flag reached here only past the operator check above.
-    row = await writeProjectFeatureFlag(projectId, feature, enabled, { operatorChecked: true });
+    row = await writeProjectFeatureFlag(projectId, feature, enabled, { operatorChecked: true, oneTree: { limits: ONE_TREE_ROUTE_LIMITS } });
   } catch (err) {
     // A flag that builds on another is refused while that one is off (registry `requires`).
     if (err instanceof FeatureFlagRequiresError) return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
     // `path_access` to on first refuses a Drive that holds a reserved top-level name, then moves every agent into its
     // own file: either refusal is the answer, and the flag stays as it was.
-    const split = filesReservedNameHttpAnswer(err) ?? agentSplitHttpAnswer(err);
+    const split = filesReservedNameHttpAnswer(err) ?? agentSplitHttpAnswer(err) ?? oneTreeHttpAnswer(err);
     if (!split) throw err;
     return c.json(split.body, split.status);
   }

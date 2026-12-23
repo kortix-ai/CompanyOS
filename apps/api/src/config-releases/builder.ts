@@ -50,6 +50,7 @@ import {
   readVolumeAgentFiles,
   readVolumeTree,
   readVolumeViewFiles,
+  volumeFilesWith,
   withVolumeBuildSlot,
   VolumeReleaseTooLargeError,
   volumeReleaseId,
@@ -925,6 +926,15 @@ export async function agentReleaseClosure(project: GitBackedProject, mirror: str
   });
   if (!('files' in listed)) throw new Error(`The release files of commit ${commit} could not be listed: ${listed.reason}`);
   return listed.files;
+}
+
+/**
+ * {@link agentReleaseClosure} of config volume version `version` with the
+ * files `extra` added: every path an agent's release would load then.
+ */
+export async function volumeReleaseClosureWith(project: GitBackedProject, version: string, extra: ReadonlyMap<string, Uint8Array>): Promise<Set<string>> {
+  const governance = await compileGovernance(project, version, 'project');
+  return volumeFilesWith(project, version, agentFileInput(governance, 'repo-agent:*', project.manifestPath), extra);
 }
 
 /** What `agentReleaseFiles` starts from for a one-agent variant: what its compiled set names. */

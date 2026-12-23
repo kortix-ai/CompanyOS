@@ -242,6 +242,8 @@ export const WORKSPACE_KEY_CLASSES = {
     'gateway_otel_configs',
     'gateway_spend_daily',
     'notification_watchers',
+    // A switch to one tree that has not finished (2026-12-23): gone when it is done.
+    'one_tree_switches',
     'project_config_summaries',
     'project_llm_routing_policies',
     'project_monitor_events',

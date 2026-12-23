@@ -80,7 +80,7 @@ function drawer(sessionId = 'session-a', booting = false) {
     <m.QueryClientProvider client={client!}>
       <m.UiProvider components={{ ArtifactViewer: Viewer }}>
         <m.SessionPanelContext.Provider value={value}>
-          <m.MobileToolDrawer sessionId={sessionId} />
+          <m.MobileToolDrawer sessionId={sessionId} projectId={projectId} projectSessionId="synthetic-session" />
         </m.SessionPanelContext.Provider>
       </m.UiProvider>
     </m.QueryClientProvider>
@@ -142,6 +142,14 @@ test('actual drawer target replacement drops A draft, and close or session switc
   await m.act(async () => m.store.getState().setActiveSession('session-b'));
   expect(m.store.getState().mobileToolView).toBeNull();
   expect(m.store.getState().mobileToolTarget).toBeNull();
+});
+
+test('the Agent browser opens in the drawer with its own header, and its close returns to the chat', async () => {
+  await mount();
+  await m.act(async () => m.open('cloud-browser', 'chat'));
+  expect(document.querySelector('[data-slot="cloud-browser-screen"]')).not.toBeNull();
+  await m.act(async () => closeButton().click());
+  expect(m.store.getState().mobileToolView).toBeNull();
 });
 
 test('ordinary mobile Browser URL uses the existing BrowserPanel navigation and address', async () => {

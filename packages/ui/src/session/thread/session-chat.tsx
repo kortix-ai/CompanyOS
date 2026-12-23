@@ -1443,9 +1443,9 @@ export function SessionChat({
   const [commandError, setCommandError] = useState<KortixSendError | null>(null);
   const [modelErrorReset, setModelErrorReset] = useState<{ sessionId: string; atMs: number } | null>(null);
   const clearCommandError = useCallback((pickedAtMs: number) => {
-    setCommandError((current) => current === commandError ? null : current);
+    setCommandError(null);
     setModelErrorReset({ sessionId, atMs: pickedAtMs });
-  }, [sessionId, commandError]);
+  }, [sessionId]);
   const lastPromptModel = useMemo(() => latestPromptModel(messages), [messages]);
   const local = useSessionModelSelection({
     onModelChanged: clearCommandError,

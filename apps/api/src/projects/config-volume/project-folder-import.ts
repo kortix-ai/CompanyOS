@@ -74,6 +74,7 @@ import { drivePathOverLimit, normalizeDrivePath } from '../../drives/access';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { FOLDER_MARKER, pathWithinFolder } from '../../drives/folders';
 import { assertDriveWriteFits, driveLimitsFor, forgetDriveUsage } from '../../drives/limits';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { markProjectFolderMade, projectFolderMade } from '../../drives/project-folder';
 import { type DriveRow, ensureProjectDrive, findProjectDrive, listFolderGrants, readDriveVolume, writeDriveVolume } from '../../drives/service';
 import { DriveStorageError, type DriveVolume, listVolumeFilesPage, readVolumeFile, writeVolumeFiles } from '../../drives/volumes';
@@ -163,6 +164,7 @@ export type ProjectFolderImportRefusal =
   | 'config_import_no_repository'
   | 'config_volume_missing'
   | 'config_import_stale'
+  | 'project_folder_one_tree'
   | 'project_folder_taken'
   | 'project_folder_collision'
   | 'project_folder_import_use_script'
@@ -505,6 +507,7 @@ export async function importProjectFolderFromGit(
   let start = performance.now();
   const row = await loadProjectRow(projectId);
   if (!row) throw refused('project_not_found', 404, 'Project not found');
+  if (resolveFeatureFlag(row.metadata, 'config_one_tree')) throw refused('project_folder_one_tree', 409, `The workspace has one tree (config_one_tree): its files are on the config volume, and it has no ${ROOT}.`);
   if (!row.repoUrl) throw refused('config_import_no_repository', 409, 'The project has no git repository to import from');
   const cv = await findConfigVolume(projectId);
   if (!cv?.head) {

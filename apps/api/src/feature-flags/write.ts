@@ -15,15 +15,19 @@ import {
   metadataMergeSubtree,
   refuseMovedAgentAccess,
   refuseMovedConfigHead,
+  refuseOneTreeOff,
   settleConfigImportAfterSwitch,
   seedPathAccess,
   splitAgentsForPathAccess,
   stampHeldRevisions,
+  switchToOneTree,
+  type OneTreeOptions,
+  type OneTreeReport,
 } from '../projects/surface';
 import { refuseReservedDriveNames } from '../drives/reserved-names';
 import { bindAgentDefaultRolesFor } from '../iam/agent-default-role';
 import { isOperatorOnlyFeatureFlag, pathAccessFoldsIn, RENAMED_FROM, requiredFeatureFlag, resolveFeatureFlag } from './registry';
-import { runFeatureFlagToggleEffects } from './toggle-effects';
+import { runFeatureFlagToggleEffects, trackToggleEffect } from './toggle-effects';
 import { deleteInertProjectFolderGrants, deleteOldPeopleGrants } from '../drives/service';
 import { projectFolderMade } from '../drives/project-folder';
 import { logger } from '../lib/logger';
@@ -62,6 +66,12 @@ import { projectsView, updateProjectRowsReturning } from '../workspaces/rows';
  * stores `path_access` on ({@link pathAccessFoldsIn}: not when an operator
  * stored it off, nor under the kill switch), with the switch above, in the
  * same row write. A switch that refuses keeps `config_volume` off too.
+ *
+ * `config_one_tree` to on moves every file of `/Project` first
+ * (projects/one-tree/move.ts `switchToOneTree`), and the flag is written in
+ * the transaction that lands them; a refusal (`oneTreeHttpAnswer`) leaves
+ * the workspace as it was. It does not go off again: a write after which it
+ * resolves off, one of the flags it needs included, is refused.
  */
 export async function writeProjectFeatureFlag(
   projectId: string,
@@ -71,11 +81,14 @@ export async function writeProjectFeatureFlag(
     actorUserId?: string | null;
     /** The caller checked that a platform operator asks: an operator-only flag is refused without it. */
     operatorChecked?: boolean;
+    /** The move to one tree: its limits, what it may leave behind, and who gets its report. */
+    oneTree?: OneTreeOptions & { onReport?: (report: OneTreeReport) => void };
   } = {},
 ) {
   const actorUserId = opts.actorUserId ?? null;
   if (isOperatorOnlyFeatureFlag(feature, enabled) && !opts.operatorChecked) throw new FeatureFlagOperatorOnlyError(feature);
   await refuseWithoutRequiredFlag(projectId, feature, enabled);
+  await refuseOneTreeOffBy(projectId, feature, enabled);
   if (feature === 'config_volume') await flushBeforeConfigVolumeOff(projectId, enabled);
   const switchImport = feature === 'config_volume' ? await importBeforeConfigVolumeOn(projectId, enabled, actorUserId) : null;
   const folds = feature === 'config_volume' && (await pathAccessFoldsWith(projectId, enabled));
@@ -96,13 +109,15 @@ export async function writeProjectFeatureFlag(
   // toggle effect tells "turned on again" from a repeated "on" even under concurrent PATCHes.
   // `updated_at` is the DB clock truncated to ms: the effect compares `#general`'s
   // `created_at` with it, so both sides use one clock.
-  const written = await db.transaction(async (tx) => {
+  const writeRow = (lock: 'update' | 'no key update') => db.transaction(async (tx) => {
     const [before] = await tx
       .select({ metadata: projectsView.metadata })
       .from(projectsView)
       .where(eq(projectsView.projectId, projectId))
-      .for('update');
+      .for(lock);
     if (!before) return null;
+    // A switch to one tree can store its flag between the first check and this lock.
+    if (takesOneTree(feature, enabled)) refuseOneTreeOff(before.metadata, metadataAfterWrite(before.metadata, writes));
     // The access rows the split moved into the agents' files are still the rows (M5): else 409, and nothing is written.
     // And the head is still the version the switch checked (A4.9): a save in between ran with the flag off.
     if (split) {
@@ -112,6 +127,8 @@ export async function writeProjectFeatureFlag(
     const [updated] = await updateProjectRowsReturning(eq(projectsView.projectId, projectId), { metadata: metadataExpr, updatedAt: sql`date_trunc('milliseconds', now())` }, tx);
     return updated ? { row: updated, previousMetadata: before.metadata } : null;
   });
+  const move = (await turnsOneTreeOn(projectId, writes)) ? await switchToOneTree(projectId, () => writeRow('no key update'), opts.oneTree) : null;
+  const written = move ? move.written : await writeRow('update');
   if (!written) return null;
   const { row, previousMetadata } = written;
   // A change merged into git between the switch's import and this write reaches the volume now.
@@ -121,17 +138,41 @@ export async function writeProjectFeatureFlag(
   // failures at error level. See ./toggle-effects.ts.
   // `chat` is withdrawn into `channels` (registry.ts): its effects (#general, filing sessions) run on that switch too.
   // The fold: `path_access`, written with `config_volume`, runs its effects too.
+  const effects: Promise<void>[] = [];
   for (const key of feature === 'channels' ? [feature, 'chat' as const] : folds ? [feature, 'path_access' as const] : [feature]) {
-    void runFeatureFlagToggleEffects({
+    effects.push(runFeatureFlagToggleEffects({
       key,
       projectId,
       accountId: row.accountId,
       metadata: row.metadata,
       previousMetadata,
       writtenAt: row.updatedAt,
-    });
+    }));
+  }
+  if (move) {
+    opts.oneTree?.onReport?.(move.report);
+    await move.settle();
+    // Until the effects ran, a session's box still mounted `/Project`.
+    trackToggleEffect(Promise.allSettled(effects).then(move.finish));
   }
   return row;
+}
+
+/** Whether `writes` make `config_one_tree` resolve on, while it resolved off. Only that flag's own write can: the two it needs are on before it. */
+async function turnsOneTreeOn(projectId: string, writes: FlagWrites): Promise<boolean> {
+  if (!('config_one_tree' in writes)) return false;
+  const row = await loadProjectRow(projectId);
+  return !!row && !resolveFeatureFlag(row.metadata, 'config_one_tree') && resolveFeatureFlag(metadataAfterWrite(row.metadata, writes), 'config_one_tree');
+}
+
+/** Whether the write can turn one tree off: of the flag itself, or of one it needs. */
+const takesOneTree = (feature: FeatureFlagKey, enabled: boolean | null) => enabled !== true && (feature === 'config_one_tree' || feature === 'path_access' || feature === 'config_volume');
+
+/** Refuse a write that takes one tree away: of the flag itself, or of one it needs. */
+async function refuseOneTreeOffBy(projectId: string, feature: FeatureFlagKey, enabled: boolean | null): Promise<void> {
+  if (!takesOneTree(feature, enabled)) return;
+  const row = await loadProjectRow(projectId);
+  if (row) refuseOneTreeOff(row.metadata, metadataAfterWrite(row.metadata, { [feature]: enabled }));
 }
 
 /**

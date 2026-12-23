@@ -969,6 +969,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/sessions/:sessionId/commit-push': { action: 'session.git.push', title: 'Committed and pushed session changes' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/config': { action: 'session.agent_config.check', title: 'Checked session agent config freshness' },
   'POST /v1/projects/:workspaceId/sessions/:sessionId/config-release': { action: 'session.config_release.resolve', title: 'Resolved session config release' },
+  'POST /v1/projects/:workspaceId/sessions/:sessionId/config-tree': { action: 'session.config_tree.read', title: "Read the files of a session's workspace" },
+  'GET /v1/projects/:workspaceId/sessions/:sessionId/config-tree/archive': { action: 'session.config_tree.download', title: "Downloaded the files of a session's workspace" },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/drives': { action: 'session.drive.list', title: 'Listed session drives' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume': { action: 'session.workspace_volume.read', title: 'Viewed a session\'s workspace volume' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files': { action: 'session.workspace_volume.files.list', title: 'Listed a session workspace folder' },

@@ -5,6 +5,17 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed (a model pick is instant and applies to the next prompt)
+- `useSessionModelSelection`: `model.set` changes `model.currentKey` and `model.sendKey` at once and
+  makes no request. The next prompt carries the pick. Before, a pick waited for
+  `PUT /workspaces/:id/sessions/:sid/model`, which also reconfigured the running session. To change
+  the session's saved model, call `setWorkspaceSessionModel` or `session.changeModel`.
+- `onModelChanged` runs in the same tick as `model.set(model, { recent: true })`.
+- `useRuntimeLocal` takes `projectSessionId`: a pick is kept under the durable session id, so one made
+  while the session boots stands in the live thread. An automatic seed no longer replaces a pick, and
+  a gateway fallback outranks a pick only after a prompt carried it.
+- `useModelStore`: `isSessionModelUnsent(sessionId)` and `settleSessionModel(sessionId, pick, atMs, sent)`.
+
 ### Changed (the age of a message follows `locale`; no type changes)
 - `formatMessageDay` writes the age in the `locale` it is given ("vor 3 Stunden"), as it already did
   the date. Without a `locale`, with an English one, or on a runtime without

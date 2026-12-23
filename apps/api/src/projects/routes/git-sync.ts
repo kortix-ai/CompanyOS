@@ -90,7 +90,7 @@ function registerReadAndRun(): void {
       tags: ['git'],
       summary: 'Read GitHub sync',
       description:
-        "While on, a push to the repository's default branch updates the workspace (config files as a config version, every other file in `/Project`), and a change in Kortix becomes a commit on that branch. " +
+        "While on, a push to the repository's default branch updates the workspace (config files as a config version, every other file in `/Project`; with `config_one_tree` on, every file but memory/ as a config version, and memory/ in `/Memory`), and a change in Kortix becomes a commit on that branch. " +
         '`status` is what the sync does now; `problem` why a part waits; `conflicts` the files both sides changed, with where the other copy is; `left_out` the files it leaves where they are. ' +
         'Only a caller who may manage the sync (`can_manage`) gets paths. ' +
         COMMON,
@@ -140,7 +140,7 @@ function registerSettings(): void {
       tags: ['git'],
       summary: 'Turn GitHub sync on or off',
       description:
-        '`enabled: true` keeps the default branch, the config and `/Project` in step, both ways. For an owner or admin of the account. While it is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix, and anyone who can edit `/Project` changes the default branch. ' +
+        '`enabled: true` keeps the default branch, the config and `/Project` in step, both ways. For an owner or admin of the account. While it is on, anyone who can push to the repository can change agents, prompts and permissions in this workspace, without access in Kortix, and anyone who can edit `/Project` (with `config_one_tree` on: any file of the config volume, or `/Memory`) changes the default branch. ' +
         'A push never gives an agent rights over who has access (members, roles, rules, credentials), and never sends a connector\'s stored credential to another address: `problem.code` `access_change` then asks to make that change in Kortix. ' +
         '`enabled: false` stops it: both sides keep what they have, and turning it on again goes on from the last common state. ' +
         'When both sides changed the same lines of a file, the newer change wins and the other copy stays in history. ' +

@@ -95,7 +95,7 @@ export async function notifyConnectorSession(
   actorUserId: string | null,
   slug: string,
   app: string,
-  account?: ConnectedAccount | null,
+  { account, signInId }: { account?: ConnectedAccount | null; signInId?: string | null } = {},
 ): Promise<void> {
   try {
     const [session] = await db
@@ -119,9 +119,9 @@ export async function notifyConnectorSession(
     // `enqueueContinueSessionCommand` de-dupes on this key with
     // onConflictDoNothing, so the race is settled in the database rather than by
     // hoping only one caller wins.
-    // Per account when one is named: a second account on the same connector
-    // is a new event, not a duplicate of the first.
-    const event = account ? `${slug}:${account.connectionId}` : slug;
+    // Per account when one is named, and per sign-in when the caller knows it: a
+    // second account, or a second sign-in the session asked for, is a new event.
+    const event = [slug, account?.connectionId, signInId].filter(Boolean).join(':');
     const idempotencyKey = `connector-connected:${sessionId}:${event}`;
     const text = connectorConnectedPrompt(slug, app, account);
     await enqueueContinueSessionCommand({

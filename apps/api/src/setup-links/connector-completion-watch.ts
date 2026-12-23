@@ -40,6 +40,8 @@ export interface ConnectorCompletionWatch {
   uid: string | null;
   /** Whose account the link authorizes — must match /start so finalize resolves the same row. */
   owner: ConnectorConnectOwner;
+  /** When the link was minted: only a sign-in begun after it completes the connect. */
+  since?: Date;
   /** Injected in tests. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
@@ -67,22 +69,12 @@ async function runWatch(input: ConnectorCompletionWatch, key: string): Promise<v
     const { dbConnectorRouterDeps } = await import('../connectors/db-deps');
     while (now() - startedAt < WINDOW_MS) {
       await sleep(POLL_INTERVAL_MS);
-      let connected = false;
-      try {
-        const result = await dbConnectorRouterDeps.connectorFinalize?.(
-          input.projectId,
-          input.slug,
-          input.uid ?? '',
-          undefined,
-          input.owner,
-        );
-        connected = result?.connected === true;
-      } catch {
-        // A provider blip is not a verdict. Keep asking until the window closes.
-        continue;
-      }
-      if (!connected) continue;
-      await notifyConnectorSession(input.sid!, input.projectId, input.uid, input.slug, input.app);
+      // A provider blip is not a verdict. Keep asking until the window closes.
+      const result = await dbConnectorRouterDeps
+        .connectorFinalize?.(input.projectId, input.slug, input.uid ?? '', { since: input.since }, input.owner)
+        .catch(() => null);
+      if (!result?.connected) continue;
+      await notifyConnectorSession(input.sid!, input.projectId, input.uid, input.slug, input.app, { signInId: result.signInId });
       return;
     }
   } finally {

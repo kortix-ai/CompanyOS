@@ -8,13 +8,15 @@
  */
 import { expect, mock, test } from 'bun:test';
 
-let finalizeResults: Array<{ connected: boolean }> = [];
+let finalizeResults: Array<{ connected: boolean; signInId?: string }> = [];
 let finalizeCalls = 0;
+let finalizeSelector: unknown;
 const notified: Array<Record<string, unknown>> = [];
 
 mock.module('../connectors/db-deps', () => ({
   dbConnectorRouterDeps: {
-    connectorFinalize: async () => {
+    connectorFinalize: async (_projectId: string, _slug: string, _uid: string, selector: unknown) => {
+      finalizeSelector = selector;
       const next = finalizeResults[Math.min(finalizeCalls, finalizeResults.length - 1)];
       finalizeCalls += 1;
       if (!next) throw new Error('provider blip');
@@ -65,15 +67,18 @@ async function settle() {
 
 test('a connect completed after the modal closed still tells the agent', async () => {
   finalizeCalls = 0; notified.length = 0;
-  finalizeResults = [{ connected: false }, { connected: false }, { connected: true }];
-  watchConnectorCompletion({ ...base, sleep: noSleep });
+  finalizeResults = [{ connected: false }, { connected: false }, { connected: true, signInId: 'sign-in-1' }];
+  const since = new Date('2026-08-07T12:00:00.000Z');
+  watchConnectorCompletion({ ...base, since, sleep: noSleep });
   await settle();
   expect(notified).toHaveLength(1);
   expect(notified[0]).toMatchObject({
     sessionId: 's1',
     projectId: 'p1',
-    idempotencyKey: 'connector-connected:s1:gmail',
+    idempotencyKey: 'connector-connected:s1:gmail:sign-in-1',
   });
+  // It asks for the link's own sign-in, as the browser's poll does.
+  expect(finalizeSelector).toEqual({ since });
 });
 
 test('no session waiting → no watch, because there is nobody to tell', async () => {

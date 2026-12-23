@@ -15,7 +15,7 @@ import {
   connectionOAuthApplications,
   connectionOAuthSessions,
 } from '@kortix/db';
-import { and, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { connectionRowIsReachable } from '../projects/lib/connection-access';
 import { decryptNamedProjectSecret, decryptProjectSecret, encryptProjectSecret } from '../projects/secrets';
@@ -539,12 +539,13 @@ async function notifyWaitingSession(
   connector: { projectId: string; slug: string; app: string },
   connectionId: string,
   initiatedBy: string,
+  signInId: string,
 ): Promise<void> {
   try {
     const waiting = await takeRequestingSession(connectionId);
     if (!waiting) return;
     const { notifyConnectorSession } = await import('./notify-session');
-    await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app);
+    await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app, { signInId });
   } catch (error) {
     logger.warn('[connector] OAuth sign-in could not notify the waiting session', {
       connectionId,
@@ -762,7 +763,7 @@ async function finishAuthorizationCodeSession(
     // The catalog was last fetched WITHOUT this credential, so the connector is
     // very likely sitting on a 401. Refetch before the user sees the result.
     await rematerializeAfterOAuthCompletion(loaded.connectionId);
-    if (connector) await notifyWaitingSession(connector, loaded.connectionId, claimed.initiatedBy);
+    if (connector) await notifyWaitingSession(connector, loaded.connectionId, claimed.initiatedBy, claimed.sessionId);
     return { connector: shown, redirectUri: claimed.successRedirectUri, ok: true };
   } catch (error) {
     // The redirect only carries `token_exchange_failed`; the cause lives here.
@@ -919,6 +920,28 @@ export async function pollDeviceAuthorizationSession(input: {
       scopes: result.token.scopes,
     };
   });
+}
+
+/**
+ * The sign-in that stored a token on the account: its newest one, or with
+ * `since` the first one begun at or after it. A connect link asks with its mint
+ * time: a token's age does not answer for the link, because a refresh and an
+ * older sign-in that lands late both rewrite the token.
+ */
+export async function landedSignInId(connectionId: string, since?: Date): Promise<string | null> {
+  const [row] = await db
+    .select({ sessionId: connectionOAuthSessions.sessionId })
+    .from(connectionOAuthSessions)
+    .where(
+      and(
+        eq(connectionOAuthSessions.connectionId, connectionId),
+        eq(connectionOAuthSessions.status, 'active'),
+        since && gte(connectionOAuthSessions.createdAt, since),
+      ),
+    )
+    .orderBy(since ? asc(connectionOAuthSessions.createdAt) : desc(connectionOAuthSessions.createdAt))
+    .limit(1);
+  return row?.sessionId ?? null;
 }
 
 export async function oauth2ConnectionStatus(connectionId: string) {

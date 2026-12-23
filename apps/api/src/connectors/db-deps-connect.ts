@@ -90,18 +90,20 @@ export async function mergeRequestingSession(
  * Archive the session for its transcript card, then consume its notification
  * in one statement: only the caller that clears it notifies, so the finalize poll,
  * the completion watch and the OAuth callback tell the agent once between them.
+ * With `only`, another session that asked in the meantime keeps its request.
  */
-export async function takeRequestingSession(connectionId: string): Promise<string | null> {
+export async function takeRequestingSession(connectionId: string, only: string | null = null): Promise<string | null> {
   const rows = (await db.execute(sql`
     update kortix.connector_connections c
        set metadata = (c.metadata - 'requesting_session_id') || jsonb_build_object(
-         'connect_session_ids', coalesce(c.metadata->'connect_session_ids', '[]'::jsonb)
+         'connect_session_ids', (coalesce(c.metadata->'connect_session_ids', '[]'::jsonb) - old.waiting)
            || jsonb_build_array(old.waiting))
       from (select connection_id, metadata->>'requesting_session_id' as waiting
               from kortix.connector_connections
              where connection_id = ${connectionId}
                for update) old
      where c.connection_id = old.connection_id and old.waiting is not null
+       and (${only}::text is null or old.waiting = ${only})
     returning old.waiting as waiting`)) as unknown as Array<{ waiting: string }>;
   return rows[0]?.waiting ?? null;
 }

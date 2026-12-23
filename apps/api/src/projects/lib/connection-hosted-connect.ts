@@ -8,7 +8,7 @@ import {
 } from '../../connectors/composio';
 import { connectedAsOf, relabelToIdentity, resolveConnectedAs } from '../../connectors/connection-identity';
 import { composioConnectionMetadata } from '../../connectors/db-deps';
-import { composioMetadataWrite, readRequestingSessionId } from '../../connectors/db-deps-connect';
+import { composioMetadataWrite, readRequestingSessionId, takeRequestingSession } from '../../connectors/db-deps-connect';
 import { notifyConnectorSession } from '../../connectors/notify-session';
 import { db } from '../../shared/db';
 import { completeConnection, connectConnection } from '../../connectors/connection-status';
@@ -77,11 +77,12 @@ export async function finalizeComposioConnect(projectId: string, connectionId: s
   const label = connectedAs ? await relabelToIdentity({ connectionId, identity: connectedAs }) : null;
   // The session whose agent asked for this account waits on it (its Connect
   // card finishes through this route). Same rule as the connector-scoped
-  // finalize: told once (`notifyConnectorSession` is idempotent), and a failed
-  // notification never fails the connect.
+  // finalize: told once per sign-in, and a failed notification never fails the
+  // connect.
   const waiting = readRequestingSessionId(metadata);
   if (result.connected && waiting) {
-    void notifyConnectorSession(waiting, projectId, actorUserId, connection.connectorAlias, app);
+    await takeRequestingSession(connectionId, waiting);
+    void notifyConnectorSession(waiting, projectId, actorUserId, connection.connectorAlias, app, { signInId: result.connectedAccountId });
   }
   return {
     connected: result.connected, accountId: result.connectedAccountId,

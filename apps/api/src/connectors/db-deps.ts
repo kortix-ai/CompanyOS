@@ -73,7 +73,7 @@ import {
 import { catalogDegraded, catalogPublishesMcpUrl, kortixMcpCatalog, mcpAppForUrl } from './mcp-apps';
 import { connectorIdentity } from './catalog-install';
 import { catalogTools } from './catalog-tools';
-import { oauth2ConnectionStatus, startConnectionSignIn } from './oauth2-store';
+import { landedSignInId, oauth2ConnectionStatus, startConnectionSignIn } from './oauth2-store';
 import { discoverDraftConnectorAuth, syncProjectConnectors } from './sync';
 import {
   createComputerConnector,
@@ -676,13 +676,16 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         ? await relabelToIdentity({ connectionId: connection.connectionId, identity: connectedAs })
         : null;
       if (result.connected && requestingSessionId) {
-        void notifyConnectorSession(requestingSessionId, projectId, _userId ?? null, slug, conn.app);
+        // Answered: a later sign-in nobody asked for does not tell this session again.
+        await takeRequestingSession(connection.connectionId, requestingSessionId);
+        void notifyConnectorSession(requestingSessionId, projectId, _userId ?? null, slug, conn.app, { signInId: connectedAccountId });
       }
       return {
         provider: 'composio',
         connected: result.connected,
         accountId: result.connectedAccountId,
         connectionId: connection.connectionId,
+        signInId: connectedAccountId,
         isNoAuth: result.isNoAuth,
         connectedAs,
         ...(label ? { label } : {}),
@@ -716,13 +719,15 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         if (selector?.connectionId) throw new HTTPException(404, { message: 'connector connection not found' });
         return { provider: 'mcp', connected: false };
       }
-      const connected = (await oauth2ConnectionStatus(connection.connectionId)).status === 'active';
+      const signInId = await landedSignInId(connection.connectionId, selector?.since);
+      const connected =
+        (await oauth2ConnectionStatus(connection.connectionId)).status === 'active' && (!selector?.since || signInId !== null);
       if (connected) {
         // Told once: only the call that clears the waiting session notifies it.
         const waiting = await takeRequestingSession(connection.connectionId);
-        if (waiting) void notifyConnectorSession(waiting, projectId, _userId ?? null, slug, mcpAppForUrl(mcp.url)?.slug ?? slug);
+        if (waiting) void notifyConnectorSession(waiting, projectId, _userId ?? null, slug, mcpAppForUrl(mcp.url)?.slug ?? slug, { signInId });
       }
-      return { provider: 'mcp', connected, connectionId: connection.connectionId };
+      return { provider: 'mcp', connected, connectionId: connection.connectionId, signInId };
     }
     return null;
   },

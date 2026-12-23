@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, test } from 'bun:test';
-import { accounts, connectorConnections, connectors, projects } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { accounts, connectorConnections, connectors, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
+import { eq, like } from 'drizzle-orm';
 import type { ComposioRuntime, ComposioSessionLike } from './composio';
 
 process.env.COMPOSIO_API_KEY = 'test-composio-key';
@@ -18,6 +18,7 @@ const connectorId = crypto.randomUUID();
 const userId = crypto.randomUUID();
 const connectionId = crypto.randomUUID();
 let active = false;
+let providerAccount = 'ca_synthetic';
 let onToolkitRead: (() => Promise<void>) | undefined;
 const session: ComposioSessionLike = {
   sessionId: 'trs_synthetic',
@@ -25,7 +26,7 @@ const session: ComposioSessionLike = {
   async toolkits() {
     await onToolkitRead?.();
     return { items: [{ slug: 'googlecalendar', name: 'Calendar', isNoAuth: false,
-      ...(active ? { connection: { isActive: true, connectedAccount: { id: 'ca_synthetic', status: 'ACTIVE' } } } : {}),
+      ...(active ? { connection: { isActive: true, connectedAccount: { id: providerAccount, status: 'ACTIVE' } } } : {}),
     }], totalPages: 1 };
   },
   async authorize() { return { id: 'auth_synthetic', redirectUrl: 'https://example.test/authorize' }; },
@@ -150,4 +151,33 @@ test('repeated completion deduplicates history and revoked rows never confirm', 
   await db.update(connectorConnections).set({ status: 'revoked' }).where(eq(connectorConnections.connectionId, connectionId));
   expect(await finalize()).toMatchObject({ connected: false });
   expect(await listed(first)).toEqual([]);
+});
+
+test('a session is told once per sign-in it asked for, and never of one it did not', async () => {
+  const sid = crypto.randomUUID();
+  await db.insert(projectSessions).values({ sessionId: sid, accountId, projectId, branchName: `session/${sid}`, createdBy: userId });
+  const told = async () =>
+    (await db.select({ key: sessionLifecycleCommands.idempotencyKey }).from(sessionLifecycleCommands)
+      .where(like(sessionLifecycleCommands.idempotencyKey, `connector-connected:${sid}:%`))).length;
+  /** Sign in, poll twice, and count the messages once `expected` are there and none follows. */
+  const signIn = async (providerId: string, expected: number) => {
+    active = true;
+    providerAccount = providerId;
+    await finalize();
+    await finalize();
+    active = false;
+    for (let i = 0; i < 100 && (await told()) < expected; i++) await Bun.sleep(20);
+    await Bun.sleep(50);
+    expect(await told()).toBe(expected);
+  };
+  await db.update(connectorConnections).set({ status: 'active' }).where(eq(connectorConnections.connectionId, connectionId));
+  await reset(sid);
+  await signIn('ca_first', 1);
+  // The session asks again, and a new sign-in answers it.
+  await start(sid);
+  await signIn('ca_second', 2);
+  // A person reconnects from Settings: no session asked.
+  await start(null);
+  await signIn('ca_third', 2);
+  expect((await listed(sid))[0]?.connected).toBe(true);
 });

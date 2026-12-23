@@ -6,10 +6,14 @@
  * answers 409 naming the file; nothing is lost and the change request stays
  * open. In both worlds an agent saves in (`WORLDS`).
  *
- * Bug B2 of that file (the change request named no conflict) is fixed: the
- * last test reads the conflict before anyone merges.
+ * Bug B2 of that file (the change request named no conflict) is fixed: a
+ * test reads the conflict before anyone merges, and the last one does so
+ * while storage does not answer.
  */
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
+import { DriveStorageError } from '../drives/volumes';
+import * as volume from '../projects/config-volume';
+import { setHeldPreviewBudgetForTests } from '../projects/held-changes';
 import { changeRequestPath, configWorld, FILE, headAs, promptAs, PROPOSES, pullAndPush, request, saveAs, WORLDS } from './helpers/concurrent-edits';
 import { branchFiles, configFiles, everOnBranch, installRepoSyncSuite, settle } from './helpers/repo-sync';
 
@@ -66,4 +70,26 @@ test('before anyone merges, the change request and its merge preview name the co
   await settle();
   expect(await preview()).toMatchObject({ status: 200, body: { can_merge: false, conflicts: [FILE] } });
   expect(await detail()).toMatchObject({ status: 200, body: { change_request: { status: 'open', held_merge: { can_merge: false, conflicts: [FILE] } } } });
+});
+
+// The merge preview was read from Postgres alone before it named conflicts: storage that is down or slow must not take the page away.
+test.each([
+  ['does not answer', async () => { throw new DriveStorageError(503, 'storage is down', 'unavailable'); }],
+  ['is slow', () => new Promise<never>(() => {})],
+] as const)('while the config volume %s, the request and its preview answer as they did without the check', async (_, read) => {
+  const w = await configWorld(true);
+  const drafter = await w.agent('drafter', PROPOSES);
+  const held = await saveAs(w, drafter, await headAs(w, drafter), { [FILE]: promptAs(w, 'Agent proposal.') });
+  const { cr_id: crId, number } = held.body.change_request as { cr_id: string; number: number };
+  const down = spyOn(volume, 'readLiveConfigHead').mockImplementation(read);
+  setHeldPreviewBudgetForTests(20);
+  try {
+    expect(await request(w.owner, 'GET', changeRequestPath(w.ws, `/${crId}/merge-preview`))).toMatchObject({ status: 200, body: { can_merge: true, conflicts: [], checked: false } });
+    const detail = await request(w.owner, 'GET', changeRequestPath(w.ws, `/${number}`));
+    expect(detail).toMatchObject({ status: 200, body: { change_request: { cr_id: crId, status: 'open' } } });
+    expect(detail.body.change_request).not.toHaveProperty('held_merge');
+  } finally {
+    setHeldPreviewBudgetForTests(null);
+    down.mockRestore();
+  }
 });

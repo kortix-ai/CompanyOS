@@ -30,7 +30,7 @@ Two writers change the same file at about the same time. One of them is an agent
 
 - **Was:** the merge preview of an open held change read Postgres only and answered `can_merge: true`, `conflicts: []`. Only the caller of the merge saw the 409 `MERGE_CONFLICT`.
 - **Now:** `heldMergePreview` (`apps/api/src/projects/held-changes.ts`) runs the merge's own check against the live head: `can_merge: false` and the moved files in `conflicts`. `GET …/change-requests/<cr_id>` says the same in `change_request.held_merge` (`can_merge`, `conflicts`) for an open held change. A file the diff route hides from the caller is left out of `conflicts`; `can_merge` stays false.
-- **Cost:** one live head read per preview; the paths are compared only when the head is not the held base. The preview answers 503 when the config volume does not answer (as the diff does); the single read then leaves `held_merge` out.
+- **Cost:** one live head read per preview; the paths are compared only when the head is not the held base. The preview waits 3 s for the config volume. Without an answer it says `can_merge: true`, `conflicts: []` and `checked: false`, and the single read leaves `held_merge` out. The merge itself still refuses without an answer.
 - **Test:** the last test of `integration-concurrent-edits-held-github.test.ts`.
 - **Related, not a bug of this matrix:** the 409 text says "Close it; the agent makes the change again on the current config." Closing deletes the held files, so after a close the proposal lives only in the agent's session.
 

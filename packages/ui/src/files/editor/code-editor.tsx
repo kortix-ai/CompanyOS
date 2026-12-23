@@ -502,15 +502,17 @@ export function CodeEditor({
     [onChange],
   );
 
-  // Update local content when external content changes (but not if we have unsaved local changes)
+  // The same without an `originalContent`: `content` is the file. With one, `content` can be a draft, and the
+  // effect above follows the file.
   useEffect(() => {
+    if (originalContent !== undefined) return;
     // For read-only mode (preview/streaming), always update when content changes
     // For editable mode, only update if we don't have local modifications
     const hasNoLocalChanges = readOnly || localContent === savedContent.current;
 
     if (content !== localContent && hasNoLocalChanges) {
       setLocalContent(content);
-      savedContent.current = originalContent ?? content;
+      savedContent.current = content;
     }
   }, [content, localContent, originalContent, readOnly]);
 

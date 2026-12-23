@@ -40,7 +40,7 @@ const { FileSourceProvider } = await import('./file-source');
 const { FileContentRenderer } = await import('./file-content-renderer');
 await import('../editor/code-editor');
 
-/** The one file, as its store answers a read and a write. */
+/** The file both writers edit, as its store answers a read and a write. */
 interface Store {
   read: () => { content: string; revision: string };
   write: (content: string, expected: string | undefined) => { revision: string };
@@ -113,19 +113,33 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     },
   };
   api = store;
+  // A second file, nobody else writes it.
+  let other = { content: 'other', revision: 'o1' };
+  let hold: Promise<void> | undefined;
   const plain: FileSource = {
     id: 'plain',
-    useFileContent: (path) => useQuery({ queryKey: ['file', path], queryFn: async () => ({ type: 'text' as const, ...store.read() }), enabled: !!path }),
+    useFileContent: (path) => useQuery({
+      queryKey: ['file', path],
+      queryFn: async () => { await hold; return { type: 'text' as const, ...(path === 'other.yaml' ? other : store.read()) }; },
+      enabled: !!path,
+      staleTime: Infinity,
+    }),
     useBinaryBlob: () => ({ blobUrl: null, blob: null, isLoading: false, error: null }),
     download: async () => undefined,
     upload: async () => undefined,
-    save: async (_path, saved, revision) => store.write(await saved.text(), revision),
+    save: async (path, saved, revision) => {
+      const next = await saved.text();
+      if (path !== 'other.yaml') return store.write(next, revision);
+      if (revision !== other.revision) throw new Error('409 file_changed');
+      other = { content: next, revision: 'o2' };
+      return { revision: 'o2' };
+    },
   };
-  const viewer = <FileContentRenderer filePath="notes.yaml" showHeader />;
   const container = document.body.appendChild(document.createElement('div'));
-  await act(async () => {
-    root = createRoot(container);
-    root.render(
+  root = createRoot(container);
+  const open = async (path: string) => {
+    const viewer = <FileContentRenderer filePath={path} showHeader />;
+    await act(async () => root?.render(
       <QueryClientProvider client={queryClient}>
         {from === 'repository' ? (
           <ProjectFilesProvider value={{ projectId: 'p1', ref: 'main', defaultBranch: 'main' }}>
@@ -135,9 +149,10 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
           <FileSourceProvider value={plain}>{viewer}</FileSourceProvider>
         )}
       </QueryClientProvider>,
-    );
-  });
-  await settle();
+    ));
+    await settle();
+  };
+  await open('notes.yaml');
   const view = (): EditorView => {
     const found = View.findFromDOM(container.querySelector<HTMLElement>('.cm-editor') ?? container);
     if (!found) throw new Error('the editor did not render');
@@ -147,6 +162,20 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
   const refetch = async () => { await act(async () => { await queryClient.refetchQueries(); }); await settle(); };
   return {
     file: () => file.content,
+    other: () => other.content,
+    open,
+    /** Holds every read from now on until the returned call. */
+    holdReads: () => { const gate = Promise.withResolvers<void>(); hold = gate.promise; return async () => { hold = undefined; gate.resolve(); await settle(); }; },
+    /** A read and the next key, in one render. */
+    readThenKeys: async (next: string) => {
+      await act(async () => {
+        queryClient.setQueryData(['file', 'notes.yaml'], { type: 'text', ...file });
+        jest.advanceTimersByTime(0);
+        keys(next);
+      });
+      await settle();
+    },
+    unsaved: () => [...container.querySelectorAll('button')].some((node) => node.title.startsWith('Save')),
     /** Save requests sent, refused ones included. */
     saves: () => saves,
     shown: () => view().state.doc.toString(),
@@ -277,4 +306,43 @@ test('a file the person empties right after a save stays empty, and saves', asyn
   expect(editor.shown()).toBe('');
   await editor.save.button();
   expect(editor.file()).toBe('');
+});
+
+for (const how of ['button', 'keyboard'] as const) {
+  test(`${how}: a key in the same render as another writer's text keeps the draft, and its save is refused`, async () => {
+    const editor = await openEditor('original');
+    await editor.type('mine');
+    await editor.save[how]();
+    editor.otherWriter('theirs');
+    await editor.readThenKeys('mine, typing on');
+    expect(editor.shown()).toBe('mine, typing on');
+    await editor.save[how]();
+    expect(editor.file()).toBe('theirs');
+  });
+}
+
+test('another file opened before the read-back of a save keeps its own revision', async () => {
+  const editor = await openEditor('original');
+  await editor.open('other.yaml');
+  await editor.open('notes.yaml');
+  await editor.type('mine');
+  const release = editor.holdReads();
+  await editor.save.button();
+  await editor.open('other.yaml');
+  await release();
+  await editor.type('other, edited');
+  await editor.save.button();
+  expect(editor.other()).toBe('other, edited');
+  expect(editor.file()).toBe('mine');
+});
+
+test('an edit undone right after a save reads as saved', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  await editor.save.keyboard();
+  await editor.type('mine x');
+  expect(editor.unsaved()).toBe(true);
+  await editor.type('mine');
+  expect(editor.unsaved()).toBe(false);
+  expect(editor.shown()).toBe('mine');
 });

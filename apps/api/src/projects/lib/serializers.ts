@@ -91,6 +91,8 @@ export const LIST_OMITTED_SESSION_METADATA_KEYS = [
   // Same class as `initial_prompt`: a heavy write-only blob no client reads
   // off the list (verified 2026-10-08 across apps/web, apps/mobile, packages/sdk).
   'initial_context',
+  // The first prompt's words, kept for a title retry; no client reads it.
+  'title_source',
   'payload_summary',
   'session_start_timeline',
   'audit_v2',

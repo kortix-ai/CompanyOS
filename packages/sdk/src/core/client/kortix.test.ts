@@ -453,6 +453,14 @@ test('project(id).gateway.routing binds policy CRUD and preview to the project',
 
   await kortix.project('PID123').gateway.routing.reset();
   expect(last().method).toBe('DELETE');
+
+  await kortix.project('PID123').gateway.routing.setAgent('reviewer', { models: [], fallbackOn: 'transient' });
+  expect(last().url).toContain('/workspaces/PID123/gateway/routing-policy/agents/reviewer');
+  expect(last().method).toBe('PUT');
+
+  await kortix.project('PID123').gateway.routing.resetAgent('reviewer');
+  expect(last().url).toContain('/workspaces/PID123/gateway/routing-policy/agents/reviewer');
+  expect(last().method).toBe('DELETE');
 });
 
 test('project(id).channels covers slack and email', async () => {

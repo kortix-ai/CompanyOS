@@ -66,6 +66,8 @@ export interface InboxActor {
   userId: string;
   /** May remove another member's row. Never edit or send it. */
   managesSession?: boolean;
+  /** The session whose agent writes, acting for `userId`. Absent for a person. */
+  agentSessionId?: string;
 }
 
 function authoredBy(actor: InboxActor) {
@@ -239,6 +241,26 @@ export type InboxPromptEdit =
   | InboxNotAuthor;
 
 /**
+ * The row's payload, marked with who wrote its text. An agent session is the
+ * author (`authorSessionId`) and never moves the turn to the person's identity
+ * (`bindTurnIdentity`); a row whose person's agent grant delivery checked keeps
+ * that check (`checkSenderAgent`), and the box may not take the row at boot, a
+ * path for a person's own words (`bootClaimHoldEligible`). A person who rewrites an
+ * agent's text is its author again, and a notice batch then takes no more
+ * agents' reports into the row (`enqueueSessionNotice`).
+ */
+function payloadWrittenBy(actor: InboxActor): SQL {
+  const payload = qualifiedColumn(sessionLifecycleCommands.payload);
+  return actor.agentSessionId
+    ? sql`(${payload} - '{bindTurnIdentity,bootClaimUntil}'::text[])
+        || jsonb_build_object('authorSessionId', ${actor.agentSessionId}::text)
+        || CASE WHEN ${payload} ? 'bindTurnIdentity' THEN '{"checkSenderAgent": true}'::jsonb ELSE '{}'::jsonb END`
+    : sql`CASE WHEN ${payload} ?| '{authorSessionId,noticeBatch}'::text[]
+        THEN (${payload} - '{authorSessionId,noticeBatch}'::text[]) || '{"bindTurnIdentity": true}'::jsonb
+        ELSE ${payload} END`;
+}
+
+/**
  * Replace the text of a row that is still waiting — the queue list's edit.
  *
  * In place, and nothing else moves: the row keeps its id, its wire id, its
@@ -249,6 +271,8 @@ export type InboxPromptEdit =
  *
  * The text parts collapse into one part carrying the new text, ahead of the
  * files; `text` is the flattened copy every reader of the row shows.
+ *
+ * The new text is the editor's, and the row names them (`payloadWrittenBy`).
  */
 async function editInboxPromptOnce(
   sessionId: string,
@@ -260,7 +284,7 @@ async function editInboxPromptOnce(
     .update(sessionLifecycleCommands)
     .set({
       payload: sql`jsonb_set(
-        jsonb_set(${qualifiedColumn(sessionLifecycleCommands.payload)}, '{text}', to_jsonb(${text}::text)),
+        jsonb_set(${payloadWrittenBy(actor)}, '{text}', to_jsonb(${text}::text)),
         '{parts}',
         jsonb_build_array(jsonb_build_object('type', 'text', 'text', ${text}::text)) || COALESCE(
           (SELECT jsonb_agg(part ORDER BY position)
@@ -268,6 +292,10 @@ async function editInboxPromptOnce(
                   WITH ORDINALITY AS parts(part, position)
             WHERE COALESCE(part->>'type', 'text') <> 'text'),
           '[]'::jsonb))`,
+      // Only the boot hold made the row due later: with the hold gone it is due now (`releaseBootHold`).
+      ...(actor.agentSessionId
+        ? { availableAt: sql`CASE WHEN ${qualifiedColumn(sessionLifecycleCommands.payload)} ? 'bootClaimUntil' THEN now() ELSE ${qualifiedColumn(sessionLifecycleCommands.availableAt)} END` }
+        : {}),
       updatedAt: new Date(),
     })
     .where(

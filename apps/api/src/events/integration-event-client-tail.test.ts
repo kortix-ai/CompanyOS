@@ -69,7 +69,11 @@ async function fixture(hidden: number, mixed = false) {
   const last = visible.at(-1);
   if (!last) throw new Error('Missing visible control');
   const deadline = Date.now() + 15_000;
-  while (!(await listEvents(project.project_id, { before: null, limit: 1, subject, audiences: 'all' })).some(row => row.id === last.id)) {
+  // Descending history reads do not apply the tail's transaction horizon.
+  // Probe forward from the preceding control instead, skipping earlier pages.
+  const previous = visible.at(-2);
+  if (!previous) throw new Error('Missing preceding visible control');
+  while (!(await listEvents(project.project_id, { after: previous.cursor, limit: 1, subject, audiences: 'all' })).some(row => row.id === last.id)) {
     if (Date.now() >= deadline) throw new Error('Fixture is still behind the transaction horizon');
     await Bun.sleep(20);
   }
@@ -89,6 +93,29 @@ async function sdkRows(f: Awaited<ReturnType<typeof fixture>>) {
   } finally { clearTimeout(timer); controller.abort(); }
   return rows;
 }
+
+test('the replay fixture waits for an older transaction before starting its delivery deadline', async () => {
+  let release = () => {};
+  let started = () => {};
+  const ready = new Promise<void>(resolve => { started = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const transaction = withDbTransaction(async () => {
+    await db.execute(sql`select pg_current_xact_id()`);
+    started();
+    await held;
+  });
+  await ready;
+  let committed = false;
+  const timer = setTimeout(() => { release(); }, 250);
+  void transaction.then(() => { committed = true; });
+  try {
+    const f = await fixture(601);
+    expect(committed).toBe(true);
+    expect((await listEvents(project.project_id, { after: f.after, limit: 500, subject: f.subject, audiences: 'all' })).length).toBe(500);
+    const rows = await sdkRows(f);
+    expect(rows.map(row => ({ id: row.id, cursor: row.cursor }))).toEqual(f.expected);
+  } finally { clearTimeout(timer); release(); await transaction; }
+});
 
 for (const [label, hidden, mixed] of [['hidden page', 200, false], ['mixed page', 199, true], ['multiple hidden pages', 601, false], ['all visible', 0, false]] as const) {
   test(`authenticated SDK reads exact authorized order past ${label}`, async () => {

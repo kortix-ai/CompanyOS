@@ -581,6 +581,21 @@ describe('describeAuditAction — catalog labels', () => {
     );
   });
 
+  test('workspace volume file search reads the same on both route aliases', () => {
+    for (const family of ['workspaces', 'projects']) {
+      expect(
+        describeAuditAction(
+          `GET /v1/${family}/${UID}/sessions/${UID2}/workspace-volume/files/find`,
+          testUiTranslator,
+        ),
+      ).toMatchObject({
+        title: 'Searched session workspace files',
+        mapped: true,
+        route: `/v1/${family}/:workspaceId/sessions/:sessionId/workspace-volume/files/find`,
+      });
+    }
+  });
+
   test('a catch-all label names its route and no method; an entrypoint label names neither', () => {
     expect(describeAuditAction('sandbox.port.proxy', testUiTranslator)).toMatchObject({
       title: 'Accessed sandbox port',

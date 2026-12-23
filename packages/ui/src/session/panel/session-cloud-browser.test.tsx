@@ -16,7 +16,7 @@ const originals = new Map<string, PropertyDescriptor | undefined>();
 for (const [key, value] of Object.entries({
   window: browserWindow, document: browserWindow.document, navigator: browserWindow.navigator,
   HTMLElement: browserWindow.HTMLElement, Element: browserWindow.Element, Node: browserWindow.Node,
-  MouseEvent: browserWindow.MouseEvent, PointerEvent: browserWindow.PointerEvent,
+  Event: browserWindow.Event, MouseEvent: browserWindow.MouseEvent, PointerEvent: browserWindow.PointerEvent,
   IS_REACT_ACT_ENVIRONMENT: true,
 })) {
   originals.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
@@ -42,6 +42,7 @@ mock.module('@kortix/sdk/react', () => ({
 }));
 mock.module('../../primitives/hint', () => ({ default: ({ children }: { children: React.ReactNode }) => <>{children}</> }));
 const { SessionCloudBrowser } = await import('./session-cloud-browser');
+const { useSessionBrowserStore } = await import('../../internal/stores/session-browser-store');
 const { TestUiHost } = await import('../../test-utils/ui-host');
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { defaultUiMessages } = await import('../../i18n');
@@ -192,4 +193,77 @@ test('the agent asks for the person: Take control on the asking line, then Done'
   expect(takeOver).toHaveBeenCalledTimes(1);
   expect(action().textContent).toBe('Done');
   expect(strip().contains(action())).toBe(true);
+});
+
+/** A field outside the browser, focused: where a person types while they watch. */
+function focusedComposer() {
+  const composer = document.createElement('input');
+  host.before(composer);
+  composer.id = 'composer';
+  composer.focus();
+  return composer;
+}
+const liveFrame = () => host.querySelector('iframe');
+/** What holds focus, by name: a DOM node in a failed assertion prints the whole window. */
+const focused = () => (liveFrame() && document.activeElement === liveFrame() ? 'live frame' : document.activeElement?.id || document.activeElement?.tagName);
+
+/** The live page finishes loading in the frame. Returns how often focus was passed on to it. */
+async function loadFrame() {
+  const frame = liveFrame();
+  if (!frame) throw new Error('no live frame');
+  const focus = mock(() => {});
+  Object.defineProperty(frame, 'contentWindow', { configurable: true, value: { focus } });
+  await act(async () => void frame.dispatchEvent(new Event('load')));
+  return focus.mock.calls.length;
+}
+
+test('Take control moves focus to the drive frame that replaces the view frame', async () => {
+  await render(1440);
+  const viewFrame = liveFrame();
+  await click(action());
+  expect(liveFrame()?.src).toBe('https://live.example.test/drive');
+  expect(liveFrame() === viewFrame).toBe(false);
+  expect(focused()).toBe('live frame');
+  // Loading the page drops the frame's own keyboard focus: it is passed on to the loaded page.
+  expect(await loadFrame()).toBe(1);
+});
+
+test('Take control asked from the transcript focuses the drive frame', async () => {
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic');
+  await render(1440);
+  expect(takeOver).toHaveBeenCalledTimes(1);
+  expect(liveFrame()?.src).toBe('https://live.example.test/drive');
+  expect(focused()).toBe('live frame');
+});
+
+test('a passive viewer keeps focus where it is: first view link, and the one after a release', async () => {
+  let resolveView: (link: { url: string; expires_at: string }) => void = () => {};
+  mintLink.mockImplementationOnce(() => new Promise((resolve) => (resolveView = resolve)));
+  await render(1440);
+  const composer = focusedComposer();
+  await act(async () => resolveView({ url: 'https://live.example.test/view', expires_at: '2026-12-31T00:00:00.000Z' }));
+  expect(liveFrame()?.src).toBe('https://live.example.test/view');
+  expect(await loadFrame()).toBe(0);
+  expect(focused()).toBe('composer');
+
+  await click(action());
+  composer.focus();
+  await click(action());
+  expect(liveFrame()?.src).toBe('https://live.example.test/view');
+  expect(focused()).toBe('composer');
+  composer.remove();
+});
+
+test('while the person drives, neither a slow page load nor a later render takes focus back from another field', async () => {
+  await render(1440);
+  await click(action());
+  const composer = focusedComposer();
+  expect(await loadFrame()).toBe(0);
+  release.mockImplementationOnce(async () => {
+    throw new Error('Could not reach the browser.');
+  });
+  await click(action());
+  expect(host.querySelector('[role="alert"]')).not.toBeNull();
+  expect(focused()).toBe('composer');
+  composer.remove();
 });

@@ -31,19 +31,28 @@ const conversation = (id: string, archived_at: number | null) => ({
   id, title: null, parent_id: null, project_id: null, created_at: 1, updated_at: 1, archived_at,
 });
 
-const SESSION = {
+const SESSION: ProjectSession = {
   session_id: 's1',
+  account_id: 'a1',
   project_id: 'p1',
-  name: 'Bericht',
-  status: 'completed',
-  metadata: {},
-  created_by: 'owner-1',
-  runtime_session_id: 'conv-1',
   branch_name: 'feature-1',
   base_ref: 'dev',
+  sandbox_provider: null,
+  sandbox_id: null,
+  sandbox_url: null,
+  runtime_session_id: 'conv-1',
+  name: 'Bericht',
+  custom_name: null,
   labels: ['alpha'],
+  agent_name: null,
+  status: 'completed',
+  error: null,
+  metadata: {},
   runtime_sessions: [conversation('conv-1', null), conversation('conv-2', 1)],
-} as unknown as ProjectSession;
+  created_by: 'owner-1',
+  created_at: '2026-01-01T00:00:00Z',
+  updated_at: '2026-01-01T00:00:00Z',
+};
 
 function renderGerman(node: ReactNode) {
   return renderToStaticMarkup(
@@ -119,7 +128,7 @@ describe('session list labels in German', () => {
   });
 
   test('a session with no archived conversation shows the plain count', () => {
-    const markup = detail({ runtime_sessions: [conversation('conv-1', null)] as ProjectSession['runtime_sessions'] });
+    const markup = detail({ runtime_sessions: [conversation('conv-1', null)] });
     expect(markup).toContain('>1</span>');
     expect(markup).not.toContain('archiviert');
   });

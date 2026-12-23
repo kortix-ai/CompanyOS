@@ -170,6 +170,10 @@ export { ONE_TREE_ROUTE_LIMITS, OneTreeRefusedError, oneTreeHttpAnswer } from '.
 export function loadOneTreeMove(): Promise<typeof import('./one-tree/move')> {
   return import('./one-tree/move');
 }
+/** The job `one-tree-switch` (worker/jobs/one-tree-switch.ts). */
+export function loadOneTreeRecovery(): Promise<typeof import('./one-tree/recover')> {
+  return import('./one-tree/recover');
+}
 export async function switchToOneTree<T>(...args: [projectId: string, write: () => Promise<T>, opts?: import('./one-tree/move').OneTreeOptions]): Promise<import('./one-tree/move').OneTreeSwitch<T>> {
   return (await loadOneTreeMove()).switchToOneTree(...args);
 }

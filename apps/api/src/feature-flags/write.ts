@@ -151,7 +151,7 @@ export async function writeProjectFeatureFlag(
     opts.oneTree?.onReport?.(move.report);
     await move.settle();
     // Until the effects ran, a session's box still mounted `/Project`.
-    trackToggleEffect(Promise.all(effects).then(move.settle));
+    trackToggleEffect(Promise.allSettled(effects).then(move.finish));
   }
   return row;
 }

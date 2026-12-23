@@ -199,15 +199,6 @@ describe('nothing is lost on the way', () => {
     await Promise.all(saves);
     expect(await configFiles(ws.projectId)).toEqual({ ...CONFIG, ...MOVED, 'workflows/daily.md': '# Daily, changed\n' } as Record<string, string>);
   });
-
-  test('a run that stopped after the memory copy goes on from it', async () => {
-    const ws = await folderWorkspace(FOLDER);
-    const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, ws.projectId));
-    await db.update(projects).set({ metadata: { ...(row!.metadata as object), one_tree: { started_at: new Date().toISOString() } } }).where(eq(projects.projectId, ws.projectId));
-    putFakeFile(ws.volumeName, '/Memory/notes.md', Buffer.from('# Notes\n'));
-    await switchOn(ws);
-    expect(driveFiles(ws, '/Memory')).toEqual({ '/Memory/notes.md': '# Notes\n', '/Memory/deals/open.md': '# Open\n' });
-  });
 });
 
 describe('the flag does not go off again', () => {

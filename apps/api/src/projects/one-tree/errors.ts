@@ -17,6 +17,8 @@ export type OneTreeRefusal =
   | 'one_tree_use_script'
   /** GitHub sync holds the workspace. */
   | 'one_tree_sync_busy'
+  /** Another switch of the workspace runs, or one that stopped waits for its clean-up. */
+  | 'one_tree_running'
   /** Somebody kept changing the files. */
   | 'one_tree_files_moving'
   /** Files is full: memory could not be copied. */

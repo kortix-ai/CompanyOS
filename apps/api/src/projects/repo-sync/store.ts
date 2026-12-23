@@ -3,9 +3,10 @@
  * state both sides held last per path, and the conflicts.
  */
 import { configVolumes, repoSyncConflicts, repoSyncFiles, repoSyncLinks } from '@kortix/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { projectsView } from '../../workspaces/rows';
+import { unfinishedSwitch } from '../one-tree/intent';
 import type { Copy, FileMode, SyncSide } from './plan';
 
 export type SyncLink = typeof repoSyncLinks.$inferSelect;
@@ -35,7 +36,7 @@ export async function repoSyncEnabled(projectId: string): Promise<boolean> {
   return (await findSyncLink(projectId))?.enabled === true;
 }
 
-/** The links to look at now, the longest unseen first; never an archived workspace's. */
+/** The links to look at now, the longest unseen first; never an archived workspace's, nor one whose switch to one tree has not stored its flag. */
 export async function dueSyncLinks(limit: number): Promise<SyncLink[]> {
   const rows = await db
     .select({ link: repoSyncLinks })
@@ -45,6 +46,7 @@ export async function dueSyncLinks(limit: number): Promise<SyncLink[]> {
       and(
         repoSyncLinks.enabled,
         ne(projectsView.status, 'archived'),
+        not(unfinishedSwitch(repoSyncLinks.projectId)),
         or(isNull(repoSyncLinks.nextAttemptAt), lte(repoSyncLinks.nextAttemptAt, sql`now()`)),
         or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`)),
       ),

@@ -123,6 +123,8 @@ export const platinum = {
   now: null as (() => number) | null,
   /** When set, runs before a single-file write or a delete of `path` lands. */
   onWrite: null as ((method: string, path: string) => void) | null,
+  /** When set, that commit call of an upload and every repeated one answer 404: `landed` made its version, `not_landed` did not, and nobody learns which. */
+  loseCommitAnswer: null as ((plan: FakePlan) => 'landed' | 'not_landed' | null) | null,
   /** Single-file writes of a volume path answer this refusal instead of landing, `times` times (storage that is busy, or a path it refuses). */
   refusedWrites: new Map<string, { status: number; code: string; times: number }>(),
   reset() {
@@ -130,6 +132,8 @@ export const platinum = {
     this.servableIds = false;
     this.now = null;
     this.onWrite = null;
+    this.loseCommitAnswer = null;
+    lostAnswers.clear();
     this.refusedWrites = new Map();
     this.onSandboxRequest = null;
     this.unlistedMounts = new Set();
@@ -150,6 +154,8 @@ export const platinum = {
     return this.requests.filter((r) => /^(POST|PUT|DELETE) /.test(r));
   },
 };
+/** The uploads whose commit landed with a lost answer. */
+const lostAnswers = new Set<string>();
 const uploads = new Map<string, { vol: FakeVolume; plan: FakePlan }>();
 const blocks = new Map<string, Uint8Array>();
 let seq = 0;
@@ -255,8 +261,12 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
     return new Response(null, { status: 204 });
   }
   if (method === 'POST' && /^files\/upload\/[^/]+\/commit$/.test(rest)) {
+    if (lostAnswers.has(parts[3]!)) return refuse(404, 'not_found');
     const upload = uploads.get(parts[3]!);
     if (!upload) return refuse(404, 'not_found');
+    const lost = platinum.loseCommitAnswer?.(upload.plan) ?? null;
+    if (lost) lostAnswers.add(parts[3]!);
+    if (lost === 'not_landed') return refuse(404, 'not_found');
     uploads.delete(parts[3]!);
     const { base_id } = (body ? JSON.parse(String(body)) : {}) as { base_id?: string };
     if (base_id !== undefined && base_id !== headOf(vol).id) return refuse(409, 'head_moved');
@@ -268,6 +278,7 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
     const c: FakeCommit = { id: versionId(), files, on_behalf_of: upload.plan.on_behalf_of ?? null, message: upload.plan.message ?? null, ...(platinum.now ? { at: platinum.now() } : {}) };
     vol.commits.push(c);
     platinum.pending = platinum.pendingAfterCommit;
+    if (lost) return refuse(404, 'not_found');
     return answer({ commit_id: c.id, outcome: 'fast', head_commit_id: c.id });
   }
   if (!version) return refuse(404, 'commit_not_found');

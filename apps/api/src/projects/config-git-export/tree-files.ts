@@ -1,15 +1,17 @@
 /**
  * One tree: the files of a version that stay out of the one-way export,
  * because `/Project` never sent them either: a file the repository ignores
- * and does not hold, and a file that adds what looks like a secret. Runtime
- * config was checked when it was saved, and always goes. The rules are GitHub
- * sync's (projects/repo-sync).
+ * and does not hold, a file that adds what looks like a secret, and what
+ * GitHub Actions runs, written or deleted: that is changed in the repository
+ * alone. Runtime config was checked when it was saved, and goes. The rules
+ * are GitHub sync's (projects/repo-sync).
  */
 import { isRuntimeConfigPath, type ConfigPathRules } from '../config-source/config-paths';
 import { readConfigFileBytes, type ConfigVolume } from '../config-volume';
 import { RepoFileNotFoundError } from '../git/files';
 import { Blobs } from '../repo-sync/git';
 import { foldersAbove, ignoredBy } from '../repo-sync/plan';
+import { runsInActions } from '../repo-sync/outbound';
 import { addsSecret } from '../repo-sync/send-check';
 import { entriesAt, type ExportFile, type ExportTarget } from './writer';
 
@@ -19,13 +21,16 @@ export async function withoutPrivateFiles(input: {
   target: ExportTarget;
   parent: string | null;
   writes: ExportFile[];
+  deletes: string[];
   rules: ConfigPathRules;
   heldAt(): Promise<ReadonlySet<string>>;
   signal: AbortSignal;
-}): Promise<ExportFile[]> {
-  const { cv, at, target, parent, writes, rules, signal } = input;
+}): Promise<{ writes: ExportFile[]; deletes: string[] }> {
+  const { cv, at, target, parent, rules, signal } = input;
+  const writes = input.writes.filter((file) => !runsInActions(file.path));
+  const deletes = input.deletes.filter((path) => !runsInActions(path));
   const files = writes.filter((file) => !isRuntimeConfigPath(file.path, rules));
-  if (!files.length) return writes;
+  if (!files.length) return { writes, deletes };
   const blobs = new Blobs(target.repoPath);
   const there = await entriesAt(target, parent, files.map((file) => file.path));
   const stays = new Set<string>();
@@ -38,7 +43,7 @@ export async function withoutPrivateFiles(input: {
     const entry = there.get(path);
     if (await addsSecret(path, entry?.type === 'blob' ? await blobs.read(entry.sha) : null, new Uint8Array(bytes))) stays.add(path);
   }
-  return stays.size ? writes.filter((file) => !stays.has(file.path)) : writes;
+  return { writes: writes.filter((file) => !stays.has(file.path)), deletes };
 
   /** The `.gitignore` files above the untracked paths: the version's, else the branch's. */
   async function ignoreTexts(): Promise<Map<string, string>> {

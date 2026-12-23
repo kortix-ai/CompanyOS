@@ -13,24 +13,23 @@
  *    as one save that nobody sees yet.
  * 3. List `/Project` again. A file that changed meanwhile starts a new round.
  * 4. In one database transaction: the access rows, the volume version, the
- *    flag. When it fails, the version is taken back and the copies go.
- * 5. Settle: a file changed in `/Project` between step 3 and the moment the
- *    boxes let go of it is brought over. Where both places changed, the new
- *    place wins; the backup keeps the other bytes, and the log says how many.
+ *    flag. When it fails, the files of the version and the copies go (undo.ts).
+ * 5. Settle: a file changed or deleted in `/Project` between step 3 and the
+ *    moment the boxes let go of it is brought over (settle.ts).
  *
- * Safe to run again after a crash at any point: a file that is at its place
- * already is left there, and a version the switch made without its flag is
- * taken back first. GitHub sync does not run meanwhile (its lease is held).
+ * The switch is on record from step 2 to the end of step 5 (intent.ts). When
+ * its process stops, a job undoes it, or finishes it once the flag is stored
+ * (recover.ts). GitHub sync and the git export do not run before the flag.
  *
  * Access (`access.ts`): each audience keeps the level it had on each file.
  */
 import { eq } from 'drizzle-orm';
 import type { FeatureFlagKey } from '@kortix/api-contract';
-import { workspaceFolderOf, PROJECT_FOLDER_DIR, projectFolderMade } from '../../drives/project-folder';
+import { PROJECT_FOLDER_DIR, projectFolderMade } from '../../drives/project-folder';
 import { FOLDER_MARKER } from '../../drives/folders';
 import { FilesReservedNameError, memoryFolderName } from '../../drives/reserved-names';
-import { type DriveRow, driveVolume, ensureProjectDrive, findProjectDrive, listFolderGrants, listFolderListRows, readDriveVolume, setFolderGrant, setFolderListRow } from '../../drives/service';
-import { listVolumeCommits, listVolumeFiles, removeVolumeFile } from '../../drives/volumes';
+import { type DriveRow, ensureProjectDrive, findProjectDrive, listFolderGrants, listFolderListRows, readDriveVolume, setFolderGrant, setFolderListRow } from '../../drives/service';
+import { listVolumeFiles } from '../../drives/volumes';
 import { noteDriveWrite } from '../../drives/conflicts';
 import { forgetDriveUsage } from '../../drives/limits';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -38,49 +37,37 @@ import { generalAccessOn, withConfigGrantLock } from '../../iam/path-access';
 import { logger } from '../../lib/logger';
 import { db, withDbTransaction } from '../../shared/db';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
-import { metadataMerge, projectsView, updateProjectRows } from '../../workspaces/rows';
-import { grantsOfManifestText } from '../agents/grants';
+import { projectsView } from '../../workspaces/rows';
 import { CONFIG_EXPORT_MAX_BYTES, CONFIG_EXPORT_TREE_MAX_FILES } from '../config-git-export/export';
 import { isExportablePath } from '../config-git-export/writer';
-import { configReaderAt } from '../config-source';
 import { isConfigPath } from '../config-source/config-paths';
-import {
-  CONFIG_FILE_MAX_BYTES,
-  type ConfigFileBytes,
-  type ConfigVolume,
-  configTreePages,
-  findConfigVolume,
-  readConfigFileBytes,
-  reconcileConfigHead,
-  restoreConfigVersion,
-  stageConfigVersionBytes,
-} from '../config-volume';
+import { CONFIG_FILE_MAX_BYTES, CONFIG_SAVE_MAY_HAVE_LANDED, type ConfigFileBytes, type ConfigVolume, configTreePages, findConfigVolume, readConfigFileBytes, reconcileConfigHead, stageConfigVersionBytes } from '../config-volume';
 import { CONFIG_IMPORT_SCRIPT } from '../config-volume/import';
 import { recordVersionPaths } from '../config-volume/paths';
 import { servedConfigWriteRule } from '../lib/config-volume-head';
 import { loadProjectRow } from '../lib/project-access';
 import type { ProjectRow } from '../lib/serializers';
-import { type FolderFile, type FolderListing, listProjectFolder, readFolderFile, removeFolderFiles, writeFolderFiles } from '../repo-sync/folder-side';
+import { type FolderFile, type FolderListing, listProjectFolder, readFolderFile, writeFolderFiles } from '../repo-sync/folder-side';
 import { blobOid, repositoryPath } from '../repo-sync/plan';
 import { claimSyncLink, findSyncLink, moveFolderRecordsToConfig, renewSyncLease, type SyncLink, writeSyncLink } from '../repo-sync/store';
 import { accessChanges, planAccess } from './access';
-import { accessInput, type AccessWorld, readAccess, readRows, type RowChange, rowChanges, type StoredAccess, writeAccess } from './audiences';
+import { accessInput, type AccessWorld, readAccessAt, readRows, type RowChange, rowChanges, type StoredAccess, writeAccess } from './audiences';
 import { OneTreeRefusedError } from './errors';
+import { beginSwitch, endSwitch, keepSwitch, renewSwitch, settlingSwitch, type Switch, SwitchLostError, takeOverSwitch } from './intent';
+import { memoryFolder, MOVE_AUTHOR, MOVE_MESSAGE } from './names';
 import { type LeftOutReason, type MovePlan, planMoves } from './paths';
+import { gaveUp } from './recover';
+import { modeOf, settleLateEdits } from './settle';
+import { undoSwitch } from './undo';
 
-const AUTHOR = { kind: 'system', id: 'one-tree', label: 'Kortix' } as const;
-const MESSAGE = 'Move the project folder onto the config volume';
-/** The project metadata key that says `/Memory` was made by a switch that has not finished. */
-export const ONE_TREE_METADATA_KEY = 'one_tree';
 const ONE_TREE: FeatureFlagKey = 'config_one_tree';
 /** Rounds before the switch gives up on files that keep changing. */
 const ROUNDS = 3;
 /** Access rows one switch writes at most. */
 const MAX_ROW_CHANGES = 5_000;
 const READ_CONCURRENCY = 16;
+const MAY_HAVE_LANDED = new Set<string>(Object.values(CONFIG_SAVE_MAY_HAVE_LANDED));
 const SYNC_WAIT_S = 60;
-
-const memoryTop = workspaceFolderOf({ oneTree: true }).dir;
 
 export interface OneTreeOptions {
   /** Files and bytes of `/Project` one run may move. The operator script passes none. */
@@ -142,7 +129,6 @@ interface Plan {
   refusals: Array<OneTreeRefusedError | FilesReservedNameError>;
 }
 
-const modeOf = (executable: boolean | null): 0o644 | 0o755 => (executable ? 0o755 : 0o644);
 const sum = (files: ReadonlyArray<{ size: number }>): Count => ({ files: files.length, bytes: files.reduce((n, f) => n + f.size, 0) });
 const refused = (...args: ConstructorParameters<typeof OneTreeRefusedError>) => new OneTreeRefusedError(...args);
 
@@ -165,11 +151,11 @@ async function readyProject(projectId: string): Promise<{ project: ProjectRow; c
 }
 
 /** Everything the switch would do, and every reason not to. Writes nothing; `apply` makes the agents' service accounts. */
-async function plan(projectId: string, opts: OneTreeOptions, apply: boolean, resuming: boolean): Promise<Plan> {
+async function plan(projectId: string, opts: OneTreeOptions, apply: boolean): Promise<Plan> {
   const { project, cv, head } = await readyProject(projectId);
   const refusals: Plan['refusals'] = [];
   const drive = await findProjectDrive(projectId);
-  const taken = resuming ? [] : await memoryNames(drive);
+  const taken = await memoryNames(drive);
   if (taken.length) refusals.push(new FilesReservedNameError(taken, memoryNameMessage(taken)));
 
   const folder = await listProjectFolder(drive);
@@ -202,9 +188,7 @@ async function plan(projectId: string, opts: OneTreeOptions, apply: boolean, res
     refusals.push(refused('one_tree_too_large', `The whole tree would hold ${after.files} files (${after.bytes} bytes), more than one version may. Nothing was changed.`, { limits: { files: CONFIG_EXPORT_TREE_MAX_FILES, bytes: CONFIG_EXPORT_MAX_BYTES } }));
   }
 
-  const found = await (await configReaderAt(project, head, { gitAuth: 'none' })).readManifestFile({ strictRef: true });
-  const top = [...new Set([...held.keys()].map((path) => path.split('/')[0]!))];
-  const world = await readAccess(project, drive, grantsOfManifestText(found?.content ?? null), top, apply);
+  const world = await readAccessAt(project, drive, head, held.keys(), apply);
   const input = accessInput(world, add.map((f) => ({ path: f.path, from: f.sources.map((s) => s.drivePath) })), [...held.keys()]);
   const access = planAccess(input);
   const changes = accessChanges(input, access);
@@ -230,7 +214,7 @@ async function memoryNames(drive: DriveRow | null): Promise<string[]> {
 }
 
 const memoryNameMessage = (folders: readonly string[]) =>
-  `Files holds ${folders.join(', ')} at its top level. With one tree, ${memoryTop} is the workspace's memory, and names that look like it are taken. Rename or move those folders first, then switch again. Nothing was changed.`;
+  `Files holds ${folders.join(', ')} at its top level. With one tree, ${memoryFolder.to} is the workspace's memory, and names that look like it are taken. Rename or move those folders first, then switch again. Nothing was changed.`;
 
 /** Read every file that goes to the volume, and compare the ones that claim one path. */
 async function compare(moves: MovePlan<FolderFile>, drive: DriveRow | null, cv: ConfigVolume, head: string, heldMode: (path: string) => boolean | null): Promise<{ add: Loaded[]; same: number; collisions: string[] }> {
@@ -274,7 +258,7 @@ function reportOf(p: Plan, status: OneTreeReport['status']): OneTreeReport {
 
 /** What the switch would do: every file, collision and refusal, and nothing written. */
 export async function dryRunOneTree(projectId: string, opts: OneTreeOptions = {}): Promise<OneTreeReport> {
-  const p = await plan(projectId, opts, false, false);
+  const p = await plan(projectId, opts, false);
   return reportOf(p, p.refusals.length ? 'refused' : 'would_move');
 }
 
@@ -283,8 +267,10 @@ export async function dryRunOneTree(projectId: string, opts: OneTreeOptions = {}
 export interface OneTreeSwitch<T> {
   written: T;
   report: OneTreeReport;
-  /** Bring over what changed in `/Project` since it was read. Never throws. Call it again once no box mounts `/Project`. */
+  /** Bring over what changed in `/Project` since it was read. Never throws. */
   settle(): Promise<void>;
+  /** The same once no box mounts `/Project` any more, and the switch is done. Call it always: until then it counts as running. Never throws. */
+  finish(): Promise<void>;
 }
 
 /** Another writer came first: read everything again. */
@@ -294,7 +280,9 @@ class MovedError extends Error {}
 export async function switchToOneTree<T>(projectId: string, write: () => Promise<T>, opts: OneTreeOptions = {}): Promise<OneTreeSwitch<T>> {
   const lease = await holdRepoSync(projectId);
   try {
-    await takeBackUnfinished(projectId);
+    // A switch that stopped before its flag: nobody asked for its files yet.
+    const stopped = await takeOverSwitch(projectId);
+    if (stopped) await undoOrLeave(stopped);
     for (let round = 1; ; round++) {
       try {
         return await switchOnce(projectId, write, opts, lease);
@@ -309,79 +297,108 @@ export async function switchToOneTree<T>(projectId: string, write: () => Promise
   }
 }
 
-async function switchOnce<T>(projectId: string, write: () => Promise<T>, opts: OneTreeOptions, lease: SyncLink | null): Promise<OneTreeSwitch<T>> {
-  const alive = async () => {
-    if (lease) await renewSyncLease(lease);
-  };
-  const started = unfinished((await loadProjectRow(projectId))?.metadata);
-  const p = await plan(projectId, opts, true, started);
-  if (p.refusals.length) throw p.refusals[0]!;
-  await alive();
-  const { project, cv } = p;
-  const drive = p.drive ?? (await ensureProjectDrive(project.accountId, projectId));
-  const memory = await copyMemory(project, drive, p, alive);
-  let landed = false;
+/** Undo `s`. When that fails the job goes on from it, and this throws. */
+async function undoOrLeave(s: Switch, cause?: unknown): Promise<void> {
   try {
-    const files: ConfigFileBytes[] = p.add.map(({ path, bytes, mode }) => ({ path, bytes, mode }));
-    await alive();
-    const staged = files.length ? await stageConfigVersionBytes(cv, { files, base: p.head, author: AUTHOR, message: MESSAGE }) : null;
-    try {
-      if (!sameListing(p.folder, await listProjectFolder(drive))) throw new MovedError();
-      await alive();
-      const written = await withDbTransaction(async () => {
-        // Not `for update`: a config save that records its paths takes a key lock on the row, and must not wait for this.
-        const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).for('no key update');
-        // The flags the plan was made for, and no other switch in between.
-        if (!row || resolveFeatureFlag(row.metadata, ONE_TREE) || !resolveFeatureFlag(row.metadata, 'path_access')) throw new MovedError();
-        await withConfigGrantLock(projectId, async () => {
-          if (rowsKey(await readRows(projectId, p.drive)) !== rowsKey(p.world)) throw new MovedError();
-          await writeAccess(project, p.world, p.rows);
-        });
-        await copyMemoryAccess(drive, p.world);
-        if (staged) {
-          const saved = await staged.commit();
-          if (saved.status !== 'applied') throw new MovedError();
-          landed = true;
-          await recordVersionPaths(projectId, saved.version.id, files.map((f) => f.path), AUTHOR, MESSAGE, new Date(saved.version.created_at));
-        } else if ((await reconcileConfigHead(cv)) !== p.head) throw new MovedError();
-        if (lease) await moveFolderRecordsToConfig(lease.linkId, p.moves.leftOut.flatMap((f) => repositoryPath(f.drivePath) ?? []));
-        await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({ [ONE_TREE_METADATA_KEY]: { moved_at: new Date().toISOString() } }) });
-        return write();
-      });
-      logger.info(`[one-tree] project ${projectId}: ${p.add.length} file(s) moved to the config volume, ${p.moves.memory.length} to ${memoryTop}, ${p.same} there already, ${p.moves.leftOut.length} left out; ${p.rows.length} access row(s) changed`);
-      return { written, report: reportOf(p, 'moved'), settle: settler(p, drive, memory.stamps) };
-    } catch (err) {
-      if (!landed) await staged?.cancel();
-      throw err;
-    }
+    await undoSwitch(s, { unsure: MAY_HAVE_LANDED.has(String((cause as { code?: unknown } | null | undefined)?.code)) });
   } catch (err) {
-    if (landed) await restoreConfigVersion(cv, p.head, AUTHOR, `${MESSAGE}: taken back`);
-    await undoMemory(projectId, drive, memory.made, alive);
+    await gaveUp(s, err);
     throw err;
   }
+}
+
+async function switchOnce<T>(projectId: string, write: () => Promise<T>, opts: OneTreeOptions, lease: SyncLink | null): Promise<OneTreeSwitch<T>> {
+  const p = await plan(projectId, opts, true);
+  if (p.refusals.length) throw p.refusals[0]!;
+  const drive = p.drive ?? (await ensureProjectDrive(p.project.accountId, projectId));
+  // On record before the first write to storage: whatever happens from here, somebody finishes or undoes it.
+  const s = await beginSwitch(projectId, p.head);
+  const stop = keepSwitch(s);
+  const alive = async () => {
+    await renewSwitch(s);
+    if (lease) await renewSyncLease(lease);
+  };
+  try {
+    s.files = { seen: stampsOf(p.folder), added: Object.fromEntries(p.add.map((f) => [f.path, blobOid(f.bytes)])), memory: await copyMemory(drive, p, alive) };
+    const written = await land(s, p, drive, write, lease, alive);
+    s.phase = 'settling';
+    logger.info(`[one-tree] project ${projectId}: ${p.add.length} file(s) moved to the config volume, ${p.moves.memory.length} to ${memoryFolder.to}, ${p.same} there already, ${p.moves.leftOut.length} left out; ${p.rows.length} access row(s) changed`);
+    return { written, report: reportOf(p, 'moved'), ...settlers(s, stop) };
+  } catch (err) {
+    try {
+      // Another process has it: that one undoes it.
+      if (!(err instanceof SwitchLostError)) await undoOrLeave(s, err);
+    } catch (undoErr) {
+      if (err instanceof MovedError) throw undoErr;
+    } finally {
+      stop();
+    }
+    throw err;
+  }
+}
+
+/** Store the version, the access rows and the flag at one moment. */
+async function land<T>(s: Switch, p: Plan, drive: DriveRow, write: () => Promise<T>, lease: SyncLink | null, alive: () => Promise<void>): Promise<T> {
+  const { project, cv } = p;
+  const { projectId } = project;
+  const files: ConfigFileBytes[] = p.add.map(({ path, bytes, mode }) => ({ path, bytes, mode }));
+  await renewSwitch(s, s.files);
+  await alive();
+  const staged = files.length ? await stageConfigVersionBytes(cv, { files, base: p.head, author: MOVE_AUTHOR, message: MOVE_MESSAGE }) : null;
+  try {
+    if (!sameListing(p.folder, await listProjectFolder(drive))) throw new MovedError();
+    await alive();
+    return await withDbTransaction(async () => {
+      // Not `for update`: a config save that records its paths takes a key lock on the row, and must not wait for this.
+      const [row] = await db.select({ metadata: projectsView.metadata }).from(projectsView).where(eq(projectsView.projectId, projectId)).for('no key update');
+      // The flags the plan was made for, and no other switch in between.
+      if (!row || resolveFeatureFlag(row.metadata, ONE_TREE) || !resolveFeatureFlag(row.metadata, 'path_access')) throw new MovedError();
+      // Holds the record of the switch until the commit: nobody takes it over meanwhile.
+      await settlingSwitch(s);
+      await withConfigGrantLock(projectId, async () => {
+        if (rowsKey(await readRows(projectId, p.drive)) !== rowsKey(p.world)) throw new MovedError();
+        await writeAccess(project, p.world, p.rows);
+      });
+      await copyMemoryAccess(drive, p.world);
+      if (staged) {
+        const saved = await staged.commit();
+        if (saved.status !== 'applied') throw new MovedError();
+        await recordVersionPaths(projectId, saved.version.id, files.map((f) => f.path), MOVE_AUTHOR, MOVE_MESSAGE, new Date(saved.version.created_at));
+      } else if ((await reconcileConfigHead(cv)) !== p.head) throw new MovedError();
+      if (lease) await moveFolderRecordsToConfig(lease.linkId, p.moves.leftOut.flatMap((f) => repositoryPath(f.drivePath) ?? []));
+      return write();
+    });
+  } catch (err) {
+    // An upload that landed has nothing to give back; one whose answer was lost cannot land after this.
+    await staged?.cancel();
+    throw err;
+  }
+}
+
+function settlers(s: Switch, stop: () => void): Pick<OneTreeSwitch<unknown>, 'settle' | 'finish'> {
+  const project = `project ${s.projectId}`;
+  return {
+    settle: () => settleLateEdits(s).catch((err: unknown) => logger.warn(`[one-tree] ${project}: reading the late edits failed; they are read again once the boxes let go`, { error: err instanceof Error ? err.name : typeof err })),
+    finish: async () => {
+      try {
+        await settleLateEdits(s);
+        await endSwitch(s);
+      } catch (err) {
+        if (!(err instanceof SwitchLostError)) await gaveUp(s, err);
+      } finally {
+        stop();
+      }
+    },
+  };
 }
 
 /** The stored rows, as one string. */
 const rowsKey = (world: StoredAccess) =>
   [world.rows, world.shares, world.memory].map((rows) => rows.map((r) => `${r.audience} ${r.path} ${r.level}`).sort().join('\n')).join('\n\n');
 
+const stampsOf = (listing: FolderListing): Record<string, string> => Object.fromEntries([...listing.files].map(([path, file]) => [path, file.stamp]));
+
 const sameListing = (a: FolderListing, b: FolderListing) => a.files.size === b.files.size && a.links.length === b.links.length && [...a.files].every(([path, file]) => b.files.get(path)?.stamp === file.stamp);
-
-/** A switch that made `/Memory` and never finished. */
-const unfinished = (metadata: unknown): boolean => {
-  const marker = (metadata as Record<string, { started_at?: unknown } | undefined> | null)?.[ONE_TREE_METADATA_KEY];
-  return typeof marker?.started_at === 'string';
-};
-
-/** The version a switch made before it could store the flag: nobody asked for its files yet. */
-async function takeBackUnfinished(projectId: string): Promise<void> {
-  const project = await loadProjectRow(projectId);
-  const cv = project && unfinished(project.metadata) ? await findConfigVolume(projectId) : null;
-  if (!cv) return;
-  const head = await reconcileConfigHead(cv);
-  const [newest] = await listVolumeCommits(cv.volume, 1);
-  if (head && newest?.id === head && newest.message === MESSAGE && newest.parent_id) await restoreConfigVersion(cv, newest.parent_id, AUTHOR, `${MESSAGE}: taken back`);
-}
 
 /** Hold GitHub sync until the switch is done; null when it is off. */
 async function holdRepoSync(projectId: string): Promise<SyncLink | null> {
@@ -397,67 +414,27 @@ async function holdRepoSync(projectId: string): Promise<SyncLink | null> {
 
 // ─── Memory ─────────────────────────────────────────────────────────────────
 
-interface MemoryCopy {
-  /** The files this run made. */
-  made: FolderFile[];
-  /** The version of each file of `/Memory` right after the copy. */
-  stamps: Map<string, string>;
-}
-
-/** Copy `/Project/Memory` to `/Memory`. Never replaces a file with other bytes. */
-async function copyMemory(project: ProjectRow, drive: DriveRow, p: Plan, alive: () => Promise<void>): Promise<MemoryCopy> {
-  await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({ [ONE_TREE_METADATA_KEY]: { started_at: new Date().toISOString() } }) });
-  const there = await listProjectFolder(drive, memoryTop);
-  const missing: typeof p.moves.memory = [];
-  const other: string[] = [];
-  await mapWithConcurrency(p.moves.memory, READ_CONCURRENCY, async (move) => {
-    const copy = there.files.get(move.path);
-    if (!copy) missing.push(move);
-    else {
-      const [from, to] = await Promise.all([readFolderFile(drive, move.source), readFolderFile(drive, copy)]);
-      if (!from || !to) throw new MovedError();
-      if (Buffer.compare(from, to) !== 0) other.push(move.path);
-    }
-  });
-  if (other.length) throw refused('one_tree_path_collision', `${memoryTop} holds other files than ${PROJECT_FOLDER_DIR} from a switch that did not finish. Move them elsewhere, then switch again.`, { paths: other.sort() });
-  const inMemory = [...p.folder.folders].filter((folder) => folder.startsWith(`${memorySource}/`) && ![...p.folder.files.keys()].some((file) => file.startsWith(`${folder}/`)));
+/** Copy `/Project/Memory` to `/Memory`, which holds nothing yet. Answers the stamp of each file there. */
+async function copyMemory(drive: DriveRow, p: Plan, alive: () => Promise<void>): Promise<Record<string, string>> {
+  const empty = [...p.folder.folders].filter((folder) => folder.startsWith(`${memoryFolder.from}/`) && ![...p.folder.files.keys()].some((file) => file.startsWith(`${folder}/`)));
   // Storage keeps an empty folder by a marker file, and `/Memory` itself is there with no memory yet.
-  const markers = [memoryTop, ...inMemory.map((folder) => `${memoryTop}${folder.slice(memorySource.length)}`)].map((folder) => `${folder}/${FOLDER_MARKER}`);
+  const markers = [memoryFolder.to, ...empty.map((folder) => `${memoryFolder.to}${folder.slice(memoryFolder.from.length)}`)].map((folder) => `${folder}/${FOLDER_MARKER}`);
   const copied = await writeFolderFiles(
     drive,
     [
       ...markers.map((drivePath) => ({ drivePath, mode: 0o644, replaces: null, bytes: async () => new Uint8Array(new ArrayBuffer(0)) })),
-      ...missing.map((move) => ({ drivePath: move.path, mode: modeOf(move.source.executable), replaces: null, bytes: () => readFolderFile(drive, move.source) })),
+      ...p.moves.memory.map(({ path, source }) => ({ drivePath: path, mode: modeOf(source.executable), replaces: null, bytes: () => readFolderFile(drive, source) })),
     ],
     alive,
     Infinity,
   );
-  const after = await listProjectFolder(drive, memoryTop);
-  const made = missing.flatMap((move) => after.files.get(move.path) ?? []);
-  const failed = missing.filter((move) => copied.get(move.path)?.result !== 'done');
-  if (failed.length) {
-    await undoMemory(project.projectId, drive, made.filter((file) => copied.get(file.drivePath)?.result === 'done'), alive);
-    if (failed.some((move) => copied.get(move.path)?.result === 'full')) throw refused('one_tree_storage_full', `Files has no room for a copy of ${memorySource}. Free up space, then switch again. Nothing was changed.`);
-    throw new MovedError();
-  }
+  const failed = p.moves.memory.map(({ path }) => copied.get(path)?.result).filter((result) => result !== 'done');
+  if (failed.includes('full')) throw refused('one_tree_storage_full', `Files has no room for a copy of ${memoryFolder.from}. Free up space, then switch again. Nothing was changed.`);
+  if (failed.length) throw new MovedError();
   noteDriveWrite(drive.driveId);
   forgetDriveUsage(drive.platinumVolumeName);
-  return { made, stamps: new Map([...after.files].map(([path, file]) => [path, file.stamp])) };
+  return stampsOf(await listProjectFolder(drive, memoryFolder.to));
 }
-
-/** Remove the copies of a switch that failed, and `/Memory` with them when nothing else is in it. What stays, the next run goes on from. */
-async function undoMemory(projectId: string, drive: DriveRow, made: readonly FolderFile[], alive: () => Promise<void>): Promise<void> {
-  try {
-    await removeFolderFiles(drive, made, alive);
-    if ((await listProjectFolder(drive, memoryTop)).files.size) return;
-    await removeVolumeFile(driveVolume(drive), memoryTop, true);
-    await updateProjectRows(eq(projectsView.projectId, projectId), { metadata: metadataMerge({}, [ONE_TREE_METADATA_KEY]) });
-  } catch (err) {
-    logger.warn(`[one-tree] project ${projectId}: removing the copies of a switch that failed stopped; the next switch goes on from them`, { error: err instanceof Error ? err.name : typeof err });
-  }
-}
-
-const memorySource = workspaceFolderOf({ oneTree: false }).memory;
 
 /** Whoever reached `/Project/Memory` through a share reaches `/Memory` the same way. */
 async function copyMemoryAccess(drive: DriveRow, world: AccessWorld): Promise<void> {
@@ -476,78 +453,4 @@ async function copyMemoryAccess(drive: DriveRow, world: AccessWorld): Promise<vo
     const [type, id] = audience.split(':') as ['user' | 'group' | 'agent', string];
     await setFolderGrant({ drive, path, principal: { type, id }, level, grantedBy: null, source: source === 'system' ? 'system' : 'manual' });
   }
-}
-
-// ─── Late edits ─────────────────────────────────────────────────────────────
-
-/** Bring over what somebody wrote to `/Project` after the switch read it. */
-function settler(p: Plan, drive: DriveRow, memoryStamps: Map<string, string>): () => Promise<void> {
-  const { project } = p;
-  // What the switch put on the volume, and what it saw in `/Project`.
-  const oids = new Map(p.add.map((f) => [f.path, blobOid(f.bytes)]));
-  const seen = new Map([...p.folder.files].map(([path, file]) => [path, file.stamp]));
-  const once = async () => {
-    const now = await listProjectFolder(drive);
-    const late = [...now.files.values()].filter((file) => seen.get(file.drivePath) !== file.stamp);
-    if (!late.length) return;
-    const cv = (await findConfigVolume(project.projectId))!;
-    const head = (await reconcileConfigHead(cv))!;
-    const held = new Set<string>();
-    for await (const page of configTreePages(cv, head)) for (const entry of page) held.add(entry.path);
-    const moves = planMoves(late, [], held, { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig: (path) => isConfigPath(path, { manifestPath: project.manifestPath }), exportable: isExportablePath });
-    const kept: string[] = moves.leftOut.map((f) => f.drivePath);
-    const done: FolderFile[] = [];
-
-    const inMemory = await listProjectFolder(drive, memoryTop);
-    const writes = moves.memory.flatMap((move) => {
-      const there = inMemory.files.get(move.path) ?? null;
-      if (there && there.stamp !== memoryStamps.get(move.path)) kept.push(move.source.drivePath);
-      else return [{ move, request: { drivePath: move.path, mode: modeOf(move.source.executable), replaces: there, bytes: () => readFolderFile(drive, move.source) } }];
-      return [];
-    });
-    const copied = await writeFolderFiles(drive, writes.map((w) => w.request), async () => undefined, Infinity);
-    for (const { move } of writes) (copied.get(move.path)?.result === 'done' ? done : ((kept.push(move.source.drivePath)), [])).push(move.source);
-
-    const files: ConfigFileBytes[] = [];
-    const added: Array<{ path: string; from: string[] }> = [];
-    for (const { path, sources, held: there } of moves.config) {
-      const source = sources[0]!;
-      const bytes = await readFolderFile(drive, source);
-      if (!bytes) continue;
-      const current = there ? blobOid(await readConfigFileBytes(cv, path, { at: head })) : null;
-      // Changed at both places, or two files for one path: the backup keeps them.
-      if (sources.length > 1 || (there && current !== oids.get(path))) {
-        if (current !== blobOid(bytes)) kept.push(...sources.map((s) => s.drivePath));
-        continue;
-      }
-      if (!there) added.push({ path, from: [source.drivePath] });
-      files.push({ path, bytes, mode: modeOf(source.executable) });
-      done.push(source);
-    }
-    if (files.length) {
-      // A new file keeps who reached it, as the files of the switch did.
-      const world: AccessWorld = { ...p.world, ...(await readRows(project.projectId, drive)) };
-      const input = accessInput(world, added, [...held]);
-      const access = planAccess(input);
-      if (accessChanges(input, access).length) throw new Error('the access of a new file cannot be kept');
-      await withConfigGrantLock(project.projectId, () => writeAccess(project, world, rowChanges(world, access)));
-      const staged = await stageConfigVersionBytes(cv, { files, base: head, author: AUTHOR, message: MESSAGE });
-      const saved = await staged.commit();
-      if (saved.status !== 'applied') throw new Error('the config volume moved');
-      await recordVersionPaths(project.projectId, saved.version.id, files.map((f) => f.path), AUTHOR, MESSAGE, new Date(saved.version.created_at));
-      for (const file of files) oids.set(file.path, blobOid(file.bytes as Uint8Array<ArrayBuffer>));
-    }
-    for (const file of late) seen.set(file.drivePath, file.stamp);
-    for (const [path, file] of (await listProjectFolder(drive, memoryTop)).files) if (copied.has(path)) memoryStamps.set(path, file.stamp);
-    logger.info(`[one-tree] project ${project.projectId}: ${done.length} late edit(s) of ${PROJECT_FOLDER_DIR} brought over; ${kept.length} stay in the backup only`, { kept: kept.length });
-  };
-  return async () => {
-    for (let attempt = 1; attempt <= ROUNDS; attempt++) {
-      try {
-        return await once();
-      } catch (err) {
-        if (attempt === ROUNDS) logger.error(`[one-tree] project ${project.projectId}: reading late edits of ${PROJECT_FOLDER_DIR} failed; the backup keeps them`, { error: err instanceof Error ? err.name : typeof err });
-      }
-    }
-  };
 }

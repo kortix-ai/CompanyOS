@@ -41,11 +41,12 @@ export const changesKortix = (change: Change): boolean => !sameCopy(change.final
  * workflow, since the Kortix GitHub App may not write one.
  */
 const ACTIONS_FOLDERS = ['.github/workflows/', '.github/actions/'];
+export const runsInActions = (path: string): boolean => ACTIONS_FOLDERS.some((folder) => path.startsWith(folder));
 
 /** Why Kortix's copy of a file may not go to the repository; null when it may. */
 export async function sendRefusal(blobs: Blobs, change: Change): Promise<HoldReason | null> {
   const { item } = change;
-  if (ACTIONS_FOLDERS.some((folder) => item.path.startsWith(folder))) return 'workflow';
+  if (runsInActions(item.path)) return 'workflow';
   if (item.link) return 'symlink';
   if (!isExportablePath(item.path)) return 'path_rejected';
   // A config file passed the secret check when it was saved, or a person who checked the finding saved it anyway (`allow_secrets`).

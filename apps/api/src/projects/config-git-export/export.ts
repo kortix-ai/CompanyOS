@@ -163,7 +163,7 @@ import { getProjectGitConnection, getProjectGitRemote, withProjectGitAuth } from
 import type { ProjectRow } from '../lib/serializers';
 import { isAncestor } from '../repo-sync/git';
 import { findSyncLink, makeRepoSyncDue } from '../repo-sync/store';
-import { MOVE_MESSAGES, UndoneMoves } from './undone-moves';
+import { isUndoneMove, notConfigMessages, undecidedMove } from './undone-moves';
 import { withoutPrivateFiles } from './tree-files';
 import {
   CONFIG_VERSION_TRAILER,
@@ -462,6 +462,8 @@ interface VersionChange {
    * null when its diff names one (added or removed: a listing decides).
    */
   unkeepable: number | 'carried' | null;
+  /** Read as one whole tree, not from what the version changed. */
+  whole?: true;
 }
 
 /** A version that changes nothing in git: its commit names it, so the next run starts after it. */
@@ -591,7 +593,7 @@ async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, 
   const held = parent ? await heldAt() : new Set<string>();
   const lacks = [...held].filter((path) => !holds.has(path) && !isContentPath(path, tree));
   const there = await entriesAt(target, parent, lacks);
-  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: listed.length - kept.length };
+  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: listed.length - kept.length, whole: true };
 }
 
 /**
@@ -774,8 +776,16 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
     if (found) throw refuseValidator(found);
   }
   const batch = pending.slice(0, VERSIONS_PER_PROJECT);
-  const newest = pending.at(-1)!;
-  const records = await versionRecords(project.projectId, [...batch, newest].map((commit) => commit.id));
+  let newest = pending.at(-1)!;
+  let records = await versionRecords(project.projectId, [...batch, newest].map((commit) => commit.id));
+  // A switch to one tree that started after this run read the workspace: the run ends before its version.
+  let cut = -1;
+  if (!tree.oneTree) ({ at: cut, records } = await undecidedMove(project.projectId, [...batch, newest], records));
+  if (cut === 0) return { exported: 0, last: target.exported, failure: null, complete: false, unkeepable: known, dropped: 0, shadowed: 0 };
+  if (cut > 0) {
+    batch.splice(cut);
+    newest = batch.at(-1)!;
+  }
   const built: Array<{ versionId: string; commit: string }> = [];
   let parent = target.parent;
   let previous = anchored ? target.exported!.versionId : null;
@@ -784,31 +794,35 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   let unkeepable = known;
   let dropped = 0;
   let shadowed = 0;
-  // One tree off: the files of a switch that was taken back are not config.
-  const undone = tree.oneTree ? null : new UndoneMoves(cv);
+  let undone = false;
   for (let i = 0; i < batch.length; i++) {
     const commit = batch[i]!;
     try {
       deadline.check();
       // The path index up to this version (rows of the versions after it do not count), read only when a step needs it.
-      let held: Set<string> | undefined;
-      const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id)), undone ? MOVE_MESSAGES : []));
+      let index: Awaited<ReturnType<typeof indexedPaths>> | undefined;
+      const indexAt = async () => (index ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id)), notConfigMessages(tree.oneTree === true)));
+      const heldAt = async () => (await indexAt()).held;
       // The branch's config changed after the last export: the first commit restores the whole version.
       if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt, tree))) previous = null;
       const record = records.get(commit.id);
-      const skip = await undone?.covers(commit, record, deadline.signal);
+      const skip = isUndoneMove(record);
+      undone ||= skip;
       const change =
         skip ? NOTHING
         : previous !== null && commit.parent_id === previous
           ? await changedSinceParent(cv, commit.id, target, parent, heldAt, deadline, tree)
           : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline, tree);
       const author = versionAuthor(commit, record);
-      const { writes, deletes } = undone
-        ? { writes: await undone.without(change.writes, heldAt), deletes: change.deletes }
-        : await withoutPrivateFiles({ cv, at: commit.id, target, parent, writes: change.writes, deletes: change.deletes, rules: { manifestPath: project.manifestPath, ...tree }, heldAt, signal: deadline.signal });
+      // A whole tree read between a switch that was taken back and its removal holds the files of that switch.
+      const others = change.whole && (parent || undone) ? (await indexAt()).others : null;
+      const config = { writes: others?.size ? change.writes.filter((file) => !others.has(file.path)) : change.writes, deletes: change.deletes };
+      const { writes, deletes } = tree.oneTree
+        ? await withoutPrivateFiles({ cv, at: commit.id, target, parent, ...config, rules: { manifestPath: project.manifestPath, ...tree }, heldAt, signal: deadline.signal })
+        : config;
       const stays = change.writes.length - writes.length + change.deletes.length - deletes.length;
       if (stays) {
-        logger.warn(`[config-git-export] project ${project.projectId}: ${stays} change(s) of version ${commit.id} stay in Kortix: ${undone ? 'a switch to one tree that was taken back wrote them' : 'the repository ignores the file, it holds what looks like a secret, or GitHub Actions runs it'}`);
+        logger.warn(`[config-git-export] project ${project.projectId}: ${stays} change(s) of version ${commit.id} stay in Kortix: a switch to one tree that was taken back wrote the file, the repository ignores it, it holds what looks like a secret, or GitHub Actions runs it`);
       }
       const next = await buildExportCommit(target, parent, {
         writes,
@@ -848,7 +862,7 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   // Still unknown (a diff named such a path, or no row counted git's last export): one listing counts them; a failed one leaves it unknown.
   if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(project.projectId, cv, last.versionId, deadline, tree);
   await pushExport(target, last.commit);
-  const complete = failure === null && last.versionId === newest.id;
+  const complete = cut < 0 && failure === null && last.versionId === newest.id;
   return { exported: built.length, last, failure, complete, unkeepable: failure ? null : unkeepable, dropped, shadowed };
 }
 

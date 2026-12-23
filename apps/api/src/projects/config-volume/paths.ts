@@ -12,7 +12,7 @@
  */
 import type { ConfigAuthor } from '@kortix/api-contract';
 import { configVersionPaths } from '@kortix/db';
-import { and, desc, eq, inArray, not, notInArray, or, sql } from 'drizzle-orm';
+import { and, desc, eq, inArray, notInArray, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { sortUtf8 } from '../../shared/utf8-order';
@@ -186,16 +186,21 @@ export async function listVersionsTouching(
 /**
  * Every path the index names for the project: each path a version wrote or
  * removed, so a path the volume held at some version. Rows of `skipVersions`
- * (versions newer than the one being read) do not count, nor those Kortix
- * itself wrote with a message of `skipMessages`. One query.
+ * (versions newer than the one being read) do not count. `others`: the paths
+ * that only versions Kortix itself wrote with a message of `otherMessages`
+ * name; they are not in `held`. One query.
  */
-export async function indexedPaths(projectId: string, skipVersions: readonly string[] = [], skipMessages: readonly string[] = []): Promise<Set<string>> {
+export async function indexedPaths(projectId: string, skipVersions: readonly string[] = [], otherMessages: readonly string[] = []): Promise<{ held: Set<string>; others: Set<string> }> {
   const t = configVersionPaths;
+  const isOther = otherMessages.length ? and(eq(t.authorKind, 'system'), inArray(t.message, [...otherMessages]))! : sql`false`;
   const rows = await db
-    .selectDistinct({ path: t.path })
+    .select({ path: t.path, other: sql<boolean>`bool_and(${isOther})` })
     .from(t)
-    .where(and(eq(t.projectId, projectId), skipVersions.length ? notInArray(t.versionId, [...skipVersions]) : undefined, skipMessages.length ? not(and(eq(t.authorKind, 'system'), inArray(t.message, [...skipMessages]))!) : undefined));
-  return new Set(rows.map((row) => row.path));
+    .where(and(eq(t.projectId, projectId), skipVersions.length ? notInArray(t.versionId, [...skipVersions]) : undefined))
+    .groupBy(t.path);
+  const paths = { held: new Set<string>(), others: new Set<string>() };
+  for (const { path, other } of rows) paths[other ? 'others' : 'held'].add(path);
+  return paths;
 }
 
 /** `ids` as the relation `v(version_id)`, for a lateral join that probes the primary key once per version. */

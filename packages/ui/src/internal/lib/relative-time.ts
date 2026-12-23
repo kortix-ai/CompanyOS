@@ -1,3 +1,5 @@
+import type { Locale } from 'date-fns';
+
 /** The long-form options every build/audit "age" stamp shares. */
 export const LONG_AGO = { style: 'long', empty: '—', zero: 'minute' } as const;
 
@@ -80,4 +82,27 @@ export function relativeTime(
   const d = (h / 24) | 0;
   if (d > -30 && d < 30) return rtf.format(-d, 'day');
   return getShortDateFormat(locale).format(then);
+}
+
+/**
+ * The `locale` option for a date-fns "3 hours ago". English stays date-fns' own
+ * text; another language reads the same amount and unit from Intl
+ * ("vor 3 Stunden"), so no date-fns locale is bundled. For new text, prefer
+ * `relativeTime`.
+ */
+export function agoLocale(locale: string): Pick<Locale, 'formatDistance'> | undefined {
+  if (locale.toLowerCase().startsWith('en')) return undefined;
+  return {
+    // `token` names the unit: "xHours", "aboutXHours", "lessThanXMinutes".
+    formatDistance: (token, count, options) => {
+      if (!count || token.startsWith('lessThan')) {
+        return getRelativeTimeFormat(locale, 'auto', 'long').format(0, 'second');
+      }
+      const unit = token.replace(/^.*x/i, '').toLowerCase() as Intl.RelativeTimeFormatUnit;
+      return getRelativeTimeFormat(locale, 'always', 'long').format(
+        options?.comparison === 1 ? count : -count,
+        unit,
+      );
+    },
+  };
 }

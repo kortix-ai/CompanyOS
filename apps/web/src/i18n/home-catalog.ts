@@ -31,6 +31,7 @@ export function homeCatalog() {
   return {
     home: { heroDescription: en.home.heroDescription },
     sidebar: { openMenu: en.sidebar.openMenu, tasks: en.sidebar.tasks, spaces: { channels: en.sidebar.spaces.channels } },
+    imageGen: { loading: en.imageGen.loading, unavailable: en.imageGen.unavailable },
     common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, trustBadges,
     hardcodedUi: {
       componentsMarkdownUnifiedMarkdown: hardcodedUi.componentsMarkdownUnifiedMarkdown,

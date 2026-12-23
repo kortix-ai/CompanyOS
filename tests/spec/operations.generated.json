@@ -1081,6 +1081,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName",
+    "typed": true,
+    "operation_id": "gateway.routing_policy.agent.delete",
+    "action": "project.model.write",
+    "exposure": "agent",
+    "summary": "Remove one agent's own fallback models, so it uses the workspace's",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/group-grants/:groupId",
     "typed": true,
     "operation_id": "group_grants.delete",
@@ -14701,6 +14713,18 @@
     "action": "project.model.write",
     "exposure": "agent",
     "summary": "Set the workspace model routing policy",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName",
+    "typed": true,
+    "operation_id": "gateway.routing_policy.agent.set",
+    "action": "project.model.write",
+    "exposure": "agent",
+    "summary": "Set one agent's own fallback models",
     "tags": [
       "workspaces"
     ]

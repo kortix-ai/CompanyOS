@@ -55,6 +55,8 @@
     "./well-known": "./src/well-known.ts",
     "./workspace-actions": "./src/workspace-actions.ts",
     "./workspace-routes": "./src/workspace-routes.ts",
+    "./workspace-tree": "./src/workspace-tree.ts",
+    "./workspace-tree-fs": "./src/workspace-tree-fs.ts",
     "./change-request-links": "./src/change-request-links.ts",
     "./workspace-settings": "./src/workspace-settings.ts",
     "./session/attachment-tile": "./src/session/attachment-tile.ts",

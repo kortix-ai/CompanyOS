@@ -1487,6 +1487,8 @@ export interface SessionDriveMounts {
    * routes. Absent: none.
    */
   copies?: RecordedDriveCopies;
+  /** Planned with `config_one_tree` on: `/Memory` is the workspace's memory, not an ordinary folder ({@link recordBootedBox}). */
+  oneTree?: true;
 }
 
 /**
@@ -1885,7 +1887,7 @@ export async function sessionVolumeMounts(input: {
   const copies = plan.copies ? { copies: { driveId: plan.drive.driveId, mountPath: DESKTOP_MOUNT_PATH, ...plan.copies } } : {};
   // No folder mounts (no mount slot left): no picked file arrives as a copy either.
   if (!plan.mounts.length) return skipped.length ? { volumes: {}, mounts: [], skipped, slots, region } : undefined;
-  const planned: SessionDriveMounts = { volumes: {}, mounts: plan.mounts.map((p) => toRecorded(plan.drive, p)), skipped, slots, region, ...copies };
+  const planned: SessionDriveMounts = { volumes: {}, mounts: plan.mounts.map((p) => toRecorded(plan.drive, p)), skipped, slots, region, ...copies, ...(plan.oneTree ? { oneTree: true as const } : {}) };
   // A region move is copying the files: a box that mounted the old volume now
   // would write where nobody reads after the move. It boots without them.
   if (driveVolume(plan.drive).moving) {
@@ -2743,9 +2745,21 @@ async function projectSubtreeNow(box: { accountId: string; projectId: string; se
  * went to one tree still records `/Project`, which no plan covers any more.
  */
 function projectSubtreeRecords(metadata: unknown, state: { oneTree?: boolean }): RecordedDriveMount[] {
-  const { dir } = workspaceFolderOf(state);
-  return recordedDriveMounts(metadata).filter((m) => pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR) || pathWithinFolder(m.subdir, dir));
+  return recordedDriveMounts(metadata).filter((m) => inWorkspaceFolder(m, state));
 }
+
+/** Is the mount `/Project` or in it, or with one tree `/Memory` or in it? */
+function inWorkspaceFolder(m: Pick<RecordedDriveMount, 'subdir'>, state: { oneTree?: boolean }): boolean {
+  return pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR) || pathWithinFolder(m.subdir, workspaceFolderOf(state).dir);
+}
+
+/**
+ * Is `config_one_tree` stored as on for the workspace of the session row in
+ * the query? Part of a box read, so a box costs no statement more. The flag
+ * is on only where it is stored so; a box it is on for is then decided by the
+ * whole state (`projectDriveState`).
+ */
+const oneTreeStored = sql<boolean>`exists (select 1 from ${projectsView} where ${projectsView.projectId} = ${qualifiedColumn(projectSessions.projectId)} and ${projectsView.metadata} -> 'experimental' ->> 'config_one_tree' = 'true')`;
 
 /** A recorded mount in `/Project` that no mount of `planned` covers at its level: read-write where every covering one is read-only, or covered by none. */
 function heldAbove(records: readonly RecordedDriveMount[], planned: readonly PlannedFolderMount[]): boolean {
@@ -2861,14 +2875,15 @@ export async function followAccessChange(scope: { accountId: string } | { projec
  *   removes the box, so no box goes live or stays stopped with it. When the
  *   box row is gone (the session was deleted), `write` runs without the lease
  *   and finds no row.
- * - Once written, a box that mounted `/Project` or a folder in it follows
+ * - Once written, a box that mounted `/Project` or a folder in it (or, with
+ *   `box.oneTree`, `/Memory`) follows
  *   the level of now, lower only (`followAccessChange`). A lowering after the write finds the
  *   record itself.
  * With neither in `booted`, nothing is read.
  */
 export async function recordBootedBox<T>(
   sessionId: string,
-  box: { provider: string; externalId: string },
+  box: { provider: string; externalId: string; oneTree?: boolean },
   booted: readonly RecordedDriveMount[],
   write: (kept: readonly RecordedDriveMount[]) => Promise<T | null>,
 ): Promise<T | null> {
@@ -2884,7 +2899,7 @@ export async function recordBootedBox<T>(
       written = await write(kept);
     }));
   if (!leased) written = await write(booted);
-  if (written !== null && kept.some((m) => WORKSPACE_FOLDERS.some((dir) => pathWithinFolder(m.subdir, dir)))) await followAccessChange({ sessionId });
+  if (written !== null && kept.some((m) => inWorkspaceFolder(m, { oneTree: box.oneTree === true }))) await followAccessChange({ sessionId });
   return written;
 }
 
@@ -2924,7 +2939,7 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
   let rows: ProjectFolderBox[];
   try {
     rows = await db
-      .select({ sandboxId: sessionSandboxes.sandboxId, sessionId: sessionSandboxes.sessionId, accountId: projectSessions.accountId, projectId: projectSessions.projectId, metadata: sessionSandboxes.metadata, passRunning: mountLeaseLive })
+      .select({ sandboxId: sessionSandboxes.sandboxId, sessionId: sessionSandboxes.sessionId, accountId: projectSessions.accountId, projectId: projectSessions.projectId, metadata: sessionSandboxes.metadata, oneTree: oneTreeStored, passRunning: mountLeaseLive })
       .from(sessionSandboxes)
       .innerJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
       .where(and(where, or(recordsProjectSubtree(), mountLeaseLive)));
@@ -2955,19 +2970,19 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
   await enforceDriveMounts({ sandboxIds: lowered });
 }
 
-type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: string; projectId: string; metadata: unknown; passRunning: boolean };
-
-/** The folders the project folder rule can be about: `/Project`, and `/Memory` with one tree. */
-const WORKSPACE_FOLDERS = [workspaceFolderOf({}).dir, workspaceFolderOf({ oneTree: true }).dir];
+type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: string; projectId: string; metadata: unknown; oneTree: boolean; passRunning: boolean };
 
 /**
- * The box row records a mount in one of {@link WORKSPACE_FOLDERS}
+ * The box row records a mount in `/Project`, or with one tree in `/Memory`
  * ({@link projectSubtreeRecords}). A `/Memory` of a workspace without one
- * tree is an ordinary folder: {@link projectFolderLowered} leaves it alone.
+ * tree is an ordinary folder: its box is not read.
  */
 function recordsProjectSubtree() {
-  const path = `$[*] ? (${WORKSPACE_FOLDERS.map((dir) => `@.subdir == ${JSON.stringify(dir)} || @.subdir starts with ${JSON.stringify(`${dir}/`)}`).join(' || ')})`;
-  return sql`coalesce(jsonb_path_exists(${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY}, ${path}::jsonpath), false)`;
+  const records = (dir: string) => {
+    const path = `$[*] ? (@.subdir == ${JSON.stringify(dir)} || @.subdir starts with ${JSON.stringify(`${dir}/`)})`;
+    return sql`coalesce(jsonb_path_exists(${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY}, ${path}::jsonpath), false)`;
+  };
+  return sql`(${records(PROJECT_FOLDER_DIR)} or (${records(workspaceFolderOf({ oneTree: true }).dir)} and ${oneTreeStored}))`;
 }
 
 /**
@@ -2979,7 +2994,7 @@ function recordsProjectSubtree() {
 async function projectFolderLowered(box: ProjectFolderBox): Promise<boolean> {
   if (box.passRunning) return true;
   // Every recorded mount in `/Project`, as the turn backstop reads them (`boxAboveLevelOfNow`).
-  if (!projectSubtreeRecords(box.metadata, { oneTree: true }).length) return false;
+  if (!projectSubtreeRecords(box.metadata, box).length) return false;
   try {
     const session = await sessionFacts(box.sessionId);
     const state = session ? await projectDriveState(box.projectId) : null;
@@ -3214,6 +3229,7 @@ async function turnBox(sessionId: string) {
       accountId: projectSessions.accountId,
       projectId: projectSessions.projectId,
       metadata: sessionSandboxes.metadata,
+      oneTree: oneTreeStored,
       pending: sql<boolean>`exists (select 1 from ${driveMountRevocations} where ${driveMountRevocations.sandboxId} = ${qualifiedColumn(sessionSandboxes.sandboxId)})`,
       passRunning: mountLeaseLive,
     })
@@ -3247,10 +3263,10 @@ export class ProjectFolderStayed extends Error {
  * level. With the project folder not live, any `/Project` is above. A level
  * that cannot be read counts as above: the turn is refused, not run.
  */
-async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; projectId: string; metadata: unknown }): Promise<boolean> {
+async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; projectId: string; metadata: unknown; oneTree: boolean }): Promise<boolean> {
   if (guestStaleMark(box.metadata)) return true;
   // Every recorded mount in `/Project`: with `path_access` on, a box may mount a folder shared with its agent and not `/Project` itself (AD98).
-  if (!projectSubtreeRecords(box.metadata, { oneTree: true }).length) return false;
+  if (!projectSubtreeRecords(box.metadata, box).length) return false;
   const state = await projectDriveState(box.projectId);
   const records = projectSubtreeRecords(box.metadata, state);
   if (!records.length) return false;

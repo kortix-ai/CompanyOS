@@ -2533,7 +2533,9 @@
       "revertFailed": "Não foi possível reverter a solicitação de alteração.",
       "suggestionChanged": "Esta sugestão mudou: revise-a de novo antes de aceitá-la.",
       "autoDismissed": "Descartada automaticamente após {days, plural, one {# dia} other {# dias}}",
-      "reopenFailed": "Não foi possível restaurar a solicitação de alteração."
+      "reopenFailed": "Não foi possível restaurar a solicitação de alteração.",
+      "approveAsk": "Aprovar esta alteração?",
+      "waitingOnOthers": "Aguardando alguém que possa mesclar neste espaço de trabalho."
     }
   },
   "agents": {

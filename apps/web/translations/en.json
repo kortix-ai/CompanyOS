@@ -2533,7 +2533,9 @@
       "revertFailed": "Could not revert the change request.",
       "suggestionChanged": "This suggestion changed: review it again before you accept it.",
       "reopenFailed": "Could not restore the change request.",
-      "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}"
+      "autoDismissed": "Dismissed automatically after {days, plural, one {# day} other {# days}}",
+      "approveAsk": "Approve this change?",
+      "waitingOnOthers": "Waiting for someone who can merge in this workspace."
     }
   },
   "agents": {

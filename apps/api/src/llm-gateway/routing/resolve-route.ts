@@ -1,5 +1,6 @@
 import {
   createModelFallbackPolicyEngine,
+  MAX_FALLBACK_MODELS,
   type AuthedPrincipal,
   type ModelFallbackPolicy,
   type ModelGenerationDefaults,
@@ -118,12 +119,27 @@ export function createGatewayRouteResolver(
       generationDefaultsFor(model, projectPolicy?.modelGenerationConfig, catalogModelFor);
     const generationDefaults = generationDefaultsForModel(primaryModel);
 
+    // Capability is catalog metadata, not proof the connected account can serve
+    // a model. Keep the configured vision target available after an account
+    // refusal, without sending the attachment to text-only fallback models.
+    const fallbackModelsFor = (models: readonly string[]): string[] => {
+      if (!input.requires.imageInput) return [...models];
+      const visionTarget = projectPolicy?.visionModel || valueOf(options.visionModel);
+      const eligible = [...new Set(models)]
+        .filter((model) => model !== primaryModel && options.supportsImage(model));
+      if (!visionTarget || visionTarget === primaryModel || !options.supportsImage(visionTarget)) return eligible;
+      // Reserve the last dispatch slot for the configured target when the
+      // policy already fills the model-attempt budget.
+      const targetIndex = eligible.indexOf(visionTarget);
+      if (targetIndex >= 0 && targetIndex < MAX_FALLBACK_MODELS) return eligible;
+      return [...eligible.filter((model) => model !== visionTarget).slice(0, MAX_FALLBACK_MODELS - 1), visionTarget];
+    };
     const exactRule = projectPolicy?.rules.find((rule) => rule.model === primaryModel);
     if (exactRule) {
       return {
         policyId: `project:exact:${primaryModel}`,
         primaryModel,
-        fallbackModels: exactRule.fallbackModels,
+        fallbackModels: exactRule.fallbackModels.length ? fallbackModelsFor(exactRule.fallbackModels) : [],
         fallbackOn: exactRule.fallbackOn,
         generationDefaults,
         generationDefaultsForModel,
@@ -139,7 +155,7 @@ export function createGatewayRouteResolver(
       return {
         policyId: 'project:default',
         primaryModel,
-        fallbackModels: projectPolicy.defaultFallback.models,
+        fallbackModels: projectPolicy.defaultFallback.models.length ? fallbackModelsFor(projectPolicy.defaultFallback.models) : [],
         fallbackOn: projectPolicy.defaultFallback.fallbackOn,
         generationDefaults,
         generationDefaultsForModel,
@@ -151,7 +167,7 @@ export function createGatewayRouteResolver(
       return {
         policyId: 'direct',
         primaryModel,
-        fallbackModels: [],
+        fallbackModels: fallbackModelsFor([]),
         fallbackOn: 'transient',
         generationDefaults,
         generationDefaultsForModel,
@@ -161,7 +177,7 @@ export function createGatewayRouteResolver(
     return {
       policyId: policy.policyId,
       primaryModel,
-      fallbackModels: policy.fallbackModels,
+      fallbackModels: fallbackModelsFor(policy.fallbackModels),
       fallbackOn: policy.fallbackOn,
       generationDefaults,
       generationDefaultsForModel,

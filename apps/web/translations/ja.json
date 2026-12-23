@@ -2533,7 +2533,9 @@
       "revertFailed": "変更リクエストを取り消せませんでした。",
       "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。",
       "autoDismissed": "{days, plural, other {# 日}}後に自動で却下",
-      "reopenFailed": "変更リクエストを復元できませんでした。"
+      "reopenFailed": "変更リクエストを復元できませんでした。",
+      "approveAsk": "この変更を承認しますか？",
+      "waitingOnOthers": "このワークスペースでマージできる人を待っています。"
     }
   },
   "agents": {

@@ -1279,6 +1279,7 @@
     "backToWorkspaces": "Zurück zu den Workspaces"
   },
   "approvals": {
+    "changeRequestAsk": "Diese Änderung genehmigen?",
     "waitingManagers": "Eine Person, die diesen Workspace verwaltet, kann den Aufruf genehmigen oder ablehnen.",
     "waitingTitle": "Wartet auf Genehmigung",
     "waitingWho": "Die Person, die diese Sitzung gestartet hat, oder eine Person, die diesen Workspace verwaltet, kann den Aufruf genehmigen oder ablehnen."

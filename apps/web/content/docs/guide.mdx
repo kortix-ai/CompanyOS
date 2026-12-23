@@ -25,7 +25,7 @@ A session is one piece of agent work. You describe a task, and an agent picks it
 The agent follows its instructions and skills, uses its tools and connectors, and produces the result. When it needs a decision, it asks you.
 </Step>
 <Step title="A person approves changes to the workspace">
-When an agent changes the workspace itself, for example a skill or its memory, it opens a change request. A person reviews it on the **Review** page and merges it.
+When an agent changes the workspace itself, for example a skill or its memory, it opens a change request and asks for approval. A person approves it above the chat input of that session, or on the **Review** page.
 </Step>
 </Steps>
 
@@ -396,7 +396,7 @@ You decide what an agent may do without a person. Each of its tools follows one 
 
 Connectors can hold actions for approval too. A connector rule can hold an action, such as sending an email, until a person approves it. Held actions appear under **Approvals** in the session header and on the **Review** page, where you approve or deny each one.
 
-Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. A person reviews it on the **Review** page and selects **Ship it** to merge it.
+Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. The session is marked as waiting for you, and the request stays above its chat input with **Merge**, **Ask for changes** and **Dismiss** until someone decides. A person can also review it on the **Review** page and select **Ship it** to merge it.
 
 <Callout type="warning">
 `worker` holds every Kortix permission, so it is allowed to merge its own change requests. Its standing instructions tell it to merge only when you ask. To require a person every time, remove the merge permission from the agent's **Kortix permissions**.

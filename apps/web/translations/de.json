@@ -2533,7 +2533,9 @@
       "revertFailed": "Die Änderungsanfrage konnte nicht rückgängig gemacht werden.",
       "suggestionChanged": "Dieser Vorschlag hat sich geändert: Prüfe ihn erneut, bevor du ihn annimmst.",
       "autoDismissed": "Automatisch verworfen nach {days, plural, one {# Tag} other {# Tagen}}",
-      "reopenFailed": "Die Änderungsanfrage konnte nicht wiederhergestellt werden."
+      "reopenFailed": "Die Änderungsanfrage konnte nicht wiederhergestellt werden.",
+      "approveAsk": "Diese Änderung genehmigen?",
+      "waitingOnOthers": "Wartet auf jemanden, der in diesem Workspace zusammenführen darf."
     }
   },
   "agents": {

@@ -2533,7 +2533,9 @@
       "revertFailed": "无法撤销变更请求。",
       "suggestionChanged": "此建议已更改：接受前请重新审阅。",
       "autoDismissed": "{days, plural, other {# 天}}后自动忽略",
-      "reopenFailed": "无法恢复更改请求。"
+      "reopenFailed": "无法恢复更改请求。",
+      "approveAsk": "批准此更改？",
+      "waitingOnOthers": "正在等待可在此工作区合并的人。"
     }
   },
   "agents": {

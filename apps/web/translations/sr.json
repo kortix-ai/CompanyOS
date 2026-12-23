@@ -29023,10 +29023,9 @@
     "finished": "Gotovo: nazad Kortixu",
     "fallbackReason": "Korak koji samo ti možeš da uradiš",
     "subtitleWaiting": "Preuzmi kontrolu, uradi ovaj korak, pa pritisni Gotovo.",
-    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu Pregledač agenta kada završiš.",
     "subtitleDone": "Kortix nastavlja na istoj stranici.",
     "takeOver": "Preuzmi kontrolu",
-    "preparing": "Priprema…"
+    "open": "Otvori"
   },
   "browserDefaults": {
     "title": "Pregledač agenta",

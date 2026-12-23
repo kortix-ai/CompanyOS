@@ -9,9 +9,12 @@
  *
  * Take over opens the session's Cloud browser panel and takes control there,
  * in one click (`requestCloudBrowserTakeover`, consumed by `SessionCloudBrowser`).
+ * Until the call shows its handoff id (it still runs, or its output hides the
+ * id) the button reads Open: the same panel, and no control is asked for.
  * The person presses Done in the panel; the API tells the agent, which resumes
  * on the same tab. The card reads the request from the session's browser
- * (`SessionBrowser.request`) and settles once that request is no longer open.
+ * (`SessionBrowser.request`) and settles once a read made after the id arrived
+ * no longer shows that request.
  */
 
 import { type ToolCallBlock, toolCallBrowserRequest } from '@kortix/sdk';
@@ -29,7 +32,8 @@ export function BrowserRequestCard({ call, className }: { call: Pick<ToolCallBlo
   const context = useSessionConnectRequests();
   const asked = toolCallBrowserRequest(call);
   if (!context || !asked) return null;
-  return <BrowserRequestNotice projectId={context.projectId} sessionId={context.sessionId} reason={asked.reason} requestId={asked.requestId} className={className} />;
+  // Keyed by the handoff id: a read from before it arrived says nothing about it (`isFetchedAfterMount`).
+  return <BrowserRequestNotice key={asked.requestId} projectId={context.projectId} sessionId={context.sessionId} reason={asked.reason} requestId={asked.requestId} className={className} />;
 }
 
 function BrowserRequestNotice({
@@ -42,7 +46,7 @@ function BrowserRequestNotice({
   projectId: string;
   sessionId: string;
   reason: string | null;
-  /** The request the call answered with; null while the call runs. */
+  /** The request the call answered with; null while the call runs, or when its output does not show it. */
   requestId: string | null;
   className?: string;
 }) {
@@ -50,14 +54,12 @@ function BrowserRequestNotice({
   const [stopped, setStopped] = useState(false);
   // An old card stops reading the browser once its request is seen gone; a newer request replaces it.
   const status = useSessionBrowser(projectId, sessionId, { enabled: !stopped });
-  const browser = status.data?.browser ?? null;
-  const open = browser?.request ?? null;
-  const settled = !!requestId && status.isSuccess && open?.id !== requestId;
+  const open = status.data?.browser?.request ?? null;
+  const settled = !!requestId && status.isSuccess && status.isFetchedAfterMount && open?.id !== requestId;
   if (settled && !stopped) setStopped(true);
-  const holding = !settled && !!requestId && open?.id === requestId && !!browser?.takeover?.active;
 
-  const takeOver = () => {
-    useSessionBrowserStore.getState().requestCloudBrowserTakeover(sessionId);
+  const openBrowser = () => {
+    if (requestId) useSessionBrowserStore.getState().requestCloudBrowserTakeover(sessionId, requestId);
     openSessionQuickView('cloud-browser', 'chat');
   };
 
@@ -66,12 +68,12 @@ function BrowserRequestNotice({
       <PersonActionRow
         testId="browser-request-row"
         title={reason ?? open?.reason ?? t('fallbackReason')}
-        detail={settled ? t('subtitleDone') : holding ? t('subtitleHolding') : t('subtitleWaiting')}
+        detail={settled ? t('subtitleDone') : t('subtitleWaiting')}
         done={settled}
         doneLabel={t('finished')}
         action={
-          <Button type="button" className="shrink-0" disabled={requestId === null} onClick={takeOver} data-testid="browser-request-take-over">
-            {requestId === null ? t('preparing') : t('takeOver')}
+          <Button type="button" className="shrink-0" onClick={openBrowser} data-testid="browser-request-take-over">
+            {requestId ? t('takeOver') : t('open')}
           </Button>
         }
       />

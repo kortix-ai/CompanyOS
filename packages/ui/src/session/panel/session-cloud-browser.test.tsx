@@ -89,6 +89,7 @@ beforeEach(() => {
   takeOver.mockClear();
   release.mockClear();
   release.mockImplementation(async () => ({ released: true }));
+  useSessionBrowserStore.setState({ takeoverRequestBySession: {} });
 });
 
 afterEach(async () => {
@@ -183,8 +184,9 @@ test('someone else holds the browser: the line says so and Take control stays vi
   expect(action().disabled).toBe(true);
 });
 
+const request = { id: 'hnd_request', reason: 'Sign in to the example site', requested_at: '2026-12-13T00:00:00.000Z', expires_at: '2026-12-13T00:30:00.000Z' };
+
 test('the agent asks for the person: Take control on the asking line, then Done', async () => {
-  const request = { id: 'hnd_request', reason: 'Sign in to the example site', requested_at: '2026-12-13T00:00:00.000Z', expires_at: '2026-12-13T00:30:00.000Z' };
   takeOver.mockImplementationOnce(async () => ({ live_url: 'https://live.example.test/handoff', expires_at: request.expires_at, handoff_id: request.id }));
   status = { enabled: true, browser: running({ request, takeover: { active: true, instructions: request.reason, expires_at: request.expires_at }, activity: { kind: 'waiting', text: '', detail: request.reason, at: request.requested_at } }) };
   await render(1440);
@@ -228,12 +230,52 @@ test('Take control moves focus to the drive frame that replaces the view frame',
   expect(await loadFrame()).toBe(1);
 });
 
-test('Take control asked from the transcript focuses the drive frame', async () => {
-  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic');
+for (const width of [1440, 390]) {
+  test(`${width}px: Take over asked from the transcript drives its handoff at once and focuses the frame`, async () => {
+    takeOver.mockImplementationOnce(async () => ({ live_url: 'https://live.example.test/handoff', expires_at: request.expires_at, handoff_id: request.id }));
+    status = { enabled: true, browser: running({ request }) };
+    useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+    await render(width);
+    expect(takeOver).toHaveBeenCalledTimes(1);
+    expect(liveFrame()?.src).toBe('https://live.example.test/handoff');
+    expect(focused()).toBe('live frame');
+    expect(action().textContent).toBe('Done');
+  });
+}
+
+for (const [label, open] of [['no open handoff', null], ['another open handoff', { ...request, id: 'hnd_other' }]] as const) {
+  test(`Take over asked from the transcript with ${label}: the panel only watches`, async () => {
+    status = { enabled: true, browser: running({ request: open }) };
+    useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+    await render(1440);
+    expect(takeOver).not.toHaveBeenCalled();
+    expect(liveFrame()?.src).toBe('https://live.example.test/view');
+    expect(action().textContent).toBe('Take control');
+  });
+}
+
+test('the asked handoff ended before the takeover landed: the new one goes back and the panel only watches', async () => {
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
   await render(1440);
   expect(takeOver).toHaveBeenCalledTimes(1);
+  expect(release).toHaveBeenCalledWith('hnd_synthetic');
+  expect(liveFrame()?.src).toBe('https://live.example.test/view');
+  expect(action().textContent).toBe('Take control');
+});
+
+test('giving back that new handoff fails: the person holds it and can return control', async () => {
+  release.mockImplementationOnce(async () => {
+    throw new Error('Could not reach the browser.');
+  });
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  await render(1440);
   expect(liveFrame()?.src).toBe('https://live.example.test/drive');
-  expect(focused()).toBe('live frame');
+  status = { enabled: true, browser: running() };
+  await click(action());
+  expect(release).toHaveBeenCalledTimes(2);
+  expect(action().textContent).toBe('Take control');
 });
 
 test('a passive viewer keeps focus where it is: first view link, and the one after a release', async () => {

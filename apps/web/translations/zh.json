@@ -29023,10 +29023,9 @@
     "finished": "完成：已交回 Kortix",
     "fallbackReason": "只有你能完成的一步",
     "subtitleWaiting": "接管浏览器，完成这一步，然后点“完成”。",
-    "subtitleHolding": "你正在控制。完成后在智能体浏览器面板中点“完成”。",
     "subtitleDone": "Kortix 会在同一页面继续。",
     "takeOver": "接管控制",
-    "preparing": "准备中…"
+    "open": "打开"
   },
   "browserDefaults": {
     "title": "智能体浏览器",

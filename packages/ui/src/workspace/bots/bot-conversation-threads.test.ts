@@ -2,7 +2,7 @@ import type { BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk'
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems, withSending } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -270,6 +270,23 @@ describe('chatTimeline', () => {
     const messages = [msg('a', 1, 'person'), msg('r', 2, 'agent', { thread_root_id: 'a' }), msg('r2', 3, 'agent', { thread_root_id: 'a' })];
     const groups = conversationRows(chatTimeline({ messages, workers: [worker('a', 'running')], now: later })).filter((row) => row.type === 'group');
     expect(groups.map((row) => (row.type === 'group' ? row.items.map((item) => item.kind) : null))).toEqual([['person'], ['bot', 'bot', 'working']]);
+  });
+});
+
+describe('a send and its answer', () => {
+  test('a send stays while a read answers without it, and the stored row replaces it', () => {
+    const sent = msg('new', 0, 'person');
+    const before = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(withSending(before, [sent]).map((m) => [m.message_id, m.seq])).toEqual([['a', 1], ['a1', 2], ['new', 3]]);
+    const stored = [...before, msg('new', 3, 'person', { thread_root_id: 'a' })];
+    expect(withSending(stored, [sent])).toBe(stored);
+  });
+
+  test("the server's waiting line, one read old, brings no dots back under an answer or a notice", () => {
+    const answered = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages: answered, waitingRoots: ['a'], now: T0 + 3_000 }).map((item) => item.kind)).toEqual(['person', 'bot']);
+    const failed = [msg('a', 1, 'person'), msg('n', 2, 'agent', { source: 'notice', thread_root_id: 'a' })];
+    expect(chatTimeline({ messages: failed, waitingRoots: ['a'], now: T0 + 3_000 }).map((item) => item.kind)).toEqual(['person', 'notice']);
   });
 });
 

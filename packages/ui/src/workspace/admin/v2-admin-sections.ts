@@ -18,11 +18,11 @@ import { botIdForAgentChat } from '../bots/bot-nav-model';
 /**
  * The Workspace settings sections an Agent's pages own with `kortix_v2_ux` on.
  * Connectors is one: an Agent's Connections pane connects a new account and
- * opens the full catalog (`agent-connections.tsx`, Add connection).
+ * opens the full catalog (`agent-connections.tsx`, Add connection). Skills
+ * stay: the workspace's library is a page of its own beside the Agents row.
  */
 export const V2_HIDDEN_ADMIN_SECTIONS = [
   'agents',
-  'skills',
   'triggers',
   'events',
   'connectors',
@@ -53,8 +53,8 @@ const ROW_WORDS = ['tab', 'view', 'section'];
  * on. Null when the section stays in Workspace settings, or when the host
  * maps no Agent pages.
  *
- *   /admin/<section>, no query     → the Agents list (Agents, Skills,
- *                                    Triggers, Events, Connectors, retired)
+ *   /admin/<section>, no query     → the Agents list (Agents, Triggers,
+ *                                    Events, Connectors, retired)
  *   /admin/<section>?<any query>   → stays (an OAuth return, `?custom=1`,
  *                                    `?event=`, `?id=`, `?all=1`), in the
  *                                    section's unlisted pane
@@ -142,7 +142,7 @@ export function v2AgentPageMoves(
 
 /**
  * With `kortix_v2_ux` on, the Agents group keeps only workspace-wide rows
- * (Models, Apps) once Agents and Skills move to each Agent's pages. Those
+ * (Models, Skills, Apps) once Agents move to their own pages. Those
  * rows join the Workspace group, so no group is left with one row. Pure.
  */
 export function foldV2AgentsGroup<G extends { id: string; rows: readonly unknown[] }>(groups: readonly G[]): G[] {

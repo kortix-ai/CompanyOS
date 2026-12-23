@@ -355,6 +355,7 @@
     "./workspace/sidebar/footer/project-sandbox-alert",
     "./workspace/sidebar/footer/project-upgrade-button",
     "./workspace/sidebar/modal/share-session-modal",
+    "./workspace/sidebar/nav-row-meta",
     "./workspace/sidebar/project-session-list",
     "./workspace/sidebar/project-sidebar",
     "./workspace/sidebar/session-brief-hover-card",

@@ -3,7 +3,7 @@
 import type { AgentMount, DriveEntry, FolderLevel } from '@kortix/sdk';
 import { useAgentMounts, useProjectMounts } from '@kortix/sdk/react';
 import { CaretRightIcon, FoldersIcon, FolderSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 
 import { useDriveFolder, useFolderAccess, useProjectDrive, useShareFolder, useUnshareFolder } from '../../files/drives/use-drives';
 import { useTranslations } from '../../i18n';
@@ -21,9 +21,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast } from '../../primitives/toast';
 import { ManageButton } from '../sections/view/agent-editor-access-fields';
-import { EditorList } from '../sections/view/agent-editor-primitives';
+import { EditorList, EditorSection, EditorSectionStyleProvider, SettingLabel } from '../sections/view/agent-editor-primitives';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
-import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
+import { useLoadReveal } from '../shared/capability-skeleton';
+import { SettingsListSkeleton, SkeletonButton } from '../shared/settings-list-skeleton';
+import { SkeletonMark } from './agent-editor-skeleton';
 import { FolderCrumbs, FolderTile } from './folder-crumbs';
 
 /**
@@ -50,14 +52,18 @@ export function AgentDrivesSection({
   projectId,
   agentName,
   ownPath,
+  ownRow,
 }: {
   projectId: string;
   /** Absent: the project's mounts (Project admin). */
   agentName?: string;
   /** The agent's own folder. The page shows it above this list, so the list leaves it out. */
   ownPath?: string;
+  /** The agent's own folder as the list's first row (`kortix_v2_ux`): one list, with Add folder beside its title. */
+  ownRow?: ReactNode;
 }) {
   const t = useTranslations('agentMounts');
+  const tRow = useTranslations('agentSettings.nav.rows');
   const drive = useProjectDrive(projectId);
   const driveId = drive.data?.driveId ?? null;
   const agentPlan = useAgentMounts(agentName ? driveId : null, agentName ?? '');
@@ -72,11 +78,18 @@ export function AgentDrivesSection({
   const mounts = (plan.data?.mounts ?? []).filter((mount) => mount.path !== own);
   const loading = drive.isLoading || plan.isLoading;
   const reveal = useLoadReveal(loading);
+  const failed = !loading && (drive.isError || plan.isError || !driveId || !plan.data);
+  const skippedLine =
+    plan.data && plan.data.skipped.length > 0 ? (
+      <p className="text-muted-foreground text-xs text-pretty">
+        {t('skipped', { slots: plan.data.slots, list: plan.data.skipped.join(', ') })}
+      </p>
+    ) : null;
   let body;
   if (loading) {
     body = (
       <div aria-busy>
-        <ListRowsSkeleton rows={3} />
+        <SettingsListSkeleton leading={<SkeletonMark />} line control={<SkeletonButton className="w-24" />} />
       </div>
     );
   } else if (drive.isError || plan.isError || !driveId || !plan.data) {
@@ -105,12 +118,45 @@ export function AgentDrivesSection({
             <MountRow key={mount.path} driveId={driveId} agentName={agentName} mount={mount} />
           ))}
         </EditorList>
-        {plan.data.skipped.length > 0 ? (
-          <p className="text-muted-foreground text-xs text-pretty">
-            {t('skipped', { slots: plan.data.slots, list: plan.data.skipped.join(', ') })}
-          </p>
-        ) : null}
+        {skippedLine}
       </div>
+    );
+  }
+
+  const picker = driveId ? (
+    <FolderPicker
+      open={picking}
+      onOpenChange={setPicking}
+      driveId={driveId}
+      agentName={agentName}
+      mounted={new Set(plan.data?.mounts.map((m) => m.path))}
+    />
+  ) : null;
+  if (ownRow) {
+    return (
+      <EditorSection
+        title={tRow('files')}
+        lead
+        bare
+        trailing={
+          canMount && driveId ? (
+            <Button variant="secondary" onClick={() => setPicking(true)}>
+              <PlusIcon />
+              {t('mount')}
+            </Button>
+          ) : drive.isLoading || root.isLoading ? (
+            <SkeletonButton className="w-28" />
+          ) : null
+        }
+      >
+        <EditorList data-testid="drive-mounts">
+          <li>{ownRow}</li>
+          {driveId ? mounts.map((mount) => <MountRow key={mount.path} driveId={driveId} agentName={agentName} mount={mount} />) : null}
+        </EditorList>
+        {failed ? body : null}
+        {skippedLine}
+        {picker}
+      </EditorSection>
     );
   }
 
@@ -131,15 +177,7 @@ export function AgentDrivesSection({
       }
     >
       <div data-testid="drive-mounts">{body}</div>
-      {driveId ? (
-        <FolderPicker
-          open={picking}
-          onOpenChange={setPicking}
-          driveId={driveId}
-          agentName={agentName}
-          mounted={new Set(plan.data?.mounts.map((m) => m.path))}
-        />
-      ) : null}
+      {picker}
     </CapabilityPageShell>
   );
 }
@@ -181,16 +219,20 @@ function MountRow({ driveId, agentName, mount }: { driveId: string; agentName?: 
   const name = segments.at(-1) ?? t('pickerRoot');
   const parent = `/${segments.slice(0, -1).join('/')}`;
   return (
-    <li className="flex min-h-14 items-center gap-3 px-4 py-2.5">
-      <FolderTile />
+    <li className="flex items-center gap-3 px-4 py-3">
       {/* The folder by name, where it sits in Files, and who it is shared through. The session path is for agents: in the tooltip. */}
-      <span className="min-w-0 flex-1" title={t('sessionPath', { path: mount.mountPath })}>
-        <span className="text-foreground block truncate text-sm font-medium">{name}</span>
-        <span className="flex min-w-0 items-center gap-1.5">
-          <FolderCrumbs path={parent} className="min-w-0" />
-          <span aria-hidden className="text-muted-foreground text-xs">·</span>
-          <span className="text-muted-foreground shrink-0 truncate text-xs">{who}</span>
-        </span>
+      <span className="flex min-w-0 flex-1" title={t('sessionPath', { path: mount.mountPath })}>
+        <SettingLabel
+          icon={<FolderTile />}
+          label={<span className="block truncate">{name}</span>}
+          help={
+            <span className="flex min-w-0 items-center gap-1.5">
+              <FolderCrumbs path={parent} className="min-w-0" />
+              <span aria-hidden>·</span>
+              <span className="shrink-0 truncate">{who}</span>
+            </span>
+          }
+        />
       </span>
       {canChange ? (
         <>
@@ -296,33 +338,35 @@ function FolderPicker({
               </span>
             ))}
           </nav>
-          <EditorList className="max-h-72 overflow-y-auto">
-            {folder.isLoading ? (
-              <li className="flex min-h-10 items-center px-4 py-2">
-                <Skeleton className="h-4 w-40 rounded-md" />
-              </li>
-            ) : dirs.length === 0 ? (
-              <li className="text-muted-foreground px-4 py-3 text-sm">{t('pickerEmpty')}</li>
-            ) : (
-              dirs.map((entry: DriveEntry) => {
-                const next = entry.path.startsWith('/') ? entry.path : `/${entry.path}`;
-                return (
-                  <li key={next}>
-                    <button
-                      type="button"
-                      onClick={() => setPath(next)}
-                      className="hover:bg-hover flex min-h-10 w-full items-center gap-2 px-4 py-2 text-left text-sm"
-                    >
-                      <FolderSimpleIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
-                      <span className="text-foreground min-w-0 flex-1 truncate">{entry.name}</span>
-                      {mounted.has(next) ? <span className="text-muted-foreground text-xs">{t('alreadyMounted')}</span> : null}
-                      <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
-                    </button>
-                  </li>
-                );
-              })
-            )}
-          </EditorList>
+          <EditorSectionStyleProvider value="panel">
+            <EditorList className="max-h-72 overflow-y-auto">
+              {folder.isLoading ? (
+                <li className="flex min-h-10 items-center px-4 py-2">
+                  <Skeleton className="h-4 w-40 rounded-md" />
+                </li>
+              ) : dirs.length === 0 ? (
+                <li className="text-muted-foreground px-4 py-3 text-sm">{t('pickerEmpty')}</li>
+              ) : (
+                dirs.map((entry: DriveEntry) => {
+                  const next = entry.path.startsWith('/') ? entry.path : `/${entry.path}`;
+                  return (
+                    <li key={next}>
+                      <button
+                        type="button"
+                        onClick={() => setPath(next)}
+                        className="hover:bg-hover flex min-h-10 w-full items-center gap-2 px-4 py-2 text-left text-sm"
+                      >
+                        <FolderSimpleIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
+                        <span className="text-foreground min-w-0 flex-1 truncate">{entry.name}</span>
+                        {mounted.has(next) ? <span className="text-muted-foreground text-xs">{t('alreadyMounted')}</span> : null}
+                        <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
+                      </button>
+                    </li>
+                  );
+                })
+              )}
+            </EditorList>
+          </EditorSectionStyleProvider>
         </ModalBody>
         <ModalFooter className="flex items-center justify-between gap-2">
           <Select value={level} onValueChange={(v) => setLevel(v as 'read' | 'write')}>

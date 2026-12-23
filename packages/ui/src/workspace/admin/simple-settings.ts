@@ -163,7 +163,9 @@ export const SETTINGS_PAGES = [
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
   // How people and programs reach the workspace from outside: API keys and OAuth apps.
   { key: 'keys', group: 'personal', tabs: ['api-keys', OAUTH_SECTION] },
-  { key: 'agents', group: 'agents', tabs: ['agents', 'skills'] },
+  { key: 'agents', group: 'agents', tabs: ['agents'] },
+  // What the agents can use: a page of its own, never a tab of Agents.
+  { key: 'skills', group: 'agents', tabs: ['skills'] },
   { key: 'connectors', group: 'agents', tabs: ['connectors'] },
   { key: 'triggers', group: 'agents', tabs: ['triggers'] },
   { key: 'events', group: 'agents', tabs: ['events'] },
@@ -229,7 +231,7 @@ export const FOLDED_SECTIONS: Readonly<
  */
 const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   general: ['feature-flags', 'danger-zone'],
-  agents: ['connectors', 'triggers', 'events'],
+  agents: ['skills', 'connectors', 'triggers', 'events'],
   security: ['audit'],
   people: [WORKSPACES_SECTION],
   keys: ['secrets'],

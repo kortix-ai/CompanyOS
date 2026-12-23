@@ -82,6 +82,20 @@ export function anyThreadWaits(messages: readonly BotMessage[], now: number): bo
   return false;
 }
 
+/**
+ * `messages` with the sends still on their way: each draws at once, and stays
+ * while a read that started before the server stored it answers without it.
+ * A stored message wins over its own copy (the same `message_id`). Pure.
+ */
+export function withSending(messages: BotMessage[], sending: readonly BotMessage[]): BotMessage[] {
+  const held = new Set(messages.map((message) => message.message_id));
+  const missing = sending.filter((message) => !held.has(message.message_id));
+  if (missing.length === 0) return messages;
+  const newest = messages.reduce((max, message) => Math.max(max, message.seq), 0);
+  // A send has no place yet (`seq` 0): after everything the chat holds.
+  return [...messages, ...missing.map((message, index) => (message.seq > 0 ? message : { ...message, seq: newest + 1 + index }))].sort((a, b) => a.seq - b.seq);
+}
+
 /** A worker that goes on this long after its answer gets the "Working on" line; most end their turn sooner (ms). */
 export const WORK_LINE_AFTER_MS = 5_000;
 
@@ -185,7 +199,12 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
     [...threads].reduce<string | null>((best, id) => (best === null || (newestOf.get(id)?.seq ?? -1) > (newestOf.get(best)?.seq ?? -1) ? id : best), null);
   const rootsById = new Map(messages.filter((message) => !message.thread_root_id).map((root) => [root.message_id, root]));
   // The server's line, then what it has not listed yet: a message just sent, or a reply a worker is about to take.
-  const waiting = new Set(waitingRoots.filter((id) => !running.has(id)));
+  // That line can be one read old: a thread whose last word is an answer or a notice waits for nothing.
+  const answeredLast = (id: string) => {
+    const last = replies.get(id)?.at(-1) ?? rootsById.get(id);
+    return last !== undefined && (last.author !== 'person' || last.source === 'notice');
+  };
+  const waiting = new Set(waitingRoots.filter((id) => !running.has(id) && !answeredLast(id)));
   for (const [id, root] of rootsById) if (!running.has(id) && threadWaits(replies.get(id) ?? [], root, now)) waiting.add(id);
   // The newest message's time: work that goes on is no quiet gap, so it starts no time line of its own.
   const at = out.at(-1)?.at ?? new Date(now).toISOString();

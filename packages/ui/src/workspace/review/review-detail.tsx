@@ -2006,7 +2006,7 @@ export function ReviewDetail({
         <header className={REVIEW_BAR}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
-          {!closable || barTarget ? <SidebarToggle /> : null}
+          {!closable || barTarget ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
           <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />

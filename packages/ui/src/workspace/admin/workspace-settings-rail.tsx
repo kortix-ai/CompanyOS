@@ -524,6 +524,7 @@ export function buildRailPages(
 ): RailPageGroup[] {
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const groups: RailPageGroup[] = [];
+  let agentsInWorkspace = false;
   for (const page of SETTINGS_PAGES) {
     const tabs = (page.tabs as readonly SettingsSectionKey[])
       .map((key) => byKey.get(key))
@@ -538,8 +539,9 @@ export function buildRailPages(
       ...(link ? { href: link } : {}),
       tabs,
     };
-    // The Agents link (`v2AgentsLinkRow`) leads the Workspace group: one row makes no group of its own.
-    const groupId = link && page.key === 'agents' ? 'workspace' : page.group;
+    // The Agents link (`v2AgentsLinkRow`) leads the Workspace group, with Skills under it: neither makes a group of its own.
+    if (link && page.key === 'agents') agentsInWorkspace = true;
+    const groupId = agentsInWorkspace && page.group === 'agents' ? 'workspace' : page.group;
     const group = groups.find((g) => g.id === groupId);
     if (group) group.pages.push(entry);
     else groups.push({ id: groupId, pages: [entry] });

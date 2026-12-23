@@ -41,7 +41,9 @@ describe('agent sections', () => {
   });
 
   test('a ?view= word whose row folds into another names that row\'s section', () => {
-    expect(agentSettingsFocusOf('commands')).toBe('commands');
+    // Commands is a row of its own.
+    expect(agentSettingsFocusOf('commands')).toBeUndefined();
+    expect(agentSettingsRowOf('commands')).toBe('commands');
     expect(agentSettingsFocusOf('workspace')).toBe('workspace');
     expect(agentSettingsFocusOf('rules')).toBe('actions');
     expect(agentSettingsFocusOf('agents')).toBe('agents');
@@ -50,6 +52,8 @@ describe('agent sections', () => {
   test('a ?settings= word names an editor row; unknown words name none', () => {
     expect(agentSettingsRowOf('skills')).toBe('skills');
     expect(agentSettingsRowOf('general')).toBe('general');
+    // Old links to Channels: Identity holds it.
+    expect(agentSettingsRowOf('channels')).toBe('identity');
     expect(agentSettingsRowOf('nope')).toBeNull();
     expect(agentSettingsRowOf(null)).toBeNull();
   });

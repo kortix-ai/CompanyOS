@@ -23138,14 +23138,11 @@
     "manageApps": "Alle Apps",
     "allLabel": "Jede App in diesem Workspace, auch später hinzugefügte.",
     "needsGrant": "Freigabe entscheidet",
-    "openWithoutGrant": "Keine Freigabe nötig",
     "grantNote": "Der Agent benötigt außerdem <code>project.app.read</code> in seinen Kortix-Berechtigungen.",
     "emptyTitle": "Noch keine Apps",
     "emptyDescription": "In diesem Workspace bereitgestellte Apps erscheinen hier zur Auswahl für den Agenten.",
-    "viewLabel": "Welche Apps",
-    "viewAll": "Alle Apps",
-    "mineEmptyTitle": "Dieser Agent hat noch keine App erstellt",
-    "mineEmptyDescription": "Apps, die dieser Agent bereitstellt, erscheinen hier. Öffne Alle Apps, um ihm eine andere App zu geben."
+    "madeByAgent": "Von diesem Agenten erstellt",
+    "everyAgent": "Für alle Agenten offen"
   },
   "agentScope": {
     "modeAll": "Alle",
@@ -26447,7 +26444,10 @@
       "suggestChanges": "Änderungen vorschlagen",
       "suggestNote": "{changed}. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
       "accessSuggestNote": "Zugriffsänderungen sind Vorschläge. Eine Person mit Verwalten-Recht für diesen Agenten nimmt sie an.",
-      "suggestionOpen": "Vorschlag #{number} offen"
+      "suggestionOpen": "Vorschlag #{number} offen",
+      "colorReset": "Farbe zurücksetzen",
+      "colorSample": "Deine Nachricht",
+      "messageColor": "Nachrichtenfarbe"
     },
     "myKortix": {
       "allowed": "Erlaubt",
@@ -26662,7 +26662,9 @@
       "emailSendersMe": "Nur du kannst schreiben. Du kannst das später ändern.",
       "emailSendersAnyone": "Alle können schreiben. Du kannst das später ändern.",
       "cancel": "Abbrechen",
-      "save": "Speichern"
+      "save": "Speichern",
+      "allAddresses": "Alle E-Mail-Adressen",
+      "allNumbers": "Alle Telefonnummern"
     },
     "folder": {
       "title": "Eigener Ordner",
@@ -26685,13 +26687,14 @@
       "title": "Einstellungen von {name}",
       "close": "Schließen",
       "openFullPage": "Ganze Seite öffnen",
-      "saved": "{name} gespeichert",
-      "saveFailed": "{name} konnte nicht gespeichert werden",
+      "saved": "Änderungen gespeichert",
+      "saveFailed": "Änderungen konnten nicht gespeichert werden",
       "discardTitle": "Änderungen verwerfen?",
       "discardDescription": "Deine Änderungen an {name} sind nicht gespeichert.",
       "discard": "Verwerfen",
       "loadError": "Die Einstellungen von {name} konnten nicht geladen werden",
-      "retry": "Erneut versuchen"
+      "retry": "Erneut versuchen",
+      "saving": "Änderungen werden gespeichert…"
     },
     "inherits": {
       "missing": "Dieser Connector ist nicht mehr im Workspace.",
@@ -28979,7 +28982,10 @@
     "captchaSolving": "Captcha wird gelöst…",
     "captchaSolved": "Captcha gelöst",
     "captchaFailed": "Captcha braucht dich",
-    "onPage": "Auf {host}"
+    "onPage": "Auf {host}",
+    "off": "Der Agent-Browser ist in diesem Workspace aus.",
+    "offHint": "Schalte ihn ein, um dem Agenten beim Surfen zuzusehen und zu übernehmen.",
+    "turnOn": "Für diesen Workspace einschalten"
   },
   "browserLive": {
     "title": "Live",
@@ -29792,7 +29798,8 @@
     "menu": {
       "invite": "Personen zu {name} einladen",
       "leave": "{name} verlassen",
-      "invitePeople": "Personen einladen"
+      "invitePeople": "Personen einladen",
+      "browse": "Durchsuchen"
     },
     "roles": {
       "count": "{count, plural, one {# Rolle} other {# Rollen}}",
@@ -30829,7 +30836,13 @@
         "ask": "Woran soll ich zuerst arbeiten?",
         "putToWork": "{name} einsetzen",
         "ownTitle": "Eigene schreiben",
-        "ownHint": "Schreib im Nachrichtenfeld, was du brauchst"
+        "ownHint": "Schreib im Nachrichtenfeld, was du brauchst",
+        "can": "Ich kann {list}.",
+        "canGoals": "Ziele setzen und verfolgen",
+        "canDocuments": "Dokumente schreiben",
+        "canApps": "kleine Apps bauen",
+        "canChecks": "Dinge nach Zeitplan prüfen",
+        "canBrowse": "einen Webbrowser nutzen"
       },
       "examples": {
         "first": "Was kannst du für mich tun?",
@@ -30881,7 +30894,112 @@
       "threadLimit": "{name} arbeitet bereits an 25 Aufgaben. Versuche es erneut, wenn eine fertig ist.",
       "driveFilesOnly": "Diese Datei lässt sich hier nicht senden. Sende eine Datei von deinem Gerät, aus deinem Ordner oder aus dem Ordner des Agenten.",
       "uploadFailed": "Die Datei wurde nicht hochgeladen. Versuche es noch einmal.",
-      "workingOn": "Arbeitet an <b>{title}</b>"
+      "workingOn": "Arbeitet an <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "Ein Ziel setzen",
+          "line": "Sag, was du erreichen willst, ich verfolge die Schritte",
+          "message": "Hilf mir, ein Ziel anzulegen. Frag mich, was ich bis wann erreichen will, schlag dann die Schritte vor und leg es an, sobald ich zustimme."
+        },
+        "document": {
+          "title": "Ein Dokument schreiben",
+          "line": "Ein Briefing, Plan oder Bericht zum Teilen",
+          "message": "Schreib ein Dokument für mich. Frag mich, worum es geht und wer es liest, und zeig mir dann eine erste Version."
+        },
+        "app": {
+          "title": "Eine App bauen",
+          "line": "Ein kleines Werkzeug für dich oder dein Team",
+          "message": "Bau eine kleine App für mein Team. Frag mich, was sie können soll und wer sie nutzt, und mach dann eine erste Version."
+        },
+        "check": {
+          "title": "Regelmäßig prüfen lassen",
+          "line": "Ich schaue nach Zeitplan nach und melde mich",
+          "message": "Richte eine regelmäßige Prüfung für mich ein. Frag mich, was du wie oft prüfen sollst, und sag mir hier Bescheid, wenn ich etwas tun muss."
+        },
+        "ideas": {
+          "title": "Etwas vorschlagen",
+          "line": "Ideen, die zu deiner Arbeit passen",
+          "message": "Sieh dir an, worauf du in diesem Arbeitsbereich zugreifen kannst, und schlag mir drei nützliche Dinge vor, die du für mich tun könntest. Fang noch mit keinem davon an."
+        },
+        "roleMessage": "{title}. Wenn du vorher etwas von mir brauchst, frag mich hier.",
+        "role": {
+          "software-factory": {
+            "title": "Offene Pull Requests prüfen",
+            "line": "Was wartet und was weitergehen kann"
+          },
+          "product-engineer": {
+            "title": "Eine kleine Funktion planen",
+            "line": "Von der groben Idee zu klaren ersten Schritten"
+          },
+          "qa-engineer": {
+            "title": "Einen wichtigen Ablauf testen",
+            "line": "Schritt für Schritt, mit einer Liste der Fehler"
+          },
+          "code-health": {
+            "title": "Veraltete Pakete finden",
+            "line": "Eine kurze Liste, das Dringendste zuerst"
+          },
+          "release-notes": {
+            "title": "Versionshinweise dieser Woche schreiben",
+            "line": "Was sich geändert hat, in einfachen Worten"
+          },
+          "product-designer": {
+            "title": "Einen Bildschirm prüfen",
+            "line": "Was verwirrt und wie es besser geht"
+          },
+          "technical-writer": {
+            "title": "Eine Anleitung zum Einstieg schreiben",
+            "line": "Die ersten Schritte für neue Nutzer"
+          },
+          "data-analyst": {
+            "title": "Eine Frage mit Daten beantworten",
+            "line": "Eine klare Zahl und woher sie kommt"
+          },
+          "research-analyst": {
+            "title": "Ein Thema recherchieren",
+            "line": "Eine kurze Zusammenfassung mit Quellen"
+          },
+          "marketing-writer": {
+            "title": "Einen Beitrag zum Start entwerfen",
+            "line": "Eine erste Version zum Bearbeiten"
+          },
+          "sales-outbound": {
+            "title": "Passende Firmen finden",
+            "line": "Eine kurze Liste, die zu deinen besten Kunden passt"
+          },
+          "customer-support": {
+            "title": "Offene Supportanfragen sortieren",
+            "line": "Was dringend ist und was man antwortet"
+          },
+          "chief-of-staff": {
+            "title": "Meinen Tag planen",
+            "line": "Was dich zuerst braucht und was warten kann"
+          },
+          "recruiter": {
+            "title": "Eine Stellenanzeige schreiben",
+            "line": "Eine klare erste Version für eine offene Stelle"
+          }
+        }
+      },
+      "step": {
+        "thinking": "Denkt nach",
+        "handoff": "Übergibt an einen anderen Agenten",
+        "checkIn": "Stimmt sich mit einem anderen Agenten ab",
+        "newTask": "Startet eine Aufgabe",
+        "progress": "Aktualisiert den Fortschritt",
+        "taskList": "Geht die Aufgabenliste durch",
+        "planning": "Plant",
+        "readFiles": "Liest Dateien",
+        "searchFiles": "Durchsucht Dateien",
+        "readPage": "Liest eine Webseite",
+        "searchWeb": "Sucht im Web",
+        "searchImages": "Sucht Bilder",
+        "makeImage": "Erstellt ein Bild",
+        "makeVideo": "Erstellt ein Video",
+        "makeSlides": "Erstellt eine Präsentation",
+        "share": "Teilt das Ergebnis",
+        "change": "Nimmt Änderungen vor"
+      }
     },
     "add": {
       "label": "Hinzufügen",
@@ -30911,7 +31029,24 @@
       "browser": "Browser",
       "files": "Dateien",
       "terminal": "Terminal",
-      "more": "Werkzeuge und Ordner"
+      "more": "Werkzeuge und Ordner",
+      "tabsLabel": "Tabs im Bereich",
+      "addTab": "Tab hinzufügen",
+      "closeTab": "{name} schließen",
+      "showMore": "Mehr anzeigen",
+      "noReview": "Noch keine Änderungsanfragen.",
+      "reviewFailed": "Änderungsanfragen wurden nicht geladen",
+      "noArtifacts": "Noch nichts veröffentlicht.",
+      "artifactsFailed": "Artefakte wurden nicht geladen",
+      "noTerminal": "Das Terminal öffnet sich, sobald der Agent an etwas gearbeitet hat.",
+      "tab": {
+        "review": "Review",
+        "artifacts": "Artefakte",
+        "tasks": "Aufgaben",
+        "files": "Dateien",
+        "browser": "Browser",
+        "terminal": "Terminal"
+      }
     },
     "tabs": {
       "work": "Aufgaben",
@@ -31188,7 +31323,8 @@
     "tabs": {
       "all": "Alle",
       "suggested": "Vorschläge",
-      "scheduled": "Geplant"
+      "scheduled": "Geplant",
+      "suggestions": "Vorschläge"
     },
     "groups": {
       "needs_you": "Braucht dich",
@@ -31238,7 +31374,8 @@
       "title": "Noch keine Aufgaben",
       "description": "Füge oben eine Aufgabe hinzu oder starte mit einem Vorschlag.",
       "viewSuggestions": "Vorschläge ansehen",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "Noch keine erledigten Aufgaben"
     },
     "emptyScheduled": {
       "title": "Nichts geplant",

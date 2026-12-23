@@ -272,7 +272,7 @@ function BotsHome({
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
       {/* No header bar: the opener shows only while the sidebar is hidden. */}
-      <div className="absolute start-3 top-2 z-20">
+      <div className="absolute start-3.5 top-1.5 z-20">
         <SidebarToggle />
       </div>
       <div className="min-h-0 flex-1 overflow-y-auto">

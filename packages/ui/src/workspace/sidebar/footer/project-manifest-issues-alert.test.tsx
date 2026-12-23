@@ -23,6 +23,7 @@ function render(props: {
   myKortix?: boolean;
   pending?: boolean;
   defaultOpen?: boolean;
+  popover?: boolean;
 }) {
   return renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={{ sidebar: messages.sidebar }} timeZone="UTC" onError={() => {}}>
@@ -33,6 +34,7 @@ function render(props: {
           pending={props.pending ?? false}
           onFix={() => {}}
           defaultOpen={props.defaultOpen}
+          popover={props.popover}
         />
       </SidebarProvider>
     </NextIntlClientProvider>,
@@ -53,6 +55,13 @@ describe('ProjectManifestIssuesAlertView', () => {
     expect(render({ health: { ...ISSUES, path: 'kortix.yml', errors: 2, warnings: 0 } })).toContain(
       'kortix.yml has 2 errors<',
     );
+  });
+
+  test('as an icon button it names the issues, orange with warnings only and red with an error', () => {
+    const warnings = render({ health: { ...ISSUES, errors: 0 }, popover: true });
+    expect(warnings).toContain('aria-label="kortix.yaml has 1 warning"');
+    expect(warnings).toContain('text-kortix-orange');
+    expect(render({ health: ISSUES, popover: true })).toContain('text-kortix-red');
   });
 
   test('expanded, it says what is off, lists every issue, and offers the fix', () => {

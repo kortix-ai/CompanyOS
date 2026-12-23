@@ -23138,14 +23138,11 @@
     "manageApps": "全部应用",
     "allLabel": "本工作区中的每个应用，包括之后新增的。",
     "needsGrant": "由授权决定",
-    "openWithoutGrant": "无需授权",
     "grantNote": "智能体的 Kortix 权限还需要包含 <code>project.app.read</code>。",
     "emptyTitle": "尚无应用",
     "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。",
-    "viewLabel": "显示哪些应用",
-    "viewAll": "所有应用",
-    "mineEmptyTitle": "此智能体尚未创建应用",
-    "mineEmptyDescription": "此智能体部署的应用会显示在这里。打开“所有应用”可为它分配其他应用。"
+    "madeByAgent": "由此智能体创建",
+    "everyAgent": "对所有智能体开放"
   },
   "agentScope": {
     "modeAll": "全部",
@@ -26447,7 +26444,10 @@
       "suggestChanges": "建议更改",
       "suggestNote": "{changed}。拥有此代理管理权限的人会接受它们。",
       "accessSuggestNote": "访问权限的更改是建议。拥有此代理管理权限的人会接受它们。",
-      "suggestionOpen": "建议 #{number} 待处理"
+      "suggestionOpen": "建议 #{number} 待处理",
+      "colorReset": "重置颜色",
+      "colorSample": "你的消息",
+      "messageColor": "消息颜色"
     },
     "myKortix": {
       "allowed": "已允许",
@@ -26662,7 +26662,9 @@
       "emailSendersMe": "只有你可以来信。之后可以更改。",
       "emailSendersAnyone": "任何人都可以来信。之后可以更改。",
       "cancel": "取消",
-      "save": "保存"
+      "save": "保存",
+      "allAddresses": "所有邮箱地址",
+      "allNumbers": "所有电话号码"
     },
     "folder": {
       "title": "专属文件夹",
@@ -26685,13 +26687,14 @@
       "title": "{name} 设置",
       "close": "关闭",
       "openFullPage": "打开完整页面",
-      "saved": "已保存 {name}",
-      "saveFailed": "无法保存 {name}",
+      "saved": "更改已保存",
+      "saveFailed": "无法保存更改",
       "discardTitle": "放弃更改？",
       "discardDescription": "你对 {name} 的修改尚未保存。",
       "discard": "放弃",
       "loadError": "无法加载 {name} 的设置",
-      "retry": "重试"
+      "retry": "重试",
+      "saving": "正在保存更改…"
     },
     "inherits": {
       "missing": "此连接器已不在工作区中。",
@@ -28979,7 +28982,10 @@
     "captchaSolving": "正在解决验证码…",
     "captchaSolved": "验证码已解决",
     "captchaFailed": "验证码需要你处理",
-    "onPage": "正在浏览 {host}"
+    "onPage": "正在浏览 {host}",
+    "off": "此工作区的智能体浏览器已关闭。",
+    "offHint": "开启后可观看智能体浏览并接管控制。",
+    "turnOn": "为此工作区开启"
   },
   "browserLive": {
     "title": "实时",
@@ -29792,7 +29798,8 @@
     "menu": {
       "invite": "邀请成员加入 {name}",
       "leave": "离开 {name}",
-      "invitePeople": "邀请成员"
+      "invitePeople": "邀请成员",
+      "browse": "浏览"
     },
     "roles": {
       "count": "{count, plural, other {# 个角色}}",
@@ -30829,7 +30836,13 @@
         "ask": "我先做什么？",
         "putToWork": "让 {name} 开始工作",
         "ownTitle": "自己写",
-        "ownHint": "在消息框里写下你想做的事"
+        "ownHint": "在消息框里写下你想做的事",
+        "can": "我可以{list}。",
+        "canGoals": "设定并跟踪目标",
+        "canDocuments": "撰写文档",
+        "canApps": "制作小型应用",
+        "canChecks": "定期检查事项",
+        "canBrowse": "使用网页浏览器"
       },
       "examples": {
         "first": "你能为我做什么？",
@@ -30881,7 +30894,112 @@
       "threadLimit": "{name} 已在处理 25 项任务。请等其中一项完成后再试。",
       "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",
       "uploadFailed": "文件未上传。请重试。",
-      "workingOn": "正在处理 <b>{title}</b>"
+      "workingOn": "正在处理 <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "设定目标",
+          "line": "告诉我想达成什么，我来跟踪步骤",
+          "message": "帮我设定一个目标。先问我想达成什么、什么时候完成，再建议步骤，等我同意后创建。"
+        },
+        "document": {
+          "title": "撰写文档",
+          "line": "可以分享的简报、计划或报告",
+          "message": "帮我写一份文档。先问我主题是什么、谁会读，再给我看第一版。"
+        },
+        "app": {
+          "title": "制作应用",
+          "line": "给你或团队用的小工具",
+          "message": "为我的团队做一个小应用。先问我它要做什么、谁会使用，再做出第一版。"
+        },
+        "check": {
+          "title": "设置定期检查",
+          "line": "我按计划查看，并告诉你结果",
+          "message": "帮我设置一项定期检查。先问我要看什么、多久看一次，有事需要我处理时在这里告诉我。"
+        },
+        "ideas": {
+          "title": "给些建议",
+          "line": "适合你工作的想法",
+          "message": "看看你在这个工作区能用到什么，建议三件你能为我做的有用的事。先不要开始做。"
+        },
+        "roleMessage": "{title}。如果需要我先提供什么，请在这里问我。",
+        "role": {
+          "software-factory": {
+            "title": "查看未处理的拉取请求",
+            "line": "哪些在等待，哪些可以推进"
+          },
+          "product-engineer": {
+            "title": "规划一个小功能",
+            "line": "从初步想法到清晰的第一步"
+          },
+          "qa-engineer": {
+            "title": "测试一个关键流程",
+            "line": "逐步走一遍，列出问题"
+          },
+          "code-health": {
+            "title": "找出过时的软件包",
+            "line": "简短清单，最紧急的在前"
+          },
+          "release-notes": {
+            "title": "撰写本周的发布说明",
+            "line": "用简单的话说明变化"
+          },
+          "product-designer": {
+            "title": "评审一个界面",
+            "line": "哪里让人困惑，怎么改进"
+          },
+          "technical-writer": {
+            "title": "撰写入门指南",
+            "line": "新用户的第一步"
+          },
+          "data-analyst": {
+            "title": "用数据回答问题",
+            "line": "清楚的数字和它的来源"
+          },
+          "research-analyst": {
+            "title": "调研一个主题",
+            "line": "附来源的简短总结"
+          },
+          "marketing-writer": {
+            "title": "起草发布文章",
+            "line": "可以继续编辑的第一版"
+          },
+          "sales-outbound": {
+            "title": "寻找可联系的公司",
+            "line": "与你的优质客户相似的简短清单"
+          },
+          "customer-support": {
+            "title": "整理未处理的支持请求",
+            "line": "哪些紧急，该怎么回复"
+          },
+          "chief-of-staff": {
+            "title": "安排我的一天",
+            "line": "哪些要先做，哪些可以等"
+          },
+          "recruiter": {
+            "title": "撰写招聘启事",
+            "line": "空缺职位的清晰初稿"
+          }
+        }
+      },
+      "step": {
+        "thinking": "正在思考",
+        "handoff": "正在交给另一个智能体",
+        "checkIn": "正在与另一个智能体沟通",
+        "newTask": "正在开始任务",
+        "progress": "正在更新进度",
+        "taskList": "正在查看任务列表",
+        "planning": "正在规划",
+        "readFiles": "正在读取文件",
+        "searchFiles": "正在搜索文件",
+        "readPage": "正在阅读网页",
+        "searchWeb": "正在搜索网页",
+        "searchImages": "正在搜索图片",
+        "makeImage": "正在制作图片",
+        "makeVideo": "正在制作视频",
+        "makeSlides": "正在制作演示文稿",
+        "share": "正在分享结果",
+        "change": "正在修改"
+      }
     },
     "add": {
       "label": "添加",
@@ -30911,7 +31029,24 @@
       "browser": "浏览器",
       "files": "文件",
       "terminal": "终端",
-      "more": "工具和文件夹"
+      "more": "工具和文件夹",
+      "tabsLabel": "面板标签页",
+      "addTab": "添加标签页",
+      "closeTab": "关闭{name}",
+      "showMore": "显示更多",
+      "noReview": "还没有变更请求。",
+      "reviewFailed": "变更请求未能加载",
+      "noArtifacts": "还没有发布内容。",
+      "artifactsFailed": "制品未能加载",
+      "noTerminal": "智能体开始工作后即可打开终端。",
+      "tab": {
+        "review": "审阅",
+        "artifacts": "制品",
+        "tasks": "任务",
+        "files": "文件",
+        "browser": "浏览器",
+        "terminal": "终端"
+      }
     },
     "tabs": {
       "work": "任务",
@@ -31188,7 +31323,8 @@
     "tabs": {
       "all": "全部",
       "suggested": "建议",
-      "scheduled": "已安排"
+      "scheduled": "已安排",
+      "suggestions": "建议"
     },
     "groups": {
       "needs_you": "需要你处理",
@@ -31238,7 +31374,8 @@
       "title": "还没有任务",
       "description": "在上方添加任务，或从建议开始。",
       "viewSuggestions": "查看建议",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "还没有已完成的任务"
     },
     "emptyScheduled": {
       "title": "没有安排",

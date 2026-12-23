@@ -133,7 +133,7 @@ export function SettingsFrame({ children, projectId, agentPage = false }: { chil
         className="kx-titlebar-row kx-capability-titlebar relative flex h-11 shrink-0 items-center gap-1 border-b px-2"
         data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
       >
-        <SidebarToggle />
+        <SidebarToggle className="ml-1.5" />
         {/* Where the page sits, not a heading: each section's page header is the page's h1. */}
         {crumb ? (
           // The session header's breadcrumb: a ghost crumb, a slash, then the page.
@@ -226,7 +226,7 @@ export function CustomizeTabBar({ projectId }: { projectId: string }) {
       className="kx-titlebar-row kx-capability-titlebar relative flex shrink-0 items-center gap-1 border-b px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <SidebarToggle />
+      <SidebarToggle className="ml-1.5" />
       <FadedScrollArea orientation="horizontal" fadeColor="from-background" rootClassName="min-w-0 flex-1">
         <Tabs value={activeTab(pathname)} className="w-max min-w-full">
           <TabsList

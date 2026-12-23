@@ -37,6 +37,7 @@ import {
   SelectValue,
 } from '../../primitives/select';
 import { StatusDot } from '../../primitives/status';
+import { SettingsRowGroup } from '../../primitives/settings-row';
 import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Switch } from '../../primitives/switch';
 import { EditorSection, EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
@@ -345,6 +346,7 @@ export function OverviewSettings({
   environment,
   onDelete,
   identityRows,
+  simple = false,
 }: {
   agent: Agent;
   config: ProjectConfigSummary;
@@ -366,6 +368,8 @@ export function OverviewSettings({
   onDelete?: () => void;
   /** Rows at the top of Properties (the General page's Description and Color). */
   identityRows?: ReactNode;
+  /** The editor with `kortix_v2_ux` on: where the agent is saved is not shown. The stored values stay as they are. */
+  simple?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.tabs');
   const tPrimary = useI18nTranslations('agentPrimary');
@@ -384,6 +388,22 @@ export function OverviewSettings({
   const spaceNames = new Set(spaces.map((s) => s.name));
   const face = colorFace(behavior.color, t);
   const value = (text: string) => <p className="text-foreground text-sm sm:text-right">{text}</p>;
+  const tWorkspace = useI18nTranslations('settings.workspace');
+  const deleteRow = onDelete ? (
+    <SettingRow label={t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}>
+      {simple ? (
+        // Workspace General's own delete row: red text, no fill.
+        <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={onDelete}>
+          {tCommon('delete')}
+        </Button>
+      ) : (
+        <Button variant="secondary" onClick={onDelete}>
+          <TrashIcon />
+          {tCommon('delete')}
+        </Button>
+      )}
+    </SettingRow>
+  ) : null;
   return (
     <>
       <EditorSection title={t('properties')}>
@@ -473,25 +493,22 @@ export function OverviewSettings({
         {projectId ? <AgentFeedbackRow projectId={projectId} agentName={agent.name} /> : null}
       </EditorSection>
 
-      <EditorSection title={t('source')}>
-        <SettingRow label={t('sourceConfig')}>
-          <SourceValue value="kortix.yaml" />
-        </SettingRow>
-        <SettingRow label={t('sourceKey')}>
-          <SourceValue value={`agents.${agent.name}`} />
-        </SettingRow>
-        <SettingRow label={t('sourceInstructions')}>
-          <SourceValue value={sourcePath} />
-        </SettingRow>
-        {onDelete ? (
-          <SettingRow label={t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}>
-            <Button variant="secondary" onClick={onDelete}>
-              <TrashIcon />
-              {tCommon('delete')}
-            </Button>
+      {simple ? (
+        deleteRow ? <EditorSection title={tWorkspace('dangerZone')}>{deleteRow}</EditorSection> : null
+      ) : (
+        <EditorSection title={t('source')}>
+          <SettingRow label={t('sourceConfig')}>
+            <SourceValue value="kortix.yaml" />
           </SettingRow>
-        ) : null}
-      </EditorSection>
+          <SettingRow label={t('sourceKey')}>
+            <SourceValue value={`agents.${agent.name}`} />
+          </SettingRow>
+          <SettingRow label={t('sourceInstructions')}>
+            <SourceValue value={sourcePath} />
+          </SettingRow>
+          {deleteRow}
+        </EditorSection>
+      )}
     </>
   );
 }

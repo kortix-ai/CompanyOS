@@ -63,7 +63,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../../primitives/select';
-import { Skeleton } from '../../../primitives/skeleton';
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
+import { SkeletonButton, SkeletonSwitch } from '../../shared/settings-list-skeleton';
 import {
   SplitSheet,
   SplitSheetBody,
@@ -90,7 +91,6 @@ import { CapabilityPageShell } from '../../shared/capability-page-shell';
 import {
   CountSkeleton,
   KeylineListSkeleton,
-  ListRowsSkeleton,
   useLoadReveal,
 } from '../../shared/capability-skeleton';
 import { VaultPointer } from '../vault-items';
@@ -407,6 +407,22 @@ export function SecretsView({
     </>
   );
 
+  const tableHead = (
+    <TableHeader>
+      <TableRow className="hover:bg-transparent">
+        <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
+        {/* The settings page's one column: Value and Access read on the identifier's second line. */}
+        {compact ? null : <TableHead>{tI18nComplete.raw('text8e37953d23da')}</TableHead>}
+        {compact || agentGrant ? null : <TableHead>{tI18nComplete.raw('textec5ba0abb717')}</TableHead>}
+        <TableHead>{tSharing('whoCanUse')}</TableHead>
+        {grantSwitch ? <TableHead className="w-24 text-right">{tAgentScope('thisAgent')}</TableHead> : null}
+        <TableHead className="w-[52px]">
+          <span className="sr-only">{tI18nComplete.raw('textff8059dc6752')}</span>
+        </TableHead>
+      </TableRow>
+    </TableHeader>
+  );
+
   const editorProps = {
     open: dialogOpen,
     onOpenChange: setDialogOpen,
@@ -427,7 +443,7 @@ export function SecretsView({
           <GrantModeTabs grant={withCatalog(agentGrant, allRows.map((r) => r.identifier))} label={tAgentScope('secretsAccess')} />
         ) : undefined
       }
-      search={compact ? undefined : searchField}
+      search={compact ? undefined : secretsQuery.isLoading ? <SkeletonButton className="w-full" /> : searchField}
       titleAddon={agentGrant ? undefined : <SecretsAccessInfo />}
       action={compact ? undefined : newAction}
     >
@@ -449,9 +465,21 @@ export function SecretsView({
               <KeylineListSkeleton rows={3} />
             </div>
           ) : (
-            <div aria-busy>
-              <ListRowsSkeleton />
-            </div>
+            <Table className="overflow-hidden rounded-lg" aria-busy>
+              {tableHead}
+              <TableBody>
+                {[0, 1, 2, 3].map((i) => (
+                  <TableRow key={i} className="hover:bg-transparent">
+                    <TableCell><SkeletonText className="text-sm" barClassName="w-36" /></TableCell>
+                    {compact ? null : <TableCell><SkeletonButton /></TableCell>}
+                    {compact || agentGrant ? null : <TableCell><SkeletonText className="text-xs" barClassName="w-20" /></TableCell>}
+                    <TableCell><SkeletonText className="text-xs" barClassName="w-28" /></TableCell>
+                    {grantSwitch ? <TableCell><div className="flex justify-end"><SkeletonSwitch /></div></TableCell> : null}
+                    <TableCell />
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
           )
         ) : secretsQuery.isError ? (
           <ErrorState
@@ -529,19 +557,7 @@ export function SecretsView({
                 </ul>
               ) : (
               <Table className="overflow-hidden rounded-lg">
-                <TableHeader>
-                  <TableRow className="hover:bg-transparent">
-                    <TableHead>{tI18nComplete.raw('text9b10587f84a2')}</TableHead>
-                    {/* The settings page's one column: Value and Access read on the identifier's second line. */}
-                    {compact ? null : <TableHead>{tI18nComplete.raw('text8e37953d23da')}</TableHead>}
-                    {compact || agentGrant ? null : <TableHead>{tI18nComplete.raw('textec5ba0abb717')}</TableHead>}
-                    <TableHead>{tSharing('whoCanUse')}</TableHead>
-                    {grantSwitch ? <TableHead className="w-24 text-right">{tAgentScope('thisAgent')}</TableHead> : null}
-                    <TableHead className="w-[52px]">
-                      <span className="sr-only">{tI18nComplete.raw('textff8059dc6752')}</span>
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
+                {tableHead}
                 <TableBody>{secretRows}</TableBody>
               </Table>
               )

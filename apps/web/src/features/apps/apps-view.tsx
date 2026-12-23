@@ -1,60 +1,45 @@
 'use client';
 
 import { Button } from '@kortix/ui/button';
-import { Checkbox } from '@kortix/ui/checkbox';
-import { Switch } from '@kortix/ui/switch';
-import { plainGrantSwitch } from '@kortix/ui/customize/shared/agent-resource-scope';
-import { Badge } from '@kortix/ui/badge';
 // Leaf modules, never `customize/agents/agent-page`: that module is the whole
 // agent editor, and this screen is also the project-wide `/apps` route.
 import { appGrantRows } from '@kortix/ui/customize/agents/agent-apps-grant';
+import { type AccessItem, AccessList } from '@kortix/ui/customize/shared/access-list';
 import {
   type AgentGrant,
   GrantModeTabs,
   withCatalog,
   grantOrphans,
+  plainGrantSwitch,
   type ResourceScope,
 } from '@kortix/ui/customize/shared/agent-resource-scope';
 import { CapabilityPageShell } from '@kortix/ui/customize/shared/capability-page-shell';
-import { Hint } from '@kortix/ui/hint';
-
-import { Skeleton } from '@kortix/ui/skeleton';
+import { useLoadReveal } from '@kortix/ui/customize/shared/capability-skeleton';
+import { SettingsListSkeleton, SkeletonBar, SkeletonSwitch } from '@kortix/ui/customize/shared/settings-list-skeleton';
+import { SettingsEmpty } from '@kortix/ui/settings-row';
 import { errorToast } from '@kortix/ui/toast';
 
-import { EmptyState } from '@kortix/ui/empty-state';
 import { ErrorState } from '@kortix/ui/error-state';
 import { PROJECT_ACTIONS, useProjectCan } from '@kortix/ui/workspace';
 import { useTranslations } from '@/i18n/use-translations';
 
-import { useDebounce, cn } from '@kortix/ui';
+import { useDebounce } from '@kortix/ui';
 import { createAppAccessSession, listApps, type App } from '@kortix/sdk';
-import { contract, qk, useAppAccess, useProjectApps, useProjectTriggers } from '@kortix/sdk/react';
+import { contract, qk, useProjectApps } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { Kbd } from '@kortix/ui/kbd';
-import { Tabs, TabsList, TabsTrigger } from '@kortix/ui/tabs';
-import { HardDrivesIcon, SquaresFourIcon } from '@phosphor-icons/react';
+import { AppWindowIcon } from '@phosphor-icons/react';
 
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
-import {
-  AppIcon,
-  AppPreview,
-  PREVIEW_TILE_ASPECT,
-  appCan,
-  appStatus,
-  cardPreviewApp,
-  gridApps,
-  hiddenApps,
-} from '@kortix/ui/apps';
-import { APP_GRID_CONTAINER, APP_GRID_COLUMN_OPTIONS, useAppGridColumns, type AppGridColumns } from './app-density';
+import { AppIcon, appStatus } from '@kortix/ui/apps';
 const AppDetailModal = dynamic(
   () => import('./app-detail').then((m) => m.AppDetailModal),
   { ssr: false },
 );
 import { useDesktopTabsEnabled } from '@/features/desktop-tabs/desktop-tabs-gate';
-import { BackgroundApps, useBackgroundOpen } from './app-background-list';
 import { LibraryView } from './library-view';
 export { DEPLOYMENT_COPY, deployNotice, appHost } from '@kortix/ui/apps';
 export { AppPreview, AppPreviewOverlay, PREVIEW_SPINNER_DELAY_MS, scheduleSlowPreview, PREVIEW_VIEWPORT_WIDTH, PREVIEW_VIEWPORT_HEIGHT, PREVIEW_TILE_ASPECT, previewScale } from '@kortix/ui/apps';
@@ -92,9 +77,9 @@ export function ArtifactsView({ projectId }: { projectId: string }) {
  *    (`LibraryView`): its Apps and its artifacts in one gallery, by kind and
  *    in folders.
  *  - `agent`: the project's Apps on one agent's page, inside the agent
- *    editor's pane. Every App carries a switch that grants it to the agent
- *    (`agents.<name>.apps`, by slug), driven by `grant`; the page's All ·
- *    Specific · None tabs set the mode.
+ *    editor's pane: one list, drawn like its Skills. Each App carries a
+ *    switch that grants it to the agent (`agents.<name>.apps`, by slug),
+ *    driven by `grant`; the All · Specific · None tabs set the mode.
  *
  * Both open an App's detail here: `?app=<id or slug>` on arrival (the links
  * the CLI prints and trigger runs use), and `?open_app=<id>` opens the App
@@ -146,12 +131,8 @@ export function AppsView({
   useEffect(() => {
     if (requestedAppId) setOpenAppId(requestedAppId);
   }, [requestedAppId]);
-  const [gridColumns] = useAppGridColumns();
-  const triggers = useProjectTriggers(agentGrant ? projectId : null);
-  // Agent scope: This agent (the Apps a session of this agent deployed) or
-  // All. This agent first: an agent's own Apps are the ones it is asked about.
+  // Agent scope: the Apps a session of this agent deployed lead the list.
   const agentName = surface.kind === 'agent' ? surface.agentName : null;
-  const [view, setView] = useState<'mine' | 'all'>('mine');
   const mine = useQuery({
     queryKey: [...qk.project.apps(projectId), 'made-by', agentName ?? ''],
     queryFn: () => listApps(projectId, { madeByAgent: agentName! }),
@@ -159,40 +140,29 @@ export function AppsView({
     ...contract('inventory'),
   });
   const mineSlugs = new Set((mine.data ?? []).map((app) => app.slug));
-  const shownApps = !agentGrant || view === 'all' ? apps.data : apps.data?.filter((app) => mineSlugs.has(app.slug));
-  const viewLoading = apps.isLoading || (!!agentGrant && view === 'mine' && mine.isLoading);
-  // Agent scope: the App cards in the project's order, and the Apps that run in the background.
-  const grid = shownApps ? gridApps(shownApps, canAdmin) : [];
-  const background = shownApps ? hiddenApps(shownApps, canAdmin) : [];
-  // Open or closed is the reader's call and survives a reload. Until they
-  // choose, it opens only when there is no grid above it to look at instead.
-  const [backgroundOpen, setBackgroundOpen] = useBackgroundOpen(projectId, grid.length === 0);
+  const loading = apps.isLoading || (!!agentGrant && mine.isLoading);
+  const reveal = useLoadReveal(loading);
   // `?app=` takes the id or the slug: a trigger run links to its App by slug.
   const openApp = apps.data?.find((item) => item.app_id === openAppId)
     ?? apps.data?.find((item) => item.slug === openAppId)
     ?? null;
   // `?event=<id>`: the App's log opens on that one event (a trigger run's link).
   const focusEventId = searchParams.get('event');
-  // Agent scope: the per-App grant control. The grant stores slugs
-  // (`appGrantRows`). An App whose access mode admits agents without it is
-  // still grantable, and its card says so.
+  // Agent scope: one switch per App in every mode, like every Access view: turning one off
+  // under All keeps the rest (`plainGrantSwitch`). The grant stores slugs (`appGrantRows`).
+  // An App every agent can open needs no grant, so it says that in place of a switch that does nothing.
   const grantNeeded = new Set(appGrantRows(apps.data).filter((r) => r.needsGrant).map((r) => r.id));
-  // One switch per App in every mode, like every Access view: turning one off
-  // under All keeps the rest (`plainGrantSwitch`).
   const grantSwitch = agentGrant?.set
     ? plainGrantSwitch(agentGrant.value, (apps.data ?? []).map((item) => item.slug), agentGrant.set)
     : null;
-  const selectFor = (app: App): AppSelect | undefined => {
-    if (!grantSwitch) return undefined;
-    const control = grantSwitch(app.slug);
-    return {
-      checked: control.checked ?? false,
-      disabled: false,
-      onToggle: () => control.onCheckedChange?.(!control.checked),
-      label: tI18nComplete('textd4170e74c3b0', { value0: app.name }),
-      note: grantNeeded.has(app.slug) ? null : tAgentApps('openWithoutGrant'),
-    };
-  };
+  const appRow = (app: App): AccessItem => ({
+    id: app.slug,
+    title: app.name,
+    leading: <AppIcon app={app} className="size-5" />,
+    description: [appStatus(app, tI18nComplete).label, mineSlugs.has(app.slug) ? tAgentApps('madeByAgent') : null].filter(Boolean).join(' · '),
+    onOpen: () => setOpenAppId(app.app_id),
+    ...(grantNeeded.has(app.slug) ? grantSwitch?.(app.slug) : { status: <span className="text-muted-foreground text-xs">{tAgentApps('everyAgent')}</span> }),
+  });
   // Mirror the open App into `?app=` so a reload or a copied link reopens it.
   // Debounced so a fast open/close writes one history entry, not two.
   // `replaceState` touches only the `app` key and does not re-run the route.
@@ -259,277 +229,54 @@ export function AppsView({
     );
   }
 
-  // Granted slugs with no App behind them (deleted, or renamed): listed
-  // above the grid with a Missing mark, so the grant can be revoked.
+  // Granted slugs with no App behind them (deleted, or renamed) close the list, so the grant can be taken back.
   const missing = apps.data ? grantOrphans(agentGrant.value, apps.data.map((app) => app.slug)) : [];
+  const own = (app: App) => (mineSlugs.has(app.slug) ? 0 : 1);
+  const rows: AccessItem[] = [
+    ...[...(apps.data ?? [])].sort((a, b) => own(a) - own(b) || a.name.localeCompare(b.name)).map(appRow),
+    ...missing.map((slug) => ({
+      id: slug,
+      leading: <AppWindowIcon aria-hidden className="text-muted-foreground size-5 shrink-0" />,
+      description: tI18nComplete.raw('textfecc36d012be'),
+      checked: agentGrant.isGranted(slug),
+      disabled: agentGrant.mode !== 'specific',
+      onCheckedChange: () => agentGrant.toggle(slug),
+    })),
+  ];
   // Inside the agent editor's pane: the capability shell is the scroller and
-  // the heading, the grant mode its filter row. The grid measures the shell's
-  // column (`@container/apps`).
+  // the heading, the grant mode its control.
   return (
     <CapabilityPageShell
-      wide
       title={tI18nComplete.raw('text89dd748442c1')}
       description={tAgentApps('description')}
-      action={
-        <Tabs value={view} onValueChange={(next) => setView(next as 'mine' | 'all')}>
-          <TabsList type="secondary" size="xs" aria-label={tAgentApps('viewLabel')}>
-            <TabsTrigger value="mine">{tAgentScope('thisAgent')}</TabsTrigger>
-            <TabsTrigger value="all">{tAgentApps('viewAll')}</TabsTrigger>
-          </TabsList>
-        </Tabs>
-      }
       filters={<GrantModeTabs grant={withCatalog(agentGrant, (apps.data ?? []).map((item) => item.slug))} label={tAgentScope('appsAccess')} />}
     >
       {needsAppRead ? (
-        <p className="text-muted-foreground mb-5 text-sm text-pretty">
+        <p className="text-muted-foreground text-sm text-pretty">
           {tAgentApps.rich('grantNote', { code: (chunks) => <Kbd className="font-mono">{chunks}</Kbd> })}
         </p>
       ) : null}
-      {missing.length > 0 ? (
-        <section className="mb-6 space-y-2">
-          <h2 className="text-sm font-medium">{tAgentScope('missingApps')}</h2>
-          <ul className="space-y-1.5">
-            {missing.map((slug) => (
-              <li key={slug} className="flex min-w-0 items-center gap-3">
-                <Checkbox
-                  checked={agentGrant.isGranted(slug)}
-                  disabled={agentGrant.mode !== 'specific'}
-                  onCheckedChange={() => agentGrant.toggle(slug)}
-                  aria-label={tI18nComplete('textd4170e74c3b0', { value0: slug })}
-                />
-                <code className="text-foreground truncate font-mono text-xs">{slug}</code>
-                <Badge variant="destructive">
-                  {tI18nComplete.raw('text6be36ca49ee8')}
-                </Badge>
-                <span className="text-muted-foreground hidden truncate text-xs sm:block">
-                  {tI18nComplete.raw('textfecc36d012be')}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
-      <div className={cn('flex flex-col', APP_GRID_CONTAINER)}>
-        {viewLoading ? (
-          <AppGridSkeleton columns={gridColumns} />
-        ) : apps.isError ? (
-          <ErrorState
-            size="sm"
-            title={tI18nComplete.raw('text17168ad2af4a')}
-            description={apps.error?.message}
-            action={
-              <Button variant="outline" onClick={() => void apps.refetch()}>
-                {tI18nComplete.raw('text942087cc2d41')}
-              </Button>
-            }
-          />
-        ) : grid.length ? (
-          <ul className={cn('grid gap-6', APP_GRID_COLUMN_OPTIONS[gridColumns].grid)}>
-            {grid.map((app) => (
-              <AppCard
-                key={app.app_id}
-                projectId={projectId}
-                app={app}
-                shown={cardPreviewApp(apps.data!, app, canAdmin)}
-                onOpen={() => setOpenAppId(app.app_id)}
-                select={selectFor(app)}
-              />
-            ))}
-          </ul>
-        ) : background.length ? (
-          <p className="text-muted-foreground mb-7 text-sm text-pretty">{tI18nComplete.raw('text0d209cd1f377')}</p>
-        ) : view === 'mine' && (apps.data?.length ?? 0) > 0 ? (
-          <EmptyState
-            icon={SquaresFourIcon}
-            title={tAgentApps('mineEmptyTitle')}
-            description={tAgentApps('mineEmptyDescription')}
-            action={
-              <Button variant="secondary" onClick={() => setView('all')}>
-                {tAgentApps('viewAll')}
-              </Button>
-            }
-          />
-        ) : (
-          <AppsEmptyState />
-        )}
-        {background.length && !viewLoading ? (
-          <section className={cn(grid.length && 'mt-10')} aria-label={tI18nComplete.raw('textea2b8a878841')} data-testid="apps-background">
-            <BackgroundApps
-              apps={background}
-              triggers={triggers.data?.triggers ?? []}
-              open={backgroundOpen}
-              onOpenChange={setBackgroundOpen}
-              onOpen={setOpenAppId}
-              select={selectFor}
-            />
-          </section>
-        ) : null}
-      </div>
+      {loading ? (
+        <SettingsListSkeleton rows={4} dense line leading={<SkeletonBar className="size-5 rounded-sm" />} control={<SkeletonSwitch />} />
+      ) : apps.isError ? (
+        <ErrorState
+          size="sm"
+          title={tI18nComplete.raw('text17168ad2af4a')}
+          description={apps.error?.message}
+          action={
+            <Button variant="outline" onClick={() => void apps.refetch()}>
+              {tI18nComplete.raw('text942087cc2d41')}
+            </Button>
+          }
+        />
+      ) : rows.length > 0 ? (
+        <div className={reveal}>
+          <AccessList items={rows} />
+        </div>
+      ) : (
+        <SettingsEmpty>{tAgentApps('emptyTitle')}</SettingsEmpty>
+      )}
       {detail(false)}
     </CapabilityPageShell>
-  );
-}
-
-/**
- * Shape-matched placeholder: same grid, same 16:9 tile, same ONE-line caption
- * hanging below it as `AppCard`. It takes the SAME column count as the real
- * grid — a skeleton laid out three across in front of a grid that resolves to
- * four is a layout shift dressed as a loading state.
- *
- * Nine tiles: three full rows at the default three columns, so the placeholder
- * fills the page it stands in for instead of trailing off half way down it.
- *
- * The second caption bar went when the card's hostname line did. A skeleton
- * taller than the thing it stands in for is a layout shift dressed as a
- * loading state.
- */
-function AppGridSkeleton({ columns }: { columns: AppGridColumns }) {
-  return (
-    <ul className={cn('grid gap-6', APP_GRID_COLUMN_OPTIONS[columns].grid)}>
-      {Array.from({ length: 9 }).map((_, index) => (
-        <li key={index}>
-          <Skeleton className={cn(PREVIEW_TILE_ASPECT, 'w-full rounded-xl')} />
-          <Skeleton className="mt-3 h-3.5 w-1/2 rounded-md" />
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-/** No App yet: the agent pane grants Apps, it does not make them. */
-function AppsEmptyState() {
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  return (
-    <EmptyState
-      icon={SquaresFourIcon}
-      title={tI18nComplete.raw('textdb4764b8b3e7')}
-      description={tI18nComplete.raw('texta7a8d2a5fb25')}
-    />
-  );
-}
-
-/** Agent scope: one App's grant checkbox, and the note for an App that
- *  admits agents without a grant. */
-export interface AppSelect {
-  checked: boolean;
-  disabled: boolean;
-  onToggle: () => void;
-  label: string;
-  note: string | null;
-}
-
-export function AppCard({
-  projectId,
-  app,
-  shown,
-  onOpen,
-  select,
-}: {
-  projectId: string;
-  app: App;
-  shown: App | null;
-  onOpen: () => void;
-  select?: AppSelect;
-}) {
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
-  // `shown` is the App whose live preview the card frames: the App itself, or
-  // the first tab of one that hides its own (a backend shows its dashboard).
-  // Null: an icon. The session URL is minted only for an App with capability
-  // `preview`.
-  const preview = !!shown && appCan(shown, 'preview');
-  // SESSION only, and only when the viewer may actually open the framed App.
-  // The access POLICY is an administrative read that 403s for an ordinary
-  // member, and the card never renders it — the detail modal asks. The SESSION
-  // 403s for any App the viewer may see but not open, which is a state the
-  // server now reports up front instead of leaving the card to discover it by
-  // failing.
-  const canAccess = shown?.viewer_can_access !== false;
-  const access = useAppAccess(projectId, shown?.app_id ?? app.app_id, { policy: false, session: canAccess && preview });
-  const status = appStatus(app, tI18nComplete);
-  const captionText = (
-    <>
-      <AppIcon app={app} />
-      <h3 className="text-foreground min-w-0 flex-1 truncate text-sm font-medium">{app.name}</h3>
-      <span className="text-muted-foreground flex shrink-0 items-center gap-1.5 text-xs">
-        {app.external_url ? null : <span aria-hidden className={cn('size-1.5 rounded-full', status.dot)} />}
-        {status.label}
-      </span>
-    </>
-  );
-
-  return (
-    <li>
-      {/* Still ONE control per card, and that is why there is no hover `⋯`
-          menu on the tile: the whole card is the button, and a second button
-          inside it is invalid HTML and a nested hit area. Every per-App action
-          lives in the detail modal's header instead. */}
-      <button
-        type="button"
-        onClick={onOpen}
-        aria-label={`Open ${app.name}`}
-        className="group w-full text-left focus-visible:outline-none"
-      >
-        {/* The thumbnail is the ONLY bordered surface. The card used to be one
-            panel with the text inside it under a divider, which framed the
-            name and the host as card chrome; here they sit on the page like a
-            caption under a picture, and the picture is the object. */}
-        <div
-          className={cn(
-            'duration-normal relative overflow-hidden rounded-xl border transition-transform ease-out group-hover:-translate-y-1',
-          )}
-        >
-          {shown ? (
-            <AppPreview
-              key={shown.active_deployment_id ?? shown.app_id}
-              app={shown}
-              url={access.session.data?.url ?? null}
-              accessError={!canAccess || access.session.isError}
-              interactive={false}
-            />
-          ) : (
-            <div className={cn(PREVIEW_TILE_ASPECT, 'bg-muted/20 text-muted-foreground flex items-center justify-center')} data-testid="app-preview-icon">
-              <AppIcon app={app} glyph={HardDrivesIcon} className="size-8" />
-            </div>
-          )}
-        </div>
-
-        {/* The caption: the App's name and whether it is up. One line. No padding of its own — it is page
-            text, not the inside of a panel.
-
-            The hostname used to sit under the name in monospace. It is the
-            same `<generated-key>.apps.<domain>` shape on every card, so a
-            column of them is a column of near-identical strings that differ in
-            a random token nobody reads or types — noise measured in a third of
-            the caption's height, on the surface whose whole job is to show the
-            App. The full URL is still one click away in the detail layer,
-            beside the control that opens it, which is where someone who wants
-            to copy it is already going. */}
-        {select ? null : <div className="mt-3 flex items-center gap-2">{captionText}</div>}
-      </button>
-      {/* Agent scope: the checkbox is a sibling of the card's button, never
-          inside it, so the caption moves out beside it. The thumbnail still
-          opens the App. */}
-      {select ? (
-        <div className="mt-3 flex items-center gap-2">
-          {/* The caption opens the App as the thumbnail does: its own button,
-              a sibling of the switch. */}
-          <button
-            type="button"
-            onClick={onOpen}
-            className="focus-visible:ring-ring/50 flex min-w-0 flex-1 items-center gap-2 rounded-md text-left focus-visible:ring-2 focus-visible:outline-none"
-          >
-            {captionText}
-          </button>
-          <Switch
-            checked={select.checked}
-            disabled={select.disabled}
-            onCheckedChange={select.onToggle}
-            aria-label={select.label}
-          />
-        </div>
-      ) : null}
-      {/* Its own line under the caption: beside it, the note squeezed the name out of a narrow card. */}
-      {select?.note ? <p className="text-muted-foreground mt-1 truncate text-xs">{select.note}</p> : null}
-    </li>
   );
 }

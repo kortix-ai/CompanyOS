@@ -437,9 +437,9 @@ function DriveTreeColumn({ children }: { children: ReactNode }) {
   return (
     <div className="kx-drive-tree-column border-border hidden w-64 shrink-0 flex-col border-r md:flex">
       {first ? (
-        // `px-2.5`: the opener's glyph lines up with the tree's icons.
+        // `ml-1`: the opener sits where every other page draws it.
         <div className="kx-titlebar-row kx-drive-tree-band border-border flex h-11 shrink-0 items-center border-b px-2.5">
-          <SidebarToggle />
+          <SidebarToggle className="ml-1" />
         </div>
       ) : null}
       <div className="relative min-h-0 flex-1">{children}</div>

@@ -220,7 +220,7 @@ export function changedItems(draft: object, baseline: object): AgentRailKey[] {
 // With `kortix_v2_ux` on, the workspace settings agent page and the chat's
 // settings dialog render ONE editor (`agent-editor.tsx`). Its nav is three
 // plain groups (`AGENT_EDITOR_GROUPS_SIMPLE`): Agent, Access and Work, sixteen
-// rows. Rules lives in In Kortix, Commands in Skills, Workspace in General
+// rows. Rules lives in In Kortix, Workspace in General, Channels in Identity
 // (`MERGED_EDITOR_ROW`). `AGENT_EDITOR_GROUPS` is the earlier five-group nav
 // (nineteen rows); the editor draws it only while the flag reads off. A row
 // holds every sub-section that used to be its own rail row, under section
@@ -263,13 +263,13 @@ export const AGENT_EDITOR_GROUPS = [
 
 /**
  * The simple nav (`kortix_v2_ux` on): three plain groups. What the agent is,
- * what it may reach, and what it does. Rules, Commands and Workspace are no
- * rows here: they are sections of In Kortix, Skills and General.
+ * what it may reach, and what it does. Rules, Workspace and Channels
+ * are no rows here: In Kortix, General and Identity hold them.
  */
 export const AGENT_EDITOR_GROUPS_SIMPLE = [
   { key: 'agent', rows: ['general', 'instructions', 'model', 'identity'] },
   { key: 'access', rows: ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix'] },
-  { key: 'work', rows: ['triggers', 'channels', 'skills', 'extensions', 'tools'] },
+  { key: 'work', rows: ['triggers', 'skills', 'commands', 'extensions', 'tools'] },
 ] as const satisfies ReadonlyArray<{ key: string; rows: readonly AgentEditorRow[] }>;
 
 /** The simple nav's rows, in nav order. */
@@ -285,16 +285,17 @@ export type AgentEditorGroup = (typeof AGENT_EDITOR_GROUPS)[number]['key'] | (ty
 export const MERGED_EDITOR_ROW: Readonly<Partial<Record<AgentEditorRow, AgentEditorLocation>>> = {
   // The rules sit below the switch and the role: the link scrolls to them.
   rules: { row: 'kortix', focus: 'actions' },
-  commands: { row: 'skills', focus: 'commands' },
   workspace: { row: 'general', focus: 'workspace' },
+  // Identity is every way to reach the agent: its email, its number and the chat apps.
+  channels: { row: 'identity' },
 };
 
 /**
  * Words the simple nav sends somewhere more precise than the flag-off table:
- * the retired Advanced row held Commands, which is now a section of Skills.
+ * the retired Advanced row held Commands.
  */
 const SIMPLE_EDITOR_LOCATION_OF: Readonly<Record<string, AgentEditorLocation>> = {
-  advanced: { row: 'skills', focus: 'commands' },
+  advanced: { row: 'commands' },
 };
 
 /** A sub-section a link may point at inside its row: the old rail row's word. */
@@ -521,11 +522,12 @@ export function agentEditorMode({
  *    Workspace write kortix.yaml: `config` only.
  *    Apps also needs the host's Kortix Apps screen (`appsScreen`).
  *  - Files is the agent's own folder (a Bot) and its drive grants (`drives`, `config`).
- *  - Identity is where people reach a Bot: its email, phone and Slack.
+ *  - Identity is where people reach a Bot: its email, phone and Slack. The simple nav shows it for
+ *    every agent, because it also holds the chat apps the Channels row had.
  *  - Browser is what a Bot signs in and pays with: shown while a capability is on in the workspace.
  *  - My Kortix (`builtin`): General, and Browser while a capability is on; Kortix owns the rest.
  *  - `simple` (`kortix_v2_ux` on): the same rules over the simple nav's rows
- *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Commands or Workspace.
+ *    (`AGENT_EDITOR_ROWS_SIMPLE`), which has no Rules, Workspace or Channels.
  */
 export function agentEditorRows({
   mode,
@@ -535,6 +537,7 @@ export function agentEditorRows({
   capabilities,
   appsScreen = true,
   simple = false,
+  hasCommands = true,
 }: {
   mode: AgentEditorMode;
   isBot: boolean;
@@ -546,6 +549,8 @@ export function agentEditorRows({
   appsScreen?: boolean;
   /** The simple nav (`kortix_v2_ux` on). */
   simple?: boolean;
+  /** The workspace defines a command. The simple nav has no Commands row without one: it would open an empty page. */
+  hasCommands?: boolean;
 }): AgentEditorRow[] {
   if (builtin) return capabilities ? ['general', 'browser'] : ['general'];
   const offered = (row: AgentEditorRow): boolean => {
@@ -555,15 +560,16 @@ export function agentEditorRows({
       case 'skills':
       case 'tools':
       case 'extensions':
-      case 'commands':
       case 'workspace':
         return mode === 'config';
+      case 'commands':
+        return mode === 'config' && (!simple || hasCommands);
       case 'apps':
         return mode === 'config' && appsScreen;
       case 'files':
         return isBot || (drivesOn && mode === 'config');
       case 'identity':
-        return isBot;
+        return isBot || simple;
       case 'browser':
         return isBot && capabilities;
       default:

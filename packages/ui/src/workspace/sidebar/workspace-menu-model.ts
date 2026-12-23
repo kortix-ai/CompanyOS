@@ -11,7 +11,10 @@
  *     (Chrome, the desktop app, your computer, MCP);
  *  3. Log out.
  *
- * Flat: one hover deep at most (Switch workspace), never two. Help (docs,
+ * With `agentsOnly`, a first group holds what the sidebar no longer lists:
+ * Review (with its count), and Browse (Sessions, Drive, Apps, Artifacts, Goals).
+ *
+ * Flat: one hover deep at most (Browse, Switch workspace), never two. Help (docs,
  * support, legal) is not here: it is the help button at the foot of the
  * sidebar (`apps/web/src/features/layout/help-menu`). No
  * header: the trigger directly above already shows the workspace. Rows that
@@ -24,6 +27,8 @@
  * refuses the caller.
  */
 export type WorkspaceMenuRow =
+  | 'review'
+  | 'browse'
   | 'switch'
   | 'settings'
   | 'invite'
@@ -38,6 +43,8 @@ export interface WorkspaceMenuGates {
   canInvite: boolean;
   /** Customize › Workspace settings' gate (`config`). */
   canOpenSettings: boolean;
+  /** `kortix_v2_ux` without the icon rail: the sidebar lists only Agents, so its other rows are here. */
+  agentsOnly?: boolean;
   /** Not the last owner (`useLeaveWorkspace`). */
   canLeave: boolean;
 }
@@ -45,6 +52,7 @@ export interface WorkspaceMenuGates {
 /** The menu's groups, top to bottom; a separator sits between two groups. */
 export function workspaceMenuGroups(gates: WorkspaceMenuGates): WorkspaceMenuRow[][] {
   return [
+    ...(gates.agentsOnly ? [['review', 'browse'] satisfies WorkspaceMenuRow[]] : []),
     [
       'switch',
       ...(gates.canOpenSettings ? (['settings'] as const) : []),

@@ -62,6 +62,8 @@ import { LocalComputerModal } from '@/features/tunnel/local-computer-modal';
 import { PROJECT_ACTIONS } from '@kortix/sdk';
 import { useProjectCan } from '@kortix/ui/internal/lib/use-project-can';
 import { WorkspaceMenuSection } from '@kortix/ui/workspace/sidebar/workspace-menu-section';
+import { useNavRowMeta } from '@kortix/ui/workspace/sidebar/nav-row-meta';
+import { useReviewNeedsYouCount } from '@kortix/ui/internal/hooks/use-review-session-summary';
 import { workspaceMenuGroups, type WorkspaceMenuRow } from '@kortix/ui/workspace/sidebar/workspace-menu-model';
 import { useWorkspaceDirectory } from '@kortix/ui/workspace/sidebar/use-workspace-directory';
 import { useLeaveWorkspace } from '@kortix/ui/workspace/settings/use-leave-workspace';
@@ -75,11 +77,11 @@ import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
 import { useEnsureSelectedAccount } from '@/hooks/account/use-ensure-selected-account';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
 import { isAccountCreationRestricted } from '@/lib/config';
-import { cn } from '@kortix/ui';
+import { cn, uiRoutes, useIsMobile } from '@kortix/ui';
 import { useSettingsPanelStore } from '@kortix/ui/internal/stores/settings-panel-store';
 import { settingsPageHref } from '@kortix/ui/workspace/admin/simple-settings';
 import { getProject } from '@kortix/sdk';
-import { contract, qk, useNotificationInbox } from '@kortix/sdk/react';
+import { contract, qk, useFeatureFlag, useNotificationInbox } from '@kortix/sdk/react';
 import { tabUnreadCount } from '@kortix/ui/internal/notifications/notification-rows';
 import { InboxLink } from '@/features/notifications/inbox-link';
 import { useAuth } from '@/features/providers/auth-provider';
@@ -87,9 +89,11 @@ import {
   ArrowsLeftRightIcon,
   BellIcon,
   CaretUpDownIcon,
+  ChatsIcon,
   GearSixIcon as CogOne,
   DoorOpenIcon,
   SignOutIcon as LogOut,
+  SquaresFourIcon,
   PlusIcon,
   PuzzlePieceIcon,
   SlidersHorizontalIcon,
@@ -188,13 +192,59 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
     return () => sidebar?.holdPeek(false);
   }, [menuOpen, sidebar]);
 
+  // With the Agents alone in the sidebar (`kortix_v2_ux`, no icon rail), its other pages are rows here.
+  const isMobile = useIsMobile();
+  const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const sidebarRail = useFeatureFlag(projectId, 'sidebar_rail').enabled === true;
+  const agentRail = useFeatureFlag(projectId, 'agent_rail').enabled === true;
+  const agentsOnly = v2 && (isMobile || !(sidebarRail || agentRail));
+  const pages = useNavRowMeta(projectId);
+  const reviewCount = useReviewNeedsYouCount(projectId);
+  const sessionsHref = uiRoutes().sessions(projectId);
+  const browse = [
+    ...(sessionsHref ? [{ id: 'sessions', label: t('sessions'), icon: <ChatsIcon />, href: sessionsHref }] : []),
+    ...(['files', 'apps', 'artifacts', 'goals', 'memory'] as const).flatMap((id) => (pages[id] ? [{ id, ...pages[id] }] : [])),
+  ];
+
   const menuGroups = workspaceMenuGroups({
+    agentsOnly,
     canInvite,
     canOpenSettings,
     canLeave: leave.canLeave,
   });
   const renderRow = (row: WorkspaceMenuRow): React.ReactNode => {
     switch (row) {
+      case 'review':
+        return pages.review ? (
+          <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
+            <Link href={pages.review.href} prefetch>
+              {pages.review.icon}
+              <span className="min-w-0 flex-1 truncate">{pages.review.label}</span>
+              {reviewCount > 0 ? <CountBadge count={reviewCount} tone="waiting" /> : null}
+            </Link>
+          </DropdownMenuItem>
+        ) : null;
+      case 'browse':
+        return browse.length > 0 ? (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger>
+              <SquaresFourIcon />
+              <span className="min-w-0 flex-1 truncate">{tWorkspaceMenu('browse')}</span>
+            </DropdownMenuSubTrigger>
+            <DropdownMenuPortal>
+              <DropdownMenuSubContent sideOffset={6}>
+                {browse.map((page) => (
+                  <DropdownMenuItem key={page.id} asChild onSelect={() => setMenuOpen(false)} size="sm">
+                    <Link href={page.href} prefetch>
+                      {page.icon}
+                      <span className="min-w-0 flex-1 truncate">{page.label}</span>
+                    </Link>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuPortal>
+          </DropdownMenuSub>
+        ) : null;
       case 'invite':
         return (
           <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">

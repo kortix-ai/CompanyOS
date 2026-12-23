@@ -114,25 +114,26 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
       'secrets',
       'kortix',
       'triggers',
-      'channels',
       'skills',
+      'commands',
       'extensions',
       'tools',
     ]);
   });
-  test('a writer on an agent not in the sidebar, no drives: no Identity, no Files; Channels stays', () => {
+  test('a writer on an agent not in the sidebar, no drives: no Files; Identity holds its channels', () => {
     expect(agentEditorRows({ mode: 'config', isBot: false, drivesOn: false, capabilities: true, ...simple })).toEqual([
       'general',
       'instructions',
       'model',
+      'identity',
       'people',
       'connections',
       'apps',
       'secrets',
       'kortix',
       'triggers',
-      'channels',
       'skills',
+      'commands',
       'extensions',
       'tools',
     ]);
@@ -148,7 +149,6 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
       'files',
       'kortix',
       'triggers',
-      'channels',
     ]);
   });
   test('a reader: no row that only kortix.yaml writers see', () => {
@@ -156,10 +156,10 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
       'general',
       'instructions',
       'model',
+      'identity',
       'people',
       'kortix',
       'triggers',
-      'channels',
     ]);
   });
   test('My Kortix: unchanged', () => {
@@ -167,7 +167,7 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
     expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: false, ...simple })).toEqual(['general']);
   });
   test('no mode sees a row in the simple nav that it cannot see with the flag off (merged rows map to their holder)', () => {
-    const merged: Record<string, string> = { rules: 'kortix', commands: 'skills', workspace: 'general' };
+    const merged: Record<string, string> = { rules: 'kortix', workspace: 'general', channels: 'identity' };
     for (const mode of ['config', 'bot', 'read'] as const) {
       for (const isBot of [true, false]) {
         for (const drivesOn of [true, false]) {

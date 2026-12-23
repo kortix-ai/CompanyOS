@@ -23138,14 +23138,11 @@
     "manageApps": "Todos os Apps",
     "allLabel": "Todos os Apps deste espaço de trabalho, incluindo os adicionados depois.",
     "needsGrant": "A concessão decide",
-    "openWithoutGrant": "Não precisa de concessão",
     "grantNote": "O agente também precisa de <code>project.app.read</code> nas permissões Kortix dele.",
     "emptyTitle": "Ainda sem Apps",
     "emptyDescription": "Os Apps implantados neste espaço de trabalho aparecem aqui para o agente escolher.",
-    "viewLabel": "Quais Apps",
-    "viewAll": "Todos os apps",
-    "mineEmptyTitle": "Este agente ainda não criou nenhum App",
-    "mineEmptyDescription": "Os Apps que este agente publica aparecem aqui. Abra Todos os apps para dar a ele um feito por outra pessoa."
+    "madeByAgent": "Criado por este agente",
+    "everyAgent": "Aberto a todos os agentes"
   },
   "agentScope": {
     "modeAll": "Todos",
@@ -26447,7 +26444,10 @@
       "suggestChanges": "Sugerir alterações",
       "suggestNote": "{changed}. Uma pessoa com gestão deste agente as aceita.",
       "accessSuggestNote": "Alterações de acesso são sugestões. Uma pessoa com gestão deste agente as aceita.",
-      "suggestionOpen": "Sugestão #{number} aberta"
+      "suggestionOpen": "Sugestão #{number} aberta",
+      "colorReset": "Redefinir cor",
+      "colorSample": "Sua mensagem",
+      "messageColor": "Cor das mensagens"
     },
     "myKortix": {
       "allowed": "Permitido",
@@ -26662,7 +26662,9 @@
       "emailSendersMe": "Só você pode escrever. Você pode mudar isso depois.",
       "emailSendersAnyone": "Qualquer pessoa pode escrever. Você pode mudar isso depois.",
       "cancel": "Cancelar",
-      "save": "Salvar"
+      "save": "Salvar",
+      "allAddresses": "Todos os endereços de email",
+      "allNumbers": "Todos os números de telefone"
     },
     "folder": {
       "title": "Pasta própria",
@@ -26685,13 +26687,14 @@
       "title": "Configurações de {name}",
       "close": "Fechar",
       "openFullPage": "Abrir página completa",
-      "saved": "{name} salvo",
-      "saveFailed": "Não foi possível salvar {name}",
+      "saved": "Alterações salvas",
+      "saveFailed": "Não foi possível salvar as alterações",
       "discardTitle": "Descartar as alterações?",
       "discardDescription": "Suas alterações em {name} não foram salvas.",
       "discard": "Descartar",
       "loadError": "Não foi possível carregar as configurações de {name}",
-      "retry": "Tentar novamente"
+      "retry": "Tentar novamente",
+      "saving": "Salvando as alterações…"
     },
     "inherits": {
       "missing": "Este conector não está mais no espaço de trabalho.",
@@ -28979,7 +28982,10 @@
     "captchaSolving": "Resolvendo um captcha…",
     "captchaSolved": "Captcha resolvido",
     "captchaFailed": "O captcha precisa de você",
-    "onPage": "Em {host}"
+    "onPage": "Em {host}",
+    "off": "O navegador do agente está desligado neste espaço de trabalho.",
+    "offHint": "Ligue-o para ver o agente navegar e assumir o controle.",
+    "turnOn": "Ligar neste espaço de trabalho"
   },
   "browserLive": {
     "title": "Ao vivo",
@@ -29792,7 +29798,8 @@
     "menu": {
       "invite": "Convidar pessoas para {name}",
       "leave": "Sair de {name}",
-      "invitePeople": "Convidar pessoas"
+      "invitePeople": "Convidar pessoas",
+      "browse": "Explorar"
     },
     "roles": {
       "count": "{count, plural, one {# função} other {# funções}}",
@@ -30829,7 +30836,13 @@
         "ask": "Em que devo trabalhar primeiro?",
         "putToWork": "Ponha {name} para trabalhar",
         "ownTitle": "Escreva a sua",
-        "ownHint": "Escreva o que você quer na caixa de mensagem"
+        "ownHint": "Escreva o que você quer na caixa de mensagem",
+        "can": "Posso {list}.",
+        "canGoals": "definir metas e acompanhá-las",
+        "canDocuments": "escrever documentos",
+        "canApps": "criar pequenos aplicativos",
+        "canChecks": "fazer verificações regulares",
+        "canBrowse": "usar um navegador web"
       },
       "examples": {
         "first": "O que você pode fazer por mim?",
@@ -30881,7 +30894,112 @@
       "threadLimit": "{name} já está trabalhando em 25 tarefas. Tente de novo quando uma terminar.",
       "driveFilesOnly": "Este arquivo não pode ser enviado aqui. Envie um arquivo do seu dispositivo, da sua pasta ou da pasta do Agente.",
       "uploadFailed": "O arquivo não foi enviado. Tente novamente.",
-      "workingOn": "Trabalhando em <b>{title}</b>"
+      "workingOn": "Trabalhando em <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "Definir uma meta",
+          "line": "Diga o que quer alcançar e eu acompanho os passos",
+          "message": "Me ajude a criar uma meta. Pergunte o que quero alcançar e até quando, sugira os passos e crie a meta quando eu concordar."
+        },
+        "document": {
+          "title": "Escrever um documento",
+          "line": "Um resumo, plano ou relatório para compartilhar",
+          "message": "Escreva um documento para mim. Pergunte qual é o assunto e quem vai ler, depois me mostre uma primeira versão."
+        },
+        "app": {
+          "title": "Criar um aplicativo",
+          "line": "Uma pequena ferramenta para você ou sua equipe",
+          "message": "Crie um pequeno aplicativo para minha equipe. Pergunte o que ele deve fazer e quem vai usar, depois faça uma primeira versão."
+        },
+        "check": {
+          "title": "Agendar uma verificação",
+          "line": "Olho de tempos em tempos e conto o que achei",
+          "message": "Configure uma verificação regular para mim. Pergunte o que olhar e com que frequência, depois me avise aqui quando algo precisar de mim."
+        },
+        "ideas": {
+          "title": "Sugerir algo",
+          "line": "Ideias que combinam com seu trabalho",
+          "message": "Veja a que você tem acesso neste espaço de trabalho e sugira três coisas úteis que poderia fazer por mim. Não comece nenhuma ainda."
+        },
+        "roleMessage": "{title}. Se precisar de algo de mim antes, pergunte aqui.",
+        "role": {
+          "software-factory": {
+            "title": "Revisar os pull requests abertos",
+            "line": "O que está esperando e o que pode avançar"
+          },
+          "product-engineer": {
+            "title": "Planejar uma pequena função",
+            "line": "De uma ideia a primeiros passos claros"
+          },
+          "qa-engineer": {
+            "title": "Testar um fluxo importante",
+            "line": "Passo a passo, com a lista do que falha"
+          },
+          "code-health": {
+            "title": "Encontrar pacotes desatualizados",
+            "line": "Uma lista curta, o mais urgente primeiro"
+          },
+          "release-notes": {
+            "title": "Escrever as notas de versão da semana",
+            "line": "O que mudou, em palavras simples"
+          },
+          "product-designer": {
+            "title": "Revisar uma tela",
+            "line": "O que confunde e como corrigir"
+          },
+          "technical-writer": {
+            "title": "Escrever um guia de introdução",
+            "line": "Os primeiros passos de quem está chegando"
+          },
+          "data-analyst": {
+            "title": "Responder a uma pergunta com dados",
+            "line": "Um número claro e de onde ele vem"
+          },
+          "research-analyst": {
+            "title": "Pesquisar um tema",
+            "line": "Um resumo curto com fontes"
+          },
+          "marketing-writer": {
+            "title": "Rascunhar um post de lançamento",
+            "line": "Uma primeira versão para você editar"
+          },
+          "sales-outbound": {
+            "title": "Encontrar empresas para contatar",
+            "line": "Uma lista curta parecida com seus melhores clientes"
+          },
+          "customer-support": {
+            "title": "Organizar os pedidos de suporte abertos",
+            "line": "O que é urgente e o que responder"
+          },
+          "chief-of-staff": {
+            "title": "Planejar meu dia",
+            "line": "O que vem primeiro e o que pode esperar"
+          },
+          "recruiter": {
+            "title": "Escrever uma vaga de emprego",
+            "line": "Uma primeira versão clara para uma vaga aberta"
+          }
+        }
+      },
+      "step": {
+        "thinking": "Pensando",
+        "handoff": "Passando para outro agente",
+        "checkIn": "Consultando outro agente",
+        "newTask": "Iniciando uma tarefa",
+        "progress": "Atualizando o progresso",
+        "taskList": "Revendo a lista de tarefas",
+        "planning": "Planejando",
+        "readFiles": "Lendo arquivos",
+        "searchFiles": "Pesquisando nos arquivos",
+        "readPage": "Lendo uma página web",
+        "searchWeb": "Pesquisando na web",
+        "searchImages": "Procurando imagens",
+        "makeImage": "Criando uma imagem",
+        "makeVideo": "Criando um vídeo",
+        "makeSlides": "Criando uma apresentação",
+        "share": "Compartilhando o resultado",
+        "change": "Fazendo alterações"
+      }
     },
     "add": {
       "label": "Adicionar",
@@ -30911,7 +31029,24 @@
       "browser": "Navegador",
       "files": "Arquivos",
       "terminal": "Terminal",
-      "more": "Ferramentas e pasta"
+      "more": "Ferramentas e pasta",
+      "tabsLabel": "Abas do painel",
+      "addTab": "Adicionar uma aba",
+      "closeTab": "Fechar {name}",
+      "showMore": "Mostrar mais",
+      "noReview": "Ainda não há solicitações de alteração.",
+      "reviewFailed": "As solicitações de alteração não carregaram",
+      "noArtifacts": "Nada publicado ainda.",
+      "artifactsFailed": "Os artefatos não carregaram",
+      "noTerminal": "O terminal abre depois que o agente trabalha em algo.",
+      "tab": {
+        "review": "Revisão",
+        "artifacts": "Artefatos",
+        "tasks": "Tarefas",
+        "files": "Arquivos",
+        "browser": "Navegador",
+        "terminal": "Terminal"
+      }
     },
     "tabs": {
       "work": "Tarefas",
@@ -31188,7 +31323,8 @@
     "tabs": {
       "all": "Todas",
       "suggested": "Sugeridas",
-      "scheduled": "Agendadas"
+      "scheduled": "Agendadas",
+      "suggestions": "Sugestões"
     },
     "groups": {
       "needs_you": "Precisa de você",
@@ -31238,7 +31374,8 @@
       "title": "Ainda não há tarefas",
       "description": "Adicione uma tarefa acima ou comece por uma sugestão.",
       "viewSuggestions": "Ver sugestões",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "Ainda não há tarefas concluídas"
     },
     "emptyScheduled": {
       "title": "Nada agendado",

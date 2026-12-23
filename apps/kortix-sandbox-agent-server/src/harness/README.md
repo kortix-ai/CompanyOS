@@ -1679,7 +1679,9 @@ retries, so a long turn whose connection drops now and then never runs out.
 A model call that sends nothing for `KORTIX_PI_MODEL_SILENCE_MS` (default 3 min,
 never above `KORTIX_PI_NO_PROGRESS_MS`) fails as a transient "timed out" error and is retried the same way
 (`model-stall.ts`). The gateway's keep-alives hold a silent upstream open, so pi
-is the only side that sees the stall. While a model call runs, the turn's
+is the only side that sees the stall. A call that writes more than 2,000 blank
+characters in a row into a tool call's arguments fails the same way: a stuck
+model sends those without end, so it is never silent. While a model call runs, the turn's
 no-progress watchdog stands down: it covers only the gaps between calls.
 
 A `/summarize` is a turn of its own, named by its compaction marker (the user

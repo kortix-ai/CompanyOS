@@ -53,6 +53,8 @@ export interface CapabilityShellEmbed {
   className?: string;
   /** Show the screen's title over its description: the view sits beside a rail that does not name it. */
   titled?: boolean;
+  /** The scroller reaches `-mx-4` past the column, so it does not cut the side borders of a hanging card (`SETTINGS_ROW_GROUP_CLASS`). */
+  hang?: boolean;
 }
 const CapabilityShellEmbedContext = createContext<CapabilityShellEmbed | null>(null);
 export const CapabilityShellEmbedProvider = CapabilityShellEmbedContext.Provider;
@@ -98,7 +100,7 @@ export function CapabilityPageShell({
     // it, the Settings dialect), its grant control (`filters`) right; search
     // and the view's own action in one row under them.
     return (
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" data-capability-embed="">
+      <div ref={scrollRef} className={cn('min-h-0 flex-1 overflow-y-auto', embed.hang && 'sm:-mx-4')} data-capability-embed="">
         <div className={cn('w-full space-y-5 px-4 pt-5 pb-24 md:px-8', embed.className)}>
           {embed.lead}
           <header className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">

@@ -462,6 +462,8 @@ export interface UiHostComponents {
     /** The panel can fill the window (desktop): the expand control does that instead of leaving the session. */
     expandable?: boolean;
   }>;
+  /** One goal beside a chat (an Agent's kept goal tab). Without it, the tab opens the goal's own page. */
+  GoalViewer?: React.ComponentType<{ projectId: string; goalId: string; onClose: () => void }>;
   /** The decorative background of an empty session. Without it, the plain surface. */
   Wallpaper?: React.ComponentType;
   /**

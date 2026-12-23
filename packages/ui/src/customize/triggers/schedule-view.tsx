@@ -50,7 +50,7 @@ import { errorToast, successToast } from '../../primitives/toast';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { CapabilityPageShell } from '../shared/capability-page-shell';
-import { ListRowsSkeleton, useLoadReveal } from '../shared/capability-skeleton';
+import { useLoadReveal } from '../shared/capability-skeleton';
 import {
   NewEntityMenu,
   RICH_ROW_CLASS,
@@ -118,7 +118,7 @@ import {
   type TriggerSheetTabParam,
   triggersForAgent,
 } from './schedule/trigger-filter';
-import { TriggerList } from './schedule/trigger-list';
+import { TriggerList, TriggerListSkeleton } from './schedule/trigger-list';
 import { RuntimeTriggers, runtimeRowsFor } from './runtime-triggers';
 import { runsInFlight } from './schedule/trigger-runs-logic';
 import { runsOf } from './schedule/trigger-runs-panel';
@@ -772,7 +772,7 @@ export function ScheduleView({
 
             {triggersQuery.isLoading ? (
               <div aria-busy>
-                <ListRowsSkeleton />
+                <TriggerListSkeleton />
               </div>
             ) : isForbidden ? (
               <Alert variant="warning">

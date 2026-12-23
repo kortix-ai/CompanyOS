@@ -84,7 +84,7 @@ function botTouchedAt(bot: Bot): string {
 }
 
 /** The Agents in the panel's order and state filter. My Kortix keeps the first place in both orders. Pure. */
-function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailStatus, openBotId: string | null): Bot[] {
+export function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailStatus, openBotId: string | null): Bot[] {
   const kept = bots.filter((bot) => {
     // The open Agent's row marks where the person is: it stays.
     if (status === 'all' || bot.bot_id === openBotId) return true;
@@ -102,9 +102,10 @@ function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: BotRailS
  * The Agents panel's view options, in the title row before +. Sort: last
  * updated or name. Filter: which Agents the list keeps (one checkbox each) and
  * their state (all, working, needs you). Compact view: one line per Agent.
- * The button reads active while a filter is on.
+ * The button reads active while a filter is on. `inRow`: at the end of the
+ * sidebar's Agents row, whose list is always one line per Agent (no Compact choice).
  */
-export function BotRailAgentFilter({ projectId }: { projectId: string }) {
+export function BotRailAgentFilter({ projectId, inRow = false }: { projectId: string; inRow?: boolean }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const tRail = useTranslations('sidebar.iconRail');
   const tFilter = useTranslations('sidebar.filter');
@@ -188,6 +189,7 @@ export function BotRailAgentFilter({ projectId }: { projectId: string }) {
             </DropdownMenuRadioGroup>
           </MenuFacet>
         </MenuFacet>
+        {inRow ? null : (
         <DropdownMenuItem
           role="menuitemcheckbox"
           aria-checked={view.compact}
@@ -201,6 +203,7 @@ export function BotRailAgentFilter({ projectId }: { projectId: string }) {
           {/* The row is the control: the switch only shows its state. */}
           <Switch checked={view.compact} tabIndex={-1} aria-hidden className="pointer-events-none" />
         </DropdownMenuItem>
+        )}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -354,7 +357,7 @@ function SectionHeading({ children, count, open, onToggle }: { children: ReactNo
  * none open. Drawn only while something waits, under a rule; a row opens the
  * place that answers it.
  */
-function NeedsYouSection({ projectId, botId }: { projectId: string; botId: string | null }) {
+export function NeedsYouSection({ projectId, botId }: { projectId: string; botId: string | null }) {
   const tText = useTranslations('hardcodedUi.i18nComplete');
   const feed = useNeedsYou(projectId, botId ? { bot: botId } : undefined);
   const [expanded, setExpanded] = useState(false);

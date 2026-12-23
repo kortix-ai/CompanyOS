@@ -25,7 +25,7 @@ import { ProjectSandboxAlert } from './footer/project-sandbox-alert';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
-import { ProjectBotsNavItem } from './footer/project-bots-nav';
+import { ALL_SIDEBAR_BOTS, ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
 import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
@@ -52,6 +52,8 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { NeedsYouSection } from '../bots/bot-rail-panel';
+import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
 import { SettingsReturnTracker, SidebarDrill } from './sidebar-drill';
@@ -139,9 +141,12 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
   onOpenMcp,
   onOpenComputer,
   onOpenDownloadApp,
+  rail = false,
 }: {
   projectId: string;
   accountId: string | undefined;
+  /** Beside the icon rail: the gear and Help are not in this panel. */
+  rail?: boolean;
   chat: boolean;
   isMobile: boolean;
   chrome: boolean;
@@ -159,7 +164,7 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
             left the sidebar: it stays in Settings → Connected. */}
         <ProjectRepositoryDisconnectedAlert projectId={projectId} />
         <ProjectSandboxAlert projectId={projectId} />
-        <ProjectManifestIssuesAlert projectId={projectId} />
+        <ProjectManifestIssuesAlert projectId={projectId} place={rail ? 'end' : 'row'} />
         <SidebarBalanceWarning accountId={accountId} />
         {chat ? null : (
           <ProjectSidebarConnectRows
@@ -176,6 +181,17 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
     </SidebarGroup>
   );
 });
+
+/** What waits on the viewer, under the Agents: the open Agent's items, or every Agent's with none open. */
+function AgentsNeedYou({ projectId }: { projectId: string }) {
+  const botId = botIdFromPath(projectId, useUiPathname());
+  return (
+    // Its own scroller of at most half the column, so a long Agent list never pushes it out of view.
+    <SidebarGroup className="max-h-1/2 shrink-0 gap-2 overflow-y-auto pt-2 pb-0 [scrollbar-width:none] empty:hidden">
+      <NeedsYouSection key={botId ?? ''} projectId={projectId} botId={botId} />
+    </SidebarGroup>
+  );
+}
 
 interface ProjectSidebarShellProps {
   projectId: string;
@@ -332,6 +348,9 @@ function StandardProjectSidebar({
   const spaces = variantsOn && spacesParam;
   const agentSwitcher = variantsOn && agentSwitcherParam && !spaces;
   const menuInFooter = (spaces || agentSwitcher) && !!menu;
+  // Agent-centric: the sidebar is the Agents. The workspace's pages and its sessions are in the
+  // workspace menu (⌘J still opens a new session), so a host with no menu keeps the rows here.
+  const agentsOnly = kortixBot && !spaces && !!menu;
 
   const handleDrilledNavigate = useCallback(() => {
     if (isMobile) setOpenMobile(false);
@@ -339,6 +358,9 @@ function StandardProjectSidebar({
   // One settings page: a gear before Help opens it, and
   // the Customize row is gone.
   const gear = <SidebarSettingsButton projectId={projectId} onNavigate={handleDrilledNavigate} />;
+
+  // What needs a fix in kortix.yaml (`kortix_v2_ux`): the last icon of the footer.
+  const manifestIssues = <ProjectManifestIssuesAlert projectId={projectId} place="icons" />;
 
   const newSession = useNewProjectSession(projectId);
   const creatingSession = useIsCreatingProjectSession(projectId);
@@ -524,7 +546,7 @@ function StandardProjectSidebar({
         <SidebarDrill projectId={projectId} onNavigate={handleDrilledNavigate}>
           <SidebarGroup className="py-0">
             <SidebarMenu>
-              {chat ? null : (
+              {chat || kortixBotFlag.isLoading || agentsOnly ? null : (
                 <SidebarMenuItem>
                   {creatingSession ? (
                     <SidebarMenuButton
@@ -548,7 +570,7 @@ function StandardProjectSidebar({
                 </SidebarMenuItem>
               )}
 
-              {chat || kortixBotFlag.isLoading || spaces ? null : kortixBot ? (
+              {chat || kortixBotFlag.isLoading || spaces || agentsOnly ? null : kortixBot ? (
                 <ProjectBotNavItems projectId={projectId} />
               ) : (
                 <ProjectNavItems projectId={projectId} />
@@ -560,14 +582,21 @@ function StandardProjectSidebar({
 
           {kortixBot && !spaces ? (
             // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
-            <SidebarGroup className="max-h-3/5 shrink-0 overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]">
+            <SidebarGroup
+              className={cn(
+                'overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]',
+                agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0',
+              )}
+            >
               <SidebarMenu className="gap-0.5">
-                <ProjectBotsNavItem projectId={projectId} />
+                <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} />
               </SidebarMenu>
             </SidebarGroup>
           ) : null}
 
-          {spaces ? null : (
+          {agentsOnly ? <AgentsNeedYou projectId={projectId} /> : null}
+
+          {spaces || agentsOnly ? null : (
             <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
               {chat ? (
                 <>
@@ -642,6 +671,7 @@ function StandardProjectSidebar({
             ) : null}
             {gear}
             {help}
+            {manifestIssues}
           </div>
         </SidebarFooter>
       ) : menuInFooter ? (
@@ -652,6 +682,7 @@ function StandardProjectSidebar({
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
               {gear}
               {help}
+              {manifestIssues}
             </div>
           ) : null}
         </SidebarFooter>
@@ -659,6 +690,8 @@ function StandardProjectSidebar({
         <SidebarFooter className="flex-row gap-0.5 pt-0 pl-2.5">
           {gear}
           {help}
+          {/* In the column of the header's last icon and the Agents row's +. */}
+          <div className="mr-1 ml-auto flex">{manifestIssues}</div>
         </SidebarFooter>
       ) : null}
 
@@ -1012,6 +1045,7 @@ function RailedProjectSidebar({
             )}
 
             <ProjectSidebarFooter
+              rail
               projectId={projectId}
               accountId={accountId}
               chat={chat}

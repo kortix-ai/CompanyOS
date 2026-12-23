@@ -1,7 +1,8 @@
-import { describe, expect, mock, test } from 'bun:test';
-import type { Bot } from '@kortix/sdk';
+import { afterEach, describe, expect, mock, test } from 'bun:test';
+import type { App, Artifact, Bot, BotTask, ChangeRequest } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { Window } from 'happy-dom';
+import { act, type ReactNode } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { IntlTestProvider } from '../../test-utils/intl';
@@ -30,15 +31,31 @@ const BOT: Bot = {
   archived_at: null,
 };
 
-/** The workspace flags this render answers: Agents (`kortix_v2_ux`) on, Drive per test. The Agent read, per test. */
+/** The workspace flags this render answers: Agents (`kortix_v2_ux`) on unless a test turns it off, Drive and the live browser per test. The Agent read, per test. */
+let v2 = true;
 let drives = false;
+let liveBrowser = false;
+let browserState: string | null = null;
+let tasks: BotTask[] = [];
 let bot: Bot = BOT;
+let artifacts: Artifact[] = [];
 const real = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...real,
-  useFeatureFlag: (_projectId: string | null | undefined, key: string) => ({ enabled: key === 'kortix_v2_ux' || (key === 'drives' && drives), isLoading: false }),
+  useFeatureFlag: (_projectId: string | null | undefined, key: string) => ({ enabled: (key === 'kortix_v2_ux' && v2) || (key === 'drives' && drives) || (key === 'platinum_browser' && liveBrowser), isLoading: false }),
   useDriveAvailability: () => ({ enabled: drives, isLoading: false }),
   useBot: () => ({ data: bot, isLoading: false, isError: false, error: null, isPlaceholderData: false, refetch: () => {} }),
+  useSetBotTabs: () => ({ mutate: () => {} }),
+  useArtifacts: () => ({ data: artifacts, isError: false, refetch: () => {} }),
+  useArtifact: () => ({ data: undefined, isError: false }),
+  useProjectApps: () => ({ data: [] as App[], isLoading: false }),
+  useBotTasks: (_projectId: string, { view }: { view: string }) => ({
+    data: { tasks: tasks.filter((task) => (view === 'done' ? task.status === 'done' : view === 'suggested' ? task.state === 'suggested' : task.state === 'started')) },
+    isError: false,
+    refetch: () => {},
+  }),
+  useBotMessages: () => ({ messages: [] }),
+  useSessionBrowser: () => ({ data: browserState ? { browser: { state: browserState } } : undefined, isFetched: true, isError: false }),
   // The chat is still opening: the page draws its frame (header, panel) around the chat's skeleton.
   useBotChat: () => ({ data: undefined, isError: false, isFetching: true, error: null, isFetchedAfterMount: false, refetch: () => {} }),
 }));
@@ -54,41 +71,77 @@ const noop = () => {};
 const COMPUTER = { openBrowser: noop, openFiles: noop, openTerminal: noop };
 
 const { BotView } = await import('./bot-view');
+const { browserSession, useBotBrowser } = await import('./use-bot-browser');
+const { BotBrowserPanel } = await import('./bot-browser-panel');
 const { BotPanel } = await import('./bot-panel');
+const { reviewOrder } = await import('./bot-panel-review');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 
 function render(node: ReactNode, search = ''): string {
-  return renderToStaticMarkup(
+  return renderToStaticMarkup(tree(node, search));
+}
+
+function tree(node: ReactNode, search = '') {
+  return (
     <IntlTestProvider>
       <TestUiHost params={{ id: PROJECT }} pathname={`/workspaces/${PROJECT}/agent/ledger`} searchParams={search}>
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
           <TooltipProvider>{node}</TooltipProvider>
         </QueryClientProvider>
       </TestUiHost>
-    </IntlTestProvider>,
+    </IntlTestProvider>
   );
 }
+
+const TABS: NonNullable<Bot['tabs']> = [
+  { id: 'tab-1', title: 'Orders board', kind: 'app', ref: 'app-1' },
+  { id: 'tab-2', title: 'Stock board', kind: 'app', ref: 'app-2' },
+];
 
 /** The accessible names of the page's buttons, in order. */
 function buttonLabels(html: string): string[] {
   return [...html.matchAll(/<button\b[^>]*>/g)].map((tag) => tag[0].match(/aria-label="([^"]*)"/)?.[1] ?? '');
 }
 
-describe('the Agent chat has no Tasks surface', () => {
-  test('the header has no Tasks button, also with an old ?pane=tasks link', () => {
+describe('the Agent page header', () => {
+  test('Tasks sits before Settings; the panel starts closed, also with an old ?pane=tasks link', () => {
     for (const search of ['', 'pane=tasks&task=task-1', 'pane=tasks&view=scheduled']) {
       const html = render(<BotView projectId={PROJECT} botId="ledger" />, search);
-      expect(buttonLabels(html)).toContain('Settings');
-      expect(buttonLabels(html)).not.toContain('Tasks');
+      const labels = buttonLabels(html);
+      expect(labels.indexOf('Tasks')).toBeGreaterThan(-1);
+      // The browser is always offered, before Tasks, also while none runs and with its flag off.
+      expect(labels.indexOf('Agent browser')).toBeGreaterThan(-1);
+      expect(labels.indexOf('Agent browser')).toBeLessThan(labels.indexOf('Tasks'));
+      expect(labels.indexOf('Tasks')).toBeLessThan(labels.lastIndexOf('Settings'));
       expect(html).not.toContain('data-bot-panel');
     }
   });
 
-  test('without a folder of its own or a computer the Agent has no details panel button', () => {
+  test('without the flag there is no Tasks button, no tab and no browser button', () => {
+    v2 = false;
+    liveBrowser = true;
+    bot = { ...BOT, tabs: TABS };
+    try {
+      const html = render(<BotView projectId={PROJECT} botId="ledger" />);
+      expect(buttonLabels(html)).toContain('Settings');
+      expect(buttonLabels(html)).not.toContain('Tasks');
+      expect(buttonLabels(html)).not.toContain('Agent browser');
+      expect(html).not.toContain('Orders board');
+    } finally {
+      v2 = true;
+      liveBrowser = false;
+      bot = BOT;
+    }
+  });
+
+  test('every Agent has the panel button; without the flag, only one with a folder or a computer', () => {
     drives = true;
     try {
+      expect(buttonLabels(render(<BotView projectId={PROJECT} botId="ledger" />))).toContain('Details');
+      v2 = false;
       expect(buttonLabels(render(<BotView projectId={PROJECT} botId="ledger" />))).not.toContain('Details');
     } finally {
+      v2 = true;
       drives = false;
     }
   });
@@ -140,4 +193,236 @@ describe('the Agent chat has no Tasks surface', () => {
     expect(html).not.toContain('Suggest tasks');
     expect(html).not.toContain('Scheduled');
   });
+});
+
+const TASK: BotTask = {
+  kind: 'task',
+  task_id: 'task-1',
+  bot_id: 'ledger',
+  title: 'Check invoices',
+  brief: '',
+  state: 'started',
+  origin: 'person',
+  status: 'working',
+  session_id: 'session-1',
+  run_id: 'run-1',
+  current_step: null,
+  steps: [],
+  summary: null,
+  next_at: null,
+  created_at: '2026-12-11T10:00:00.000Z',
+  updated_at: '2026-12-11T10:00:00.000Z',
+  started_at: '2026-12-11T10:00:00.000Z',
+  done_at: null,
+  archived_at: null,
+};
+
+const ARTIFACT = {
+  artifact_id: 'artifact-1',
+  project_id: PROJECT,
+  title: 'Quarter report',
+  type: 'doc',
+  agent: 'ledger',
+  created_by_session_id: null,
+  created_at: '2026-12-11T10:00:00.000Z',
+  updated_at: '2026-12-11T10:00:00.000Z',
+} as unknown as Artifact;
+
+test('the Review tab lists open changes first, each part newest first', () => {
+  const cr = (cr_id: string, status: string, day: number) => ({ cr_id, status, created_at: `2026-12-0${day}T00:00:00.000Z` }) as unknown as ChangeRequest;
+  expect(reviewOrder([cr('merged', 'merged', 5), cr('old', 'open', 1), cr('new', 'open', 3)]).map((item) => item.cr_id)).toEqual(['new', 'old', 'merged']);
+});
+
+let cleanup: (() => Promise<void>) | undefined;
+afterEach(async () => {
+  await cleanup?.();
+  cleanup = undefined;
+  bot = BOT;
+  tasks = [];
+  artifacts = [];
+});
+
+/** The page in a DOM, so a click opens the panel. */
+async function mount() {
+  (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const page = new Window({ url: 'https://app.example.test' });
+  const saved = new Map<string, PropertyDescriptor | undefined>();
+  const put = (key: string, value: unknown) => {
+    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
+    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
+  };
+  put('window', page);
+  for (const key of ['document', 'navigator', 'localStorage', 'Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLIFrameElement', 'SVGElement', 'ShadowRoot', 'Event', 'CustomEvent', 'KeyboardEvent', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'CSS'])
+    put(key, (page as unknown as Record<string, unknown>)[key]);
+  const { createRoot } = await import('react-dom/client');
+  const host = page.document.createElement('div');
+  page.document.body.append(host);
+  const root = createRoot(host as unknown as Element);
+  cleanup = async () => {
+    await act(async () => root.unmount());
+    await page.happyDOM.close();
+    for (const [key, descriptor] of saved) {
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+  };
+  const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  await act(async () => root.render(tree(<BotView projectId={PROJECT} botId="ledger" />)));
+  // The panels load on first use: have them in before a click.
+  await Promise.all([import('./chat-side-panel'), import('./bot-tab-panel')]);
+  await settle();
+  const el = host as unknown as HTMLElement;
+  const button = (name: string) => {
+    const found = [...el.querySelectorAll('button')].find((node) => (node.getAttribute('aria-label') ?? node.textContent) === name);
+    if (!found) throw new Error(`no button "${name}"`);
+    return found;
+  };
+  return {
+    el,
+    button,
+    chat: () => el.querySelector('#bot-chat, [data-panel-id="bot-chat"]') as HTMLElement,
+    panel: () => el.querySelector('[data-panel-id="bot-beside"], [data-panel-id="bot-details"]') as HTMLElement | null,
+    click: async (name: string) => {
+      await act(async () => button(name).click());
+      await settle();
+    },
+    press: async (key: string, init: { metaKey?: boolean } = {}) => {
+      await act(async () => {
+        page.document.body.dispatchEvent(new page.KeyboardEvent('keydown', { key, ...init, bubbles: true, cancelable: true }));
+      });
+      await settle();
+    },
+  };
+}
+
+describe('the right panel shows one thing beside the chat', () => {
+  test('a tab opens beside a chat that stays on screen; the tab again, or Chat, closes it', async () => {
+    bot = { ...BOT, tabs: TABS };
+    const page = await mount();
+    expect(page.panel()).toBeNull();
+    const chatBody = page.chat().lastElementChild;
+
+    await page.click('Orders board');
+    expect(page.panel()?.textContent).toContain('Orders board');
+    // The same chat, still mounted and not hidden.
+    expect(page.chat().lastElementChild).toBe(chatBody);
+    expect(chatBody?.classList.contains('hidden')).toBe(false);
+    expect(page.button('Orders board').getAttribute('aria-current')).toBe('page');
+
+    await page.click('Stock board');
+    expect(page.panel()?.textContent).toContain('Stock board');
+    await page.click('Stock board');
+    expect(page.panel()).toBeNull();
+
+    await page.click('Orders board');
+    await page.click('Chat');
+    expect(page.panel()).toBeNull();
+    expect(page.button('Chat').getAttribute('aria-current')).toBe('page');
+
+    await page.click('Orders board');
+    await page.press('Escape');
+    expect(page.panel()).toBeNull();
+  });
+
+  test('a file the chat opens replaces the tab, and closing it leaves the chat alone', async () => {
+    const { closeChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
+    bot = { ...BOT, tabs: TABS };
+    const page = await mount();
+    await page.click('Orders board');
+    await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
+    expect(page.button('Orders board').getAttribute('aria-current')).toBeNull();
+    // A tab takes the panel back from an open file.
+    await page.click('Stock board');
+    expect(useChatSidePanelStore.getState().target).toBeNull();
+    expect(page.button('Stock board').getAttribute('aria-current')).toBe('page');
+    await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
+    await act(async () => closeChatSidePanel());
+    expect(page.panel()).toBeNull();
+  });
+
+  test('Tasks opens in the panel with All, Suggestions and Done, replaces a tab, and closes', async () => {
+    bot = { ...BOT, tabs: TABS };
+    tasks = [TASK, { ...TASK, task_id: 'task-2', title: 'Sort receipts', state: 'done', status: 'done' }];
+    const page = await mount();
+    await page.click('Orders board');
+    await page.click('Tasks');
+    expect(page.el.querySelectorAll('[data-bot-panel]')).toHaveLength(1);
+    expect(page.button('Orders board').getAttribute('aria-current')).toBeNull();
+    expect([...page.panel()!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Review', 'Artifacts', 'Tasks', 'All', 'Suggestions', 'Done']);
+    expect(page.panel()?.textContent).toContain('Check invoices');
+    expect(page.panel()?.textContent).toContain('Sort receipts');
+    expect(page.button('Tasks').getAttribute('aria-pressed')).toBe('true');
+    await page.press('Escape');
+    expect(page.panel()).toBeNull();
+    await page.click('Tasks');
+    await page.click('Tasks');
+    expect(page.panel()).toBeNull();
+  });
+
+  test('⌘I opens the tabs; what the Agent made is listed there, and a file opened from it brings them back', async () => {
+    const { closeChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
+    artifacts = [ARTIFACT, { ...ARTIFACT, artifact_id: 'artifact-2', title: 'Another agent\'s plan', agent: 'scribe' }];
+    const page = await mount();
+    await page.press('i', { metaKey: true });
+    await page.click('Artifacts');
+    expect(page.panel()?.textContent).toContain('Quarter report');
+    expect(page.panel()?.textContent).not.toContain('Another agent');
+    await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
+    expect(page.panel()?.textContent).not.toContain('Quarter report');
+    await act(async () => closeChatSidePanel());
+    expect(page.panel()?.textContent).toContain('Quarter report');
+    await page.press('i', { metaKey: true });
+    expect(page.panel()).toBeNull();
+  });
+
+  test('with no tasks the panel says so in one line', async () => {
+    const page = await mount();
+    await page.click('Tasks');
+    expect(page.panel()?.textContent).toContain('No tasks yet');
+  });
+});
+
+test('a tab just clicked keeps its icon: only hover, the open menu or keyboard focus on ⋯ hides it', () => {
+  bot = { ...BOT, tabs: TABS };
+  const html = render(<BotView projectId={PROJECT} botId="ledger" />);
+  expect(html).not.toContain('group-focus-within/tab:opacity-0');
+  expect(html).toContain('data-tab-menu');
+});
+
+test('the browser shown is the working session\'s, else the newest', () => {
+  const at = (session_id: string, status: 'running' | 'done', day: number) => ({ session_id, status, created_at: `2026-12-0${day}T00:00:00.000Z` });
+  expect(browserSession([])).toBeNull();
+  expect(browserSession([at('old', 'done', 1), at('new', 'done', 3)])?.session_id).toBe('new');
+  expect(browserSession([at('busy', 'running', 1), at('new', 'done', 3)])?.session_id).toBe('busy');
+});
+
+test('the running browser is found only with the flags on', () => {
+  const Probe = ({ on = true }: { on?: boolean }) => <>{useBotBrowser(PROJECT, [{ session_id: 'busy', status: 'running', created_at: '' }], on) ?? 'none'}</>;
+  try {
+    browserState = 'running';
+    expect(render(<Probe />)).toBe('none');
+    liveBrowser = true;
+    expect(render(<Probe />)).toBe('busy');
+    expect(render(<Probe on={false} />)).toBe('none');
+    for (const state of [null, 'stopped', 'suspended']) {
+      browserState = state;
+      expect(render(<Probe />)).toBe('none');
+    }
+  } finally {
+    liveBrowser = false;
+    browserState = null;
+  }
+});
+
+test('the browser panel says why it is empty: off in the workspace, or none started yet', () => {
+  const panel = () => render(<BotBrowserPanel projectId={PROJECT} sessionId={null} onClose={noop} />);
+  expect(panel()).toContain('The Agent browser is off for this workspace.');
+  liveBrowser = true;
+  try {
+    const html = panel();
+    expect(html).toContain('No Agent browser yet.');
+    expect(html).not.toContain('is off for this workspace');
+  } finally {
+    liveBrowser = false;
+  }
 });

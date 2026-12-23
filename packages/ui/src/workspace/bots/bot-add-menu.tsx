@@ -18,12 +18,11 @@ import {
   DotsThreeIcon,
   type Icon,
 } from '@phosphor-icons/react';
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { AppIcon } from '../../apps/app-icon';
 import { AppPreview } from '../../apps/app-preview';
 import { appCan, gridApps } from '../../apps/app-shared';
-import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
 import { useTranslations } from '../../i18n';
 import { goalHref, goalIconState, GoalStatusIcon } from '../../internal/goals/goal-meta';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
@@ -46,7 +45,7 @@ import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '.
 import { KIND_GLYPH, artifactKindOf } from '../../primitives/kind-glyphs';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
-import { useUiRouter } from '../../providers/ui-provider';
+import { useUiComponents, useUiRouter } from '../../providers/ui-provider';
 import { useArtifactCreate } from '../sidebar/footer/project-apps-nav';
 import { keptPageTabHref } from './agent-sections';
 
@@ -240,42 +239,6 @@ function useMoveBrowserTabs(projectId: string, botId: string, canEdit: boolean) 
   }, [stored, projectId, botId, canEdit, mutate]);
 }
 
-/**
- * The kept thing shown in the chat's frame, per Agent, or none (the chat). Kept for this page
- * load only: a reload opens the chat.
- */
-const openTabs = new Map<string, BotTab>(); // replica-local: which tab this browser tab shows, per Agent.
-const OPEN_EVENT = 'kortix:bot-tab-open';
-
-function subscribeOpen(onChange: () => void) {
-  window.addEventListener(OPEN_EVENT, onChange);
-  return () => window.removeEventListener(OPEN_EVENT, onChange);
-}
-
-/** Only an artifact and an App show in the frame: a goal and a workspace page are whole pages of their own. */
-const showsInFrame = (tab: BotTab) => tab.kind === 'artifact' || tab.kind === 'app';
-
-/** The kept thing the Agent's frame shows in place of the chat, and how to change it. `null`: the chat. */
-export function useOpenBotTab(projectId: string, botId: string) {
-  const key = `${projectId}:${botId}`;
-  const { tabs } = useBotTabs(projectId, botId);
-  const chosen = useSyncExternalStore(
-    subscribeOpen,
-    () => openTabs.get(key) ?? null,
-    () => null,
-  );
-  // A tab removed (here, in another window, or by someone else) no longer shows.
-  const open = chosen && tabs.some((tab) => tab.kind === chosen.kind && tab.id === chosen.id) ? chosen : null;
-  const setOpen = useCallback(
-    (tab: BotTab | null) => {
-      if (tab) openTabs.set(key, tab);
-      else openTabs.delete(key);
-      window.dispatchEvent(new Event(OPEN_EVENT));
-    },
-    [key],
-  );
-  return { open, setOpen };
-}
 
 const TAB = 'duration-fast flex h-[26px] min-w-0 items-center gap-1.5 rounded-lg px-2 text-sm outline-none transition-colors select-none focus-visible:ring-2 focus-visible:ring-ring';
 const TAB_ON = 'bg-active text-foreground font-medium';
@@ -316,27 +279,44 @@ function TabGlyph({ projectId, tab }: { projectId: string; tab: BotTab }) {
 
 /**
  * Chat and the kept things, as tabs after the Agent's name: the Agent's own tabs, the same for
- * every member. A kept artifact or App shows in the chat's frame (`BotTabFrame`), and Chat brings
- * the chat back; a goal or a workspace page opens its own page. Each tab leads with its glyph. For
- * a viewer who may change the tabs, hover puts a ⋯ menu in the glyph's slot, so a tab never
- * changes width and the "+" after the tabs never moves. Tabs stay until someone removes them in
+ * every member. A kept artifact, App or goal opens in the panel beside the chat; Chat, or the open tab
+ * again, closes it. A workspace page opens its own page. Each tab leads with its glyph. For
+ * a viewer who may change the tabs, hover (or keyboard focus on it) puts a ⋯ menu in the glyph's
+ * slot, so a tab never changes width and the "+" after the tabs never moves. Tabs stay until someone removes them in
  * that menu, and Undo brings one back: no single click loses a tab. Drawn only once something is kept:
  * Chat alone is not a choice.
  */
-export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botId: string; /** The viewer may change the Agent's tabs (`access.configure`). */ canEdit: boolean }) {
+export function BotTabs({
+  projectId,
+  botId,
+  canEdit,
+  open,
+  onOpen,
+}: {
+  projectId: string;
+  botId: string;
+  /** The viewer may change the Agent's tabs (`access.configure`). */
+  canEdit: boolean;
+  /** The tab the panel beside the chat shows; null: none. */
+  open: BotTab | null;
+  /** Shows a tab in that panel; null closes the panel. */
+  onOpen: (tab: BotTab | null) => void;
+}) {
   const t = useTranslations('botPage.add');
   const router = useUiRouter();
+  // An artifact, an App and a goal show in the panel beside the chat; a workspace page is a whole page of its own.
+  const goalInPanel = !!useUiComponents().GoalViewer;
+  const showsInPanel = (tab: BotTab) => tab.kind === 'artifact' || tab.kind === 'app' || (tab.kind === 'goal' && goalInPanel);
   const { tabs, remove } = useBotTabs(projectId, botId);
-  const { open, setOpen } = useOpenBotTab(projectId, botId);
   useMoveBrowserTabs(projectId, botId, canEdit);
   if (tabs.length === 0) return null;
   return (
     <nav aria-label={t('tabsLabel')} className="flex min-w-0 items-center gap-0.5">
-      <button type="button" aria-current={open ? undefined : 'page'} onClick={() => setOpen(null)} className={cn(TAB, 'shrink-0', open ? TAB_OFF : TAB_ON)}>
+      <button type="button" aria-current={open ? undefined : 'page'} onClick={() => onOpen(null)} className={cn(TAB, 'shrink-0', open ? TAB_OFF : TAB_ON)}>
         {t('chat')}
       </button>
       {tabs.map((tab) => {
-        const on = open?.kind === tab.kind && open.id === tab.id;
+        const on = open?.tabId === tab.tabId;
         return (
           <span key={tab.tabId} className="group/tab relative flex min-w-0 items-center">
             <button
@@ -344,18 +324,19 @@ export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botI
               title={tab.label}
               aria-current={on ? 'page' : undefined}
               onClick={() =>
-                showsInFrame(tab)
-                  ? setOpen(tab)
+                showsInPanel(tab)
+                  ? onOpen(on ? null : tab)
                   : // A Skills, Triggers or Connectors tab kept before they moved opens this Agent's row.
                     router.push((tab.kind === 'page' && keptPageTabHref(projectId, botId, tab.id)) || tab.href)
               }
               className={cn(TAB, 'max-w-44', on ? TAB_ON : TAB_OFF)}
             >
-              {/* The glyph's 16px slot. It fades out while the remove button shows over it. */}
+              {/* The glyph's 16px slot. It gives way only while the ⋯ button shows over it: a click leaves the
+                  focus on the tab, not on ⋯, so a tab just clicked keeps its glyph. */}
               <span
                 className={cn(
                   'text-muted-foreground flex size-4 shrink-0 items-center justify-center [&_svg]:size-4',
-                  canEdit && 'group-focus-within/tab:opacity-0 group-hover/tab:opacity-0 group-has-data-[state=open]/tab:opacity-0',
+                  canEdit && 'group-hover/tab:opacity-0 group-has-data-[state=open]/tab:opacity-0 group-has-[[data-tab-menu]:focus-visible]/tab:opacity-0',
                 )}
               >
                 <TabGlyph projectId={projectId} tab={tab} />
@@ -369,6 +350,7 @@ export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botI
                   <Button
                     variant="ghost"
                     size="icon-xs"
+                    data-tab-menu
                     aria-label={t('options', { name: tab.label })}
                     className="text-muted-foreground hover:text-foreground absolute start-1 opacity-0 group-hover/tab:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
                   >
@@ -378,7 +360,7 @@ export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botI
                 <DropdownMenuContent align="start">
                   <DropdownMenuItem
                     onSelect={() => {
-                      if (on) setOpen(null);
+                      if (on) onOpen(null);
                       remove(tab);
                     }}
                   >
@@ -394,8 +376,8 @@ export function BotTabs({ projectId, botId, canEdit }: { projectId: string; botI
   );
 }
 
-/** A kept App, live, filling the frame. */
-function AppFrame({ projectId, appId }: { projectId: string; appId: string }) {
+/** A kept App, live, filling the panel. */
+export function BotAppFrame({ projectId, appId }: { projectId: string; appId: string }) {
   const apps = useProjectApps(projectId);
   const app = appOf(apps.data, appId);
   const live = !!app && !!app.active_deployment_id && appCan(app, 'preview') && app.viewer_can_access !== false;
@@ -411,22 +393,6 @@ function AppFrame({ projectId, appId }: { projectId: string; appId: string }) {
       interactive
       className="h-full"
     />
-  );
-}
-
-/**
- * The kept artifact or App a person opened from the Agent's tabs, in the chat's frame: the
- * artifact's own viewer, or the App live. The chat stays mounted behind it.
- */
-export function BotTabFrame({ projectId, tab, onClose }: { projectId: string; tab: BotTab; onClose: () => void }) {
-  return (
-    <div className="bg-background flex min-h-0 flex-1 flex-col">
-      {tab.kind === 'app' ? (
-        <AppFrame key={tab.tabId} projectId={projectId} appId={tab.id} />
-      ) : (
-        <ArtifactPanelPreview key={tab.tabId} url={tab.href} onClose={onClose} besideChat />
-      )}
-    </div>
   );
 }
 

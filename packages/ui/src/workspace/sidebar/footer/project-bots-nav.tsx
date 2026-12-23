@@ -19,9 +19,12 @@ import Hint from '../../../primitives/hint';
 import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../../providers/ui-provider';
+import { pinnedFirst, useBotPins } from '../../bots/bot-pins';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { AgentSectionRows } from '../../bots/agent-section-nav';
 import { BotSidebarRow, botIdFromPath } from '../../bots/bot-sidebar-list';
+import { arrangeAgents, BotRailAgentFilter } from '../../bots/bot-rail-panel';
+import { useBotRailHiddenAgents, useBotRailView } from '../../bots/bot-rail-state';
 import { AgentIcon } from '../../../icons';
 
 const QuickAgentDialog = lazy(() =>
@@ -32,6 +35,8 @@ const BOT_SKELETON_WIDTHS = ['w-24', 'w-20', 'w-28', 'w-16'] as const;
 
 /** The main sidebar lists at most this many Bots; the Bots page lists them all. */
 const SIDEBAR_BOTS = 8;
+/** Where the Agents are the whole sidebar: the block scrolls, so the cap only bounds a huge roster. */
+export const ALL_SIDEBAR_BOTS = 50;
 
 /** How many rows the section drew last time, per workspace: it holds that room while the list loads. */
 const rowsKey = (projectId: string) => `kortix:bots-nav-rows:${projectId}`;
@@ -93,10 +98,16 @@ function writeCollapsed(projectId: string, collapsed: boolean) {
 export function ProjectBotsNavItem({
   projectId,
   headless = false,
+  limit = SIDEBAR_BOTS,
+  filter = false,
 }: {
   projectId: string;
   /** No "Agents" heading row (a host that already names the block, the Spaces tab): New agent is the last row instead. */
   headless?: boolean;
+  /** At most this many Agents, then an "All agents" row. */
+  limit?: number;
+  /** The Agents row keeps its filter and + in view, and the list follows the filter (`BotRailAgentFilter`). */
+  filter?: boolean;
 }) {
   const t = useTranslations('sidebar.iconRail');
   const tBot = useTranslations('botPage');
@@ -119,7 +130,16 @@ export function ProjectBotsNavItem({
 
   const all = (bots.data ?? []).filter((bot) => !bot.archived_at);
   const openBotId = botIdFromPath(projectId, pathname);
-  const { rows, more } = sidebarBotRows(all, openBotId, SIDEBAR_BOTS);
+  const hidden = useBotRailHiddenAgents(projectId);
+  const view = useBotRailView();
+  const pins = useBotPins(projectId);
+  const listed = filter
+    ? pinnedFirst(
+        arrangeAgents(all.filter((bot) => bot.bot_id === openBotId || !hidden.includes(bot.bot_id)), view.sort, view.status, openBotId),
+        pins.top,
+      )
+    : all;
+  const { rows, more } = sidebarBotRows(listed, openBotId, limit);
   const loaded = flag.enabled && !!bots.data;
   // Headless (the Spaces tab) has no heading row to open the Agents page: All agents always shows.
   const showAll = more > 0 || headless;
@@ -139,6 +159,8 @@ export function ProjectBotsNavItem({
   // NAV_ROW_ACTION_CLASS's place and reveal, for a pair of controls instead of one.
   const actions =
     'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5 opacity-100 transition-opacity group-focus-within/nav-row:opacity-100 group-hover/nav-row:opacity-100 has-[[data-state=open]]:opacity-100 md:opacity-0';
+  // With the filter, the pair stays in view: a control that only shows on hover is not found.
+  const kept = 'absolute top-1/2 right-1 flex -translate-y-1/2 items-center gap-0.5';
   return (
     <>
       {headless ? null : (
@@ -147,7 +169,7 @@ export function ProjectBotsNavItem({
           label={t('bot')}
           href={base}
           prefetch
-          className={flag.enabled ? 'pr-14' : undefined}
+          className={flag.enabled ? (filter ? 'pr-18' : 'pr-14') : undefined}
           action={
             <>
               {/* As a space row: the glyph turns into the caret on hover; the caret folds the Bots under the row. */}
@@ -165,7 +187,10 @@ export function ProjectBotsNavItem({
               </button>
               {flag.enabled ? (
                 // All Bots (grid) and New Bot (+) at the right edge, shown with the row's hover or focus.
-                <div className={actions}>
+                <div className={filter ? kept : actions}>
+                  {filter ? (
+                    <BotRailAgentFilter projectId={projectId} inRow />
+                  ) : (
                   <Hint label={tBot('sidebar.allBots')} side="top">
                     <Button
                       asChild
@@ -178,10 +203,12 @@ export function ProjectBotsNavItem({
                       </Link>
                     </Button>
                   </Hint>
+                  )}
                   <Hint label={tBot('newBot')} side="top">
                     <Button
                       variant="ghost"
-                      size="icon-xs"
+                      // Beside the filter: the size of the header's icons above, so both pairs stand in the same two columns.
+                      size={filter ? 'icon' : 'icon-xs'}
                       type="button"
                       className="text-muted-foreground hover:text-sidebar-foreground"
                       aria-label={tBot('newBot')}
@@ -224,6 +251,9 @@ export function ProjectBotsNavItem({
         </li>
       ) : (
         <>
+          {filter && rows.length === 0 && all.length > 0 ? (
+            <li className="text-muted-foreground flex h-8 items-center px-2 text-sm">{tBot('sidebar.noMatch')}</li>
+          ) : null}
           {rows.map((bot) =>
             bot.bot_id === openBotId ? (
               // The open Agent: its chat row, then its sections under it.

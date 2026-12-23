@@ -68,6 +68,10 @@ function useFullscreenSnapshot(): boolean {
  * offers), open/docked → collapses it. One button, one place, always the
  * opposite of whatever the sidebar currently is.
  *
+ * It lands exactly on the page's own opener, `3.5` steps (12.9px) from the
+ * pane's edge in a `SESSION_BAR_CLASS` bar: each host's `className` adds what
+ * its bar's padding leaves short.
+ *
  * `useOptionalSidebar` (not `useSidebar`) on purpose — the Easy panel also
  * mounts on /debug/tools, which has no `SidebarProvider`, and `useSidebar`
  * throws outside one.
@@ -99,7 +103,8 @@ export function DetailSidebarToggle({ className }: { className?: string }) {
         variant="ghost"
         size="icon"
         className={cn(
-          'text-muted-foreground hover:text-foreground shrink-0 active:scale-[0.96]',
+          // The page's own `SidebarToggle`: same ink, so going full screen never changes the button.
+          'hover:bg-sidebar-accent hover:text-sidebar-foreground shrink-0 active:scale-[0.96]',
           className,
         )}
       >

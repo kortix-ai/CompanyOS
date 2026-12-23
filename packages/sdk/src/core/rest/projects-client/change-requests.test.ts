@@ -52,6 +52,12 @@ test('listChangeRequests sends limit and cursor and returns next_cursor', async 
   expect(page.next_cursor).toBe('51');
 });
 
+test('listChangeRequests narrows to one agent', async () => {
+  nextResponse = { status: 200, body: { change_requests: [] } };
+  await listChangeRequests('P1', 'all', { agent: 'builder' });
+  expect(calls[0].url).toBe('http://test.local/workspaces/P1/change-requests?status=all&agent=builder');
+});
+
 // Config Volume P1.3: a change request an agent opens may merge by itself.
 // The response says how it merged, or why it stays open.
 test('openChangeRequest returns the auto-merge outcome typed: merge_mode and auto_merge', async () => {

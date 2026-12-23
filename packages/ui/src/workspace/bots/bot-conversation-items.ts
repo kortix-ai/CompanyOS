@@ -1,3 +1,4 @@
+import type { OrbState } from 'thinking-orbs';
 import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
 import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks } from '@kortix/shared';
@@ -102,6 +103,65 @@ export type ConversationItem =
       /** The session the Agent started, when the line is about one (`about`): a click on the line can open it. */
       workSessionId?: string;
     };
+
+/** A step the person can picture, as the working row names it (`botPage.chat.step.<key>`). */
+export type WorkStep = keyof typeof WORK_STEPS;
+
+/** The SDK's English words for each step it reads from a session's log (`sessionLogActivityText`). */
+const WORK_STEPS = {
+  thinking: 'Thinking',
+  handoff: 'Handing off to an agent',
+  checkIn: 'Checking in with an agent',
+  newTask: 'Starting a new task',
+  progress: 'Updating progress',
+  taskList: 'Reviewing the task list',
+  planning: 'Planning',
+  readFiles: 'Reading files',
+  searchFiles: 'Searching files',
+  readPage: 'Reading a web page',
+  searchWeb: 'Searching the web',
+  searchImages: 'Searching for images',
+  makeImage: 'Creating an image',
+  makeVideo: 'Creating a video',
+  makeSlides: 'Creating a presentation',
+  share: 'Sharing the result',
+  change: 'Making changes',
+} as const;
+const WORK_STEP_OF = new Map<string, WorkStep>(Object.entries(WORK_STEPS).map(([step, words]) => [words, step as WorkStep]));
+
+/**
+ * The step an SDK activity line names, or null. The SDK also has filler for a
+ * turn whose log names no step ("Working on it...", "Figuring out what's
+ * next..."), and "Working on the computer" for any shell command: they say
+ * nothing about the work, so they are null and the row says it thinks. Pure.
+ */
+export function workStepOf(activity: string | null | undefined): WorkStep | null {
+  const words = (activity ?? '').replace(/(\.\.\.|…)$/, '').trim();
+  if (words.startsWith('Thinking about ')) return 'thinking';
+  return WORK_STEP_OF.get(words) ?? null;
+}
+
+/** The orb beside each step: it scans what the Agent reads, writes what it makes, links what it hands off. */
+const STEP_ORB: Record<WorkStep, OrbState> = {
+  thinking: 'working',
+  handoff: 'connecting',
+  checkIn: 'connecting',
+  newTask: 'connecting',
+  progress: 'solving',
+  taskList: 'searching',
+  planning: 'solving',
+  readFiles: 'searching',
+  searchFiles: 'searching',
+  readPage: 'searching',
+  searchWeb: 'searching',
+  searchImages: 'searching',
+  makeImage: 'composing',
+  makeVideo: 'composing',
+  makeSlides: 'composing',
+  share: 'composing',
+  change: 'composing',
+};
+export const orbOf = (step: WorkStep | null | undefined): OrbState => (step ? STEP_ORB[step] : 'working');
 
 /** The message another one answers: its thread, and one plain line of its text. */
 export interface AnswersMessage {

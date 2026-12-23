@@ -57,10 +57,10 @@ import {
   useUnreadMarker,
 } from './bot-conversation';
 import { dmKey } from './bot-conversation-dm';
-import { BotConversationEmpty } from './bot-conversation-empty';
+import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
 import { RowView, UnreadLine } from './bot-conversation-rows';
-import { anyThreadWaits, chatTimeline, runningRoots } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, runningRoots, withSending } from './bot-conversation-threads';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import type { BotAskPlan } from './bot-ask-plan';
@@ -70,6 +70,12 @@ import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-pat
 
 /** How often the chat (its workers) re-reads while something works or waits (ms). */
 const LIVE_CHAT_MS = 5_000;
+/** How often the messages re-read while a person waits for the first word of an answer (ms), at most `PENDING_WORK_MS` long. */
+const FIRST_WORD_MS = 2_500;
+/** How long a thread whose worker just stopped keeps its dots while its last post is read (ms). */
+const SETTLE_HOLD_MS = 6_000;
+/** How long a stored send keeps its own copy (ms): a read that started before the send has answered by then. */
+const SENT_HOLD_MS = 15_000;
 const NO_RUNS: BotRun[] = [];
 
 /** A person's post to the chat; its `message_id` comes with the send. */
@@ -90,6 +96,27 @@ interface ThreadedSend {
   post: (draft: ThreadedDraft) => void;
   resend: (item: ConversationItem) => void;
   failures: readonly FailedSend[];
+  /** Sends on their way, or stored and not read back yet (`withSending`). */
+  sending: readonly BotMessage[];
+}
+
+/** A send as the chat draws it until the server's own row is read. */
+function sendingMessage(draft: ThreadedDraft & { message_id: string }): BotMessage {
+  return {
+    message_id: draft.message_id,
+    chat_id: '',
+    seq: 0,
+    author: 'person',
+    user_id: null,
+    session_id: null,
+    run_id: null,
+    task_id: null,
+    thread_root_id: draft.thread_root_id ?? null,
+    text: draft.text,
+    files: (draft.files ?? []).map((file) => ({ path: file.path, kind: 'file' })),
+    source: 'person',
+    created_at: new Date().toISOString(),
+  };
 }
 
 /**
@@ -106,9 +133,19 @@ function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessag
   // What "Not sent" says for the thread limit.
   const limitNote = t('threadLimit', { name: bot.name });
   const [failed, setFailed] = useState<FailedSend[]>([]);
+  // The hook's optimistic row lives in the read's cache: a read that started before the server stored the
+  // message answers without it, and the bubble and its dots would blink out. This copy holds them.
+  const [sending, setSending] = useState<BotMessage[]>([]);
   const deliver = useCallback(
     (draft: ThreadedDraft & { message_id: string }) => {
-      mutateAsync(draft).catch((error: unknown) => {
+      const others = (list: BotMessage[]) => list.filter((message) => message.message_id !== draft.message_id);
+      setSending((list) => [...others(list), sendingMessage(draft)]);
+      mutateAsync(draft).then((message) => {
+        setSending((list) => [...others(list), message]);
+        // Then the reads own it: a copy kept for good would outlive a page the chat let go of.
+        setTimeout(() => setSending(others), SENT_HOLD_MS);
+      }, (error: unknown) => {
+        setSending(others);
         const limit = error instanceof ApiError && error.code === 'bot_thread_limit';
         const entry: FailedSend = limit
           ? { key: `unsent:${draft.message_id}`, draft, at: new Date().toISOString(), error: null, note: limitNote }
@@ -131,7 +168,7 @@ function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessag
   // A send whose answer was lost can still have landed: its stored row wins over "Not sent".
   const ids = useMemo(() => new Set(stored.map((message) => message.message_id)), [stored]);
   const failures = useMemo(() => failed.filter((entry) => !ids.has(entry.draft.message_id)), [failed, ids]);
-  return useMemo(() => ({ post, resend, failures }), [post, resend, failures]);
+  return useMemo(() => ({ post, resend, failures, sending }), [post, resend, failures, sending]);
 }
 
 /** The message a send answers, and the thread it belongs to: the send goes to the worker of that thread. */
@@ -186,6 +223,30 @@ function useRefetchWhenDone(running: string, refetch: () => unknown) {
     before.current = running;
     if (ended) void refetch();
   }, [running, refetch]);
+}
+
+/**
+ * The threads whose worker stopped in the last `SETTLE_HOLD_MS`: the chat's
+ * workers and its messages are two reads, so a worker can read as done before
+ * its answer is here. The thread still counts as waiting for that moment
+ * (`chatTimeline` drops it once it is answered), so the dots stay until the
+ * answer takes their place.
+ */
+function useSettlingRoots(workers: readonly BotChatWorker[]): readonly string[] {
+  const running = [...runningRoots(workers)].sort().join(',');
+  const [state, setState] = useState<{ running: string; settling: readonly string[] }>({ running, settling: [] });
+  if (state.running !== running) {
+    const now = new Set(running.split(',').filter(Boolean));
+    const ended = state.running.split(',').filter(Boolean);
+    setState({ running, settling: [...new Set([...state.settling, ...ended])].filter((root) => !now.has(root)) });
+  }
+  const { settling } = state;
+  useEffect(() => {
+    if (settling.length === 0) return;
+    const timer = setTimeout(() => setState((prev) => ({ ...prev, settling: [] })), SETTLE_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [settling]);
+  return settling;
 }
 
 /** Re-run `refetch` every `ms` while `active`. The callback is held in a ref: a re-render never restarts the interval. */
@@ -261,8 +322,8 @@ interface ThreadedSource {
   background?: readonly BotRun[];
   /** Open a session the Agent started in the right panel: My Kortix only (`bot.builtin`). Absent: the started line is plain text. */
   onOpenWork?: (sessionId: string, title: string) => void;
-  /** The conversation's top; `empty`: nothing follows it yet. */
-  intro: (empty: boolean) => ReactNode;
+  /** The conversation's top (`BotConversationEmpty`). */
+  intro: (props: Omit<BotConversationEmptyProps, 'bot'>) => ReactNode;
   /** Sessions from before threads: their logs read above the first stored message. */
   history: readonly string[];
   /** The composer of the chat. */
@@ -329,22 +390,28 @@ export function BotThreadedChat({
   const workerIds = useMemo(() => workers.map((worker) => worker.session_id), [workers]);
   const [clockOn, setClockOn] = useState(false);
   const now = useNow(clockOn);
-  const dm = useBotMessages(projectId, bot.bot_id, { sessionIds: workerIds, live: clockOn });
+  const stored = useBotMessages(projectId, bot.bot_id, { sessionIds: workerIds, live: clockOn });
+  const send = useThreadedSend(projectId, bot, stored.messages);
+  const { sending } = send;
+  const dm = useMemo<BotMessagesView>(() => ({ ...stored, messages: withSending(stored.messages, sending) }), [stored, sending]);
+  const settling = useSettlingRoots(workers);
+  const waitingRoots = useMemo(() => [...(chat.waiting_thread_root_ids ?? []), ...settling], [chat.waiting_thread_root_ids, settling]);
   // A person's message with no answer yet waits, after a reload too: keep reading until the Agent answers.
   const waiting = useMemo(() => anyThreadWaits(dm.messages, now), [dm.messages, now]);
   // A thread can wait longer than a message reads as waiting: the server's line keeps the chat reading.
-  const busy = running || waiting || (chat.waiting_thread_root_ids?.length ?? 0) > 0;
+  const busy = running || waiting || waitingRoots.length > 0;
   // The clock and the live read follow `busy`, which needs the messages they read: set during render, as React allows.
   if (busy !== clockOn) setClockOn(busy);
   // The chat's workers say which thread works: read them again while one runs, or a message waits for one.
   usePoll(refetchChat, busy, LIVE_CHAT_MS);
+  // Somebody watches the dots: the answer must not sit on the server for a whole live read.
+  usePoll(dm.refetch, waiting, FIRST_WORD_MS);
   // The chat and the messages poll apart: a worker that ends after the last message read gets one more read.
   useRefetchWhenDone(runningIds, dm.refetch);
   // And the other way: an answer that lands while its worker still reads as running re-reads the workers.
   useRefetchWhenAnswered(dm.messages, chat.workers, refetchChat);
   // The workers' sessions are this page's: their turn ends must not toast "Turn finished" over the chat.
   useWorkersOnScreen(workerIds);
-  const send = useThreadedSend(projectId, bot, dm.messages);
   const asks = useBotAskPlan(projectId, bot.bot_id, chat.workers);
   const mountSession = chat.session_id || workerIds[0] || null;
   // The Agent's folder is mounted only while its Drive folder is on.
@@ -379,14 +446,14 @@ export function BotThreadedChat({
     () => ({
       scope: `agent-chat:${bot.bot_id}`,
       workers: chat.workers ?? undefined,
-      waitingRoots: chat.waiting_thread_root_ids,
+      waitingRoots,
       memberCount: chat.member_count,
       canPost: bot.access.use,
       placeholder: t('chat.placeholder', { name: bot.name }),
       agentName: bot.name,
       botId: bot.bot_id,
       readBot: bot,
-      intro: () => <BotConversationEmpty bot={bot} />,
+      intro: (props) => <BotConversationEmpty bot={bot} {...props} />,
       background,
       // My Kortix runs other agents for you: its started line opens that work. Any other agent's line stays text.
       onOpenWork: bot.builtin === true ? openWorkInPanel : undefined,
@@ -404,7 +471,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, chat.waiting_thread_root_ids, chat.member_count, t, history, projectId, agentFolder, background],
+    [bot, chat.workers, waitingRoots, chat.member_count, t, history, projectId, agentFolder, background],
   );
 
   const main = (
@@ -592,6 +659,9 @@ function ThreadedConversation({
     [dm.messages, viewerId],
   );
 
+  // A starter card sends as the composer does.
+  const start = useCallback((text: string) => onSend(text, []), [onSend]);
+
   if (dm.isLoading) {
     return <BotChatSkeleton />;
   }
@@ -627,12 +697,12 @@ function ThreadedConversation({
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {empty ? (
-          <div className={cn(COLUMN, 'pt-24 pb-40')}>{source.intro(true)}</div>
+          <div className={cn(COLUMN, 'pt-24 pb-40')}>{source.intro({ empty: true, ready: confirmed, onStart: canChat ? start : undefined })}</div>
         ) : (
           <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-24 pb-40')}>
             <>
               {/* The intro opens the chat, above any history: an older chat whose log reads empty still has a top. */}
-              {!dm.hasOlder ? source.intro(shown.length === 0) : null}
+              {!dm.hasOlder ? source.intro({}) : null}
               {dm.hasOlder ? (
                 <EarlierButton loading={dm.isLoadingOlder} load={dm.loadOlder} keepPlace={keepPlace} />
               ) : history.length > 0 ? (

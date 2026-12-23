@@ -170,6 +170,8 @@ export interface ListChangeRequestsOptions {
    * filtering at the source instead.
    */
   originSessionId?: string;
+  /** Only the requests opened from a session of this agent (its name). An older API ignores it. */
+  agent?: string;
   /** Page size. The server's default is 50; above 500 it answers 400. */
   limit?: number;
   /** A previous page's `next_cursor`: continue the list after it. */
@@ -202,6 +204,7 @@ export async function listChangeRequests(
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (options?.originSessionId) params.set('origin_session_id', options.originSessionId);
+  if (options?.agent) params.set('agent', options.agent);
   if (options?.held) params.set('held', options.held);
   if (options?.path) params.set('path', options.path);
   if (options?.limit != null) params.set('limit', String(options.limit));

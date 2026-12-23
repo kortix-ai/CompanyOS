@@ -23138,14 +23138,11 @@
     "manageApps": "Све апликације",
     "allLabel": "Свака апликација у овом радном простору, укључујући и оне додате касније.",
     "needsGrant": "Одлучује дозвола",
-    "openWithoutGrant": "Дозвола није потребна",
     "grantNote": "Агенту је такође потребно <code>project.app.read</code> у његовим Kortix дозволама.",
     "emptyTitle": "Још нема апликација",
     "emptyDescription": "Апликације постављене у овом радном простору појављују се овде да их агент изабере.",
-    "viewLabel": "Које апликације",
-    "viewAll": "Све апликације",
-    "mineEmptyTitle": "Овај агент још није направио апликацију",
-    "mineEmptyDescription": "Апликације које овај агент објави појављују се овде. Отворите Све апликације да му дате неку другу."
+    "madeByAgent": "Napravio ovaj agent",
+    "everyAgent": "Otvoreno svim agentima"
   },
   "agentScope": {
     "modeAll": "Sve",
@@ -26447,7 +26444,10 @@
       "suggestChanges": "Предложи измене",
       "suggestNote": "{changed}. Особа са управљањем овим агентом их прихвата.",
       "accessSuggestNote": "Измене приступа су предлози. Особа са управљањем овим агентом их прихвата.",
-      "suggestionOpen": "Предлог #{number} отворен"
+      "suggestionOpen": "Предлог #{number} отворен",
+      "colorReset": "Vrati boju",
+      "colorSample": "Vaša poruka",
+      "messageColor": "Boja poruka"
     },
     "myKortix": {
       "allowed": "Дозвољено",
@@ -26662,7 +26662,9 @@
       "emailSendersMe": "Само ви можете да пишете. Ово можете касније да промените.",
       "emailSendersAnyone": "Свако може да пише. Ово можете касније да промените.",
       "cancel": "Откажи",
-      "save": "Сачувај"
+      "save": "Сачувај",
+      "allAddresses": "Све имејл адресе",
+      "allNumbers": "Сви бројеви телефона"
     },
     "folder": {
       "title": "Sopstvena fascikla",
@@ -26685,13 +26687,14 @@
       "title": "Подешавања за {name}",
       "close": "Затвори",
       "openFullPage": "Отвори целу страницу",
-      "saved": "{name} је сачуван",
-      "saveFailed": "Није могуће сачувати {name}",
+      "saved": "Izmene su sačuvane",
+      "saveFailed": "Izmene nisu sačuvane",
       "discardTitle": "Одбацити измене?",
       "discardDescription": "Ваше измене за {name} нису сачуване.",
       "discard": "Одбаци",
       "loadError": "Није могуће учитати подешавања за {name}",
-      "retry": "Покушајте поново"
+      "retry": "Покушајте поново",
+      "saving": "Čuvanje izmena…"
     },
     "inherits": {
       "missing": "Овај конектор више није у радном простору.",
@@ -28979,7 +28982,10 @@
     "captchaSolving": "Rešava se captcha…",
     "captchaSolved": "Captcha je rešena",
     "captchaFailed": "Captcha traži tebe",
-    "onPage": "Na {host}"
+    "onPage": "Na {host}",
+    "off": "Pregledač agenta je isključen u ovom radnom prostoru.",
+    "offHint": "Uključi ga da pratiš agenta dok pregleda i preuzmeš kontrolu.",
+    "turnOn": "Uključi za ovaj radni prostor"
   },
   "browserLive": {
     "title": "Uživo",
@@ -29792,7 +29798,8 @@
     "menu": {
       "invite": "Позови људе у {name}",
       "leave": "Напусти {name}",
-      "invitePeople": "Позови људе"
+      "invitePeople": "Позови људе",
+      "browse": "Pregledaj"
     },
     "roles": {
       "count": "{count, plural, one {# uloga} few {# uloge} other {# uloga}}",
@@ -30829,7 +30836,13 @@
         "ask": "Na čemu da radim prvo?",
         "putToWork": "Zaposli {name}",
         "ownTitle": "Napiši svoj",
-        "ownHint": "Napiši šta ti treba u polje za poruku"
+        "ownHint": "Napiši šta ti treba u polje za poruku",
+        "can": "Mogu da {list}.",
+        "canGoals": "postavim ciljeve i pratim ih",
+        "canDocuments": "pišem dokumente",
+        "canApps": "pravim male aplikacije",
+        "canChecks": "redovno proveravam stvari",
+        "canBrowse": "koristim veb pregledač"
       },
       "examples": {
         "first": "Šta možeš da uradiš za mene?",
@@ -30881,7 +30894,112 @@
       "threadLimit": "{name} већ ради на 25 задатака. Покушај поново када се неки заврши.",
       "driveFilesOnly": "Ова датотека се не може послати овде. Пошаљи датотеку са уређаја, из своје фасцикле или из фасцикле агента.",
       "uploadFailed": "Датотека није отпремљена. Покушај поново.",
-      "workingOn": "Ради на: <b>{title}</b>"
+      "workingOn": "Ради на: <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "Postavi cilj",
+          "line": "Reci šta želiš da postigneš, a ja pratim korake",
+          "message": "Pomozi mi da postavim cilj. Pitaj me šta želim da postignem i do kada, predloži korake i napravi ga kada se složim."
+        },
+        "document": {
+          "title": "Napiši dokument",
+          "line": "Sažetak, plan ili izveštaj za deljenje",
+          "message": "Napiši dokument za mene. Pitaj me o čemu je i ko će ga čitati, pa mi pokaži prvu verziju."
+        },
+        "app": {
+          "title": "Napravi aplikaciju",
+          "line": "Mali alat za tebe ili tvoj tim",
+          "message": "Napravi malu aplikaciju za moj tim. Pitaj me šta treba da radi i ko će je koristiti, pa napravi prvu verziju."
+        },
+        "check": {
+          "title": "Podesi redovnu proveru",
+          "line": "Gledam po rasporedu i javim šta nađem",
+          "message": "Podesi redovnu proveru za mene. Pitaj me šta da gledaš i koliko često, pa mi javi ovde kada nešto traži moju pažnju."
+        },
+        "ideas": {
+          "title": "Predloži nešto",
+          "line": "Ideje koje odgovaraju tvom poslu",
+          "message": "Pogledaj čemu imaš pristup u ovom radnom prostoru i predloži tri korisne stvari koje bi mogao da uradiš za mene. Nemoj još da počinješ nijednu."
+        },
+        "roleMessage": "{title}. Ako ti pre toga treba nešto od mene, pitaj me ovde.",
+        "role": {
+          "software-factory": {
+            "title": "Pregledaj otvorene pull request-ove",
+            "line": "Šta čeka i šta može dalje"
+          },
+          "product-engineer": {
+            "title": "Isplaniraj malu funkciju",
+            "line": "Od grube ideje do jasnih prvih koraka"
+          },
+          "qa-engineer": {
+            "title": "Testiraj važan tok",
+            "line": "Korak po korak, sa spiskom grešaka"
+          },
+          "code-health": {
+            "title": "Nađi zastarele pakete",
+            "line": "Kratak spisak, prvo najhitnije"
+          },
+          "release-notes": {
+            "title": "Napiši beleške o izdanju za ovu nedelju",
+            "line": "Šta se promenilo, jednostavnim rečima"
+          },
+          "product-designer": {
+            "title": "Pregledaj ekran",
+            "line": "Šta zbunjuje i kako to popraviti"
+          },
+          "technical-writer": {
+            "title": "Napiši uputstvo za početak",
+            "line": "Prvi koraci za novog korisnika"
+          },
+          "data-analyst": {
+            "title": "Odgovori na pitanje pomoću podataka",
+            "line": "Jasan broj i odakle potiče"
+          },
+          "research-analyst": {
+            "title": "Istraži temu",
+            "line": "Kratak sažetak sa izvorima"
+          },
+          "marketing-writer": {
+            "title": "Napiši nacrt objave o lansiranju",
+            "line": "Prva verzija koju možeš da menjaš"
+          },
+          "sales-outbound": {
+            "title": "Nađi firme za kontakt",
+            "line": "Kratak spisak nalik tvojim najboljim kupcima"
+          },
+          "customer-support": {
+            "title": "Razvrstaj otvorene zahteve za podršku",
+            "line": "Šta je hitno i šta odgovoriti"
+          },
+          "chief-of-staff": {
+            "title": "Isplaniraj moj dan",
+            "line": "Šta je prvo, a šta može da sačeka"
+          },
+          "recruiter": {
+            "title": "Napiši oglas za posao",
+            "line": "Jasna prva verzija za otvorenu poziciju"
+          }
+        }
+      },
+      "step": {
+        "thinking": "Razmišlja",
+        "handoff": "Predaje posao drugom agentu",
+        "checkIn": "Proverava sa drugim agentom",
+        "newTask": "Pokreće zadatak",
+        "progress": "Ažurira napredak",
+        "taskList": "Prolazi kroz listu zadataka",
+        "planning": "Planira",
+        "readFiles": "Čita datoteke",
+        "searchFiles": "Pretražuje datoteke",
+        "readPage": "Čita veb stranicu",
+        "searchWeb": "Pretražuje veb",
+        "searchImages": "Traži slike",
+        "makeImage": "Pravi sliku",
+        "makeVideo": "Pravi video",
+        "makeSlides": "Pravi prezentaciju",
+        "share": "Deli rezultat",
+        "change": "Unosi izmene"
+      }
     },
     "add": {
       "label": "Додај",
@@ -30911,7 +31029,24 @@
       "browser": "Pregledač",
       "files": "Datoteke",
       "terminal": "Terminal",
-      "more": "Алати и фасцикла"
+      "more": "Алати и фасцикла",
+      "tabsLabel": "Kartice panela",
+      "addTab": "Dodaj karticu",
+      "closeTab": "Zatvori {name}",
+      "showMore": "Prikaži još",
+      "noReview": "Još nema zahteva za izmenu.",
+      "reviewFailed": "Zahtevi za izmenu nisu učitani",
+      "noArtifacts": "Još ništa nije objavljeno.",
+      "artifactsFailed": "Artefakti nisu učitani",
+      "noTerminal": "Terminal se otvara kada agent uradi nešto.",
+      "tab": {
+        "review": "Pregled",
+        "artifacts": "Artefakti",
+        "tasks": "Zadaci",
+        "files": "Fajlovi",
+        "browser": "Pregledač",
+        "terminal": "Terminal"
+      }
     },
     "tabs": {
       "work": "Задаци",
@@ -31188,7 +31323,8 @@
     "tabs": {
       "all": "Сви",
       "suggested": "Предложени",
-      "scheduled": "Заказани"
+      "scheduled": "Заказани",
+      "suggestions": "Предлози"
     },
     "groups": {
       "needs_you": "Чека вас",
@@ -31238,7 +31374,8 @@
       "title": "Још нема задатака",
       "description": "Додајте задатак изнад или почните од предлога.",
       "viewSuggestions": "Прикажи предлоге",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "Још нема завршених задатака"
     },
     "emptyScheduled": {
       "title": "Ништа није заказано",

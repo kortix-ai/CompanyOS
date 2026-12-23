@@ -45,6 +45,7 @@ import {
   showSender,
   taskReports,
   withTasks,
+  workStepOf,
   type BotSender,
   type ConversationItem,
   type RetryFile,
@@ -348,6 +349,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
     },
     [sendParts, follow, mintIds, readDm],
   );
+  // A starter card sends as the composer does.
+  const start = useCallback((text: string) => submit({ text, files: [] }), [submit]);
   const { retry: retryPrompt } = inbox;
   const resendUnsent = useCallback(
     (item: ConversationItem) => {
@@ -429,7 +432,6 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   }, [canChat, confirmed, working, shown, projectId, sessionId, viewerId, shared, submit]);
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
-  // What the busy turn does now ("Reading files..."), under the live reply. Empty: the rotating working labels.
   const groupProps = useMemo(
     () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, onReply, senderName }),
     [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, bot.name, onReply, senderName],
@@ -467,6 +469,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // runs shows nothing. A turn held on the person (a question, an approval) shows the ask's
   // own "needs you" line instead.
   const typing = working && !ask.waiting && lastItem?.kind !== 'bot';
+  // The step the turn's log names, beside the dots (`liveReply` is null with the flag off).
+  const step = typing ? workStepOf(liveReply?.activity) : null;
   const lastRow = rows[rows.length - 1];
   const typingAlone = typing && !(lastRow?.type === 'group' && lastRow.side === 'bot');
   const history = previousSessionIds.length > 0;
@@ -481,7 +485,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
             <div className={cn(COLUMN, 'pt-14 pb-40')}>
-              <BotConversationEmpty bot={bot} />
+              <BotConversationEmpty bot={bot} empty ready={confirmed} onStart={canChat ? start : undefined} />
             </div>
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14 pb-40')}>
@@ -516,13 +520,14 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                     row={row}
                     {...groupProps}
                     typing={typing && index === rows.length - 1}
+                    step={typing && index === rows.length - 1 ? step : null}
                     retry={retry}
                     resend={canChat && confirmed ? resendUnsent : undefined}
                     unread={unread}
                   />
                 </Fragment>
               ))}
-              {typingAlone ? <BotGroup {...groupProps} items={[]} typing retry={undefined} unread={unread} /> : null}
+              {typingAlone ? <BotGroup {...groupProps} items={[]} typing step={step} retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
               {canChat ? <BotAsks session={session} ask={ask} /> : null}
               <OtherSessionAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
@@ -899,7 +904,8 @@ export function useEnteringKeys(items: ConversationItem[], loaded: boolean): Rea
       for (const key of state.people) if (!people.has(key)) left += 1;
       let lastKnown = -1;
       items.forEach((item, index) => {
-        if (known.has(item.key)) lastKnown = index;
+        // The working row stays last under one key: a message that lands above it is new, not history.
+        if (known.has(item.key) && item.kind !== 'working') lastKnown = index;
       });
       let added = false;
       items.forEach((item, index) => {

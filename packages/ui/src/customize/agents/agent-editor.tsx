@@ -18,9 +18,10 @@
  *   │ Work      │                                         │
  *   └─────────── [ Unsaved changes · General  Discard  Save ]
  *
- * `kortix_v2_ux` on (`simple`): sixteen rows in three plain groups, Agent,
+ * `kortix_v2_ux` on (`simple`): fifteen rows in three plain groups, Agent,
  * Access and Work (`AGENT_EDITOR_GROUPS_SIMPLE`). In Kortix holds the rules,
- * Skills holds Commands, General holds the environment. Off: the five-group
+ * General holds the environment, Identity holds the
+ * chat apps. Off: the five-group
  * nav of nineteen rows (`AGENT_EDITOR_GROUPS`). A row holds what used to be
  * several rail rows, as sections under headings; an old link names one of
  * them and lands on it (`resolveAgentEditorRow`).
@@ -39,6 +40,7 @@
 import { ReviewSettings } from '../../workspace/bots/review-settings';
 import {
   type AgentConfigBlock,
+  type AgentConfigResponse,
   type Bot,
   type BotUpdateInput,
   connectorRulesHeld,
@@ -48,7 +50,7 @@ import {
   type ProjectConfigSummary,
   readProjectFile,
 } from '@kortix/sdk';
-import { useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
+import { qk, useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
 import { isMyKortixAgentName } from '@kortix/shared';
 import {
   AppWindowIcon,
@@ -99,12 +101,11 @@ import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
-import { errorToast, successToast } from '../../primitives/toast';
+import { dismissToast, errorToast, progressToast, successToast } from '../../primitives/toast';
 import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { UiLink as Link, useUiComponents, useUiPathname, useUiRouter, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 import { isEqualBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import type { BotAvatar } from '@kortix/shared';
-import { BotMarkTile } from '../../internal/components/bot-mark';
 import { AgentConnections } from '../access/agent-connections';
 import type { RulesDraftHost } from '../connectors/detail/connector-tools';
 import { SecretsPage } from '../secrets/secrets-page';
@@ -112,11 +113,12 @@ import { configEntitySourcePath } from '../sections/component/config-entity-sour
 import {
   AgentConfigSections,
   registryGrantOptions,
+  stableStringify,
   useAgentDraft,
   useAgentEditorOptions,
 } from '../sections/view/agent-editor';
 import { EnvironmentRows, RegistryGrantSection } from '../sections/view/agent-editor-access-fields';
-import { EditorSectionStyleProvider } from '../sections/view/agent-editor-primitives';
+import { EditorSection, EditorSectionStyleProvider } from '../sections/view/agent-editor-primitives';
 import { ToolsSection } from '../sections/view/permission-editor';
 import { useAgentGrant } from '../shared/agent-resource-scope';
 import { CapabilityShellEmbedProvider } from '../shared/capability-page-shell';
@@ -228,6 +230,20 @@ export function botUpdateFromDraft(
   return input;
 }
 
+/** The avatar and the message color of a block: the two picks that save on their own. */
+const lookOf = (block: AgentConfigBlock) => stableStringify([block.behavior?.avatar ?? null, block.behavior?.color ?? null]);
+
+/** `block` with the avatar and the message color of `look`. Pure. */
+export function withLook(block: AgentConfigBlock, look: { avatar?: BotAvatar; color?: string } | undefined): AgentConfigBlock {
+  const behavior = { ...(block.behavior ?? {}) };
+  if (look?.avatar) behavior.avatar = look.avatar;
+  else delete behavior.avatar;
+  if (look?.color) behavior.color = look.color;
+  else delete behavior.color;
+  if (!block.behavior && Object.keys(behavior).length === 0) return block;
+  return { ...block, behavior } as AgentConfigBlock;
+}
+
 /**
  * The block the editor starts from when the agent-config read failed: the
  * summary's block, with the fields the Bot read carries. The prompt only when
@@ -313,8 +329,8 @@ function grantWord(value: Parameters<typeof grantCount>[0], t: (key: 'all' | 'no
   return count === 0 ? t('none') : String(count);
 }
 
-/** A screen stacked under a heading in a row: no gutter or bottom room of its own. */
-const STACKED_EMBED = 'px-0 pt-0 pb-0 md:px-0';
+/** A screen stacked under a heading in a row: no bottom room of its own. The gutter is the room `hang` adds, for the cards that hang. */
+const STACKED_EMBED = 'px-0 pt-0 pb-0 sm:px-4 md:px-4';
 /** Picks within this window write once, as the last pick. */
 const AVATAR_SAVE_DEBOUNCE_MS = 700;
 
@@ -399,6 +415,12 @@ export function AgentEditor({
   const writes = mode !== 'read';
   const { draft, set } = editor;
 
+  const registryOptions = useMemo(
+    () => registryGrantOptions({ manifest_raw: config.manifest_raw, agents: toArray(config.agents) }, agent.name),
+    [config.manifest_raw, config.agents, agent.name],
+  );
+  const hasCommands = registryOptions.commands.length > 0;
+
   const rows = useMemo(
     () =>
       onlyRows(only, agentEditorRows({
@@ -410,8 +432,9 @@ export function AgentEditor({
         // The dialog links out to the page's Apps screen.
         appsScreen: host === 'dialog' || renderApps !== undefined,
         simple,
+        hasCommands,
       })),
-    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple, only],
+    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple, hasCommands, only],
   );
   const location =
     host === 'page'
@@ -465,10 +488,6 @@ export function AgentEditor({
   const { AgentAppsView } = useUiComponents();
   const appsView: RenderAgentApps | undefined =
     renderApps ?? (AgentAppsView ? (args) => <AgentAppsView projectId={projectId} {...args} /> : undefined);
-  const registryOptions = useMemo(
-    () => registryGrantOptions({ manifest_raw: config.manifest_raw, agents: toArray(config.agents) }, agent.name),
-    [config.manifest_raw, config.agents, agent.name],
-  );
   const skillsOptions = toArray(config.skills).map((skill) => ({
     id: skill.name,
     label: skill.name,
@@ -499,6 +518,27 @@ export function AgentEditor({
   const avatarWrites = useRef<Promise<unknown>>(Promise.resolve());
   const avatarPending = useRef<{ avatar: BotAvatar | undefined; color: string | undefined } | null>(null);
   const avatarTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The pick on its way out. It is not an unsaved edit: no Save bar, and the dialog closes over it.
+  const [sentLook, setSentLook] = useState<string | null>(null);
+  // The block last saved, for a write that runs after the dialog closed (the editor's own state is gone then).
+  const saved = useRef(editor.baseline);
+  useEffect(() => {
+    saved.current = editor.baseline;
+  }, [editor.baseline]);
+  // One toast per agent says a save is running, and then that it is done. It outlives the dialog.
+  const saveToastId = `agent-save-${projectId}-${agent.name}`;
+  const showSaving = useCallback(() => progressToast(t('dialog.saving'), { id: saveToastId }), [t, saveToastId]);
+  const showSaved = useCallback(() => successToast(t('dialog.saved'), { id: saveToastId }), [t, saveToastId]);
+  // A dialog opened again while a save runs starts from the block being saved, not from the old one.
+  const cacheBlock = useCallback(
+    (block: AgentConfigBlock) =>
+      queryClient.setQueryData<AgentConfigResponse>(agentConfigQueryKey(projectId, agent.name), (current) => (current ? { ...current, block } : current)),
+    [queryClient, projectId, agent.name],
+  );
+  const dropCachedBlock = useCallback(
+    () => queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) }),
+    [queryClient, projectId, agent.name],
+  );
   const flushAvatar = useCallback(
     () => {
       if (avatarTimer.current) clearTimeout(avatarTimer.current);
@@ -509,39 +549,50 @@ export function AgentEditor({
         avatarPending.current = null;
         if (!next) return;
         const { avatar, color } = next;
-        const current = editorRef.current;
-        const behavior = { ...(current.baseline.behavior ?? {}) };
-        if (avatar) behavior.avatar = avatar;
-        else delete behavior.avatar;
-        if (color) behavior.color = color;
-        else delete behavior.color;
-        const after = { ...current.baseline, behavior } as AgentConfigBlock;
+        const before = saved.current;
+        const after = withLook(before, { avatar, color });
+        cacheBlock(after);
         try {
           if (mode === 'config') {
             const response = await updateConfig.mutateAsync(after);
-            editorRef.current.rebase(response.block ?? after);
+            saved.current = response.block ?? after;
+            editorRef.current.rebase(saved.current);
+            // The chat behind the dialog and the sidebar draw the avatar and the color from the Bot reads.
+            void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+            if (bot) void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
           } else if (mode === 'bot' && bot) {
-            const input = botUpdateFromDraft(current.baseline, after, { instructionsUnavailable: instructionsLocked });
+            const input = botUpdateFromDraft(before, after, { instructionsUnavailable: instructionsLocked });
             if (Object.keys(input).length > 0) await updateBot.mutateAsync({ botId: bot.bot_id, input });
+            saved.current = after;
             editorRef.current.rebase(after);
-            await queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
+            await dropCachedBlock();
           }
+          // A newer pick is waiting: its own write ends the toast.
+          if (!avatarPending.current) showSaved();
         } catch (error) {
           // The pick stays in the draft: the Save bar offers it again.
-          errorToast((error as Error)?.message || t('dialog.saveFailed', { name }));
+          setSentLook(null);
+          dismissToast(saveToastId);
+          void dropCachedBlock();
+          if (bot) void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
+          errorToast((error as Error)?.message || t('dialog.saveFailed'));
         }
       };
       avatarWrites.current = avatarWrites.current.then(write, write);
     },
-    [mode, updateConfig, bot, updateBot, instructionsLocked, queryClient, projectId, agent.name, t, name],
+    [mode, updateConfig, bot, updateBot, instructionsLocked, queryClient, projectId, t, name, saveToastId, showSaved, cacheBlock, dropCachedBlock],
   );
   const saveAvatarNow = useCallback(
     (avatar: BotAvatar | undefined, color: string | undefined) => {
       avatarPending.current = { avatar, color };
+      setSentLook(lookOf(withLook(saved.current, { avatar, color })));
+      showSaving();
+      // The chat behind the dialog wears the color at once; the save's own read settles it.
+      if (bot) queryClient.setQueryData<Bot>(qk.project.bot(projectId, bot.bot_id), (current) => (current ? { ...current, color: color ?? null, avatar: avatar ?? null } : current));
       if (avatarTimer.current) clearTimeout(avatarTimer.current);
       avatarTimer.current = setTimeout(flushAvatar, AVATAR_SAVE_DEBOUNCE_MS);
     },
-    [flushAvatar],
+    [flushAvatar, bot, queryClient, projectId, showSaving],
   );
   // Closing the editor writes a pick that is still waiting.
   const flushAvatarRef = useRef(flushAvatar);
@@ -551,8 +602,14 @@ export function AgentEditor({
   useEffect(() => () => flushAvatarRef.current(), []);
 
   // ── Save ───────────────────────────────────────────────────────────────
-  const [saving, setSaving] = useState(false);
-  const dirty = writes && (editor.isDirty || rulesDraft !== null);
+  const [savingDraft, setSavingDraft] = useState<AgentConfigBlock | null>(null);
+  const saving = savingDraft !== null;
+  // What still needs the Save bar: the draft without the pick that is saving on its own.
+  const unsaved = useMemo(
+    () => (sentLook !== null && lookOf(editor.draft) === sentLook ? withLook(editor.draft, editor.baseline.behavior) : editor.draft),
+    [editor.draft, editor.baseline, sentLook],
+  );
+  const dirty = writes && (rulesDraft !== null || (editor.isDirty && stableStringify(unsaved) !== stableStringify(editor.baseline)));
   const pending = saving || updateConfig.isPending || updateBot.isPending;
   const onSave = useCallback(async (): Promise<boolean> => {
     if (!dirty || pending) return !dirty;
@@ -561,42 +618,55 @@ export function AgentEditor({
       errorToast(t('general.nameRequired'));
       return false;
     }
-    setSaving(true);
+    setSavingDraft(editor.draft);
+    // This save carries a waiting pick too: if it fails, the pick is an unsaved edit again.
+    setSentLook(null);
+    showSaving();
     // The draft holds the waiting avatar pick: this save writes it.
     if (avatarTimer.current) clearTimeout(avatarTimer.current);
     avatarTimer.current = null;
     avatarPending.current = null;
+    // A pick made while this save runs waits for it, and builds on what it saved.
+    let done = () => {};
+    avatarWrites.current = new Promise<void>((resolve) => {
+      done = resolve;
+    });
     try {
       if (editor.isDirty && mode === 'config') {
         // The field keeps what is typed, a trailing space too; kortix.yaml gets the trimmed name.
         const block = title === undefined ? editor.draft : ({ ...editor.draft, title: title.trim() } as typeof editor.draft);
+        cacheBlock(block);
         const response = await updateConfig.mutateAsync(block);
-        editor.commit(response.block ?? block);
+        saved.current = response.block ?? block;
+        editor.commit(saved.current);
       } else if (editor.isDirty && mode === 'bot' && bot) {
         const input = botUpdateFromDraft(editor.baseline, editor.draft, { instructionsUnavailable: instructionsLocked });
         if (Object.keys(input).length > 0) await updateBot.mutateAsync({ botId: bot.bot_id, input });
+        saved.current = editor.draft;
         editor.commit(editor.draft);
         // The Bot write changed kortix.yaml: a later page Save must not write the old block back.
         await queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
       }
       if (rulesDraft) await rulesDraft.save();
-      successToast(t('dialog.saved', { name }));
+      showSaved();
       return true;
     } catch (error) {
+      dismissToast(saveToastId);
+      void dropCachedBlock();
       // The rules went as a suggestion (202): the rules editor said so, and the draft went with it.
       if (connectorRulesHeld(error)) return true;
       // The block went as a suggestion (202, `path_access` on): the draft is the person's suggestion now.
-      const failed = (error as Error)?.message || t('dialog.saveFailed', { name });
+      const failed = (error as Error)?.message || t('dialog.saveFailed');
       if (heldToast.toastWriteFailure(error, failed) === 'held') {
         editor.commit(editor.draft);
-        void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, agent.name) });
         return true;
       }
       return false;
     } finally {
-      setSaving(false);
+      setSavingDraft(null);
+      done();
     }
-  }, [dirty, pending, editor, mode, updateConfig, bot, instructionsLocked, updateBot, queryClient, projectId, agent.name, rulesDraft, t, heldToast, name]);
+  }, [showSaving, showSaved, saveToastId, cacheBlock, dropCachedBlock, dirty, pending, editor, mode, updateConfig, bot, instructionsLocked, updateBot, queryClient, projectId, agent.name, rulesDraft, t, heldToast, name]);
   const saveNow = useCallback(() => void onSave(), [onSave]);
   const discard = useCallback(() => {
     editor.discard();
@@ -612,32 +682,36 @@ export function AgentEditor({
   }, [confirmPageLeave]);
   useSaveShortcut(host === 'page' && dirty, saveNow);
   useEffect(() => {
-    onDirtyChange?.(dirty);
-  }, [dirty, onDirtyChange]);
+    // A close loses nothing while the save of these very edits runs: the toast reports it.
+    onDirtyChange?.(dirty && savingDraft !== editor.draft);
+  }, [dirty, savingDraft, editor.draft, onDirtyChange]);
 
   const dirtyRows = useMemo(
-    () => saveBarRows(changedEditorRows(editor.draft, editor.baseline, { simple }), !!rulesDraft, simple),
-    [editor.draft, editor.baseline, rulesDraft, simple],
+    () => saveBarRows(changedEditorRows(unsaved, editor.baseline, { simple }), !!rulesDraft, simple),
+    [unsaved, editor.baseline, rulesDraft, simple],
   );
   const rowLabel = (row: AgentEditorRow) => t(`nav.rows.${row}`);
   const changed = getConjunctionListFormat(locale).format(dirtyRows.map(rowLabel));
 
   // ── Nav meta: values the editor already holds ──────────────────────────
+  // The simple nav says nothing for a row that holds nothing: no "0", no "None".
+  const countWord = (count: number | undefined) => (count === undefined || (simple && count === 0) ? undefined : String(count));
+  const grantMeta = (value: Parameters<typeof grantCount>[0]) => (simple && grantCount(value) === 0 ? undefined : grantWord(value, tMeta));
   const pinned = editor.oc.model ? modelRefToKey(editor.oc.model) : null;
   const meta: Partial<Record<AgentEditorRow, string>> = {
     model: pinned ? pinned.modelID : tMeta('default'),
-    people: counts.peopleCount !== undefined ? String(counts.peopleCount) : undefined,
+    people: countWord(counts.peopleCount),
     channels:
       channels.total === undefined
         ? undefined
         : channels.total === 0
           ? tMeta('none')
           : tMeta('ofTotal', { count: channels.count, total: channels.total }),
-    triggers: counts.triggerCount !== undefined ? String(counts.triggerCount) : undefined,
-    connections: grantWord(draft.connectors, tMeta),
-    apps: grantWord(draft.apps, tMeta),
+    triggers: countWord(counts.triggerCount),
+    connections: grantMeta(draft.connectors),
+    apps: grantMeta(draft.apps),
     files: bot?.drive_path ?? undefined,
-    secrets: grantWord(draft.secrets, tMeta),
+    secrets: grantMeta(draft.secrets),
     identity: channels.email[0]?.detail ?? channels.email[0]?.name ?? channels.phone[0]?.detail ?? channels.phone[0]?.name,
   };
 
@@ -754,6 +828,7 @@ export function AgentEditor({
                   ? () => configure.compose(editConfigPrompt('agent', agent.name, agent.path))
                   : undefined
               }
+              titled={simple}
               autoFocus={dialogLocation === undefined && params.get('tab') === 'instructions'}
             />
             {instructionsLocked ? <p className="text-muted-foreground text-xs text-pretty">{t('general.instructionsUnavailable')}</p> : null}
@@ -762,7 +837,7 @@ export function AgentEditor({
       case 'model':
         if (mode === 'read') {
           return (
-            <EditorSectionStyleProvider value="panel">
+            <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
               <div className="mx-auto w-full max-w-3xl space-y-3">
                 <AgentModel projectId={projectId} agentName={agent.name} />
               </div>
@@ -814,6 +889,7 @@ export function AgentEditor({
               agentLabel={name}
               kortixHref={hrefFor(simple ? 'kortix' : 'rules', 'actions')}
               onSaved={onConnectionsSaved}
+              simple={simple}
               block={draft}
             />
           </div>
@@ -822,7 +898,7 @@ export function AgentEditor({
         if (!appsView) return linkOut('apps', undefined, t('linkOut.apps', { name }), t('linkOut.open'));
         return (
           <div className="mx-auto w-full max-w-3xl">
-            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true, hang: true }}>
               {appsView({
                 agentName: agent.name,
                 grant: appsGrant,
@@ -832,30 +908,47 @@ export function AgentEditor({
           </div>
         );
       case 'files':
+        const ownFolder = bot ? (
+          <AgentFolderRows projectId={projectId} bot={bot} readOnly={!bot.access.configure} simple={simple} />
+        ) : null;
+        const sharedFolders = drivesOn && mode === 'config';
         return (
-          <div className="mx-auto w-full max-w-3xl space-y-10">
-            {bot ? (
-              <AgentFolderRows projectId={projectId} bot={bot} readOnly={!bot.access.configure} simple={simple} />
-            ) : null}
-            {drivesOn && mode === 'config' ? (
-              <section data-editor-focus="drives" className="scroll-mt-6">
-                <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
-                  <AgentDrivesSection projectId={projectId} agentName={agent.name} ownPath={bot?.drive_path} />
-                </CapabilityShellEmbedProvider>
-              </section>
-            ) : null}
-          </div>
+          <EditorSectionStyleProvider value={simple ? 'flush' : 'flat'}>
+            <div className="mx-auto w-full max-w-3xl space-y-10">
+              {ownFolder && !(simple && sharedFolders) ? (
+                simple ? (
+                  <EditorSection title={rowLabel('files')} lead>
+                    {ownFolder}
+                  </EditorSection>
+                ) : (
+                  ownFolder
+                )
+              ) : null}
+              {sharedFolders ? (
+                <section data-editor-focus="drives" className="scroll-mt-6">
+                  <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true, hang: true }}>
+                    <AgentDrivesSection
+                      projectId={projectId}
+                      agentName={agent.name}
+                      ownPath={bot?.drive_path}
+                      ownRow={simple ? ownFolder : undefined}
+                    />
+                  </CapabilityShellEmbedProvider>
+                </section>
+              ) : null}
+            </div>
+          </EditorSectionStyleProvider>
         );
       case 'secrets':
         return (
           <div className="mx-auto w-full max-w-3xl">
-            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true, hang: true }}>
               <SecretsPage projectId={projectId} surface={{ kind: 'agent', agentName: agent.name }} grant={secretsGrant} />
             </CapabilityShellEmbedProvider>
           </div>
         );
       case 'identity':
-        return bot ? (
+        return (
           <div className="mx-auto w-full max-w-3xl">
             <AgentIdentity
               projectId={projectId}
@@ -865,7 +958,7 @@ export function AgentEditor({
               onOpenChannels={() => go('channels')}
             />
           </div>
-        ) : null;
+        );
       case 'browser':
         return bot ? (
           <div className="mx-auto w-full max-w-3xl">
@@ -896,30 +989,16 @@ export function AgentEditor({
         );
       case 'skills':
         return (
-          <div className={cn('mx-auto w-full max-w-3xl', simple && 'space-y-10')}>
-            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+          <div className="mx-auto w-full max-w-3xl">
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true, hang: true }}>
               <SkillsPage projectId={projectId} agent={{ name: agent.name, editor }} />
             </CapabilityShellEmbedProvider>
-            {simple ? (
-              // `kortix_v2_ux` on: Commands is a section of Skills, under a plain heading.
-              <section data-editor-focus="commands" className="scroll-mt-6">
-                <EditorSectionStyleProvider value="flush">
-                  <RegistryGrantSection
-                    grant="commands"
-                    draft={draft}
-                    set={set}
-                    options={registryOptions.commands ?? []}
-                    lead={false}
-                  />
-                </EditorSectionStyleProvider>
-              </section>
-            ) : null}
           </div>
         );
       case 'tools':
         return (
           <div className="mx-auto w-full max-w-3xl">
-            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true, hang: true }}>
               <ToolsPage
                 projectId={projectId}
                 agent={{ name: agent.name, editor }}
@@ -945,7 +1024,7 @@ export function AgentEditor({
       case 'extensions':
         return (
           <div className="mx-auto w-full max-w-3xl">
-            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true }}>
+            <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: STACKED_EMBED, titled: true, hang: true }}>
               <ExtensionsPage projectId={projectId} agent={{ name: agent.name, editor }} />
             </CapabilityShellEmbedProvider>
           </div>
@@ -962,7 +1041,7 @@ export function AgentEditor({
                 skillsOptions={skillsOptions}
                 registryOptions={registryOptions}
                 apps={null}
-                sectionStyle="panel"
+                sectionStyle={simple ? 'flush' : 'panel'}
               />
             </CapabilityShellEmbedProvider>
           </div>
@@ -999,8 +1078,8 @@ export function AgentEditor({
     </Embedded>
   ) : (
     <div ref={paneRef} className="min-h-0 flex-1 overflow-y-auto" data-testid={`agent-editor-pane-${location.row}`}>
-      {/* Bottom room for the floating Save bar, so it never covers the last row. */}
-      <div className={cn('w-full px-4 pb-28 md:px-8', host === 'page' ? 'pt-8 lg:pt-12' : 'pt-2')}>
+      {/* Bottom room for the floating Save bar while it shows, so it never covers the last row. */}
+      <div className={cn('w-full px-4 md:px-8', simple && !dirty ? (location.row === 'general' ? 'pb-2' : 'pb-8') : 'pb-28', host === 'page' ? 'pt-8 lg:pt-12' : 'pt-2')}>
         {readBanner}
         {configBanner}
         {pane()}
@@ -1019,14 +1098,6 @@ export function AgentEditor({
       label={rowLabel}
       hrefOf={(row) => agentEditorHref(pathname, row)}
       onSelect={host === 'dialog' ? (row) => go(row) : undefined}
-      heading={
-        host === 'dialog' ? (
-          <div className="flex h-8 min-w-0 items-center gap-2 px-2.5">
-            <BotMarkTile bot={{ bot_id: agent.name, color: editor.oc.color ?? null, avatar: editor.oc.avatar ?? null, builtin }} />
-            <span className="text-foreground min-w-0 truncate text-sm font-medium">{name}</span>
-          </div>
-        ) : null
-      }
     />
   );
 
@@ -1109,7 +1180,7 @@ export function AgentEditor({
  * editor already knows it. On the page a row is a link (`?tab=<row>`); in the
  * dialog a button. Below `md` the rows are one horizontal row of pills.
  */
-function AgentEditorNav({
+export function AgentEditorNav({
   host,
   groups: navGroups,
   rows,
@@ -1119,7 +1190,6 @@ function AgentEditorNav({
   label,
   hrefOf,
   onSelect,
-  heading,
 }: {
   host: AgentEditorHost;
   groups: ReadonlyArray<{ key: AgentEditorGroup; rows: readonly AgentEditorRow[] }>;
@@ -1130,7 +1200,6 @@ function AgentEditorNav({
   label: (row: AgentEditorRow) => string;
   hrefOf: (row: AgentEditorRow) => string;
   onSelect?: (row: AgentEditorRow) => void;
-  heading?: ReactNode;
 }) {
   const t = useTranslations('agentSettings.nav');
   const tTabs = useTranslations('agentEditor.tabs');
@@ -1159,7 +1228,7 @@ function AgentEditorNav({
         {pill ? null : <Icon className="size-4 shrink-0" />}
         <span className={cn('min-w-0', !pill && 'flex-1 truncate')}>{label(row)}</span>
         {dirty.includes(row) ? (
-          <span role="img" aria-label={tTabs('unsavedTab')} className="bg-foreground size-1.5 shrink-0 rounded-full" />
+          <span role="img" aria-label={tTabs('unsavedTab')} className="bg-kortix-blue size-1.5 shrink-0 rounded-full" />
         ) : null}
         {!pill && meta[row] ? (
           <span className="text-muted-foreground max-w-[45%] shrink-0 truncate text-xs font-normal tabular-nums">{meta[row]}</span>
@@ -1192,8 +1261,8 @@ function AgentEditorNav({
 
   return (
     <>
-      <nav aria-label={t('label')} className="shrink-0 border-b md:hidden">
-        {heading ? <div className="px-2 pt-3">{heading}</div> : null}
+      {/* In the dialog the close button sits at the end of this row. */}
+      <nav aria-label={t('label')} className={cn('shrink-0 border-b md:hidden', host === 'dialog' && 'pr-12')}>
         <FadedScrollArea orientation="horizontal" fadeColor="from-background">
           <div className="flex w-max items-center gap-1 px-2 py-2">{groups.flatMap((group) => group.rows.map((row) => item(row, true)))}</div>
         </FadedScrollArea>
@@ -1206,12 +1275,9 @@ function AgentEditorNav({
           aria-label={t('label')}
           className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-2 pt-3 pb-4 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
         >
-          {heading}
           {groups.map((group) => (
             <div key={group.key} role="group" aria-label={t(`groups.${group.key}`)}>
-              {(
-                <div className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium">{t(`groups.${group.key}`)}</div>
-              )}
+              <div className="text-muted-foreground flex h-7 items-center px-2.5 text-xs font-medium">{t(`groups.${group.key}`)}</div>
               <div className="flex flex-col gap-px">{group.rows.map((row) => item(row, false))}</div>
             </div>
           ))}

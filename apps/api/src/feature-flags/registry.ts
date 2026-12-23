@@ -950,6 +950,31 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'nothing switches); there is no `on`.',
   },
   {
+    key: 'config_one_tree',
+    name: 'One tree',
+    description:
+      "Every file of this workspace's repository but memory/ lives on its config volume at its repository path, and is shared like config: per file or folder, with people, teams and agents. There is no /Project folder. Needs Drive-style access. Kortix turns it on, one workspace at a time.",
+    stability: 'experimental',
+    wip: true,
+    available: () => true,
+    // Never a default while the One Tree Plan runs (.agents/skills/learnings/work/one-tree/README.md).
+    platformDefault: () => false,
+    // `path_access` requires `config_volume`, so one tree needs both.
+    requires: 'path_access',
+    // Internal-only, never a Settings toggle. A Kortix operator sets one
+    // project's choice (PUT /v1/admin/api/projects/:id/features). Hidden for
+    // the length of the One Tree Plan; its last phase deletes `/Project` and
+    // makes this the behavior of `config_volume`.
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote:
+      'BEHAVIORAL (One Tree Plan P1, in progress): with the flag on, the path rules of the config volume ' +
+      '(config-source/config-paths.ts, `ConfigPathRules.oneTree`) give every repository path but memory/ a place on the volume: ' +
+      'a path no config reader reads has the class `tree`, and memory/ is the only content. A config release ships ' +
+      'only the paths a config reader reads (`isRuntimeConfigPath`). Off, the split stays: config on the volume, the rest in /Project. ' +
+      GENERIC_SURFACES_NOTE,
+  },
+  {
     key: 'agent_vault',
     name: 'Kortix Vault',
     description:

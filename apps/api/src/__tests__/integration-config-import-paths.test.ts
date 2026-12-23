@@ -135,7 +135,7 @@ describe('config import: what the readers need', () => {
       'src/tools/lookup.ts': 'reference',
       'src/tools/util.ts': 'closure',
     });
-    expect(tip.classes).toEqual({ manifest: 1, convention: 1, reference: 15, closure: 5 });
+    expect(tip.classes).toEqual({ manifest: 1, convention: 1, reference: 15, closure: 5, tree: 0 });
     expect(tip.manifestPath).toBe('kortix.yaml');
 
     // The dry run answers the same counts, and calls no Platinum and creates no volume.

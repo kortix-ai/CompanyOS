@@ -109,6 +109,18 @@ export async function configVolumeFlag(project: ConfigStoreProject): Promise<boo
   return projectFeatureFlagEnabled(project.projectId, 'config_volume');
 }
 
+/**
+ * Whether the `config_one_tree` flag is on for `project` (One Tree Plan P1):
+ * every repository path but `memory/` is on the config volume
+ * (`ConfigPathRules.oneTree`). It requires `path_access`, which requires
+ * `config_volume`. The same cost as {@link configVolumeFlag}.
+ */
+export async function configOneTreeFlag(project: ConfigStoreProject): Promise<boolean> {
+  if ('metadata' in project) return resolveFeatureFlag(project.metadata, 'config_one_tree');
+  if (!featureFlagDef('config_one_tree').available()) return false;
+  return projectFeatureFlagEnabled(project.projectId, 'config_one_tree');
+}
+
 const NO_HEAD_WARNED_MAX = 10_000;
 // replica-local: workspaces this replica warned about (flag on, no config
 // volume head), so each is logged once. Cleared when it reaches 10,000.

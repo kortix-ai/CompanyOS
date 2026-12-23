@@ -1352,6 +1352,21 @@ export function sessionProjectFolderLevelsOf(
   return { base: 'read', memory: person === 'write' ? 'write' : 'read' };
 }
 
+/** The project actions {@link projectFolderAudienceLevel} asks. */
+export const PROJECT_FOLDER_ACTIONS: readonly string[] = [PROJECT_ACTIONS.PROJECT_FILE_READ, PROJECT_ACTIONS.PROJECT_FILE_WRITE, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, PROJECT_ACTIONS.PROJECT_WRITE];
+
+/**
+ * What a person, a role or an agent has on `/Project` by the project actions
+ * it holds, no stored grant counted: the level the switch to one tree keeps
+ * (projects/one-tree/). A person with `project.write` manages every folder
+ * (the admin rule of Files); an agent takes no admin rule.
+ */
+export function projectFolderAudienceLevel(kind: 'person' | 'agent', may: (action: string) => boolean): 'read' | 'write' | 'manage' | null {
+  const held = { read: may(PROJECT_ACTIONS.PROJECT_FILE_READ), write: may(PROJECT_ACTIONS.PROJECT_FILE_WRITE), push: may(PROJECT_ACTIONS.PROJECT_GITOPS_PUSH) };
+  if (kind === 'agent') return sessionProjectFolderLevelsOf('agent', held)?.base ?? null;
+  return may(PROJECT_ACTIONS.PROJECT_WRITE) ? 'manage' : projectFolderLevelOf(held);
+}
+
 // ─── Config grants: the tree, the seed, the store (Drive-style Access Plan A2.3, A2.5) ───
 
 /** `path` is a config tree path: one of the tree's top folders, or a path below one. */

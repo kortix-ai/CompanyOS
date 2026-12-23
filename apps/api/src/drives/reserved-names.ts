@@ -130,8 +130,9 @@ export function reservedNameMessage(folders: readonly string[]): string {
 export class FilesReservedNameError extends Error {
   readonly status = 409 as const;
   readonly code = FILES_RESERVED_NAME_CODE;
-  constructor(readonly folders: string[]) {
+  constructor(readonly folders: string[], message?: string) {
     super(
+      message ??
       `Files holds ${folders.join(', ')} at its top level. With Drive-style access on, ${CONFIG_TREE_TOP_FOLDERS.join(', ')} shows the workspace's config, and names that look like it are taken. ` +
         'Rename or move those folders first, then turn path_access on again. Nothing was changed.',
     );

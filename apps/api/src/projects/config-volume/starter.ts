@@ -12,12 +12,19 @@
  * file `agents/<name>.yaml`, prompt inline (the plan the switch runs,
  * agent-split-plan.ts). So its first version is the only one, and no save
  * removes a file, which a Platinum without the removes count refuses.
+ *
+ * With one tree (`config_one_tree`, One Tree Plan P5) the first version holds
+ * the whole starter, and its `memory/` goes to `/Memory` in Files. Nothing
+ * makes a `/Project`.
  */
 import { RESOURCE_COLLECTIONS, RESOURCE_FILE_FOLDERS, parseManifestText } from '@kortix/manifest-schema';
 import type { StarterTemplateId } from '@kortix/starter';
-import { configReferences, isConfigPath } from '../config-source/config-paths';
+import { ensureProjectDrive } from '../../drives/service';
+import { configReferences, isConfigPath, isContentPath } from '../config-source/config-paths';
 import { agentFilesFolder } from '../agent-files';
 import { planAgentSplit } from '../agent-split-plan';
+import { writeFolderFiles } from '../repo-sync/folder-side';
+import { folderPathOf } from '../repo-sync/plan';
 import { buildProjectSeedFiles, defaultAgentFromSeedFiles } from '../seed-files';
 import { ensureConfigVolume, saveConfigVersion } from './index';
 import { recordVersionPaths } from './paths';
@@ -45,6 +52,8 @@ export function starterVersionMessage(template: StarterTemplateId): string {
  *
  * `splitAgents`: the workspace starts with Drive-style access, so each agent
  * goes into its own file before the save ({@link splitStarterAgents}).
+ * `oneTree`: every starter file but `memory/` is in the version, and memory is
+ * in `/Memory`.
  */
 export async function saveStarterConfigVersion(input: {
   projectId: string;
@@ -53,12 +62,13 @@ export async function saveStarterConfigVersion(input: {
   template: StarterTemplateId;
   manifestPath: string;
   splitAgents?: boolean;
+  oneTree?: { accountId: string };
 }): Promise<{ versionId: string; defaultAgent: string | null }> {
   const built = await buildProjectSeedFiles({ projectName: input.projectName, repoFullName: input.repoFullName, template: input.template });
   const seed = input.splitAgents ? { ...built, files: splitStarterAgents(built.files, input.manifestPath) } : built;
   const manifest = seed.files.find((f) => f.path === input.manifestPath);
   const references = configReferences(manifest ? parseManifestText(manifest.content) : {});
-  const rules = { manifestPath: input.manifestPath, references: { files: references.files, folders: [...references.folders] } };
+  const rules = { manifestPath: input.manifestPath, references: { files: references.files, folders: [...references.folders] }, ...(input.oneTree ? { oneTree: true } : {}) };
   const files = seed.files.filter((f) => isConfigPath(f.path, rules));
   const message = starterVersionMessage(input.template);
 
@@ -67,7 +77,20 @@ export async function saveStarterConfigVersion(input: {
   // A save with no base never answers head_moved; this narrows the type.
   if (saved.status !== 'applied') throw new Error(`The starter save of project ${input.projectId} answered ${saved.status}`);
   await recordVersionPaths(input.projectId, saved.version.id, files.map((f) => f.path), CONFIG_STARTER_AUTHOR, message, new Date(saved.version.created_at));
+  if (input.oneTree) await saveStarterMemory(input.oneTree.accountId, input.projectId, seed.files.filter((f) => isContentPath(f.path, rules)));
   return { versionId: saved.version.id, defaultAgent: defaultAgentFromSeedFiles(files, input.manifestPath) };
+}
+
+/** The starter's `memory/` files, in `/Memory`. */
+async function saveStarterMemory(accountId: string, projectId: string, files: ReadonlyArray<{ path: string; content: string }>): Promise<void> {
+  if (!files.length) return;
+  const drive = await ensureProjectDrive(accountId, projectId);
+  const writes = files.map((f) => ({ drivePath: folderPathOf(f.path, { oneTree: true }), mode: 0o644, replaces: null, bytes: async () => new Uint8Array(Buffer.from(f.content)) }));
+  const written = await writeFolderFiles(drive, writes, async () => undefined, Infinity);
+  for (const { drivePath } of writes) {
+    const result = written.get(drivePath)?.result;
+    if (result !== 'done') throw new Error(`The starter memory of project ${projectId} was not written (${result ?? 'no answer'})`);
+  }
 }
 
 /**

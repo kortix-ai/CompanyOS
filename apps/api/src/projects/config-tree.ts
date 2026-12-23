@@ -171,10 +171,12 @@ export const CONFIG_TREE_PATH_INVALID_CODE = 'config_tree_path_invalid';
 
 const refuse = (status: ConfigTreeRefusal['status'], message: string, code?: string): ConfigTreeWrite => ({ ok: false, refusal: { status, message, ...(code ? { code } : {}) } });
 const notFound = () => refuse(404, 'File or folder not found');
-const pathInvalid = (path: string) =>
+const pathInvalid = (path: string, oneTree: boolean) =>
   refuse(
     400,
-    `${path} is no config file. /Config holds the config path for path (an agent is /Config/agents/<name>.yaml, a skill /Config/skills/<slug>/); memory/ and apps/ are in /Project.`,
+    oneTree
+      ? `${path} is no file of /Config. /Config holds the repository path for path (an app is /Config/apps/<name>/, an agent /Config/agents/<name>.yaml); memory/ is the folder /Memory.`
+      : `${path} is no config file. /Config holds the config path for path (an agent is /Config/agents/<name>.yaml, a skill /Config/skills/<slug>/); memory/ and apps/ are in /Project.`,
     CONFIG_TREE_PATH_INVALID_CODE,
   );
 
@@ -466,7 +468,7 @@ const filesWord = (n: number) => `${n} ${n === 1 ? 'file' : 'files'}`;
  */
 export async function writeConfigTreeFile(tree: ConfigTree, path: string, bytes: Uint8Array, opts: ConfigTreeWriteOptions): Promise<ConfigTreeWrite> {
   const configPath = configFileOf(tree, path);
-  if (!configPath) return pathInvalid(path);
+  if (!configPath) return pathInvalid(path, tree.oneTree);
   if (!shownFile(tree, configPath) || configTreeAccess(tree, path) === 'none') return notFound();
   const content = textOf(bytes);
   if (content === null) return notText('This file');
@@ -526,7 +528,7 @@ export async function moveConfigTreePath(tree: ConfigTree, from: string, to: str
   for (const f of found.files) {
     const target = `${to}${f.tree.slice(from.length)}`;
     const configPath = configFileOf(tree, target);
-    if (!configPath) return pathInvalid(target);
+    if (!configPath) return pathInvalid(target, tree.oneTree);
     if (!shownFile(tree, configPath) || configTreeAccess(tree, target) === 'none') return notFound();
     moves.push({ from: f, to: configPath });
   }

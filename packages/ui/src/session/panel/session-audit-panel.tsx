@@ -25,7 +25,6 @@ import {
 } from '../prompts/session-approval-review';
 import {
   isPendingAction,
-  relativeTime,
   riskTone,
   statusLabel,
   statusTone,
@@ -35,7 +34,8 @@ import {
 } from './session-audit-shared';
 import { ModelSwitchEvent } from './model-switch-event';
 import { credentialVia } from './audit/audit-credential-label';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
+import { timeAgo } from '../../internal/lib/relative-time';
 import type { AuditEvent, SessionAuditAction } from '@kortix/sdk';
 import { useProjectSession } from '@kortix/sdk/react';
 import { CaretRightIcon, ShieldCheckIcon } from '@phosphor-icons/react';
@@ -55,6 +55,7 @@ export function SessionAuditPanel({
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSets = useTranslations('connectorPolicySets');
+  const locale = useLocale();
   const approvalQuery = useSessionAudit(projectId, projectSessionId);
   const { data } = approvalQuery;
   const timelineQuery = useSessionAuditTimeline(projectId, projectSessionId, {
@@ -240,7 +241,7 @@ export function SessionAuditPanel({
                               event.source ??
                               'system'}{' '}
                             ·{' '}
-                            {relativeTime(event.occurred_at)}
+                            {timeAgo(event.occurred_at, locale)}
                           </p>
                         </div>
                         <CaretRightIcon className="text-muted-foreground size-4 shrink-0" />
@@ -298,7 +299,7 @@ export function SessionAuditPanel({
                             </Badge>
                           </div>
                           <p className="text-muted-foreground mt-0.5 truncate text-xs">
-                            {action.acted_by_email ?? 'agent'} · {relativeTime(action.at)}
+                            {action.acted_by_email ?? 'agent'} · {timeAgo(action.at, locale)}
                             {setNameOf(action)
                               ? ` · ${tSets('auditSet', { set: setNameOf(action)! })}`
                               : ''}

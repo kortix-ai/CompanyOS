@@ -16,7 +16,7 @@ Object.assign(globalThis, {
   getComputedStyle: win.getComputedStyle.bind(win),
   MutationObserver: win.MutationObserver, ResizeObserver: win.ResizeObserver,
   requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
-  HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, DOMRect: win.DOMRect,
+  HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, DOMRect: win.DOMRect, CSS: win.CSS,
 });
 
 /** Half a minute past the hour, so a slow run cannot reach the next unit. */
@@ -110,6 +110,7 @@ const { CheckpointsPanel } = await import('../files/project/components/checkpoin
 const { CheckpointDetailDialog } = await import('../files/project/components/checkpoint-detail-dialog');
 const { FileHistoryPopoverContent } = await import('../files/project/components/file-history-popover');
 const { SessionTurnMeta } = await import('../session/thread/session-turn-meta');
+const { MentionMenuHost } = await import('../session/composer/menus/mention-menu');
 const { MessageTimeLabel } = await import('../session/turn/message-time-label');
 const { SessionAuditPanel } = await import('../session/panel/session-audit-panel');
 const { sessionAuditKey } = await import('../session/panel/session-audit-shared');
@@ -119,10 +120,14 @@ const { SessionIdsProvider } = await import('../providers/session-ids');
 const { MOCK_ITEMS } = await import('./review/mock-data');
 const { ReviewCenter } = await import('./review/review-center');
 const { ReviewDetail } = await import('./review/review-detail');
+const { ReviewSwipeDeck } = await import('./review/review-swipe-deck');
 const { WorkReview } = await import('./review/work-review');
 
-const CHANGE = { ...MOCK_ITEMS.find((item) => item.kind === 'change')!, createdAt: HOURS_AGO(3) };
-const OUTPUT = { ...MOCK_ITEMS.find((item) => item.kind === 'output')!, createdAt: HOURS_AGO(3) };
+const [CHANGE, OUTPUT] = (['change', 'output'] as const).map((kind) => {
+  const item = MOCK_ITEMS.find((candidate) => candidate.kind === kind);
+  if (!item) throw new Error(`no mock ${kind} item`);
+  return { ...item, createdAt: HOURS_AGO(3) };
+});
 
 let root: Root | undefined;
 afterEach(async () => {
@@ -158,6 +163,10 @@ describe('ages follow the reader language', () => {
     ['change request dialog', () => <ChangeRequestDetailDialog crId="cr1" onClose={() => undefined} />, 'Proposed 3 hours ago', 'vor 3 Stunden vorgeschlagen'],
     ['turn details', () => <SessionTurnMeta endedAt={Date.parse(HOURS_AGO(3))} durationMs={null} cost={null} />, '3 hours ago', 'vor 3 Stunden'],
     ['message time', () => <MessageTimeLabel timestamp={Date.parse(HOURS_AGO(3))} />, '3 hours ago', 'vor 3 Stunden'],
+    ['@ menu', () => (
+      <MentionMenuHost query="sessions:" agents={[]} sessions={[]} currentSessionId={undefined} drive={null} projectId="p1" now={Date.now()}
+        selectedIndex={0} onSelect={() => undefined} onRowsChange={() => undefined} />
+    ), '3h ago', 'vor 3 Std.'],
     ['session audit panel', () => <SessionAuditPanel projectId="p1" projectSessionId="s1" />, 'agent · 3h ago', 'agent · vor 3 Std.'],
     ['session audit timeline', () => <SessionAuditPanel projectId="p1" projectSessionId="s2" />, 'api · 3h ago', 'api · vor 3 Std.'],
     ['pending approvals', () => (
@@ -175,6 +184,7 @@ describe('ages follow the reader language', () => {
     ['checkpoint dialog', () => <CheckpointDetailDialog sha={COMMIT.hash} onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
     ['file history', () => <FileHistoryPopoverContent filePath="a.md" onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
     ['review list', () => <ReviewCenter initialItems={[OUTPUT]} />, '3h', '3 Std.'],
+    ['review swipe card', () => <ReviewSwipeDeck items={[OUTPUT]} allows={() => true} onDecide={() => undefined} onOpen={() => undefined} />, '3h', '3 Std.'],
     ['review detail', () => <ReviewDetail item={CHANGE} actions={{ resolve: () => undefined, decideAction: () => undefined, connected: true, allows: () => true }} onBack={() => undefined} onResolved={() => undefined} />, '3h ago', 'vor 3 Std.'],
     ['work review', () => (
       <WorkReview projectId="p1" work={WORK} onPrev={() => undefined} onNext={() => undefined}

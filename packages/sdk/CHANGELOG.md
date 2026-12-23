@@ -5,6 +5,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed (the age of a message follows `locale`; no type changes)
+- `formatMessageDay` writes the age in the `locale` it is given ("vor 3 Stunden"), as it already did
+  the date. Without a `locale`, with an English one, or on a runtime without
+  `Intl.RelativeTimeFormat` (Hermes), the text is the same English as before.
+
 ### Added (GitHub sync: the repository, the config and `/Project` in step, both ways)
 - `getGitSync`, `setGitSyncEnabled`, `runGitSync` and `confirmGitSyncDeletes`, on the client as
   `workspace(id).gitSync` (`get`, `setEnabled`, `run`, `confirmDeletes`), and React

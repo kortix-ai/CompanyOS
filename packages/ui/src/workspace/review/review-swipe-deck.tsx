@@ -549,8 +549,8 @@ function CardBody({ item }: { item: ReviewItem }) {
   const t = useTranslations('hardcodedUi.reviewDeck');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const [age, setAge] = useState('');
-  // Relative time is client-only: it differs between server and hydration.
   const locale = useLocale();
+  // Relative time is client-only: it differs between server and hydration.
   useEffect(() => setAge(compactAge(item.createdAt, Date.now(), locale)), [item.createdAt, locale]);
   const connector = item.kind === 'approval' ? reviewApprovalDetails(item) : null;
   const who = connector ? approvalIdentity(connector) : null;

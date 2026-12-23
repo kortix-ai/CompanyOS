@@ -456,7 +456,7 @@ export interface TurnEnd {
   messageId: string
   status: 'idle' | 'error'
   error?: { name: string; message?: string; statusCode?: number; code?: TurnErrorCode }
-  /** The text of the turn's last assistant message: a chat channel posts it when the agent sent no reply itself. */
+  /** The text of the turn's last assistant message, for API consumers that use it. Not a Slack send. */
   finalText?: string
   /** The turn's time to first output, from its clock (turn-clock.ts). */
   timing?: TurnTiming

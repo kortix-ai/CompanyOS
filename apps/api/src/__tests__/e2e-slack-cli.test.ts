@@ -29,6 +29,7 @@ const TOKEN = 'kortix_test_slack_cli';
 interface World {
   connector: Array<{ connector: string; action: string; args: Record<string, unknown> }>;
   turns: Array<Record<string, unknown>>;
+  turnFailure?: number;
   uploads: Array<Record<string, unknown>>;
   downloads: string[];
   manifests: string[];
@@ -217,6 +218,7 @@ beforeEach(() => {
       if (url.pathname === `/v1/projects/${PROJECT}/turn-stream`) {
         const body = (await req.json()) as Record<string, unknown>;
         world.turns.push(body);
+        if (world.turnFailure) return json({ error: 'synthetic relay timeout' }, world.turnFailure);
         return json({ ok: true });
       }
 
@@ -310,6 +312,15 @@ afterEach(() => {
 });
 
 describe('slack CLI', () => {
+  test('an answer timeout tells the agent to read the thread before trying another send', async () => {
+    world.turnFailure = 504;
+    const result = asObject(await runSlack(['send', 'The fix is live.'], { ok: false }));
+    expect(result).toMatchObject({ ok: false, code: 'ANSWER_NOT_RELAYED', reason: 'relay_request_failed' });
+    expect(String(result.error)).toContain('Check the Slack thread before retrying');
+    expect(world.turns).toHaveLength(1);
+    expect(world.connector).toEqual([]);
+  });
+
   test('maps every Slack Web API command to the reserved channel connector', async () => {
     const cases: Array<{
       args: string[];

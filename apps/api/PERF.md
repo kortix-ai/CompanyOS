@@ -67,6 +67,19 @@ It still visits every session. With the records on a cold disk the first search 
 
 Predicted from the code: about 89 statements before. Measured: 12. Git itself is not in these numbers, the fixture has no upstream.
 
+**Drive listing in a session** (`drives/service.ts` `planSessionDrives`). A session that is not its person's own private one plans its folders on every Drive request. The plan read the project row three times, and its route read the drive, the session, the grants and the private folders a second time. Each is now read once and passed on: 33 to 25 statements. Base `6b839516`, 60 agent folders, 40 channels, 6 sessions, 1,220 requests a round at 20/s, 4 alternating rounds a version on the same cores. Range of the rounds in ms:
+
+| Database | | Base | Candidate | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away, as in prod | p50 | 265 to 276 | 166 to 169 | |
+| | p99 | 329 to 389 | 193 to 202 | 38% |
+| same machine | p50 | 17.9 to 19.0 | 15.6 to 17.4 | |
+| | p99 | 38.3 to 40.6 | 35.3 to 38.3 | not claimed |
+
+A person's own session does not use the plan here: no change in either test.
+
+**Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
+
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 
 **Contract.** 6,794 paired requests over every GET and HEAD route, legacy aliases included: owner, second tenant, anonymous, bad credential, unknown id, bad query, gzip. The only differences were fields on which the base revision also differs from itself (clocks, ids it creates on first read). Streams are not covered.

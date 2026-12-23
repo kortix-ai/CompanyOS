@@ -1,41 +1,37 @@
 /**
- * One burst — a maximal run of non-text blocks (`sessionLogTurnSegments` kind `burst`).
+ * One burst — Signature Work Ledger row (`Working · 5 steps ›`, `Completed 5 steps ›`).
  *
- * The summary line matches apps/web `turn/activity-burst.tsx`:
- * `text-sm text-muted-foreground/70`, `gap-2`, the SDK's `burstSummaryLabel`
- * ("Working · N steps" as a muted shimmer, "Completed N steps", "Completed X of
- * N steps · F failed", "N steps failed"), trailing caret
- * `size-3.5 text-muted-foreground/40`.
- *
- * Mobile departs from web on purpose: the burst never expands inline. Tapping
- * the summary line opens the activity sheet (`useActivitySheetStore`, shown by
- * `ActivitySheetHost`), a timeline of every step with a detail view per step.
- * While this row owns the open sheet it republishes its live view to the store.
- * A running summary ("Working · N steps") shimmers on screen, also while it
- * owns the sheet (Jay); Reduce Motion and an off-screen turn draw it still.
- *
- * - every burst is this line, even ONE call ("Completed 1 step"): web shows
- *   those bare, mobile never expands a step inline (Jay, 2026-09-24);
- * - thinking never shows: `burstView` drops reasoning blocks;
- * - a burst that merges to nothing (plumbing only) renders nothing;
- * - in a turn's work half (`inFold`: an opened agent-run fold) the settled line names the
- *   work instead ("Ran 9 commands, read 2 files · 1 failed", `sessionLogBurstWorkLabel`).
+ * Verb in Roobert Medium + tabular Roobert Mono step count, zero shimmer and
+ * zero dot-matrix noise. Tapping opens the activity stepper sheet.
  */
 
 import { memo, useCallback, useEffect, useMemo } from 'react';
-import { Pressable } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { sessionLogBurstWorkLabel, type SessionLogBlock } from '@kortix/sdk';
 import { Text } from '@/components/ui/text';
-import { TextShimmer } from '@/components/kortix/text-shimmer';
 import { CaretRightIcon } from '@/lib/icons';
 import { burstView, samePartsList } from '@/lib/session/activity';
 import { ownsBurst } from '@/lib/session/activity-sheet';
 import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
-import { TURN_SPACE, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
+import { FONT_MEDIUM, monoFont, TURN_SPACE, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
 import type { ActivityContextValue } from '@/lib/session/activity-sheet-store';
 
-// ─── Burst ───────────────────────────────────────────────────────────────────
+/**
+ * Splits a ledger label into its human verb ("Working", "Completed") and its
+ * trailing numeric/tabular telemetry ("5 steps", "3 of 5 steps · 1 failed").
+ */
+export function splitLedgerTitle(title: string): { verb: string; meta: string | null } {
+  const dot = title.indexOf(' · ');
+  if (dot > 0) {
+    return { verb: title.slice(0, dot), meta: title.slice(dot + 3) };
+  }
+  const completedMatch = /^(Completed)\s+(.+)$/.exec(title);
+  if (completedMatch) {
+    return { verb: completedMatch[1], meta: completedMatch[2] };
+  }
+  return { verb: title, meta: null };
+}
 
 interface ActivityBurstProps {
   segment: { kind: 'burst'; blocks: SessionLogBlock[] };
@@ -78,26 +74,57 @@ function ActivityBurstImpl({
   const openSheet = useCallback(() => useActivitySheetStore.getState().show(blocks, view, context), [blocks, view, context]);
 
   const title = useMemo(() => (inFold && !view.running ? sessionLogBurstWorkLabel(blocks) : view.title), [inFold, view, blocks]);
+  const { verb, meta } = useMemo(() => splitLedgerTitle(title), [title]);
 
   if (view.hidden) return null;
 
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={title}
       accessibilityHint="Opens the activity"
       hitSlop={BURST_HIT_SLOP}
       onPress={openSheet}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap2 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: TURN_SPACE.gap1_5 }}
     >
-      {view.running ? (
-        <TextShimmer variant="muted" tone="muted" style={[TURN_TYPE.sm, TABULAR]} numberOfLines={1}>
-          {title}
-        </TextShimmer>
-      ) : (
-        <Text variant="muted" numberOfLines={1} style={[TURN_TYPE.sm, TABULAR, { flexShrink: 1, color: palette.muted70 }]}>
-          {title}
+      <View style={{ flexDirection: 'row', alignItems: 'baseline', flexShrink: 1, minWidth: 0, gap: 6 }}>
+        <Text
+          variant="muted"
+          numberOfLines={1}
+          style={[
+            TURN_TYPE.sm,
+            {
+              flexShrink: meta ? 0 : 1,
+              fontFamily: FONT_MEDIUM,
+              color: view.running ? palette.foreground80 : palette.mutedForeground,
+            },
+          ]}
+        >
+          {verb}
         </Text>
-      )}
+        {meta ? (
+          <>
+            <Text variant="muted" style={[TURN_TYPE.xs, { color: palette.muted40 }]}>
+              ·
+            </Text>
+            <Text
+              variant="muted"
+              numberOfLines={1}
+              style={[
+                TURN_TYPE.xs,
+                TABULAR,
+                {
+                  flexShrink: 1,
+                  fontFamily: monoFont,
+                  color: palette.muted70,
+                },
+              ]}
+            >
+              {meta}
+            </Text>
+          </>
+        ) : null}
+      </View>
       <CaretRightIcon size={TURN_SPACE.caret} color={palette.muted40} />
     </Pressable>
   );

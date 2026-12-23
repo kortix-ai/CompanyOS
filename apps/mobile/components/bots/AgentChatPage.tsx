@@ -72,7 +72,6 @@ import { FLOATING_MENU_CLEARANCE, FloatingMenuButton } from '@/components/sessio
 import { SessionThreadTitle } from '@/components/session/SessionThreadTitle';
 import { QuestionPrompt } from '@/components/session/QuestionPrompt';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
-import { SessionDotMatrix } from '@/components/session/dot-matrix/session-dot-matrix';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
 import { MarkdownText } from '@/components/markdown/markdown-text';
 import { TextPartBlock } from '@/components/session/turn/text-part';
@@ -728,7 +727,7 @@ function ThreadInputBar({ thread, onAnswer }: { thread: ThreadNeedingInput; onAn
   const orange = THEME.accent[useTone()].orange;
   return (
     <View accessibilityRole="summary" className="mb-2 flex-row items-center gap-2 rounded-xl bg-secondary px-4 py-3">
-      <SessionDotMatrix sessionId={thread.rootId} size={12} color={orange} />
+      <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: orange }} />
       <Text numberOfLines={1} className="flex-1 text-sm">
         <Text className="text-sm font-medium">{t('bots.chat.threadNeedsInput', { count: thread.count })}</Text>
         {thread.excerpt ? <Text className="text-sm text-muted-foreground">{` · ${thread.excerpt}`}</Text> : null}

@@ -76,6 +76,23 @@ import { turnStoppedBy } from '@/lib/session/turn-stop';
 import type { SessionConnectError } from '@/lib/session/session-issue';
 import { formatImageElapsed, type SessionImageStep } from '@/lib/session/connect-step';
 
+/**
+ * Fast boot states (`resolving`, `serving_last_ready`, `waiting_for_provider`)
+ * finish in a few seconds during normal session creation. Only show the
+ * `ImageStatus` card immediately for genuine multi-minute build/pull states,
+ * or once a fast state has actually lingered past this grace window.
+ */
+const IMAGE_STATUS_GRACE_MS = 6_000;
+const SLOW_IMAGE_STATES = new Set<string>(['waiting_for_build', 'building', 'copying_to_region']);
+
+export function shouldShowImageStatus(step: SessionImageStep | null | undefined, nowMs: number): boolean {
+  if (!step) return false;
+  if (SLOW_IMAGE_STATES.has(step.state)) return true;
+  const startedAt = Date.parse(step.since);
+  if (!Number.isFinite(startedAt)) return false;
+  return nowMs - startedAt >= IMAGE_STATUS_GRACE_MS;
+}
+
 /** The first prompt has no session mentions yet. */
 const NO_SESSIONS: { id: string; title: string }[] = [];
 const noop = () => {};
@@ -129,13 +146,14 @@ export function SessionConnecting({
   projectId?: string;
   projectSessionId?: string;
 }) {
-  const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
   const { user } = useAuthContext();
   const participants = useSessionParticipants(projectId, projectSessionId).data;
   const messageAuthors = useSessionMessageAuthors(projectId, projectSessionId).data;
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
+  const now = useNow();
+  const visibleImageStep = shouldShowImageStatus(imageStep, now) ? imageStep : null;
   // The floating composer area's height: the content above rests over it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
   const files = firstFiles ?? [];
@@ -152,7 +170,7 @@ export function SessionConnecting({
           projectId={projectId}
           projectSessionId={projectSessionId}
           sessionId={sessionId}
-          imageStep={imageStep}
+          imageStep={visibleImageStep}
           error={error}
           onCancel={onCancel}
           onRestart={onRestart}
@@ -169,7 +187,7 @@ export function SessionConnecting({
     return (
       <View style={{ flex: 1 }} className="bg-background">
         <FloatingComposerArea>
-          {imageStep ? <ImageStatus step={imageStep} /> : null}
+          {visibleImageStep ? <ImageStatus step={visibleImageStep} /> : null}
           <View className="px-4 pb-3 pt-1">
             <WakingComposer />
           </View>
@@ -234,10 +252,6 @@ export function SessionConnecting({
               sessionId={sessionId}
             />
           </View>
-        ) : showStatus && !imageStep ? (
-          <View className="pt-4" accessibilityLiveRegion="polite">
-            <Text variant="muted">{t('common.loading')}</Text>
-          </View>
         ) : null}
       </View>
 
@@ -248,7 +262,7 @@ export function SessionConnecting({
         <View style={{ height: insets.bottom }} />
       ) : (
         <FloatingComposerArea onHeight={setBottomHeight}>
-          {imageStep ? <ImageStatus step={imageStep} /> : null}
+          {showStatus && visibleImageStep ? <ImageStatus step={visibleImageStep} /> : null}
           <View className="px-4 pb-3 pt-1">
             <WakingComposer />
           </View>

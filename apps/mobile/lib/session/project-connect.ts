@@ -529,10 +529,7 @@ export function useProjectSessionConnect(projectId: string, projectSessions: Pro
   const connectingFirstPrompt = connectingProjectSessionId
     ? firstPromptRef.current[connectingProjectSessionId]
     : undefined;
-  const connectingTitle =
-    (connectingRow ? resolveSessionTitle(connectingRow) : null) ??
-    (connectingFirstPrompt?.text || null) ??
-    'New session';
+  const connectingTitle = (connectingRow ? resolveSessionTitle(connectingRow) : null) ?? 'New session';
 
   // Drive the connecting state. ensureAndOpen polls /start and opens the chat.
   // It guards against concurrent runs, so re-firing on re-render is harmless. A

@@ -231,10 +231,13 @@ test('compact tables fit flush to viewport without outer borders, vertical divid
   expect(flatten(headerCells[0].props.style).borderLeftWidth).toBeUndefined();
   expect(flatten(headerCells[1].props.style).borderLeftWidth).toBeUndefined();
 
-  // Numeric/PR column (#13410, #11736) auto-right-aligns with tabular-nums.
+  // Numeric/PR column (#13410, #11736) auto-right-aligns with tabular-nums,
+  // while non-numeric cells emit an empty array (never `undefined`, avoiding RN 0.88 processFontVariant(null)).
   const allFields = fields(root);
+  const areaCell = allFields[2];
   const prHeader = allFields[1];
   const prCell = allFields[3];
+  expect(flatten(areaCell.props.style).fontVariant).toEqual([]);
   expect(flatten(prHeader.props.style).textAlign).toBe('right');
   expect(flatten(prCell.props.style).textAlign).toBe('right');
   expect(flatten(prCell.props.style).fontVariant).toEqual(['tabular-nums']);

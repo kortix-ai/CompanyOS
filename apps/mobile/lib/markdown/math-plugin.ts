@@ -53,6 +53,7 @@ interface MathToken {
   info: string;
   block: boolean;
   map: [number, number] | null;
+  meta?: Record<string, unknown>;
 }
 
 type InlineRule = (state: InlineState, silent: boolean) => boolean;
@@ -148,6 +149,7 @@ function mathBlock(state: BlockState, startLine: number, endLine: number, silent
   token.block = true;
   token.content = state.getLines(startLine + 1, nextLine, openerIndent, true).replace(/\n$/, '');
   token.map = [startLine, state.line];
+  token.meta = { closed: haveEnd };
   return true;
 }
 

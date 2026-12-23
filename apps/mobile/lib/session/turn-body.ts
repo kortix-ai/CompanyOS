@@ -491,11 +491,22 @@ export function turnErrorIsAbort(turn: Pick<SessionLogTurn, 'user' | 'assistant'
 
 // ─── Visibility ──────────────────────────────────────────────────────────────
 
-/** Web `turn-busy-visibility.ts`: an error hides the busy row unless a retry runs. */
-export function showTurnBusyIndicator(input: { working: boolean; hasError: boolean; isRetrying: boolean }): boolean {
+/**
+ * Show the turn's fallback busy row only before a visible step burst or
+ * streaming reply text exists (and hide on error unless retrying).
+ */
+export function showTurnBusyIndicator(input: {
+  working: boolean;
+  hasError: boolean;
+  isRetrying: boolean;
+  hasVisibleBurst?: boolean;
+  hasStreamingText?: boolean;
+}): boolean {
   if (!input.working) return false;
   if (input.isRetrying) return true;
-  return !input.hasError;
+  if (input.hasError) return false;
+  if (input.hasVisibleBurst || input.hasStreamingText) return false;
+  return true;
 }
 
 /**

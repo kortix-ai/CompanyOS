@@ -14,7 +14,7 @@
  */
 
 import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Keyboard, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { Keyboard, Pressable, StyleSheet, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useOpenSessionFile, useSessionFileSource } from '@/components/session/SessionFileScope';
@@ -85,7 +85,6 @@ import {
   webSpace,
   type QueuedPromptState,
 } from '@/lib/session/user-message';
-import mobileType from '@/lib/ui/type-scale.json';
 import { openPastedText } from '@/stores/pasted-text-store';
 import { MentionChip } from '../mention-chip';
 import { AttachmentOverflowTile, AttachmentRemoveButton, AttachmentTile } from '../attachment-tile';
@@ -214,23 +213,21 @@ function transparentFadeOf(color: string): string {
 
 // ─── Values (web → rendered px) ──────────────────────────────────────────────
 
-/** Shared by the sent/pending bubble, its full-message sheet and the editor. */
-const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Regular', ...mobileType.conversation } as const;
+/**
+ * Shared by the sent/pending prompt card, its full-message sheet and the editor.
+ * Crisp prompt scale (15.5/22 Medium, matching Kortix Web's 0.9rem/22px medium)
+ * clearly separates user dispatches from the airy 17/26 assistant reading prose.
+ */
+const BUBBLE_TEXT_STYLE = { fontFamily: 'Roobert-Medium', fontSize: 15.5, lineHeight: 22 } as const;
 /** The full-message sheet opens full screen. Gorhom needs a stable array. */
 const FULL_SCREEN = ['100%'];
 /**
- * Proportions (Jay, 2026-12-21): 16pt sides and 11pt above and
- * below, so a one-character message is a 44 × 48pt near-circle, not a tall
- * narrow pill.
+ * Architectural Kortix prompt card (matches Kortix Web `px-3.5 py-2.5 rounded-xl`
+ * rather than a 28pt pill bubble).
  */
-const BUBBLE_PADDING_X = 16;
-const BUBBLE_PADDING_Y = 11;
-/**
- * 28pt with the continuous curve (Jay, 2026-12-21).
- * Over half a one-line bubble (48pt), so one line is a full pill; longer
- * messages keep large soft corners. The edit card shares it.
- */
-const BUBBLE_RADIUS = 28;
+const BUBBLE_PADDING_X = 14;
+const BUBBLE_PADDING_Y = 10;
+const BUBBLE_RADIUS = 16;
 /** Web's 4px top-right corner under the sender's avatar (`--radius` 10 minus 6). */
 const BUBBLE_TAIL_RADIUS = 4;
 /** `max-h-[200px]`. */
@@ -1068,16 +1065,16 @@ export function UserMessageBubble({
 }) {
   const palette = paletteFor(isDark);
   const accent = useSafeAccentTint();
-  const hasCustomAccent = Boolean(accent.isCustom && accent.bubbleFill && accent.bubbleText);
-  const surface = hasCustomAccent ? accent.bubbleFill : isDark ? palette.card : palette.sidebar;
+  const hasCustomAccent = Boolean(accent.isCustom && accent.swatch);
+  const surface = isDark ? palette.card : palette.secondary;
   const selectionColor = accent.selection || undefined;
   const bubbleContext = useMemo<BubbleTextContextValue>(
     () => ({
-      textColor: hasCustomAccent ? accent.bubbleText : undefined,
+      textColor: palette.foreground,
       selectionColor,
       ranges: find?.ranges,
     }),
-    [hasCustomAccent, accent.bubbleText, selectionColor, find],
+    [palette.foreground, selectionColor, find],
   );
   const matchRef = useReportActiveMatch(find?.ranges, find?.length ?? 0);
   const [contentHeight, setContentHeight] = useState(0);
@@ -1112,6 +1109,9 @@ export function UserMessageBubble({
         style={{
           maxWidth: '100%',
           backgroundColor: surface,
+          borderColor: palette.border,
+          borderWidth: StyleSheet.hairlineWidth,
+          ...(hasCustomAccent ? { borderLeftWidth: 3, borderLeftColor: accent.swatch } : null),
           borderRadius: BUBBLE_RADIUS,
           borderCurve: 'continuous',
           ...(tail ? { borderTopRightRadius: BUBBLE_TAIL_RADIUS } : null),
@@ -1124,11 +1124,10 @@ export function UserMessageBubble({
           ? quotes.map((quote, i) => (
               <View
                 key={i}
-                className={hasCustomAccent ? 'border-l-2' : 'border-border border-l-2'}
+                className="border-border border-l-2"
                 style={{
                   paddingLeft: webSpace(2.5),
                   marginBottom: quoteMarginBottom(i, quotes.length, Boolean(children)),
-                  ...(hasCustomAccent ? { borderLeftColor: accent.bubbleText } : null),
                 }}
               >
                 <MarkdownText
@@ -1139,8 +1138,7 @@ export function UserMessageBubble({
                     fontFamily: 'Roobert-Regular',
                     fontSize: 14,
                     lineHeight: webSpace(5),
-                    color: hasCustomAccent ? accent.bubbleText : palette.mutedForeground,
-                    ...(hasCustomAccent ? { opacity: 0.85 } : null),
+                    color: palette.mutedForeground,
                   }}
                 >
                   {quote}
@@ -1181,8 +1179,7 @@ export function UserMessageBubble({
             variant="muted"
             style={[
               META_TEXT_STYLE,
-              { fontFamily: 'Roobert-Medium', marginTop: webSpace(1.5) },
-              hasCustomAccent ? { color: accent.bubbleText, opacity: 0.85 } : undefined,
+              { fontFamily: 'Roobert-Medium', marginTop: webSpace(1.5), color: palette.mutedForeground },
             ]}
           >
             Show more

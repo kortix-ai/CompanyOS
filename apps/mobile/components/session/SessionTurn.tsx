@@ -110,6 +110,7 @@ import { TurnStoppedBy } from './turn/turn-stopped-by';
 import { SessionChangeRequests } from './SessionChangeRequests';
 import { UserMessage, type SessionSourceAuthor, type UserMessageUploadStatus } from './turn/user-message';
 import { WorkRow } from './turn/work-row';
+import { burstView } from '@/lib/session/activity';
 import { runWorkSheetSteps, workSheetSteps } from '@/lib/session/activity-sheet';
 import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
 
@@ -414,6 +415,31 @@ function SessionTurnImpl({
     () => turnWorkSplit(segments, working, foldStartedWork),
     [segments, working, foldStartedWork],
   );
+  const workStepCount = useMemo(() => {
+    if (!workSplit) return 0;
+    let total = 0;
+    for (const seg of workSplit.work) {
+      if (seg.kind === 'burst') total += burstView(seg.blocks, false).steps.length;
+      else if (seg.kind === 'standalone') total += 1;
+    }
+    return total;
+  }, [workSplit]);
+  const hasVisibleBurst = useMemo(
+    () =>
+      working &&
+      segments.some(
+        (seg, i) => seg.kind === 'burst' && !burstView(seg.blocks, true, i === segments.length - 1).hidden,
+      ),
+    [working, segments],
+  );
+  const hasStreamingText = useMemo(
+    () =>
+      working &&
+      (streamingTextId !== undefined ||
+        segments.some((seg) => seg.kind === 'text' && Boolean(seg.block.text.trim())) ||
+        Boolean(inlineItems?.some((item) => item.type === 'text' && Boolean(item.block.text.trim())))),
+    [working, streamingTextId, segments, inlineItems],
+  );
   const durationMs = useMemo(() => (workSplit ? turnDurationMs(turn) : null), [workSplit, turn]);
   const workSegments = useMemo(() => new Set<TurnSegment>(workSplit?.work ?? []), [workSplit]);
   const openWorkSheet = useCallback(() => {
@@ -641,7 +667,9 @@ function SessionTurnImpl({
        <ImageGenDigestsContext.Provider value={imageGenDigests}>
        <ImageGenRunsContext.Provider value={imageGenRuns}>
         <View style={{ gap: SEGMENT_STACK_GAP }}>
-          {split && !runLabel && !runMember && <WorkRow key="work" durationMs={durationMs} onPress={openWorkSheet} />}
+          {split && !runLabel && !runMember && (
+            <WorkRow key="work" durationMs={durationMs} stepCount={workStepCount} onPress={openWorkSheet} />
+          )}
           {segments.map((segment) => {
             const isWork = split !== null && workSegments.has(segment);
             if (runMember === 'answer' && isWork) return null;
@@ -724,13 +752,15 @@ function SessionTurnImpl({
     }
   }
 
-  // 4. Busy slot — retry display, then the working indicator
+  // 4. Busy slot — retry display, or the quiet fallback line before steps/text start
   if (
     runMember !== 'work' &&
     showTurnBusyIndicator({
       working: working && !suppressBusyIndicator,
       hasError: !!turnError,
       isRetrying: !!retryInfo,
+      hasVisibleBurst,
+      hasStreamingText,
     })
   ) {
     body.push(

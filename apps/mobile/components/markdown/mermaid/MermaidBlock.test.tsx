@@ -5,7 +5,7 @@
  * changed) answers from `handleMessage` exactly as the WebView page posts, and
  * the sent scripts prove what the queue asked the renderer to render.
  */
-import { afterEach, beforeAll, describe, expect, mock, test } from 'bun:test';
+import { afterEach, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -15,14 +15,25 @@ const none = () => null;
 
 const webviewSources: { uri?: string; html?: string }[] = [];
 const svgXmlProps: { xml?: string | null; width?: unknown; height?: unknown; onError?: (err: Error) => void }[] = [];
+let liquidGlassAvailable = false;
+let throwInSvg = false;
 
 mock.module('react-native', () => ({
   Pressable: host('pressable'),
+  StyleSheet: { hairlineWidth: 0.5 },
   View: host('view'),
   useWindowDimensions: () => ({ width: 400, height: 800 }),
 }));
+mock.module('react-native-reanimated', () => ({
+  default: { View: host('animated-view') },
+  useAnimatedStyle: () => ({}),
+  useReducedMotion: () => false,
+  useSharedValue: (v: number) => ({ value: v }),
+  withSpring: (v: number) => v,
+}));
 mock.module('react-native-svg', () => ({
   SvgXml: (props: { xml?: string | null; width?: unknown; height?: unknown; onError?: (err: Error) => void }) => {
+    if (throwInSvg) throw new Error('synthetic svg render crash');
     svgXmlProps.push(props);
     return React.createElement('svgxml', props);
   },
@@ -37,9 +48,25 @@ mock.module('react-native-gesture-handler', () => ({ ScrollView: host('scroll') 
 mock.module('expo-clipboard', () => ({ setStringAsync: async () => {} }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 mock.module('@/components/kortix/kortix-loader', () => ({ KortixLoader: host('loader') }));
-mock.module('@/components/kortix/sheet', () => ({ CopyContentButton: none, KortixBottomSheetModal: host('sheet') }));
+mock.module('@/components/kortix/liquid-glass', () => ({
+  LiquidGlass: host('liquid-glass'),
+  useLiquidGlassAvailable: () => liquidGlassAvailable,
+}));
+mock.module('@/components/kortix/sheet', () => ({
+  CopyContentButton: none,
+  KortixBottomSheetModal: ({
+    titleCenter,
+    children,
+    ...props
+  }: React.PropsWithChildren<{ titleCenter?: React.ReactNode } & Record<string, unknown>>) =>
+    React.createElement(
+      'sheet',
+      props,
+      titleCenter ? React.createElement('sheet-title-center', null, titleCenter) : null,
+      children ?? null,
+    ),
+}));
 mock.module('@/components/kortix/sheet-parts', () => ({ SheetScrollView: host('sheet-scroll') }));
-mock.module('@/components/ui/tabs', () => ({ Tabs: host('tabs'), TabsList: host('tabs-list'), TabsTrigger: host('tabs-trigger') }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/lib/haptics', () => ({ haptics: { tap: () => {}, selection: () => {}, success: () => {} } }));
@@ -47,7 +74,10 @@ mock.module('@/lib/icons', () => ({ CopyIcon: null, XIcon: null }));
 mock.module('@/lib/logger', () => ({ log: { error: () => {} } }));
 mock.module('@/lib/markdown/markdown-layout', () => ({ RADIUS: { lg: 12, md: 8 }, web: (n: number) => n }));
 mock.module('@/lib/utils/theme', () => ({
-  THEME: { light: { background: '#fff' }, dark: { background: '#000' } },
+  THEME: {
+    light: { background: '#fff', foreground: '#000', muted: '#eee', mutedForeground: '#666', border: '#ddd', card: '#fff' },
+    dark: { background: '#000', foreground: '#fff', muted: '#222', mutedForeground: '#aaa', border: '#333', card: '#111' },
+  },
   withAlpha: (color: string) => color,
 }));
 mock.module('@/lib/code-theme', () => ({ languageLabel: () => 'mermaid' }));
@@ -83,6 +113,10 @@ beforeAll(async () => {
 });
 
 let tree: ReactTestRenderer | undefined;
+beforeEach(() => {
+  liquidGlassAvailable = false;
+  throwInSvg = false;
+});
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
@@ -172,7 +206,7 @@ describe('MermaidBlock', () => {
     expect(webviewSources[0].html).toContain(FOREIGN_OBJECT_SVG);
   });
 
-  test('SvgXml parse error falls back to WebView and tap opens zoomable fullscreen WebView', async () => {
+  test('SvgXml parse error falls back to WebView and tap opens zoomable fullscreen sheet with Code | Preview in titleCenter', async () => {
     renderBlock(SVG_ERROR_CHART);
     mermaidRenderQueue.attach(inject);
     await answer(DIAGRAM_SVG);
@@ -181,13 +215,20 @@ describe('MermaidBlock', () => {
     expect(svgXmls()).toBe(1);
     expect(webviews()).toBe(0);
 
-    // Tap opens the interactive fullscreen pinch-zoom WebView modal.
+    // Tap the diagram preview to open the fullscreen sheet.
     act(() => {
-      const pressable = tree!.root.find((n) => isNode('pressable')(n));
+      const pressable = tree!.root.find((n) => isNode('pressable')(n) && n.props.accessibilityRole === 'imagebutton');
       (pressable.props as { onPress: () => void }).onPress();
     });
     expect(webviews()).toBe(1);
     expect(webviewSources[0].html).toContain('user-scalable=yes');
+
+    // Fullscreen sheet places the Code | Preview toggle inside titleCenter (no duplicate toggle in body).
+    const sheet = tree!.root.find(isNode('sheet'));
+    const titleCenter = sheet.find(isNode('sheet-title-center'));
+    const headerTabs = titleCenter.findAll((n) => isNode('pressable')(n) && n.props.accessibilityRole === 'tab');
+    expect(headerTabs.map((n) => n.props.accessibilityLabel)).toEqual(['Code', 'Preview']);
+    expect(sheet.findAll((n) => isNode('view')(n) && n.props.accessibilityRole === 'tablist')).toHaveLength(1);
 
     // If SvgXml fails to parse, inline card falls back to static WebView too.
     act(() => {
@@ -199,13 +240,20 @@ describe('MermaidBlock', () => {
     expect(webviewSources[1].html).toContain(DIAGRAM_SVG);
   });
 
-  test('Code shows the source with the same control, and Preview brings the diagram back', async () => {
+  test('Code is placed on the left of Preview and switches between source and diagram', async () => {
     renderBlock('flowchart TD;Code-->Preview');
     mermaidRenderQueue.attach(inject);
     await answer(DIAGRAM_SVG);
     fireLayout();
-    const pick = (view: string) =>
-      act(() => (tree!.root.find(isNode('tabs')).props as { onValueChange: (next: string) => void }).onValueChange(view));
+
+    const tabs = tree!.root.findAll((n) => isNode('pressable')(n) && n.props.accessibilityRole === 'tab');
+    expect(tabs.map((n) => n.props.accessibilityLabel)).toEqual(['Code', 'Preview']);
+
+    const pick = (view: 'code' | 'preview') =>
+      act(() => {
+        const tab = tree!.root.find((n) => isNode('pressable')(n) && n.props.testID === `mermaid-tab-${view}`);
+        (tab.props as { onPress: () => void }).onPress();
+      });
 
     pick('code');
     expect(codeblocks()).toBe(1);
@@ -214,6 +262,35 @@ describe('MermaidBlock', () => {
     fireLayout();
     expect(codeblocks()).toBe(0);
     expect(svgXmls()).toBe(1);
+  });
+
+  test('toggle uses native Liquid Glass when available (iOS 26+) and default opaque track otherwise (Android)', async () => {
+    liquidGlassAvailable = true;
+    renderBlock('flowchart TD;Glass-->Native');
+    mermaidRenderQueue.attach(inject);
+    await answer(DIAGRAM_SVG);
+    expect(tree!.root.findAll(isNode('liquid-glass'))).toHaveLength(1);
+
+    act(() => tree?.unmount());
+    liquidGlassAvailable = false;
+    renderBlock('flowchart TD;Default-->Android');
+    await answer(DIAGRAM_SVG);
+    expect(tree!.root.findAll(isNode('liquid-glass'))).toHaveLength(0);
+  });
+
+  test('MermaidErrorBoundary catches preview crashes and falls back to the code block', async () => {
+    const prevError = console.error;
+    console.error = () => {};
+    try {
+      renderBlock('flowchart TD;Crash-->Fallback');
+      mermaidRenderQueue.attach(inject);
+      await answer(DIAGRAM_SVG);
+      throwInSvg = true;
+      fireLayout();
+      expect(codeblocks()).toBe(1);
+    } finally {
+      console.error = prevError;
+    }
   });
 
   test('garbage source still ends as a code block through the renderer failure mapping', async () => {

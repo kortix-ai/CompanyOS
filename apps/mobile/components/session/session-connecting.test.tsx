@@ -7,11 +7,15 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const Pass = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
 const Empty = () => null;
 mock.module('@/contexts/AuthContext', () => ({ useAuthContext: () => ({ user: null }) }));
-mock.module('react-native', () => ({ View: Pass, ScrollView: Pass, FlatList: Pass }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, View: Pass, ScrollView: Pass, FlatList: Pass }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-mock.module('@kortix/sdk/react', () => ({ useNow: () => 0 }));
+mock.module('@kortix/sdk/react', () => ({
+  useNow: () => 0,
+  useSessionNeedsYou: () => ({ asks: [] }),
+  useAnswerSessionAsk: () => ({ mutateAsync: async () => {} }),
+}));
 mock.module('@/lib/icons', () => ({ ArrowCounterClockwiseIcon: Empty }));
 mock.module('@/components/ui/text', () => ({ Text: Pass }));
 mock.module('@/components/ui/button', () => ({ Button: Pass }));
@@ -24,13 +28,15 @@ mock.module('@/components/session/composer-bottom-fade', () => ({ ComposerBottom
 mock.module('@/components/session/attachment-tile', () => ({ AttachmentTile: Empty }));
 mock.module('@/components/session/turn/user-message', () => ({ MessageBody: ({ text }: { text: string }) => <>{text}</>, UserMessageBubble: Pass }));
 mock.module('@/components/session/SessionTurn', () => ({ SessionTurn: Empty }));
+mock.module('@/components/session/PermissionPromptCard', () => ({ PermissionPromptCard: Empty }));
+mock.module('@/components/session/SessionAccessPrompt', () => ({ SessionAccessPrompt: Empty }));
 mock.module('@/components/session/dot-matrix/session-dot-matrix', () => ({ SessionDotMatrix: Empty }));
 mock.module('@/components/session/tool/shared/navigation', () => ({ ToolFilePreviewHost: Empty, useToolFilePreviewStore: { getState: () => ({ openPreview() {} }) } }));
 mock.module('@/components/session/turn/activity-sheet', () => ({ ActivitySheetHost: Empty }));
 mock.module('@/lib/utils/theme', () => ({ THEME: { light: { background: 'white', primaryForeground: 'white' }, dark: { background: 'black' }, accent: { light: { yellow: 'yellow' }, dark: { yellow: 'yellow' } } } }));
 mock.module('@/lib/projects/hooks', () => ({ useSessionParticipants: () => ({}), useSessionMessageAuthors: () => ({}) }));
 
-const { SessionConnecting } = await import('./SessionConnecting');
+const { SessionConnecting, shouldShowImageStatus } = await import('./SessionConnecting');
 let tree: ReactTestRenderer | undefined;
 const cancel = () => {};
 afterEach(async () => { await act(async () => tree?.unmount()); tree = undefined; });
@@ -70,4 +76,16 @@ test('opening the drawer hides the inline status, not the optimistic prompt', as
   const result = await render({ firstMessage: 'Synthetic first prompt', onCancel: cancel, showStatus: false });
   expect(JSON.stringify(result?.toJSON())).toContain('Synthetic first prompt');
   expect(result?.root.findAll((node) => node.props.accessibilityLiveRegion === 'polite')).toHaveLength(0);
+});
+
+test('shouldShowImageStatus suppresses brief normal boot states under 6s and shows slow build states immediately', () => {
+  const since = '2026-12-23T10:00:00.000Z';
+  const t0 = Date.parse(since);
+  expect(shouldShowImageStatus(null, t0)).toBe(false);
+  expect(shouldShowImageStatus({ state: 'resolving', since, image: 'base' }, t0 + 3_000)).toBe(false);
+  expect(shouldShowImageStatus({ state: 'serving_last_ready', since, image: 'base' }, t0 + 5_999)).toBe(false);
+  expect(shouldShowImageStatus({ state: 'resolving', since, image: 'base' }, t0 + 6_000)).toBe(true);
+  expect(shouldShowImageStatus({ state: 'building', since, image: 'base' }, t0)).toBe(true);
+  expect(shouldShowImageStatus({ state: 'waiting_for_build', since, image: 'base' }, t0)).toBe(true);
+  expect(shouldShowImageStatus({ state: 'copying_to_region', since, image: 'base' }, t0)).toBe(true);
 });

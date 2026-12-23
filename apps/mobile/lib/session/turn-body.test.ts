@@ -498,6 +498,12 @@ describe('showTurnBusyIndicator (web turn-busy-visibility.ts)', () => {
     expect(showTurnBusyIndicator({ working: true, hasError: true, isRetrying: true })).toBe(true);
     expect(showTurnBusyIndicator({ working: true, hasError: false, isRetrying: false })).toBe(true);
   });
+  test('a visible step ledger or live streaming text hides the generic busy line unless retrying', () => {
+    expect(showTurnBusyIndicator({ working: true, hasError: false, isRetrying: false, hasVisibleBurst: true })).toBe(false);
+    expect(showTurnBusyIndicator({ working: true, hasError: false, isRetrying: false, hasStreamingText: true })).toBe(false);
+    expect(showTurnBusyIndicator({ working: true, hasError: false, isRetrying: true, hasVisibleBurst: true })).toBe(true);
+    expect(showTurnBusyIndicator({ working: true, hasError: false, isRetrying: true, hasStreamingText: true })).toBe(true);
+  });
 });
 
 describe('showTurnActions (web action bar gate)', () => {

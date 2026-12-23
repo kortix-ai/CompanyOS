@@ -400,6 +400,30 @@ function stampText(body: AstNode): null {
   return null;
 }
 
+function hasInlineMathDescendant(node: AstNode): boolean {
+  if (node.type === 'math_inline') return true;
+  const kids = node.children;
+  if (!kids || kids.length === 0) return false;
+  for (let i = 0; i < kids.length; i++) {
+    if (hasInlineMathDescendant(kids[i])) return true;
+  }
+  return false;
+}
+
+/**
+ * Inline math shifts downward by its TeX depth (`translateY`) so its baseline
+ * matches prose. Both iOS `RNUITextView` (`clipsToBounds = true`) and Android
+ * `Text` clip children to the text view bounds, slicing deep denominators
+ * (`2a` in `\frac{...}{2a}`) on the last line of a paragraph. Padding expands
+ * the clip box without bloating normal paragraphs.
+ */
+const INLINE_MATH_TEXTGROUP_STYLE: TextStyle = {
+  paddingTop: 4,
+  marginTop: -4,
+  paddingBottom: 10,
+  marginBottom: -6,
+};
+
 const createMarkdownRules = (isDark: boolean) => {
   const palette = markdownPalette(isDark);
   return {
@@ -413,7 +437,11 @@ const createMarkdownRules = (isDark: boolean) => {
     ),
     // The outermost text node: the one native selection reads `selectable` from.
     textgroup: (node: AstNode, children: React.ReactNode, _parent: unknown, styles: any) => (
-      <MarkdownText key={node.key} style={styles.textgroup} selectable {...ANDROID_LINK_TAPS}>
+      <MarkdownText
+        key={node.key}
+        style={hasInlineMathDescendant(node) ? [styles.textgroup, INLINE_MATH_TEXTGROUP_STYLE] : styles.textgroup}
+        selectable
+        {...ANDROID_LINK_TAPS}>
         {children}
       </MarkdownText>
     ),
@@ -595,7 +623,14 @@ const createMarkdownRules = (isDark: boolean) => {
         color={typeof inheritedStyles.color === 'string' ? inheritedStyles.color : undefined}
       />
     ),
-    math_block: (node: AstNode) => <BlockMath key={node.key} tex={node.content ?? ''} isDark={isDark} />,
+    math_block: (node: AstNode) => (
+      <BlockMath
+        key={node.key}
+        tex={node.content ?? ''}
+        isDark={isDark}
+        closed={(node.sourceMeta as { closed?: boolean } | null)?.closed}
+      />
+    ),
     // Table: rendered whole from the AST so every row shares column widths.
     table: (node: AstNode, _children: unknown, parent: AstNode[]) => {
       const table = <MarkdownTable node={node} palette={palette} isDark={isDark} />;

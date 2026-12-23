@@ -183,7 +183,9 @@ export function GenuiTable({ props }: GenuiComponentProps) {
                 CELL_PAD,
                 SM_STYLE,
                 { color: theme.foreground },
-                numeric[c] && { textAlign: 'right', fontVariant: ['tabular-nums'] },
+                numeric[c]
+                  ? { textAlign: 'right', fontVariant: ['tabular-nums'] }
+                  : { fontVariant: [] },
               ]}
             >
               {cellText(row[c])}

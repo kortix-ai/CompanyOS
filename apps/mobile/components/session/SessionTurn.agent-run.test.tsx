@@ -233,16 +233,16 @@ describe('an agent that reports back three times (KRTX-5377)', () => {
     ]);
   });
 
-  test('while a report is still being answered, its live steps and the busy line stay in view while settled steps open in the sheet', () => {
+  test('while a report is still being answered, its live steps stay in view without a redundant busy line while settled steps open in the sheet', () => {
     render(turnsOf(liveRows, true));
     const words = read();
     expect(words.filter((word) => word.startsWith('row:'))).toHaveLength(1);
     expect(words).toContain('steps:r3-a-tool');
-    expect(words).toContain('busy');
+    // The visible live step ledger replaces the trailing busy line.
+    expect(words).not.toContain('busy');
     // The finished reports' steps stay folded; their answers stay in view, in order, above the live work.
     expect(words).not.toContain('steps:r1-a-tool');
     expect(words.indexOf('answer:Answer 2.')).toBeLessThan(words.indexOf('steps:r3-a-tool'));
-    expect(words.indexOf('steps:r3-a-tool')).toBeLessThan(words.indexOf('busy'));
     // No action bar while the run still works.
     expect(words).not.toContain('actions');
 

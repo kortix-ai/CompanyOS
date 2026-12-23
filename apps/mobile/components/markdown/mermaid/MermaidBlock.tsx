@@ -1,5 +1,5 @@
 /**
- * A Mermaid fence in a message: one grey card with a Preview / Code control.
+ * A Mermaid fence in a message: one grey card with a Code / Preview control.
  *
  * - While the fence streams, and until the diagram has rendered, the card holds
  *   the diagram's place with the loader.
@@ -9,26 +9,36 @@
  *   WebView (no script, no scrolling, no touches). The height comes from the
  *   SVG viewBox, so the card has its final height before the diagram paints.
  * - A tap on the diagram, or the full-screen button, opens it in the app's
- *   sheet with the same control: pinch to zoom the diagram, or read the code.
+ *   sheet with the `Code | Preview` toggle directly in the header center slot
+ *   (no "Diagram" title label): pinch to zoom the diagram, or read the code.
  *   Long press copies the source.
- * - A diagram Mermaid rejects (syntax error, unknown type, timeout) is a plain
- *   code block.
+ * - On iOS 26+ the `Code | Preview` control uses native Liquid Glass; Android
+ *   and older iOS use the default opaque segmented pill.
+ * - A diagram Mermaid rejects (syntax error, unknown type, timeout) or that
+ *   throws during preview rendering falls back cleanly to a plain code block.
  */
 import * as Clipboard from 'expo-clipboard';
-import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, View, type LayoutChangeEvent } from 'react-native';
+import React, { Component, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
+import Reanimated, {
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SvgXml } from 'react-native-svg';
 import { WebView } from 'react-native-webview';
 
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { CopyContentButton, KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
 import { log } from '@/lib/logger';
+import { THEME, withAlpha } from '@/lib/utils/theme';
 
 import { CodeBlock, CodeCard, ExpandButton, WrappedCode } from '../code-block';
 import { CopyButton } from '../copy-button';
@@ -74,6 +84,39 @@ export function canRenderMermaidInlineSvg(svg: string, viewBox: MermaidViewBox):
   return viewBox.width > 0 && viewBox.height > 0 && !FOREIGN_OBJECT_TAG.test(svg);
 }
 
+interface MermaidErrorBoundaryProps {
+  resetKey: string;
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}
+
+interface MermaidErrorBoundaryState {
+  hasError: boolean;
+}
+
+/** Isolates SVG / WebView render errors so a broken diagram never crashes the chat screen. */
+class MermaidErrorBoundary extends Component<MermaidErrorBoundaryProps, MermaidErrorBoundaryState> {
+  state: MermaidErrorBoundaryState = { hasError: false };
+
+  static getDerivedStateFromError(): MermaidErrorBoundaryState {
+    return { hasError: true };
+  }
+
+  componentDidCatch(error: Error): void {
+    log.error('Mermaid preview render failed:', error);
+  }
+
+  componentDidUpdate(prevProps: MermaidErrorBoundaryProps): void {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false });
+    }
+  }
+
+  render(): React.ReactNode {
+    return this.state.hasError ? this.props.fallback : this.props.children;
+  }
+}
+
 interface MermaidBlockProps {
   chart: string;
   /** The fence language as written (`mermaid`, or empty for a detected diagram). */
@@ -106,7 +149,7 @@ function useMermaidOutcome(chart: string, dark: boolean, enabled: boolean): Merm
   return state.chart === chart && state.dark === dark ? state.outcome : mermaidRenderQueue.peek(chart, dark);
 }
 
-type DiagramView = 'preview' | 'code';
+type DiagramView = 'code' | 'preview';
 
 export const MermaidBlock = memo(function MermaidBlock({
   chart,
@@ -123,7 +166,8 @@ export const MermaidBlock = memo(function MermaidBlock({
   }, []);
   const palette = markdownPalette(isDark);
   const failed = outcome !== null && !outcome.ok;
-  const toggle = <DiagramToggle view={view} onChange={setView} />;
+  const toggle = <DiagramToggle view={view} onChange={setView} isDark={isDark} size="inline" />;
+  const codeFallback = <CodeBlock code={chart} language={language || 'mermaid'} isDark={isDark} />;
 
   return (
     <>
@@ -141,28 +185,30 @@ export const MermaidBlock = memo(function MermaidBlock({
           onExpand={outcome?.ok ? open : undefined}
         />
       ) : (
-        <CodeCard
-          isDark={isDark}
-          caption={toggle}
-          actions={
-            <>
-              <CopyButton code={chart} color={palette.strong} />
-              {outcome?.ok ? (
-                <ExpandButton color={palette.strong} onPress={open} label="Open diagram full screen" />
-              ) : null}
-            </>
-          }>
-          {outcome?.ok ? (
-            <DiagramPreview chart={chart} diagram={outcome.diagram} onOpen={open} />
-          ) : (
-            <View
-              accessibilityRole="progressbar"
-              accessibilityLabel="Drawing the diagram"
-              style={{ height: PREVIEW_MIN_HEIGHT, alignItems: 'center', justifyContent: 'center' }}>
-              <KortixLoader size="small" />
-            </View>
-          )}
-        </CodeCard>
+        <MermaidErrorBoundary resetKey={`${chart}:${isDark}`} fallback={codeFallback}>
+          <CodeCard
+            isDark={isDark}
+            caption={toggle}
+            actions={
+              <>
+                <CopyButton code={chart} color={palette.strong} />
+                {outcome?.ok ? (
+                  <ExpandButton color={palette.strong} onPress={open} label="Open diagram full screen" />
+                ) : null}
+              </>
+            }>
+            {outcome?.ok ? (
+              <DiagramPreview chart={chart} diagram={outcome.diagram} onOpen={open} />
+            ) : (
+              <View
+                accessibilityRole="progressbar"
+                accessibilityLabel="Drawing the diagram"
+                style={{ height: PREVIEW_MIN_HEIGHT, alignItems: 'center', justifyContent: 'center' }}>
+                <KortixLoader size="small" />
+              </View>
+            )}
+          </CodeCard>
+        </MermaidErrorBoundary>
       )}
       {fullscreen && outcome?.ok ? (
         <DiagramSheet
@@ -178,27 +224,154 @@ export const MermaidBlock = memo(function MermaidBlock({
   );
 });
 
-/** Preview / Code, the same control in the message and full screen. */
-function DiagramToggle({ view, onChange }: { view: DiagramView; onChange: (view: DiagramView) => void }) {
-  return (
-    <Tabs
-      value={view}
-      onValueChange={(next) => {
-        haptics.selection();
-        onChange(next as DiagramView);
-      }}>
-      <TabsList className="-ml-2 h-8 p-0.5">
-        <TabsTrigger value="preview" className="px-3 py-0" hitSlop={TOGGLE_HIT_SLOP}>
-          <Text className="text-[13px]">Preview</Text>
-        </TabsTrigger>
-        <TabsTrigger value="code" className="px-3 py-0" hitSlop={TOGGLE_HIT_SLOP}>
-          <Text className="text-[13px]">Code</Text>
-        </TabsTrigger>
-      </TabsList>
-    </Tabs>
+const TOGGLE_ITEMS: ReadonlyArray<{ value: DiagramView; label: string }> = [
+  { value: 'code', label: 'Code' },
+  { value: 'preview', label: 'Preview' },
+];
+const TOGGLE_SPRING = { duration: 280, dampingRatio: 0.88 }; // audit:allow Reanimated duration in ms (0.28s)
+const TOGGLE_HIT_SLOP = { top: 8, bottom: 8 };
+
+/**
+ * Code | Preview segmented toggle (Code on left, Preview on right).
+ * Uses native Apple Liquid Glass on iOS 26+ (`LiquidGlass` + translucent spring
+ * thumb matching `FloatingTabCapsule`) and the default opaque pill on Android /
+ * older iOS / Reduce Transparency.
+ */
+function DiagramToggle({
+  view,
+  onChange,
+  isDark,
+  size = 'inline',
+}: {
+  view: DiagramView;
+  onChange: (view: DiagramView) => void;
+  isDark: boolean;
+  size?: 'inline' | 'header';
+}) {
+  const glassAvailable = useLiquidGlassAvailable();
+  const reduced = useReducedMotion();
+  const activeIndex = view === 'code' ? 0 : 1;
+  const height = size === 'header' ? 40 : 32;
+  const padding = size === 'header' ? 4 : 3;
+  const segmentWidth = size === 'header' ? 84 : 72;
+  const radius = height / 2;
+
+  const thumbX = useSharedValue(activeIndex * segmentWidth);
+  const mounted = useRef(false);
+  useEffect(() => {
+    const target = activeIndex * segmentWidth;
+    if (!mounted.current || reduced) {
+      thumbX.value = target;
+      mounted.current = true;
+    } else {
+      thumbX.value = withSpring(target, TOGGLE_SPRING);
+    }
+  }, [activeIndex, segmentWidth, reduced, thumbX]);
+
+  const thumbAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: thumbX.value }],
+  }));
+
+  const palette = THEME[isDark ? 'dark' : 'light'];
+  const thumbSurfaceStyle = useMemo(
+    () =>
+      glassAvailable
+        ? {
+            backgroundColor: withAlpha(palette.foreground, isDark ? 0.18 : 0.1),
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: withAlpha(isDark ? palette.foreground : palette.background, isDark ? 0.18 : 0.72),
+          }
+        : {
+            backgroundColor: isDark ? palette.card : palette.background,
+            borderWidth: StyleSheet.hairlineWidth,
+            borderColor: isDark ? palette.border : withAlpha(palette.foreground, 0.08),
+          },
+    [glassAvailable, isDark, palette.background, palette.border, palette.card, palette.foreground],
+  );
+
+  const track = (
+    <View
+      accessibilityRole="tablist"
+      style={[
+        {
+          height,
+          padding,
+          borderRadius: radius,
+          flexDirection: 'row',
+          alignItems: 'center',
+        },
+        !glassAvailable && size === 'inline' ? { marginLeft: -6 } : null,
+        glassAvailable
+          ? null
+          : {
+              backgroundColor: palette.muted,
+              borderWidth: isDark ? StyleSheet.hairlineWidth : 0,
+              borderColor: palette.border,
+            },
+      ]}>
+      <View style={{ position: 'relative', flexDirection: 'row', height: '100%' }}>
+        <Reanimated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: 'absolute',
+              top: 0,
+              bottom: 0,
+              left: 0,
+              width: segmentWidth,
+              borderRadius: radius - padding,
+            },
+            thumbSurfaceStyle,
+            thumbAnimatedStyle,
+          ]}
+        />
+        {TOGGLE_ITEMS.map((item) => {
+          const selected = view === item.value;
+          return (
+            <Pressable
+              key={item.value}
+              testID={`mermaid-tab-${item.value}`}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={item.label}
+              hitSlop={TOGGLE_HIT_SLOP}
+              onPress={() => {
+                if (item.value === view) return;
+                haptics.selection();
+                onChange(item.value);
+              }}
+              style={{
+                width: segmentWidth,
+                height: '100%',
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: radius - padding,
+              }}>
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: 'Roobert-Medium',
+                  fontSize: size === 'header' ? 14 : 13,
+                  lineHeight: size === 'header' ? 18 : 16,
+                  color: selected ? palette.foreground : palette.mutedForeground,
+                }}>
+                {item.label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
+  );
+
+  return glassAvailable ? (
+    <LiquidGlass radius={radius} interactive={false} style={size === 'inline' ? { marginLeft: -6 } : undefined}>
+      {track}
+    </LiquidGlass>
+  ) : (
+    track
   );
 }
-const TOGGLE_HIT_SLOP = { top: 8, bottom: 8 };
 
 async function copySource(chart: string): Promise<void> {
   try {
@@ -288,42 +461,52 @@ function DiagramSheet({ chart, language, svg, isDark, initialView, onDismiss }: 
   const sheetRef = useRef<BottomSheetModal>(null);
   const insets = useSafeAreaInsets();
   const [view, setView] = useState(initialView);
+  const [previewFailed, setPreviewFailed] = useState(false);
   useEffect(() => {
     sheetRef.current?.present();
   }, []);
+  const handlePreviewFailure = useCallback(() => {
+    setPreviewFailed(true);
+  }, []);
+  const codeBody = (
+    <SheetScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}>
+      <WrappedCode code={chart} language={language} isDark={isDark} />
+    </SheetScrollView>
+  );
   return (
     <KortixBottomSheetModal
       ref={sheetRef}
       title="Diagram"
+      titleCenter={<DiagramToggle view={view} onChange={setView} isDark={isDark} size="header" />}
       titleTrailing={<CopyContentButton text={chart} label="Copy code" />}
       snapPoints={FULL_SCREEN}
       enableDynamicSizing={false}
       enablePanDownToClose
       enableContentPanningGesture={false}
       onDismiss={onDismiss}>
-      <View className="items-center pb-3">
-        <DiagramToggle view={view} onChange={setView} />
-      </View>
-      {view === 'code' ? (
-        <SheetScrollView contentContainerStyle={{ paddingBottom: Math.max(insets.bottom, 16) + 16 }}>
-          <WrappedCode code={chart} language={language} isDark={isDark} />
-        </SheetScrollView>
+      {view === 'code' || previewFailed ? (
+        codeBody
       ) : (
-        <WebView
-          source={{ html: displayHtml(svg, { zoomable: true }) }}
-          originWhitelist={ORIGIN_WHITELIST}
-          onShouldStartLoadWithRequest={allowInlineDocumentLoad}
-          javaScriptEnabled={false}
-          scalesPageToFit
-          setBuiltInZoomControls
-          setDisplayZoomControls={false}
-          textZoom={100}
-          bounces={false}
-          automaticallyAdjustContentInsets={false}
-          contentInsetAdjustmentBehavior="never"
-          cacheEnabled={false}
-          style={{ flex: 1, marginHorizontal: 16, marginBottom: Math.max(insets.bottom, 16), backgroundColor: 'transparent' }}
-        />
+        <MermaidErrorBoundary resetKey={`${svg}:${isDark}`} fallback={codeBody}>
+          <WebView
+            source={{ html: displayHtml(svg, { zoomable: true }) }}
+            originWhitelist={ORIGIN_WHITELIST}
+            onShouldStartLoadWithRequest={allowInlineDocumentLoad}
+            onError={handlePreviewFailure}
+            onContentProcessDidTerminate={handlePreviewFailure}
+            onRenderProcessGone={handlePreviewFailure}
+            javaScriptEnabled={false}
+            scalesPageToFit
+            setBuiltInZoomControls
+            setDisplayZoomControls={false}
+            textZoom={100}
+            bounces={false}
+            automaticallyAdjustContentInsets={false}
+            contentInsetAdjustmentBehavior="never"
+            cacheEnabled={false}
+            style={{ flex: 1, marginHorizontal: 16, marginBottom: Math.max(insets.bottom, 16), backgroundColor: 'transparent' }}
+          />
+        </MermaidErrorBoundary>
       )}
     </KortixBottomSheetModal>
   );

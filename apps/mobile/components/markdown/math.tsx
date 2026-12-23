@@ -37,6 +37,8 @@ const BLOCK_MATH_FONT_SIZE = TYPE.body.fontSize * MATH_EM_SCALE;
  */
 const TEX_CACHE_LIMIT = 500;
 const texCache = new Map<string, TexSvg | null>();
+/** Populated once MathJax loads off the first render pass. */
+let loadedTexToSvg: ((tex: string, display: boolean) => TexSvg) | null = null;
 
 function cacheKey(tex: string, display: boolean): string {
   return `${display ? 'D' : 'I'}${tex}`;
@@ -50,8 +52,27 @@ function cacheSet(key: string, value: TexSvg | null): void {
   }
 }
 
+function convertSync(tex: string, display: boolean, key: string): TexSvg | null {
+  if (!loadedTexToSvg) return null;
+  let result: TexSvg | null = null;
+  try {
+    result = loadedTexToSvg(tex, display);
+  } catch {
+    result = null;
+  }
+  cacheSet(key, result);
+  return result;
+}
+
 function useTexSvg(tex: string, display: boolean, skip = false): TexSvg | null {
   const key = skip ? '' : cacheKey(tex, display);
+  // Once MathJax is already loaded, compute inline formulas synchronously on
+  // cache miss so `InlineMath` mounts its inline `<View><SvgXml /></View>` on
+  // the very first render instead of swapping `<MarkdownText>` → `<View>`
+  // inside iOS `RNUITextView` during streaming ticks.
+  if (!skip && !display && !texCache.has(key) && loadedTexToSvg) {
+    convertSync(tex, false, key);
+  }
   const hasCached = !skip && texCache.has(key);
   const cached = hasCached ? (texCache.get(key) ?? null) : null;
 
@@ -73,8 +94,11 @@ function useTexSvg(tex: string, display: boolean, skip = false): TexSvg | null {
       let result: TexSvg | null = null;
       try {
         // MathJax is large: load it on the first formula, off the render pass.
-        const { texToSvg } = require('@/lib/math/tex-to-svg') as typeof import('@/lib/math/tex-to-svg');
-        result = texToSvg(tex, display);
+        if (!loadedTexToSvg) {
+          const { texToSvg } = require('@/lib/math/tex-to-svg') as typeof import('@/lib/math/tex-to-svg');
+          loadedTexToSvg = texToSvg;
+        }
+        result = loadedTexToSvg(tex, display);
       } catch {
         result = null;
       }
@@ -125,17 +149,31 @@ export const InlineMath = memo(function InlineMath({
   const palette = markdownPalette(isDark);
 
   if (!svg) {
-    return <MarkdownText style={{ color: palette.muted }}>{tex}</MarkdownText>;
+    return (
+      <MarkdownText key="math-fallback" style={{ color: palette.muted }}>
+        {tex}
+      </MarkdownText>
+    );
   }
 
   const em = fontSize * MATH_EM_SCALE;
-  const width = px(svg.width, em);
-  const height = px(svg.height, em);
+  // Integer ceiling bounds match RNUITextViewShadowNode's pixel rounding so
+  // RNSVGSvgView always lays out at a crisp, non-clipped box.
+  const width = Math.max(1, Math.ceil(px(svg.width, em)));
+  const height = Math.max(1, Math.ceil(px(svg.height, em)));
+  const translateY = Math.round(px(svg.depth, em) * 2) / 2;
   return (
     <View
+      key="math-svg"
+      collapsable={false}
       accessible
       accessibilityLabel={tex}
-      style={{ width, height, transform: [{ translateY: px(svg.depth, em) }] }}>
+      style={{
+        width,
+        height,
+        overflow: 'visible',
+        transform: translateY ? [{ translateY }] : undefined,
+      }}>
       <SvgXml xml={svg.xml} width={width} height={height} color={color ?? palette.text} />
     </View>
   );
@@ -151,6 +189,8 @@ interface BlockMathProps {
    * margins come from `markdown-layout.ts` (`math`).
    */
   variant?: 'display' | 'fence';
+  /** For `display` (`$$…$$`) blocks, true once the closing `$$` line arrived. */
+  closed?: boolean;
 }
 
 /**
@@ -161,10 +201,15 @@ export const BlockMath = memo(function BlockMath({
   tex,
   isDark,
   variant = 'display',
+  closed,
 }: BlockMathProps) {
   const isOpenFence = useContext(OpenFenceContext);
   const isStreamingBlock = useContext(StreamingBlockContext);
-  const isStreaming = isOpenFence || isStreamingBlock;
+  // Render closed `$$…$$` blocks immediately even when an enclosing message
+  // streams as one block (e.g. a reply containing reference link definitions);
+  // only hold back an unclosed tail block or an open ```math fence.
+  const isStreaming =
+    variant === 'fence' ? isOpenFence : isStreamingBlock && closed !== true;
   const source = variant === 'fence' ? tex.trim() : tex;
   const svg = useTexSvg(source, true, isStreaming);
   const palette = markdownPalette(isDark);
@@ -212,8 +257,8 @@ export const BlockMath = memo(function BlockMath({
     );
   }
 
-  const width = px(svg.width, BLOCK_MATH_FONT_SIZE);
-  const height = px(svg.height, BLOCK_MATH_FONT_SIZE);
+  const width = Math.max(1, Math.ceil(px(svg.width, BLOCK_MATH_FONT_SIZE)));
+  const height = Math.max(1, Math.ceil(px(svg.height, BLOCK_MATH_FONT_SIZE)));
   return (
     <ScrollView
       horizontal
@@ -221,9 +266,9 @@ export const BlockMath = memo(function BlockMath({
       contentContainerStyle={{
         flexGrow: 1,
         justifyContent: 'center',
-        paddingVertical: variant === 'fence' ? web(3) : 0,
+        paddingVertical: variant === 'fence' ? web(3) : 2,
       }}>
-      <View accessible accessibilityLabel={source} style={{ width, height }}>
+      <View collapsable={false} accessible accessibilityLabel={source} style={{ width, height }}>
         <SvgXml xml={svg.xml} width={width} height={height} color={palette.strong} />
       </View>
     </ScrollView>

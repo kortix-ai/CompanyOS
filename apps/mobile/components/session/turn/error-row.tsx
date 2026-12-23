@@ -123,7 +123,7 @@ export function ItemTitle({ children, tabular = false }: { children: ReactNode; 
   return (
     <MarkdownText
       selectable
-      style={[ITEM_TITLE_TYPE, { color: palette.foreground }, tabular && { fontVariant: ['tabular-nums'] }]}
+      style={[ITEM_TITLE_TYPE, { color: palette.foreground, fontVariant: tabular ? ['tabular-nums'] : [] }]}
     >
       {children}
     </MarkdownText>
@@ -138,8 +138,11 @@ export function ItemDescription({ children, tabular = false }: { children: React
       selectable
       style={[
         TURN_TYPE.sm,
-        { fontFamily: 'Roobert-Regular', color: palette.mutedForeground },
-        tabular && { fontVariant: ['tabular-nums'] },
+        {
+          fontFamily: 'Roobert-Regular',
+          color: palette.mutedForeground,
+          fontVariant: tabular ? ['tabular-nums'] : [],
+        },
       ]}
     >
       {children}

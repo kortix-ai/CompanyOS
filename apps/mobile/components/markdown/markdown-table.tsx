@@ -295,7 +295,10 @@ export function MarkdownTable({
                 ...(isHeader ? HEADER_TEXT_STYLE : BODY_TEXT_STYLE),
                 color: isHeader ? palette.strong : palette.text,
                 textAlign: meta.align,
-                fontVariant: meta.numeric ? ['tabular-nums'] : undefined,
+                // Always pass an array (never `undefined`) because RN 0.88
+                // Fabric maps `undefined` diffs to `null` and crashes inside
+                // `processFontVariant(null)` (`null.split(' ')`).
+                fontVariant: meta.numeric ? ['tabular-nums'] : [],
                 maxWidth: '100%',
               };
               const interactive = hasRichInline(cell);

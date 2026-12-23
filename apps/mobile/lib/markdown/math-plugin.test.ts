@@ -11,7 +11,7 @@ const appRequire = createRequire(import.meta.url);
 const rendererRequire = createRequire(
   realpathSync(appRequire.resolve('react-native-markdown-display/package.json'))
 );
-type Token = { type: string; content: string; children: Token[] | null };
+type Token = { type: string; content: string; children: Token[] | null; meta?: { closed?: boolean } | null };
 const MarkdownIt = rendererRequire('markdown-it') as (options: {
   typographer: boolean;
 }) => MathPluginHost & {
@@ -140,9 +140,13 @@ describe('mathPlugin tokens', () => {
 });
 
 describe('streaming', () => {
-  test('an unclosed display block renders what has arrived', () => {
+  test('an unclosed display block renders what has arrived and marks closed=false until closed', () => {
     expect(mathNodes('Result:\n\n$$\n\\int_0^1 x')).toEqual(['B:\\int_0^1 x']);
     expect(mathNodes('$$')).toEqual(['B:']);
+    const unclosed = md.parse('$$\nE = mc^2', {}).find((t) => t.type === 'math_block');
+    expect(unclosed?.meta).toEqual({ closed: false });
+    const closed = md.parse('$$\nE = mc^2\n$$', {}).find((t) => t.type === 'math_block');
+    expect(closed?.meta).toEqual({ closed: true });
   });
 
   test('an unclosed inline formula stays text', () => {

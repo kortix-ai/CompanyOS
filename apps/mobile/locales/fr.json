@@ -1279,6 +1279,7 @@
     "backToWorkspaces": "Retour aux espaces de travail"
   },
   "approvals": {
+    "changeRequestAsk": "Approuver cette modification ?",
     "waitingManagers": "Une personne qui gère cet espace de travail peut approuver ou refuser l'appel.",
     "waitingTitle": "En attente d'approbation",
     "waitingWho": "La personne qui a démarré cette session ou une personne qui gère cet espace de travail peut approuver ou refuser l'appel."

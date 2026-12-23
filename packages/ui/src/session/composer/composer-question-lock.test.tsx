@@ -63,7 +63,7 @@ const text = () => document.querySelector('[role="textbox"]')?.textContent;
 type View = { shown: boolean; asking: boolean };
 
 /** A chat with a stored draft, kept as the session layout keeps it: hiding it destroys its editor. */
-async function openChat() {
+async function openChat(asking = false) {
   localStorage.clear();
   writeDraft(SCOPE, {
     v: 1,
@@ -74,7 +74,7 @@ async function openChat() {
   });
   let setView: (view: View) => void = () => {};
   function Layout() {
-    const [view, set] = useState<View>({ shown: true, asking: false });
+    const [view, set] = useState<View>({ shown: true, asking });
     setView = set;
     return (
       <Activity mode={view.shown ? 'visible' : 'hidden'}>
@@ -122,15 +122,51 @@ test.each<[string, View[]]>([
   }
 });
 
-test('leaving a chat with a half-typed answer keeps the answer, then the draft', async () => {
-  const { settle, show } = await openChat();
-  await show({ shown: true, asking: true });
+async function typeAnswer(settle: (change: () => void) => Promise<void>) {
   const editor: unknown = Reflect.get(document.querySelector('[role="textbox"]') ?? {}, 'editor');
   if (!(editor instanceof Editor)) throw new Error('The composer editor is not mounted');
   await settle(() => editor.commands.insertContent('Half an answer'));
+}
+
+test('leaving a chat with a half-typed answer keeps the answer, then the draft', async () => {
+  const { settle, show } = await openChat();
+  await show({ shown: true, asking: true });
+  await typeAnswer(settle);
   await show({ shown: false, asking: true });
   await show({ shown: true, asking: true });
   expect(text()).toBe('Half an answer');
   await show({ shown: true, asking: false });
+  expect(text()).toBe(DRAFT);
+});
+
+test.each<[string, View[]]>([
+  ['while the chat is hidden', [{ shown: false, asking: false }, { shown: false, asking: true }]],
+  ['as the chat comes back', [{ shown: false, asking: false }]],
+])('a question that arrives %s does not take the unsent draft as its answer', async (_case, views) => {
+  const { settle, show } = await openChat();
+  for (const view of views) await show(view);
+  await show({ shown: true, asking: true });
+  expect(text()).toBe('');
+  await typeAnswer(settle);
+  await show({ shown: false, asking: true });
+  await show({ shown: true, asking: true });
+  expect(text()).toBe('Half an answer');
+  await show({ shown: true, asking: false });
+  expect(text()).toBe(DRAFT);
+});
+
+test('a question that arrives and ends while the chat is hidden leaves the unsent draft', async () => {
+  const { show } = await openChat();
+  await show({ shown: false, asking: false });
+  await show({ shown: false, asking: true });
+  await show({ shown: false, asking: false });
+  await show({ shown: true, asking: false });
+  expect(text()).toBe(DRAFT);
+});
+
+test('a chat that loads with its question open keeps the stored text in the answer', async () => {
+  const { show } = await openChat(true);
+  await show({ shown: false, asking: true });
+  await show({ shown: true, asking: true });
   expect(text()).toBe(DRAFT);
 });

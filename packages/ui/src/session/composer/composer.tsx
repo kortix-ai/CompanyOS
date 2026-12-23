@@ -824,6 +824,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   const runnableCommands = runtimeSlashEnabled ? (runnableCommandsProp ?? runtimeCommands) : EMPTY_COMMANDS;
   const dragDepthRef = useRef(0);
   const savedDocBeforeQuestionRef = useRef<JSONContent | null>(null);
+  // The lock the editor's text is in. A question already open on mount keeps the restored text: it can be its answer.
+  const questionLockAppliedRef = useRef(lockForQuestion);
   // A host that owns the controller leaves this composer's own one idle: hooks
   // run unconditionally, and a controller without a project does nothing.
   const ownPromptAttachments = usePromptAttachments(hostPromptAttachments ? null : projectId);
@@ -1679,19 +1681,19 @@ function ComposerImpl(props: SessionChatInputProps) {
   ]);
 
   // A question takes the draft out of the editor, its end puts it back. Hiding a
-  // kept chat destroys its editor and runs both again when it shows: only a live
-  // editor counts, and `editorElement` brings the next one to the second.
+  // kept chat destroys its editor, so a change made without a live one waits for
+  // `editorElement` to bring the next, after the stored draft is back in it.
   useEffect(() => {
     const editor = editorRef.current;
-    if (!lockForQuestion || !editor?.getElement()) return;
-    if (!editor.isEmpty()) savedDocBeforeQuestionRef.current ??= editor.getDocument();
-    editor.clear();
-  }, [lockForQuestion]);
-  useEffect(() => {
-    const editor = editorRef.current;
-    if (lockForQuestion || !savedDocBeforeQuestionRef.current || !editor?.getElement()) return;
-    setDocumentWithoutStealingFocus(editor, savedDocBeforeQuestionRef.current);
-    savedDocBeforeQuestionRef.current = null;
+    if (lockForQuestion === questionLockAppliedRef.current || !editor?.getElement()) return;
+    questionLockAppliedRef.current = lockForQuestion;
+    if (lockForQuestion) {
+      savedDocBeforeQuestionRef.current = editor.isEmpty() ? null : editor.getDocument();
+      editor.clear();
+    } else if (savedDocBeforeQuestionRef.current) {
+      setDocumentWithoutStealingFocus(editor, savedDocBeforeQuestionRef.current);
+      savedDocBeforeQuestionRef.current = null;
+    }
   }, [lockForQuestion, editorElement]);
 
   // Each quote request appends to the list, at once — locked, disabled or

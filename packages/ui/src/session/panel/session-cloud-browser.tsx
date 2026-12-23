@@ -149,17 +149,9 @@ export function SessionCloudBrowser({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  /**
-   * `handoffId`: only within that handoff. When it ended meanwhile the API starts a new one: that one goes back at once,
-   * and stays with this viewer (with Return control) only when giving it back fails.
-   */
   const onTakeOver = async (handoffId?: string) => {
     try {
-      const held = await takeOver.mutateAsync();
-      if (handoffId && held.handoff_id !== handoffId) {
-        const returned = await release.mutateAsync(held.handoff_id).then(() => true, () => false);
-        if (returned) return;
-      }
+      const held = await takeOver.mutateAsync(handoffId);
       setFrame({ url: held.live_url, mode: 'drive', handoffId: held.handoff_id, at: Date.now() });
       setError(null);
     } catch (err) {
@@ -174,12 +166,13 @@ export function SessionCloudBrowser({
   }, [frame]);
 
   // Take over from the transcript's card: once per click, as soon as the browser runs and reports that handoff open.
+  // The API refuses one that ended since that read. A click made while this viewer already drives asks for nothing.
   const takeoverAsked = useSessionBrowserStore((s) => !!request && s.takeoverRequestBySession[projectSessionId] === request.id);
   useEffect(() => {
-    if (!takeoverAsked || !live || control || takeOver.isPending) return;
-    if (useSessionBrowserStore.getState().consumeCloudBrowserTakeover(projectSessionId)) void onTakeOver(request?.id);
+    if (!takeoverAsked || !live || takeOver.isPending) return;
+    if (useSessionBrowserStore.getState().consumeCloudBrowserTakeover(projectSessionId) && !control) void onTakeOver(request?.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onTakeOver reads the latest mutations
-  }, [takeoverAsked, live, control, projectSessionId]);
+  }, [takeoverAsked, live, control, takeOver.isPending, projectSessionId]);
 
   // Released: the frame goes, and the effect above mints a view link. A failed release still holds the browser, so
   // Return control stays, unless the live page itself said the handoff ended.

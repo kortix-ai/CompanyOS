@@ -13,14 +13,15 @@
  * id) the button reads Open: the same panel, and no control is asked for.
  * The person presses Done in the panel; the API tells the agent, which resumes
  * on the same tab. The card reads the request from the session's browser
- * (`SessionBrowser.request`) and settles once a read made after the id arrived
+ * (`SessionBrowser.request`) and settles once a read started after the id arrived
  * no longer shows that request.
  */
 
 import { type ToolCallBlock, toolCallBrowserRequest } from '@kortix/sdk';
-import { useSessionBrowser } from '@kortix/sdk/react';
+import { sessionBrowserKeys, useSessionBrowser } from '@kortix/sdk/react';
 import { BrowserIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useState } from 'react';
 import { useTranslations } from '../../i18n';
 import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import { Button } from '../../primitives/button';
@@ -32,8 +33,7 @@ export function BrowserRequestCard({ call, className }: { call: Pick<ToolCallBlo
   const context = useSessionConnectRequests();
   const asked = toolCallBrowserRequest(call);
   if (!context || !asked) return null;
-  // Keyed by the handoff id: a read from before it arrived says nothing about it (`isFetchedAfterMount`).
-  return <BrowserRequestNotice key={asked.requestId} projectId={context.projectId} sessionId={context.sessionId} reason={asked.reason} requestId={asked.requestId} className={className} />;
+  return <BrowserRequestNotice projectId={context.projectId} sessionId={context.sessionId} reason={asked.reason} requestId={asked.requestId} className={className} />;
 }
 
 function BrowserRequestNotice({
@@ -55,7 +55,19 @@ function BrowserRequestNotice({
   // An old card stops reading the browser once its request is seen gone; a newer request replaces it.
   const status = useSessionBrowser(projectId, sessionId, { enabled: !stopped });
   const open = status.data?.browser?.request ?? null;
-  const settled = !!requestId && status.isSuccess && status.isFetchedAfterMount && open?.id !== requestId;
+  // An id that arrives on a card already shown: a read from before it, done or on its way, says nothing about that
+  // handoff, so the browser is read again first.
+  const queryClient = useQueryClient();
+  const [readFor, setReadFor] = useState(requestId);
+  useEffect(() => {
+    if (readFor === requestId) return;
+    const queryKey = sessionBrowserKeys.session(projectId, sessionId);
+    void queryClient
+      .cancelQueries({ queryKey })
+      .then(() => queryClient.refetchQueries({ queryKey }))
+      .then(() => setReadFor(requestId));
+  }, [readFor, requestId, queryClient, projectId, sessionId]);
+  const settled = !!requestId && readFor === requestId && status.isSuccess && status.isFetchedAfterMount && open?.id !== requestId;
   if (settled && !stopped) setStopped(true);
 
   const openBrowser = () => {

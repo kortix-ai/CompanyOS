@@ -29,7 +29,7 @@ const running = (over: Partial<SessionBrowser> = {}): SessionBrowser => ({
 });
 let status: SessionBrowserStatus = { enabled: true, browser: running() };
 const mintLink = mock(async (_mode: string) => ({ url: 'https://live.example.test/view', expires_at: '2026-12-31T00:00:00.000Z' }));
-const takeOver = mock(async () => ({ live_url: 'https://live.example.test/drive', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: 'hnd_synthetic' }));
+const takeOver = mock(async (_handoffId?: string) => ({ live_url: 'https://live.example.test/drive', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: 'hnd_synthetic' }));
 const release = mock(async (_handoffId: string | null): Promise<{ released: boolean }> => ({ released: true }));
 
 const sdkReact = await import('@kortix/sdk/react');
@@ -119,7 +119,7 @@ for (const [label, width] of [['desktop', 1440], ['phone', 390]] as const) {
 test('Take control calls the takeover path once; the line and the action then say this viewer has control', async () => {
   await render(1440);
   await click(action());
-  expect(takeOver).toHaveBeenCalledTimes(1);
+  expect(takeOver.mock.calls).toEqual([[undefined]]);
   expect(strip().textContent).toContain('You have control');
   const button = action();
   expect(button.textContent).toBe('Return control');
@@ -254,27 +254,29 @@ for (const [label, open] of [['no open handoff', null], ['another open handoff',
   });
 }
 
-test('the asked handoff ended before the takeover landed: the new one goes back and the panel only watches', async () => {
-  status = { enabled: true, browser: running({ request }) };
-  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
-  await render(1440);
-  expect(takeOver).toHaveBeenCalledTimes(1);
-  expect(release).toHaveBeenCalledWith('hnd_synthetic');
-  expect(liveFrame()?.src).toBe('https://live.example.test/view');
-  expect(action().textContent).toBe('Take control');
-});
-
-test('giving back that new handoff fails: the person holds it and can return control', async () => {
-  release.mockImplementationOnce(async () => {
-    throw new Error('Could not reach the browser.');
+test('the asked handoff ended before the takeover landed: the API refuses, the panel says so and only watches', async () => {
+  takeOver.mockImplementationOnce(async () => {
+    throw new Error('This step no longer waits for you.');
   });
   status = { enabled: true, browser: running({ request }) };
   useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
   await render(1440);
-  expect(liveFrame()?.src).toBe('https://live.example.test/drive');
-  status = { enabled: true, browser: running() };
+  expect(takeOver.mock.calls).toEqual([[request.id]]);
+  expect(release).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('This step no longer waits for you.');
+  expect(liveFrame()?.src).toBe('https://live.example.test/view');
+  expect(action().textContent).toBe('Take control');
+});
+
+test('Take over pressed again while the person drives does not take control back after Done', async () => {
+  status = { enabled: true, browser: running({ request }) };
+  const ask = () => useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  ask();
+  await render(1440);
+  expect(action().textContent).toBe('Done');
+  await act(async () => ask());
   await click(action());
-  expect(release).toHaveBeenCalledTimes(2);
+  expect(takeOver).toHaveBeenCalledTimes(1);
   expect(action().textContent).toBe('Take control');
 });
 

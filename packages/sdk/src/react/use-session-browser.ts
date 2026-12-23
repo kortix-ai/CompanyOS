@@ -50,7 +50,7 @@ export function useSessionBrowserLiveLink(projectId: string, sessionId: string) 
 export function useTakeOverSessionBrowser(projectId: string, sessionId: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => takeOverSessionBrowser(projectId, sessionId),
+    mutationFn: (handoffId?: string | null) => takeOverSessionBrowser(projectId, sessionId, handoffId),
     onSettled: () => void queryClient.invalidateQueries({ queryKey: sessionBrowserKeys.session(projectId, sessionId) }),
   });
 }

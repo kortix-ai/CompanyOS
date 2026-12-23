@@ -5,7 +5,7 @@ import { Window } from 'happy-dom';
 /**
  * The take-over card under the agent's `request_human` call (KRTX-5957), with the real SDK
  * browser read over a fake API: the button always opens the Agent browser, asks for control
- * only with the call's own handoff id, and the card settles only on a read made after that
+ * only with the call's own handoff id, and the card settles only on a read started after that
  * id arrived.
  */
 
@@ -30,6 +30,8 @@ const browserWith = (id: string | null): SessionBrowserStatus => ({
   },
 });
 let api: SessionBrowserStatus;
+/** While set, a browser read answers what it saw when it started, once this resolves. */
+let slow: Promise<void> | null = null;
 
 async function load() {
   const query = await import('@tanstack/react-query');
@@ -57,8 +59,12 @@ beforeAll(async () => {
     window: win, document: win.document, navigator: win.navigator, localStorage: win.localStorage,
     HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, Event: win.Event, MouseEvent: win.MouseEvent,
     IS_REACT_ACT_ENVIRONMENT: true,
-    fetch: async (input: RequestInfo | URL) =>
-      Response.json(String(input instanceof Request ? input.url : input).endsWith('/browser') ? api : { requests: [] }),
+    fetch: async (input: RequestInfo | URL) => {
+      if (!String(input instanceof Request ? input.url : input).endsWith('/browser')) return Response.json({ requests: [] });
+      const seen = api;
+      await slow;
+      return Response.json(seen);
+    },
   })) {
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
@@ -151,6 +157,19 @@ test('the id arrives after a read made before the handoff: the card offers Take 
   await render(call());
   api = browserWith(REQUEST);
   await render(answered);
+  expect(card()).toContain('Your turn');
+  expect(button().textContent).toBe('Take over');
+});
+
+test('the id arrives while a read from before the handoff is on its way: that read does not settle the card', async () => {
+  let land = () => {};
+  slow = new Promise((resolve) => (land = resolve));
+  await render(call());
+  api = browserWith(REQUEST);
+  await render(answered);
+  slow = null;
+  land();
+  await settle();
   expect(card()).toContain('Your turn');
   expect(button().textContent).toBe('Take over');
 });

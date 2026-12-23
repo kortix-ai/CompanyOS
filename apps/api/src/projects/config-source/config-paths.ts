@@ -339,9 +339,9 @@ export const BOX_DRIVES_ROOT = '/drives';
  * (`memory`, `apps/site`), or a path under the box's Drive mount
  * (`/drives/...`, {@link BOX_DRIVES_ROOT}).
  */
-export function namesContent(path: string, folder: boolean): boolean {
+export function namesContent(path: string, folder: boolean, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
   if (path === BOX_DRIVES_ROOT || path.startsWith(`${BOX_DRIVES_ROOT}/`)) return true;
-  return isContentPath(path) || (folder && isContentPath(`${path}/child/file`));
+  return isContentPath(path, rules) || (folder && isContentPath(`${path}/child/file`, rules));
 }
 
 /**
@@ -371,9 +371,14 @@ export function namesContent(path: string, folder: boolean): boolean {
  * box's view (AD24: the folders a session mounts) and the writer's ceiling
  * (the permission each key needs).
  */
-export function contentDeclarations(raw: Record<string, unknown>, importFiles: readonly string[] = [], legacyOpencodeDir: string | null = null): ConfigReference[] {
+export function contentDeclarations(
+  raw: Record<string, unknown>,
+  importFiles: readonly string[] = [],
+  legacyOpencodeDir: string | null = null,
+  rules: Pick<ConfigPathRules, 'oneTree'> = {},
+): ConfigReference[] {
   return manifestReferences(raw, importFiles, legacyOpencodeDir)
-    .filter(({ path, folder }) => namesContent(path, folder))
+    .filter(({ path, folder }) => namesContent(path, folder, rules))
     .sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
 }
 

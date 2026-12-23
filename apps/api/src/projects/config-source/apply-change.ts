@@ -299,12 +299,12 @@ import type { DeclaredResources } from '../lib/resource-config-at';
 import { resolveUserIdentities } from '../lib/user-identity';
 import { scanFilePatches, type SecretScan } from '../secret-scan';
 import { ungivablePrivateAccounts, type PrivateAccountEntry } from './account-owner';
-import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, openedPath, promptFileAgents } from './config-paths';
+import { CANONICAL_SPELLING_RULE, configReferences, contentDeclarations, isConfigPath, isContentPath, levelOpensPath, misspelledReferences, openedPath, promptFileAgents, type ConfigPathRules } from './config-paths';
 import { clearedTreePaths, type ConfigCreator, keepConfigGrantsInLine } from './config-grant-upkeep';
 import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal, type NestedFiles } from './nested-references';
 import { pathWithinFolder } from '../../drives/folders';
 import { gitCommitFiles, gitRefReader, lazyGitProject } from './git';
-import { configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
+import { configOneTreeFlag, configVolumeFlag, configWriterFor, type ConfigStoreProject } from './index';
 import { ConfigVersionInvalidError, GIT_VERSION_ID, VOLUME_VERSION_ID, servableVolumeHead, type ConfigWriteResult } from './types';
 
 /** The most saves one change sends: the first, and two after a `head_moved` with no conflict. */
@@ -684,6 +684,8 @@ async function checkAt(
   compiled: CompiledVersion;
 }> {
   const manifestPath = project.manifestPath ?? null;
+  // One Tree Plan P1: every path but memory/ is on the volume, and config may name a tree file.
+  const tree: Pick<ConfigPathRules, 'oneTree'> = on.everyPathChecked ? {} : { oneTree: await configOneTreeFlag(project) };
   const before = await compileFromReader(on.reader, on.id, manifestPath);
   const after = overlay(on.reader, on.record, planned);
   const compiled = await compileFromReader(after.reader, on.id, manifestPath);
@@ -696,9 +698,9 @@ async function checkAt(
   // Check 1, with its folder check; with `path_access` on, each agent file declares its own agent only, no agent is
   // declared anywhere else, and no key names workspace content as config (AD49).
   const pathRefusal =
-    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked) ??
+    configPathRefusal(planned, atBase, before, compiled, manifestPath, on.everyPathChecked, tree) ??
     (await folderRefusal(planned, on)) ??
-    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on)) ?? (await misplacedRefusalSeen(before, compiled, root, facts ? shownTo(named, readsPath({ actor, project, principal: facts }, root)) : null))) : null);
+    (principal ? (agentFileRefusal(planned, atBase, root) ?? (await contentDeclarationRefusal(before, compiled, planned, on, tree)) ?? (await misplacedRefusalSeen(before, compiled, root, facts ? shownTo(named, readsPath({ actor, project, principal: facts }, root)) : null))) : null);
   // Checks 2 to 5, and the caller's `check`: what a person decides when the change is held.
   const other = (refused: ConfigChangeRefused | null): PersonRefusal | null => (refused ? { refused, access: false, holdable: false } : null);
   const otherRefusal = async (): Promise<PersonRefusal | null> =>
@@ -1272,11 +1274,12 @@ function configPathRefusal(
   after: CompiledVersion,
   manifestPath: string | null,
   everyPath: boolean,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
 ): ConfigChangeRefused | null {
   const [b, a] = [referencesOf(before), referencesOf(after)];
   const references = { files: new Set([...b.files, ...a.files]), folders: [...new Set([...b.folders, ...a.folders])] };
   const checked = (path: string) => everyPath || (atBase.get(path) ?? null) === null;
-  const bad = changedPaths(planned).filter((path) => isContentPath(path) || (checked(path) && !isConfigPath(path, { manifestPath, references })));
+  const bad = changedPaths(planned).filter((path) => isContentPath(path, tree) || (checked(path) && !isConfigPath(path, { manifestPath, references, ...tree })));
   if (!bad.length) return null;
   return refused(400, 'config_path_invalid', 'A config change writes config paths only: the manifest, the config folders, and the files the manifest names.', { paths: bad });
 }
@@ -1321,14 +1324,20 @@ function configPathRefusal(
  * `config_path_invalid` naming the content path each new content pair opens
  * and each new misspelled value as written; null when there is none.
  */
-export async function contentDeclarationRefusal(before: CompiledVersion, after: CompiledVersion, planned: PlannedChange, on: VersionView): Promise<ConfigChangeRefused | null> {
+export async function contentDeclarationRefusal(
+  before: CompiledVersion,
+  after: CompiledVersion,
+  planned: PlannedChange,
+  on: VersionView,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
+): Promise<ConfigChangeRefused | null> {
   const rawBefore = parsedManifest(before);
   const rawAfter = parsedManifest(after);
   const pairs = (compiled: CompiledVersion, raw: Record<string, unknown> | null) => {
     if (!raw || typeof raw !== 'object') return { content: [], misspelled: [] };
     const imports = compiled.manifest?.imports?.files.map((f) => f.path) ?? [];
     return {
-      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
+      content: contentDeclarations(raw, imports, compiled.manifest?.legacy?.opencodeDir ?? null, tree).map(({ key, value, path }) => ({ pair: `${key}\u0000${value}`, path })),
       misspelled: misspelledReferences(raw).map(({ key, value }) => ({ pair: `${key}\u0000${value}`, path: value })),
     };
   };
@@ -1338,7 +1347,7 @@ export async function contentDeclarationRefusal(before: CompiledVersion, after: 
     const old = new Set(was.map(({ pair }) => pair));
     return is.flatMap(({ pair, path }) => (old.has(pair) ? [] : [path]));
   };
-  const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on);
+  const nested = await newNestedDeclarations(rawBefore, rawAfter, planned, on, tree);
   // A check that could not read all it must fails closed (A4.9 rounds 2 and 3): the first file it did not check is named.
   if (nested.unchecked) {
     return refused(400, NESTED_CHECK_TOO_LARGE_CODE, `${nested.unchecked.message} Nothing was saved. Load fewer or smaller files from the tools, pi packages, eval configs and Postman specs, then save again.`, {
@@ -1380,12 +1389,13 @@ async function newNestedDeclarations(
   rawAfter: Record<string, unknown> | null,
   planned: PlannedChange,
   on: VersionView,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
 ): Promise<{ content: string[]; unchecked: NestedCheckTooLargeError | null }> {
   const none = { content: [], unchecked: null };
   if (!rawAfter || typeof rawAfter !== 'object') return none;
   const walk = async (raw: Record<string, unknown>, files: NestedFiles) => {
     try {
-      return { found: await nestedContentDeclarations(raw, files), unchecked: null };
+      return { found: await nestedContentDeclarations(raw, files, tree), unchecked: null };
     } catch (err) {
       if (err instanceof NestedCheckTooLargeError) return { found: err.found, unchecked: err };
       throw err;

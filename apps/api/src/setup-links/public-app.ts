@@ -15,7 +15,7 @@ import { and, eq, gt, isNull } from 'drizzle-orm';
 import { createRoute, z } from '@hono/zod-openapi';
 import { type Context, type Next } from 'hono';
 import { errors, json, lenientBody, makeOpenApiApp } from '../openapi';
-import { connectorAccountLandedSince, credentialExists } from '../connectors/credentials';
+import { connectorAccountLandedSince } from '../connectors/credentials';
 import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
 import { propagateProjectSecretsToActiveSandboxes } from '../projects/lib/sandbox-env-sync';
 import {
@@ -605,6 +605,8 @@ async function resolveConnectorLink(c: Context): Promise<
       uid: string | null;
       connectorId: string;
       owner: ConnectorConnectOwner;
+      /** When the link was minted: only a sign-in begun after it is the link's own. */
+      since: Date;
     }
 > {
   const resolved = resolveSetupLink(c.req.param('token'));
@@ -673,6 +675,7 @@ async function resolveConnectorLink(c: Context): Promise<
     uid: resolved.payload.uid ?? null,
     connectorId: connector.connectorId,
     owner,
+    since: new Date(resolved.payload.iat ?? 0),
   };
 }
 
@@ -736,6 +739,7 @@ setupLinksPublicApp.openapi(createRoute({
       sid: link.sid,
       uid: link.uid,
       owner: link.owner,
+      since: link.since,
     });
     return c.json({ connect_url: started.connectUrl });
   } catch (err) {
@@ -749,9 +753,8 @@ setupLinksPublicApp.openapi(createRoute({
 // The hosted sign-in page has no callback into us, so the client that opened
 // it polls this route. It is the one place that both persists the credential
 // and tells the requesting session, because only the token knows which session
-// asked for the connector. Idempotent: already-connected returns connected
-// WITHOUT re-notifying, so a poll that races the first success can't spam the
-// agent with duplicate prompts.
+// asked for the connector. Idempotent: the agent is told once per sign-in, so a
+// poll that races the first success can't spam it with duplicate prompts.
 setupLinksPublicApp.openapi(createRoute({
   method: 'post',
   path: '/connectors/{token}/finalize',
@@ -781,31 +784,21 @@ setupLinksPublicApp.openapi(createRoute({
     return finalizeNamedAccount(c, link, body.connection_id);
   }
 
-  // A `project`-owned link's credential is scoped to the shared row (userId
-  // null). A `me`-owned link's is scoped to the member's own row — reusing the
-  // shared-row check here would make a private link report "connected" off a
-  // completely different account's credential.
-  const credentialOwnerId = link.owner === 'project' ? null : link.uid;
-  // `connected_as` names who the account was authorized as, so the human
-  // sees it on the success screen. This short-circuit makes no provider call,
-  // so the identity is unknown here.
-  if (await credentialExists(link.connectorId, credentialOwnerId)) {
-    return c.json({ connected: true, connected_as: null });
-  }
-
   let connected = false;
+  // Who the account was authorized as, so the human sees it on the success screen.
   let connectedAs: string | null = null;
+  let signInId: string | null | undefined;
   try {
     const { dbConnectorRouterDeps } = await import('../connectors/db-deps');
     const result = await dbConnectorRouterDeps.connectorFinalize?.(
       link.projectId,
       link.slug,
       link.uid ?? '',
-      undefined,
+      { since: link.since },
       link.owner,
     );
     if (!result) return c.json({ error: 'This connector has no hosted authorization' }, 404);
-    connected = result.connected;
+    ({ connected, signInId } = result);
     connectedAs = result.connectedAs ?? null;
   } catch (err) {
     rethrowDatabaseError(err);
@@ -819,7 +812,7 @@ setupLinksPublicApp.openapi(createRoute({
   // thing that knows which session minted the link, and /start deliberately
   // leaves `requesting_session_id` unset so this is the single sender.
   if (link.sid) {
-    void notifyConnectorSession(link.sid, link.projectId, link.uid, link.slug, link.app);
+    void notifyConnectorSession(link.sid, link.projectId, link.uid, link.slug, link.app, { signInId });
   }
   return c.json({ connected: true, connected_as: connectedAs });
 });
@@ -856,17 +849,18 @@ async function finalizeNamedAccount(
 
   let connected = false;
   let connectedAs: string | null = null;
+  let signInId: string | null | undefined;
   try {
     const { dbConnectorRouterDeps } = await import('../connectors/db-deps');
     const result = await dbConnectorRouterDeps.connectorFinalize?.(
       link.projectId,
       link.slug,
       link.uid ?? '',
-      { connectionId: account.connectionId },
+      { connectionId: account.connectionId, since: link.since },
       account.ownerType === 'project' ? 'project' : 'me',
     );
     if (!result) return c.json({ error: 'This connector has no hosted authorization' }, 404);
-    connected = result.connected;
+    ({ connected, signInId } = result);
     connectedAs = result.connectedAs ?? null;
   } catch (err) {
     rethrowDatabaseError(err);
@@ -876,8 +870,8 @@ async function finalizeNamedAccount(
 
   if (link.sid) {
     void notifyConnectorSession(link.sid, link.projectId, link.uid, link.slug, link.app, {
-      connectionId: account.connectionId,
-      label: account.label,
+      account: { connectionId: account.connectionId, label: account.label },
+      signInId,
     });
   }
   return c.json({

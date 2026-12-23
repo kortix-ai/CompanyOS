@@ -37,13 +37,9 @@ import { Sheet, type SheetRef } from '@/components/kortix/sheet';
 import { useToast } from '@/components/kortix/toast-provider';
 import { parseSetupLinkHref } from '@/lib/markdown/setup-links';
 import { projectKeys } from '@/lib/projects/hooks';
-import { connectorConnect, connectorFinalize, listConnectors } from '@/lib/projects/projects-client';
+import { connectorConnect, connectorFinalize } from '@/lib/projects/projects-client';
 import { openBrowserUntilClosed } from '@/lib/utils/open-browser';
-import {
-  connectorHandoffCopy,
-  connectorHandoffToast,
-  isConnectorConnected,
-} from '@/lib/session/connector-handoff';
+import { connectorHandoffCopy, connectorHandoffToast } from '@/lib/session/connector-handoff';
 import { HandoffSheetBody } from './connector-handshake';
 import { useHandoffDismiss } from './handoff-sheet';
 import type { ConnectorHandoffRequest } from './tool/shared/connector-handoff-context';
@@ -99,18 +95,16 @@ export const ConnectorAuthSheet = React.forwardRef<SheetRef, ConnectorAuthSheetP
         try {
           await openBrowserUntilClosed(fallbackConnectUrl);
         } catch {
-          // The browser trip itself failed to open; the status re-check below
+          // The browser trip itself failed to open; the link's finalize below
           // still runs, in case the connector was completed another way.
         }
       }
 
       // The agent's link is a setup link, and its finalize goes FIRST: it is
       // the one call that both persists the account and tells the session that
-      // asked, so the agent continues on its own. It tells the session only
-      // when it is the call that persists; after the project finalize below it
-      // would find the credential saved and stay silent. Public and
-      // idempotent. It also answers when the browser closed without the
-      // `kortix://` redirect (Expo Go, a tab closed by hand).
+      // asked, so the agent continues on its own. Public and idempotent. It
+      // also answers when the browser closed without the `kortix://` redirect
+      // (Expo Go, a tab closed by hand).
       const setupLink = parseSetupLinkHref(fallbackConnectUrl);
       if (setupLink?.kind === 'connector') {
         const finalized = await finalizeConnectorSetupLink(setupLink.token, { backendUrl: API_URL }).catch(
@@ -123,15 +117,7 @@ export const ConnectorAuthSheet = React.forwardRef<SheetRef, ConnectorAuthSheetP
         connected = finalized?.connected ?? false;
       }
 
-      if (!connected) {
-        try {
-          const rows = await listConnectors(projectId);
-          connected = isConnectorConnected(rows.connectors.find((row) => row.slug === slug));
-        } catch {
-          // Leave `connected` false — the row keeps offering Connect.
-        }
-      }
-
+      // Never the connector list: it also holds the accounts of older sign-ins.
       queryClient.invalidateQueries({ queryKey: projectKeys.connectors(projectId) });
       onSettled?.(connected);
       toast[connected ? 'success' : 'error'](connectorHandoffToast(label, connected));

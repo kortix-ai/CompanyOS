@@ -73,7 +73,7 @@ import {
 import { catalogDegraded, catalogPublishesMcpUrl, kortixMcpCatalog, mcpAppForUrl } from './mcp-apps';
 import { connectorIdentity } from './catalog-install';
 import { catalogTools } from './catalog-tools';
-import { connectionSignInFinished, startConnectionSignIn } from './oauth2-store';
+import { connectionSignInFinished, landedSignInId, oauth2ConnectionStatus, startConnectionSignIn } from './oauth2-store';
 import { discoverDraftConnectorAuth, syncProjectConnectors } from './sync';
 import {
   createComputerConnector,
@@ -98,7 +98,7 @@ import {
   loadComposioConnector,
   loadMcpConnector,
 } from './db-deps-connect';
-import { mergeRequestingSession, readRequestingSessionId } from './connect-request';
+import { mergeRequestingSession, readRequestingSessionId, takeRequestingSession } from './connect-request';
 import { makeDbGatewayDeps } from './db-deps-gateway';
 import {
   resolveAccountHolder,
@@ -681,13 +681,16 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         ? await relabelToIdentity({ connectionId: connection.connectionId, identity: connectedAs })
         : null;
       if (result.connected && requestingSessionId) {
-        void notifyConnectorSession(requestingSessionId, projectId, _userId ?? null, slug, conn.app);
+        // Answered: a later sign-in nobody asked for does not tell this session again.
+        await takeRequestingSession(connection.connectionId, { only: requestingSessionId });
+        void notifyConnectorSession(requestingSessionId, projectId, _userId ?? null, slug, conn.app, { signInId: connectedAccountId });
       }
       return {
         provider: 'composio',
         connected: result.connected,
         accountId: result.connectedAccountId,
         connectionId: connection.connectionId,
+        signInId: connectedAccountId,
         isNoAuth: result.isNoAuth,
         connectedAs,
         ...(label ? { label } : {}),
@@ -721,9 +724,13 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         if (selector?.connectionId) throw new HTTPException(404, { message: 'connector connection not found' });
         return { provider: 'mcp', connected: false };
       }
-      // The OAuth callback stores the token and tells the waiting session.
-      const connected = await connectionSignInFinished(connection.connectionId);
-      return { provider: 'mcp', connected, connectionId: connection.connectionId };
+      // The step that stores the token tells the waiting session.
+      if (!selector?.since) {
+        return { provider: 'mcp', connected: await connectionSignInFinished(connection.connectionId), connectionId: connection.connectionId };
+      }
+      const signInId = await landedSignInId(connection.connectionId, selector.since);
+      const connected = signInId !== null && (await oauth2ConnectionStatus(connection.connectionId)).status === 'active';
+      return { provider: 'mcp', connected, connectionId: connection.connectionId, signInId };
     }
     return null;
   },

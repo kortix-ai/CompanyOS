@@ -29,10 +29,10 @@ const realClients = config.KORTIX_OAUTH_CLIENTS;
 let project: SeededProject;
 let slot = '';
 
-async function account(label: string, metadata: Record<string, unknown> = {}) {
+async function account(label: string, row: Partial<typeof connectorConnections.$inferInsert> = {}) {
   const connectionId = crypto.randomUUID();
   const identity = { accountId: project.account_id, projectId: project.project_id, connectorId: CONNECTOR, connectionId };
-  await db.insert(connectorConnections).values({ ...identity, ownerType: 'member', ownerId: USER, label, metadata });
+  await db.insert(connectorConnections).values({ ...identity, ownerType: 'member', ownerId: USER, label, ...row });
   await registerConnectionOAuth2Client({
     identity, registration: {}, callbackUrl: CALLBACK, createdBy: USER,
     clientMetadataUrl: 'https://api.kortix.test/v1/connectors/oauth2/client-metadata.json',
@@ -57,7 +57,7 @@ beforeAll(async () => {
     return Response.json({ token_type: 'bearer', expires_in: 30, access_token: crypto.randomUUID(), refresh_token: crypto.randomUUID() });
   }) as typeof fetch;
   // The slot a link without a named account signs in to, with an older token on it.
-  slot = await account('Private connection', { default_slot: 'member' });
+  slot = await account('Private connection', { metadata: { default_slot: 'member' } });
   expect((await finishSignIn(await beginSignIn(slot))).ok).toBe(true);
   await age(slot);
 });
@@ -84,8 +84,8 @@ const finishSignIn = (state: string, outcome: { code: string } | { providerError
 const age = (connectionId: string) =>
   db.update(connectionOAuthSessions).set({ createdAt: new Date(Date.now() - 60_000) }).where(eq(connectionOAuthSessions.connectionId, connectionId));
 
-const mint = (sid: string | null) =>
-  mintSetupLink(project.project_id, { kind: 'connector', slug: 'x', app: 'x', uid: USER, sid, owner: 'me' }).token;
+const mint = (sid: string | null, owner: 'me' | 'project' = 'me') =>
+  mintSetupLink(project.project_id, { kind: 'connector', slug: 'x', app: 'x', uid: USER, sid, owner }).token;
 
 async function link(token: string, step: '' | '/start' | '/finalize', body: Record<string, string> = {}) {
   const response = await app.request(
@@ -184,5 +184,16 @@ test('a named account settles the link only with a sign-in of its own', async ()
   expect((await link(token, '/finalize', { connection_id: connectionId })).connected).toBe(true);
   // Closing the dialog finalizes the link without the name: the slot has no sign-in of this link.
   expect((await link(token, '/finalize')).connected).toBe(false);
+  await expectTold(session, 1);
+});
+
+test('a shared account the dialog names, then closes on, is one sign-in and one message', async () => {
+  const session = await seedSession(project, USER);
+  const token = mint(session, 'project');
+  // The connector's only shared account is also the one a link without a name signs in to.
+  const connectionId = await account('Team account', { ownerType: 'project', ownerId: null });
+  await finishSignIn(await beginSignIn(connectionId));
+  expect((await link(token, '/finalize', { connection_id: connectionId })).connected).toBe(true);
+  expect((await link(token, '/finalize')).connected).toBe(true);
   await expectTold(session, 1);
 });

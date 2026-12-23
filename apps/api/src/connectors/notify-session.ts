@@ -119,9 +119,11 @@ export async function notifyConnectorSession(
     // `enqueueContinueSessionCommand` de-dupes on this key with
     // onConflictDoNothing, so the race is settled in the database rather than by
     // hoping only one caller wins.
-    // Per account when one is named, and per sign-in when the caller knows it: a
+    // Per sign-in when the caller knows it, whether or not it names the account:
+    // a dialog finalizes by name, then once more without it as it closes. A
     // second account, or a second sign-in the session asked for, is a new event.
-    const event = [slug, account?.connectionId, signInId].filter(Boolean).join(':');
+    const about = signInId ?? account?.connectionId;
+    const event = about ? `${slug}:${about}` : slug;
     const idempotencyKey = `connector-connected:${sessionId}:${event}`;
     const text = connectorConnectedPrompt(slug, app, account);
     await enqueueContinueSessionCommand({

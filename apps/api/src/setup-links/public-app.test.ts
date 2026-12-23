@@ -730,7 +730,7 @@ describe('POST /connectors/:token/finalize — one named account', () => {
     await flushNotification();
     expect(enqueued).toHaveLength(1);
     expect(String(enqueued[0].text)).toContain('--account "Dad\'s Gmail"');
-    expect(enqueued[0].idempotencyKey).toBe(`connector-connected:${SESSION_ID}:smartlead:conn-2:sign-in-2`);
+    expect(enqueued[0].idempotencyKey).toBe(`connector-connected:${SESSION_ID}:smartlead:sign-in-2`);
   });
 
   test('a shared account finalizes in the project scope', async () => {

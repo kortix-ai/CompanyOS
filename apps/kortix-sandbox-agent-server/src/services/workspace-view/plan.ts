@@ -28,7 +28,10 @@
  * is left out, so the view never outlives a mount.
  */
 
-import { DRIVE_MOUNTS_FILE as DEFAULT_DRIVE_MOUNTS_FILE, WORKSPACE_VIEW_DIR, type DriveMountsFileBody, type DriveMountsFileEntry } from '@kortix/api-contract/sandbox-layout'
+import { DRIVE_MOUNTS_FILE as DEFAULT_DRIVE_MOUNTS_FILE, WORKSPACE_VIEW_DIR } from '@kortix/api-contract/sandbox-layout'
+import { plainRelative, type MountsFile } from '@/lib/drive-mounts'
+
+export { parseMountsFile, type DriveMountEntry, type MountsFile } from '@/lib/drive-mounts'
 
 /** Where the view is mounted. */
 export const WORKSPACE_VIEW_PATH = process.env.KORTIX_WORKSPACE_VIEW_PATH?.trim() || WORKSPACE_VIEW_DIR
@@ -39,11 +42,6 @@ export const DRIVE_MOUNTS_FILE = process.env.KORTIX_DRIVE_MOUNTS_FILE?.trim() ||
 const PROJECT_FOLDER = '/Project'
 /** `/Project`'s own names for the repository's `memory/` and `apps/<slug>/` (packages/shared `PROJECT_FOLDER_*_DIR`). */
 const PROJECT_NAMES: Readonly<Record<string, string>> = { Memory: 'memory', Apps: 'apps' }
-
-/** One folder the session mounts, as the API lists it. */
-export type DriveMountEntry = DriveMountsFileEntry
-/** {@link DRIVE_MOUNTS_FILE}. */
-export type MountsFile = DriveMountsFileBody
 
 export interface ViewBind {
   source: string
@@ -59,14 +57,6 @@ export interface ViewPlan {
   map: { dirs: string[]; whiteouts: string[] }
   /** Parents before children. */
   binds: ViewBind[]
-}
-
-/** A plain relative path: no empty, `.` or `..` segment, no control character. */
-function plainRelative(path: string): boolean {
-  if (!path || path.startsWith('/') || path.endsWith('/')) return false
-  // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001f\u007f]/.test(path)) return false
-  return path.split('/').every((segment) => segment !== '' && segment !== '.' && segment !== '..')
 }
 
 /** A path the overlay's option string carries as it is: no `:` or `,`, no space. */
@@ -89,25 +79,6 @@ export function repositoryPathOf(folder: string): string | null {
   const [first, ...tail] = rest.split('/')
   const mapped = PROJECT_NAMES[first!]
   return mapped ? [mapped, ...tail].join('/') : rest
-}
-
-/** The {@link MountsFile} in `text`, or null when it is not one. */
-export function parseMountsFile(text: string | null): MountsFile | null {
-  if (!text) return null
-  let raw: unknown
-  try {
-    raw = JSON.parse(text)
-  } catch {
-    return null
-  }
-  const file = raw as Partial<MountsFile> | null
-  if (!file || file.version !== 1 || !Array.isArray(file.mounts)) return null
-  const mounts = file.mounts.filter(
-    (m): m is DriveMountEntry =>
-      !!m && typeof m.mount_path === 'string' && m.mount_path.startsWith('/') && typeof m.folder === 'string' && typeof m.read_only === 'boolean',
-  )
-  const hide = Array.isArray(file.hide) ? file.hide.filter((name): name is string => typeof name === 'string') : []
-  return { version: 1, mounts, hide }
 }
 
 /**

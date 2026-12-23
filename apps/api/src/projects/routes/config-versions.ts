@@ -54,6 +54,7 @@ import {
   ConfigVersionDetailSchema,
   ConfigVersionFilesPageSchema,
   ConfigVersionListSchema,
+  type ConfigChangeFileInput,
 } from '@kortix/api-contract';
 import type { Context } from 'hono';
 import { VOLUME_DIFF_MAX_PAGES, VOLUME_DIFF_PAGE_LIMIT } from '../../drives/volumes';
@@ -91,6 +92,7 @@ import {
   type ScopeAt,
   undecidedPaths,
 } from '../config-versions/service';
+import type { ConfigChange } from '../config-source/apply-change';
 import { projectsApp } from '../lib/app';
 import { configHoldRule } from '../lib/config-save';
 import { servedConfigVolume } from '../lib/config-volume-files';
@@ -323,6 +325,17 @@ const WRITE_ERRORS = errors(400, 401, 403, 404, 409, 422, 503);
  */
 const ConfigChangeBodySchema = z.object({ ...ConfigChangeRequestSchema.shape, message: z.string() });
 
+/** A sent file as the write path takes it: base64 decoded, and its text for the checks. */
+function sentFile({ path, content, content_base64: base64, mode }: ConfigChangeFileInput): ConfigChange['files'][number] {
+  const bytes = base64 === undefined ? null : new Uint8Array(Buffer.from(base64, 'base64'));
+  return {
+    path,
+    content: bytes ? new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes) : (content ?? ''),
+    ...(bytes ? { bytes } : {}),
+    ...(mode ? { mode: mode === '100755' ? (0o755 as const) : (0o644 as const) } : {}),
+  };
+}
+
 /** The bodies of the answers that are not refusals, as they are on the wire (all 5 routes). */
 const OTHER_BODIES =
   'These answers keep the API\'s own bodies, with no `http_status`: ' +
@@ -393,7 +406,7 @@ export function registerConfigVersionRoutes(): void {
             ready.writer,
             ready.loaded.row,
             {
-              files: body.files,
+              files: body.files.map(sentFile),
               removes: body.removes,
               base: body.base,
               message: body.message,

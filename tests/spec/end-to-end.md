@@ -120,6 +120,8 @@ The API decides which config release a session runs. A session ALWAYS runs the b
 
 `CFG-42` The compiled agent config still carries the rules the box enforces (AD93; `requires: database`). OWNER commits `writer` with `tool_permissions` → the release descriptor's `compiled_governance` holds `agent.writer.permission` equal to the rules, under the wire key `permission`, and no `tool_permissions` key: the sandbox daemon reads the compiled config only. An agent with no rules (`reader`) compiles with no rule (`permission` absent or `allow`): every tool call runs. A file with both names and different rules compiles `writer` to `{ disable: true }`, and `reader` still compiles. NONMEMBER → 403/404 on the descriptor.
 
+`CFG-43` The session tree routes answer the session's own box alone (`requires: database`). `POST /projects/:projectId/sessions/:sessionId/config-tree` and `GET …/config-tree/archive` answer `401` with no credential, `403` to the workspace OWNER and to a sibling session's token, and `404` to the session's own token while the workspace has no `config_one_tree`. Which files a session gets is proven in `apps/api/src/__tests__/integration-session-tree.test.ts`.
+
 ---
 
 ## 1. GOLDEN PATH (master flow — init → ship → run → merge)

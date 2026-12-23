@@ -575,18 +575,9 @@ async function publishTurnEnd(
       activeTurnCount: turnCompletion.activeTurnCount,
     });
   }
-  // The turn's last assistant text (kortixd sends it on `end`): the reply a
-  // chat thread gets when the agent ran no `slack send` of its own.
-  const finalText = status === 'idle' && typeof body.text === 'string' ? relayAnswerText(body.text) || undefined : undefined;
   const turnMessageId = typeof body.turn_message_id === 'string' && body.turn_message_id ? body.turn_message_id : null;
-  // A turn no Slack message started (a colleague's report) answers the thread
-  // when its prompt's source says the platform started it for that thread.
-  // Only a turn that ended: a retryable error (`non_terminal`) still runs, and
-  // a late frame while another turn runs is stale.
-  const followUp = turnMessageId && turnEndWorkDue(turnCompletion)
-    ? { messageId: turnMessageId, source: () => turnPromptSource(sessionId, turnMessageId) }
-    : undefined;
-  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, finalText, followUp) : false;
+  // Slack settles its live plan here; only an explicit send delivers a reply.
+  const ok = relayEnd ? await relayTurnEnd(sessionId, status, errorInfo, turnMessageId ?? undefined) : false;
   // A Telegram chat has no live turn that shows the error. Tell it when no Slack
   // or Teams turn carried the end. The gate is the push's own (turnEndPushType):
   // an end that closed a root turn in THIS call with a non-abort error, so once
@@ -615,6 +606,7 @@ async function publishTurnEnd(
   // queued prompt is promoted next; the promoted prompt itself has not run
   // yet, so it is named and its answer waits for its own turn end.
   if (relayEnd && !childSession && turnEndWorkDue(turnCompletion)) {
+    const finalText = status === 'idle' && typeof body.text === 'string' ? relayAnswerText(body.text) || undefined : undefined;
     trackDetached(
       notifyTurnAnswer({
         projectId,
@@ -662,9 +654,8 @@ async function publishTurnEnd(
   });
 }
 
-// `end` / `turn_end` carry no text — the sandbox observed the runtime turn
-// finish (idle) or die (error) without the agent closing its Slack message;
-// finalize it gracefully instead of letting it rot into a timeout failure.
+// `end` / `turn_end` report that the runtime finished (idle) or failed (error).
+// Settle the Slack plan without treating the frame's text as a Slack answer.
 // (`turn_end` is the alias newer sandboxes send, with status + the runtime
 // session id for the server-side root-session guard.)
 export async function settleTurnEnd(

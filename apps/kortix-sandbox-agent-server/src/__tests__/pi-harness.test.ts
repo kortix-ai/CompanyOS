@@ -4307,7 +4307,7 @@ describe('pi compaction', () => {
     return { seen, hooks }
   }
 
-  test("a turn's end carries the text of its last assistant message: a chat thread the agent did not answer gets it", async () => {
+  test("a turn's end carries the text of its last assistant message", async () => {
     const { seen, hooks } = compactionRelays()
     const r = await boot({ script: [{ tool: 'bash', args: { command: 'echo working' } }, { text: 'The deploy is green.' }], hooks })
     await promptAndSettle(r, 'is the deploy green?')

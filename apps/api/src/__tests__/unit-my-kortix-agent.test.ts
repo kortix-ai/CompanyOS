@@ -98,7 +98,7 @@ describe('My Kortix agent', () => {
   });
 
   // KRTX-5952: asked to fix a named file, My Kortix looked for it, cloned the code to "work on it yourself", and by then
-  // often finished the change alone, with a patch it could not deliver.
+  // sometimes finished the change alone, with a patch it could not deliver.
   test('the hand-off is the first call: My Kortix neither looks for nor clones the code first, and reports how far the change got', () => {
     const { agent } = JSON.parse(buildMyKortixConfig()) as { agent: { mykortix: { prompt: string } } };
     const { prompt } = agent.mykortix;

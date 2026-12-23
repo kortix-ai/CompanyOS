@@ -43,6 +43,7 @@
 
 import * as React from 'react';
 import {
+  modelKeyToWire,
   resolveComposerAgent,
   resolveComposerModel,
   resolveModelDefault,
@@ -91,7 +92,7 @@ import { draftKey } from '@/lib/session/composer-draft';
 import { useComposerDraft } from '@/lib/session/use-composer-draft';
 import { appendSharedText } from '@/lib/share-intent';
 import { useSharedDraft } from '@/components/share/useSharedDraft';
-import { agentRunsProgram, isModelUnavailable, sessionModelRef, selectComposerModel } from '@/lib/session/composer-model';
+import { agentRunsProgram, isModelUnavailable, selectComposerModel } from '@/lib/session/composer-model';
 import { planComposerSend } from '@/lib/session/send-plan';
 import { useLocalConfigStore } from '@/lib/session/local-config';
 import { composerChip, homeAgentPick, threadAgents, type PickerOption } from '@/lib/session/composer-config';
@@ -126,7 +127,7 @@ export interface ProjectHomeSubmit {
   files: AttachedFile[];
   /** The uploaded files' prompt parts, in `files` order (`takeForSend`). */
   fileParts: SessionPromptPart[];
-  /** The session `model` of a pick (`sessionModelRef`), or null to use the project default. */
+  /** The session `model` of a pick (`modelKeyToWire`), or null to use the project default. */
   model: string | null;
   /**
    * The thinking level to run the first message on, with the model it belongs
@@ -540,7 +541,7 @@ export function ProjectHome({
       text,
       files: sent.files,
       fileParts: sent.fileParts,
-      model: explicit ? sessionModelRef(explicit) : null,
+      model: explicit ? modelKeyToWire(explicit) : null,
       picks: firstPromptPicks(activeKey ?? null, variant, levels),
       agent: agentName,
       artifact,

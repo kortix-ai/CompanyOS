@@ -45,9 +45,11 @@ let refetches = 0;
 const read = (overrides: Record<string, unknown>) => ({ data: undefined, isError: false, refetch: async () => refetches++, ...overrides });
 let artifactRead = read({});
 const artifactReads: Array<[unknown, unknown]> = [];
-const models = { providers: undefined, models: [{ providerID: 'kortix', providerName: 'Kortix', modelID: 'kimi-k3', modelName: 'Kimi K3' }], modelDefaults: undefined, isLoading: false, refetchModelCount() {} };
+const DEFAULT_MODELS = [{ providerID: 'kortix', providerName: 'Kortix', modelID: 'kimi-k3', modelName: 'Kimi K3' }];
+const models = { providers: undefined, models: DEFAULT_MODELS, modelDefaults: undefined, isLoading: false, refetchModelCount() {} };
 let screenFocused = true;
-const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentModels: {}, setModelForAgent() {}, modelVariants: {}, setVariant() {} };
+const NO_PICKS: Record<string, { providerID: string; modelID: string }> = {};
+const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentModels: NO_PICKS, setModelForAgent() {}, modelVariants: {}, setVariant() {} };
 
 const moduleMocks: Record<string, Record<string, any>> = {
   'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} }, Linking: { openSettings() {} } },
@@ -137,6 +139,8 @@ beforeEach(() => {
   composerRenders = 0;
   submitted.length = 0;
   acceptSubmission = true;
+  models.models = DEFAULT_MODELS;
+  store.agentModels = NO_PICKS;
   screenFocused = true;
   toasts.length = 0;
   refetches = 0;
@@ -196,6 +200,22 @@ test('Send sends the typed text once per tap burst; the draft stays', async () =
   expect(submitted[0]).toMatchObject({ text: 'build a site', files: [], fileParts: [], agent: null });
   // Nothing is cleared on send: the parent remounts the screen once covered.
   expect(composer.value).toBe('  build a site  ');
+});
+
+test.each([
+  ['claude-agent', 'opus', 'claude-agent/opus'],
+  ['claude-agent', 'sonnet', 'claude-agent/sonnet'],
+  ['kortix', 'anthropic/claude-sonnet-5', 'anthropic/claude-sonnet-5'],
+  ['kortix', 'codex/gpt-5.6-sol', 'codex/gpt-5.6-sol'],
+  ['kortix', 'glm-5.3-flash', 'glm-5.3-flash'],
+])('a picked %s model %s creates the session on %s', async (providerID, modelID, wire) => {
+  models.models = [...DEFAULT_MODELS, { providerID, providerName: providerID, modelID, modelName: modelID }];
+  store.agentModels = { _default: { providerID, modelID } };
+  await mount();
+  await act(async () => composer.onChangeText('hello'));
+  await act(async () => composer.onSubmit());
+  expect(submitted).toHaveLength(1);
+  expect(submitted[0].model).toBe(wire);
 });
 
 test('a refused first submission preserves the typed draft and permits a retry', async () => {

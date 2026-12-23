@@ -26,7 +26,7 @@ import type { ProjectRow } from '../lib/serializers';
 import { type FolderFile, type FolderListing, type FolderWrite, listProjectFolder, readFolderFile, removeFolderFiles, stillThere, writeFolderFiles } from '../repo-sync/folder-side';
 import { blobOid } from '../repo-sync/plan';
 import { accessChanges, planAccess } from './access';
-import { servedConfigTest } from './config-rule';
+import { loadedByAgents, servedConfigTest } from './config-rule';
 import { accessInput, readAccessAt, rowChanges, writeAccess } from './audiences';
 import { renewSwitch, type Switch } from './intent';
 import { destinationOf, planMoves } from './paths';
@@ -184,6 +184,15 @@ async function settleConfig(s: Switch, project: ProjectRow, drive: DriveRow, cv:
     if (!there) added.push({ path, from: [source.drivePath] });
     files.push({ path, bytes, mode: modeOf(source.executable) });
     next.push({ place: path, oid, now: current });
+  }
+  // What the release builder would load of them stays in the backup, for a person to save.
+  const loaded = await loadedByAgents(project, head, files);
+  const drop = <T>(list: T[], pathOf: (item: T) => string) => list.splice(0, list.length, ...list.filter((item) => !loaded.has(pathOf(item))));
+  if (loaded.size) {
+    kept.push(...moves.config.filter((move) => loaded.has(move.path)).flatMap((move) => move.sources.map((f) => f.drivePath)));
+    drop(files, (file) => file.path);
+    drop(added, (file) => file.path);
+    drop(next, (file) => file.place);
   }
   const removes: string[] = [];
   // Only what the switch put there: a file the volume held before was never `/Project`'s.

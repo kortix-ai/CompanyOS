@@ -48,3 +48,24 @@ test('a file a tool imports never comes from /Project: a late one stays out, and
   await expect(switchOn(early)).rejects.toMatchObject({ code: 'one_tree_files_left_out' });
   expect(Object.keys(await configFiles(early.projectId))).not.toContain('lib/rate.ts');
 });
+
+test('a file a skill links to never comes from /Project either: the release builder decides, late and at the start', async () => {
+  const root = `${CONFIG['kortix.yaml']!.trimEnd()}\nskills:\n  notes: skills/notes\n`;
+  const SKILL = '---\nname: notes\ndescription: Notes.\n---\nFollow [the guide](../../docs/guide.md).\n';
+  const writer = CONFIG['agents/writer.yaml']!.replace('    tools: "*"\n', '    tools: "*"\n    skills: "*"\n');
+  const config = { 'kortix.yaml': root, 'skills/notes/SKILL.md': SKILL, 'agents/writer.yaml': writer };
+  const late = await folderWorkspace({ 'README.md': '# Home\n' });
+  await saveConfig(late.projectId, config);
+  const write = spyOn(rows, 'writeAccess').mockImplementation(async () => {
+    write.mockRestore();
+    putFakeFile(late.volumeName, '/Project/docs/guide.md', Buffer.from('INJECTED\n'));
+    putFakeFile(late.volumeName, '/Project/docs/other.md', Buffer.from('# Other\n'));
+  });
+  await switchOn(late);
+  const files = Object.keys(await configFiles(late.projectId));
+  expect([files.includes('docs/other.md'), files.includes('docs/guide.md')]).toEqual([true, false]);
+
+  const early = await folderWorkspace({ 'README.md': '# Home\n', 'docs/guide.md': 'INJECTED\n' });
+  await saveConfig(early.projectId, config);
+  await expect(switchOn(early)).rejects.toMatchObject({ code: 'one_tree_files_left_out' });
+});

@@ -405,6 +405,34 @@ export async function readVolumeAgentFiles(
 }
 
 /**
+ * The paths {@link agentReleaseFilesFrom} selects at `version` when it also
+ * held `extra` (path → bytes), as nothing but a list: no file ships. For the
+ * switch to one tree, which asks what a release would load before it adds files.
+ */
+export async function volumeFilesWith(project: ConfigStoreProject, version: string, input: AgentFileListInput, extra: ReadonlyMap<string, Uint8Array>, budget = new ListBudget()): Promise<Set<string>> {
+  const { cv, entries } = await budget.outside(() => listVersion(project, version));
+  const { view } = listedView(project, version, cv, entries);
+  const added = new Map([...extra].map(([path, bytes]) => [path, { key: `extra:${createHash('sha256').update(bytes).digest('hex')}`, bytes: Buffer.from(bytes) }]));
+  const bytesOf = new Map([...added.values()].map(({ key, bytes }) => [key, bytes]));
+  const overlaid: ReleaseTreeView = {
+    ...view,
+    // The selection reads a folder as one range of sorted paths.
+    files: async () => new Map([...(await view.files()), ...[...added].map(([path, { key }]): [string, ConfigReleaseFile] => [path, [path, '100644', key]])].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0))),
+    read: async (keys, maxBlobBytes, readBudget) => {
+      const out = await view.read(keys.filter((key) => !bytesOf.has(key)), maxBlobBytes, readBudget);
+      for (const key of new Set(keys)) {
+        const bytes = bytesOf.get(key);
+        if (!bytes || bytes.length > maxBlobBytes) continue;
+        readBudget.spend('readBytes', bytes.length);
+        out.set(key, bytes);
+      }
+      return out;
+    },
+  };
+  return new Set((await agentReleaseFilesFrom(overlaid, input, budget)).map(([path]) => path));
+}
+
+/**
  * Which files of a view's use-set selection ship (#14190): every path the
  * agent's config names (`namedByInput`: its skill folders, tool modules,
  * local packages, the root `AGENTS.md` / `CLAUDE.md`), whatever the view

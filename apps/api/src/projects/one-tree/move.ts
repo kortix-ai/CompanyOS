@@ -53,7 +53,7 @@ import { type FolderFile, type FolderListing, listProjectFolder, readFolderFile,
 import { blobOid, repositoryPath } from '../repo-sync/plan';
 import { claimSyncLink, findSyncLink, moveFolderRecordsToConfig, renewSyncLease, type SyncLink, writeSyncLink } from '../repo-sync/store';
 import { accessChanges, planAccess } from './access';
-import { servedConfigTest } from './config-rule';
+import { loadedByAgents, servedConfigTest } from './config-rule';
 import { accessInput, type AccessWorld, readAccessAt, readRows, type RowChange, rowChanges, type StoredAccess, writeAccess } from './audiences';
 import { OneTreeRefusedError } from './errors';
 import { beginSwitch, endSwitch, keepSwitch, renewSwitch, settlingSwitch, type Switch, SwitchLostError, takeOverSwitch } from './intent';
@@ -175,12 +175,17 @@ async function plan(projectId: string, opts: OneTreeOptions, apply: boolean): Pr
 
   const held = new Map<string, { executable: boolean | null; size: number }>();
   for await (const page of configTreePages(cv, head)) for (const entry of page) held.set(entry.path, { executable: entry.mode === undefined ? null : (entry.mode & 0o111) !== 0, size: Number(entry.size ?? 0) });
-  const isConfig = await servedConfigTest(project).catch(() => {
+  const unreadable = () => {
     throw refused('one_tree_not_ready', 'The config of this workspace cannot be read whole, so the switch cannot tell config from other files. Fix the config, then switch again. Nothing was changed.');
-  });
+  };
+  const isConfig = await servedConfigTest(project).catch(unreadable);
   const moves = planMoves(folder.files.values(), folder.links, new Set(held.keys()), { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig, exportable: isExportablePath });
 
-  const { add, same, collisions } = await compare(moves, drive, cv, head, (path) => held.get(path)?.executable ?? null);
+  const { add: all, same, collisions } = await compare(moves, drive, cv, head, (path) => held.get(path)?.executable ?? null);
+  // A file an agent's release would load is config: a person saves it there, the switch does not.
+  const loaded = await loadedByAgents(project, head, all).catch(unreadable);
+  const add = all.filter((file) => !loaded.has(file.path));
+  for (const file of all) if (loaded.has(file.path)) moves.leftOut.push(...file.sources.map((source) => ({ drivePath: source.drivePath, reason: 'config_path' as const })));
   const clashes = [...new Set([...collisions, ...moves.clashes])].sort();
   if (clashes.length) refusals.push(refused('one_tree_path_collision', 'Two different files claim one path of the repository. Rename or remove one of each, then switch again. Nothing was changed.', { paths: clashes }));
   if (moves.leftOut.length && !opts.acceptLeftOut) {

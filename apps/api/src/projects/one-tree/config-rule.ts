@@ -1,14 +1,18 @@
 /**
- * Which paths a config reader reads in the config that is served now: what
- * the manifest and the sandbox templates name, and what those files read in
- * turn (a tool's imports, an eval's tasks, an API index's files). `/Project`
- * is written with a files right alone, so the switch never brings a new file
- * to such a path: it would become config, or code an agent runs, that nobody
- * who may change config has saved.
+ * Which files of `/Project` would become config, or code an agent runs, at
+ * their new place. `/Project` is written with a files right alone, so the
+ * switch never brings a new file there: nobody who may change config has saved
+ * it. Two questions, both of the config that is served now:
+ * - {@link servedConfigTest}, by path: what the manifest, a legacy config folder
+ *   and the sandbox templates name, and what those files read in turn (a tool's
+ *   imports, an eval's tasks, an API index's files);
+ * - {@link loadedByAgents}, by content: what the release builder itself would
+ *   load once the files are there (a skill's links, a tool's folder, package
+ *   files, and whatever it learns to follow later).
  */
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import { configSourceFor } from '../config-source';
-import { isRuntimeConfigPath, openedPath } from '../config-source/config-paths';
+import { isRuntimeConfigPath, manifestReferences, openedPath } from '../config-source/config-paths';
 import { nestedReadsAt } from '../lib/agent-boundary-targets';
 import { servedConfigWriteRule } from '../lib/config-volume-head';
 import type { ProjectRow } from '../lib/serializers';
@@ -19,6 +23,19 @@ export async function servedConfigTest(project: ProjectRow): Promise<(path: stri
   const manifest = await configSourceFor(project, { gitAuth: 'none' }).readManifest({ rethrowReadErrors: true });
   if (!rules?.references || !manifest?.raw) throw new Error('the served manifest cannot be read');
   const [nested, templates] = await Promise.all([nestedReadsAt(project, manifest.raw), templateDockerfilePaths(project.projectId)]);
-  const dockerfiles = new Set(templates.map((path) => openedPath(path) ?? path));
-  return (path) => isRuntimeConfigPath(path, rules) || nested(path) || dockerfiles.has(path);
+  const named = [
+    ...manifestReferences(manifest.raw, manifest.imports?.files.map((file) => file.path) ?? [], manifest.legacy?.opencodeDir ?? null).map((ref) => ref.path),
+    ...(manifest.legacy?.opencodeDir ? [openedPath(manifest.legacy.opencodeDir) ?? manifest.legacy.opencodeDir] : []),
+    ...templates.map((path) => openedPath(path) ?? path),
+  ];
+  return (path) => isRuntimeConfigPath(path, rules) || nested(path) || named.some((at) => path === at || path.startsWith(`${at}/`));
+}
+
+/** The paths of `files` an agent's release would load if they were added to version `head`. Throws past the builder's bounds. */
+export async function loadedByAgents(project: ProjectRow, head: string, files: ReadonlyArray<{ path: string; bytes: Uint8Array }>): Promise<Set<string>> {
+  if (!files.length) return new Set();
+  // Loaded here: the release builder loads the projects surface.
+  const { volumeReleaseClosureWith } = await import('../../config-releases/builder');
+  const loaded = await volumeReleaseClosureWith(project, head, new Map(files.map(({ path, bytes }) => [path, bytes])));
+  return new Set(files.map(({ path }) => path).filter((path) => loaded.has(path)));
 }

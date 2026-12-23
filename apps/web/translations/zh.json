@@ -1,4 +1,14 @@
 {
+  "workspaceSessions": {
+    "conversationId": "对话 ID",
+    "ownerId": "所有者 ID",
+    "selectAll": "选择所有会话",
+    "searchById": "搜索会话或 ID",
+    "activeFilters": "已启用的筛选条件",
+    "removeFilter": "移除{category}筛选条件“{label}”",
+    "conversationCount": "{count, number}",
+    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个"
+  },
   "agentNavPrototype": {
     "variantRail": "左侧栏（当前）",
     "variantTabs": "分组下划线标签",

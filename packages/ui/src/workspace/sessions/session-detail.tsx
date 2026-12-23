@@ -30,7 +30,7 @@ import { sessionAccessMeta, sessionOwnerLabel } from './project-sessions-helpers
 import { SessionLabelBadges } from './session-label-badges';
 import { sessionAccessKind } from './session-owner-filters';
 
-function CopyableMonoValue({ value, label }: { value: string; label: string }) {
+function CopyableMonoValue({ value, copyLabel }: { value: string; copyLabel: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = () => {
@@ -49,7 +49,7 @@ function CopyableMonoValue({ value, label }: { value: string; label: string }) {
         variant="ghost"
         size="icon-xs"
         className="relative pointer-coarse:after:absolute pointer-coarse:after:-inset-x-3 pointer-coarse:after:-inset-y-0.5"
-        aria-label={`Copy ${label}`}
+        aria-label={copyLabel}
         onClick={copy}
       >
         {copied ? <CheckIcon /> : <Copy />}
@@ -93,6 +93,8 @@ export function SessionDetail({
   formatted: { created: string; deleted: string | null };
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tSessions = useTranslations('workspaceSessions');
+  const tCopy = useTranslations('commandPalette');
   const tFilter = useTranslations('sidebar.filter');
   const user = useUiViewer();
 
@@ -114,22 +116,24 @@ export function SessionDetail({
   const archivedCount = conversations.filter((item) => item.archived_at).length;
 
   const techItems: Array<{ label: string; value: string; copyable?: boolean }> = [
-    { label: 'Session ID', value: session.session_id, copyable: true },
+    { label: tI18nComplete.raw('textcb9ac5c561da'), value: session.session_id, copyable: true },
   ];
   if (session.runtime_session_id) {
-    techItems.push({ label: 'Conversation ID', value: session.runtime_session_id, copyable: true });
+    techItems.push({ label: tSessions('conversationId'), value: session.runtime_session_id, copyable: true });
   }
   if (session.created_by) {
-    techItems.push({ label: 'Owner ID', value: session.created_by, copyable: true });
+    techItems.push({ label: tSessions('ownerId'), value: session.created_by, copyable: true });
   }
   if (session.branch_name && session.branch_name !== session.session_id) {
-    techItems.push({ label: 'Branch', value: session.branch_name, copyable: true });
+    techItems.push({ label: tI18nComplete.raw('text52656e8104ee'), value: session.branch_name, copyable: true });
   }
-  if (session.base_ref) techItems.push({ label: 'Base branch', value: session.base_ref });
+  if (session.base_ref) techItems.push({ label: tI18nComplete.raw('text9acbb9ebea63'), value: session.base_ref });
   if (conversations.length > 0) {
     techItems.push({
-      label: 'Conversations',
-      value: `${conversations.length}${archivedCount > 0 ? ` · ${archivedCount} archived` : ''}`,
+      label: tI18nComplete.raw('text1d432f58690c'),
+      value: archivedCount > 0
+        ? tSessions('conversationCountWithArchived', { count: conversations.length, archived: archivedCount })
+        : tSessions('conversationCount', { count: conversations.length }),
     });
   }
 
@@ -137,14 +141,14 @@ export function SessionDetail({
     <div className="space-y-3 pt-1 pr-2 pb-3 pl-18.5 @max-lg/sessions:pl-9">
       <div className="flex flex-col items-start gap-3 @3xl/sessions:flex-row @3xl/sessions:gap-6">
         <dl className="grid w-full min-w-0 flex-1">
-          <DetailItem label="Agent" narrowOnly>
+          <DetailItem label={tI18nComplete.raw('text11b39c93777e')} narrowOnly>
             {agentSlug ? (
               <>
                 <AgentInlineMark slug={agentSlug} size={14} known />
                 <span className="truncate">{agentDisplayName(agentSlug)}</span>
               </>
             ) : (
-              <span className="text-muted-foreground">Default</span>
+              <span className="text-muted-foreground">{tI18nComplete.raw('text21b111cbfe6e')}</span>
             )}
           </DetailItem>
           <DetailItem label={tI18nComplete.raw('text4b1b8aa3608a')} narrowOnly>
@@ -165,7 +169,7 @@ export function SessionDetail({
               {source.triggerSlug ? `${source.label} · ${source.triggerSlug}` : source.label}
             </span>
           </DetailItem>
-          <DetailItem label="Access" narrowOnly>
+          <DetailItem label={tI18nComplete.raw('textec5ba0abb717')} narrowOnly>
             <AccessIcon className="text-muted-foreground size-3.5 shrink-0" />
             <span className="truncate">{accessLabel}</span>
           </DetailItem>
@@ -175,14 +179,14 @@ export function SessionDetail({
           {techItems.map((item) => (
             <DetailItem key={item.label} label={item.label}>
               {item.copyable ? (
-                <CopyableMonoValue value={item.value} label={item.label} />
+                <CopyableMonoValue value={item.value} copyLabel={tCopy('copyAction', { label: item.label })} />
               ) : (
                 <span className="truncate">{item.value}</span>
               )}
             </DetailItem>
           ))}
           {labels.length > 0 ? (
-            <DetailItem label="Labels" narrowOnly={labels.length <= 2}>
+            <DetailItem label={tFilter('labels')} narrowOnly={labels.length <= 2}>
               <SessionLabelBadges session={session} max={6} className="flex-wrap" />
             </DetailItem>
           ) : null}

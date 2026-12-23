@@ -1,4 +1,14 @@
 {
+  "workspaceSessions": {
+    "conversationId": "ID razgovora",
+    "ownerId": "ID vlasnika",
+    "selectAll": "Izaberi sve sesije",
+    "searchById": "Pretraži sesije ili ID",
+    "activeFilters": "Aktivni filteri",
+    "removeFilter": "Ukloni filter {label} iz kategorije {category}",
+    "conversationCount": "{count, number}",
+    "conversationCountWithArchived": "{count, number} · Arhivirano: {archived, number}"
+  },
   "agentNavPrototype": {
     "variantRail": "Leva traka (trenutno)",
     "variantTabs": "Grupisani podvučeni tabovi",

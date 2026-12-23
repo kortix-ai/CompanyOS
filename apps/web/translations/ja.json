@@ -1,4 +1,14 @@
 {
+  "workspaceSessions": {
+    "conversationId": "会話 ID",
+    "ownerId": "所有者 ID",
+    "selectAll": "すべてのセッションを選択",
+    "searchById": "セッション名または ID で検索",
+    "activeFilters": "適用中のフィルター",
+    "removeFilter": "{category} のフィルター「{label}」を解除",
+    "conversationCount": "{count, number}",
+    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み"
+  },
   "agentNavPrototype": {
     "variantRail": "左レール（現行）",
     "variantTabs": "グループ化した下線タブ",

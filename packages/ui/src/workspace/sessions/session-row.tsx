@@ -78,6 +78,9 @@ export function SessionTableHead({
   allSelected: boolean;
   onToggleSelectAll: () => void;
 }) {
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tSessions = useTranslations('workspaceSessions');
+  const tReminders = useTranslations('reminders');
   const head = 'text-muted-foreground truncate text-xs font-medium';
   const hasSelection = selectedCount > 0;
   const checked: boolean | 'indeterminate' = allSelected
@@ -96,7 +99,7 @@ export function SessionTableHead({
           <Checkbox
             checked={checked}
             onCheckedChange={onToggleSelectAll}
-            aria-label={allSelected ? 'Clear selection' : 'Select all sessions'}
+            aria-label={allSelected ? tReminders('clearSelection') : tSessions('selectAll')}
             className={cn(
               "relative after:absolute after:-inset-2 pointer-coarse:after:-inset-3.5",
               !hasSelection && '[@media(hover:none)]:opacity-100 @max-3xl/sessions:opacity-100 opacity-0 group-hover/head:opacity-100 focus-visible:opacity-100',
@@ -105,19 +108,19 @@ export function SessionTableHead({
         ) : null}
       </span>
       <span role="columnheader" className={cn(head, 'pr-3')}>
-        Session
+        {tI18nComplete.raw('text6959b4159575')}
       </span>
       <span role="columnheader" className={cn(head, 'pr-3 @max-3xl/sessions:hidden')}>
-        Agent
+        {tI18nComplete.raw('text11b39c93777e')}
       </span>
       <span role="columnheader" className={cn(head, 'pr-3 @max-3xl/sessions:hidden')}>
-        Source
+        {tI18nComplete.raw('text0e570ca6fabe')}
       </span>
       <span role="columnheader" className={cn(head, 'pr-3 @max-3xl/sessions:hidden')}>
-        Owner
+        {tI18nComplete.raw('text4b1b8aa3608a')}
       </span>
       <span role="columnheader" className={cn(head, 'justify-self-end whitespace-nowrap pr-1 text-right overflow-visible')}>
-        Updated
+        {tI18nComplete.raw('text3a5ecca188c0')}
       </span>
       <span aria-hidden />
     </div>

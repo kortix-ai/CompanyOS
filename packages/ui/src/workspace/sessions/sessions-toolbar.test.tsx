@@ -13,9 +13,11 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 
 import { TooltipProvider } from '../../primitives/tooltip';
+import { UiProvider, type UiI18nHost } from '../../providers/ui-provider';
 
 import type { ProjectSession } from '@kortix/sdk';
 
@@ -26,25 +28,27 @@ const SESSIONS = [
   { session_id: 's2', project_id: 'p1', status: 'completed', metadata: {}, runtime_sessions: [] },
 ] as unknown as ProjectSession[];
 
-function render(overrides: Partial<Parameters<typeof SessionsToolbar>[0]> = {}) {
+function render(overrides: Partial<Parameters<typeof SessionsToolbar>[0]> = {}, i18n?: UiI18nHost) {
   return renderToStaticMarkup(
     // The app mounts both at the root. Hint needs the tooltip provider to render
     // at all; the filter menu reads the feature flags and agents through queries.
     <QueryClientProvider client={new QueryClient()}>
-      <TooltipProvider>
-        <SessionsToolbar
-          projectId="p1"
-          sessions={SESSIONS}
-          reviewCountBySession={{}}
-          scope="all"
-          onScopeChange={() => {}}
-          search=""
-          onSearchChange={() => {}}
-          onNewSession={() => {}}
-          creatingSession={false}
-          {...overrides}
-        />
-      </TooltipProvider>
+      <UiProvider i18n={i18n}>
+        <TooltipProvider>
+          <SessionsToolbar
+            projectId="p1"
+            sessions={SESSIONS}
+            reviewCountBySession={{}}
+            scope="all"
+            onScopeChange={() => {}}
+            search=""
+            onSearchChange={() => {}}
+            onNewSession={() => {}}
+            creatingSession={false}
+            {...overrides}
+          />
+        </TooltipProvider>
+      </UiProvider>
     </QueryClientProvider>,
   );
 }
@@ -75,6 +79,17 @@ describe('SessionsToolbar — filter trigger wiring & inline search', () => {
     const markup = render();
     expect(markup).toContain('aria-label="Search sessions"');
     expect(markup).toContain('placeholder="Search sessions or ID"');
+  });
+
+  test('localizes search and filter controls with the host catalog', () => {
+    const messages = JSON.parse(readFileSync(new URL('../../../../../apps/web/translations/fr.json', import.meta.url), 'utf8'));
+    const markup = render({
+      activeFilters: [{ key: 'source:email', category: 'Source', label: 'E-mail', onRemove: () => {} }],
+    }, { locale: 'fr', messages });
+
+    expect(markup).toContain('placeholder="Rechercher des sessions ou un ID"');
+    expect(markup).toContain('aria-label="Filtres actifs"');
+    expect(markup).toContain('aria-label="Retirer le filtre E-mail de la catégorie Source"');
   });
 
   test('keeps scope navigation reachable when there are no sessions', () => {

@@ -1,4 +1,14 @@
 {
+  "workspaceSessions": {
+    "conversationId": "ID de conversación",
+    "ownerId": "ID del propietario",
+    "selectAll": "Seleccionar todas las sesiones",
+    "searchById": "Buscar sesiones o ID",
+    "activeFilters": "Filtros activos",
+    "removeFilter": "Quitar el filtro {label} de {category}",
+    "conversationCount": "{count, number}",
+    "conversationCountWithArchived": "{count, number} · {archived, number} archivadas"
+  },
   "agentNavPrototype": {
     "variantRail": "Barra izquierda (actual)",
     "variantTabs": "Pestañas subrayadas agrupadas",

@@ -105,6 +105,7 @@ function useMinuteClock(): number {
 export function SessionsBoard({ projectId }: { projectId: string }) {
   const t = useTranslations('multiAgent.board');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tSessions = useTranslations('workspaceSessions');
   const router = useUiRouter();
   const pathname = useUiPathname();
   const searchParams = useUiSearchParams();
@@ -313,7 +314,7 @@ export function SessionsBoard({ projectId }: { projectId: string }) {
                 else event.currentTarget.blur();
               }
             }}
-            placeholder="Search sessions or ID"
+            placeholder={tSessions('searchById')}
             aria-label={tI18nComplete.raw('text8cb650539ec8')}
           />
           {search ? (

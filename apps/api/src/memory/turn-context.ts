@@ -23,9 +23,8 @@ import { findProjectDrive, listFolderGrants, memberPersonalFolder, readSessionDr
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
-import { mapWithConcurrency } from '../shared/map-with-concurrency';
 import { ttlMemo } from '../shared/ttl-memo';
-import { headOf, isDeletedMemoryPage, layerFiles, pageIdOf, titleFromName, typeOf } from './files';
+import { layerFiles, pageIdOf, titleFromName, typeOf, withoutDeleted } from './files';
 import { botTurnMemory } from '../projects/surface';
 import { myKortixMemoryTurn } from './my-memory';
 import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
@@ -115,10 +114,8 @@ const listed = ttlMemo({
   keyFn: (layer: Layer) => `${layer.drive.driveId}\n${layer.root}\n${layer.skip.join('\n')}`,
   loader: async (layer: Layer) => {
     const { pages } = await layerFiles(layer);
-    if (layer.scope !== 'dm') return pages;
-    // Legacy personal pages may have been deleted by v2 through a conditional write.
-    const live = await mapWithConcurrency(pages, 8, async (file) => !isDeletedMemoryPage(await headOf(layer, file)));
-    return pages.filter((_, n) => live[n]);
+    // Memory v2 deletes wiki and personal pages through a conditional write that leaves a receipt.
+    return layer.scope === 'channel' ? pages : withoutDeleted(layer, pages);
   },
 });
 

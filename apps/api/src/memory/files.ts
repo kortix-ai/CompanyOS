@@ -307,6 +307,15 @@ export async function headOf(layer: Layer, file: PageFile, cacheWithoutVersion =
 export const isDeletedMemoryPage = (page: ParsedPage) => page.split.data.memory_deleted === 'true';
 
 const HEAD_CONCURRENCY = 8;
+// ponytail: `deleteStorePage` leaves front-matter only; one naming a source path of over 300 characters stays listed. Raise the cap then.
+const DELETE_RECEIPT_MAX_BYTES = 512;
+
+/** `files` without the receipts of pages deleted in Memory v2. A longer file is a page without a read; one that cannot be read stays. */
+export async function withoutDeleted(layer: Layer, files: PageFile[]): Promise<PageFile[]> {
+  const deleted = await mapWithConcurrency(files, HEAD_CONCURRENCY, async (file) =>
+    file.size <= DELETE_RECEIPT_MAX_BYTES && (await headOf(layer, file).then(isDeletedMemoryPage, () => false)));
+  return files.filter((_, n) => !deleted[n]);
+}
 
 export function summaryOf(layer: Layer, file: PageFile, page: ParsedPage): MemoryPageSummary {
   const updated = updatedOf(page, file.mtime);

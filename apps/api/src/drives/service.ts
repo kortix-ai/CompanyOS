@@ -24,7 +24,7 @@ import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_MEMORY_DIR, SESSION_GROUPS_DIR,
 import { groupFolderAccess, ownerSeesGroup, spaceFolderMountable } from '../shared/session-group-access';
 import { privateChannelAccess } from '../shared/space-access';
 import { type SQL, and, asc, count, desc, eq, inArray, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
-import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
+import { projectFeatureFlagEnabled, projectMetadataOf } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { resolveProjectSandboxRegion } from '../platform/services/sandbox-region';
 import { SYSTEM_ACTOR, assignRole, refuseImpersonatedGrantor, revokeAssignment, type Writer } from '../iam/assignments';
@@ -1270,7 +1270,7 @@ export async function sessionPrivateChannelFolder(sessionId: string): Promise<st
  * their thread files there (`memory/thread-files.ts`). Null for a private
  * channel (`sessionPrivateChannelFolder` mounts it), no space, or `chat` off.
  */
-export async function sessionSpaceFolder(accountId: string, projectId: string, sessionId: string, grants: readonly FolderGrant[]): Promise<string | null> {
+export async function sessionSpaceFolder(accountId: string, projectId: string, sessionId: string, grants: readonly FolderGrant[], chatOn?: boolean): Promise<string | null> {
   const [row] = await db
     .select({
       kind: projectSpaces.kind,
@@ -1285,7 +1285,7 @@ export async function sessionSpaceFolder(accountId: string, projectId: string, s
     .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
     .limit(1);
   if (!row || (row.kind === 'channel' && row.visibility === 'private')) return null;
-  if (!(await projectFeatureFlagEnabled(projectId, 'chat'))) return null;
+  if (!(chatOn ?? (await projectFeatureFlagEnabled(projectId, 'chat')))) return null;
   if (row.kind === 'channel') return row.slug ? (spaceDriveFolders('channel', row.slug, null)?.files ?? null) : null;
   if (!row.dmUserId || !row.dmAgentName || row.createdBy !== row.dmUserId) return null;
   // A person who left takes nothing into a session, a DM's folder inside theirs included.
@@ -1303,8 +1303,8 @@ export async function sessionSpaceFolder(accountId: string, projectId: string, s
  * beyond its owner (`spaceFolderMountable`: shared with the project or named
  * people). Read when the box's mounts are planned (`planSessionDrives`).
  */
-export async function sessionGroupOf(projectId: string, sessionId: string): Promise<{ groupId: string; name: string; description: string | null } | null> {
-  if (!(await projectFeatureFlagEnabled(projectId, 'session_groups'))) return null;
+export async function sessionGroupOf(projectId: string, sessionId: string, on?: boolean): Promise<{ groupId: string; name: string; description: string | null } | null> {
+  if (!(on ?? (await projectFeatureFlagEnabled(projectId, 'session_groups')))) return null;
   const rows = (await db.execute(sql`
     SELECT g.group_id, g.name, g.description, g.visibility, g.created_by AS group_created_by,
            s.created_by AS owner_id, s.account_id,
@@ -1345,8 +1345,8 @@ export async function sessionGroupOf(projectId: string, sessionId: string): Prom
 }
 
 /** The Files folder of the session's space (`sessionGroupOf`), which its box mounts read-write; null for none. */
-export async function sessionGroupFolder(projectId: string, sessionId: string): Promise<string | null> {
-  const group = await sessionGroupOf(projectId, sessionId);
+export async function sessionGroupFolder(projectId: string, sessionId: string, on?: boolean): Promise<string | null> {
+  const group = await sessionGroupOf(projectId, sessionId, on);
   return group ? sessionGroupDriveFolder(group.groupId) : null;
 }
 
@@ -1639,8 +1639,8 @@ export async function isCallersPersonalSession(sessionId: string, callerId: stri
 }
 
 /** The Bot folder of a Bot session (its chat, or a child it started), or null. Loaded on use: the Bot module reaches this file through its own imports. */
-function botFolderOfSession(projectId: string, sessionId: string): Promise<string | null> {
-  return import('../projects/surface').then(({ botSessionFolder }) => botSessionFolder(projectId, sessionId));
+function botFolderOfSession(projectId: string, sessionId: string, on?: boolean): Promise<string | null> {
+  return import('../projects/surface').then(({ botSessionFolder }) => botSessionFolder(projectId, sessionId, on));
 }
 
 /** A session of a Bot (flag `kortix_v2_ux`): never one person's own, whoever created it. */
@@ -1715,7 +1715,11 @@ async function ownPicksOn(drive: DriveRow, own: string, paths: readonly string[]
  * a grant gives it, so nobody's private folder lands in an admin's session. A Bot session (its chat or a
  * child it started, flag `kortix_v2_ux`) also mounts the Bot's folder `/Bots/<bot_id>` read-write at /drives/bot.
  */
-export async function planSessionDrives(input: {
+export async function planSessionDrives(input: SessionPlanInput): Promise<SessionFolderPlan> {
+  return (await planSessionDrivesWithGrants(input)).plan;
+}
+
+export interface SessionPlanInput {
   accountId: string;
   projectId: string;
   sessionId: string;
@@ -1724,12 +1728,25 @@ export async function planSessionDrives(input: {
   slots?: number;
   /** A mount pass that adds what the plan names to a running box: the session is read after its project's reach lock (`sessionFacts`). */
   lock?: boolean;
-}): Promise<SessionFolderPlan> {
+  /** Rows this request read already: its drive, its session and the project's metadata. Never with `lock`, which reads after the lock. */
+  known?: { drive: DriveRow; session: SessionFacts; metadata: unknown };
+}
+
+/** {@link planSessionDrives}, with the drive's grants and private channel folders it read for the plan. */
+export async function planSessionDrivesWithGrants(
+  input: SessionPlanInput,
+): Promise<{ plan: SessionFolderPlan; grants: FolderGrant[]; privateChannelFolders: Set<string> }> {
   const { accountId, projectId, sessionId, agentName } = input;
-  const drive = await ensureProjectDrive(accountId, projectId);
-  const session = await sessionFacts(sessionId, input.lock === true);
+  const known = input.lock ? undefined : input.known;
+  const drive = known?.drive ?? (await ensureProjectDrive(accountId, projectId));
+  const session = known?.session ?? (await sessionFacts(sessionId, input.lock === true));
+  // The one read of the project row answers every flag of the plan.
+  const metadata = known ? known.metadata : await projectMetadataOf(projectId);
+  // The project was deleted meanwhile: its grants went with it.
+  if (metadata === undefined) return { plan: { drive, mounts: [], skipped: [], projectFolderMade: false, pathAccess: false }, grants: [], privateChannelFolders: new Set() };
+  const state = driveStateOf(metadata);
   // A Bot session (its chat or a child it started) mounts the Bot's folder and never a person's own.
-  const botFolder = await botFolderOfSession(projectId, sessionId);
+  const botFolder = await botFolderOfSession(projectId, sessionId, state.kortixBot);
   const personal = !botFolder && isPersonalSession(session, input.bootingUserId);
   // Someone who left the account takes nothing of it into a session.
   const owner = personal && (await inAccount(session!.createdBy!, accountId)) ? session!.createdBy! : null;
@@ -1739,14 +1756,13 @@ export async function planSessionDrives(input: {
     grants = await listFolderGrants(drive);
   }
   // `shared_drives` off: no folder mounts through the agent, only the person's own (and a private channel's).
-  // The one read of the project row answers both flags: with `config_volume` off it is the statement the plan always ran.
-  const [{ state, agentId }, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
-    projectDriveState(projectId).then(async (s) => ({ state: s, agentId: s.sharedDrives ? await agentServiceAccountId(accountId, projectId, agentName) : null })),
+  const [agentId, groupIds, channelFolder, privateChannelFolders, channelSpaceFolder, groupFolder] = await Promise.all([
+    state.sharedDrives ? agentServiceAccountId(accountId, projectId, agentName) : null,
     owner ? groupIdsOf(owner, accountId) : Promise.resolve(new Set<string>()),
     sessionPrivateChannelFolder(sessionId),
     projectPrivateChannelFolders(projectId),
-    sessionSpaceFolder(accountId, projectId, sessionId, grants),
-    sessionGroupFolder(projectId, sessionId),
+    sessionSpaceFolder(accountId, projectId, sessionId, grants, resolveFeatureFlag(metadata, 'chat')),
+    sessionGroupFolder(projectId, sessionId, resolveFeatureFlag(metadata, 'session_groups')),
   ]);
   // A channel's folder wins over a space's: a session in both mounts the channel's.
   const spaceFolder = channelSpaceFolder ?? groupFolder;
@@ -1779,7 +1795,7 @@ export async function planSessionDrives(input: {
   });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
   const copies = picks?.files.length && own ? ownFileCopies(grants, own, owner!, picks.files, !!channelFolder) : null;
-  return { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess, ...(copies ? { copies } : {}) };
+  return { plan: { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess, ...(copies ? { copies } : {}) }, grants, privateChannelFolders };
 }
 
 /** The mount candidates of the project folder rule at `levels`: `/Project`, and `/Project/Memory` where its level is higher. */

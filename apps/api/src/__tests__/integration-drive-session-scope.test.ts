@@ -39,6 +39,7 @@ mock.module('../drives/volumes', () => ({
     return { path, size: body.byteLength };
   },
   readVolumeFile: async (_v: string, path: string) => new Response(`content of ${path}`, { status: 200 }),
+  listVolumeFiles: async () => [],
   listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
   statVolumeFile: async (_v: string, path: string) => ({ path, type: 'dir', size: 0, mtime: 1 }),
   removeVolumeFile: async (_v: string, path: string) => {
@@ -197,6 +198,18 @@ describe('a scheduled run reaches the folders added to its agent', () => {
     const rm = await as(SCHEDULED, `/v1/drives/${driveId}/files?path=${encodeURIComponent(REPORTS)}&recursive=true`, { method: 'DELETE' });
     expect(rm.status).toBe(403);
     expect(writes).toEqual([]);
+  });
+
+  test('a listing reads its drive, session, grants and project row once for the plan, not once per question', async () => {
+    const list = () => as(SCHEDULED, `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Company')}`);
+    await list();
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { entries: Array<{ path: string }> }).entries.map((e) => e.path).sort()).toEqual([FEEDBACK, '/Company/Reports']);
+    const statements = Number(/\bdb;[^,]*desc="n=(\d+)/.exec(res.headers.get('server-timing') ?? '')?.[1]);
+    expect(statements).toBeGreaterThan(0);
+    // Measured on this fixture (2026-12-23): 28 before, 20 after.
+    expect(statements).toBeLessThanOrEqual(22);
   });
 
   test('the access listing shows the stored grants only', async () => {

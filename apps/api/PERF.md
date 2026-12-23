@@ -115,6 +115,8 @@ A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at
 
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
+**Rejected: session list.** Passing on the project row's flags and reading the models next to the working state saves 2 of 27 statements and three waits. With the database 4.2 ms away the median went from 176-196 to 151-174 ms, but p99 had no verdict in 4 and then in 8 rounds a version: 207-340 to 205-256. Session detail already reads in parallel up to the pool size: nothing safe to gain.
+
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 
 **Contract.** 6,794 paired requests over every GET and HEAD route, legacy aliases included: owner, second tenant, anonymous, bad credential, unknown id, bad query, gzip. The only differences were fields on which the base revision also differs from itself (clocks, ids it creates on first read). Streams are not covered.

@@ -168,11 +168,14 @@ test('fetchProjectFileRaw rejects on a non-ok response instead of returning byte
   await expect(fetchWorkspaceFileRaw('P1', 'missing.png', 'main')).rejects.toThrow('File not found');
 });
 
-test('writeProjectFile commits the viewed revision and returns the pushed commit', async () => {
+test('writeProjectFile commits the viewed revision and returns the pushed commit and the revision it wrote; an older API names none', async () => {
   const { writeWorkspaceFile } = await import('./files');
   const body = { path: 'README.md', ref: 'dev', content: 'edited\n', expected_revision: 'a'.repeat(40) };
   nextResponse = { status: 200, body: { commit_sha: 'b'.repeat(40) } };
-  expect(await writeWorkspaceFile('P1', body)).toEqual({ commit_sha: 'b'.repeat(40) });
+  expect((await writeWorkspaceFile('P1', body)).revision).toBeUndefined();
+  nextResponse = { status: 200, body: { commit_sha: 'b'.repeat(40), revision: 'c'.repeat(40) } };
+  const written: { commit_sha: string; revision?: string } = await writeWorkspaceFile('P1', body);
+  expect(written).toEqual({ commit_sha: 'b'.repeat(40), revision: 'c'.repeat(40) });
   expect(last().method).toBe('PUT');
   expect(last().url).toContain('/workspaces/P1/files/content');
   expect(last().body).toEqual(body);

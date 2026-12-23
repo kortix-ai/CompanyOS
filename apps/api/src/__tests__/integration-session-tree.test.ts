@@ -7,7 +7,8 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import type { SessionTreeAnswer } from '@kortix/shared/workspace-tree';
+import { CONFIG_CHANGE_MAX_BYTES, CONFIG_CHANGE_MAX_PATHS } from '@kortix/api-contract';
+import { SESSION_TREE_SAVE_MAX_BYTES, SESSION_TREE_SAVE_MAX_FILES, type SessionTreeAnswer } from '@kortix/shared/workspace-tree';
 import { readTreeArchive } from '@kortix/shared/workspace-tree-fs';
 
 const helper = await import('./helpers/config-release-volume');
@@ -111,16 +112,16 @@ async function setUp(label: string, experimental: Record<string, boolean> = ON, 
   };
   const personToken = (await createAccountToken({ accountId, userId: person, name: 'tree-person', agentGrant: null as never })).secretKey;
   clearAuthorizeCaches();
-  return { ...w, accountId, sa, session, personToken };
+  return { ...w, accountId, person, sa, session, personToken };
 }
 type W = Awaited<ReturnType<typeof setUp>>;
 type S = { sessionId: string; token: string };
 
-async function grant(w: W, agentName: string, path: string) {
+async function grant(w: W, agentName: string, path: string, role = 'folder-reader') {
   await db.execute(sql`
     insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id, object_type, object_id, source)
     select ${w.accountId}, 'service_account', ${w.sa[agentName]}, r.role_id, 'project', ${w.projectId}, 'config', ${path}, 'manual'
-      from kortix.roles r where r.account_id is null and r.key = 'folder-reader'`);
+      from kortix.roles r where r.account_id is null and r.key = ${role}`);
 }
 const revoke = (w: W, agentName: string) => db.execute(sql`delete from kortix.role_assignments where scope_id = ${w.projectId} and object_type = 'config' and principal_id = ${w.sa[agentName]}`);
 
@@ -209,6 +210,91 @@ describe('what a session gets', () => {
     expect([tree.status, tree.files]).toEqual(['full', []]);
     expect(await (await ask(w, s, { since: tree.version, view: tree.view })).json()).toMatchObject({ status: 'current' });
   });
+});
+
+describe('a session saves what it changed (kortix config push)', () => {
+  /** A session of an agent that may land config and has write on `apps/site`. */
+  async function writer(label: string) {
+    const w = await setUp(label, { ...ON, change_request_automerge: true });
+    await grant(w, 'beta', '/Config/apps/site', 'folder-writer');
+    clearAuthorizeCaches();
+    const { sessionId } = await w.session('beta');
+    const permissions = ['project.read', 'project.file.read', 'project.file.write', 'project.gitops.read', 'project.gitops.push', 'project.config.automerge'];
+    const token = (
+      await createAccountToken({ accountId: w.accountId, userId: w.person, projectId: w.projectId, name: 'tree-writer', sessionId, agentGrant: { agent: 'beta', permissions, connectors: [], env: [], apps: [] }, serviceAccountId: w.sa.beta })
+    ).secretKey;
+    const s = { sessionId, token };
+    const save = (base: string, files: unknown[], removes: string[] = []) =>
+      app.request(`/v1/workspaces/${w.projectId}/config/changes`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ files, removes, base, message: 'synthetic' }),
+      });
+    return { w, s, save };
+  }
+
+  test('an edit, a new image and a deletion in its folder save as one version; its tree then holds exactly them, and another session of the agent gets them', async () => {
+    const { w, s, save } = await writer('tree-save');
+    const held = await answer(w, s);
+    expect(held.files.map(([path]) => path).filter((path) => path.startsWith('apps/'))).toEqual(['apps/site/index.ts', 'apps/site/logo.png']);
+    const saved = await save(held.version, [{ path: 'apps/site/index.ts', content: 'export const v = 2;\n' }, { path: 'apps/site/new.png', content_base64: Buffer.from(PNG).toString('base64') }], ['apps/site/logo.png']);
+    const body = await saved.json();
+    expect([saved.status, body.status, body.reason ?? null]).toEqual([200, 'applied', null]);
+    const next = await answer(w, s, held);
+    if (next.status !== 'changes') throw new Error(`expected changes, got ${next.status}`);
+    expect([next.version, next.files.map(([path]) => path).sort(), next.removed]).toEqual([body.version.id, ['apps/site/index.ts', 'apps/site/new.png'], ['apps/site/logo.png']]);
+    // A new session takes the stored tree of the version before, then the step to the head.
+    const other = await w.session('beta');
+    const whole = await answer(w, other);
+    const step = whole.complete ? null : await answer(w, other, whole);
+    const files = new Set(whole.files.map(([path]) => path));
+    if (step?.status === 'changes') {
+      for (const [path] of step.files) files.add(path);
+      for (const path of step.removed) files.delete(path);
+    }
+    expect([...files].filter((path) => path.startsWith('apps/')).sort()).toEqual(['apps/site/index.ts', 'apps/site/new.png']);
+  });
+
+  test('a file in a folder it may not open: held for a person, never saved, and the answer does not say whether the folder holds one', async () => {
+    const { w, s, save } = await writer('tree-save-hidden');
+    const { version } = await answer(w, s);
+    const said = async (path: string) => {
+      const res = await save(version, [{ path, content: 'x\n' }]);
+      const body = (await res.json()) as { status: string; reason?: { code: string; text: string } };
+      return [res.status, body.status, body.reason?.code, body.reason?.text.replaceAll(path, '<path>')];
+    };
+    const there = await said('apps/secret/index.ts');
+    expect(there.slice(0, 3)).toEqual([202, 'held', 'config_level_insufficient']);
+    expect(await said('apps/secret/none.ts')).toEqual(there);
+    expect((await answer(w, s)).version).toBe(version);
+  });
+
+  test('an app file the config names (another agent\'s prompt), and a tree file outside apps/, still wait for a person', async () => {
+    const { w, s, save } = await writer('tree-save-named');
+    await grant(w, 'beta', '/Config/scripts', 'folder-writer');
+    await land(w, { 'kortix.yaml': MANIFEST.replace('    prompt: You are alpha.', '    prompt_file: apps/site/PROMPT.md'), 'apps/site/PROMPT.md': 'You are alpha.\n' }, []);
+    clearAuthorizeCaches();
+    const { version } = await answer(w, s);
+    for (const path of ['apps/site/PROMPT.md', 'scripts/run.sh']) {
+      const res = await save(version, [{ path, content: 'other\n' }]);
+      expect([path, res.status, ((await res.json()) as { reason?: { code: string } }).reason?.code]).toEqual([path, 202, 'agent_boundary']);
+    }
+    // The app's other files do not configure an agent.
+    expect((await save(version, [{ path: 'apps/site/index.ts', content: 'v3\n' }])).status).toBe(200);
+  });
+
+  test('the raw file route gives it the version its tree holds, for kortix config diff', async () => {
+    const { w, s } = await writer('tree-save-raw');
+    const { version } = await answer(w, s);
+    const raw = (path: string) => app.request(`/v1/workspaces/${w.projectId}/files/raw?path=${encodeURIComponent(path)}&ref=${version}`, { headers: { Authorization: `Bearer ${s.token}` } });
+    const site = await raw('apps/site/index.ts');
+    expect([site.status, await site.text()]).toEqual([200, String(FILES['apps/site/index.ts'])]);
+    expect((await raw('apps/secret/index.ts')).status).toBe(404);
+  });
+});
+
+test('one save holds what one config change holds', () => {
+  expect([SESSION_TREE_SAVE_MAX_FILES, SESSION_TREE_SAVE_MAX_BYTES]).toEqual([CONFIG_CHANGE_MAX_PATHS, CONFIG_CHANGE_MAX_BYTES]);
 });
 
 describe('who gets it', () => {

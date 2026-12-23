@@ -29,7 +29,7 @@ import {
   TargetIcon,
   UserIcon,
 } from '@phosphor-icons/react';
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 import { cn } from '../../../lib/utils';
 import { useCallback, useEffect, useMemo } from 'react';
 
@@ -378,6 +378,7 @@ export function MentionMenuHost({
 }: MentionMenuHostProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const t = useTranslations('sessionUi.composerMenus');
+  const locale = useLocale();
   const categoryLabel = useMentionCategoryLabel();
   const goalsOn = useFeatureFlag(projectId, 'goals').enabled === true;
   // A bare `@` lists these; `@files:` narrows to one (`mention-categories.ts`).
@@ -471,6 +472,7 @@ export function MentionMenuHost({
         query: rest,
         currentSessionId,
         now,
+        locale,
         tI18nComplete,
         skills,
         artifacts: artifactsQuery.data,
@@ -483,7 +485,7 @@ export function MentionMenuHost({
         categoryLabel,
       }),
     [
-      agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, tI18nComplete, spaceMentions,
+      agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, locale, tI18nComplete, spaceMentions,
       skills, artifactsQuery.data, appsQuery.data, goals, people, changeRequests, categories, scope, categoryLabel,
     ],
   );

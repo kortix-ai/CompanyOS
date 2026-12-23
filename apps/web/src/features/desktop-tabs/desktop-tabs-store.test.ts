@@ -367,10 +367,22 @@ describe('desktop tabs: open and close', () => {
     s = focus(s, s1);
     s = via(s, openBlankTab(s, home, g));
     const blank = s.activeId!;
+    expect(paths(s)).toEqual([s1, home, models]);
     expect(closeTab(s, blank).navigateTo).toBe(s1);
     s = via(s, activateTab(s, s.tabs[0].id));
     s = via(s, activateTab(s, blank));
     expect(closeTab(s, blank).navigateTo).toBe(models);
+  });
+
+  test('a page opened in front clears the old link opener', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openTab(s, s2, null, true));
+    s = nav(s, `${home}/goals`);
+    s = via(s, closeTab(s, s.activeId!).state);
+    expect(activePath(s)).toBe(s2);
+    expect(closeTab(s, s.activeId!).navigateTo).toBe(models);
   });
 
   test('switching to an unrelated tab clears the old link opener', () => {
@@ -384,6 +396,25 @@ describe('desktop tabs: open and close', () => {
     s = via(s, activateTab(s, s.tabs[2].id));
     s = via(s, activateTab(s, child));
     expect(closeTab(s, child).navigateTo).toBe(models);
+  });
+
+  test('a reopened link tab has no opener: closing it again selects the right neighbour', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openTab(s, s2, null, true));
+    s = via(s, closeToRight(s, s.activeId!));
+    s = via(s, reopenClosed(s));
+    s = via(s, reopenClosed(s));
+    expect(paths(s)).toEqual([s1, s2, models]);
+    expect(activePath(s)).toBe(s2);
+    expect(closeTab(s, s.activeId!).navigateTo).toBe(models);
+  });
+
+  test('link tabs whose opener was closed in bulk follow strip order', () => {
+    const tab = (id: string, openerId?: string) => ({ id, path: s1Path(Number(id)), openerId });
+    const s = { ...empty, tabs: [tab('1', '9'), tab('2'), tab('3', '9')], activeId: '1' };
+    expect(closeTab(s, '1').state.activeId).toBe('2');
   });
 
   test('closing a background tab does not navigate', () => {

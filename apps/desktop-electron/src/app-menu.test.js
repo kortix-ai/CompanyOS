@@ -7,6 +7,7 @@ const { buildFrontendMenu } = require('./frontend-menu');
 function template(platform, channel = 'stable') {
   const on = {
     command: mock(() => {}),
+    closeTab: mock(() => {}),
     about: mock(() => {}),
     checkForUpdates: mock(() => {}),
     showQuickEntry: mock(() => {}),
@@ -150,6 +151,14 @@ describe('application menu: macOS', () => {
       expect(find(menu, (item) => item.id === 'kx-file-close-tab').accelerator).toBe('CommandOrControl+W');
       expect(find(menu, (item) => item.id === 'kx-file-close-window').accelerator).toBe('CommandOrControl+Shift+W');
     }
+  });
+
+  test('Close Tab names the focused window, so a popup closes itself and not a tab behind it', () => {
+    const { menu, on } = template('linux');
+    const popup = {};
+    find(menu, (item) => item.id === 'kx-file-close-tab').click({}, popup, {});
+    expect(on.closeTab).toHaveBeenCalledWith(popup);
+    expect(on.command).not.toHaveBeenCalled();
   });
 
   test('the tab items are native accelerators that hand a command to the page', () => {

@@ -10,6 +10,10 @@ import {
 } from './desktop-tabs-store';
 import { newTabPath, isSettingsGroup, pathGroup, tabRoute } from './tab-route';
 const isMac = () => typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+/** Closes the shell window with the last tab. Absent on a shell that cannot report a cancelled close. */
+const closeTabWindow = () =>
+  (window as { kortixDesktop?: { closeTabWindow?: () => Promise<void> } }).kortixDesktop
+    ?.closeTabWindow;
 const PREFETCH_TTL_MS = 25_000;
 const MRU_PREFETCH_LIMIT = 3;
 
@@ -308,12 +312,11 @@ export function useDesktopTabNavigation(projectId: string) {
       const result = closeTab(current, id);
       if (result.state === current) return;
       if (result.state.tabs.length === 0) {
-        const shell = (window as { kortixDesktop?: { closeTabWindow?: () => Promise<void> } })
-          .kortixDesktop;
-        if (shell?.closeTabWindow) {
+        const closeWindow = closeTabWindow();
+        if (closeWindow) {
           closingWindow.current = current;
           update(projectId, () => result.state);
-          void shell.closeTabWindow().catch(cancelWindowClose);
+          void closeWindow().catch(cancelWindowClose);
           return;
         }
         // Older shells cannot report a cancelled close; keep a blank tab there.
@@ -398,8 +401,6 @@ export function useDesktopTabNavigation(projectId: string) {
   // Capture phase: inner editors (the composer) must not swallow Mod+T.
   useEffect(() => {
     const mac = isMac();
-    const nativeClose = (window as { kortixDesktop?: { closeTabWindow?: () => Promise<void> } })
-      .kortixDesktop?.closeTabWindow;
     let last = { action: '', at: 0, source: '' };
     const perform = (action: string): boolean => {
       const { tabs, activeId } = readProjectTabs(projectId);
@@ -446,7 +447,7 @@ export function useDesktopTabNavigation(projectId: string) {
       if (digit) return `select-tab-${digit}`;
       // Electron's accelerator is the sole source of Close Tab, including
       // inside frames. A time window can swallow a real second close.
-      if (e.code === 'KeyW' && !nativeClose) return 'close-tab';
+      if (e.code === 'KeyW' && !closeTabWindow()) return 'close-tab';
       return null;
     };
     const onKey = (e: KeyboardEvent) => {

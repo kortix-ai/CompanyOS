@@ -504,6 +504,12 @@ function setupQuickEntry({ dir, openMainWindow, getMainWindow }) {
       register();
       return registered || !shortcut;
     },
+    /** Mod+W on the bar: hide it as Esc does, the typed text kept. False for any other window. */
+    dismissWindow(window) {
+      if (!window || window !== win) return false;
+      dismiss();
+      return true;
+    },
     /**
      * Destroy the hidden bar. A hidden window still counts as open, so without
      * this closing the app window would never quit the app on Windows or Linux.

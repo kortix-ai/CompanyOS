@@ -766,7 +766,10 @@ function refreshNavigationMenu() {
     if (navMenuRefs.newSession) navMenuRefs.newSession.enabled = context.inProject;
   }
   if (!prev || prev.hasActiveTab !== context.hasActiveTab) {
-    if (navMenuRefs.closeTab) navMenuRefs.closeTab.enabled = context.hasActiveTab;
+    // Off macOS the item stays on without a tab: Ctrl+W then closes the window.
+    if (navMenuRefs.closeTab) {
+      navMenuRefs.closeTab.enabled = context.hasActiveTab || process.platform !== 'darwin';
+    }
   }
   if (!prev || prev.canCopy !== canCopy) {
     if (navMenuRefs.copyUrl) navMenuRefs.copyUrl.enabled = canCopy;
@@ -783,6 +786,14 @@ function refreshNavigationMenu() {
 function sendDesktopCommand(command) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   mainWindow.webContents.send('kortix:command', command);
+}
+
+/** Mod+W, as in a browser: a focused popup closes itself, the app window its tab. */
+function closeTabOrWindow(window) {
+  if (quickEntry?.dismissWindow(window)) return;
+  if (window && window !== mainWindow) window.close();
+  else if (lastNavMenuState?.hasActiveTab) sendDesktopCommand('close-tab');
+  else mainWindow?.close();
 }
 
 /**
@@ -1092,6 +1103,7 @@ function buildMenu() {
       checkForUpdates: () => checkForUpdatesInteractive(),
       showQuickEntry: () => quickEntry?.show(),
       chooseQuickEntryShortcut,
+      closeTab: closeTabOrWindow,
       closeWindow: () => mainWindow?.close(),
       back: () => goBackInApp(),
       forward: () => navigateWindow('forward'),

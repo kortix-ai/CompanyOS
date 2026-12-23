@@ -218,11 +218,15 @@ export function openBlankTab(
 ): ProjectTabs {
   const blank = state.tabs.find((t) => groupOf(t.path) === HOME_GROUP);
   if (blank) return activateTab(state, blank.id);
-  if (afterId !== undefined || !state.activeId) return openTab(state, path, afterId);
-  const tab: DesktopTab = {
-    id: newTabId(), path, openerId: state.activeId, forgetOpenerOnBlur: true,
+  const opened = openTab(state, path, afterId);
+  const openerId = state.activeId;
+  if (afterId !== undefined || !openerId) return opened;
+  return {
+    ...opened,
+    tabs: opened.tabs.map((t) =>
+      t.id === opened.activeId ? { ...t, openerId, forgetOpenerOnBlur: true } : t,
+    ),
   };
-  return withCap([...forgetOpeners(state.tabs), tab], tab.id, state.closed);
 }
 
 /** The preview tab becomes a normal tab. Same state back when `id` is not a preview. */
@@ -254,7 +258,9 @@ export function openTab(
   const firstUnpinned = state.tabs.findIndex((t) => !t.pinned);
   const minIdx = firstUnpinned === -1 ? state.tabs.length : firstUnpinned;
   const at = idx === -1 ? state.tabs.length : Math.max(idx + 1, minIdx);
-  const tabs = [...state.tabs.slice(0, at), tab, ...state.tabs.slice(at)];
+  // A tab opened in front ends the current set of related tabs.
+  const others = background ? state.tabs : forgetOpeners(state.tabs);
+  const tabs = [...others.slice(0, at), tab, ...others.slice(at)];
   const opened = withCap(tabs, tab.id, state.closed);
   return background && state.activeId && opened.tabs.some((t) => t.id === state.activeId)
     ? { ...opened, activeId: state.activeId }
@@ -272,12 +278,13 @@ export function closeTab(
 ): { state: ProjectTabs; navigateTo: string | null } {
   const idx = state.tabs.findIndex((t) => t.id === id);
   if (idx === -1) return { state, navigateTo: null };
-  const { preview: _preview, openerId, forgetOpenerOnBlur: _forget, ...closing } = state.tabs[idx];
+  const { preview: _preview, ...closing } = state.tabs[idx];
   const closedTab = { ...closing, index: idx };
   const remaining = state.tabs.filter((tab) => tab.id !== id);
   const closed = [...state.closed.filter((t) => t.path !== closedTab.path), closedTab].slice(
     -MAX_CLOSED,
   );
+  const { openerId } = closing;
   const tabs = remaining.map((tab) =>
     tab.openerId === id ? { ...tab, openerId: openerId === tab.id ? undefined : openerId } : tab,
   );
@@ -287,9 +294,8 @@ export function closeTab(
   const nearest = (parent: string) =>
     remaining.find((tab, i) => i >= idx && tab.openerId === parent) ??
     remaining.findLast((tab, i) => i < idx && tab.openerId === parent);
-  const related = nearest(id) ?? (openerId
-    ? nearest(openerId) ?? remaining.find((tab) => tab.id === openerId)
-    : undefined);
+  const opener = remaining.find((tab) => tab.id === openerId);
+  const related = nearest(id) ?? (opener && (nearest(opener.id) ?? opener));
   const next = related ?? tabs[idx] ?? tabs[idx - 1];
   return {
     state: { ...state, tabs, closed, activeId: next?.id ?? null },
@@ -329,7 +335,10 @@ export function reopenClosed(state: ProjectTabs): ProjectTabs {
   if (!last) return state;
   const closed = state.closed.slice(0, -1);
   // Back where it stood (clamped to the current list), pinned state included.
-  const { index = state.tabs.length, preview: _preview, ...tab } = last;
+  // Its opener is not restored: closing it again goes to the neighbour.
+  const {
+    index = state.tabs.length, preview: _preview, openerId: _opener, forgetOpenerOnBlur: _forget, ...tab
+  } = last;
   const at = Math.min(index, state.tabs.length);
   const tabs = pinnedFirst([...state.tabs.slice(0, at), tab, ...state.tabs.slice(at)]);
   return withCap(tabs, tab.id, closed);

@@ -13,7 +13,7 @@ import type { SessionLogBlock } from '@kortix/sdk';
 import { busyStatusText } from '@/lib/session/turn-body';
 
 import { Text } from '@/components/ui/text';
-import { FONT_MEDIUM, monoFont, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
+import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import {
   BUSY_DEFAULT_STATUS,
   busyStatusLabels,
@@ -68,7 +68,7 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style 
           {
             flexShrink: 1,
             fontFamily: FONT_MEDIUM,
-            color: retryText ? palette.muted70 : palette.mutedForeground,
+            color: palette.mutedForeground,
           },
         ]}
       >
@@ -78,11 +78,11 @@ function SessionBusyIndicatorImpl({ statusText, elapsedLabel, retryLabel, style 
         <Text
           variant="muted"
           style={[
-            TURN_TYPE.xs,
+            TURN_TYPE.sm,
             {
               flexShrink: 0,
-              fontFamily: monoFont,
-              color: palette.muted70,
+              fontFamily: FONT_MEDIUM,
+              color: palette.mutedForeground,
               fontVariant: ['tabular-nums'],
             },
           ]}

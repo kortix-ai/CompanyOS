@@ -7,7 +7,8 @@
  * full height, the timeline starting right under the title row. The timeline
  * (`activitySheetEntries`) is one step per row: a small filled dot in a fixed
  * left column, the step's text to its right, and a hairline joining one dot to
- * the next in the gap between them. No icon tiles, no cards. A running step's
+ * the next in the gap between them. No icons, no cards. Every line is Roobert
+ * Medium. A running step's
  * dot is the foreground colour and its text shimmers; with parallel calls
  * only the last running one sweeps, the others hold still. A failed step's dot
  * is destructive and its error is a muted second line. Thinking never shows.
@@ -43,7 +44,7 @@ import { useTabStore } from '@/stores/tab-store';
 import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
 import { ToolPartRenderer } from '@/components/session/tool/tool-part-renderer';
 import '@/components/session/tool/tools/register';
-import { TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
+import { FONT_MEDIUM, TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
 import { ToolDetailContext } from '@/components/session/tool/shared/surface';
 import {
   ConnectorHandoffContext,
@@ -74,8 +75,8 @@ const SHEET = {
 
 /** The dot sits centred on the step's first line. */
 const DOT_TOP = (TURN_TYPE.sheetStep.lineHeight - SHEET.dot) / 2;
-/** Loaded Roobert Regular face for selectable native text nodes. */
-const SHEET_TEXT_FONT = { fontFamily: 'Roobert-Regular' } as const;
+/** One weight for every line in the timeline. */
+const SHEET_TEXT_FONT = { fontFamily: FONT_MEDIUM } as const;
 
 // ─── Timeline ────────────────────────────────────────────────────────────────
 
@@ -102,7 +103,7 @@ function EntryTitle({ entry, onPress }: { entry: ActivitySheetEntry; onPress?: (
   const lines = entry.kind === 'tool' ? 2 : undefined;
   if (entry.running) {
     return (
-      <TextShimmer tone="default" style={TURN_TYPE.sheetStep} numberOfLines={lines}>
+      <TextShimmer tone="default" style={[SHEET_TEXT_FONT, TURN_TYPE.sheetStep]} numberOfLines={lines}>
         {entry.title}
       </TextShimmer>
     );

@@ -74,6 +74,7 @@ mock.module('@/components/session/SessionFileScope', () => ({
 mock.module('@/components/session/tool/tool-part-renderer', () => ({ ToolPartRenderer: Box }));
 mock.module('@/components/session/tool/tools/register', () => ({}));
 mock.module('@/components/session/tool/shared/styles', () => ({
+  FONT_MEDIUM: 'Roobert-Medium',
   TURN_TYPE: { sheetStep: { fontSize: 17, lineHeight: 26 }, sheetStepNote: { fontSize: 15, lineHeight: 22 } },
   useTurnPalette: () => ({ foreground: 'fg', mutedForeground: 'muted', destructive: 'red', border: 'line' }),
 }));
@@ -146,6 +147,7 @@ test('a failed step has a destructive dot and its error as a muted second line',
   const textNodes = root.root.findAll((node) => node.type === ('rn-text' as never));
   expect(textNodes.map((node) => node.props.children)).toEqual(['Searched kortix', 'Rate limited']);
   expect(textNodes.every((node) => node.props.selectable === true)).toBe(true);
+  expect(textNodes.every((node) => Object.assign({}, ...[node.props.style].flat()).fontFamily === 'Roobert-Medium')).toBe(true);
 });
 
 test('a step in the sheet keeps the session file source, so its files open', async () => {

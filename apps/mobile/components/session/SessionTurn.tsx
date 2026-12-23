@@ -415,15 +415,6 @@ function SessionTurnImpl({
     () => turnWorkSplit(segments, working, foldStartedWork),
     [segments, working, foldStartedWork],
   );
-  const workStepCount = useMemo(() => {
-    if (!workSplit) return 0;
-    let total = 0;
-    for (const seg of workSplit.work) {
-      if (seg.kind === 'burst') total += burstView(seg.blocks, false).steps.length;
-      else if (seg.kind === 'standalone') total += 1;
-    }
-    return total;
-  }, [workSplit]);
   const hasVisibleBurst = useMemo(
     () =>
       working &&
@@ -668,7 +659,7 @@ function SessionTurnImpl({
        <ImageGenRunsContext.Provider value={imageGenRuns}>
         <View style={{ gap: SEGMENT_STACK_GAP }}>
           {split && !runLabel && !runMember && (
-            <WorkRow key="work" durationMs={durationMs} stepCount={workStepCount} onPress={openWorkSheet} />
+            <WorkRow key="work" durationMs={durationMs} onPress={openWorkSheet} />
           )}
           {segments.map((segment) => {
             const isWork = split !== null && workSegments.has(segment);

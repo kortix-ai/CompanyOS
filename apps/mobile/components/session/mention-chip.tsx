@@ -19,7 +19,6 @@ import Reanimated from 'react-native-reanimated';
 import { Text } from '@/components/ui/text';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
-import { useAccentTint, type ResolvedAccentTint } from '@/lib/ui/accent-tint';
 import { chipAccessibilityLabel, chipText, type ChipKind } from '@/lib/session/mention-segments';
 import mobileType from '@/lib/ui/type-scale.json';
 import { webSpace } from '@/lib/session/user-message';
@@ -47,27 +46,16 @@ export interface MentionChipProps {
   onPress?: () => void;
 }
 
-function useSafeAccentTint(): ResolvedAccentTint | null {
-  try {
-    return useAccentTint();
-  } catch {
-    return null;
-  }
-}
-
 export function MentionChip({ kind, label, onPress }: MentionChipProps) {
   const tone = useTone();
   const colors = THEME[tone];
-  const accent = useSafeAccentTint();
   const { onPressIn, onPressOut, animatedStyle } = usePressScale(0.97, 150);
 
-  const onCustomAccent = Boolean(accent?.isCustom);
-  const ink = onCustomAccent ? accent!.bubbleText : colors.foreground;
   const surface = {
     borderRadius: 6,
     borderWidth: CHIP_BORDER_WIDTH,
-    borderColor: onCustomAccent ? `${ink}47` : colors.border,
-    backgroundColor: onCustomAccent ? `${ink}24` : withAlpha(colors.primary, 0.08),
+    borderColor: colors.border,
+    backgroundColor: withAlpha(colors.primary, 0.08),
     paddingHorizontal: webSpace(1.5),
     paddingVertical: CHIP_PADDING_Y,
   } as const;
@@ -79,7 +67,7 @@ export function MentionChip({ kind, label, onPress }: MentionChipProps) {
         fontFamily: 'Roobert-Medium',
         fontSize: CHIP_FONT_SIZE,
         lineHeight: CHIP_LINE_HEIGHT,
-        color: ink,
+        color: colors.foreground,
       }}
     >
       {chipText(kind, label)}

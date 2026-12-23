@@ -1032,9 +1032,9 @@ export function MessageBody({
 // ─── Bubble ──────────────────────────────────────────────────────────────────
 
 /**
- * Monochrome by default (light sidebar / dark card surface, foreground ink), or
- * tinted with the user's selected accent (`useAccentTint`) when `isCustom` is
- * active. 16 × 11pt padding, 28pt corners, hugging its text. A message over 300
+ * Always neutral: the light secondary / dark card surface with foreground ink.
+ * The person's accent never colours the bubble, its text or its mention chips.
+ * 14 × 10pt padding, 16pt corners, hugging its text. A message over 300
  * characters that is taller than 200px clamps under a 36.8px fade in the
  * bubble colour, with a "Show more" label (a label, not a control) at the
  * bottom left. A tap on a clamped bubble opens the whole message in a sheet

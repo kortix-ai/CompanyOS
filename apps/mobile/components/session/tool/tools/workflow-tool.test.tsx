@@ -25,6 +25,9 @@ mock.module('react-native-reanimated', () => ({
   useSharedValue: (v: number) => ({ value: v }),
 }));
 mock.module('react-native-svg', () => ({ default: host('svg'), Circle: host('circle'), Path: host('path'), Rect: host('rect') }));
+mock.module('@/components/kortix/pressable-surface', () => ({
+  PressableSurface: ({ children, style: _style, ...props }: React.PropsWithChildren<Record<string, unknown>>) => React.createElement('pressable', props, children),
+}));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/lib/icons', () => ({ CaretRightIcon: none, TreeStructureIcon: none }));

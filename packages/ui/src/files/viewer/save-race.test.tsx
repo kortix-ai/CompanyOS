@@ -373,6 +373,66 @@ test('another file opened before the read-back of a save keeps its own revision'
   expect(editor.file()).toBe('mine');
 });
 
+for (const [from, away] of [['plain source', 0], ['plain source', 5000], ['repository', 0], ['repository', 5000]] as const) {
+  test(`${from}, ${away} ms in another file: a save whose read-back was stale still shows on the way back, and the next save goes through`, async () => {
+    const editor = await openEditor('original', from);
+    await editor.type('mine');
+    editor.onceSaved(() => editor.staleReads('original', 'r1'));
+    await editor.save.button();
+    await editor.open('other.yaml');
+    editor.freshReads();
+    await act(async () => { jest.advanceTimersByTime(away); });
+    await settle();
+    await editor.open('notes.yaml');
+    expect(editor.shown()).toBe('mine');
+    expect(editor.unsaved()).toBe(false);
+    await editor.type('mine again');
+    await editor.save.button();
+    expect(editor.file()).toBe('mine again');
+  });
+}
+
+test('a save in the next file does not forget the save before it', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  editor.onceSaved(() => editor.staleReads('original', 'r1'));
+  await editor.save.button();
+  await editor.open('other.yaml');
+  await editor.type('other, edited');
+  await editor.save.button();
+  await editor.open('notes.yaml');
+  expect(editor.shown()).toBe('mine');
+});
+
+test('a save answered while another file is open shows on the way back', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  editor.onceSaved(() => editor.staleReads('original', 'r1'));
+  const answer = editor.holdAnswer();
+  await editor.save.button();
+  await editor.open('other.yaml');
+  await answer();
+  expect(editor.shown()).toBe('other');
+  await editor.open('notes.yaml');
+  expect(editor.shown()).toBe('mine');
+});
+
+test('on the way back, the text another writer restored shows once a stale read is ruled out', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  await editor.save.button();
+  editor.otherWriter('original');
+  await editor.refetch();
+  await editor.open('other.yaml');
+  await editor.open('notes.yaml');
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  await settle();
+  expect(editor.shown()).toBe('original');
+  await editor.type('mine again');
+  await editor.save.button();
+  expect(editor.file()).toBe('mine again');
+});
+
 for (const cached of [true, false]) {
   test(`a draft is dropped with its file: the next file, ${cached ? 'read before' : 'not read yet'}, opens on its own text and stays as it is`, async () => {
     const editor = await openEditor('original');

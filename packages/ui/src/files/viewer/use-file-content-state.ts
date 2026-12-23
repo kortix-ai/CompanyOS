@@ -63,6 +63,9 @@ interface LastSave {
   replaced: string[];
 }
 
+/** The latest save of each file, by path. Its owner outlives the file's own viewer: a stale read can wait in a cache. */
+export type LastSaves = ReadonlyMap<string, LastSave>;
+
 export function useFileContentState({
   filePath,
   onSaved,
@@ -71,7 +74,8 @@ export function useFileContentState({
   onMarkdownPreviewChange,
   onStatusChange,
   targetLine,
- }: Pick<FileContentRendererProps, 'filePath' | 'onSaved' | 'readOnly' | 'markdownPreview' | 'onMarkdownPreviewChange' | 'onStatusChange' | 'targetLine'> & { readOnly: boolean }) {
+  lastSaves: [lastSaves, setLastSaves],
+ }: Pick<FileContentRendererProps, 'filePath' | 'onSaved' | 'readOnly' | 'markdownPreview' | 'onMarkdownPreviewChange' | 'onStatusChange' | 'targetLine'> & { readOnly: boolean; lastSaves: [LastSaves, Dispatch<SetStateAction<LastSaves>>] }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
   const fileName = filePath.split('/').pop() || '';
@@ -115,7 +119,7 @@ export function useFileContentState({
   } = useFileContent(isHeicImage || readsBytesOnly || sharedImagePath ? null : filePath);
   // Right after a save, a read of the text it replaced is stale: the file stays what was written, with the
   // revision of that write. Any other text is newer and shows at once.
-  const [lastSave, setLastSave] = useState<LastSave | null>(null);
+  const lastSave = lastSaves.get(filePath);
   const readIsStale = !!read && !!lastSave && lastSave.replaced.includes(read.content);
   const fileContent = readIsStale ? lastSave.written : read;
   // A source may return a new `refetch` on every render: the timer below runs from the save, not from a render.
@@ -128,10 +132,15 @@ export function useFileContentState({
     const timer = setTimeout(async () => {
       // Someone may have put that text back: read once more, and show whatever the file is now.
       if (readIsStale) await refetchRef.current().catch(() => undefined);
-      setLastSave((current) => (current === lastSave ? null : current));
+      setLastSaves((current) => {
+        if (current.get(filePath) !== lastSave) return current;
+        const next = new Map(current);
+        next.delete(filePath);
+        return next;
+      });
     }, STALE_READ_MS);
     return () => clearTimeout(timer);
-  }, [lastSave, readIsStale]);
+  }, [filePath, lastSave, readIsStale, setLastSaves]);
 
   // The agent's turn end refetches this file. The sqlite renderer still
   // reads its own bytes, and the xlsx renderer re-parses the blob its parent
@@ -305,10 +314,8 @@ export function useFileContentState({
         // A draft typed during the save starts from the text just written, never from a later writer's. When a
         // read moved the revision before this answer came, the editor already shows that read.
         if (writtenRevision && draftRevisionRef.current === sentRevision) draftRevisionRef.current = writtenRevision;
-        setLastSave({
-          written: { ...fileContent, type: 'text', content, ...(writtenRevision ? { revision: writtenRevision } : {}) },
-          replaced,
-        });
+        const written: FileContent = { ...fileContent, type: 'text', content, ...(writtenRevision ? { revision: writtenRevision } : {}) };
+        setLastSaves((current) => new Map(current).set(filePath, { written, replaced }));
         // Refetch so fileContent.content (= originalContent for CodeEditor) updates.
         // CodeEditor's originalContent effect will then sync savedContent.current
         // to match localContent, clearing its internal hasChanges flag.
@@ -340,7 +347,7 @@ export function useFileContentState({
         setIsSaving(false);
       }
     },
-    [filePath, fileName, refetch, onSaved, readOnly, source, tHardcodedUi, tI18nHardcoded, fileContent, lastSave],
+    [filePath, fileName, refetch, onSaved, readOnly, source, tHardcodedUi, tI18nHardcoded, fileContent, lastSave, setLastSaves],
   );
 
   // Discard handler — force-remounts CodeEditor so it re-initialises from fileContent.content.

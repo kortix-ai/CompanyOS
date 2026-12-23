@@ -15,10 +15,11 @@ import { binaryBlobKeys } from '@kortix/sdk/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { UiProvider } from '../../../providers/ui-provider';
 import type { FileSource, MediaStreamResult } from '../../viewer/file-source';
+import type { LastSaves } from '../../viewer/use-file-content-state';
 
 const blobReads: string[] = [];
 const blobSignals: Array<AbortSignal | undefined> = [];
@@ -155,7 +156,7 @@ type FilesState = ReturnType<typeof useFileContentState>;
 let files: FilesState | undefined;
 const seeFiles = (state: FilesState) => { files = state; };
 function FilesPreview({ path, onState = seeFiles }: { path: string; onState?: (state: FilesState) => void }) {
-  onState(useFileContentState({ filePath: path, readOnly: true, markdownPreview: false }));
+  onState(useFileContentState({ filePath: path, readOnly: true, markdownPreview: false, lastSaves: useState<LastSaves>(new Map()) }));
   return null;
 }
 

@@ -130,23 +130,24 @@ run "config_watch_alarms_notify_nobody" {
     condition = (
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.namespace == "AWS/ECS" &&
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.metric_name == "CPUUtilization" &&
-      aws_cloudwatch_metric_alarm.config_watch_api_cpu.statistic == "Maximum" &&
+      aws_cloudwatch_metric_alarm.config_watch_api_cpu.statistic == "Average" &&
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.dimensions.ClusterName == "kortix-prod-euc1" &&
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.dimensions.ServiceName == "kortix-prod-euc1" &&
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.period == 60 &&
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.evaluation_periods == 5 &&
       aws_cloudwatch_metric_alarm.config_watch_api_cpu.datapoints_to_alarm == 5 &&
-      aws_cloudwatch_metric_alarm.config_watch_api_cpu.threshold == 80
+      aws_cloudwatch_metric_alarm.config_watch_api_cpu.threshold == 85
     )
-    error_message = "The CPU alarm watches the busiest task of the prod API web service (not the worker) above 80 % for 5 one-minute periods in a row."
+    error_message = "The CPU alarm watches the Average over the prod API web service's tasks (not the worker) above 85 % for 5 one-minute periods in a row."
   }
 
   assert {
     condition = (
-      aws_cloudwatch_log_metric_filter.config_watch_git_reads.pattern == "{ $.kortix_metric = \"config_git_reads\" }" &&
+      aws_cloudwatch_log_metric_filter.config_watch_git_reads.pattern == "{ $.kortix_metric = \"config_git_reads\" && $.reads >= 0 }" &&
       aws_cloudwatch_log_metric_filter.config_watch_git_reads.metric_transformation[0].value == "$.reads" &&
       aws_cloudwatch_log_metric_filter.config_watch_git_reads.metric_transformation[0].default_value == null &&
       aws_cloudwatch_metric_alarm.config_watch_git_reads.statistic == "Sum" &&
+      aws_cloudwatch_metric_alarm.config_watch_git_reads.threshold == 30000 &&
       aws_cloudwatch_metric_alarm.config_watch_git_reads.treat_missing_data == "missing"
     )
     error_message = "The git-reads alarm sums $.reads of the config_git_reads metric line, and shows INSUFFICIENT_DATA (no default 0) until that line exists."
@@ -165,22 +166,23 @@ run "config_watch_alarms_notify_nobody" {
 
   assert {
     condition = (
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-requests"].pattern, "route=\"*/:workspaceId/config*\" || route=\"*/:workspaceId/files*\" || route=\"*/v1/drives*\"") &&
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-requests"].pattern, "method=POST, path=\"*/sessions\" || path=\"*/start\", status, duration, route=\"*/:workspaceId/sessions*\"") &&
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-server-errors"].pattern, ", status=5*, ") &&
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-server-errors"].pattern, ", status=5*, ")
+      aws_cloudwatch_log_metric_filter.config_watch_requests["config-requests"].pattern == "[ts, level, w1=\"Request\", w2=\"completed:\", method, path=\"/v1/workspaces/*/config*\" || path=\"/v1/projects/*/config*\" || path=\"/v1/workspaces/*/files*\" || path=\"/v1/projects/*/files*\" || path=\"/v1/drives*\", status, duration, ...]" &&
+      aws_cloudwatch_log_metric_filter.config_watch_requests["session-requests"].pattern == "[ts, level, w1=\"Request\", w2=\"completed:\", method=POST, path=\"/v1/workspaces/*/sessions\" || path=\"/v1/projects/*/sessions\" || path=\"/v1/workspaces/*/sessions/*/start\" || path=\"/v1/projects/*/sessions/*/start\", status, duration, ...]" &&
+      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-server-errors"].pattern, ", status=5*, duration, ...]") &&
+      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-server-errors"].pattern, ", status=5*, duration, ...]") &&
+      alltrue([for filter in values(aws_cloudwatch_log_metric_filter.config_watch_requests) : !strcontains(filter.pattern, "route")])
     )
-    error_message = "The route groups match http_route templates, and the session group only POST create and start."
+    error_message = "The route groups match the logged path (no pattern reads the JSON, which differs between API builds), and the session group only POST create and start."
   }
 
   assert {
     condition = (
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-p95-slow"].pattern, "duration=%[3-9][0-9]{3}ms$|[0-9]{5}[0-9]*ms$%") &&
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-p99-slow"].pattern, "duration=%1[0-9][0-9]{3}ms$|[2-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%") &&
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-p95-slow"].pattern, "duration=%1[6-9][0-9]{3}ms$|[2-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%") &&
-      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-p99-slow"].pattern, "duration=%2[0-9][0-9]{3}ms$|[3-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%")
+      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-p95-slow"].pattern, "duration=%1[0-9][0-9]{3}ms$|[2-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%") &&
+      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["config-p99-slow"].pattern, "duration=%2[0-9][0-9]{3}ms$|[3-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%") &&
+      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-p95-slow"].pattern, "duration=%1[5-9][0-9]{3}ms$|[2-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%") &&
+      strcontains(aws_cloudwatch_log_metric_filter.config_watch_requests["session-p99-slow"].pattern, "duration=%1[6-9][0-9]{3}ms$|[2-9][0-9]{4}ms$|[0-9]{6}[0-9]*ms$%")
     )
-    error_message = "The default slow filters count requests of at least 3 s and 10 s (config) and 16 s and 20 s (session)."
+    error_message = "The default slow filters count requests of at least 10 s and 20 s (config) and 15 s and 16 s (session)."
   }
 
   assert {
@@ -189,9 +191,14 @@ run "config_watch_alarms_notify_nobody" {
       aws_cloudwatch_metric_alarm.config_watch_latency["config-p99"].threshold == 1 &&
       aws_cloudwatch_metric_alarm.config_watch_latency["session-p95"].evaluation_periods == 2 &&
       aws_cloudwatch_metric_alarm.config_watch_latency["session-p99"].datapoints_to_alarm == 2 &&
-      aws_cloudwatch_metric_alarm.config_watch_5xx_rate["config"].threshold == 2
+      aws_cloudwatch_metric_alarm.config_watch_5xx_rate["config"].threshold == 2 &&
+      aws_cloudwatch_metric_alarm.config_watch_5xx_rate["session"].threshold == 2 &&
+      startswith(one([for q in aws_cloudwatch_metric_alarm.config_watch_5xx_rate["config"].metric_query : q.expression if q.id == "rate"]), "IF(req >= 50,") &&
+      startswith(one([for q in aws_cloudwatch_metric_alarm.config_watch_5xx_rate["session"].metric_query : q.expression if q.id == "rate"]), "IF(req >= 20,") &&
+      startswith(one([for q in aws_cloudwatch_metric_alarm.config_watch_latency["config-p99"].metric_query : q.expression if q.id == "slow"]), "IF(req >= 50,") &&
+      startswith(one([for q in aws_cloudwatch_metric_alarm.config_watch_latency["session-p95"].metric_query : q.expression if q.id == "slow"]), "IF(req >= 20,")
     )
-    error_message = "p95 fires when more than 5 % of requests are slow, p99 at 1 %, both for two 5-minute periods; 5xx above 2 %."
+    error_message = "p95 fires when more than 5 % of requests are slow, p99 at 1 %, both for two 5-minute periods; 5xx above 2 %; a rate counts only with at least 50 config or 20 session requests in the 5 minutes."
   }
 
   assert {
@@ -206,11 +213,14 @@ run "config_watch_alarms_notify_nobody" {
 
   assert {
     condition = (
-      aws_cloudwatch_log_metric_filter.config_watch_error_lines["config-releases"].pattern == "\"[config-releases]\" -\"[INFO]\" -\"[DEBUG]\" -\"pruned\"" &&
+      aws_cloudwatch_log_metric_filter.config_watch_error_lines["config-releases"].pattern == "\"[config-releases]\" -\"[INFO]\" -\"[DEBUG]\" -\"pruned\" -\"broadcast listening\"" &&
       aws_cloudwatch_log_metric_filter.config_watch_error_lines["drives"].pattern == "\"[drives]\" -\"[INFO]\" -\"[DEBUG]\"" &&
-      aws_cloudwatch_log_metric_filter.config_watch_error_lines["repo-sync"].pattern == "\"[repo-sync]\" -\"[INFO]\" -\"[DEBUG]\""
+      aws_cloudwatch_log_metric_filter.config_watch_error_lines["repo-sync"].pattern == "\"[repo-sync]\" -\"[INFO]\" -\"[DEBUG]\"" &&
+      aws_cloudwatch_metric_alarm.config_watch_error_lines["config-releases"].threshold == 3 &&
+      aws_cloudwatch_metric_alarm.config_watch_error_lines["drives"].threshold == 20 &&
+      aws_cloudwatch_metric_alarm.config_watch_error_lines["repo-sync"].threshold == 10
     )
-    error_message = "The error-line filters count every non-INFO, non-DEBUG line with their prefix."
+    error_message = "The error-line filters count every non-INFO, non-DEBUG line with their prefix except the two config-releases console.log lines; the alarms fire above 3, 20 and 10 lines in 5 minutes."
   }
 }
 

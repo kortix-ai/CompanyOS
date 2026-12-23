@@ -31,12 +31,12 @@ It manages:
   (`config-watch-alarms.tf`): 11 prod alarms named
   `kortix-prod-euc1-config-watch-*` that notify nobody (no alarm, OK or
   insufficient-data action). An agent reads their state on demand. They cover
-  the busiest API web task's CPU, git reads summed over every workspace, the
-  5xx rate and the p95 and p99 latency of the config, file and drive routes
-  and of session create and start, and warn and error lines from
-  `[config-releases]`, `[drives]` and `[repo-sync]`. The file header has the
-  method and the thresholds (variables, `TODO(A4.1)` until they come from 7
-  days of prod data). The runbook is
+  the API web service's average CPU, git reads summed over every workspace,
+  the 5xx rate and the p95 and p99 latency of the config, file and drive
+  routes and of session create and start, and warn and error lines from
+  `[config-releases]`, `[drives]` and `[repo-sync]`. The thresholds are
+  variables; the file header has the 7 days of prod data behind each. The
+  runbook is
   `.agents/skills/learnings/work/config-volume/watch.md`.
   `tests/config_watch_alarms.tftest.hcl` checks the names, the empty actions
   and the patterns with mocked AWS reads.

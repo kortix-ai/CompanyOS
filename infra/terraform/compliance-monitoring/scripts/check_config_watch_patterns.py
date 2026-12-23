@@ -34,37 +34,50 @@ SID = "00000000-0000-4000-8000-000000000002"
 T = "[2026-12-23T12:00:00.000Z]"
 
 
-def request(method, path, status, ms, route, extra=""):
-    return (
-        f"{T} [{'WARN' if status >= 500 else 'INFO'}] Request completed: {method} {path} {status} {ms}ms "
-        f'{{"event":"http_request_completed","http_route":"{route}","http_status":{status},"status":{status},"duration":{ms}{extra}}}'
-    )
+def request(method, path, status, ms, route=None, extra=""):
+    """A request line. With `route`, the newer format (it adds `event` and
+    `http_route`); without it, the format of the API build in prod on 2026-12-23."""
+    level = "WARN" if status >= 500 else "INFO"
+    if route is None:
+        json_part = f'{{"status":{status},"duration":{ms},"client_version":"desktop/0.0.0"{extra}}}'
+    else:
+        json_part = f'{{"event":"http_request_completed","http_route":"{route}","http_status":{status},"status":{status},"duration":{ms}{extra}}}'
+    return f"{T} [{level}] Request completed: {method} {path} {status} {ms}ms {json_part}"
 
 
-# A slow line carries the Server-Timing breakdown: spaces and escaped quotes after the route.
+# A slow line carries the Server-Timing breakdown: spaces and escaped quotes in the JSON.
 TIMING = ',"server_timing":"auth;dur=2;desc=\\"n=1\\", db;dur=40;desc=\\"n=3\\""'
 
 # (line, the filters it must match). Every other filter must not match it.
+# Defaults: config p95 10 s, p99 20 s; session p95 15 s, p99 16 s.
 LINES = [
     (request("GET", f"/v1/workspaces/{WS}/config/versions", 200, 41, "/v1/workspaces/:workspaceId/config/versions"), {"config-requests"}),
-    (request("GET", f"/v1/projects/{WS}/files/content", 200, 3500, "/v1/projects/:workspaceId/files/content", TIMING), {"config-requests", "config-p95-slow"}),
-    (request("GET", "/v1/drives/drv_synthetic/files", 503, 12000, "/v1/drives/:driveId/files", TIMING), {"config-requests", "config-server-errors", "config-p95-slow", "config-p99-slow"}),
-    (request("GET", f"/v1/workspaces/{WS}/config-archives/tree_synthetic", 200, 2999, "/v1/workspaces/:workspaceId/config-archives/:configTreeId", TIMING), {"config-requests"}),
-    (request("POST", f"/v1/workspaces/{WS}/sessions", 201, 900, "/v1/workspaces/:workspaceId/sessions"), {"session-requests"}),
-    (request("POST", f"/v1/workspaces/{WS}/sessions/{SID}/start", 200, 16500, "/v1/workspaces/:workspaceId/sessions/:sessionId/start", TIMING), {"session-requests", "session-p95-slow"}),
-    (request("POST", f"/v1/projects/{WS}/sessions/{SID}/start", 503, 25001, "/v1/projects/:workspaceId/sessions/:sessionId/start", TIMING), {"session-requests", "session-server-errors", "session-p95-slow", "session-p99-slow"}),
-    (request("GET", f"/v1/workspaces/{WS}/sessions", 200, 50, "/v1/workspaces/:workspaceId/sessions"), set()),
-    (request("POST", f"/v1/workspaces/{WS}/apps/app_synthetic/start", 200, 17000, "/v1/workspaces/:workspaceId/apps/:appId/start", TIMING), set()),
-    (request("GET", f"/v1/workspaces/{WS}/agents/synthetic/config", 500, 30, "/v1/workspaces/:workspaceId/agents/:agentName/config"), set()),
-    (request("GET", "/v1/p/box_synthetic/8000/kortix/health", 503, 5000, "/v1/p/:a/:b/*", TIMING), set()),
+    (request("GET", f"/v1/projects/{WS}/files/content", 200, 3500, "/v1/projects/:workspaceId/files/content", TIMING), {"config-requests"}),
+    (request("GET", "/v1/drives/drv_synthetic/files", 503, 12000, extra=TIMING), {"config-requests", "config-server-errors", "config-p95-slow"}),
+    (request("GET", f"/v1/workspaces/{WS}/config-archives/tree_synthetic", 200, 9999), {"config-requests"}),
+    (request("GET", f"/v1/workspaces/{WS}/agents/synthetic/config", 500, 21000), {"config-requests", "config-server-errors", "config-p95-slow", "config-p99-slow"}),
+    (request("PUT", f"/v1/workspaces/{WS}/sessions/{SID}/workspace-volume/files", 200, 30, "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files"), {"config-requests"}),
+    (request("POST", f"/v1/workspaces/{WS}/sessions", 201, 900), {"session-requests"}),
+    (request("POST", f"/v1/workspaces/{WS}/sessions/{SID}/start", 200, 15020, "/v1/workspaces/:workspaceId/sessions/:sessionId/start", TIMING), {"session-requests", "session-p95-slow"}),
+    (request("POST", f"/v1/projects/{WS}/sessions/{SID}/start", 503, 25001, extra=TIMING), {"session-requests", "session-server-errors", "session-p95-slow", "session-p99-slow"}),
+    (request("POST", f"/v1/workspaces/{WS}/sessions/{SID}/start", 200, 14999), {"session-requests"}),
+    (request("GET", f"/v1/workspaces/{WS}/sessions", 200, 50), set()),
+    (request("POST", f"/v1/workspaces/{WS}/sessions/{SID}/messages", 500, 30000), set()),
+    (request("POST", f"/v1/workspaces/{WS}/apps/app_synthetic/start", 200, 17000, extra=TIMING), set()),
+    (request("GET", f"/v1/workspaces/{WS}/agent-files", 500, 30000), set()),
+    (request("GET", "/v1/p/box_synthetic/8000/files/content", 503, 25000, extra=TIMING), set()),
     (f'{T} [WARN] [drives] mount refresh failed for drive drv_synthetic {{"error":"synthetic"}}', {"drives-errors"}),
     (f"{T} [INFO] [drives] mounted drv_synthetic", set()),
     (f"{T} [WARN] [config-releases] build failed for project_synthetic", {"config-releases-errors"}),
     ("[config-releases] store read releases/synthetic failed; falling back to the mirror: synthetic", {"config-releases-errors"}),
+    ("[config-releases] base-move broadcast unavailable; the desired-release memo falls back to its TTL: synthetic", {"config-releases-errors"}),
     ("[config-releases] pruned 2 archive(s) of project project_synthetic, keeping 5", set()),
+    ("[config-releases] base-move broadcast listening on kortix_config_base_moved, kortix_synthetic_channel", set()),
     (f'{T} [ERROR] [repo-sync] tick failed {{"error":"Error"}}', {"repo-sync-errors"}),
     (f'{T} [INFO] [repo-sync] project project_synthetic: in_sync {{"paths":3}}', set()),
     ('{"kortix_metric":"config_git_reads","reads":11,"projects":2,"window_s":60,"process_role":"web"}', {"git-reads"}),
+    ('{"kortix_metric":"config_git_reads","reads":"11","projects":2}', set()),
+    ('{"kortix_metric":"config_git_reads","projects":2}', set()),
     (f'{T} [INFO] config git reads {{"project_id":"project_synthetic","reads":5,"by_op":{{"fetch":5}},"window_s":60,"process_role":"web"}}', set()),
 ]
 
@@ -108,7 +121,7 @@ def matched(pattern):
         "aws", "logs", "test-metric-filter", "--region", REGION, "--output", "json",
         "--filter-pattern", pattern, "--log-event-messages", *[line for line, _ in LINES],
     ])
-    return {m["eventNumber"]: m.get("extractedValues", {}) for m in json.loads(out).get("matches", [])}
+    return {m["eventNumber"] for m in json.loads(out).get("matches", [])}
 
 
 def main():
@@ -120,9 +133,10 @@ def main():
     for name in sorted(filters):
         got = matched(filters[name])
         want = {i for i, (_, names) in enumerate(LINES, start=1) if name in names}
-        ok = set(got) == want
-        if name == "git-reads" and ok:
-            ok = all(values.get("$.reads") == "11" for values in got.values())
+        # TestMetricFilter reports no extracted values for a JSON pattern, so the
+        # git-reads value ($.reads) is checked by the pattern's `$.reads >= 0`:
+        # a line without a numeric `reads` must not match.
+        ok = got == want
         mismatches += not ok
         print(f"{'ok  ' if ok else 'FAIL'} {name}: matched lines {sorted(got)}, expected {sorted(want)}")
     sys.exit(1 if mismatches else 0)

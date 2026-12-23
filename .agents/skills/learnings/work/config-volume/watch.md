@@ -1,6 +1,6 @@
 ---
 title: Config v2 watch — the alarms an agent reads during the config volume rollout
-status: alarms defined in `infra/terraform/compliance-monitoring/config-watch-alarms.tf` (plan item A4); thresholds are placeholders until A4.1
+status: alarms defined in `infra/terraform/compliance-monitoring/config-watch-alarms.tf` (plan item A4); thresholds from 7 days of prod data (A4.1, 2026-12-23)
 owner: Dimitrije
 updated: 2026-12-23
 ---
@@ -23,28 +23,32 @@ threshold is a Terraform variable in that file.
 ## The alarms
 
 The name is `kortix-prod-euc1-config-watch-<suffix>`. Each period is 5
-minutes unless the row says otherwise. Defaults are placeholders until A4.1.
+minutes unless the row says otherwise. The thresholds come from 7 days of prod
+data; the header of `config-watch-alarms.tf` has the distribution behind each.
 
-| Suffix | ALARM means | Default threshold | First query |
+| Suffix | ALARM means | Threshold | First query |
 |---|---|---|---|
-| `api-cpu-high` | The busiest prod API web task used more than 80 % CPU in each of 5 one-minute periods (AWS/ECS `CPUUtilization`, Maximum). INSUFFICIENT_DATA: the service sends no CPU data. | 80 % | `git-reads-by-workspace`, then the CPU command |
+| `api-cpu-high` | The prod API web service used more than 85 % CPU on average over its tasks in each of 5 one-minute periods (AWS/ECS `CPUUtilization`, Average). INSUFFICIENT_DATA: the service sends no CPU data. | 85 % | `git-reads`, then `git-reads-by-workspace` |
 | `git-reads` | The API started more git reads on workspace stores than the threshold in 5 minutes, summed over every workspace and process. INSUFFICIENT_DATA: the API build in prod does not write the `config_git_reads` line yet (see "Before the metric line is live"). | 30,000 | `git-reads-by-workspace` |
-| `config-5xx-rate` | More than 2 % of the config, file and drive routes answered 5xx (at least 100 requests). | 2 % | `config-routes` |
-| `config-latency-p95` | p95 of the config, file and drive routes was 3 s or more in 2 periods in a row: more than 5 % of the requests took at least 3 s. | 3 s | `config-routes` |
-| `config-latency-p99` | The same for p99: more than 1 % took at least 10 s. | 10 s | `config-routes` |
-| `session-5xx-rate` | More than 2 % of session create and start answered 5xx. | 2 % | `session-routes` |
-| `session-latency-p95` | p95 of session create and start was 16 s or more in 2 periods in a row. `/start` holds a request up to 15 s while the box boots, so this counts only time past the hold. | 16 s | `session-routes` |
-| `session-latency-p99` | The same for p99. The API answers 503 at 25 s. | 20 s | `session-routes` |
-| `config-releases-errors` | More warn or error lines with `[config-releases]` (the config a box receives) than the threshold. | 50 | `error-lines` |
-| `drives-errors` | The same for `[drives]` (config and files volumes). | 50 | `error-lines` |
-| `repo-sync-errors` | The same for `[repo-sync]` (GitHub sync). | 50 | `error-lines` |
+| `config-5xx-rate` | More than 2 % of the config, file and drive routes answered 5xx (at least 50 requests in the 5 minutes). | 2 % | `config-routes` |
+| `config-latency-p95` | p95 of the config, file and drive routes was 10 s or more in 2 periods in a row: more than 5 % of the requests took at least 10 s. | 10 s | `config-routes` |
+| `config-latency-p99` | The same for p99: more than 1 % took at least 20 s. The API answers 503 at 25 s. | 20 s | `config-routes` |
+| `session-5xx-rate` | More than 2 % of session create and start answered 5xx (at least 20 requests in the 5 minutes). | 2 % | `session-routes` |
+| `session-latency-p95` | p95 of session create and start was 15 s or more in 2 periods in a row: more than 5 % waited the whole hold. `/start` holds a request up to 15 s while the box boots. | 15 s | `session-routes` |
+| `session-latency-p99` | p99 was 16 s or more in 2 periods in a row: more than 1 % ran past the hold. | 16 s | `session-routes` |
+| `config-releases-errors` | More warn or error lines with `[config-releases]` (the config a box receives) than the threshold. | 3 | `error-lines` |
+| `drives-errors` | The same for `[drives]` (config and files volumes). | 20 | `error-lines` |
+| `repo-sync-errors` | The same for `[repo-sync]` (GitHub sync). | 10 | `error-lines` |
 
-The config, file and drive routes are `/v1/{workspaces,projects}/:workspaceId/config*`
-(versions, changes, export, restore, config-archives),
-`/v1/{workspaces,projects}/:workspaceId/files*` and `/v1/drives*`: 57 routes
-of `tests/spec/routes.generated.json`. Session create and start are
-`POST /v1/{workspaces,projects}/:workspaceId/sessions` and
-`POST /v1/{workspaces,projects}/:workspaceId/sessions/:sessionId/start`.
+The config, file and drive routes are every path under
+`/v1/{workspaces,projects}/<id>/` with a `/config` or `/files` part
+(workspace config versions, changes, export, restore and archives, workspace
+files, agent and session config, drive-sync and workspace-volume files), and
+`/v1/drives*`: 97 routes of `tests/spec/routes.generated.json`. Session create
+and start are `POST /v1/{workspaces,projects}/<id>/sessions` and
+`POST /v1/{workspaces,projects}/<id>/sessions/<id>/start`. The filters match
+the logged path, not the JSON after the duration: newer API builds add
+`http_route` there, the build in prod on 2026-12-23 does not.
 
 ## Commands
 
@@ -80,17 +84,22 @@ aws cloudwatch describe-alarm-history --region eu-central-1 \
   --query "length(AlarmHistoryItems[?starts_with(AlarmName, 'kortix-prod-euc1-config-watch-') && contains(HistorySummary, 'to ALARM')])"
 ```
 
-CPU of the web service, busiest task and fleet average, per 5 minutes:
+CPU of the web service, fleet average (the alarm) and busiest task, per 5 minutes:
 
 ```bash
 aws cloudwatch get-metric-statistics --region eu-central-1 \
   --namespace AWS/ECS --metric-name CPUUtilization \
   --dimensions Name=ClusterName,Value=kortix-prod-euc1 Name=ServiceName,Value=kortix-prod-euc1 \
-  --statistics Maximum Average --period 300 --start-time "$since" \
+  --statistics Average Maximum --period 300 --start-time "$since" \
   --end-time "$(date -u +%FT%TZ)" --output table
 ```
 
 ## What "72 hours with no error" means
+
+The watch can start only on a prod build without bursts of git reads. On the
+build in prod on 2026-12-23, `git-reads` and `api-cpu-high` fire on such
+bursts several times a day; a fix is on `dev`. Check the query `git-reads`
+over the last 24 hours first: no 5-minute bin above the threshold.
 
 The watch passes when all of these hold for 72 hours in a row:
 
@@ -129,12 +138,13 @@ answers the question.
 
 `git-reads`: git reads per 5 minutes over every workspace. It reads the
 per-workspace lines, so it works on every API build, also before the metric
-line is live:
+line is live. A parsed field must not have the name of a JSON field (`reads`):
+Logs Insights refuses the query.
 
 ```
 filter @message like "] config git reads {"
-| parse @message /"reads":(?<reads>\d+)/
-| stats sum(reads) as git_reads by bin(5m)
+| parse @message /"reads":(?<n>\d+)/
+| stats sum(n) as git_reads by bin(5m)
 | sort git_reads desc
 | limit 20
 ```
@@ -144,9 +154,9 @@ through git, and which git commands (narrow the time range to the alarm):
 
 ```
 filter @message like "] config git reads {"
-| parse @message /"project_id":"(?<project_id>[^"]+)","reads":(?<reads>\d+),"by_op":(?<by_op>\{[^}]*\})/
+| parse @message /"project_id":"(?<workspace>[^"]+)","reads":(?<n>\d+),"by_op":(?<ops>\{[^}]*\})/
 | parse @message /"process_role":"(?<role>[a-z]+)"/
-| stats sum(reads) as git_reads, count(*) as windows, latest(by_op) as last_ops by project_id, role
+| stats sum(n) as git_reads, count(*) as windows, latest(ops) as last_ops by workspace, role
 | sort git_reads desc
 | limit 20
 ```
@@ -160,13 +170,15 @@ filter kortix_metric = "config_git_reads"
 ```
 
 `config-routes`: requests, 5xx, p95 and p99 of the config, file and drive
-routes. Change `by bin(5m)` to `by route` to find the route that moves them:
+routes, per 5 minutes. To find the path that moves them, change
+`by bin(5m)` to `by method, path` (a path holds workspace ids: keep the
+output local):
 
 ```
 filter @message like "Request completed: "
-| parse @message /Request completed: (?<method>\S+) (?<path>\S+) (?<status>\d+) (?<ms>\d+)ms \{"event":"http_request_completed","http_route":"(?<route>[^"]+)"/
+| parse @message /Request completed: (?<method>\S+) (?<path>\S+) (?<status>\d+) (?<ms>\d+)ms/
+| filter path like /^\/v1\/(workspaces|projects)\/.*\/(config|files)/ or path like /^\/v1\/drives/
 | parse @message /Request completed: \S+ \S+ (?<err>5\d\d) /
-| filter route like /\/:workspaceId\/(config|files)|^\/v1\/drives/
 | stats count(*) as requests, count(err) as errors_5xx, pct(ms, 95) as p95_ms, pct(ms, 99) as p99_ms by bin(5m)
 | sort p95_ms desc
 | limit 20
@@ -176,9 +188,9 @@ filter @message like "Request completed: "
 
 ```
 filter @message like "Request completed: POST "
-| parse @message /Request completed: (?<method>\S+) (?<path>\S+) (?<status>\d+) (?<ms>\d+)ms \{"event":"http_request_completed","http_route":"(?<route>[^"]+)"/
+| parse @message /Request completed: (?<method>\S+) (?<path>\S+) (?<status>\d+) (?<ms>\d+)ms/
+| filter path like /^\/v1\/(workspaces|projects)\/.*\/sessions(\/.*\/start)?$/
 | parse @message /Request completed: \S+ \S+ (?<err>5\d\d) /
-| filter route like /\/:workspaceId\/sessions(\/:sessionId\/start)?$/
 | stats count(*) as requests, count(err) as errors_5xx, pct(ms, 95) as p95_ms, pct(ms, 99) as p99_ms by bin(5m)
 | sort p95_ms desc
 | limit 20
@@ -186,11 +198,13 @@ filter @message like "Request completed: POST "
 
 `error-lines`: the warn and error lines the three error alarms count, per
 prefix. Change `by prefix, bin(5m)` to `by prefix, text` for the top
-messages:
+messages. The two `console.log` lines of config-releases carry no level, so
+their text excludes them:
 
 ```
 filter @message like /\[(config-releases|drives|repo-sync)\]/
-| filter @message not like /\[(INFO|DEBUG)\]/ and @message not like /\[config-releases\] pruned/
+| filter @message not like /\[(INFO|DEBUG)\]/
+| filter @message not like /\[config-releases\] pruned/ and @message not like /broadcast listening/
 | parse @message /\[(?<prefix>config-releases|drives|repo-sync)\] (?<text>.{0,120})/
 | stats count(*) as lines by prefix, bin(5m)
 | sort lines desc
@@ -214,20 +228,28 @@ aws logs filter-log-events --region eu-central-1 --log-group-name /ecs/kortix-pr
 No line: the alarm shows INSUFFICIENT_DATA, and the query `git-reads` is the
 measure.
 
-## A4.1: set the thresholds from 7 days of prod data
+## How the thresholds were set (A4.1), and how to set them again
 
-1. Run each query over 7 days (one query per day when the scan is large).
-   Take the 99th percentile of the 5-minute values: `git_reads`, the error
-   lines per prefix, `p95_ms` and `p99_ms` per route group, and
-   `100 * errors_5xx / requests`. Take the CPU Maximum per minute from the
-   CPU command with `--period 60`.
-2. Set each threshold above that value and below the regression the alarm is
-   for, the method of `prod-outage-alarms.tf`. Check that a route group has
-   at least `config_watch_min_requests_per_5m` requests in a normal 5 minutes;
-   if not, its rate and percentile alarms cannot fire.
-3. Write the method and the numbers into the header of
-   `config-watch-alarms.tf` (latency and percentages are fine; no request
-   counts), change the variable defaults, and remove `TODO(A4.1)`.
+The method of `prod-outage-alarms.tf`: replay each alarm over 7 days of prod
+data and set its threshold so it fires on the regressions of those days and
+not on normal traffic.
+
+1. Take 7 days, read-only. CPU: `get-metric-data` for `CPUUtilization`
+   Average and Maximum at `--period 60`. The rest: Logs Insights, one query
+   per day in parallel (a 7-day scan of the API log is large). Export the
+   credentials once (`eval "$(aws configure export-credentials --format env)"`):
+   many CLI processes that each refresh an `aws login` token get `429`.
+2. For each alarm, compute its metric in every evaluation period. For a
+   latency alarm, that is the share of requests at or above T per 5 minutes,
+   for several T: add one `parse` per T that captures only a long enough
+   duration, such as `(?<a10>\d{5,})ms` for 10 s, and `count()` it.
+3. Replay the alarm: the guard, the threshold, and the periods in a row. List
+   the times it would have fired. Pick the threshold whose firings are the
+   regressions of the week (switch windows, brownouts, CPU saturation) and
+   never a quiet day.
+4. Write the method and the numbers into the header of
+   `config-watch-alarms.tf` (percentiles, seconds, percentages; no request
+   counts) and change the variable defaults.
 
 ## Before a merge that changes the alarms
 

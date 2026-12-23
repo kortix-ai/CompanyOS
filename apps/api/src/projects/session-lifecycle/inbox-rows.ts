@@ -255,7 +255,7 @@ function payloadWrittenBy(actor: InboxActor): SQL {
     ? sql`(${payload} - '{bindTurnIdentity,bootClaimUntil}'::text[])
         || jsonb_build_object('authorSessionId', ${actor.agentSessionId}::text)
         || CASE WHEN ${payload} ? 'bindTurnIdentity' THEN '{"checkSenderAgent": true}'::jsonb ELSE '{}'::jsonb END`
-    : sql`CASE WHEN ${payload} ? 'authorSessionId'
+    : sql`CASE WHEN ${payload} ?| '{authorSessionId,noticeBatch}'::text[]
         THEN (${payload} - '{authorSessionId,noticeBatch}'::text[]) || '{"bindTurnIdentity": true}'::jsonb
         ELSE ${payload} END`;
 }

@@ -173,23 +173,32 @@ test("an agent's edit of a first prompt held for the box's boot ends the hold: t
   expect(await claimBootPrompt({ sessionId: TARGET, sandboxId: TARGET, projectId: PROJECT, agentName: 'kortix' })).toBeNull();
 });
 
-// A waiting notice batch takes the next session's report into its row.
-test("a person's edit of a waiting notice batch closes it: the next agent's report is a prompt of its own", async () => {
-  const notice = (key: string, text: string) =>
-    enqueueSessionNotice({ source: 'system:subagent-finished', projectId: PROJECT, accountId: ACCOUNT, sessionId: TARGET, actorUserId: PERSON, text, key, authorSessionId: OTHER });
+// A waiting notice batch takes the next session's report into its row. A platform
+// notice opens one that names no author session.
+test.each([
+  ["another session's report", 'system:subagent-finished', OTHER],
+  ['a platform notice', 'system:cr-merged', null],
+] as const)("a person's edit of a waiting batch opened by %s closes it: the next agent's report is a prompt of its own", async (_name, source, opener) => {
+  const notice = (key: string, text: string, from: Pick<Parameters<typeof enqueueSessionNotice>[0], 'source' | 'authorSessionId'>) =>
+    enqueueSessionNotice({ projectId: PROJECT, accountId: ACCOUNT, sessionId: TARGET, actorUserId: PERSON, text, key, ...from });
   const byKey = async (key: string) => {
     const [found] = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, key));
     if (!found) throw new Error(`no row for ${key}`);
     return found;
   };
+  // The next case starts with no batch waiting.
+  await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, TARGET));
   const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
-  await notice(first, 'The totals are done.');
+  const opened = { source, authorSessionId: opener };
+  await notice(first, 'The totals are done.', opened);
   const mine = await edited((await byKey(first)).commandId, person, 'Check the totals again.');
   expect(inboxPromptPersonId(mine)).toBe(PERSON);
+  expect(mine.payload.bindTurnIdentity).toBe(true);
 
-  expect(await notice(second, 'The report is done.')).toMatchObject({ deduped: false, coalesced: false });
+  const report = { source: 'system:subagent-finished', authorSessionId: OTHER } as const;
+  expect(await notice(second, 'The report is done.', report)).toMatchObject({ deduped: false, coalesced: false });
   expect((await byKey(first)).payload).toEqual(mine.payload);
   expect(inboxPromptPersonId(await byKey(second))).toBeNull();
   // The edited row still answers for the notice it carried.
-  expect(await notice(first, 'The totals are done.')).toMatchObject({ deduped: true });
+  expect(await notice(first, 'The totals are done.', opened)).toMatchObject({ deduped: true });
 });

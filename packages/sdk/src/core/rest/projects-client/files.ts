@@ -268,12 +268,15 @@ export async function workspaceFileRawRequest(
   );
 }
 
-/** Commit an edited text file only if its viewed blob revision is unchanged. */
+/**
+ * Commit an edited text file only if its viewed blob revision is unchanged. `revision` is the blob revision of the
+ * text this wrote, the `expected_revision` of the next edit; an older API answers none.
+ */
 export async function writeWorkspaceFile(
   projectId: string,
   input: { path: string; ref: string; content: string; expected_revision: string },
 ) {
-  return unwrap(await backendApi.put<{ commit_sha: string }>(
+  return unwrap(await backendApi.put<{ commit_sha: string; revision?: string }>(
     `/workspaces/${projectId}/files/content`, input, { showErrors: false },
   ));
 }

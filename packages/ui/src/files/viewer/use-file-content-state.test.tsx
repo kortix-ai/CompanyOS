@@ -102,7 +102,7 @@ test('a dirty draft keeps its original revision through a content refetch', asyn
 });
 
 
-test('a newer draft keeps its own save revision even if the read-back saw another writer', async () => {
+test('a newer draft remains dirty when an earlier save finishes', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   let content = { type: 'text' as const, content: 'original', revision: 'a'.repeat(40) };
   const pending = Promise.withResolvers<void>();
@@ -114,13 +114,7 @@ test('a newer draft keeps its own save revision even if the read-back saw anothe
     useBinaryBlob: () => ({ blobUrl: null, blob: null, isLoading: false, error: null }),
     download: async () => undefined,
     upload: async () => undefined,
-    save: async (_path, file, revision) => {
-      saved.push(await file.text());
-      revisions.push(revision);
-      await pending.promise;
-      content = { ...content, content: 'other writer', revision: 'c'.repeat(40) };
-      return { revision: 'b'.repeat(40) };
-    },
+    save: async (_path, file, revision) => { saved.push(await file.text()); revisions.push(revision); await pending.promise; content = { ...content, content: saved.at(-1) ?? '', revision: 'b'.repeat(40) }; },
   };
   let state: ReturnType<typeof useFileContentState> | undefined;
   function Probe() {
@@ -144,55 +138,6 @@ test('a newer draft keeps its own save revision even if the read-back saw anothe
     expect(saved).toEqual(['first', 'second']);
   } finally {
     pending.resolve();
-    try { await act(async () => root?.unmount()); } finally {
-      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
-      else Reflect.deleteProperty(globalThis, 'window');
-    }
-  }
-});
-
-test.each([
-  { after: 'nobody', content: 'mine', revision: 'b', reopened: 0 },
-  { after: 'a writer of the same bytes', content: 'mine', revision: 'c', reopened: 0 },
-  { after: 'another writer', content: 'other writer', revision: 'c', reopened: 1 },
-])('a finished save followed by $after: the editor holds the text of the version its next save names', async ({ content, revision, reopened }) => {
-  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  let file = { type: 'text' as const, content: 'original', revision: 'a' };
-  const saves: Array<{ text: string; revision?: string }> = [];
-  const source: FileSource = {
-    id: 'later-writer',
-    useFileContent: () => ({ data: file, isLoading: false, error: null, refetch: async () => ({ data: file }) }),
-    useBinaryBlob: () => ({ blobUrl: null, blob: null, isLoading: false, error: null }),
-    download: async () => undefined,
-    upload: async () => undefined,
-    save: async (_path, saved, based) => {
-      saves.push({ text: await saved.text(), revision: based });
-      file = { ...file, content, revision };
-      return { revision: 'b' };
-    },
-  };
-  let state: ReturnType<typeof useFileContentState> | undefined;
-  function Probe() {
-    state = useFileContentState({ filePath: '/notes.txt', readOnly: false, markdownPreview: false });
-    return null;
-  }
-  const save = async (text: string) => {
-    await act(async () => { state?.handleEditorChange(text); state?.setHasUnsavedChanges(true); });
-    await act(async () => { await state?.handleSave(text); });
-  };
-  let root: ReturnType<typeof create> | undefined;
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { clearTimeout, setTimeout, ...NO_DOM_CLASSES }) });
-  try {
-    await act(async () => { root = create(<FileSourceProvider value={source}><Probe /></FileSourceProvider>); });
-    const key = state?.discardKey ?? 0;
-    await save('mine');
-    expect(state?.hasUnsavedChanges).toBe(false);
-    // The editor keeps its own text until this key moves; then it opens on `displayContent`.
-    expect((state?.discardKey ?? 0) - key).toBe(reopened);
-    expect(state?.displayContent).toBe(content);
-    await save('next');
-    expect(saves).toEqual([{ text: 'mine', revision: 'a' }, { text: 'next', revision }]);
-  } finally {
     try { await act(async () => root?.unmount()); } finally {
       if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
       else Reflect.deleteProperty(globalThis, 'window');

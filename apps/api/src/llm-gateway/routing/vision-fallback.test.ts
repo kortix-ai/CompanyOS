@@ -72,8 +72,8 @@ for (const targetIndex of [0, 7, 8]) {
     const route = await resolver({ userId: 'u', accountId: 'a' }, {
       requestedModel: 'vision-primary', requires: { imageInput: true },
     });
-    expect(route.fallbackModels.slice(0, 8)).toContain('vision-backup');
-    expect(route.fallbackModels.filter((model) => model === 'vision-backup')).toHaveLength(1);
+    expect(route.fallbackModels?.slice(0, 8)).toContain('vision-backup');
+    expect(route.fallbackModels?.filter((model) => model === 'vision-backup')).toHaveLength(1);
     if (targetIndex < 8) expect(route.fallbackModels).toEqual(models);
   });
 }

@@ -195,6 +195,8 @@ const DURABLE_ACCESS_PATHS = [
   '/v1/workspaces/p1/model-enablement',
   '/v1/projects/p1/gateway/routing-policy',
   '/v1/workspaces/p1/gateway/routing-policy',
+  '/v1/projects/p1/gateway/routing-policy/agents/reviewer',
+  '/v1/workspaces/p1/gateway/routing-policy/agents/reviewer',
   // Drive access: Files shares with agents and config shares with people, teams and agents.
   '/v1/drives/d1/access',
   '/v1/drives/d1/access/g1',

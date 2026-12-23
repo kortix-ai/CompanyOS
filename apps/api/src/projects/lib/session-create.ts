@@ -1567,6 +1567,9 @@ function buildSessionCreateMetadata(params: {
   // would have used, instead of leaking the scaffolding into a project-visible
   // title when this create-time attempt fails.
   const explicitTitleSource = normalizeString(body.title_source ?? body.titleSource);
+  // A composer's words are stored too: `pending_prompt` keeps only its picks, so
+  // the turn-end title retry would have nothing to title from.
+  const storedTitleSource = explicitTitleSource ?? (initialPrompt ? null : titleSourceForCreate(body));
   const invocationSource =
     typeof (input.metadata as Record<string, unknown> | undefined)?.source === 'string'
       ? ((input.metadata as Record<string, unknown>).source as string)
@@ -1625,8 +1628,8 @@ function buildSessionCreateMetadata(params: {
     // pre-deploy web bundle replays `pending_prompt.text` client-side, so
     // storing the text would double-send it.
     ...(pendingPromptConversion ? { pending_prompt: pendingPromptConversion.metadataPicks } : {}),
-    ...(explicitTitleSource
-      ? { title_source: explicitTitleSource.slice(0, TITLE_SOURCE_MAX_CHARS) }
+    ...(storedTitleSource
+      ? { title_source: storedTitleSource.slice(0, TITLE_SOURCE_MAX_CHARS) }
       : {}),
     ...(sessionModel ? { model: sessionModel } : {}),
     ...(sessionModelSource ? { model_source: sessionModelSource } : {}),

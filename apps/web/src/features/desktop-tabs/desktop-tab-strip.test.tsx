@@ -126,8 +126,8 @@ test('a focused terminal never sees Mod+W, so the native accelerator still gets 
   // A terminal cancels every Ctrl+letter it receives, and off macOS Electron
   // runs a menu accelerator only for a key the page left alone.
   const terminal = win.document.createElement('textarea');
-  const received = mock((event: Event) => event.preventDefault());
-  terminal.addEventListener('keydown', received as never);
+  const received = mock((event: { preventDefault(): void }) => event.preventDefault());
+  terminal.addEventListener('keydown', received);
   win.document.body.append(terminal);
   try {
     const press = new win.KeyboardEvent('keydown', {

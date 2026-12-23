@@ -14,7 +14,7 @@ import {
   clearSessionOnBehalfOfForPrompt,
   deliveryAuthorSessions,
 } from '../lib/on-behalf-of';
-import { deliveryPrompter, reachBeforeTurn } from './turn-reach';
+import { deliveryMemoryPerson, deliveryPrompter, reachBeforeTurn } from './turn-reach';
 import { logger } from '../../lib/logger';
 import { confirmPromptLanded, promptNeedsLandingProof } from './prompt-landing-proof';
 import { db } from '../../shared/db';
@@ -202,7 +202,7 @@ export async function continueSession(
         noReply: command.noReply,
         author: await author,
         source: command.source,
-        memoryPrompter: turnPrompter ?? null,
+        memoryPrompter: deliveryMemoryPerson({ source: command.source, userId: command.userId ?? null, bindTurnIdentity: command.bindTurnIdentity }),
         accountId: session.accountId,
         projectId: session.projectId,
         sandboxRecord,

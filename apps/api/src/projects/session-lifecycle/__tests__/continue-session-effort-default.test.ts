@@ -23,6 +23,8 @@ let boxRow: Record<string, unknown> | null = null;
 let actor: string | null = 'automation-user-1';
 /** The JSON body of every prompt forward, decoded. */
 let forwardedBodies: Array<Record<string, unknown>> = [];
+/** Whose personal memory each forwarded turn may read. */
+let memoryPrompters: unknown[] = [];
 
 const realConfig = await import('../../../config');
 mock.module('../../../config', () => ({
@@ -67,7 +69,12 @@ mock.module('../../../sandbox-proxy/forward', () => ({
     _query: string,
     _headers: Headers,
     body: ArrayBuffer,
+    _origin: string,
+    _originHeaders: unknown,
+    _signal: unknown,
+    opts: { memoryPrompter?: string | null },
   ) => {
+    memoryPrompters.push(opts.memoryPrompter);
     forwardedBodies.push(JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>);
     return new Response(null, { status: 204 });
   },
@@ -173,6 +180,7 @@ beforeEach(() => {
   boxRow = null;
   actor = 'automation-user-1';
   forwardedBodies = [];
+  memoryPrompters = [];
 });
 
 describe('continueSession — project default reasoning effort', () => {
@@ -258,5 +266,15 @@ describe('continueSession — project default reasoning effort', () => {
       'delivered',
     );
     expect(lastVariant()).toBeUndefined();
+  });
+});
+
+describe('continueSession — whose personal memory the turn may read', () => {
+  test('the person who wrote an unbound prompt; nobody for an automation or a prompt without a person', async () => {
+    awakeSession();
+    for (const command of [{ source: 'ui', userId: 'person-1' }, { source: 'trigger:cron', userId: 'person-1' }, { source: 'ui' }]) {
+      expect(await continueSession({ sessionId: SESSION_ID, text: 'hello', ...command })).toBe('delivered');
+    }
+    expect(memoryPrompters).toEqual(['person-1', null, null]);
   });
 });

@@ -46,7 +46,7 @@ import { requeueAbandonedPrompt } from './redelivery';
 import { promptAgent } from './agent-availability';
 import { forwardedSql, notHeldSql } from './delivery-state';
 import type { QueuedContinueSessionPayload } from './prompt-payload';
-import { deliveryPrompter } from './turn-reach';
+import { deliveryMemoryPerson } from './turn-reach';
 
 const commands = sessionLifecycleCommands;
 /** `RUNNING_SANDBOX_STATUSES`: the states whose turn records mean anything. */
@@ -358,7 +358,7 @@ async function bootPromptBody(input: {
       userId: input.actorUserId,
       sandboxAuthored: false,
       promptAuthor: author,
-      memoryPrompter: deliveryPrompter({ source: input.source, userId: input.actorUserId, bindTurnIdentity: payload.bindTurnIdentity }) ?? null,
+      memoryPrompter: deliveryMemoryPerson({ source: input.source, userId: input.actorUserId, bindTurnIdentity: payload.bindTurnIdentity }),
     },
     new TextEncoder().encode(JSON.stringify(raw)).buffer as ArrayBuffer,
   );

@@ -97,16 +97,30 @@ async function finalizeConnected() {
   ];
 }
 
-/** One trip to the provider's page: consent, or the person cancels there. */
-async function signIn(outcome: { code: string } | { providerError: string }) {
+/** Open the provider's page. The returned step ends that trip: consent, or the person cancels there. */
+async function openSignIn() {
   const started = await createAuthorizationCodeSession({ connectionId: CONNECTION, initiatedBy: USER, callbackUrl: CALLBACK, browserBinding: 'browser' });
   const state = new URL(started.authorizationUrl).searchParams.get('state') ?? '';
-  return completeAuthorizationCodeSession({
-    stateHash: createHash('sha256').update(state).digest('hex'),
-    browserBinding: 'browser',
-    callbackUrl: CALLBACK,
-    ...outcome,
-  });
+  return (outcome: { code: string } | { providerError: string }) =>
+    completeAuthorizationCodeSession({
+      stateHash: createHash('sha256').update(state).digest('hex'),
+      browserBinding: 'browser',
+      callbackUrl: CALLBACK,
+      ...outcome,
+    });
+}
+
+/** Start a device-code sign-in. The returned step is one poll; the provider has already approved it. */
+async function openDeviceSignIn() {
+  const loaded = await loadOAuth2Application(CONNECTION);
+  if (!loaded) throw new Error('no application');
+  const [device] = await db.insert(connectionOAuthSessions).values({
+    applicationId: loaded.applicationId, accountId: project.account_id, projectId: project.project_id, connectionId: CONNECTION,
+    initiatedBy: USER, flow: 'device_authorization', deviceCodeEnc: encryptProjectSecret(project.project_id, 'synthetic-device-code'),
+    expiresAt: new Date(Date.now() + 600_000),
+  }).returning({ sessionId: connectionOAuthSessions.sessionId });
+  if (!device) throw new Error('no device session');
+  return () => pollDeviceAuthorizationSession({ connectionId: CONNECTION, sessionId: device.sessionId, initiatedBy: USER });
 }
 
 async function openRequest() {
@@ -141,13 +155,13 @@ test('an older token never settles a new sign-in request: not before, not after 
   expect(await cardConnected(earlier)).toEqual([true]);
 
   // The person cancels at the provider: still nothing to settle on.
-  expect((await signIn({ providerError: 'access_denied' })).ok).toBe(false);
+  expect((await (await openSignIn())({ providerError: 'access_denied' })).ok).toBe(false);
   expect(await cardConnected(current)).toEqual([false]);
   expect(await finalizeConnected()).toEqual([false, false]);
   expect(await told(current)).toHaveLength(0);
 
   // The retry succeeds: all read connected, the request is spent, and the agent is told once.
-  expect((await signIn({ code: 'fresh-code' })).ok).toBe(true);
+  expect((await (await openSignIn())({ code: 'fresh-code' })).ok).toBe(true);
   expect(await cardConnected(current)).toEqual([true]);
   expect(await finalizeConnected()).toEqual([true, true]);
   expect(await openRequest()).toBeNull();
@@ -166,19 +180,45 @@ test('a sign-in that cannot start leaves no open request on a working account', 
 
 test('a device-code sign-in settles the request too, and tells the agent once', async () => {
   const session = await seedSession(project, USER);
-  const loaded = await loadOAuth2Application(CONNECTION);
-  if (!loaded) throw new Error('no application');
   await mergeRequestingSession(CONNECTION, session);
   expect(await cardConnected(session)).toEqual([false]);
-  const [device] = await db.insert(connectionOAuthSessions).values({
-    applicationId: loaded.applicationId, accountId: project.account_id, projectId: project.project_id, connectionId: CONNECTION,
-    initiatedBy: USER, flow: 'device_authorization', deviceCodeEnc: encryptProjectSecret(project.project_id, 'synthetic-device-code'),
-    expiresAt: new Date(Date.now() + 600_000),
-  }).returning({ sessionId: connectionOAuthSessions.sessionId });
-  if (!device) throw new Error('no device session');
-  const poll = () => pollDeviceAuthorizationSession({ connectionId: CONNECTION, sessionId: device.sessionId, initiatedBy: USER });
+  const poll = await openDeviceSignIn();
   expect((await poll()).status).toBe('active');
   expect((await poll()).status).toBe('active');
+  expect(await cardConnected(session)).toEqual([true]);
+  expect(await told(session)).toHaveLength(1);
+});
+
+test('a sign-in that was already open when the session asked never settles its request', async () => {
+  const older = await seedSession(project, USER);
+  const newer = await seedSession(project, USER);
+  await mergeRequestingSession(CONNECTION, older);
+  const finishOlder = await openSignIn();
+  const pollOlder = await openDeviceSignIn();
+  await mergeRequestingSession(CONNECTION, newer);
+
+  // Both older sign-ins land: their token is stored, and the newer request stays open.
+  expect((await finishOlder({ code: 'older-code' })).ok).toBe(true);
+  expect(await openRequest()).toBe(newer);
+  expect((await pollOlder()).status).toBe('active');
+  expect(await openRequest()).toBe(newer);
+  expect(await cardConnected(newer)).toEqual([false]);
+  expect(await finalizeConnected()).toEqual([false, false]);
+  expect(await told(newer)).toHaveLength(0);
+
+  // Its own sign-in settles it.
+  expect((await (await openSignIn())({ code: 'newer-code' })).ok).toBe(true);
+  expect(await cardConnected(newer)).toEqual([true]);
+  expect(await finalizeConnected()).toEqual([true, true]);
+  expect(await told(newer)).toHaveLength(1);
+});
+
+test('an agent that asks again while its person signs in keeps the same request', async () => {
+  const session = await seedSession(project, USER);
+  await mergeRequestingSession(CONNECTION, session);
+  const finish = await openSignIn();
+  await mergeRequestingSession(CONNECTION, session);
+  expect((await finish({ code: 'fresh-code' })).ok).toBe(true);
   expect(await cardConnected(session)).toEqual([true]);
   expect(await told(session)).toHaveLength(1);
 });

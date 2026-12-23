@@ -518,7 +518,8 @@ export async function upsertConnectionCredential(input: {
    * By default the write is an in-flight completion (an OAuth callback, a
    * device poll, a hosted-connect finalize): a revoke that landed after
    * `startedAt`, or any revoke when `startedAt` is unset, wins
-   * (`ConnectionRevokedError`, nothing is stored).
+   * (`ConnectionRevokedError`, nothing is stored). A session that asked after
+   * `startedAt` keeps waiting for its own sign-in.
    */
   startedAt?: Date;
   /** A person sets this credential at request time (a pasted secret): it (re)connects a revoked account. */
@@ -559,7 +560,7 @@ export async function upsertConnectionCredential(input: {
       targetWhere: sql`${connectionCredentials.connectionId} is not null`,
       set: { valueEnc, kind: input.kind ?? 'secret', updatedAt: new Date() },
     });
-    return takeRequestingSession(input.connectionId, tx);
+    return takeRequestingSession(input.connectionId, tx, input.startedAt);
   });
 }
 

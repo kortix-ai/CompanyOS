@@ -506,6 +506,28 @@ describe('the next turn after a switch', () => {
     expect(calls).toEqual(['reload as reviewer', 'turn on reviewer']);
   });
 
+  test('a config that drops the agent re-points the session: no turn runs before the box holds the agent it has now', async () => {
+    await switchedThenWoken();
+    // The box asks for its config, and the API answers with the default agent (`repointSessionAgentToDeclaredDefault`).
+    reloads = [async () => {
+      boxAgents = ['kortix', 'writer'];
+      await db.update(projectSessions).set({ agentName: 'writer' }).where(eq(projectSessions.sessionId, SESSION));
+      return applied();
+    }, applied];
+    expect((await command()).status).toBe(503);
+    for (const _ of [1, 2]) expect((await command()).ok).toBe(true);
+    expect(calls).toEqual(['reload as reviewer', 'reload as writer', 'turn on writer', 'turn on writer']);
+  });
+
+  test('a turn that started while the box took the config refuses the switch, also when the box holds the agent', async () => {
+    await boxIs('active');
+    boxAgents = ['kortix', 'reviewer'];
+    reloads = [async () => ({ applied: false, runtime_reload: null, reason: 'a turn is running; the apply waits for the next trigger' })];
+    expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+    expect(await savedAgent()).toBe('kortix');
+    expect(await mark()).toBeUndefined();
+  });
+
   test('a slow load of one agent does not answer for the next one', async () => {
     await switchedThenWoken();
     const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
@@ -514,12 +536,12 @@ describe('the next turn after a switch', () => {
       async () => { loadingFirst.resolve(); await first.promise; return applied(); },
       async () => { loadingSecond.resolve(); await second.promise; return applied(); },
     ];
-    const turn = loadSwitchedAgent(SESSION);
+    const turn = loadSwitchedAgent(SESSION, 'reviewer');
     await loadingFirst.promise;
     const switched = switchTo('editor');
     await loadingSecond.promise;
     first.resolve();
-    await turn;
+    expect(await turn).toMatchObject({ retry: true });
     expect(await mark()).toEqual({ name: 'editor', loaded: false });
     second.resolve();
     expect((await switched).ok).toBe(true);
@@ -565,8 +587,10 @@ describe('a box that does not load the agent', () => {
   ];
   for (const [name, answer] of outcomes) {
     test(`${name} → 409 AGENT_NOT_LOADED; the session and the box keep the old agent`, async () => {
+      await boxIs('active');
       reloads = [answer, applied];
       expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'AGENT_NOT_LOADED' } });
+      expect(await mark()).toEqual({ name: 'kortix', loaded: true });
       // The box is asked again under the old agent: it may have moved before it failed.
       expect(calls).toEqual(['kortix -> reviewer', 'reload as reviewer', 'reviewer -> kortix', 'reload as kortix']);
       expect(await row()).toMatchObject({ agentName: 'kortix', metadata: { model: 'kept' } });

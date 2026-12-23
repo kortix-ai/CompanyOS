@@ -21,7 +21,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { projectSessions, sessionSandboxes } from '@kortix/db';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, exists, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
@@ -105,14 +105,14 @@ function claimSwitch(input: { sessionId: string; from: string; to: string; live:
   });
 }
 
-/** Set the box's mark (null: remove it). `loaded: true` lands only while the mark still names that agent. */
+/** Set the box's mark (null: remove it). `loaded: true` lands only while the session still saves that agent. */
 async function markBox(sessionId: string, mark: SwitchedAgent | null, exec: Pick<SessionAgentTx, 'update'> = db): Promise<void> {
   await exec
     .update(sessionSandboxes)
     .set({ metadata: patchedSandboxMetadata(mark ? { merge: { [SWITCHED_AGENT_KEY]: mark } } : { strip: [SWITCHED_AGENT_KEY] }) })
     .where(and(
       eq(sessionSandboxes.sessionId, sessionId),
-      mark?.loaded ? sql`${sessionSandboxes.metadata} -> ${SWITCHED_AGENT_KEY}::text ->> 'name' = ${mark.name}` : undefined,
+      mark?.loaded ? exists(db.select({ one: sql`1` }).from(projectSessions).where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.agentName, mark.name)))) : undefined,
     ));
 }
 
@@ -122,7 +122,9 @@ function agentLoaded(result: SessionReloadResult): boolean {
   return result.reason === 'already current' || result.reason === 'no compiled agent config';
 }
 
-const boxWasBusy = (result: SessionReloadResult) => result.reason === 'session is mid-turn' || result.reason === 'could not confirm the session is idle';
+/** The box runs a turn, or may: it kept its config, and it is asked again when it is idle. The last reason is the box's own (kortixd `config-release.ts`). */
+const boxWasBusy = ({ reason }: SessionReloadResult) =>
+  reason === 'session is mid-turn' || reason === 'could not confirm the session is idle' || !!reason?.startsWith('a turn is running');
 
 /**
  * Load `agent`, the one the session saves now, into its running box. A box that does not take the newest config but
@@ -140,14 +142,18 @@ async function loadIntoBox(target: Parameters<typeof reloadSessionConfig>[0], ag
  * no message runs on the agent the box had before. Null: the box runs the session's agent now. Else why the turn must
  * not run; `retry`: the box may still take the agent, else it refused the config.
  */
-export async function loadSwitchedAgent(sessionId: string): Promise<{ error: string; retry: boolean } | null> {
-  const [session] = await db.select({ agentName: projectSessions.agentName, metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
-  // Its box may still go back to the old agent.
-  if (agentSwitchInProgress(session?.metadata)) return { error: 'This session is switching its agent. Try again in a moment.', retry: true };
+export async function loadSwitchedAgent(sessionId: string, agent: string | null): Promise<{ error: string; retry: boolean } | null> {
   const target = await loadConvergenceTarget(sessionId);
-  if (!session || !target) return { error: 'This session no longer exists.', retry: false };
-  const { loaded, result } = await loadIntoBox(target, session.agentName);
-  if (loaded) return null;
+  if (!agent || !target) return { error: 'This session no longer exists.', retry: false };
+  // The turn names `agent`. A switch that still runs may take it back, and a config that drops it re-points the session.
+  const moving = async () => {
+    const [session] = await db.select({ agentName: projectSessions.agentName, metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+    return session?.agentName !== agent || agentSwitchInProgress(session.metadata);
+  };
+  const again = { error: 'This session is switching its agent. Try again in a moment.', retry: true };
+  if (await moving()) return again;
+  const { loaded, result } = await loadIntoBox(target, agent);
+  if (loaded) return (await moving()) ? again : null;
   const refusedByBox = result.runtime_reload === 'kept-old' || result.release_outcome === 'quarantined';
   return { error: `This session could not load the agent it was switched to: ${result.reason ?? 'the runtime kept its config'}.`, retry: !refusedByBox };
 }

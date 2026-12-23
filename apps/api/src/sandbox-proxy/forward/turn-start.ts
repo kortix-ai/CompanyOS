@@ -46,7 +46,7 @@ import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, myKor
 import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { isPlatinumConfigured } from '../../shared/platinum';
-import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
+import { chatThreadBoardTurn, loadSwitchedAgent, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
 import type { ForwardRequest, ForwardState } from './context';
 
 // Turn-start preparation on the forward path: runtime convergence before the
@@ -396,9 +396,7 @@ export async function syncEnvBeforeTurnStart(
 async function runSwitchedAgent({ record, origin }: ForwardRequest, state: ForwardState): Promise<Response | null> {
   if (typeof record.switchedAgentLoaded !== 'boolean' || record.provider === 'managed_pi') return null;
   if (!record.switchedAgentLoaded) {
-    // Dynamic: the proxy's static graph stays out of projects/ (module-graph.test.ts).
-    const { loadSwitchedAgent } = await import('../../projects/surface');
-    const failed = await loadSwitchedAgent(record.sessionId);
+    const failed = await loadSwitchedAgent(record.sessionId, record.agentName);
     if (failed) return jsonProxyError({ ...failed, code: 'AGENT_NOT_LOADED' }, failed.retry ? 503 : 409, origin);
   }
   const named = requestedPromptAgent(state.requestBody);

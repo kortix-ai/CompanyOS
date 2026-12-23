@@ -11,7 +11,7 @@ import { eq, like } from 'drizzle-orm';
 import { type SeededProject, removeSeeded, seedProject, seedSession } from '../__tests__/helpers/integration-fixtures';
 import { config } from '../config';
 import { resolveConnectionCredentialValue } from '../connectors/credentials';
-import { mergeRequestingSession } from '../connectors/db-deps-connect';
+import { mergeRequestingSession } from '../connectors/connect-request';
 import {
   completeAuthorizationCodeSession,
   createAuthorizationCodeSession,
@@ -159,6 +159,26 @@ test('one sign-in that answers a link and the session’s own Connect card is to
   await mergeRequestingSession(slot, session);
   await finishSignIn(await beginSignIn(slot));
   expect(await settled(token)).toEqual([true, true]);
+  await expectTold(session, 1);
+  await age(slot);
+});
+
+test('a link settles on its own sign-in while another session’s newer request stays open', async () => {
+  const session = await seedSession(project, USER);
+  const other = await seedSession(project, USER);
+  const token = mint(session);
+  const state = await beginSignIn(slot);
+  await Bun.sleep(5); // Both times are kept to the millisecond.
+  await mergeRequestingSession(slot, other);
+  expect((await finishSignIn(state)).ok).toBe(true);
+  expect((await link(token, '/finalize')).connected).toBe(true);
+  await expectTold(session, 1);
+  await expectTold(other, 0);
+
+  // The other session's own sign-in answers it, and tells the link's agent nothing new.
+  expect((await finishSignIn(await beginSignIn(slot))).ok).toBe(true);
+  expect((await link(token, '/finalize')).connected).toBe(true);
+  await expectTold(other, 1);
   await expectTold(session, 1);
   await age(slot);
 });

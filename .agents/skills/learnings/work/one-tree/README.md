@@ -1,6 +1,6 @@
 ---
 title: One tree — the workspace repository is one tree on the config volume, Google Drive style, no /Project
-status: in progress (started 2026-12-23); P0 measured, P1 built behind `config_one_tree` (off everywhere)
+status: in progress (started 2026-12-23); P0 measured, P1, P3, P5, P6 and the API half of P7 built behind `config_one_tree` (off everywhere)
 owner: Dimitrije; canonical branch `one-tree-config`
 updated: 2026-12-23
 ---
@@ -31,7 +31,7 @@ updated: 2026-12-23
   `/Memory`. Later it may join the tree, once a memory-only change reloads no session
   and agents may save memory without review.
 - **Behind one flag,** `config_one_tree` (operator only, hidden, requires
-  `config_volume`). Off, nothing changes.
+  `path_access`, which requires `config_volume`). Off, nothing changes.
 
 ## P0: measured (prod, the internal company workspace, 2026-12-23)
 
@@ -123,8 +123,93 @@ box with the flag has. The other skills point to it and describe no flagged beha
   100 MB cap stays.
 - A change request that changes app source a tool or an extension imports configures
   every agent, as any other module does.
-- Do not turn the flag on for a workspace that has a `/Project` before P5: its files stay
-  there until the migration moves them.
+
+### The switch (P5, built)
+
+Turning `config_one_tree` on moves the workspace first, on every path that writes the
+flag (`feature-flags/write.ts` → `projects/one-tree/move.ts`). A refusal leaves the flag
+off and every file and row as it was.
+
+| From | To |
+|---|---|
+| `/Project/Memory/…` | `/Memory/…` in Files |
+| `/Project/Apps/<x>/…` | `apps/<x>/…` on the config volume (`/Config/apps/<x>/…` in Files) |
+| `/Project/<path>` | `<path>` on the config volume |
+
+- **Nothing is deleted.** `/Project` stays in storage with its rows: hidden, unmounted,
+  404. No cleanup is built.
+- **Idempotent.** The files are saved as one version. A run that stopped is run again. A
+  file edited during the copy is caught before the flag is written, and once more after.
+- **Collisions.** Two files on one path move when their bytes are the same. Different
+  bytes refuse.
+- **Access.** `one-tree/access.ts` computes each audience's level per file before and
+  after, narrows the rows that would lift a moved file, adds rows where one has less, and
+  refuses when a level would grow.
+- **GitHub sync.** The sync records change in the switch's transaction, so the next pass
+  sees no delete and no new file.
+
+#### Operator procedure
+
+From `apps/api`, `src/scripts/config-volume-import.ts`, one environment at a time:
+
+1. No option: the config import.
+2. `--project-folder`: the other files of the repository to `/Project`. **Run it before
+   `config_volume` and `path_access` go on:** `path_access` splits the agents into files, the
+   config then differs from git, and this import refuses `config_import_stale`. A
+   workspace past that point turns GitHub sync on instead: its first pass makes `/Project`.
+3. `config_volume` and `path_access` on.
+4. `--one-tree --dry-run`: counts, sizes, and every refusal at once.
+5. `--one-tree`. Files that cannot move (over 5 MiB, a refused path) refuse the switch;
+   `--accept-left-out` moves the rest and leaves those in the backup.
+
+The operator route (`PUT /v1/admin/api/projects/:id/features`) does step 5 for at most
+500 files and 25 MB, else 413 `one_tree_use_script`.
+
+| Code | What to do |
+|---|---|
+| `one_tree_not_ready` | Import the config; turn `path_access` on |
+| `one_tree_project_folder_missing` | Step 2 |
+| `one_tree_path_collision` | Two files claim one path, or a person made `/Memory`: move or rename one |
+| `one_tree_files_left_out` | Shrink or move the files, or `--accept-left-out` |
+| `one_tree_files_moving`, `one_tree_sync_busy` | Run it again |
+| `one_tree_access_changes` | Shares cannot express everybody's level. The message says why: a member who may do less than their role, two files with different levels on one path, or over 5,000 rows. Change those, then run it again |
+| `one_tree_storage_full`, `one_tree_too_large` | Free space; the tree is over the script's bound |
+
+#### Off
+
+Off is refused: 409 `one_tree_off_refused`, for `config_one_tree`, `path_access` and
+`config_volume`. `/Project` is as old as the switch, so off would bring old files back.
+Fix the workspace forward, or restore an earlier config version. The kill switch
+(`KORTIX_CONFIG_VOLUMES=off`) turns every config volume off, and with it one tree: the
+workspace then runs from git and shows the old `/Project` until the switch is back.
+
+`platformDefault` cannot become `true` alone: an existing workspace would have the flag
+on without a move. Switch the existing workspaces first.
+
+#### Rules worth knowing
+
+- With one tree a person who reads a file and saves it makes a change request (202), as
+  for config. `/Project` refused the save.
+- An agent without `project.file.read` reads nothing outside `/Config/agents`. A
+  `/Project` share to such an agent stops working.
+- A new file takes the level of its folder. In a folder the switch narrowed, that is the
+  lower level.
+- A share on a `/Project` folder with no file is dropped: the volume has no empty folder.
+- Files that `.gitignore` names, or that hold a secret, stay out of the repository.
+- An artifact of the old project folder opens at its new place, read only.
+
+#### Measured (local stack, real storage and a real GitHub repository, synthetic files, 2026-12-23)
+
+| Step | 7,003 files, 61 MB |
+|---|---|
+| `--project-folder` | 413 s |
+| `--one-tree --dry-run` | 64 s |
+| `--one-tree` | 314 s (5,836 files to the volume, 1,167 to `/Memory`) |
+| One save on the full tree | 1.5 s |
+
+1,000 sampled files had git's bytes. On a small workspace with GitHub sync on, the switch
+took 3.2 s; the passes after it made no delete, no duplicate and no echo commit, and an
+edit went through in each direction.
 
 ### Phases
 

@@ -98,9 +98,7 @@ export { SESSION_REACH_LOCK } from './session-reach';
 import { moveFolderGrants } from './queries';
 import {
   PROJECT_FOLDER_DIR,
-  PROJECT_FOLDER_MEMORY_PATH,
   PROJECT_FOLDER_MOUNT_PRIORITY,
-  PROJECT_FOLDER_UNMOUNTED_NOTE,
   type ProjectDriveState,
   type ProjectFolderLevels,
   type ProjectFolderRight,
@@ -111,6 +109,9 @@ import {
   projectFolderGrants,
   projectFolderLive,
   sessionProjectFolderLevels,
+  unmountedNoteOf,
+  type WorkspaceFolder,
+  workspaceFolderOf,
 } from './project-folder';
 import { projectsView } from '../workspaces/rows';
 import { objectGrantScoped } from '../iam/workspace-scope';
@@ -1060,7 +1061,7 @@ export async function driveSubjectFor(
   // The project folder follows repository access the same way (`projectFolderGrantsFor`).
   // The admin rule stops there (`projectFolderMade`) while `path_access` is off (AD98).
   grants = [...grants, ...projectGrants];
-  const { projectFolderMade, pathAccess } = state;
+  const { projectFolderMade, pathAccess, oneTree } = state;
   // Using a Bot is the key to its folder (`/Bots/<bot_id>`: its files and memory), the
   // same way: read for a Bot the person uses, write for one they configure. A
   // session's own credential mounts its Bot's folder through `planSessionDrives`.
@@ -1091,7 +1092,7 @@ export async function driveSubjectFor(
       userId,
       grants: readOnlyOutside(grants, channelFolder),
       personalFolder,
-      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders, projectFolderMade, pathAccess },
+      subject: { userId, groupIds, agentIds, admin: false, privateChannelFolders, projectFolderMade, pathAccess, oneTree },
     };
   }
   // People's own folders are private by default, admins included. Only the
@@ -1103,7 +1104,7 @@ export async function driveSubjectFor(
     grants,
     personalFolder,
     // AD83: a folder granted to an agent the person may use reaches them at read at most.
-    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess, ...(pathAccess && bound === null ? { agentsReadOnly: true } : {}) },
+    subject: { userId, groupIds, agentIds, admin, adminPeople, privateChannelFolders, projectFolderMade, pathAccess, oneTree, ...(pathAccess && bound === null ? { agentsReadOnly: true } : {}) },
   };
 }
 
@@ -1112,7 +1113,8 @@ export async function driveSubjectFor(
  * folder is live (drives/project-folder.ts): a session-bound credential gets its
  * session's mount levels (`/Project`, and with `path_access` on `/Project/Memory`
  * where it is higher), never its person's rights; a person gets the level of
- * their project rights (absent: none). Empty: no grant. `driveSubjectFor` and
+ * their project rights (absent: none). With one tree the folder is `/Memory`
+ * (`workspaceFolderOf`). Empty: no grant. `driveSubjectFor` and
  * the artifact access check (artifacts/service.ts) share it.
  */
 export async function projectFolderGrantsFor(
@@ -1124,12 +1126,13 @@ export async function projectFolderGrantsFor(
   boundSession?: SessionFacts,
 ): Promise<FolderGrant[]> {
   if (!projectFolderLive(state)) return [];
+  const folder = workspaceFolderOf(state);
   if (bound) {
     const levels = await boundProjectFolderLevels(drive, state, bound, boundSession);
-    return levels ? projectFolderGrants(userId, levels) : [];
+    return levels ? projectFolderGrants(userId, levels, folder) : [];
   }
   const level = projectRights ? await personProjectFolderLevel(projectRights) : null;
-  return level ? [projectFolderGrant(userId, level)] : [];
+  return level ? [projectFolderGrant(userId, level, folder.dir)] : [];
 }
 
 /** A session-bound credential's levels on the project folder: its session's mount levels (`planSessionDrives`). */
@@ -1677,6 +1680,8 @@ export interface SessionFolderPlan {
   /** The import made the project folder (drives/project-folder.ts): its structure is fixed, whatever the session mounts. */
   projectFolderMade: boolean;  /** `path_access` resolves on: a grant made in the project folder counts (A2.7). */
   pathAccess: boolean;
+  /** `config_one_tree` resolves on: nothing in `/Project` mounts, and workspace memory is `/Memory`. */
+  oneTree: boolean;
   /**
    * The single files the person picked from their own folder for this session
    * (its file scope, drives/own-files.ts): they arrive in the box as copies,
@@ -1756,7 +1761,7 @@ export async function planSessionDrivesWithGrants(
   // The one read of the project row answers every flag of the plan.
   const metadata = known ? known.metadata : await projectMetadataOf(projectId);
   // The project was deleted meanwhile: its grants went with it.
-  if (metadata === undefined) return { plan: { drive, mounts: [], skipped: [], projectFolderMade: false, pathAccess: false }, grants: [], privateChannelFolders: new Set() };
+  if (metadata === undefined) return { plan: { drive, mounts: [], skipped: [], projectFolderMade: false, pathAccess: false, oneTree: false }, grants: [], privateChannelFolders: new Set() };
   const state = driveStateOf(metadata);
   // A Bot session (its chat or a child it started) mounts the Bot's folder and never a person's own.
   const botFolder = await botFolderOfSession(projectId, sessionId, state.kortixBot);
@@ -1786,7 +1791,7 @@ export async function planSessionDrivesWithGrants(
   // The project folder: by path, at the level the session's repository access gives it (drives/project-folder.ts);
   // with `path_access` on, at its base level, and workspace memory at its own where that is higher (AD98).
   const projectLevels = session && projectFolderLive(state) ? await sessionProjectFolderLevels({ accountId, projectId, sessionId, session, pathAccess: state.pathAccess }) : null;
-  const { projectFolder, projectMemory } = projectFolderCandidates(projectLevels);
+  const { projectFolder, projectMemory } = projectFolderCandidates(projectLevels, workspaceFolderOf(state));
   // `path_access` on: the person narrowed their own folder for this session (AD24, drives/own-files.ts); their memory
   // folder stays (`withOwnMemory`), and so does the goal's folder for a session of that goal (`withGoalFolder`).
   const picked = own && state.pathAccess ? sessionFileScope(session!.metadata) : null;
@@ -1801,26 +1806,27 @@ export async function planSessionDrivesWithGrants(
   // their children the same way. With `kortix_v2_ux` on, a Bot's folder mounts
   // in its chat and the children it starts. Once the import made `/Project`,
   // no grant anyone made in it is a candidate: it mounts only as `projectFolder`.
-  const { projectFolderMade, pathAccess } = state;
+  const { projectFolderMade, pathAccess, oneTree } = state;
   const candidates = sessionMountCandidates(grants, {
-    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, spaceFolder, projectFolder, projectMemory, botFolder, agentFolder,
+    agentId, owner, groupIds, own, channelFolder, privateChannelFolders, projectFolderMade, pathAccess, oneTree, spaceFolder, projectFolder, projectMemory, botFolder, agentFolder,
     ...(picks ? { ownPicks: picks.folders } : {}),
   });
   const plan = planFolderMounts(candidates, input.slots ?? (await sandboxMountLimit()), privateChannelFolders);
   const copies = picks?.files.length && own ? ownFileCopies(grants, own, owner!, picks.files, !!channelFolder) : null;
-  return { plan: { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess, ...(copies ? { copies } : {}) }, grants, privateChannelFolders };
+  return { plan: { drive, mounts: plan.mounts, skipped: plan.skipped, projectFolderMade, pathAccess, oneTree, ...(copies ? { copies } : {}) }, grants, privateChannelFolders };
 }
 
-/** The mount candidates of the project folder rule at `levels`: `/Project`, and `/Project/Memory` where its level is higher. */
-function projectFolderCandidates(levels: ProjectFolderLevels | null): {
+/** The mount candidates of the project folder rule at `levels`: `/Project`, and `/Project/Memory` where its level is higher; with one tree, `/Memory` alone. */
+function projectFolderCandidates(levels: ProjectFolderLevels | null, folder: WorkspaceFolder): {
   projectFolder: { path: string; level: FolderLevel; priority: number } | null;
   projectMemory: { path: string; level: FolderLevel; priority: number } | null;
 } {
   if (!levels) return { projectFolder: null, projectMemory: null };
   const at = (path: string, level: FolderLevel) => ({ path, level, priority: PROJECT_FOLDER_MOUNT_PRIORITY });
+  if (folder.dir === folder.memory) return { projectFolder: at(folder.dir, levels.memory), projectMemory: null };
   return {
-    projectFolder: at(PROJECT_FOLDER_DIR, levels.base),
-    projectMemory: levels.memory === levels.base ? null : at(PROJECT_FOLDER_MEMORY_PATH, levels.memory),
+    projectFolder: at(folder.dir, levels.base),
+    projectMemory: levels.memory === levels.base ? null : at(folder.memory, levels.memory),
   };
 }
 
@@ -1914,6 +1920,9 @@ export async function sessionVolumeMounts(input: {
   // An agent's own folder may not exist yet: make it, so Files lists it from the first boot.
   const agentMount = plan.mounts.find((p) => p.mountPath === AGENT_MOUNT_PATH && isAgentFolder(p.path));
   if (agentMount && !agentMount.readOnly) await ensureAgentFolderMade(volume, agentMount.path);
+  // Workspace memory of one tree has no import that makes it: its folder exists from the first boot too.
+  const memoryMount = plan.oneTree ? plan.mounts.find((p) => p.path === workspaceFolderOf(plan).dir && !p.readOnly) : undefined;
+  if (memoryMount) await ensureAgentFolderMade(volume, memoryMount.path);
   // The open just read the volume's type: the mounts recorded before it say it now.
   if (knownVolumeType(volume.name) === 'sharedfs') planned.mounts = planned.mounts.map((m) => ({ ...m, live: true as const }));
   return planned;
@@ -2705,13 +2714,14 @@ export async function reconcileSessionDrives(sessionId: string): Promise<void> {
  * checks below never take it for a level the rule took away.
  */
 async function projectSubtreeNow(box: { accountId: string; projectId: string; sessionId: string }, session: SessionFacts, state: ProjectDriveState): Promise<PlannedFolderMount[]> {
+  const folder = workspaceFolderOf(state);
   const [levels, agentId, channelFolder, drive] = await Promise.all([
     sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session, pathAccess: true }),
     state.sharedDrives ? agentServiceAccountId(box.accountId, box.projectId, session.agentName) : Promise.resolve(null),
     sessionPrivateChannelFolder(box.sessionId),
     findProjectDrive(box.projectId),
   ]);
-  const grants = agentId && drive ? (await listFolderGrants(drive)).filter((g) => pathWithinFolder(g.path, PROJECT_FOLDER_DIR)) : [];
+  const grants = agentId && drive ? (await listFolderGrants(drive)).filter((g) => pathWithinFolder(g.path, folder.dir)) : [];
   const candidates = sessionMountCandidates(grants, {
     agentId,
     owner: null,
@@ -2721,14 +2731,20 @@ async function projectSubtreeNow(box: { accountId: string; projectId: string; se
     privateChannelFolders: NO_PRIVATE_CHANNEL_FOLDERS,
     projectFolderMade: state.projectFolderMade,
     pathAccess: true,
-    ...projectFolderCandidates(levels),
+    oneTree: state.oneTree,
+    ...projectFolderCandidates(levels, folder),
   });
-  return planFolderMounts(candidates, Number.MAX_SAFE_INTEGER).mounts.filter((m) => pathWithinFolder(m.path, PROJECT_FOLDER_DIR));
+  return planFolderMounts(candidates, Number.MAX_SAFE_INTEGER).mounts.filter((m) => pathWithinFolder(m.path, folder.dir));
 }
 
-/** The box's recorded mounts in `/Project`. */
-function projectSubtreeRecords(metadata: unknown): RecordedDriveMount[] {
-  return recordedDriveMounts(metadata).filter((m) => pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR));
+/**
+ * The box's recorded mounts the project folder rule decides: in `/Project`,
+ * and with one tree in `/Memory` too. A box that booted before the workspace
+ * went to one tree still records `/Project`, which no plan covers any more.
+ */
+function projectSubtreeRecords(metadata: unknown, state: { oneTree?: boolean }): RecordedDriveMount[] {
+  const { dir } = workspaceFolderOf(state);
+  return recordedDriveMounts(metadata).filter((m) => pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR) || pathWithinFolder(m.subdir, dir));
 }
 
 /** A recorded mount in `/Project` that no mount of `planned` covers at its level: read-write where every covering one is read-only, or covered by none. */
@@ -2789,7 +2805,7 @@ async function projectFolderInLine(box: { sessionId: string; accountId: string; 
     const session = await sessionFacts(box.sessionId);
     if (!session) return false;
     if (state.pathAccess) {
-      const [records, planned] = [projectSubtreeRecords(box.metadata), await projectSubtreeNow(box, session, state)];
+      const [records, planned] = [projectSubtreeRecords(box.metadata, state), await projectSubtreeNow(box, session, state)];
       return records.length === planned.length && planned.every((p) => records.some((h) => h.subdir === p.path && h.readOnly === p.readOnly));
     }
     const level = (await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId: box.sessionId, session, pathAccess: false }))?.base ?? null;
@@ -2868,7 +2884,7 @@ export async function recordBootedBox<T>(
       written = await write(kept);
     }));
   if (!leased) written = await write(booted);
-  if (written !== null && kept.some((m) => pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR))) await followAccessChange({ sessionId });
+  if (written !== null && kept.some((m) => WORKSPACE_FOLDERS.some((dir) => pathWithinFolder(m.subdir, dir)))) await followAccessChange({ sessionId });
   return written;
 }
 
@@ -2941,9 +2957,16 @@ async function followAccessChangeNow(scope: { accountId: string } | { projectId:
 
 type ProjectFolderBox = { sandboxId: string; sessionId: string; accountId: string; projectId: string; metadata: unknown; passRunning: boolean };
 
-/** The box row records a mount of `/Project` or of a folder in it ({@link projectSubtreeRecords}). */
+/** The folders the project folder rule can be about: `/Project`, and `/Memory` with one tree. */
+const WORKSPACE_FOLDERS = [workspaceFolderOf({}).dir, workspaceFolderOf({ oneTree: true }).dir];
+
+/**
+ * The box row records a mount in one of {@link WORKSPACE_FOLDERS}
+ * ({@link projectSubtreeRecords}). A `/Memory` of a workspace without one
+ * tree is an ordinary folder: {@link projectFolderLowered} leaves it alone.
+ */
 function recordsProjectSubtree() {
-  const path = `$[*] ? (@.subdir == ${JSON.stringify(PROJECT_FOLDER_DIR)} || @.subdir starts with ${JSON.stringify(`${PROJECT_FOLDER_DIR}/`)})`;
+  const path = `$[*] ? (${WORKSPACE_FOLDERS.map((dir) => `@.subdir == ${JSON.stringify(dir)} || @.subdir starts with ${JSON.stringify(`${dir}/`)}`).join(' || ')})`;
   return sql`coalesce(jsonb_path_exists(${sessionSandboxes.metadata} -> ${DRIVE_MOUNTS_METADATA_KEY}, ${path}::jsonpath), false)`;
 }
 
@@ -2956,11 +2979,12 @@ function recordsProjectSubtree() {
 async function projectFolderLowered(box: ProjectFolderBox): Promise<boolean> {
   if (box.passRunning) return true;
   // Every recorded mount in `/Project`, as the turn backstop reads them (`boxAboveLevelOfNow`).
-  const records = projectSubtreeRecords(box.metadata);
-  if (!records.length) return false;
+  if (!projectSubtreeRecords(box.metadata, { oneTree: true }).length) return false;
   try {
     const session = await sessionFacts(box.sessionId);
     const state = session ? await projectDriveState(box.projectId) : null;
+    const records = projectSubtreeRecords(box.metadata, state ?? {});
+    if (!records.length) return false;
     if (session && state && projectFolderLive(state) && state.pathAccess) return heldAbove(records, await projectSubtreeNow(box, session, state));
     const level =
       session && state && projectFolderLive(state)
@@ -3171,7 +3195,7 @@ async function belowWriteNow(sessionId: string, box: { accountId: string; projec
   try {
     const session = await sessionFacts(sessionId);
     // `path_access` on: below write unless `/Project` itself mounts read-write (a folder in it may be raised).
-    if (session && state.pathAccess) return !(await projectSubtreeNow({ ...box, sessionId }, session, state)).some((p) => p.path === PROJECT_FOLDER_DIR && !p.readOnly);
+    if (session && state.pathAccess) return !(await projectSubtreeNow({ ...box, sessionId }, session, state)).some((p) => p.path === workspaceFolderOf(state).dir && !p.readOnly);
     const level = session ? ((await sessionProjectFolderLevels({ accountId: box.accountId, projectId: box.projectId, sessionId, session, pathAccess: false }))?.base ?? null) : null;
     return level !== 'write';
   } catch (err) {
@@ -3226,9 +3250,10 @@ export class ProjectFolderStayed extends Error {
 async function boxAboveLevelOfNow(sessionId: string, box: { accountId: string; projectId: string; metadata: unknown }): Promise<boolean> {
   if (guestStaleMark(box.metadata)) return true;
   // Every recorded mount in `/Project`: with `path_access` on, a box may mount a folder shared with its agent and not `/Project` itself (AD98).
-  const records = projectSubtreeRecords(box.metadata);
-  if (!records.length) return false;
+  if (!projectSubtreeRecords(box.metadata, { oneTree: true }).length) return false;
   const state = await projectDriveState(box.projectId);
+  const records = projectSubtreeRecords(box.metadata, state);
+  if (!records.length) return false;
   if (!projectFolderLive(state)) return true;
   try {
     const session = await sessionFacts(sessionId);
@@ -3321,6 +3346,11 @@ function isOwnPickMount(m: Pick<RecordedDriveMount, 'mountPath' | 'role' | 'viaP
   return m.role !== 'me' && m.viaPerson === true && m.mountPath.startsWith(`${DESKTOP_MOUNT_PATH}/`);
 }
 
+/** Workspace memory mounted on its own: `/Memory` of a workspace with one tree. */
+function isWorkspaceMemoryMount(m: Pick<RecordedDriveMount, 'subdir'>, state: { oneTree?: boolean }): boolean {
+  return state.oneTree === true && m.subdir === workspaceFolderOf(state).memory;
+}
+
 export function renderDriveNotes(
   mounts: SessionDriveView[],
   conflicts: Array<{ mountPath: string; path: string }>,
@@ -3329,8 +3359,9 @@ export function renderDriveNotes(
   /**
    * `privateChannel`: a private channel's thread: every fact stays in the channel's folder, never a shared Drive or the user's folder.
    * `projectFolderUnmounted`: the project folder is live (drives/project-folder.ts) and this session does not mount it.
+   * `oneTree`: `config_one_tree` is on: workspace memory is `/Memory`, and there is no project folder.
    */
-  opts: { privateChannel?: boolean; projectFolderUnmounted?: boolean } = {},
+  opts: { privateChannel?: boolean; projectFolderUnmounted?: boolean; oneTree?: boolean } = {},
 ): string {
   // A shared volume is live: no merge, so no conflict copy. Mounts of one session are all of the project's one drive.
   const live = mounts.some((m) => m.live);
@@ -3351,6 +3382,8 @@ export function renderDriveNotes(
             ? ' (the user’s own folder, their desktop)'
             : isOwnPickMount(m)
               ? ' (in the user’s own folder: only the user sees it)'
+              : isWorkspaceMemoryMount(m, opts)
+              ? ' (the workspace’s memory: everyone who may read the workspace’s files sees it)'
               : m.subdir === PROJECT_FOLDER_DIR
               ? ' (the workspace’s project folder: everyone who may read the workspace’s files sees it)'
               : pathWithinFolder(m.subdir, PROJECT_FOLDER_DIR)
@@ -3376,7 +3409,14 @@ export function renderDriveNotes(
       '',
     );
   } else if (opts.projectFolderUnmounted) {
-    lines.push(PROJECT_FOLDER_UNMOUNTED_NOTE, '');
+    lines.push(unmountedNoteOf(opts), '');
+  }
+  const memory = mounts.find((m) => isWorkspaceMemoryMount(m, opts));
+  if (memory) {
+    lines.push(
+      `${memory.mountPath} is the workspace’s memory (${memory.subdir})${memory.readOnly ? ', read-only here' : ''}. The workspace’s other files, app sources in apps/<name>/ included, are its repository files, not a folder here.`,
+      '',
+    );
   }
   const agent = mounts.find(isAgentOwnMount);
   if (agent) {
@@ -3401,7 +3441,7 @@ export function renderDriveNotes(
       '',
     );
   } else if (me || picks.length) {
-    const shared = mounts.find((m) => m.role !== 'me' && !isOwnPickMount(m) && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m));
+    const shared = mounts.find((m) => m.role !== 'me' && !isOwnPickMount(m) && m.subdir !== PROJECT_FOLDER_DIR && !isAgentOwnMount(m) && !isWorkspaceMemoryMount(m, opts));
     lines.push(
       me
         ? `${me.mountPath} is the user’s own folder (also at ~/Desktop): only the user sees it. Save files you make for the user there.`
@@ -3467,22 +3507,23 @@ export async function sessionDriveNotes(sessionId: string): Promise<{ mounts: Se
   const { message: skippedMessage } = await readSkippedSessionDrives(sessionId);
   const space = await sessionNotesSpace(sessionId);
   const privateChannel = space?.kind === 'channel' && space.visibility === 'private';
-  const projectFolderUnmounted = !mounts.some((m) => m.subdir === PROJECT_FOLDER_DIR) && (await projectFolderLiveFor(sessionId));
+  const state = mounts.some((m) => m.subdir === PROJECT_FOLDER_DIR) ? null : await sessionDriveState(sessionId);
+  const projectFolderUnmounted = !!state && projectFolderLive(state) && !mounts.some((m) => m.subdir === workspaceFolderOf(state).dir);
   return {
     mounts,
-    text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel, projectFolderUnmounted }),
+    text: renderDriveNotes(mounts, conflicts, skippedMessage, space ? spaceNotesLines(space, mounts) : [], { privateChannel, projectFolderUnmounted, ...(state?.oneTree ? { oneTree: true } : {}) }),
   };
 }
 
-/** The session's project folder is live (`projectFolderLive`): one read of its project row, asked only for a session that does not mount it. */
-async function projectFolderLiveFor(sessionId: string): Promise<boolean> {
+/** The drive facts of the session's project: one read of its project row, asked only for a session that does not mount `/Project`. */
+async function sessionDriveState(sessionId: string): Promise<ProjectDriveState | null> {
   const [row] = await db
     .select({ metadata: projectsView.metadata })
     .from(projectSessions)
     .innerJoin(projectsView, eq(projectsView.projectId, projectSessions.projectId))
     .where(eq(projectSessions.sessionId, sessionId))
     .limit(1);
-  return !!row && projectFolderLive(driveStateOf(row.metadata));
+  return row ? driveStateOf(row.metadata) : null;
 }
 
 /** The channel or DM a session is a thread of (a channel with its newest pinned links), with `chat` on; else null. */

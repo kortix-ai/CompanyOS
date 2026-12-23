@@ -10,7 +10,7 @@
  * | a Space (session group) id | `/Spaces/<group_id>/Memory` | the people who see the Space (`canSeeGroup`), flag `session_groups` on |
  * | `bot:<bot_id>` | `/Bots/<bot_id>/Memory` | everyone who sees the Bot; written by the people who configure it, flag `kortix_v2_ux` on |
  * | `bot:<bot_id>:me` | `/Users/<viewer>/Memory/bots/<bot_id>` | the viewer only, while they see the Bot |
- * | `company`    | the project folder's `/Project/Memory`, flag `config_volume` on | whoever reads the project folder; written by whoever writes it |
+ * | `company`    | the project folder's `/Project/Memory`, flag `config_volume` on | whoever reads the project folder; written by whoever writes it. With `config_one_tree` on: `/Memory`, the same people |
  *
  * Read and write rights are the Drive folder rights (`driveSubjectFor`), so a
  * narrower grant made in Files holds here too. A private channel is first
@@ -38,7 +38,7 @@
 import { MEMORY_DIR_NAME } from '../drives/folders';
 import { folderAccessAtLeast } from '../drives/folders';
 import { pathLevel } from '../iam/path-access';
-import { personProjectFolderLevel, projectDriveState, type ProjectFolderRight } from '../drives/project-folder';
+import { personProjectFolderLevel, projectDriveState, projectFolderLive, type ProjectFolderRight, workspaceFolderOf } from '../drives/project-folder';
 import { type DriveCaller, type DriveRow, driveSubjectFor, ensureProjectDrive, personalFolderFor } from '../drives/service';
 import { driveStorageAvailable } from '../drives/volumes';
 import { projectSessionGroups, projectSessions, projectSpaces } from '@kortix/db';
@@ -46,7 +46,7 @@ import { projectFeatureFlagEnabled } from '../feature-flags/for-project';
 import { hasAccountSessionOversight } from '../iam/session-oversight';
 import { canSeeGroup, groupMemberIds } from '../shared/session-group-access';
 import { botMemoryLayer, parseBotMemoryLayerKey, resolveUserIdentities } from '../projects/surface';
-import { MY_KORTIX_AGENT_NAME, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
+import { MY_KORTIX_AGENT_NAME, sessionGroupDriveFolder, spaceDriveFolders } from '@kortix/shared';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
@@ -81,8 +81,6 @@ export const WORKSPACE_MEMORY_LAYER_KEY = 'company';
 /** The workspace layer's name, as the turn list and search show it. */
 export const WORKSPACE_MEMORY_DISPLAY_NAME = 'Workspace';
 
-/** Workspace memory's folder: the project folder's `Memory/`. */
-export const WORKSPACE_MEMORY_DIR = `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`;
 
 /** Who asks: a person, and their project rights (`session`: a member; `write`: an admin). */
 export interface Viewer {
@@ -244,12 +242,12 @@ async function resolveWorkspaceLayer(project: Project, viewer: Viewer): Promise<
     name: WORKSPACE_MEMORY_DISPLAY_NAME,
     projectId: project.projectId,
     drive,
-    root: WORKSPACE_MEMORY_DIR,
+    root: workspaceFolderOf(state).memory,
     agentFolder: null,
     skip: [],
     isDefault: false,
   };
-  if (!state.projectFolderMade) {
+  if (!projectFolderLive(state)) {
     // No folder grant exists yet (the folder is not live), and the admin rule must not open it: the person's rights decide alone.
     const level = viewer.projectRights ? await personProjectFolderLevel(viewer.projectRights) : null;
     if (!level) throw notFound();

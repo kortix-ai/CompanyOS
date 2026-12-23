@@ -70,6 +70,12 @@ export interface ChangeRequest {
      *  False when it needs a person. Absent on older records. */
     retryable?: boolean;
   };
+  /** Whether an open held config change still merges, on the single read of
+   *  the request: `can_merge` false with the files another write changed since
+   *  it was held in `conflicts` (a file the caller may not read is left out).
+   *  Absent in a list, on every other request, when the config volume does
+   *  not answer, and on older servers. */
+  held_merge?: { can_merge: boolean; conflicts: string[] };
   /** The commit that undid this request's merge on its base branch. The
    *  request keeps `status: 'merged'`. Absent when it was not reverted, and
    *  on older servers. */

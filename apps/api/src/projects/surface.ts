@@ -162,6 +162,19 @@ export async function settleConfigImportAfterSwitch(
   return settle(...args);
 }
 
+// The switch to `config_one_tree` moves `/Project` onto the config volume, and never goes back (One Tree Plan P5; consumed by feature-flags/write.ts and scripts/config-volume-import.ts).
+export type { OneTreeOptions, OneTreeReport } from './one-tree/move';
+export { destinationOf } from './one-tree/paths';
+export { RepoFileNotFoundError } from './git/files';
+export { ONE_TREE_ROUTE_LIMITS, OneTreeRefusedError, oneTreeHttpAnswer } from './one-tree/errors';
+export function loadOneTreeMove(): Promise<typeof import('./one-tree/move')> {
+  return import('./one-tree/move');
+}
+export async function switchToOneTree<T>(...args: [projectId: string, write: () => Promise<T>, opts?: import('./one-tree/move').OneTreeOptions]): Promise<import('./one-tree/move').OneTreeSwitch<T>> {
+  return (await loadOneTreeMove()).switchToOneTree(...args);
+}
+export { refuseOneTreeOff } from './one-tree/off';
+
 // The switch of `path_access` to on first moves every agent into its own file (Drive-style Access Plan A1.2;
 // consumed by feature-flags/write.ts and the two `features` routes, which answer `agentSplitHttpAnswer`).
 export async function splitAgentsForPathAccess(
@@ -301,6 +314,7 @@ export {
   assertAgentSessionWorkspaceAllowsRepository,
   assertProjectCapability,
   CONFIG_VOLUME_ROUTE,
+  configTreeCallerOf,
   loadProjectForUser,
   projectCapabilityAllowed,
 } from './lib/access';

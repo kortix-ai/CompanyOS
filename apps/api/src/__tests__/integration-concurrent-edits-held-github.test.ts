@@ -6,11 +6,8 @@
  * answers 409 naming the file; nothing is lost and the change request stays
  * open. In both worlds an agent saves in (`WORLDS`).
  *
- * Bug B2 of that file: after the 409 the change request itself names no
- * conflict (its merge preview still answers `can_merge: true`, its reason is
- * still why it was held). The `test.failing` below asserts the expected
- * answer; it passes while the bug is there and fails once it is fixed: then
- * make it a plain `test`.
+ * Bug B2 of that file (the change request named no conflict) is fixed: the
+ * last test reads the conflict before anyone merges.
  */
 import { describe, expect, test } from 'bun:test';
 import { changeRequestPath, configWorld, FILE, headAs, promptAs, PROPOSES, pullAndPush, request, saveAs, WORLDS } from './helpers/concurrent-edits';
@@ -54,10 +51,19 @@ describe.each(WORLDS)('$world', ({ pathAccess }) => {
   });
 });
 
-// B2: one world is enough; the preview does not depend on path_access. The production setup: Drive-style.
-test.failing('B2: after the 409 the change request names the conflict: its merge preview answers can_merge false with the file', async () => {
-  const { w, crId, merged } = await heldThenPushedThenMerged(true);
-  expect(merged.status).toBe(409);
-  const preview = await request(w.owner, 'GET', changeRequestPath(w.ws, `/${crId}/merge-preview`));
-  expect(preview).toMatchObject({ status: 200, body: { can_merge: false, conflicts: [FILE] } });
+// One world is enough: the preview does not depend on path_access. The production setup: Drive-style.
+test('before anyone merges, the change request and its merge preview name the conflict; both say it merges until the file moved', async () => {
+  const w = await configWorld(true);
+  const drafter = await w.agent('drafter', PROPOSES);
+  const held = await saveAs(w, drafter, await headAs(w, drafter), { [FILE]: promptAs(w, 'Agent proposal.') });
+  const { cr_id: crId, number } = held.body.change_request as { cr_id: string; number: number };
+  const preview = () => request(w.owner, 'GET', changeRequestPath(w.ws, `/${crId}/merge-preview`));
+  const detail = () => request(w.owner, 'GET', changeRequestPath(w.ws, `/${number}`));
+  expect(await preview()).toMatchObject({ status: 200, body: { can_merge: true, conflicts: [] } });
+  expect(await detail()).toMatchObject({ status: 200, body: { change_request: { held_merge: { can_merge: true, conflicts: [] } } } });
+
+  await pullAndPush(w.ws.repo, { [FILE]: promptAs(w, 'GitHub text.') });
+  await settle();
+  expect(await preview()).toMatchObject({ status: 200, body: { can_merge: false, conflicts: [FILE] } });
+  expect(await detail()).toMatchObject({ status: 200, body: { change_request: { status: 'open', held_merge: { can_merge: false, conflicts: [FILE] } } } });
 });

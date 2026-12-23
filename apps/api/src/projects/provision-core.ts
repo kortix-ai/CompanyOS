@@ -93,7 +93,7 @@ import {
   newWorkspaceConflict,
   resolveNewWorkspaceAccount,
 } from './new-workspace';
-import { deleteProjectRows, insertProjectRow, metadataMergeGitSeed, type ProjectRowInsert, projectsView, updateProjectRows } from '../workspaces/rows';
+import { deleteProjectRows, insertProjectRow, metadataMergeGitSeed, metadataMergeSubtree, type ProjectRowInsert, projectsView, updateProjectRows } from '../workspaces/rows';
 
 /** The 400 body text for a create that still sends the removed `source_item_id`. */
 export const SOURCE_ITEM_ID_REMOVED =
@@ -604,6 +604,8 @@ async function provisionWithoutRepository(
     // in its own file, and the workspace starts closed to everyone but its admins and its creator (AD55). Not under
     // the kill switch, nor when an operator stored it off.
     const switched = resolveFeatureFlag(row.metadata, 'config_volume') && pathAccessFoldsIn(row.metadata);
+    // One tree needs Drive-style access, which this create stores below.
+    const oneTree = switched && resolveFeatureFlag({ experimental: { ...((row.metadata?.experimental as Record<string, unknown>) ?? {}), path_access: true } }, 'config_one_tree');
     const starter = await saveStarterConfigVersion({
       projectId: row.projectId,
       projectName: name,
@@ -611,8 +613,11 @@ async function provisionWithoutRepository(
       template: starterTemplate,
       manifestPath: row.manifestPath,
       splitAgents: switched,
+      ...(oneTree ? { oneTree: { accountId: scope.accountId } } : {}),
     });
     if (switched) await startPathAccess(row, scope.userId);
+    // Stored: its files are where one tree keeps them, whatever the default becomes later.
+    if (oneTree) await updateProjectRows(eq(projectsView.projectId, row.projectId), { metadata: metadataMergeSubtree('experimental', { config_one_tree: true }) });
     const seed = buildManagedRepoSeedState({ seeded: true, expected: true, reason: 'seeded', at: new Date().toISOString(), template: starterTemplate });
     const defaultAgent = starter.defaultAgent ? { default_agent: starter.defaultAgent } : {};
     await updateProjectRows(eq(projectsView.projectId, row.projectId), { metadata: metadataMergeGitSeed(seed, defaultAgent), updatedAt: new Date() });

@@ -163,13 +163,15 @@ export async function noteAgentSwitched(subject: RepointSubject, from: string | 
 export async function agentForNewBox(
   project: { projectId: string; accountId: string; repoUrl: string; defaultBranch: string; manifestPath: string | null; metadata?: unknown },
   session: { sessionId: string; agentName: string | null; baseRef: string | null; createdBy?: string | null },
-  deps = { commitAt: newBoxCommit, loadRoster: loadAgentRosterAtCommit, ownerMayUseAgent, repoint: repointSessionAgentToDeclaredDefault },
+  deps = { savedAgent, commitAt: newBoxCommit, loadRoster: loadAgentRosterAtCommit, ownerMayUseAgent, repoint: repointSessionAgentToDeclaredDefault },
 ): Promise<string | null> {
-  const stored = session.agentName;
-  if (!stored || viewModeOn(project)) return stored;
+  let stored = session.agentName;
   const subject: RepointSubject = { projectId: project.projectId, accountId: project.accountId, sessionId: session.sessionId, ownerUserId: session.createdBy ?? null };
   const gitProject = { projectId: project.projectId, repoUrl: project.repoUrl, defaultBranch: project.defaultBranch, manifestPath: project.manifestPath ?? 'kortix.yaml', gitAuthToken: null, metadata: project.metadata };
   try {
+    // The caller read `session` before it marked it as starting: a switch may have moved the agent in between, none can now.
+    stored = await deps.savedAgent(session.sessionId);
+    if (!stored || viewModeOn(project)) return stored;
     const roster = await deps.loadRoster(gitProject, await deps.commitAt(gitProject, session.baseRef ?? project.defaultBranch));
     const decision = resolveSessionReleaseAgent(stored, roster);
     if (decision.kind !== 'repoint' || !(await deps.ownerMayUseAgent(subject, decision.agent))) return stored;
@@ -181,6 +183,11 @@ export async function agentForNewBox(
     });
     return stored;
   }
+}
+
+async function savedAgent(sessionId: string): Promise<string | null> {
+  const [row] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row?.agentName ?? null;
 }
 
 /** The commit the env build compiles at: the served config volume head, else the base ref's tip. */

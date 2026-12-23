@@ -53,6 +53,7 @@ const { keepAgentSwitch, SessionAgentMoved } = await import('../projects/lib/ses
 const { enqueueContinueSessionCommand } = await import('../projects/session-lifecycle/store');
 const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle/drain');
 const { retryInboxPrompt } = await import('../projects/session-lifecycle/inbox-rows');
+const { RUNTIME_WAKE_LEASE_MS } = await import('../projects/session-lifecycle/runtime-wake-fence');
 
 const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
@@ -63,9 +64,24 @@ const row = async () => (await db.select().from(projectSessions).where(eq(projec
 const savedAgent = async () => (await row()).agentName;
 const accepted = () => db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, SESSION));
 /** The session's box row, as the control plane keeps it. */
-const boxIs = (status: typeof sessionSandboxes.$inferInsert.status) =>
-  db.insert(sessionSandboxes).values({ sandboxId: SESSION, sessionId: SESSION, accountId: ACCOUNT, projectId: PROJECT, status })
-    .onConflictDoUpdate({ target: sessionSandboxes.sessionId, set: { status } });
+const boxIs = (status: typeof sessionSandboxes.$inferInsert.status, metadata: Record<string, unknown> = {}) =>
+  db.insert(sessionSandboxes).values({ sandboxId: SESSION, sessionId: SESSION, accountId: ACCOUNT, projectId: PROJECT, status, metadata })
+    .onConflictDoUpdate({ target: sessionSandboxes.sessionId, set: { status, metadata } });
+/** What a wake writes on the row it leaves `stopped` (`resumeStoppedSandbox`), claimed `agoMs` ago. */
+const wake = (agoMs = 0) => ({
+  runtimeWakeId: crypto.randomUUID(),
+  runtimeWakeStartedAt: new Date(Date.now() - agoMs).toISOString(),
+  runtimeWakeLeaseExpiresAt: new Date(Date.now() - agoMs + RUNTIME_WAKE_LEASE_MS).toISOString(),
+});
+const refusedAsBusy = async () => {
+  expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+  expect(calls).toEqual([]);
+  expect(await row()).toMatchObject({ agentName: 'kortix', metadata: { model: 'kept' } });
+  expect((await row()).metadata).not.toHaveProperty('agent_switch');
+  // The refused agent is not the one the next message is accepted under.
+  await expect(send('reviewer')).rejects.toBeInstanceOf(SessionAgentMoved);
+  expect((await send('kortix')).deduped).toBe(false);
+};
 const settle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function switchTo(to: string, options: { promptKey?: string; canManageLifecycle?: boolean } = {}) {
@@ -147,22 +163,45 @@ describe('the switch', () => {
       reachable = false;
       turnInFlight = null;
       await boxIs(status);
-      expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
-      expect(calls).toEqual([]);
-      expect(await row()).toMatchObject({ agentName: 'kortix', metadata: { model: 'kept' } });
-      expect((await row()).metadata).not.toHaveProperty('agent_switch');
-      // The refused agent is not the one the next message is accepted under.
-      await expect(send('reviewer')).rejects.toBeInstanceOf(SessionAgentMoved);
-      expect((await send('kortix')).deduped).toBe(false);
+      await refusedAsBusy();
     });
   }
+
+  test('a stopped box that is waking starts on the old agent → 409 SESSION_BUSY, nothing moves', async () => {
+    reachable = false;
+    await boxIs('stopped', wake());
+    await refusedAsBusy();
+  });
+
+  test('a session that starts its first box, or a new one, has no box row yet → 409 SESSION_BUSY, nothing moves', async () => {
+    reachable = false;
+    await db.update(projectSessions).set({ status: 'provisioning' }).where(eq(projectSessions.sessionId, SESSION));
+    await refusedAsBusy();
+  });
+
+  test('a new box takes the agent saved when its start began, not the one an open read before the switch', async () => {
+    reachable = false;
+    const read = await row();
+    expect(await switchTo('reviewer')).toMatchObject({ ok: true, applied_live: false });
+    // No repository behind the project: the roster cannot be read, so nothing is re-pointed.
+    const project = { projectId: PROJECT, accountId: ACCOUNT, repoUrl: '/nonexistent/repo.git', defaultBranch: 'main', manifestPath: null };
+    expect(await realRepoint.agentForNewBox(project, read)).toBe('reviewer');
+  });
+
+  test('a wake whose lease ended without a box holds no switch', async () => {
+    reachable = false;
+    await boxIs('stopped', wake(RUNTIME_WAKE_LEASE_MS + 1_000));
+    expect(await switchTo('reviewer')).toMatchObject({ ok: true, agent_name: 'reviewer', applied_live: false });
+  });
 
   test('the box row is read when the agent moves, not before the probe: one that woke refuses, one that parked is switched', async () => {
     reachable = false;
     await boxIs('stopped');
-    whileProbed = () => boxIs('active');
-    expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
-    expect(await savedAgent()).toBe('kortix');
+    for (const woke of [() => boxIs('active'), () => boxIs('stopped', wake())]) {
+      whileProbed = woke;
+      expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+      expect(await savedAgent()).toBe('kortix');
+    }
     whileProbed = () => boxIs('stopped');
     expect(await switchTo('reviewer')).toMatchObject({ ok: true, applied_live: false });
     expect(await savedAgent()).toBe('reviewer');

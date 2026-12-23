@@ -77,16 +77,16 @@ export function keepAgentSwitch(sessionId: string, switchId: string, everyMs = S
 export async function withSessionAgent<T>(
   sessionId: string,
   lock: 'update' | 'key share',
-  work: (tx: SessionAgentTx, session: { agentName: string | null; switching: boolean }) => Promise<T | typeof SWITCH_IN_PROGRESS>,
+  work: (tx: SessionAgentTx, session: { agentName: string | null; status: string | null; switching: boolean }) => Promise<T | typeof SWITCH_IN_PROGRESS>,
 ): Promise<T> {
   for (const deadline = Date.now() + SETTLE_WAIT_MS; ; await Bun.sleep(SETTLE_POLL_MS)) {
     const outcome = await db.transaction(async (tx) => {
       const [row] = await tx
-        .select({ agentName: projectSessions.agentName, metadata: projectSessions.metadata })
+        .select({ agentName: projectSessions.agentName, status: projectSessions.status, metadata: projectSessions.metadata })
         .from(projectSessions)
         .where(eq(projectSessions.sessionId, sessionId))
         .for(lock);
-      return work(tx, { agentName: row?.agentName ?? null, switching: agentSwitchInProgress(row?.metadata) });
+      return work(tx, { agentName: row?.agentName ?? null, status: row?.status ?? null, switching: agentSwitchInProgress(row?.metadata) });
     });
     if (outcome !== SWITCH_IN_PROGRESS) return outcome;
     if (Date.now() >= deadline) throw new SessionAgentMoved(null);

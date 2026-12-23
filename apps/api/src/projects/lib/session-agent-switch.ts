@@ -11,8 +11,9 @@
  * Ordering: a switch is accepted only while nothing of the session's queue is
  * waiting or running, so every accepted prompt runs on the agent the session
  * had when the prompt was accepted (`session-agent-lock.ts` keeps the order).
- * A box that does not answer may still work: only one the control plane has
- * stopped takes the agent at its next start, any other refuses the switch.
+ * A box that does not answer may still work, or start on the old agent: only a
+ * session whose box is stopped, and not on its way up, takes the agent at its
+ * next start. Any other refuses the switch.
  * A refusal changes nothing and names why, also when the running box does not
  * load the agent.
  */
@@ -23,13 +24,15 @@ import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { sessionHasWaitingMessage } from '../session-lifecycle/inbox-rows';
+import { runtimeWakeInProgress } from '../session-lifecycle/runtime-wake-fence';
 import { RUNNING_SANDBOX_STATUSES } from '../session-turn-ledger';
 import { resolveAndAuthorizeAgentAs } from './agent-access';
 import { loadProjectRow } from './project-access';
+import { PROVISIONING_SESSION_STATUSES } from './session-status';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
 import { agentLaunchableInProject } from './session-token-grant';
 import { mayChangeSessionModel } from './session-model-change';
-import { agentSwitchInProgress, keepAgentSwitch, moveAgent, promptAccepted, restoreAgent, SessionAgentMoved, settleAgentSwitch, SWITCH_IN_PROGRESS, withSessionAgent } from './session-agent-lock';
+import { agentSwitchInProgress, keepAgentSwitch, moveAgent, promptAccepted, restoreAgent, SessionAgentMoved, settleAgentSwitch, SWITCH_IN_PROGRESS, withSessionAgent, type SessionAgentTx } from './session-agent-lock';
 import { readSandboxConfigState, reloadDetail, reloadSessionConfig, type SessionReloadResult } from './session-reload';
 import { noteAgentSwitched, ownerMayUseAgent } from '../../config-releases/repoint';
 import { viewAgentSwitchRefusal } from '../../config-releases/view';
@@ -63,9 +66,23 @@ type SwitchProject = Pick<ProjectRow, 'projectId' | 'accountId' | 'repoUrl' | 'd
 type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRef' | 'spaceId' | 'metadata'>;
 
 /**
+ * Does the session's box run, or is one on its way up? A new box has no row until it is allocated: the session's own
+ * status says so. A wake leaves the row `stopped` until the provider confirms the box: its lease says so.
+ */
+async function boxRunsOrStarts(tx: SessionAgentTx, sessionId: string, sessionStatus: string | null): Promise<boolean> {
+  if (PROVISIONING_SESSION_STATUSES.some((status) => status === sessionStatus)) return true;
+  const [box] = await tx
+    .select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
+    .from(sessionSandboxes)
+    .where(eq(sessionSandboxes.sessionId, sessionId))
+    .limit(1);
+  return !!box && (RUNNING_SANDBOX_STATUSES.has(box.status) || runtimeWakeInProgress(box.metadata));
+}
+
+/**
  * Move the session from `from` to `to`, or say why not. `live`: the box answered and still has to load the agent.
- * One that did not answer moves only when its row says it does not run. The row is read here, not at the probe:
- * a wake writes the session row too, so it is over and seen, or it comes after the move and loads the new agent.
+ * One that did not answer moves only when none runs or starts. That is read here, not at the probe: every start
+ * writes the session row before its box takes an agent, so it is seen here, or it comes after the move and reads `to`.
  */
 function claimSwitch(input: { sessionId: string; from: string; to: string; live: boolean; promptKey?: string }) {
   const { sessionId, from, to } = input;
@@ -77,10 +94,7 @@ function claimSwitch(input: { sessionId: string; from: string; to: string; live:
     if (session.agentName === to) return { outcome: 'already' };
     if (session.agentName !== from) return { outcome: 'changed' };
     if (await sessionHasWaitingMessage(sessionId, tx)) return { outcome: 'waiting' };
-    if (!input.live) {
-      const [box] = await tx.select({ status: sessionSandboxes.status }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
-      if (box && RUNNING_SANDBOX_STATUSES.has(box.status)) return { outcome: 'silent' };
-    }
+    if (!input.live && (await boxRunsOrStarts(tx, sessionId, session.status))) return { outcome: 'silent' };
     const switchId = input.live ? randomUUID() : null;
     await moveAgent(tx, sessionId, to, switchId);
     return { outcome: 'moved', switchId };

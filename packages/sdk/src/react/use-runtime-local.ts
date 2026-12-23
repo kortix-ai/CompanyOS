@@ -493,10 +493,11 @@ export function useRuntimeLocal({
         ? Math.max(switchAtMs, pickAtMs ?? 0)
         : pickAtMs;
   const settles = !!personPick && (settledAtMs !== pickAtMs || (pickUnsent && pickRanLast));
+  const pickSent = !pickUnsent || pickRanLast;
+  const { setSessionModel } = modelStore;
   useEffect(() => {
-    if (settles && sessionPickKey) modelStore.setSessionModel(sessionPickKey, personPick, settledAtMs, !pickUnsent || pickRanLast);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [settles, sessionPickKey, settledAtMs]);
+    if (settles && sessionPickKey) setSessionModel(sessionPickKey, personPick, settledAtMs, pickSent);
+  }, [settles, sessionPickKey, personPick, settledAtMs, pickSent, setSessionModel]);
 
   // ---- Model resolution — the framework-free chain (`resolveComposerModel`):
   // explicit (session slots > the session's own model > per-agent slots) >
@@ -538,7 +539,7 @@ export function useRuntimeLocal({
     [
       flatModels,
       scopedSessionModelKey,
-      sessionPickKey,
+      personPick,
       sessionId,
       agentModelSlotKey,
       currentAgent,

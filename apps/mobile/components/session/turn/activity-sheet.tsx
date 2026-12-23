@@ -40,6 +40,7 @@ import { usePendingPermissions } from '@/lib/session/session-store';
 import { activitySheetEntries, burstHasPendingPermission, type ActivitySheetEntry } from '@/lib/session/activity-sheet';
 import { useActivitySheetStore } from '@/lib/session/activity-sheet-store';
 import { useTabStore } from '@/stores/tab-store';
+import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
 import { ToolPartRenderer } from '@/components/session/tool/tool-part-renderer';
 import '@/components/session/tool/tools/register';
 import { TURN_TYPE, useTurnPalette } from '@/components/session/tool/shared/styles';
@@ -228,6 +229,9 @@ function ActivitySheetImpl({
   onDismiss,
 }: ActivitySheetProps) {
   const ref = useRef<BottomSheetModal>(null);
+  // Read here, inside the transcript: the sheet's content renders in a portal,
+  // and a file opened without its session's source never shows.
+  const fileSource = useSessionFileSource();
   // A Connect tapped inside this sheet: held until the sheet has dismissed.
   const pendingConnectRef = useRef<ConnectorHandoffRequest | null>(null);
   const handoffValue = useMemo<ConnectorHandoffApi | null>(
@@ -297,6 +301,7 @@ function ActivitySheetImpl({
       titleLeading={selected ? <SheetBackButton onPress={back} /> : undefined}
       onDismiss={handleDismiss}
     >
+      <SessionFileSourceProvider source={fileSource}>
       <ConnectorHandoffContext.Provider value={handoffValue}>
       <MarkdownActionsProvider value={markdownActions ?? NO_MARKDOWN_ACTIONS}>
         {/* One scrollable child: dynamic sizing needs it. */}
@@ -320,6 +325,7 @@ function ActivitySheetImpl({
         </SheetScrollView>
       </MarkdownActionsProvider>
       </ConnectorHandoffContext.Provider>
+      </SessionFileSourceProvider>
     </KortixBottomSheetModal>
   );
 }

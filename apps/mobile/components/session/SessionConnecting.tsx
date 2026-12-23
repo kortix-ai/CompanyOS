@@ -32,6 +32,8 @@
  * for that long reads as a hang (Marko, 2026-11-02). It is the one timer here.
  */
 
+import { useAuthContext } from '@/contexts/AuthContext';
+import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import React from 'react';
 import { FlatList, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +55,7 @@ import { AttachmentTile } from '@/components/session/attachment-tile';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { SessionTurn } from '@/components/session/SessionTurn';
 import { SessionIssueCard } from '@/components/session/SessionIssueCard';
-import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
+import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
 import { turnTopGap } from '@/lib/session/auto-scroll';
@@ -125,6 +127,7 @@ export function SessionConnecting({
 }) {
   const { t } = useTranslation();
   const { colorScheme } = useColorScheme();
+  const { user } = useAuthContext();
   const participants = useSessionParticipants(projectId, projectSessionId).data;
   const messageAuthors = useSessionMessageAuthors(projectId, projectSessionId).data;
   const isDark = colorScheme === 'dark';
@@ -139,19 +142,21 @@ export function SessionConnecting({
 
   if (turns.length > 0) {
     return (
-      <SavedThread
-        turns={turns}
-        projectId={projectId}
-        sessionId={sessionId}
-        imageStep={imageStep}
-        error={error}
-        onCancel={onCancel}
-        onRestart={onRestart}
-        canManageLifecycle={canManageLifecycle}
-        restarting={restarting}
-        participants={participants}
-        messageAuthors={messageAuthors}
-      />
+      <SessionFileScope projectId={projectId} sessionId={projectSessionId} userId={user?.id}>
+        <SavedThread
+          turns={turns}
+          projectId={projectId}
+          sessionId={sessionId}
+          imageStep={imageStep}
+          error={error}
+          onCancel={onCancel}
+          onRestart={onRestart}
+          canManageLifecycle={canManageLifecycle}
+          restarting={restarting}
+          participants={participants}
+          messageAuthors={messageAuthors}
+        />
+      </SessionFileScope>
     );
   }
 
@@ -356,6 +361,8 @@ function SavedThread({
   // Only auto-scroll on content size changes while the reader stays at the
   // bottom: dragging up to read earlier messages must never snap back down.
   const followRef = React.useRef(true);
+  const openFilePreview = useOpenSessionFile();
+  const markdownActions = React.useMemo(() => ({ onOpenFile: openFilePreview }), [openFilePreview]);
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
@@ -390,7 +397,7 @@ function SavedThread({
         </View>
       );
     },
-    [messageAuthors, sessionId, viewerId],
+    [messageAuthors, sessionId, viewerId, openFilePreview],
   );
   // Laid out exactly as `SessionPage`'s list: no list-level side padding (each
   // turn pads itself, `px-4` in `SessionTurn`), web's `mt-12` between turns
@@ -439,7 +446,7 @@ function SavedThread({
         {sessionId ? (
           <ActivitySheetHost
             sessionId={sessionId}
-            markdownActions={SAVED_MARKDOWN_ACTIONS}
+            markdownActions={markdownActions}
             connectorHandoff={handoffValue}
           />
         ) : null}
@@ -452,8 +459,3 @@ function savedTurnKey(turn: SessionLogTurn) {
   return turn.id;
 }
 
-function openFilePreview(path: string) {
-  useToolFilePreviewStore.getState().openPreview(path);
-}
-
-const SAVED_MARKDOWN_ACTIONS = { onOpenFile: openFilePreview };

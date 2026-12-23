@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { randomUUID } from 'node:crypto';
 import { accounts, baseTipChecks, projects } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { db } from '../shared/db';
 import { dbBaseTipStore, expireBaseTips, publishBaseTipProof, sharedBaseTip, storedBaseTipProof } from './base-tip';
 
@@ -85,6 +85,37 @@ describe('sharedBaseTip', () => {
     expect(asks).toBe(2);
     expect(await tip()).toBe(TIP_B);
     expect(asks).toBe(2);
+  });
+
+  test('a tip inside the interval is read without the project fence; one past it, or expired, is not', async () => {
+    await tip();
+    const held = Promise.withResolvers<void>();
+    const locked = Promise.withResolvers<void>();
+    // Another process holds the fence, as a base move does while it writes.
+    const holder = db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`base-tips:${projectId}`}, 0))`);
+      locked.resolve();
+      await held.promise;
+    });
+    await locked.promise;
+    let checked = false;
+    let stale: Promise<string>;
+    try {
+      expect(await tip()).toBe(TIP_A);
+      expect(asks).toBe(1);
+      upstream = TIP_B;
+      clock = new Date(clock.getTime() + INTERVAL_MS + 1);
+      stale = tip().finally(() => (checked = true));
+      await Bun.sleep(200);
+      expect(checked).toBe(false);
+    } finally {
+      held.resolve();
+      await holder;
+    }
+    expect(await stale).toBe(TIP_B);
+    await expireBaseTips(projectId);
+    expect(await tip()).toBe(TIP_B);
+    expect(asks).toBe(3);
   });
 
   test('requests that arrive during the first check ask too: there is no tip to share yet', async () => {

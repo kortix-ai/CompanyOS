@@ -51,7 +51,7 @@ const MOUNT = '/workspace';
  * `/drives`, `/workspace/..`). The API takes no `.` or `..` segment. A name
  * keeps its spaces: `report.txt ` and `report.txt` are two files.
  */
-function workspaceVolumePath(filePath: string): string | null {
+export function workspaceVolumePath(filePath: string): string | null {
   const abs = resolvedPath(toSandboxAbsolutePath(filePath));
   return abs === MOUNT || abs.startsWith(`${MOUNT}/`) ? abs : null;
 }

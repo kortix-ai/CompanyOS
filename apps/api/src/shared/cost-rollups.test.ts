@@ -318,16 +318,14 @@ describe('listCostByProject', () => {
     });
 
     const computeAggregate = queryRecords.find((query) => query.table === sandboxComputeSessions);
-    expect(computeAggregate?.calls.map((call) => call.method)).toEqual([
-      'innerJoin',
-      'where',
-      'groupBy',
-    ]);
+    // One row per session, then one lookup of that session's project.
+    expect(computeAggregate?.calls.map((call) => call.method)).toEqual(['where', 'groupBy', 'innerJoin', 'where', 'groupBy']);
     expect(renderJoinOn(computeAggregate, 'innerJoin')).toBe(
       '"kortix"."project_sessions"."session_id" = "kortix"."sandbox_compute_sessions"."session_id"',
     );
-    expect(computeAggregate?.calls.find((call) => call.method === 'groupBy')?.args).toEqual([
-      projectSessions.projectId,
+    expect(computeAggregate?.calls.filter((call) => call.method === 'groupBy').map((call) => call.args)).toEqual([
+      [sandboxComputeSessions.sessionId],
+      [projectSessions.projectId],
     ]);
   });
 

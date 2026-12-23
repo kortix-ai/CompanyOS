@@ -67,8 +67,9 @@ const MARKETING_RECORDS: PublicContentRecord[] = [
   {
     kind: 'marketing',
     slug: 'working-session',
-    title: 'Plan your first AI pilot',
-    description: 'Meet Marko, Kortix’s founder, and the team for 20 minutes. Bring one workflow and leave with a scoped AI pilot.',
+    title: 'Book a call with our team',
+    description:
+      'Book a 30-minute video call with the Kortix team. See the platform and discuss deployment, security and pricing.',
     htmlPath: '/working-session',
   },
   {

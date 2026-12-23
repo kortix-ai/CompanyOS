@@ -48,6 +48,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useSandboxContext } from '@/contexts/SandboxContext';
+import { useSessionFileSource } from '@/components/session/SessionFileScope';
 import { useSandboxFileContent } from '@/lib/files/hooks';
 import { IMAGE_FADE, imageCachePolicy } from '@/lib/files/image-cache';
 import { useSharedImage } from '@/lib/files/shared-image';
@@ -378,6 +379,7 @@ export function ShowContentRenderer({
   const { colorScheme } = useColorScheme();
   const { enabled: navigationEnabled, openFile, openExternal } = useToolNavigation();
   const { sandboxUrl } = useSandboxContext();
+  const fileSource = useSessionFileSource();
   const branch = useMemo(() => showContentBranch({ type, path, url, content }), [type, path, url, content]);
   const fileName = useMemo(() => path.split('/').pop() || '', [path]);
   const safeExternalUrl = useMemo(() => safeHttpUrl(url), [url]);
@@ -395,13 +397,13 @@ export function ShowContentRenderer({
   // The app's shared image store first (R38): the source the card loaded, by
   // sha256 or path, with no probe. A failed draw (an expired token) falls back
   // to the file's own load.
-  const shared = useSharedImage(sandboxUrl, imagePath || null, sha256);
+  const shared = useSharedImage(fileSource?.key ?? sandboxUrl, fileSource ? null : imagePath || null, fileSource ? undefined : sha256);
   const [sharedFailed, setSharedFailed] = useState(false);
   const sharedSource = shared && !sharedFailed ? shared.source : null;
   const image = useSandboxImage(imagePath, Boolean(imagePath) && !sharedSource);
 
   const textPath = branch === 'sandbox-file' && !isShowBinaryPath(path) ? path : undefined;
-  const textFile = useSandboxFileContent(sandboxUrl, textPath, { enabled: Boolean(sandboxUrl && textPath) });
+  const textFile = useSandboxFileContent(sandboxUrl, textPath, { enabled: Boolean((fileSource || sandboxUrl) && textPath) });
 
   const ownStatus: ShowLoadStatus = (() => {
     if (imagePath) {
@@ -425,6 +427,7 @@ export function ShowContentRenderer({
       if (LocalhostPreview) return <LocalhostPreview url={url} label={title || description || undefined} />;
       break;
     case 'html-file':
+      if (fileSource) return <FileCard title={title} fileName={fileName} path={path} />;
       if (LocalhostPreview) {
         return <LocalhostPreview url={buildStaticFileLocalUrl(path)} label={title || fileName || undefined} />;
       }

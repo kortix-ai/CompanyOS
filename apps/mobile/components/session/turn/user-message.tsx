@@ -17,6 +17,8 @@ import { createContext, memo, useCallback, useContext, useEffect, useMemo, useRe
 import { Keyboard, Pressable, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import Reanimated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useOpenSessionFile, useSessionFileSource } from '@/components/session/SessionFileScope';
+import { isSessionAttachmentRef } from '@kortix/sdk';
 import { useColorScheme } from 'nativewind';
 import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
@@ -1404,12 +1406,17 @@ function MessageAttachmentTile({
   onOpenPath?: (path: string) => void;
   onLongPressPaste?: () => void;
 }) {
-  const source = localOrResolvedSource(file.localUri, file.src);
+  const fileSource = useSessionFileSource();
+  const openFile = useOpenSessionFile();
+  const storedRef = isSessionAttachmentRef(file.attachment) ? file.attachment : isSessionAttachmentRef(file.src) ? file.src : undefined;
+  const source = localOrResolvedSource(file.localUri, storedRef ?? file.src);
   const path = source && 'path' in source ? source.path : '';
   const directUri = source && 'uri' in source ? source.uri : null;
   const isImage = isPreviewableImage(file.filename, file.mime);
-  const image = useSandboxImage(path, isImage && !!path);
-  const open = path && onOpenPath ? () => onOpenPath(path) : undefined;
+  const imagePath = source && 'attachmentRef' in source && fileSource ? source.attachmentRef : path;
+  const image = useSandboxImage(imagePath, isImage && !!imagePath);
+  const open = storedRef && fileSource ? () => openFile(storedRef, undefined, undefined, file.filename)
+    : path && onOpenPath ? () => onOpenPath(path) : undefined;
 
   // After the hook (rules of hooks): a paste has no path, so it loads nothing.
   if (file.pasted) {
@@ -1429,7 +1436,7 @@ function MessageAttachmentTile({
       <AttachmentTile filename={file.filename} mime={file.mime} imageSource={{ uri: directUri }} onPress={open} />
     );
   }
-  if (isImage && path && image.phase === 'load' && image.source) {
+  if (isImage && imagePath && image.phase === 'load' && image.source) {
     return (
       <AttachmentTile
         filename={file.filename}
@@ -1441,7 +1448,7 @@ function MessageAttachmentTile({
       />
     );
   }
-  if (isImage && path && image.phase === 'tap-to-load') {
+  if (isImage && imagePath && image.phase === 'tap-to-load') {
     const size = image.sizeBytes !== null ? formatMegabytes(image.sizeBytes) : null;
     return (
       <AttachmentTile

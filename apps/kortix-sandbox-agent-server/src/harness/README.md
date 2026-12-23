@@ -1301,7 +1301,10 @@ space's watcher and a router keep their own prompts (`kortixHarness`).
   nor the prompt picks a variant; threshold compaction.
 
 My Kortix is one agent on this harness like any other: its prompt is `MY_KORTIX_PROMPT`
-(apps/api), and its long guide is the managed skill `kortix-my-kortix`.
+(apps/api), and its long guide is the managed skill `kortix-my-kortix`. In a session a person
+started, it hands work to the workspace agent made for it first (`PiRuntime.dispatches`): every
+turn reads the workspace's agents (`dispatchAgentsSection`, `front.ts`) and its `agent` tool says
+so. The sessions it starts do their own task and get neither.
 
 ### codemode
 

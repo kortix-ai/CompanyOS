@@ -155,6 +155,39 @@ function startApi() {
         const v = save(files, `Restore ${body.paths?.length ?? 'every'} path(s) to ${body.version}`);
         return Response.json({ status: 'applied', version: { id: v.id }, noop: false });
       }
+      const revert = url.pathname.match(new RegExp(`^${workspacePath}/config/versions/(vc_\\w+)/revert$`));
+      if (req.method === 'POST' && revert) {
+        // As the API: an optional `{ message }`; each path the version changed goes back to its parent's content.
+        const text = await req.text();
+        const body = (text ? JSON.parse(text) : {}) as { message?: string };
+        posted.push({ path: url.pathname, body });
+        if (mode === 'held') {
+          return Response.json(
+            { status: 'held', held: true, change_request: { cr_id: 'cr-1', number: 9, url: 'https://kortix.example.test/review?id=cr-1' }, message: 'Nothing was saved yet: a person must merge change request #9.' },
+            { status: 202 },
+          );
+        }
+        const index = versions.findIndex((x) => x.id === revert[1]);
+        if (index < 0) return Response.json({ status: 'refused', http_status: 404, code: 'config_version_not_found', error: `No config version ${revert[1]}.` }, { status: 404 });
+        if (index === 0) return Response.json({ status: 'refused', http_status: 400, code: 'config_version_no_parent', error: `${revert[1]} is the first version: there is nothing before it to go back to.` }, { status: 400 });
+        const parent = versions[index - 1]!.files;
+        const changed = changedBetween(versions[index - 1]!.id, revert[1]!);
+        const moved = changedBetween(revert[1]!, head().id);
+        const conflicts = [...changed].filter((path) => moved.has(path)).sort();
+        if (conflicts.length) {
+          return Response.json(
+            { status: 'refused', http_status: 409, code: 'config_conflict', error: `The head changed ${conflicts.join(', ')} after ${revert[1]}; nothing was saved. Edit those files instead.`, files: conflicts },
+            { status: 409 },
+          );
+        }
+        const files: Files = { ...head().files };
+        for (const path of changed) {
+          if (parent[path] === undefined) delete files[path];
+          else files[path] = parent[path]!;
+        }
+        const v = save(files, `Revert ${revert[1]}${body.message ? `\n\n${body.message}` : ''}`);
+        return Response.json({ status: 'applied', version: { id: v.id }, noop: false });
+      }
       if (req.method === 'POST' && url.pathname === `${workspacePath}/change-requests`) {
         const body = (await req.json()) as Record<string, unknown>;
         posted.push({ path: url.pathname, body });
@@ -427,6 +460,52 @@ describe('kortix config on a config volume', () => {
     expect(log.stdout.split('\n')[0]).toStartWith(`${V(3)} (head)`);
   });
 
+  test('revert undoes one version as a new version and keeps the versions after it; -m adds to the message', async () => {
+    save({ ...head().files, 'agents/w.md': 'W2\n', 'skills/new/SKILL.md': 'new\n' }, 'edit w, add a skill');
+    save({ ...head().files, 'kortix.yaml': 'a: 3\n' }, 'edit kortix.yaml');
+    const reverted = await runCli(['config', 'revert', V(2), '-m', 'the skill broke the agent']);
+    expect([reverted.code, reverted.stderr]).toEqual([0, '']);
+    expect(reverted.stdout).toContain(`Saved version ${V(4)}`);
+    expect(reverted.stdout).toContain('kortix config pull');
+    expect(posted).toEqual([{ path: `${workspacePath}/config/versions/${V(2)}/revert`, body: { message: 'the skill broke the agent' } }]);
+    // V2's changes are gone; V3's change stays.
+    expect(head().files).toEqual({ 'kortix.yaml': 'a: 3\n', 'agents/w.md': 'W1\n', 'prompts/old.md': 'old\n' });
+  });
+
+  test('revert with no message sends no body fields', async () => {
+    save({ ...head().files, 'agents/w.md': 'W2\n' }, 'edit w');
+    const reverted = await runCli(['config', 'revert', V(2)]);
+    expect(reverted.code).toBe(0);
+    expect(posted).toEqual([{ path: `${workspacePath}/config/versions/${V(2)}/revert`, body: {} }]);
+  });
+
+  test('revert of a version whose files changed since: exit 1, the API names the files, nothing saved', async () => {
+    save({ ...head().files, 'agents/w.md': 'W2\n' }, 'edit w');
+    save({ ...head().files, 'agents/w.md': 'W3\n' }, 'edit w again');
+    const reverted = await runCli(['config', 'revert', V(2)]);
+    expect(reverted.code).toBe(1);
+    expect(reverted.stderr).toContain(`The head changed agents/w.md after ${V(2)}; nothing was saved.`);
+    expect(versions).toHaveLength(3);
+  });
+
+  test('an agent\'s revert that waits for a person: exit 3, the change request printed', async () => {
+    save({ ...head().files, 'agents/w.md': 'W2\n' }, 'edit w');
+    mode = 'held';
+    const reverted = await runCli(['config', 'revert', V(2)]);
+    expect(reverted.code).toBe(3);
+    expect(reverted.stdout).toContain('A person must merge change request #9');
+    expect(versions).toHaveLength(2);
+  });
+
+  test('revert needs exactly one version: none or two exit 2 with no request', async () => {
+    const none = await runCli(['config', 'revert']);
+    expect(none.code).toBe(2);
+    expect(none.stderr).toContain('kortix config revert <version>');
+    const two = await runCli(['config', 'revert', V(1), V(2)]);
+    expect(two.code).toBe(2);
+    expect(requests.filter((r) => r.includes('/config/'))).toEqual([]);
+  });
+
   test('push skips a .git folder at any depth and the CLI\'s own files, and keeps the config\'s .kortix/ files', async () => {
     save({ ...head().files, '.kortix/opencode/agents/old.md': 'legacy\n' }, 'a legacy agent');
     expect((await runCli(['config', 'pull', 'cfg'])).code).toBe(0);
@@ -691,6 +770,20 @@ describe('kortix config on a workspace whose config is in git', () => {
     };
     return { bare, as, landOnMain };
   }
+
+  test('revert in a clone reverts the commit there and keeps later commits; push saves it', async () => {
+    const { landOnMain } = gitWorkspace({ 'kortix.yaml': 'a: 1\n', 'agents/w.md': 'W1\n' });
+    landOnMain('agents/w.md', 'W2\n');
+    landOnMain('kortix.yaml', 'a: 2\n');
+    expect((await runCli(['config', 'pull'], at())).code).toBe(0);
+    const target = execFileSync('git', ['-C', at(), 'rev-parse', 'HEAD~1']).toString().trim();
+    const reverted = await runCli(['config', 'revert', target], at());
+    expect(reverted.code).toBe(0);
+    expect(reverted.stdout).toContain('Reverted in your clone. Run kortix config push to save it.');
+    expect([read('agents', 'w.md'), read('kortix.yaml')]).toEqual(['W1\n', 'a: 2\n']);
+    expect(execFileSync('git', ['-C', at(), 'log', '-1', '--format=%s']).toString().trim()).toBe('Revert "a teammate changes agents/w.md"');
+    expect(posted).toEqual([]);
+  });
 
   test('push names the session branch KORTIX_BRANCH_NAME names, before KORTIX_SESSION_ID, as kortix cr open does', async () => {
     const { bare } = gitWorkspace({ 'kortix.yaml': 'a: 1\n' });

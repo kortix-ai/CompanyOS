@@ -76,7 +76,7 @@ export function session(
     ...bindSessionActionsResources(context),
     ...bindSessionActionsSecurity(context),
     ...bindSessionActionsServices(context),
-    files: bindSessionFiles(ensureReady),
+    files: bindSessionFiles(context),
     ...bindSessionMultiAgent(context),
     ...bindSessionReactions(context),
     ...bindSessionRuntime(context),

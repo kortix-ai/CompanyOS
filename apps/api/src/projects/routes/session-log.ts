@@ -65,7 +65,8 @@ import { parseBoundedPositiveInt } from '../lib/serializers';
 import { findSessionLogBlob, storeSessionLogBlob } from '../session-log-blobs';
 import { ingestSessionLogJournal, readSessionLogManifest, sessionExists, type SessionLogScope } from '../session-log-ingest';
 import { readLiveSessionLogPage } from '../session-log-live';
-import { readSessionLogPage } from '../session-log-read';
+import { sendDocument } from '../../shared/encoded-document';
+import { readSessionLogPageDocument } from '../session-log-read';
 import { claimSessionLog } from '../session-log-restore';
 import { sessionLogSwitchPreflight } from '../session-log-switch';
 import { resolveSessionBinding } from './lib/route-bindings';
@@ -478,19 +479,23 @@ export function registerSessionLogRoutes(): void {
           logger.info('[session-log] live read answered the stored log', { sessionId, reason: live.reason, ms: Date.now() - started });
         }
       }
-      const page = await readSessionLogPage({ sessionId, threadId, beforeSeq, limit: limit.value });
+      const attachmentsOnly = query.projection === 'attachments';
+      const page = await readSessionLogPageDocument({ sessionId, threadId, beforeSeq, limit: limit.value }, attachmentsOnly ? 'attachments' : 'full', (stored) => ({
+        ...stored,
+        messages: attachmentsOnly ? stored.messages.map((message) => ({
+          ...message,
+          blocks: message.blocks.map((block) =>
+            block.type === 'text' && typeof block.text === 'string' && !block.text.includes('<file')
+              ? { ...block, text: '' }
+              : block),
+        })) : stored.messages,
+        source: 'store' as const,
+      }));
       // The code tells a client this API serves the log and the session has nothing saved (a new
       // session): it stays on the log and reads it again at the next turn end (`useSessionLogSync`).
       if (!page) return c.json({ error: 'No session log for this session', code: 'session_log_missing' }, 404);
       if (page === 'unknown_thread') return c.json({ error: 'Unknown thread' }, 404);
-      const messages = query.projection === 'attachments' ? page.messages.map((message) => ({
-        ...message,
-        blocks: message.blocks.map((block) =>
-          block.type === 'text' && typeof block.text === 'string' && !block.text.includes('<file')
-            ? { ...block, text: '' }
-            : block),
-      })) : page.messages;
-      return c.json({ ...page, messages, source: 'store' as const }, 200);
+      return (await sendDocument(c, page)) as never;
     },
   );
 

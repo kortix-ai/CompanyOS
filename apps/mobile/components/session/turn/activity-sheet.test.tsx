@@ -22,10 +22,19 @@ const RUNNING = [
   { kind: 'tool', key: 'd', title: 'Reading d.ts', running: true, failed: false, openable: false },
 ];
 let sheet: Record<string, unknown> = { context: { sessionId: 's-1' }, view: {}, callIds: [] };
+const FileSource = React.createContext<{ key: string } | null>(null);
+let seenFileSource: { key: string } | null = null;
+// The real sheet draws its content in a portal, outside the transcript's providers.
 const Modal = (props: React.PropsWithChildren<Record<string, unknown>>) =>
-  React.createElement('rn-sheet', { title: props.title, dynamic: props.enableDynamicSizing, snapPoints: props.snapPoints }, props.children);
-const Shimmer = ({ children }: React.PropsWithChildren) =>
-  React.createElement('rn-shimmer', { title: children, loop: React.useContext(LoopMotion) });
+  React.createElement(
+    'rn-sheet',
+    { title: props.title, dynamic: props.enableDynamicSizing, snapPoints: props.snapPoints },
+    <FileSource.Provider value={null}>{props.children}</FileSource.Provider>,
+  );
+const Shimmer = ({ children }: React.PropsWithChildren) => {
+  seenFileSource = React.useContext(FileSource);
+  return React.createElement('rn-shimmer', { title: children, loop: React.useContext(LoopMotion) });
+};
 
 const Plain = (name: string) => (props: React.PropsWithChildren<{ style?: unknown; selectable?: boolean }>) =>
   React.createElement(name, { style: props.style, selectable: props.selectable }, props.children);
@@ -56,6 +65,12 @@ mock.module('@/lib/session/activity-sheet-store', () => ({
   }),
 }));
 mock.module('@/stores/tab-store', () => ({ useTabStore: { subscribe: () => () => {} } }));
+mock.module('@/components/session/SessionFileScope', () => ({
+  useSessionFileSource: () => React.useContext(FileSource),
+  SessionFileSourceProvider: ({ source, children }: React.PropsWithChildren<{ source: { key: string } | null }>) => (
+    <FileSource.Provider value={source}>{children}</FileSource.Provider>
+  ),
+}));
 mock.module('@/components/session/tool/tool-part-renderer', () => ({ ToolPartRenderer: Box }));
 mock.module('@/components/session/tool/tools/register', () => ({}));
 mock.module('@/components/session/tool/shared/styles', () => ({
@@ -131,4 +146,16 @@ test('a failed step has a destructive dot and its error as a muted second line',
   const textNodes = root.root.findAll((node) => node.type === ('rn-text' as never));
   expect(textNodes.map((node) => node.props.children)).toEqual(['Searched kortix', 'Rate limited']);
   expect(textNodes.every((node) => node.props.selectable === true)).toBe(true);
+});
+
+test('a step in the sheet keeps the session file source, so its files open', async () => {
+  entries = RUNNING;
+  await act(async () => {
+    tree = create(
+      <FileSource.Provider value={{ key: 'session-files' }}>
+        <ActivitySheetHost sessionId="s-1" />
+      </FileSource.Provider>,
+    );
+  });
+  expect(seenFileSource).toEqual({ key: 'session-files' });
 });

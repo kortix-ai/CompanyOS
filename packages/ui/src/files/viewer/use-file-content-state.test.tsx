@@ -1,8 +1,9 @@
 import { expect, test } from 'bun:test';
 import { FileHeader } from './file-header';
+import { useState } from 'react';
 import { act, create } from 'react-test-renderer';
 import { FILE_SAVE_SUGGESTED, FileSourceProvider, type FileSource } from './file-source';
-import { useFileContentState } from './use-file-content-state';
+import { type LastSaves, useFileContentState } from './use-file-content-state';
 
 // Floating UI (behind Base UI's tooltip) checks `node instanceof window.Element`;
 // this hand-built window has no DOM, so nothing is an element.
@@ -23,7 +24,7 @@ test('a rejected save stays dirty and can be retried', async () => {
   };
   let state: ReturnType<typeof useFileContentState> | undefined;
   function Probe() {
-    state = useFileContentState({ filePath: '/README.txt', readOnly: false, markdownPreview: false });
+    state = useFileContentState({ filePath: '/README.txt', readOnly: false, markdownPreview: false, lastSaves: useState<LastSaves>(new Map()) });
     return null;
   }
   let root: ReturnType<typeof create> | undefined;
@@ -66,7 +67,7 @@ test('a dirty draft keeps its original revision through a content refetch', asyn
   };
   let state: ReturnType<typeof useFileContentState> | undefined;
   function Probe() {
-    state = useFileContentState({ filePath: '/README.txt', readOnly: false, markdownPreview: false });
+    state = useFileContentState({ filePath: '/README.txt', readOnly: false, markdownPreview: false, lastSaves: useState<LastSaves>(new Map()) });
     return <FileHeader {...state} showHeader filePath="/README.txt" readOnly={false} discardLabel="Discard" headerActions={null} />;
   }
   const view = () => <FileSourceProvider value={source}><Probe /></FileSourceProvider>;
@@ -118,7 +119,7 @@ test('a newer draft remains dirty when an earlier save finishes', async () => {
   };
   let state: ReturnType<typeof useFileContentState> | undefined;
   function Probe() {
-    state = useFileContentState({ filePath: '/README.txt', readOnly: false, markdownPreview: false });
+    state = useFileContentState({ filePath: '/README.txt', readOnly: false, markdownPreview: false, lastSaves: useState<LastSaves>(new Map()) });
     return null;
   }
   let root: ReturnType<typeof create> | undefined;
@@ -162,7 +163,7 @@ test('a save the source sent as a suggestion: the action reads Suggest, nothing 
   };
   let state: ReturnType<typeof useFileContentState> | undefined;
   function Probe() {
-    state = useFileContentState({ filePath: '/Config/agents/foo.yaml', readOnly: false, markdownPreview: false, onSaved: () => { saved++; } });
+    state = useFileContentState({ filePath: '/Config/agents/foo.yaml', readOnly: false, markdownPreview: false, lastSaves: useState<LastSaves>(new Map()), onSaved: () => { saved++; } });
     return <FileHeader {...state} showHeader filePath="/Config/agents/foo.yaml" readOnly={false} discardLabel="Discard" headerActions={null} />;
   }
   let root: ReturnType<typeof create> | undefined;

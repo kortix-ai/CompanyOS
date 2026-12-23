@@ -207,6 +207,7 @@ await mockGraph(
     'lib/session/keyboard-inset',
     'lib/session/queue-undo',
     'components/session/QueuePanel',
+    'components/session/SessionFileScope',
   ],
   fakes,
 );

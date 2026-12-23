@@ -140,10 +140,10 @@
     "signingOut": "Cerrando sesión…",
     "ssoRequired": "Tu organización requiere inicio de sesión único. Continúa con SSO.",
     "mfa": {
-      "title": "Verifica que eres tú",
+      "title": "Autenticación en dos pasos",
       "enterCode": "Introduce el código de 6 dígitos de tu app de autenticación.",
       "codeLabel": "Código de 6 dígitos",
-      "verify": "Verificar",
+      "paste": "Pegar código",
       "verifying": "Verificando…",
       "invalidCode": "Ese código no funcionó. Revisa tu app de autenticación e inténtalo de nuevo.",
       "verifyFailed": "No se pudo verificar el código. Revisa tu conexión e inténtalo de nuevo."
@@ -1273,6 +1273,11 @@
     "showOnMap": "Mostrar en el mapa",
     "unavailable": "No se pudo mostrar este contenido.",
     "website": "Sitio web"
+  },
+  "appUpdate": {
+    "installing": "Instalando actualización…",
+    "ready": "Actualización descargada",
+    "restart": "Reiniciar"
   },
   "updateRequired": {
     "title": "Actualización necesaria",

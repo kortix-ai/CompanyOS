@@ -140,10 +140,10 @@
     "signingOut": "Signing out…",
     "ssoRequired": "Your organization requires single sign-on. Continue with SSO instead.",
     "mfa": {
-      "title": "Verify it’s you",
+      "title": "Two-factor authentication",
       "enterCode": "Enter the 6-digit code from your authenticator app.",
       "codeLabel": "6-digit code",
-      "verify": "Verify",
+      "paste": "Paste code",
       "verifying": "Verifying…",
       "invalidCode": "That code didn’t work. Check your authenticator app and try again.",
       "verifyFailed": "Could not verify the code. Check your connection and try again."
@@ -1274,6 +1274,11 @@
     "showOnMap": "Show on map",
     "unavailable": "This content could not be displayed.",
     "website": "Website"
+  },
+  "appUpdate": {
+    "installing": "Installing update…",
+    "ready": "Update downloaded",
+    "restart": "Restart"
   },
   "updateRequired": {
     "title": "Update required",

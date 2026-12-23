@@ -170,6 +170,7 @@ const real = new Set([
   '@/lib/session/project-stack',
   '@/lib/session/nav-access',
   '@/stores/session-tree-store',
+  '@/stores/session-filter-store',
   '@kortix/shared/session/session-starter',
   '@/components/session/SessionSubsessionTree',
 ]);

@@ -47,7 +47,7 @@
  * clears the bar.
  */
 import * as React from 'react';
-import { Keyboard, Platform, View, type ViewProps } from 'react-native';
+import { Keyboard, Platform, View, type TextInputInstance, type ViewProps } from 'react-native';
 import Animated, {
   Easing,
   FadeIn,
@@ -155,6 +155,10 @@ interface BottomSearchBarProps {
   fieldAtRest?: boolean;
   /** Start expanded with the field focused. */
   autoFocusOnMount?: boolean;
+  /** Increment to expand and imperatively focus the search input (e.g. sidebar Search tap). */
+  focusTrigger?: number;
+  /** Delay imperative focus until true (e.g. after a drawer closes). Default true. */
+  focusReady?: boolean;
   /** `false` hides the search circle and keeps the action. Default true. */
   searchEnabled?: boolean;
   /** The surface under the bar; the fade ends on it. */
@@ -170,6 +174,8 @@ export function BottomSearchBar({
   trailing,
   fieldAtRest = false,
   autoFocusOnMount = false,
+  focusTrigger = 0,
+  focusReady = true,
   searchEnabled = true,
   background,
 }: BottomSearchBarProps) {
@@ -178,10 +184,51 @@ export function BottomSearchBar({
   const insets = useSafeAreaInsets();
   const glassy = useGlass();
   const reducedMotion = useReducedMotion() ?? false;
-  // `open`: the user asked for the field (a tap, the mount focus). Text keeps
-  // it expanded after the keyboard closes.
-  const [open, setOpen] = React.useState(autoFocusOnMount);
+  const inputRef = React.useRef<TextInputInstance>(null);
+  // `open`: the user asked for the field (a tap, the mount focus, or a focus trigger).
+  // Text keeps it expanded after the keyboard closes.
+  const [open, setOpen] = React.useState(() => autoFocusOnMount || focusTrigger > 0);
+  const lastFocusTriggerRef = React.useRef(focusTrigger);
+  const pendingFocusRef = React.useRef(autoFocusOnMount || focusTrigger > 0);
   const expanded = searchEnabled && (open || value.length > 0);
+
+  React.useEffect(() => {
+    if (focusTrigger !== lastFocusTriggerRef.current) {
+      lastFocusTriggerRef.current = focusTrigger;
+      if (focusTrigger > 0) {
+        pendingFocusRef.current = true;
+        setOpen(true);
+      }
+    }
+  }, [focusTrigger]);
+
+  // Imperatively focus once the expanded field is mounted and the surface is
+  // settled (e.g. after the project drawer finishes closing on iOS).
+  React.useEffect(() => {
+    if (!expanded || !focusReady || !pendingFocusRef.current) return;
+    let cancelled = false;
+    const attemptFocus = () => {
+      if (cancelled) return;
+      const input = inputRef.current;
+      if (!input || typeof input.focus !== 'function') return;
+      input.focus();
+      if (typeof input.isFocused === 'function' && input.isFocused()) {
+        pendingFocusRef.current = false;
+      }
+    };
+    const raf = typeof requestAnimationFrame === 'function' ? requestAnimationFrame(attemptFocus) : null;
+    // Retry once after drawer/transition settle (~220ms) if UIKit ignored the
+    // first focus request mid-transition.
+    const retry = setTimeout(() => {
+      attemptFocus();
+      pendingFocusRef.current = false;
+    }, 220);
+    return () => {
+      cancelled = true;
+      if (raf !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(raf);
+      clearTimeout(retry);
+    };
+  }, [expanded, focusReady, focusTrigger]);
 
   if (!usesBottomSearch()) return null;
 
@@ -199,10 +246,12 @@ export function BottomSearchBar({
 
   const expand = () => {
     haptics.tap();
+    pendingFocusRef.current = true;
     setOpen(true);
   };
   const close = () => {
     haptics.tap();
+    pendingFocusRef.current = false;
     onChangeText('');
     setOpen(false);
     Keyboard.dismiss();
@@ -251,12 +300,16 @@ export function BottomSearchBar({
       size="lg"
       filled={!glassy}
       clearable={false}
+      inputRef={inputRef}
       inputProps={{
         // `open` at mount: a tap or `autoFocusOnMount`. A row that mounts
         // expanded only because it has text keeps the keyboard down.
         autoFocus: open,
         accessibilityLabel: searchLabel,
-        onFocus: () => setOpen(true),
+        onFocus: () => {
+          pendingFocusRef.current = false;
+          setOpen(true);
+        },
         onBlur: () => setOpen(false),
       }}
     />

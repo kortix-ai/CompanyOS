@@ -140,10 +140,10 @@
     "signingOut": "Uscita in corso…",
     "ssoRequired": "La tua organizzazione richiede il single sign-on. Continua invece con SSO.",
     "mfa": {
-      "title": "Verifica la tua identità",
+      "title": "Autenticazione a due fattori",
       "enterCode": "Inserisci il codice a 6 cifre della tua app di autenticazione.",
       "codeLabel": "Codice a 6 cifre",
-      "verify": "Verifica",
+      "paste": "Incolla codice",
       "verifying": "Verifica in corso…",
       "invalidCode": "Quel codice non ha funzionato. Controlla la tua app di autenticazione e riprova.",
       "verifyFailed": "Impossibile verificare il codice. Controlla la connessione e riprova."
@@ -1273,6 +1273,11 @@
     "showOnMap": "Mostra sulla mappa",
     "unavailable": "Impossibile visualizzare questo contenuto.",
     "website": "Sito web"
+  },
+  "appUpdate": {
+    "installing": "Installazione dell’aggiornamento…",
+    "ready": "Aggiornamento scaricato",
+    "restart": "Riavvia"
   },
   "updateRequired": {
     "title": "Aggiornamento necessario",

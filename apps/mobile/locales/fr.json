@@ -140,10 +140,10 @@
     "signingOut": "Déconnexion…",
     "ssoRequired": "Votre organisation exige l’authentification unique. Continuez plutôt avec le SSO.",
     "mfa": {
-      "title": "Confirmez votre identité",
+      "title": "Authentification à deux facteurs",
       "enterCode": "Saisissez le code à 6 chiffres de votre application d’authentification.",
       "codeLabel": "Code à 6 chiffres",
-      "verify": "Vérifier",
+      "paste": "Coller le code",
       "verifying": "Vérification…",
       "invalidCode": "Ce code n’a pas fonctionné. Vérifiez votre application d’authentification et réessayez.",
       "verifyFailed": "Impossible de vérifier le code. Vérifiez votre connexion et réessayez."
@@ -1273,6 +1273,11 @@
     "showOnMap": "Afficher sur la carte",
     "unavailable": "Ce contenu n'a pas pu être affiché.",
     "website": "Site web"
+  },
+  "appUpdate": {
+    "installing": "Installation de la mise à jour…",
+    "ready": "Mise à jour téléchargée",
+    "restart": "Redémarrer"
   },
   "updateRequired": {
     "title": "Mise à jour requise",

@@ -140,10 +140,10 @@
     "signingOut": "サインアウト中…",
     "ssoRequired": "組織でシングルサインオンが必須です。SSOで続行してください。",
     "mfa": {
-      "title": "本人確認",
+      "title": "2要素認証",
       "enterCode": "認証アプリの6桁のコードを入力してください。",
       "codeLabel": "6桁のコード",
-      "verify": "確認",
+      "paste": "コードを貼り付け",
       "verifying": "確認中…",
       "invalidCode": "このコードは使用できませんでした。認証アプリを確認して、もう一度お試しください。",
       "verifyFailed": "コードを確認できませんでした。接続を確認して、もう一度お試しください。"
@@ -1273,6 +1273,11 @@
     "showOnMap": "地図で表示",
     "unavailable": "このコンテンツを表示できませんでした。",
     "website": "ウェブサイト"
+  },
+  "appUpdate": {
+    "installing": "アップデートをインストール中…",
+    "ready": "アップデートをダウンロードしました",
+    "restart": "再起動"
   },
   "updateRequired": {
     "title": "アップデートが必要です",

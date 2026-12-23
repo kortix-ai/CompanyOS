@@ -3,7 +3,7 @@
  *
  * Ambient currents flow across the whole frame. The Kortix mark is NEVER drawn:
  * no outline, no stroke, no fill. Particles are seeded along the mark's outline
- * and glow in Kortix orange as they drift off it, so the logo forms out of the
+ * and glow in the `ring` blue as they drift off it, so the logo forms out of the
  * glow alone and fades where the flow has moved on. Eases in over ~1.8s.
  *
  * Rendering notes (these differ from web, which has a real 2D canvas):
@@ -54,7 +54,7 @@ function loadSkia(): SkiaRuntime | null {
 
 // ── Palettes — dark mirrors the web effect ───────────────────────────────────
 // The canvas fill is the theme background token, so the hero meets the screen
-// with no seam. Particle colors are fixed brand glow, not themed UI surfaces.
+// with no seam. The glow is the theme's `ring` blue.
 //
 // Skia's native CSS parser (cpp/api/third_party/CSSColorParser.cpp) strips all
 // spaces, then splits arguments on commas — so THEME's `hsl(0 0% 100%)` parses
@@ -65,8 +65,8 @@ type CurrentsTone = 'dark' | 'light';
 type Palette = {
   ink: string;
   ambient: string;
-  ambientOrange: string;
-  glowOrange: string;
+  ambientAccent: string;
+  glowAccent: string;
   /** The mark's secondary glow: white on dark, graphite on light. */
   glowNeutral: string;
   /** Additive on dark (glow blooms); multiply on light (glow reads as ink). */
@@ -77,16 +77,16 @@ const PALETTES: Record<CurrentsTone, Palette> = {
   dark: {
     ink: withAlpha(THEME.dark.background, 1),
     ambient: 'rgba(232,232,232,0.42)', // hex-allowlist: near-white rgb(232,232,232) streak at 42%
-    ambientOrange: 'rgba(224,138,51,0.80)', // hex-allowlist: Kortix orange rgb(224,138,51) streak at 80%
-    glowOrange: 'rgba(240,150,62,0.46)', // hex-allowlist: Kortix orange rgb(240,150,62) glow at 46%
+    ambientAccent: withAlpha(THEME.dark.ring, 0.80),
+    glowAccent: withAlpha(THEME.dark.ring, 0.46),
     glowNeutral: 'rgba(255,255,255,0.38)', // hex-allowlist: white rgb(255,255,255) glow at 38%
     blendMode: 'plus',
   },
   light: {
     ink: withAlpha(THEME.light.background, 1),
     ambient: 'rgba(23,23,23,0.22)', // hex-allowlist: near-black rgb(23,23,23) streak at 22%
-    ambientOrange: 'rgba(224,138,51,0.70)', // hex-allowlist: Kortix orange rgb(224,138,51) streak at 70%
-    glowOrange: 'rgba(230,128,40,0.62)', // hex-allowlist: Kortix orange rgb(230,128,40) glow at 62%
+    ambientAccent: withAlpha(THEME.light.ring, 0.70),
+    glowAccent: withAlpha(THEME.light.ring, 0.62),
     glowNeutral: 'rgba(23,23,23,0.30)', // hex-allowlist: near-black rgb(23,23,23) glow at 30%
     blendMode: 'multiply',
   },
@@ -100,8 +100,8 @@ const COUNT = 1200;
 // outline needs more of them to read as a continuous glow rather than beads.
 const EDGE_RATIO = 0.55;
 const SPEED = 1.0;
-const AMBIENT_ORANGE_RATIO = 0.14;
-const GLOW_ORANGE_RATIO = 0.78;
+const AMBIENT_ACCENT_RATIO = 0.14;
+const GLOW_ACCENT_RATIO = 0.78;
 const REVEAL_MS = 1800;
 const TIME_SCALE = 4200;
 
@@ -120,11 +120,11 @@ const EDGE_LIFE_RANGE = GLOW_DRIFT / SPEED;
 /** Spacing, in px, between sampled points along the mark's outline. */
 const EDGE_SPACING = 1.5;
 
-// ── Sprite sheet — 4 cells of 32px: streaks (white/orange), glows (orange/white)
+// ── Sprite sheet — 4 cells of 32px: streaks (neutral/blue), glows (blue/neutral)
 const CELL = 32;
 const CELL_AMBIENT = 0;
-const CELL_AMBIENT_ORANGE = 1;
-const CELL_GLOW_ORANGE = 2;
+const CELL_AMBIENT_ACCENT = 1;
+const CELL_GLOW_ACCENT = 2;
 const CELL_GLOW_WHITE = 3;
 
 // Sprites are authored in a 32px cell; these scale them onto the screen.
@@ -209,8 +209,8 @@ function makeSpriteSheet(skia: SkiaRuntime, palette: Palette): SkImage | null {
     };
 
     drawStreak(CELL_AMBIENT, palette.ambient);
-    drawStreak(CELL_AMBIENT_ORANGE, palette.ambientOrange);
-    drawGlow(CELL_GLOW_ORANGE, palette.glowOrange);
+    drawStreak(CELL_AMBIENT_ACCENT, palette.ambientAccent);
+    drawGlow(CELL_GLOW_ACCENT, palette.glowAccent);
     drawGlow(CELL_GLOW_WHITE, palette.glowNeutral);
 
     return surface.makeImageSnapshot();
@@ -325,11 +325,11 @@ function buildSprites(skia: SkiaRuntime, particles: Particle[]): SkRect[] {
     // needing to re-pick a sprite every respawn.
     const tint = ((i * 2654435761) % 1000) / 1000;
     const cell = p.edge
-      ? tint < GLOW_ORANGE_RATIO
-        ? CELL_GLOW_ORANGE
+      ? tint < GLOW_ACCENT_RATIO
+        ? CELL_GLOW_ACCENT
         : CELL_GLOW_WHITE
-      : tint < AMBIENT_ORANGE_RATIO
-        ? CELL_AMBIENT_ORANGE
+      : tint < AMBIENT_ACCENT_RATIO
+        ? CELL_AMBIENT_ACCENT
         : CELL_AMBIENT;
     return Skia.XYWHRect(cell * CELL, 0, CELL, CELL);
   });
@@ -481,7 +481,7 @@ function StaticField({
     const t: SkRSXform[] = [];
     const half = (CELL * GLOW_SCALE) / 2;
     for (let i = 0; i < points.length; i += 2) {
-      const cell = (i / 2) % 5 < 4 ? CELL_GLOW_ORANGE : CELL_GLOW_WHITE;
+      const cell = (i / 2) % 5 < 4 ? CELL_GLOW_ACCENT : CELL_GLOW_WHITE;
       s.push(Skia.XYWHRect(cell * CELL, 0, CELL, CELL));
       t.push(Skia.RSXform(GLOW_SCALE, 0, points[i] - half, points[i + 1] - half));
     }
@@ -508,7 +508,7 @@ function StaticField({
   );
 }
 
-/** Lightweight Android backdrop: warm ambient gradient with zero Skia Atlas or frame loop. */
+/** Lightweight Android backdrop: soft blue gradient with zero Skia Atlas or frame loop. */
 function GradientBackdrop({
   tone,
   palette,
@@ -518,15 +518,15 @@ function GradientBackdrop({
   palette: Palette;
   style?: React.ComponentProps<typeof View>['style'];
 }) {
-  const accentOrange = THEME.accent[tone].orange;
+  const accent = THEME[tone].ring;
   const colors = React.useMemo(
     () =>
       [
-        withAlpha(accentOrange, tone === 'dark' ? 0.16 : 0.12),
-        withAlpha(accentOrange, tone === 'dark' ? 0.04 : 0.03),
+        withAlpha(accent, tone === 'dark' ? 0.16 : 0.12),
+        withAlpha(accent, tone === 'dark' ? 0.04 : 0.03),
         palette.ink,
       ] as const,
-    [accentOrange, tone, palette.ink],
+    [accent, tone, palette.ink],
   );
   return (
     <View style={[{ flex: 1, backgroundColor: palette.ink }, style]}>

@@ -140,6 +140,17 @@ describe('BottomSearchBar', () => {
     expect(tree!.root.findAll((n: { type: unknown }) => n.type === 'button').some((b: any) => textOf(b) === 'New schedule')).toBe(false);
   });
 
+  test('incrementing focusTrigger expands the search bar even if already mounted collapsed', () => {
+    const view = render(<Page focusTrigger={0} />);
+    expect(pill()).toHaveLength(0);
+    act(() => {
+      view.update(<Page focusTrigger={1} />);
+    });
+    const [field] = pill();
+    expect(field).toBeTruthy();
+    expect((field.props.inputProps as { autoFocus: boolean }).autoFocus).toBe(true);
+  });
+
   test('typing reaches the page; X clears the text, closes the keyboard and collapses', () => {
     render(<Page />);
     act(() => (button('Search')[0].props.onPress as () => void)());

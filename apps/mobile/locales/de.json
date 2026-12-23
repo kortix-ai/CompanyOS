@@ -140,10 +140,10 @@
     "signingOut": "Wird abgemeldet…",
     "ssoRequired": "Deine Organisation verlangt Single Sign-on. Fahre stattdessen mit SSO fort.",
     "mfa": {
-      "title": "Bestätige, dass du es bist",
+      "title": "Zwei-Faktor-Authentifizierung",
       "enterCode": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
       "codeLabel": "6-stelliger Code",
-      "verify": "Bestätigen",
+      "paste": "Code einfügen",
       "verifying": "Wird bestätigt…",
       "invalidCode": "Dieser Code hat nicht funktioniert. Prüfe deine Authenticator-App und versuche es erneut.",
       "verifyFailed": "Der Code konnte nicht geprüft werden. Prüfe deine Verbindung und versuche es erneut."
@@ -1273,6 +1273,11 @@
     "showOnMap": "Auf der Karte zeigen",
     "unavailable": "Dieser Inhalt konnte nicht angezeigt werden.",
     "website": "Website"
+  },
+  "appUpdate": {
+    "installing": "Update wird installiert…",
+    "ready": "Update heruntergeladen",
+    "restart": "Neu starten"
   },
   "updateRequired": {
     "title": "Update erforderlich",

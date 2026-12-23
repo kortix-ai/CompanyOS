@@ -1065,7 +1065,6 @@ export function UserMessageBubble({
 }) {
   const palette = paletteFor(isDark);
   const accent = useSafeAccentTint();
-  const hasCustomAccent = Boolean(accent.isCustom && accent.swatch);
   const surface = isDark ? palette.card : palette.secondary;
   const selectionColor = accent.selection || undefined;
   const bubbleContext = useMemo<BubbleTextContextValue>(
@@ -1111,7 +1110,6 @@ export function UserMessageBubble({
           backgroundColor: surface,
           borderColor: palette.border,
           borderWidth: StyleSheet.hairlineWidth,
-          ...(hasCustomAccent ? { borderLeftWidth: 3, borderLeftColor: accent.swatch } : null),
           borderRadius: BUBBLE_RADIUS,
           borderCurve: 'continuous',
           ...(tail ? { borderTopRightRadius: BUBBLE_TAIL_RADIUS } : null),

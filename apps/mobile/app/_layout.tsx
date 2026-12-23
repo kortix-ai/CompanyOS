@@ -55,7 +55,9 @@ import { analytics } from '@/lib/analytics';
 import { useThemeStore } from '@/stores/theme-store';
 import { useBootStore } from '@/stores/boot-store';
 import { shouldHideSplash, splashSafetyTimeoutMs } from '@/lib/boot/splash-gate';
+import { LaunchUpdateScreen } from '@/components/updates/LaunchUpdateScreen';
 import { OtaUpdateManager } from '@/components/updates/OtaUpdateManager';
+import { PlayUpdatePrompt } from '@/components/updates/PlayUpdatePrompt';
 import { UpdateRequiredGate } from '@/components/updates/UpdateRequiredGate';
 import { isNetworkFailure } from '@/lib/network/probe-policy';
 import { recheckOnlineStatus, subscribeOnlineStatus } from '@/lib/network/use-online-status';
@@ -423,6 +425,7 @@ export default function RootLayout() {
                         </AuthProtection>
                       </View>
                       <OtaUpdateManager />
+                      <PlayUpdatePrompt />
                       <LazyGlobalUpgradeSheet />
                       {/* A "Pasted text" tile's full text: sent messages and composers (`openPastedText`). */}
                       <PastedTextSheet />
@@ -436,6 +439,8 @@ export default function RootLayout() {
                   </BottomSheetModalProvider>
                   {/* Above every bottom sheet: dropdowns opened from inside a sheet. */}
                   <PortalHost name={OVERLAY_PORTAL_HOST} />
+                  {/* Holds the launch only while an update found at boot installs. */}
+                  <LaunchUpdateScreen onReady={hideSplash} />
                   {/* Last, outside the sheet provider: covers the navigator, every bottom sheet and the overlay portal when this build is below the API's minimum version. */}
                   <UpdateRequiredGate />
                 </ToastProvider>

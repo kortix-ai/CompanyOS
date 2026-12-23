@@ -83,11 +83,14 @@ import { useThemeStore, type ThemePreference } from '@/stores/theme-store';
  */
 export function SettingsHeader({
   title,
+  onBack,
   onOpenMenu,
   onClose,
   right,
 }: {
   title: string;
+  /** What Go back does, when it is not "leave this screen" (a form's second step). */
+  onBack?: () => void;
   /**
    * Show the hamburger (the same secondary icon button as `PageHeader`) in
    * place of Go back. It opens the project drawer.
@@ -104,6 +107,10 @@ export function SettingsHeader({
 
   const handleBack = () => {
     haptics.tap();
+    if (onBack) {
+      onBack();
+      return;
+    }
     // The screen can be first in history (deep link / cold start): go home.
     if (router.canGoBack()) router.back();
     else router.replace('/'); // the last project (app/index.tsx), never the list
@@ -222,6 +229,11 @@ const VALUE_TEXT_STYLE = { ...ROW_TEXT_STYLE, ...TABULAR_NUMS_STYLE } as const;
  * starts the line at its own label edge.
  */
 const RowSeparatorContext = React.createContext(false);
+
+/** Suppresses inherited top row separators for nested rows (e.g. expanded child sessions). */
+export function SettingsNoSeparator({ children }: { children: React.ReactNode }) {
+  return <RowSeparatorContext.Provider value={false}>{children}</RowSeparatorContext.Provider>;
+}
 
 /**
  * Components that render a `SettingsRow` (and so draw their own separator at

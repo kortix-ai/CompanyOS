@@ -28,6 +28,7 @@ export const ArrowUpIcon = withAppWeight('ArrowUp', 'ArrowUpIcon');
 export const ArrowUpRightIcon = withAppWeight('ArrowUpRight', 'ArrowUpRightIcon');
 export const ArrowsInSimpleIcon = withAppWeight('ArrowsInSimple', 'ArrowsInSimpleIcon');
 export const ArrowsOutSimpleIcon = withAppWeight('ArrowsOutSimple', 'ArrowsOutSimpleIcon');
+export const BackspaceIcon = withAppWeight('Backspace', 'BackspaceIcon');
 export const BellIcon = withAppWeight('Bell', 'BellIcon');
 export const BookOpenIcon = withAppWeight('BookOpen', 'BookOpenIcon');
 export const BooksIcon = withAppWeight('Books', 'BooksIcon');

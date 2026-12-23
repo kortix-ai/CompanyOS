@@ -9,7 +9,8 @@
  * - Glass: the switcher capsule (tap or drag), the chat input and every toast
  *   type, so a Liquid Glass change can be checked without a live session.
  * - Links to the other debug screens, and to the MFA code screen
- *   (`/mfa-preview`: fake verify, `000000` passes).
+ *   (`/mfa-preview`: fake verify, `000000` passes) and the launch update
+ *   screen (`/update-preview`).
  *
  * Open it from the project home's "Debug" button, or `kortix://debug`.
  */
@@ -215,6 +216,9 @@ export function DebugScreen() {
           </Button>
           <Button variant="secondary" size="sm" className="rounded-full" onPress={() => router.push('/mfa-preview')}>
             <Text>MFA code screen</Text>
+          </Button>
+          <Button variant="secondary" size="sm" className="rounded-full" onPress={() => router.push('/update-preview')}>
+            <Text>Update screen</Text>
           </Button>
         </View>
       </ScrollView>

@@ -33,6 +33,8 @@ const ok = async (name: string, input: { email: string }) => {
 
 mock.module('react-native', () => ({
   View: host('view'),
+  ScrollView: host('scroll'),
+  StyleSheet: { hairlineWidth: 1 },
   BackHandler: { addEventListener: () => ({ remove: none }) },
 }));
 mock.module('expo-router', () => ({
@@ -47,14 +49,13 @@ mock.module('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 mock.module('react-native-keyboard-controller', () => ({
-  KeyboardAwareScrollView: host('scroll'),
+  KeyboardAvoidingView: host('view'),
 }));
-mock.module('@/lib/icons', () => ({ CaretLeftIcon: none }));
+mock.module('@/components/kortix/liquid-glass', () => ({ GlassButtons: host('glass') }));
+mock.module('@/lib/utils/use-theme-palette', () => ({ useThemePalette: () => ({ primary: 'black' }) }));
 mock.module('@/components/kortix/pill-input', () => ({ PillInput: host('input') }));
-mock.module('@/lib/ui/use-field-refocus', () => ({ useFieldRefocus: () => none }));
-mock.module('@/components/kortix/settings-list', () => ({ SettingsGroup: host('group') }));
+mock.module('@/components/kortix/settings-list', () => ({ SettingsHeader: host('header') }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
-mock.module('@/components/ui/icon', () => ({ Icon: none }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/api/config', () => ({ API_URL: 'http://backend.test/v1' }));
 mock.module('@/api/supabase', () => ({ supabase: { auth: {} } }));

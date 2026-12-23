@@ -143,6 +143,7 @@ import {
   type DrawerSectionId,
 } from '@/lib/session/session-tree';
 import { parentKey, sectionKey, useSessionTreeStore } from '@/stores/session-tree-store';
+import { useSessionFilterStore } from '@/stores/session-filter-store';
 import { useAuthContext } from '@/contexts';
 import type { SessionNeedsYou } from '@/lib/session/needs-you';
 import { useAccentTint } from '@/lib/ui/accent-tint';
@@ -829,8 +830,13 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
 
   // Search opens the Sessions page with its search field already focused —
   // the drawer's only way to it now that the plain "Sessions" row is gone.
+  // Bumping `searchFocusNonce` also focuses the field when already on Sessions.
   const goToSearch = useCallback(
-    () => navigateOnce(() => onNavigateRoute(PROJECT_SESSIONS_ROUTE, { autoFocusSearch: '1' })),
+    () =>
+      navigateOnce(() => {
+        useSessionFilterStore.getState().requestSearchFocus();
+        onNavigateRoute(PROJECT_SESSIONS_ROUTE, { autoFocusSearch: '1' });
+      }),
     [navigateOnce, onNavigateRoute]
   );
 

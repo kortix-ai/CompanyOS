@@ -7,7 +7,9 @@
  * - Foreground: checks again at most once every 6 hours, 800 ms after the
  *   return, and downloads silently.
  * - A downloaded update applies on the next cold start. The running app is
- *   never reloaded: a reload mid-session reads to the user as a crash.
+ *   never reloaded: a reload mid-session reads to the user as a crash. The one
+ *   exception is an update found while the splash is still up:
+ *   `LaunchUpdateScreen` installs it before the first screen.
  *
  * `Updates.useUpdates()` re-renders on every native state change, so it lives
  * in this leaf instead of the root layout.

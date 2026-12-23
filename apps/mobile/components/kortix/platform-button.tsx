@@ -171,6 +171,8 @@ interface PlatformFullWidthButtonProps {
   label: string;
   /** Drawn at the pill's left edge: a brand icon or a spinner. */
   leading?: React.ReactElement;
+  /** `inline` puts `leading` beside the label, the pair centred. Default `edge`. */
+  leadingPosition?: 'edge' | 'inline';
   /** Design-system variant. */
   variant?: 'default' | 'outline';
   size?: 'lg' | 'xl';
@@ -186,6 +188,7 @@ interface PlatformFullWidthButtonProps {
 export function PlatformFullWidthButton({
   label,
   leading,
+  leadingPosition = 'edge',
   variant = 'default',
   size = 'lg',
   disabled,
@@ -226,7 +229,9 @@ export function PlatformFullWidthButton({
             borderRadius: height / 2,
             ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : null),
           }}>
-          {leading ? (
+          {leading && leadingPosition === 'inline' ? (
+            <View pointerEvents="none">{leading}</View>
+          ) : leading ? (
             <View pointerEvents="none" className="absolute bottom-0 left-5 top-0 justify-center">
               {leading}
             </View>

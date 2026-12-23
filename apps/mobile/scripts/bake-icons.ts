@@ -50,6 +50,7 @@ const KEYLINE_MAP: Readonly<Record<string, string | null>> = {
   ArrowUpRight: 'arrow-up-right',
   ArrowsInSimple: 'fullscreen-exit',
   ArrowsOutSimple: 'fullscreen',
+  Backspace: 'delete',
   Bell: 'bell',
   BookOpen: 'book-open',
   Books: 'library-big',

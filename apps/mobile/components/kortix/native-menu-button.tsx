@@ -57,8 +57,12 @@ export interface NativeMenuAction {
    */
   subtitle?: string;
   systemImage?: SFSymbol;
-  /** Draws a checkmark in place of `systemImage` (the active choice). */
+  /** Draws a checkmark in place of `systemImage` (the active choice), or a leading checkmark beside `systemImage` when `toggle` is true. */
   checked?: boolean;
+  /** Renders a SwiftUI `Toggle` inside the menu so checked rows keep both their leading checkmark and their trailing `systemImage`. */
+  toggle?: boolean;
+  /** Keeps the menu open after tapping this item (iOS 16.4+ `menuActionDismissBehavior(.disabled)`). */
+  keepMenuOpen?: boolean;
   disabled?: boolean;
   destructive?: boolean;
   onPress: () => void;
@@ -72,9 +76,10 @@ export interface NativeSubmenu {
   items: NativeMenuAction[];
 }
 
-/** An inline group: a divider above and below it, no submenu. */
+/** An inline group: a divider (and optional section header) around its items, no submenu. */
 export interface NativeMenuSection {
   type: 'section';
+  title?: string;
   items: (NativeMenuAction | NativeSubmenu)[];
 }
 
@@ -120,7 +125,7 @@ export function NativeMenuButton({
 }: NativeMenuButtonProps) {
   const { colorScheme } = useColorScheme();
   if (!swiftUI) return null;
-  const { Host, Menu, Button, Image, Section, Divider, Label, Text } = swiftUI.ui;
+  const { Host, Menu, Button, Toggle, Image, Section, Divider, Label, Text } = swiftUI.ui;
   const {
     frame,
     contentShape,
@@ -131,6 +136,7 @@ export function NativeMenuButton({
     foregroundStyle,
     background,
     menuOrder,
+    menuActionDismissBehavior,
     opacity,
   } = swiftUI.modifiers;
   const { THEME, toHexColor } = swiftUI.theme;
@@ -140,9 +146,27 @@ export function NativeMenuButton({
   const hitOverflow = (hitSize - size) / 2;
 
   const action = (item: NativeMenuAction, key: string) => {
+    const itemModifiers = [
+      ...(item.disabled ? [disabled(true)] : []),
+      ...(item.keepMenuOpen && typeof menuActionDismissBehavior === 'function'
+        ? [menuActionDismissBehavior('disabled')]
+        : []),
+    ];
+    const modifiers = itemModifiers.length > 0 ? itemModifiers : undefined;
+    if (item.toggle && Toggle) {
+      return (
+        <Toggle
+          key={key}
+          isOn={Boolean(item.checked)}
+          label={item.title}
+          systemImage={item.systemImage}
+          onIsOnChange={() => item.onPress()}
+          modifiers={modifiers}
+        />
+      );
+    }
     const icon = item.checked ? 'checkmark' : item.systemImage;
     const role = item.destructive ? 'destructive' : 'default';
-    const modifiers = item.disabled ? [disabled(true)] : undefined;
     if (!item.subtitle) {
       return <Button key={key} label={item.title} systemImage={icon} role={role} onPress={item.onPress} modifiers={modifiers} />;
     }
@@ -175,7 +199,11 @@ export function NativeMenuButton({
       return <Divider key={`d${key}`} />;
     }
     if (item.type === 'section') {
-      return <Section key={`s${key}`}>{item.items.map((child, j) => entry(child, `s${key}-${j}`))}</Section>;
+      return (
+        <Section key={`s${key}`} title={item.title}>
+          {item.items.map((child, j) => entry(child, `s${key}-${j}`))}
+        </Section>
+      );
     }
     return entry(item, key);
   };

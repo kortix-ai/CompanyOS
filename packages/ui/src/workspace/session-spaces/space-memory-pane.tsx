@@ -11,7 +11,8 @@ import { ArrowsClockwiseIcon } from '@phosphor-icons/react';
 import { formatDistanceToNow } from 'date-fns';
 import { useEffect, useId, useState } from 'react';
 
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
+import { agoLocale } from '../../internal/lib/relative-time';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
 import Loading from '../../primitives/loading';
@@ -100,6 +101,7 @@ export function SpaceMemoryPane({
  */
 function AutoUpdateBar({ projectId, space }: { projectId: string; space: ProjectSessionGroup }) {
   const t = useTranslations('sessionSpaces.settings');
+  const locale = useLocale();
   const switchId = useId();
   const update = useUpdateWorkspaceSessionGroup(projectId);
   const refresh = useUpdateWorkspaceSessionGroupMemory(projectId);
@@ -135,7 +137,7 @@ function AutoUpdateBar({ projectId, space }: { projectId: string; space: Project
         </label>
       </div>
       <span className="text-muted-foreground text-xs">
-        {updatedAt ? t('memoryUpdatedAgo', { time: formatDistanceToNow(updatedAt, { addSuffix: true }) }) : t('memoryNeverUpdated')}
+        {updatedAt ? t('memoryUpdatedAgo', { time: formatDistanceToNow(updatedAt, { addSuffix: true, locale: agoLocale(locale) }) }) : t('memoryNeverUpdated')}
       </span>
       <Hint label={t('memoryUpdateHint')}>
         <Button variant="outline" className="ml-auto gap-1.5" disabled={refresh.isPending} onClick={runNow}>

@@ -1280,6 +1280,7 @@
     "backToWorkspaces": "Back to workspaces"
   },
   "approvals": {
+    "changeRequestAsk": "Approve this change?",
     "waitingManagers": "Anyone who manages this workspace can approve or deny it.",
     "waitingTitle": "Waiting on approval",
     "waitingWho": "The person who started this session or anyone who manages this workspace can approve or deny it."

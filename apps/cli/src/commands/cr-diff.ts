@@ -1,4 +1,4 @@
-import { changeRequestReviewPath } from '@kortix/shared/change-request-links';
+import { changeRequestReviewPath, changeRequestSessionPath } from '@kortix/shared/change-request-links';
 import { listHosts } from '../api/config.ts';
 import { sameApiBase } from '../api/auth.ts';
 import type { ApiClient } from '../api/client.ts';
@@ -247,7 +247,7 @@ export async function crDiff(argv: string[], opts: CtxOpts, json = false): Promi
   // `cr` was read before the diff: the revision printed is never newer than the diff. Only a diff it
   // printed names the merge: a dropped patch (`patch_truncated`) shows no body, so it names none.
   if (patch.length > 0 && diff.patch_truncated !== true) printSuggestionRevision(cr, 'content');
-  else if (suggestionRevision(cr) !== undefined) printUnshownRevision(cr, diff.patch_truncated === true, await changeRequestWebUrl(ctx, cr.cr_id));
+  else if (suggestionRevision(cr) !== undefined) printUnshownRevision(cr, diff.patch_truncated === true, await changeRequestWebUrl(ctx, cr));
   process.stdout.write('\n');
 
   if (noColor) {
@@ -329,13 +329,20 @@ export async function crVersionDiff(argv: string[], opts: CtxOpts, json = false)
 }
 
 /** The server's workspace URL is authoritative; old servers fall back to the selected host. */
+/**
+ * The page a person decides a change request on. For a request this session
+ * opened: the session itself, where the ask is docked on the chat input. For
+ * any other request: Review, because the session that opened it can be gone.
+ */
 export async function changeRequestWebUrl(
   ctx: { client: ApiClient; projectId: string },
-  crId: string,
+  cr: Pick<ChangeRequest, 'cr_id' | 'origin_session_id'>,
 ): Promise<string> {
   const project = await ctx.client.get<{ dashboard_url?: string }>(`/workspaces/${ctx.projectId}`).catch(() => null);
   const host = listHosts().find(({ host }) => sameApiBase(host.url, ctx.client.apiBase))?.host;
   const workspaceUrl = project?.dashboard_url || `${webDashboardUrl(ctx.client.apiBase, host?.dashboard_url)}/workspaces/${encodeURIComponent(ctx.projectId)}`;
-  const path = changeRequestReviewPath(ctx.projectId, crId);
-  return `${workspaceUrl.replace(/\/+$/, '')}/review${path.slice(path.indexOf('?'))}`;
+  const own = cr.origin_session_id && cr.origin_session_id === process.env.KORTIX_SESSION_ID;
+  const path = own ? changeRequestSessionPath(ctx.projectId, cr.origin_session_id!, cr.cr_id) : changeRequestReviewPath(ctx.projectId, cr.cr_id);
+  // The server's workspace URL can carry its own origin and prefix: keep only what follows the workspace.
+  return `${workspaceUrl.replace(/\/+$/, '')}${path.slice(`/workspaces/${encodeURIComponent(ctx.projectId)}`.length)}`;
 }

@@ -2529,7 +2529,9 @@
       "revertFailed": "Impossibile annullare la richiesta di modifica.",
       "suggestionChanged": "Questo suggerimento è cambiato: rivedilo prima di accettarlo.",
       "autoDismissed": "Ignorata automaticamente dopo {days, plural, one {# giorno} other {# giorni}}",
-      "reopenFailed": "Impossibile ripristinare la richiesta di modifica."
+      "reopenFailed": "Impossibile ripristinare la richiesta di modifica.",
+      "approveAsk": "Approvare questa modifica?",
+      "waitingOnOthers": "In attesa di qualcuno che possa unire in questo spazio di lavoro."
     }
   },
   "agents": {

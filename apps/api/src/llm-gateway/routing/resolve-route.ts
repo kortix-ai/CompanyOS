@@ -147,8 +147,8 @@ export function createGatewayRouteResolver(
     const agentName = options.agentNameFor && Object.keys(agentFallbacks).length > 0
       ? await options.agentNameFor(principal)
       : null;
-    if (agentName && Object.hasOwn(agentFallbacks, agentName)) {
-      const chain = agentFallbacks[agentName]!;
+    const chain = agentName && Object.hasOwn(agentFallbacks, agentName) ? agentFallbacks[agentName] : undefined;
+    if (chain) {
       return {
         policyId: `project:agent:${agentName}`,
         primaryModel,

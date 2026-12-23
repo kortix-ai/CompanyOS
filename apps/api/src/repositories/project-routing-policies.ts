@@ -192,12 +192,19 @@ export async function setAgentFallback(params: {
     });
 }
 
-/** Back to the inherited workspace routing. An agent's own chain is the agent's setting, so it stays. */
+/**
+ * Back to the inherited workspace routing. An agent's own chain is the agent's
+ * setting, so a row that holds one stays, with everything else cleared.
+ */
 export async function resetProjectRoutingPolicy(params: {
   projectId: string;
   accountId: string;
 }): Promise<void> {
+  const policyRow = eq(projectLlmRoutingPolicies.projectId, params.projectId);
   await db.transaction(async (tx) => {
+    await tx
+      .delete(projectLlmRoutingPolicies)
+      .where(and(policyRow, sql`${projectLlmRoutingPolicies.agentFallbacks} = '{}'::jsonb`));
     await tx
       .update(projectLlmRoutingPolicies)
       .set({
@@ -209,7 +216,7 @@ export async function resetProjectRoutingPolicy(params: {
         modelOverrides: {},
         updatedAt: new Date(),
       })
-      .where(eq(projectLlmRoutingPolicies.projectId, params.projectId));
+      .where(policyRow);
     await tx
       .delete(accountModelPreferences)
       .where(

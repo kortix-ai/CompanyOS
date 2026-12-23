@@ -313,6 +313,25 @@ describe('a state file is data the agent can write', () => {
     expect([existsSync(outside), existsSync(join(inner, 'memory/a.md'))]).toEqual([true, true]);
   });
 
+  test('a hash that is no hash is dropped, and a folder that became a link is never followed: no removal leaves the tree', async () => {
+    const outside = join(dir, 'outside');
+    const inner = join(dir, 'ws');
+    for (const at of [join(outside, 'sub/empty'), inner]) mkdirSync(at, { recursive: true });
+    writeFileSync(join(outside, 'keep.txt'), 'x');
+    symlinkSync(outside, join(inner, 'docs'));
+    // `other` is what the sync itself calls a path behind a link.
+    const files = { 'docs/keep.txt': ['other', 1, -1], 'docs/sub/empty/a.md': [sha('x'), 1, -1] } as never;
+    const state = { format: 1 as const, workspace_id: 'w1', session_id: 'other', version: V(0), view: VIEW, behind: {}, files, pending: { 'docs/keep.txt': 'other' } };
+    await writeSessionTreeState(inner, state);
+    expect(await readSessionTreeState(inner)).toMatchObject({ pending: {} });
+    expect(Object.keys((await readSessionTreeState(inner))!.files)).toEqual(['docs/sub/empty/a.md']);
+    await dropForeignSessionTree({ dir: inner, workspaceId: 'w1', sessionId: 's1' });
+    expect([existsSync(join(outside, 'keep.txt')), existsSync(join(outside, 'sub/empty'))]).toEqual([true, true]);
+    await writeSessionTreeState(inner, { ...state, session_id: 's1' });
+    await syncSessionTree({ dir: inner, workspaceId: 'w1', sessionId: 's1' }, new Api([{ a: '1' }]));
+    expect([existsSync(join(outside, 'keep.txt')), existsSync(join(outside, 'sub/empty'))]).toEqual([true, true]);
+  });
+
   test('an entry of another shape is dropped', async () => {
     await writeSessionTreeState(dir, { format: 1, workspace_id: 'w1', session_id: 's1', version: V(0), view: VIEW, files: { a: 'x', b: [sha('1'), 1, 1], c: [1, 2, 3], d: null } as never, behind: { e: 1, f: null } as never });
     const state = (await readSessionTreeState(dir))!;

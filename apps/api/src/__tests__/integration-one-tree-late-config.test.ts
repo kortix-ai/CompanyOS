@@ -1,0 +1,31 @@
+/**
+ * Integration test (real Postgres, a real local git repository, Platinum
+ * faked at `fetch`): a file written in `/Project` while the switch to one tree
+ * runs, at a path the manifest names (projects/one-tree/settle.ts). A config
+ * file is saved by somebody who may change config, so it never arrives this
+ * way: it stays in the backup, and every other late file is brought over.
+ */
+import { expect, spyOn, test } from 'bun:test';
+import * as rows from '../projects/one-tree/audiences';
+import { putFakeFile } from './helpers/config-import';
+import { CONFIG, folderWorkspace, installOneTreeSuite, switchOn } from './helpers/one-tree-switch';
+import { configFiles, saveConfig } from './helpers/repo-sync';
+
+installOneTreeSuite('integration-one-tree-late-config');
+
+test('a late file at a path the manifest names stays out; one nothing names arrives', async () => {
+  const ws = await folderWorkspace({ 'README.md': '# Home\n' });
+  const root = `${CONFIG['kortix.yaml']!.trimEnd()}\nskills:\n  notes: library/notes\n`;
+  const SKILL = '---\nname: notes\ndescription: Notes.\n---\nTake notes.\n';
+  await saveConfig(ws.projectId, { 'kortix.yaml': root, 'library/notes/SKILL.md': SKILL });
+  const write = spyOn(rows, 'writeAccess').mockImplementation(async () => {
+    write.mockRestore();
+    putFakeFile(ws.volumeName, '/Project/library/notes/injected.md', Buffer.from('INJECTED\n'));
+    putFakeFile(ws.volumeName, '/Project/docs/late.md', Buffer.from('# Late\n'));
+  });
+  await switchOn(ws);
+  const files = await configFiles(ws.projectId);
+  expect(files['docs/late.md']).toBe('# Late\n');
+  expect(Object.keys(files)).not.toContain('library/notes/injected.md');
+  expect(files['library/notes/SKILL.md']).toBe(SKILL);
+});

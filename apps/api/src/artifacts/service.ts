@@ -996,7 +996,8 @@ export async function listArtifacts(
   if (opts.type) filters.push(eq(artifacts.type, opts.type));
   if (opts.q?.trim()) filters.push(sql`(${artifacts.title} ilike ${`%${opts.q.trim()}%`} or ${artifacts.description} ilike ${`%${opts.q.trim()}%`})`);
   const found = await db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
-  const rows = viewer.movedLevel ? found.map(movedArtifact) : found;
+  const { movedLevel } = viewer;
+  const rows = movedLevel ? found.map((row) => movedArtifact(row, movedLevel)) : found;
   // `listed` lists nothing `canView` refuses; `mayView` adds the project folder's rule, and reads nothing for a row outside it
   // (with `path_access` on, the publisher's level: the grants and each publisher read once for the list).
   const publishers = publisherReads();

@@ -22,9 +22,11 @@ import { projectSessionMetadataMerge } from './lib/session-metadata-merge';
 // The title is generated the moment the first user prompt's text is known
 // server-side, which is one of two moments:
 //   - create-with-prompt: `body.initial_prompt` (or `body.title_source`) is
-//     baked into the sandbox and runs in-guest, so create is its only chance;
-//   - first HTTP prompt: sessions created empty (the whole web UI, CLI/SDK)
-//     carry their first prompt as a prompt request body through the proxy.
+//     baked into the sandbox and runs in-guest, and a composer's
+//     `body.pending_prompt` can be taken by the box at boot, so create is their
+//     only chance before the turn end;
+//   - first HTTP prompt: sessions created empty carry their first prompt as a
+//     prompt request body through the proxy.
 // At most two bounded calls to the internal LLM gateway use only that text. A
 // deterministic prompt excerpt guarantees a title when both calls fail. That
 // excerpt is a fallback (`title_fallback_attempts`): the next prompt or turn end
@@ -261,12 +263,17 @@ export function titlePromptText(raw: string): string {
 
 /** The text a create-time title is derived from: an explicit clean
  *  `title_source` when the caller renders an envelope around the real message
- *  (Slack/Teams/Telegram/email), else the prompt itself. */
+ *  (Slack/Teams/Telegram/email), else the prompt itself: `initial_prompt`, or a
+ *  composer's `pending_prompt`, which its box can take at boot
+ *  (`boot-claim.ts`) past every later titling hook. */
 export function titleSourceForCreate(body: Record<string, unknown>): string | null {
   const pick = (value: unknown): string | null =>
     typeof value === 'string' && value.trim() ? value.trim() : null;
   const source =
-    pick(body.title_source) ?? pick(body.initial_prompt) ?? pick(body.initialPrompt);
+    pick(body.title_source) ??
+    pick(body.initial_prompt) ??
+    pick(body.initialPrompt) ??
+    pick((body.pending_prompt as { text?: unknown } | null | undefined)?.text);
   return source && titlePromptText(source);
 }
 
@@ -395,7 +402,8 @@ function needsTitle(row: ProjectSessionRow): boolean {
 
 /** The clean text a session was created to be titled from — set at create when
  *  the baked `initial_prompt` is a rendered envelope (Slack/Teams/Telegram)
- *  rather than the user's own words. It outranks whatever text a later fallback
+ *  rather than the user's own words, or when a composer sent its first message
+ *  as `pending_prompt`. It outranks whatever text a later fallback
  *  hook happens to carry, so a create-hook failure can never leak turn
  *  instructions or workspace/channel ids into a project-visible title. */
 function storedTitleSource(row: ProjectSessionRow): string | null {

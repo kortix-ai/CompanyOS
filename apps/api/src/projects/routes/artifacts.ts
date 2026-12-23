@@ -196,7 +196,7 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
     return { user_id: userId, name: who?.displayName ?? null, email: who?.email ?? null, avatar_url: who?.avatarUrl ?? null };
   };
   return rows.map((stored) => {
-    const row = viewer.movedLevel ? movedArtifact(stored) : stored;
+    const row = viewer.movedLevel ? movedArtifact(stored, viewer.movedLevel) : stored;
     const isPublic = row.visibility === 'public';
     return {
       artifact_id: row.artifactId,

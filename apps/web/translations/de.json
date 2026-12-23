@@ -29588,7 +29588,11 @@
     "onlyOnHeader": "Nur bei",
     "projectDefault": "Workspace-Standard · jede Anfrage",
     "kortixPicks": "Kortix wählt",
-    "useMyOwn": "Eigene nutzen"
+    "useMyOwn": "Eigene nutzen",
+    "agentTitle": "Wenn das Modell ausfällt",
+    "agentInherits": "Folgt dem Workspace-Routing.",
+    "agentOwn": "Für diesen Agenten festgelegt.",
+    "agentReset": "Workspace-Routing nutzen"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent-Sitzung · {id}",

@@ -5,6 +5,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (one agent's own model fallback chain)
+- `setGatewayAgentFallback(workspaceId, agentName, chain)` and `resetGatewayAgentFallback(workspaceId, agentName)`,
+  on the client as `workspace(id).gateway.routing.setAgent` and `.resetAgent`, and on React
+  `useGatewayRoutingPolicy` as `setAgent` and `resetAgent`. The chain replaces the workspace's fallback chain
+  and per-model rules for that agent's sessions. `GatewayRoutingPolicyDocument.agents` lists the agents that
+  have one; every other agent inherits.
+
 ### Added (GitHub sync: the repository, the config and `/Project` in step, both ways)
 - `getGitSync`, `setGitSyncEnabled`, `runGitSync` and `confirmGitSyncDeletes`, on the client as
   `workspace(id).gitSync` (`get`, `setEnabled`, `run`, `confirmDeletes`), and React

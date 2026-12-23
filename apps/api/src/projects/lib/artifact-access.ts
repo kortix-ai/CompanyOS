@@ -129,7 +129,7 @@ export async function loadArtifactForCaller(
   const access = await authorizeArtifactCaller(c, projectId, mode === 'read' || mode === 'content' || mode === 'pin' ? 'read' : 'write');
   if (!access.ok) return access;
   const stored = await getArtifact(projectId, artifactId);
-  const row = stored && access.viewer.movedLevel ? movedArtifact(stored) : stored;
+  const row = stored && access.viewer.movedLevel ? movedArtifact(stored, access.viewer.movedLevel) : stored;
   const sight = row ? await artifactSight(row, access.viewer) : 'hidden';
   if (!row || sight === 'hidden' || (sight === 'unpublished' && mode === 'content')) {
     return { ok: false as const, response: c.json({ error: 'Artifact not found' }, 404) };

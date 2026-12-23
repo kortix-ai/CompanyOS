@@ -7,6 +7,9 @@
  */
 import { expect, test } from 'bun:test';
 import { artifactFolders, artifacts } from '@kortix/db';
+import { movedArtifact } from '../artifacts/moved';
+import { listFiles, readArtifactFile } from '../artifacts/service';
+import { setConfigGrant } from '../iam/path-access';
 import { app } from '../index';
 import { db } from '../shared/db';
 import { type Caller, folderWorkspace, installOneTreeSuite, person, switchOn } from './helpers/one-tree-switch';
@@ -51,4 +54,24 @@ test('an artifact of /Project opens at its new place, for whoever reads it there
   // Nothing in the workspace's own folders is shared as an artifact.
   expect(await call(owner, 'POST', '/share', { path: '/Memory/plan' })).toMatchObject({ status: 400, body: { code: 'project_folder_not_shareable' } });
   expect(await call(owner, 'PATCH', `/${idOf('Report')}`, { visibility: 'public' })).toMatchObject({ status: 400 });
+});
+
+test('an artifact of a whole folder shows each reader only the files they read in Files', async () => {
+  const ws = await folderWorkspace({ 'index.md': '# Home\n', 'Reports/index.md': '# Report\n', 'Reports/closed.md': 'CLOSED-MARKER\n' });
+  const owner = await person(ws, 'owner');
+  const reader = await person(ws, ['project.read', 'project.artifact.read']);
+  const base = { projectId: ws.projectId, accountId: ws.accountId, driveId: ws.driveId, entry: 'index.md', folder: true, type: 'doc', visibility: 'project', createdByUserId: owner.id };
+  const rows = await db.insert(artifacts).values([{ ...base, root: '/Project/Reports', title: 'Report' }]).returning();
+  await switchOn(ws);
+  // Read on one file of the folder only.
+  await setConfigGrant({ accountId: ws.accountId, projectId: ws.projectId, path: '/Config/Reports/index.md', principal: { type: 'user', id: reader.id }, level: 'read', source: 'manual', grantedBy: null });
+  const row = movedArtifact(rows[0]!, async (path) => (path === '/Config/Reports/closed.md' ? 'none' : 'read'));
+  expect((await listFiles(row)).map((f) => f.path)).toEqual(['index.md']);
+  expect(await (await readArtifactFile(row, 'index.md')).text()).toBe('# Report\n');
+  await expect(readArtifactFile(row, 'closed.md')).rejects.toMatchObject({ status: 404 });
+  // A row nobody asked a level for opens nothing.
+  await expect(readArtifactFile({ ...rows[0]!, root: row.root }, 'index.md')).rejects.toMatchObject({ status: 404 });
+  const get = async (path: string) => (await app.request(`/v1/projects/${ws.projectId}/artifacts/${rows[0]!.artifactId}${path}`, { headers: { Authorization: `Bearer ${reader.token}` } })).status;
+  expect(await get('/content?path=closed.md')).toBe(404);
+  expect((await app.request(`/v1/projects/${ws.projectId}/artifacts/${rows[0]!.artifactId}/content?path=closed.md`, { headers: { Authorization: `Bearer ${owner.token}` } })).status).toBe(200);
 });

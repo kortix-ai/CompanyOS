@@ -29588,7 +29588,11 @@
     "onlyOnHeader": "Samo kod",
     "projectDefault": "Подразумевано за радни простор · сваки захтев",
     "kortixPicks": "Kortix bira",
-    "useMyOwn": "Koristi svoje"
+    "useMyOwn": "Koristi svoje",
+    "agentTitle": "Ако модел откаже",
+    "agentInherits": "Прати усмеравање радног простора.",
+    "agentOwn": "Подешено за овог агента.",
+    "agentReset": "Користи усмеравање радног простора"
   },
   "sessionModelSwitch": {
     "agentSession": "Сесија агента · {id}",

@@ -1217,7 +1217,7 @@ async function seedProvisionedRepo(
       // project.metadata (see defaultAgentFromSeedFiles in ../seed-files.ts)
       // so session creation resolves it from birth instead of falling back
       // to the non-binding 'default' sentinel — see
-      // llm-gateway/resolution/default-model.ts's cachedSessionAgent for the
+      // llm-gateway/resolution/default-model.ts's agentNameOfSession for the
       // defense-in-depth fallback that also covers pre-existing/CLI-created
       // projects where this mirror is still stale.
       const seededDefaultAgent = defaultAgentFromSeedFiles(seed.files, row.manifestPath);

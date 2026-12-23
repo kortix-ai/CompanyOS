@@ -29588,7 +29588,11 @@
     "onlyOnHeader": "対象",
     "projectDefault": "ワークスペースの既定 · すべてのリクエスト",
     "kortixPicks": "Kortix が選択",
-    "useMyOwn": "自分で選ぶ"
+    "useMyOwn": "自分で選ぶ",
+    "agentTitle": "モデルが失敗したとき",
+    "agentInherits": "ワークスペースのルーティングに従います。",
+    "agentOwn": "このエージェント専用の設定です。",
+    "agentReset": "ワークスペースの設定を使う"
   },
   "sessionModelSwitch": {
     "agentSession": "エージェントセッション · {id}",

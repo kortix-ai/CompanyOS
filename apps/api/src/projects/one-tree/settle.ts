@@ -19,9 +19,10 @@ import { PROJECT_FOLDER_DIR } from '../../drives/project-folder';
 import { withConfigGrantLock } from '../../iam/path-access';
 import { logger } from '../../lib/logger';
 import { isExportablePath } from '../config-git-export/writer';
-import { isConfigPath } from '../config-source/config-paths';
+import { isRuntimeConfigPath } from '../config-source/config-paths';
 import { CONFIG_FILE_MAX_BYTES, type ConfigFileBytes, type ConfigVolume, configTreePages, findConfigVolume, readConfigFileBytes, reconcileConfigHead, saveConfigVersionBytes } from '../config-volume';
 import { recordVersionPaths } from '../config-volume/paths';
+import { servedConfigWriteRule } from '../lib/config-volume-head';
 import { loadProjectRow } from '../lib/project-access';
 import type { ProjectRow } from '../lib/serializers';
 import { type FolderFile, type FolderListing, type FolderWrite, listProjectFolder, readFolderFile, removeFolderFiles, stillThere, writeFolderFiles } from '../repo-sync/folder-side';
@@ -156,13 +157,22 @@ async function settleConfig(s: Switch, project: ProjectRow, drive: DriveRow, cv:
   const head = (await reconcileConfigHead(cv))!;
   const held = await pathsAt(cv, head);
   const oidAt = async (path: string) => blobOid(await readConfigFileBytes(cv, path, { at: head }));
-  const moves = planMoves(late, [], held, { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig: (path) => isConfigPath(path, { manifestPath: project.manifestPath }), exportable: isExportablePath });
+  // The rules of the config that is served now, with every path its manifest names. A late file at one is no
+  // workspace file: a config change is saved by somebody who may make it. Unreadable: the settle runs again.
+  const rules = (await servedConfigWriteRule((await loadProjectRow(s.projectId)) ?? project))?.rules;
+  if (!rules?.references) throw new Error('the served manifest cannot be read');
+  const moves = planMoves(late, [], held, { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig: (path) => isRuntimeConfigPath(path, rules), exportable: isExportablePath });
   kept.push(...moves.leftOut.map((f) => f.drivePath));
 
   const files: Array<ConfigFileBytes & { bytes: Uint8Array<ArrayBuffer> }> = [];
   const added: Array<{ path: string; from: string[] }> = [];
   const next: Array<{ place: string; oid: string; now: string | null }> = [];
   for (const { path, sources, held: there } of moves.config) {
+    // A file the switch moved may be one the manifest names by now.
+    if (isRuntimeConfigPath(path, rules)) {
+      kept.push(...sources.map((f) => f.drivePath));
+      continue;
+    }
     const source = sources[0]!;
     const bytes = await readFolderFile(drive, source);
     if (!bytes) continue;
@@ -179,7 +189,7 @@ async function settleConfig(s: Switch, project: ProjectRow, drive: DriveRow, cv:
   }
   const removes: string[] = [];
   // Only what the switch put there: a file the volume held before was never `/Project`'s.
-  for (const path of emptied('config', now, gone)) if (held.has(path) && isOurs(s, oids, path, await oidAt(path))) removes.push(path);
+  for (const path of emptied('config', now, gone)) if (held.has(path) && !isRuntimeConfigPath(path, rules) && isOurs(s, oids, path, await oidAt(path))) removes.push(path);
   if (!files.length && !removes.length) return { written: 0, removed: 0 };
 
   await planWrites(s, oids, next);

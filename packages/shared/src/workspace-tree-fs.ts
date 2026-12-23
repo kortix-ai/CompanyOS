@@ -80,14 +80,17 @@ function parseState(text: string): SessionTreeState | null {
   return {
     ...(raw as SessionTreeState),
     files: treePaths(raw.files, isEntry),
-    behind: treePaths(raw.behind, (sha): sha is string | null => sha === null || typeof sha === 'string'),
-    ...(raw.pending === undefined ? {} : { pending: treePaths(isRecord(raw.pending) ? raw.pending : {}, (sha): sha is string => typeof sha === 'string') }),
+    behind: treePaths(raw.behind, (sha): sha is string | null => sha === null || isSha(sha)),
+    ...(raw.pending === undefined ? {} : { pending: treePaths(isRecord(raw.pending) ? raw.pending : {}, isSha) }),
     ...(raw.removing === undefined ? {} : { removing: (Array.isArray(raw.removing) ? raw.removing : []).filter((path) => typeof path === 'string' && !treePathRefused(path)) }),
   };
 }
 
+/** A content hash, and never a word the sync itself uses for a side ({@link LOCAL_OTHER}): a state naming that would match a path behind a link. */
+const isSha = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+
 const isEntry = (value: unknown): value is SessionTreeEntry =>
-  Array.isArray(value) && typeof value[0] === 'string' && typeof value[1] === 'number' && typeof value[2] === 'number' && (value[3] === undefined || value[3] === '100644' || value[3] === '100755');
+  Array.isArray(value) && isSha(value[0]) && typeof value[1] === 'number' && typeof value[2] === 'number' && (value[3] === undefined || value[3] === '100644' || value[3] === '100755');
 
 /** The tree files of `map` whose value is one: any other key would send a removal or a write out of the tree. */
 function treePaths<T>(map: Record<string, unknown>, valid: (value: unknown) => value is T): Record<string, T> {
@@ -491,7 +494,7 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
       next.behind[path] = null;
       continue;
     }
-    await unlink(disk.full(path)).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? undefined : Promise.reject(error)));
+    await removeTreeFile(dir, path);
     delete next.files[path];
     done.removed.push(path);
     await dropEmptyFolders(dir, path);
@@ -544,7 +547,16 @@ export async function writeTreeFile(dir: string, [path, mode]: SessionTreeFile, 
   return [createHash('sha256').update(bytes).digest('hex'), entry.size, entry.mtimeMs, mode];
 }
 
+/** Remove one file of the tree, never one behind a link: the folders on the way are looked at again right before it. */
+async function removeTreeFile(dir: string, path: string): Promise<void> {
+  const disk = new Disk(dir);
+  if (!(await disk.reachable(path))) return;
+  await unlink(disk.full(path)).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? undefined : Promise.reject(error)));
+}
+
 async function dropEmptyFolders(dir: string, path: string): Promise<void> {
+  // A folder behind a link is not the tree's.
+  if (!(await new Disk(dir).reachable(path))) return;
   for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) {
     if (!(await rmdir(join(dir, ...path.slice(0, at).split('/'))).then(() => true, () => false))) return;
   }
@@ -575,7 +587,8 @@ export async function dropForeignSessionTree(target: SessionTreeTarget): Promise
   // Written first: a boot that dies half way does not leave them as deletions of this session.
   if (remove.length) await writeSessionTreeState(target.dir, { ...state, removing: [...gone, ...remove] });
   await eachOf(remove, async (path) => {
-    if (shaOf(await disk.side(path, sides.get(path) as SessionTreeEntry)) === files[path]![0]) await unlink(disk.full(path));
+    // A new look at the folders on the way: one may be a link by now.
+    if (shaOf(await new Disk(target.dir).side(path, sides.get(path) as SessionTreeEntry)) === files[path]![0]) await removeTreeFile(target.dir, path);
     else if (Object.hasOwn(state.files, path)) kept[path] = files[path]!;
   });
   for (const path of Object.keys(files)) if (!Object.hasOwn(kept, path)) await dropEmptyFolders(target.dir, path);

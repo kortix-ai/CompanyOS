@@ -15,6 +15,8 @@ export interface ResolvedProjectRoutingPolicy {
   defaultFallback: ProjectRoutingFallback | null;
   rules: ProjectRoutingRule[];
   modelGenerationConfig?: ProjectModelGenerationConfig;
+  /** Agents with their own chain, by name. Every other agent inherits the project's chain and rules. */
+  agentFallbacks?: Record<string, ProjectRoutingFallback>;
 }
 
 export interface GatewayRouteResolverOptions {
@@ -26,6 +28,8 @@ export interface GatewayRouteResolverOptions {
   policies: readonly ModelFallbackPolicy[] | (() => readonly ModelFallbackPolicy[]);
   supportsImage: (model: string) => boolean;
   getProjectPolicy?: (projectId: string) => Promise<ResolvedProjectRoutingPolicy | null>;
+  /** The agent the principal's session runs, or null. Called only when the project has an agent chain. */
+  agentNameFor?: (principal: AuthedPrincipal) => Promise<string | null>;
   /**
    * The principal's account/project/agent default, for a principal that did
    * not carry one (gateway admission leaves it unresolved). Called only when
@@ -134,6 +138,27 @@ export function createGatewayRouteResolver(
       if (targetIndex >= 0 && targetIndex < MAX_FALLBACK_MODELS) return eligible;
       return [...eligible.filter((model) => model !== visionTarget).slice(0, MAX_FALLBACK_MODELS - 1), visionTarget];
     };
+
+    // The agent's own chain is the most specific choice: it replaces the
+    // project's rules and chain, never the primary model picked above. Each
+    // fallback still passes the project's model access when it is resolved.
+    // `project:` marks a chain the project chose (llm-gateway pipeline/routing.ts).
+    const agentFallbacks = projectPolicy?.agentFallbacks ?? {};
+    const agentName = options.agentNameFor && Object.keys(agentFallbacks).length > 0
+      ? await options.agentNameFor(principal)
+      : null;
+    const chain = agentName && Object.hasOwn(agentFallbacks, agentName) ? agentFallbacks[agentName] : undefined;
+    if (chain) {
+      return {
+        policyId: `project:agent:${agentName}`,
+        primaryModel,
+        fallbackModels: chain.models.length ? fallbackModelsFor(chain.models) : [],
+        fallbackOn: chain.fallbackOn,
+        generationDefaults,
+        generationDefaultsForModel,
+      };
+    }
+
     const exactRule = projectPolicy?.rules.find((rule) => rule.model === primaryModel);
     if (exactRule) {
       return {

@@ -29029,10 +29029,9 @@
     "finished": "完了：Kortix に戻りました",
     "fallbackReason": "あなたにしかできない手順",
     "subtitleWaiting": "操作を引き継いでこの手順を行い、完了を押してください。",
-    "subtitleHolding": "あなたが操作中です。終わったらエージェントブラウザーのパネルで完了を押してください。",
     "subtitleDone": "Kortix は同じページで続けます。",
     "takeOver": "操作を引き継ぐ",
-    "preparing": "準備中…"
+    "open": "開く"
   },
   "browserDefaults": {
     "title": "エージェントブラウザー",

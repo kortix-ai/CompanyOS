@@ -29029,10 +29029,9 @@
     "finished": "Fertig: zurück an Kortix",
     "fallbackReason": "Ein Schritt, den nur du machen kannst",
     "subtitleWaiting": "Übernimm, erledige diesen Schritt und drücke dann Fertig.",
-    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Agent-Browser-Panel, wenn du fertig bist.",
     "subtitleDone": "Kortix macht auf derselben Seite weiter.",
     "takeOver": "Übernehmen",
-    "preparing": "Wird vorbereitet…"
+    "open": "Öffnen"
   },
   "browserDefaults": {
     "title": "Agent-Browser",

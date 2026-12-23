@@ -29029,10 +29029,9 @@
     "finished": "Terminé : retour à Kortix",
     "fallbackReason": "Une étape que vous seul pouvez faire",
     "subtitleWaiting": "Prenez la main, faites cette étape, puis appuyez sur Terminé.",
-    "subtitleHolding": "Vous avez la main. Appuyez sur Terminé dans le panneau Navigateur de l’agent une fois fini.",
     "subtitleDone": "Kortix continue sur la même page.",
     "takeOver": "Prendre la main",
-    "preparing": "Préparation…"
+    "open": "Ouvrir"
   },
   "browserDefaults": {
     "title": "Navigateur de l’agent",

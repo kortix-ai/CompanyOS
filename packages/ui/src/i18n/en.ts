@@ -12038,10 +12038,9 @@ const catalog = {
     "finished": "Done: back to Kortix",
     "fallbackReason": "A step only you can do",
     "subtitleWaiting": "Take over, do this step, then press Done.",
-    "subtitleHolding": "You have control. Press Done in the Agent browser panel when you finish.",
     "subtitleDone": "Kortix continues on the same page.",
     "takeOver": "Take over",
-    "preparing": "Preparing…"
+    "open": "Open"
   },
   "browserDefaults": {
     "title": "Agent browser",

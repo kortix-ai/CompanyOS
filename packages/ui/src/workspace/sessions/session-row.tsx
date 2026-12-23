@@ -24,10 +24,11 @@ import { TypedTitle } from '../../primitives/typed-title';
 import { UserAvatar } from '../../primitives/user-avatar';
 import {
   getSessionDisplayTitle,
+  sessionLastActivityAt,
   shortRelative,
 } from '../../session/actions/project-session-list-helpers';
 import type { UiTranslator } from '../../i18n';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { useUiViewer } from '../../providers/ui-provider';
 import {
@@ -316,6 +317,7 @@ function SessionRowImpl({
   const tPinArchive = useTranslations('sidebar.pinArchive');
   const tSessions = useTranslations('workspaceSessions');
   const tSpaces = useTranslations('sessionSpaces');
+  const locale = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const title = getSessionDisplayTitle(session);
@@ -328,7 +330,7 @@ function SessionRowImpl({
   const canManageLifecycle = hasLifecycleActions && session.can_manage_lifecycle !== false;
   const showAccessEntry = hasLifecycleActions;
   const hasActions = hasLifecycleActions;
-  const relativeLabel = time.relative ? shortRelative(time.relative) : '';
+  const relativeLabel = time.relative ? shortRelative(time.relative, locale) : '';
   const agentSlug = session.agent_name || null;
   const agentLabel = agentSlug ? agentDisplayName(agentSlug) : null;
   const rowSelectable = canSelect && !isDeleted && session.can_access !== false;
@@ -471,7 +473,7 @@ function SessionRowImpl({
           {relativeLabel ? (
             <time
               className="text-muted-foreground block truncate text-xs tabular-nums"
-              dateTime={time.exact}
+              dateTime={sessionLastActivityAt(session)}
               title={tI18nComplete('texta680491a9229', { value0: time.exact })}
               aria-label={tI18nComplete('texta680491a9229', { value0: relativeLabel })}
             >

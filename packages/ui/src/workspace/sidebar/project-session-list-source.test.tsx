@@ -30,6 +30,7 @@ let personal = [session('In-app conversation')];
 let automated = [slack, scheduled];
 let hasMoreAutomated = false;
 let openRow: ProjectSession | undefined;
+const { default: deMessages } = await import('../../../../../apps/web/translations/de.json');
 const fetchMoreAutomated = mock(async () => undefined);
 const sdkReact = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
@@ -78,7 +79,7 @@ afterEach(async () => {
   fetchMoreAutomated.mockClear();
 });
 
-async function renderSidebar(filterSlot: HTMLElement | null = null) {
+async function renderSidebar(filterSlot: HTMLElement | null = null, locale = 'en') {
   const host = document.createElement('div');
   document.body.appendChild(host);
   root = createRoot(host);
@@ -86,7 +87,7 @@ async function renderSidebar(filterSlot: HTMLElement | null = null) {
   client = queryClient;
   await act(async () => root?.render(
     <QueryClientProvider client={queryClient}>
-      <IntlTestProvider><SidebarProvider><ProjectSessionList projectId={P} filterSlot={filterSlot} /></SidebarProvider></IntlTestProvider>
+      <IntlTestProvider locale={locale} messages={locale === 'de' ? deMessages : undefined}><SidebarProvider><ProjectSessionList projectId={P} filterSlot={filterSlot} /></SidebarProvider></IntlTestProvider>
     </QueryClientProvider>,
   ));
   return host;
@@ -176,4 +177,28 @@ test('the open session unfolds its section, but a hidden Slack session does not 
   await act(async () => root?.unmount());
   openRow = scheduled;
   expect((await renderSidebar()).textContent).toContain('Scheduled run');
+});
+
+test('German: a row, its sub-agent and its menu show German dates, ages and "Teilen"', async () => {
+  const twoHoursAgo = Date.now() - 2 * 60 * 60_000;
+  personal = [session('Bericht', {
+    created_at: new Date(2026, 0, 2, 12, 0).toISOString(), // local noon: the same text in every time zone
+    runtime_session_id: 'root',
+    runtime_sessions: [
+      { id: 'root', title: null, parent_id: null, project_id: null, created_at: twoHoursAgo, updated_at: twoHoursAgo, archived_at: null },
+      { id: 'child', title: 'Recherche', parent_id: 'root', project_id: null, created_at: twoHoursAgo, updated_at: twoHoursAgo, archived_at: null },
+    ],
+  })];
+  useSessionExpandedStore.getState().setExpanded(P, 'Bericht', true);
+  const host = await renderSidebar(null, 'de');
+
+  expect(host.querySelector('.sr-only time')?.textContent).toBe('2. Jan. 2026, 12:00');
+  const child = [...host.querySelectorAll('a')].find((node) => node.textContent?.includes('Recherche'));
+  expect(child?.textContent).toBe('Recherche2 Std.');
+
+  const trigger = [...host.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]')].at(-1);
+  await act(async () => trigger?.click());
+  const items = [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent);
+  expect(items).toContain('Teilen');
+  expect(items).not.toContain('Share');
 });

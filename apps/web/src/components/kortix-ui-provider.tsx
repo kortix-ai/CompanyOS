@@ -180,6 +180,7 @@ export function KortixUiProvider({ children }: { children: ReactNode }) {
       cancel: common('cancel'),
       close: common('close'),
       back: common('back'),
+      clear: common('clear'),
       commandPaletteTitle: palette('title'),
       commandPaletteDescription: palette('description'),
     }),

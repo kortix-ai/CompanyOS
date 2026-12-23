@@ -9325,6 +9325,7 @@ const catalog = {
     "sessions": "Sessions",
     "you": "You",
     "anotherMember": "A teammate",
+    "share": "Share",
     "newGoal": "New goal",
     "working": "In progress",
     "paused": "Paused",

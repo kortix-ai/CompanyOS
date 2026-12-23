@@ -8466,7 +8466,7 @@ Every option is optional. Pass objects with a stable identity.
 | --- | --- |
 | `link` | Your router's link component, called with `href`. |
 | `navigation` | Your router as four hooks: `useRouter` (`push`, `replace`, `prefetch`, `back`), `usePathname`, `useSearchParams`, `useParams`. Add `observesHistory: true` when your router observes `history.pushState` (Next.js does, React Router does not). A Next.js host passes the `next/navigation` hooks. |
-| `strings` | The fallback copy of the primitives: `confirm`, `cancel`, `close`, `commandPaletteTitle`, `commandPaletteDescription`. Pass only the keys you translate. |
+| `strings` | The fallback copy of the primitives: `confirm`, `cancel`, `close`, `back`, `clear`, `commandPaletteTitle`, `commandPaletteDescription`. Pass only the keys you translate. |
 | `i18n` | The session UI's translations: `useTranslations` and `useLocale` (next-intl signatures), or `locale` and `messages`. Default: the bundled English catalog of `@kortix/ui/i18n`. |
 | `image` | Your image component. Default: a plain `<img>`. |
 | `useBrand` | A hook that returns your logo URLs. `KortixLogo` then renders your marks. |

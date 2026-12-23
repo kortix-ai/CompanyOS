@@ -30,7 +30,7 @@ for (const key of [
   globals[key] = Reflect.get(win, key);
 }
 
-mock.module('../../i18n', () => ({ useTranslations: () => (key: string) => key }));
+mock.module('../../i18n', () => ({ useLocale: () => 'en', useTranslations: () => (key: string) => key }));
 mock.module('../../internal/components/hover-prefetch-link', () => ({
   HoverPrefetchLink: ({ children, ...props }: React.ComponentProps<'a'>) => (
     <a {...props}>{children}</a>

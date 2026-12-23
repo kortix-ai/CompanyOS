@@ -124,14 +124,14 @@ test('Files Memory opens /Memory once the workspace has one tree', async () => {
   client.setQueryData(qk.project.summary(drive.projectId), { experimental: { config_volume: true, path_access: true, config_one_tree: true } });
   memoryFlag = true;
   for (const path of ['/Project/Memory', '/Project/Memory/agents', '/Memory', '/Memory/agents']) readableMemory.add(path);
-  const open = mock(() => {});
-  await render([], status, client, drive, undefined, open);
+  const opened: string[] = [];
+  await render([], status, client, drive, undefined, (path) => opened.push(path));
   for (const choice of ['Wiki', 'Agents']) {
     for (const label of ['Memory', choice]) {
       await act(async () => [...document.querySelectorAll('button')].find((button) => button.textContent === label)?.click());
     }
   }
-  expect(open.mock.calls).toEqual([['/Memory'], ['/Memory/agents']]);
+  expect(opened).toEqual(['/Memory', '/Memory/agents']);
 });
 
 test.each([

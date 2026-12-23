@@ -3,7 +3,7 @@
 import { useOptionalSidebar } from '../../primitives/sidebar-context';
 import { ALL_DATES, orderReviews, withinReviewDates, type ReviewOrder } from './review-order';
 import { createPortal } from 'react-dom';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 /**
  * Review Center — the unified human-in-the-loop inbox. One place to see what
  * finished, what changed, what needs approval, and what's waiting on a decision,
@@ -108,10 +108,10 @@ import {
   bulkSkipMessage,
   bulkSupports,
   formatExpiresIn,
-  formatItemAge,
   isQuickDecidableApproval,
   resolveBulkOutcome,
 } from './review-actions';
+import { compactAge } from '../sessions/board-grouping';
 import { reviewItemLink } from '../../lib/routes';
 import { isAskLink } from '../../session/prompts/ask-deck-model';
 import { reviewArgsSummary } from '../../session/prompts/session-approval-review';
@@ -165,7 +165,8 @@ import {
  * first client render agree, then fill it in.
  */
 function TimeAgo({ iso, mounted }: { iso: string; mounted: boolean }) {
-  return <span className="tabular-nums">{mounted ? formatItemAge(iso) : ''}</span>;
+  const locale = useLocale();
+  return <span className="tabular-nums">{mounted ? compactAge(iso, Date.now(), locale) : ''}</span>;
 }
 
 /** "Expires in 3h" on a pending approval. Under one hour a countdown glyph in

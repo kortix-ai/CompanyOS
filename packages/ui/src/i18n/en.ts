@@ -12602,7 +12602,11 @@ const catalog = {
     "onlyOnHeader": "Only on",
     "projectDefault": "Workspace default · every request",
     "kortixPicks": "Kortix picks",
-    "useMyOwn": "Use my own"
+    "useMyOwn": "Use my own",
+    "agentTitle": "If the model fails",
+    "agentInherits": "Follows the workspace routing.",
+    "agentOwn": "Set for this agent.",
+    "agentReset": "Use workspace routing"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",

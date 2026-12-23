@@ -144,6 +144,7 @@ import { AgentFolderRows, AgentIdentity, useAvailableCapabilities } from './agen
 import { AgentInstructions } from './agent-instructions';
 import { AgentKortixView } from './agent-kortix-view';
 import { AgentModelView } from './agent-model-view';
+import { AgentRoutingSection } from './agent-routing-section';
 import { grantCount } from './agent-overview';
 import { LeaveDialog, SaveBar, useInPageNavigate } from './agent-page-chrome';
 import { AgentPeople } from './agent-people';
@@ -765,6 +766,7 @@ export function AgentEditor({
             <EditorSectionStyleProvider value="panel">
               <div className="mx-auto w-full max-w-3xl space-y-3">
                 <AgentModel projectId={projectId} agentName={agent.name} />
+                <AgentRoutingSection projectId={projectId} agentName={agent.name} pinnedModel={editor.oc.model} />
               </div>
             </EditorSectionStyleProvider>
           );
@@ -777,7 +779,12 @@ export function AgentEditor({
             simple={simple}
             projectId={projectId}
             agentName={agent.name}
-            footer={<ProjectModelsLink projectId={projectId} />}
+            footer={
+              <>
+                <AgentRoutingSection projectId={projectId} agentName={agent.name} pinnedModel={editor.oc.model} />
+                <ProjectModelsLink projectId={projectId} />
+              </>
+            }
             program={
               mode === 'config' && programAgentsOn && typeof draft.run === 'string'
                 ? {

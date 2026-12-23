@@ -39,6 +39,11 @@ export interface UseRuntimeLocalOptions {
   /** Session ID — used to persist agent selection per-session in localStorage */
   sessionId?: string;
   /**
+   * The durable session id. Model picks are kept under it, so one made while
+   * the session boots stands once the thread mounts with its runtime `sessionId`.
+   */
+  projectSessionId?: string;
+  /**
    * Server-bound immutable agent for project sessions. When present, it seeds
    * the session picker instead of the global last-used agent so existing
    * sessions never accidentally prompt with a different agent.
@@ -282,6 +287,7 @@ export function useRuntimeLocal({
   providers,
   config,
   sessionId,
+  projectSessionId,
   boundAgentName,
   defaultAgentName,
   rememberAgent = false,
@@ -364,8 +370,8 @@ export function useRuntimeLocal({
     lastAgentName: modelStore.lastAgentName,
   });
   const scopedSessionModelKey = useMemo(
-    () => scopedModelSelectionKey(sessionId, providerMode),
-    [sessionId, providerMode],
+    () => scopedModelSelectionKey(projectSessionId ?? sessionId, providerMode),
+    [projectSessionId, sessionId, providerMode],
   );
 
   const setCurrentAgentName = useCallback(
@@ -470,7 +476,8 @@ export function useRuntimeLocal({
         picks: [
           // Per-session model (user's explicit choice in this session — survives reload)
           sessionPick(scopedSessionModelKey),
-          // Back-compat: the old unscoped slot, only if valid in the current mode.
+          // Back-compat: picks stored under the runtime id, scoped and unscoped.
+          sessionPick(scopedModelSelectionKey(sessionId, providerMode)),
           sessionPick(sessionId),
           // The model the session already runs on, from the server. Above the
           // per-agent slots: those are this browser's picks for OTHER sessions.
@@ -493,6 +500,7 @@ export function useRuntimeLocal({
       flatModels,
       scopedSessionModelKey,
       sessionId,
+      providerMode,
       agentModelSlotKey,
       currentAgent,
       resolveServerDefault,
@@ -545,12 +553,16 @@ export function useRuntimeLocal({
       if (next) {
         modelStore.setSelectedModel(agentModelSlotKey, next);
       }
-      // Also persist per-session so the selection survives page reload
-      if (scopedSessionModelKey && next) {
-        // A person's pick records the switch it was made over, so it outranks
-        // that switch and no newer one. A seed was picked before this session
-        // existed: it records none and never outranks a switch.
-        modelStore.setSessionModel(scopedSessionModelKey, next, options?.autoSeed ? undefined : sessionSwitch?.atMs);
+      // Also persist per-session so the selection survives page reload. A person's
+      // pick records the switch it was made over (0: none), so it outranks that
+      // switch and no newer one. A seed records nothing: it never outranks a
+      // switch and never replaces a pick.
+      const seedOverPick =
+        options?.autoSeed &&
+        scopedSessionModelKey &&
+        modelStore.getSessionModelFallbackAt(scopedSessionModelKey) !== undefined;
+      if (scopedSessionModelKey && next && !seedOverPick) {
+        modelStore.setSessionModel(scopedSessionModelKey, next, options?.autoSeed ? undefined : (sessionSwitch?.atMs ?? 0));
       }
       if (options?.recent && model) {
         modelStore.pushRecent(model);

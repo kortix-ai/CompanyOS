@@ -17,22 +17,20 @@ function model(id: string): Model {
     status: 'active', options: {}, headers: {}, release_date: '2026-01-01' };
 }
 const originalFetch = globalThis.fetch;
+const A = { providerID: 'kortix', modelID: 'model-a' };
+const B = { providerID: 'kortix', modelID: 'model-b' };
 let root: ReactTestRenderer | undefined;
 let selection: SessionModelSelection | undefined;
-const writes: unknown[] = [];
-let rejectWrite = false;
-let deletedSession = false;
-const errors: string[] = [];
-// The thread keys runtime-local state by the runtime id; the API persists by the durable session id.
-let projectSessionId: string | undefined = 'synthetic-project-session';
-let runtimeSessionId = 'ses_synthetic_runtime';
-let heldWrite: Promise<void> | undefined;
+const writes: string[] = [];
 let modelChanges = 0;
+// The thread's runtime id (`sessionId`) differs from the durable id (`projectSessionId`).
+const THREAD = { sessionId: 'ses_synthetic_runtime', projectSessionId: 'synthetic-project-session' };
+let props: Partial<Parameters<typeof useSessionModelSelection>[0]> = THREAD;
 function Probe() {
-  selection = useSessionModelSelection({ onModelChanged: () => { modelChanges++; }, sessionId: runtimeSessionId, projectSessionId, providers: {
+  selection = useSessionModelSelection({ onModelChanged: () => { modelChanges++; }, providers: {
     all: [{ id: 'kortix', name: 'Kortix', source: 'custom', env: [], options: {}, models: { 'model-a': model('model-a'), 'model-b': model('model-b') } }],
     connected: ['kortix'], default: { kortix: 'model-a' },
-  } });
+  }, ...props });
   return null;
 }
 afterEach(() => {
@@ -41,124 +39,91 @@ afterEach(() => {
   selection = undefined;
   globalThis.fetch = originalFetch;
   writes.length = 0;
-  errors.length = 0;
-  rejectWrite = false;
-  deletedSession = false;
-  projectSessionId = 'synthetic-project-session';
-  runtimeSessionId = 'ses_synthetic_runtime';
-  heldWrite = undefined;
+  props = THREAD;
   modelChanges = 0;
   runIdentityResets();
 });
 
+/** Every write hangs for ever: a picker that waits for the API never moves. */
 function mockApi() {
-  configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token', onToast: (_level, message) => { errors.push(message); } });
+  configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (request.method === 'PUT') {
-      writes.push({ path: new URL(request.url).pathname, body: await request.json() });
-      await heldWrite;
-      if (deletedSession) {
-        return Response.json({ error: 'session is deleted — restore it to change its model', code: 'SESSION_DELETED' }, { status: 409 });
-      }
-      return rejectWrite
-        ? Response.json({ error: 'Model selection refused' }, { status: 403 })
-        : Response.json({ model: 'kortix/model-b', applied_live: true });
+    if (request.method !== 'GET') {
+      writes.push(`${request.method} ${new URL(request.url).pathname}`);
+      return new Promise<Response>(() => {});
     }
     return Response.json({ accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults: {}, freeTier: false });
   }, { preconnect: originalFetch.preconnect });
 }
-function tree(client: QueryClient) {
-  return createElement(QueryClientProvider, { client }, createElement(KortixWorkspaceProvider, { projectId: 'synthetic-project' }, createElement(Probe)));
+async function render(next: typeof props = props) {
+  props = next;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const tree = createElement(QueryClientProvider, { client }, createElement(KortixWorkspaceProvider, { projectId: 'synthetic-project' }, createElement(Probe)));
+  await act(async () => {
+    root?.unmount();
+    root = create(tree);
+  });
 }
-async function mount() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  await act(async () => { root = create(tree(client)); });
-  return client;
-}
-async function navigate(client: QueryClient, runtimeId: string, durableId: string) {
-  runtimeSessionId = runtimeId;
-  projectSessionId = durableId;
-  await act(async () => { root?.update(tree(client)); });
-}
+const pick = (key: typeof A) => act(() => { selection?.model.set(key, { recent: true }); });
 
-test('an intentional composer pick writes the durable session model API as the CLI does; automatic seeds do not', async () => {
+test('a pick shows at once and writes nothing; the next send takes the last pick', async () => {
   mockApi();
-  const client = await mount();
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-a' }, { autoSeed: true }); });
+  await render();
+  expect(selection?.model.sendKey).toEqual(A);
+  pick(B);
+  expect(selection?.model.currentKey).toEqual(B);
+  pick(A);
+  pick(B);
+  expect(selection?.model.sendKey).toEqual(B);
+  expect(modelChanges).toBe(3);
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(writes).toEqual([]);
+});
+
+test('an automatic seed is not reported as a pick', async () => {
+  mockApi();
+  await render();
+  act(() => { selection?.model.set(B, { autoSeed: true }); });
+  expect(selection?.model.sendKey).toEqual(B);
   expect(modelChanges).toBe(0);
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
-  expect(writes).toEqual([{ path: '/v1/workspaces/synthetic-project/sessions/synthetic-project-session/model', body: { model: 'model-b' } }]);
-  expect(selection?.model.sendKey).toEqual({ providerID: 'kortix', modelID: 'model-b' });
-  expect(modelChanges).toBe(1);
-  rejectWrite = true;
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-a' }, { recent: true }); });
-  expect(selection?.model.sendKey).toEqual({ providerID: 'kortix', modelID: 'model-b' });
-  expect(errors).toHaveLength(1);
-  expect(modelChanges).toBe(1);
-  client.clear();
 });
 
-test('a thread with no durable session id (a sub-agent) keeps the pick local and writes nothing', async () => {
+test("a remounted thread keeps the pick over its agent's own model", async () => {
   mockApi();
-  projectSessionId = undefined;
-  const client = await mount();
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
-  expect(writes).toEqual([]);
-  expect(selection?.model.sendKey).toEqual({ providerID: 'kortix', modelID: 'model-b' });
-  client.clear();
+  const agents = [{ name: 'synthetic-agent', mode: 'primary' as const, permission: [], options: {}, model: A }];
+  await render({ ...THREAD, agents });
+  pick(B);
+  await render();
+  expect(selection?.model.sendKey).toEqual(B);
 });
 
-test('a save that finishes after navigating to another session applies to the session it was picked in', async () => {
+test('a pick made while the computer boots carries into the live thread', async () => {
   mockApi();
-  let releaseWrite = () => {};
-  heldWrite = new Promise((resolve) => { releaseWrite = resolve; });
-  const client = await mount();
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
-  expect(writes).toEqual([{ path: '/v1/workspaces/synthetic-project/sessions/synthetic-project-session/model', body: { model: 'model-b' } }]);
-  await navigate(client, 'ses_synthetic_other_runtime', 'synthetic-other-project-session');
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-a' }); });
-  await act(async () => { releaseWrite(); await new Promise((resolve) => setTimeout(resolve, 0)); });
-  expect(client.getMutationCache().getAll().map((mutation) => mutation.state.status)).toEqual(['success']);
-  expect(selection?.model.sendKey).toEqual({ providerID: 'kortix', modelID: 'model-a' });
-  await navigate(client, 'ses_synthetic_runtime', 'synthetic-project-session');
-  expect(selection?.model.sendKey).toEqual({ providerID: 'kortix', modelID: 'model-b' });
-  client.clear();
+  await render({ sessionId: THREAD.projectSessionId, projectSessionId: THREAD.projectSessionId });
+  pick(B);
+  await render(THREAD);
+  // The start stash seeds the launch model once the thread mounts.
+  act(() => { selection?.model.set(A, { autoSeed: true }); });
+  expect(selection?.model.sendKey).toEqual(B);
 });
 
-test('a deleted session refuses once; later picks show the restore hint and send no more failing switches', async () => {
+test('a pick stays in its own session', async () => {
   mockApi();
-  deletedSession = true;
-  const client = await mount();
-  for (const modelID of ['model-b', 'model-a', 'model-b']) {
-    await act(async () => { selection?.model.set({ providerID: 'kortix', modelID }, { recent: true }); });
-  }
-  expect(writes).toEqual([{ path: '/v1/workspaces/synthetic-project/sessions/synthetic-project-session/model', body: { model: 'model-b' } }]);
-  expect(errors).toEqual(Array(3).fill('session is deleted — restore it to change its model'));
-  expect(modelChanges).toBe(0);
-  // Another session is not refused by this one's state.
-  await navigate(client, 'ses_synthetic_other_runtime', 'synthetic-other-project-session');
-  deletedSession = false;
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
-  expect(writes).toHaveLength(2);
-  expect(modelChanges).toBe(1);
-  client.clear();
+  await render();
+  pick(B);
+  await render({ sessionId: 'ses_other_runtime', projectSessionId: 'other-project-session', projectSession: { metadata: { model: 'kortix/model-a', model_source: 'explicit' } } });
+  expect(selection?.model.sendKey).toEqual(A);
+  await render(THREAD);
+  expect(selection?.model.sendKey).toEqual(B);
 });
 
-test('a session restored after a refusal takes model changes again once the thread leaves and comes back', async () => {
+test('a CLI or API model switch outranks an older pick, and a pick made after it wins', async () => {
   mockApi();
-  deletedSession = true;
-  const client = await mount();
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
-  expect(writes).toHaveLength(1);
-  // The session is restored elsewhere; the person opens another thread, then this one again.
-  deletedSession = false;
-  await act(async () => { await client.invalidateQueries(); });
-  await navigate(client, 'ses_synthetic_other_runtime', 'synthetic-other-project-session');
-  await navigate(client, 'ses_synthetic_runtime', 'synthetic-project-session');
-  await act(async () => { selection?.model.set({ providerID: 'kortix', modelID: 'model-b' }, { recent: true }); });
-  expect(writes).toHaveLength(2);
-  expect(modelChanges).toBe(1);
-  client.clear();
+  await render();
+  pick(B);
+  await render({ ...THREAD, projectSession: { metadata: { model: 'kortix/model-a', model_source: 'explicit', model_picked_at: 1_000 } } });
+  expect(selection?.model.sendKey).toEqual(A);
+  pick(B);
+  expect(selection?.model.sendKey).toEqual(B);
 });

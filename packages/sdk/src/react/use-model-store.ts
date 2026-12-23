@@ -60,7 +60,7 @@ interface ModelStore {
   projectAgentName?: Record<string, string | undefined>;
   /** Per-session model selection — keyed by sessionId so each session remembers its own model across reloads */
   sessionModel?: Record<string, ModelKey | undefined>;
-  /** The server's `atMs` of the fallback switch each `sessionModel` pick was made over. A newer switch outranks the pick. */
+  /** The server's `atMs` of the model switch each `sessionModel` pick was made over (0: none). A newer switch outranks the pick. A seed has no entry. */
   sessionModelFallbackAt?: Record<string, number>;
   /**
    * User-chosen global default model (set during onboarding setup wizard).
@@ -448,7 +448,7 @@ export function useModelStore(
     [store.sessionModelFallbackAt],
   );
 
-  /** `fallbackAtMs`: the `atMs` of the fallback switch the composer showed when this pick was made, if any. */
+  /** `fallbackAtMs`: the `atMs` of the switch the composer showed when a person made this pick (0: none). Omit it for a seed. */
   const setSessionModel = useCallback((sessionId: string, model: ModelKey | undefined, fallbackAtMs?: number) => {
     const s = getStore();
     const stamp = model && fallbackAtMs !== undefined ? fallbackAtMs : undefined;

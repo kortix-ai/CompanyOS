@@ -169,15 +169,24 @@ off and every file and row as it was.
   late delete removes the file at its new place only while that still holds the copy.
 - **A switch that stops is finished or undone.** `kortix.one_tree_switches` holds one row
   per unfinished switch, written before the first file is copied, with a lease its
-  process renews. When the lease runs out, the job `one-tree-switch` (each minute) acts
-  on `phase`:
-  - `switching` (the flag is not stored): it takes back the files the switch added, and
-    only those nobody changed since. Other saves stay.
+  process renews. The row names every write to storage, by content, before the write is
+  made. When the lease runs out, the job `one-tree-switch` (each minute), or the next
+  switch, goes on from `phase`:
+  - `switching` (not decided): it moves the row to `undoing`.
+  - `undoing` (the flag can no longer be stored): it takes back the files the switch added,
+    and only those nobody changed since. Other saves stay.
   - `settling` (stored in the same transaction as the flag): it brings the late edits and
-    deletes over.
+    deletes over. Nothing takes such a switch back, also when the reply of the
+    transaction was lost.
+  - `switching` ends in `undoing` or `settling` by one compare-and-set on the row, so never
+    in both.
   - A failed attempt is logged and tried again after 1, 2, 4 … 60 minutes.
 - **The repository waits.** While a switch is not decided, GitHub sync and the git export
-  skip the workspace. A version that was taken back sends nothing to the repository.
+  skip the workspace. The export never sends the version of a switch that was taken back,
+  nor its removal, also after a later switch succeeded. The path index says which versions
+  those are, because storage keeps no author and no message.
+- **Rollout.** Nobody turns `config_one_tree` on in an environment until every API and
+  worker process there runs this code: an older process does not know `undoing`.
 - **Collisions.** Two files on one path move when their bytes are the same. Different
   bytes refuse.
 - **Access.** `one-tree/access.ts` computes each audience's level per file before and
@@ -185,6 +194,20 @@ off and every file and row as it was.
   refuses when a level would grow.
 - **GitHub sync.** The sync records change in the switch's transaction, so the next pass
   sees no delete and no new file.
+
+#### Where a switch can stop
+
+| The process stops, or a reply is lost | The workspace then | Test (`apps/api/src/__tests__/integration-one-tree-…`) |
+|---|---|---|
+| Between the plan and the row | As before | `overlap` |
+| At any write of the memory copy or of the version | Flag off; some copies in `/Memory`, perhaps a version. Row `switching`, then all of it is taken back | `stops-switch-before`, `stops-switch-after` |
+| Storage does not say whether the version landed | The same; the job looks once more | `interrupted` |
+| The transaction's reply | Flag on, row `settling`; the switch goes on and answers as done | `commit-reply` |
+| At any write of the undo | Flag off, row `undoing`; the next run ends it | `stops-undo-before`, `stops-undo-after`, `undone-export` |
+| Between the flag and the end of the settle, at any write | Flag on, row `settling`; a late edit, and a second one, still comes over | `stops-settle-before`, `stops-settle-after`, `commit-reply` |
+| Another process takes over after the lease ran out | The first one stops at its next step and changes nothing more | `overlap` |
+
+A person's file wins at each of these points: what is not as the row names it stays.
 
 #### Operator procedure
 
@@ -211,6 +234,7 @@ The operator route (`PUT /v1/admin/api/projects/:id/features`) does step 5 for a
 | `one_tree_files_left_out` | Shrink or move the files, or `--accept-left-out` |
 | `one_tree_files_moving`, `one_tree_sync_busy` | Run it again |
 | `one_tree_running` | Another switch runs, or one stopped less than 3 minutes ago: run it again after that |
+| `one_tree_already_on` | Nothing: the workspace has one tree, and a switch that had stopped is finished |
 | `one_tree_access_changes` | Shares cannot express everybody's level. The message says why: a member who may do less than their role, two files with different levels on one path, or over 5,000 rows. Change those, then run it again |
 | `one_tree_storage_full`, `one_tree_too_large` | Free space; the tree is over the script's bound |
 

@@ -2529,7 +2529,9 @@
       "revertFailed": "Impossibile annullare la richiesta di modifica.",
       "suggestionChanged": "Questo suggerimento è cambiato: rivedilo prima di accettarlo.",
       "autoDismissed": "Ignorata automaticamente dopo {days, plural, one {# giorno} other {# giorni}}",
-      "reopenFailed": "Impossibile ripristinare la richiesta di modifica."
+      "reopenFailed": "Impossibile ripristinare la richiesta di modifica.",
+      "approveAsk": "Approvare questa modifica?",
+      "waitingOnOthers": "In attesa di qualcuno che possa unire in questo spazio di lavoro."
     }
   },
   "agents": {
@@ -23892,6 +23894,27 @@
     "calendarEstimatedSr": "Attivazione passata, stimata dalla pianificazione",
     "calendarUpcomingSr": "In arrivo",
     "onEvent": "A un evento"
+  },
+  "approvalNotice": {
+    "state": {
+      "approved": "Approvata, non ancora eseguita",
+      "denied": "Rifiutata",
+      "succeeded": "Riuscita",
+      "failed": "Non riuscita",
+      "unknown": "Forse eseguita",
+      "not_run": "Approvata, ma non eseguita"
+    },
+    "reason": {
+      "permission": "L'account collegato non ha l'autorizzazione per farlo.",
+      "sign_in": "L'app non ha accettato l'accesso dell'account collegato.",
+      "rate_limited": "L'app limita la frequenza di utilizzo. Riprova più tardi.",
+      "timeout": "L'app non ha risposto in tempo. Controllala prima di eseguire di nuovo l'azione.",
+      "unavailable": "L'app non è disponibile al momento. Riprova più tardi.",
+      "app_error": "L'app ha restituito un errore.",
+      "content_changed": "Il contenuto è cambiato dopo l'approvazione, quindi ne serve una nuova.",
+      "expired": "L'approvazione è scaduta prima dell'inizio dell'azione."
+    },
+    "checkFirst": "Kortix ha perso traccia di questa azione. Controlla l'app prima di eseguirla di nuovo."
   },
   "chrome": {
     "pill": "Kortix in Chrome",

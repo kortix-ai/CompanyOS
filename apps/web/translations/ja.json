@@ -2529,7 +2529,9 @@
       "revertFailed": "変更リクエストを取り消せませんでした。",
       "suggestionChanged": "この提案は変更されました。承認する前にもう一度確認してください。",
       "autoDismissed": "{days, plural, other {# 日}}後に自動で却下",
-      "reopenFailed": "変更リクエストを復元できませんでした。"
+      "reopenFailed": "変更リクエストを復元できませんでした。",
+      "approveAsk": "この変更を承認しますか？",
+      "waitingOnOthers": "このワークスペースでマージできる人を待っています。"
     }
   },
   "agents": {
@@ -23892,6 +23894,27 @@
     "calendarEstimatedSr": "過去の実行（スケジュールからの推定）",
     "calendarUpcomingSr": "予定",
     "onEvent": "イベント発生時"
+  },
+  "approvalNotice": {
+    "state": {
+      "approved": "承認済み、未実行",
+      "denied": "却下",
+      "succeeded": "成功",
+      "failed": "失敗",
+      "unknown": "実行された可能性あり",
+      "not_run": "承認済み、実行されませんでした"
+    },
+    "reason": {
+      "permission": "接続中のアカウントには、この操作の権限がありません。",
+      "sign_in": "アプリが接続中のアカウントのサインインを受け付けませんでした。",
+      "rate_limited": "アプリの利用回数が制限されています。後でもう一度お試しください。",
+      "timeout": "アプリから時間内に応答がありませんでした。再実行する前にアプリを確認してください。",
+      "unavailable": "アプリは現在利用できません。後でもう一度お試しください。",
+      "app_error": "アプリがエラーを返しました。",
+      "content_changed": "承認後に内容が変わったため、新しい承認が必要です。",
+      "expired": "操作が始まる前に承認の期限が切れました。"
+    },
+    "checkFirst": "Kortix はこの操作の結果を確認できませんでした。再実行する前にアプリを確認してください。"
   },
   "chrome": {
     "pill": "Chrome の Kortix",

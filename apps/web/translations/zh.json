@@ -2529,7 +2529,9 @@
       "revertFailed": "无法撤销变更请求。",
       "suggestionChanged": "此建议已更改：接受前请重新审阅。",
       "autoDismissed": "{days, plural, other {# 天}}后自动忽略",
-      "reopenFailed": "无法恢复更改请求。"
+      "reopenFailed": "无法恢复更改请求。",
+      "approveAsk": "批准此更改？",
+      "waitingOnOthers": "正在等待可在此工作区合并的人。"
     }
   },
   "agents": {
@@ -23892,6 +23894,27 @@
     "calendarEstimatedSr": "过去的触发，根据计划推算",
     "calendarUpcomingSr": "即将触发",
     "onEvent": "事件触发"
+  },
+  "approvalNotice": {
+    "state": {
+      "approved": "已批准，尚未执行",
+      "denied": "已拒绝",
+      "succeeded": "成功",
+      "failed": "失败",
+      "unknown": "可能已执行",
+      "not_run": "已批准，但未执行"
+    },
+    "reason": {
+      "permission": "已连接的账户没有执行此操作的权限。",
+      "sign_in": "应用未接受已连接账户的登录。",
+      "rate_limited": "应用限制了使用频率。请稍后再试。",
+      "timeout": "应用未及时响应。再次执行前请先检查应用。",
+      "unavailable": "应用当前不可用。请稍后再试。",
+      "app_error": "应用返回了错误。",
+      "content_changed": "内容在批准后发生了变化，需要重新批准。",
+      "expired": "批准在操作开始前已过期。"
+    },
+    "checkFirst": "Kortix 无法确认此操作的结果。再次执行前请先检查应用。"
   },
   "chrome": {
     "pill": "Chrome 中的 Kortix",

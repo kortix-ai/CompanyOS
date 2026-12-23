@@ -25,7 +25,7 @@ A session is one piece of agent work. You describe a task, and an agent picks it
 The agent follows its instructions and skills, uses its tools and connectors, and produces the result. When it needs a decision, it asks you.
 </Step>
 <Step title="A person approves changes to the workspace">
-When an agent changes the workspace itself, for example a skill or its memory, it opens a change request. A person reviews it on the **Review** page and merges it.
+When an agent changes the workspace itself, for example a skill or its memory, it opens a change request and asks for approval. A person approves it above the chat input of that session, or on the **Review** page.
 </Step>
 </Steps>
 
@@ -396,7 +396,7 @@ You decide what an agent may do without a person. Each of its tools follows one 
 
 Connectors can hold actions for approval too. A connector rule can hold an action, such as sending an email, until a person approves it. Held actions appear under **Approvals** in the session header and on the **Review** page, where you approve or deny each one.
 
-Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. A person reviews it on the **Review** page and selects **Ship it** to merge it.
+Changes to the workspace itself go through review as well. When an agent changes a skill, its memory or another agent, it opens a change request. The session is marked as waiting for you, and the request stays above its chat input with **Merge**, **Ask for changes** and **Dismiss** until someone decides. A person can also review it on the **Review** page and select **Ship it** to merge it.
 
 <Callout type="warning">
 `worker` holds every Kortix permission, so it is allowed to merge its own change requests. Its standing instructions tell it to merge only when you ask. To require a person every time, remove the merge permission from the agent's **Kortix permissions**.
@@ -619,7 +619,7 @@ Artifacts are on in every project.
 - **Versions.** **History**, the clock button in the header, lists the saves by day. Saves less than 5 minutes apart show as one row. Open a save to read it. **Restore** writes it back as a new save.
 - **Ask AI** in the header opens a chat beside the Artifact. Your first message starts a session that edits it, and you see the edits as they land.
 
-Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. Filter by **All**, **Yours**, **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
+Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. The page opens on **Yours**. Select **All** to see everything listed for you, with its folders. Filter by **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
 
 ### Organize Artifacts in folders
 
@@ -627,7 +627,7 @@ Select **New folder** in Artifacts. Enter a name and choose an icon or emoji wit
 
 Drag an Artifact onto a folder, or use its menu → **Move to folder**. Choose **No folder** to return it to the root. Drag a folder onto another folder to nest it, or onto the path above the grid to move it up. A folder's menu lets its creator or a workspace manager edit its name and icon, move it, or delete it. Deleting a folder moves its subfolders and Artifacts up one level. Moving an Artifact does not change its Drive path, links, or sharing.
 
-Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search from the root to find Artifacts across folders.
+Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search on the **All** tab to find Artifacts across folders.
 
 Agents publish and save Artifacts from the command line. The full list is in [Artifact commands](/docs/developers#artifact-commands).
 

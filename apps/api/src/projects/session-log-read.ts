@@ -22,6 +22,8 @@ import { KORTIX_TRANSCRIPT_SCHEMA } from '@kortix/api-contract/transcript';
 import { sessionLogMessages, sessionLogs, sessionLogThreads } from '@kortix/db';
 import { inArray, sql } from 'drizzle-orm';
 import { config } from '../config';
+import { ByteLru } from '../shared/byte-lru';
+import { encodedDocument, type EncodedDocument } from '../shared/encoded-document';
 import { db } from '../shared/db';
 import { restoreStrippedToolParts } from './lib/stripped-tool-parts';
 
@@ -33,30 +35,43 @@ const v1Ext = (record: J) =>
   );
 type PageInput = { sessionId: string; threadId: string | null; beforeSeq: number | null; limit: number };
 
-/** One statement gives the log, thread choice and bounded window one MVCC snapshot.
- * Probe only sizes and keys; fetch payloads only for kept rows (none for a pointer).
- * The extra row answers has_more even when the byte budget cuts the page short. */
-export async function readSessionLogPage(input: PageInput): Promise<SessionLogPage | 'unknown_thread' | null> {
-  const { sessionId, threadId, beforeSeq, limit } = input;
-  const [page] = await db.execute<{
-    session: SessionLogPage['session']; generation: number;
-    threads: { id: string; record: SessionLogPage['threads'][number] }[];
-    thread_id: string | null; messages: SessionLogMessage[]; has_more: boolean;
-  }>(sql`
-    with threads as materialized (
-      select thread_id, parent_thread_id, created_at, record from ${sessionLogThreads} where session_id = ${sessionId}
+/**
+ * The rows a page is made of: every thread, the thread asked for, and the window's keys with one row
+ * more, which answers `has_more`. `version` is the transaction that wrote the row (`xmin`). `records`:
+ * with the payload sizes and thread records a page needs; without, no payload is opened.
+ */
+const pageRows = ({ sessionId, threadId, beforeSeq, limit }: PageInput, records: boolean) => sql`
+    threads as materialized (
+      select thread_id, parent_thread_id, created_at, xmin::text as version ${records ? sql`, record` : sql``} from ${sessionLogThreads} where session_id = ${sessionId}
     ), target as materialized (
       select coalesce(${threadId}::text,
         (select thread_id from threads order by parent_thread_id is not null, created_at, thread_id limit 1),
         -- Journal messages may arrive before the first thread upsert.
         (select thread_id from ${sessionLogMessages} where session_id = ${sessionId} order by seq limit 1)
       ) as thread_id
-    ), probe as (
-      select message_id, seq, pg_column_size(record) as bytes from ${sessionLogMessages}
+    ), probe as materialized (
+      select message_id, seq, xmin::text as version ${records ? sql`, pg_column_size(record) as bytes` : sql``} from ${sessionLogMessages}
       where session_id = ${sessionId} and thread_id = (select thread_id from target) and deleted_at is null
         ${beforeSeq === null ? sql`` : sql`and seq < ${beforeSeq}`}
       order by seq desc limit ${limit + 1}
-    ), sized as materialized (
+    )`;
+
+/** Changes when any row of {@link pageRows} or the log row (`l`) does, whatever wrote it. */
+const pageVersion = sql`md5(concat_ws('|', l.xmin::text, target.thread_id,
+      (select string_agg(thread_id || ':' || version, ',' order by thread_id) from threads),
+      (select string_agg(message_id || ':' || version, ',' order by seq desc) from probe)))`;
+
+/** One statement gives the log, thread choice and bounded window one MVCC snapshot.
+ * Probe only sizes and keys; fetch payloads only for kept rows (none for a pointer).
+ * The extra row answers has_more even when the byte budget cuts the page short. */
+async function readVersionedPage(input: PageInput): Promise<{ page: SessionLogPage; version: string } | 'unknown_thread' | null> {
+  const { sessionId, threadId, limit } = input;
+  const [row] = await db.execute<{
+    session: SessionLogPage['session']; generation: number;
+    threads: { id: string; record: SessionLogPage['threads'][number] }[];
+    thread_id: string | null; messages: SessionLogMessage[]; has_more: boolean; version: string;
+  }>(sql`
+    with ${pageRows(input, true)}, sized as materialized (
       select message_id, seq, row_number() over w as pos, sum(bytes) over w as total
       from probe window w as (order by seq desc)
     ), kept as materialized (
@@ -66,17 +81,61 @@ export async function readSessionLogPage(input: PageInput): Promise<SessionLogPa
       coalesce((select json_agg(json_build_object('id', thread_id, 'record', record) order by created_at, thread_id) from threads), '[]') as threads,
       coalesce((select json_agg(m.record order by k.seq) from kept k join ${sessionLogMessages} m
         on m.session_id = ${sessionId} and m.message_id = k.message_id), '[]') as messages,
-      (select count(*) from sized) > (select count(*) from kept) as has_more
+      (select count(*) from sized) > (select count(*) from kept) as has_more,
+      ${pageVersion} as version
     from ${sessionLogs} l cross join target where l.session_id = ${sessionId}
   `);
-  if (!page) return null;
+  if (!row) return null;
+  const { version, ...page } = row;
   const thread = page.threads.find((t) => t.id === page.thread_id);
   if (threadId !== null && !thread) return 'unknown_thread';
   return {
-    ...page,
-    threads: page.threads.map((t) => t.record),
-    messages: page.messages.map((message) => withKeptToolInputs(page.session, thread?.record, message)),
+    version,
+    page: {
+      ...page,
+      threads: page.threads.map((t) => t.record),
+      messages: page.messages.map((message) => withKeptToolInputs(page.session, thread?.record, message)),
+    },
   };
+}
+
+export async function readSessionLogPage(input: PageInput): Promise<SessionLogPage | 'unknown_thread' | null> {
+  const read = await readVersionedPage(input);
+  return read && read !== 'unknown_thread' ? read.page : read;
+}
+
+/** The {@link pageVersion} of a page now, null without a log. It opens no payload: under 1 ms. */
+async function pageVersionNow(input: PageInput): Promise<string | null> {
+  const [row] = await db.execute<{ version: string }>(sql`
+    with ${pageRows(input, false)}
+    select ${pageVersion} as version from ${sessionLogs} l cross join target where l.session_id = ${input.sessionId}
+  `);
+  return row?.version ?? null;
+}
+
+// replica-local, never stale: a document is served only when the rows it was made of are the rows of now.
+const pageDocuments = new ByteLru<{ version: string; document: EncodedDocument }>(64 * 1024 * 1024);
+
+/**
+ * A page as the document `render` makes of it, compressed once. A client that polls a log gets the same page most of the
+ * time (prod, 24 h to 2026-12-23: one CLI read one log 42,294 times, about 0.6 s each), so a page made
+ * before is checked against its rows and served again. The first read of a page costs no extra statement.
+ * `variant` names the render. The caller has checked that the reader may read the session.
+ */
+export async function readSessionLogPageDocument(
+  input: PageInput,
+  variant: string,
+  render: (page: SessionLogPage) => unknown,
+): Promise<EncodedDocument | 'unknown_thread' | null> {
+  const key = JSON.stringify([input.sessionId, input.threadId, input.beforeSeq, input.limit, variant]);
+  const made = pageDocuments.get(key);
+  if (made && made.version === (await pageVersionNow(input))) return made.document;
+  const read = await readVersionedPage(input);
+  if (!read || read === 'unknown_thread') return read;
+  const document = encodedDocument(render(read.page));
+  // At most two bytes a character, and its compressed copy.
+  pageDocuments.set(key, { version: read.version, document }, document.body.length * 3);
+  return document;
 }
 
 type ToolCall = Extract<SessionLogBlock, { type: 'tool_call' }>;

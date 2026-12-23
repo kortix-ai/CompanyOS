@@ -14,12 +14,12 @@ import { ensureProjectDrive, findProjectDrive, listFolderGrants } from '../../dr
 import { noteDriveWrite } from '../../drives/conflicts';
 import { drivePathOverLimit, normalizeDrivePath } from '../../drives/access';
 import { pathWithinFolder } from '../../drives/folders';
-import { markProjectFolderMade, PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, projectFolderMade } from '../../drives/project-folder';
+import { markProjectFolderMade, PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, projectFolderMade, workspaceFolderOf } from '../../drives/project-folder';
 import { driveLimitsFor, forgetDriveUsage } from '../../drives/limits';
 import { logger } from '../../lib/logger';
 import { noteConfigInGit } from '../config-git-export/export';
 import { ConfigExportError, openExportTarget, pushExport, type ExportTarget } from '../config-git-export/writer';
-import { configVolumeFlag } from '../config-source';
+import { configOneTreeFlag, configVolumeFlag } from '../config-source';
 import { gitManifestValidator } from '../config-source/git';
 import { checkSyncedConfig, type CheckedSyncedChange, type SyncedConfigChange } from '../config-source/synced-change';
 import { SYNCED_ACCESS_CHANGE_CODE } from '../config-source/synced-rights';
@@ -95,8 +95,10 @@ export async function runPass(link: SyncLink, project: ProjectRow, opts: PassOpt
   if (!target.tip) throw new RepoSyncError('branch_missing', `The repository has no branch ${project.defaultBranch}.`);
 
   const drive = await findProjectDrive(project.projectId);
-  const folder = await listProjectFolder(drive);
-  if (!projectFolderMade(project.metadata)) await claimProjectFolder(project, drive, folder, target.tip);
+  // One tree: the folder side is `/Memory`, and nothing makes `/Project`.
+  const oneTree = await configOneTreeFlag(project);
+  const folder = await listProjectFolder(drive, workspaceFolderOf({ oneTree }).dir);
+  if (!oneTree && !projectFolderMade(project.metadata)) await claimProjectFolder(project, drive, folder, target.tip);
   const records = await readSyncFiles(link.linkId);
   await alive();
   const blobs = new Blobs(target.repoPath);

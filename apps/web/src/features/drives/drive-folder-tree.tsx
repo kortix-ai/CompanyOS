@@ -17,7 +17,7 @@ import { useTranslations } from '@/i18n/use-translations';
 
 import { distinguishPeople, driveFolderTest, toDrivePath, useConfigTreeInFiles, useDriveListedAccessFor, useHeldDrives } from './drive-explorer-source';
 
-import { AGENT_MEMORY_FOLDER, useFilesMemory, WIKI_FOLDER } from './drive-memory';
+import { useFilesMemory } from './drive-memory';
 
 const USERS = '/Users';
 
@@ -142,15 +142,15 @@ const guideAt = (depth: number): CSSProperties & { '--guide': string } => ({ '--
 /** One Files shortcut over the ordinary Drive folders. */
 function MemoryPlace({ drive, path, onOpen }: { drive: Drive; path: string; onOpen: (path: string) => void }) {
   const t = useTranslations('drives');
-  const { enabled, v2 } = useFilesMemory(drive.projectId);
+  const { enabled, v2, wiki: wikiFolder, agents: agentsFolder } = useFilesMemory(drive.projectId);
   const personal = drive.personalFolder ? `${drive.personalFolder}/Memory` : null;
-  const wiki = useFolderAccess(drive.driveId, WIKI_FOLDER, enabled);
-  const agents = useFolderAccess(drive.driveId, AGENT_MEMORY_FOLDER, v2);
+  const wiki = useFolderAccess(drive.driveId, wikiFolder, enabled);
+  const agents = useFolderAccess(drive.driveId, agentsFolder, v2);
   const mine = useFolderAccess(drive.driveId, personal ?? '/', enabled && !!personal);
   const [open, setOpen] = useState(false);
   const choices = [
-    ...(wiki.isSuccess ? [{ label: t('memory.wiki'), path: WIKI_FOLDER }] : []),
-    ...(v2 && agents.isSuccess ? [{ label: t('memory.agents'), path: AGENT_MEMORY_FOLDER }] : []),
+    ...(wiki.isSuccess ? [{ label: t('memory.wiki'), path: wikiFolder }] : []),
+    ...(v2 && agents.isSuccess ? [{ label: t('memory.agents'), path: agentsFolder }] : []),
     ...(personal && mine.isSuccess ? [{ label: t('memory.onlyMe'), path: personal }] : []),
   ];
   if (!enabled || !choices.length) return null;

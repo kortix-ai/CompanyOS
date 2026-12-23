@@ -56,7 +56,7 @@ import { useQuery } from '@tanstack/react-query';
 import dynamic from 'next/dynamic';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { cn, useDebounce } from '@kortix/ui';
-import { type ComponentType, type ReactNode, useEffect, useMemo, useState } from 'react';
+import { type ComponentType, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 
 import { DriveConflictsBar } from './drive-conflicts-bar';
 import {
@@ -79,6 +79,7 @@ const FolderAccessDialog = dynamic(
 );
 import { FolderAccessPanel, generalAccessTitle } from './folder-access-panel';
 import { CONFIG_TREE_FOLDERS, configAudience, folderAudience, isConfigAccess, isConfigTreePath, workspaceLevel } from './folder-audience';
+import { oneTreeDrivePath } from './one-tree-path';
 
 /**
  * The workspace file browser. Drive and Repo keep their own listings and
@@ -197,7 +198,7 @@ function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
           <ProjectFilesView projectId={projectId} headerStart={jump} />
         ) : (
           <>
-            <DrivePathInUrl personal={drive.personalFolder} />
+            <DrivePathInUrl personal={drive.personalFolder} projectId={projectId} />
             <FilesExplorer drive={drive} projectId={projectId} jump={jump} />
           </>
         )}
@@ -211,7 +212,8 @@ function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
  * reload or a shared link opens it, and the sidebar marks the place. 300 ms
  * after the last move, through `history.replaceState`: no history entry per folder.
  */
-function DrivePathInUrl({ personal }: { personal: string | null }) {
+export function DrivePathInUrl({ personal, projectId }: { personal: string | null; projectId: string }) {
+  const { enabled: oneTree } = useFeatureFlag(projectId, 'config_one_tree');
   const currentPath = useFilesStore((s) => s.currentPath);
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
   const store = useFilesStoreApi();
@@ -221,18 +223,25 @@ function DrivePathInUrl({ personal }: { personal: string | null }) {
   const params = useSearchParams();
   const param = params.get('path');
   const file = params.get('file');
+  const folderOf = useCallback(
+    (value: string | null) => {
+      const asked = drivePathFromParam(value, personal);
+      return oneTree ? oneTreeDrivePath(toDrivePath(asked)) : asked;
+    },
+    [oneTree, personal],
+  );
   useEffect(() => {
-    const want = drivePathFromParam(param, personal);
+    const want = folderOf(param);
     if (toDrivePath(want) !== toDrivePath(store.getState().currentPath)) navigateToPath(want);
     if (file && file !== '.' && file !== '..' && !/[\/\\]/.test(file)) {
       store.getState().openFile(`${want === '/' ? '' : `${want}/`}${file}`);
     }
-  }, [param, file, personal, store, navigateToPath]);
+  }, [param, file, folderOf, store, navigateToPath]);
   const { debouncedValue } = useDebounce(currentPath, 300);
   useEffect(() => {
     if (store.getState().currentPath !== debouncedValue) return;
     const url = new URL(window.location.href);
-    if (toDrivePath(drivePathFromParam(url.searchParams.get('path'), personal)) !== toDrivePath(debouncedValue)) {
+    if (toDrivePath(folderOf(url.searchParams.get('path'))) !== toDrivePath(debouncedValue)) {
       url.searchParams.delete('file');
     }
     const next = driveUrlWithPath(url.href, drivePathToParam(debouncedValue, personal));
@@ -241,7 +250,7 @@ function DrivePathInUrl({ personal }: { personal: string | null }) {
     // a replace that does not carry its own marker, and the sidebar's Drive
     // places read the folder from `?path=`. Still no history entry per folder.
     if (next !== now) window.history.replaceState(null, '', next);
-  }, [debouncedValue, personal, store]);
+  }, [debouncedValue, folderOf, personal, store]);
   return null;
 }
 
@@ -254,8 +263,8 @@ function FilesExplorer({ drive, projectId, jump }: { drive: Drive; projectId: st
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
   const path = toDrivePath(currentPath);
   const folder = useDriveFolder(drive.driveId, path);
-  const { enabled: memoryOn, v2 } = useFilesMemory(projectId);
-  const memoryShortcut = memoryOn && isMemoryShortcut(path, drive.personalFolder, v2);
+  const memory = useFilesMemory(projectId);
+  const memoryShortcut = memory.enabled && isMemoryShortcut(path, drive.personalFolder, memory);
   const isMissing = folder.isError && (folder.error as { status?: number } | null)?.status === 404;
   const readableEmpty = useFolderAccess(drive.driveId, path, memoryShortcut && isMissing);
   const access = folder.isError ? (memoryShortcut && isMissing && readableEmpty.isSuccess ? readableEmpty.data.access : 'none') : folder.data?.access ?? 'none';

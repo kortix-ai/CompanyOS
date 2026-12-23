@@ -37,6 +37,10 @@ Read the routed index at task start, then relevant sub-files.
 </overview>
 
 <where>
+Have the `kortix-workspace-files` skill? Its `<memory>` section says where
+workspace memory is, a save there is live with no change request, and the rest
+of this section does not apply.
+
 `/drives/README.md` decides where workspace memory is. It is written when the
 session starts; the `## Memory` list of a turn is current, so when that list
 says the project folder is not mounted, the second row holds:
@@ -131,8 +135,8 @@ in the index. Keep `MEMORY.md` synchronized with additions and removals.
 2. Edit the existing topic file; create a kebab-case file only for a distinct topic.
 3. Keep entries factual and short. Delete wrong entries.
 4. Update `MEMORY.md` after adding, renaming or deleting a file.
-5. In the project folder, save the file and you are done: there is no change
-   request. In the repository, load `kortix-system` and follow
+5. In a Drive folder (`<where>`), save the file and you are done: there is no
+   change request. In the repository, load `kortix-system` and follow
    `<change-requests>` in a workspace clone. Never push directly to the default
    branch or merge your own CR without the required user request and permission.
 </writing>
@@ -151,7 +155,7 @@ passes. On each run the curator:
 3. Decides what's worth keeping per the **rubric** above.
 4. CRUDs workspace memory accordingly (`<where>`).
 5. In the repository: opens one `memory: …` CR with the edits and does not
-   merge it. In the project folder: the saves are the change.
+   merge it. In a Drive folder: the saves are the change.
 6. Leaves memory untouched when nothing is worth changing.
 
 Kortix manages this skill: an edit to it is replaced on the next update.

@@ -355,3 +355,34 @@ test('linked Slack one-to-one turns retain private notes; channel turns do not',
     config.SLACK_REQUIRE_USER_IDENTITY = previous;
   }
 });
+
+test('with one tree the wiki and agent pages are in /Memory, and the old /Project copy is never read or written', async () => {
+  const underProject = () => new Map([...volume.files].filter(([path]) => path.startsWith('/Project/')));
+  const before = underProject();
+  const flags = { ...metadata.experimental, path_access: true, config_one_tree: true };
+  const run = await box('writer', A);
+  // The switch needs no import: a workspace with no `project_folder` record is ready too.
+  for (const [name, oneTree] of [
+    ['switched', { ...project, metadata: { ...metadata, experimental: flags } }],
+    ['new', { ...project, metadata: { experimental: flags } }],
+  ] as const) {
+    const access = await storeAccess(oneTree, run.caller, 'api');
+    const [wiki, agent] = [await access.resolve('workspace'), await access.resolve('agent')];
+    expect([wiki.root, agent.root, wiki.canWrite, agent.canWrite]).toEqual(['/Memory', '/Memory/agents/writer', true, true]);
+    const input = { type: 'note' as const, description: `${name} canary`, body: `Saved in a ${name} workspace.` };
+    expect((await saveStorePage(wiki, `${name}-wiki`, A, input)).page.path).toBe(`/Memory/${name}-wiki.md`);
+    expect((await saveStorePage(agent, `${name}-lesson`, A, input)).page.path).toBe(`/Memory/agents/writer/${name}-lesson.md`);
+    const names = (await listStore(wiki)).entries.map((entry) => entry.name);
+    expect(names).toContain(`${name}-wiki`);
+    expect(names).not.toContain('wiki');
+    expect(names).not.toContain(`${name}-lesson`);
+    expect(await access.agentNames()).toEqual(['writer']);
+    const started = prewarmMemoryTurn(oneTree, 'writer', A);
+    const turn = (await memoryStoreTurn(oneTree, run.sessionId, A, 'writer', started, 5_000)).join('\n');
+    expect(turn).toContain(`${name}-wiki — ${name} canary`);
+    expect(turn).toContain(`${name}-lesson — ${name} canary`);
+    expect(turn).not.toContain('wiki canary');
+    expect(turn).not.toContain('writer-only');
+  }
+  expect(underProject()).toEqual(before);
+});

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2168,
-  "aliases": 869,
+  "count": 2172,
+  "aliases": 871,
   "routes": [
     {
       "method": "GET",
@@ -5143,6 +5143,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-release"
     },
     {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/config-tree",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/config-tree/archive",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree/archive"
+    },
+    {
       "method": "DELETE",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/drive-sync/:driveId/files"
@@ -8871,6 +8881,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-release"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree/archive"
     },
     {
       "method": "DELETE",

@@ -7,6 +7,7 @@ import { getEnv } from '@/lib/env-config';
 import { createClient } from '@/lib/supabase/server';
 import { desktopShellPath, isDesktopShell } from '@/lib/workspace-redirects';
 
+/** Files maps it to `/Memory` in a workspace with one tree (`oneTreeDrivePath`). */
 const wiki = `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`;
 
 /** Resolve old opaque page IDs through the authorized v1 endpoint, not by guessing a file path. */
@@ -17,7 +18,7 @@ async function legacyWikiPath(projectId: string, pageId: string): Promise<string
     if (!session) return null;
     const kortix = createScopedKortix({ backendUrl: getEnv().BACKEND_URL, getToken: async () => session.access_token });
     const page = await kortix.project(projectId).memory.pages.get(pageId);
-    return page.layer_id === 'company' && page.path.startsWith(`${wiki}/`) ? page.path : null;
+    return page.layer_id === 'company' ? page.path : null;
   } catch {
     // Deleted, unreadable, or unavailable: leave the person in the Wiki folder.
     return null;

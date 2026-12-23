@@ -17,6 +17,7 @@
  * with the flag off none of these queries runs.
  */
 import { schema } from '@kortix/db';
+import { WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
@@ -164,7 +165,7 @@ export async function agentFolderGrantsFor(input: {
  * nothing for the mount. Asked once per folder and process.
  */
 export async function ensureAgentFolderMade(volume: DriveVolume, path: string): Promise<void> {
-  if (!isAgentFolder(path)) return;
+  if (!isAgentFolder(path) && path !== WORKSPACE_MEMORY_FOLDER_DIR) return;
   const key = `${volume.name}\u0000${path}`;
   if (madeFolders.has(key)) return;
   madeFolders.add(key);

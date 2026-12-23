@@ -43,6 +43,7 @@ import {
   configTreeShown,
   GENERAL_WORKSPACE_LABEL,
   configTreeTopEntries,
+  configTreeCallerOf,
   configTreeWriter,
   isVolumeVersion,
   listConfigTreeFolder,
@@ -70,10 +71,12 @@ import { CONFIG_TREE, CONFIG_TREE_FOLDERS, CONFIG_TREE_TOP_FOLDERS, configTreeFo
 import {
   FILES_RESERVED_NAME_CODE,
   reservedDriveName,
+  reservedMemoryName,
+  reservedMemoryNameMessage,
   reservedNameMessage,
   reservedNamesIn,
 } from './reserved-names';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, driveStateOf, projectDriveState, projectFolderOwnsPath } from './project-folder';
+import { PROJECT_FOLDER_DIR, type ProjectFolderRight, driveStateOf, projectDriveState, projectFolderOwnsPath, workspaceFolderOf } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -110,6 +113,7 @@ import {
   type ListedAccess,
   listedAccess,
   grantCounts,
+  projectFolderGone,
   grantReaches,
   grantsCovering,
   pathWithinFolder,
@@ -469,7 +473,7 @@ async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: 
     userId,
     grants: [...grants, ...reach],
     personalFolder: null,
-    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess },
+    subject: { agentIds: new Set([principalId]), admin: false, privateChannelFolders, projectFolderMade: plan.projectFolderMade, pathAccess: plan.pathAccess, oneTree: plan.oneTree },
     session: { principalId, agentName: session.agentName },
     listRows,
   };
@@ -617,7 +621,7 @@ function privateFolders(caller: Pick<Caller, 'subject'>): PrivateChannelFolders 
  * unshare still read every stored grant in `caller.grants`.
  */
 function countingGrants(caller: Pick<Caller, 'grants' | 'subject'>): FolderGrant[] {
-  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade, caller.subject.pathAccess));
+  return caller.grants.filter((g) => grantCounts(g, caller.subject.projectFolderMade, caller.subject.pathAccess) && !projectFolderGone(g.path, caller.subject));
 }
 
 /** Folders that hold the tree together: never moved, deleted or renamed. */
@@ -630,8 +634,8 @@ function structural(path: string, caller: Caller): boolean {
     personalFolderOf(path) === path ||
     privateChannelFolderOf(path, privateFolders(caller)) === path ||
     path === caller.personalFolder ||
-    // The project folder the import made, and its memory and apps folders; what is in them follows its access.
-    (!!caller.subject.projectFolderMade && PROJECT_FOLDER_STRUCTURE.includes(path))
+    // The project folder the import made, and its memory and apps folders; what is in them follows its access. With one tree, `/Memory`.
+    ((!!caller.subject.projectFolderMade || !!caller.subject.oneTree) && workspaceFolderOf(caller.subject).structure.includes(path))
   );
 }
 
@@ -776,16 +780,7 @@ async function shareAgentIdentity(caller: Caller, name: string): Promise<string 
  */
 async function configTreeOf(c: DriveContext, caller: Caller): Promise<ConfigTree | null> {
   const { row, actor } = caller.project;
-  // IAM's answers as the raw config routes ask them: an agent session's repository gate runs for the repository actions.
-  // The tree serves only the config volume head, at the caller's level: in view mode the gate does not refuse a
-  // session (M1 is git only; `ConfigVolumeRequest`).
-  const may = (action: string) => projectCapabilityAllowed(c, caller.userId, row.accountId, row.projectId, action, CONFIG_VOLUME_ROUTE);
-  return loadConfigTree(row, {
-    actor,
-    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
-    may,
-    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row, CONFIG_VOLUME_ROUTE),
-  });
+  return loadConfigTree(row, configTreeCallerOf(c, row, actor, caller.userId));
 }
 
 /**
@@ -922,6 +917,9 @@ async function saveConfigTreeFile(c: DriveContext, caller: Caller, tree: ConfigT
  * nothing for any other path.
  */
 async function refuseReservedName(caller: Caller, path: string): Promise<void> {
+  // With one tree, a name that looks like workspace memory's `/Memory` is taken too.
+  const memoryName = caller.subject.oneTree ? reservedMemoryName(path) : null;
+  if (memoryName) fail(409, reservedMemoryNameMessage([memoryName]), FILES_RESERVED_NAME_CODE, { folders: [memoryName] });
   const name = reservedDriveName(path);
   if (!name || !(await configTreeShown(caller.project.row))) return;
   fail(409, reservedNameMessage([name]), FILES_RESERVED_NAME_CODE, { folders: [name] });
@@ -1733,7 +1731,7 @@ drivesApp.openapi(
       const stat = await withStorage(() => readDriveVolume(caller.drive, (volume) => statVolumeFile(volume, from), notFound));
       if (stat.type !== 'dir') fail(400, 'Put files in a folder');
     }
-    const intoProject = await projectFolderOwnsPath(caller.drive.projectId!, to);
+    const intoProject = caller.subject.oneTree ? pathWithinFolder(to, workspaceFolderOf(caller.subject).dir) : await projectFolderOwnsPath(caller.drive.projectId!, to);
     // AD98: no share comes between the sharing read below and the rows the move takes along.
     const moved = await withStorage(() =>
       underPathLease(caller, [from, to], async () => {
@@ -2530,6 +2528,7 @@ async function mountPlan(c: DriveContext, agentName: string | null) {
     privateChannelFolders: privateFolders(caller),
     projectFolderMade: caller.subject.projectFolderMade,
     pathAccess: caller.subject.pathAccess,
+    oneTree: caller.subject.oneTree,
     agentFolder,
   });
   const plan = planFolderMounts(candidates, slots, privateFolders(caller));
@@ -2762,7 +2761,8 @@ async function refuseRestoreOfReservedNames(caller: Caller, versionId: string): 
  * nobody writes it, so nobody restores until the flag is on again.
  */
 function refuseRestoreAcrossProjectFolder(caller: Caller): void {
-  if (!caller.subject.projectFolderMade) return;
+  // With one tree `/Project` is a backup nobody reaches; who may restore Files restores it with the rest.
+  if (!caller.subject.projectFolderMade || caller.subject.oneTree) return;
   if (folderAccessAtLeast(folderAccess(PROJECT_FOLDER_DIR, caller.grants, caller.subject), 'write')) return;
   fail(
     403,

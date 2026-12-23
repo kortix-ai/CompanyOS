@@ -67,6 +67,9 @@ RUN bun install --frozen-lockfile
 COPY packages/api-contract /repo/packages/api-contract
 COPY packages/shared/src/peer-message-prompt.ts /repo/packages/shared/src/peer-message-prompt.ts
 COPY packages/shared/src/ssrf-guard.ts /repo/packages/shared/src/ssrf-guard.ts
+COPY packages/shared/src/workspace-tree.ts /repo/packages/shared/src/workspace-tree.ts
+COPY packages/shared/src/workspace-tree-client.ts /repo/packages/shared/src/workspace-tree-client.ts
+COPY packages/shared/src/workspace-tree-fs.ts /repo/packages/shared/src/workspace-tree-fs.ts
 COPY packages/sdk/src/core/session/wire-message-id.ts /repo/packages/sdk/src/core/session/wire-message-id.ts
 COPY packages/sdk/src/core/wire-values.ts /repo/packages/sdk/src/core/wire-values.ts
 COPY packages/voice/src /repo/packages/voice/src

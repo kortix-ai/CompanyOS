@@ -22045,7 +22045,7 @@
       "approved": "Aprobado",
       "denied": "Denegado",
       "failed": "La decisión no se aplicó",
-      "askedAgo": "Preguntado hace {time}",
+      "askedAgo": "Preguntado {time}",
       "fromWorker": "de una sesión de trabajo",
       "inSession": "En {title}",
       "permissionTitle": "¿Ejecutar {tool}?",
@@ -31391,7 +31391,8 @@
     "connectRowTitle": "Conectar un repositorio existente",
     "connectRowDescription": "Apunta este espacio de trabajo a un repositorio de GitHub que ya tienes. Necesita un archivo de manifiesto en la raíz.",
     "connectAction": "Conectar",
-    "managedByKortix": "Gestionado por Kortix."
+    "managedByKortix": "Gestionado por Kortix.",
+    "configVolumeDescription": "El repositorio vinculado a este espacio de trabajo. La configuración está en Kortix."
   },
   "configExport": {
     "title": "Exportación a Git",
@@ -31516,7 +31517,13 @@
       "link": "Los enlaces y submódulos no se copian.",
       "name": "Su nombre o carpeta no funciona en ambos lados."
     },
-    "more": "{count, plural, one {# archivo más} other {# archivos más}}"
+    "more": "{count, plural, one {# archivo más} other {# archivos más}}",
+    "oneTree": {
+      "warning": "Mientras esté activada, cualquiera que pueda hacer push al repositorio puede cambiar los agentes, sus prompts y sus permisos, incluso sin acceso en Kortix. Cualquiera que pueda editar los archivos del espacio de trabajo cambia el repositorio.",
+      "onDescription": "Los cambios en Kortix se convierten en commits en <code>{branch}</code>. Los push a <code>{branch}</code> cambian los archivos del espacio de trabajo y su memoria. Cuando ambos lados cambian las mismas líneas, se queda el cambio más reciente y el otro se conserva en el historial.",
+      "folderTaken": "Archivos ya tiene una carpeta llamada Memory. Mueve sus archivos a otro lugar y vuelve a sincronizar.",
+      "tooManyFiles": "El espacio de trabajo tiene más archivos de los que admite la sincronización. Elimina algunos y vuelve a sincronizar."
+    }
   },
   "configVersions": {
     "title": "Versiones",

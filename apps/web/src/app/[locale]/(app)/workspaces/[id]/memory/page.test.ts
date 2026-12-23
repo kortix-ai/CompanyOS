@@ -10,6 +10,7 @@ const sdk = await import('@kortix/sdk/server');
 const readPage = mock(async (id: string) => {
   if (id === 'missing') throw new Error('Memory page not found');
   if (id === 'other-layer') return { layer_id: 'dm', path: '/Users/other/Memory/private.md' };
+  if (id === 'one-tree-page') return { layer_id: 'company', path: '/Memory/people/ana.md' };
   return { layer_id: 'company', path: '/Project/Memory/team & plans/Café #1.md' };
 });
 mock.module('@kortix/sdk/server', () => ({
@@ -44,6 +45,10 @@ test('a legacy page or history bookmark opens that same Markdown file in Files',
     `NEXT_REDIRECT;replace;${file.replace('/workspaces/', '/projects/')};307;`,
   );
   expect(readPage).toHaveBeenLastCalledWith('company-page');
+});
+
+test('a bookmark in a workspace with one tree opens the file in /Memory', async () => {
+  expect(await destination({ page: 'one-tree-page' })).toBe('NEXT_REDIRECT;replace;/workspaces/memory-demo/drive?path=Memory/people&file=ana.md;307;');
 });
 
 test('a removed, malformed, or non-workspace bookmark falls back to the Wiki', async () => {

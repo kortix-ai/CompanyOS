@@ -232,6 +232,18 @@ test.each(['/Project/Memory/wiki.md', '/Project/Memory/legacy.markdown', '/Proje
   expect(uploadConditions).toEqual(['opened-version']);
 });
 
+test('with one tree the wiki in /Memory is the one Files edits, and the old /Project copy is not', async () => {
+  Object.assign(flags, { config_volume: true, path_access: true, config_one_tree: true });
+  level = 'write';
+  const s = await open('/Memory/wiki.md');
+  expect(accessReads.at(-1)).toEqual(['/Memory/wiki.md', true]);
+  expect(s.editablePreview).toBe(true);
+  await act(async () => root?.unmount());
+  const old = await open('/Project/Memory/wiki.md');
+  expect(accessReads.at(-1)?.[1]).toBe(false);
+  expect(old.editablePreview).toBeUndefined();
+});
+
 test('Memory preview is read-only without per-file write or with both flags off', async () => {
   const path = '/Project/Memory/wiki.md';
   level = 'write';

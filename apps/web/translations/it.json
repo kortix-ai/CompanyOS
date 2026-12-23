@@ -22045,7 +22045,7 @@
       "approved": "Approvato",
       "denied": "Negato",
       "failed": "La decisione non è andata a buon fine",
-      "askedAgo": "Chiesto {time} fa",
+      "askedAgo": "Chiesto {time}",
       "fromWorker": "da una sessione worker",
       "inSession": "In {title}",
       "permissionTitle": "Eseguire {tool}?",
@@ -31391,7 +31391,8 @@
     "connectRowTitle": "Collega un repository esistente",
     "connectRowDescription": "Collega questo workspace a un repository GitHub che hai già. Serve un file manifest nella radice.",
     "connectAction": "Collega",
-    "managedByKortix": "Gestito da Kortix."
+    "managedByKortix": "Gestito da Kortix.",
+    "configVolumeDescription": "Il repository collegato a questo spazio di lavoro. La configurazione si trova in Kortix."
   },
   "configExport": {
     "title": "Esportazione Git",
@@ -31516,7 +31517,13 @@
       "link": "Link e sottomoduli non vengono copiati.",
       "name": "Il suo nome o la sua cartella non funziona su entrambi i lati."
     },
-    "more": "{count, plural, one {# altro file} other {# altri file}}"
+    "more": "{count, plural, one {# altro file} other {# altri file}}",
+    "oneTree": {
+      "warning": "Finché è attiva, chiunque possa fare push sul repository può modificare gli agenti, i loro prompt e i loro permessi, anche senza accesso in Kortix. Chiunque possa modificare i file dello spazio di lavoro modifica il repository.",
+      "onDescription": "Le modifiche in Kortix diventano commit su <code>{branch}</code>. I push su <code>{branch}</code> modificano i file dello spazio di lavoro e la sua memoria. Se entrambi i lati modificano le stesse righe, resta la modifica più recente e l’altra viene conservata nella cronologia.",
+      "folderTaken": "File ha già una cartella chiamata Memory. Sposta i suoi file altrove, poi sincronizza di nuovo.",
+      "tooManyFiles": "Lo spazio di lavoro contiene più file di quanti la sincronizzazione ne supporti. Eliminane alcuni, poi sincronizza di nuovo."
+    }
   },
   "configVersions": {
     "title": "Versioni",

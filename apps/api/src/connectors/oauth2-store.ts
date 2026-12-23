@@ -15,7 +15,7 @@ import {
   connectionOAuthApplications,
   connectionOAuthSessions,
 } from '@kortix/db';
-import { and, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { connectionRowIsReachable } from '../projects/lib/connection-access';
 import { decryptNamedProjectSecret, decryptProjectSecret, encryptProjectSecret } from '../projects/secrets';
@@ -535,13 +535,17 @@ async function signInConnector(connectionId: string): Promise<
  * credential is the only step an MCP sign-in is sure to reach: a raw link the
  * agent handed out opens no Kortix page, so no finalize poll ever runs for it.
  */
-async function notifyWaitingSession(waiting: string | null, connectionId: string, initiatedBy: string): Promise<void> {
+async function notifyWaitingSession(
+  waiting: string | null,
+  connectionId: string,
+  { initiatedBy, sessionId: signInId }: { initiatedBy: string; sessionId: string },
+): Promise<void> {
   if (!waiting) return;
   try {
     const connector = await signInConnector(connectionId);
     if (!connector) return;
     const { notifyConnectorSession } = await import('./notify-session');
-    await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app);
+    await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app, { signInId });
   } catch (error) {
     logger.warn('[connector] OAuth sign-in could not notify the waiting session', {
       connectionId,
@@ -754,7 +758,7 @@ async function finishAuthorizationCodeSession(
       startedAt: claimed.createdAt,
     });
     // Told now, not after the lookups below: the request is already spent.
-    await notifyWaitingSession(waiting, loaded.connectionId, claimed.initiatedBy);
+    await notifyWaitingSession(waiting, loaded.connectionId, claimed);
     // Connected: a repeated callback reports it now, not after the refresh below.
     await recordAuthorizationCodeOutcome(claimed.sessionId, { ok: true });
     await recordSignedInIdentity(loaded.connectionId, loaded.application, token.access_token);
@@ -898,7 +902,7 @@ export async function pollDeviceAuthorizationSession(input: {
         // A revoke that landed after this sign-in started wins.
         startedAt: session.createdAt,
       });
-      await notifyWaitingSession(waiting, loaded.connectionId, session.initiatedBy);
+      await notifyWaitingSession(waiting, loaded.connectionId, session);
     } catch (error) {
       if (!(error instanceof ConnectionRevokedError)) throw error;
       await tx
@@ -918,6 +922,28 @@ export async function pollDeviceAuthorizationSession(input: {
       scopes: result.token.scopes,
     };
   });
+}
+
+/**
+ * The first sign-in begun at or after `since` that stored a token on the
+ * account. A connect link asks with its mint time: a token's age does not answer
+ * for the link, because a refresh and an older sign-in that lands late both
+ * rewrite the token.
+ */
+export async function landedSignInId(connectionId: string, since: Date): Promise<string | null> {
+  const [row] = await db
+    .select({ sessionId: connectionOAuthSessions.sessionId })
+    .from(connectionOAuthSessions)
+    .where(
+      and(
+        eq(connectionOAuthSessions.connectionId, connectionId),
+        eq(connectionOAuthSessions.status, 'active'),
+        gte(connectionOAuthSessions.createdAt, since),
+      ),
+    )
+    .orderBy(asc(connectionOAuthSessions.createdAt))
+    .limit(1);
+  return row?.sessionId ?? null;
 }
 
 /**

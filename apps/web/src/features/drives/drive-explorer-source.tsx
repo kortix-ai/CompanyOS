@@ -213,8 +213,8 @@ function useDriveFileList(dirPath: string): ExplorerQueryResult<FileNode[]> {
     if (!scope || !query.data || query.dataUpdatedAt === 0) return;
     if (query.data.entries.length <= MAX_CACHED_ENTRIES) folderCache.set(scope, query.data);
   }, [scope, query.data, query.dataUpdatedAt]);
-  const { enabled: memoryOn, v2 } = useFilesMemory(projectId);
-  const missingMemory = memoryOn && isMemoryShortcut(path, personalFolder, v2) && (query.error as { status?: number } | null)?.status === 404;
+  const memory = useFilesMemory(projectId);
+  const missingMemory = memory.enabled && isMemoryShortcut(path, personalFolder, memory) && (query.error as { status?: number } | null)?.status === 404;
   const memoryAccess = useFolderAccess(driveId, path, missingMemory);
   const held = useHeldDrives(driveId, path === '/' ? query.data?.entries : undefined);
   const listed = path === '/' ? held.entries : query.data?.entries;
@@ -388,10 +388,10 @@ function useDriveFileViewerSource(): FileSource {
   const { driveId, projectId, personalFolder, configTree } = useDriveFilesContext();
   const upload = useDriveUpload(driveId);
   const queryClient = useQueryClient();
-  const { enabled: memoryOn } = useFilesMemory(projectId);
+  const { enabled: memoryOn, wiki } = useFilesMemory(projectId);
   const path = toDrivePath(useFilesStore((s) => s.selectedFilePath));
   const editConfig = configTree && isConfigTreePath(path);
-  const memoryPage = memoryOn && isMemoryTextPage(path, personalFolder);
+  const memoryPage = memoryOn && isMemoryTextPage(path, personalFolder, wiki);
   const access = useFolderAccess(driveId, editConfig || memoryPage ? path : '', editConfig || memoryPage);
   // Config can offer a suggestion at read access; Memory uses the existing raw Files write permission only.
   const suggests = editConfig && access.data?.access === 'read';
@@ -407,7 +407,7 @@ function useDriveFileViewerSource(): FileSource {
       download: (filePath, fileName) => saveDriveFile(driveId, toDrivePath(filePath), fileName),
       upload: (file, targetPath) => upload(file, targetPath),
       save: async (filePath, file, revision) => {
-        if (memoryOn && isMemoryTextPage(toDrivePath(filePath), personalFolder) && !revision) {
+        if (memoryOn && isMemoryTextPage(toDrivePath(filePath), personalFolder, wiki) && !revision) {
           throw new Error('Reload the file before saving.');
         }
         try {
@@ -422,7 +422,7 @@ function useDriveFileViewerSource(): FileSource {
       ...(editable ? { editablePreview: true } : {}),
       ...(suggests ? { suggests: true } : {}),
     }),
-    [driveId, upload, queryClient, editable, memoryOn, personalFolder, configTree, suggests, announce],
+    [driveId, upload, queryClient, editable, memoryOn, wiki, personalFolder, configTree, suggests, announce],
   );
 }
 

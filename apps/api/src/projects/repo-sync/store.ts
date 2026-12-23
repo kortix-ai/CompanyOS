@@ -3,9 +3,12 @@
  * state both sides held last per path, and the conflicts.
  */
 import { configVolumes, repoSyncConflicts, repoSyncFiles, repoSyncLinks } from '@kortix/db';
-import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, not, or, sql } from 'drizzle-orm';
 import { db } from '../../shared/db';
+import { qualifiedColumn } from '../../shared/sql-qualified-column';
 import { projectsView } from '../../workspaces/rows';
+import type { ProjectRow } from '../lib/serializers';
+import { unfinishedSwitch } from '../one-tree/intent';
 import type { Copy, FileMode, SyncSide } from './plan';
 
 export type SyncLink = typeof repoSyncLinks.$inferSelect;
@@ -35,7 +38,7 @@ export async function repoSyncEnabled(projectId: string): Promise<boolean> {
   return (await findSyncLink(projectId))?.enabled === true;
 }
 
-/** The links to look at now, the longest unseen first; never an archived workspace's. */
+/** The links to look at now, the longest unseen first; never an archived workspace's, nor one whose switch to one tree has not stored its flag. */
 export async function dueSyncLinks(limit: number): Promise<SyncLink[]> {
   const rows = await db
     .select({ link: repoSyncLinks })
@@ -45,6 +48,7 @@ export async function dueSyncLinks(limit: number): Promise<SyncLink[]> {
       and(
         repoSyncLinks.enabled,
         ne(projectsView.status, 'archived'),
+        not(unfinishedSwitch(repoSyncLinks.projectId)),
         or(isNull(repoSyncLinks.nextAttemptAt), lte(repoSyncLinks.nextAttemptAt, sql`now()`)),
         or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`)),
       ),
@@ -54,12 +58,26 @@ export async function dueSyncLinks(limit: number): Promise<SyncLink[]> {
   return rows.map((row) => row.link);
 }
 
-/** Take the link for one pass; null when another pass holds it, or it was turned off. */
-export async function claimSyncLink(linkId: string): Promise<SyncLink | null> {
+/** `config_one_tree` as the row stores it, as text; empty: not stored. */
+const storedOneTree = (metadata: unknown): string => String((metadata as { experimental?: Record<string, unknown> } | null)?.experimental?.config_one_tree ?? '');
+
+/**
+ * Take the link for one pass; null when another pass holds it, or it was
+ * turned off. `as`: the workspace the pass was planned for; null too when it
+ * went to one tree since, or is on its way there. Part of the claim, because
+ * a whole switch fits between the read of the workspace and this.
+ */
+export async function claimSyncLink(linkId: string, as?: Pick<ProjectRow, 'metadata'>): Promise<SyncLink | null> {
+  const planned = as
+    ? and(
+        not(unfinishedSwitch(repoSyncLinks.projectId)),
+        sql`exists (select 1 from ${projectsView} where ${projectsView.projectId} = ${qualifiedColumn(repoSyncLinks.projectId)} and coalesce(${projectsView.metadata} -> 'experimental' ->> 'config_one_tree', '') = ${storedOneTree(as.metadata)})`,
+      )
+    : undefined;
   const [claimed] = await db
     .update(repoSyncLinks)
     .set({ leaseId: crypto.randomUUID(), leaseUntil: leaseEnd(), lastCheckedAt: sql`now()` })
-    .where(and(eq(repoSyncLinks.linkId, linkId), repoSyncLinks.enabled, or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`))))
+    .where(and(eq(repoSyncLinks.linkId, linkId), planned, repoSyncLinks.enabled, or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`))))
     .returning();
   return claimed ?? null;
 }
@@ -224,6 +242,20 @@ export async function moveConfigStamps(linkId: string, from: ReadonlyArray<strin
     .update(repoSyncFiles)
     .set({ stamp: to })
     .where(and(eq(repoSyncFiles.linkId, linkId), eq(repoSyncFiles.side, 'config'), inArray(repoSyncFiles.stamp, versions)));
+}
+
+/**
+ * The switch to one tree (projects/one-tree/move.ts): every `/Project` file
+ * but memory is on the config volume now, so its record says so and keeps the
+ * last copy both sides held. Without it the next pass had no common state and
+ * could not tell a deletion from a new file. A file the volume does not hold
+ * (`leftOut`) loses its record: its absence there is no deletion.
+ */
+export async function moveFolderRecordsToConfig(linkId: string, leftOut: readonly string[]): Promise<void> {
+  await removeSyncFiles(linkId, leftOut);
+  const moved = and(eq(repoSyncFiles.linkId, linkId), eq(repoSyncFiles.side, 'folder'), sql`${repoSyncFiles.path} not like 'memory/%'`);
+  await db.delete(repoSyncFiles).where(and(moved, isNull(repoSyncFiles.oid)));
+  await db.update(repoSyncFiles).set({ side: 'config', stamp: null, holdReason: null, holdKey: null, updatedAt: sql`now()` }).where(moved);
 }
 
 export async function removeSyncFiles(linkId: string, paths: readonly string[]): Promise<void> {

@@ -5,7 +5,7 @@ import { canonicalAgentName } from '@kortix/shared';
 import { slackChannelIsDm } from '../channels/slack/util';
 import { config } from '../config';
 import { and, desc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
-import { projectFolderMade } from '../drives/project-folder';
+import { driveStateOf, projectFolderLive, workspaceFolderOf } from '../drives/project-folder';
 import { ensurePersonalFolder, ensureProjectDrive, findProjectDrive, listFolderGrants, memberPersonalFolder, type DriveRow } from '../drives/service';
 import { sessionIsPersonsAlone, OUTSIDE_SENDER_SOURCES } from '../drives/session-reach';
 import { actorForToken, actorForUser, type Actor, authorize, PROJECT_ACTIONS } from '../iam';
@@ -15,7 +15,7 @@ import { membershipRow } from '../iam/membership-read';
 import { curatedMemoryRights } from '../iam/path-access';
 import { activeTurnAuthorityPredicate } from '../projects/surface';
 import { db } from '../shared/db';
-import { assertFilesOn, MemoryError, notFound, type Project, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
+import { assertFilesOn, MemoryError, notFound, type Project, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 import type { StoreLayer } from './stores';
 import { volumeOps } from './volume-ops';
 
@@ -23,7 +23,6 @@ type Session = { id: string; agent: string | null; owner: string | null; channel
 export type StoreCaller = { actor: Actor; session: Session | null; agent: string | null; person: string | null };
 const FILE_READ = PROJECT_ACTIONS.PROJECT_FILE_READ;
 const MEMORY_WRITE = PROJECT_ACTIONS.PROJECT_MEMORY_WRITE;
-const AGENTS_ROOT = `${WORKSPACE_MEMORY_DIR}/agents`;
 
 export async function memorySession(projectId: string, sessionId: string): Promise<Session | null> {
   const [row] = await db.select({
@@ -89,13 +88,20 @@ async function sharedRights(project: Project, caller: StoreCaller): Promise<{ re
   return { read, write: read && write };
 }
 
+/** Where the workspace's shared pages are now (`/Memory` with one tree), and whether they can be used yet. */
+function sharedFolders(project: Project): { wiki: string; agents: string; ready: boolean } {
+  const state = driveStateOf(project.metadata);
+  const wiki = workspaceFolderOf(state).memory;
+  return { wiki, agents: `${wiki}/agents`, ready: projectFolderLive(state) };
+}
+
 /** The wiki's layer, or one agent's. */
 export function sharedLayer(project: Project, drive: DriveRow, agent: string | null, mayWrite: boolean): StoreLayer {
-  const ready = projectFolderMade(project.metadata);
+  const { wiki, agents, ready } = sharedFolders(project);
   return {
     projectId: project.projectId, drive, store: agent ? 'agent' : 'workspace', agent, personal: 'none', key: agent ? `memory-agent:${agent}` : WORKSPACE_MEMORY_LAYER_KEY,
     name: agent ?? 'Workspace wiki', scope: 'company', spaceId: null, agentFolder: null, isDefault: false,
-    root: agent ? `${AGENTS_ROOT}/${agent}` : WORKSPACE_MEMORY_DIR, skip: agent ? [] : [AGENTS_ROOT],
+    root: agent ? `${agents}/${agent}` : wiki, skip: agent ? [] : [agents],
     notImported: !ready, readOnly: !ready, canWrite: ready && mayWrite,
   };
 }
@@ -115,7 +121,7 @@ export async function storeAccess(project: Project, caller: StoreCaller, mode: '
   if (!drive) throw notFound();
   let shared: ReturnType<typeof sharedRights> | undefined;
   const forShared = () => shared ??= sharedRights(project, caller);
-  const ready = projectFolderMade(project.metadata);
+  const { agents, ready } = sharedFolders(project);
 
   const resolve = async (store: MemoryStore, requestedAgent?: string): Promise<StoreLayer> => {
     if (store === 'me') return personStore(drive, caller, project, mode);
@@ -127,9 +133,9 @@ export async function storeAccess(project: Project, caller: StoreCaller, mode: '
   };
   const agentNames = async () => {
     if (!ready || !(await forShared()).read) return [];
-    const files = await volumeOps().list(drive, AGENTS_ROOT);
+    const files = await volumeOps().list(drive, agents);
     return Array.from(new Set(files.flatMap((file) => {
-      const name = file.path.startsWith(`${AGENTS_ROOT}/`) ? file.path.slice(AGENTS_ROOT.length + 1).split('/')[0] : undefined;
+      const name = file.path.startsWith(`${agents}/`) ? file.path.slice(agents.length + 1).split('/')[0] : undefined;
       return name && SLUG_RE.test(name) ? [name] : [];
     })));
   };

@@ -38,7 +38,7 @@ import {
   type ReactNode,
 } from 'react';
 import { useChangeRequestDiff, useReviewedRevision } from '../../files/project/hooks/use-change-requests';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { approvalIdentity } from '../../markdown/setup-links/approval-decision';
 import { ConnectorAppMark } from '../../markdown/setup-links/connector-handshake';
@@ -47,7 +47,8 @@ import { EmptyState } from '../../primitives/empty-state';
 import { undoToast } from '../../primitives/toast';
 import { reviewApprovalDetails } from './approval-modal';
 import { OutputBody } from './review-detail';
-import { crChangeRequestId, formatItemAge } from './review-actions';
+import { compactAge } from '../sessions/board-grouping';
+import { crChangeRequestId } from './review-actions';
 import { ROW_TILE, reviewKindLabel } from './review-meta';
 import { reviewSwipeVerdicts } from './review-swipe';
 import { isUnrated, mergeNeedsConfirm } from './review-v2';
@@ -548,8 +549,9 @@ function CardBody({ item }: { item: ReviewItem }) {
   const t = useTranslations('hardcodedUi.reviewDeck');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const [age, setAge] = useState('');
+  const locale = useLocale();
   // Relative time is client-only: it differs between server and hydration.
-  useEffect(() => setAge(formatItemAge(item.createdAt)), [item.createdAt]);
+  useEffect(() => setAge(compactAge(item.createdAt, Date.now(), locale)), [item.createdAt, locale]);
   const connector = item.kind === 'approval' ? reviewApprovalDetails(item) : null;
   const who = connector ? approvalIdentity(connector) : null;
   const tile = ROW_TILE[item.kind];

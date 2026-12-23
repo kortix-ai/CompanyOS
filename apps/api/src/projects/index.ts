@@ -86,6 +86,7 @@ import { registerResourceGrantsRoutes } from './routes/resource-grants';
 import { registerSessionScopeRoutes } from './routes/session-scope';
 import { registerSessionConfigRoutes } from './routes/session-config';
 import { registerConfigReleaseRoutes } from '../config-releases/routes';
+import { registerSessionTreeRoutes } from '../config-releases/session-tree-routes';
 import { registerPublicSharesRoutes } from './routes/public-shares';
 import { registerSessionDrivesRoutes } from './routes/session-drives';
 import { registerSessionWorkspaceVolumeRoutes } from './routes/session-workspace-volume';
@@ -219,6 +220,7 @@ export function registerAllProjectRoutes(): void {
   registerSessionScopeRoutes();
   registerSessionConfigRoutes();
   registerConfigReleaseRoutes();
+  registerSessionTreeRoutes();
   registerPublicSharesRoutes();
   registerSessionDrivesRoutes();
   registerSessionWorkspaceVolumeRoutes();

@@ -18,16 +18,15 @@
 import { MEMORY_TURN_SYSTEM_MAX_CHARS, type MemoryPageType } from '@kortix/api-contract';
 import type { MemoryThreadLoadLayer } from '@kortix/db';
 import { mountedAt, mountOf, type NotesMount, oneLine } from '../drives/folders';
-import { PROJECT_FOLDER_UNMOUNTED_NOTE, projectFolderMade } from '../drives/project-folder';
+import { driveStateOf, projectFolderLive, unmountedNoteOf, workspaceFolderOf } from '../drives/project-folder';
 import { findProjectDrive, listFolderGrants, memberPersonalFolder, readSessionDriveMounts } from '../drives/service';
-import { resolveFeatureFlag } from '../feature-flags/registry';
 import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { ttlMemo } from '../shared/ttl-memo';
 import { layerFiles, pageIdOf, titleFromName, typeOf, withoutDeleted } from './files';
 import { botTurnMemory } from '../projects/surface';
 import { myKortixMemoryTurn } from './my-memory';
-import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DIR, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
+import { dmAgentsOf, type Layer, WORKSPACE_MEMORY_DISPLAY_NAME, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 import { volumeOps } from './volume-ops';
 import { layerFolders, type PlannedLayer, readThreadRow, type ThreadRow, threadPlan } from './thread-layers';
 import { botMemoryOn, memoryChannelsOn, workspaceMemoryOn } from './turn-body';
@@ -159,19 +158,21 @@ async function botTurnLayers(row: ThreadRow, sessionId: string, prompterUserId: 
 
 /**
  * Workspace memory as a turn lists it: the project folder's `Memory/` at the
- * session's mount of the project folder. Null with `config_volume` off or
+ * session's mount of the project folder; with one tree, `/Memory`. Null with `config_volume` off or
  * before the import made the folder. A session that does not mount it gets
- * no list, only `note` ({@link PROJECT_FOLDER_UNMOUNTED_NOTE}): its mount
+ * no list, only `note` (`unmountedNoteOf`): its mount
  * (`planSessionDrives`, at `sessionProjectFolderLevel`) is its right to read
  * it. The turn reads the project row now, so a box that ran across the
  * import, whose /drives/README.md is from before, learns it on its next turn.
  * `noteOnly`: a turn that lists no workspace layer (`personalTurnMemory`).
  */
 async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = false): Promise<{ layer: TurnLayer } | { note: string } | null> {
-  if (!resolveFeatureFlag(row.project_metadata, 'config_volume') || !projectFolderMade(row.project_metadata)) return null;
+  const state = driveStateOf(row.project_metadata);
+  if (!projectFolderLive(state)) return null;
+  const root = workspaceFolderOf(state).memory;
   const mounts = await readSessionDriveMounts(sessionId);
-  const mountPath = mountedAt(WORKSPACE_MEMORY_DIR, mounts);
-  if (!mountPath) return { note: PROJECT_FOLDER_UNMOUNTED_NOTE };
+  const mountPath = mountedAt(root, mounts);
+  if (!mountPath) return { note: unmountedNoteOf(state) };
   if (noteOnly) return null;
   const drive = await findProjectDrive(row.project_id);
   if (!drive) return null;
@@ -182,7 +183,7 @@ async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = 
     name: WORKSPACE_MEMORY_DISPLAY_NAME,
     projectId: row.project_id,
     drive,
-    root: WORKSPACE_MEMORY_DIR,
+    root,
     agentFolder: null,
     skip: [],
     readOnly: false,
@@ -190,7 +191,7 @@ async function workspaceTurnLayer(row: ThreadRow, sessionId: string, noteOnly = 
     canWrite: false,
   };
   const files = (await listed(layer)).map((file) => ({ rel: file.rel, title: titleFromName(file.rel), type: typeOf(undefined, file.rel, null) }));
-  const mount = mountOf(WORKSPACE_MEMORY_DIR, mounts);
+  const mount = mountOf(root, mounts);
   return {
     layer: {
       key: WORKSPACE_MEMORY_LAYER_KEY,

@@ -154,6 +154,35 @@ export async function nestedContentDeclarations(raw: Record<string, unknown>, fi
 }
 
 /**
+ * Whether a path is one the readers of a merged manifest document open past
+ * the manifest's own paths, by the walks of {@link nestedContentDeclarations}
+ * over the version `files`: a file they read (or ask for and miss), a folder
+ * they list, an eval job's `tasks` and `datasets`. A file added to a listed
+ * folder counts: an import can resolve to it. For a workspace that keeps app
+ * source with its config (`config_one_tree`), where such a path may be under
+ * `apps/`. Throws as the walk does, past its bounds and for a failed read.
+ */
+export async function nestedReadsOf(raw: Record<string, unknown>, files: NestedFiles): Promise<(path: string) => boolean> {
+  const whole = new Set<string>();
+  const listed = new Set<string>();
+  const seen: NestedFiles = {
+    read: (path) => (whole.add(path), files.read(path)),
+    list: (folder, recursive) => ((recursive ? whole : listed).add(folder), files.list(folder, recursive)),
+    ...(files.size ? { size: (path: string) => files.size!(path) } : {}),
+  };
+  const out: ConfigReference[] = [];
+  const rules = { oneTree: true };
+  await evalJobReferences(raw, seen, out);
+  await postmanSpecReferences(raw, seen, out, rules);
+  await moduleImportReferences(raw, seen, out, rules);
+  for (const { path } of out) whole.add(path);
+  const within = (path: string, folder: string) => folder === '' || path === folder || path.startsWith(`${folder}/`);
+  return (path) =>
+    [...whole].some((at) => within(path, at) || at.startsWith(`${path}/`)) ||
+    [...listed].some((folder) => (posix.dirname(path) === '.' ? '' : posix.dirname(path)) === folder || within(folder, path));
+}
+
+/**
  * The repository path an import of a module in folder `from` names; `/drives/...` as written; null outside the
  * repository. A `:` in it is part of a file name (`c:x.ts`), as the release builder reads it: the scheme rule of
  * `openedPath` is for manifest values alone.

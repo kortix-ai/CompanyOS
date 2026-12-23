@@ -15,7 +15,7 @@ const helper = await import('./helpers/config-release-volume');
 const { V, fake, workspace } = helper;
 helper.useVolumeReleaseFixture('integration-session-tree');
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, projectMembers, projects, projectSessions, sessionSandboxes } = await import('@kortix/db');
+const { accountMembers, projectMembers, projects, projectSessions, sandboxTemplates, sessionSandboxes } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { insertIntoView } = await import('./helpers/compat-views');
 const { app } = await import('../index');
@@ -23,6 +23,7 @@ const { createAccountToken } = await import('../repositories/account-tokens');
 const { ensureAgentServiceAccount } = await import('../repositories/service-accounts');
 const { agentDefaultLikeTheSwitch } = await import('./helpers/agent-default-like-the-switch');
 const { clearAuthorizeCaches } = await import('../iam/authorize');
+const { configPathTargets } = await import('../projects/lib/agent-boundary-targets');
 const treeStore = await import('../config-releases/session-tree-store');
 const { __clearSessionTreesForTests, __setSessionTreeBoundsForTests } = await import('../config-releases/session-tree');
 
@@ -255,6 +256,16 @@ describe('a session saves what it changed (kortix config push)', () => {
     expect([...files].filter((path) => path.startsWith('apps/')).sort()).toEqual(['apps/site/index.ts', 'apps/site/new.png']);
   });
 
+  test('a new mode alone saves as a version, and another box gets the file named with it', async () => {
+    const { w, s, save } = await writer('tree-save-mode');
+    const held = await answer(w, s);
+    const saved = await save(held.version, [{ path: 'apps/site/index.ts', content: String(FILES['apps/site/index.ts']), mode: '100755' }]);
+    const body = await saved.json();
+    expect([saved.status, body.status, body.noop]).toEqual([200, 'applied', false]);
+    const next = await answer(w, s, held);
+    expect([next.status, next.files.map(([path, mode]) => [path, mode])]).toEqual(['changes', [['apps/site/index.ts', '100755']]]);
+  });
+
   test('a file in a folder it may not open: held for a person, never saved, and the answer does not say whether the folder holds one', async () => {
     const { w, s, save } = await writer('tree-save-hidden');
     const { version } = await answer(w, s);
@@ -281,6 +292,74 @@ describe('a session saves what it changed (kortix config push)', () => {
     }
     // The app's other files do not configure an agent.
     expect((await save(version, [{ path: 'apps/site/index.ts', content: 'v3\n' }])).status).toBe(200);
+  });
+
+  // One command field per row, from the manifest schema (config-paths.ts `BOX_COMMAND_KEYS`), and a dashboard template's.
+  const top = (yaml: string) => `${yaml}\n${MANIFEST}`;
+  const inAlpha = (yaml: string) => MANIFEST.replace('    prompt: You are alpha.\n', yaml);
+  test.each([
+    ['a sandbox template entrypoint', top('sandbox:\n  templates:\n    - slug: old\n      entrypoint: /workspace/start.sh')],
+    ['a sandboxes entrypoint', top('sandboxes:\n  - slug: old\n    entrypoint: /workspace/start.sh')],
+    ['an environment entrypoint', top('environments:\n  base:\n    entrypoint: /workspace/start.sh')],
+    ['an environment setup step', top('environments:\n  base:\n    setup:\n      - pnpm install')],
+    ['config_validator', top('config_validator: node check.js')],
+    ["an agent's workspace.setup", inAlpha('    prompt: You are alpha.\n    workspace:\n      setup:\n        - run: pnpm install\n          cwd: apps\n')],
+    ["a program agent's run", inAlpha('    run: pnpm start\n')],
+  ])('the config runs a command in a box (%s): any app file waits for a person', async (label, manifest) => {
+    const { w, s, save } = await writer(`tree-command-${label.replace(/[^a-z]+/gi, '-').toLowerCase()}`);
+    await land(w, { 'kortix.yaml': manifest });
+    clearAuthorizeCaches();
+    const { version } = await answer(w, s);
+    const res = await save(version, [{ path: 'apps/site/index.ts', content: 'export const v = 9;\n' }]);
+    expect([res.status, ((await res.json()) as { reason?: { code: string } }).reason?.code]).toEqual([202, 'agent_boundary']);
+    expect((await answer(w, s)).version).toBe(version);
+  });
+
+  test('sandbox.on_boot, which the daemon runs and no save may keep any more: an app file configures every agent', async () => {
+    const { w } = await writer('tree-command-on-boot');
+    const targets = async () => {
+      const [row] = await db.select().from(projects).where(eq(projects.projectId, w.projectId));
+      return configPathTargets([{ path: 'apps/site/index.ts', content: 'x\n' }], async () => row as never);
+    };
+    expect(await targets()).toEqual([]);
+    await land(w, { 'kortix.yaml': top('sandbox:\n  on_boot: pnpm dev') });
+    expect(await targets()).toEqual(['*']);
+  });
+
+  test("a sandbox template made in the dashboard with an entrypoint: an app file waits for a person; the App's own commands do not count", async () => {
+    const { w, s, save } = await writer('tree-command-template');
+    await land(w, { 'kortix.yaml': top('apps:\n  site:\n    path: apps/site\n    build_command: pnpm build') });
+    clearAuthorizeCaches();
+    const { version } = await answer(w, s);
+    expect((await save(version, [{ path: 'apps/site/index.ts', content: 'v4\n' }])).status).toBe(200);
+    await db.insert(sandboxTemplates).values({ accountId: w.accountId, projectId: w.projectId, slug: 'custom', name: 'custom', image: 'debian:12', entrypoint: '/workspace/start.sh' } as never);
+    const next = await answer(w, s);
+    const res = await save(next.version, [{ path: 'apps/site/index.ts', content: 'v5\n' }]);
+    expect([res.status, ((await res.json()) as { reason?: { code: string } }).reason?.code]).toEqual([202, 'agent_boundary']);
+  });
+
+  test('a file one step deeper that the config reads (a Postman index, an eval job, a tool import) waits for a person', async () => {
+    const { w, s, save } = await writer('tree-nested');
+    const spec = 'openapi: 3.0.0\ninfo: { title: x, version: "1" }\nservers: [{ url: https://api.example.test }]\npaths: {}\n';
+    await land(w, {
+      'kortix.yaml': top(
+        'connectors:\n  - slug: crm\n    provider: postman\n    spec: .postman/api\nevals:\n  nightly:\n    config: evals/job.yaml\ntools:\n  probe: tools/probe.ts',
+      ),
+      '.postman/api': 'apis[] = {"apiId":"a1"}\n',
+      '.postman/api_a1': '[config.relations.apiDefinition]\nfiles[] = {"path":"apps/site/spec/openapi.yaml"}\n\n[config.relations.apiDefinition.metaData]\ntype = openapi:3\nrootFiles[] = apps/site/spec/openapi.yaml\n',
+      'apps/site/spec/openapi.yaml': spec,
+      'evals/job.yaml': 'tasks:\n  - path: apps/site/evals\n',
+      'tools/probe.ts': "import { x } from '../apps/site/lib/x';\nexport default { description: 'x', parameters: {}, execute: () => x };\n",
+      'apps/site/lib/x.ts': "export const x = 'x';\n",
+    });
+    clearAuthorizeCaches();
+    const { version } = await answer(w, s);
+    for (const path of ['apps/site/spec/openapi.yaml', 'apps/site/evals/one/tests/test.sh', 'apps/site/lib/x.ts']) {
+      const res = await save(version, [{ path, content: 'other\n' }]);
+      expect([path, res.status, ((await res.json()) as { reason?: { code: string } }).reason?.code]).toEqual([path, 202, 'agent_boundary']);
+    }
+    // The app's other files still save.
+    expect((await save(version, [{ path: 'apps/site/index.ts', content: 'v6\n' }])).status).toBe(200);
   });
 
   test('the raw file route gives it the version its tree holds, for kortix config diff', async () => {

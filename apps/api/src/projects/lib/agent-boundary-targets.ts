@@ -253,12 +253,13 @@ export interface ConfigPathChange {
  *   when the new text is unknown or does not parse, or when the file holds a
  *   top-level key besides `triggers:`;
  * - with `config_one_tree`, an app's source (`apps/<slug>`, `apps/<slug>/…`): no
- *   agent. A session here runs from its agent's view, and a view ships app
- *   source only where the config names it (`viewUseKeeps`,
- *   config-releases/volume-release.ts): a skill's link or a tool's import does
- *   not bring it. So every agent when a manifest entry or a sandbox template
- *   names the path, a path in it or a folder over it, or the manifest's paths
- *   cannot be read;
+ *   agent, while nothing in the config runs or reads it. Every agent when the
+ *   config or a sandbox template sets any command a box runs
+ *   (`BOX_COMMAND_KEYS`: its text does not say which files it opens, and every
+ *   agent's box may hold the app's files); when a manifest entry or a sandbox
+ *   template names the path, a path in it or a folder over it; when a file the
+ *   config names reads it in turn (`nestedReadsOf`: a Postman index, an eval
+ *   job, a module's import); or when one of these cannot be read;
  * - any other path (the root manifest, a connector, a prompt, a tool, a
  *   script, `AGENTS.md`, `skills/` itself or a file directly in it): every
  *   agent (`*`).
@@ -270,7 +271,7 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
   if (changes.length === 0) return [];
   const manifest = await servedManifest(project);
   if (manifest === UNREADABLE || !manifest) return ['*'];
-  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }, { isWorkspaceContent, manifestReferences }] = await Promise.all([
+  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }, { boxCommandKeys, isWorkspaceContent, manifestReferences }] = await Promise.all([
     import('../../iam/path-access'),
     import('@kortix/manifest-schema'),
     import('../triggers'),
@@ -305,15 +306,22 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
     }
   };
   const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-  let appRules: { oneTree: boolean; dockerfiles: string[] } | undefined;
+  let appRules: AppSourceRules | undefined;
+  let nested: ((path: string) => boolean) | undefined;
   const namesNoAgent = async (path: string): Promise<boolean> => {
     // App source: content without the flag (`apps/<slug>/`), a tree file with it.
     if (!isWorkspaceContent(path) || isWorkspaceContent(path, { oneTree: true })) return false;
-    const row = await project();
-    if (!row) return false;
+    const [row, raw, refs] = [await project(), manifest.raw, referencesOf()];
+    if (!row || !raw || !refs) return false;
     appRules ??= await appSourceRules(row);
-    const refs = referencesOf();
-    return appRules.oneTree && refs !== null && ![...refs.map((ref) => ref.path), ...appRules.dockerfiles].some((named) => overlaps(path, named));
+    if (!appRules.oneTree || appRules.runsCommand || boxCommandKeys(raw).length) return false;
+    if ([...refs.map((ref) => ref.path), ...appRules.dockerfiles].some((named) => overlaps(path, named))) return false;
+    try {
+      nested ??= await nestedReadsAt(row, raw);
+    } catch {
+      return false;
+    }
+    return !nested(path);
   };
   const targets = new Set<string>();
   for (const change of changes) {
@@ -380,12 +388,31 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
   return [...targets];
 }
 
-/** Whether `row` keeps its whole repository on the config volume, and then the Dockerfiles its sandbox templates name. */
-async function appSourceRules(row: ProjectRow): Promise<{ oneTree: boolean; dockerfiles: string[] }> {
+interface AppSourceRules {
+  oneTree: boolean;
+  /** The Dockerfiles the workspace's own sandbox templates name. */
+  dockerfiles: string[];
+  /** One of those templates starts its box with a command of its own. */
+  runsCommand: boolean;
+}
+
+/** Whether `row` keeps its whole repository on the config volume, and then what its sandbox templates name and run. */
+async function appSourceRules(row: ProjectRow): Promise<AppSourceRules> {
   const { resolveFeatureFlag } = await import('../../feature-flags/registry');
-  if (!resolveFeatureFlag(row.metadata, 'config_one_tree')) return { oneTree: false, dockerfiles: [] };
-  const [{ templateDockerfilePaths }, { openedPath }] = await Promise.all([import('../../snapshots/templates'), import('../config-source/config-paths')]);
-  return { oneTree: true, dockerfiles: (await templateDockerfilePaths(row.projectId)).map((path) => openedPath(path) ?? path) };
+  if (!resolveFeatureFlag(row.metadata, 'config_one_tree')) return { oneTree: false, dockerfiles: [], runsCommand: false };
+  const [{ templateDockerfilePaths, templatesRunCommand }, { openedPath }] = await Promise.all([import('../../snapshots/templates'), import('../config-source/config-paths')]);
+  const [paths, runsCommand] = await Promise.all([templateDockerfilePaths(row.projectId), templatesRunCommand(row.projectId)]);
+  return { oneTree: true, dockerfiles: paths.map((path) => openedPath(path) ?? path), runsCommand };
+}
+
+/** The paths the files the served config names read in turn (nested-references.ts `nestedReadsOf`), at the head. */
+async function nestedReadsAt(row: ProjectRow, raw: Record<string, unknown>): Promise<(path: string) => boolean> {
+  const [{ configReaderAt }, { boundedRefFiles }, { nestedReadsOf }] = await Promise.all([
+    import('../config-source'),
+    import('../config-source/bounded-ref-files'),
+    import('../config-source/nested-references'),
+  ]);
+  return nestedReadsOf(raw, boundedRefFiles(await configReaderAt(row, row.defaultBranch, { gitAuth: 'none' })));
 }
 
 /** The paths of a `config.changes.create` body, each with its new text; null when the body names none in the shape it takes. */

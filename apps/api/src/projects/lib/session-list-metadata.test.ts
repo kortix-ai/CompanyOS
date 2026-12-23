@@ -33,6 +33,7 @@ const CLIENT_READ_METADATA = {
 
 const HEAVY_METADATA = {
   initial_prompt: 'a very long operator prompt '.repeat(40),
+  title_source: 'a very long first message '.repeat(40),
   payload_summary: { cron: { schedule: '0 6 * * *' } },
   session_start_timeline: { totalMs: 698, marks: [{ label: 'kicked', atMs: 698 }] },
   audit_v2: { actor_type: 'system', delegation_depth: 0 },

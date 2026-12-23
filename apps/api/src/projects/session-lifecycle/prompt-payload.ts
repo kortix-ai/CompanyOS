@@ -209,8 +209,8 @@ export interface QueuedContinueSessionPayload {
    *  that they may run the agent the delivery runs, as it does for a
    *  `bindTurnIdentity` prompt. Absent on rows queued before the check. */
   checkSenderAgent?: boolean;
-  /** The Kortix session whose agent sent this prompt. Absent when a person
-   *  sent it. Set by the server from the caller's credential, never the body. */
+  /** The Kortix session whose agent wrote this prompt: it sent it, or edited
+   *  it last. Absent when a person did. Set by the server from the caller's credential, never the body. */
   authorSessionId?: string;
   /** A notice batch (session-notice-batch.ts): every session whose notice it
    *  carries. `authorSessionId` names only the first notice's. */

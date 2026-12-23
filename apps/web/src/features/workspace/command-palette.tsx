@@ -97,8 +97,9 @@ import { useAccountsList } from '@kortix/ui/internal/hooks/account/use-accounts-
 import { useDebounce } from '@kortix/ui';
 import { useNewProjectSession } from '@kortix/ui/internal/hooks/projects/use-new-project-session';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { copyToClipboard } from '@kortix/ui/internal/lib/utils/clipboard';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
@@ -162,7 +163,7 @@ import {
   useVisibleAgents,
   useFeatureFlags,
 } from '@kortix/sdk/react';
-import { agentDisplayName, capitalizeWords, formatRelativeTime } from '@kortix/shared';
+import { agentDisplayName, capitalizeWords } from '@kortix/shared';
 import { InlineCodeText } from '@kortix/ui/markdown';
 import {
   ArrowDownIcon as ArrowDown,
@@ -1025,6 +1026,7 @@ export function CommandPalette({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPalette = useTranslations('commandPalette');
   const tWorkspaces = useTranslations('workspaces.switcher');
+  const locale = useLocale();
   const { user } = useAuth();
   const tSettingsRail = useTranslations('settings.rail');
   const densityPageOptions = useLocalizedUiCatalog(DENSITY_PAGE_OPTIONS);
@@ -3185,11 +3187,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3293,11 +3291,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3373,9 +3367,7 @@ export function CommandPalette({
                               <Check className="text-primary h-3.5 w-3.5 shrink-0" />
                             )}
                             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {formatRelativeTime(
-                                new Date(sessionLastActivityAt(session)).getTime(),
-                              )}
+                              {timeAgo(sessionLastActivityAt(session), locale)}
                             </span>
                           </CommandItem>
                         ))}
@@ -3742,7 +3734,7 @@ export function CommandPalette({
                       <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
                       <SessionSharedIcon session={session} />
                       <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                        {formatRelativeTime(new Date(sessionLastActivityAt(session)).getTime())}
+                        {timeAgo(sessionLastActivityAt(session), locale)}
                       </span>
                       {session.session_id === params?.sessionId && (
                         <Check className="text-primary h-3.5 w-3.5 shrink-0" />

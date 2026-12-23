@@ -16,7 +16,7 @@ import {
 
 import { useSandboxHealth, useSandboxRecovery } from './sandbox-health';
 
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 import { ArrowClockwiseIcon as RefreshCw } from '@phosphor-icons/react';
 import { UiLink as Link } from '../../../providers/ui-provider';
 
@@ -37,7 +37,7 @@ import {
   SidebarAlertText,
 } from './sidebar-alert';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
-import { relativeTime } from '../../../internal/lib/relative-time';
+import { timeAgo } from '../../../internal/lib/relative-time';
 import { useProjectPageCans } from '../../../internal/lib/use-project-can';
 import { cn } from '../../../internal/lib/utils';
 import { type ProjectSandboxHealth } from '@kortix/sdk';
@@ -80,6 +80,7 @@ function SandboxAlertContent({
   severity: SandboxAlertSeverity;
 }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
+  const locale = useLocale();
   // Sandbox templates is a section of the Customize bar's Settings tab now, so
   // "Details" is a route, not an overlay open — and every "Details" below is an
   // anchor rather than a handler. `router.push` would run the RSC fetch cold at
@@ -102,7 +103,7 @@ function SandboxAlertContent({
   const canRecover = caps[PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE]?.allowed !== false;
   const status = selectSandboxStatus(health);
   const failure = selectCurrentSandboxFailure(health);
-  const failedAt = failure ? relativeTime(failure.finished_at ?? failure.started_at) : '';
+  const failedAt = failure ? timeAgo(failure.finished_at ?? failure.started_at, locale) : '';
   // Server-derived, and deliberately not re-derived here: the agent only helps
   // with repo-editable failures, and its fix session itself needs a bootable
   // sandbox — the very thing the failure may have denied. The API gates on

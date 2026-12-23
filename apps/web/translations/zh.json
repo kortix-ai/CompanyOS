@@ -22041,7 +22041,7 @@
       "approved": "已批准",
       "denied": "已拒绝",
       "failed": "决定未能生效",
-      "askedAgo": "{time} 前提问",
+      "askedAgo": "提问于 {time}",
       "fromWorker": "来自工作会话",
       "inSession": "在 {title} 中",
       "permissionTitle": "运行 {tool}？",

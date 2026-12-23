@@ -28,7 +28,7 @@ import type { ConnectorConnectOwner } from '../projects/lib/connection-access';
 const POLL_INTERVAL_MS = 5_000;
 const WINDOW_MS = 5 * 60_000;
 
-/** One watch per connector per project — reopening the link must not stack them. */
+/** One watch per link — reopening it must not stack them. */
 const active = new Set<string>();
 
 export interface ConnectorCompletionWatch {
@@ -40,10 +40,16 @@ export interface ConnectorCompletionWatch {
   uid: string | null;
   /** Whose account the link authorizes — must match /start so finalize resolves the same row. */
   owner: ConnectorConnectOwner;
+  /** When the link was minted: only a sign-in begun after it completes the connect. */
+  since?: Date;
   /** Injected in tests. */
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
 }
+
+/** Each link settles on its own sign-in, for its own session: another link's watch does not answer for it. */
+const watchKey = ({ projectId, slug, sid, since }: Pick<ConnectorCompletionWatch, 'projectId' | 'slug' | 'sid' | 'since'>) =>
+  [projectId, slug, sid, since?.getTime()].join(':');
 
 const defaultSleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms).unref?.());
 
@@ -51,7 +57,7 @@ export function watchConnectorCompletion(input: ConnectorCompletionWatch): void 
   // Nothing to tell anyone. The credential still lands through the browser poll
   // or the next finalize; there is just no agent waiting on the answer.
   if (!input.sid) return;
-  const key = `${input.projectId}:${input.slug}`;
+  const key = watchKey(input);
   if (active.has(key)) return;
   active.add(key);
   void runWatch(input, key).catch(() => {
@@ -67,22 +73,12 @@ async function runWatch(input: ConnectorCompletionWatch, key: string): Promise<v
     const { dbConnectorRouterDeps } = await import('../connectors/db-deps');
     while (now() - startedAt < WINDOW_MS) {
       await sleep(POLL_INTERVAL_MS);
-      let connected = false;
-      try {
-        const result = await dbConnectorRouterDeps.connectorFinalize?.(
-          input.projectId,
-          input.slug,
-          input.uid ?? '',
-          undefined,
-          input.owner,
-        );
-        connected = result?.connected === true;
-      } catch {
-        // A provider blip is not a verdict. Keep asking until the window closes.
-        continue;
-      }
-      if (!connected) continue;
-      await notifyConnectorSession(input.sid!, input.projectId, input.uid, input.slug, input.app);
+      // A provider blip is not a verdict. Keep asking until the window closes.
+      const result = await dbConnectorRouterDeps
+        .connectorFinalize?.(input.projectId, input.slug, input.uid ?? '', { since: input.since }, input.owner)
+        .catch(() => null);
+      if (!result?.connected) continue;
+      await notifyConnectorSession(input.sid!, input.projectId, input.uid, input.slug, input.app, { signInId: result.signInId });
       return;
     }
   } finally {
@@ -90,7 +86,7 @@ async function runWatch(input: ConnectorCompletionWatch, key: string): Promise<v
   }
 }
 
-/** Exported for tests: is a watch running for this connector? */
-export function connectorCompletionWatchActive(projectId: string, slug: string): boolean {
-  return active.has(`${projectId}:${slug}`);
+/** Exported for tests: is a watch running for this link? */
+export function connectorCompletionWatchActive(link: Parameters<typeof watchKey>[0]): boolean {
+  return active.has(watchKey(link));
 }

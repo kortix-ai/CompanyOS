@@ -313,38 +313,6 @@ export function triggerBadgeState(trigger: ProjectTrigger): TriggerBadgeState {
   return trigger.last_status === 'failed' ? 'error' : 'live';
 }
 
-/* ─── Last run ──────────────────────────────────────────────────────────── */
-
-const MINUTE = 60_000;
-const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
-
-function plural(count: number, unit: string): string {
-  return `${count} ${unit}${count === 1 ? '' : 's'} ago`;
-}
-
-/**
- * "Never", "Just now", "12 minutes ago", "3 hours ago", "5 days ago", then an
- * absolute date. `now` is a parameter so this is testable without faking time.
- */
-export function describeLastRun(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return 'Never';
-  const then = new Date(iso).getTime();
-  if (Number.isNaN(then)) return 'Never';
-
-  const elapsed = now - then;
-  if (elapsed < 0) return 'Just now';
-  if (elapsed < MINUTE) return 'Just now';
-  if (elapsed < HOUR) return plural(Math.floor(elapsed / MINUTE), 'minute');
-  if (elapsed < DAY) return plural(Math.floor(elapsed / HOUR), 'hour');
-  if (elapsed < 30 * DAY) return plural(Math.floor(elapsed / DAY), 'day');
-  return new Date(then).toLocaleDateString(undefined, {
-    month: 'short',
-    day: 'numeric',
-    year: 'numeric',
-  });
-}
-
 /* ─── Where the run happens (session_mode) ──────────────────────────────── */
 
 export type SessionMode = ProjectTrigger['session_mode'];

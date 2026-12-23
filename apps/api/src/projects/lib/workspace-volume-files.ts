@@ -44,6 +44,7 @@ import { eq } from 'drizzle-orm';
 import type { FindMatch } from '@kortix/sdk';
 import { searchIndexedWorkspaceEntries, toWorkspaceSearchEntry } from '@kortix/sdk/workspace-search';
 import { RE2JS } from 're2js';
+import { openWorkspaceRegexScanner } from './workspace-volume-regex-scanner';
 
 import {
   DriveStorageError,
@@ -370,10 +371,16 @@ export async function statWorkspaceFile(sessionId: string, sessionMetadata: unkn
 }
 
 const MAX_SEARCH_PAGES = 10;
+/** Paths one request may rank: ranking runs synchronously on the shared event loop. */
+const MAX_SEARCH_ENTRIES = 5_000;
 const MAX_TEXT_FILE_BYTES = 2_000_000;
 const MAX_TEXT_SCAN_BYTES = 16_000_000;
 const MAX_TEXT_READS = 256;
 const MAX_TEXT_MATCHES = 1_000;
+/** Returned highlights are capped separately from matched lines. */
+const MAX_TEXT_SUBMATCHES = 1_000;
+/** CPU is bounded by terminating the scan worker, including inside one long line. */
+const MAX_TEXT_SCAN_MS = 2_000;
 
 function hiddenSearchPath(path: string) {
   return path === '/lost+found' || path.startsWith('/lost+found/') || path.split('/').includes('.git');
@@ -399,11 +406,14 @@ export async function findWorkspaceFiles(
   const at = storage(volume);
   const entries: VolumeEntry[] = [];
   let cursor: string | undefined;
-  for (let i = 0; i < MAX_SEARCH_PAGES; i++) {
+  for (let i = 0; i < MAX_SEARCH_PAGES && entries.length < MAX_SEARCH_ENTRIES; i++) {
     try {
       const page = await listVolumeFilesPage(at, '/', { recursive: true, cursor, signal });
-      entries.push(...page.entries.filter((entry) => entry.type !== 'symlink' && entry.path.startsWith('/') && !hiddenSearchPath(entry.path)));
-      if (!page.next_cursor) break;
+      for (const entry of page.entries) {
+        if (entries.length >= MAX_SEARCH_ENTRIES) break;
+        if (entry.type !== 'symlink' && entry.path.startsWith('/') && !hiddenSearchPath(entry.path)) entries.push(entry);
+      }
+      if (!page.next_cursor || entries.length >= MAX_SEARCH_ENTRIES) break;
       cursor = page.next_cursor;
     } catch (error) {
       if (i === 0 && error instanceof DriveStorageError && error.status === 404 && error.code === 'path_not_found') break;
@@ -422,44 +432,40 @@ export async function findWorkspaceFiles(
   const matches: FindMatch[] = [];
   let budget = MAX_TEXT_SCAN_BYTES;
   let reads = 0;
-  for (const entry of entries) {
-    if (matches.length >= MAX_TEXT_MATCHES || reads >= MAX_TEXT_READS || budget <= 0) break;
-    if (entry.type !== 'file' || entry.size <= 0 || entry.size > MAX_TEXT_FILE_BYTES || entry.size > budget) continue;
-    // Read a bounded byte range; a file may have grown since the listing.
-    const response = await readVolumeFile(at, entry.path, `bytes=0-${entry.size - 1}`, undefined, signal);
-    reads++;
-    budget -= entry.size;
-    if (response.status === 416) { await response.body?.cancel(); continue; }
-    const range = response.headers.get('content-range');
-    const length = Number(response.headers.get('content-length'));
-    if ((range && !range.endsWith(`/${entry.size}`)) || length > entry.size) {
-      await response.body?.cancel();
-      continue;
-    }
-    const bytes = await boundedSearchBytes(response, entry.size);
-    if (!bytes || bytes.includes(0)) continue;
-    let text: string;
-    try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { continue; }
-    const lines = text.split('\n');
-    let offset = 0;
-    let found = 0;
-    for (const [index, line] of lines.entries()) {
-      const matcher = regex.matcher(line);
-      const submatches: FindMatch['submatches'] = [];
-      let previousEnd = 0;
-      let previousByte = 0;
-      while (submatches.length < MAX_TEXT_MATCHES && matcher.find()) {
-        const start = previousByte + Buffer.byteLength(line.slice(previousEnd, matcher.start()));
-        previousEnd = matcher.end();
-        previousByte = start + Buffer.byteLength(line.slice(matcher.start(), previousEnd));
-        submatches.push({ start, end: previousByte });
+  let submatchesUsed = 0;
+  const scanner = openWorkspaceRegexScanner(query.pattern!, MAX_TEXT_SCAN_MS);
+  try {
+    for (const entry of entries) {
+      if (matches.length >= MAX_TEXT_MATCHES || submatchesUsed >= MAX_TEXT_SUBMATCHES || reads >= MAX_TEXT_READS || budget <= 0) break;
+      if (entry.type !== 'file' || entry.size <= 0 || entry.size > MAX_TEXT_FILE_BYTES || entry.size > budget) continue;
+      // Read a bounded byte range; a file may have grown since the listing.
+      const response = await readVolumeFile(at, entry.path, `bytes=0-${entry.size - 1}`, undefined, signal);
+      reads++;
+      budget -= entry.size;
+      if (response.status === 416) { await response.body?.cancel(); continue; }
+      const range = response.headers.get('content-range');
+      const length = Number(response.headers.get('content-length'));
+      if ((range && !range.endsWith(`/${entry.size}`)) || length > entry.size) {
+        await response.body?.cancel();
+        continue;
       }
-      if (submatches.length) {
-        matches.push({ path: entry.path.slice(1), lines: line, line_number: index + 1, absolute_offset: offset, submatches });
-        if (++found >= 50 || matches.length >= MAX_TEXT_MATCHES) break;
-      }
-      offset += Buffer.byteLength(line) + 1;
+      const bytes = await boundedSearchBytes(response, entry.size);
+      if (!bytes || bytes.includes(0)) continue;
+      let text: string;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { continue; }
+      const scanned = await scanner.scan(
+        text,
+        MAX_TEXT_MATCHES - matches.length,
+        MAX_TEXT_SUBMATCHES - submatchesUsed,
+        signal,
+      );
+      // The wall-clock budget or the caller ended the scan: return matches found so far.
+      if (!scanned) break;
+      submatchesUsed += scanned.submatchesUsed;
+      for (const match of scanned.matches) matches.push({ path: entry.path.slice(1), ...match });
     }
+  } finally {
+    scanner.close();
   }
   return matches;
 }

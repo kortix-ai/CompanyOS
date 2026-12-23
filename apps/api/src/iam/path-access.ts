@@ -138,6 +138,7 @@ import {
   maxFolderAccess,
   NO_PRIVATE_CHANNEL_FOLDERS,
   pathWithinFolder,
+  projectFolderGone,
   type FolderPrincipalType,
 } from '../drives/folders';
 import { type ConfigFolder, configFolderOf, configRelativePath } from '../shared/config-folders';
@@ -311,6 +312,7 @@ function configLevel(path: string, facts: ConfigPathFacts): PathLevel {
 }
 
 function filesLevel(path: string, { grants, subject }: FilesPathFacts): PathLevel {
+  if (projectFolderGone(path, subject)) return 'none';
   const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
   let best: PathLevel = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
   for (const g of grants) {

@@ -18,7 +18,14 @@
  * The one switch is {@link reservedDriveName}. `/Agents` is the Drive's
  * alone: each agent's own folder (`/Agents/<agent>`, drives/agent-folder.ts),
  * as each person's is `/Users/<name>`.
+ *
+ * With `config_one_tree` on (One Tree Plan P3), `/Memory` is workspace memory.
+ * Its name is taken the same way ({@link reservedMemoryName}): the Drive
+ * routes refuse a top-level name that looks like it, and the switch refuses
+ * a workspace whose Files already hold such a folder, `/Memory` itself
+ * included (projects/one-tree/).
  */
+import { WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import { CONFIG_TREE_TOP_FOLDERS } from '../iam/path-access';
 import { findProjectDrive, listFolderGrants, readDriveVolume } from './service';
 import { listVolumeFiles, type VolumeEntry } from './volumes';
@@ -36,8 +43,8 @@ const MARKS = /\p{M}/gu;
 const TRAILING = /[\s\p{P}\p{S}]+$/u;
 
 /**
- * Letters that look like the Latin letters of `agents`, `skills` and
- * `config` (UTS #39 confusables, those letters only): Cyrillic, Greek,
+ * Letters that look like the Latin letters of `agents`, `skills`,
+ * `config` and `memory` (UTS #39 confusables, those letters only): Cyrillic, Greek,
  * Latin small capitals and script variants, Cherokee. Each counts in either
  * case: the map holds its lowercase too.
  */
@@ -50,10 +57,13 @@ const LOOKALIKE_LETTERS: Record<string, string> = {
   і: 'i', ι: 'i', ı: 'i', ɪ: 'i', Ꭵ: 'i',
   к: 'k', κ: 'k', ĸ: 'k', ᴋ: 'k', Ꮶ: 'k',
   ӏ: 'l', ʟ: 'l', Ꮮ: 'l',
+  м: 'm', μ: 'm', ᴍ: 'm', ꮇ: 'm', Ꮇ: 'm',
   ո: 'n', η: 'n', ν: 'n', ɴ: 'n',
   о: 'o', ο: 'o', σ: 'o', օ: 'o', ᴏ: 'o',
+  г: 'r', ʀ: 'r', ᴦ: 'r', Ꭱ: 'r', Ꮢ: 'r',
   ѕ: 's', ꜱ: 's', Ꮥ: 's', Ꮪ: 's',
   т: 't', τ: 't', ᴛ: 't', Ꭲ: 't',
+  у: 'y', ү: 'y', γ: 'y', υ: 'y', ʏ: 'y', Ꭹ: 'y',
 };
 const LOOKALIKE = new Map(Object.entries(LOOKALIKE_LETTERS).flatMap(([letter, latin]) => [[letter, latin], [letter.toLowerCase(), latin]]));
 
@@ -86,6 +96,25 @@ const RESERVED = new Set(CONFIG_TREE_TOP_FOLDERS.map((folder) => skeletonOf(fold
 export function reservedDriveName(path: string): string | null {
   const top = path.split('/').filter(Boolean)[0];
   return top && RESERVED.has(skeletonOf(top)) ? `/${top}` : null;
+}
+
+const MEMORY = skeletonOf(WORKSPACE_MEMORY_FOLDER_DIR.slice(1));
+
+/** The top-level folder of `path` when a person could take its name for workspace memory's `/Memory` ({@link skeletonOf}), `/Memory` itself included; null for any other. */
+export function memoryFolderName(path: string): string | null {
+  const top = path.split('/').filter(Boolean)[0];
+  return top && skeletonOf(top) === MEMORY ? `/${top}` : null;
+}
+
+/** With one tree: the top-level folder of `path` when it looks like `/Memory` and is not it. */
+export function reservedMemoryName(path: string): string | null {
+  const name = memoryFolderName(path);
+  return name === WORKSPACE_MEMORY_FOLDER_DIR ? null : name;
+}
+
+/** The answer of a Drive route that would create a name that looks like `/Memory`: 409, naming the folder. */
+export function reservedMemoryNameMessage(folders: readonly string[]): string {
+  return `The top folder ${WORKSPACE_MEMORY_FOLDER_DIR} is the workspace's memory, and names that look like it are taken. Files cannot hold ${folders.join(', ')} at its top level: use another name.`;
 }
 
 /** The answer of a Drive route that would create a reserved name: 409, naming the folder. */

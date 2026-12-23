@@ -88,8 +88,16 @@ export function useAvailableCapabilities(projectId: string): { available: BotCap
   };
 }
 
-/** The name before the @ a new address starts from: the agent's name and four digits, so it is almost always free. Pure. */
-export function proposedUsername(agentName: string, digits: number): string {
+/** 0 to 9999, each as likely: a 14-bit Web Crypto draw, repeated until it fits. `getRandomValues` also works over plain http. */
+function randomDigits(): number {
+  let draw: number;
+  do draw = crypto.getRandomValues(new Uint16Array(1))[0] & 0x3fff;
+  while (draw >= 10_000);
+  return draw;
+}
+
+/** The name before the @ a new address starts from: the agent's name and four digits, so it is almost always free. */
+export function proposedUsername(agentName: string, digits = randomDigits()): string {
   const base = agentName.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 30).replace(/^-+|-+$/g, '');
   return `${base || 'agent'}-${String(digits).padStart(4, '0')}`;
 }
@@ -321,7 +329,7 @@ function EmailSetupDialog({
   const accountId = useProjectAccountId(projectId);
   const canShare = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE, { accountId }).allowed === true;
   const viewerEmail = useUiViewer()?.email?.trim().toLowerCase() || null;
-  const [username, setUsername] = useState(() => proposedUsername(agentName, Math.floor(Math.random() * 10_000)));
+  const [username, setUsername] = useState(() => proposedUsername(agentName));
   const [error, setError] = useState<string | null>(null);
   const price = mode.data?.managed_price;
   const senders = defaultSenders(viewerEmail);

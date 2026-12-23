@@ -5,11 +5,12 @@
  */
 import { afterAll, beforeAll, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { accountMembers, connectorConnections, connectors, sessionLifecycleCommands } from '@kortix/db';
+import { accountMembers, connectionOAuthSessions, connectorConnections, connectors, sessionLifecycleCommands } from '@kortix/db';
 import { eq, like } from 'drizzle-orm';
 import { insertIntoView } from '../__tests__/helpers/compat-views';
 import { type SeededProject, removeSeeded, seedProject, seedSession } from '../__tests__/helpers/integration-fixtures';
 import { app } from '../index';
+import { encryptProjectSecret } from '../projects/secrets';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { upsertConnectionCredential } from './credentials';
@@ -20,6 +21,7 @@ import {
   completeAuthorizationCodeSession,
   createAuthorizationCodeSession,
   loadOAuth2Application,
+  pollDeviceAuthorizationSession,
   registerConnectionOAuth2Client,
 } from './oauth2-store';
 
@@ -160,4 +162,23 @@ test('a sign-in that cannot start leaves no open request on a working account', 
   expect(started).toBeNull();
   expect(await openRequest()).toBeNull();
   expect(await finalizeConnected()).toEqual([true, true]);
+});
+
+test('a device-code sign-in settles the request too, and tells the agent once', async () => {
+  const session = await seedSession(project, USER);
+  const loaded = await loadOAuth2Application(CONNECTION);
+  if (!loaded) throw new Error('no application');
+  await mergeRequestingSession(CONNECTION, session);
+  expect(await cardConnected(session)).toEqual([false]);
+  const [device] = await db.insert(connectionOAuthSessions).values({
+    applicationId: loaded.applicationId, accountId: project.account_id, projectId: project.project_id, connectionId: CONNECTION,
+    initiatedBy: USER, flow: 'device_authorization', deviceCodeEnc: encryptProjectSecret(project.project_id, 'synthetic-device-code'),
+    expiresAt: new Date(Date.now() + 600_000),
+  }).returning({ sessionId: connectionOAuthSessions.sessionId });
+  if (!device) throw new Error('no device session');
+  const poll = () => pollDeviceAuthorizationSession({ connectionId: CONNECTION, sessionId: device.sessionId, initiatedBy: USER });
+  expect((await poll()).status).toBe('active');
+  expect((await poll()).status).toBe('active');
+  expect(await cardConnected(session)).toEqual([true]);
+  expect(await told(session)).toHaveLength(1);
 });

@@ -23,7 +23,7 @@ import { sessionLogMessages, sessionLogs, sessionLogThreads } from '@kortix/db';
 import { inArray, sql } from 'drizzle-orm';
 import { config } from '../config';
 import { ByteLru } from '../shared/byte-lru';
-import { encodedDocument, type EncodedDocument } from '../shared/encoded-document';
+import { encodedDocument, encodedDocumentSize, type EncodedDocument } from '../shared/encoded-document';
 import { db } from '../shared/db';
 import { restoreStrippedToolParts } from './lib/stripped-tool-parts';
 
@@ -133,8 +133,7 @@ export async function readSessionLogPageDocument(
   const read = await readVersionedPage(input);
   if (!read || read === 'unknown_thread') return read;
   const document = encodedDocument(render(read.page));
-  // At most two bytes a character, and its compressed copy.
-  pageDocuments.set(key, { version: read.version, document }, document.body.length * 3);
+  pageDocuments.set(key, { version: read.version, document }, encodedDocumentSize(document));
   return document;
 }
 

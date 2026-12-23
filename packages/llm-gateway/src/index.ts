@@ -1,3 +1,4 @@
+export { MAX_FALLBACK_MODELS } from './pipeline/dispatch';
 export { createGateway } from './create-gateway';
 export { createClaudeCodePassthrough } from './claude-code/passthrough';
 export type { ClaudeCodeCredential, ClaudeCodeCredentials, ClaudeCodeHooks, ClaudeCodeRequest } from './claude-code/passthrough';

@@ -151,6 +151,55 @@ test('a newer draft keeps its own save revision even if the read-back saw anothe
   }
 });
 
+test.each([
+  { after: 'nobody', content: 'mine', revision: 'b', reopened: 0 },
+  { after: 'a writer of the same bytes', content: 'mine', revision: 'c', reopened: 0 },
+  { after: 'another writer', content: 'other writer', revision: 'c', reopened: 1 },
+])('a finished save followed by $after: the editor holds the text of the version its next save names', async ({ content, revision, reopened }) => {
+  const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  let file = { type: 'text' as const, content: 'original', revision: 'a' };
+  const saves: Array<{ text: string; revision?: string }> = [];
+  const source: FileSource = {
+    id: 'later-writer',
+    useFileContent: () => ({ data: file, isLoading: false, error: null, refetch: async () => ({ data: file }) }),
+    useBinaryBlob: () => ({ blobUrl: null, blob: null, isLoading: false, error: null }),
+    download: async () => undefined,
+    upload: async () => undefined,
+    save: async (_path, saved, based) => {
+      saves.push({ text: await saved.text(), revision: based });
+      file = { ...file, content, revision };
+      return { revision: 'b' };
+    },
+  };
+  let state: ReturnType<typeof useFileContentState> | undefined;
+  function Probe() {
+    state = useFileContentState({ filePath: '/notes.txt', readOnly: false, markdownPreview: false });
+    return null;
+  }
+  const save = async (text: string) => {
+    await act(async () => { state?.handleEditorChange(text); state?.setHasUnsavedChanges(true); });
+    await act(async () => { await state?.handleSave(text); });
+  };
+  let root: ReturnType<typeof create> | undefined;
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { clearTimeout, setTimeout, ...NO_DOM_CLASSES }) });
+  try {
+    await act(async () => { root = create(<FileSourceProvider value={source}><Probe /></FileSourceProvider>); });
+    const key = state?.discardKey ?? 0;
+    await save('mine');
+    expect(state?.hasUnsavedChanges).toBe(false);
+    // The editor keeps its own text until this key moves; then it opens on `displayContent`.
+    expect((state?.discardKey ?? 0) - key).toBe(reopened);
+    expect(state?.displayContent).toBe(content);
+    await save('next');
+    expect(saves).toEqual([{ text: 'mine', revision: 'a' }, { text: 'next', revision }]);
+  } finally {
+    try { await act(async () => root?.unmount()); } finally {
+      if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
+      else Reflect.deleteProperty(globalThis, 'window');
+    }
+  }
+});
+
 test('a save the source sent as a suggestion: the action reads Suggest, nothing reads as saved, and the editor shows the file again', async () => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
   const originalDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');

@@ -48,6 +48,11 @@ function isNotFoundError(errorMsg: string): boolean {
   );
 }
 
+/** A string field of what a source's `save` or `refetch` resolved (`unknown` in its contract). */
+function textField(value: unknown, key: 'content' | 'revision'): string | undefined {
+  const field: unknown = value && typeof value === 'object' ? Reflect.get(value, key) : undefined;
+  return typeof field === 'string' ? field : undefined;
+}
 
 export function useFileContentState({
   filePath,
@@ -284,9 +289,7 @@ export function useFileContentState({
             setDiscardKey((k) => k + 1);
             return;
           }
-          if (outcome && typeof outcome === 'object' && 'revision' in outcome && typeof outcome.revision === 'string') {
-            writtenRevision = outcome.revision;
-          }
+          writtenRevision = textField(outcome, 'revision');
         } else {
           const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
           await source.upload(file, parentPath || undefined);
@@ -295,15 +298,13 @@ export function useFileContentState({
         // CodeEditor's originalContent effect will then sync savedContent.current
         // to match localContent, clearing its internal hasChanges flag.
         const refreshed = await refetch();
+        const readBack = refreshed && typeof refreshed === 'object' && 'data' in refreshed ? refreshed.data : undefined;
+        const readRevision = textField(readBack, 'revision');
         // A draft typed during Save belongs to the bytes just written, not to a later writer seen by refetch.
-        if (writtenRevision) draftRevisionRef.current = writtenRevision;
-        else if (refreshed && typeof refreshed === 'object' && 'data' in refreshed) {
-          const data = refreshed.data;
-          if (data && typeof data === 'object' && 'revision' in data && typeof data.revision === 'string') {
-            draftRevisionRef.current = data.revision;
-          }
-        }
+        draftRevisionRef.current = writtenRevision ?? readRevision ?? draftRevisionRef.current;
         if (draftGeneration.current !== generation) return;
+        // Another writer saved right after this one. The editor would keep this text and name their version on the next save: open it on their text.
+        if (writtenRevision && readRevision && readRevision !== writtenRevision && textField(readBack, 'content') !== content) setDiscardKey((k) => k + 1);
         setHasUnsavedChanges(false);
         setSaveFlash(true);
         if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);

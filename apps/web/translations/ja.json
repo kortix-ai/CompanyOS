@@ -22041,7 +22041,7 @@
       "approved": "承認しました",
       "denied": "拒否しました",
       "failed": "決定を反映できませんでした",
-      "askedAgo": "{time} 前に質問",
+      "askedAgo": "{time}に質問",
       "fromWorker": "ワーカーセッションから",
       "inSession": "{title} 内",
       "permissionTitle": "{tool} を実行しますか？",

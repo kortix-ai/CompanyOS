@@ -6752,7 +6752,7 @@ const catalog = {
       "approved": "Approved",
       "denied": "Denied",
       "failed": "The decision did not go through",
-      "askedAgo": "Asked {time} ago",
+      "askedAgo": "Asked {time}",
       "fromWorker": "from a worker session",
       "inSession": "In {title}",
       "permissionTitle": "Run {tool}?",

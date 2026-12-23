@@ -14,8 +14,8 @@ import { Input } from '@kortix/ui/input';
 import Loading from '@kortix/ui/loading';
 import { successToast } from '@kortix/ui/toast';
 
-import { useTranslations } from '@/i18n/use-translations';
-import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { cn } from '@kortix/ui';
 
 import { type App, type AppMachine, type AppVolume } from '@kortix/sdk';
@@ -174,6 +174,7 @@ function MachineRow({
   machines: ReturnType<typeof useAppMachines>;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const running = machine.state === 'started';
   const stopped = machine.state === 'stopped';
   const busy = machines.start.isPending || machines.stop.isPending || machines.restart.isPending;
@@ -189,7 +190,7 @@ function MachineRow({
   const since = running && machine.started_at
     ? tI18nComplete('textb1a7e40c2d1b', { value0: uptime(machine.started_at) })
     : stopped && machine.stopped_at
-      ? relativeTime(machine.stopped_at)
+      ? timeAgo(machine.stopped_at, locale)
       : null;
 
   // Same lanes as a release row: id (w-20), state and version on one line,

@@ -72,7 +72,7 @@ function MutedText({ children }: { children: ReactNode }) {
 }
 
 /** The "Try in order" cell: chips joined by arrows and one multi-select picker. */
-function ChainCell({
+export function ChainCell({
   primary,
   chain,
   models,

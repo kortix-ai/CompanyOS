@@ -29565,7 +29565,11 @@
     "onlyOnHeader": "Somente em",
     "projectDefault": "Padrão do espaço de trabalho · toda solicitação",
     "kortixPicks": "O Kortix escolhe",
-    "useMyOwn": "Usar os meus"
+    "useMyOwn": "Usar os meus",
+    "agentTitle": "Se o modelo falhar",
+    "agentInherits": "Segue o roteamento do espaço de trabalho.",
+    "agentOwn": "Definido para este agente.",
+    "agentReset": "Usar o do espaço de trabalho"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessão do agente · {id}",

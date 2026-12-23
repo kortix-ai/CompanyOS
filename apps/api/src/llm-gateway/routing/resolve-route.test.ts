@@ -404,3 +404,59 @@ describe('gateway control-plane route resolver — generation-defaults clamping'
     expect(policyReads).toBe(2);
   });
 });
+
+describe('per-agent fallback chains (KRTX-5962)', () => {
+  const workspace = {
+    visionModel: 'project-vision',
+    defaultFallback: { models: ['workspace-fallback'], fallbackOn: 'transient' as const },
+    rules: [{ model: 'ruled', fallbackModels: ['rule-fallback'], fallbackOn: 'transient' as const }],
+  };
+  const chain = { models: ['agent-second', 'agent-first'], fallbackOn: 'any-error' as const };
+  let lookups = 0;
+  const resolverWith = (agentFallbacks?: Record<string, typeof chain | { models: string[]; fallbackOn: 'transient' }>) =>
+    createGatewayRouteResolver({
+      defaultModel: 'platform-default', visionModel: undefined, policies: [], supportsImage: () => false,
+      getProjectPolicy: async () => ({ ...workspace, ...(agentFallbacks ? { agentFallbacks } : {}) }),
+      agentNameFor: async ({ sessionId }) => { lookups += 1; return sessionId === 'none' ? null : (sessionId ?? null); },
+    });
+  // The session id doubles as the agent's name.
+  const as = (sessionId?: string) => ({ ...principal, projectId: 'p1', ...(sessionId ? { sessionId } : {}) });
+  const ask = (requestedModel: string, imageInput = false) => ({ requestedModel, requires: { imageInput } });
+
+  test('an agent without a chain inherits the workspace route; one with a chain replaces it', async () => {
+    const resolve = resolverWith({ reviewer: chain });
+    expect(await resolve(as('writer'), ask('m'))).toMatchObject({
+      policyId: 'project:default', primaryModel: 'm', fallbackModels: ['workspace-fallback'], fallbackOn: 'transient',
+    });
+    expect(await resolve(as('reviewer'), ask('m'))).toMatchObject({
+      policyId: 'project:agent:reviewer', primaryModel: 'm', fallbackModels: ['agent-second', 'agent-first'], fallbackOn: 'any-error',
+    });
+  });
+
+  test('the agent chain also replaces a per-model workspace exception, and an empty one means no fallback', async () => {
+    const resolve = resolverWith({ reviewer: chain, strict: { models: [], fallbackOn: 'transient' } });
+    expect((await resolve(as('writer'), ask('ruled'))).fallbackModels).toEqual(['rule-fallback']);
+    expect((await resolve(as('reviewer'), ask('ruled'))).fallbackModels).toEqual(chain.models);
+    expect(await resolve(as('strict'), ask('ruled'))).toMatchObject({ policyId: 'project:agent:strict', fallbackModels: [] });
+  });
+
+  test('the chain never changes the primary model or the image reroute', async () => {
+    const resolve = resolverWith({ reviewer: chain });
+    expect((await resolve(as('reviewer'), ask('platform-default', true))).primaryModel).toBe('project-vision');
+    expect((await resolve(as('writer'), ask('platform-default', true))).primaryModel).toBe('project-vision');
+  });
+
+  test('a caller without an agent session inherits, and no agent is looked up while no chain exists', async () => {
+    const resolve = resolverWith({ reviewer: chain });
+    expect((await resolve(as('none'), ask('m'))).policyId).toBe('project:default');
+    expect((await resolve(as(), ask('m'))).policyId).toBe('project:default');
+    lookups = 0;
+    expect((await resolverWith()(as('reviewer'), ask('m'))).policyId).toBe('project:default');
+    expect((await resolverWith({})(as('reviewer'), ask('m'))).policyId).toBe('project:default');
+    expect(lookups).toBe(0);
+  });
+
+  test('an agent named like an Object member inherits', async () => {
+    expect((await resolverWith({ reviewer: chain })(as('constructor'), ask('m'))).policyId).toBe('project:default');
+  });
+});

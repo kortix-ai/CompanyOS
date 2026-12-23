@@ -107,6 +107,8 @@ describe('My Kortix agent', () => {
       expect(text).toContain('the first tool call of your turn');
       expect(text).toContain('Finding, opening or cloning the code or files is already the work');
       expect(text).toContain('open for review is not merged');
+      // An engineer's report said "change request open" when it had opened none, and My Kortix repeated it.
+      expect(text).toContain('`kortix cr ls --status all`');
     }
     // Neither text may tell it the workspace's code is its own to work on, whoever else is there.
     for (const text of [prompt, MY_KORTIX_GUIDE]) expect(text).not.toMatch(/you work on (them|the workspace files) yourself/i);

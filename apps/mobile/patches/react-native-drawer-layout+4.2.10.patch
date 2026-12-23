@@ -184,7 +184,8 @@ index 263fb16..94c2f67 100644
              }), /*#__PURE__*/_jsx(Animated.View, {
                animatedProps: drawerContentAnimatedProps,
 +              pointerEvents: isOpen ? 'auto' : 'none',
-               removeClippedSubviews: Platform.OS !== 'ios',
+-              removeClippedSubviews: Platform.OS !== 'ios',
++              removeClippedSubviews: false,
                style: [styles.drawer, {
                  width: drawerWidth,
 diff --git a/node_modules/react-native-drawer-layout/lib/typescript/src/types.d.ts b/node_modules/react-native-drawer-layout/lib/typescript/src/types.d.ts
@@ -523,7 +524,8 @@ index e91f2a8..d4e6fe6 100644
                <Animated.View
                  animatedProps={drawerContentAnimatedProps}
 +                pointerEvents={isOpen ? 'auto' : 'none'}
-                 removeClippedSubviews={Platform.OS !== 'ios'}
+-                removeClippedSubviews={Platform.OS !== 'ios'}
++                removeClippedSubviews={false}
                  style={[
                    styles.drawer,
 @@ -532,7 +587,7 @@ export function Drawer({

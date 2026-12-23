@@ -85,20 +85,33 @@ const layout = () => act(() => tree!.root.findByType('masked-view' as never).pro
 const types = () => tree!.root.findAll(() => true).map((node: { type: unknown }) => String(node.type));
 
 describe('TextShimmer while motion is on', () => {
-  for (const os of ['ios', 'android']) {
-    test(`${os}: one band sweeps over the masked label, from its left edge to its right`, () => {
-      platform.OS = os;
-      act(() => {
-        tree = create(render('Working'));
-      });
-      expect(repeats).toHaveLength(0);
-      layout();
-      expect(repeats).toHaveLength(1);
-      const [[sweep]] = repeats[0] as [[unknown[]]];
-      expect(sweep[0]).toBe(80);
-      expect(tree!.root.findByType('linear-gradient' as never).props.colors).toEqual(['black@0', 'black', 'black@0']);
+  test('ios: one band sweeps over the masked label, from its left edge to its right', () => {
+    platform.OS = 'ios';
+    act(() => {
+      tree = create(render('Working'));
     });
-  }
+    expect(repeats).toHaveLength(0);
+    layout();
+    expect(repeats).toHaveLength(1);
+    const [[sweep]] = repeats[0] as [[unknown[]]];
+    expect(sweep[0]).toBe(80);
+    expect(tree!.root.findByType('linear-gradient' as never).props.colors).toEqual(['black@0', 'black', 'black@0']);
+  });
+
+  test('android: renders a GPU opacity pulse without MaskedView or LinearGradient', () => {
+    platform.OS = 'android';
+    act(() => {
+      tree = create(render('Working'));
+    });
+    expect(types()).not.toContain('masked-view');
+    expect(types()).not.toContain('linear-gradient');
+    expect(types()).toContain('animated-view');
+    expect(repeats).toHaveLength(1);
+    const [[down, up]] = repeats[0] as [[unknown[], unknown[]]];
+    expect(down[0]).toBe(0.52);
+    expect(up[0]).toBe(1);
+    expect(tree!.root.findByType('text' as never).props.children).toBe('Working');
+  });
 
   for (const os of ['ios', 'android']) {
     test(`${os}: OS reduce motion draws still base text with no animation`, () => {

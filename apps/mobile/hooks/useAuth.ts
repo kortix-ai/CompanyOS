@@ -2,7 +2,6 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, SUPABASE_AUTH_STORAGE_KEY } from '@/api/supabase';
 import * as WebBrowser from 'expo-web-browser';
-import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
 import { Platform, AppState, AppStateStatus } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
@@ -30,25 +29,6 @@ import { KORTIX_WEB_URL } from '@/lib/kortix-web';
 import { applyProfileLocale } from '@/lib/utils/i18n';
 import { withDeadline } from '@/lib/utils/with-deadline';
 import { unregisterPushOnSignOut } from '@/lib/notifications/registration';
-import { useArtifactChatStore } from '@/stores/artifact-chat-store';
-import { useArtifactViewerStore } from '@/stores/artifact-viewer-store';
-import { useTabStore } from '@/stores/tab-store';
-import { useMessageQueueStore } from '@/stores/message-queue-store';
-import { useCurrentAccountStore } from '@/stores/current-account-store';
-import { useLastProjectStore } from '@/stores/last-project-store';
-import { useSelectedProjectStore } from '@/stores/selected-project-store';
-import { useComposerDraftStore } from '@/stores/composer-draft-store';
-import { usePastedTextStore } from '@/stores/pasted-text-store';
-import { useSessionPromptRequestStore } from '@/stores/session-prompt-request-store';
-import { useToolFilePreviewStore } from '@/stores/tool-file-preview-store';
-import { useToolPreviewStore } from '@/stores/tool-preview-store';
-import { skippedInvites } from '@/lib/invites/invite-landing';
-import { useFailedSendStore } from '@/lib/session/failed-sends';
-import { Image } from 'expo-image';
-import * as FileSystem from 'expo-file-system/legacy';
-import { clearLibrarySnapshots } from '@/lib/projects/library-snapshots';
-import { useSessionFilterStore } from '@/stores/session-filter-store';
-import { useSessionTreeStore } from '@/stores/session-tree-store';
 
 import type {
   AuthState,
@@ -63,7 +43,6 @@ import { log, setLoggerUserId } from '@/lib/logger';
 import { analytics } from '@/lib/analytics';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { releaseSavedCopies } from '@/lib/session/saved-copy-registry';
-import { settleDictationDraftWrites } from '@/stores/composer-draft-store';
 import { releaseDictation } from '@/lib/session/dictation-lifecycle';
 import { removeAllClips } from '@/lib/session/dictation-clips';
 
@@ -73,8 +52,48 @@ import { removeAllClips } from '@/lib/session/dictation-clips';
  * writes it back on its next update, so the next user to sign in without a
  * relaunch would see the previous user's tabs and queue. Device preferences
  * (theme, sounds, notifications) are not reset.
+ *
+ * All user stores are lazy-required here so importing `useAuth` at boot does
+ * not trigger a thundering herd of Zustand `persist` AsyncStorage reads.
  */
 function resetUserStores() {
+  const { useArtifactChatStore } =
+    require('@/stores/artifact-chat-store') as typeof import('@/stores/artifact-chat-store');
+  const { useArtifactViewerStore } =
+    require('@/stores/artifact-viewer-store') as typeof import('@/stores/artifact-viewer-store');
+  const { useTabStore } = require('@/stores/tab-store') as typeof import('@/stores/tab-store');
+  const { useMessageQueueStore } =
+    require('@/stores/message-queue-store') as typeof import('@/stores/message-queue-store');
+  const { useCurrentAccountStore } =
+    require('@/stores/current-account-store') as typeof import('@/stores/current-account-store');
+  const { useLastProjectStore } =
+    require('@/stores/last-project-store') as typeof import('@/stores/last-project-store');
+  const { useSelectedProjectStore } =
+    require('@/stores/selected-project-store') as typeof import('@/stores/selected-project-store');
+  const { useComposerDraftStore } =
+    require('@/stores/composer-draft-store') as typeof import('@/stores/composer-draft-store');
+  const { usePastedTextStore } =
+    require('@/stores/pasted-text-store') as typeof import('@/stores/pasted-text-store');
+  const { useSessionPromptRequestStore } =
+    require('@/stores/session-prompt-request-store') as typeof import('@/stores/session-prompt-request-store');
+  const { useToolFilePreviewStore } =
+    require('@/stores/tool-file-preview-store') as typeof import('@/stores/tool-file-preview-store');
+  const { useToolPreviewStore } =
+    require('@/stores/tool-preview-store') as typeof import('@/stores/tool-preview-store');
+  const { useFailedSendStore } =
+    require('@/lib/session/failed-sends') as typeof import('@/lib/session/failed-sends');
+  const { useSessionFilterStore } =
+    require('@/stores/session-filter-store') as typeof import('@/stores/session-filter-store');
+  const { useSessionTreeStore } =
+    require('@/stores/session-tree-store') as typeof import('@/stores/session-tree-store');
+  const { skippedInvites } =
+    require('@/lib/invites/invite-landing') as typeof import('@/lib/invites/invite-landing');
+  const { Image } = require('expo-image') as typeof import('expo-image');
+  const FileSystem =
+    require('expo-file-system/legacy') as typeof import('expo-file-system/legacy');
+  const { clearLibrarySnapshots } =
+    require('@/lib/projects/library-snapshots') as typeof import('@/lib/projects/library-snapshots');
+
   useArtifactChatStore.setState({ attached: null });
   useArtifactViewerStore.getState().reset();
   useTabStore.getState().reset();
@@ -117,15 +136,25 @@ WebBrowser.maybeCompleteAuthSession();
 const AUTH_RESTORE_DEADLINE_MS = 8_000;
 const AUTH_RESTORE_TIMED_OUT = Symbol('auth-restore-timed-out');
 
-/** The raw session supabase-js persisted, or null when absent or unreadable. */
-async function readStoredSessionRaw(): Promise<string | null> {
-  if (!SUPABASE_AUTH_STORAGE_KEY) return null;
+type StoredSessionRead =
+  | { ok: true; raw: string | null }
+  | { ok: false; raw: null };
+
+/** The raw session supabase-js persisted, plus whether storage answered without error. */
+async function readStoredSession(): Promise<StoredSessionRead> {
+  if (!SUPABASE_AUTH_STORAGE_KEY) return { ok: false, raw: null };
   try {
-    return await AsyncStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
+    const raw = await AsyncStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
+    return { ok: true, raw };
   } catch (error) {
     log.warn('⚠️ Could not read the persisted session:', error);
-    return null;
+    return { ok: false, raw: null };
   }
+}
+
+/** The raw session supabase-js persisted, or null when absent or unreadable. */
+async function readStoredSessionRaw(): Promise<string | null> {
+  return (await readStoredSession()).raw;
 }
 
 function redactAuthUrl(url: string): string {
@@ -234,6 +263,7 @@ export function useAuth() {
     let mounted = true;
 
     const applyRestoredSession = async (restored: Session | null) => {
+      if (!mounted || authResolvedRef.current) return;
       const seq = ++authSeqRef.current;
       // A null restore after a retryable refresh failure keeps the stored session.
       const session =
@@ -265,12 +295,17 @@ export function useAuth() {
     };
 
     // A stored session paints the app at once: getSession() can wait on a
-    // network token refresh. The restore below still decides, and API calls
-    // wait for a valid token in getSession() (api/config.ts). Nothing stored
-    // keeps the loading state until the restore answers.
-    void readStoredSessionRaw().then((raw) => {
+    // network token refresh. A confirmed empty storage read (no error, null
+    // value) likewise resolves signed-out promptly instead of stalling up to
+    // AUTH_RESTORE_DEADLINE_MS on getSession(); getSession() and
+    // onAuthStateChange still reconcile in the background.
+    void readStoredSession().then(({ ok, raw }) => {
       const stored = parsePersistedSession(raw);
-      if (stored) showStoredSession(stored);
+      if (stored) {
+        showStoredSession(stored);
+      } else if (ok && raw === null) {
+        showStoredSession(null);
+      }
     });
 
     const restore: Promise<{ data: { session: Session | null } }> = supabase.auth.getSession();
@@ -492,6 +527,8 @@ export function useAuth() {
         armOAuthAdmission();
 
         try {
+          const AppleAuthentication =
+            require('expo-apple-authentication') as typeof import('expo-apple-authentication');
           const credential = await AppleAuthentication.signInAsync({
             requestedScopes: [
               AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
@@ -1076,6 +1113,8 @@ export function useAuth() {
       await queryCachePersistence.release();
       await releaseSavedCopies();
       if (authState.user?.id) await releaseDictation(authState.user.id);
+      const { settleDictationDraftWrites } =
+        require('@/stores/composer-draft-store') as typeof import('@/stores/composer-draft-store');
       await settleDictationDraftWrites();
       // Every kept clip goes: an ended login has already set `user` to null here.
       await removeAllClips();

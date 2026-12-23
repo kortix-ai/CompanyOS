@@ -20,11 +20,10 @@
  */
 
 import { useCallback, useEffect, useState } from 'react';
-import { AppState, Platform, RefreshControl, View } from 'react-native';
+import { AppState, Platform, View } from 'react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { IN_APP_BROWSER_OPTIONS } from '@/lib/utils/link-target';
 import { useQueryClient } from '@tanstack/react-query';
-import { useColorScheme } from 'nativewind';
 import {
   ArrowUpRightIcon as ArrowUpRight,
   CaretRightIcon as ChevronRight,
@@ -38,6 +37,7 @@ import {
   SettingsRow,
 } from '@/components/kortix/settings-list';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import { useToast } from '@/components/kortix/toast-provider';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -51,7 +51,6 @@ import { canShowExternalPurchase } from '@/lib/billing/store-policy';
 import { getWebBillingUrl, getWebCreditsExplainedUrl } from '@/lib/billing/web-links';
 import { haptics } from '@/lib/haptics';
 import { log } from '@/lib/logger';
-import { THEME } from '@/lib/utils/theme';
 
 interface BillingPageProps {
   visible: boolean;
@@ -74,7 +73,6 @@ export function BillingPage({ visible, accountId, onChangePlan }: BillingPagePro
   const { t } = useLanguage();
   const { user } = useAuthContext();
   const toast = useToast();
-  const { colorScheme } = useColorScheme();
   const queryClient = useQueryClient();
   const { account, isLoading: isLoadingAccount } = useActiveAccount();
   const targetAccountId = accountId ?? account?.account_id ?? undefined;
@@ -213,13 +211,7 @@ export function BillingPage({ visible, accountId, onChangePlan }: BillingPagePro
     <View className="flex-1 bg-background">
       <SettingsHeader title={title} />
       <SettingsPage
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refresh}
-            tintColor={colorScheme === 'dark' ? THEME.dark.foreground : THEME.light.foreground}
-          />
-        }
+        refreshControl={<AppRefreshControl refreshing={refreshing} onRefresh={refresh} />}
         header={
           <View className="items-center gap-1 pb-2 pt-4">
             <Text variant="muted">{t('billing.availableCredits', 'Available credits')}</Text>

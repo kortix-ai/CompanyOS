@@ -35,7 +35,7 @@
 import { useAuthContext } from '@/contexts/AuthContext';
 import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import React from 'react';
-import { FlatList, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
+import { FlatList, Platform, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   sessionLogTurns,
@@ -44,7 +44,7 @@ import {
   type SessionMessageAuthors,
   type SessionParticipants,
 } from '@kortix/sdk';
-import { useNow } from '@kortix/sdk/react';
+import { useAnswerSessionAsk, useNow, useSessionNeedsYou } from '@kortix/sdk/react';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/text';
@@ -55,10 +55,14 @@ import { AttachmentTile } from '@/components/session/attachment-tile';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { SessionTurn } from '@/components/session/SessionTurn';
 import { SessionIssueCard } from '@/components/session/SessionIssueCard';
+import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
+import { SessionAccessPrompt } from '@/components/session/SessionAccessPrompt';
+import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
+import { accessAsksFrom, mergePendingPermissions, parkedAskIdMap } from '@/lib/session/permission-prompt';
 import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import { ConnectorHandoffContext } from '@/components/session/tool/shared/connector-handoff-context';
-import { turnTopGap } from '@/lib/session/auto-scroll';
+import { AT_END_PX, turnTopGap, waitForMomentumEnd } from '@/lib/session/auto-scroll';
 import { THEME } from '@/lib/utils/theme';
 import { useTone } from '@/lib/utils/tone';
 import type { AttachedFile } from '@/lib/session/attachments';
@@ -146,6 +150,7 @@ export function SessionConnecting({
         <SavedThread
           turns={turns}
           projectId={projectId}
+          projectSessionId={projectSessionId}
           sessionId={sessionId}
           imageStep={imageStep}
           error={error}
@@ -330,6 +335,7 @@ export function ImageStatus({ step }: { step: SessionImageStep }) {
 function SavedThread({
   turns,
   projectId,
+  projectSessionId,
   sessionId,
   imageStep,
   error,
@@ -342,6 +348,7 @@ function SavedThread({
 }: {
   turns: SessionLogTurn[];
   projectId?: string;
+  projectSessionId?: string;
   imageStep?: SessionImageStep | null;
   participants?: SessionParticipants;
   messageAuthors?: SessionMessageAuthors;
@@ -353,6 +360,25 @@ function SavedThread({
   restarting?: boolean;
 }) {
   const insets = useSafeAreaInsets();
+  const asksEnabled = Boolean(projectId && projectSessionId);
+  const parkedAsks = useSessionNeedsYou(projectId ?? '', projectSessionId ?? '', {
+    enabled: asksEnabled,
+  }).asks;
+  const answerParkedAsk = useAnswerSessionAsk(projectId ?? '');
+  const parkedAskIdByRequest = React.useMemo(() => parkedAskIdMap(parkedAsks), [parkedAsks]);
+  const parkedPermissions = React.useMemo(
+    () => mergePendingPermissions([], parkedAsks, sessionId ?? projectSessionId ?? ''),
+    [parkedAsks, sessionId, projectSessionId],
+  );
+  const accessAsks = React.useMemo(() => accessAsksFrom(parkedAsks), [parkedAsks]);
+  const handleParkedPermissionReply = React.useCallback(
+    async (requestId: string, reply: PermissionReply) => {
+      const askId = parkedAskIdByRequest.get(requestId);
+      if (!askId) throw new Error('Permission request is no longer pending.');
+      await answerParkedAsk.mutateAsync({ askId, answer: { reply } });
+    },
+    [parkedAskIdByRequest, answerParkedAsk],
+  );
   const handoffValue = React.useMemo(
     () => ({ projectId: projectId ?? null, requestConnect: noop }),
     [projectId],
@@ -361,26 +387,59 @@ function SavedThread({
   // Only auto-scroll on content size changes while the reader stays at the
   // bottom: dragging up to read earlier messages must never snap back down.
   const followRef = React.useRef(true);
+  const draggingRef = React.useRef(false);
+  const touchingRef = React.useRef(false);
   const openFilePreview = useOpenSessionFile();
   const markdownActions = React.useMemo(() => ({ onOpenFile: openFilePreview }), [openFilePreview]);
   const viewerId = participants?.participants.find((person) => person.is_viewer)?.user_id;
   // The floating composer area's height: the newest turn rests above it.
   const [bottomHeight, setBottomHeight] = React.useState(0);
   const handleScrollBeginDrag = React.useCallback(() => {
+    draggingRef.current = true;
     followRef.current = false;
   }, []);
   const handleScrollSettle = React.useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    if (draggingRef.current) return;
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    if (distanceFromBottom <= 24) {
+    if (distanceFromBottom <= AT_END_PX) {
       followRef.current = true;
     }
   }, []);
+  const handleScrollEndDrag = React.useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      draggingRef.current = false;
+      const offset = Math.max(0, event.nativeEvent.contentOffset.y || 0);
+      const target = event.nativeEvent.targetContentOffset;
+      if (
+        waitForMomentumEnd({
+          platform: Platform.OS,
+          offset,
+          velocityY: event.nativeEvent.velocity?.y ?? 0,
+          targetOffsetY: target ? Math.max(0, target.y || 0) : undefined,
+        })
+      ) {
+        return;
+      }
+      handleScrollSettle(event);
+    },
+    [handleScrollSettle],
+  );
+  const handleTouchStart = React.useCallback(() => {
+    touchingRef.current = true;
+  }, []);
+  const handleTouchEnd = React.useCallback(() => {
+    touchingRef.current = false;
+  }, []);
   const handleContentSizeChange = React.useCallback(() => {
-    if (followRef.current) {
+    if (followRef.current && !touchingRef.current && !draggingRef.current) {
       scrollRef.current?.scrollToEnd({ animated: false });
     }
   }, []);
+  const listContentContainerStyle = React.useMemo(
+    () => ({ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }),
+    [insets.top, bottomHeight],
+  );
   const renderTurn = React.useCallback(
     ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
       const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
@@ -412,14 +471,36 @@ function SavedThread({
           keyExtractor={savedTurnKey}
           renderItem={renderTurn}
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }}
+          contentContainerStyle={listContentContainerStyle}
+          windowSize={5}
+          maxToRenderPerBatch={5}
+          initialNumToRender={8}
+          updateCellsBatchingPeriod={50}
+          overScrollMode="never"
+          scrollsChildToFocus={false}
           onScrollBeginDrag={handleScrollBeginDrag}
-          onScrollEndDrag={handleScrollSettle}
+          onScrollEndDrag={handleScrollEndDrag}
           onMomentumScrollEnd={handleScrollSettle}
+          onTouchStart={handleTouchStart}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
           onContentSizeChange={handleContentSizeChange}
         />
 
         <FloatingComposerArea onHeight={setBottomHeight}>
+          <PermissionPromptCard
+            containerClassName="px-4 pb-2"
+            permissions={parkedPermissions}
+            sessionControls={false}
+            onReply={handleParkedPermissionReply}
+          />
+          {projectId ? (
+            <SessionAccessPrompt
+              containerClassName="px-4 pb-2"
+              projectId={projectId}
+              asks={accessAsks}
+            />
+          ) : null}
           {error ? (
             <View className="px-4 pb-3 pt-1">
               <SessionIssueCard

@@ -11,8 +11,28 @@
  * flags live in `stores/boot-store.ts`.
  */
 
+const DEFAULT_SPLASH_SAFETY_TIMEOUT_MS = 10_000;
+/** Shorter Android safety timeout so a stalled boot never traps the native splash. */
+export const ANDROID_SPLASH_SAFETY_TIMEOUT_MS = 4_000;
+
+/** Safety timeout for the given platform OS (`Platform.OS`). */
+export function splashSafetyTimeoutMs(platformOS?: string): number {
+  return platformOS === 'android'
+    ? ANDROID_SPLASH_SAFETY_TIMEOUT_MS
+    : DEFAULT_SPLASH_SAFETY_TIMEOUT_MS;
+}
+
+function detectPlatformOS(): string | undefined {
+  try {
+    const rn = require('react-native') as { Platform?: { OS?: string } } | undefined;
+    return rn?.Platform?.OS;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The splash never stays longer than this, even if boot hangs. */
-export const SPLASH_SAFETY_TIMEOUT_MS = 10_000;
+export const SPLASH_SAFETY_TIMEOUT_MS = splashSafetyTimeoutMs(detectPlatformOS());
 
 /**
  * Routes that still decide or load where the user lands. `undefined` is the

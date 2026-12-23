@@ -6,8 +6,20 @@
  */
 import type { ImageRef } from 'expo-image';
 
+function isAndroidRuntime(): boolean {
+  try {
+    // Loaded lazily so pure unit tests (Bun) can import this module without
+    // mocking `react-native`.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require('react-native') as { Platform?: { OS?: string } };
+    return Platform?.OS === 'android';
+  } catch {
+    return false;
+  }
+}
+
 const snapshots = new Map<string, ImageRef>();
-const MAX_SNAPSHOTS = 100;
+export const MAX_SNAPSHOTS = isAndroidRuntime() ? 20 : 100;
 
 export function librarySnapshot(key: string): ImageRef | undefined {
   return snapshots.get(key);

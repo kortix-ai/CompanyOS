@@ -110,7 +110,13 @@ export type FollowEvent =
       distanceFromEnd: number;
     }
   /** A user scroll came to rest (drag end with no momentum, or momentum end). */
-  | { type: 'rest'; distanceFromEnd: number };
+  | {
+      type: 'rest';
+      distanceFromEnd: number;
+      /** True when the user dragged away from the end and never scrolled back
+       *  down (prevents keyboard-dismiss layout shrink from re-latching follow). */
+      draggedAwayFromEnd?: boolean;
+    };
 
 /**
  * THE RULE's transitions.
@@ -120,10 +126,10 @@ export type FollowEvent =
  * - send / jump-to-end → on.
  * - scroll → off only for a scroll that is not ours, is not a clamp, and left
  *   the end (web `shouldReleaseFollow`: the iOS status-bar tap is one).
- *   → on when it ARRIVED at the end moving toward it with no finger down
- *   (momentum of a fling). Direction matters: the first frame of a scroll up
- *   is still inside AT_END_PX.
- * - rest → on at the end. A finger that let go at the end is back.
+ *   → on ONLY when a genuine user momentum scroll (not ours, not a layout
+ *   clamp) ARRIVED at the end strictly moving toward it with no finger down.
+ * - rest → on at the end, unless the user dragged away from the end and a
+ *   layout/keyboard shrink clamped the list back to the new end.
  */
 export function nextFollow(following: boolean, event: FollowEvent): boolean {
   switch (event.type) {
@@ -133,14 +139,32 @@ export function nextFollow(following: boolean, event: FollowEvent): boolean {
     case 'jump-to-end':
       return true;
     case 'rest':
-      return following || isAtEnd(event.distanceFromEnd);
+      if (following) return true;
+      return !event.draggedAwayFromEnd && isAtEnd(event.distanceFromEnd);
     case 'scroll':
       if (following) {
         if (event.ours || event.geometryChanged) return true;
         return isAtEnd(event.distanceFromEnd);
       }
-      return !event.dragging && event.movedTowardEnd && isAtEnd(event.distanceFromEnd);
+      return (
+        !event.dragging &&
+        !event.ours &&
+        !event.geometryChanged &&
+        event.movedTowardEnd &&
+        isAtEnd(event.distanceFromEnd)
+      );
   }
+}
+
+/** Sub-pixel noise threshold for strict scroll direction detection. */
+const SCROLL_DIRECTION_EPSILON = 0.5;
+
+/**
+ * True only when the offset strictly increased toward the end (ignores
+ * stationary zero-delta events and sub-pixel rounding noise on Android).
+ */
+export function movedTowardEnd(prevOffset: number, offset: number): boolean {
+  return offset > prevOffset + SCROLL_DIRECTION_EPSILON;
 }
 
 export type SettleMotion = 'none' | 'instant' | 'glide' | 'wait';
@@ -194,4 +218,26 @@ export function momentumFollows(input: {
     Math.abs(input.velocityY) > MOMENTUM_VELOCITY_EPSILON &&
     input.targetOffsetY !== input.offset
   );
+}
+
+/**
+ * At finger lift (`onScrollEndDrag`), should rest handling wait for
+ * `onMomentumScrollEnd`?
+ *
+ * On Android (`ReactScrollView.kt`), `onScrollEndDrag` fires BEFORE
+ * `super.onTouchEvent(ACTION_UP)` starts `fling()`, and `velocityHelper` never
+ * sees `onInterceptTouchEvent` samples — so quick upward flicks report
+ * `velocityY === 0` while still at the bottom. Android also calls
+ * `handlePostTouchScrolling` unconditionally on every drag end, guaranteeing
+ * `onMomentumScrollEnd` once the scroll settles. Deferring on Android prevents
+ * premature re-latching before the upward fling even begins.
+ */
+export function waitForMomentumEnd(input: {
+  platform: string;
+  offset: number;
+  velocityY: number | undefined;
+  targetOffsetY: number | undefined;
+}): boolean {
+  if (input.platform === 'android') return true;
+  return momentumFollows(input);
 }

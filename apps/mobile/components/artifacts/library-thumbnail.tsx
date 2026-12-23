@@ -134,7 +134,8 @@ type FrameView = React.ComponentRef<typeof View>;
 
 /** The page inside `view`, decoded; null when the capture fails or is blank. */
 async function captureSnapshot(view: React.RefObject<FrameView | null>): Promise<ImageRef | null> {
-  if (Platform.OS === 'web') return null;
+  // Skia is iOS-only (excluded from Android autolinking); Android keeps the live preview/emblem.
+  if (Platform.OS !== 'ios') return null;
   try {
     // Loaded on first capture: the Library screen does not pull Skia in at startup.
     const { ImageFormat, makeImageFromView } = await import('@shopify/react-native-skia');
@@ -531,9 +532,9 @@ function PreviewFrame({
     return () => clearTimeout(timer);
   }, []);
 
-  // Once the page shows, capture it once; the tile then draws the picture and drops this frame.
+  // Once the page shows on iOS, capture it once; the tile then draws the picture and drops this frame.
   React.useEffect(() => {
-    if (!shown) return;
+    if (!shown || Platform.OS !== 'ios') return;
     let alive = true;
     const timer = setTimeout(() => {
       void captureSnapshot(frameRef).then((picture) => {

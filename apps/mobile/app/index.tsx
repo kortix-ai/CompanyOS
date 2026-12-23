@@ -38,7 +38,8 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { KortixBrandLoader } from '@/components/kortix/kortix-loader';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { useAuthContext, useLanguage } from '@/contexts';
+import { useAuthContext } from '@/contexts/AuthContext';
+import { useLanguage } from '@/contexts/LanguageContext';
 import { useSignOutAndRoute } from '@/hooks/useSignOutAndRoute';
 import { log } from '@/lib/logger';
 import { projectKeys } from '@/lib/projects/hooks';
@@ -66,6 +67,7 @@ import {
 } from '@/lib/projects/projects-client';
 import { onboardingAccountId, startDestination } from '@/lib/onboarding/onboarding';
 import { queryCachePersistence } from '@/lib/query/query-cache';
+import { withDeadline } from '@/lib/utils/with-deadline';
 import { useCurrentAccountStore } from '@/stores/current-account-store';
 import { useLastProjectStore } from '@/stores/last-project-store';
 import { useOnboardingStore } from '@/stores/onboarding-store';
@@ -73,6 +75,9 @@ import { useBootStore } from '@/stores/boot-store';
 
 /** Delays before the second and third resolve attempts. */
 const RETRY_DELAY_MS = [400, 1200];
+
+/** Upper bound on AsyncStorage hydration and query-cache bind before routing proceeds. */
+const STORAGE_HYDRATION_DEADLINE_MS = 2_000;
 
 interface PersistedStore {
   persist: {
@@ -93,13 +98,18 @@ function whenHydrated(store: PersistedStore): Promise<void> {
 }
 
 function fetchAccounts(queryClient: QueryClient): Promise<KortixAccount[]> {
-  return queryClient.fetchQuery({ queryKey: projectKeys.accounts, queryFn: () => listAccounts() });
+  return queryClient.fetchQuery({
+    queryKey: projectKeys.accounts,
+    queryFn: () => listAccounts(),
+    retry: false,
+  });
 }
 
 function fetchProjects(queryClient: QueryClient, accountId: string): Promise<KortixProject[]> {
   return queryClient.fetchQuery({
     queryKey: projectKeys.projects(accountId),
     queryFn: () => listProjectsForAccount(accountId),
+    retry: false,
   });
 }
 
@@ -116,6 +126,7 @@ async function fetchCreateVerdicts(
           queryKey: permissionProbeKey(account.account_id, userId, 'project.create'),
           queryFn: () => probeEffectivePermission(account.account_id, userId, { action: 'project.create' }),
           staleTime: 5 * 60_000,
+          retry: false,
         })
         .then((verdict) => verdict.allowed === true)
         .catch(() => false);
@@ -215,12 +226,16 @@ export default function StartScreen() {
     const run = async (tries: number) => {
       try {
         await Promise.all([
-          whenHydrated(useLastProjectStore),
-          whenHydrated(useCurrentAccountStore),
-          whenHydrated(useOnboardingStore),
+          withDeadline(whenHydrated(useLastProjectStore), STORAGE_HYDRATION_DEADLINE_MS, undefined),
+          withDeadline(whenHydrated(useCurrentAccountStore), STORAGE_HYDRATION_DEADLINE_MS, undefined),
+          withDeadline(whenHydrated(useOnboardingStore), STORAGE_HYDRATION_DEADLINE_MS, undefined),
           // This user's last lists (accounts, projects, sessions) are in the
           // query cache before the first screen renders (lib/query/query-cache).
-          queryCachePersistence.bind(queryClient, userId),
+          withDeadline(
+            queryCachePersistence.bind(queryClient, userId).catch(() => undefined),
+            STORAGE_HYDRATION_DEADLINE_MS,
+            undefined
+          ),
         ]);
         if (cancelled) return;
 

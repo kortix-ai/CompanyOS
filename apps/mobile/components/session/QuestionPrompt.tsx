@@ -13,8 +13,8 @@
  * question. Rules live in `lib/session/question-prompt.ts`.
  */
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type ComponentRef } from 'react';
+import { Platform, ScrollView, TextInput, View, useWindowDimensions } from 'react-native';
 import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Button } from '@/components/ui/button';
@@ -62,6 +62,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
   const [drafts, setDrafts] = useState<string[]>(() => questions.map(() => ''));
   const [replying, setReplying] = useState(false);
   const inFlight = useRef(false);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const [error, setError] = useState<string | null>(null);
 
   const submit = useCallback(async (action: () => void | Promise<void>) => {
@@ -203,6 +204,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
         </View>
 
         <ScrollView
+          ref={scrollRef}
           style={fill ? { flex: 1 } : { maxHeight: Math.round(windowHeight * OPTIONS_MAX_HEIGHT_RATIO) }}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -255,6 +257,9 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
             <TextInput
               value={draft}
               editable={!replying}
+              onFocus={() => {
+                requestAnimationFrame(() => scrollRef.current?.scrollToEnd?.({ animated: true }));
+              }}
               onChangeText={(t) => {
                 if (!inFlight.current) setDrafts((d) => d.map((v, i) => (i === step ? t : v)));
               }}
@@ -275,6 +280,7 @@ export function QuestionPrompt({ request, onReply, onReject, autoFocus, onStepCh
                 minHeight: mobileType.conversation.lineHeight + 24,
                 paddingTop: 12,
                 paddingBottom: 12,
+                ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
               }}
             />
           </View>

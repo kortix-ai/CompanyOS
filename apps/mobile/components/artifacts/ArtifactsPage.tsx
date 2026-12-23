@@ -2080,7 +2080,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.04,
     shadowRadius: 4,
     shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    // Android scrolling chips use their hairline border instead of per-chip software elevation.
+    elevation: 0,
   },
   gridCard: {
     borderRadius: 24,
@@ -2093,7 +2094,8 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.055,
     shadowRadius: 10,
     shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
+    // Android scrolling grid cards use their hairline border instead of per-card software elevation.
+    elevation: 0,
   },
   cardTitle: {
     fontSize: 15.5,

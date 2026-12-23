@@ -154,8 +154,12 @@ export function InlineCode({
   const accessibilityRole = onPress ? (kind === 'url' ? 'link' : 'button') : undefined;
 
   const family: TextStyle = keycap
-    ? { fontFamily: FONT_FAMILY.medium, fontWeight: '500' }
-    : { fontFamily: MONO_FONT, fontWeight: '500', letterSpacing: INLINE_CODE.letterSpacing };
+    ? { fontFamily: FONT_FAMILY.medium, ...(Platform.OS === 'ios' ? { fontWeight: '500' } : null) }
+    : {
+        fontFamily: MONO_FONT,
+        ...(Platform.OS === 'ios' ? { fontWeight: '500' } : null),
+        letterSpacing: INLINE_CODE.letterSpacing,
+      };
 
   if (IOS_TEXT_VIEW) {
     // A span of the paragraph, so it selects, copies and wraps with it. The

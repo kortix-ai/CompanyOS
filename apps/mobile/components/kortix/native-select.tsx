@@ -375,7 +375,15 @@ function AndroidSelectAnchor({
       return;
     }
     const node = anchorRef.current;
-    if (node && typeof node.measure === 'function') {
+    if (node && typeof node.measureInWindow === 'function') {
+      node.measureInWindow((x, y, width, height) => {
+        const windowHeight = RN.Dimensions?.get?.('window')?.height ?? 800;
+        const spaceBelow = windowHeight - (y + height);
+        onResolveSide(spaceBelow < 240 && y > spaceBelow ? 'top' : 'bottom');
+        setTriggerPosition({ width, height, pageX: x, pageY: y });
+        onOpenChange(true);
+      });
+    } else if (node && typeof node.measure === 'function') {
       node.measure((_x, _y, width, height, pageX, pageY) => {
         const windowHeight = RN.Dimensions?.get?.('window')?.height ?? 800;
         const spaceBelow = windowHeight - (pageY + height);

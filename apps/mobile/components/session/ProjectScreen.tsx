@@ -864,7 +864,6 @@ export function ProjectScreen() {
           onSessionActions={openSessionActions}
           onOpenSwitcher={openSwitcher}
           onClose={closeDrawer}
-          open={drawerOpen}
         />
       </DrawerSidebarDim>
     ),
@@ -873,7 +872,6 @@ export function ProjectScreen() {
       shownSessionId,
       shownRuntimeId,
       activeParentSessionId,
-      drawerOpen,
       reviewNeedsYouCount,
       needsYouSessions,
       shownBotId,

@@ -1060,14 +1060,14 @@ const styles = StyleSheet.create({
   },
   unsupportedTitle: {
     fontFamily: FONT_FAMILY.semibold,
-    fontWeight: '600',
+    ...(Platform.OS === 'ios' ? { fontWeight: '600' } : null),
     fontSize: 18,
     lineHeight: 24,
     textAlign: 'center',
   },
   unsupportedDetail: {
     fontFamily: FONT_FAMILY.regular,
-    fontWeight: '400',
+    ...(Platform.OS === 'ios' ? { fontWeight: '400' } : null),
     fontSize: 14,
     lineHeight: 20,
     textAlign: 'center',

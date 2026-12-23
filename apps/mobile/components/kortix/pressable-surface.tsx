@@ -46,6 +46,48 @@ const DEFAULT_ANDROID_RIPPLE = { borderless: false, foreground: true } as const;
 const PRESS_EASING = Easing.bezier(0.23, 1, 0.32, 1);
 const PRESS_IN_CONFIG = { duration: 110, easing: PRESS_EASING };
 const PRESS_OUT_CONFIG = { duration: 150, easing: PRESS_EASING };
+const ROUNDED_CLASS_RE = /(?:^|\s)rounded(?:-[^\s]+)?(?=\s|$)/;
+const ROUNDED_NONE_RE = /(?:^|\s)rounded-none(?=\s|$)/;
+
+function isRoundedSurface(style: ViewStyle, className?: string): boolean {
+  if (
+    (typeof style.borderRadius === 'number' && style.borderRadius > 0) ||
+    (typeof style.borderTopLeftRadius === 'number' && style.borderTopLeftRadius > 0) ||
+    (typeof style.borderTopRightRadius === 'number' && style.borderTopRightRadius > 0) ||
+    (typeof style.borderBottomLeftRadius === 'number' && style.borderBottomLeftRadius > 0) ||
+    (typeof style.borderBottomRightRadius === 'number' && style.borderBottomRightRadius > 0) ||
+    (typeof style.borderStartStartRadius === 'number' && style.borderStartStartRadius > 0) ||
+    (typeof style.borderStartEndRadius === 'number' && style.borderStartEndRadius > 0) ||
+    (typeof style.borderEndStartRadius === 'number' && style.borderEndStartRadius > 0) ||
+    (typeof style.borderEndEndRadius === 'number' && style.borderEndEndRadius > 0)
+  ) {
+    return true;
+  }
+  return typeof className === 'string' && ROUNDED_CLASS_RE.test(className) && !ROUNDED_NONE_RE.test(className);
+}
+
+const useAndroidSurfaceRipple = (() => {
+  if (Platform.OS !== 'android') {
+    return () => undefined;
+  }
+  try {
+    const { useColorScheme } = require('nativewind') as typeof import('nativewind');
+    const { THEME } = require('@/lib/utils/theme') as typeof import('@/lib/utils/theme');
+    const lightRipple = THEME?.light?.foreground
+      ? ({ color: withAlpha(THEME.light.foreground, 0.1), borderless: false, foreground: true } as const)
+      : DEFAULT_ANDROID_RIPPLE;
+    const darkRipple = THEME?.dark?.foreground
+      ? ({ color: withAlpha(THEME.dark.foreground, 0.1), borderless: false, foreground: true } as const)
+      : DEFAULT_ANDROID_RIPPLE;
+    return (disabled?: boolean | null) => {
+      const { colorScheme } = useColorScheme();
+      if (disabled) return undefined;
+      return colorScheme === 'dark' ? darkRipple : lightRipple;
+    };
+  } catch {
+    return (disabled?: boolean | null) => (disabled ? undefined : DEFAULT_ANDROID_RIPPLE);
+  }
+})();
 
 // Forward ref into JSX `<Pressable>` so NativeWind's css-interop compiles
 // `className` cleanly on the inner Pressable while Reanimated strips and drives
@@ -231,7 +273,13 @@ export function PressableSurface({
 }: PressableSurfaceProps) {
   const pressed = useSharedValue(0);
   const reducedMotion = useReducedMotion() ?? false;
-  const nextRestStyle = flattenStyle(style({ pressed: false }));
+  const rawRestStyle = flattenStyle(style({ pressed: false }));
+  const nextRestStyle =
+    Platform.OS === 'android' &&
+    rawRestStyle.overflow === undefined &&
+    isRoundedSurface(rawRestStyle, (props as { className?: string }).className)
+      ? { ...rawRestStyle, overflow: 'hidden' as const }
+      : rawRestStyle;
   const nextPressedStyle = flattenStyle(style({ pressed: true }));
 
   const restStyleRef = React.useRef<ViewStyle>(nextRestStyle);
@@ -310,8 +358,8 @@ export function PressableSurface({
     [hasAnimation, stableRestStyle, animatedDelta],
   );
 
-  const resolvedRipple =
-    android_ripple ?? (Platform.OS === 'android' && !props.disabled ? DEFAULT_ANDROID_RIPPLE : undefined);
+  const defaultRipple = useAndroidSurfaceRipple(props.disabled);
+  const resolvedRipple = android_ripple ?? defaultRipple;
 
   const handlePressIn = React.useCallback<NonNullable<PressableProps['onPressIn']>>(
     (event) => {

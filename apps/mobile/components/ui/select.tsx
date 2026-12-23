@@ -65,11 +65,26 @@ function SelectTrigger({
 }
 
 
+const useAndroidSelectRipple = (() => {
+  if (Platform.OS !== 'android') {
+    return () => undefined;
+  }
+  const { useColorScheme } = require('nativewind') as typeof import('nativewind');
+  const { THEME, withAlpha } = require('@/lib/utils/theme') as typeof import('@/lib/utils/theme');
+  return (disabled?: boolean | null) => {
+    const { colorScheme } = useColorScheme();
+    if (disabled) return undefined;
+    const palette = colorScheme === 'dark' ? THEME.dark : THEME.light;
+    return { color: withAlpha(palette.foreground, 0.1), borderless: false, foreground: true } as const;
+  };
+})();
+
 function SelectContent({
   className,
   children,
   position = 'popper',
   portalHost,
+  style,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Content> & {
     className?: string;
@@ -121,6 +136,11 @@ function SelectContent({
                   className
                 )}
                 position={position}
+                style={
+                  Platform.OS === 'android'
+                    ? (StyleSheet.flatten([{ elevation: 8 }, style]) ?? { elevation: 8 })
+                    : style
+                }
                 {...props}>
                 <SelectScrollUpButton />
                 <SelectPrimitive.Viewport
@@ -149,18 +169,22 @@ function SelectContent({
 function SelectItem({
   className,
   children,
+  android_ripple,
   ...props
 }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+  const defaultRipple = useAndroidSelectRipple(props.disabled);
   return (
     <SelectPrimitive.Item
       className={cn(
-        'active:bg-accent group relative flex w-full flex-row items-center gap-2 rounded-sm py-2 pl-2 pr-8 sm:py-1.5',
+        'active:bg-accent group relative flex min-h-11 w-full flex-row items-center gap-2 rounded-sm py-2 pl-2 pr-8 sm:min-h-0 sm:py-1.5',
         Platform.select({
+          android: 'overflow-hidden',
           web: 'focus:bg-accent focus:text-accent-foreground *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2 cursor-default outline-none data-[disabled]:pointer-events-none [&_svg]:pointer-events-none',
         }),
         props.disabled && 'opacity-50',
         className
       )}
+      android_ripple={android_ripple ?? defaultRipple}
       {...props}>
       <View className="absolute right-2 flex size-3.5 items-center justify-center">
         <SelectPrimitive.ItemIndicator>

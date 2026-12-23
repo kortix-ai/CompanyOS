@@ -46,11 +46,39 @@ type MarkedTextProps = Omit<MarkdownTextProps, 'children' | 'style'> & {
   style?: StyleProp<TextStyle>;
 };
 
+const NOT_FOUND = Symbol('not-found');
+
+/**
+ * Inspects a single style property without allocating a merged object via
+ * `StyleSheet.flatten`. Walks nested arrays right-to-left (last write wins),
+ * falling back to `StyleSheet.flatten` only for legacy numeric style IDs.
+ */
+function readStyleProp<K extends keyof TextStyle>(
+  style: StyleProp<TextStyle>,
+  key: K,
+): TextStyle[K] | typeof NOT_FOUND {
+  if (!style || typeof style === 'boolean') return NOT_FOUND;
+  if (typeof style === 'number') {
+    const flat = StyleSheet.flatten(style);
+    return flat && key in flat ? flat[key] : NOT_FOUND;
+  }
+  if (Array.isArray(style)) {
+    for (let i = style.length - 1; i >= 0; i--) {
+      const val = readStyleProp(style[i] as StyleProp<TextStyle>, key);
+      if (val !== NOT_FOUND) return val;
+    }
+    return NOT_FOUND;
+  }
+  return key in style ? (style as TextStyle)[key] : NOT_FOUND;
+}
+
 /**
  * Italic words take Roobert's own italic face. iOS cannot slant a loaded font,
  * and `fontStyle` is turned off so no platform slants the real one again.
+ * Only flattens when `fontStyle` is actually `'italic'`.
  */
 function italicFace(style: StyleProp<TextStyle>): StyleProp<TextStyle> {
+  if (readStyleProp(style, 'fontStyle') !== 'italic') return style;
   const flat = StyleSheet.flatten(style);
   if (flat?.fontStyle !== 'italic') return style;
   const bold = flat.fontFamily === FONT_FAMILY.semibold || flat.fontFamily === FONT_FAMILY.semiboldItalic;
@@ -73,7 +101,8 @@ const CHIP_LEAD = 2.5;
 
 function withChipSpace(text: string, style: StyleProp<TextStyle>, chipNext: boolean | undefined): ReactNode {
   if (!IOS_TEXT_VIEW || !text) return text;
-  const space = StyleSheet.flatten(style)?.backgroundColor ? CHIP_TAIL : chipNext ? CHIP_LEAD : 0;
+  const bg = readStyleProp(style, 'backgroundColor');
+  const space = bg !== NOT_FOUND && bg ? CHIP_TAIL : chipNext ? CHIP_LEAD : 0;
   if (!space) return text;
   const last = Array.from(text).pop() as string;
   return [
@@ -98,7 +127,10 @@ export function MarkedText({ text, place, marks: ownMarks, style: givenStyle, ..
     );
   }
   const palette = markdownPalette(colorScheme === 'dark');
-  const flat = StyleSheet.flatten(style) ?? {};
+  const flat =
+    Array.isArray(style) || typeof style === 'number'
+      ? (StyleSheet.flatten(style) ?? {})
+      : ((style as TextStyle | null | undefined) ?? {});
   const color = typeof flat.color === 'string' ? flat.color : palette.text;
   return (
     <MarkdownText {...props} style={style}>

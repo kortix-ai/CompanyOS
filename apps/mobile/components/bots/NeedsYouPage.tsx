@@ -17,8 +17,7 @@
  */
 
 import * as React from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
-import { useColorScheme } from 'nativewind';
+import { ScrollView, View } from 'react-native';
 import { useIsFocused } from 'expo-router/react-navigation';
 import { useTranslation } from 'react-i18next';
 import type { Bot, NeedsYouItem } from '@kortix/sdk';
@@ -28,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PageHeader } from '@/components/kortix/page-header';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
 import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { AgentPixelMark } from '@/components/session/tool/shared/agent-pixel-mark';
@@ -35,7 +35,6 @@ import { needsYouTarget } from '@/lib/bots/bot-rows';
 import { needsYouKindKey, needsYouMarkSlug, sortNeedsYou } from '@/lib/bots/needs-you-list';
 import { haptics } from '@/lib/haptics';
 import { shortRelative, spokenRelative } from '@/lib/session/session-list';
-import { THEME } from '@/lib/utils/theme';
 import { usePushStore } from '@/stores/push-store';
 import { useTabStore } from '@/stores/tab-store';
 
@@ -49,7 +48,6 @@ export function NeedsYouPage() {
   useCoveringRoute();
   const feed = useNeedsYou(projectId);
   const bots = useBots(projectId).data;
-  const { colorScheme } = useColorScheme();
 
   // `refetch` is stable; the query object is new on every render.
   const refetch = feed.refetch;
@@ -102,14 +100,8 @@ export function NeedsYouPage() {
   const now = React.useMemo(() => Date.now(), [data]);
 
   const refreshControl = React.useMemo(
-    () => (
-      <RefreshControl
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        tintColor={colorScheme === 'dark' ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
-      />
-    ),
-    [refreshing, onRefresh, colorScheme],
+    () => <AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />,
+    [refreshing, onRefresh],
   );
 
   const partialLine = partial ? (

@@ -11,11 +11,13 @@
  * value `useDictation` writes, so the composer never re-renders per sample.
  * Reduced motion holds the glow still at a low level.
  */
-import { Canvas, Circle, Group, RadialGradient, vec } from '@shopify/react-native-skia';
+import type * as SkiaModule from '@shopify/react-native-skia';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as React from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
-import {
+import { Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import Animated, {
   Easing,
+  useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
   withTiming,
@@ -27,6 +29,7 @@ import {
  * light they whiten into the card, on dark they deepen into black. Each lobe
  * runs core → mid → clear.
  */
+// hex-allowlist: brand ring blue glow gradient stops
 const PALETTE = {
   light: {
     wide: ['#b8e2ffcc', '#dff1ff80', '#ffffff00'],
@@ -45,12 +48,30 @@ const MAX_REACH = 0.9;
 /** Reduced motion: a still glow at this level. */
 const STILL_LEVEL = 0.35;
 
-export function DictationGlow({
-  levels,
-  active,
-  radius,
-  dark,
-}: {
+type SkiaRuntime = typeof SkiaModule;
+let cachedSkia: SkiaRuntime | null | undefined;
+
+/**
+ * Lazy-load Skia on non-Android platforms only so Android never requires
+ * `@shopify/react-native-skia` (excluded from Android autolinking).
+ */
+function loadSkia(): SkiaRuntime | null {
+  if (Platform.OS === 'android') return null;
+  if (cachedSkia !== undefined) return cachedSkia;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@shopify/react-native-skia') as Partial<SkiaRuntime> | null | undefined;
+    cachedSkia =
+      mod && mod.Canvas && mod.Circle && mod.Group && mod.RadialGradient && typeof mod.vec === 'function'
+        ? (mod as SkiaRuntime)
+        : null;
+  } catch {
+    cachedSkia = null;
+  }
+  return cachedSkia;
+}
+
+interface DictationGlowProps {
   levels: SharedValue<number[]>;
   /** Recording: the glow shows and follows the voice. Off, it fades out. */
   active: boolean;
@@ -58,7 +79,49 @@ export function DictationGlow({
   radius: number;
   /** The colour scheme: tints whiten on light, deepen on dark. */
   dark: boolean;
-}) {
+}
+
+/** Lightweight GPU-composited bottom-edge glow for Android (no Skia). */
+function FallbackDictationGlow({ levels, active, radius, dark }: DictationGlowProps) {
+  const reduceMotion = useReducedMotion();
+  const level = useDerivedValue(() => {
+    if (reduceMotion) return STILL_LEVEL;
+    const history = levels.value;
+    const latest = history[history.length - 1] ?? 0;
+    return withTiming(latest, { duration: FOLLOW_MS, easing: Easing.out(Easing.quad) });
+  });
+  const presence = useDerivedValue(
+    () => withTiming(active ? 1 : 0, { duration: FADE_MS, easing: Easing.out(Easing.cubic) }),
+  );
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: presence.value * (0.45 + 0.55 * level.value),
+  }));
+  const colors = PALETTE[dark ? 'dark' : 'light'];
+
+  return (
+    <View
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { borderRadius: radius, overflow: 'hidden' }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, glowStyle]}>
+        <LinearGradient
+          colors={[colors.wide[2], colors.wide[1], colors.wide[0]]}
+          start={{ x: 0.5, y: 0.1 }}
+          end={{ x: 0.5, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </View>
+  );
+}
+
+function SkiaDictationGlow({
+  skia,
+  levels,
+  active,
+  radius,
+  dark,
+}: DictationGlowProps & { skia: SkiaRuntime }) {
+  const { Canvas, Circle, Group, RadialGradient, vec } = skia;
   const reduceMotion = useReducedMotion();
   const [size, setSize] = React.useState({ width: 0, height: 0 });
   const onLayout = (event: LayoutChangeEvent) => {
@@ -111,4 +174,10 @@ export function DictationGlow({
       ) : null}
     </View>
   );
+}
+
+export function DictationGlow(props: DictationGlowProps) {
+  const skia = Platform.OS === 'android' ? null : loadSkia();
+  if (!skia) return <FallbackDictationGlow {...props} />;
+  return <SkiaDictationGlow {...props} skia={skia} />;
 }

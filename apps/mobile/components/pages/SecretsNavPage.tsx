@@ -330,20 +330,34 @@ function SecretDetailSheet({
   row,
   canManage,
   onClose,
+  backRef,
 }: {
   projectId: string;
   row: Row;
   canManage: boolean;
   onClose: () => void;
+  backRef?: React.MutableRefObject<(() => boolean) | null>;
 }) {
   const insets = useSafeAreaInsets();
   const [view, setView] = useState<'detail' | 'shared' | 'personal'>('detail');
   // The detail slides back in only after a form was open, never on first open.
   const [returning, setReturning] = useState(false);
-  const back = () => {
+  const back = useCallback(() => {
     setReturning(true);
     setView('detail');
-  };
+  }, []);
+  React.useEffect(() => {
+    if (!backRef) return;
+    backRef.current = () => {
+      if (view === 'detail') return false;
+      haptics.tap();
+      back();
+      return true;
+    };
+    return () => {
+      backRef.current = null;
+    };
+  }, [backRef, view, back]);
   const setPersonal = useSetPersonalProjectSecret(projectId);
   const deletePersonal = useDeletePersonalProjectSecret(projectId);
   const deleteShared = useDeleteProjectSecret(projectId);
@@ -536,6 +550,8 @@ export function SecretsNavPage({
   const [selectedName, setSelectedName] = useState<string | null>(null);
   const addSheetRef = React.useRef<BottomSheetModal>(null);
   const detailSheetRef = React.useRef<BottomSheetModal>(null);
+  const detailBackRef = React.useRef<(() => boolean) | null>(null);
+  const handleDetailBackPress = useCallback(() => detailBackRef.current?.() ?? false, []);
 
   const { data, isLoading, isError, error, refetch } = useProjectSecrets(projectId);
 
@@ -662,7 +678,11 @@ export function SecretsNavPage({
       <KortixBottomSheetModal
         ref={detailSheetRef}
         enableDynamicSizing={false}
-        onDismiss={() => setSelectedName(null)}
+        onBackPress={handleDetailBackPress}
+        onDismiss={() => {
+          detailBackRef.current = null;
+          setSelectedName(null);
+        }}
         keyboardBehavior="interactive"
         keyboardBlurBehavior="restore">
         {selectedRow ? (
@@ -670,6 +690,7 @@ export function SecretsNavPage({
             projectId={projectId}
             row={selectedRow}
             canManage={canManage}
+            backRef={detailBackRef}
             onClose={() => detailSheetRef.current?.dismiss()}
           />
         ) : (

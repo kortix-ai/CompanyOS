@@ -836,6 +836,7 @@ function MessageMenu({
   children: React.ReactNode;
 }) {
   const toast = useToast();
+  const insets = useSafeAreaInsets();
   // Read when the menu renders its content (on open), so "Today" is current.
   const now = Date.now();
   const sentLabel =
@@ -885,9 +886,15 @@ function MessageMenu({
       {/* The trigger only measures the bubble: the bubble's own long press
           calls `menuRef.current.open()`. */}
       <ContextMenuTrigger ref={menuRef} asChild>
-        <View>{children}</View>
+        <View collapsable={false}>{children}</View>
       </ContextMenuTrigger>
-      <ContextMenuContent side="bottom" align="end" sideOffset={6} className="min-w-48">
+      <ContextMenuContent
+        side="bottom"
+        align="end"
+        sideOffset={6}
+        avoidCollisions
+        insets={{ top: insets.top + 8, bottom: insets.bottom + 12, left: 16, right: 16 }}
+        className="min-w-48">
         {sentLabel ? (
           <>
             <ContextMenuLabel className="text-muted-foreground text-xs font-normal">{sentLabel}</ContextMenuLabel>

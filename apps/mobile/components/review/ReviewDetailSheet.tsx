@@ -725,6 +725,11 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
       setOpenFile(null);
       modalRef.current?.snapToIndex(0);
     }, []);
+    const handleBackPress = React.useCallback(() => {
+      if (!openFile) return false;
+      popFile();
+      return true;
+    }, [openFile, popFile]);
     // A decision answers from its option rows; its footer holds Dismiss alone.
     // Only the verdicts this viewer may give (KRTX-1720).
     const allows = (verdict: ReviewVerdict) => !!item && reviewVerdictAllowed(item, verdict, cans);
@@ -889,6 +894,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
           ref={modalRef}
           title={openFile ? splitFilePath(openFile).name : item ? reviewKindLabel(item.kind) : undefined}
           titleLeading={openFile ? <SheetBackButton onPress={popFile} /> : undefined}
+          onBackPress={handleBackPress}
           enableDynamicSizing
           maxDynamicContentSize={Math.floor(height * 0.9)}
           enablePanDownToClose

@@ -25,7 +25,7 @@ import { useColorScheme } from 'nativewind';
 
 import { isSessionAttachmentRef } from '@kortix/sdk';
 import * as FileSystem from 'expo-file-system/legacy';
-import { useSessionFileSource } from '@/components/session/SessionFileScope';
+import { SessionFileSourceProvider, useSessionFileSource } from '@/components/session/SessionFileScope';
 import type { SandboxFile } from '@/api/types';
 import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
@@ -122,21 +122,23 @@ export const FilePreviewSheet = React.forwardRef<SheetRef, FilePreviewSheetProps
           onDismiss?.();
         }}>
         {file ? (
-          <FilePreviewBody
-            key={JSON.stringify([source?.key ?? sandboxUrl, file.path])}
-            file={file}
-            sandboxUrl={sandboxUrl}
-            onCopyTextChange={setCopyText}
-            onAdd={
-              onAdd
-                ? () => {
-                    haptics.selection();
-                    modalRef.current?.dismiss();
-                    onAdd(file);
-                  }
-                : undefined
-            }
-          />
+          <SessionFileSourceProvider source={source}>
+            <FilePreviewBody
+              key={JSON.stringify([source?.key ?? sandboxUrl, file.path])}
+              file={file}
+              sandboxUrl={sandboxUrl}
+              onCopyTextChange={setCopyText}
+              onAdd={
+                onAdd
+                  ? () => {
+                      haptics.selection();
+                      modalRef.current?.dismiss();
+                      onAdd(file);
+                    }
+                  : undefined
+              }
+            />
+          </SessionFileSourceProvider>
         ) : null}
       </KortixBottomSheetModal>
     );

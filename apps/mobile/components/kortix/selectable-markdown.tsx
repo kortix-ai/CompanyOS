@@ -340,7 +340,7 @@ function ListMarker({ count, start, color, place, text }: {
 const MARKER_STYLE = {
   ...TYPE.body,
   fontFamily: FONT_FAMILY.semibold,
-  fontWeight: '600',
+  ...(Platform.OS === 'ios' ? { fontWeight: '600' as const } : null),
   fontVariant: ['tabular-nums'] as 'tabular-nums'[],
 } as const;
 const BULLET_STYLE = { paddingLeft: 5 } as const;
@@ -549,7 +549,16 @@ const createMarkdownRules = (isDark: boolean) => {
         <View key={node.key} style={QUOTE_STYLE}>
           <View style={[QUOTE_BAR_STYLE, { backgroundColor: palette.quoteBar }]} />
           {alert ? (
-            <RNText style={[TYPE.body, { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong, marginBottom: 4 }]}>
+            <RNText
+              style={[
+                TYPE.body,
+                {
+                  fontFamily: FONT_FAMILY.semibold,
+                  ...(Platform.OS === 'ios' ? { fontWeight: '600' } : null),
+                  color: palette.strong,
+                  marginBottom: 4,
+                },
+              ]}>
               {ALERT_TITLES[alert]}
             </RNText>
           ) : null}
@@ -618,7 +627,7 @@ const heading = (palette: MarkdownPalette, size: { fontSize: number; lineHeight:
   fontSize: size.fontSize,
   lineHeight: size.lineHeight,
   fontFamily: FONT_FAMILY.semibold,
-  fontWeight: '600' as const,
+  ...(Platform.OS === 'ios' ? { fontWeight: '600' as const } : null),
   color: palette.strong,
 });
 
@@ -634,7 +643,7 @@ const createMarkdownStyles = (isDark: boolean) => {
       color: palette.text,
       ...TYPE.body,
       fontFamily: FONT_FAMILY.regular,
-      fontWeight: '400',
+      ...(Platform.OS === 'ios' ? { fontWeight: '400' as const } : null),
     },
     text: {},
     textgroup: {},
@@ -647,7 +656,11 @@ const createMarkdownStyles = (isDark: boolean) => {
       justifyContent: 'flex-start',
       width: '100%',
     },
-    strong: { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong },
+    strong: {
+      fontFamily: FONT_FAMILY.semibold,
+      ...(Platform.OS === 'ios' ? { fontWeight: '600' as const } : null),
+      color: palette.strong,
+    },
     em: { fontStyle: 'italic' },
     u: { textDecorationLine: 'underline', textDecorationColor: palette.strong },
     mark: { backgroundColor: palette.highlight, color: palette.strong },
@@ -848,7 +861,12 @@ function DetailsSection({ text, isDark, streaming, marginTop }: { text: string; 
           <MarkedText
             text={summary}
             marks={summaryRanges ? { ranges: summaryRanges } : null}
-            style={{ ...TYPE.body, fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong }}
+            style={{
+              ...TYPE.body,
+              fontFamily: FONT_FAMILY.semibold,
+              ...(Platform.OS === 'ios' ? { fontWeight: '600' } : null),
+              color: palette.strong,
+            }}
           />
         </View>
       </Pressable>
@@ -889,7 +907,12 @@ function proseRunStyle(run: ProseRun, palette: MarkdownPalette): TextStyle {
   const size = run.heading ? PROSE_HEADING_SCALE[run.heading] : TYPE.body;
   let style: TextStyle = { ...size, color: palette.text };
   if (run.heading || run.bold) {
-    style = { ...style, fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong };
+    style = {
+      ...style,
+      fontFamily: FONT_FAMILY.semibold,
+      ...(Platform.OS === 'ios' ? { fontWeight: '600' } : null),
+      color: palette.strong,
+    };
   }
   if (run.italic) style = { ...style, fontStyle: 'italic' };
   if (run.mark) style = { ...style, backgroundColor: palette.highlight, color: palette.strong };
@@ -950,7 +973,7 @@ const UnifiedProseBlock = memo(function UnifiedProseBlock({
       color: palette.text,
       ...TYPE.body,
       fontFamily: FONT_FAMILY.regular,
-      fontWeight: '400',
+      ...(Platform.OS === 'ios' ? { fontWeight: '400' } : null),
     }),
     [palette.text],
   );
@@ -1022,6 +1045,35 @@ const UnifiedProseBlock = memo(function UnifiedProseBlock({
   );
 });
 
+const COMPILED_PROSE_CACHE_MAX = 128;
+const compiledProseCache = new Map<string, CompiledProseBlock | null>();
+
+/**
+ * Bounded LRU cache around `compileProseBlock` so stream settle
+ * (`isStreaming: true -> false`) and remounts reuse already-parsed blocks
+ * instead of synchronously re-parsing every prose block in long replies.
+ */
+function cachedCompileProseBlock(
+  prepared: string,
+  md: MarkdownItLike,
+  allowInteractiveSpans: boolean,
+): CompiledProseBlock | null {
+  const key = `${allowInteractiveSpans ? '1' : '0'}:${prepared}`;
+  if (compiledProseCache.has(key)) {
+    const hit = compiledProseCache.get(key) ?? null;
+    compiledProseCache.delete(key);
+    compiledProseCache.set(key, hit);
+    return hit;
+  }
+  const compiled = compileProseBlock(prepared, md, { allowInteractiveSpans });
+  if (compiledProseCache.size >= COMPILED_PROSE_CACHE_MAX) {
+    const oldest = compiledProseCache.keys().next().value;
+    if (oldest !== undefined) compiledProseCache.delete(oldest);
+  }
+  compiledProseCache.set(key, compiled);
+  return compiled;
+}
+
 type RenderItem =
   | ReturnType<typeof groupImageBlocks>[number]
   | {
@@ -1074,9 +1126,11 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
   // appear at once; only blocks that arrive afterwards animate in. Text that is
   // not an extension of the previous text is a different message: reset.
   const firstCount = useRef<number | null>(null);
+  const warmedPrefixCount = useRef(0);
   const previousText = useRef(text);
   if (firstCount.current === null || !text.startsWith(previousText.current)) {
     firstCount.current = blocks.length;
+    warmedPrefixCount.current = 0;
   }
   previousText.current = text;
 
@@ -1090,9 +1144,22 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
   // text view so drag handles cross paragraphs, headings, and list items.
   const items = useMemo<RenderItem[]>(() => {
     const grouped = groupImageBlocks(blocks);
-    if (isStreaming) return grouped;
     const allowInteractiveSpans = IOS_TEXT_VIEW || Platform.OS !== 'ios';
     const md = MARKDOWN_IT as unknown as MarkdownItLike;
+    if (isStreaming) {
+      // Pre-warm completed prefix blocks (excluding the growing tail block)
+      // one block at a time so stream settle only parses the final block.
+      if (typeof md?.parse === 'function' && grouped.length - 1 > warmedPrefixCount.current) {
+        for (let i = warmedPrefixCount.current; i < grouped.length - 1; i++) {
+          const item = grouped[i];
+          if (item.kind === 'markdown' && !isMarkdownSeparatorBlock(item.text) && !parseDetails(item.text)) {
+            cachedCompileProseBlock(prepareMarkdownForMath(item.text), md, allowInteractiveSpans);
+          }
+        }
+        warmedPrefixCount.current = grouped.length - 1;
+      }
+      return grouped;
+    }
     if (typeof md?.parse !== 'function') return grouped;
 
     const merged: RenderItem[] = [];
@@ -1112,7 +1179,7 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
     for (let i = 0; i < grouped.length; i++) {
       const item = grouped[i];
       if (item.kind === 'markdown' && !isMarkdownSeparatorBlock(item.text) && !parseDetails(item.text)) {
-        const compiled = compileProseBlock(prepareMarkdownForMath(item.text), md, { allowInteractiveSpans });
+        const compiled = cachedCompileProseBlock(prepareMarkdownForMath(item.text), md, allowInteractiveSpans);
         if (compiled) {
           if (!pending) {
             pending = { index: item.index, last: item.index, compiled: [compiled] };

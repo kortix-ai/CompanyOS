@@ -30,7 +30,7 @@
  * Controlled by an imperative ref (`present(artifact)`): mount one instance.
  */
 import * as React from 'react';
-import { BackHandler, Keyboard, Platform, Share, View } from 'react-native';
+import { Keyboard, Platform, Share, View } from 'react-native';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import Animated from 'react-native-reanimated';
@@ -159,19 +159,19 @@ export const ArtifactActionsSheet = React.forwardRef<ArtifactActionsSheetRef, Ar
       setMoveLevel(moveLevelFolder?.parent_folder_id ?? null);
     }, [backToOptions, moveLevel, moveLevelFolder]);
 
-    // Android back: Rename goes back to the options, the options close the
-    // sheet. Registered while open, so it runs before the viewer's and the
-    // project stack's handlers (the newest handler runs first).
-    React.useEffect(() => {
-      if (Platform.OS !== 'android' || !open) return undefined;
-      const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-        if (view === 'rename') backToOptions();
-        else if (view === 'move') moveBack();
-        else closeSheet();
+    // Android back: pushed sub-views pop in place before `KortixBottomSheetModal`
+    // dismisses the sheet, keeping one unified `BackHandler` subscription.
+    const handleBackPress = React.useCallback(() => {
+      if (view === 'rename') {
+        backToOptions();
         return true;
-      });
-      return () => subscription.remove();
-    }, [backToOptions, closeSheet, moveBack, open, view]);
+      }
+      if (view === 'move') {
+        moveBack();
+        return true;
+      }
+      return false;
+    }, [backToOptions, moveBack, view]);
     const closeThen = React.useCallback(
       (next: () => void) => {
         deferAfterClose(next);
@@ -331,6 +331,7 @@ export const ArtifactActionsSheet = React.forwardRef<ArtifactActionsSheetRef, Ar
               <SheetBackButton onPress={moveBack} />
             ) : undefined
           }
+          onBackPress={handleBackPress}
           {...(pushed ? { stackBehavior: 'push' as const } : null)}
           enableDynamicSizing
           enablePanDownToClose

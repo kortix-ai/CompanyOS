@@ -81,7 +81,21 @@ interface SkiaRuntime {
 let skiaResolved = false;
 let cachedSkia: SkiaRuntime | null = null;
 
+function isAndroidRuntime(): boolean {
+  try {
+    // Loaded via `require` so tests that mock `react-native` without `Platform`
+    // do not fail ESM named-export resolution.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require('react-native') as { Platform?: { OS?: string } };
+    return Platform?.OS === 'android';
+  } catch {
+    return false;
+  }
+}
+
 function resolveSkia(): SkiaRuntime | null {
+  // Never require Skia on Android (excluded from Android autolinking): use `FallbackDotMatrix`.
+  if (isAndroidRuntime()) return null;
   if (skiaResolved) return cachedSkia;
   skiaResolved = true;
   try {

@@ -157,7 +157,9 @@
           "lottie-react-native",
           "expo-apple-authentication",
           "expo-tracking-transparency",
-          "expo-localization"
+          "expo-localization",
+          "@shopify/react-native-skia",
+          "@react-native-masked-view/masked-view"
         ]
       }
     }

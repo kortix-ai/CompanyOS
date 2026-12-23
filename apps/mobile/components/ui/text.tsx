@@ -9,29 +9,38 @@ const ANDROID_TEXT_STYLE: TextStyle = { includeFontPadding: false };
 const ANDROID_WEIGHT_CLASS_MAP: Record<string, string> = {
   'font-medium': 'font-roobert-medium',
   'font-semibold': 'font-roobert-semibold',
+  'font-bold': 'font-roobert-semibold',
+  'font-extrabold': 'font-roobert-semibold',
+  'font-black': 'font-roobert-semibold',
 };
 
 const ANDROID_EXPLICIT_ROOBERT = new Set([
+  'font-roobert-light',
   'font-roobert-medium',
   'font-roobert-semibold',
+  'font-roobert-bold',
+  'font-roobert-heavy',
 ]);
 
 const ANDROID_STYLE_WEIGHT_MAP: Record<string, string> = {
   '500': 'Roobert-Medium',
   '600': 'Roobert-SemiBold',
   '700': 'Roobert-SemiBold',
+  '800': 'Roobert-SemiBold',
+  '900': 'Roobert-SemiBold',
+  bold: 'Roobert-SemiBold',
 };
 
 /**
  * Android loads each Roobert weight as a distinct font family (`Roobert-Regular`,
- * `Roobert-Medium`, `Roobert-SemiBold`). Leaving `font-roobert` + a Tailwind
- * `font-medium`/`font-semibold` class makes Android smear synthetic `FAKE_BOLD`
- * onto `Roobert-Regular` (or double-bold a weighted face). Map bare weight
- * classes to the loaded Roobert family and drop the synthetic weight class.
+ * `Roobert-Medium`, `Roobert-SemiBold`) and a single `RoobertMono-Regular`.
+ * Leaving `font-roobert` or `font-mono` paired with a Tailwind weight class
+ * makes Android smear synthetic `FAKE_BOLD` (or fall back to Roboto). Map bare
+ * weight classes to the loaded Roobert family and drop synthetic weight classes.
  */
 function resolveAndroidTextClass(classes: string): string {
   const tokens = classes.split(/\s+/);
-  if (tokens.includes('font-mono')) return classes;
+  const isMono = tokens.includes('font-mono');
 
   let hasExplicitRoobert = false;
   let mappedFamily: string | null = null;
@@ -43,6 +52,11 @@ function resolveAndroidTextClass(classes: string): string {
     }
   }
 
+  if (isMono) {
+    if (!mappedFamily) return classes;
+    return tokens.filter((token) => !(token in ANDROID_WEIGHT_CLASS_MAP)).join(' ');
+  }
+
   if (!hasExplicitRoobert && !mappedFamily) return classes;
 
   const filtered = tokens.filter(
@@ -52,13 +66,24 @@ function resolveAndroidTextClass(classes: string): string {
   return filtered.join(' ');
 }
 
-function resolveAndroidTextStyle(style: StyleProp<TextStyle>): StyleProp<TextStyle> {
+function resolveAndroidTextStyle(
+  style: StyleProp<TextStyle>,
+  isMonoClass = false
+): StyleProp<TextStyle> {
   if (!style) return ANDROID_TEXT_STYLE;
   const flat = StyleSheet?.flatten?.(style) as TextStyle | undefined;
-  const weightKey = flat?.fontWeight != null ? String(flat.fontWeight) : undefined;
+  if (!flat) return [ANDROID_TEXT_STYLE, style];
+  const weightKey = flat.fontWeight != null ? String(flat.fontWeight) : undefined;
   const mappedFont = weightKey ? ANDROID_STYLE_WEIGHT_MAP[weightKey] : undefined;
-  if (mappedFont && (!flat?.fontFamily || flat.fontFamily === 'Roobert-Regular')) {
+  const fontFamily = flat.fontFamily;
+  if (!fontFamily && isMonoClass && weightKey) {
+    return [ANDROID_TEXT_STYLE, style, { fontWeight: undefined }];
+  }
+  if (mappedFont && (!fontFamily || fontFamily === 'Roobert-Regular')) {
     return [ANDROID_TEXT_STYLE, style, { fontFamily: mappedFont, fontWeight: undefined }];
+  }
+  if (weightKey && typeof fontFamily === 'string' && fontFamily.startsWith('Roobert')) {
+    return [ANDROID_TEXT_STYLE, style, { fontWeight: undefined }];
   }
   return [ANDROID_TEXT_STYLE, style];
 }
@@ -153,7 +178,8 @@ function Text({
   const Component = asChild ? Slot : RNText;
   const mergedClass = cn(textVariants({ variant }), textClass, className);
   const finalClass = Platform.OS === 'android' ? resolveAndroidTextClass(mergedClass) : mergedClass;
-  const finalStyle = Platform.OS === 'android' ? resolveAndroidTextStyle(style) : style;
+  const isMonoClass = Platform.OS === 'android' && finalClass.split(/\s+/).includes('font-mono');
+  const finalStyle = Platform.OS === 'android' ? resolveAndroidTextStyle(style, isMonoClass) : style;
   const resolvedMaxFontScale = maxFontSizeMultiplier ?? (variant ? DEFAULT_MAX_FONT_SCALE[variant] : undefined);
   return (
     <Component

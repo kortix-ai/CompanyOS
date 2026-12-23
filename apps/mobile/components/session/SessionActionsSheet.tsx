@@ -284,6 +284,7 @@ function SessionActionsSheetOpen({
   }, [dismissRef]);
 
   const mountedRequestIdRef = React.useRef(requestId);
+  const pendingFullSnapRef = React.useRef(false);
   React.useEffect(() => {
     const resolved = resolveInitialViews(initial);
     if (mountedRequestIdRef.current !== requestId) {
@@ -296,15 +297,30 @@ function SessionActionsSheetOpen({
     }
     actionSheetRef.current?.present();
     // Mirrors `pushView`'s own snap: Rename opens at full height so the
-    // field sits clear of the keyboard, whether reached by pushing from
-    // the options or, here, opened straight to it.
-    if (resolved.view === 'rename') actionSheetRef.current?.snapToPosition('100%');
+    // field sits clear of the keyboard. Defer past `present()`'s mount frame
+    // (with an `onChange` backup) so gorhom/NativeSheet do not drop the snap.
+    pendingFullSnapRef.current = resolved.view === 'rename';
+    if (resolved.view === 'rename') {
+      const frame = requestAnimationFrame(() => {
+        if (pendingFullSnapRef.current) {
+          actionSheetRef.current?.snapToPosition('100%');
+        }
+      });
+      return () => cancelAnimationFrame(frame);
+    }
     // Deliberately keyed on `requestId` alone: `sheetView` changing on its own
     // (Back, a normal push) must not re-trigger `.present()`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [requestId]);
 
+  const handleSheetChange = React.useCallback((index: number) => {
+    if (index < 0 || !pendingFullSnapRef.current) return;
+    pendingFullSnapRef.current = false;
+    if (index === 0) actionSheetRef.current?.snapToPosition('100%');
+  }, []);
+
   const handleSheetDismiss = React.useCallback(() => {
+    pendingFullSnapRef.current = false;
     const next = takeAfterClose();
     const compactTarget = compactTargetRef.current;
     compactTargetRef.current = null;
@@ -313,6 +329,7 @@ function SessionActionsSheetOpen({
 
   const pushView = React.useCallback((view: Exclude<SheetView, 'options'>) => {
     haptics.tap();
+    pendingFullSnapRef.current = false;
     setReturning(false);
     setSheetView(view);
     // Rename goes to full height (Jay, 2026-09-22): the field sits at the top,
@@ -322,12 +339,18 @@ function SessionActionsSheetOpen({
   }, []);
   const popView = React.useCallback(() => {
     haptics.tap();
+    pendingFullSnapRef.current = false;
     setReturning(true);
     // Each pushed view goes back to its parent (`PARENT_VIEW`).
     setSheetView((view) => (view === 'options' ? view : PARENT_VIEW[view]));
     // Back to the content height: index 0, the stop under the full-height one.
     actionSheetRef.current?.snapToIndex(0);
   }, []);
+  const handleBackPress = React.useCallback(() => {
+    if (sheetView === rootView) return false;
+    popView();
+    return true;
+  }, [sheetView, rootView, popView]);
   const openChangeFile = React.useCallback(
     (file: ChangedFile) => {
       setChangeFile(file);
@@ -414,8 +437,10 @@ function SessionActionsSheetOpen({
       // The root view shows the close button: on a page opened directly,
       // Back would reveal the options the user never asked for.
       titleLeading={sheetView !== rootView ? <SheetBackButton onPress={popView} /> : undefined}
+      onBackPress={handleBackPress}
       enableDynamicSizing
       enablePanDownToClose
+      onChange={handleSheetChange}
       onDismiss={handleSheetDismiss}
       keyboardBehavior="interactive"
       keyboardBlurBehavior="restore">

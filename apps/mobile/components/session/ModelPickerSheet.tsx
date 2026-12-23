@@ -22,7 +22,7 @@
  * per-run autonomy setting, so it lives beside Thinking, not in the `+` sheet.
  */
 import * as React from 'react';
-import { View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing,
@@ -412,9 +412,16 @@ function ThinkingControl({ levels, selected, onSelect }: ModelThinking) {
           </View>
           <Reanimated.View
             pointerEvents="none"
-            className="absolute left-0 rounded-full bg-white"
+            className={cn('absolute left-0 rounded-full bg-white', Platform.OS === 'android' && 'border-border')}
             style={[
-              { width: THUMB_SIZE, height: THUMB_SIZE, top: (HIT_HEIGHT - THUMB_SIZE) / 2, boxShadow: THUMB_SHADOW },
+              {
+                width: THUMB_SIZE,
+                height: THUMB_SIZE,
+                top: (HIT_HEIGHT - THUMB_SIZE) / 2,
+                ...(Platform.OS === 'ios'
+                  ? { boxShadow: THUMB_SHADOW }
+                  : { elevation: 3, borderWidth: StyleSheet.hairlineWidth || 0.5 }),
+              },
               thumbStyle,
             ]}
           />

@@ -103,7 +103,7 @@ import {
   pickerModelName,
 } from '@/lib/session/model-picker';
 import type { Agent, Command } from '@/lib/session/runtime-data';
-import { SlashCommandSuggestions } from '@/components/session/SessionChatInput';
+import { SlashCommandSuggestions } from '@/components/session/SlashCommandSuggestions';
 import { HomeSuggestions } from '@/components/session/HomeSuggestions';
 import { attachedArtifactState, type ArtifactChatContext, type AttachedArtifactState } from '@/lib/artifacts/artifact-chat';
 import { BrowserIcon, FileTextIcon, WarningCircleIcon, XIcon } from '@/lib/icons';
@@ -440,9 +440,15 @@ export function ProjectHome({
   // GPU-composited translateY tracks the keyboard frame-by-frame with zero Yoga relayout.
   const restingGap = Math.max(insets.bottom, COMPOSER_BOTTOM_GAP);
   const { height: keyboardHeight, progress } = useReanimatedKeyboardAnimation();
-  // The hero gives way to the suggestion rows while they show. A shared value,
-  // not state: showing or hiding the rows never re-renders this screen.
-  const heroOpacity = useSharedValue(1);
+  // The hero gives way to the suggestion rows while they show. A shared value
+  // drives opacity, and `heroChannelRef` unmounts `<ProjectHero />` while hidden
+  // (e.g. on empty-draft boot) without re-rendering `ProjectHome` on keystrokes.
+  const initialHeroHidden = !activeDraft.text && activeDraft.files.length === 0 && !artifactChip && !sending;
+  const heroOpacity = useSharedValue(initialHeroHidden ? 0 : 1);
+  const heroChannelRef = React.useRef<HeroVisibilityChannel>({
+    hidden: initialHeroHidden,
+    setHidden: null,
+  });
   const heroShiftStyle = useAnimatedStyle(() => ({
     opacity: heroOpacity.value,
     transform: [{ translateY: (keyboardHeight?.value ?? 0) / 2 }],
@@ -596,13 +602,9 @@ export function ProjectHome({
         />
 
         {/* `box-none`: only the symbol takes touches (its hidden 5-second
-            press); the space around it still reaches the view above. */}
-        <Reanimated.View
-          pointerEvents="box-none"
-          className="absolute inset-0 items-center justify-center"
-          style={heroShiftStyle}>
-          <ProjectHero />
-        </Reanimated.View>
+            press); the space around it still reaches the view above.
+            Unmounted while hidden so Skia + IMU never boot under suggestions. */}
+        <HomeHeroSlot heroChannelRef={heroChannelRef} heroShiftStyle={heroShiftStyle} />
 
         <Reanimated.View className="px-4" style={[{ paddingBottom: restingGap }, composerStyle]}>
           <HomeComposer
@@ -615,6 +617,7 @@ export function ProjectHome({
             inputRef={composerInputRef}
             onAttachClipboardImage={() => openAttachSource('paste')}
             heroOpacity={heroOpacity}
+            heroChannelRef={heroChannelRef}
             disabled={isSending}
             sending={isSending}
             attachments={files}
@@ -650,6 +653,43 @@ export function ProjectHome({
   );
 }
 
+interface HeroVisibilityChannel {
+  hidden: boolean;
+  setHidden: ((hidden: boolean) => void) | null;
+}
+
+/**
+ * Isolates `<ProjectHero />` mounting from `ProjectHome` so hiding/showing the
+ * hero never re-renders the sheets, attach menu, or header, and booting on an
+ * empty draft never mounts Skia or the 25 Hz IMU sensor.
+ */
+const HomeHeroSlot = React.memo(function HomeHeroSlot({
+  heroChannelRef,
+  heroShiftStyle,
+}: {
+  heroChannelRef: React.MutableRefObject<HeroVisibilityChannel>;
+  heroShiftStyle: ReturnType<typeof useAnimatedStyle>;
+}) {
+  const [hidden, setHidden] = React.useState(() => heroChannelRef.current.hidden);
+  React.useLayoutEffect(() => {
+    heroChannelRef.current.setHidden = setHidden;
+    if (heroChannelRef.current.hidden !== hidden) setHidden(heroChannelRef.current.hidden);
+    return () => {
+      heroChannelRef.current.setHidden = null;
+    };
+  }, [heroChannelRef, hidden]);
+
+  if (hidden) return null;
+  return (
+    <Reanimated.View
+      pointerEvents="box-none"
+      className="absolute inset-0 items-center justify-center"
+      style={heroShiftStyle}>
+      <ProjectHero />
+    </Reanimated.View>
+  );
+});
+
 /**
  * The home composer, its draft and its paste tiles. Both are state here, so a
  * keystroke re-renders this card only. `onSubmit` gets the draft as rendered.
@@ -664,6 +704,7 @@ function HomeComposer({
   onPasteFile,
   onAttachClipboardImage,
   heroOpacity,
+  heroChannelRef,
   ...composer
 }: {
   projectId: string;
@@ -673,6 +714,7 @@ function HomeComposer({
   onPasteFile: (files: AttachedFile[]) => void;
   onAttachClipboardImage: () => void;
   heroOpacity: SharedValue<number>;
+  heroChannelRef: React.MutableRefObject<HeroVisibilityChannel>;
   autoFocus: boolean;
   inputRef: React.Ref<TextInputInstance>;
   disabled: boolean;
@@ -767,8 +809,20 @@ function HomeComposer({
   const tallDraft = draft.includes('\n') || draft.length > 140;
   const hideHero = showSuggestions || tallDraft;
   React.useEffect(() => {
-    heroOpacity.value = withTiming(hideHero ? 0 : 1, { duration: 180 });
-  }, [hideHero, heroOpacity]);
+    if (!hideHero) {
+      heroChannelRef.current.hidden = false;
+      heroChannelRef.current.setHidden?.(false);
+      heroOpacity.value = withTiming(1, { duration: 180 });
+      return;
+    }
+    heroOpacity.value = withTiming(0, { duration: 180 });
+    if (heroChannelRef.current.hidden) return;
+    const timer = setTimeout(() => {
+      heroChannelRef.current.hidden = true;
+      heroChannelRef.current.setHidden?.(true);
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [hideHero, heroOpacity, heroChannelRef]);
 
   return (
     <View>

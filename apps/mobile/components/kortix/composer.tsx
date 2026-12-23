@@ -153,14 +153,53 @@ const MAX_INPUT_HEIGHT = 184;
 /** Past this content height (three lines) the expand control appears. */
 const EXPAND_THRESHOLD = INPUT_LINE_HEIGHT * 3 + 20;
 /**
- * The expanded field fills the screen between the header and the keyboard
- *. Reserved: status bar + header row above, the control row and
- * the card's padding below, and the home indicator when the keyboard is down.
+ * The expanded field fills the screen between the header and the keyboard.
+ * Reserved: safe-area top + header row above, the control row and card padding
+ * below, and the bottom safe-area inset when the keyboard is down.
  */
-const EXPANDED_TOP_RESERVE = 124;
+const EXPANDED_HEADER_RESERVE = 68;
 const EXPANDED_BOTTOM_RESERVE = 40 + 44;
-const EXPANDED_HOME_INDICATOR = 34;
 const EXPANDED_MIN_HEIGHT = 160;
+const ZERO_INSETS = { top: 0, right: 0, bottom: 0, left: 0 };
+
+const useSafeComposerInsets: () => { top: number; bottom: number } = (() => {
+  try {
+    const mod = require('react-native-safe-area-context') as {
+      SafeAreaInsetsContext?: React.Context<{ top: number; bottom: number } | null>;
+      useSafeAreaInsets?: () => { top: number; bottom: number };
+    };
+    if (mod?.SafeAreaInsetsContext) {
+      const Ctx = mod.SafeAreaInsetsContext;
+      return () => React.useContext(Ctx) ?? ZERO_INSETS;
+    }
+    if (typeof mod?.useSafeAreaInsets === 'function') {
+      const hook = mod.useSafeAreaInsets;
+      return () => {
+        try {
+          return hook() ?? ZERO_INSETS;
+        } catch {
+          return ZERO_INSETS;
+        }
+      };
+    }
+  } catch {
+    // Minimal bun test environment without react-native-safe-area-context.
+  }
+  return () => ZERO_INSETS;
+})();
+
+function getLiveKeyboardHeight(): number {
+  try {
+    const kc = require('react-native-keyboard-controller') as {
+      KeyboardController?: { state?: () => { height?: number } | null };
+    };
+    const height = kc?.KeyboardController?.state?.()?.height;
+    if (typeof height === 'number' && Number.isFinite(height) && height > 0) return height;
+  } catch {
+    // Native keyboard controller unavailable; fall back to RN Keyboard metrics.
+  }
+  return Keyboard.metrics()?.height ?? 0;
+}
 /** Blur to collapse, in ms: a tap on a control in the card lands first. */
 const COLLAPSE_DELAY_MS = 140;
 /** Right padding that keeps text clear of the clear and expand controls (2 × 32 pt + 8). */
@@ -299,22 +338,37 @@ export const Composer = React.memo(function Composer({
   const keptClip = dictation.active ? undefined : dictation.pending[0];
   const { confirm, dialog: discardDialog } = useConfirmDialog();
   const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeComposerInsets();
 
   // Fold state: focused, or holding anything, keeps the full card open.
   const [focused, setFocused] = React.useState(!!autoFocus);
   const collapseTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFocusRef = React.useRef(false);
+  const pendingFocusFrameRef = React.useRef<number | null>(null);
   React.useEffect(() => () => {
     if (collapseTimer.current) clearTimeout(collapseTimer.current);
+    if (pendingFocusFrameRef.current !== null) cancelAnimationFrame(pendingFocusFrameRef.current);
   }, []);
   // A touch on the attach control holds the card open: the native `+` menu
   // takes focus from the field, and the card must not fold into the pill
-  // under the menu. The hold ends when the field is focused again.
+  // under the menu. On Android, `onMenuOpenChange(false)` clears the hold as
+  // soon as the popover closes so it never sticks open.
   const [attachHold, setAttachHold] = React.useState(false);
   const holdForAttach = React.useCallback(() => {
     if (collapseTimer.current) clearTimeout(collapseTimer.current);
     collapseTimer.current = null;
     setAttachHold(true);
   }, []);
+  const handleAttachMenuOpenChange = React.useCallback(
+    (open: boolean) => {
+      if (open) {
+        holdForAttach();
+      } else {
+        setAttachHold(false);
+      }
+    },
+    [holdForAttach],
+  );
   const handleFocus = React.useCallback(() => {
     if (collapseTimer.current) clearTimeout(collapseTimer.current);
     collapseTimer.current = null;
@@ -343,15 +397,24 @@ export const Composer = React.memo(function Composer({
   const [keyboardHeight, setKeyboardHeight] = React.useState(0);
   React.useEffect(() => {
     if (!expanded) return;
-    setKeyboardHeight(Keyboard.metrics()?.height ?? 0);
+    setKeyboardHeight(getLiveKeyboardHeight());
     const show = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
     const hide = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
     const subs = [
-      Keyboard.addListener(show, (e) => setKeyboardHeight(e.endCoordinates.height)),
+      Keyboard.addListener(show, (e) => setKeyboardHeight(e.endCoordinates.height || getLiveKeyboardHeight())),
       Keyboard.addListener(hide, () => setKeyboardHeight(0)),
     ];
     return () => subs.forEach((sub) => sub.remove());
   }, [expanded]);
+  // Android Back / hide-chevron dismisses the IME without blurring TextInput;
+  // blur explicitly so an empty collapsible composer re-collapses cleanly.
+  React.useEffect(() => {
+    if (Platform.OS !== 'android' || !collapsible || !focused) return;
+    const sub = Keyboard.addListener('keyboardDidHide', () => {
+      if (collapsible && focused) fieldRef.current?.blur?.();
+    });
+    return () => sub.remove();
+  }, [collapsible, focused]);
   // Empty again: the expanded field returns to its normal height.
   React.useEffect(() => {
     if (!canExpand && expanded) setExpanded(false);
@@ -371,12 +434,29 @@ export const Composer = React.memo(function Composer({
     },
     [inputRef],
   );
+  const flushPendingFocus = React.useCallback(() => {
+    if (!pendingFocusRef.current) return;
+    pendingFocusRef.current = false;
+    if (pendingFocusFrameRef.current !== null) {
+      cancelAnimationFrame(pendingFocusFrameRef.current);
+      pendingFocusFrameRef.current = null;
+    }
+    fieldRef.current?.focus();
+  }, []);
+  const handleFieldWrapperLayout = React.useCallback(
+    (e: { nativeEvent: { layout: { height: number } } }) => {
+      if (pendingFocusRef.current && e.nativeEvent.layout.height > 0) {
+        flushPendingFocus();
+      }
+    },
+    [flushPendingFocus],
+  );
   const expandedHeight = Math.max(
     EXPANDED_MIN_HEIGHT,
     windowHeight -
-      EXPANDED_TOP_RESERVE -
+      (insets.top + EXPANDED_HEADER_RESERVE) -
       EXPANDED_BOTTOM_RESERVE -
-      (keyboardHeight > 0 ? keyboardHeight : EXPANDED_HOME_INDICATOR),
+      (keyboardHeight > 0 ? keyboardHeight : insets.bottom),
   );
   const restingHeight = INPUT_LINE_HEIGHT + INPUT_PADDING_TOP + INPUT_PADDING_BOTTOM;
   const fieldMaxHeight = expanded ? expandedHeight : MAX_INPUT_HEIGHT;
@@ -384,10 +464,24 @@ export const Composer = React.memo(function Composer({
     ? expandedHeight
     : Math.min(MAX_INPUT_HEIGHT, Math.max(restingHeight, Math.ceil(contentHeight)));
 
+  const wiredAttachControl = React.useMemo(() => {
+    if (!React.isValidElement<{ onMenuOpenChange?: (open: boolean) => void }>(attachControl)) {
+      return attachControl;
+    }
+    if (typeof attachControl.type === 'string') return attachControl;
+    const existing = attachControl.props.onMenuOpenChange;
+    return React.cloneElement(attachControl, {
+      onMenuOpenChange: (open: boolean) => {
+        handleAttachMenuOpenChange(open);
+        existing?.(open);
+      },
+    });
+  }, [attachControl, handleAttachMenuOpenChange]);
+
   const attachSlot =
-    attachControl !== undefined ? (
+    wiredAttachControl !== undefined ? (
       // Only an open card holds: from the pill, + opens its menu over the pill.
-      <View onTouchStart={compact ? undefined : holdForAttach}>{attachControl}</View>
+      <View onTouchStart={compact ? undefined : holdForAttach}>{wiredAttachControl}</View>
     ) : onAttach ? (
       <ControlButton
         variant={glass ? 'ghost' : 'secondary'}
@@ -527,7 +621,7 @@ export const Composer = React.memo(function Composer({
           </View>
         ) : null}
 
-        <View style={compact ? COLLAPSED_FIELD_STYLE : undefined}>
+        <View style={compact ? COLLAPSED_FIELD_STYLE : undefined} onLayout={handleFieldWrapperLayout}>
         <TextInput
           ref={setFieldRef}
           nativeID={inputNativeID}
@@ -561,6 +655,7 @@ export const Composer = React.memo(function Composer({
           paddingTop: INPUT_PADDING_TOP,
           paddingBottom: INPUT_PADDING_BOTTOM,
           textAlignVertical: 'top',
+          ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
           }}
         />
         {compact ? null : (
@@ -570,7 +665,10 @@ export const Composer = React.memo(function Composer({
             importantForAccessibility="no-hide-descendants"
             pointerEvents="none"
             maxFontSizeMultiplier={INPUT_MAX_FONT_SCALE}
-            onLayout={(e) => setContentHeight(e.nativeEvent.layout.height)}
+            onLayout={(e) => {
+              const next = Math.ceil(e.nativeEvent.layout.height);
+              setContentHeight((prev) => (prev === next ? prev : next));
+            }}
             style={[
               styles.sizer,
               {
@@ -658,9 +756,21 @@ export const Composer = React.memo(function Composer({
                   <Pressable
                     className="h-full flex-1 justify-center"
                     onPress={() => {
-                      // Open the card first: iOS will not focus a field with no height.
+                      // Open the card first: neither iOS nor Android Fabric focuses a 0-height field reliably.
+                      pendingFocusRef.current = true;
                       handleFocus();
-                      requestAnimationFrame(() => fieldRef.current?.focus());
+                      if (pendingFocusFrameRef.current !== null) cancelAnimationFrame(pendingFocusFrameRef.current);
+                      pendingFocusFrameRef.current = requestAnimationFrame(() => {
+                        pendingFocusFrameRef.current = null;
+                        if (Platform.OS !== 'android') {
+                          flushPendingFocus();
+                        } else {
+                          pendingFocusFrameRef.current = requestAnimationFrame(() => {
+                            pendingFocusFrameRef.current = null;
+                            flushPendingFocus();
+                          });
+                        }
+                      });
                     }}
                     disabled={disabled}
                     accessibilityRole="button"

@@ -46,7 +46,7 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, Platform, Pressable, RefreshControl, ScrollView, View, type FlatList, type ListRenderItem } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, View, type FlatList, type ListRenderItem } from 'react-native';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
@@ -60,6 +60,7 @@ import { FilePreview } from '@/components/files/FilePreviewRenderers';
 import { FilePreviewBottomInsetContext } from '@/components/files/file-preview-webview';
 import { getFilePreviewType } from '@/lib/files/preview-type';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import {
   CollapsibleLargeHeader,
   CollapsibleLargeTitle,
@@ -153,6 +154,8 @@ type FileRow = SandboxFile & { parent?: string };
 /** Space between the Folders and Files sections. */
 const SECTION_GAP = 18;
 const EMPTY_ITEMS: FilesListItem<FileRow>[] = [];
+const LIST_STYLE = { flex: 1 } as const;
+const filesListItemKey = (item: FilesListItem<FileRow>) => item.key;
 
 /** The pinned bar's controls are 40pt `icon` buttons. */
 const BAR_CONTROL_HEIGHT = 40;
@@ -688,10 +691,26 @@ export function FilesNavPage({
   };
 
   const [pulling, setPulling] = useState(false);
-  const refresh = () => {
+  const refetchList = listQuery.refetch;
+  const refetchBranches = branchesQuery.refetch;
+  const refresh = useCallback(() => {
     setPulling(true);
-    void Promise.all([listQuery.refetch(), branchesQuery.refetch()]).finally(() => setPulling(false));
-  };
+    void Promise.all([refetchList(), refetchBranches()]).finally(() => setPulling(false));
+  }, [refetchList, refetchBranches]);
+  const listContentContainerStyle = useMemo(
+    () => ({ paddingTop: headerInset, paddingHorizontal: 16, paddingBottom: contentInset }),
+    [headerInset, contentInset],
+  );
+  const refreshControl = useMemo(
+    () => (
+      <AppRefreshControl
+        refreshing={pulling}
+        onRefresh={refresh}
+        progressViewOffset={headerInset}
+      />
+    ),
+    [pulling, refresh, headerInset],
+  );
 
   const emptyLabel = listLoading
     ? null
@@ -799,26 +818,22 @@ export function FilesNavPage({
       <View className="flex-1">
         <Animated.FlatList
           ref={listRef}
-          style={{ flex: 1 }}
+          style={LIST_STYLE}
           data={listLoading || emptyLabel ? EMPTY_ITEMS : listItems}
-          keyExtractor={(item) => item.key}
+          keyExtractor={filesListItemKey}
           renderItem={renderItem}
-          initialNumToRender={16}
-          windowSize={11}
+          initialNumToRender={10}
+          windowSize={5}
+          maxToRenderPerBatch={6}
+          updateCellsBatchingPeriod={50}
+          overScrollMode="never"
           onScroll={headerOnScroll}
           scrollEventThrottle={16}
-          contentContainerStyle={{ paddingTop: headerInset, paddingHorizontal: 16, paddingBottom: contentInset }}
+          contentContainerStyle={listContentContainerStyle}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"
-          refreshControl={
-            <RefreshControl
-              refreshing={pulling}
-              onRefresh={refresh}
-              progressViewOffset={headerInset}
-              tintColor={THEME[isDark ? 'dark' : 'light'].mutedForeground}
-            />
-          }
+          refreshControl={refreshControl}
           ListHeaderComponent={
             <>
               <View style={{ marginHorizontal: -16 }}>
@@ -1039,6 +1054,17 @@ export function FilesNavPage({
         enablePanDownToClose
         enableContentPanningGesture={false}
         backgroundStyle={{ backgroundColor: pageBackground }}
+        onBackPress={() => {
+          if (fileSheetView.kind === 'commit') {
+            navigateFileSheet({ kind: 'history' }, true);
+            return true;
+          }
+          if (fileSheetView.kind === 'history') {
+            navigateFileSheet({ kind: 'preview' }, true);
+            return true;
+          }
+          return false;
+        }}
         onDismiss={() => {
           setOpenFile(null);
           setFileSheetView({ kind: 'preview' });

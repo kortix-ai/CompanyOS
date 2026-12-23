@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
-import { KortixBottomSheetModal, SheetBackdrop } from '@/components/kortix/sheet';
+import { KortixBottomSheetModal, SheetBackdrop, useSheetOpenMove } from '@/components/kortix/sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { SheetBackButton } from '@/components/kortix/sheet-push';
 import { haptics } from '@/lib/haptics';
@@ -153,6 +153,10 @@ function InfinityOffIcon({ color, size }: { color: string; size: number }) {
   );
 }
 
+function AutoContinueBackdrop(props: React.ComponentProps<typeof SheetBackdrop>) {
+  return <SheetBackdrop {...props} opacity={0.4} />;
+}
+
 export interface AutoContinueSheetProps {
   visible: boolean;
   onClose: () => void;
@@ -183,24 +187,24 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
   const { height: screenHeight } = useWindowDimensions();
   const fgColor = isDark ? THEME.dark.foreground : THEME.light.foreground;
 
-  // Bridge `visible` prop to the imperative BottomSheetModal API.
+  // Bridge `visible` prop to the imperative BottomSheetModal API without a
+  // mount-time `dismiss()` that leaves gorhom stuck closed.
   const sheetRef = useRef<BottomSheetModal>(null);
-  const dismissingRef = useRef(false);
-
-  useEffect(() => {
-    if (visible) {
-      dismissingRef.current = false;
-      sheetRef.current?.present();
-    } else {
-      dismissingRef.current = true;
-      sheetRef.current?.dismiss();
-    }
-  }, [visible]);
+  const { isPresented, markDismissed } = useSheetOpenMove(sheetRef, visible);
 
   const handleSheetDismiss = useCallback(() => {
-    if (!dismissingRef.current) onClose();
-    dismissingRef.current = false;
-  }, [onClose]);
+    const wasPresented = isPresented();
+    markDismissed();
+    setDetailAlg(null);
+    if (wasPresented) onClose();
+  }, [isPresented, markDismissed, onClose]);
+
+  const handleBackPress = useCallback(() => {
+    if (!detailAlg) return false;
+    haptics.tap();
+    setDetailAlg(null);
+    return true;
+  }, [detailAlg]);
 
   useEffect(() => {
     if (!visible) {
@@ -214,6 +218,7 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
     <KortixBottomSheetModal
       ref={sheetRef}
       title={detailAlg ? detailAlg.label : 'AutoContinue'}
+      onBackPress={handleBackPress}
       titleLeading={
         detailAlg ? (
           <SheetBackButton
@@ -247,7 +252,7 @@ export const AutoContinueSheet = React.memo(function AutoContinueSheet({
       enablePanDownToClose={!detailAlg}
       enableOverDrag={false}
       onDismiss={handleSheetDismiss}
-      backdropComponent={(p) => <SheetBackdrop {...p} opacity={0.4} />}>
+      backdropComponent={AutoContinueBackdrop}>
       {detailAlg ? (
         <SheetScrollView
           contentContainerStyle={{

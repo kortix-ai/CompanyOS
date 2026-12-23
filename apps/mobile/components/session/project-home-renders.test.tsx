@@ -168,14 +168,20 @@ async function mount(initialDraft?: { text: string; files: any[] }) {
 test('a keystroke re-renders the composer only: not the hero, the sheets, the attach menu or the menu button', async () => {
   await mount();
   const mounted = { ...renders };
-  expect(Object.keys(mounted).sort()).toEqual(['ComposerAttachMenu', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet', 'ProjectHero']);
+  // Empty draft shows HomeSuggestions, so ProjectHero (Skia + 25Hz IMU) is not mounted on boot.
+  expect(Object.keys(mounted).sort()).toEqual(['ComposerAttachMenu', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet']);
   const composerBefore = composerRenders;
 
-  for (const text of ['h', 'he', 'hel', 'hello']) {
+  // First keystroke hides suggestions and mounts ProjectHero once without re-rendering ProjectHome chrome.
+  await act(async () => composer.onChangeText('h'));
+  expect(composer.value).toBe('h');
+  expect(renders).toEqual({ ...mounted, ProjectHero: 1 });
+
+  for (const text of ['he', 'hel', 'hello']) {
     await act(async () => composer.onChangeText(text));
     expect(composer.value).toBe(text);
   }
-  expect(renders).toEqual(mounted);
+  expect(renders).toEqual({ ...mounted, ProjectHero: 1 });
   expect(composerRenders).toBe(composerBefore + 4);
 });
 

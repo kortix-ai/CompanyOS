@@ -61,7 +61,7 @@ const USE_GLASS_DROPDOWN = false;
 
 const CONTROL_SIZE = 40;
 const CONTROL_ICON_SIZE = 21;
-const CONTROL_HIT_SLOP = 2;
+const CONTROL_HIT_SLOP = 4;
 const POPOVER_RADIUS = 22;
 /** The iOS 26 menu corner. */
 const GLASS_RADIUS = 28;
@@ -87,6 +87,8 @@ export interface ComposerAttachMenuProps {
   accessibilityLabel?: string;
   /** Override Liquid Glass styling (defaults to reactive `useLiquidGlassAvailable()`). */
   glassy?: boolean;
+  /** Fires when the Android/fallback popover opens or closes so the composer can release `attachHold`. */
+  onMenuOpenChange?: (open: boolean) => void;
 }
 
 export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
@@ -95,6 +97,7 @@ export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
   disabled = false,
   accessibilityLabel = 'Add photos or files',
   glassy,
+  onMenuOpenChange,
 }: ComposerAttachMenuProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
@@ -135,6 +138,7 @@ export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
       accessibilityLabel={accessibilityLabel}
       onPickSource={onPickSource}
       onRecentFiles={onRecentFiles}
+      onMenuOpenChange={onMenuOpenChange}
     />
   );
 });
@@ -295,6 +299,7 @@ function FallbackAttachMenu({
   accessibilityLabel,
   onPickSource,
   onRecentFiles,
+  onMenuOpenChange,
 }: {
   isDark: boolean;
   isGlass: boolean;
@@ -302,11 +307,12 @@ function FallbackAttachMenu({
   accessibilityLabel: string;
   onPickSource: (source: AttachSourceId) => void;
   onRecentFiles?: () => void;
+  onMenuOpenChange?: (open: boolean) => void;
 }) {
   const [side, setSide] = React.useState<'top' | 'bottom'>('top');
 
   return (
-    <PopoverPrimitive.Root>
+    <PopoverPrimitive.Root onOpenChange={onMenuOpenChange}>
       <FallbackAttachPopoverInner
         isDark={isDark}
         isGlass={isGlass}
@@ -503,12 +509,12 @@ function AnimatedPopoverCard({
   const rows = (
     <>
       {primaryRows.map((row) => (
-        <PopoverMenuRow key={row.key} icon={row.icon} label={row.label} onPress={row.onPress} />
+        <PopoverMenuRow key={row.key} icon={row.icon} label={row.label} isDark={isDark} onPress={row.onPress} />
       ))}
       {onRecentFiles ? (
         <>
           <Separator className="mx-4 my-1.5 w-auto" />
-          <PopoverMenuRow icon={StackIcon} label="Recent files" onPress={onRecentFiles} />
+          <PopoverMenuRow icon={StackIcon} label="Recent files" isDark={isDark} onPress={onRecentFiles} />
         </>
       ) : null}
     </>
@@ -552,15 +558,26 @@ function AnimatedPopoverCard({
 function PopoverMenuRow({
   icon,
   label,
+  isDark,
   onPress,
 }: {
   icon: AppIcon;
   label: string;
+  isDark: boolean;
   onPress: () => void;
 }) {
+  const colors = THEME[isDark ? 'dark' : 'light'];
+  const ripple = React.useMemo(
+    () =>
+      Platform.OS === 'android'
+        ? { color: withAlpha(colors.foreground, 0.1), borderless: false, foreground: true }
+        : undefined,
+    [colors.foreground],
+  );
   return (
     <Pressable
       onPress={onPress}
+      android_ripple={ripple}
       accessibilityRole="menuitem"
       accessibilityLabel={label}
       className="flex-row items-center gap-3 px-4 py-2.5 active:bg-accent"

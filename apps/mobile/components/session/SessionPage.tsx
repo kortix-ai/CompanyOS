@@ -21,11 +21,11 @@ import {
   Animated,
   Easing,
   Platform,
-  RefreshControl,
   type LayoutChangeEvent,
   type NativeSyntheticEvent,
   type NativeScrollEvent,
 } from 'react-native';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import {
   KeyboardController,
   KeyboardGestureArea,
@@ -169,11 +169,12 @@ import {
   distanceFromEnd,
   extentShortfall,
   isAtEnd,
-  momentumFollows,
+  movedTowardEnd,
   nextFollow,
   scrollEnd,
   settleMotion,
   turnTopGap,
+  waitForMomentumEnd,
 } from '@/lib/session/auto-scroll';
 import { mintWireMessageId } from '@/lib/session/wire-message-id';
 import { TRANSCRIPT_LOAD_TIMEOUT_MS, transcriptPlaceholder } from '@/lib/session/transcript-placeholder';
@@ -212,7 +213,11 @@ import {
 } from '@/lib/session/turn-body';
 import { unsupportedFeatureMessage, useRuntimeSupports } from '@/lib/session/runtime-capabilities';
 import { useToast } from '@/components/kortix/toast-provider';
-import { pinnedPermission } from '@/lib/session/permission-prompt';
+import {
+  accessAsksFrom,
+  mergePendingPermissions,
+  parkedAskIdMap,
+} from '@/lib/session/permission-prompt';
 import { useTabStore } from '@/stores/tab-store';
 import { useMessageQueueStore } from '@/stores/message-queue-store';
 import { QueuePanel } from './QueuePanel';
@@ -247,6 +252,7 @@ import { SessionBusyIndicator } from './session-busy-indicator';
 import { CompactionMarker } from './turn/compaction-divider';
 import { QuestionPrompt } from './QuestionPrompt';
 import { PermissionPromptCard } from './PermissionPromptCard';
+import { SessionAccessPrompt } from './SessionAccessPrompt';
 import { MarkdownActionsProvider } from '@/components/markdown/inline-code';
 import { SessionChangeRequestsProvider } from './SessionChangeRequestsProvider';
 import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
@@ -787,7 +793,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const timer = setTimeout(() => setHeldQuestion(null), 20_000);
     return () => clearTimeout(timer);
   }, [heldQuestion, parkedAsks]);
-  const pendingPermissions = usePendingPermissions(sessionId);
+  const livePermissions = usePendingPermissions(sessionId);
+  const parkedAskIdByRequest = useMemo(() => parkedAskIdMap(parkedAsks), [parkedAsks]);
+  const pendingPermissions = useMemo(
+    () => mergePendingPermissions(livePermissions, parkedAsks, sessionId),
+    [livePermissions, parkedAsks, sessionId],
+  );
+  const accessAsks = useMemo(() => accessAsksFrom(parkedAsks), [parkedAsks]);
 
   // Is the thread working? The session's own thread reads the SDK's projection
   // over the server's turn (`useSession().isBusy`, the rule web uses): a status
@@ -1740,6 +1752,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   //   scroll (≤ GLIDE_MAX_MS), re-aimed if the end moves in flight.
   const followRef = useRef(true);
   const draggingRef = useRef(false);
+  // Finger currently down on the list: pauses streaming `settle()` between
+  // `ACTION_DOWN` and exceeding touchSlop so content never slides out from
+  // under a starting drag.
+  const touchingRef = useRef(false);
+  // True once the reader scrolled upward since drag start without moving back
+  // down: prevents an Android keyboard-dismiss `endPaddingStyle` shrink clamp
+  // from falsely re-latching `follow` at rest.
+  const dragMovedUpRef = useRef(false);
   // True while follow was released only by a touch on the idle thread (no
   // drag since). A new turn not sent by the reader then still scrolls into view.
   const releasedByTouchRef = useRef(false);
@@ -1919,7 +1939,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   /** Follow: after any layout change, a following list is at the end. */
   const settle = useCallback(() => {
-    if (!followRef.current || viewportHeightRef.current <= 0) return;
+    if (!followRef.current || touchingRef.current || draggingRef.current || viewportHeightRef.current <= 0) return;
     const glideArmed = Date.now() < sendGlideUntilRef.current;
     const end = settledEnd();
     const motion = settleMotion({
@@ -1951,6 +1971,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   /** Follow from here and go to the end without animation (thread open, a command). */
   const stickToEnd = useCallback(() => {
+    draggingRef.current = false;
+    touchingRef.current = false;
+    dragMovedUpRef.current = false;
     setFollow(true);
     cancelGlide();
     scheduleSettle();
@@ -1958,6 +1981,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   /** The scroll-to-bottom button: glide to the end and follow from here. */
   const jumpToEnd = useCallback(() => {
+    draggingRef.current = false;
+    touchingRef.current = false;
+    dragMovedUpRef.current = false;
     setFollow(nextFollow(followRef.current, { type: 'jump-to-end' }));
     const end = settledEnd();
     if (reduceMotionRef.current) {
@@ -1986,6 +2012,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
     if (grew && userSentRef.current) {
       userSentRef.current = false;
+      draggingRef.current = false;
+      touchingRef.current = false;
+      dragMovedUpRef.current = false;
       setFollow(nextFollow(followRef.current, { type: 'send' }));
       sendGlideUntilRef.current = Date.now() + SEND_GLIDE_ARM_MS;
       scheduleSettle();
@@ -2080,6 +2109,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   /** A user scroll came to rest: at the end, follow resumes. */
   const handleScrollRest = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      // On Android, cancelling a programmatic glide mid-drag can emit
+      // `onMomentumScrollEnd` while the finger is still dragging: ignore it.
+      if (draggingRef.current) return;
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const offset = Math.max(0, contentOffset.y || 0);
       currentOffsetRef.current = offset;
@@ -2089,8 +2121,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         contentHeight: contentSize.height + extentInsetRef.current,
         viewportHeight: layoutMeasurement.height,
       });
-      if (!isOwnScroll()) settledAtEndRef.current = isAtEnd(distance);
-      const next = nextFollow(followRef.current, { type: 'rest', distanceFromEnd: distance });
+      const draggedAwayFromEnd = dragMovedUpRef.current;
+      dragMovedUpRef.current = false;
+      if (!isOwnScroll()) settledAtEndRef.current = !draggedAwayFromEnd && isAtEnd(distance);
+      const next = nextFollow(followRef.current, {
+        type: 'rest',
+        distanceFromEnd: distance,
+        draggedAwayFromEnd,
+      });
       if (next !== followRef.current) setFollow(next);
       updateScrollButton(distance);
       persistScrollOffset(sessionId, offset);
@@ -2102,10 +2140,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
       draggingRef.current = false;
       const offset = Math.max(0, event.nativeEvent.contentOffset.y || 0);
+      currentOffsetRef.current = offset;
       // iOS only: where the scroll comes to rest after finger lift.
       const target = event.nativeEvent.targetContentOffset;
       if (
-        momentumFollows({
+        waitForMomentumEnd({
+          platform: Platform.OS,
           offset,
           velocityY: event.nativeEvent.velocity?.y ?? 0,
           targetOffsetY: target ? Math.max(0, target.y || 0) : undefined,
@@ -2120,6 +2160,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const handleMomentumScrollEnd = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      // Android cancels the fling animator on touch intercept and synchronously
+      // emits `onMomentumScrollEnd` mid-drag; ignore while dragging.
+      if (draggingRef.current) return;
       // iOS reports the end of our own animated scroll here too.
       if (glideRef.current) {
         endGlide();
@@ -2131,23 +2174,39 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   );
 
   // A drag is reader intent: follow off, any glide or armed glide dropped.
-  const handleScrollBeginDrag = useCallback(() => {
-    draggingRef.current = true;
-    setFollow(nextFollow(followRef.current, { type: 'drag-begin' }));
-    releasedByTouchRef.current = false;
-    sendGlideUntilRef.current = 0;
-    cancelGlide();
-    ownScrollUntilRef.current = 0;
-  }, [setFollow, cancelGlide]);
+  const handleScrollBeginDrag = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const offset = Math.max(0, event.nativeEvent.contentOffset.y || 0);
+      currentOffsetRef.current = offset;
+      draggingRef.current = true;
+      dragMovedUpRef.current = false;
+      settledAtEndRef.current = false;
+      setFollow(nextFollow(followRef.current, { type: 'drag-begin' }));
+      releasedByTouchRef.current = false;
+      sendGlideUntilRef.current = 0;
+      cancelGlide();
+      ownScrollUntilRef.current = 0;
+    },
+    [setFollow, cancelGlide],
+  );
 
-  // A touch on an idle thread releases follow, so a card the reader expands
-  // opens in place. While busy, touches keep following the stream.
+  // A touch pauses streaming `settle()` immediately so content does not slide
+  // under a starting drag before touchSlop is crossed. On an idle thread it
+  // also releases follow, so a card the reader expands opens in place.
   const handleListTouchStart = useCallback(() => {
+    touchingRef.current = true;
     if (followRef.current && shouldReleaseStickOnTouch({ isBusy })) {
       followRef.current = false;
       releasedByTouchRef.current = true;
     }
   }, [isBusy]);
+
+  const handleListTouchEnd = useCallback(() => {
+    touchingRef.current = false;
+    if (followRef.current && !draggingRef.current) {
+      scheduleSettle();
+    }
+  }, [scheduleSettle]);
 
   const handleListScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -2170,13 +2229,19 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         checkExtent(contentSize.height);
       }
       const distance = nativeDistance + extentInsetRef.current;
+      const ours = isOwnScroll();
+      const movingTowardEnd = movedTowardEnd(prevOffset, offset);
+      if (!ours && !geometryChanged) {
+        if (offset < prevOffset - 0.5) dragMovedUpRef.current = true;
+        else if (movingTowardEnd) dragMovedUpRef.current = false;
+      }
 
       const wasFollowing = followRef.current;
       const next = nextFollow(wasFollowing, {
         type: 'scroll',
-        ours: isOwnScroll(),
+        ours,
         geometryChanged,
-        movedTowardEnd: offset >= prevOffset,
+        movedTowardEnd: movingTowardEnd,
         dragging: draggingRef.current,
         distanceFromEnd: distance,
       });
@@ -2231,23 +2296,25 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [scheduleSettle],
   );
 
-  // Question reply/reject handlers
-  /** The asks API id of a parked question, refetching the asks once when it is not listed yet. */
+  // Question & permission reply/reject handlers
+  /** The asks API id of a parked ask, refetching the asks once when it is not listed yet. */
   const parkedAskIdFor = useCallback(
-    async (requestId: string): Promise<string | undefined> => {
-      const listed = parkedAsks.find((ask) => ask.request_id === requestId);
+    async (requestId: string, kind: 'question' | 'permission' = 'question'): Promise<string | undefined> => {
+      const mapped = parkedAskIdByRequest.get(requestId);
+      if (mapped) return mapped;
+      const listed = parkedAsks.find((ask) => ask.kind === kind && ask.request_id === requestId);
       if (listed) return listed.id;
       const { data } = await refetchAsks();
-      return data?.asks.find((ask) => ask.kind === 'question' && ask.request_id === requestId)?.id;
+      return data?.asks.find((ask) => ask.kind === kind && ask.request_id === requestId)?.id;
     },
-    [parkedAsks, refetchAsks],
+    [parkedAskIdByRequest, parkedAsks, refetchAsks],
   );
 
   const handleQuestionReply = useCallback(
     async (requestId: string, answers: string[][]) => {
       // A live question is answered on the runtime; a parked one through the asks API.
       if (!liveQuestions.some((q) => q.id === requestId)) {
-        const askId = await parkedAskIdFor(requestId);
+        const askId = await parkedAskIdFor(requestId, 'question');
         if (askId) {
           await answerParkedAsk.mutateAsync({ askId, answer: { answers } });
           setHeldQuestion((held) => (held?.id === requestId ? null : held));
@@ -2260,21 +2327,33 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [runtimeReady, liveQuestions, parkedAskIdFor, answerParkedAsk],
   );
 
-  // Permission reply — the Deny / Allow always / Allow once prompt under a
-  // tool row. Same as apps/web `handlePermissionReply`: no optimistic remove;
-  // the prompt leaves the store only once the runtime accepted the reply
-  // (`answerPermission`), so a failed reply stays visible.
+  // Permission reply — mirrors apps/web `handlePermissionReply`:
+  // - live permission → runtime (`answerPermission`)
+  // - parked permission (after 180s, worker/trigger, stopped sandbox) → asks API
+  //   (`answerParkedAsk`) without requiring `runtimeReady`.
+  // Always rethrows on failure so `PermissionPromptCard` resets its busy state,
+  // surfaces an error toast, and keeps the card actionable (never optimistic).
   const handlePermissionReply = useCallback(
     async (requestId: string, reply: PermissionReply) => {
-      if (!runtimeReady) return;
+      const isLive = livePermissions.some((p) => p.id === requestId);
+      if (!isLive) {
+        const askId = await parkedAskIdFor(requestId, 'permission');
+        if (askId) {
+          await answerParkedAsk.mutateAsync({ askId, answer: { reply } });
+          return;
+        }
+      }
+      if (!runtimeReady) {
+        throw new Error('Session is not connected yet. Try again in a moment.');
+      }
       try {
         await answerPermission(requestId, reply);
       } catch (err: any) {
         log.error('[SessionPage] Permission reply failed:', err?.message || err);
-        toast.error("Couldn't send the permission reply. Try again.");
+        throw err;
       }
     },
-    [runtimeReady, toast],
+    [livePermissions, parkedAskIdFor, answerParkedAsk, runtimeReady],
   );
 
   // Inline-code file paths in the transcript open the file viewer.
@@ -2572,39 +2651,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       toast.error('Could not remove message. Try again.');
     }
   }, [projectId, projectSessionId, sessionId, removeQueued, refreshQueue, toast]);
-  // The oldest pending permission, pinned above the composer (COR-137 Task 7)
-  // — above the queue panel in the same top slot, so it is never missed
-  // off-screen while a tool call waits on it.
-  const pinnedPermissionRequest = useMemo(() => pinnedPermission(pendingPermissions), [pendingPermissions]);
   const hasInterrupt = typeof interruptQueued === 'function';
   const inputSlot = useMemo(() => {
-    const slots: React.ReactNode[] = [];
-    if (pinnedPermissionRequest) {
-      slots.push(
-        <PermissionPromptCard
-          key={`permission-${pinnedPermissionRequest.id}`}
-          permission={pinnedPermissionRequest}
-          onReply={handlePermissionReply}
-        />,
-      );
-    }
-    if (queuedMessages.length > 0) {
-      slots.push(
-        <QueuePanel
-          key={`queue-${sessionId}`}
-          messages={queuedMessages}
-          onRemove={handleRemoveQueued}
-          onSendNow={handleQueueSendNow}
-          onStopAndSend={hasInterrupt && isBusy && canStop ? handleQueueStopAndSend : undefined}
-          senderOf={queuedSender}
-          actionsOf={queuedActions}
-        />,
-      );
-    }
-    return slots.length > 0 ? slots : undefined;
+    if (queuedMessages.length === 0) return undefined;
+    return [
+      <QueuePanel
+        key={`queue-${sessionId}`}
+        messages={queuedMessages}
+        onRemove={handleRemoveQueued}
+        onSendNow={handleQueueSendNow}
+        onStopAndSend={hasInterrupt && isBusy && canStop ? handleQueueStopAndSend : undefined}
+        senderOf={queuedSender}
+        actionsOf={queuedActions}
+      />,
+    ];
   }, [
-    pinnedPermissionRequest,
-    handlePermissionReply,
     queuedMessages,
     sessionId,
     handleRemoveQueued,
@@ -2697,7 +2758,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const listContentContainerStyle = useMemo(() => ({ paddingTop: listTopInset }), [listTopInset]);
   const refreshControl = useMemo(
     () => (
-      <RefreshControl
+      <AppRefreshControl
         refreshing={pulling}
         onRefresh={handlePullRefresh}
         // Android draws the spinner over the list: start it below the
@@ -2819,23 +2880,31 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           viewabilityConfig={VIEWABILITY_CONFIG}
           initialNumToRender={INITIAL_TURNS_TO_RENDER}
           maxToRenderPerBatch={5}
-          // 5 screens (2 above, 2 below the viewport): a turn is a tall
-          // render unit; keep memory and virtualization work bounded.
+          // 7 screens (3 above, 3 below the viewport): a turn is a tall
+          // render unit; keep memory bounded while avoiding upper-spacer
+          // height jumps when scrolling up.
           // Never enable `removeClippedSubviews` on Android: detaching
           // selectable `ReactTextView`s causes "Selection cancelled" /
           // `android.widget.Editor` crashes.
-          windowSize={5}
+          windowSize={7}
           updateCellsBatchingPeriod={32}
           contentContainerStyle={listContentContainerStyle}
           ListHeaderComponent={olderHistoryHeader ?? undefined}
           maintainVisibleContentPosition={holdPosition ? MAINTAIN_FIRST_VISIBLE : undefined}
           showsVerticalScrollIndicator={false}
-          scrollEventThrottle={32}
+          overScrollMode="never"
+          // Prevent Android `ReactScrollView` from yanking scroll position back
+          // down to focused `selectable` `ReactTextView`s on layout or keyboard
+          // dismiss (`requestChildFocus` / `requestChildRectangleOnScreen`).
+          scrollsChildToFocus={false}
+          scrollEventThrottle={16}
           onScroll={handleListScroll}
           onScrollBeginDrag={handleScrollBeginDrag}
           onMomentumScrollEnd={handleMomentumScrollEnd}
           onScrollEndDrag={handleScrollEndDrag}
           onTouchStart={handleListTouchStart}
+          onTouchEnd={handleListTouchEnd}
+          onTouchCancel={handleListTouchEnd}
           onContentSizeChange={handleContentSizeChange}
           onLayout={handleListLayout}
           // WhatsApp-style: drag the message list down to dismiss the keyboard.
@@ -2903,9 +2972,30 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       {/* The composer area, without the inset: the list's end padding. */}
       <View
         testID="session-composer-area"
-        // Searching: the keyboard is the search field's. The composer waits, its draft kept.
-        style={finding ? HIDDEN_COMPOSER : undefined}
         onLayout={handleComposerAreaLayout}>
+      {/* Pending permission and colleague/standing access cards stay visible and
+          actionable even when a stopped/dropped sandbox or Find-in-chat hides
+          the composer. */}
+      {!hasQuestion ? (
+        <>
+          <PermissionPromptCard
+            containerClassName="px-4 pb-2"
+            sessionId={sessionId}
+            permissions={pendingPermissions}
+            sessionControls={runtimeReady}
+            onReply={handlePermissionReply}
+          />
+          {projectId ? (
+            <SessionAccessPrompt
+              containerClassName="px-4 pb-2"
+              projectId={projectId}
+              asks={accessAsks}
+            />
+          ) : null}
+        </>
+      ) : null}
+      {/* Searching: the keyboard is the search field's. The composer waits, its draft kept. */}
+      <View style={finding ? HIDDEN_COMPOSER : undefined}>
       {/* The session stopped mid-way: the card takes the composer's place. */}
       {midSessionIssue ? (
         <View className="px-4 pb-3 pt-1">
@@ -2997,6 +3087,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           />
           </View>
         </View>
+      </View>
       </View>
       </Reanimated.View>
         </View>
@@ -3091,6 +3182,9 @@ function ComposerGestureArea({
 }) {
   const [offset, setOffset] = useState(() => heightRef.current);
   setHeightRef.current = setOffset;
+  if (Platform.OS === 'android') {
+    return <View style={FILL}>{children}</View>;
+  }
   return (
     <KeyboardGestureArea
       style={FILL}

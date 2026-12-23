@@ -13,7 +13,8 @@
  */
 
 import { useEffect } from 'react';
-import { BackHandler, Platform, StyleSheet, View } from 'react-native';
+import * as RN from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Constants from 'expo-constants';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -23,14 +24,17 @@ import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { log } from '@/lib/logger';
 import { openLink } from '@/lib/utils/open-link';
+import { useBootStore } from '@/stores/boot-store';
 
 const POLICY_STALE_MS = 5 * 60 * 1000;
 
 export function UpdateRequiredGate() {
   const { t } = useTranslation();
+  const splashHidden = useBootStore((s) => s.splashHidden);
   const { data: policy } = useQuery({
     queryKey: ['client-policy', 'mobile'],
     queryFn: ({ signal }) => getMobileClientPolicy({ signal }),
+    enabled: splashHidden,
     staleTime: POLICY_STALE_MS,
     refetchOnWindowFocus: true,
     retry: 1,
@@ -44,8 +48,8 @@ export function UpdateRequiredGate() {
   // Trap the Android hardware/gesture back button while the update gate is active.
   useEffect(() => {
     if (!blocking || Platform.OS !== 'android') return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
-    return () => subscription.remove();
+    const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => true);
+    return () => subscription?.remove();
   }, [blocking]);
 
   if (!blocking) return null;

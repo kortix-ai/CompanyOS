@@ -15,9 +15,7 @@
  */
 
 import { createContext, memo, useContext, useEffect, useMemo, useState, type ComponentProps, type ComponentType, type ReactElement } from 'react';
-import MaskedViewBase from '@react-native-masked-view/masked-view';
-import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from 'react-native';
+import { Platform, StyleSheet, View, type StyleProp, type TextStyle, type ViewProps, type ViewStyle } from 'react-native';
 import { useColorScheme } from 'nativewind';
 import Animated, {
   Easing,
@@ -36,10 +34,40 @@ import { SHIMMER } from '@/lib/session/activity';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 
 /** The library's types predate React 19's JSX. */
-const MaskedView = MaskedViewBase as unknown as ComponentType<ViewProps & { maskElement: ReactElement }>;
+type MaskedViewType = ComponentType<ViewProps & { maskElement: ReactElement }>;
+type LinearGradientType = typeof import('expo-linear-gradient').LinearGradient;
+
+interface IosMaskedModules {
+  MaskedView: MaskedViewType;
+  LinearGradient: LinearGradientType;
+}
+
+let cachedIosMasked: IosMaskedModules | null | undefined;
+
+/**
+ * Lazy-require `MaskedView` and `LinearGradient` on iOS only so Android never
+ * evaluates `@react-native-masked-view/masked-view` (excluded from Android
+ * autolinking) or mounts an offscreen `RNCMaskedView` compositing layer.
+ */
+function loadIosMasked(): IosMaskedModules | null {
+  if (Platform.OS !== 'ios') return null;
+  if (cachedIosMasked !== undefined) return cachedIosMasked;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const MaskedView = (require('@react-native-masked-view/masked-view') as { default: unknown }).default as MaskedViewType;
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { LinearGradient } = require('expo-linear-gradient') as typeof import('expo-linear-gradient');
+    cachedIosMasked = MaskedView && LinearGradient ? { MaskedView, LinearGradient } : null;
+  } catch {
+    cachedIosMasked = null;
+  }
+  return cachedIosMasked;
+}
 
 /** Width of the light, from its first edge to its last. */
 const BAND_WIDTH = 72;
+/** Opacity floor of the GPU-composited Android pulse. */
+const ANDROID_PULSE_MIN = 0.52;
 
 type TextShimmerTone = 'default' | 'muted';
 
@@ -89,24 +117,85 @@ function shimmerColors(tone: TextShimmerTone, isDark: boolean) {
   return { base: t.mutedForeground, highlight: t.foreground };
 }
 
-export const TextShimmer = memo(function TextShimmer({
+function PulseTextShimmer({
   children,
   variant,
   style,
   numberOfLines,
-  tone = 'default',
-  duration = SHIMMER.sweepMs / 1000,
+  base,
+  duration,
+  motionOn,
   containerStyle,
-}: TextShimmerProps) {
-  const { colorScheme } = useColorScheme();
-  const { base, highlight } = useMemo(() => shimmerColors(tone, colorScheme === 'dark'), [tone, colorScheme]);
-  const toolMotion = useContext(ToolMotionContext);
-  const loopMotion = useContext(LoopMotionContext);
-  const reduceMotion = useReducedMotion();
-  // All hooks run every render: a mounted label's contexts flip when a turn
-  // ends or a segment is appended. With motion off the sweep never starts.
-  const motionOn = toolMotion && loopMotion && !reduceMotion;
+}: {
+  children: string;
+  variant?: TextVariant;
+  style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
+  base: string;
+  duration: number;
+  motionOn: boolean;
+  containerStyle?: StyleProp<ViewStyle>;
+}) {
+  const pulse = useSharedValue(1);
 
+  useEffect(() => {
+    if (!motionOn) {
+      pulse.value = 1;
+      return;
+    }
+    const halfMs = Math.max(1, Math.round((duration * 1000) / 2));
+    pulse.value = 1;
+    pulse.value = withRepeat(
+      withSequence(
+        withTiming(ANDROID_PULSE_MIN, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+        withTiming(1, { duration: halfMs, easing: Easing.inOut(Easing.ease) }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(pulse);
+  }, [duration, motionOn, pulse]);
+
+  const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value }));
+
+  const label = (
+    <Text variant={variant} style={[style, { color: base }]} numberOfLines={numberOfLines}>
+      {children}
+    </Text>
+  );
+
+  if (!motionOn) return <View style={[styles.container, containerStyle]}>{label}</View>;
+  return (
+    <View style={[styles.container, containerStyle]}>
+      <Animated.View style={pulseStyle}>{label}</Animated.View>
+    </View>
+  );
+}
+
+function MaskedTextShimmer({
+  masked,
+  children,
+  variant,
+  style,
+  numberOfLines,
+  base,
+  highlight,
+  duration,
+  motionOn,
+  containerStyle,
+}: {
+  masked: IosMaskedModules;
+  children: string;
+  variant?: TextVariant;
+  style?: StyleProp<TextStyle>;
+  numberOfLines?: number;
+  base: string;
+  highlight: string;
+  duration: number;
+  motionOn: boolean;
+  containerStyle?: StyleProp<ViewStyle>;
+}) {
+  const { MaskedView, LinearGradient } = masked;
   const [width, setWidth] = useState(0);
   const x = useSharedValue(-BAND_WIDTH);
 
@@ -150,6 +239,58 @@ export const TextShimmer = memo(function TextShimmer({
         </Animated.View>
       </MaskedView>
     </View>
+  );
+}
+
+export const TextShimmer = memo(function TextShimmer({
+  children,
+  variant,
+  style,
+  numberOfLines,
+  tone = 'default',
+  duration = SHIMMER.sweepMs / 1000,
+  containerStyle,
+}: TextShimmerProps) {
+  const { colorScheme } = useColorScheme();
+  const { base, highlight } = useMemo(() => shimmerColors(tone, colorScheme === 'dark'), [tone, colorScheme]);
+  const toolMotion = useContext(ToolMotionContext);
+  const loopMotion = useContext(LoopMotionContext);
+  const reduceMotion = useReducedMotion();
+  // All hooks run every render: a mounted label's contexts flip when a turn
+  // ends or a segment is appended. With motion off the sweep never starts.
+  const motionOn = toolMotion && loopMotion && !reduceMotion;
+
+  const iosMasked = Platform.OS === 'android' ? null : loadIosMasked();
+  if (!iosMasked) {
+    return (
+      <PulseTextShimmer
+        variant={variant}
+        style={style}
+        numberOfLines={numberOfLines}
+        base={base}
+        duration={duration}
+        motionOn={motionOn}
+        containerStyle={containerStyle}
+      >
+        {children}
+      </PulseTextShimmer>
+    );
+  }
+
+  return (
+    <MaskedTextShimmer
+      masked={iosMasked}
+      variant={variant}
+      style={style}
+      numberOfLines={numberOfLines}
+      base={base}
+      highlight={highlight}
+      duration={duration}
+      motionOn={motionOn}
+      containerStyle={containerStyle}
+    >
+      {children}
+    </MaskedTextShimmer>
   );
 });
 TextShimmer.displayName = 'TextShimmer';

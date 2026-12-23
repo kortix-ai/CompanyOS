@@ -26,7 +26,7 @@
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
@@ -266,7 +266,6 @@ function ActivitySheetImpl({
     if (dismissRequested) ref.current?.dismiss();
   }, [dismissRequested]);
 
-  const close = useCallback(() => ref.current?.dismiss(), []);
   const open = useCallback((key: string) => setSelectedKey(key), []);
   const back = useCallback(() => {
     setReturning(true);
@@ -274,14 +273,11 @@ function ActivitySheetImpl({
   }, []);
 
   // Android back: the first press leaves the detail, the next closes the sheet.
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (selectedKey) back();
-      else close();
-      return true;
-    });
-    return () => subscription.remove();
-  }, [selectedKey, back, close]);
+  const handleBackPress = useCallback(() => {
+    if (!selectedKey) return false;
+    back();
+    return true;
+  }, [selectedKey, back]);
 
   const selected = selectedKey ? entries.find((entry) => entry.key === selectedKey) : undefined;
   const lastRunning = entries.map((entry) => entry.running).lastIndexOf(true);
@@ -299,6 +295,7 @@ function ActivitySheetImpl({
       enablePanDownToClose
       title={selected ? selected.title : title}
       titleLeading={selected ? <SheetBackButton onPress={back} /> : undefined}
+      onBackPress={handleBackPress}
       onDismiss={handleDismiss}
     >
       <SessionFileSourceProvider source={fileSource}>

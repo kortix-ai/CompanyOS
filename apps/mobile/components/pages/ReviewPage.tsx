@@ -26,7 +26,7 @@
  */
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import * as React from 'react';
-import { RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native';
+import { ScrollView, View, useWindowDimensions } from 'react-native';
 import { createAnimatedComponent, type AnimatedScrollViewProps } from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
@@ -46,6 +46,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { PageContent } from '@/components/kortix/page-content';
 import { PageHeader } from '@/components/kortix/page-header';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import {
   CollapsibleLargeHeader,
   CollapsibleLargeTitle,
@@ -342,7 +343,7 @@ export function ReviewPage({
   );
   const refreshControl = React.useMemo(
     () => (
-      <RefreshControl
+      <AppRefreshControl
         refreshing={pulling}
         onRefresh={handlePull}
         progressViewOffset={useCollapsible ? headerInset : 0}

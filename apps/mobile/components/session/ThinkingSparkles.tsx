@@ -1,16 +1,26 @@
 /**
  * ThinkingSparkles — the fill of the thinking slider at its top level (max).
  *
- * One Skia runtime shader: a left-to-right gradient with small sparkles that
- * drift slowly right and twinkle, each on its own phase. The lower levels
- * use a plain fill with no motion; only max carries this detail.
- *
- * Reduced motion: the clock stops, the sparkles stay where they are.
+ * - iOS: one Skia runtime shader with a left-to-right gradient and subtle
+ *   drifting sparkles. When `still` is true (Reduce Motion), renders a static
+ *   child without calling `useClock()` so no Skia frame loop runs.
+ * - Android: skips Skia completely and renders a crisp `LinearGradient` with a
+ *   lightweight GPU-composited Reanimated shimmer sweep (static when `still`).
  */
 import * as React from 'react';
-import { StyleSheet } from 'react-native';
-import { Canvas, Fill, Shader, Skia, useClock } from '@shopify/react-native-skia';
-import { useDerivedValue } from 'react-native-reanimated';
+import { Platform, StyleSheet, View } from 'react-native';
+import type * as SkiaModule from '@shopify/react-native-skia';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, {
+  Easing,
+  cancelAnimation,
+  useAnimatedStyle,
+  useDerivedValue,
+  useSharedValue,
+  withRepeat,
+  withSequence,
+  withTiming,
+} from 'react-native-reanimated';
 
 const SKSL = `
 uniform float2 res;
@@ -42,14 +52,204 @@ half4 main(float2 xy) {
 }
 `;
 
-let compiled: ReturnType<typeof Skia.RuntimeEffect.Make> | undefined;
-function effect() {
-  if (compiled === undefined) compiled = Skia.RuntimeEffect.Make(SKSL);
+// hex-allowlist: translucent white sheen over the accent gradient
+const SHEEN_COLORS = ['rgba(255,255,255,0)', 'rgba(255,255,255,0.28)', 'rgba(255,255,255,0)'] as const;
+const SHEEN_WIDTH = 56;
+const SHEEN_SWEEP_MS = 2200;
+
+type SkiaRuntime = typeof SkiaModule;
+type SkiaEffect = NonNullable<ReturnType<SkiaRuntime['Skia']['RuntimeEffect']['Make']>>;
+
+let cachedSkia: SkiaRuntime | null | undefined;
+let compiled: SkiaEffect | null | undefined;
+
+function loadSkia(): SkiaRuntime | null {
+  if (Platform.OS === 'android') return null;
+  if (cachedSkia !== undefined) return cachedSkia;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@shopify/react-native-skia') as Partial<SkiaRuntime> | null | undefined;
+    cachedSkia =
+      mod && mod.Canvas && typeof mod.Skia?.RuntimeEffect?.Make === 'function' && typeof mod.useClock === 'function'
+        ? (mod as SkiaRuntime)
+        : null;
+  } catch {
+    cachedSkia = null;
+  }
+  return cachedSkia;
+}
+
+function getEffect(skia: SkiaRuntime): SkiaEffect | null {
+  if (compiled === undefined) compiled = skia.Skia.RuntimeEffect.Make(SKSL) ?? null;
   return compiled;
 }
 
-function rgba(color: string): number[] {
-  return Array.from(Skia.Color(color));
+function rgba(skia: SkiaRuntime, color: string): number[] {
+  return Array.from(skia.Skia.Color(color));
+}
+
+function FallbackSparkles({
+  width,
+  from,
+  to,
+  still,
+}: {
+  width: number;
+  from: string;
+  to: string;
+  still: boolean;
+}) {
+  const sheenX = useSharedValue(-SHEEN_WIDTH);
+
+  React.useEffect(() => {
+    if (still || width <= 0) return;
+    sheenX.value = -SHEEN_WIDTH;
+    sheenX.value = withRepeat(
+      withSequence(
+        withTiming(width, { duration: SHEEN_SWEEP_MS, easing: Easing.linear }),
+        withTiming(-SHEEN_WIDTH, { duration: 0 }),
+      ),
+      -1,
+      false,
+    );
+    return () => cancelAnimation(sheenX);
+  }, [still, width, sheenX]);
+
+  const sheenStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: sheenX.value }],
+  }));
+
+  return (
+    <View style={StyleSheet.absoluteFill} pointerEvents="none">
+      <LinearGradient
+        colors={[from, to]}
+        start={{ x: 0, y: 0.5 }}
+        end={{ x: 1, y: 0.5 }}
+        style={StyleSheet.absoluteFill}
+      />
+      {!still ? (
+        <Animated.View style={[styles.sheen, sheenStyle]}>
+          <LinearGradient
+            colors={[...SHEEN_COLORS]}
+            start={{ x: 0, y: 0.5 }}
+            end={{ x: 1, y: 0.5 }}
+            style={StyleSheet.absoluteFill}
+          />
+        </Animated.View>
+      ) : null}
+    </View>
+  );
+}
+
+/** Static iOS shader frame — mounts no `useClock()` so Reduce Motion runs zero frames. */
+function StaticSkiaSparkles({
+  skia,
+  source,
+  width,
+  height,
+  fromRgba,
+  toRgba,
+}: {
+  skia: SkiaRuntime;
+  source: SkiaEffect;
+  width: number;
+  height: number;
+  fromRgba: number[];
+  toRgba: number[];
+}) {
+  const { Canvas, Fill, Shader } = skia;
+  const uniforms = React.useMemo(
+    () => ({
+      res: [width, height],
+      t: 0,
+      from: fromRgba,
+      to: toRgba,
+    }),
+    [width, height, fromRgba, toRgba],
+  );
+  return (
+    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Fill>
+        <Shader source={source} uniforms={uniforms} />
+      </Fill>
+    </Canvas>
+  );
+}
+
+/** Animated iOS shader — isolates `useClock()` so it only mounts when motion is active. */
+function AnimatedSkiaSparkles({
+  skia,
+  source,
+  width,
+  height,
+  fromRgba,
+  toRgba,
+}: {
+  skia: SkiaRuntime;
+  source: SkiaEffect;
+  width: number;
+  height: number;
+  fromRgba: number[];
+  toRgba: number[];
+}) {
+  const { Canvas, Fill, Shader, useClock } = skia;
+  const clock = useClock();
+  const uniforms = useDerivedValue(() => ({
+    res: [width, height],
+    t: clock.value / 1000,
+    from: fromRgba,
+    to: toRgba,
+  }));
+  return (
+    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
+      <Fill>
+        <Shader source={source} uniforms={uniforms} />
+      </Fill>
+    </Canvas>
+  );
+}
+
+function SkiaThinkingSparkles({
+  skia,
+  source,
+  width,
+  height,
+  from,
+  to,
+  still,
+}: {
+  skia: SkiaRuntime;
+  source: SkiaEffect;
+  width: number;
+  height: number;
+  from: string;
+  to: string;
+  still: boolean;
+}) {
+  const fromRgba = React.useMemo(() => rgba(skia, from), [skia, from]);
+  const toRgba = React.useMemo(() => rgba(skia, to), [skia, to]);
+  if (still) {
+    return (
+      <StaticSkiaSparkles
+        skia={skia}
+        source={source}
+        width={width}
+        height={height}
+        fromRgba={fromRgba}
+        toRgba={toRgba}
+      />
+    );
+  }
+  return (
+    <AnimatedSkiaSparkles
+      skia={skia}
+      source={source}
+      width={width}
+      height={height}
+      fromRgba={fromRgba}
+      toRgba={toRgba}
+    />
+  );
 }
 
 export function ThinkingSparkles({
@@ -66,22 +266,25 @@ export function ThinkingSparkles({
   /** Reduced motion: no clock. */
   still: boolean;
 }) {
-  const source = effect();
-  const clock = useClock();
-  const fromRgba = React.useMemo(() => rgba(from), [from]);
-  const toRgba = React.useMemo(() => rgba(to), [to]);
-  const uniforms = useDerivedValue(() => ({
-    res: [width, height],
-    t: still ? 0 : clock.value / 1000,
-    from: fromRgba,
-    to: toRgba,
-  }));
-  if (!source || width <= 0) return null;
+  if (width <= 0) return null;
+  const skia = Platform.OS === 'android' ? null : loadSkia();
+  const source = skia ? getEffect(skia) : null;
+  if (!skia || !source) {
+    return <FallbackSparkles width={width} from={from} to={to} still={still} />;
+  }
   return (
-    <Canvas style={StyleSheet.absoluteFill} pointerEvents="none">
-      <Fill>
-        <Shader source={source} uniforms={uniforms} />
-      </Fill>
-    </Canvas>
+    <SkiaThinkingSparkles
+      skia={skia}
+      source={source}
+      width={width}
+      height={height}
+      from={from}
+      to={to}
+      still={still}
+    />
   );
 }
+
+const styles = StyleSheet.create({
+  sheen: { position: 'absolute', top: 0, bottom: 0, left: 0, width: SHEEN_WIDTH },
+});

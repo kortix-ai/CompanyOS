@@ -112,18 +112,41 @@ export function sidebarDim(progress: number, max: number): number {
 export const DRAWER_EDGE_BEZEL_WIDTH = 28;
 
 /**
+ * Android screen-edge bezel width (dp) for `view` and `artifacts`: clears the
+ * system Gesture Back zone (24–32dp) so a left-edge swipe reliably opens the
+ * sidebar instead of being intercepted by OS Back.
+ */
+export const ANDROID_DRAWER_EDGE_BEZEL_WIDTH = 56;
+
+function isAndroidRuntime(): boolean {
+  try {
+    // Loaded lazily so pure unit tests (Bun) can import this module without
+    // mocking `react-native`. Metro resolves `require('react-native')` on device.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require('react-native') as { Platform?: { OS?: string } };
+    return Platform?.OS === 'android';
+  } catch {
+    return false;
+  }
+}
+
+/**
  * How far from the left edge a rightward swipe may start to open the drawer,
  * for the project route on top (`topRoute`).
  * - Every route without horizontal scrollers or selectable document copy: the whole page.
- * - `view` (a thread or a tool page) and `artifacts`: a 28pt screen-edge bezel,
- *   so rightward text-selection handle drags and horizontal scrollers keep the rest.
+ * - `view` (a thread or a tool page) and `artifacts`: a 28pt screen-edge bezel
+ *   on iOS (56dp on Android to clear the system Gesture Back zone), so
+ *   rightward text-selection handle drags and horizontal scrollers keep the rest.
  * - `page` (a sub-page) never gets here: its left edge is the iOS swipe-back
  *   (`projectEdgeGesture`), and the drawer's swipe is off.
  */
-export function drawerSwipeEdgeWidth(topRoute: string | null, windowWidth: number): number {
+export function drawerSwipeEdgeWidth(topRoute: string | null, windowWidth: number, os?: string): number {
   const clampedWidth = Math.max(0, Math.round(windowWidth));
   if (topRoute === PROJECT_VIEW_ROUTE || topRoute === PROJECT_ARTIFACTS_ROUTE) {
-    return Math.min(DRAWER_EDGE_BEZEL_WIDTH, clampedWidth);
+    const bezel = (os ? os === 'android' : isAndroidRuntime())
+      ? ANDROID_DRAWER_EDGE_BEZEL_WIDTH
+      : DRAWER_EDGE_BEZEL_WIDTH;
+    return Math.min(bezel, clampedWidth);
   }
   return clampedWidth;
 }

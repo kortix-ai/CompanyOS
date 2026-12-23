@@ -2,6 +2,7 @@
 import * as React from 'react';
 import * as RN from 'react-native';
 import { Keyboard, Platform, View, useWindowDimensions, type ViewStyle } from 'react-native';
+import * as Gorhom from '@gorhom/bottom-sheet';
 import {
   ANIMATION_STATUS,
   BottomSheetModal,
@@ -371,6 +372,29 @@ function GlassSlot({ children, className }: { children: React.ReactNode; classNa
   );
 }
 
+interface SheetBackRegistry {
+  register: (handler: () => boolean) => () => void;
+}
+
+const SheetBackHandlerContext = React.createContext<SheetBackRegistry | null>(null);
+
+/**
+ * Registers an Android hardware Back handler inside the enclosing
+ * `KortixBottomSheetModal` (e.g. a pushed editor view such as `PromptEditView`)
+ * so Back pops that pushed view before the sheet dismisses, without creating a
+ * separate `BackHandler` subscription that races on LIFO order.
+ */
+export function useSheetBackHandler(handler: (() => boolean) | undefined) {
+  const registry = React.useContext(SheetBackHandlerContext);
+  const handlerRef = React.useRef(handler);
+  handlerRef.current = handler;
+
+  React.useEffect(() => {
+    if (!registry || !handlerRef.current) return;
+    return registry.register(() => handlerRef.current?.() ?? false);
+  }, [registry, Boolean(handler)]);
+}
+
 interface KortixBottomSheetModalProps extends BottomSheetModalProps {
   /** Centred title in the handle area, with a close button at the far left. */
   title?: string;
@@ -393,6 +417,12 @@ interface KortixBottomSheetModalProps extends BottomSheetModalProps {
    * (the model sheet's Agent · Model tabs). gorhom ignores it.
    */
   nativeFullDetent?: boolean;
+  /**
+   * Android hardware/gesture Back intercept while this sheet is presented.
+   * Return `true` to handle Back (e.g. pop a pushed sub-view inside the sheet)
+   * instead of dismissing the sheet.
+   */
+  onBackPress?: () => boolean;
 }
 
 /**
@@ -410,7 +440,19 @@ KortixBottomSheetModal.displayName = 'KortixBottomSheetModal';
 
 /** The native sheet with the Kortix title row. The system draws the grabber. */
 const NativeKortixSheet = React.forwardRef<BottomSheetModal, KortixBottomSheetModalProps>(
-  ({ title, hideClose = false, titleLeading, titleTrailing, titleTrailingGlass = true, titleCenter, ...props }, ref) => (
+  (
+    {
+      title,
+      hideClose = false,
+      titleLeading,
+      titleTrailing,
+      titleTrailingGlass = true,
+      titleCenter,
+      onBackPress: _onBackPress,
+      ...props
+    },
+    ref
+  ) => (
     <NativeSheet
       {...props}
       ref={ref}
@@ -458,7 +500,18 @@ const GorhomSheetModal = React.forwardRef<
   BottomSheetModal,
   KortixBottomSheetModalProps
 >(({ title, hideClose = false, backgroundStyle, handleComponent, snapPoints, topInset, children, ...rest }, ref) => {
-  const { titleLeading, titleTrailing, titleTrailingGlass = true, titleCenter, nativeFullDetent: _native, onChange, onDismiss, ...props } = rest;
+  const {
+    titleLeading,
+    titleTrailing,
+    titleTrailingGlass = true,
+    titleCenter,
+    nativeFullDetent: _native,
+    onBackPress,
+    keyboardBlurBehavior,
+    onChange,
+    onDismiss,
+    ...props
+  } = rest;
   // gorhom sizes the content box to the HIGHEST detent, which is now always
   // 100%. A fixed-detent sheet shown at 92% would lay its content out
   // full-screen tall and push a bottom Save row off-screen, so its body is
@@ -479,13 +532,32 @@ const GorhomSheetModal = React.forwardRef<
   const [settled, setSettled] = React.useState(false);
   const [presented, setPresented] = React.useState(false);
 
-  // Android hardware/gesture Back dismisses the top-most presented sheet
-  // cleanly (LIFO) before navigation behind it handles Back. Registered in a
-  // child effect so a parent sheet with pushed sub-views (e.g.
-  // ArtifactActionsSheet) registers after this and still runs first in LIFO.
+  const onBackPressRef = React.useRef(onBackPress);
+  onBackPressRef.current = onBackPress;
+  const childBackHandlersRef = React.useRef<Array<() => boolean>>([]);
+  const backRegistry = React.useMemo<SheetBackRegistry>(
+    () => ({
+      register: (handler) => {
+        childBackHandlersRef.current.push(handler);
+        return () => {
+          const idx = childBackHandlersRef.current.lastIndexOf(handler);
+          if (idx >= 0) childBackHandlersRef.current.splice(idx, 1);
+        };
+      },
+    }),
+    []
+  );
+
+  // Android hardware/gesture Back runs pushed inner handlers (LIFO), then the
+  // sheet's `onBackPress` intercept, before dismissing the sheet cleanly.
   React.useEffect(() => {
     if (Platform.OS !== 'android' || !presented) return;
     const subscription = RN.BackHandler?.addEventListener?.('hardwareBackPress', () => {
+      const childHandlers = childBackHandlersRef.current;
+      for (let i = childHandlers.length - 1; i >= 0; i--) {
+        if (childHandlers[i]?.()) return true;
+      }
+      if (onBackPressRef.current?.()) return true;
       innerRef.current?.dismiss(SHEET_MOTION.close);
       return true;
     });
@@ -559,6 +631,7 @@ const GorhomSheetModal = React.forwardRef<
       topInset={topInset ?? insets.top}
       animationConfigs={SHEET_MOTION.open}
       {...props}
+      keyboardBlurBehavior={keyboardBlurBehavior ?? 'restore'}
       onChange={handleChange}
       onDismiss={handleDismiss}
       // Android keyboard: ONE mode app-wide. The window is `adjustResize`
@@ -584,11 +657,13 @@ const GorhomSheetModal = React.forwardRef<
       ) : (
         // Rows inside know they sit on the sheet colour (`SettingsGroup`),
         // and whether the sheet is still opening (`useSheetRowLimit`).
-        <SurfaceContext.Provider value="sheet">
-          <SheetSettledContext.Provider value={settled}>
-            {fixedDetents ? <SheetFill>{children}</SheetFill> : children}
-          </SheetSettledContext.Provider>
-        </SurfaceContext.Provider>
+        <SheetBackHandlerContext.Provider value={backRegistry}>
+          <SurfaceContext.Provider value="sheet">
+            <SheetSettledContext.Provider value={settled}>
+              {fixedDetents ? <SheetFill>{children}</SheetFill> : children}
+            </SheetSettledContext.Provider>
+          </SurfaceContext.Provider>
+        </SheetBackHandlerContext.Provider>
       )}
     </BottomSheetModal>
   );
@@ -638,7 +713,9 @@ function GorhomSheetFill({ children, style }: { children: React.ReactNode; style
     animatedAnimationState,
     animatedContentGestureState,
     animatedHandleGestureState,
+    animatedKeyboardState,
   } = useBottomSheetInternal();
+  const isAndroid = Platform.OS === 'android';
   // The last laid-out height: the memory `sheetFillHeight` keeps across frames.
   const laidOut = useSharedValue<number | null>(null);
   // Derived values, not a reaction: `useDerivedValue` registers its mapper
@@ -650,20 +727,33 @@ function GorhomSheetFill({ children, style }: { children: React.ReactNode; style
   const height = useDerivedValue(() => {
     const dragging =
       isGestureLive(animatedContentGestureState.get()) || isGestureLive(animatedHandleGestureState.get());
+    const kb = isAndroid && animatedKeyboardState ? animatedKeyboardState.get() : null;
+    const keyboardHeight = kb && kb.status === KEYBOARD_SHOWN ? Math.max(0, kb.heightWithinContainer) : 0;
     const next = sheetFillHeight(
       animatedLayoutState.get(),
       animatedPosition.get(),
       animatedAnimationState.get(),
       dragging,
-      laidOut.get()
+      laidOut.get(),
+      keyboardHeight
     );
     if (next !== laidOut.get()) laidOut.set(next);
     return next;
-  }, [animatedLayoutState, animatedPosition, animatedAnimationState, animatedContentGestureState, animatedHandleGestureState, laidOut]);
-  const shift = useDerivedValue(
-    () => sheetFillShift(animatedLayoutState.get(), animatedPosition.get(), height.get()),
-    [animatedLayoutState, animatedPosition, height]
-  );
+  }, [
+    animatedLayoutState,
+    animatedPosition,
+    animatedAnimationState,
+    animatedContentGestureState,
+    animatedHandleGestureState,
+    animatedKeyboardState,
+    isAndroid,
+    laidOut,
+  ]);
+  const shift = useDerivedValue(() => {
+    const kb = isAndroid && animatedKeyboardState ? animatedKeyboardState.get() : null;
+    const keyboardHeight = kb && kb.status === KEYBOARD_SHOWN ? Math.max(0, kb.heightWithinContainer) : 0;
+    return sheetFillShift(animatedLayoutState.get(), animatedPosition.get(), height.get(), keyboardHeight);
+  }, [animatedLayoutState, animatedPosition, animatedKeyboardState, isAndroid, height]);
   const fill = useAnimatedStyle(() => {
     const h = height.get();
     return h === null ? {} : { height: h };
@@ -677,6 +767,7 @@ function GorhomSheetFill({ children, style }: { children: React.ReactNode; style
 
 // Plain numbers: a worklet captures them by value.
 const ANIMATION_RUNNING = ANIMATION_STATUS.RUNNING;
+const KEYBOARD_SHOWN = Gorhom.KEYBOARD_STATUS?.SHOWN ?? 1;
 const GESTURE_BEGAN = GestureState.BEGAN;
 const GESTURE_ACTIVE = GestureState.ACTIVE;
 
@@ -685,10 +776,14 @@ function isGestureLive(state: number): boolean {
   return state === GESTURE_BEGAN || state === GESTURE_ACTIVE;
 }
 
-/** The sheet below the handle, in points. */
-function visibleFill(layout: { containerHeight: number; handleHeight: number }, position: number): number {
+/** The sheet below the handle (and above the Android IME when shown), in points. */
+function visibleFill(
+  layout: { containerHeight: number; handleHeight: number },
+  position: number,
+  keyboardHeight = 0
+): number {
   'worklet';
-  return Math.max(0, layout.containerHeight - position - Math.max(0, layout.handleHeight));
+  return Math.max(0, layout.containerHeight - position - Math.max(0, layout.handleHeight) - Math.max(0, keyboardHeight));
 }
 
 /**
@@ -709,19 +804,20 @@ export function sheetFillHeight(
   position: number,
   animation: { status: number; nextPosition?: number },
   dragging: boolean,
-  previous: number | null
+  previous: number | null,
+  keyboardHeight = 0
 ): number | null {
   'worklet';
   if (layout.containerHeight <= 0) return null;
-  const visible = visibleFill(layout, position);
+  const visible = visibleFill(layout, position, keyboardHeight);
   const running = animation.status === ANIMATION_RUNNING;
   if (!running && !dragging) return visible;
   let wanted = visible;
   if (running && animation.nextPosition !== undefined) {
-    wanted = Math.max(visible, visibleFill(layout, animation.nextPosition));
+    wanted = Math.max(visible, visibleFill(layout, animation.nextPosition, keyboardHeight));
   }
   if (dragging && (previous === null || wanted > previous)) {
-    wanted = Math.max(wanted, visibleFill(layout, 0));
+    wanted = Math.max(wanted, visibleFill(layout, 0, keyboardHeight));
   }
   return previous === null || wanted > previous ? wanted : previous;
 }
@@ -734,11 +830,12 @@ export function sheetFillHeight(
 export function sheetFillShift(
   layout: { containerHeight: number; handleHeight: number },
   position: number,
-  height: number | null
+  height: number | null,
+  keyboardHeight = 0
 ): number {
   'worklet';
   if (height === null || layout.containerHeight <= 0) return 0;
-  return visibleFill(layout, position) - height;
+  return visibleFill(layout, position, keyboardHeight) - height;
 }
 
 /** Copies `text`; the glyph is a check for 1.5 s after. For `titleTrailing`. */

@@ -16,11 +16,30 @@ import { FadeIn, ReduceMotion } from 'react-native-reanimated';
 const ContextMenu = ContextMenuPrimitive.Root;
 const ContextMenuTrigger = ContextMenuPrimitive.Trigger;
 
+const useAndroidContextMenuRipple = (() => {
+  if (Platform.OS !== 'android') {
+    return () => undefined;
+  }
+  const { useColorScheme } = require('nativewind') as typeof import('nativewind');
+  const { THEME, withAlpha } = require('@/lib/utils/theme') as typeof import('@/lib/utils/theme');
+  return (variant?: 'default' | 'destructive', disabled?: boolean | null) => {
+    const { colorScheme } = useColorScheme();
+    if (disabled) return undefined;
+    const palette = colorScheme === 'dark' ? THEME.dark : THEME.light;
+    const color =
+      variant === 'destructive'
+        ? withAlpha(palette.destructive, 0.14)
+        : withAlpha(palette.foreground, 0.1);
+    return { color, borderless: false, foreground: true } as const;
+  };
+})();
+
 function ContextMenuContent({
   className,
   overlayClassName,
   overlayStyle,
   portalHost,
+  style,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content> & {
     overlayStyle?: StyleProp<ViewStyle>;
@@ -69,6 +88,11 @@ function ContextMenuContent({
                   }),
                   className
                 )}
+                style={
+                  Platform.OS === 'android'
+                    ? (StyleSheet.flatten([{ elevation: 8 }, style]) ?? { elevation: 8 })
+                    : style
+                }
                 {...props}
               />
             </TextClassContext.Provider>
@@ -83,12 +107,14 @@ function ContextMenuItem({
   className,
   inset,
   variant,
+  android_ripple,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Item> & {
     className?: string;
     inset?: boolean;
     variant?: 'default' | 'destructive';
   }) {
+  const defaultRipple = useAndroidContextMenuRipple(variant, props.disabled);
   return (
     <TextClassContext.Provider
       value={cn(
@@ -97,8 +123,9 @@ function ContextMenuItem({
       )}>
       <ContextMenuPrimitive.Item
         className={cn(
-          'active:bg-accent group relative flex flex-row items-center gap-2 rounded-lg px-2 py-2 sm:py-1.5',
+          'active:bg-accent group relative flex min-h-12 flex-row items-center gap-2 rounded-lg px-2 py-2.5 sm:min-h-0 sm:py-1.5',
           Platform.select({
+            android: 'overflow-hidden',
             web: cn(
               'focus:bg-accent focus:text-accent-foreground cursor-default outline-none data-[disabled]:pointer-events-none',
               variant === 'destructive' && 'focus:bg-destructive/10 dark:focus:bg-destructive/20'
@@ -109,6 +136,7 @@ function ContextMenuItem({
           inset && 'pl-8',
           className
         )}
+        android_ripple={android_ripple ?? defaultRipple}
         {...props}
       />
     </TextClassContext.Provider>

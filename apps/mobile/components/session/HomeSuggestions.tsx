@@ -57,23 +57,61 @@ const PROMPT_GLYPHS: Record<string, AppIcon> = {
   'prompt:proofread': PencilSimpleIcon,
 };
 
+function scheduleDeferredRead(callback: () => void): () => void {
+  const g = globalThis as unknown as {
+    requestIdleCallback?: (cb: () => void, options?: { timeout: number }) => number;
+    cancelIdleCallback?: (id: number) => void;
+  };
+  let cancelled = false;
+  let cancelIdle: (() => void) | null = null;
+  const run = () => {
+    if (cancelled) return;
+    if (typeof g.requestIdleCallback === 'function') {
+      const id = g.requestIdleCallback(() => {
+        if (!cancelled) callback();
+      }, { timeout: 400 });
+      cancelIdle = () => g.cancelIdleCallback?.(id);
+    } else {
+      const timer = setTimeout(() => {
+        if (!cancelled) callback();
+      }, 0);
+      cancelIdle = () => clearTimeout(timer);
+    }
+  };
+  const frame =
+    typeof requestAnimationFrame === 'function' ? requestAnimationFrame(run) : (run(), null);
+  return () => {
+    cancelled = true;
+    if (frame !== null && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+    cancelIdle?.();
+  };
+}
+
 /**
  * True while the clipboard holds an image. `hasImageAsync` reads only the
- * pasteboard's types, so iOS shows no paste prompt. Read again whenever the
- * app returns to the foreground: a screenshot taken meanwhile shows up.
+ * pasteboard's types, so iOS shows no paste prompt. Deferred past frame 0 via
+ * `requestIdleCallback` (`InteractionManager` was removed in RN 0.88) so
+ * Android Binder IPC does not block initial mount. Read again whenever the app
+ * returns to the foreground: a screenshot taken meanwhile shows up.
  */
 function useClipboardHasImage(): boolean {
   const [hasImage, setHasImage] = React.useState(false);
   React.useEffect(() => {
     let alive = true;
+    let cancelPending: (() => void) | null = null;
     const read = () => {
-      Clipboard.hasImageAsync()
-        .then((value) => {
-          if (alive) setHasImage(value);
-        })
-        .catch(() => {
-          if (alive) setHasImage(false);
-        });
+      cancelPending?.();
+      cancelPending = scheduleDeferredRead(() => {
+        cancelPending = null;
+        if (!alive) return;
+        Clipboard.hasImageAsync()
+          .then((value) => {
+            if (alive) setHasImage(value);
+          })
+          .catch(() => {
+            if (alive) setHasImage(false);
+          });
+      });
     };
     read();
     const sub = AppState.addEventListener('change', (state) => {
@@ -81,6 +119,7 @@ function useClipboardHasImage(): boolean {
     });
     return () => {
       alive = false;
+      cancelPending?.();
       sub.remove();
     };
   }, []);

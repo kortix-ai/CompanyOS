@@ -212,6 +212,8 @@ export function SessionFixtureScreen() {
             updateCellsBatchingPeriod={32}
             contentContainerStyle={{ paddingTop: 16, paddingBottom: 48 }}
             showsVerticalScrollIndicator={false}
+            overScrollMode="never"
+            scrollsChildToFocus={false}
             keyboardShouldPersistTaps="handled"
             ListFooterComponent={
               showTranscriptBusyRow ? (

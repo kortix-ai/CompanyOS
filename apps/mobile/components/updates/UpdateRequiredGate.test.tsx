@@ -11,6 +11,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { configureKortix } from '@kortix/sdk';
+import { useBootStore } from '@/stores/boot-store';
 
 import en from '../../locales/en.json';
 
@@ -53,6 +54,7 @@ beforeAll(async () => {
 let answer: () => Promise<Response>;
 let requests: Array<{ url: string; authorization: string | null }>;
 beforeEach(() => {
+  useBootStore.setState({ splashHidden: true });
   requests = [];
   constants.nativeAppVersion = '1.5.0';
   constants.expoConfig = { version: '1.5.0' };

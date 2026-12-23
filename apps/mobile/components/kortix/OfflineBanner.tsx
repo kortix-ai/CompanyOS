@@ -3,6 +3,10 @@
  * unreachable ("No internet connection") and briefly flashes a green
  * "Back online" when it recovers, then slides away. Overlay-positioned so it
  * never disturbs the navigator layout; non-interactive (taps pass through).
+ *
+ * Defers the initial reachability probe until the native splash has hidden so
+ * boot API requests get full priority, and returns `null` whenever hidden so
+ * no invisible `Animated.View` sits mounted at the root.
  */
 
 import { useEffect, useRef, useState } from 'react';
@@ -14,10 +18,17 @@ import { WifiSlashIcon as WifiOff, WifiHighIcon as Wifi } from '@/lib/icons';
 import { Text } from '@/components/ui/text';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useOnlineStatus } from '@/lib/network/use-online-status';
+import { useBootStore } from '@/stores/boot-store';
 
 type Mode = 'hidden' | 'offline' | 'reconnected';
 
 export function OfflineBanner() {
+  const splashHidden = useBootStore((s) => s.splashHidden);
+  if (!splashHidden) return null;
+  return <OfflineBannerActive />;
+}
+
+function OfflineBannerActive() {
   const online = useOnlineStatus();
   const insets = useSafeAreaInsets();
   const { colorScheme } = useColorScheme();
@@ -25,6 +36,9 @@ export function OfflineBanner() {
   const reduceMotion = useReducedMotion();
 
   const [mode, setMode] = useState<Mode>('hidden');
+  const [rendered, setRendered] = useState(false);
+  const modeRef = useRef<Mode>('hidden');
+  modeRef.current = mode;
   const wasOffline = useRef(false);
   const [translateY] = useState(() => new Animated.Value(-160));
 
@@ -32,30 +46,42 @@ export function OfflineBanner() {
   useEffect(() => {
     if (!online) {
       wasOffline.current = true;
+      setRendered(true);
       setMode('offline');
     } else if (wasOffline.current) {
       wasOffline.current = false;
+      setRendered(true);
       setMode('reconnected');
       const t = setTimeout(() => setMode('hidden'), 1800);
       return () => clearTimeout(t);
     }
   }, [online]);
 
-  // Slide in/out (snap immediately under OS Reduce Motion).
+  // Slide in/out (snap immediately under OS Reduce Motion), unmounting once slid away.
   useEffect(() => {
+    if (!rendered) return;
     const toValue = mode === 'hidden' ? -160 : 0;
     if (reduceMotion) {
       translateY.setValue(toValue);
+      if (mode === 'hidden') setRendered(false);
       return;
     }
-    Animated.spring(translateY, {
+    const anim = Animated.spring(translateY, {
       toValue,
       useNativeDriver: true,
       damping: 19,
       stiffness: 190,
       mass: 0.75,
-    }).start();
-  }, [mode, translateY, reduceMotion]);
+    });
+    anim.start(({ finished }) => {
+      if (finished && modeRef.current === 'hidden') {
+        setRendered(false);
+      }
+    });
+    return () => anim.stop();
+  }, [mode, rendered, translateY, reduceMotion]);
+
+  if (!rendered && mode === 'hidden') return null;
 
   const offline = mode === 'offline';
 

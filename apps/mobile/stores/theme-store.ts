@@ -69,10 +69,20 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
 
   initialize: async () => {
     try {
-      const [savedPreference, savedTint] = await Promise.all([
-        AsyncStorage.getItem(THEME_PREFERENCE_KEY),
-        AsyncStorage.getItem(ACCENT_TINT_KEY),
-      ]);
+      let savedPreference: string | null = null;
+      let savedTint: string | null = null;
+      if (typeof AsyncStorage.multiGet === 'function') {
+        const entries = await AsyncStorage.multiGet([THEME_PREFERENCE_KEY, ACCENT_TINT_KEY]);
+        for (const [key, value] of entries) {
+          if (key === THEME_PREFERENCE_KEY) savedPreference = value;
+          else if (key === ACCENT_TINT_KEY) savedTint = value;
+        }
+      } else {
+        [savedPreference, savedTint] = await Promise.all([
+          AsyncStorage.getItem(THEME_PREFERENCE_KEY),
+          AsyncStorage.getItem(ACCENT_TINT_KEY),
+        ]);
+      }
       log.log('🌓 Theme store: Loading preference from storage:', { savedPreference, savedTint });
 
       const preference = parseThemePreference(savedPreference);

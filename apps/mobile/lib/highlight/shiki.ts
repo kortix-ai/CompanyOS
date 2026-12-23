@@ -164,13 +164,28 @@ export const LANGUAGE_LOADERS: Record<HighlightLang, () => GrammarModule> = {
   mermaid: () => import('shiki/langs/mermaid.mjs'),
 };
 
+function isAndroidRuntime(): boolean {
+  try {
+    // Loaded lazily so pure unit tests (Bun) and standalone Hermes checks can
+    // import this module without mocking `react-native`.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Platform } = require('react-native') as { Platform?: { OS?: string } };
+    return Platform?.OS === 'android';
+  } catch {
+    return false;
+  }
+}
+
+const IS_ANDROID = isAndroidRuntime();
+
 /**
  * Code longer than this renders plain. Web clamps at 50,000 characters on
  * Oniguruma; the JavaScript engine on Hermes is slower and runs on the JS
- * thread, so the ceiling is lower. `scripts/hermes-highlight-check/run.sh`
- * prints the measured Hermes cost of a block just under this ceiling.
+ * thread, so the ceiling is lower (10,000 on Android, 20,000 on iOS).
+ * `scripts/hermes-highlight-check/run.sh` prints the measured Hermes cost of a
+ * block just under this ceiling.
  */
-export const MAX_HIGHLIGHT_LENGTH = 20_000;
+export const MAX_HIGHLIGHT_LENGTH = IS_ANDROID ? 10_000 : 20_000;
 
 /** A single line longer than this is left unhighlighted (minified code). */
 const MAX_LINE_LENGTH = 2_000;
@@ -389,14 +404,16 @@ export function highlightToTokens(
  * Code at or under this length may tokenize synchronously during render
  * (a few milliseconds on Hermes). Longer code goes through
  * `highlightToTokensAsync`, which never holds the JS thread for a whole block.
+ * Android uses a smaller threshold and shorter async slices to avoid JS-thread
+ * frame stalls while scrolling or streaming.
  */
-export const SYNC_HIGHLIGHT_LENGTH = 2_000;
+export const SYNC_HIGHLIGHT_LENGTH = IS_ANDROID ? 300 : 2_000;
 
 /** Longest stretch one async slice may hold the JS thread, in milliseconds. */
-const SLICE_BUDGET_MS = 8;
+const SLICE_BUDGET_MS = IS_ANDROID ? 4 : 8;
 
 /** Lines tokenized between budget checks. */
-const LINES_PER_STEP = 8;
+const LINES_PER_STEP = IS_ANDROID ? 4 : 8;
 
 const yieldToEventLoop = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 

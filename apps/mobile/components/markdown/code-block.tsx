@@ -11,7 +11,15 @@
  * block highlights once, when the fence closes.
  */
 import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Pressable, Text as RNText, View, type StyleProp, type ViewStyle } from 'react-native';
+import {
+  Pressable,
+  Text as RNText,
+  View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { ScrollView } from 'react-native-gesture-handler';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
@@ -56,6 +64,11 @@ interface CodeBlockProps {
  */
 export const CodeBlockFullHeightContext = createContext(false);
 
+/** Blocks with at most this many lines fit under `bodyMaxHeight` without nested vertical scrolling. */
+const VERTICAL_SCROLL_LINE_THRESHOLD = 22;
+/** Distance from bottom (pt) within which streaming re-arms auto-follow. */
+const FOLLOW_BOTTOM_SLOP = 24;
+
 export const CodeBlock = memo(function CodeBlock({
   code,
   language,
@@ -77,11 +90,34 @@ export const CodeBlock = memo(function CodeBlock({
   }, [isStreaming, language]);
 
   const fullHeight = useContext(CodeBlockFullHeightContext);
+  const needsVerticalScroll = !fullHeight && lines.length > VERTICAL_SCROLL_LINE_THRESHOLD;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const followRef = useRef(true);
+  useEffect(() => {
+    if (isStreaming) followRef.current = true;
+  }, [isStreaming]);
+  const handleScrollBeginDrag = useCallback(() => {
+    followRef.current = false;
+  }, []);
+  const handleMomentumScrollEnd = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    if (contentSize.height - (contentOffset.y + layoutMeasurement.height) <= FOLLOW_BOTTOM_SLOP) {
+      followRef.current = true;
+    }
+  }, []);
+  const handleScrollEndDrag = useCallback((event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const velocityY = event.nativeEvent.velocity?.y ?? 0;
+    if (Math.abs(velocityY) >= 0.05) return;
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    if (contentSize.height - (contentOffset.y + layoutMeasurement.height) <= FOLLOW_BOTTOM_SLOP) {
+      followRef.current = true;
+    }
+  }, []);
   // Web pins the scroll to the newest lines while tokens arrive; without it the
   // 520pt clamp holds the reader at the top of a block growing underneath.
+  // Respect a reader who scrolled up (`followRef`) so streaming never snaps back.
   const onContentSizeChange = useCallback(() => {
-    if (isStreaming) scrollRef.current?.scrollToEnd({ animated: false });
+    if (isStreaming && followRef.current) scrollRef.current?.scrollToEnd({ animated: false });
   }, [isStreaming]);
 
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -128,18 +164,23 @@ export const CodeBlock = memo(function CodeBlock({
       }
     >
       <View>
-        {fullHeight ? (
-          body
-        ) : (
+        {needsVerticalScroll ? (
           <ScrollView
             ref={scrollRef}
             style={{ maxHeight: CODE_BLOCK.bodyMaxHeight }}
             nestedScrollEnabled
+            scrollsChildToFocus={false}
+            overScrollMode="never"
             showsVerticalScrollIndicator
+            onScrollBeginDrag={handleScrollBeginDrag}
+            onScrollEndDrag={handleScrollEndDrag}
+            onMomentumScrollEnd={handleMomentumScrollEnd}
             onContentSizeChange={onContentSizeChange}
           >
             {body}
           </ScrollView>
+        ) : (
+          body
         )}
       </View>
       {/* Mounted only while open: a transcript holds many code blocks. */}
@@ -237,6 +278,8 @@ function CodeLines({
     <ScrollView
       horizontal
       nestedScrollEnabled
+      scrollsChildToFocus={false}
+      overScrollMode="never"
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={CODE_PADDING}
     >

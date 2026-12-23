@@ -65,7 +65,8 @@ import { useToolFilePreviewStore } from './tool/shared/navigation';
 
 import type { Agent, FlatModel, Command } from '@/lib/session/runtime-data';
 import type { Session } from '@/lib/session/types';
-import { MentionSuggestions, SuggestionCard, SuggestionRow } from './MentionSuggestions';
+import { MentionSuggestions } from './MentionSuggestions';
+import { SlashCommandSuggestions } from './SlashCommandSuggestions';
 import { useMentions, type TrackedMention, type MentionItem } from './useMentions';
 import { useSkillMentions } from './useSkillMentions';
 import { suggestionMenuTakesSubmit } from '@/lib/session/skill-mentions';
@@ -844,23 +845,4 @@ function SessionChatInputImpl({
  */
 export const SessionChatInput = React.memo(SessionChatInputImpl);
 
-// ─── Slash Command Suggestions ───────────────────────────────────────────────
-
-/** `/` commands: the mention list's card and rows, the command's name only. */
-export function SlashCommandSuggestions({
-  commands,
-  selectedIndex,
-  onSelect,
-}: {
-  commands: Command[];
-  selectedIndex: number;
-  onSelect: (cmd: Command) => void;
-}) {
-  return (
-    <SuggestionCard>
-      {commands.map((cmd, i) => (
-        <SuggestionRow key={cmd.name} label={cmd.name} selected={i === selectedIndex} onPress={() => onSelect(cmd)} />
-      ))}
-    </SuggestionCard>
-  );
-}
+export { SlashCommandSuggestions } from './SlashCommandSuggestions';

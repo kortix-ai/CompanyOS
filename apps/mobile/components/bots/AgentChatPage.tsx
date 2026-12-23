@@ -496,6 +496,12 @@ export function AgentChatPage({
               renderItem={renderItem}
               keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
               keyboardShouldPersistTaps="handled"
+              scrollsChildToFocus={false}
+              overScrollMode="never"
+              windowSize={5}
+              maxToRenderPerBatch={5}
+              initialNumToRender={8}
+              updateCellsBatchingPeriod={50}
               // Inverted: the top padding is the bottom of the screen, the bottom padding its top.
               contentContainerStyle={{ paddingTop: 16, paddingBottom: insets.top + FLOATING_MENU_CLEARANCE }}
               onEndReached={hasOlder ? () => void loadOlder() : undefined}
@@ -749,12 +755,19 @@ function AskCard({
   const { ask } = row;
   const question = React.useMemo(() => (ask.kind === 'question' ? askAsQuestion(ask) : null), [ask]);
   const permission = React.useMemo(() => (ask.kind === 'permission' ? askAsPermission(ask) : null), [ask]);
+  const permissions = React.useMemo(() => (permission ? [permission] : []), [permission]);
   return (
     <View className="mt-3 px-4">
       {question ? (
         <QuestionPrompt key={ask.request_id} request={question} onReply={onAnswerQuestion} onReject={onDismissQuestion} />
       ) : permission ? (
-        <PermissionPromptCard key={ask.request_id} permission={permission} onReply={onAnswerPermission} />
+        <PermissionPromptCard
+          key={ask.request_id}
+          permissions={permissions}
+          sessionId={ask.session_id}
+          sessionControls={false}
+          onReply={onAnswerPermission}
+        />
       ) : null}
     </View>
   );

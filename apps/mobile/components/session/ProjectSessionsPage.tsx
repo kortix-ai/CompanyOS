@@ -74,7 +74,6 @@ import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header
 import * as React from 'react';
 import {
   FlatList,
-  RefreshControl,
   ScrollView,
   View,
   type LayoutChangeEvent,
@@ -103,6 +102,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import {
   CollapsibleLargeHeader,
   CollapsibleLargeTitle,
@@ -179,6 +179,7 @@ const SEARCH_DEBOUNCE_MS = 250;
 
 /** Space between two groups: the settings screens' 18pt. */
 const GROUP_GAP = 18;
+const LIST_STYLE = { flex: 1 } as const;
 
 const AnimatedSessionFlatList = (
   typeof createAnimatedComponent === 'function'
@@ -675,6 +676,27 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
     haptics.tap();
     newSession();
   }, [newSession]);
+  const listContentContainerStyle = React.useMemo(
+    () => ({
+      flexGrow: 1,
+      paddingHorizontal: 16,
+      paddingTop: headerInset + topChromeHeight + 4,
+      // The list scrolls under the pinned New session button; its last
+      // row rests above it.
+      paddingBottom: listBottomInset,
+    }),
+    [headerInset, topChromeHeight, listBottomInset],
+  );
+  const refreshControl = React.useMemo(
+    () => (
+      <AppRefreshControl
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        progressViewOffset={headerInset}
+      />
+    ),
+    [refreshing, onRefresh, headerInset],
+  );
 
   // loading / error / empty / more / rows — shared with the project drawer
   // (lib/session/session-pages) so a failed fetch, or a first load paused
@@ -751,6 +773,11 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
               renderItem={renderItem}
               onScroll={headerOnScroll}
               scrollEventThrottle={16}
+              windowSize={5}
+              maxToRenderPerBatch={6}
+              initialNumToRender={10}
+              updateCellsBatchingPeriod={50}
+              overScrollMode="never"
               keyboardShouldPersistTaps="handled"
               keyboardDismissMode="on-drag"
               showsVerticalScrollIndicator={false}
@@ -763,15 +790,8 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
                   </View>
                 ) : undefined
               }
-              style={{ flex: 1 }}
-              contentContainerStyle={{
-                flexGrow: 1,
-                paddingHorizontal: 16,
-                paddingTop: headerInset + topChromeHeight + 4,
-                // The list scrolls under the pinned New session button; its last
-                // row rests above it.
-                paddingBottom: listBottomInset,
-              }}
+              style={LIST_STYLE}
+              contentContainerStyle={listContentContainerStyle}
               ListEmptyComponent={
                 projectEmpty ? (
                   // The project has no sessions at all: the drawer's wilted
@@ -812,14 +832,7 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
                   </View>
                 )
               }
-              refreshControl={
-                <RefreshControl
-                  refreshing={refreshing}
-                  onRefresh={onRefresh}
-                  progressViewOffset={headerInset}
-                  tintColor={isDark ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
-                />
-              }
+              refreshControl={refreshControl}
             />
           </SubsessionTreeMemory>
 

@@ -64,19 +64,14 @@
 -dontwarn com.swmansion.reanimated.**
 -dontwarn com.swmansion.worklets.**
 
-# --- Keyboard Controller, WebView, SVG, Skia, Lottie, Markdown, SafeArea, MaskedView, AsyncStorage ---
+# --- Keyboard Controller, WebView, SVG, SafeArea, AsyncStorage ---
 -keep class com.reactnativekeyboardcontroller.** { *; }
 -keep class com.reactnativecommunity.webview.** { *; }
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keep class com.horcrux.svg.** { *; }
--keep class com.shopify.reactnative.skia.** { *; }
--keep class com.airbnb.android.react.lottie.** { *; }
--keep class com.airbnb.lottie.** { *; }
--keep class com.expensify.livemarkdown.** { *; }
 -keep class com.th3rdwave.safeareacontext.** { *; }
--keep class org.reactnative.maskedview.** { *; }
 -keep class com.reactnativecommunity.asyncstorage.** { *; }
 
 # --- OkHttp / Okio ---

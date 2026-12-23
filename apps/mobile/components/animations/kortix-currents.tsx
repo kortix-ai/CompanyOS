@@ -19,24 +19,38 @@
  */
 
 import * as React from 'react';
-import { AccessibilityInfo, View, type LayoutChangeEvent } from 'react-native';
-import {
-  Atlas,
-  Canvas,
-  Fill,
-  PaintStyle,
-  Skia,
-  StrokeCap,
-  TileMode,
-  useRSXformBuffer,
-  type SkImage,
-  type SkRSXform,
-  type SkRect,
-} from '@shopify/react-native-skia';
+import { AccessibilityInfo, Platform, StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import type * as SkiaModule from '@shopify/react-native-skia';
+import type { SkImage, SkRSXform, SkRect } from '@shopify/react-native-skia';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useFrameCallback, useSharedValue } from 'react-native-reanimated';
 
 import { KORTIX_SYMBOL_PATH, SYMBOL_ASPECT, SYMBOL_HEIGHT, clamp01, flowAngle } from '@/lib/effects/mark-math';
 import { THEME, withAlpha } from '@/lib/utils/theme';
+
+type SkiaRuntime = typeof SkiaModule;
+
+let cachedSkia: SkiaRuntime | null | undefined;
+
+/**
+ * Lazy-load Skia on non-Android platforms only so Android never requires
+ * `@shopify/react-native-skia` or runs the 1,200-particle `<Atlas>` simulation.
+ */
+function loadSkia(): SkiaRuntime | null {
+  if (Platform.OS === 'android') return null;
+  if (cachedSkia !== undefined) return cachedSkia;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const mod = require('@shopify/react-native-skia') as Partial<SkiaRuntime> | null | undefined;
+    cachedSkia =
+      mod && mod.Atlas && mod.Canvas && mod.Skia && typeof mod.useRSXformBuffer === 'function'
+        ? (mod as SkiaRuntime)
+        : null;
+  } catch {
+    cachedSkia = null;
+  }
+  return cachedSkia;
+}
 
 // ── Palettes — dark mirrors the web effect ───────────────────────────────────
 // The canvas fill is the theme background token, so the hero meets the screen
@@ -134,7 +148,8 @@ type Particle = {
  * temporary Skia JSI object (`SkSurface`, `SkPaint`, `SkShader`, `SkPath`,
  * `SkPathBuilder`, `SkHostRect`) before returning the snapshot.
  */
-function makeSpriteSheet(palette: Palette): SkImage | null {
+function makeSpriteSheet(skia: SkiaRuntime, palette: Palette): SkImage | null {
+  const { PaintStyle, Skia, StrokeCap, TileMode } = skia;
   const surface = Skia.Surface.Make(CELL * 4, CELL);
   if (!surface) return null;
 
@@ -210,10 +225,10 @@ function makeSpriteSheet(palette: Palette): SkImage | null {
  * returning ensures `<Atlas>` drops any reference to an outgoing image before
  * cleanup disposes it.
  */
-function useSpriteSheet(palette: Palette): SkImage | null {
+function useSpriteSheet(skia: SkiaRuntime, palette: Palette): SkImage | null {
   const [entry, setEntry] = React.useState<{ palette: Palette; image: SkImage } | null>(null);
   React.useEffect(() => {
-    const next = makeSpriteSheet(palette);
+    const next = makeSpriteSheet(skia, palette);
     if (!next) {
       setEntry(null);
       return;
@@ -222,7 +237,7 @@ function useSpriteSheet(palette: Palette): SkImage | null {
     return () => {
       next.dispose();
     };
-  }, [palette]);
+  }, [skia, palette]);
   return entry?.palette === palette ? entry.image : null;
 }
 
@@ -233,7 +248,8 @@ function useSpriteSheet(palette: Palette): SkImage | null {
  * `markCenterY` is where the mark's centre sits as a fraction of the frame
  * height; the field itself always fills the frame.
  */
-function buildEdgePoints(width: number, height: number, markCenterY: number): number[] {
+function buildEdgePoints(skia: SkiaRuntime, width: number, height: number, markCenterY: number): number[] {
+  const { Skia } = skia;
   const symbol = Skia.Path.MakeFromSVGString(KORTIX_SYMBOL_PATH);
   if (!symbol) return [];
 
@@ -302,7 +318,8 @@ function seedParticles(width: number, height: number, edgePoints: number[]): Par
  * Which sprite each particle draws. Fixed at seed time so the `sprites` array
  * stays a static prop, index-aligned with the animated transform buffer.
  */
-function buildSprites(particles: Particle[]): SkRect[] {
+function buildSprites(skia: SkiaRuntime, particles: Particle[]): SkRect[] {
+  const { Skia } = skia;
   return particles.map((p, i) => {
     // Deterministic per index — mirrors the web's random tint ratios without
     // needing to re-pick a sprite every respawn.
@@ -320,22 +337,25 @@ function buildSprites(particles: Particle[]): SkRect[] {
 
 // ── Animated field ───────────────────────────────────────────────────────────
 function CurrentsField({
+  skia,
   width,
   height,
   markCenterY,
   palette,
   paused,
 }: {
+  skia: SkiaRuntime;
   width: number;
   height: number;
   markCenterY: number;
   palette: Palette;
   paused: boolean;
 }) {
-  const image = useSpriteSheet(palette);
+  const { Atlas, Canvas, Fill, useRSXformBuffer } = skia;
+  const image = useSpriteSheet(skia, palette);
   const edgePoints = React.useMemo(
-    () => buildEdgePoints(width, height, markCenterY),
-    [width, height, markCenterY]
+    () => buildEdgePoints(skia, width, height, markCenterY),
+    [skia, width, height, markCenterY]
   );
   const seeded = React.useMemo(
     () => seedParticles(width, height, edgePoints),
@@ -343,12 +363,12 @@ function CurrentsField({
   );
   const [spriteState, setSpriteState] = React.useState<{ seeded: Particle[]; sprites: SkRect[] } | null>(null);
   React.useEffect(() => {
-    const next = buildSprites(seeded);
+    const next = buildSprites(skia, seeded);
     setSpriteState({ seeded, sprites: next });
     return () => {
       for (const rect of next) (rect as { dispose?: () => void }).dispose?.();
     };
-  }, [seeded]);
+  }, [skia, seeded]);
   const sprites = spriteState?.seeded === seeded ? spriteState.sprites : null;
 
   // Elapsed animation time. Accumulates frame deltas instead of using time since
@@ -435,17 +455,20 @@ function CurrentsField({
 
 // ── Reduced motion — one static frame of the mark, no clock, no simulation ────
 function StaticField({
+  skia,
   width,
   height,
   markCenterY,
   palette,
 }: {
+  skia: SkiaRuntime;
   width: number;
   height: number;
   markCenterY: number;
   palette: Palette;
 }) {
-  const image = useSpriteSheet(palette);
+  const { Atlas, Canvas, Fill, Skia } = skia;
+  const image = useSpriteSheet(skia, palette);
   const [geometry, setGeometry] = React.useState<{
     key: string;
     sprites: SkRect[];
@@ -453,7 +476,7 @@ function StaticField({
   } | null>(null);
   const geoKey = `${width}:${height}:${markCenterY}`;
   React.useEffect(() => {
-    const points = buildEdgePoints(width, height, markCenterY);
+    const points = buildEdgePoints(skia, width, height, markCenterY);
     const s: SkRect[] = [];
     const t: SkRSXform[] = [];
     const half = (CELL * GLOW_SCALE) / 2;
@@ -467,7 +490,7 @@ function StaticField({
       for (const rect of s) (rect as { dispose?: () => void }).dispose?.();
       for (const xform of t) xform.dispose();
     };
-  }, [width, height, markCenterY, geoKey]);
+  }, [skia, Skia, width, height, markCenterY, geoKey]);
   const activeGeometry = geometry?.key === geoKey ? geometry : null;
 
   if (!image || !activeGeometry) return null;
@@ -482,6 +505,39 @@ function StaticField({
         blendMode={palette.blendMode}
       />
     </Canvas>
+  );
+}
+
+/** Lightweight Android backdrop: warm ambient gradient with zero Skia Atlas or frame loop. */
+function GradientBackdrop({
+  tone,
+  palette,
+  style,
+}: {
+  tone: CurrentsTone;
+  palette: Palette;
+  style?: React.ComponentProps<typeof View>['style'];
+}) {
+  const accentOrange = THEME.accent[tone].orange;
+  const colors = React.useMemo(
+    () =>
+      [
+        withAlpha(accentOrange, tone === 'dark' ? 0.16 : 0.12),
+        withAlpha(accentOrange, tone === 'dark' ? 0.04 : 0.03),
+        palette.ink,
+      ] as const,
+    [accentOrange, tone, palette.ink],
+  );
+  return (
+    <View style={[{ flex: 1, backgroundColor: palette.ink }, style]}>
+      <LinearGradient
+        colors={colors}
+        locations={[0, 0.45, 1]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+    </View>
   );
 }
 
@@ -506,6 +562,34 @@ export function KortixCurrents({
   paused = false,
 }: KortixCurrentsProps) {
   const palette = PALETTES[tone];
+  const skia = Platform.OS === 'android' ? null : loadSkia();
+  if (!skia) {
+    return <GradientBackdrop tone={tone} palette={palette} style={style} />;
+  }
+  return (
+    <SkiaKortixCurrents
+      skia={skia}
+      style={style}
+      markCenterY={markCenterY}
+      palette={palette}
+      paused={paused}
+    />
+  );
+}
+
+function SkiaKortixCurrents({
+  skia,
+  style,
+  markCenterY,
+  palette,
+  paused,
+}: {
+  skia: SkiaRuntime;
+  style?: React.ComponentProps<typeof View>['style'];
+  markCenterY: number;
+  palette: Palette;
+  paused: boolean;
+}) {
   const [{ width, height }, setSize] = React.useState({ width: 0, height: 0 });
   const [reduceMotion, setReduceMotion] = React.useState(false);
 
@@ -534,9 +618,10 @@ export function KortixCurrents({
     <View style={[{ flex: 1, backgroundColor: palette.ink }, style]} onLayout={onLayout}>
       {width > 0 && height > 0 ? (
         reduceMotion ? (
-          <StaticField width={width} height={height} markCenterY={markCenterY} palette={palette} />
+          <StaticField skia={skia} width={width} height={height} markCenterY={markCenterY} palette={palette} />
         ) : (
           <CurrentsField
+            skia={skia}
             width={width}
             height={height}
             markCenterY={markCenterY}

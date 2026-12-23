@@ -149,6 +149,7 @@
           "resizeMode": "contain",
           "imageWidth": 80,
           "dark": {
+            "image": "./assets/images/splash-dark.png",
             "backgroundColor": "#000000"
           }
         }

@@ -67,13 +67,13 @@ export const TableBleedContext = createContext(0);
 const HEADER_TEXT_STYLE: TextStyle = {
   ...TYPE.table,
   fontFamily: FONT_FAMILY.semibold,
-  fontWeight: '600',
+  ...(Platform.OS === 'ios' ? { fontWeight: '600' } : null),
 };
 
 const BODY_TEXT_STYLE: TextStyle = {
   ...TYPE.table,
   fontFamily: FONT_FAMILY.regular,
-  fontWeight: '400',
+  ...(Platform.OS === 'ios' ? { fontWeight: '400' } : null),
 };
 
 const HEADER_PAD_TOP = 4;
@@ -96,7 +96,11 @@ const RICH_INLINE = new Set(['link', 'code_inline', 'math_inline', 'kbd']);
 function inlineMark(type: string, palette: MarkdownPalette): TextStyle | null {
   switch (type) {
     case 'strong':
-      return { fontFamily: FONT_FAMILY.semibold, fontWeight: '600', color: palette.strong };
+      return {
+        fontFamily: FONT_FAMILY.semibold,
+        ...(Platform.OS === 'ios' ? { fontWeight: '600' } : null),
+        color: palette.strong,
+      };
     case 'em':
       return { fontStyle: 'italic' };
     case 's':

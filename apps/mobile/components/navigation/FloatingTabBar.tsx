@@ -24,7 +24,7 @@
  * reaches it (6pt slop) and stays with the item's Pressable.
  */
 import * as React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Reanimated, {
   Easing,
@@ -263,7 +263,18 @@ export function FloatingTabCapsule({
       className={`rounded-full p-1 ${surface}`}
       style={{
         height: FLOATING_BAR_HEIGHT,
-        boxShadow: glassy || isDark ? undefined : LIGHT_SHADOW,
+        ...(glassy
+          ? null
+          : Platform.OS === 'android'
+            ? {
+                elevation: 6,
+                ...(isDark
+                  ? null
+                  : { borderWidth: StyleSheet.hairlineWidth || 0.5, borderColor: THEME.light.border }),
+              }
+            : isDark
+              ? null
+              : { boxShadow: LIGHT_SHADOW }),
       }}>
       <GestureDetector gesture={pan}>
         <View

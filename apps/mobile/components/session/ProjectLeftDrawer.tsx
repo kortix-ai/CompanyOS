@@ -74,7 +74,7 @@
 
 import { isSlackSession } from '@kortix/shared/session/session-starter';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, Pressable, RefreshControl, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
+import { Platform, Pressable, StyleSheet, View, type FlatList, type LayoutChangeEvent, type ListViewToken } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useIsFocused } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -107,6 +107,8 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
+import { useProjectDrawerOpen } from '@/components/session/ProjectRoutes';
 import { DrawerSessionNode, NESTED_SESSION_INDENT, useSessionStarterOf } from './DrawerSessionRows';
 import { SubsessionTreeMemory } from '@/components/session/SessionSubsessionTree';
 import { CountBadge } from '@/components/kortix/count-badge';
@@ -205,6 +207,8 @@ const BOTTOM_BAR_GROUP_STYLE = {
 } as const;
 const SECTION_HEADER_TEXT_STYLE = { fontSize: 13, lineHeight: 18, letterSpacing: -0.05 } as const;
 const NEW_SESSION_LABEL_STYLE = { fontSize: 16, lineHeight: 22 } as const;
+const DRAWER_LIST_STYLE = { flex: 1 } as const;
+const MAINTAIN_VISIBLE_DRAWER = { minIndexForVisible: 0, autoscrollToTopThreshold: 8 } as const;
 
 /**
  * The empty session list's art. The petal loop runs only while the drawer is
@@ -400,11 +404,12 @@ export interface ProjectLeftDrawerProps {
   /** Close the drawer. Every action calls this before it navigates. */
   onClose: () => void;
   /**
-   * The drawer is open (false as soon as it starts to close). Its list
-   * loaders draw only while it is open: a row tap closes the drawer over the
-   * connecting session's loader, and one loader shows at a time (KRTX-244).
+   * The drawer is open (false as soon as it starts to close). Defaults to
+   * `useProjectDrawerOpen()` from `ProjectDrawerOpenContext` so `ProjectScreen`
+   * keeps `renderDrawer` stable across drawer toggles; optional override for
+   * isolated unit tests. Its list loaders draw only while open (KRTX-244).
    */
-  open: boolean;
+  open?: boolean;
 }
 
 const drawerItemKey = (item: DrawerItem) =>
@@ -444,8 +449,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   onSessionActions,
   onOpenSwitcher,
   onClose,
-  open,
+  open: openProp,
 }: ProjectLeftDrawerProps): React.ReactElement {
+  const drawerOpenFromContext = useProjectDrawerOpen();
+  const open = openProp ?? Boolean(drawerOpenFromContext);
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const insets = useSafeAreaInsets();
@@ -1257,8 +1264,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const topFadeColors = useMemo(() => [withAlpha(chrome, 1), withAlpha(chrome, 0)] as const, [chrome]);
   const listContentContainerStyle = useMemo(() => ({ paddingBottom: listBottomPadding }), [listBottomPadding]);
   const refreshControl = useMemo(
-    () => <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={mutedColor} />,
-    [refreshing, handleRefresh, mutedColor]
+    () => <AppRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />,
+    [refreshing, handleRefresh]
   );
   const glassy = useGlass();
   const accent = useAccentTint();
@@ -1307,7 +1314,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
           <SubsessionTreeMemory>
             <Animated.FlatList
               ref={listRef}
-              style={{ flex: 1 }}
+              style={DRAWER_LIST_STYLE}
               data={items}
               keyExtractor={drawerItemKey}
               renderItem={renderItem}
@@ -1316,6 +1323,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               scrollEventThrottle={16}
               windowSize={5}
               maxToRenderPerBatch={8}
+              initialNumToRender={10}
+              updateCellsBatchingPeriod={50}
+              overScrollMode="never"
               contentContainerStyle={listContentContainerStyle}
               ListHeaderComponent={listHeader}
               // Load the next page about one screen before the end of the list.
@@ -1330,7 +1340,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               // Rows that arrive above the visible ones (a new run, a sub-agent
               // list loading) keep the rows under the finger in place. Near the
               // top, the list stays at the top.
-              maintainVisibleContentPosition={{ minIndexForVisible: 0, autoscrollToTopThreshold: 8 }}
+              maintainVisibleContentPosition={MAINTAIN_VISIBLE_DRAWER}
             />
           </SubsessionTreeMemory>
           </DrawerMoreContext.Provider>

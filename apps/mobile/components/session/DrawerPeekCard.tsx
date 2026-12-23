@@ -19,9 +19,9 @@
  * The card keeps its full size: a scaled card left a gap beside the sidebar.
  */
 import * as React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View, type ViewProps } from 'react-native';
 import { useDrawerProgress } from 'react-native-drawer-layout';
-import Animated, { useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
+import Animated, { useAnimatedProps, useAnimatedStyle, useDerivedValue } from 'react-native-reanimated';
 import { useColorScheme } from 'nativewind';
 
 import { PEEK_CARD_RADIUS, SIDEBAR_DIM, peekCardFrame, sidebarDim } from '@/lib/ui/drawer-layout';
@@ -32,8 +32,9 @@ const RADIUS = Platform.OS === 'ios' ? PEEK_CARD_RADIUS.ios : PEEK_CARD_RADIUS.a
 /**
  * Android drawer wrapper: avoids toggling full-screen `boxShadow` and rounded
  * `overflow: 'hidden'` clipping on the live `Stack` (which causes a frame-1
- * GPU/RenderNode hitch on open/close). Renders a crisp left border edge and
- * smooth UI-thread scrim veil instead.
+ * GPU/RenderNode hitch on open/close). Caches the card into a hardware texture
+ * only while sliding (`renderToHardwareTextureAndroid`) and drops it when
+ * settled so normal scrolling pays zero offscreen passes.
  */
 function AndroidDrawerPeekCard({ children }: { children: React.ReactNode }) {
   const progress = useDrawerProgress();
@@ -44,6 +45,10 @@ function AndroidDrawerPeekCard({ children }: { children: React.ReactNode }) {
   const edge = isDark ? THEME.dark.border : THEME.light.border;
   const edgeWidth = isDark ? 1 : StyleSheet.hairlineWidth;
 
+  const sliding = useDerivedValue(() => progress.value > 0.001 && progress.value < 0.999);
+  const cardProps = useAnimatedProps<ViewProps>(() => ({
+    renderToHardwareTextureAndroid: sliding.value,
+  }));
   const veilStyle = useAnimatedStyle(() => ({
     opacity: peekCardFrame(progress.value, 0).veil,
   }));
@@ -52,7 +57,7 @@ function AndroidDrawerPeekCard({ children }: { children: React.ReactNode }) {
   }));
 
   return (
-    <View style={[styles.androidCard, { backgroundColor: surface }]}>
+    <Animated.View animatedProps={cardProps} style={[styles.androidCard, { backgroundColor: surface }]}>
       {children}
       <Animated.View
         pointerEvents="none"
@@ -62,7 +67,7 @@ function AndroidDrawerPeekCard({ children }: { children: React.ReactNode }) {
         pointerEvents="none"
         style={[styles.androidEdge, { width: edgeWidth, backgroundColor: edge }, edgeStyle]}
       />
-    </View>
+    </Animated.View>
   );
 }
 
@@ -134,7 +139,25 @@ const styles = StyleSheet.create({
  * BEHIND the page. It takes no touches, and it is transparent whenever the
  * drawer is open, so the sidebar is never dimmed while someone uses it.
  */
-export function DrawerSidebarDim({ children }: { children: React.ReactNode }) {
+function AndroidDrawerSidebarDim({ children }: { children: React.ReactNode }) {
+  const progress = useDrawerProgress();
+  const { colorScheme } = useColorScheme();
+  const max = colorScheme === 'dark' ? SIDEBAR_DIM.dark : SIDEBAR_DIM.light;
+  // No dependency array: on native, Reanimated tracks the closure (`max`) itself.
+  const dimStyle = useAnimatedStyle(() => ({ opacity: sidebarDim(progress.value, max) }));
+  // Hide the closed drawer from Android GPU overdraw behind the full-screen page.
+  const visible = useDerivedValue(() => (progress.value > 0.001 ? 1 : 0));
+  const visibilityStyle = useAnimatedStyle(() => ({ opacity: visible.value }));
+
+  return (
+    <Animated.View style={[styles.sidebar, visibilityStyle]}>
+      {children}
+      <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
+    </Animated.View>
+  );
+}
+
+function IosDrawerSidebarDim({ children }: { children: React.ReactNode }) {
   const progress = useDrawerProgress();
   const { colorScheme } = useColorScheme();
   const max = colorScheme === 'dark' ? SIDEBAR_DIM.dark : SIDEBAR_DIM.light;
@@ -147,6 +170,11 @@ export function DrawerSidebarDim({ children }: { children: React.ReactNode }) {
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.dim, dimStyle]} />
     </Animated.View>
   );
+}
+
+export function DrawerSidebarDim({ children }: { children: React.ReactNode }) {
+  if (Platform.OS === 'android') return <AndroidDrawerSidebarDim>{children}</AndroidDrawerSidebarDim>;
+  return <IosDrawerSidebarDim>{children}</IosDrawerSidebarDim>;
 }
 
 /** The surface behind the card: the sidebar's own, so the card's corners show it. */

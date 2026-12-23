@@ -14,6 +14,7 @@ import type { SessionPrompt } from '@kortix/sdk';
 import { Composer } from '@/components/kortix/composer';
 import { ComposerStatusAction, ComposerStatusPill } from '@/components/session/ComposerStatusPill';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
+import { SessionAccessPrompt } from '@/components/session/SessionAccessPrompt';
 import { QuestionPrompt } from '@/components/session/QuestionPrompt';
 import { QueuePanel } from '@/components/session/QueuePanel';
 import { SessionBusyIndicator } from '@/components/session/session-busy-indicator';
@@ -64,6 +65,30 @@ const TURN_ERRORS: readonly [string, string][] = [
   ['Out of credits', 'Payment Required: Insufficient credits. Balance: 0 credits'],
   ['Plan limit', 'subscription_required'],
 ];
+
+const BATCHED_PERMISSIONS: readonly PermissionRequest[] = [
+  { id: 'demo-perm-1', sessionID: 'ses_demo_batch', permission: 'edit', patterns: ['src/theme/colors.ts'], metadata: {}, always: ['*'] },
+  { id: 'demo-perm-2', sessionID: 'ses_demo_batch', permission: 'edit', patterns: ['src/theme/spacing.ts'], metadata: {}, always: ['*'] },
+  { id: 'demo-perm-3', sessionID: 'ses_demo_batch', permission: 'edit', patterns: ['src/components/Card.tsx'], metadata: {}, always: ['*'] },
+  { id: 'demo-perm-4', sessionID: 'ses_demo_batch', permission: 'edit', patterns: ['src/components/Header.tsx'], metadata: {}, always: ['*'] },
+  { id: 'demo-perm-5', sessionID: 'ses_demo_batch', permission: 'edit', patterns: ['src/app/layout.tsx'], metadata: {}, always: ['*'] },
+];
+
+const DEMO_ACCESS_ASKS = [
+  {
+    id: 'demo-access-1',
+    session_id: 'ses_demo_batch',
+    request_id: 'req-access-1',
+    kind: 'access',
+    title: 'Colleague access requested',
+    asked_at: '2026-01-01T00:00:00.000Z',
+    access: {
+      colleague: 'Summarize recent pull requests and draft release notes',
+      connectors: ['github', 'linear'],
+      secrets: ['RELEASE_SIGNING_TOKEN'],
+    },
+  },
+] as unknown as Parameters<typeof SessionAccessPrompt>[0]['asks'];
 
 const QUEUED = ['Then add a dark version', 'And write the release notes'].map((text, index) => ({
   prompt_id: `state-${index}`,
@@ -233,7 +258,21 @@ export function SessionStatesScreen() {
 
         <Group title="Waiting for you">
           <State name="Permission">
-            <PermissionPromptCard permission={SESSION_FIXTURE.permissions[0] as unknown as PermissionRequest} onReply={noop} />
+            <PermissionPromptCard
+              sessionId="ses_demo_single"
+              permission={SESSION_FIXTURE.permissions[0] as unknown as PermissionRequest}
+              onReply={settled}
+            />
+          </State>
+          <State name="Batched permissions (5)">
+            <PermissionPromptCard
+              sessionId="ses_demo_batch"
+              permissions={BATCHED_PERMISSIONS}
+              onReply={settled}
+            />
+          </State>
+          <State name="Colleague access">
+            <SessionAccessPrompt projectId="demo-project" asks={DEMO_ACCESS_ASKS} />
           </State>
           <State name="Question">
             <QuestionPrompt

@@ -14,8 +14,7 @@
  */
 
 import * as React from 'react';
-import { RefreshControl, ScrollView, View } from 'react-native';
-import { useColorScheme } from 'nativewind';
+import { ScrollView, View } from 'react-native';
 import type { InboxNotification } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
 
@@ -25,6 +24,7 @@ import { Text } from '@/components/ui/text';
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PageHeader } from '@/components/kortix/page-header';
+import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
@@ -40,7 +40,6 @@ import {
 } from '@/lib/notifications/inbox';
 import { shortRelative } from '@/lib/session/session-list';
 import { cn } from '@/lib/utils/index';
-import { THEME } from '@/lib/utils/theme';
 import { usePushStore } from '@/stores/push-store';
 
 const EMPTY_INBOX_ROWS: InboxNotification[] = [];
@@ -83,7 +82,6 @@ export function InboxPage() {
   const { user } = useAuthContext();
   const inbox = useNotificationInbox({ userId: user?.id, limit: NOTIFICATION_INBOX_LIMIT });
   const toast = useToast();
-  const { colorScheme } = useColorScheme();
 
   const [refreshing, setRefreshing] = React.useState(false);
   // `refetch` is stable; the query object is new on every render.
@@ -118,14 +116,8 @@ export function InboxPage() {
   const now = React.useMemo(() => Date.now(), [inbox.data]);
 
   const refreshControl = React.useMemo(
-    () => (
-      <RefreshControl
-        refreshing={refreshing}
-        onRefresh={onRefresh}
-        tintColor={colorScheme === 'dark' ? THEME.dark.mutedForeground : THEME.light.mutedForeground}
-      />
-    ),
-    [refreshing, onRefresh, colorScheme],
+    () => <AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />,
+    [refreshing, onRefresh],
   );
 
   return (

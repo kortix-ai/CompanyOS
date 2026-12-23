@@ -397,6 +397,11 @@ export default function ProjectsPage() {
           keyExtractor={(item) => item.project.project_id}
           renderItem={renderItem}
           ListHeaderComponent={invitationsHeader}
+          windowSize={5}
+          maxToRenderPerBatch={6}
+          initialNumToRender={10}
+          updateCellsBatchingPeriod={50}
+          overScrollMode="never"
           contentInsetAdjustmentBehavior={SCROLL_INSET_ADJUSTMENT}
           contentContainerStyle={{ paddingTop: 12, paddingBottom: bottomPadding }}
           refreshControl={refreshControl}

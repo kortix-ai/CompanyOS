@@ -22,7 +22,8 @@
  * (`config.agents`: the same list `kortix agents ls` and the web Agents page
  * read) at the start of each turn, cached for `FRONT_AGENTS_TTL_MS`. A failed
  * read keeps the last list; with no list, any name passes and the API
- * authorizes it when it creates the session.
+ * authorizes it when it creates the session. My Kortix reads the same roster
+ * for its own turns (`dispatchAgentsSection`).
  *
  * The API marks a front session with `kortix.front` in its runtime_context
  * (`FRONT_CONTEXT_KEY`) from server-side state only; a person cannot set a
@@ -48,9 +49,10 @@ export const FRONT_DEFAULT_AGENT = 'mykortix'
 export const FRONT_AGENTS_TTL_MS = 60_000
 /** The roster read's wall-clock limit: a slow read never holds a turn longer. */
 export const FRONT_AGENTS_TIMEOUT_MS = 4_000
-/** At most this many agents in the prompt, and this many characters of each description. */
+/** A router's prompt lists at most this many agents. My Kortix's lists all: the ones after these with a shorter description. */
 const ROSTER_MAX = 40
 const DESCRIPTION_MAX = 240
+const DESCRIPTION_MAX_PAST_ROSTER = 80
 
 /** In the worker's system prompt: its answer reaches the thread once, as its run's report; its full result stays in the thread's results/ folder. */
 export const FRONT_WORKER_NOTE =
@@ -254,12 +256,33 @@ export function frontAgentsSection(agents: readonly FrontAgent[] | null): string
   const lines = ['## Agents you can hand work to', `- ${FRONT_DEFAULT_AGENT} (the default): My Kortix, a general assistant with every tool and connector. Use it when no agent below fits.`]
   if (agents === null) return [...lines, 'The list of this project\'s other agents did not load. Hand work to ' + FRONT_DEFAULT_AGENT + ', unless the person names an agent.'].join('\n')
   if (agents.length === 0) return [...lines, 'This project has no other agents: hand everything to ' + FRONT_DEFAULT_AGENT + '.'].join('\n')
-  for (const agent of agents.slice(0, ROSTER_MAX)) {
-    const description = agent.description && agent.description.length > DESCRIPTION_MAX ? `${agent.description.slice(0, DESCRIPTION_MAX - 1)}…` : agent.description
-    lines.push(`- ${agent.name}${description ? `: ${description}` : ''}`)
-  }
+  lines.push(...rosterLines(agents.slice(0, ROSTER_MAX)))
   if (agents.length > ROSTER_MAX) lines.push(`(${agents.length - ROSTER_MAX} more agents are not listed.)`)
   return lines.join('\n')
+}
+
+/**
+ * The roster section of My Kortix's turn prompt: the workspace's other agents, which its own prompt routes work to first.
+ * Null when there are none. It lists every agent, but a failed read keeps an old list, so it never proves that an agent
+ * does not exist: `kortix agents ls --json` does.
+ */
+export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): string | null {
+  if (agents === null) return '## Agents you can hand work to\nThe list did not load. Read it with `kortix agents ls --json` before you start work that an agent here may be made for.'
+  if (agents.length === 0) return null
+  return [
+    '## Agents you can hand work to',
+    ...rosterLines(agents),
+    'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.',
+  ].join('\n')
+}
+
+/** One line per agent: its name and what it is for. */
+function rosterLines(agents: readonly FrontAgent[]): string[] {
+  return agents.map((agent, index) => {
+    const max = index < ROSTER_MAX ? DESCRIPTION_MAX : DESCRIPTION_MAX_PAST_ROSTER
+    const description = agent.description && agent.description.length > max ? `${agent.description.slice(0, max - 1)}…` : agent.description
+    return `- ${agent.name}${description ? `: ${description}` : ''}`
+  })
 }
 
 /** Read the roster from `GET /v1/projects/:id/detail`. Null on any failure; never throws. */

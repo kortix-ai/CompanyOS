@@ -1,6 +1,6 @@
 ---
 title: One tree — the workspace repository is one tree on the config volume, Google Drive style, no /Project
-status: in progress (started 2026-12-23); P0 measured, P1 slice 1 in flight
+status: in progress (started 2026-12-23); P0 measured, P1 built behind `config_one_tree` (off everywhere)
 owner: Dimitrije; canonical branch `one-tree-config`
 updated: 2026-12-23
 ---
@@ -82,6 +82,18 @@ Today a path is config (`manifest`, `convention`, `reference`, `closure`), conte
   - Never saved: paths `.gitignore` ignores, `node_modules/`, and anything over the
     per-change bounds (500 paths, 25 MiB): the agent is told.
 - Memory: `/Memory` mounted and bound at `/workspace/memory`, as today.
+
+### P1 rules worth knowing
+
+- The import leaves a `tree` file in git, and names it in `skipped`, when the volume
+  cannot hold it: over 5 MiB, a symlink that leads to no file, a refused path. A file a
+  config reader reads still refuses the import.
+- The export takes up to 20,000 files a version with one tree (5,000 without). The
+  100 MB cap stays.
+- A change request that changes app source a tool or an extension imports configures
+  every agent, as any other module does.
+- Do not turn the flag on for a workspace that has a `/Project` before P5: its files stay
+  there until the migration moves them.
 
 ### Phases
 

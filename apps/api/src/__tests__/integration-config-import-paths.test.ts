@@ -22,7 +22,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, test } from 'bun:test
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const { sandboxTemplates } = await import('@kortix/db');
+const { projects, sandboxTemplates } = await import('@kortix/db');
+const { eq } = await import('drizzle-orm');
 const { db } = await import('../shared/db');
 const { gitConfigImportReader } = await import('../projects/config-source');
 const { loadProjectRow } = await import('../projects/lib/project-access');
@@ -103,6 +104,41 @@ const READERS: Record<string, string> = {
   'README.md': '# Workspace\n',
   'data/report.csv': 'a,b\n',
 };
+
+/** One Tree Plan P1: turn `config_one_tree` (and the flags it needs) on for a workspace of this suite. */
+const oneTreeOn = (projectId: string) =>
+  db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: true, config_one_tree: true } } }).where(eq(projects.projectId, projectId));
+
+describe('config import with config_one_tree: the whole repository but memory/', () => {
+  test('every file is on the volume: config keeps its class, app source, scripts and root files are `tree`; memory/ stays out', async () => {
+    const { projectId } = await workspace('config-paths-one-tree', { ...READERS, 'apps/site/index.ts': 'export {};\n', 'scripts/sync.py': 'print(1)\n', 'memory/notes.md': 'Notes.\n' });
+    await oneTreeOn(projectId);
+    const tip = await tipOf(projectId);
+    const classes = classesOf(tip);
+    expect(classes).toMatchObject({ 'kortix.yaml': 'manifest', 'AGENTS.md': 'convention', 'apps/site/index.ts': 'tree', 'scripts/sync.py': 'tree', 'README.md': 'tree', 'data/report.csv': 'tree' });
+    expect(Object.keys(classes)).not.toContain('memory/notes.md');
+    expect(tip.skipped).toEqual([]);
+    expect(Object.values(tip.classes).reduce((a, b) => a + b, 0)).toBe(tip.files.length);
+  });
+
+  test('a tool a reader needs under apps/<slug>/ is config now, not a refusal; under memory/ it is still refused', async () => {
+    const manifest = 'kortix_version: 3\nagents:\n  writer:\n    prompt_file: apps/site/PROMPT.md\n';
+    const inApps = await workspace('config-paths-one-tree-apps', { 'kortix.yaml': manifest, 'apps/site/PROMPT.md': 'You write.\n' });
+    await oneTreeOn(inApps.projectId);
+    expect(classesOf(await tipOf(inApps.projectId))['apps/site/PROMPT.md']).toBe('reference');
+    const inMemory = await workspace('config-paths-one-tree-memory', { 'kortix.yaml': manifest.replace('apps/site', 'memory'), 'memory/PROMPT.md': 'You write.\n' });
+    await oneTreeOn(inMemory.projectId);
+    expect(await refusalOf(tipOf(inMemory.projectId))).toMatchObject({ code: 'config_import_content_conflict', status: 409 });
+  });
+
+  test('a tree file over the file limit is left in git and named in `skipped`; the import goes on', async () => {
+    const { projectId } = await workspace('config-paths-one-tree-big', { 'kortix.yaml': 'kortix_version: 3\n', 'assets/big.bin': 'x'.repeat(5 * 1024 * 1024 + 1), 'assets/small.txt': 'ok\n' });
+    await oneTreeOn(projectId);
+    const tip = await tipOf(projectId);
+    expect(tip.skipped).toEqual(['assets/big.bin']);
+    expect(tip.files.map((f) => f.path)).toEqual(['assets/small.txt', 'kortix.yaml']);
+  });
+});
 
 describe('config import: what the readers need', () => {
   test('each reader\'s files are config with their class; files nothing names are content', async () => {

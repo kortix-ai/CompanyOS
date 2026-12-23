@@ -1059,7 +1059,7 @@ async function applyToVolume(
     const changed = own.filter((path) => !sameState(atBase.get(path) ?? null, atHead.get(path) ?? null));
     let more = false;
     if (opts.guard) {
-      const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal);
+      const moved = await guardMoved(cv, change.base, head, opts.guard, new Set(own), CONFIG_CHANGE_MAX_PATHS - changed.length, opts.signal, { oneTree: await configOneTreeFlag(project) });
       if (moved === 'too_large') return guardTooLarge(change.base);
       changed.push(...moved.files);
       more = moved.more;
@@ -1117,9 +1117,10 @@ async function guardMoved(
   own: Set<string>,
   max: number,
   signal: AbortSignal | undefined,
+  tree: Pick<ConfigPathRules, 'oneTree'> = {},
 ): Promise<{ files: string[]; more: boolean } | 'too_large'> {
   const listed = 'paths' in guard ? new Set(guard.paths) : null;
-  const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path) && !('except' in guard && guard.except?.(path)));
+  const covers = (path: string) => (listed ? listed.has(path) : !isContentPath(path, tree) && !('except' in guard && guard.except?.(path)));
   const files: string[] = [];
   try {
     for await (const file of configFileChanges(cv, base, head, signal ? { signal } : {})) {

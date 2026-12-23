@@ -227,13 +227,15 @@ async function agentsChangedWithClosure(
   headText: string | null,
   changedPaths: readonly string[],
 ): Promise<string[] | null> {
-  const first = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath);
+  const { configOneTreeFlag } = await import('./config-source');
+  const oneTree = await configOneTreeFlag(project);
+  const first = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, undefined, oneTree);
   if (first === null || first.includes('*') || changedPaths.length === 0) return first;
   try {
     const { agentReleaseClosure } = await import('../config-releases/builder');
     const closure = new Set<string>();
     for (const commit of new Set(commits)) for (const path of await agentReleaseClosure(project, repoPath, commit)) closure.add(path);
-    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure);
+    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure, oneTree);
     if (named === null || named.includes('*')) return named;
     // A file one agent's registry entry owns can ship in another agent's
     // release too (a skill that links into it): each agent whose own release

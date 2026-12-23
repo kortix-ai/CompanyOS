@@ -12,6 +12,9 @@
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 
+const { eq } = await import('drizzle-orm');
+const { projects } = await import('@kortix/db');
+const { db } = await import('../shared/db');
 const { recordVersionPaths } = await import('../projects/config-volume/paths');
 const { runConfigGitExportTick } = await import('../projects/config-git-export/export');
 const { BASE, GIT_FILES, THREE, at, fake, fileAt, filesAt, install, log, out, rawPush, remove, root, setHead, tipOf, trailerOf, v, workspace } = await import(
@@ -69,6 +72,26 @@ describe('the config git export scope', () => {
     expect(fileAt(w.bare, 'main', 'memory/x.md').toString()).toBe('git memory\n');
     expect(filesAt(w.bare, 'main')).toContain('apps/site/index.html');
     expect(filesAt(w.bare, 'main')).not.toContain('apps/site/x.js');
+  });
+
+  test('config_one_tree: app source and scripts on the volume are exported and removed with it; memory is never touched', async () => {
+    const w = await workspace([{}, { ...BASE, 'memory/x.md': 'volume memory\n', 'apps/site/x.js': 'volume app\n', 'scripts/run.sh': 'echo 1\n' }], {
+      gitFiles: { ...GIT_FILES, 'memory/x.md': 'git memory\n' },
+    });
+    await db.update(projects).set({ metadata: { experimental: { config_volume: true, path_access: true, config_one_tree: true }, git: { managed: true, provider: 'generic', auth: { method: 'none' } } } }).where(eq(projects.projectId, w.projectId));
+    await recordVersionPaths(w.projectId, v(1), ['kortix.yaml', 'agents/writer.md', 'apps/site/x.js', 'scripts/run.sh'], IMPORT, 'Import', at(-60));
+    await runConfigGitExportTick(at(0));
+    expect(fileAt(w.bare, 'main', 'apps/site/x.js').toString()).toBe('volume app\n');
+    expect(fileAt(w.bare, 'main', 'scripts/run.sh').toString()).toBe('echo 1\n');
+    expect(fileAt(w.bare, 'main', 'memory/x.md').toString()).toBe('git memory\n');
+    // A git file the volume never held stays.
+    expect(filesAt(w.bare, 'main')).toContain('apps/site/index.html');
+
+    const drop = fake.land(w.volumeId, {}, ['apps/site/x.js', 'memory/x.md']);
+    await setHead(w.projectId, drop);
+    await runConfigGitExportTick(at(1));
+    expect(filesAt(w.bare, 'main')).not.toContain('apps/site/x.js');
+    expect(fileAt(w.bare, 'main', 'memory/x.md').toString()).toBe('git memory\n');
   });
 
   test("a push that changed the branch's config after an export: the next export restores the version's config, never forced", async () => {

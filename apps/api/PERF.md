@@ -31,6 +31,16 @@ The last two were measured later, on base `8f452f75`, with 241 requests a round.
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
 
+**Session search** (`projects/lib/session-list.ts`). Each session's stored record is read once instead of once per searched field. Base `8ca515cf`, 24,000 sessions with records of 8 to 60 KB, 241 requests a round at 1/s, query compilation (`jit`) off in both. p50 / p95 / p99 in ms:
+
+| Search | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| sidebar (`parent=root`), little or no match | 1227/1299/1563, 1221/1274/1292 | 582/597/609, 590/702/845 | 35% |
+| every session, no match | 1175/1363/2098, 1186/1246/1292 | 567/589/623, 567/585/664 | not claimed, base noise 805 |
+| plain list, 10/s, control | 38/47/59, 38/50/56 | 38/47/56, 39/47/57 | no change |
+
+It still visits every session. With the records on a cold disk the first search took over 25 s on both. A stored, indexed search text would end that; it needs a migration.
+
 - **Session costs** (`shared/session-costs.ts`). The page is picked by spend, then its rows get their full figures. Predicted: under 90 ms p50. A first version that read compute spend per shown session was three times slower.
 - **Cost by project** (`shared/cost-rollups.ts`). Rows collapse per session before they are grouped by project.
 

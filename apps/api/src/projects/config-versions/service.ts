@@ -219,6 +219,7 @@ import {
 } from '../config-source/apply-change';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { isContentPath, type ConfigPathRules } from '../config-source/config-paths';
+import { configOneTreeFlag } from '../config-source/one-tree';
 import { ConfigVersionInvalidError, VOLUME_VERSION_ID, type ConfigTreeEntry } from '../config-source/types';
 import {
   CONFIG_SAVE_MAY_HAVE_LANDED,
@@ -1005,6 +1006,9 @@ async function headAnswer(cv: ConfigVolume, projectId: string, head: string, dea
 export async function submitConfigChange(writer: ConfigWriter, project: ProjectRow, change: ConfigChange, deadline?: AbortSignal): Promise<ConfigWriteAnswer> {
   const tooLarge = changeBoundsRefusal(change);
   if (tooLarge) return writeRefusal(tooLarge);
+  const bytesRefused = await plainFilesOnly(project, change);
+  if ('ok' in bytesRefused) return bytesRefused;
+  change = bytesRefused;
   const hidden = await writer.hiddenAt(VOLUME_VERSION_ID.test(change.base) ? [change.base] : []);
   if (hidden && [...change.files.map((f) => f.path), ...change.removes].some(hidden)) return hiddenWriteRefusal(writer, hidden);
   // A session's removal of a file it may not read answers as one of a missing file: never whether the config holds it.
@@ -1012,6 +1016,18 @@ export async function submitConfigChange(writer: ConfigWriter, project: ProjectR
   const unreadable = change.removes.length && writer.sessionPrincipal && writer.readHiddenAt ? await writer.readHiddenAt([]) : null;
   if (unreadable && change.removes.some(unreadable)) return hiddenWriteRefusal(writer, unreadable);
   return writeChange(writer, project, change, undefined, deadline, true);
+}
+
+/**
+ * `change` as `project` takes it: bytes and modes with `config_one_tree` on;
+ * else text only (422 `config_file_not_text` naming the others), each file
+ * with the mode it has.
+ */
+async function plainFilesOnly(project: ProjectRow, change: ConfigChange): Promise<ConfigChange | ({ ok: false } & ConfigRouteRefusal)> {
+  if (!change.files.some((f) => f.bytes || f.mode !== undefined) || (await configOneTreeFlag(project))) return change;
+  const binary = change.files.filter((f) => f.bytes && textOf(f.bytes) === null).map((f) => f.path);
+  if (binary.length) return refusal(422, CONFIG_FILE_NOT_TEXT_CODE, 'These files are not UTF-8 text; a config change writes text only. Nothing was saved.', { paths: binary });
+  return { ...change, files: change.files.map(({ path, content }) => ({ path, content })) };
 }
 
 /** UTF-8 text of `bytes`, or null when they are not valid UTF-8. A leading byte order mark stays. */

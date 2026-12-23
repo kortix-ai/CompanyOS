@@ -713,22 +713,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     shownSessionRef.current = sessionId;
     return () => { shownSessionRef.current = ''; };
   }, [sessionId]);
-  // By thread id, for a send whose page closed or shows another thread by now:
-  // the agent a pick here switched the session to, and the session's own models.
-  const switchedAgents = useRef<Record<string, string>>({});
-  const ownModels = useRef<Record<string, ResolvedConfig['sessionModels']>>({});
+  // By thread id, also once its page closed or shows another thread: the agent
+  // it runs, the last one picked here, and the session's own models.
+  const threadConfigs = useRef<Record<string, { agent?: string; picked?: string; models?: ResolvedConfig['sessionModels'] }>>({});
   const promptOverrides = useCallback(async (options: PromptOptions) => {
     const picked = pendingSwitch();
     if (picked && !(await picked)) throw new Error('The agent switch was refused');
     const named = (model?: PromptOptions['model'] | null, variant?: string | null) => ({ agent: null, model: model ?? null, variant: variant ?? null });
     const shown = shownSessionRef.current === sessionId;
-    const agentNow = shown ? resolvedRef.current.agent?.name : (switchedAgents.current[sessionId] ?? options.agent);
+    const config = threadConfigs.current[sessionId];
     // Also a pick that settled while this send's uploads ran.
-    const switched = picked || (options.agent && options.agent !== agentNow);
+    const switched = picked || (options.agent && options.agent !== config?.agent);
     if (!switched) return named(options.model, options.variant);
     if (shown) return named(resolvedRef.current.modelKey, resolvedRef.current.variant);
     // Nothing here resolved the new agent's default: only the session's own model is still right.
-    const keeps = ownModels.current[sessionId]?.some((own) => own.providerID === options.model?.providerID && own.modelID === options.model.modelID);
+    const keeps = config?.models?.some((own) => own.providerID === options.model?.providerID && own.modelID === options.model.modelID);
     return keeps ? named(options.model, options.variant) : named();
   }, [pendingSwitch, sessionId]);
 
@@ -1134,7 +1133,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // through a ref that always calls the latest resolved config.
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
-  ownModels.current[sessionId] = resolved.sessionModels;
+  Object.assign((threadConfigs.current[sessionId] ??= {}), { agent: resolved.agent?.name, models: resolved.sessionModels });
 
   // A prompt the session actions sheet asks this thread to send (Open change
   // request): sent as the composer sends it — at once when idle, with the
@@ -1185,7 +1184,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       return;
     }
     switchAgent(name);
-    void pendingSwitch()?.then((ran) => { if (ran) switchedAgents.current[sessionId] = name; });
+    const config = (threadConfigs.current[sessionId] ??= {});
+    config.picked = name;
+    // Of two quick picks the last one decides, whichever hears of it first.
+    void pendingSwitch()?.then((ran) => { if (ran) config.agent = config.picked; });
   }, [projectId, projectSessionId, sessionId, isSubThread, switchAgent, pendingSwitch]);
   const handleModelChange = useCallback(
     (providerID: string, modelID: string) => resolvedRef.current.setModel(providerID, modelID),

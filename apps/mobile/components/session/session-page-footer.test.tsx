@@ -526,16 +526,24 @@ test("a message whose thread is left before it is posted names no default of an 
   resolvedAgent = { name: 'generic' };
   const settled = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
   /** Send on a new page and leave it: before the switch settles, or before the upload ends. */
-  const sendAndLeave = async (waitsFor: 'switch' | 'upload', pick?: string) => {
+  // A new `onBack` renders the memoized page again.
+  const page = () => <SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={() => {}} onOpenDrawer={noop} />;
+  const sendAndLeave = async (waitsFor: 'switch' | 'upload', ...pick: string[]) => {
     posted.length = 0;
     const switching = Promise.withResolvers<boolean>();
-    pendingSwitch = pick ? switching.promise : null;
-    await act(async () => { tree = create(<SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={noop} onOpenDrawer={noop} />); });
+    pendingSwitch = pick.length ? switching.promise : null;
+    await act(async () => { tree = create(page()); });
     const send = composer?.onSend;
-    if (pick) composer?.onAgentChange(pick);
+    // The first of two quick picks hears of the switch last.
+    for (const [i, name] of pick.entries()) {
+      if (i < pick.length - 1) pendingSwitch = switching.promise.then(async (ran) => { await settled(); return ran; });
+      composer?.onAgentChange(name);
+      pendingSwitch = switching.promise;
+    }
     if (waitsFor === 'switch') void send?.('sent before leaving', options);
     await act(async () => { tree?.unmount(); });
     switching.resolve(true);
+    await settled();
     await settled();
     if (waitsFor === 'upload') { pendingSwitch = null; await send?.('with a file', options); }
     return posted;
@@ -544,6 +552,21 @@ test("a message whose thread is left before it is posted names no default of an 
   expect(await sendAndLeave('upload', 'reviewer')).toEqual([none]);
   // No switch: nothing to drop.
   expect(await sendAndLeave('upload')).toEqual([kept]);
+  expect(await sendAndLeave('upload', 'reviewer', 'generic')).toEqual([kept]);
+  // Another client switched the session back after a pick here.
+  posted.length = 0;
+  pendingSwitch = Promise.resolve(true);
+  await act(async () => { tree = create(page()); });
+  await act(async () => { composer?.onAgentChange('reviewer'); await settled(); });
+  resolvedAgent = { name: 'reviewer' };
+  await act(async () => { tree?.update(page()); });
+  resolvedAgent = { name: 'generic' };
+  await act(async () => { tree?.update(page()); });
+  const send = composer?.onSend;
+  await act(async () => { tree?.unmount(); });
+  pendingSwitch = null;
+  await send?.('with a file', options);
+  expect(posted).toEqual([kept]);
   // The session's own model (picked for it, or the one it runs on) stays across a switch.
   sessionModels = [{ ...chosen }];
   expect(await sendAndLeave('switch', 'reviewer')).toEqual([kept]);

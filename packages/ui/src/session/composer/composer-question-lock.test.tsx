@@ -62,9 +62,9 @@ const text = () => document.querySelector('[role="textbox"]')?.textContent;
 
 type View = { shown: boolean; asking: boolean };
 
-/** The chat locks the composer one effect after it has the question, so also after its view shows. */
+/** The chat locks the composer one effect after it has the question, so also after it mounts or shows. */
 function Chat({ asking }: { asking: boolean }) {
-  const [locked, setLocked] = useState(asking);
+  const [locked, setLocked] = useState(false);
   useEffect(() => setLocked(asking), [asking]);
   return <Composer {...CHAT} lockForQuestion={locked} />;
 }
@@ -165,6 +165,7 @@ test('a question that arrives and ends while the chat is hidden leaves the unsen
   expect(text()).toBe(DRAFT);
 });
 
+// The stored text can be a half-typed answer.
 test('a chat that loads with its question open keeps the stored text in the answer', async () => {
   const { show } = await openChat(true);
   await show({ shown: false, asking: true });

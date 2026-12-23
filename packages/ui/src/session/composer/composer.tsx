@@ -824,8 +824,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   const runnableCommands = runtimeSlashEnabled ? (runnableCommandsProp ?? runtimeCommands) : EMPTY_COMMANDS;
   const dragDepthRef = useRef(0);
   const savedDocBeforeQuestionRef = useRef<JSONContent | null>(null);
-  // The lock the editor's text is in. A question already open on mount keeps the restored text: it can be its answer.
-  const questionLockAppliedRef = useRef(lockForQuestion);
+  /** The lock the editor's text is in; `null` until the first editor. */
+  const questionLockAppliedRef = useRef<boolean | null>(null);
   // A host that owns the controller leaves this composer's own one idle: hooks
   // run unconditionally, and a controller without a project does nothing.
   const ownPromptAttachments = usePromptAttachments(hostPromptAttachments ? null : projectId);
@@ -1683,12 +1683,14 @@ function ComposerImpl(props: SessionChatInputProps) {
   // A question takes the draft out of the editor, its end puts it back. Hiding a
   // kept chat destroys its editor, and the next one gets the stored draft back when
   // `editorElement` reports it: until then the change waits, or the draft would
-  // land in the answer.
+  // land in the answer. The first editor keeps its restored text, also under a
+  // question that is already open: it can be a half-typed answer.
   useEffect(() => {
     const editor = editorRef.current;
-    if (lockForQuestion === questionLockAppliedRef.current) return;
     if (!editorElement || editor?.getElement() !== editorElement) return;
+    const applied = questionLockAppliedRef.current;
     questionLockAppliedRef.current = lockForQuestion;
+    if (applied === null || applied === lockForQuestion) return;
     if (lockForQuestion) {
       savedDocBeforeQuestionRef.current = editor.isEmpty() ? null : editor.getDocument();
       editor.clear();

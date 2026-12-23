@@ -26,6 +26,11 @@ export function sessionChangeRequests(
     .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
 }
 
+/** Those that wait on this viewer, newest first: the ask above the chat input. */
+export function changeRequestsAwaitingViewer(items: readonly ChangeItem[]): ChangeItem[] {
+  return items.filter((item) => item.status === 'needs_you').reverse();
+}
+
 /** A turn's key (its user message id) and its start, epoch ms. */
 export interface TurnStart {
   key: string;

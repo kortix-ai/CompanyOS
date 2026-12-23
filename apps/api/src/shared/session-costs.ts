@@ -23,6 +23,7 @@ import { resolveSessionOwnerIdentities } from '../projects/lib/access';
 import type { SessionOwnerIdentity } from '../projects/lib/session-inventory';
 import type { CostSort, CostWindow } from './cost-window';
 import { db } from './db';
+import { qualifiedColumn } from './sql-qualified-column';
 import {
   kortixBilledSpendSql,
   providerBilledSpendSql,
@@ -675,7 +676,11 @@ export async function listSessionCosts(input: {
       .limit(input.limit)
       .offset(input.offset),
   );
-  const llm = llmAggregateSubquery(scope, window, sql`${gatewayRequestLogs.sessionId} in (select ${page.sessionId} from ${page})`);
+  const llm = llmAggregateSubquery(
+    scope,
+    window,
+    sql`${qualifiedColumn(gatewayRequestLogs.sessionId)} in (select ${page.sessionId} from ${page})`,
+  );
 
   const [sessionRows, totalRows, reconciliation] = await drainCostReadQueries([
     db

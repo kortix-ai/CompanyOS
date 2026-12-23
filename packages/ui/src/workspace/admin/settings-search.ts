@@ -287,7 +287,9 @@ export const SETTINGS_SEARCH_ENTRIES: readonly SettingsSearchEntry[] = [
   },
   { id: 'sandbox-build-log', section: 'sandbox', label: 'Build log', keywords: 'snapshot image build logs' },
 
-  // Git
+  // Code, and Git: one Repository page until 2026-12-22, so its old name still finds both.
+  { id: 'code-files', section: 'repo', label: 'Repository files', keywords: 'repo browse source code kortix.yaml', find: null },
+  { id: 'git-repository', section: 'git', label: 'Repository', keywords: 'repo github gitlab base branch manifest migrate' },
   {
     id: 'git-client',
     section: 'git',

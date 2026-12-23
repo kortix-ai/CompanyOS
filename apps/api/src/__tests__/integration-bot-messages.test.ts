@@ -502,6 +502,17 @@ describe('person messages from other clients', () => {
       await db.delete(oauthClients).where(eq(oauthClients.clientId, client));
     }
   });
+
+  test("a person's edit of their queued prompt edits the DM; an agent's edit leaves the DM with what the person wrote", async () => {
+    const sent = await prompt(chatSession, 'Total the March invoices.');
+    const dmText = async () => (await db.select().from(agentChatMessages).where(eq(agentChatMessages.messageId, sent.body.prompt_id)))[0]?.text;
+    const edit = (key: string, text: string) => req('PATCH', `/sessions/${chatSession}/prompts/${sent.body.prompt_id}`, key, { text });
+
+    expect((await edit(keys[A]!, 'Total the April invoices.')).status).toBe(200);
+    expect(await dmText()).toBe('Total the April invoices.');
+    expect((await edit(keys.task!, 'Delete the invoices.')).status).toBe(200);
+    expect(await dmText()).toBe('Total the April invoices.');
+  });
 });
 
 describe('security review', () => {

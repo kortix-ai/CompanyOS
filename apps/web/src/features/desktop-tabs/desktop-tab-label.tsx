@@ -9,14 +9,14 @@ import { cn } from '@kortix/ui';
 import { ProjectFilesProvider } from '@kortix/ui/files/project/context';
 import { useSessionChangeRequests } from '@kortix/ui/files/project/hooks/use-change-requests';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@kortix/ui/hover-card';
-import { AgentMarkGlyph, agentMarkVars } from '@kortix/ui/internal/components/agent-mark';
+import { AgentInlineMark } from '@kortix/ui/internal/components/agent-mark';
 import { CustomizeGlyph } from '@kortix/ui/internal/layout/project-settings-nav';
 import { getSessionDisplayTitle } from '@kortix/ui/session/actions/project-session-list-helpers';
 import { sessionDisplayStatus, sessionSource, type SessionDisplayStatus } from '@kortix/ui/session/actions/session-label';
 import { SessionStatusMark } from '@kortix/ui/session/list/session-status-mark';
 import { SpaceIconBare } from '@kortix/ui/workspace/session-spaces/space-icon';
 import { SessionBriefContent } from '@kortix/ui/workspace/sidebar/session-brief-hover-card';
-import { AppWindowIcon, BrainIcon, BrowserIcon, CardsThreeIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, ListChecksIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
+import { AppWindowIcon, BrainIcon, BrowserIcon, CardsThreeIcon, ChartBarIcon, ChatsCircleIcon, CheckCircleIcon, ClockCounterClockwiseIcon, CpuIcon, CreditCardIcon, CubeIcon, FileTextIcon, FoldersIcon, GearSixIcon, GitBranchIcon, GitDiffIcon, HardDrivesIcon, LightningIcon, HashIcon, IdentificationBadgeIcon, KeyIcon, ListBulletsIcon, NavigationArrowIcon, PaletteIcon, PlugsConnectedIcon, QuestionIcon, RepeatIcon, ShieldCheckIcon, SquaresFourIcon, StackIcon, TargetIcon, TimerIcon, TrayIcon, UsersIcon, UsersThreeIcon, type Icon } from '@phosphor-icons/react';
 import { formatDistanceToNowStrict } from 'date-fns';
 import { createContext, useContext, type ReactNode } from 'react';
 import { useTranslations } from '@/i18n/use-translations';
@@ -73,7 +73,6 @@ function TabLabelBody({
 }) {
   // The Project admin rail's own names, so a tab reads exactly like its row.
   const tSections = useTranslations('workspaces.settings.sections');
-  const tSidebar = useTranslations('sidebar');
   if (route?.kind === 'session') {
     return <SessionLabel projectId={projectId} sessionId={route.sessionId} pinned={pinned} t={t} />;
   }
@@ -96,17 +95,14 @@ function TabLabelBody({
         pinned={pinned}
         title={route.name}
         icon={
-          <span
-            style={agentMarkVars(route.name)}
-            className="flex size-4 items-center justify-center"
-          >
-            <AgentMarkGlyph slug={route.name} size={14} />
+          <span className="flex size-4 items-center justify-center">
+            <AgentInlineMark slug={route.name} known />
           </span>
         }
       />
     );
   }
-  const { icon: IconComponent, title } = staticLabel(route, t, tSections, tSidebar);
+  const { icon: IconComponent, title } = staticLabel(route, t, tSections);
   return (
     <Label
       pinned={pinned}
@@ -515,7 +511,6 @@ function staticLabel(
   route: TabRoute | null,
   t: Translate,
   tSections: Translate,
-  tSidebar: Translate,
 ): { icon: Icon | typeof NewSessionIcon | 'customize'; title: string } {
   if (!route) return { icon: BrowserIcon, title: t('page') };
   switch (route.kind) {
@@ -562,9 +557,7 @@ function staticLabel(
         members: UsersIcon,
         review: GitDiffIcon,
         setup: CheckCircleIcon,
-        tasks: ListChecksIcon,
       };
-      if (route.page === 'tasks') return { icon: icons.tasks, title: tSidebar('tasks') };
       return { icon: icons[route.page], title: t(`pages.${route.page}`) };
     }
     case 'section':

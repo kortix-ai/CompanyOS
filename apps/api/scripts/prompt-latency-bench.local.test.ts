@@ -3,7 +3,6 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canaryEvent } from './prompt-latency-bench';
-import { PiTurnEvents } from '../../kortix-sandbox-agent-server/src/harness/pi/turn-events';
 
 // The contract is the real bench process, HTTP requests and SSE reader. No model or cloud calls.
 for (const mode of ['text', 'reasoning', 'snapshot', 'snapshot-only', 'untyped', 'no-answer', 'empty', 'unrelated', 'failed', 'three-turns', 'native-stop', 'native-aborted', 'native-aborted-three-turns', 'native-unrelated-aborted']) {
@@ -45,34 +44,32 @@ for (const mode of ['text', 'reasoning', 'snapshot', 'snapshot-only', 'untyped',
           }
           const parent = body.message_id;
           if (mode.startsWith('native-')) {
-            const adapter = new PiTurnEvents({
-              sessionID: 'synthetic-session', mintMessageId: () => `native-assistant-${promptCount}`, parentMessageId: () => parent,
-              model: () => ({ providerID: 'kortix', modelID: 'loopback-model' }), agent: () => 'kortix', workspace: '/workspace',
-            });
-            const emit = (event: Parameters<PiTurnEvents['translate']>[0]) => {
-              for (const frame of adapter.translate(event)) {
-                // Match PiRuntime.publish: full-text twins are transcript-only, not SSE frames.
-                if (!frame.transcriptOnly) send(frame.type, frame.properties);
-                expect(frame.type).not.toBe('session.error');
-              }
+            // The SSE frames kortixd's pi translator (`harness/pi/turn-events.ts`) publishes for
+            // one text turn "pong", recorded from it. Inline: a test outside kortixd does not import
+            // its source (tests/unit/kortixd-package-boundary.test.ts).
+            const id = `native-assistant-${promptCount}`;
+            const session = { sessionID: 'synthetic-session' };
+            const info = {
+              id, role: 'assistant', ...session, parentID: parent, time: { created: 0 }, modelID: 'loopback-model', providerID: 'kortix',
+              agent: 'kortix', mode: 'kortix', path: { cwd: '/workspace', root: '/workspace' }, cost: 0,
+              tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
             };
-            const message: Extract<Parameters<PiTurnEvents['translate']>[0], { type: 'message_start' }>['message'] = {
-              role: 'assistant', api: 'openai-completions', provider: 'kortix', model: 'loopback-model',
-              content: [{ type: 'text', text: 'pong' }], stopReason: 'stop', timestamp: 0,
-              usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
-                cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
-            };
-            emit({ type: 'agent_start' });
-            emit({ type: 'message_start', message });
-            emit({ type: 'message_update', message, assistantMessageEvent: { type: 'text_start', contentIndex: 0, partial: message } });
+            const textPart = (text: string) => ({ ...session, time: 0, part: { id: `${id}-p0`, messageID: id, ...session, text, type: 'text' } });
+            send('session.status', { ...session, status: { type: 'busy' } });
+            send('message.updated', { ...session, info });
+            send('message.part.updated', textPart(''));
             answerAt = performance.now();
-            emit({ type: 'message_update', message, assistantMessageEvent: { type: 'text_delta', contentIndex: 0, delta: 'pong', partial: message } });
-            emit({ type: 'message_update', message, assistantMessageEvent: { type: 'text_end', contentIndex: 0, content: 'pong', partial: message } });
-            emit({ type: 'message_end', message: { ...message, stopReason: mode.startsWith('native-aborted') ? 'aborted' : 'stop' } });
+            send('message.part.delta', { ...session, messageID: id, partID: `${id}-p0`, field: 'text', delta: 'pong' });
+            send('message.part.updated', textPart('pong'));
+            const aborted = mode.startsWith('native-aborted')
+              ? { error: { name: 'MessageAbortedError', data: { message: 'The message was aborted' }, code: 'aborted' } }
+              : {};
+            send('message.updated', { ...session, info: { ...info, time: { created: 0, completed: 0 }, ...aborted } });
             if (mode === 'native-unrelated-aborted') {
               send('message.updated', { info: { id: 'unrelated', role: 'assistant', parentID: 'other-prompt', error: { code: 'aborted' } } });
             }
-            emit({ type: 'agent_end', messages: [] });
+            send('session.status', { ...session, status: { type: 'idle' } });
+            send('session.idle', session);
             return Response.json({ prompt_id: `prompt-${promptCount}` }, { status: 202 });
           }
           const message = `assistant-${promptCount}`;

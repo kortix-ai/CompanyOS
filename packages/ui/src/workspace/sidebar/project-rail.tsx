@@ -47,7 +47,7 @@ const under = (pathname: string | null | undefined, href: string | null) => {
 };
 
 /**
- * The project's icon rail (desktop, flag `kortix_v2_ux`): fixed at the
+ * The project's icon rail (desktop, flag `sidebar_rail`): fixed at the
  * window's left edge beside the sidebar panel, on screen whether the panel is
  * open or not.
  *
@@ -105,10 +105,9 @@ export function ProjectRail({
 
   const access = useCapabilityAccess(projectId);
   const settled = access.settled;
-  // Agents: the v2 Agents page. The rail mounts only with `kortix_v2_ux` on (project-sidebar.tsx);
-  // a host without that route gets the agents settings page.
-  const outcomeOn = useFeatureFlag(projectId, 'review_outcome').enabled === true;
-  const botHref = uiRoutes().bots?.(projectId) ?? null;
+  // Agents: the v2 Agents page (`kortix_v2_ux`); without it, the agents settings page.
+  const botOn = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const botHref = botOn ? (uiRoutes().bots?.(projectId) ?? null) : null;
   const agentsHref = botHref ?? (settled && access.tabs.includes('agent') ? adminPath(projectId, 'agents') : null);
   const onAgents = botHref ? under(pathname, botHref) : under(pathname, agentsHref);
   // One settings page: the gear opens it on General, for everyone (Personal is theirs).
@@ -152,7 +151,7 @@ export function ProjectRail({
           <CardsThreeIcon />
         </RailButton>
       ) : null}
-      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview && outcomeOn ? hoverShows('review') : {})} /> : null}
+      {reviewLink ? <RailReviewButton projectId={projectId} href={reviewLink} current={onReview} {...(onReview ? hoverShows('review') : {})} /> : null}
       {/* The pages pinned from More, in pin order. Review has its own button. */}
       {railPins.pins
         .filter((id) => id !== 'review')
@@ -160,7 +159,7 @@ export function ProjectRail({
           <PinnedRailPage key={id} projectId={projectId} id={id} onUnpin={() => railPins.toggle(id)} hoverShows={hoverShows} />
         ))}
       <RailMoreMenu projectId={projectId} onOpenSearch={onOpenSearch} pin={railPins} />
-      <PinnedRailBots projectId={projectId} />
+      {botOn ? <PinnedRailBots projectId={projectId} /> : null}
 
       <div className="mt-auto flex flex-col items-center gap-1">
         {/* The help menu brings its own trigger: sized here to match the rail. */}
@@ -199,6 +198,7 @@ export function ProjectRail({
  * opening the Agent's chat. Right-click or double-click unpins it.
  */
 function PinnedRailBots({ projectId }: { projectId: string }) {
+  const tRail = useTranslations('sidebar.iconRail');
   const pins = useBotPins(projectId);
   const bots = useBots(pins.rail.length > 0 ? projectId : null, { archived: true });
   const pathname = useUiPathname();
@@ -229,7 +229,7 @@ function PinnedRailBots({ projectId }: { projectId: string }) {
             <ContextMenuContent>
               <ContextMenuItem onClick={() => pins.toggle('rail', bot.bot_id)}>
                 <RailPinIcon />
-                Unpin from left rail
+                {tRail('unpinBot')}
               </ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>

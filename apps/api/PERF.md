@@ -1,0 +1,162 @@
+# API read performance
+
+Two measurement rounds. The first, below this section, covers the four public documents. The second covers every GET route behind authentication.
+
+## Round 2: every authenticated read
+
+Local, synthetic, **not** a production claim. Base `e30f245d`; Bun 1.4.4, PostgreSQL 17, k6 2.4.0. Both revisions run at once in a network namespace with only loopback, each on its own copy of one database (same bytes, same planner statistics), pinned to separate cores. About 1.2 GB: 400 tenants, 25,000 sessions, 250,000 gateway requests in per-session bursts, 400,000 audit events. The measured tenant owns 4,000 sessions and 125,000 requests.
+
+**Kept.** p50 / p95 / p99 in ms, two rounds each. A win needs the slower candidate round to beat the faster base round by more than 5% and by more than the gap between the base rounds.
+
+| Read | Rate | Base | Candidate | p99 gain |
+|---|---:|---|---|---:|
+| `llm-catalog` | 2/s | 115/119/123, 115/121/142 | 8/12/15, 8/11/30 | 76% |
+| `llm-catalog` | 20/s | 943/1432/1628, 938/1461/1713 (drops arrivals) | 8/9/13, 7/11/17 | 99% |
+| `llm-catalog/providers` | 2/s | 115/127/131, 114/117/121 | 8/13/20, 8/10/13 | 84% |
+| `runtime-assets/managed-skills` | 20/s | 34/40/57, 33/36/43 | 3/5/12, 3/14/19 | 55% |
+| `openapi.json` | 20/s | 45/49/62, 43/45/47 | 1.5/2/3, 1/2/4 | 91% |
+| `gateway/sessions` | 6/s | 258/279/291, 253/262/285 | 145/159/166, 143/148/157 | 42% |
+| `gateway/series` | 6/s | 239/250/255, 233/237/241 | 126/133/143, 123/126/143 | 41% |
+| `gateway/overview` | 6/s | 86/104/134, 81/96/105 | 45/53/59, 44/55/64 | 39% |
+| `gateway/breakdown` | 6/s | 91/101/121, 87/92/112 | 50/58/70, 50/55/68 | 37% |
+| `usage/cost-summary` | 1/s | 209/222/228, 205/210/216 | 118/126/133, 117/130/137 | 37% |
+| `usage/session-costs` | 1/s | 129/149/157, 128/157/185 | 68/87/96, 65/86/101 | 35% |
+| `usage/cost-by-project` | 1/s | 63/71/90, 63/71/96 | 56/70/78, 54/64/80 | 12% |
+
+The last two were measured later, on base `8f452f75`, with 241 requests a round.
+
+`gateway/usage` and `gateway/sources` share the same change. Their medians fell (84 to 48 ms, 20 to 16 ms); their p99 gains were inside the noise, so they are not claimed.
+
+- **Pricing** (`shared/llm-value.ts`). The per-model price expression ran up to three times per request row, in `numeric`. It now runs once, for priced rows only, in whole nano-dollars. Predicted: about half the database time. Compared on all 250,000 rows, per row and per group: 0 differences. A total that adds per-session floats (`gateway/sources`) can still move in its last digit with row order, as before.
+- **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
+- **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
+
+**Config release** (`config-releases/base-tip.ts`). Every running box asks once a minute, and each ask took a project lock and a row lock in a six-statement transaction, which also wrote to the WAL. A base tip proven inside the interval is now one read; everything else still goes through the lock. 19 to 15 statements per ask. Base `c28292f4`, 40 sessions of 4 workspaces. p50 / p95 / p99 in ms:
+
+| Rate | Requests a round | Base | Candidate | p99 gain |
+|---|---:|---|---|---:|
+| 30/s | 1,800 | 12.6/19.3/32.7, 11.5/21.9/32.7 | 10.3/19.4/29.5, 9.4/14.9/26.4 | 10% |
+| 60/s | 3,600 | 11.5/22.1/36.0, 11.4/23.5/35.1 | 10.0/19.3/29.9, 9.5/19.8/31.2 | 11% |
+
+A first run at 60/s is discarded: the disk of the test computer stopped the database for 13 s in one base round.
+
+**Session search** (`projects/lib/session-list.ts`). Each session's stored record is read once instead of once per searched field. Base `8ca515cf`, 24,000 sessions with records of 8 to 60 KB, 241 requests a round at 1/s, query compilation (`jit`) off in both. p50 / p95 / p99 in ms:
+
+| Search | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| sidebar (`parent=root`), little or no match | 1227/1299/1563, 1221/1274/1292 | 582/597/609, 590/702/845 | 35% |
+| every session, no match | 1175/1363/2098, 1186/1246/1292 | 567/589/623, 567/585/664 | not claimed, base noise 805 |
+| plain list, 10/s, control | 38/47/59, 38/50/56 | 38/47/56, 39/47/57 | no change |
+
+It still visits every session. With the records on a cold disk the first search took over 25 s on both. A stored, indexed search text would end that; it needs a migration.
+
+- **Session costs** (`shared/session-costs.ts`). The page is picked by spend, then its rows get their full figures. Predicted: under 90 ms p50. A first version that read compute spend per shown session was three times slower.
+- **Cost by project** (`shared/cost-rollups.ts`). Rows collapse per session before they are grouped by project.
+
+**All endpoints together**, 60/s for 180 s, 10,800 requests a round, before the last two changes: p50 8.9/9.1 to 8.7/8.2 ms, p95 77/77 to 46/43 ms, p99 192/195 to 85/80 ms. No errors, no dropped arrivals.
+
+**One at a time**, 265 endpoints at 80 requests a round: p99 is then the second slowest request, and two rounds understate its noise. 16 endpoints looked slower; with 1,200 requests a round, none did. Use at least 1,200 for a p99 verdict on a fast endpoint.
+
+**One change request** (`projects/routes/change-requests.ts`). The Git credential is read only for an open request, the read filter only for a closed one: the filter tests every open suggestion of the workspace. A member's read of a merged request runs 5 statements, not 12. Base `c28292f4`, 24 open suggestions, 1,200 requests a round at 20/s. p50 / p95 / p99 in ms:
+
+| Request | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| merged | 15.1/24.7/36.0, 15.4/30.8/40.6 | 8.9/16.9/27.3, 9.0/14.8/28.6 | 21% |
+| closed | 17.3/30.5/39.5, 21.0/37.5/55.0 | 14.3/23.3/34.8, 14.0/23.9/32.9 | not claimed, base noise 15 |
+| open | 29.7/47.1/58.2, 29.3/50.5/73.2 | 26.0/42.2/51.7, 29.8/47.6/62.4 | no change |
+
+Predicted from the code: about 89 statements before. Measured: 12. Git itself is not in these numbers, the fixture has no upstream.
+
+**Drive listing in a session** (`drives/service.ts` `planSessionDrives`). A session that is not its person's own private one plans its folders on every Drive request. The plan read the project row three times, and its route read the drive, the session, the grants and the private folders a second time. Each is now read once and passed on: 33 to 25 statements. Base `6b839516`, 60 agent folders, 40 channels, 6 sessions, 1,220 requests a round at 20/s, 4 alternating rounds a version on the same cores. Range of the rounds in ms:
+
+| Database | | Base | Candidate | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away, as in prod | p50 | 265 to 276 | 166 to 169 | |
+| | p99 | 329 to 389 | 193 to 202 | 38% |
+| same machine | p50 | 17.9 to 19.0 | 15.6 to 17.4 | |
+| | p99 | 38.3 to 40.6 | 35.3 to 38.3 | not claimed |
+
+A person's own session does not use the plan here: no change in either test.
+
+**Drive listing in a person's own session** (`drives/service.ts` `driveSubjectFor`). The request passes on the project row and the session it read already, and works out the session's agent folder next to the other access reads, not after them. 29 to 25 statements. Base `520914fd`, same setup:
+
+| Database | | Base | Candidate | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away | p50 | 251 to 262 | 182 to 183 | |
+| | p99 | 290 to 308 | 207 to 212 | 27% |
+| same machine | p50 | 21.1 to 22.9 | 18.0 to 20.6 | |
+| | p99 | 40.5 to 50.7 | 36.4 to 44.3 | not claimed |
+
+**Correction: one change request, and config release.** Their tables above come from runs with each version on different cores. Repeated on the same cores, `6b839516` against `398c6320`, 1,220 requests a round, 4 alternating rounds a version:
+
+| | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| merged request | same machine | 11.0-11.5 to 7.3-8.1 | 27.3-28.9 to 22.9-24.9 | 9%, not 21% |
+| | 4.2 ms away | 109-114 to 48-50 | 128-133 to 63-69 | 46% |
+| open request | same machine | 26.8-29.1 to 24.2-25.9 | 53.8-55.8 to 46.0-48.9 | 9% |
+| | 4.2 ms away | 143-152 to 107-114 | 175-195 to 135-151 | 14% |
+| config release | same machine | 13.3-15.2 to 10.9-11.9 | 35.4-39.3 to 28.7-31.6 | not claimed, inside the noise |
+| | 4.2 ms away | 112-114 to 77-79 | 136-150 to 98-104 | 23% |
+
+**Session log, read again** (`projects/session-log-read.ts`). In 24 h of prod, one CLI read one log 42,294 times of 60,843 reads of all logs, and 20 sessions made 94% of them. A page made before is now checked against its rows and sent again, compressed once. The check compares the transaction that wrote each row (`xmin`) of the log, its threads and the window: it catches every write, and opens no payload (0.13 ms). The first read of a page runs the same single statement. Up to 64 MiB a process. Base `05f03cb5`, gzip, 4 alternating rounds a version on the same cores, ranges of the rounds in ms:
+
+| Reads | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| again, 5 logs, 2 MiB pages, 10/s | 4.2 ms away | 147-158 to 70-73 | 168-199 to 83-95 | 44% |
+| | same machine | 88-91 to 12-13 | 114-125 to 27-33 | 71% |
+| again, 10 logs, 2 MiB pages, 10/s | same machine | 91-92 to 90-92 | 124-126 to 117-128 | no change |
+| first, 0.7 MB and 2 MiB pages, 10/s | same machine | 56-58 to 54-57 | 108-110 to 104-109 | no change |
+
+The first two rows and the third are of the merged version `8c36d91`. It reserves room for a page in both encodings, so about 7 pages of 2 MiB fit in a process: 10 logs read in turn push each other out. In prod 3 logs made 88% of the reads.
+
+A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at p99 on the same machine, and no verdict 4.2 ms away.
+
+**The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads: the answer for the owner, a stranger, no credential and a wrong one, the fields the answer must have, and the statements it may run, also with four times the rows. All 34 resource-relative reads reject an absent id; `/me` and `/notifications` describe the caller and have no resource id. The 14 child-resource reads also reject an absent child inside an accessible workspace. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
+
+**Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
+
+**Rejected: session list.** Passing on the project row's flags and reading the models next to the working state saves 2 of 27 statements and three waits. With the database 4.2 ms away the median went from 176-196 to 151-174 ms, but p99 had no verdict in 4 and then in 8 rounds a version: 207-340 to 205-256. Session detail already reads in parallel up to the pool size: nothing safe to gain.
+
+**Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
+
+**Contract.** 6,794 paired requests over every GET and HEAD route, legacy aliases included: owner, second tenant, anonymous, bad credential, unknown id, bad query, gzip. The only differences were fields on which the base revision also differs from itself (clocks, ids it creates on first read). Streams are not covered.
+
+**Needs a decision, not changed.** A daily rollup for the spend reads (migration), and an ETag on `llm-catalog` (new response header, lets clients skip the transfer).
+
+# Round 1: public documents
+
+These are local results for four fixed, public documents and probes, **not** a production latency claim. Base `7d101bf0`, Linux, Bun 1.4.4, Hono 4.13.18 and k6 2.4.0. Production-mode entry and dispatcher, no database, schema boot, providers or workers. The session prompt benchmark creates and starts sessions and submits prompts, so it is deliberately not used to load-test these GETs.
+
+## Reproduce
+
+Install the frozen API workspace and k6. Run `bash apps/api/scripts/perf/run.sh /absolute/path/to/new-directory` in each checkout with the same harness. Run `node apps/api/scripts/perf/compare.mjs /path/to/base /path/to/head`. Use one quiet machine and no concurrent builds. Here the server was pinned to cores 0–1 and the client to 2–5. The CI job runs both revisions sequentially on one runner when the `test` label is added to a dev PR. It also supports manual dispatch. No remote host or user-supplied route is accepted. `spec` = `/v1/openapi.json`, `docs` = `/v1/docs`, `live` = `/health/live`, `v1live` = `/v1/health/live`.
+
+Each revision runs two rounds: 30 s at 12 requests/s for the spec, 60/s each for the other three, then all four at once. These paths contain no resource IDs. Vary negotiation, caller headers, query strings, origin and client. The two fake bearer headers exercise private cache policy, **not** authenticated tenant access. The 32 before-change cases include anonymous, malformed, credential-bearing, revalidation and compressed variants. Each run records its revision's status, stable headers, wire digest and decoded digest once, then holds later responses to them, also under load. `compare.mjs` fails unless the candidate's record equals the base's. Request IDs, trace IDs, timing and transport dates are not stable. The OpenAPI document may differ in its own bytes when a change edits the API; everything else about it may not.
+
+## Results
+
+Times are p50 / p95 / p99 in milliseconds. Errors and dropped iterations: zero in both revisions. Noise is the absolute gap between baseline p99s, per workload. A win requires the slower candidate run to beat the faster baseline by more than **both** 5% and that gap. CI fails for a repeatable regression (both candidate p99s exceed the faster baseline by more than that gap), errors, drops, incomplete loads or a changed contract. A noisy control is not a win. Mixed subrows break down the same requests, not additional load.
+
+| Workload | Base 1 | Base 2 | Trial 1 | Trial 2 | Noise | Requests | p99 |
+|---|---|---|---|---|---:|---:|---|
+| spec | 41.96 / 45.88 / 54.59 | 42.07 / 45.40 / 50.14 | 1.33 / 6.12 / 12.65 | 0.95 / 5.60 / 15.34 | 4.45 | 720 → 722 | win |
+| docs | 0.72 / 1.13 / 13.03 | 0.72 / 1.12 / 12.52 | 0.76 / 1.14 / 6.61 | 0.61 / 0.85 / 1.26 | 0.51 | 3602 → 3601 | win |
+| live | 0.50 / 0.71 / 11.06 | 0.58 / 0.78 / 10.68 | 0.47 / 0.69 / 8.27 | 0.46 / 0.72 / 14.85 | 0.39 | 3602 → 3602 | inconclusive |
+| v1live | 0.56 / 0.84 / 8.89 | 0.56 / 0.80 / 12.76 | 0.50 / 0.72 / 6.00 | 0.45 / 0.73 / 14.86 | 3.87 | 3602 → 3602 | inconclusive |
+| mixed | 0.68 / 26.42 / 43.78 | 0.54 / 24.98 / 43.51 | 0.71 / 3.35 / 14.03 | 0.72 / 2.94 / 9.37 | 0.26 | 11526 → 11524 | win |
+| mixed:spec | 42.33 / 50.06 / 61.21 | 42.27 / 45.34 / 50.17 | 1.11 / 6.18 / 12.09 | 1.15 / 5.97 / 10.10 | 11.03 | 720 → 722 | win |
+| mixed:docs | 0.70 / 5.47 / 16.31 | 0.58 / 5.47 / 8.96 | 0.73 / 1.55 / 14.63 | 0.75 / 1.47 / 9.62 | 7.35 | 3602 → 3601 | inconclusive |
+| mixed:live | 0.65 / 5.33 / 16.68 | 0.51 / 3.04 / 8.97 | 0.66 / 1.48 / 14.04 | 0.64 / 1.57 / 9.30 | 7.70 | 3602 → 3600 | inconclusive |
+| mixed:v1live | 0.51 / 5.85 / 16.64 | 0.52 / 3.31 / 8.32 | 0.66 / 1.55 / 13.88 | 0.65 / 1.46 / 9.18 | 8.33 | 3602 → 3601 | inconclusive |
+
+## Why this changed
+
+The existing immutable spec was already serialized once, but the CPU compressed it again for every eligible request. Identity was 4,278,972 bytes in 4.20 ms; gzip was 382,944 bytes in 43.60 ms. In the first baseline k6 trial median receive time was 38.05 ms, versus 0.16 ms after; receive p99 fell from 40.51 to 2.36 ms. First-byte p99 was 16.39 vs 12.07 ms. These are separate distributions, not additive. There are no database or upstream calls on this path.
+
+Prediction before change: warm spec p99 below 15 ms, mixed below 20 ms. Reuse two encodings per frozen document, about 766 KB total at this revision. No user metadata, HTTP response or shared service is cached. The first client reads the streaming output while a copy populates the representation. A failed fill is evicted. Development formatting, HEAD, no encoding and 304 stay on the original paths.
+
+Rejected: a direct Blob stream altered chunked framing to Content-Length. Buffering the first read delayed its first byte; one run coincided with a typecheck (61.93 ms spec p99) and the live control regressed in both rounds. Neither trial is the implementation measured above. The final candidate streams the first read, keeps the original framing and ran without compiler contention. Both live controls exceeded their baselines in the second round only. Do not infer a live-route speedup. The docs-only handler was unchanged; its lower p99 is not attributable to the spec fix.
+
+## Not changed
+
+Ranked hypotheses, not approved changes: an anonymous edge hit could avoid an origin round trip and previously about 40 ms of compression. Build-time generation might avoid the first spec construction (one cold sample ~547 ms), not steady-state work. Shared tenant caching, precomputed DB tables, background jobs, replicas and API/DB colocation have no demonstrated benefit here (zero DB calls). Regional placement can only save the affected network legs. HTTP/2 or HTTP/3 and TLS 1.3 resumption could save a cold handshake, not this reused loopback connection. No upstream waits or dropped iterations justify hedging, shedding, retries, runtime or capacity changes. No migrations, timeout changes or production load. For large resource APIs, evaluate optional field selection, explicit expansion or batching, smaller opt-in pages and streaming with clients separately: they would change the contract.

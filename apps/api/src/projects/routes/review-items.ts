@@ -51,6 +51,9 @@ const KINDS = ['change', 'approval', 'output', 'decision', 'batch'] as const;
 const RISKS = ['none', 'low', 'medium', 'high'] as const;
 const SEGMENTS = ['needs_you', 'waiting', 'done'] as const;
 
+/** Every verdict the act route takes: the first five for any item, the rest for an output (`metadata.work`). */
+const ACT_VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign'] as const;
+
 export function registerReviewItemsRoutes(): void {
   // GET /v1/projects/:projectId/review/summary
   projectsApp.openapi(
@@ -457,7 +460,7 @@ export function registerReviewItemsRoutes(): void {
       request: {
         params: z.object({ workspaceId: z.string(), reviewItemId: z.string() }),
         body: { content: { 'application/json': { schema: lenientBody({
-            verdict: z.enum(['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign']).openapi({ description: 'Decision on the item.' }),
+            verdict: z.enum(ACT_VERDICTS).openapi({ description: 'Decision on the item.' }),
             revision: z.number().int().positive().optional(),
             reviewer_id: z.string().uuid().optional(),
             key: z.string().optional(),
@@ -485,6 +488,10 @@ export function registerReviewItemsRoutes(): void {
       );
 
       const verdict = normalizeString(body.verdict);
+      // A verdict no item takes is a bad request, whatever the item.
+      if (!verdict || !(ACT_VERDICTS as readonly string[]).includes(verdict)) {
+        return c.json({ error: `verdict must be one of ${ACT_VERDICTS.join(', ')}` }, 400);
+      }
       // Adapted items (change requests, connector approvals) act through their own
       // source flow, not the review act endpoint.
       if (isAdaptedId(reviewItemId)) {

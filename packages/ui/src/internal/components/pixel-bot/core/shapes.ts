@@ -15,7 +15,6 @@ export interface PixelBotShellDef {
   id: PixelBotShapeId;
   num: string;
   name: string;
-  detail: string;
   screen: VisorRect200;
   draw: (ctx: CanvasRenderingContext2D) => void;
   /** Optional contrasting accessory tint (`null` = match main body color). */
@@ -73,7 +72,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'soft-pod',
     num: '01',
     name: 'Soft Pod',
-    detail: 'Rounded pixel pod',
     screen: { x: 42, y: 66, w: 116, h: 70 },
     draw: (c) => drawRoundRect(c, 20, 34, 160, 134, 52),
   },
@@ -82,7 +80,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'studio-pod',
     num: '02',
     name: 'Studio Pod',
-    detail: 'Voxel ear-cups',
     screen: { x: 46, y: 66, w: 108, h: 70 },
     draw: (c) => {
       drawRoundRect(c, 10, 72, 24, 58, 10);
@@ -95,7 +92,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'halo-crown',
     num: '03',
     name: 'Halo Crown',
-    detail: 'Floating pixel halo',
     screen: { x: 44, y: 80, w: 112, h: 68 },
     draw: (c) => drawRoundRect(c, 24, 56, 152, 118, 42),
     accColor: '#fef08a',
@@ -111,7 +107,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'vinyl-neko',
     num: '04',
     name: 'Pixel Neko',
-    detail: 'Stepped cat ears',
     screen: { x: 44, y: 80, w: 112, h: 66 },
     draw: (c) => {
       c.fill(
@@ -126,7 +121,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'sprout-dome',
     num: '05',
     name: 'Sprout Dome',
-    detail: 'Pixel leaf sprout',
     screen: { x: 42, y: 82, w: 116, h: 66 },
     draw: (c) => drawRoundRect(c, 22, 56, 156, 118, 46),
     accColor: '#4ade80',
@@ -139,7 +133,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'fluted-arch',
     num: '06',
     name: 'Arch Dome',
-    detail: 'Classic stone arch',
     screen: { x: 46, y: 76, w: 108, h: 70 },
     draw: (c) => {
       c.fill(
@@ -154,7 +147,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'faceted-gem',
     num: '07',
     name: 'Octa Gem',
-    detail: 'Stepped octagon',
     screen: { x: 46, y: 68, w: 108, h: 66 },
     draw: (c) => {
       c.fill(cachedPath('M 62 22 L 138 22 L 180 64 L 180 136 L 138 178 L 62 178 L 20 136 L 20 64 Z'));
@@ -165,7 +157,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'puffy-pillow',
     num: '08',
     name: 'Pixel Cube',
-    detail: 'Chubby voxel block',
     screen: { x: 44, y: 66, w: 112, h: 68 },
     draw: (c) => drawRoundRect(c, 22, 24, 156, 152, 34),
   },
@@ -174,7 +165,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'astro-helmet',
     num: '09',
     name: 'Astro Orb',
-    detail: 'Spherical pixel helm',
     screen: { x: 44, y: 64, w: 112, h: 72 },
     draw: (c) => {
       c.beginPath();
@@ -187,7 +177,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'wavy-toy',
     num: '10',
     name: 'Pixel Ghost',
-    detail: 'Arcade wavy skirt',
     screen: { x: 44, y: 62, w: 112, h: 66 },
     draw: (c) => {
       c.fill(
@@ -202,7 +191,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'jelly-frame',
     num: '11',
     name: 'Pixel Tile',
-    detail: 'Bold square frame',
     screen: { x: 44, y: 66, w: 112, h: 68 },
     draw: (c) => drawRoundRect(c, 20, 24, 160, 152, 22),
   },
@@ -211,7 +199,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'cloud-clover',
     num: '12',
     name: 'Pixel Cloud',
-    detail: '4-lobe fluffy voxel',
     screen: { x: 48, y: 66, w: 104, h: 66 },
     draw: (c) => {
       c.fill(
@@ -226,7 +213,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'crest-badge',
     num: '13',
     name: 'Pixel Shield',
-    detail: 'RPG crest silhouette',
     screen: { x: 50, y: 62, w: 100, h: 64 },
     draw: (c) => {
       c.fill(
@@ -241,7 +227,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'stacked-totem',
     num: '14',
     name: 'Voxel Totem',
-    detail: '3-tier stacked pod',
     screen: { x: 42, y: 66, w: 116, h: 66 },
     draw: (c) => {
       drawRoundRect(c, 46, 20, 108, 36, 14);
@@ -254,7 +239,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'soft-diamond',
     num: '15',
     name: 'Pixel Gem',
-    detail: '45° diamond prism',
     screen: { x: 52, y: 70, w: 96, h: 60 },
     draw: (c) => {
       c.save();
@@ -269,7 +253,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'aero-capsule',
     num: '16',
     name: 'Wide Pill',
-    detail: 'Horizontal capsule',
     screen: { x: 34, y: 66, w: 132, h: 66 },
     draw: (c) => drawRoundRect(c, 14, 46, 172, 108, 52),
   },
@@ -278,7 +261,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'bear-vinyl',
     num: '17',
     name: 'Pixel Bear',
-    detail: 'Round toy bear ears',
     screen: { x: 44, y: 78, w: 112, h: 66 },
     draw: (c) => {
       c.beginPath();
@@ -295,7 +277,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'aero-wings',
     num: '18',
     name: 'Pixel Wings',
-    detail: 'Side wing fins',
     screen: { x: 48, y: 66, w: 104, h: 66 },
     draw: (c) => {
       c.fill(
@@ -310,7 +291,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'crown-crest',
     num: '19',
     name: 'Pixel King',
-    detail: '3-peak pixel crown',
     screen: { x: 44, y: 82, w: 112, h: 64 },
     draw: (c) => {
       c.fill(
@@ -325,7 +305,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'hex-pill',
     num: '20',
     name: 'Hex Voxel',
-    detail: 'Wide pixel hexagon',
     screen: { x: 44, y: 66, w: 112, h: 66 },
     draw: (c) => {
       c.fill(
@@ -342,7 +321,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'bunny-pod',
     num: '21',
     name: 'Pixel Bunny',
-    detail: 'Tall voxel ears',
     screen: { x: 46, y: 92, w: 108, h: 62 },
     draw: (c) => {
       c.fill(
@@ -357,7 +335,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'fox-ears',
     num: '22',
     name: 'Pixel Fox',
-    detail: 'Wide kitsune ears',
     screen: { x: 46, y: 84, w: 108, h: 62 },
     draw: (c) => {
       c.fill(
@@ -372,7 +349,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'dino-crest',
     num: '23',
     name: 'Pixel Dino',
-    detail: '3-spike pixel crest',
     screen: { x: 44, y: 84, w: 112, h: 64 },
     draw: (c) => {
       c.fill(
@@ -387,7 +363,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'owl-tuft',
     num: '24',
     name: 'Pixel Owl',
-    detail: 'Horned tufts + chin',
     screen: { x: 44, y: 74, w: 112, h: 66 },
     draw: (c) => {
       c.fill(
@@ -402,7 +377,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'frog-dome',
     num: '25',
     name: 'Pixel Frog',
-    detail: 'Double top domes',
     screen: { x: 42, y: 80, w: 116, h: 66 },
     draw: (c) => {
       c.beginPath();
@@ -419,7 +393,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'retro-tv',
     num: '26',
     name: 'Pixel CRT',
-    detail: 'Retro TV + antennas',
     screen: { x: 42, y: 78, w: 116, h: 70 },
     draw: (c) => drawRoundRect(c, 20, 56, 160, 118, 30),
     accColor: null,
@@ -443,7 +416,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'pocket-egg',
     num: '27',
     name: 'Pixel Egg',
-    detail: 'Pocket pet shell',
     screen: { x: 48, y: 66, w: 104, h: 64 },
     draw: (c) => {
       c.fill(
@@ -458,7 +430,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'deep-diver',
     num: '28',
     name: 'Pixel Diver',
-    detail: 'Diving bell collar',
     screen: { x: 46, y: 64, w: 108, h: 68 },
     draw: (c) => {
       c.fill(
@@ -473,7 +444,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'cozy-beanie',
     num: '29',
     name: 'Pixel Beanie',
-    detail: 'Pom-pom knit dome',
     screen: { x: 44, y: 86, w: 112, h: 64 },
     draw: (c) => {
       c.beginPath();
@@ -491,7 +461,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'boombox-pod',
     num: '30',
     name: 'Pixel Radio',
-    detail: 'Top carry handle',
     screen: { x: 38, y: 86, w: 124, h: 64 },
     draw: (c) => drawRoundRect(c, 16, 66, 168, 106, 30),
     accColor: null,
@@ -506,7 +475,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'saturn-orb',
     num: '31',
     name: 'Pixel Saturn',
-    detail: 'Tilted voxel ring',
     screen: { x: 50, y: 70, w: 100, h: 60 },
     draw: (c) => {
       c.beginPath();
@@ -530,7 +498,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'crescent-moon',
     num: '32',
     name: 'Pixel Moon',
-    detail: 'Crescent cradle orb',
     screen: { x: 56, y: 68, w: 100, h: 62 },
     draw: (c) => {
       c.beginPath();
@@ -547,7 +514,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'samurai-crest',
     num: '33',
     name: 'Pixel Kabuto',
-    detail: 'Gold V-crest helm',
     screen: { x: 44, y: 86, w: 112, h: 62 },
     draw: (c) => {
       c.fill(
@@ -570,7 +536,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'star-plush',
     num: '34',
     name: 'Pixel Star',
-    detail: '5-point arcade star',
     screen: { x: 52, y: 74, w: 96, h: 58 },
     draw: (c) => {
       c.fill(
@@ -585,7 +550,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'mecha-visor',
     num: '35',
     name: 'Pixel Mecha',
-    detail: 'Tapered helm visor',
     screen: { x: 42, y: 68, w: 116, h: 62 },
     draw: (c) => {
       c.fill(
@@ -600,7 +564,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'wave-lantern',
     num: '36',
     name: 'Pixel Lantern',
-    detail: 'Scalloped ribs',
     screen: { x: 46, y: 66, w: 108, h: 66 },
     draw: (c) => {
       c.fill(
@@ -615,7 +578,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'lotus-bloom',
     num: '37',
     name: 'Pixel Lotus',
-    detail: '3-petal voxel bloom',
     screen: { x: 46, y: 78, w: 108, h: 62 },
     draw: (c) => {
       c.fill(
@@ -630,7 +592,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'acorn-cap',
     num: '38',
     name: 'Pixel Acorn',
-    detail: 'Woodland voxel cap',
     screen: { x: 46, y: 82, w: 108, h: 64 },
     draw: (c) => {
       c.fill(
@@ -645,7 +606,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'ribbon-bow',
     num: '39',
     name: 'Pixel Bow',
-    detail: 'Top ribbon accent',
     screen: { x: 44, y: 78, w: 112, h: 66 },
     draw: (c) => drawRoundRect(c, 24, 54, 152, 118, 44),
     accColor: '#f472b6',
@@ -662,7 +622,6 @@ export const PIXEL_BOT_SHELLS: readonly PixelBotShellDef[] = [
     id: 'twin-antenna',
     num: '40',
     name: 'Pixel Synth',
-    detail: 'Dual ball antennas',
     screen: { x: 42, y: 78, w: 116, h: 66 },
     draw: (c) => drawRoundRect(c, 20, 56, 160, 116, 46),
     accColor: null,

@@ -1,7 +1,7 @@
 'use client';
 
 import type { SessionsNeedingInputResponse } from '@kortix/sdk';
-import { useBotTaskCounts, useFeatureFlag, useNeedsYou, useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
+import { useFeatureFlag, useNeedsYou, useReviewSummary, useSessionAsks, useSessionsNeedingInput } from '@kortix/sdk/react';
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 /**
@@ -144,33 +144,26 @@ export function useSessionsAwaitingAnswer(projectId: string): ReadonlySet<string
 
 /**
  * The Review count: the review summary's "needs you", plus the open asks that
- * are not connector approvals (those are already in the summary), plus the
- * caller's Bot tasks ready for review. A task that needs the person is counted
- * through its session ask, so it is not added again. Pure.
+ * are not connector approvals (those are already in the summary). A Bot task
+ * waits on nobody: its Bot reports the result in the chat; a task that needs
+ * the person is counted through its session ask. Pure.
  */
-export function reviewNeedsYouTotal(
-  reviewNeedsYou: number,
-  asks: readonly { kind: string }[] | undefined,
-  readyTasks: number | undefined,
-): number {
-  return reviewNeedsYou + (asks?.filter((ask) => ask.kind !== 'approval').length ?? 0) + (readyTasks ?? 0);
+export function reviewNeedsYouTotal(reviewNeedsYou: number, asks: readonly { kind: string }[] | undefined): number {
+  return reviewNeedsYou + (asks?.filter((ask) => ask.kind !== 'approval').length ?? 0);
 }
 
 /**
  * What waits on the person in this workspace's Review: the review summary's
  * "needs you", plus the agents' questions and permission asks
- * (`useSessionAsks`), plus, with `kortix_v2_ux` on, the caller's Bot tasks
- * ready for review (`useBotTaskCounts`, the cache the Tasks page reads). The
- * sidebar's Review row (`project-review-nav`) shows this number.
+ * (`useSessionAsks`). The sidebar's Review row (`project-review-nav`) shows
+ * this number.
  */
 export function useReviewNeedsYouCount(projectId: string): number {
   const queueTotal = useReviewQueueTotal(projectId);
   const reviewNeedsYou = useReviewSessionSummary(projectId, { enabled: !!projectId }).totalNeedsYou;
   const asks = useSessionAsks(projectId, { enabled: !!projectId }).data?.asks;
-  const botOn = useFeatureFlag(projectId, 'kortix_v2_ux').enabled;
-  const readyTasks = useBotTaskCounts(projectId, { enabled: !!projectId && botOn }).data?.ready;
-  if (queueTotal != null) return queueTotal + (readyTasks ?? 0);
-  return reviewNeedsYouTotal(reviewNeedsYou, asks, botOn ? readyTasks : undefined);
+  if (queueTotal != null) return queueTotal;
+  return reviewNeedsYouTotal(reviewNeedsYou, asks);
 }
 
 /** The Review tab and rail share one deduplicated count. Keep the direct

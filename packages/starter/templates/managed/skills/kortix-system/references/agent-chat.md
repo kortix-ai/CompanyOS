@@ -17,7 +17,7 @@ An agent "In sidebar" (`primary: true`) has one DM per person for their prompts 
 - `kortix chat send` is an alias.
 
 ## `kortix board suggest "<title>" --detail "<why it matters now and where>"`
-- Suggest a task the person can start later (Tasks → Suggested). Use a verb-first title and only suggest work you can do with connected apps. Never start it yourself.
+- Records a suggested task in the API, with a verb-first title, for work you can do with connected apps. The chat does not show it: to offer work they did not ask for, say it in your post, and start it only once they say yes.
 
 ## `kortix board remind "<what to tell them then>" --in 30m`
 - With `reminders` on, the text arrives in this chat when due; reply with one short line. Use `--in 30s|10m|2h|1d`, `--at <ISO time>`, `--every 1d`, or `--cron "<expr>" --timezone <tz>`.

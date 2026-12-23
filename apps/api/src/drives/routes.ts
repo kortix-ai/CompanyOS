@@ -73,7 +73,7 @@ import {
   reservedNameMessage,
   reservedNamesIn,
 } from './reserved-names';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, driveStateOf, projectDriveState, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -142,8 +142,7 @@ import {
   removeFolderGrant,
   removeFolderListRowsUnder,
   type SessionFacts,
-  planSessionDrives,
-  projectPrivateChannelFolders,
+  planSessionDrivesWithGrants,
   sessionFilesScopeFor,
   setFolderGrant,
   setFolderListRow,
@@ -374,7 +373,7 @@ interface Caller {
 }
 
 // replica-local: one entry per in-flight request, dropped with the request.
-const sessionScopes = new WeakMap<Request, { sessionId: string; session: SessionFacts }>();
+const sessionScopes = new WeakMap<Request, { scope: 'person' | 'session'; sessionId: string; session: SessionFacts }>();
 
 /**
  * The name each person's own folder lists under: their display name, else
@@ -403,7 +402,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const project = await projectFor(c, projectId, 'read');
   if (!project) fail(404, 'Files not found');
   const scoped = sessionScopes.get(c.req.raw);
-  if (scoped) return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
+  if (scoped?.scope === 'session') return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
   if (await agentGrantWithoutSession(actor ?? null, bound)) fail(404, 'Files not found');
@@ -427,6 +426,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       projectRights,
       // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
       () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
+      { state: driveStateOf(project.row.metadata), ...(scoped && scoped.sessionId === bound ? { session: scoped.session } : {}) },
     )),
   };
 }
@@ -442,17 +442,16 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
 async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
   const projectId = drive.projectId!;
   if (session.projectId !== projectId) fail(404, 'Files not found');
-  const [plan, grants, privateChannelFolders, listRows] = await Promise.all([
-    planSessionDrives({
+  const [{ plan, grants, privateChannelFolders }, listRows] = await Promise.all([
+    planSessionDrivesWithGrants({
       accountId: drive.accountId,
       projectId,
       sessionId,
       bootingUserId: null,
       agentName: session.agentName,
       slots: Number.MAX_SAFE_INTEGER,
+      known: { drive, session, metadata: project.row.metadata },
     }),
-    listFolderGrants(drive),
-    projectPrivateChannelFolders(projectId),
     // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
     resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
   ]);
@@ -679,22 +678,34 @@ const bodyTooLarge = (requested: number): never =>
     requested,
   });
 
-/** The size of the file a write replaces, 0 when there is none: an overwrite frees what it replaces. */
-async function existingFileSize(drive: DriveRow, path: string): Promise<number> {
+/**
+ * The file a write replaces: its size (0 when there is none: an overwrite frees
+ * what it replaces) and its permission bits, when storage reports them. Storage
+ * gives a write without bits 0644, so a write passes these on: an upload or an
+ * editor save keeps a script executable, as `cp` onto a file does.
+ */
+async function existingFile(drive: DriveRow, path: string): Promise<{ size: number; mode?: number }> {
   return readDriveVolume(
     drive,
     async (volume) => {
       try {
         const stat = await statVolumeFile(volume, path);
-        return stat.type === 'file' ? stat.size : 0;
+        return stat.type === 'file' ? { size: stat.size, ...(stat.mode !== undefined ? { mode: stat.mode } : {}) } : { size: 0 };
       } catch (err) {
-        if (err instanceof DriveStorageError && err.status === 404) return 0;
+        if (err instanceof DriveStorageError && err.status === 404) return { size: 0 };
         throw err;
       }
     },
-    () => 0,
+    () => ({ size: 0 }),
   );
 }
+
+/** {@link existingFile}, read once per request: the limits check and the write share one stat. */
+function replacedFile(drive: DriveRow, path: string): () => Promise<{ size: number; mode?: number }> {
+  let read: Promise<{ size: number; mode?: number }> | null = null;
+  return () => (read ??= existingFile(drive, path));
+}
+
 
 /** The file's current version, as the download's ETag names it; null when there is no file. */
 async function currentFileVersion(drive: DriveRow, path: string): Promise<string | null> {
@@ -939,7 +950,7 @@ drivesApp.use('*', async (c, next) => {
   if (c.get('authType') === 'pat' && sessionId) {
     const found = await sessionFilesScopeFor(sessionId, c.get('userId') ?? null);
     if (!found) fail(403, 'Only a session a person started can use Files');
-    if (found.scope === 'session') sessionScopes.set(c.req.raw, { sessionId, session: found.session });
+    sessionScopes.set(c.req.raw, { ...found, sessionId });
   }
   await next();
 });
@@ -1357,13 +1368,14 @@ drivesApp.openapi(
     assertUploadName({ surface: 'drive_file', filename: path, mime: c.req.header('content-type') });
     const declared = Number(c.req.header('content-length') ?? NaN);
     if (Number.isFinite(declared) && declared > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(declared);
+    const replaced = replacedFile(caller.drive, path);
     // The limits are checked on the declared size before the body is read, so
     // an upload that cannot fit is refused before its bytes travel.
-    if (Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: declared, replaces: () => existingFileSize(caller.drive, path) }));
+    if (Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: declared, replaces: async () => (await replaced()).size }));
     const body = new Uint8Array(await c.req.arrayBuffer());
     if (body.byteLength > MAX_DRIVE_UPLOAD_BYTES) bodyTooLarge(body.byteLength);
     assertUploadType({ surface: 'drive_file', filename: path, mime: c.req.header('content-type'), head: body.subarray(0, UPLOAD_SNIFF_BYTES) });
-    if (!Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: body.byteLength, replaces: () => existingFileSize(caller.drive, path) }));
+    if (!Number.isFinite(declared)) await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: body.byteLength, replaces: async () => (await replaced()).size }));
     // A save from an editor names the version it was opened at (the download's
     // ETag). Someone else's write since then refuses the save instead of
     // silently replacing their change. Storage enforces it atomically with the
@@ -1372,11 +1384,12 @@ drivesApp.openapi(
     const ifMatch = c.req.header('if-match');
     const base = ifMatch ? await withStorage(() => baseFor(caller.drive, path, ifMatch)) : null;
     if (ifMatch && !base) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
+    const { mode } = await withStorage(replaced);
     const written = await withStorage(() =>
       writeDriveVolume(caller.drive, (volume) =>
         base
-          ? writeOnBase(volumeSameBytesStore(volume), path, body, base)
-          : writeVolumeFile(volume, path, body, { overwrite: true }),
+          ? writeOnBase(volumeSameBytesStore(volume, { mode }), path, body, base)
+          : writeVolumeFile(volume, path, body, { overwrite: true, ...(mode !== undefined ? { mode } : {}) }),
       ),
     );
     noteDriveWrite(caller.drive.driveId);
@@ -1475,11 +1488,15 @@ drivesApp.openapi(
     assertUploadName({ surface: 'drive_file', filename: path });
     if (blocks.length !== Math.ceil(size / UPLOAD_BLOCK_BYTES)) fail(400, `A file of ${size} bytes has ${Math.ceil(size / UPLOAD_BLOCK_BYTES)} blocks`);
     // Before any block is sent: a file that does not fit is refused here.
-    await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: size, replaces: () => existingFileSize(caller.drive, path) }));
+    const replaced = replacedFile(caller.drive, path);
+    await withStorage(() => assertDriveWriteFits(caller.drive, { bytes: size, replaces: async () => (await replaced()).size }));
     const ifMatch = c.req.header('if-match');
     if (ifMatch && !(await withStorage(() => baseFor(caller.drive, path, ifMatch)))) fail(409, FILE_CHANGED_MESSAGE, 'file_changed');
+    const { mode } = await withStorage(replaced);
     const plan = (await withStorage(() =>
-      writeDriveVolume(caller.drive, (volume) => planVolumeUpload(volume, { files: [{ path, size, blocks }], overwrite: true })),
+      writeDriveVolume(caller.drive, (volume) =>
+        planVolumeUpload(volume, { files: [{ path, size, blocks, ...(mode !== undefined ? { mode } : {}) }], overwrite: true }),
+      ),
     )) as { upload_id?: unknown; missing?: unknown; expires_at?: unknown };
     if (typeof plan.upload_id !== 'string' || !plan.upload_id) fail(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
     const missing = Array.isArray(plan.missing) ? plan.missing.filter((m): m is string => typeof m === 'string') : [];

@@ -1,7 +1,8 @@
 'use client';
 
+import { isSlackSession } from '@kortix/shared/session/session-starter';
 import { newSessionHref, sessionIdFromPath, uiRoutes } from '../../lib/routes';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import {
@@ -171,11 +172,11 @@ import { useMountAfterOpen } from '../../hooks/use-lazy-dialog';
 import { AgentIcon } from '../../icons';
 
 interface ProjectSessionListProps {
-  /** The spaces are drawn elsewhere (the icon rail, `kortix_v2_ux`): no Spaces block here. */
+  /** The spaces are drawn elsewhere (the icon rail, `sidebar_rail`): no Spaces block here. */
   hideSpaces?: boolean;
   /** The rail's Spaces view: the spaces and their sessions only, no Pinned and no Sessions list. */
   spacesOnly?: boolean;
-  /** Set (the rail's panel title row, `kortix_v2_ux`): the view options button draws there, not on the Sessions row. */
+  /** Set (the rail's panel title row, `sidebar_rail`): the view options button draws there, not on the Sessions row. */
   filterSlot?: HTMLElement | null;
   /** Set (the agent rail, `agent_rail`): only this agent's sessions, pinned ones included. */
   agent?: string;
@@ -189,7 +190,7 @@ interface ProjectSessionListProps {
 }
 
 const SESSION_RELATIVE_TIME_CLASS =
-  'text-muted-foreground block w-10 min-w-10 max-w-10 shrink-0 truncate text-right text-xs tabular-nums';
+  'text-muted-foreground block min-w-10 shrink-0 text-right text-xs whitespace-nowrap tabular-nums';
 
 /** The same trigger on a device that cannot hover (touch).
  *
@@ -445,12 +446,16 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const toggleExpanded = useSessionExpandedStore((state) => state.toggleExpanded);
   const setExpanded = useSessionExpandedStore((state) => state.setExpanded);
 
-  // The session you are in is never hidden: its parent opens, and so does the
-  // section it lives in, once per session you navigate to.
+  // The session you are in is never folded away: its parent opens, and so does
+  // the section that lists it, once per session you navigate to.
   const viewerId = useUiViewerId();
   const { data: activeRow } = useProjectSession(projectId, activeSessionId ?? undefined);
   const activeParentId = activeRow ? sessionParentId(activeRow) : null;
-  const activeSection = activeRow ? starterSectionOf(activeRow, viewerId ?? null) : null;
+  const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId));
+  // The sidebar leaves Slack-started sessions out until Filters → Source → Slack adds them (KRTX-5921).
+  const showSlack = sourceFilters.includes('slack');
+  const activeSection =
+    activeRow && (showSlack || !isSlackSession(activeRow)) ? starterSectionOf(activeRow, viewerId ?? null) : null;
   useEffect(() => {
     if (activeParentId) setExpanded(projectId, activeParentId, true);
     if (activeSection) setExpanded(projectId, `section:${activeSection}`, true);
@@ -527,7 +532,6 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const groupMode = useSessionFilterStore(selectGroupMode(projectId));
   const orderMode = useSessionFilterStore(selectOrderMode(projectId));
   const statusFilters = useSessionFilterStore(selectStatusFilters(projectId));
-  const sourceFilters = useSessionFilterStore(selectSourceFilters(projectId));
   const hiddenSections = useSessionFilterStore(selectHiddenSections(projectId));
   const collapsedSections = useSessionFilterStore(selectCollapsedSections(projectId));
   const collapsedSectionIds = useMemo(() => new Set(collapsedSections), [collapsedSections]);
@@ -590,7 +594,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
   const passesFacets = useCallback(
     (session: ProjectSession) =>
       matchesStatusFilters(session, statusFilters) &&
-      matchesSourceFilters(session, sourceFilters, tI18nComplete),
+      matchesSourceFilters(session, sourceFilters, tI18nComplete, true),
     [statusFilters, sourceFilters, tI18nComplete],
   );
   const visiblePinned = useMemo(
@@ -609,17 +613,24 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
     [sharedQuery.sessions, unpinned],
   );
   const visibleAutomated = useMemo(
-    () => automatedQuery.sessions.filter(unpinned),
+    () => automatedQuery.sessions.filter((session) => unpinned(session) && !isSlackSession(session)),
     [automatedQuery.sessions, unpinned],
   );
-  const otherCount =
-    sharedQuery.sessions.length + automatedQuery.sessions.length + pinnedQuery.sessions.length;
-  const visibleOtherCount = visibleShared.length + visibleAutomated.length + visiblePinned.length;
+  const visibleSlack = useMemo(
+    () => automatedQuery.sessions.filter((session) => unpinned(session) && isSlackSession(session)),
+    [automatedQuery.sessions, unpinned],
+  );
+  const loaded = [
+    ...sessions, ...sharedQuery.sessions, ...automatedQuery.sessions, ...pinnedQuery.sessions,
+  ];
+  const visibleOtherCount = visibleShared.length + visibleAutomated.length + visibleSlack.length + visiblePinned.length;
 
   const resolvedViewState = resolveSessionListViewState({
     hasData: data !== undefined,
     isError,
-    totalCount: sessions.length + otherCount,
+    // Slack sessions the list leaves out do not count: over them alone it is empty, not filtered,
+    // and with a next page it offers Load more.
+    totalCount: showSlack ? loaded.length : loaded.filter((session) => !isSlackSession(session)).length,
     visibleCount: visibleSessions.length + visibleOtherCount,
     serverFiltered: labels !== undefined,
     scanning:
@@ -898,6 +909,16 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
           onToggle={() => toggleExpanded(projectId, 'section:shared')}
           renderNode={(session) => renderSessionNode(session, false, true)}
         />
+        {showSlack && (
+          <StarterSection
+            title={t('filter.section.slack')}
+            query={automatedQuery}
+            sessions={visibleSlack}
+            open={!collapsedSectionIds.has('section:slack')}
+            onToggle={() => toggleSectionCollapsed(projectId, 'section:slack')}
+            renderNode={(session) => renderSessionNode(session, false, true)}
+          />
+        )}
         <StarterSection
           title={t('startedBy.automated')}
           query={automatedQuery}
@@ -1016,6 +1037,7 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
         <SessionListHeader
           projectId={projectId}
           sessions={sessions}
+          hasSessions={loaded.length > 0}
           reviewCountBySession={needsYouBySession}
           onMenuOpenChange={holdPeek}
           onNewGroup={groupsEnabled ? () => setGroupCreate({ fileSessionId: null }) : undefined}
@@ -1084,10 +1106,11 @@ const ProjectSessionListInner = memo(function ProjectSessionListInner({
  *  same horizontal padding. The label is the trigger of the list's disclosure
  *  (a caret on hover, the sidebar row's rounded hover fill); the full sessions
  *  page is the first item of the `⋯` menu (`SessionFilterMenu`), which appears
- *  whenever there is at least one session. */
+ *  whenever a session is loaded, also one the list leaves out, or a filter is on. */
 function SessionListHeader({
   projectId,
   sessions,
+  hasSessions,
   reviewCountBySession,
   onMenuOpenChange,
   onNewGroup,
@@ -1100,6 +1123,8 @@ function SessionListHeader({
   /** A filter narrows the list: the button shows a dot, and the view options stay when the list is empty, so the person can clear it. */
   filtered?: boolean;
   sessions: ProjectSession[];
+  /** Any section has a loaded session, listed or not: the menu is the way to the hidden ones. */
+  hasSessions: boolean;
   reviewCountBySession: Record<string, number>;
   onMenuOpenChange: (open: boolean) => void;
   /** Open the New group dialog; absent while `session_groups` is off. */
@@ -1215,9 +1240,9 @@ function SessionListHeader({
           </Button>
         </Hint>
       )}
-      {(sessions.length > 0 || filtered) && !filterSlot && filterMenu}
+      {(hasSessions || filtered) && !filterSlot && filterMenu}
       {/* The rail's panel title row holds the button: always shown there, at the row's right edge. */}
-      {(sessions.length > 0 || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
+      {(hasSessions || filtered) && filterSlot ? createPortal(filterMenu, filterSlot) : null}
     </div>
   );
 }
@@ -1453,7 +1478,7 @@ function StarterSection({
   const t = useTranslations('sidebar');
   // A section with no row yet but a next page stays, with its Load more: the
   // rows the viewer can see may sit past the first pages (KRTX-1727).
-  if (query.sessions.length === 0 && !query.hasNextPage) return null;
+  if (sessions.length === 0 && !query.hasNextPage) return null;
   return (
     <Disclosure
       open={open}
@@ -1716,6 +1741,7 @@ function ProjectSessionRow({
   const t = useTranslations('sidebar');
   const tPinArchive = useTranslations('sidebar.pinArchive');
   const tGroups = useTranslations('sidebar.sessionGroups');
+  const tSpaces = useTranslations('sessionSpaces');
   const [menuOpen, setMenuOpen] = useState(false);
   const menuMounted = useMountAfterOpen(menuOpen);
   const descriptionId = useId();
@@ -2020,7 +2046,7 @@ function ProjectSessionRow({
               >
                 <Share />
                 {session.can_manage_sharing !== false
-                  ? 'Share'
+                  ? tSpaces('share')
                   : tI18nComplete.raw('textadc01d813da0')}
               </DropdownMenuItem>
               {/* The viewer's own list, so anyone who can open the session.
@@ -2166,8 +2192,9 @@ function ProjectSubsessionRow({
   createdAt: number | null;
   updatedAt: number | null;
 }) {
+  const locale = useLocale();
   const relative = updatedAt
-    ? shortRelative(formatDistanceToNowStrict(new Date(updatedAt), { addSuffix: false }))
+    ? shortRelative(formatDistanceToNowStrict(new Date(updatedAt), { addSuffix: false }), locale)
     : '';
 
   return (

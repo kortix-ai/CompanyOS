@@ -16,6 +16,10 @@ const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
 const { ProjectScope } = await import('../../internal/project-scope');
 const { ReadTool } = await import('../tool/tools/read-tool');
+const { ServicePreviewViewport, useProxyUrl, useServicePreview } = await import('../tool/shared/infrastructure-preview');
+const { UnifiedMarkdown } = await import('../../markdown/unified-markdown');
+const { MessageAttachments } = await import('../turn/user-message');
+const { useSandboxImageSrc } = await import('../media/sandbox-image');
 const { configureKortix, platformConfig, toolCallBlock } = await import('@kortix/sdk');
 const { useFilePreviewStore } = await import('../../internal/stores/file-preview-store');
 const { useSessionBrowserStore } = await import('../../internal/stores/session-browser-store');
@@ -36,6 +40,7 @@ let slowFirst: Promise<void> | null = null;
 configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () => 'synthetic', fetch: async (input) => {
   const url = String(input);
   requests.push(url);
+  if (url.endsWith('/p/config')) return Response.json({});
   if (url.includes('/ses_child/start')) { childAsleep = false; return Response.json({ stage: 'ready', agent_name: 'a', retriable: false, sandbox: null }); }
   if (url.endsWith('/sessions/ses_child/workspace-volume') && childVolumeLookupStatus !== null) return Response.json({ error: 'Volume lookup refused' }, { status: childVolumeLookupStatus });
   if (url.endsWith('/sessions/ses_child/workspace-volume')) return childVolume ? Response.json({ name: 'kws-ses_child', region: null, mount: '/workspace', box: childAsleep ? 'stopped' : 'running', writable: childAsleep }) : Response.json({ error: 'no volume', code: 'no_workspace_volume' }, { status: 404 });
@@ -45,6 +50,7 @@ configureKortix({ backendUrl: 'https://api.example.test/v1', getToken: async () 
   if (url.includes('/sessions/')) return Response.json({ session_id: 'ses_child', sandbox_url: childAvailable ? 'https://stale-origin.example.test/v1/p/child-box/8000' : null });
   if (url.includes('/p/child-box/8000/file/content')) return Response.json({ type: 'text', content: 'CHILD CONTENT' });
   if (url.includes('/p/child-box/8000/file/raw')) return new Response('CHILD BYTES');
+  if (url.includes('/p/child-box/8000/kortix/part/')) return new Response('CHILD ATTACHMENT', { headers: { 'content-type': 'text/plain' } });
   throw new Error(`Unexpected request: ${url}`);
 } });
 function Content() {
@@ -118,6 +124,66 @@ test('the same main-session read still opens the ordinary active panel', async (
   await act(async () => button.click());
   expect(useSessionBrowserStore.getState().fileOpenBySession.thr_parent?.path).toBe(PATH);
   expect(useFilePreviewStore.getState().isOpen).toBe(false);
+});
+
+test('a child attachment part previews its bytes, not a path on the parent computer', async () => {
+  const src = '/kortix/part/thread/message/part';
+  const host = await mount(
+    <ProjectScope projectId="proj_test" sessionId="ses_child" embedded>
+      <MessageAttachments attachments={[{ key: 'note', filename: 'notes.txt', mime: 'text/plain', src }]} />
+    </ProjectScope>,
+  );
+  await act(async () => host.querySelector('button')!.click());
+  for (let i = 0; i < 20 && !document.body.textContent?.includes('CHILD ATTACHMENT'); i++) {
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  }
+  expect(document.body.textContent).toContain('CHILD ATTACHMENT');
+  expect(requests.filter((url) => url.includes('/kortix/part/'))).toEqual([`https://api.example.test/v1/p/child-box/8000${src}`]);
+});
+
+function AttachmentImage({ path }: { path: string }) {
+  const { resolvedSrc } = useSandboxImageSrc(path);
+  return <span data-image-url={resolvedSrc} />;
+}
+
+test('a child image attachment on disk uses the child file source', async () => {
+  const host = await mount(
+    <ProjectScope projectId="proj_test" sessionId="ses_child" embedded>
+      <AttachmentImage path="/workspace/uploads/photo.png" />
+    </ProjectScope>,
+  );
+  const src = () => host.querySelector('[data-image-url]')?.getAttribute('data-image-url');
+  for (let i = 0; i < 20 && !src(); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(await (await fetch(src()!)).text()).toBe('CHILD BYTES');
+  expect(requests.filter((url) => url.includes('/file/raw'))).toEqual(['https://api.example.test/v1/p/child-box/8000/file/raw?path=uploads%2Fphoto.png']);
+});
+
+function ServicePreview() {
+  const preview = useServicePreview('http://localhost:3000/demo');
+  return <ServicePreviewViewport preview={preview} />;
+}
+
+function PreviewTargets() {
+  const url = useProxyUrl('http://localhost:3000/demo');
+  return <><a data-service={url?.proxyUrl} /><UnifiedMarkdown trust="agent" content="[Demo](http://localhost:3000/demo)" /></>;
+}
+
+test('a child service preview and markdown link resolve the child’s address', async () => {
+  const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child" embedded><PreviewTargets /></ProjectScope>);
+  const href = () => host.querySelector('a[href]')?.getAttribute('href');
+  for (let i = 0; i < 20 && !href(); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(href()).toBe('https://api.example.test/v1/p/child-box/3000/demo');
+  expect(host.querySelector('[data-service]')?.getAttribute('data-service')).toBe(href());
+});
+
+test('a child preview with no address never frames the parent or the viewer’s localhost', async () => {
+  childAvailable = false;
+  const host = await mount(<ProjectScope projectId="proj_test" sessionId="ses_child" embedded><ServicePreview /><PreviewTargets /></ProjectScope>);
+  for (let i = 0; i < 20 && !host.querySelector('button'); i++) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  expect(host.querySelector('iframe')).toBeNull();
+  expect(host.querySelector('a[href]')).toBeNull();
+  expect(host.querySelector('button')).not.toBeNull();
+  expect(requests.filter((url) => !url.endsWith('/p/config'))).toEqual(['https://api.example.test/v1/workspaces/proj_test/sessions/ses_child']);
 });
 
 test('an unavailable child never falls back to parent bytes', async () => {

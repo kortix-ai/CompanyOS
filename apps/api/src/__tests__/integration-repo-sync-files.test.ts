@@ -65,6 +65,22 @@ describe('GitHub sync: files', () => {
     });
   });
 
+  test('config_one_tree: every file but memory/ syncs with the config volume, both ways; none lands in /Project', async () => {
+    const ws = await syncedWorkspace({ ...REPO, 'docs/guide.md': '# Guide\n', 'memory/notes.md': 'Notes.\n' }, { flags: { path_access: true, config_one_tree: true } });
+    await settle();
+    await ws.repo.push({ 'docs/guide.md': '# Guide 2\n', 'apps/shop/index.ts': 'export {};\n', 'scripts/run.sh': 'echo 1\n' });
+    await settle();
+    expect(await configFiles(ws.projectId)).toMatchObject({ 'docs/guide.md': '# Guide 2\n', 'apps/shop/index.ts': 'export {};\n', 'scripts/run.sh': 'echo 1\n' });
+    expect(Object.keys(await configFiles(ws.projectId))).not.toContain('memory/notes.md');
+    expect(Object.keys(await folderFiles(ws.projectId)).filter((path) => !path.startsWith('Memory/'))).toEqual([]);
+    await saveConfig(ws.projectId, { 'apps/shop/index.ts': 'export const v = 2;\n' });
+    await settle();
+    expect(branchFiles(ws.repo)['apps/shop/index.ts']).toBe('export const v = 2;\n');
+    await saveConfig(ws.projectId, {}, ['scripts/run.sh']);
+    await settle();
+    expect(Object.keys(branchFiles(ws.repo))).not.toContain('scripts/run.sh');
+  });
+
   test('with per-folder access on: both directions work, and a share on a folder stays', async () => {
     const ws = await syncedWorkspace({ ...REPO, 'docs/guide.md': '# Guide\n' }, { flags: { path_access: true } });
     await settle();

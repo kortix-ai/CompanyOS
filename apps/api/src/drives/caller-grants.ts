@@ -21,13 +21,15 @@
 import type { Actor } from '../iam/actor';
 import { configPrincipalKind, configPrincipalKindOf } from '../iam/path-access';
 import { type FolderGrant, grantReachesSessions, pathWithinFolder } from './folders';
-import { fileScopeOfSession } from './own-file-defaults';
+import { fileScopeOfMetadata, fileScopeOfSession } from './own-file-defaults';
 import { narrowOwnFolderGrants } from './own-files';
 
 export interface GrantCaller {
   userId: string;
   /** The session-bound credential's session (`callerKortixSessionId`); null for a person. */
   bound: string | null;
+  /** The metadata of `bound`'s session, when this request read it already; absent: read here. */
+  boundMetadata?: unknown;
   /** `path_access` resolves on for the drive's project. */
   pathAccess: boolean;
   /** The person's own folder (`personalFolderFor`, `ensurePersonalFolder`); null when they have none. */
@@ -57,7 +59,7 @@ export async function callerGrants(stored: readonly FolderGrant[], caller: Grant
   const reach = stored.filter(grantReachesSessions);
   const own = caller.personalFolder;
   if (!caller.pathAccess || !own) return { grants: reach, cutOwn: null };
-  const picks = await fileScopeOfSession(caller.bound);
+  const picks = 'boundMetadata' in caller ? fileScopeOfMetadata(caller.boundMetadata) : await fileScopeOfSession(caller.bound);
   if (!picks) return { grants: reach, cutOwn: null };
   const keep = caller.keep && caller.keep !== own && pathWithinFolder(caller.keep, own) ? [caller.keep.slice(own.length + 1)] : [];
   return { grants: narrowOwnFolderGrants(reach, own, caller.userId, [...picks, ...keep]), cutOwn: own };

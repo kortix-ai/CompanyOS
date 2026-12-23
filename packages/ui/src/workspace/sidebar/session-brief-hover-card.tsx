@@ -7,7 +7,7 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { Slot } from '../../lib/base-ui-compat';
 import { useEffect, useLayoutEffect, useRef, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { HoverPrefetchLink } from '../../internal/components/hover-prefetch-link';
 import { goalHref, goalPaused, GoalStatusBadge } from '../../internal/goals/goal-meta';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
@@ -112,18 +112,20 @@ function useStatusLabel(status: SessionDisplayStatus, waitingOn?: 'answer' | 're
 }
 
 function SessionCreatedTime({ createdAt, className }: { createdAt: string; className?: string }) {
+  const locale = useLocale();
   return (
     <time dateTime={createdAt} className={className}>
-      <LocalTime value={createdAt} options={DATE_TIME_OPTIONS} fallback="—" />
+      <LocalTime value={createdAt} options={DATE_TIME_OPTIONS} locale={locale} fallback="—" />
     </time>
   );
 }
 
 function RelativeCreatedTime({ createdAt }: { createdAt: string }) {
+  const locale = useLocale();
   const createdDate = new Date(createdAt);
   const relativeTime = Number.isNaN(createdDate.getTime())
     ? '—'
-    : shortRelative(formatDistanceToNowStrict(createdDate, { addSuffix: false }));
+    : shortRelative(formatDistanceToNowStrict(createdDate, { addSuffix: false }), locale);
 
   return (
     <time

@@ -10,6 +10,7 @@
 // The /admin route imports it directly from '@kortix/ui/workspace/admin/project-admin-dashboard'.
 export { PROJECT_PAGE_HEADER_CLASS, ProjectPageHeader } from '../internal/layout/project-page-header';
 export { useCapabilityAccess, useProjectNavRows } from '../internal/layout/project-settings-nav';
+export { AgentFacesProvider } from '../internal/components/agent-faces-provider';
 export { SidebarToggle } from '../internal/layout/sidebar-toggle';
 export {
   activeCapabilityTab,

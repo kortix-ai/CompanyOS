@@ -1,7 +1,7 @@
 'use client';
 
 import { Skeleton } from '../../../primitives/skeleton';
-import { DriveGridSkeleton } from './drive-grid-skeleton';
+import { DriveGridSkeleton } from '../../../internal/components/drive-grid-skeleton';
 import type { DroppedEntry } from '../drop-tree';
 import type { GitStatusType } from '../../tree/components/file-tree-item';
 import { useFilesStore, type ViewMode } from '../../../internal/stores/files-store';
@@ -55,13 +55,24 @@ export function useSortedListing(files: FileNode[] | undefined, partial: boolean
   }, [files, sortBy, sortOrder, partial]);
 }
 
-/** The placeholder rows of a listing that is still loading. */
-export function ListingSkeleton({ viewMode }: { viewMode: ViewMode }) {
+/**
+ * The placeholder rows of a listing that is still loading. `instant`: the page
+ * already drew this frame while its code loaded, so fading in again would blink.
+ */
+export function ListingSkeleton({
+  viewMode,
+  sections,
+  instant = false,
+}: {
+  viewMode: ViewMode;
+  sections?: 1 | 2;
+  instant?: boolean;
+}) {
   return (
-    <div className="animate-in fade-in-0 duration-(--duration-moderate) motion-reduce:animate-none">
+    <div className={instant ? undefined : 'animate-in fade-in-0 duration-(--duration-moderate) motion-reduce:animate-none'}>
       {viewMode === 'grid' ? (
         // The grid's own shape, as the Drive page's loading state draws it.
-        <DriveGridSkeleton />
+        <DriveGridSkeleton sections={sections} />
       ) : (
         <div className="space-y-1 p-4">
           {Array.from({ length: 10 }).map((_, i) => (

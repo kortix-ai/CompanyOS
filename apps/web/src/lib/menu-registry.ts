@@ -63,7 +63,6 @@ import {
   MagnifyingGlassIcon as Search,
   ShieldCheckIcon as ShieldCheck,
   SlidersHorizontalIcon as SlidersHorizontal,
-  ListChecksIcon as ListChecks,
   TargetIcon as Target,
   ChartBarIcon as ChartBar,
   CalendarBlankIcon as CalendarBlank,
@@ -778,20 +777,6 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'agents agent all agents bots bot assistant teammate chat needs you sessions point of contact',
   },
   {
-    // The caller's Bot tasks (flag `kortix_v2_ux`): the sidebar Tasks row, same
-    // icon, same route, same gate. `c` on the page adds a task.
-    id: 'proj-tasks',
-    label: 'Tasks',
-    icon: ListChecks,
-    group: 'navigation',
-    showIn: ['commandPalette'],
-    kind: 'navigate',
-    href: '/workspaces/{projectId}/tasks',
-    requiresProject: true,
-    requiresFlag: 'kortix_v2_ux',
-    keywords: 'tasks task to do todo agents bots work ready for review needs you scheduled reminders done',
-  },
-  {
     // The project's goals (flag `goals`): the sidebar Goals row
     // (`project-goals-nav.tsx`), same icon, same route, same gate.
     id: 'proj-goals',
@@ -819,11 +804,11 @@ export const menuRegistry: MenuItemDef[] = [
     keywords: 'evals eval benchmark score harbor terminal-bench tasks leaderboard',
   },
   {
-    // The repo browser under Customize → Repo, where it moved with Drive
+    // The repo browser at Settings → Code, where it moved with Drive
     // (#10258). `command-palette.tsx` gates the row on
     // the tab's own verdict, so it shows exactly when the tab does.
     id: 'proj-repo',
-    label: 'Repo',
+    label: 'Code',
     icon: FolderGit2,
     group: 'navigation',
     showIn: ['commandPalette'],

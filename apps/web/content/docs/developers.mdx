@@ -110,7 +110,7 @@ my-agent/
 └── .gitignore
 ```
 
-- `kortix.yaml` turns on My Kortix (`builtin_agents: { my_kortix: true }`) and sets `default_agent: mykortix`. A session that names no agent runs My Kortix, and My Kortix hands project work to `worker` by name.
+- `kortix.yaml` turns on My Kortix (`builtin_agents: { my_kortix: true }`) and sets `default_agent: mykortix`. A session that names no agent runs My Kortix, and My Kortix hands each task to the agent made for it.
 - `worker` is a general-purpose agent. Every grant it has is `"*"`: every name. A workspace created before `worker` existed keeps its `kortix` agent.
 - Each session starts with an empty `/workspace`. To work on the repository, `worker` runs `kortix workspaces clone` in its sandbox. The clone is on the session's own branch.
 - `kortix-cli` is the one Kortix skill in the folder. The other `kortix-*` skills are always registered and come with every session. The `skills` key in `kortix.yaml` lists the other 10.
@@ -192,7 +192,7 @@ A session is one unit of agent work. It runs in its own sandbox, on its own bran
 kortix sessions new --prompt "Add a skill that drafts the weekly status report"
 ```
 
-Without `--agent`, the session runs My Kortix, which hands the work to `worker`. When the workspace turns My Kortix off, the session runs the `default_agent` from `kortix.yaml`. `--agent <name>` and `--model <id>` override the agent and the model. In a terminal, the CLI then prints the `kortix sessions chat` command for the new session. In the web app, type the prompt on the workspace page.
+Without `--agent`, the session runs My Kortix, which hands the work to the agent made for it or does it itself. When the workspace turns My Kortix off, the session runs the `default_agent` from `kortix.yaml`. `--agent <name>` and `--model <id>` override the agent and the model. In a terminal, the CLI then prints the `kortix sessions chat` command for the new session. In the web app, type the prompt on the workspace page.
 
 On the Credits plan or Enterprise, a session runs on the platform default model. On Free, connect your own provider key or a ChatGPT subscription first. See [Models](/docs/guide#models).
 
@@ -804,7 +804,10 @@ kortix config pull cfg                              # the config's files, and cf
 kortix config push cfg -m "Rename the support agent"
 kortix config log                                   # the newest versions
 kortix config restore vc_… agents/support.md -m "Bring back the old prompt"
+kortix config revert vc_… -m "The new skill broke the support agent"
 ```
+
+`restore` puts paths back to how a version had them, so it also drops every later change to those paths. `revert` undoes one version and keeps every version after it: each file the version changed goes back to its parent's content, and a file it added is removed. When a later version changed one of those files again, `revert` exits `1`, names the files and saves nothing. An agent session's revert can wait for a person like any change, and exits `3`. On a workspace whose config is in Git, `revert` runs `git revert` in your clone, and `push` saves it.
 
 `pull` records the folder on this machine, in `config-folders.json` beside the CLI config, by its real path. `push`, a later `pull` into the folder and `kortix ship` there save to `--workspace` or to that recorded workspace, never to one a file in the folder names. A folder someone hands you (a zip, a shared drive) brings its own `.kortix/config-state.json` and maybe a `.kortix/link.json`, so it cannot choose where your login saves config and secrets: without `--workspace` it exits `1` and sends nothing, and a folder whose files name another workspace than the target exits `1` too.
 
@@ -822,11 +825,11 @@ In the web app, **Settings › Infrastructure › Versions** lists every version
 
 A workspace that keeps its config in Git answers `409 config_volume_off`. One change holds at most 500 paths and 25 MiB (`400 config_change_too_large`). In the SDK the calls are on `kortix.workspace(id).config`: `versions`, `version`, `save`, `restore` and `revert`.
 
-**Export to Git.** When the workspace has a repository, every version can also become a commit there, in one direction: Kortix never reads the config back from it. **Settings › Repository › Git** shows what the export did last, runs it and pauses it. `GET /v1/workspaces/{workspace_id}/config/export` reads it, `PUT` with `{ "paused": true }` pauses it, and `POST …/config/export/run` runs it now (`config.export()`, `config.setExportPaused(paused)` and `config.exportNow()` in the SDK).
+**Export to Git.** When the workspace has a repository, every version can also become a commit there, in one direction: Kortix never reads the config back from it. **Settings › Git** shows what the export did last, runs it and pauses it. `GET /v1/workspaces/{workspace_id}/config/export` reads it, `PUT` with `{ "paused": true }` pauses it, and `POST …/config/export/run` runs it now (`config.export()`, `config.setExportPaused(paused)` and `config.exportNow()` in the SDK).
 
 ### GitHub sync
 
-A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Repository › Git**, or with `kortix sync on`. An agent session cannot turn it on.
+A workspace served from its config volume can keep its repository's default branch and itself the same, in both directions. It is off until an owner or admin turns it on in **Settings › Git**, or with `kortix sync on`. An agent session cannot turn it on.
 
 <Callout type="warn">
 While GitHub sync is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Protect the default branch in GitHub the way you want changes reviewed. Anyone who can edit a folder in `Project` changes the repository, so share those folders the way you give push access.
@@ -899,7 +902,7 @@ Access to a folder covers everything inside it. The highest level that reaches a
 
 ### Manage the repository
 
-**Workspace admin** → **Git repo** (`/workspaces/<workspace_id>/admin/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. Workspace admin opens from **Settings** in Customize. The base branch is the branch new sessions and change requests start from.
+**Settings** → **Git** (`/workspaces/<workspace_id>/settings/git`) shows the repository, its **Status**, the **Base branch** and the **Manifest file**. It also holds **Work on this locally**, **Use your own Git client** and **People with access**. **Settings** → **Code** browses the files. The base branch is the branch new sessions and change requests start from.
 
 From the CLI, `kortix workspaces set --branch <branch>` and `--manifest <path>` change the same fields. Both need `project.settings.write`. `--icon <emoji>` or `--glyph <Name>:<color>` sets the workspace icon; `kortix workspaces glyphs --json` lists every glyph name and color it takes.
 
@@ -930,7 +933,7 @@ While a workspace is disconnected:
 - Session create and start fail at once with that `409`. A session that is already running keeps running.
 - Scheduled triggers skip each run and record the message as the trigger's last error. They do not retry.
 - `git clone`, `fetch` and `push` through the Kortix git origin print the message as `remote: …`.
-- The web app shows **GitHub disconnected** in the sidebar, in **Git repo** and on a session that cannot start. `kortix workspaces info` prints the reason and the reconnect link.
+- The web app shows **GitHub disconnected** in the sidebar, in **Settings** → **Git** and on a session that cannot start. `kortix workspaces info` prints the reason and the reconnect link.
 
 Kortix checks GitHub again at most every 5 minutes. After the fix on GitHub, the workspace reconnects on the next check. Reconnecting through **Reconnect GitHub** checks at once, and a workspace that stored the old installation moves to the new one.
 
@@ -8463,7 +8466,7 @@ Every option is optional. Pass objects with a stable identity.
 | --- | --- |
 | `link` | Your router's link component, called with `href`. |
 | `navigation` | Your router as four hooks: `useRouter` (`push`, `replace`, `prefetch`, `back`), `usePathname`, `useSearchParams`, `useParams`. Add `observesHistory: true` when your router observes `history.pushState` (Next.js does, React Router does not). A Next.js host passes the `next/navigation` hooks. |
-| `strings` | The fallback copy of the primitives: `confirm`, `cancel`, `close`, `commandPaletteTitle`, `commandPaletteDescription`. Pass only the keys you translate. |
+| `strings` | The fallback copy of the primitives: `confirm`, `cancel`, `close`, `back`, `clear`, `commandPaletteTitle`, `commandPaletteDescription`. Pass only the keys you translate. |
 | `i18n` | The session UI's translations: `useTranslations` and `useLocale` (next-intl signatures), or `locale` and `messages`. Default: the bundled English catalog of `@kortix/ui/i18n`. |
 | `image` | Your image component. Default: a plain `<img>`. |
 | `useBrand` | A hook that returns your logo URLs. `KortixLogo` then renders your marks. |

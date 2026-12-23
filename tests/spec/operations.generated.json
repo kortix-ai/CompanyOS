@@ -1490,7 +1490,7 @@
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files",
     "typed": true,
     "operation_id": "sessions.workspace_volume.files.delete",
-    "action": "project.read",
+    "action": "project.session.start",
     "exposure": "agent",
     "summary": "Delete a file or folder of the Workspace Volume",
     "tags": [
@@ -7303,6 +7303,18 @@
     "action": "project.read",
     "exposure": "agent",
     "summary": "Download a file of the Workspace Volume",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/find",
+    "typed": true,
+    "operation_id": "sessions.workspace_volume.files.find",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "Search the Workspace Volume",
     "tags": [
       "workspaces"
     ]
@@ -13582,7 +13594,7 @@
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir",
     "typed": true,
     "operation_id": "sessions.workspace_volume.files.mkdir",
-    "action": "project.read",
+    "action": "project.session.start",
     "exposure": "agent",
     "summary": "Create a folder in the Workspace Volume",
     "tags": [
@@ -13594,7 +13606,7 @@
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/move",
     "typed": true,
     "operation_id": "sessions.workspace_volume.files.move",
-    "action": "project.read",
+    "action": "project.session.start",
     "exposure": "agent",
     "summary": "Rename or move a file or folder in the Workspace Volume",
     "tags": [
@@ -15126,7 +15138,7 @@
     "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content",
     "typed": true,
     "operation_id": "sessions.workspace_volume.files.content.put",
-    "action": "project.read",
+    "action": "project.session.start",
     "exposure": "agent",
     "summary": "Write a file to the Workspace Volume",
     "tags": [

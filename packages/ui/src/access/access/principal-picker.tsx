@@ -181,6 +181,8 @@ export interface PrincipalPickerProps {
   excludeUserIds?: string[] | Set<string>;
   value: PrincipalSelection;
   onChange: (next: PrincipalSelection) => void;
+  /** Names the caller already knows, by principal id: a chip whose principal the roster does not list. */
+  labels?: Readonly<Record<string, string>>;
   /** Copy for "the roster itself is empty". */
   emptyLabel?: string;
   /** Copy for "the roster has people, but every one is excluded". */
@@ -205,6 +207,7 @@ export function PrincipalPicker({
   excludeUserIds,
   value,
   onChange,
+  labels,
   emptyLabel,
   allExcludedLabel,
   autoFocus = true,
@@ -373,7 +376,7 @@ export function PrincipalPicker({
         {selected.kind === 'group' ? (
           <EntityAvatar icon={UsersIcon} label={label} hint={label} size="sm" />
         ) : selected.kind === 'agent' ? (
-          <AgentMark slug={label} />
+          <AgentMark slug={agents.find((a) => a.service_account_id === selected.id)?.agent_name ?? label} />
         ) : (
           <UserAvatar email={label} hint={label} size="sm" />
         )}
@@ -567,7 +570,7 @@ export function PrincipalPicker({
         target: { kind: 'invite', id: email } as PrincipalTarget,
       })),
       ...value.groupIds.map((id) => {
-        const label = groups.find((g) => g.group_id === id)?.name ?? id;
+        const label = groups.find((g) => g.group_id === id)?.name ?? labels?.[id] ?? tSharing('groupMeta');
         return {
           key: `group:${id}`,
           label,
@@ -576,7 +579,7 @@ export function PrincipalPicker({
         };
       }),
       ...value.memberIds.map((id) => {
-        const label = principalLabel(rosterMembers.find((m) => m.user_id === id)) || id;
+        const label = principalLabel(rosterMembers.find((m) => m.user_id === id)) || labels?.[id] || tSharing('memberMeta');
         return {
           key: `member:${id}`,
           label,
@@ -585,11 +588,11 @@ export function PrincipalPicker({
         };
       }),
       ...(value.agentIds ?? []).map((id) => {
-        const label = agents.find((a) => a.service_account_id === id)?.agent_name ?? id;
+        const label = agents.find((a) => a.service_account_id === id)?.agent_name ?? labels?.[id] ?? tSharing('agentMeta');
         return {
           key: `agent:${id}`,
           label,
-          leading: <AgentMark slug={label} hint={false} />,
+          leading: <AgentMark slug={agents.find((a) => a.service_account_id === id)?.agent_name ?? label} hint={false} />,
           target: { kind: 'agent', id } as PrincipalTarget,
         };
       }),

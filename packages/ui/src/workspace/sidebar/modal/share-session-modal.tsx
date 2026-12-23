@@ -31,7 +31,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { sessionAccessSummary, sessionAccessView } from '@kortix/shared/session-access';
 import { refreshAfterShare } from './share-session-cache';
-import { SessionPeoplePicker } from './session-people-picker';
+
+type SharingTranslator = ReturnType<typeof useTranslations<'accessSharing'>>;
 
 /**
  * The three options, worded from the EDITOR's seat.
@@ -42,16 +43,18 @@ import { SessionPeoplePicker } from './session-people-picker';
  * did — they lost the session. A non-owner therefore gets the honest label
  * below, disabled, instead of a second-person one that lies.
  */
-const SESSION_SHARING_COPY: SharingCopy = {
-  heading: 'Who can open this session',
-  project: { label: 'Whole workspace', desc: 'Every member of this workspace.' },
-  private: { label: 'Only you', desc: 'Nobody else can open this session.' },
-  members: { label: 'Specific people', desc: 'Only the members and groups you choose.' },
-};
-
-function delegateCopy(ownerLabel: string, tI18nComplete: UiTranslator): SharingCopy {
+function ownerCopy(tSharing: SharingTranslator): SharingCopy {
   return {
-    ...SESSION_SHARING_COPY,
+    heading: tSharing('whoCanOpenSession'),
+    private: { label: tSharing('onlyYou'), desc: tSharing('onlyYouOpenDescription') },
+    project: { label: tSharing('visibilityEveryone'), desc: tSharing('everyoneMeta') },
+    members: { label: tSharing('specificPeopleGroups'), desc: tSharing('specificPeopleGroupsDescription') },
+  };
+}
+
+function delegateCopy(ownerLabel: string, tI18nComplete: UiTranslator, tSharing: SharingTranslator): SharingCopy {
+  return {
+    ...ownerCopy(tSharing),
     private: {
       label: tI18nComplete('text0df9df285277', { value0: ownerLabel }),
       desc: tI18nComplete.raw('text38b08d83da73'),
@@ -75,6 +78,7 @@ export function ShareSessionModal({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tOversight = useTranslations('sessionOversight');
+  const tSharing = useTranslations('accessSharing');
   const [sharing, setSharing] = useState<SharingSelection>({
     mode: 'private',
     memberIds: [],
@@ -150,7 +154,7 @@ export function ShareSessionModal({
       <ModalContent className="lg:max-w-md">
         <ModalHeader>
           <ModalTitle>
-            {tI18nHardcoded('autoFeaturesCoWorkerProjectSidebarModalShareSessionModalJsxc5c9cc41')}
+            {tSharing('whoCanOpenSession')}
           </ModalTitle>
           <ModalDescription>
             {view.role === 'owner'
@@ -177,13 +181,13 @@ export function ShareSessionModal({
                 onChange={setSharing}
                 copy={
                   view.role === 'owner'
-                    ? SESSION_SHARING_COPY
-                    : delegateCopy(view.ownerLabel, tI18nComplete)
+                    ? ownerCopy(tSharing)
+                    : delegateCopy(view.ownerLabel, tI18nComplete, tSharing)
                 }
+                showHeading={false}
                 disabledModes={view.disabledModes}
-                renderMembers={(selection, change) => (
-                  <SessionPeoplePicker projectId={projectId} session={session} value={selection} onChange={change} />
-                )}
+                // The owner always has it: never offered, never removed.
+                excludeUserIds={session?.created_by ? [session.created_by] : undefined}
               />
             </fieldset>
           ) : (

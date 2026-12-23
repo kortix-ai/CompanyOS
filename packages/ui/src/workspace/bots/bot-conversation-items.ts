@@ -1,6 +1,6 @@
 import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
-import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles } from '@kortix/shared';
+import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
@@ -93,6 +93,8 @@ export type ConversationItem =
       rootId: string | null;
       sessionId: string | null;
       about?: string;
+      /** The thread's worker goes on after it answered: `about` is the ask it works on. No typing dots then. */
+      answered?: true;
       /** The thread has no worker `START_GRACE_MS` after its last ask: the line says its start takes longer than usual. */
       slowStart?: true;
       /** The plan of the session the Agent started (`BotRun.steps`), drawn under the line. Absent: it wrote none. */
@@ -740,13 +742,14 @@ export function withReply(quote: string, text: string): string {
  * A person message split into the message it replies to and the person's own
  * text. No `<reply_context>` block: `quote` is null and `text` is unchanged.
  * More than one block (a message sent from the session page) reads as one
- * quote, the blocks in order. Pure.
+ * quote, the blocks in order. The reference blocks of `@` mentions are for the
+ * agent, so the text leaves them out (`stripReferenceBlocks`). Pure.
  */
 export function parseReply(text: string): { quote: string | null; text: string } {
   const { quotes } = parseReplyContexts(text);
-  if (quotes.length === 0) return { quote: null, text };
+  if (quotes.length === 0) return { quote: null, text: stripReferenceBlocks(text) };
   const quote = quotes.filter(Boolean).join('\n');
-  return { quote: quote || null, text: stripReplyContexts(text) };
+  return { quote: quote || null, text: stripReferenceBlocks(stripReplyContexts(text)) };
 }
 
 /**

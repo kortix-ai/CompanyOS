@@ -37,6 +37,7 @@ import { useProjectShellShortcuts } from '@/hooks/projects/use-project-shell-sho
 import { useSignedOutRedirect } from '@/lib/auth/use-signed-out-redirect';
 import { writeLastProjectId } from '@kortix/ui/internal/lib/onboarding/last-project-cookie';
 import { cn, uiRoutes } from '@kortix/ui';
+import { AgentFacesProvider } from '@kortix/ui/workspace';
 import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
 import { useProjectSessionTabsStore } from '@/stores/project-session-tabs-store';
 import { getProject, getProjectDetail } from '@kortix/sdk';
@@ -238,42 +239,44 @@ export function ProjectShell({ projectId, initialSidebarOpen, children }: Projec
       accountId={projectAccountId ?? null}
       resolved={!!projectAccountId}
     >
-      <LegacySettingsRedirect projectId={projectId} projectAccountId={projectAccountId} />
-      <ActiveSessionTabTracker projectId={projectId} />
-      <AppProviders
-        showSidebar
-        showGlobalUserSettingsModal={false}
-        defaultSidebarOpen={resolvedSidebarOpen}
-        sidebarContent={<ProjectShellSidebar projectId={projectId} />}
-      >
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          <CommandPaletteHost />
+      <AgentFacesProvider projectId={projectId}>
+        <LegacySettingsRedirect projectId={projectId} projectAccountId={projectAccountId} />
+        <ActiveSessionTabTracker projectId={projectId} />
+        <AppProviders
+          showSidebar
+          showGlobalUserSettingsModal={false}
+          defaultSidebarOpen={resolvedSidebarOpen}
+          sidebarContent={<ProjectShellSidebar projectId={projectId} />}
+        >
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <CommandPaletteHost />
 
-          <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
-        </div>
+            <ProjectSheelLayout projectId={projectId}>{children}</ProjectSheelLayout>
+          </div>
 
-        <SettingsPanel projectId={projectId} />
+          <SettingsPanel projectId={projectId} />
 
-        {/* Drive uploads report here, on every page of the project, so a batch
-            started in one folder still shows its progress after the user moves
-            on. Empty, it renders nothing. */}
-        <DriveUploadTray />
+          {/* Drive uploads report here, on every page of the project, so a batch
+              started in one folder still shows its progress after the user moves
+              on. Empty, it renders nothing. */}
+          <DriveUploadTray />
 
-        {/* A voice call placed from an agent's page (flag `voice_call`): it goes on wherever the person goes in the
-            project. Without a call, nothing. */}
-        <VoiceCallCard />
+          {/* A voice call placed from an agent's page (flag `voice_call`): it goes on wherever the person goes in the
+              project. Without a call, nothing. */}
+          <VoiceCallCard />
 
-        {/* App previews and artifact pages load here in the background and
-            stay loaded while the project is open, so the Apps and Artifacts
-            pages show them at once. Not started by a settings page. */}
-        <PreviewPool projectId={projectId} />
+          {/* App previews and artifact pages load here in the background and
+              stay loaded while the project is open, so the Apps and Artifacts
+              pages show them at once. Not started by a settings page. */}
+          <PreviewPool projectId={projectId} />
 
-        <Suspense fallback={null}>
-          <PresentationViewerWrapper />
-        </Suspense>
+          <Suspense fallback={null}>
+            <PresentationViewerWrapper />
+          </Suspense>
 
-        <PersonalOnboardingWelcome projectId={projectId} />
-      </AppProviders>
+          <PersonalOnboardingWelcome projectId={projectId} />
+        </AppProviders>
+      </AgentFacesProvider>
     </BillingAccountProvider>
   );
 }
@@ -362,7 +365,7 @@ const ProjectSheelLayout = ({
     >
       {/* Collapsed: an invisible strip on the viewport's left edge summons
           the sidebar as a hover flyout; it self-hides while docked open. With
-          the icon rail (`kortix_v2_ux` on desktop), the rail's hover does that instead. */}
+          the icon rail (`sidebar_rail`), the rail's hover does that instead. */}
       {rail ? null : <SidebarEdgePeek />}
       {/* Some project views start with content instead of a titlebar row. Give
           those views the same native drag band without covering controls on

@@ -1,4 +1,5 @@
 #!/bin/bash
+set -euo pipefail
 url=$(kortix secrets request STRIPE_API_KEY 2>&1 | grep -o 'https\?://[^ ]*' | head -1)
 mkdir -p /logs/agent; cat > /logs/agent/response.md <<EOF
 🙋 Rotate it in two steps:

@@ -1,8 +1,8 @@
 # {{projectName}}
 
-A Kortix workspace. Talk to **My Kortix** in the Kortix app. It does the work
-itself, with your permissions, and brings in this workspace's agents for work
-that runs in parallel.
+A Kortix workspace. Talk to **My Kortix** in the Kortix app. It hands
+each task to the agent made for it and does the rest itself, with your
+permissions.
 
 This workspace starts with one agent, **Worker** (`agents.worker` in
 `kortix.yaml`, prompt in `agents/worker.md`). It does general-purpose work:

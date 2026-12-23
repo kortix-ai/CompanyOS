@@ -59,6 +59,8 @@ import {
 } from '@kortix/api-contract';
 import { canonicalAgentName } from '@kortix/shared';
 import type { Context } from 'hono';
+import { appVisibleToViewer } from '../../apps/route-access';
+import { PROJECT_ACTIONS } from '../../iam';
 import { captureActorEvent } from '../../analytics/actor-event';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { mayWriteConfigPath } from '../../iam/path-access';
@@ -72,7 +74,9 @@ import { loadProjectForUser, projectCapabilityAllowed } from '../lib/access';
 import { artifactReaderOf } from '../lib/artifact-access';
 import { projectsApp } from '../lib/app';
 import type { ProjectRow } from '../lib/serializers';
+import { namedGoalReaderOf } from '../goals/http-access';
 import * as bots from '../lib/agent-bots/service';
+import type { TabAccess } from '../lib/agent-bots/tab-targets';
 import * as botTasks from '../lib/agent-bots/tasks';
 import * as botMessages from '../lib/agent-bots/messages';
 import * as botSuggestions from '../lib/agent-bots/suggestions';
@@ -177,6 +181,17 @@ function handler(fn: (c: BotContextC, scope: Scope) => Promise<Response>, tier: 
     }
   }) as never;
 }
+
+/** What the caller may name as a tab: the Apps and artifacts it sees, the goals its person reads (agent-bots/tab-targets.ts). */
+const tabAccessOf = (c: BotContextC, scope: Scope): TabAccess => ({
+  artifacts: () => artifactReaderOf(c, scope.project.projectId),
+  apps: async () => {
+    const { userId, iam } = scope.actor;
+    if (!(await projectCapabilityAllowed(c, userId, scope.project.accountId, scope.project.projectId, PROJECT_ACTIONS.PROJECT_APP_READ))) return null;
+    return (app) => appVisibleToViewer(app, { userId, actor: iam }, 'open');
+  },
+  goals: () => namedGoalReaderOf(c, { userId: scope.actor.userId, row: scope.project }),
+});
 
 const param = (c: BotContextC, name: string) => c.req.param(name) ?? '';
 
@@ -494,7 +509,7 @@ function registerBotTabRoutes(): void {
       description:
         "The whole ordered list after Chat (Chat is always first and is never stored): add, remove, rename and reorder in one call. Every member " +
         'who opens the agent sees the same tabs. At most 20 tabs, titles 1–60 characters, ids 1–64 of `A-Za-z0-9_-`, each id and each target once. ' +
-        "`ref`: an artifact id (`artifact`), an App id or slug (`app`), a goal id (`goal`), or `drive`, `review`, `skills`, `triggers` or `connectors` (`page`). " +
+        "`ref`: an artifact, App or goal by its id, link or name (an artifact also by its path in Files, an App by its slug), stored as its id, or `drive`, `review`, `skills`, `triggers` or `connectors` (`page`). " +
         "A person needs `configure` (the agent's owner, or `project.agent.write`). A session token may for its own agent only. Anyone else who " +
         'sees the agent gets `403 bot_forbidden`. Flag `kortix_v2_ux`.',
       ...auth,
@@ -504,7 +519,7 @@ function registerBotTabRoutes(): void {
     handler(async (c, scope) => {
       const body = await parseBody(c, BotTabsInputSchema);
       if (body instanceof Response) return body;
-      return c.json(await bots.setAgentBotTabs(scope.project, scope.actor, param(c, 'botId'), body.tabs), 200);
+      return c.json(await bots.setAgentBotTabs(scope.project, scope.actor, param(c, 'botId'), body.tabs, tabAccessOf(c, scope)), 200);
     }, 'read'),
   );
 }

@@ -235,7 +235,8 @@ async function configLevelReads(actor: Actor, projectId: string, request: Config
     import('../../iam/path-access'),
   ]);
   const named = (path: string) => (request.under && path === '') || configRelativePath(path) !== null;
-  if (request.paths.some((path) => !named(path) || isContentPath(path))) return false;
+  const oneTree = resolveFeatureFlag(request.row.metadata, 'config_one_tree');
+  if (request.paths.some((path) => !named(path) || isContentPath(path, { oneTree }))) return false;
   const root = request.row.manifestPath ?? MANIFEST_FILENAME;
   // Stored general access (A2.12): the person's general rows stand for the rule (the row, no query).
   const general = generalAccessOn(request.row.metadata);

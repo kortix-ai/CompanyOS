@@ -14,6 +14,7 @@ let source: 'volume' | 'running-volume' | 'pending' | 'other' = 'volume';
 mock.module('./use-server-health', () => ({ useServerHealth: () => ({ parked: true }), useCurrentProject: () => ({}) }));
 let askedPath: string | null | undefined;
 mock.module('../../../internal/files/session-workspace-volume', () => ({
+  workspaceVolumePath: (path: string) => path,
   useWorkspaceVolumeSource: (_parked: boolean, path?: string | null) => {
     askedPath = path;
     return source;

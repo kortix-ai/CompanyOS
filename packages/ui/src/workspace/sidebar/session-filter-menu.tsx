@@ -1,10 +1,13 @@
 'use client';
 
+import { canonicalAgentName } from '@kortix/shared';
+import type { SessionsTab } from '../sessions/sessions-url-state';
 import { uiRoutes } from '../../lib/routes';
 import { resolveSectionLabels } from './session-section-labels';
 
 import { useTranslations } from '../../i18n';
-import type { ComponentType } from 'react';
+import { useState, type ComponentType } from 'react';
+import { InputGroupSearch, InputGroupSearchIcon, InputGroupSearchInput } from '../../primitives/input-group';
 import { UiLink as Link } from '../../providers/ui-provider';
 
 import {
@@ -29,7 +32,9 @@ import {
 } from '../../primitives/dropdown-menu';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { AgentIcon } from '../../icons';
+import { AgentInlineMark, agentDisplayName } from '../../internal/components/agent-mark';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { formatSessionLabel } from './modal/session-labels';
 import {
   matchesAccessFilters,
   matchesOwnerFilters,
@@ -58,7 +63,7 @@ import {
   type SessionViewSurface,
 } from '../../internal/stores/session-filter-store';
 import type { ProjectSession } from '@kortix/sdk';
-import { useBots, useFeatureFlag } from '@kortix/sdk/react';
+import { useBots, useFeatureFlag, useVisibleAgents } from '@kortix/sdk/react';
 import {
   ArchiveIcon,
   ArrowSquareInIcon,
@@ -69,6 +74,7 @@ import {
   GlobeIcon,
   ListBulletsIcon,
   LockSimpleIcon,
+  MagnifyingGlassIcon,
   SquaresFourIcon,
   TagIcon,
   TrashIcon,
@@ -204,9 +210,10 @@ export function resolveStatusFacetOptions(
   statusFilters: readonly SessionStatusFilter[],
   sourceFilters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
+  sidebar = false,
 ): SessionFilterFacetOption<SessionStatusFilter>[] {
   const passingSource = sessions.filter((session) =>
-    matchesSourceFilters(session, sourceFilters, tI18nComplete),
+    matchesSourceFilters(session, sourceFilters, tI18nComplete, sidebar),
   );
   return buildFacetOptions(
     localizeUiCatalog(SESSION_STATUS_FILTERS, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS),
@@ -216,18 +223,20 @@ export function resolveStatusFacetOptions(
   );
 }
 
+/** The sidebar leaves Slack out until it is picked here, so its Slack option is always listed. */
 export function resolveSourceFacetOptions(
   sessions: ProjectSession[],
   statusFilters: readonly SessionStatusFilter[],
   sourceFilters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
+  sidebar = false,
 ): SessionFilterFacetOption<SessionSourceFilter>[] {
   const passingStatus = sessions.filter((session) => matchesStatusFilters(session, statusFilters));
   return buildFacetOptions(
     localizeUiCatalog(SESSION_SOURCE_FILTERS, tI18nComplete, REMAINING_UI_TRANSLATION_KEYS),
     passingStatus,
     (session, value) => matchesSourceFilters(session, [value], tI18nComplete),
-    sourceFilters,
+    sidebar ? [...sourceFilters, 'slack'] : sourceFilters,
   );
 }
 
@@ -264,6 +273,13 @@ function FacetActiveDot() {
 }
 
 export interface SessionFilterMenuProps {
+  scope?: {
+    label: string;
+    value: SessionsTab;
+    labels: Record<SessionsTab, string>;
+    onChange: (value: SessionsTab) => void;
+    onReset?: () => void;
+  };
   projectId: string;
   sessions: ProjectSession[];
   align?: 'start' | 'center' | 'end';
@@ -273,8 +289,8 @@ export interface SessionFilterMenuProps {
   side?: 'top' | 'right' | 'bottom' | 'left';
   /** Which list this menu drives. The two surfaces share this component but NOT
    *  their state — narrowing the sessions page must not narrow the sidebar you
-   *  navigate with. A surface with no choice of its own inherits the sidebar's,
-   *  so the page opens matching the sidebar and diverges on first change. */
+   *  navigate with. A surface with no choice of its own inherits the sidebar's
+   *  until its first change, except for Source: the page lists every source. */
   surface?: SessionViewSurface;
   /** Review-center `needs_you` counts, keyed by session id. Optional and
    *  defaulted to `{}` so existing call sites keep compiling, but a caller
@@ -285,6 +301,7 @@ export interface SessionFilterMenuProps {
 }
 
 export function SessionFilterMenu({
+  scope,
   projectId,
   sessions,
   align = 'start',
@@ -312,21 +329,35 @@ export function SessionFilterMenu({
   const toggleAccessFilter = useSessionFilterStore((s) => s.toggleAccessFilter);
   const labelFilters = useSessionFilterStore(selectLabelFilters(projectId, surface));
   const toggleLabelFilter = useSessionFilterStore((s) => s.toggleLabelFilter);
-  // The Agent facet (`kortix_v2_ux`), on the sidebar only: one Agent's sessions, the ones it made
-  // for its chats. The Agents come from the cache entry the rail and the Agents page read.
+  // The Agent facet: on the sidebar (`kortix_v2_ux`) it filters agent-chat workers;
+  // on the Sessions page it filters sessions by the agent that ran them.
   const agentChatFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
-  const agentFacet = surface === 'sidebar' && agentChatFlag.enabled;
-  const bots = useBots(agentFacet ? projectId : null, { archived: true });
-  const agents = agentFacet ? (bots.data ?? []).filter((bot) => !bot.archived_at) : [];
+  const sidebarAgentFacet = surface === 'sidebar' && agentChatFlag.enabled;
+  const pageAgentFacet = surface === 'page';
+  const bots = useBots(sidebarAgentFacet ? projectId : null, { archived: true });
+  const sidebarAgents = sidebarAgentFacet ? (bots.data ?? []).filter((bot) => !bot.archived_at) : [];
+  const visibleWorkspaceAgents = useVisibleAgents({ projectId: pageAgentFacet ? projectId : null });
+  const pageAgents = pageAgentFacet
+    ? (() => {
+        const slugs = new Set<string>(visibleWorkspaceAgents.map((agent) => canonicalAgentName(agent.name)));
+        for (const session of sessions) {
+          if (session.agent_name) slugs.add(canonicalAgentName(session.agent_name));
+        }
+        return [...slugs]
+          .map((slug) => ({ slug, label: agentDisplayName(slug) }))
+          .sort((a, b) => a.label.localeCompare(b.label));
+      })()
+    : [];
   const agentFilter = useSessionFilterStore(selectAgentFilter(projectId, surface));
-  const activeAgent = agentFacet ? agentFilter : null;
+  const activeAgent = sidebarAgentFacet || pageAgentFacet ? agentFilter : null;
   const setAgentFilter = useSessionFilterStore((s) => s.setAgentFilter);
   // Owner and Access are the page's facets: the page lists every session the
   // viewer may open (for an account admin with session oversight, everyone's),
   // while the sidebar is the viewer's own working set.
   const pageFacets = surface !== 'sidebar';
   // A space's list is one flat history: it is ordered and filtered, never grouped.
-  const grouped = surface !== 'space';
+  const deleted = scope?.value === 'deleted';
+  const grouped = surface !== 'space' && !deleted;
   const ownerLabels = { you: t('ownerValue.you'), unknown: t('ownerValue.unknown') };
   const setGroupMode = useSessionFilterStore((s) => s.setGroupMode);
   const setOrderMode = useSessionFilterStore((s) => s.setOrderMode);
@@ -393,12 +424,14 @@ export function SessionFilterMenu({
     statusFilters,
     sourceFilters,
     tI18nComplete,
+    surface === 'sidebar',
   );
   const sourceOptions = resolveSourceFacetOptions(
     passingOwnerAndAccess,
     statusFilters,
     sourceFilters,
     tI18nComplete,
+    surface === 'sidebar',
   );
   const passingStatusAndSource = sessions.filter(
     (session) =>
@@ -430,7 +463,8 @@ export function SessionFilterMenu({
   const labelOptions = resolveLabelFacetOptions(sessions, labelFilters);
   const labelFilterSet = new Set(labelFilters);
   // The facet stays while its filter is on, so a picked Agent can always be cleared.
-  const showAgentFacet = agents.length > 0 || activeAgent !== null;
+  const showAgentFacet =
+    sidebarAgents.length > 0 || pageAgents.length > 0 || activeAgent !== null;
   const showFiltersSection =
     statusOptions.length > 0 ||
     sourceOptions.length > 0 ||
@@ -439,6 +473,7 @@ export function SessionFilterMenu({
     showOwnerFacet ||
     showAccessFacet;
   const hasActiveFacets =
+    (scope != null && scope.value !== 'all') ||
     statusFilters.length > 0 ||
     sourceFilters.length > 0 ||
     labelFilters.length > 0 ||
@@ -457,7 +492,7 @@ export function SessionFilterMenu({
   const sourceFilterSet = new Set(sourceFilters);
 
   return (
-    <DropdownMenuContent align={align} side={side} className="w-56 p-1">
+    <DropdownMenuContent align={align} side={side} className="min-w-56 p-1">
       {grouped && (
       <FilterSubmenu
         icon={<SquaresFourIcon />}
@@ -482,27 +517,29 @@ export function SessionFilterMenu({
       </FilterSubmenu>
       )}
 
-      <FilterSubmenu
-        icon={<ArrowsDownUpIcon />}
-        trigger={
-          <>
-            <span className="min-w-0 flex-1 truncate">{t('ordering')}</span>
-            <span className="text-muted-foreground truncate text-xs">{orderLabel}</span>
-          </>
-        }
-        className="w-40 p-1"
-      >
-        <DropdownMenuRadioGroup
-          value={orderMode}
-          onValueChange={(value) => setOrderMode(projectId, value as SessionOrderMode, surface)}
+      {!deleted && (
+        <FilterSubmenu
+          icon={<ArrowsDownUpIcon />}
+          trigger={
+            <>
+              <span className="min-w-0 flex-1 truncate">{t('ordering')}</span>
+              <span className="text-muted-foreground truncate text-xs">{orderLabel}</span>
+            </>
+          }
+          className="w-40 p-1"
         >
-          {localizedOrderModes.map((mode) => (
-            <FilterRadioItem key={mode.value} value={mode.value}>
-              {orderLabels[mode.value]}
-            </FilterRadioItem>
-          ))}
-        </DropdownMenuRadioGroup>
-      </FilterSubmenu>
+          <DropdownMenuRadioGroup
+            value={orderMode}
+            onValueChange={(value) => setOrderMode(projectId, value as SessionOrderMode, surface)}
+          >
+            {localizedOrderModes.map((mode) => (
+              <FilterRadioItem key={mode.value} value={mode.value}>
+                {orderLabels[mode.value]}
+              </FilterRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </FilterSubmenu>
+      )}
 
       {grouped && showOptions.length > 0 && (
         <FilterSubmenu
@@ -526,9 +563,9 @@ export function SessionFilterMenu({
         </FilterSubmenu>
       )}
 
-      {showFiltersSection && (
+      {(scope || showFiltersSection) && (
         <>
-          <DropdownMenuSeparator />
+          {!deleted && <DropdownMenuSeparator />}
           <div className="flex items-center justify-between gap-2 pr-1">
             <DropdownMenuLabel className="flex-1">{t('filters')}</DropdownMenuLabel>
             <DropdownMenuItem
@@ -539,13 +576,38 @@ export function SessionFilterMenu({
                 // mid-adjustment in — same "stay open" contract as every
                 // checkbox row below.
                 event.preventDefault();
-                resetFilters(projectId, surface);
+                if (scope?.onReset) scope.onReset();
+                else resetFilters(projectId, surface);
               }}
             >
               {t('reset')}
             </DropdownMenuItem>
           </div>
-          {showAgentFacet && (
+          {scope && (
+            <FilterSubmenu
+              icon={<UserCircleIcon />}
+              trigger={
+                <>
+                  <span className="min-w-0 flex-1 truncate">{scope.label}</span>
+                  {scope.value !== 'all' && <FacetActiveDot />}
+                </>
+              }
+              className="min-w-56 p-1"
+            >
+              <DropdownMenuRadioGroup
+                value={scope.value}
+                onValueChange={(value) => scope.onChange(value as SessionsTab)}
+              >
+                {(['all', 'me', 'others', 'automated'] as const).map((value) => (
+                  <FilterRadioItem key={value} value={value}>{scope.labels[value]}</FilterRadioItem>
+                ))}
+                <DropdownMenuSeparator />
+                <FilterRadioItem value="archived">{scope.labels.archived}</FilterRadioItem>
+                <FilterRadioItem value="deleted">{scope.labels.deleted}</FilterRadioItem>
+              </DropdownMenuRadioGroup>
+            </FilterSubmenu>
+          )}
+          {!deleted && showAgentFacet && (
             <FilterSubmenu
               icon={<AgentIcon />}
               trigger={
@@ -554,29 +616,28 @@ export function SessionFilterMenu({
                   {activeAgent && <FacetActiveDot />}
                 </>
               }
-              className="max-h-80 w-56 overflow-y-auto p-1"
+              className="w-56 p-1"
             >
-              <DropdownMenuRadioGroup
+              <AgentFilterOptions
                 value={activeAgent ?? ''}
-                onValueChange={(value) => setAgentFilter(projectId, value || null, surface)}
-              >
-                <FilterRadioItem value="">
-                  {/* The same 18px slot as an Agent's mark, so the names share one x. */}
-                  <span className="flex size-4.5 shrink-0 items-center justify-center">
-                    <AgentIcon />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate">{tI18nComplete.raw('text54c32d3e2cfa')}</span>
-                </FilterRadioItem>
-                {agents.map((bot) => (
-                  <FilterRadioItem key={bot.bot_id} value={bot.bot_id}>
-                    <BotMarkTile bot={bot} tile={18} />
-                    <span className="min-w-0 flex-1 truncate">{bot.name}</span>
-                  </FilterRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
+                onChange={(value) => setAgentFilter(projectId, value || null, surface)}
+                allLabel={tI18nComplete.raw('text54c32d3e2cfa')}
+                options={sidebarAgentFacet
+                  ? sidebarAgents.map((bot) => ({
+                      value: bot.bot_id,
+                      label: bot.name,
+                      icon: <BotMarkTile bot={bot} tile={18} />,
+                    }))
+                  : pageAgents.map(({ slug, label }) => ({
+                      value: slug,
+                      label,
+                      slug,
+                      icon: <AgentInlineMark slug={slug} size={14} known />,
+                    }))}
+              />
             </FilterSubmenu>
           )}
-          {statusOptions.length > 0 && (
+          {!deleted && statusOptions.length > 0 && (
             <FilterSubmenu
               icon={<CircleDashedIcon />}
               trigger={
@@ -602,7 +663,7 @@ export function SessionFilterMenu({
               ))}
             </FilterSubmenu>
           )}
-          {sourceOptions.length > 0 && (
+          {!deleted && sourceOptions.length > 0 && (
             <FilterSubmenu
               icon={<ArrowSquareInIcon />}
               trigger={
@@ -623,13 +684,13 @@ export function SessionFilterMenu({
                   >
                     <OptionIcon className="size-4" />
                     <span className="min-w-0 flex-1 truncate">{sourceLabels[option.value]}</span>
-                    <CountBadge count={option.count} className="ml-auto" />
+                    {option.count > 0 && <CountBadge count={option.count} className="ml-auto" />}
                   </FilterCheckboxItem>
                 );
               })}
             </FilterSubmenu>
           )}
-          {labelOptions.length > 0 && (
+          {!deleted && labelOptions.length > 0 && (
             <FilterSubmenu
               icon={<TagIcon />}
               trigger={
@@ -647,13 +708,13 @@ export function SessionFilterMenu({
                   onCheckedChange={() => toggleLabelFilter(projectId, option.value, surface)}
                 >
                   <TagIcon className="size-4" />
-                  <span className="min-w-0 flex-1 truncate">{option.value}</span>
+                  <span className="min-w-0 flex-1 truncate">{formatSessionLabel(option.value)}</span>
                   <CountBadge count={option.count} className="ml-auto" />
                 </FilterCheckboxItem>
               ))}
             </FilterSubmenu>
           )}
-          {showOwnerFacet && (
+          {!deleted && showOwnerFacet && (
             <FilterSubmenu
               icon={<UserCircleIcon />}
               trigger={
@@ -691,7 +752,7 @@ export function SessionFilterMenu({
               })}
             </FilterSubmenu>
           )}
-          {showAccessFacet && (
+          {!deleted && showAccessFacet && (
             <FilterSubmenu
               icon={<LockSimpleIcon />}
               trigger={
@@ -771,6 +832,71 @@ export function SessionFilterMenu({
         </>
       )}
     </DropdownMenuContent>
+  );
+}
+
+function AgentFilterOptions({
+  options,
+  value,
+  onChange,
+  allLabel,
+}: {
+  options: { value: string; label: string; slug?: string; icon: React.ReactNode }[];
+  value: string;
+  onChange: (value: string) => void;
+  allLabel: string;
+}) {
+  const t = useTranslations('botPage.sidebar');
+  const [query, setQuery] = useState('');
+  const term = query.trim().toLowerCase();
+  const matches = options.filter(({ label, slug }) =>
+    label.toLowerCase().includes(term) || slug?.toLowerCase().includes(term),
+  );
+
+  return (
+    <>
+      <div className="p-0.5 max-md:px-0 max-md:pb-2">
+        <InputGroupSearch>
+          <InputGroupSearchIcon>
+            <MagnifyingGlassIcon />
+          </InputGroupSearchIcon>
+          <InputGroupSearchInput
+            size="sm"
+            placeholder={t('search')}
+            aria-label={t('search')}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              // Keep text editing out of menu typeahead. Up, Down and Escape still navigate.
+              if (!['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) {
+                event.stopPropagation();
+              }
+            }}
+          />
+        </InputGroupSearch>
+      </div>
+      <DropdownMenuRadioGroup value={value} onValueChange={onChange} className="max-h-64 overflow-y-auto">
+        {!term && (
+          <FilterRadioItem value="">
+            <span className="flex size-4.5 shrink-0 items-center justify-center">
+              <AgentIcon />
+            </span>
+            <span className="min-w-0 flex-1 truncate">{allLabel}</span>
+          </FilterRadioItem>
+        )}
+        {matches.map((option) => (
+          <FilterRadioItem key={option.value} value={option.value}>
+            <span className="flex size-4.5 shrink-0 items-center justify-center">{option.icon}</span>
+            <span className="min-w-0 flex-1 truncate">{option.label}</span>
+          </FilterRadioItem>
+        ))}
+        {term && matches.length === 0 && (
+          <div role="status" className="text-muted-foreground px-2 py-1.5 text-sm">
+            {t('noMatch')}
+          </div>
+        )}
+      </DropdownMenuRadioGroup>
+    </>
   );
 }
 

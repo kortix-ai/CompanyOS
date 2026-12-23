@@ -2,19 +2,22 @@ import { createRoute, z } from '@hono/zod-openapi';
 import type { Context } from 'hono';
 import { MAX_DRIVE_REQUEST_BYTES } from '../../drives/limits';
 import { DriveStorageError } from '../../drives/volumes';
+import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { auth, errors, json } from '../../openapi';
 import { isUuid } from '../../shared/validate';
 import { workspaceIdParam } from '../../shared/route-params';
-import { loadProjectForUser } from '../lib/access';
+import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { guardSession } from '../lib/http-session-access';
 import {
+  findWorkspaceFiles,
   listWorkspaceFiles,
   makeWorkspaceFolder,
   moveWorkspaceFile,
   readWorkspaceFile,
   removeWorkspaceFile,
+  statWorkspaceFile,
   workspaceVolumeView,
   WorkspaceVolumeFilesError,
   writeWorkspaceFile,
@@ -23,7 +26,8 @@ import {
 // A session's Workspace Volume: the Platinum volume every box of the session
 // mounts at /workspace, as files the API reads and writes without a box
 // (projects/lib/workspace-volume-files.ts). Who may use it is who may use the
-// session's files through its box: whoever sees the session. A credential
+// session's files through its box: reads require visibility; writes also
+// require project.session.start. A credential
 // bound to another session only reads, as at the sandbox proxy.
 
 const Params = z.object({ workspaceId: z.string(), sessionId: z.string() });
@@ -77,6 +81,7 @@ async function sessionFor(c: Context, write: boolean): Promise<Gated | Refusal> 
   if (write && binding && binding !== sessionId) {
     return { status: 403, body: { error: 'A session can only change its own workspace files', code: 'session_read_only' } };
   }
+  if (write) await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_START);
   return { sessionId, metadata: guard.session.row.metadata };
 }
 
@@ -96,9 +101,9 @@ function refuse(c: Context, refusal: Refusal) {
 
 const isRefusal = (s: Gated | Refusal): s is Refusal => 'status' in s;
 
-const meta = (operationId: string, summary: string, description: string) => ({
+const meta = (operationId: string, summary: string, description: string, action: string = PROJECT_ACTIONS.PROJECT_READ) => ({
   operationId,
-  'x-kortix-action': 'project.read',
+  'x-kortix-action': action,
   'x-kortix-exposure': 'agent' as const,
   tags: ['sessions'],
   summary,
@@ -154,6 +159,34 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     },
   );
 
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: `${base}/files/find`,
+      ...meta('sessions.workspace_volume.files.find', 'Search the Workspace Volume', 'Returns ranked workspace-relative paths for query, or UTF-8 regex matches for pattern. Searches a bounded portion of the current volume; never starts a box.'),
+      request: { params: Params, query: z.object({
+        query: z.string().max(512).optional(),
+        pattern: z.string().min(1).max(256).optional(),
+        type: z.enum(['file', 'directory']).optional(),
+        limit: z.coerce.number().int().min(1).max(1000).optional(),
+      }) },
+      responses: { 200: json(z.union([z.array(z.string()), z.array(z.object({
+        path: z.string(), lines: z.string(), line_number: z.number(), absolute_offset: z.number(),
+        submatches: z.array(z.object({ start: z.number(), end: z.number() })),
+      }))]), 'Ranked paths or text matches'), ...ERRORS },
+    }),
+    async (c) => {
+      const requestedAt = performance.now();
+      const s = await sessionFor(c, false);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
+        return c.json(await findWorkspaceFiles(s.sessionId, s.metadata, requestedAt, c.req.valid('query'), c.req.raw.signal), 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
+  );
+
   // GET …/workspace-volume/files/content?path=&download=
   projectsApp.openapi(
     createRoute({
@@ -163,6 +196,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       request: { params: Params, query: z.object({ path: z.string(), download: z.string().optional() }) },
       responses: {
         200: { description: 'File bytes', content: { 'application/octet-stream': { schema: z.any() } } },
+        416: { description: 'Unsatisfiable byte range' },
         206: { description: 'Partial file bytes', content: { 'application/octet-stream': { schema: z.any() } } },
         ...ERRORS,
       },
@@ -172,6 +206,15 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       const s = await sessionFor(c, false);
       if (isRefusal(s)) return refuse(c, s);
       try {
+        if (c.req.method === 'HEAD') {
+          const stat = await statWorkspaceFile(s.sessionId, s.metadata, c.req.valid('query').path, requestedAt);
+          const headers = new Headers({
+            'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store',
+            'content-length': String(stat.size), 'accept-ranges': 'bytes',
+          });
+          if (stat.version) headers.set('etag', stat.version);
+          return new Response(null, { headers });
+        }
         const { path, response } = await readWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), requestedAt, c.req.header('range') ?? undefined);
         const headers = new Headers({ 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
         for (const h of ['content-length', 'content-range', 'etag', 'accept-ranges']) {
@@ -198,6 +241,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
         'sessions.workspace_volume.files.content.put',
         'Write a file to the Workspace Volume',
         `The request body is the file, at most ${MAX_DRIVE_REQUEST_BYTES / 1024 / 1024} MiB. \`overwrite=false\` refuses an existing path (409). \`If-Match\` lands the write only on that version (409 \`file_changed\`). ${MOUNTED} Never starts a box.`,
+        PROJECT_ACTIONS.PROJECT_SESSION_START,
       ),
       request: { params: Params, query: z.object({ path: z.string(), overwrite: z.string().optional() }) },
       responses: { 200: json(WriteSchema, 'Written'), ...ERRORS },
@@ -225,7 +269,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'post',
       path: `${base}/files/mkdir`,
-      ...meta('sessions.workspace_volume.files.mkdir', 'Create a folder in the Workspace Volume', `With any missing parents; an existing folder is fine. ${MOUNTED}`),
+      ...meta('sessions.workspace_volume.files.mkdir', 'Create a folder in the Workspace Volume', `With any missing parents; an existing folder is fine. ${MOUNTED}`, PROJECT_ACTIONS.PROJECT_SESSION_START),
       request: { params: Params, body: { content: { 'application/json': { schema: z.object({ path: z.string() }) } } } },
       responses: { 200: json(z.object({ path: z.string() }), 'Created'), ...ERRORS },
     }),
@@ -245,7 +289,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'post',
       path: `${base}/files/move`,
-      ...meta('sessions.workspace_volume.files.move', 'Rename or move a file or folder in the Workspace Volume', `Never over an existing path (409). ${MOUNTED}`),
+      ...meta('sessions.workspace_volume.files.move', 'Rename or move a file or folder in the Workspace Volume', `Never over an existing path (409). ${MOUNTED}`, PROJECT_ACTIONS.PROJECT_SESSION_START),
       request: { params: Params, body: { content: { 'application/json': { schema: z.object({ from: z.string(), to: z.string() }) } } } },
       responses: { 200: json(z.object({ from: z.string(), to: z.string() }), 'Moved'), ...ERRORS },
     }),
@@ -266,7 +310,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     createRoute({
       method: 'delete',
       path: `${base}/files`,
-      ...meta('sessions.workspace_volume.files.delete', 'Delete a file or folder of the Workspace Volume', `\`recursive=true\` deletes a folder with its contents. ${MOUNTED}`),
+      ...meta('sessions.workspace_volume.files.delete', 'Delete a file or folder of the Workspace Volume', `\`recursive=true\` deletes a folder with its contents. ${MOUNTED}`, PROJECT_ACTIONS.PROJECT_SESSION_START),
       request: { params: Params, query: z.object({ path: z.string(), recursive: z.string().optional() }) },
       responses: { 200: json(z.object({ path: z.string() }), 'Deleted'), ...ERRORS },
     }),

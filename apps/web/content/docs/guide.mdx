@@ -196,7 +196,7 @@ Open **Workspace settings** → **Workspaces**, or type "members" in the command
 Invite your teammates to the workspace. They see the invitation in their workspace list, or under **Invites** in the mobile app.
 </Step>
 <Step title="Let them run an agent">
-A member can start sessions only with an agent assigned to them, to one of their groups, or to the whole workspace. Assign an agent on its **People** page under **Customize** → **Agents**, or open **Workspace settings** → **Workspaces** → the workspace → **Grant access**.
+A member can start sessions only with an agent assigned to them, to one of their groups, or to the whole workspace. Open the agent under **Customize** → **Agents**, select **Share**, and choose who can use it, or open **Workspace settings** → **Workspaces** → the workspace → **Grant access**.
 </Step>
 </Steps>
 
@@ -259,11 +259,11 @@ Access is denied by default. An agent gets no connector, secret, skill, App or w
 
 - **It has your rights and no more.** In this workspace, My Kortix can do what your role allows: create and change agents, connectors, schedules and people. When your role does not allow something, it says so and names the people who can grant it.
 - **It asks first** before an action that affects other people (an invitation, a role change), deletes something, or gives an agent more access. It shows what changes, before and after.
-- **It hands off the work.** Writing, research, code and anything that uses a connected app go to the agent made for the job, each in its own session. Open that session from its card in your session.
+- **It hands off the work.** Writing, research, code and anything that uses a connected app go to the agent made for the job, each in its own session. Open that session from its card in your session. When no agent is made for a task, My Kortix does it itself.
 - **Each action is a card** that shows what it did, what changed, and a link to the page where you see the change.
 - **Workspace settings stay with you.** Billing, the workspace's members and other workspaces are out of its reach. It tells you where to click.
 
-Every new workspace also has one workspace agent, `worker`. It is the general-purpose agent that My Kortix hands work to when no other agent fits. It may use every connector, secret, skill and Kortix permission in the workspace, and it works on a copy of the workspace's repository. Edit its instructions to fit your company. A workspace created before `worker` existed has an agent called `kortix` instead.
+Every new workspace also has one workspace agent, `worker`. It is the general-purpose agent that My Kortix brings in for work that runs in parallel. It may use every connector, secret, skill and Kortix permission in the workspace, and it works on a copy of the workspace's repository. Edit its instructions to fit your company. A workspace created before `worker` existed has an agent called `kortix` instead.
 
 My Kortix is on when the workspace's `kortix.yaml` sets `builtin_agents.my_kortix: true`, as every new workspace does.
 
@@ -1558,8 +1558,8 @@ A session is private to the person who started it. The owner chooses who else ca
 | Option | Who can open it |
 | --- | --- |
 | **Only you** | The owner. This is the default. |
-| **Specific people** | The owner, plus the members and groups they pick. |
-| **Whole workspace** | Every member of the workspace. |
+| **Specific people or groups** | The owner, plus the members and groups they pick. |
+| **Everyone in workspace** | Every member of the workspace. |
 
 Everyone with access can read the session and continue it. Only the owner can change who has access.
 

@@ -2,10 +2,8 @@
 
 import { useTranslations } from '../../i18n';
 /**
- * `HtmlPreview` — a page of a running computer, or of a session without a
- * Workspace Volume, uses the static server so its relative assets resolve; a
- * volume page while the computer does not run uses its bytes and inlines its
- * assets from the same volume (`html-volume-assets`); a Drive page uses its bytes.
+ * Volume pages inline relative assets from the same volume, even while the computer runs.
+ * Drive pages use their bytes. Only legacy workspace pages use the static server.
  *
  * A page is not its markup. It is that markup plus everything the markup points
  * at — `./styles.css`, `img/hero.png`, `app.js` — and every one of those is a
@@ -101,9 +99,7 @@ export function HtmlPreview(props: HtmlPreviewProps) {
   // A host-resolved preview retries by mounting again: the resolver runs once per mount.
   const [attempt, setAttempt] = useState(0);
   const volume = useWorkspaceVolumeSource(false, props.path);
-  // A running computer's static server serves the page and its assets. Otherwise a volume or drive page never
-  // mounts that server, even while the volume lookup is pending: it would wake the computer.
-  if ((volume !== 'other' && volume !== 'running-volume') || sessionDriveMountPath(props.path)) {
+  if (volume !== 'other' || sessionDriveMountPath(props.path)) {
     return <HtmlBytesPreview key={attempt} {...props} waiting={volume === 'pending'} onRetry={() => setAttempt((n) => n + 1)} />;
   }
   return <HtmlPreviewFrame key={attempt} {...props} onHostRetry={() => setAttempt((n) => n + 1)} />;
@@ -200,8 +196,7 @@ function HtmlBytesPreview({
 }: HtmlPreviewProps & { onRetry: () => void; waiting?: boolean }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { projectId, sessionId } = useSessionIds();
-  // Nothing is read while the volume lookup is pending: a running computer's page is served instead, and a
-  // volume read of it would first commit the computer's writes.
+  // Wait for classification before selecting the file source.
   const { data, error, refetch } = useFileContent(waiting ? null : path);
   const html = data?.content ?? null;
   useEffect(() => {

@@ -217,7 +217,8 @@ import {
   type ConfigChangeHoldRule,
   type ConfigChangeOutcome,
 } from '../config-source/apply-change';
-import { isContentPath } from '../config-source/config-paths';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { isContentPath, type ConfigPathRules } from '../config-source/config-paths';
 import { ConfigVersionInvalidError, VOLUME_VERSION_ID, type ConfigTreeEntry } from '../config-source/types';
 import {
   CONFIG_SAVE_MAY_HAVE_LANDED,
@@ -1124,17 +1125,17 @@ async function withinChangeBounds(count: () => Promise<void>): Promise<({ ok: fa
 }
 
 /** The request's restore paths, normalized; a refusal naming the ones that name no file or name workspace content (`memory/`, `apps/<slug>/`). */
-function restoreScope(paths: string[]): string[] | ({ ok: false } & ConfigRouteRefusal) {
+function restoreScope(paths: string[], tree: Pick<ConfigPathRules, 'oneTree'>): string[] | ({ ok: false } & ConfigRouteRefusal) {
   const normalized = paths.map((path) => {
     try {
       const p = normalizeTreePath(path);
-      return p && !isContentPath(p) ? p : null;
+      return p && !isContentPath(p, tree) ? p : null;
     } catch {
       return null;
     }
   });
   const bad = paths.filter((_, i) => !normalized[i]);
-  if (bad.length) return refusal(400, 'config_path_invalid', 'A restore path names one config file, relative to the config root; memory/ and apps/<slug>/ are workspace content.', { paths: bad });
+  if (bad.length) return refusal(400, 'config_path_invalid', `A restore path names one config file, relative to the config root; ${tree.oneTree ? 'memory/ is' : 'memory/ and apps/<slug>/ are'} workspace content.`, { paths: bad });
   return [...new Set(normalized as string[])];
 }
 
@@ -1168,7 +1169,8 @@ export async function restoreConfig(
   if (invalid) return { ok: false, ...invalid };
   const head = cv.head!;
   if (!(await readVersion(cv, request.version, deadline))) return versionNotFound(request.version);
-  const scope = request.paths ? restoreScope(request.paths) : null;
+  const tree = { oneTree: resolveFeatureFlag(project.metadata, 'config_one_tree') };
+  const scope = request.paths ? restoreScope(request.paths, tree) : null;
   if (scope && 'ok' in scope) return scope;
   const hidden = await writer.hiddenAt([request.version]);
   if (scope && hidden && scope.some(hidden)) return hiddenWriteRefusal(writer, hidden);
@@ -1176,7 +1178,7 @@ export async function restoreConfig(
   const unreadable = writer.readHiddenAt ? await writer.readHiddenAt([request.version]) : null;
   const left: HiddenPaths = unreadable ? (path) => !!hidden?.(path) || unreadable(path) : hidden;
   const given = scope ? new Set(unreadable ? scope.filter((path) => !unreadable(path)) : scope) : null;
-  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path) && !left?.(path));
+  const inScope = (path: string) => (given ? given.has(path) : !isContentPath(path, tree) && !left?.(path));
   const tally = new ChangeTally('restore', deadline);
   /** Each file of the scope the version and the head hold differently: its side at the version (`from`) and at the head (`to`). */
   const differ = new Map<string, ConfigFileChange>();

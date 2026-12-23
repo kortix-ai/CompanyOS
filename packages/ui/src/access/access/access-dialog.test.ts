@@ -442,29 +442,10 @@ describe('the dialog writes assignments, not policies', () => {
     expect(dialogSource).not.toContain('deletePolicy(');
   });
 
-  test('a custom role is ONE createAssignment call', () => {
-    expect(dialogSource).toContain('function assignCustomRole(');
-    expect(dialogSource).toContain('return createAssignment(accountId, {');
-    // Every custom-role branch goes through that one writer.
-    const customRoleWrites = dialogSource.match(/assignCustomRole\(/g) ?? [];
-    expect(customRoleWrites.length).toBeGreaterThanOrEqual(5);
-  });
-
-  test('agent access is an OBJECT assignment carrying the agent-user role', () => {
-    expect(dialogSource).toContain("const OBJECT_ASSIGNMENT_ROLE_KEY = 'agent-user'");
-    expect(dialogSource).toContain('roleKey: OBJECT_ASSIGNMENT_ROLE_KEY');
-    expect(dialogSource).toContain("object: { type: 'agent', id: agentId }");
-    // The old per-resource grant endpoints are no longer reachable from here.
+  test('the retired per-resource grant endpoints are not reachable from here', () => {
+    // The requests themselves are asserted in `access-dialog-agent.test.tsx`.
     expect(dialogSource).not.toContain('createProjectResourceGrant(');
     expect(dialogSource).not.toContain('deleteProjectResourceGrant(');
-  });
-
-  test('a revoke reads the assignment id back rather than trusting a legacy id', () => {
-    // `iam_policies.policy_id` is NOT `role_assignments.assignment_id` — the
-    // backfill mints a new uuid — so a stale roster id must never be revoked.
-    expect(dialogSource).toContain('async function unassignAgent(');
-    expect(dialogSource).toContain('async function revokeCustomRole(');
-    expect(dialogSource).toContain('listAssignments(accountId, {');
   });
 
   test('every write busts the permission-probe cache', () => {

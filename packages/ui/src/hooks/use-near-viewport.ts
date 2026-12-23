@@ -35,3 +35,34 @@ export function useNearViewport<T extends Element>(): [(node: T | null) => void,
   }, []);
   return [ref, near];
 }
+
+/** How far outside the viewport a change-request card still counts as on screen. */
+export const ON_SCREEN_MARGIN = '200px';
+
+/**
+ * The element's ref, whether it is within `ON_SCREEN_MARGIN` of the viewport
+ * now (`near`), and whether it ever was (`seen`). A session transcript can hold
+ * dozens of change-request cards, and each card that polls its request costs
+ * the API a read a minute: a card polls only while `near`, and loads its diff
+ * once `seen`. Without IntersectionObserver both are true from the start.
+ */
+export function useOnScreen<T extends Element>(): [(node: T | null) => void, boolean, boolean] {
+  const [near, setNear] = useState(() => typeof IntersectionObserver === 'undefined');
+  const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
+  const observer = useRef<IntersectionObserver | null>(null);
+  const ref = useCallback((node: T | null) => {
+    observer.current?.disconnect();
+    observer.current = null;
+    if (!node || typeof IntersectionObserver === 'undefined') return;
+    observer.current = new IntersectionObserver(
+      (entries) => {
+        const on = entries.some((entry) => entry.isIntersecting);
+        setNear(on);
+        if (on) setSeen(true);
+      },
+      { rootMargin: ON_SCREEN_MARGIN },
+    );
+    observer.current.observe(node);
+  }, []);
+  return [ref, near, seen];
+}

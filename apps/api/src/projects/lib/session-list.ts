@@ -156,14 +156,19 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
   const agentByName = agentKey
     ? sql`or regexp_replace(lower(${t.agentName}), '[-_[:space:]]+', ' ', 'g') like ${likePattern(agentKey)}`
     : sql``;
+  // `metadata` holds a session's whole context, often tens of kilobytes stored
+  // out of line, and every `metadata->>'key'` reads and unpacks all of it. So
+  // the columns go first, and one `jsonb_to_record` reads the keys together: a
+  // search visits every session of the workspace, on one pool connection. The
+  // path is the guard for a value that is not an object, still in one read.
   return sql`(
-    ${t.metadata}->>'custom_name' ilike ${pattern}
-    or ${t.metadata}->>'name' ilike ${pattern}
-    or ${t.metadata}->>'first_prompt' ilike ${pattern}
-    or ${t.initiatorId} ilike ${pattern}
+    ${t.initiatorId} ilike ${pattern}
     or ${t.agentName} ilike ${pattern}
     ${agentByName}
-    or ${t.metadata}->>'source' ilike ${pattern}
+    or ${t.sessionId} ilike ${pattern}
+    or ${t.branchName} ilike ${pattern}
+    or ${t.runtimeSessionId} ilike ${pattern}
+    or exists (select 1 from jsonb_array_elements_text(${t.labels}) as l(label) where l.label ilike ${pattern})
     or exists (
       select 1 from auth.users as owner_users
        where owner_users.id = ${t.createdBy}
@@ -171,14 +176,19 @@ function searchMatchSql(t: SessionTable, q: string): SQL {
               or owner_users.raw_user_meta_data->>'full_name' ilike ${pattern}
               or owner_users.raw_user_meta_data->>'name' ilike ${pattern})
     )
-    or ${t.sessionId} ilike ${`${q.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`}
-    or exists (select 1 from jsonb_array_elements_text(${t.labels}) as l(label) where l.label ilike ${pattern})
     or exists (
-      select 1 from jsonb_array_elements(
-        case when jsonb_typeof(${t.metadata}->'runtime_sessions') = 'array'
-             then ${t.metadata}->'runtime_sessions' else '[]'::jsonb end
-      ) as oc(entry)
-      where oc.entry->>'title' ilike ${pattern}
+      select 1 from jsonb_to_record(jsonb_path_query_first(${t.metadata}, 'strict $ ? (@.type() == "object")'))
+        as m(custom_name text, name text, first_prompt text, source text, runtime_sessions jsonb)
+       where m.custom_name ilike ${pattern}
+          or m.name ilike ${pattern}
+          or m.first_prompt ilike ${pattern}
+          or m.source ilike ${pattern}
+          or exists (
+            select 1 from jsonb_array_elements(
+              case when jsonb_typeof(m.runtime_sessions) = 'array' then m.runtime_sessions else '[]'::jsonb end
+            ) as oc(entry)
+            where oc.entry->>'title' ilike ${pattern}
+          )
     )
   )`;
 }
@@ -447,7 +457,7 @@ export function sessionRowMatchesSearch(row: ProjectSessionRow, q: string, owner
   const agentKey = agentSearchKey(q);
   if (agentKey && typeof row.agentName === 'string' && agentSearchKey(row.agentName).includes(agentKey)) return true;
   if (ownerText.some(hit)) return true;
-  if (row.sessionId.toLowerCase().startsWith(needle)) return true;
+  if (hit(row.sessionId) || hit(row.branchName) || hit(row.runtimeSessionId)) return true;
   if ((row.labels ?? []).some(hit)) return true;
   const snapshot = Array.isArray(meta.runtime_sessions) ? meta.runtime_sessions : [];
   return snapshot.some((entry) => hit((entry as Record<string, unknown> | null)?.title));

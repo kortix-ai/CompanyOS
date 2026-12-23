@@ -49,6 +49,7 @@ import { postPersonMessage } from './threads';
 import { botVisibilityOf, grantBotToPerson, grantBotToWorkspace, loadAgentGrants, setBotVisibility, type ObjectGrantPrincipal } from './grants';
 import { chatUnread, loadChatMessageTails, loadChatTails, type ChatTail } from './last-message';
 import { listChatMessages } from './messages';
+import { resolvedTabs, type TabAccess } from './tab-targets';
 import {
   capabilityListToStore,
   finishBotProfile,
@@ -421,6 +422,7 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   if (!(await finishBotProfile(project.projectId, slug, ownerUserId, actor.userId, capabilities)) && ownerUserId === null) {
     await releaseBotProfileOwner(project.projectId, slug, actor.userId);
   }
+  if (capabilities.includes('vault')) await provisionVault(project, slug);
   try {
     return await getAgentBot(project, actor, slug);
   } catch (error) {
@@ -446,6 +448,12 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
     facts.prompts.set(slug, instructions);
     return serializeBot(project, bot, actor, facts);
   }
+}
+
+/** Make the agent's own vault now, so a person can save a login in it. Loaded on demand, as the gateway does. */
+async function provisionVault(project: ProjectRow, slug: string): Promise<void> {
+  const { provisionAgentVault } = await import('../../../connectors/kortix-agent/provision');
+  await provisionAgentVault(project.projectId, project.accountId, slug);
 }
 
 /** Change a Bot. Needs `configure`. My Kortix takes `capabilities` and `review_policy`. */
@@ -502,6 +510,10 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
   }
   const capabilities = input.capabilities === undefined ? undefined : capabilityListToStore(project.metadata, input.capabilities, profile.capabilities);
   await upsertAgentProfileSwitches(project.projectId, bot.slug, { driveEnabled: input.drive_enabled, capabilities, reviewPolicy: input.review_policy });
+  // Only the vault the person asked for: a workspace whose flag is off keeps the capability but makes no vault.
+  if (input.capabilities?.includes('vault') && resolveAgentCapabilities(project.metadata, capabilities).includes('vault')) {
+    await provisionVault(project, bot.slug);
+  }
   const driveSwitched = input.drive_enabled !== undefined && input.drive_enabled !== profile.driveEnabled;
   // Made Personal: the people who lost the workspace grant lose the folder in their running sessions too.
   if (driveSwitched || visibilityChange === 'private') {
@@ -555,10 +567,11 @@ export async function getAgentBotTabs(project: ProjectRow, actor: BotActor, botI
 /**
  * Replace the Agent page's tabs (`PUT /bots/:botId/tabs`): the whole ordered
  * list, the same for every member. The rule is `botTabsAccess`;
- * `403 bot_forbidden` for a caller who may only read them.
+ * `403 bot_forbidden` for a caller who may only read them. A new artifact tab
+ * is checked with the caller's own artifact access (`resolvedTabs`).
  */
-export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[]): Promise<BotTabsResponse> {
-  const { bot, canEdit } = await botTabsAccess(project, actor, botId);
+export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botId: string, tabs: readonly BotTab[], access: TabAccess): Promise<BotTabsResponse> {
+  const { bot, profile, canEdit } = await botTabsAccess(project, actor, botId);
   if (!canEdit) {
     throw botForbidden(
       actor.sessionBound
@@ -566,7 +579,8 @@ export async function setAgentBotTabs(project: ProjectRow, actor: BotActor, botI
         : "Only the agent's owner or a person who may edit agents changes its tabs.",
     );
   }
-  return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, tabs), can_edit: true };
+  const resolved = await resolvedTabs(project.projectId, tabs, profile.tabs, access);
+  return { bot_id: bot.slug, tabs: await setAgentProfileTabs(project.projectId, bot.slug, resolved), can_edit: true };
 }
 
 /**

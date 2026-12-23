@@ -30,7 +30,7 @@ import {
 // From the leaf, not the barrel: suites that stub '../git' by listing its
 // exports would otherwise lose these names and fail at import.
 import { remoteBranchExists, BRANCH_LIST_MAX_LIMIT, filterBranchesForResponse, isSessionBranchName } from '../git/branches';
-import { CommitDiffTooLargeError, commitParents } from '../git/commits';
+import { CommitDiffTooLargeError, commitParents, gitBlobId } from '../git/commits';
 import {
   DIRECTORY_LISTING_LIMIT,
   DIRECTORY_PAGE_LIMIT,
@@ -417,7 +417,7 @@ async function saveFileOnVolume(
   // Held for a person (P4.4): nothing was saved, so no version names the edit (`commit_sha` is empty).
   if (saved.held) return c.json({ commit_sha: '' as const, ...saved.body }, 202);
   if (!saved.ok) return c.json(saved.body, saved.status);
-  return c.json({ commit_sha: saved.version.id }, 200);
+  return c.json({ commit_sha: saved.version.id, revision: gitBlobId(Buffer.from(content)) }, 200);
 }
 
 /**
@@ -473,7 +473,7 @@ export function registerProjectFilesRoutes(): void {
         }) } } },
       },
       responses: {
-        200: json(z.object({ commit_sha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }) }), 'Committed'),
+        200: json(z.object({ commit_sha: z.string().openapi({ description: 'The new commit, or on a workspace served from its config volume the new config version id (`vc_…`).' }), revision: z.string().openapi({ description: 'The blob SHA-1 of the text just written. Send as `expected_revision` to commit the next edit.' }) }), 'Committed'),
         202: json(z.object({ commit_sha: z.literal('').openapi({ description: 'Empty: no version was saved.' }) }).merge(HeldChangeFieldsSchema), HELD_CHANGE_DESCRIPTION),
         ...errors(400, 403, 404, 409, 415, 422, 503),
       },
@@ -546,7 +546,7 @@ export function registerProjectFilesRoutes(): void {
           oldSha: result.parentSha,
           newSha: result.commitSha,
         });
-        return c.json({ commit_sha: result.commitSha }, 200);
+        return c.json({ commit_sha: result.commitSha, revision: gitBlobId(Buffer.from(body.content)) }, 200);
       } catch (error) {
         if (error instanceof GitFileRevisionConflictError) return c.json({ error: error.message }, 409);
         throw error;

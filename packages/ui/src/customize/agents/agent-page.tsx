@@ -642,7 +642,7 @@ function AgentActions({
 
   return (
     <>
-      <AgentShareControl projectId={projectId} agentName={agent.name} open={share.open} onOpenChange={share.setOpen} />
+      <AgentShareControl projectId={projectId} agentName={agent.name} agentLabel={agentDisplayName(agent.name, agent.title)} open={share.open} onOpenChange={share.setOpen} />
       {/* A call starts its own session on this agent, so it is offered where Start session is. */}
       {startBlocked || compact ? null : <AgentCallButton projectId={projectId} agentName={agent.name} />}
       {compact ? null : startBlocked ? (

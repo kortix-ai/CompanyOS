@@ -61,9 +61,9 @@ function blinkOffsetForSlug(slug: string): number {
 }
 
 /** Clamp grid resolution on compact avatars (`<= 24px`) so small tiles stay legible and crisp. */
-function effectiveGridSize(requested: number, cssSize: number): number {
-  if (cssSize <= 24) return Math.min(requested, 20);
-  if (cssSize <= 32) return Math.min(requested, 24);
+export function effectiveGridSize<T extends number>(requested: T, cssSize: number): T | 20 | 24 {
+  if (cssSize <= 24 && requested > 20) return 20;
+  if (cssSize > 24 && cssSize <= 32 && requested > 24) return 24;
   return requested;
 }
 

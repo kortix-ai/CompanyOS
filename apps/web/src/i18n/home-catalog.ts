@@ -27,11 +27,11 @@ export function homeCatalog() {
   function collect(file: string) {
     for (const key of readFileSync(file, 'utf8').match(/text[0-9a-f]{12}/g) ?? []) keys.add(key);
   }
-  const { common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, hardcodedUi } = en;
+  const { common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, trustBadges, hardcodedUi } = en;
   return {
     home: { heroDescription: en.home.heroDescription },
     sidebar: { openMenu: en.sidebar.openMenu, tasks: en.sidebar.tasks, spaces: { channels: en.sidebar.spaces.channels } },
-    common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired,
+    common, commandPalette, demoBooking, workingSession, mfaStepUp, ssoRequired, trustBadges,
     hardcodedUi: {
       componentsMarkdownUnifiedMarkdown: hardcodedUi.componentsMarkdownUnifiedMarkdown,
       ...Object.fromEntries(Object.entries(hardcodedUi).filter(([key]) =>

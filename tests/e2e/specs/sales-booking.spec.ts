@@ -2,8 +2,6 @@ import { expect, test, type Page, type Route } from "@playwright/test";
 
 const INTRO = "https://cal.com/team/kortix/intro";
 const EMBED = "https://app.cal.com/team/kortix/intro/embed";
-const WORKING_SESSION = "https://cal.com/marko-kraemer/meet";
-const WORKING_SESSION_EMBED = "https://app.cal.com/marko-kraemer/meet/embed";
 const EMAIL = "booking@example.test";
 
 // Model the small part of Cal's public embed API this test uses. No synthetic
@@ -52,10 +50,7 @@ async function mockScheduler(page: Page, state: "ready" | "unavailable") {
         body: CAL_SCRIPT,
       });
     }
-    if (
-      ![EMBED, WORKING_SESSION_EMBED].includes(`${url.origin}${url.pathname}`)
-    )
-      return route.abort();
+    if (`${url.origin}${url.pathname}` !== EMBED) return route.abort();
     if (state === "unavailable") {
       return route.fulfill({
         contentType: "text/html",
@@ -65,7 +60,7 @@ async function mockScheduler(page: Page, state: "ready" | "unavailable") {
     return route.fulfill({
       contentType: "text/html",
       body: `<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1">
-        <h1>${url.pathname === new URL(WORKING_SESSION_EMBED).pathname ? "Working session" : "Kortix intro call"}</h1>
+        <h1>Kortix intro call</h1>
         <p>Test calendar (no live booking)</p>
         <button id="time">10:30 AM</button><button id="book" hidden>Confirm test booking</button>
         <script>
@@ -301,22 +296,22 @@ test("a story booking CTA uses the same email-first intake and intro calendar", 
 for (const locale of [
   {
     path: "/working-session",
-    title: "Scope your first AI pilot.",
-    calendar: "Pick a time",
-    fallback: "Open in Cal.com",
+    title: "Book a call with our team.",
+    calendar: "Select a date and time",
+    fallback: "Open in a new tab",
     unavailable: "The calendar didn’t load.",
-    agenda: "What we’ll cover",
-    security: "SOC 2 Type I verified",
+    agenda: "On the call",
+    security: "SOC 2 Type II verified",
     securityHref: "/security",
   },
   {
     path: "/de/working-session",
-    title: "Ihr erstes KI-Pilotprojekt.",
-    calendar: "Termin auswählen",
-    fallback: "In Cal.com öffnen",
+    title: "Gespräch mit unserem Team buchen.",
+    calendar: "Datum und Uhrzeit wählen",
+    fallback: "In neuem Tab öffnen",
     unavailable: "Der Kalender konnte nicht geladen werden.",
-    agenda: "Darüber sprechen wir",
-    security: "Nach SOC 2 Typ I geprüft",
+    agenda: "Im Gespräch",
+    security: "SOC 2 Typ II geprüft",
     securityHref: "/security",
   },
 ]) {
@@ -336,24 +331,24 @@ for (const locale of [
         page.getByRole("heading", { name: locale.title }),
       ).toBeVisible();
       await expect(
-        page.getByRole("heading", { name: locale.agenda }),
+        page.getByRole("region", { name: locale.agenda }),
       ).toBeVisible();
       await expect(
-        page.getByRole("link", { name: locale.security }),
+        page.getByRole("main").getByRole("link", { name: locale.security }),
       ).toHaveAttribute("href", locale.securityHref);
       const calendar = page.getByRole("region", { name: locale.calendar });
       const frame = calendar.locator("iframe");
-      await expect(frame).toHaveAttribute("src", WORKING_SESSION_EMBED);
+      await expect(frame).toHaveAttribute("src", EMBED);
       await expect(frame).toHaveAttribute("title", locale.calendar);
-      await expect(calendar.getByRole("status")).toHaveCount(0);
+      await expect(calendar.getByRole("status")).toBeEmpty();
       await expect(page.getByRole("dialog")).toHaveCount(0);
       await expect(page.locator('input[type="email"]')).toHaveCount(0);
-      const fallback = calendar.getByRole("link", { name: locale.fallback });
-      await expect(fallback).toHaveAttribute("href", WORKING_SESSION);
-      await expect(fallback).toHaveAttribute("target", "_blank");
+      await expect(
+        calendar.getByRole("link", { name: locale.fallback }),
+      ).toHaveCount(0);
       const picker = calendar.frameLocator("iframe");
       await expect(
-        picker.getByRole("heading", { name: "Working session" }),
+        picker.getByRole("heading", { name: "Kortix intro call" }),
       ).toBeVisible();
       await picker.getByRole("button", { name: "10:30 AM" }).click();
       await expect(
@@ -369,7 +364,7 @@ for (const locale of [
     });
   }
 
-  test(`inline calendar failure at ${locale.path} keeps the direct founder link`, async ({
+  test(`inline calendar failure at ${locale.path} offers the direct team link`, async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -379,9 +374,9 @@ for (const locale of [
     await expect(calendar.getByRole("status")).toContainText(
       locale.unavailable,
     );
-    await expect(
-      calendar.getByRole("link", { name: locale.fallback }),
-    ).toHaveAttribute("href", WORKING_SESSION);
+    const fallback = calendar.getByRole("link", { name: locale.fallback });
+    await expect(fallback).toHaveAttribute("href", INTRO);
+    await expect(fallback).toHaveAttribute("target", "_blank");
     await expect(page.locator('input[type="email"]')).toHaveCount(0);
     expect(
       await page.evaluate(

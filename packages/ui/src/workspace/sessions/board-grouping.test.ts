@@ -8,6 +8,7 @@ import {
   boardAgentOf,
   boardGroupOf,
   boardRowOrder,
+  boardSessionTitle,
   boardStateOf,
   compactAge,
   groupBoard,
@@ -146,6 +147,9 @@ describe('groupBoard', () => {
 describe('filters', () => {
   test('by state, by agent (handle or agent name, any case), and by text', () => {
     const reviewer = session({ board_state: 'working', agent_handle: 'reviewer', agent_name: 'code-review', result_excerpt: 'Found 3 issues' });
+    const legacy = session({ agent_name: 'meta', agent_handle: null });
+    expect(boardAgentOf(legacy)).toBe('mykortix');
+    expect(matchesBoardFilters(legacy, { agents: ['mykortix'] }, 'Audit')).toBe(true);
     expect(boardAgentOf(reviewer)).toBe('reviewer');
     expect(boardAgentOf(session({ agent_handle: null, agent_name: 'writer' }))).toBe('writer');
     expect(matchesBoardFilters(reviewer, { states: ['working'] }, 'Audit')).toBe(true);
@@ -155,8 +159,29 @@ describe('filters', () => {
     expect(matchesBoardFilters(reviewer, { agents: ['writer'] }, 'Audit')).toBe(false);
     expect(matchesBoardFilters(reviewer, { text: 'issues' }, 'Audit')).toBe(true);
     expect(matchesBoardFilters(reviewer, { text: 'audit' }, 'Audit')).toBe(true);
+    expect(matchesBoardFilters(reviewer, { text: reviewer.session_id }, 'Audit')).toBe(true);
     expect(matchesBoardFilters(reviewer, { text: 'deploy' }, 'Audit')).toBe(false);
     expect(matchesBoardFilters(reviewer, {}, 'Audit')).toBe(true);
+  });
+
+  test('boardSessionTitle never falls back to a raw UUID branch prefix', () => {
+    const unnamedWithExcerpt = session({
+      name: null,
+      custom_name: null,
+      branch_name: '2cba9438-8ec2-4b11-9000-000000000000',
+      result_excerpt: 'Removed the product-engineer agent block from kortix.yaml.',
+    });
+    expect(boardSessionTitle(unnamedWithExcerpt)).toBe(
+      'Removed the product-engineer agent block from kortix.yaml.',
+    );
+
+    const blank = session({
+      name: null,
+      custom_name: null,
+      branch_name: 'c193f291-84df-4b11-9000-000000000000',
+      result_excerpt: null,
+    });
+    expect(boardSessionTitle(blank)).toBe('New session');
   });
 });
 

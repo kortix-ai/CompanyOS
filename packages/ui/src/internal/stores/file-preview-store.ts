@@ -121,12 +121,12 @@ export function postedFileOwner(path: string, owner: FileOwner | undefined): Fil
  */
 export function useFilePreview() {
   const open = useFilePreviewStore((s) => s.openPreview);
-  const { projectId, sessionId } = useSessionIds();
+  const { projectId, sessionId, embedded: scoped } = useSessionIds();
   const active = useKortixComputerStore((s) => s._activeProjectSessionId);
   const posted = useContext(PostedFileOwnerContext);
   const embedded = useMemo<FileOwner | undefined>(
-    () => (projectId && sessionId && active && sessionId !== active ? { projectId, sessionId } : undefined),
-    [projectId, sessionId, active],
+    () => (projectId && sessionId && (scoped || (active && sessionId !== active)) ? { projectId, sessionId } : undefined),
+    [scoped, projectId, sessionId, active],
   );
   const owner = embedded ?? posted;
   const openPreview = useCallback((path: string, line?: number, caption?: FileCaption) => {

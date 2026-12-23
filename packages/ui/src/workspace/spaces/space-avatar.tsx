@@ -3,6 +3,8 @@
 import type { ProjectSpace } from '@kortix/sdk';
 
 import { AgentMark, type AgentMarkSize } from '../../internal/components/agent-mark';
+import { PixelMarkTile } from '../../internal/components/bot-mark';
+import { Hint } from '../../primitives/hint';
 import { cn } from '../../lib/utils';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { useUiViewer } from '../../providers/ui-provider';
@@ -69,6 +71,13 @@ export function SpaceAvatar({
   }
   // A chat with one agent (a DM, an agent chat) wears that agent's face, the same mark as its sidebar
   // row, its welcome and its messages. Any other space wears its own mark: agents are its members.
-  const slug = space?.kind === 'dm' && space.dm_agent_name ? space.dm_agent_name : `space:${space?.space_id ?? label}`;
-  return <AgentMark slug={slug} size={s.mark} tile={s.tile} label={label} className={cn(size !== 'sm' && 'rounded-lg', className)} />;
+  const markClass = cn(size !== 'sm' && 'rounded-lg', className);
+  if (space?.kind === 'dm' && space.dm_agent_name) {
+    return <AgentMark slug={space.dm_agent_name} size={s.mark} tile={s.tile} label={label} className={markClass} />;
+  }
+  return (
+    <Hint side="top" sideOffset={6} alignOffset={0} label={label}>
+      <PixelMarkTile slug={`space:${space?.space_id ?? label}`} size={s.mark} tile={s.tile} className={cn(s.mark < 28 && 'rounded-md', markClass)} />
+    </Hint>
+  );
 }

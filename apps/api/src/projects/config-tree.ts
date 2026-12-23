@@ -128,6 +128,8 @@ export interface ConfigTree {
    * reaches the caller.
    */
   listRules: ConfigPathRules | null;
+  /** The workspace's `config_one_tree` (One Tree Plan P1): app source is in the tree, and only `memory/` is content. */
+  oneTree: boolean;
 }
 
 /** Who asks, as the route reads it. */
@@ -194,12 +196,13 @@ export async function loadConfigTree(row: ProjectRow, caller: ConfigTreeCaller):
   // workspace (A2.3): an agent's level is its config grants only (Q5).
   // An owner or an admin manages `/Config`, the root (AD81, `rootLevel`): one role read, for a person or a service account only.
   const ownerOrAdmin = await managesRootByRole(caller.actor, projectId, principal.kind);
-  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin };
+  const access: ConfigAccessFacts = { ...principal, root: row.manifestPath ?? MANIFEST_FILENAME, fileRead, seeded: pathAccessSeedOf(row.metadata) !== null, ownerOrAdmin, ...(resolveFeatureFlag(row.metadata, 'config_one_tree') ? { oneTree: true } : {}) };
   // Without `project.file.read` a level opens config paths only (`levelOpensPath`), as the raw file routes and history decide it.
   const opens = fileRead ? null : await levelReadRules(row);
   const listRules = access.listed?.length ? (opens ?? (await levelReadRules(row))) : null;
   const level = await configTreeLevels({ actor: caller.actor, projectId, row, access, ...(opens ? { opens } : {}) }, cv.head);
-  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens, listRules };
+  const oneTree = resolveFeatureFlag(row.metadata, 'config_one_tree');
+  return { row, actor: caller.actor, cv, head: cv.head, access, writes, repository, level, opens, listRules, oneTree };
 }
 
 /** The config volume the Files tree shows, or null: `path_access` is off (read from the row, no query) or the volume does not serve `row`. */
@@ -276,7 +279,7 @@ function shownFolderAccess(tree: ConfigTree, folder: string): PathLevel | 'list'
 /** The config path of Files path `path`, or null: it names no config file (an area folder, `/Config/agents/notes.md`, workspace content). */
 function configFileOf(tree: ConfigTree, path: string): string | null {
   const configPath = configPathOf(path, tree.access.root);
-  return configPath && !isContentPath(configPath) ? configPath : null;
+  return configPath && !isContentPath(configPath, { oneTree: tree.oneTree }) ? configPath : null;
 }
 
 /**
@@ -343,7 +346,7 @@ async function filesUnder(tree: ConfigTree, folder: string): Promise<TreeFile[]>
     throw err;
   }
   return listed
-    .filter((f) => !isContentPath(f.path))
+    .filter((f) => !isContentPath(f.path, { oneTree: tree.oneTree }))
     .map((f) => ({ tree: treePath(f.path, root), path: f.path, size: f.size ?? 0 }))
     .filter((f) => f.tree !== folder && pathWithinFolder(f.tree, folder));
 }

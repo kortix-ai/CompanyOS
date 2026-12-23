@@ -101,9 +101,13 @@ const LAYER: Record<string, number> = {
 };
 
 const KNOWN_UPWARD: string[] = [
+  // The agent access preview names connectors with the connector page's display-name hook.
+  'access/access/agent-inherits-preview.tsx -> customize/connectors/connector-filter.ts',
   // Migrate repository (KRTX-5409) is one dialog for General › Compliance › Data boundary
   // and Workspace settings › Git; it composes the workspace repository picker.
   'access/iam/data-boundary-card.tsx -> workspace/git/migrate-git-dialog.tsx',
+  // The agent editor embeds the agent's review settings (#14721, flag `review_outcome`).
+  'customize/agents/agent-editor.tsx -> workspace/bots/review-settings.tsx',
   // My Kortix › General links to the settings section it explains (#14744).
   'customize/agents/my-kortix-general-info.tsx -> workspace/admin/simple-settings.ts',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',
@@ -123,6 +127,10 @@ const KNOWN_UPWARD: string[] = [
   'customize/settings/tabs/general-tab.tsx -> workspace/settings/use-leave-workspace.tsx',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-alert-state.ts',
   'customize/settings/tabs/snapshots-tab.tsx -> workspace/sidebar/footer/sandbox-health.ts',
+  // A settings page's skeleton takes its shape from the page it stands for: the settings
+  // target rules, and the Code page's own skeleton (#14915).
+  'customize/shared/capability-skeleton.tsx -> workspace/admin/simple-settings.ts',
+  'customize/shared/capability-skeleton.tsx -> workspace/layout/project-files-skeleton.tsx',
   // The `simple_workspace` and `kortix_v2_ux` flags (#14703, #14705) decide which
   // Customize tabs and schedule links show. The decision lives beside the workspace
   // admin routes it rewrites, which read `workspace/bots`, so it cannot move down.

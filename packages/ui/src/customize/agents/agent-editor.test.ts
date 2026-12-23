@@ -38,7 +38,7 @@ describe('agentEditorMode: never takes editing from someone who has it', () => {
 });
 
 describe('agentEditorRows', () => {
-  test('a writer on a Bot with drives and a capability on gets all fourteen rows, in nav order', () => {
+  test('a writer on a Bot with drives and a capability on gets every row, in nav order', () => {
     expect(agentEditorRows({ mode: 'config', isBot: true, drivesOn: true, capabilities: true })).toEqual([
       'general',
       'instructions',
@@ -51,6 +51,7 @@ describe('agentEditorRows', () => {
       'files',
       'secrets',
       'identity',
+      'browser',
       'kortix',
       'rules',
       'skills',
@@ -60,15 +61,17 @@ describe('agentEditorRows', () => {
       'workspace',
     ]);
   });
-  test('an agent not in the sidebar has no Identity; without drives no Files', () => {
+  test('an agent not in the sidebar has no Identity and no Browser; without drives no Files', () => {
     const rows = agentEditorRows({ mode: 'config', isBot: false, drivesOn: false, capabilities: true });
     expect(rows).not.toContain('identity');
+    expect(rows).not.toContain('browser');
     expect(rows).not.toContain('files');
     expect(rows).toContain('skills');
   });
-  test('a Bot has no Identity with no capability on: its folder is in Files', () => {
+  test('a Bot with no capability on has no Browser; Identity stays, people still reach it', () => {
     const rows = agentEditorRows({ mode: 'bot', isBot: true, drivesOn: false, capabilities: false });
-    expect(rows).not.toContain('identity');
+    expect(rows).not.toContain('browser');
+    expect(rows).toContain('identity');
     expect(rows).toContain('files');
   });
   test('a host with no Kortix Apps screen has no Apps row', () => {
@@ -84,12 +87,13 @@ describe('agentEditorRows', () => {
       'triggers',
       'files',
       'identity',
+      'browser',
       'kortix',
       'rules',
     ]);
   });
-  test('My Kortix: General, and Identity while a capability is on', () => {
-    expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: true })).toEqual(['general', 'identity']);
+  test('My Kortix: General, and Browser while a capability is on', () => {
+    expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: true })).toEqual(['general', 'browser']);
     expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: false })).toEqual(['general']);
   });
 });
@@ -104,6 +108,7 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
       'identity',
       'people',
       'connections',
+      'browser',
       'apps',
       'files',
       'secrets',
@@ -139,6 +144,7 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
       'model',
       'identity',
       'people',
+      'browser',
       'files',
       'kortix',
       'triggers',
@@ -157,7 +163,7 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
     ]);
   });
   test('My Kortix: unchanged', () => {
-    expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: true, ...simple })).toEqual(['general', 'identity']);
+    expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: true, ...simple })).toEqual(['general', 'browser']);
     expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: false, ...simple })).toEqual(['general']);
   });
   test('no mode sees a row in the simple nav that it cannot see with the flag off (merged rows map to their holder)', () => {

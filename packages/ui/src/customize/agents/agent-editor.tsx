@@ -18,10 +18,10 @@
  *   │ Work      │                                         │
  *   └─────────── [ Unsaved changes · General  Discard  Save ]
  *
- * `kortix_v2_ux` on (`simple`): fifteen rows in three plain groups, Agent,
+ * `kortix_v2_ux` on (`simple`): sixteen rows in three plain groups, Agent,
  * Access and Work (`AGENT_EDITOR_GROUPS_SIMPLE`). In Kortix holds the rules,
  * Skills holds Commands, General holds the environment. Off: the five-group
- * nav of eighteen rows (`AGENT_EDITOR_GROUPS`). A row holds what used to be
+ * nav of nineteen rows (`AGENT_EDITOR_GROUPS`). A row holds what used to be
  * several rail rows, as sections under headings; an old link names one of
  * them and lands on it (`resolveAgentEditorRow`).
  *
@@ -32,7 +32,7 @@
  *    the fields the Bot API takes (`PATCH /bots/:id`: name, description,
  *    instructions, model, color), then the agent-config read is refreshed.
  *  - `read`: values only.
- * The Bot's own switches (Identity: capabilities and its folder; sharing) are not kortix.yaml
+ * The Bot's own switches (Browser: its capabilities; its folder; sharing) are not kortix.yaml
  * keys: they save at once through the Bot API in every mode.
  */
 
@@ -55,6 +55,7 @@ import {
   ChatsCircleIcon,
   CpuIcon,
   FileTextIcon,
+  GlobeIcon,
   HardDriveIcon,
   IdentificationCardIcon,
   KeyIcon,
@@ -138,7 +139,8 @@ import {
   useAgentUseCounts,
   useCanManageMembers,
 } from './agent-editor-parts';
-import { AgentFolderRows, AgentIdentity, identityKinds, identityOn, useAvailableCapabilities } from './agent-identity';
+import { AgentBrowser } from './agent-browser';
+import { AgentFolderRows, AgentIdentity, useAvailableCapabilities } from './agent-identity';
 import { AgentInstructions } from './agent-instructions';
 import { AgentKortixView } from './agent-kortix-view';
 import { AgentModelView } from './agent-model-view';
@@ -188,6 +190,7 @@ const ROW_ICON: Record<AgentEditorRow, ComponentType<{ className?: string }>> = 
   files: HardDriveIcon,
   secrets: KeyIcon,
   identity: IdentificationCardIcon,
+  browser: GlobeIcon,
   kortix: ShieldIcon,
   rules: ListChecksIcon,
   skills: SparkleIcon,
@@ -369,7 +372,6 @@ export function AgentEditor({
   const tMeta = useTranslations('agentSettings.meta');
   const tTabs = useTranslations('agentEditor.tabs');
   const tCapabilities = useTranslations('agentCapabilities');
-  const tIdentity = useTranslations('agentSettings.identity');
   const heldToast = useHeldWriteToast();
   const locale = useLocale();
   const queryClient = useQueryClient();
@@ -621,7 +623,6 @@ export function AgentEditor({
   const changed = getConjunctionListFormat(locale).format(dirtyRows.map(rowLabel));
 
   // ── Nav meta: values the editor already holds ──────────────────────────
-  const identityActive = bot ? identityKinds(bot, capabilities.available).filter((kind) => identityOn(bot, kind)) : [];
   const pinned = editor.oc.model ? modelRefToKey(editor.oc.model) : null;
   const meta: Partial<Record<AgentEditorRow, string>> = {
     model: pinned ? pinned.modelID : tMeta('default'),
@@ -637,7 +638,7 @@ export function AgentEditor({
     apps: grantWord(draft.apps, tMeta),
     files: bot?.drive_path ?? undefined,
     secrets: grantWord(draft.secrets, tMeta),
-    identity: identityActive.length > 0 ? identityActive.map((kind) => tIdentity(`${kind}.title`)).join(', ') : tMeta('none'),
+    identity: channels.email[0]?.detail ?? channels.email[0]?.name ?? channels.phone[0]?.detail ?? channels.phone[0]?.name,
   };
 
   const metaLine =
@@ -856,7 +857,19 @@ export function AgentEditor({
       case 'identity':
         return bot ? (
           <div className="mx-auto w-full max-w-3xl">
-            <AgentIdentity projectId={projectId} bot={bot} readOnly={!bot.access.configure} simple={simple} />
+            <AgentIdentity
+              projectId={projectId}
+              agentName={agent.name}
+              agentLabel={name}
+              simple={simple}
+              onOpenChannels={() => go('channels')}
+            />
+          </div>
+        ) : null;
+      case 'browser':
+        return bot ? (
+          <div className="mx-auto w-full max-w-3xl">
+            <AgentBrowser projectId={projectId} bot={bot} agentName={agent.name} agentLabel={name} builtin={builtin} />
           </div>
         ) : null;
       case 'kortix':

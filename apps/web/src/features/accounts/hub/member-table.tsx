@@ -354,7 +354,6 @@ function MemberKebab({ items, label }: { items: KebabItem[]; label: string }) {
               variant={item.variant}
               disabled={item.disabled}
               onSelect={item.onSelect}
-              className="gap-2"
             >
               {item.icon}
               {item.label}

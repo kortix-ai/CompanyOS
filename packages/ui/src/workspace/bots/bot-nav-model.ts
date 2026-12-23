@@ -1,4 +1,4 @@
-import type { Bot, BotRun, BotTaskCounts } from '@kortix/sdk';
+import type { Bot, BotRun } from '@kortix/sdk';
 import { isMyKortixAgentName, MY_KORTIX_AGENT_NAME } from '@kortix/shared';
 
 import { isMyKortixBot } from '../../lib/bot-identity';
@@ -45,12 +45,6 @@ export function chatSidebarLayout(flags: { chat: boolean; kortixBot: boolean }):
   return flags.chat && !flags.kortixBot;
 }
 
-/** The Tasks row's count: the caller's open tasks that need them, plus the ones ready for their review. */
-export function tasksNavCount(counts: Pick<BotTaskCounts, 'needs_you' | 'ready'> | null | undefined): number {
-  if (!counts) return 0;
-  return Math.max(0, counts.needs_you) + Math.max(0, counts.ready);
-}
-
 /** What a Bot row reports in its trailing lane, most urgent first. */
 export const BOT_ROW_SIGNALS = ['needs_you', 'unread', 'working'] as const;
 export type BotRowSignal = (typeof BOT_ROW_SIGNALS)[number];
@@ -88,7 +82,7 @@ export function botIdForAgentChat(agentName?: string | null): string | null {
 /**
  * Whether the sidebar lists the Bots on a Bot page, so the page draws no
  * column of its own: the plain sidebar lists them under its Bots row, and the
- * icon rail (`kortix_v2_ux` on desktop) in its Bots panel. The agent rail (`agent_rail`)
+ * icon rail (`sidebar_rail`) in its Bots panel. The agent rail (`agent_rail`)
  * takes over the sidebar and shows an agent there, so the Bots page keeps its
  * own column. On a phone the chat stands alone.
  */

@@ -77,7 +77,9 @@ Subcommands:
 Options:
   <agent>                   history, outside a session: the agent's slug.
   --file <path>             post: attach a file from this computer. Repeat it
-                            for more files (at most 10).
+                            for more files (at most 10). An .html file needs
+                            its artifact in the same post: hand over a page
+                            with kortix artifacts publish and --artifact.
   --artifact <id|url>       post: hand over a Kortix artifact of this
                             workspace, by its id or its link. Repeat it for
                             more artifacts (at most 10).
@@ -305,6 +307,12 @@ export async function runChat(argv: string[]): Promise<number> {
         return fail(`--file ${file}: no such file.`);
       }
       if (!isFile) return fail(`--file ${file}: not a file.`);
+      // A lone page file shows without its styles and images. The API refuses it too.
+      if (/\.html?$/i.test(path)) {
+        return fail(
+          `--file ${file}: a page goes out as an artifact, with its styles and images. Run kortix artifacts publish <the page's folder, or the .html file when it is self-contained>, then post it with --artifact <id>. If they asked for the source, post a .zip.`,
+        );
+      }
       files.push({ path });
     }
     if (flags.artifacts.length > ARTIFACTS_MAX) return fail(`At most ${ARTIFACTS_MAX} --artifact per post; got ${flags.artifacts.length}.`);

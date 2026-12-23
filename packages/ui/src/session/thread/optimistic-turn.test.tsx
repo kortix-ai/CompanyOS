@@ -200,9 +200,9 @@ describe('OptimisticTurn', () => {
     const shell = render(<OptimisticTurn {...props} onFileClick={() => {}} />);
     const chat = render(<OptimisticTurn {...props} onFileClick={() => {}} />);
     expect(shell).toBe(chat);
-    // The agent's pixel mark stands in for the `@`.
+    // The agent's face stands in for the `@`.
     expect(shell).toContain('>builder<');
-    expect(shell).toContain('shape-rendering="crispEdges"');
+    expect(shell).toContain('data-slot="pixel-bot-avatar"');
   });
 });
 

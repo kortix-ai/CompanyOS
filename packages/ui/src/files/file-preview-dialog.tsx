@@ -17,6 +17,7 @@
 import { useTranslations } from '../i18n';
 
 import { type FileOwner, useFilePreviewStore } from '../internal/stores/file-preview-store';
+import { ProjectScope } from '../internal/project-scope';
 import { getFileIcon } from './project';
 import { workspaceFileSource } from './runtime/file-source';
 import { useSessionFileSource } from './runtime/session-file-source';
@@ -52,8 +53,12 @@ export function FilePreviewDialog() {
 }
 
 function OwnedFilePreview({ owner, path, onClose }: { owner: FileOwner; path: string; onClose: () => void }) {
-  const source = useSessionFileSource(owner);
-  return <Preview path={path} onClose={onClose} source={source} />;
+  const source = useSessionFileSource(owner, 'wake');
+  return (
+    <ProjectScope {...owner} embedded>
+      <Preview path={path} onClose={onClose} source={source} />
+    </ProjectScope>
+  );
 }
 
 function Preview({ path: filePath, onClose: closePreview, source }: { path: string; onClose: () => void; source: FileSource }) {

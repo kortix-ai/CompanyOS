@@ -98,12 +98,13 @@ async function agentsReadingFiles(projectId: string, names: readonly string[]): 
     });
     return [];
   }
-  const { DRIVE_FILE_READ, agentOperationRunsAhead } = await import('../iam/agent-rules-ahead');
-  const runs = await Promise.all(
-    names.map((name) => {
-      const grant = grants.get(name);
-      return grant ? agentOperationRunsAhead({ projectId, sessionId: null, grant, operation: DRIVE_FILE_READ, agentName: name }) : Promise.resolve(false);
-    }),
-  );
-  return names.filter((_, i) => runs[i]);
+  const { DRIVE_FILE_READ, agentOperationsRunAhead } = await import('../iam/agent-rules-ahead');
+  // One read of the rules for every agent, never three statements per agent.
+  const granted = names.flatMap((name) => {
+    const grant = grants.get(name);
+    return grant ? [{ agentName: name, grant }] : [];
+  });
+  const runs = await agentOperationsRunAhead({ projectId, agents: granted, operation: DRIVE_FILE_READ });
+  const reading = new Set(granted.filter((_, i) => runs[i]).map(({ agentName }) => agentName));
+  return names.filter((name) => reading.has(name));
 }

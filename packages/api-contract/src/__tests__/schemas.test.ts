@@ -183,6 +183,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       change_request_automerge: false,
       change_request_lifecycle: false,
       path_access: false,
+      config_one_tree: false,
       agent_vault: false,
       agent_payments: false,
       platinum_browser: false,
@@ -191,6 +192,7 @@ function projectFixture(overrides: Record<string, unknown> = {}) {
       canvas: false,
       google_ai_ultra: false,
       review_automation: false,
+      review_outcome: false,
     },
     experimental_features: [],
     default_sandbox_provider: null,
@@ -1003,6 +1005,7 @@ describe('envelopes', () => {
       'change_request_automerge',
       'change_request_lifecycle',
       'path_access',
+      'config_one_tree',
       'agent_vault',
       'agent_payments',
       'platinum_browser',
@@ -1010,6 +1013,7 @@ describe('envelopes', () => {
       'canvas',
       'google_ai_ultra',
       'review_automation',
+      'review_outcome',
     ]);
   });
 

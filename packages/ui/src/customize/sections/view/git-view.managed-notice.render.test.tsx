@@ -1,8 +1,8 @@
 /**
- * KRTX-5409: a workspace on Kortix-managed Git says so at the top of its Git
- * section and offers Migrate repository. The persisted flag
- * (`git_connection.managed`) decides, so a migrated workspace shows nothing.
- * KRTX-5444: the notice and the migrate row name only the hosts the migrate
+ * KRTX-5409: a workspace on Kortix-managed Git says so on its Repository
+ * row and offers Migrate repository. The persisted flag
+ * (`git_connection.managed`) decides, so a migrated workspace does not say it.
+ * KRTX-5444: the migrate row names only the hosts the migrate
  * dialog offers, in every locale.
  */
 
@@ -121,40 +121,38 @@ const LOCALES = ['en', 'de', 'it', 'zh', 'ja', 'pt', 'fr', 'es', 'sr'];
 const catalog = (locale: string): UiI18nHost['messages'] =>
   JSON.parse(readFileSync(fileURLToPath(new URL(`../../../../../../apps/web/translations/${locale}.json`, import.meta.url)), 'utf8'));
 
-describe('GitView — Kortix-managed Git notice', () => {
-  test('managed: the notice names no host and offers Migrate repository', () => {
+describe('GitView — Kortix-managed Git', () => {
+  test('managed: the repository row says so and offers Migrate repository', () => {
     canWrite = true;
     const html = render({ managed: true });
-    expect(html).toContain('data-testid="managed-git-notice"');
-    expect(html).toContain('This workspace uses Kortix-managed Git');
+    expect(html).toContain('Hosted on GitHub. Managed by Kortix.');
     expect(html).toContain('>Migrate repository</button>');
   });
 
-  test('migrated (managed: false): no notice', () => {
+  test('migrated (managed: false): the row does not say it', () => {
     canWrite = true;
-    expect(render({ managed: false })).not.toContain('managed-git-notice');
+    expect(render({ managed: false })).not.toContain('Managed by Kortix.');
   });
 
-  test('a project writer who is not an account owner or admin sees the notice without the action', () => {
+  test('a project writer who is not an account owner or admin sees the state without the action', () => {
     canWrite = true;
     accountAdmin = false;
     const html = render({ managed: true });
-    expect(html).toContain('data-testid="managed-git-notice"');
+    expect(html).toContain('Managed by Kortix.');
     expect(html).not.toContain('>Migrate repository</button>');
     accountAdmin = true;
   });
 
-  test('a reader sees the notice without the action', () => {
+  test('a reader sees the state without the action', () => {
     canWrite = false;
     const html = render({ managed: true });
-    expect(html).toContain('data-testid="managed-git-notice"');
+    expect(html).toContain('Managed by Kortix.');
     expect(html).not.toContain('>Migrate repository</button>');
   });
 
-  test('only GitHub configured: the notice and the migrate row name GitHub alone', () => {
+  test('only GitHub configured: the migrate row names GitHub alone', () => {
     canWrite = true;
     const html = render({ managed: true }, ['github']);
-    expect(html).toContain('Migrate it to your own GitHub repository.');
     expect(html).toContain('Copies every branch and commit to an empty GitHub repository, then runs from it.');
     expect(html).not.toContain('GitLab');
     expect(html).not.toContain('Bitbucket');
@@ -162,16 +160,14 @@ describe('GitView — Kortix-managed Git notice', () => {
 
   test('every configured host is listed, as the dialog lists it', () => {
     canWrite = true;
-    expect(render({ managed: true }, ['github', 'gitlab'])).toContain('Migrate it to your own GitHub or GitLab repository.');
+    expect(render({ managed: true }, ['github', 'gitlab'])).toContain('an empty GitHub or GitLab repository');
     const html = render({ managed: true }, ['github', 'gitlab', 'bitbucket']);
-    expect(html).toContain('Migrate it to your own GitHub, GitLab, or Bitbucket repository.');
     expect(html).toContain('an empty GitHub, GitLab, or Bitbucket repository');
   });
 
   test('provider list not loaded: neutral copy that names no host', () => {
     canWrite = true;
     const html = render({ managed: true });
-    expect(html).toContain('Migrate it to your own Git repository.');
     expect(html).toContain('Copies every branch and commit to an empty Git repository, then runs from it.');
     expect(html).not.toContain('GitLab');
     expect(html).not.toContain('Bitbucket');
@@ -182,12 +178,12 @@ describe('GitView — Kortix-managed Git notice', () => {
       canWrite = true;
       const i18n = { locale, messages: catalog(locale) };
       const githubOnly = render({ managed: true }, ['github'], i18n);
-      expect(githubOnly).toContain('data-testid="managed-git-notice"');
+      expect(githubOnly).toContain((i18n.messages as { gitHosting: { managedByKortix: string } }).gitHosting.managedByKortix);
       expect(githubOnly).toContain('GitHub');
       expect(githubOnly).not.toContain('GitLab');
       expect(githubOnly).not.toContain('Bitbucket');
       const all = render({ managed: true }, ['github', 'gitlab', 'bitbucket'], i18n);
-      expect(all.match(/Bitbucket/g)?.length).toBe(2);
+      expect(all.match(/Bitbucket/g)?.length).toBe(1);
     });
   }
 });

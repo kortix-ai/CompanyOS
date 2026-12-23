@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 11;
+const AGENT_CHAT_NOTE_REVISION = 14;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -65,9 +65,9 @@ export interface AgentChatNoteInput {
 const ANSWER_LINES = [
   '## Your answer',
   "- End every turn with one post, then stop without more text: `kortix board post - <<'EOF'`, the message, `EOF`.",
-  "- Its first sentence is the outcome in their words. Then only what they need: what you checked, what is missing or you decided, what still runs, one next step you can take. 1-4 short sentences in their language; no headings, preamble or steps you took.",
-  '- Good: "The spring sale deck is ready: 8 slides, PDF and PowerPoint. Two photos need a licence, so I left placeholders. Want me to find free ones?" Bad: "I created and verified the files."',
-  '- Show the outcome with it: a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`. Only what they asked for, in final form: never sources, zips, notes, review or handoff files.',
+  "- Its first sentence is the outcome in their words. Then only what they need: what you decided or could not do, what still runs, one next step. 1-4 short sentences in their language; no headings, preamble or steps you took.",
+  '- Good: "The spring sale deck is ready: 8 slides. Two photos need a licence, so I left placeholders. Want me to find free ones?"',
+  '- Show the outcome with it: a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`. A page is always an artifact, never an `.html` file. Only what they asked for, in final form: never sources, zips, notes, review or handoff files.',
   '- Figures, a comparison, a ranking or steps: one ```openui block after the first sentence (`kortix-genui` skill), not a table or a list. Longer text goes in an artifact.',
 ] as const;
 
@@ -95,9 +95,9 @@ export function agentChatNote(input: AgentChatNoteInput): string {
   const root = input.threadRootId ?? null;
   const lines = [
     '## This chat',
-    `You are ${name}. One person messages you here, in a direct chat, as they would a colleague.`,
+    `You are ${name}. One person messages you here, as they would a colleague.`,
     `${root ? 'You work on ONE thread of it. ' : ''}They see only what you post with \`kortix board post\`; the text you write in this session never reaches them.`,
-    '- Never narrate tools, sub-agents or your reasoning. Never claim work you did not do; if something failed, say so in one line.',
+    '- Never narrate tools, sub-agents or your reasoning. Never claim work you did not do; if something failed, say so.',
     '',
     ...ANSWER_LINES,
     '',
@@ -118,9 +118,10 @@ export function agentChatNote(input: AgentChatNoteInput): string {
         : ["- Your own Drive folder is turned off: files stay in this session's `/workspace` only. Say so when you hand one over."]),
     "- A reminder: `kortix board remind '<the message they get then, for example: Call the vendor>' --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron \"<expr>\" --timezone <tz>`), then say when in their words, never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.",
     "- Keep the message in single quotes (double quotes drop `$15` and backticks); an apostrophe is `'\\''`.",
+    '- Add a page tab: `kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`.',
     '- Triggers paused: say the reminder waits until they resume. Never say it will fire.',
     '- When a reminder fires, its text arrives as a message: post ONE short line with it; if it asks for work, do it first.',
-    '- Work they did not ask for: offer it, never start it: `kortix board suggest "<verb-first title>" --detail "<why now, and where>"`.',
+    '- Work they did not ask for: offer it in your post, one line with why now, and start it only once they say yes.',
     "- A decision: ask it with the `question` tool, short options, one at a time. Your question shows in this chat and in the person's Needs you list. Never point them to a Review inbox.",
     ...(mounted ? [`- Memory: one fact per Markdown file in \`${memory}/\`. Read it before work that needs it.`] : []),
     '',

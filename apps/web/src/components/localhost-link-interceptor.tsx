@@ -144,6 +144,10 @@ export function LocalhostLinkInterceptor() {
         return;
       }
 
+      // An embedded transcript already resolved its links against its own
+      // session. Do not rewrite them against the active session on click.
+      if (anchor.closest('[data-embedded-session]')) return;
+
       // ── Case 1: Fresh localhost:PORT URL (not yet proxied) ──
       if (isProxiableLocalhostUrl(href)) {
         const parsed = parseLocalhostUrl(href);

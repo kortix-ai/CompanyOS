@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { Window } from 'happy-dom';
-import React, { act } from 'react';
-import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { Window } from 'happy-dom';
+import React, { act, Activity } from 'react';
+import { type Root, createRoot } from 'react-dom/client';
+import type { SessionChatInputProps } from './composer';
 
 const win = new Window({ width: 1440, height: 900, url: 'http://localhost/' });
 Object.assign(globalThis, {
@@ -46,6 +47,7 @@ const { TooltipProvider } = await import('../../primitives/tooltip');
 const { Composer } = await import('./composer');
 const { readDraft, writeDraft } = await import('./draft/composer-draft-store');
 const { configureKortix } = await import('@kortix/sdk');
+const { usePromptAttachments } = await import('@kortix/sdk/react');
 type DraftScope = import('./draft/composer-draft').DraftScope;
 type Editor = import('@tiptap/core').Editor;
 
@@ -63,7 +65,7 @@ let root: Root | null = null;
 let host: HTMLDivElement | null = null;
 let settle: { resolve: () => void; reject: (error: Error) => void } | null = null;
 const onSend = mock(
-  () =>
+  (..._args: Parameters<SessionChatInputProps['onSend']>) =>
     new Promise<void>((resolve, reject) => {
       settle = { resolve, reject };
     }),
@@ -83,7 +85,7 @@ const UPLOAD = {
   isImage: false,
 };
 
-async function mount(uploads: (typeof UPLOAD)[] = []) {
+async function mount(uploads: (typeof UPLOAD)[] = [], mode?: 'kept' | 'shared') {
   // The draft a person typed earlier on this page, as the store keeps it.
   writeDraft(SCOPE, { v: 1, u: VIEWER, doc: doc(DRAFT), files: [], uploads });
   const container = document.createElement('div');
@@ -91,28 +93,38 @@ async function mount(uploads: (typeof UPLOAD)[] = []) {
   const created = createRoot(container);
   host = container;
   root = created;
-  act(() => {
-    created.render(
-      <IntlTestProvider locale="en" onError={() => {}}>
-        <TestUiHost viewerId={VIEWER}>
-          <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-            <TooltipProvider>
-              <Composer
-                onSend={onSend}
-                models={[]}
-                selectedModel={MODEL}
-                projectId={PROJECT}
-                draftScope={SCOPE}
-                clearOnSend={false}
-              />
-            </TooltipProvider>
-          </QueryClientProvider>
-        </TestUiHost>
-      </IntlTestProvider>,
-    );
-  });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const props: SessionChatInputProps = {
+    onSend,
+    models: [],
+    selectedModel: MODEL,
+    projectId: PROJECT,
+    draftScope: SCOPE,
+    clearOnSend: false,
+  };
+  function SharedComposer() {
+    const promptAttachments = usePromptAttachments(PROJECT);
+    return <Composer {...props} promptAttachments={promptAttachments} />;
+  }
+  const render = (visibility: 'visible' | 'hidden') =>
+    act(() => {
+      const composer = mode === 'shared' ? <SharedComposer /> : <Composer {...props} />;
+      created.render(
+        <IntlTestProvider locale="en" onError={() => {}}>
+          <TestUiHost viewerId={VIEWER}>
+            <QueryClientProvider client={queryClient}>
+              <TooltipProvider>
+                {mode === 'kept' ? <Activity mode={visibility}>{composer}</Activity> : composer}
+              </TooltipProvider>
+            </QueryClientProvider>
+          </TestUiHost>
+        </IntlTestProvider>,
+      );
+    });
+  render('visible');
   // TipTap mounts its editor in an effect (`immediatelyRender: false`), then the draft restores.
   for (let i = 0; i < 30 && editor()?.textContent !== DRAFT; i++) await tick();
+  return render;
 }
 
 const isEditor = (value: unknown): value is Editor =>
@@ -199,7 +211,9 @@ describe('a composer that keeps the sent text on screen', () => {
     await mount();
     await pressEnter();
     // A long paste becomes a tile and leaves the editor's document as it was.
-    const passage = Array.from({ length: 30 }, (_, i) => `Synthetic pasted line ${i + 1}`).join('\n');
+    const passage = Array.from({ length: 30 }, (_, i) => `Synthetic pasted line ${i + 1}`).join(
+      '\n',
+    );
     await paste(passage);
     window.dispatchEvent(new window.Event('pagehide'));
     expect(readDraft(SCOPE, VIEWER)?.pastes?.map((tile) => tile.text)).toEqual([passage]);
@@ -254,7 +268,9 @@ describe('a composer that keeps the sent text on screen', () => {
     await mount();
     const input = host?.querySelector<HTMLInputElement>('input[type="file"]');
     if (!input) throw new Error('The composer has no file input');
-    Object.defineProperty(input, 'files', { value: [new File(['abc'], UPLOAD.filename, { type: UPLOAD.mime })] });
+    Object.defineProperty(input, 'files', {
+      value: [new File(['abc'], UPLOAD.filename, { type: UPLOAD.mime })],
+    });
     await act(async () => {
       input.dispatchEvent(new window.Event('change', { bubbles: true }));
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -283,6 +299,74 @@ describe('a composer that keeps the sent text on screen', () => {
     await tick();
     window.dispatchEvent(new window.Event('pagehide'));
     expect(readDraft(SCOPE, VIEWER)).toBeNull();
+  });
+
+  test('sends both images after hiding and showing a kept chat', async () => {
+    const images = ['before.png', 'after.png'];
+    const completed: string[] = [];
+    configureKortix({
+      backendUrl: 'https://api.test',
+      getToken: async () => 'token',
+      fetch: async (url, init) => {
+        if (init?.method === 'PUT') return Response.json({ received_bytes: 3, size: 3 });
+        const id = /\/attachments\/([^/]+)\/complete$/.exec(String(url))?.[1];
+        const { filename } = id ? { filename: id } : JSON.parse(String(init?.body));
+        const image = { ...UPLOAD, attachment_id: filename, filename, mime: 'image/png', size: 3 };
+        if (id) {
+          completed.push(filename);
+          return Response.json(image);
+        }
+        return Response.json({ ...image, upload: { kind: 'chunked', chunk_size: 65536 } });
+      },
+    });
+    const render = await mount([], 'kept');
+    async function attach(filename: string) {
+      const input = host?.querySelector<HTMLInputElement>('input[type="file"]');
+      if (!input) throw new Error('The composer has no file input');
+      Object.defineProperty(input, 'files', {
+        configurable: true,
+        value: [new File(['png'], filename, { type: 'image/png' })],
+      });
+      await act(async () => input.dispatchEvent(new window.Event('change', { bubbles: true })));
+      for (let i = 0; i < 30 && !completed.includes(filename); i++) await tick();
+      expect(completed).toContain(filename);
+      await tick();
+    }
+
+    await attach(images[0]);
+    render('hidden');
+    await tick();
+    render('visible');
+    await tick();
+    await attach(images[1]);
+    await pressEnter();
+    expect(onSend).toHaveBeenCalledTimes(1);
+    const submission = onSend.mock.calls[0][3];
+    if (!submission) throw new Error('Send did not hand off the images');
+    expect((await submission.whenReady()).map((part) => part.attachment_id)).toEqual(images);
+    submission.release();
+    await act(async () => settle?.resolve());
+  });
+
+  test('a shared controller leaves a saved draft upload intact on true unmount', async () => {
+    const deleted: string[] = [];
+    configureKortix({
+      backendUrl: 'https://api.test',
+      getToken: async () => 'token',
+      fetch: async (url, init) => {
+        if (init?.method === 'DELETE') deleted.push(String(url));
+        return Response.json([]);
+      },
+    });
+    await mount([UPLOAD], 'shared');
+    expect(host?.textContent).toContain(UPLOAD.filename);
+    act(() => root?.unmount());
+    root = null;
+    await tick();
+    expect(deleted).toEqual([]);
+    expect(readDraft(SCOPE, VIEWER)?.uploads?.map((upload) => upload.attachment_id)).toEqual([
+      UPLOAD.attachment_id,
+    ]);
   });
 
   test('clears the saved draft once the host takes the send', async () => {

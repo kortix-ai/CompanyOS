@@ -54,7 +54,7 @@ export function AgentAccessList({
     setOpen(true);
   };
   const manageButton = accountId ? (
-    <Button variant="secondary" onClick={() => openModal(null)}>
+    <Button variant="secondary" aria-haspopup="dialog" onClick={() => openModal(null)}>
       {tPeople('manage')}
     </Button>
   ) : null;
@@ -90,6 +90,8 @@ export function AgentAccessList({
         </span>
         <Button
           variant="ghost"
+          // It opens the access dialog.
+          aria-haspopup="dialog"
           aria-label={`${tI18nComplete.raw('text464c4ffd019e')} ${name}`}
           onClick={() => openModal(g)}
           disabled={!accountId}

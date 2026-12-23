@@ -20,33 +20,34 @@ import { useFeatureFlag, useProjectAccountId, useTeamsInstall, useUpdateBot } fr
 import { CHANNELS, type ChannelPlatformId } from '@kortix/shared/channel-descriptors';
 import { ArrowUpRightIcon, DotsThreeIcon, GearSixIcon, ListIcon, TrashIcon, UserCheckIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 
 import { driveFolderHref } from '../../files/drives/drive-path-param';
 import { useTranslations } from '../../i18n';
-import { Copy } from '../../icons/copy';
+import { CopyButton } from '../../internal/components/copy-button';
 import { ConnectorLogo } from '../../internal/connector-logo/connector-logo';
 import { useDiscordInstall, useEmailMode, useSlackInstall, useSlackMode, useTelegramInstall } from '../../internal/hooks/channels/use-channels-installations';
 import { useAddEmailInbox, useEmailInboxes, useRemoveEmailInbox } from '../../internal/hooks/channels/use-email-inboxes';
 import { usePhoneNumbers, useRemovePhoneNumber } from '../../internal/hooks/channels/use-phone-numbers';
-import { useCopy } from '../../internal/hooks/use-copy';
 import { useTurnOnFeature } from '../../internal/hooks/use-turn-on-feature';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
+import { useCopy } from '../../internal/hooks/use-copy';
 import { cn } from '../../internal/lib/utils';
+import { Copy } from '../../icons/copy';
 import { Alert, AlertDescription } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
 import { Field, FieldDescription, FieldLabel } from '../../primitives/field';
-import { Input } from '../../primitives/input';
-import Loading from '../../primitives/loading';
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from '../../primitives/input-group';
+import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { Modal, ModalBody, ModalContent, ModalFooter, ModalHeader, ModalTitle } from '../../primitives/modal';
 import { SettingsRowGroup } from '../../primitives/settings-row';
 import { SkeletonText } from '../../primitives/skeleton';
 import { SkeletonButton } from '../shared/settings-list-skeleton';
 import { Switch } from '../../primitives/switch';
-import { errorToast, successToast } from '../../primitives/toast';
+import { errorToast, loadingToast, successToast } from '../../primitives/toast';
 import { UiLink as Link, useUiViewer } from '../../providers/ui-provider';
 import { AddEmailInboxDialog, EMAIL_CONNECTOR_SLUG, EmailSenderPolicyDialog } from '../connectors/detail/email-inboxes';
 import { AddPhoneNumberDialog, PHONE_CONNECTOR_SLUG, PhoneNumberSettingsDialog } from '../connectors/detail/phone-numbers';
@@ -127,10 +128,40 @@ export function ContactRow({
       testId={`agent-identity-${platform}`}
       icon={<ConnectorLogo source={{ slug: `native:${platform}`, platform, domain: CHANNELS[platform].catalog.domain }} size="lg" muted />}
       label={CHANNELS[platform].label}
-      help={value === undefined ? <SkeletonText barClassName="w-20" /> : <span className="block truncate">{value ?? t('notSetUp')}</span>}
+      help={
+        value === undefined ? (
+          <SkeletonText barClassName="w-20" />
+        ) : typeof value === 'string' || value === null ? (
+          <span className="block truncate">{value ?? t('notSetUp')}</span>
+        ) : (
+          value
+        )
+      }
     >
       {value === undefined ? <SkeletonButton /> : children}
     </SettingRow>
+  );
+}
+
+/** The addresses or numbers people reach the agent at, a line each: the text, then its copy button. A long one shortens, its button stays. */
+function CopyLines({ values, label }: { values: readonly string[]; label: string }) {
+  return values.map((value) => (
+    <span key={value} className="flex min-w-0 items-center gap-1">
+      <span className="truncate">{value}</span>
+      <CopyButton code={value} label={label} size="sm" className="text-muted-foreground -my-1 shrink-0" />
+    </span>
+  ));
+}
+
+/** Copies an address or a number, from the row's menu. */
+function CopyItem({ value, label }: { value: string; label: string }) {
+  const t = useTranslations('agentSettings.identity');
+  const { copy } = useCopy({ successMessage: t('copied'), errorMessage: t('copyFailed') });
+  return (
+    <DropdownMenuItem onClick={() => void copy(value)}>
+      <Copy />
+      {label}
+    </DropdownMenuItem>
   );
 }
 
@@ -266,7 +297,11 @@ function OffContactRow({
     <ContactRow platform={platform} value={loading ? undefined : null}>
       {canWrite && allowed ? (
         <Button variant="secondary" disabled={pending} aria-busy={pending} onClick={() => { onTurnedOn(); turnOn(); }}>
-          {pending ? <Loading className="size-3.5 shrink-0" /> : null}
+          {pending ? (
+            <span aria-hidden className="inline-flex shrink-0">
+              <SessionDotMatrix size={14} />
+            </span>
+          ) : null}
           {t('setUp')}
         </Button>
       ) : null}
@@ -352,13 +387,14 @@ function EmailRow({
   const mode = useEmailMode(projectId);
   const existing = useAccountRows(projectId, EMAIL_CONNECTOR_SLUG);
   const remove = useRemoveEmailInbox();
-  const { copy } = useCopy({ successMessage: t('copied'), errorMessage: t('copyFailed') });
+  // Here, not in the dialog: closed while it saves, the row still knows an address is on its way.
+  const add = useAddEmailInbox();
   const [dialog, setDialog] = useState<'add' | 'policy' | 'remove' | null>(startOpen ? 'add' : null);
   const close = () => setDialog(null);
   const ids = new Set(channels.email.map((row) => row.id));
   const own = (inboxes.data ?? []).filter((inbox) => ids.has(inbox.connection_id));
   const inbox = own[0] ?? null;
-  const value = channels.loading ? undefined : inboxes.isError ? t('loadFailed') : inbox ? own.map((entry) => entry.email).join(', ') : null;
+  const value = channels.loading ? undefined : inboxes.isError ? t('loadFailed') : inbox ? <CopyLines values={own.map((entry) => entry.email)} label={t('copyAddress')} /> : null;
   const managed = mode.data?.managed_available === true;
 
   return (
@@ -368,12 +404,9 @@ function EmailRow({
           <Button variant="secondary" onClick={() => void inboxes.refetch()}>
             {t('retry')}
           </Button>
-        ) : inbox ? (
+        ) : inbox && (onOpenAll || canWrite) ? (
           <ManageMenu label={t('manageItem', { name: inbox.email })} simple={!!onOpenAll}>
-            <DropdownMenuItem onClick={() => void copy(inbox.email)}>
-              <Copy />
-              {t('copyAddress')}
-            </DropdownMenuItem>
+            <CopyItem value={inbox.email} label={t('copyAddress')} />
             {onOpenAll ? (
               <DropdownMenuItem onClick={onOpenAll}>
                 <ListIcon />
@@ -393,14 +426,14 @@ function EmailRow({
               </>
             ) : null}
           </ManageMenu>
-        ) : canWrite ? (
-          <Button variant="secondary" disabled={mode.isPending} onClick={() => setDialog('add')} data-testid="agent-identity-email-setup">
+        ) : canWrite && !inbox ? (
+          <Button variant="secondary" disabled={mode.isPending || add.isPending} onClick={() => setDialog('add')} data-testid="agent-identity-email-setup">
             {t('setUp')}
           </Button>
         ) : null}
       </ContactRow>
       {managed && dialog === 'add' ? (
-        <EmailSetupDialog projectId={projectId} agentName={agentName} agentLabel={agentLabel} existing={existing} onClose={close} />
+        <EmailSetupDialog add={add} projectId={projectId} agentName={agentName} agentLabel={agentLabel} existing={existing} onClose={close} />
       ) : null}
       {!managed && mode.data ? (
         <AddEmailInboxDialog
@@ -441,12 +474,14 @@ function EmailRow({
 
 /** One address for the agent, prefilled. Who may write to it starts narrow (the person's team, or only them). */
 function EmailSetupDialog({
+  add,
   projectId,
   agentName,
   agentLabel,
   existing,
   onClose,
 }: {
+  add: ReturnType<typeof useAddEmailInbox>;
   projectId: string;
   agentName: string;
   agentLabel: string;
@@ -457,7 +492,6 @@ function EmailSetupDialog({
   const tConnect = useTranslations('emailConnect');
   const tInboxes = useTranslations('emailInboxes');
   const mode = useEmailMode(projectId);
-  const add = useAddEmailInbox();
   const accountId = useProjectAccountId(projectId);
   const canShare = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_CONNECTOR_CONNECTIONS_MANAGE, { accountId }).allowed === true;
   const viewerEmail = useUiViewer()?.email?.trim().toLowerCase() || null;
@@ -465,31 +499,44 @@ function EmailSetupDialog({
   const [error, setError] = useState<string | null>(null);
   const price = mode.data?.managed_price;
   const senders = defaultSenders(viewerEmail);
+  const tDialog = useTranslations('agentSettings.dialog');
+  const request = useRef<ReturnType<typeof add.mutateAsync> | null>(null);
+  const added = (inbox: { email: string }) => tInboxes('added', { address: inbox.email });
 
-  const save = () => {
+  // It closes at any time. A save that still runs goes on in a toast, which then says how it ended.
+  const close = () => {
+    const running = request.current;
+    request.current = null;
+    onClose();
+    if (running) void loadingToast(tDialog('saving'), running, { success: added, showErrorToast: true }).catch(() => {});
+  };
+
+  const save = async () => {
     setError(null);
-    add.mutate(
-      {
-        projectId,
-        share: canShare ? 'project' : 'me',
-        label: proposeAccountLabel(agentLabel, existing.map((row) => row.label)),
-        display_name: agentLabel,
-        agent_name: agentName,
-        username: username.trim(),
-        sender_policy: senderPolicyFor(senders, { email: viewerEmail, customList: '' }),
-      },
-      {
-        onSuccess: (inbox) => {
-          successToast(tInboxes('added', { address: inbox.email }));
-          onClose();
-        },
-        onError: (e: Error) => setError(e.message || t('failed')),
-      },
-    );
+    const running = add.mutateAsync({
+      projectId,
+      share: canShare ? 'project' : 'me',
+      label: proposeAccountLabel(agentLabel, existing.map((row) => row.label)),
+      display_name: agentLabel,
+      agent_name: agentName,
+      username: username.trim(),
+      sender_policy: senderPolicyFor(senders, { email: viewerEmail, customList: '' }),
+    });
+    request.current = running;
+    try {
+      const inbox = await running;
+      if (request.current !== running) return;
+      successToast(added(inbox));
+      onClose();
+    } catch (e) {
+      if (request.current === running) setError((e instanceof Error && e.message) || t('failed'));
+    } finally {
+      if (request.current === running) request.current = null;
+    }
   };
 
   return (
-    <Modal open onOpenChange={(open) => !open && !add.isPending && onClose()}>
+    <Modal open onOpenChange={(open) => !open && close()}>
       <ModalContent className="lg:max-w-md">
         <ModalHeader>
           <ModalTitle>{t('emailTitle', { name: agentLabel })}</ModalTitle>
@@ -497,26 +544,30 @@ function EmailSetupDialog({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            if (username.trim() && !add.isPending) save();
+            if (username.trim() && !add.isPending) void save();
           }}
         >
           <ModalBody className="space-y-3">
             <Field>
               <FieldLabel htmlFor="agent-email-username">{t('emailAddress')}</FieldLabel>
-              <div className="flex items-center gap-2">
-                <Input
+              <InputGroup>
+                <InputGroupInput
                   id="agent-email-username"
                   value={username}
                   onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ''))}
+                  readOnly={add.isPending}
                   autoComplete="off"
                   spellCheck={false}
                   autoFocus
-                  className="min-w-0 flex-1"
+                  className="min-w-0"
                 />
-                <span className="text-muted-foreground max-w-[50%] truncate text-sm">
-                  {`${mode.data?.managed_suffix ?? ''}@${mode.data?.managed_domain ?? '…'}`}
-                </span>
-              </div>
+                {/* The fixed end of the address, in the field: the whole address reads as one line. */}
+                <InputGroupAddon align="inline-end" className="max-w-[60%] min-w-0">
+                  <InputGroupText className="block truncate font-normal">
+                    {`${mode.data?.managed_suffix ?? ''}@${mode.data?.managed_domain ?? '…'}`}
+                  </InputGroupText>
+                </InputGroupAddon>
+              </InputGroup>
               <FieldDescription>
                 {t(senders === 'team' ? 'emailSendersTeam' : senders === 'me' ? 'emailSendersMe' : 'emailSendersAnyone')}
                 {price
@@ -531,11 +582,15 @@ function EmailSetupDialog({
             ) : null}
           </ModalBody>
           <ModalFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={add.isPending}>
+            <Button type="button" variant="outline" onClick={close}>
               {t('cancel')}
             </Button>
             <Button type="submit" disabled={!username.trim() || add.isPending} data-testid="agent-identity-email-save">
-              {add.isPending ? <Loading /> : null}
+              {add.isPending ? (
+                <span aria-hidden className="inline-flex shrink-0">
+                  <SessionDotMatrix size={14} />
+                </span>
+              ) : null}
               {t('save')}
             </Button>
           </ModalFooter>
@@ -566,13 +621,12 @@ function PhoneRow({
   const numbers = usePhoneNumbers(projectId);
   const existing = useAccountRows(projectId, PHONE_CONNECTOR_SLUG);
   const remove = useRemovePhoneNumber();
-  const { copy } = useCopy({ successMessage: t('copied'), errorMessage: t('copyFailed') });
   const [dialog, setDialog] = useState<'add' | 'settings' | 'remove' | null>(startOpen ? 'add' : null);
   const close = () => setDialog(null);
   const ids = new Set(channels.phone.map((row) => row.id));
   const own = (numbers.data?.numbers ?? []).filter((number) => ids.has(number.phone_number));
   const number = own[0] ?? null;
-  const value = channels.loading ? undefined : numbers.isError ? t('loadFailed') : number ? own.map((entry) => entry.phone_number).join(', ') : null;
+  const value = channels.loading ? undefined : numbers.isError ? t('loadFailed') : number ? <CopyLines values={own.map((entry) => entry.phone_number)} label={t('copyNumber')} /> : null;
 
   return (
     <>
@@ -581,12 +635,9 @@ function PhoneRow({
           <Button variant="secondary" onClick={() => void numbers.refetch()}>
             {t('retry')}
           </Button>
-        ) : number ? (
+        ) : number && (onOpenAll || canWrite) ? (
           <ManageMenu label={t('manageItem', { name: number.phone_number })} simple={!!onOpenAll}>
-            <DropdownMenuItem onClick={() => void copy(number.phone_number)}>
-              <Copy />
-              {t('copyNumber')}
-            </DropdownMenuItem>
+            <CopyItem value={number.phone_number} label={t('copyNumber')} />
             {onOpenAll ? (
               <DropdownMenuItem onClick={onOpenAll}>
                 <ListIcon />
@@ -606,7 +657,7 @@ function PhoneRow({
               </>
             ) : null}
           </ManageMenu>
-        ) : canWrite ? (
+        ) : canWrite && !number ? (
           <Button variant="secondary" onClick={() => setDialog('add')}>
             {t('setUp')}
           </Button>

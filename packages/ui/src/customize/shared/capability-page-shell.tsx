@@ -123,7 +123,8 @@ export function CapabilityPageShell({
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto" data-capability-embed="">
         <div className={cn('w-full space-y-5 px-4 pt-5 pb-24 md:px-8', embed.className)}>
           {embed.lead}
-          <header className={cn('flex flex-col gap-3', !stacked && 'md:flex-row md:items-center md:justify-between')}>
+          {/* As tall as its controls from the first frame: they arrive with the data, and nothing below may move. */}
+          <header className={cn('flex flex-col gap-3', !stacked && 'md:min-h-8 md:flex-row md:items-center md:justify-between')}>
             <h2 className="sr-only">{title}</h2>
             {description ? <p className="text-muted-foreground min-w-0 text-sm text-pretty md:max-w-xl">{description}</p> : null}
             {search || action ? (

@@ -46,11 +46,12 @@ import {
   connectorRulesHeld,
   getAgentConfig,
   isPrimaryAgent,
+  listProjectTriggers,
   modelRefToKey,
   type ProjectConfigSummary,
   readProjectFile,
 } from '@kortix/sdk';
-import { qk, useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
+import { contract, qk, useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
 import { isMyKortixAgentName } from '@kortix/shared';
 import {
   AppWindowIcon,
@@ -125,6 +126,7 @@ import { CapabilityShellEmbedProvider } from '../shared/capability-page-shell';
 import { LeaveGuardProvider, useUnsavedChangesGuard } from '../shared/leave-guard';
 import { toArray } from '../shared/utils';
 import { ExtensionsPage, SkillsPage, ToolsPage } from '../skills/skills-page';
+import { useTriggerControls } from '../triggers/schedule/trigger-controls';
 import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
 import { AgentApprovalRules } from './agent-approval-rules';
@@ -133,7 +135,6 @@ import { AgentModel } from './agent-detail-aside';
 import { AgentDrivesSection } from './agent-drives-section';
 import { AgentGeneral, draftTitle } from './agent-editor-general';
 import {
-  Embedded,
   grantsAppRead,
   ProjectModelsLink,
   type RenderAgentApps,
@@ -415,6 +416,9 @@ export function AgentEditor({
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
   const counts = useAgentUseCounts(projectId, agent.name, config);
+  // Read with the editor, so the Triggers section opens with its rows in place.
+  useQuery({ queryKey: qk.project.triggers(projectId), queryFn: () => listProjectTriggers(projectId), ...contract('config') });
+  useTriggerControls(projectId);
   const channels = useAgentChannelRows(projectId, agent.name);
   const builtin = !!bot?.builtin || isMyKortixAgentName(agent.name);
   const isBot = !!bot;
@@ -1079,9 +1083,12 @@ export function AgentEditor({
       </Alert>
     ) : null;
   const body = fullHeight ? (
-    <Embedded agentName={agent.name}>
-      <TriggersPage projectId={projectId} surface={{ kind: 'agent', agentName: agent.name }} defaultAgent={config.default_agent} />
-    </Embedded>
+    // In the dialog its first line starts where every other section's does.
+    <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: host === 'dialog' ? 'pt-2' : undefined }}>
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+        <TriggersPage projectId={projectId} surface={{ kind: 'agent', agentName: agent.name }} defaultAgent={config.default_agent} />
+      </div>
+    </CapabilityShellEmbedProvider>
   ) : (
     <div ref={paneRef} className="min-h-0 flex-1 overflow-y-auto" data-testid={`agent-editor-pane-${location.row}`}>
       {/* Bottom room for the floating Save bar while it shows, so it never covers the last row. */}

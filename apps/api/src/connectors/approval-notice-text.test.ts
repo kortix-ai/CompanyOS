@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseApprovalNotice } from '@kortix/shared';
+import { APPROVAL_THREAD_LEAD, parseApprovalNotice } from '@kortix/shared';
 import { approvalResumeText } from '../projects/lib/connector-approval-decision';
 import { heldRunResumeText, type HeldRunOutcome } from './held-call-run';
 
@@ -21,6 +21,11 @@ describe('the prompt an approval writes reads back as its status', () => {
     expect(parseApprovalNotice(approvalResumeText(row, 'approve', 'Only this once'))).toMatchObject({ state: 'approved', note: 'Only this once' });
     expect(parseApprovalNotice(approvalResumeText(row, 'deny', ''))).toMatchObject({ state: 'denied', action: ACTION, note: null });
     expect(parseApprovalNotice(approvalResumeText(row, 'deny', 'Use the shared mailbox'))).toMatchObject({ state: 'denied', note: 'Use the shared mailbox' });
+  });
+
+  test('an outcome decided in a chat thread, which ends with where to answer', () => {
+    const text = heldRunResumeText(ACTION, { status: 'error', message: 'upstream_403' }, { request: REQUEST });
+    expect(parseApprovalNotice(`${text}\n\n${APPROVAL_THREAD_LEAD} Answer in the thread.`)).toMatchObject({ state: 'failed', reason: 'permission' });
   });
 
   test('every outcome of an approved call', () => {

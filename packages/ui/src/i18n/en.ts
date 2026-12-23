@@ -8516,7 +8516,8 @@ const catalog = {
       "permission": "The connected account doesn't have permission to do this.",
       "sign_in": "The app didn't accept the connected account's sign-in.",
       "rate_limited": "The app is limiting how often it can be used. Try again later.",
-      "no_answer": "The app didn't answer.",
+      "timeout": "The app didn't answer in time. Check it before you run this again.",
+      "unavailable": "The app isn't available right now. Try again later.",
       "app_error": "The app returned an error.",
       "content_changed": "The content changed after the approval, so it needs a new one.",
       "expired": "The approval ran out before the action started."

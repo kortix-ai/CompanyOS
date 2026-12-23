@@ -23906,7 +23906,8 @@
       "permission": "A conta conectada não tem permissão para fazer isso.",
       "sign_in": "O aplicativo não aceitou o login da conta conectada.",
       "rate_limited": "O aplicativo limita a frequência de uso. Tente novamente mais tarde.",
-      "no_answer": "O aplicativo não respondeu.",
+      "timeout": "O aplicativo não respondeu a tempo. Verifique-o antes de executar a ação de novo.",
+      "unavailable": "O aplicativo não está disponível no momento. Tente novamente mais tarde.",
       "app_error": "O aplicativo retornou um erro.",
       "content_changed": "O conteúdo mudou após a aprovação, então é preciso uma nova.",
       "expired": "A aprovação expirou antes do início da ação."

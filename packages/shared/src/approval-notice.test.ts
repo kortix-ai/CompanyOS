@@ -14,9 +14,16 @@ describe('approval notice', () => {
       ['upstream_403', 'permission'],
       ['upstream_400: {"message":"Request had insufficient authentication scopes."}', 'permission'],
       ['upstream_401: {"error":"invalid_grant"}', 'sign_in'],
+      ['Slack: missing_scope', 'permission'],
+      // The same status and words mean other things too.
+      ['credential_rejected: gmail rejected the credential stored in account "Synthetic" (HTTP 401): it expired. Upstream: upstream_401: {"message":"Access Denied"}', 'sign_in'],
+      ['upstream_403: {"message":"API rate limit exceeded for user"}', 'rate_limited'],
+      ['upstream_403: {"reason":"rateLimitExceeded"}', 'rate_limited'],
       ['upstream_429: {"error":"slow down"}', 'rate_limited'],
-      ['upstream_timeout', 'no_answer'],
-      ['upstream_503', 'no_answer'],
+      ['composio_rate_limited: Request was throttled', 'rate_limited'],
+      ['composio_upstream_unavailable: Composio answered 403 with an HTML error page (page: 403 Forbidden)', 'unavailable'],
+      ['upstream_503', 'unavailable'],
+      ['upstream_timeout: gmail.create_filter did not answer within 60 s. It may still have run.', 'timeout'],
       // An outer 502 with a body is the wrapper's status, not proof that the app is down.
       ['upstream_502: {"result":{"http_error":"400 Client Error: Bad Request"}}', 'app_error'],
       ['unknown error', 'app_error'],
@@ -26,6 +33,7 @@ describe('approval notice', () => {
 
   test('a readable error is kept; a code, a URL or a response body never is', () => {
     expect(failed('The label "Synthetic" already exists')).toMatchObject({ reason: null, message: 'The label "Synthetic" already exists' });
+    expect(failed('computer_unpaired: This computer was unpaired. Pair it again to use it.')).toMatchObject({ message: 'This computer was unpaired. Pair it again to use it.' });
     for (const raw of ['{"error":"label exists"}', 'label_exists', 'See https://app.example.test/errors/1 for more', '<html> oops </html>', 'x '.repeat(200)])
       expect({ raw, ...failed(raw) }).toMatchObject({ raw, reason: 'app_error', message: null });
   });
@@ -50,8 +58,8 @@ describe('approval notice', () => {
     expect(parseApprovalNotice(stamped)).toMatchObject({ state: 'denied', action: 'gmail.create_filter', note: null });
   });
 
-  test('anything else is not an approval notice', () => {
-    for (const text of [undefined, '', 'Your request to run tests was denied.', 'Why did it say "Your approved call gmail.create_filter ran once."?', 'Your request for the connector gmail was approved. You have it now: retry what needed it.'])
+  test("a person's own text is never one, not even around a pasted outcome", () => {
+    for (const text of [undefined, '', 'Your request to run tests was denied.', 'Your request to run deploy.sh was denied. Please ask Ada for access.', 'Your approved call gmail.create_filter ran once. Do not repeat it.\nWhy did this happen?', 'Your approved call gmail.create_filter ran, but failed: x', 'Why did it say "Your approved call gmail.create_filter ran once."?', 'Your request for the connector gmail was approved. You have it now: retry what needed it.'])
       expect(parseApprovalNotice(text)).toBeUndefined();
   });
 

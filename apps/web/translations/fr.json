@@ -23906,7 +23906,8 @@
       "permission": "Le compte connecté n’a pas l’autorisation de faire cela.",
       "sign_in": "L’application n’a pas accepté la connexion du compte connecté.",
       "rate_limited": "L’application limite sa fréquence d’utilisation. Réessayez plus tard.",
-      "no_answer": "L’application n’a pas répondu.",
+      "timeout": "L’application n’a pas répondu à temps. Vérifiez-la avant de relancer l’action.",
+      "unavailable": "L’application n’est pas disponible pour le moment. Réessayez plus tard.",
       "app_error": "L’application a renvoyé une erreur.",
       "content_changed": "Le contenu a changé après l’approbation : il en faut une nouvelle.",
       "expired": "L’approbation a expiré avant le début de l’action."

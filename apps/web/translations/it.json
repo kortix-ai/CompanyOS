@@ -23906,7 +23906,8 @@
       "permission": "L'account collegato non ha l'autorizzazione per farlo.",
       "sign_in": "L'app non ha accettato l'accesso dell'account collegato.",
       "rate_limited": "L'app limita la frequenza di utilizzo. Riprova più tardi.",
-      "no_answer": "L'app non ha risposto.",
+      "timeout": "L'app non ha risposto in tempo. Controllala prima di eseguire di nuovo l'azione.",
+      "unavailable": "L'app non è disponibile al momento. Riprova più tardi.",
       "app_error": "L'app ha restituito un errore.",
       "content_changed": "Il contenuto è cambiato dopo l'approvazione, quindi ne serve una nuova.",
       "expired": "L'approvazione è scaduta prima dell'inizio dell'azione."

@@ -38,9 +38,10 @@
  * - Jobs of one thread run in send order; another thread is not held.
  * - A plain message with `continue_thread` joins the chat's last thread: one
  *   that has no worker yet, one whose box boots, an idle one, or a young first
- *   turn. A new thread when that thread's newest message is a notice or older
- *   than 15 min, or its running worker answered since the person's last message,
- *   or has an open turn and that message is older than 30 s. A retry returns
+ *   turn. A new thread when that thread's newest message is a notice, or its
+ *   running worker answered since the person's last message, or has an open turn
+ *   and that message is older than 30 s. After 15 min only a thread the agent
+ *   answered and finished takes it, for a day. A retry returns
  *   the stored row; while its worker is still created, the message looks
  *   again every few seconds.
  *
@@ -1212,19 +1213,77 @@ describe('a plain message continues the last thread (`continue_thread`)', () => 
     expect([late.status, late.body.message.thread_root_id]).toEqual([201, null]);
   });
 
-  test("the thread's newest message is older than 15 min: a new thread; at 14 min it still joins", async () => {
+  test('the agent answered and the thread is quiet: the same prompt 16 min and 20 h later goes to the same session; after a day it starts a new thread', async () => {
     await quietChat();
     const root = (await post('Plan the offsite.')).body.message.message_id as string;
     await route(root);
-    // Idle: the worker answered and its run is done.
+    const worker = (await workerOf(root)).sessionId;
+    const token = await sessionKey(worker);
+    const answer = async (text: string) => {
+      expect((await req('POST', `/sessions/${worker}/chat-messages`, token, { text })).status).toBe(201);
+      await quietChat();
+    };
+    await answer('Planned: two days, one venue.');
+
+    for (const minutes of [16, 20 * 60]) {
+      await ageChat(minutes * 60);
+      const before = createCalls.length;
+      const again = await post('Plan the offsite.', { continueThread: true });
+      expect([again.status, again.body.message.thread_root_id]).toEqual([201, root]);
+      const againId = again.body.message.message_id as string;
+      await route(againId);
+      expect(createCalls.length).toBe(before);
+      expect(await deliveriesOf(againId)).toMatchObject([{ sessionId: worker, commandType: 'continue_session' }]);
+      await answer('Still two days, one venue.');
+    }
+
+    await ageChat(25 * 3_600);
+    const fresh = await post('Plan the offsite.', { continueThread: true });
+    expect([fresh.status, fresh.body.message.thread_root_id]).toEqual([201, null]);
+  });
+
+  test('after 15 min only a thread the agent answered and finished takes the message: not one unanswered, at work, failed or opened by the agent itself', async () => {
+    // Unanswered: no worker post after the person's message. 14 min joins (the burst rule), 16 min does not.
+    await quietChat();
+    const silent = (await post('Sort the receipts.')).body.message.message_id as string;
+    await route(silent);
     await quietChat();
     await ageChat(14 * 60);
-    const joined = await post('Any update?', { continueThread: true });
-    expect(joined.body.message.thread_root_id).toBe(root);
+    expect((await post('Any update?', { continueThread: true })).body.message.thread_root_id).toBe(silent);
     await quietChat();
     await ageChat(16 * 60);
-    const fresh = await post('New topic: the budget.', { continueThread: true });
-    expect([fresh.status, fresh.body.message.thread_root_id]).toEqual([201, null]);
+    expect((await post('New topic: the budget.', { continueThread: true })).body.message.thread_root_id).toBeNull();
+
+    // At work: it answered, and its run still runs.
+    await quietChat();
+    const busy = (await post('Audit the ledger.')).body.message.message_id as string;
+    await route(busy);
+    const busyWorker = (await workerOf(busy)).sessionId;
+    const busyToken = await sessionKey(busyWorker);
+    expect((await req('POST', `/sessions/${busyWorker}/chat-messages`, busyToken, { text: 'Started. This takes an hour.' })).status).toBe(201);
+    await ageChat(16 * 60);
+    expect((await post('What is 2 + 2?', { continueThread: true })).body.message.thread_root_id).toBeNull();
+
+    // Failed: the worker answered once, then failed for good.
+    await quietChat();
+    const broken = (await post('Export the year.')).body.message.message_id as string;
+    await route(broken);
+    const brokenWorker = (await workerOf(broken)).sessionId;
+    const brokenToken = await sessionKey(brokenWorker);
+    expect((await req('POST', `/sessions/${brokenWorker}/chat-messages`, brokenToken, { text: 'Exporting.' })).status).toBe(201);
+    await quietChat();
+    await db.update(agentChatRuns).set({ status: 'failed' }).where(eq(agentChatRuns.sessionId, brokenWorker));
+    await ageChat(16 * 60);
+    expect((await post('Export the year.', { continueThread: true })).body.message.thread_root_id).toBeNull();
+
+    // The agent's own post: the person never wrote there.
+    await quietChat();
+    await db.execute(sql`
+      with bumped as (update kortix.agent_chats set last_message_seq = last_message_seq + 1 where chat_id = ${chatId}::uuid returning last_message_seq as seq)
+      insert into kortix.agent_chat_messages (message_id, chat_id, seq, author, source, text)
+      select ${crypto.randomUUID()}::uuid, ${chatId}::uuid, seq, 'agent', 'cli', 'Morning report: all green.' from bumped`);
+    await ageChat(16 * 60);
+    expect((await post('Plan the offsite again.', { continueThread: true })).body.message.thread_root_id).toBeNull();
   });
 
   test("the thread's newest message is a notice: a new thread", async () => {

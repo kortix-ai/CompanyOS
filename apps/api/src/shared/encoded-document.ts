@@ -19,6 +19,17 @@ export interface EncodedDocument<T = unknown> {
 
 export const encodedDocument = <T>(value: T): EncodedDocument<T> => ({ body: JSON.stringify(value), encoded: new Map() });
 
+/** Reserve the UTF-16 string and BOTH lazy compressed copies before caching.
+ * zlib's compressBound, with 32 bytes for the larger gzip wrapper. Reserving
+ * up front also covers encodings being filled concurrently, without recharging
+ * an entry that may already have been replaced or evicted.
+ */
+export function encodedDocumentSize(document: EncodedDocument): number {
+  const bytes = Buffer.byteLength(document.body, 'utf8');
+  const compressedBound = bytes + Math.ceil(bytes / 4096) + Math.ceil(bytes / 16384) + Math.ceil(bytes / 33554432) + 32;
+  return document.body.length * 2 + compressedBound * 2;
+}
+
 /**
  * Documents of objects that are replaced, never edited, when their content
  * changes: one per object, built on first use. A replaced object takes its

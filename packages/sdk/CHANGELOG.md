@@ -15,6 +15,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   while the session boots stands in the live thread. An automatic seed no longer replaces a pick, and
   a gateway fallback outranks a pick only after a prompt carried it.
 - `useModelStore`: `isSessionModelUnsent(sessionId)`, and `setSessionModel` takes `sent`.
+
 ### Added (one agent's own model fallback chain)
 - `setGatewayAgentFallback(workspaceId, agentName, chain)` and `resetGatewayAgentFallback(workspaceId, agentName)`,
   on the client as `workspace(id).gateway.routing.setAgent` and `.resetAgent`, and on React

@@ -1,5 +1,8 @@
 // Web Crypto before anything can call the SDK (Hermes has no `crypto` global).
 import '@/lib/polyfills/web-crypto';
+// Then the error hooks, so an error in any module below reports. A side-effect
+// import: Metro's inline requires would delay the re-export further down.
+import '@/lib/error-reporting';
 import '@/global.css';
 
 import { ROOBERT_FONTS } from '@/lib/utils/fonts';
@@ -147,7 +150,7 @@ function hideSplash() {
   SplashScreen.hideAsync().catch(() => {});
 }
 
-export { ErrorBoundary } from 'expo-router';
+export { ErrorBoundary } from '@/lib/error-reporting/boundary';
 
 export default function RootLayout() {
   const { colorScheme } = useColorScheme();

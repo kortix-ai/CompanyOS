@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 
 import { DiffView } from '../../../diff/diff-view';
 import { Button } from '../../../primitives/button';
@@ -10,6 +10,7 @@ import { Skeleton } from '../../../primitives/skeleton';
 import type { GitCommit } from '../../../internal/files/types';
 import { Copy } from '../../../icons/copy';
 import { SolidCheckIcon } from '../../../internal/icons/solid-check-icon';
+import { timeAgo } from '../../../internal/lib/relative-time';
 import { cn } from '../../../lib/utils';
 import {
   WarningCircleIcon as AlertCircle,
@@ -26,9 +27,7 @@ import { VersionAuthorName } from './version-author';
 // Helpers
 // ---------------------------------------------------------------------------
 
-/** Shared formatters, hoisted so render does not rebuild the Intl machinery
- *  per call. Same options as the old `toLocale*` calls — identical output. */
-const shortDateFormatter = new Intl.DateTimeFormat();
+/** Hoisted so render does not rebuild the Intl machinery per call. */
 const fullDateFormatter = new Intl.DateTimeFormat(undefined, {
   year: 'numeric',
   month: 'short',
@@ -36,25 +35,6 @@ const fullDateFormatter = new Intl.DateTimeFormat(undefined, {
   hour: '2-digit',
   minute: '2-digit',
 });
-
-function formatRelativeDate(timestamp: number): string {
-  const now = Date.now();
-  const diff = now - timestamp;
-  const seconds = Math.floor(diff / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-  const days = Math.floor(hours / 24);
-  const weeks = Math.floor(days / 7);
-  const months = Math.floor(days / 30);
-
-  if (seconds < 60) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  if (hours < 24) return `${hours}h ago`;
-  if (days < 7) return `${days}d ago`;
-  if (weeks < 5) return `${weeks}w ago`;
-  if (months < 12) return `${months}mo ago`;
-  return shortDateFormatter.format(timestamp);
-}
 
 function formatFullDate(timestamp: number): string {
   return fullDateFormatter.format(timestamp);
@@ -120,6 +100,7 @@ function CompactCommitDiff({ filePath, commitHash }: { filePath: string; commitH
 
 function CompactCommitRow({ commit, filePath }: { commit: GitCommit; filePath: string }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
+  const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
 
@@ -161,7 +142,7 @@ function CompactCommitRow({ commit, filePath }: { commit: GitCommit; filePath: s
             <InlineMeta className="mt-0.5">
               <VersionAuthorName kind={commit.authorKind} name={commit.author} />
               <time title={formatFullDate(commit.timestamp)}>
-                {formatRelativeDate(commit.timestamp)}
+                {timeAgo(commit.timestamp, locale)}
               </time>
             </InlineMeta>
           </div>

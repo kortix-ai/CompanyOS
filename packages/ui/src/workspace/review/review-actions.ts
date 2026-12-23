@@ -216,17 +216,6 @@ export function bulkResultMessage(
   return parts.join(' · ');
 }
 
-/** Relative age like "7m", "3h", "2d" — the compact inbox-row idiom (see
- *  `TimeAgo` in review-center.tsx, which renders this client-only to avoid
- *  an SSR/hydration mismatch on `Date.now()`). */
-export function formatItemAge(iso: string, now = Date.now()): string {
-  const mins = Math.max(1, Math.round((now - new Date(iso).getTime()) / 60_000));
-  if (mins < 60) return `${mins}m`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
-  return `${Math.round(hrs / 24)}d`;
-}
-
 /** Time left on a pending approval, in the row's compact idiom ("3h"), and
  *  whether it is under one hour. Null when it has no expiry or already passed. */
 export function formatExpiresIn(
@@ -244,13 +233,3 @@ export function formatExpiresIn(
 }
 
 export { isApprovalExpiredError } from '../../internal/lib/approval-expired';
-
-/** Longer relative age with a trailing "ago" — the detail-modal idiom (see
- *  `rel` in review-detail.tsx). */
-export function formatItemAgeLong(iso: string, now = Date.now()): string {
-  const mins = Math.max(1, Math.round((now - new Date(iso).getTime()) / 60_000));
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.round(hrs / 24)}d ago`;
-}

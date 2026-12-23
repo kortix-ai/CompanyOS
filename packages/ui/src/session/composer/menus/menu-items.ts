@@ -5,6 +5,7 @@ import { artifactKindOf } from '../../../primitives/kind-glyphs';
 import { translateUiCatalogText } from '../../../i18n/ui-catalog/localize-ui-catalog';
 import { REMAINING_UI_TRANSLATION_KEYS } from '../../../i18n/ui-catalog/remaining-ui-translation-keys.generated';
 import type { UiTranslator } from '../../../i18n';
+import { timeAgo } from '../../../internal/lib/relative-time';
 
 import type { MentionKind } from '../types';
 import type { MentionCategoryId } from './mention-categories';
@@ -41,17 +42,6 @@ export interface MentionSection {
   items: MenuRow[];
 }
 
-export function formatRelativeTime(timestamp: number, now: number): string {
-  const minutes = Math.floor((now - timestamp) / 60000);
-  if (minutes < 1) return 'just now';
-  if (minutes < 60) return `${minutes}m ago`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
-  const days = Math.floor(hours / 24);
-  if (days < 7) return `${days}d ago`;
-  return `${Math.floor(days / 7)}w ago`;
-}
-
 /** A Drive search hit (`searchProject`), as the `@` menu reads it. */
 export interface DriveFileHit {
   path: string;
@@ -72,6 +62,8 @@ export interface BuildMentionSectionsInput {
   currentSessionId: string | undefined;
   /** Injected so the test is deterministic. */
   now?: number;
+  /** The language of a session row's age. */
+  locale?: string;
   tI18nComplete?: UiTranslator;
   /** Skills (`Command.source === 'skill'`): picked as a command chip. */
   skills?: readonly SkillSource[];
@@ -178,6 +170,7 @@ export function buildMentionSections({
   query,
   currentSessionId,
   now = 0,
+  locale = 'en',
   tI18nComplete,
   skills = [],
   artifacts = [],
@@ -244,7 +237,7 @@ export function buildMentionSections({
     if (sessionRows.length >= cap(SESSION_LIMIT)) break;
     if (s.parentID || s.time.archived || s.id === currentSessionId) continue;
     if (!sessionMatchesQuery(s, q)) continue;
-    const ago = formatRelativeTime(s.time.updated, now);
+    const ago = timeAgo(s.time.updated, locale, now);
     const count = s.summary?.files;
     sessionRows.push({
       index: index++,

@@ -125,9 +125,9 @@ export function isContentPath(path: string, rules: Pick<ConfigPathRules, 'oneTre
  * says no to it too): the test of a view-mode session's config versions
  * (projects/routes/config-versions.ts).
  */
-export function isWorkspaceContent(path: string): boolean {
+export function isWorkspaceContent(path: string, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
   const p = canonicalTreePath(path);
-  return isContentPath(p) || isContentPath(`${p}/child`);
+  return isContentPath(p, rules) || isContentPath(`${p}/child`, rules);
 }
 
 /**

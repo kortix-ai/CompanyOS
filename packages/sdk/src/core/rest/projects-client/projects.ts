@@ -173,6 +173,8 @@ export type FeatureFlagKey =
   | 'change_request_lifecycle'
   /** Drive-style access: people, teams and agents get read, write or manage on single files and folders of config and Files. Operator-only, off by default; on only while `config_volume` is on. */
   | 'path_access'
+  /** One tree: every repository file but memory/ lives on the config volume at its repository path and is shared like config; there is no /Project. Operator-only, off by default; on only while `config_volume` and `path_access` are on. */
+  | 'config_one_tree'
   /** Kortix Vault: a per-agent password manager (logins, passwords, 2FA keys, recovery codes, notes). Off by default. */
   | 'agent_vault'
   /** Kortix Agentic Payments: payment cards for agents with limits and a ledger. Work in progress, off by default. */
@@ -278,6 +280,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'change_request_automerge',
   'change_request_lifecycle',
   'path_access',
+  'config_one_tree',
   'agent_vault',
   'agent_payments',
   'platinum_browser',

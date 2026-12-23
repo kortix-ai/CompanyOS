@@ -76,10 +76,17 @@ export async function syncedWorkspace(files: Record<string, string | Buffer> = R
     },
   });
   await importWorkspaceConfigFromGit(ws.projectId);
-  // The setup is older than every edit of the test. Git dates a commit by the second: an import in the second of a push would read as the newer side.
-  await db.update(configVersionPaths).set({ createdAt: new Date(Date.now() - 24 * 3_600_000) }).where(eq(configVersionPaths.projectId, ws.projectId));
+  await ageConfigHistory(ws.projectId);
   if (opts.enabled !== false) await turnOn(ws.projectId);
   return ws;
+}
+
+/**
+ * Date every config version of `projectId` so far a day back: the setup is older than every edit of the test. Git
+ * dates a commit by the second: a setup version saved in the second of a push would read as the newer side.
+ */
+export async function ageConfigHistory(projectId: string): Promise<void> {
+  await db.update(configVersionPaths).set({ createdAt: new Date(Date.now() - 24 * 3_600_000) }).where(eq(configVersionPaths.projectId, projectId));
 }
 
 export async function turnOn(projectId: string): Promise<void> {

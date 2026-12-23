@@ -62,6 +62,7 @@ export async function deliverThroughQueue(
     ...(command.parts ? { parts: command.parts } : {}),
     ...(command.overrides ? { overrides: command.overrides } : {}),
     ...(command.checkSenderAgent ? { checkSenderAgent: true } : {}),
+    authorSessionId: command.authorSessionId,
     directFollowUp: true,
   });
   // `wait: false`: the row is durable now, so the caller answers at once and

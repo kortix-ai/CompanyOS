@@ -15,6 +15,8 @@
  *  - the box's claim (`claimBootPrompt`): `queued` → `succeeded` + forwarded;
  *  - the drain's claim (`claimDueLifecycleCommands`): `queued` → `running`;
  *  - the release (`releaseBootHold`): the hold goes and the row is due now.
+ * An agent session's edit of the waiting row (`editInboxPrompt`) also drops the
+ * hold and makes the row due now: the text is no longer the person's own.
  * Postgres re-checks a concurrent UPDATE's WHERE against the row the first one
  * committed, so exactly one of them takes the row, and none can take it twice:
  * the hold never comes back.

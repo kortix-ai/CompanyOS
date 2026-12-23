@@ -394,6 +394,7 @@ describe('useFeatureFlags', () => {
     'change_request_automerge',
     'change_request_lifecycle',
     'path_access',
+    'config_one_tree',
     'agent_vault',
     'agent_payments',
     'platinum_browser',

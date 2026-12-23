@@ -1680,10 +1680,10 @@ function ComposerImpl(props: SessionChatInputProps) {
 
   useEffect(() => {
     if (lockForQuestion) {
-      const wasEmpty = editorRef.current?.isEmpty() ?? true;
-      savedDocBeforeQuestionRef.current = wasEmpty
-        ? null
-        : (editorRef.current?.getDocument() ?? null);
+      // A hidden chat shown again runs this once more: the text saved first stays.
+      if (editorRef.current && !editorRef.current.isEmpty()) {
+        savedDocBeforeQuestionRef.current ??= editorRef.current.getDocument();
+      }
       editorRef.current?.clear();
     } else if (savedDocBeforeQuestionRef.current) {
       setDocumentWithoutStealingFocus(editorRef.current, savedDocBeforeQuestionRef.current);

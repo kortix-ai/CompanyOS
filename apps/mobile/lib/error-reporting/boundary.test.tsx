@@ -29,7 +29,7 @@ afterAll(() => {
   globalThis.fetch = realFetch;
 });
 
-const { ErrorBoundary } = await import('./index');
+const { ErrorBoundary } = await import('./boundary');
 
 test('the error screen shows a render error and reports it once to the EU endpoint', async () => {
   const props = { error: new Error('Rendered fewer hooks than expected'), retry: async () => {} };

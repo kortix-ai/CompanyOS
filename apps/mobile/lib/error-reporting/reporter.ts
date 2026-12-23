@@ -1,14 +1,14 @@
 /**
  * Sends the app's JavaScript errors to error telemetry: Better Stack's
  * Sentry-compatible endpoint in the EU, where the web and desktop UI errors
- * already go. Pure: no React Native import. `index.tsx` starts it.
+ * already go. Pure: no React Native import. `index.ts` starts it.
  *
  * 1. Where from. Only a release build on Kortix cloud (`isCloudRelease`, the
  *    analytics rule). Any other build gets no reporter: nothing is hooked and
  *    nothing is sent.
- * 2. What it says. The error's type, its message without personal data
- *    (`scrub`), the bundle positions of its stack, the app version and the OS.
- *    Never a user id, an IP address, a device name or a device path.
+ * 2. What it says. The error's type, its message without the parts that can hold
+ *    personal data (`scrub`), the bundle positions of its stack, the app version
+ *    and the OS. Never a user id, an IP address or a device name.
  * 3. Native crashes (Swift, Kotlin) are not covered: they need a native SDK.
  */
 import { isAbortError, isRuntimeStartingError } from '@kortix/sdk';
@@ -60,14 +60,24 @@ export const FATAL_REPORT_TIMEOUT_MS = 2_000;
 /** An error in a loop sends one report, and one launch sends at most this many. */
 export const MAX_REPORTS_PER_LAUNCH = 20;
 
-/** The message without what may identify a person: quoted text, links, emails, ids and tokens. */
+/**
+ * The message without what may identify a person: quoted text, links, file
+ * paths, emails, ids and tokens. A quoted identifier (`Property 'x' doesn't
+ * exist`) stays: it is ours, and names the defect.
+ */
 export function scrub(message: string): string {
-  return message
-    .replace(/"[^"]*"/g, '"…"')
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, '<url>')
-    .replace(/[^\s@<>()]+@[^\s@<>()]+/g, '<email>')
-    .replace(/\b(?=[\w-]*\d)[\w-]{20,}\b/g, '<id>')
-    .slice(0, 500);
+  return (
+    message
+      // First, so the patterns below never run over a huge message.
+      .slice(0, 2_000)
+      .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/g, '"…"')
+      .replace(/(^|\W)'(?![\w$]+')[^']*'(?!\w)/g, '$1"…"')
+      // A path runs on to a later file extension: file names hold spaces.
+      .replace(/(^|[\s(=:])(?:[a-z][a-z0-9+.-]*:\/)?\/[^\s/]*\/\S*(?:.*\.\w{1,5}\b)?/gi, '$1<path>')
+      .replace(/[^\s@<>()]+@[^\s@<>()]+/g, '<email>')
+      .replace(/\b(?=[\w-]*\d)[\w-]{20,}\b/g, '<id>')
+      .slice(0, 500)
+  );
 }
 
 /** A request that failed (offline, refused, cancelled, a session still starting): not a defect in the app. */
@@ -75,12 +85,20 @@ function isRequestFailure(error: unknown): boolean {
   if (isAbortError(error) || isRuntimeStartingError(error)) return true;
   if (!(error instanceof Error)) return false;
   if (error.name === 'ApiError' || 'status' in error) return true;
-  return /network request failed|fetch failed/i.test(error.message);
+  return /network request (failed|timed out)|network connection was lost|fetch failed/i.test(
+    error.message
+  );
 }
 
-/** Hermes release frames (`at name (address at <bundle path>:1:2345)`), oldest call first as Sentry wants them. */
+/**
+ * Hermes release frames (`at name (address at <bundle path>:1:2345)`), oldest
+ * call first as Sentry wants them. Without Hermes's own `InternalBytecode.js`,
+ * whose positions are not in our bundle.
+ */
 function framesOf(stack: string | undefined) {
-  return [...(stack ?? '').matchAll(/^\s*at (.+?) \(.*:(\d+):(\d+)\)$/gm)]
+  return [
+    ...(stack ?? '').matchAll(/^\s*at (.+?) \((?!.*InternalBytecode\.js:).*:(\d+):(\d+)\)$/gm),
+  ]
     .reverse()
     .map(([, name, line, column]) => ({
       function: name,
@@ -100,53 +118,62 @@ function exceptionOf(error: unknown) {
   return { type: error.name, value, frames: framesOf(error.stack) };
 }
 
-function createReporter(options: BuildInfo): Report {
-  const sent = new Set<string>();
+async function send(
+  { type, value, frames }: ReturnType<typeof exceptionOf>,
+  mechanism: Mechanism,
+  fatal: boolean,
+  options: BuildInfo
+): Promise<void> {
+  const eventId = crypto.randomUUID().replaceAll('-', '');
+  const event = {
+    event_id: eventId,
+    timestamp: Date.now() / 1000,
+    platform: 'javascript',
+    level: fatal ? 'fatal' : 'error',
+    // The name the web app reports under: the fix queue reads `prod` only.
+    environment: 'prod',
+    release: `kortix-mobile@${options.appVersion}`,
+    tags: { surface: 'mobile', platform: options.platform, app_version: options.appVersion },
+    contexts: { os: { name: options.platform, version: options.osVersion } },
+    // The server must not store the phone's address.
+    sdk: { name: 'kortix.mobile', version: options.appVersion, settings: { infer_ip: 'never' } },
+    exception: {
+      values: [
+        { type, value, mechanism: { type: mechanism, handled: false }, stacktrace: { frames } },
+      ],
+    },
+  };
+  await fetch(
+    `${options.origin ?? INGEST_ORIGIN}/api/1/envelope/?sentry_version=7&sentry_key=${DSN_USER}`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-sentry-envelope' },
+      body: [{ event_id: eventId }, { type: 'event' }, event]
+        .map((part) => JSON.stringify(part))
+        .join('\n'),
+    }
+  );
+}
 
+function createReporter(options: BuildInfo): Report {
+  const sent = new Map<string, Promise<void>>();
+
+  // Telemetry must never take a feature down with it: every failure ends here.
   return async (error, mechanism, fatal = false) => {
     try {
       if (mechanism === 'unhandled_rejection' && isRequestFailure(error)) return;
-      const { type, value, frames } = exceptionOf(error);
-      const signature = `${type}: ${value} ${frames.at(-1)?.colno}`;
-      if (sent.has(signature) || sent.size >= MAX_REPORTS_PER_LAUNCH) return;
-      sent.add(signature);
-
-      const eventId = crypto.randomUUID().replaceAll('-', '');
-      const event = {
-        event_id: eventId,
-        timestamp: Date.now() / 1000,
-        platform: 'javascript',
-        level: fatal ? 'fatal' : 'error',
-        // The name the web app reports under: the fix queue reads `prod` only.
-        environment: 'prod',
-        release: `kortix-mobile@${options.appVersion}`,
-        tags: { surface: 'mobile', platform: options.platform, app_version: options.appVersion },
-        contexts: { os: { name: options.platform, version: options.osVersion } },
-        // The server must not store the phone's address.
-        sdk: {
-          name: 'kortix.mobile',
-          version: options.appVersion,
-          settings: { infer_ip: 'never' },
-        },
-        exception: {
-          values: [
-            { type, value, mechanism: { type: mechanism, handled: false }, stacktrace: { frames } },
-          ],
-        },
-      };
-      await fetch(
-        `${options.origin ?? INGEST_ORIGIN}/api/1/envelope/?sentry_version=7&sentry_key=${DSN_USER}`,
-        {
-          method: 'POST',
-          headers: { 'content-type': 'application/x-sentry-envelope' },
-          body: [{ event_id: eventId }, { type: 'event' }, event]
-            .map((part) => JSON.stringify(part))
-            .join('\n'),
-        }
-      );
-    } catch {
-      // Telemetry must never take a feature down with it.
-    }
+      const exception = exceptionOf(error);
+      const signature = `${exception.type}: ${exception.value} ${exception.frames.at(-1)?.colno}`;
+      let report = sent.get(signature);
+      if (!report) {
+        // A crash always reports: it ends the launch.
+        if (sent.size >= MAX_REPORTS_PER_LAUNCH && !fatal) return;
+        report = send(exception, mechanism, fatal, options);
+        sent.set(signature, report);
+      }
+      // A repeat waits for the first report too, or a crash in a loop ends the app before it left.
+      await report;
+    } catch {}
   };
 }
 

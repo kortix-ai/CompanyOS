@@ -150,7 +150,7 @@ function hideSplash() {
   SplashScreen.hideAsync().catch(() => {});
 }
 
-export { ErrorBoundary } from '@/lib/error-reporting';
+export { ErrorBoundary } from '@/lib/error-reporting/boundary';
 
 export default function RootLayout() {
   const { colorScheme } = useColorScheme();

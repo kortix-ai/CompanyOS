@@ -104,6 +104,7 @@ function hermesError(message: string): Error {
     `TypeError: ${message}`,
     '    at onPress (address at /data/user/0/com.kortix.application/files/index.android.bundle:1:2345)',
     '    at apply (native)',
+    '    at tryCallOne (address at InternalBytecode.js:1:1180)',
     '    at anonymous (address at /data/user/0/com.kortix.application/files/index.android.bundle:1:99)',
   ].join('\n');
   return error;
@@ -166,6 +167,22 @@ describe('a release build on Kortix cloud reports', () => {
     ]);
   });
 
+  test('a crash that repeats: the app still ends only after the report left', async () => {
+    const app = newHost();
+    let release = () => {};
+    answer = new Promise((resolve) => (release = resolve));
+    startErrorReporting(app.host, RELEASE);
+    app.throwGlobal(hermesError('every frame'), true);
+    app.throwGlobal(hermesError('every frame'), true);
+
+    await until(() => sent.length === 1);
+    await settle();
+    expect(app.passedOn).toEqual([]);
+    release();
+    await until(() => app.passedOn.length === 2);
+    expect(sent).toHaveLength(1);
+  });
+
   test('a crash with no answer from the endpoint still ends the app', async () => {
     const app = newHost();
     answer = new Promise(() => {});
@@ -223,6 +240,8 @@ describe('a release build on Kortix cloud reports', () => {
     for (let i = 0; i < MAX_REPORTS_PER_LAUNCH * 2; i++)
       await report?.(new Error(`other ${i}`), 'render');
     expect(sent).toHaveLength(MAX_REPORTS_PER_LAUNCH);
+    await report?.(new Error('the crash after them'), 'uncaught', true);
+    expect(sent.at(-1)?.event.level).toBe('fatal');
   });
 
   test('nothing personal leaves the phone', async () => {
@@ -274,10 +293,15 @@ describe('scrub', () => {
       "Property 'useWorkspaceSettingsNavigation' doesn't exist",
       "Property 'useWorkspaceSettingsNavigation' doesn't exist",
     ],
-    ['GET https://api.kortix.com/v1/projects/42?token=abc failed', 'GET <url> failed'],
+    ['GET https://api.kortix.com/v1/projects/42?token=abc failed', 'GET <path> failed'],
     ['no row 3f2a77c1-9d1e-4b7e-8a53-0d7c5b1e9f10', 'no row <id>'],
     ['bad key kortix_pat_a1b2c3d4e5f6a7b8c9', 'bad key <id>'],
-    ['file:///var/mobile/Containers/x.png is gone', '<url> is gone'],
+    ['file:///data/x/Acme salaries.pdf is gone', '<path> is gone'],
+    ['The file “Acme salaries.pdf” couldn’t be opened', 'The file "…" couldn’t be opened'],
+    ["File '/data/user/0/app/Acme salaries.pdf' isn't readable", 'File "…" isn\'t readable'],
+    ["open 'Jane Doe.docx' failed", 'open "…" failed'],
+    ['no such file: /var/mobile/Documents/Jane Doe.docx (2)', 'no such file: <path> (2)'],
+    ['either/or n/a 1/2 / 3', 'either/or n/a 1/2 / 3'],
   ])('%s', (message, expected) => {
     expect(scrub(message)).toBe(expected);
   });

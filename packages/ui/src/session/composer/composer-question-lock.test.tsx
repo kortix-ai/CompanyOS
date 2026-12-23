@@ -79,16 +79,6 @@ async function openChat(asking = false) {
     files: [],
     uploads: [],
   });
-  let setView: (view: View) => void = () => {};
-  function Layout() {
-    const [view, set] = useState<View>({ shown: true, asking });
-    setView = set;
-    return (
-      <Activity mode={view.shown ? 'visible' : 'hidden'}>
-        <Chat asking={view.asking} />
-      </Activity>
-    );
-  }
   const settle = async (change: () => void) => {
     await act(async () => change());
     // Tiptap destroys the editor of a hidden view 1 ms later.
@@ -97,21 +87,25 @@ async function openChat(asking = false) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const app = createRoot(document.body.appendChild(document.createElement('div')));
   root = app;
-  await settle(() =>
-    app.render(
-      <IntlTestProvider locale="en" onError={() => {}}>
-        <TestUiHost viewerId={VIEWER}>
-          <QueryClientProvider client={queryClient}>
-            <TooltipProvider>
-              <Layout />
-            </TooltipProvider>
-          </QueryClientProvider>
-        </TestUiHost>
-      </IntlTestProvider>,
-    ),
-  );
+  const show = (view: View) =>
+    settle(() =>
+      app.render(
+        <IntlTestProvider locale="en" onError={() => {}}>
+          <TestUiHost viewerId={VIEWER}>
+            <QueryClientProvider client={queryClient}>
+              <TooltipProvider>
+                <Activity mode={view.shown ? 'visible' : 'hidden'}>
+                  <Chat asking={view.asking} />
+                </Activity>
+              </TooltipProvider>
+            </QueryClientProvider>
+          </TestUiHost>
+        </IntlTestProvider>,
+      ),
+    );
+  await show({ shown: true, asking });
   expect(text()).toBe(DRAFT);
-  return { settle, show: (view: View) => settle(() => setView(view)) };
+  return { settle, show };
 }
 
 test.each<[string, View[]]>([

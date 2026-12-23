@@ -31,6 +31,15 @@ The last two were measured later, on base `8f452f75`, with 241 requests a round.
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
 
+**Config release** (`config-releases/base-tip.ts`). Every running box asks once a minute, and each ask took a project lock and a row lock in a six-statement transaction, which also wrote to the WAL. A base tip proven inside the interval is now one read; everything else still goes through the lock. 19 to 15 statements per ask. Base `c28292f4`, 40 sessions of 4 workspaces. p50 / p95 / p99 in ms:
+
+| Rate | Requests a round | Base | Candidate | p99 gain |
+|---|---:|---|---|---:|
+| 30/s | 1,800 | 12.6/19.3/32.7, 11.5/21.9/32.7 | 10.3/19.4/29.5, 9.4/14.9/26.4 | 10% |
+| 60/s | 3,600 | 11.5/22.1/36.0, 11.4/23.5/35.1 | 10.0/19.3/29.9, 9.5/19.8/31.2 | 11% |
+
+A first run at 60/s is discarded: the disk of the test computer stopped the database for 13 s in one base round.
+
 **Session search** (`projects/lib/session-list.ts`). Each session's stored record is read once instead of once per searched field. Base `8ca515cf`, 24,000 sessions with records of 8 to 60 KB, 241 requests a round at 1/s, query compilation (`jit`) off in both. p50 / p95 / p99 in ms:
 
 | Search | Base | Candidate | p99 gain |

@@ -83,16 +83,22 @@ export function sessionTreeRoot(folder?: string): string | null {
     return readSessionTreeStateSync(at) && !pulledAt(at) ? at : null;
   }
   const from = real('.');
-  for (let at = from; ; at = dirname(at)) {
-    if (pulledAt(at)) return null;
-    if (readSessionTreeStateSync(at)) return at;
-    if (isRepository(at) || dirname(at) === at) break;
-  }
+  const nearest = nearestTree(from);
+  if (nearest !== undefined) return nearest;
   const workspace = real(process.env.KORTIX_WORKSPACE || SESSION_TREE_DIR);
   if (!process.env.KORTIX_SESSION_ID || !boxFeatureFlags()?.has('config_one_tree') || !inside(workspace, from)) return null;
   for (let at = from; ; at = dirname(at)) {
     if (isRepository(at)) return null;
     if (at === workspace) return workspace;
+  }
+}
+
+/** The folder at or above `from` that holds a session's files. Null: a folder `kortix config pull <dir>` wrote is nearer. Undefined: none up to the nearest git clone. */
+export function nearestTree(from: string): string | null | undefined {
+  for (let at = from; ; at = dirname(at)) {
+    if (pulledAt(at)) return null;
+    if (readSessionTreeStateSync(at)) return at;
+    if (isRepository(at) || dirname(at) === at) return undefined;
   }
 }
 

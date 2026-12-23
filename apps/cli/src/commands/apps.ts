@@ -793,6 +793,7 @@ async function deployOne(
       ref: driveRef,
       live: projectFolderLive(ctx.project),
       importSha: projectFolderImportSha(ctx.project),
+      project: ctx.project,
       checkout: root,
     });
 

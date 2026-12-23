@@ -56,6 +56,11 @@ function originOf(url: string): string | null {
   }
 }
 
+/** Rule 1: a release build that talks to Kortix cloud. The error reporter (`lib/error-reporting`) follows it too. */
+export function isCloudRelease({ backendUrl, dev }: Pick<ProjectInput, 'backendUrl' | 'dev'>): boolean {
+  return !dev && originOf(backendUrl) === PRODUCTION_API_ORIGIN;
+}
+
 /** The project this build reports to, or null when it must not report at all. */
 export function posthogProjectFor(input: ProjectInput): PostHogProject | null {
   if (input.localKey?.startsWith('phc_')) {
@@ -63,8 +68,7 @@ export function posthogProjectFor(input: ProjectInput): PostHogProject | null {
     if (!input.dev) return null;
     return { key: input.localKey, host: input.localHost || POSTHOG_HOST, environment: 'local' };
   }
-  if (input.dev) return null;
-  if (originOf(input.backendUrl) !== PRODUCTION_API_ORIGIN) return null;
+  if (!isCloudRelease(input)) return null;
   return { key: POSTHOG_PROJECT_KEY, host: POSTHOG_HOST, environment: 'production' };
 }
 

@@ -1,13 +1,14 @@
 'use client';
 
-import { useTranslations } from '../../../i18n';
+import { useLocale, useTranslations } from '../../../i18n';
 import { useMemo, useState } from 'react';
 
 import { Button } from '../../../primitives/button';
 import Hint from '../../../primitives/hint';
 import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import { cn } from '../../../lib/utils';
-import { formatRelative } from '@kortix/shared';
+import { proposedChangeTimeline } from '../../../changes';
+import { timeAgo } from '../../../internal/lib/relative-time';
 import { CheckCircleIcon, GitDiffIcon, PlusIcon, XCircleIcon } from '@phosphor-icons/react';
 
 import type { ChangeRequest, ChangeRequestStatus } from '../api/change-requests';
@@ -45,16 +46,6 @@ function tsFromCr(cr: ChangeRequest): number {
   return new Date(cr.created_at).getTime();
 }
 
-function crTimeLabel(cr: ChangeRequest): string {
-  if (cr.status === 'merged' && cr.merged_at) {
-    return `applied ${formatRelative(cr.merged_at, { extended: 'full' }) ?? ''}`;
-  }
-  if (cr.status === 'closed' && cr.closed_at) {
-    return `dismissed ${formatRelative(cr.closed_at, { extended: 'full' }) ?? ''}`;
-  }
-  return `proposed ${formatRelative(cr.created_at, { extended: 'full' }) ?? ''}`;
-}
-
 /**
  * Status as a bare glyph.
  *
@@ -90,6 +81,7 @@ interface ChangeRequestsPanelProps {
 export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPanelProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSidebar = useTranslations('sidebar');
+  const locale = useLocale();
   const ctx = useProjectContext();
   const activeRef = ctx?.ref ?? '';
   const defaultBranch = ctx?.defaultBranch ?? '';
@@ -234,7 +226,7 @@ export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPan
                             <span aria-hidden>·</span>
                           </>
                         ) : null}
-                        <span className="truncate">{crTimeLabel(cr)}</span>
+                        <span className="truncate">{proposedChangeTimeline(cr, (iso) => timeAgo(iso, locale), tI18nComplete)}</span>
                         <span className="text-muted-foreground" aria-hidden>
                           ·
                         </span>

@@ -29588,7 +29588,11 @@
     "onlyOnHeader": "仅在",
     "projectDefault": "工作区默认 · 所有请求",
     "kortixPicks": "Kortix 选择",
-    "useMyOwn": "使用我的"
+    "useMyOwn": "使用我的",
+    "agentTitle": "模型失败时",
+    "agentInherits": "沿用工作区的路由。",
+    "agentOwn": "已为此智能体单独设置。",
+    "agentReset": "使用工作区路由"
   },
   "sessionModelSwitch": {
     "agentSession": "智能体会话 · {id}",

@@ -36,8 +36,12 @@ export function usePromptAttachments(
 
   // Hidden chats keep their controller and draft uploads. React disconnects passive/layout
   // effects when Activity hides a chat, but insertion effects stay attached until unmount.
-  // Defer disposal so notifying upload waiters never runs inside the insertion phase.
-  useInsertionEffect(() => () => queueMicrotask(() => controller.dispose()), [controller]);
+  // Let consumers transfer saved draft uploads in their unmount microtask first,
+  // even when a parent owns the controller and its insertion cleanup runs before theirs.
+  useInsertionEffect(
+    () => () => queueMicrotask(() => queueMicrotask(() => controller.dispose())),
+    [controller],
+  );
 
   return useMemo(
     (): UsePromptAttachmentsResult => ({

@@ -34,6 +34,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useInsertionEffect,
   useLayoutEffect,
   useMemo,
   useContext,
@@ -894,11 +895,21 @@ function ComposerImpl(props: SessionChatInputProps) {
   useEffect(() => {
     draftScopedRef.current = !!draftScope;
   }, [draftScope]);
-  useEffect(
+  // Activity disconnects passive/layout effects on hide, but the tray still owns its
+  // upload IDs and previews. Only transfer or revoke them when the composer unmounts.
+  useInsertionEffect(
     () => () => {
-      if (!draftScopedRef.current) return;
-      keepFilesForThisTab();
-      promptAttachmentsRef.current.forget(finishedUploadsRef.current.map(({ uploadId }) => uploadId));
+      const files = attachedFilesRef.current;
+      if (draftScopedRef.current) {
+        keepFilesForThisTab();
+        const { forget } = promptAttachmentsRef.current;
+        const ids = finishedUploadsRef.current.map(({ uploadId }) => uploadId);
+        // Forget can notify a host that shares this controller. Do that outside insertion.
+        if (ids.length > 0) queueMicrotask(() => forget(ids));
+      }
+      for (const file of files) {
+        if (file.kind === 'local') revokeUnsentPreview(file.localUrl);
+      }
     },
     [keepFilesForThisTab],
   );
@@ -1037,15 +1048,6 @@ function ComposerImpl(props: SessionChatInputProps) {
       }
     },
     [addPromptAttachments, tComposerAttachments, takeFiles],
-  );
-
-  useEffect(
-    () => () => {
-      for (const file of attachedFilesRef.current) {
-        if (file.kind === 'local') revokeUnsentPreview(file.localUrl);
-      }
-    },
-    [],
   );
 
   const handleFileSelect = useCallback(

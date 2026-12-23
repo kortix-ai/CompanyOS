@@ -249,7 +249,12 @@ export interface FileContentRendererProps {
 /** What a saved workbook is, for the source that stores it. */
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export function FileContentRenderer({
+/** One viewer per file: the draft, the save state and the chosen view of one never reach the next. */
+export function FileContentRenderer(props: FileContentRendererProps) {
+  return <SingleFileRenderer key={props.filePath} {...props} />;
+}
+
+function SingleFileRenderer({
   filePath,
   showHeader = true,
   headerSlot,

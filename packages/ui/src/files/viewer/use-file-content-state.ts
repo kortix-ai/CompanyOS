@@ -57,9 +57,8 @@ function textField(value: unknown, key: 'content' | 'revision'): string | undefi
 /** This long after a save, a read can still answer the text from before it: a cache, or a read that left earlier. */
 const STALE_READ_MS = 2000;
 
-/** The latest save of `path`: what it wrote, and the texts that were the file before it and the saves right before it. */
+/** The latest save: what it wrote, and the texts that were the file before it and the saves right before it. */
 interface LastSave {
-  path: string;
   written: FileContent;
   replaced: string[];
 }
@@ -117,7 +116,7 @@ export function useFileContentState({
   // Right after a save, a read of the text it replaced is stale: the file stays what was written, with the
   // revision of that write. Any other text is newer and shows at once.
   const [lastSave, setLastSave] = useState<LastSave | null>(null);
-  const readIsStale = !!read && lastSave?.path === filePath && lastSave.replaced.includes(read.content);
+  const readIsStale = !!read && !!lastSave && lastSave.replaced.includes(read.content);
   const fileContent = readIsStale ? lastSave.written : read;
   // A source may return a new `refetch` on every render: the timer below runs from the save, not from a render.
   const refetchRef = useRef(refetch);
@@ -263,32 +262,6 @@ export function useFileContentState({
 
   const displayContent = fileContent?.content ?? '';
 
-  // Reset state when the FILE changes — markdown defaults to rendered preview.
-  //
-  // `setIsMarkdownPreview` MUST NOT be a dependency here, and this effect must
-  // not call it. That callback is memoized on the preview flag itself, so
-  // listing it made every toggle re-run this effect and force the flag back to
-  // `true` inside the same commit: the source/preview button flipped and
-  // snapped back, which reads as a dead button. It killed BOTH toggles — this
-  // component's own header button and `file-preview-modal`'s toolbar button,
-  // which drives the same state through `onMarkdownPreviewChange`.
-  //
-  // Only the internal (uncontrolled) flag is reset. A controlling parent owns
-  // its copy and resets it on the same file change — see
-  // `file-preview-modal.tsx`'s own `[selectedFilePath]` effect — so notifying
-  // it from here would be a second writer for one piece of state.
-  const openPathRef = useRef(filePath);
-  useEffect(() => {
-    openPathRef.current = filePath;
-    setInternalMarkdownPreview(true);
-    setIsJsonTreeView(false);
-    setHasUnsavedChanges(false);
-    setSaveFlash(false);
-    // HTML files go back to their default view (preview, or source at a line)
-    setHtmlPreviewChoice(null);
-    latestContentRef.current = '';
-  }, [filePath]);
-
   // Download handler
   const handleDownload = useCallback(async () => {
     if (!fileName) return;
@@ -307,7 +280,7 @@ export function useFileContentState({
     async (content: string) => {
       if (readOnly) return;
       const generation = draftGeneration.current;
-      const replaced = [...(lastSave?.path === filePath ? lastSave.replaced : []), fileContent?.content ?? ''];
+      const replaced = [...(lastSave?.replaced ?? []), fileContent?.content ?? ''];
       const sentRevision = draftRevisionRef.current;
       let writtenRevision: string | undefined;
       setIsSaving(true);
@@ -329,34 +302,28 @@ export function useFileContentState({
           const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
           await source.upload(file, parentPath || undefined);
         }
-        // Once the person opens another file, its draft and revision are not this save's.
-        if (openPathRef.current === filePath) {
-          // A draft typed during the save starts from the text just written, never from a later writer's. When a
-          // read moved the revision before this answer came, the editor already shows that read.
-          if (writtenRevision && draftRevisionRef.current === sentRevision) draftRevisionRef.current = writtenRevision;
-          setLastSave({
-            path: filePath,
-            written: { ...fileContent, type: 'text', content, ...(writtenRevision ? { revision: writtenRevision } : {}) },
-            replaced,
-          });
-        }
+        // A draft typed during the save starts from the text just written, never from a later writer's. When a
+        // read moved the revision before this answer came, the editor already shows that read.
+        if (writtenRevision && draftRevisionRef.current === sentRevision) draftRevisionRef.current = writtenRevision;
+        setLastSave({
+          written: { ...fileContent, type: 'text', content, ...(writtenRevision ? { revision: writtenRevision } : {}) },
+          replaced,
+        });
         // Refetch so fileContent.content (= originalContent for CodeEditor) updates.
         // CodeEditor's originalContent effect will then sync savedContent.current
         // to match localContent, clearing its internal hasChanges flag.
         const refreshed = await refetch();
         const readBack = refreshed && typeof refreshed === 'object' && 'data' in refreshed ? refreshed.data : undefined;
         const readText = textField(readBack, 'content');
-        if (openPathRef.current === filePath) {
-          // The store named no revision: the read-back does, when it is the text just written.
-          if (!writtenRevision && readText === content) draftRevisionRef.current = textField(readBack, 'revision');
-          if (draftGeneration.current !== generation) return;
-          // Another writer saved right after this one: open the editor on their text.
-          if (readText !== undefined && readText !== content && !replaced.includes(readText)) setDiscardKey((k) => k + 1);
-          setHasUnsavedChanges(false);
-          setSaveFlash(true);
-          if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
-          saveFlashTimerRef.current = setTimeout(() => setSaveFlash(false), 2000);
-        }
+        // The store named no revision: the read-back does, when it is the text just written.
+        if (!writtenRevision && readText === content) draftRevisionRef.current = textField(readBack, 'revision');
+        if (draftGeneration.current !== generation) return;
+        // Another writer saved right after this one: open the editor on their text.
+        if (readText !== undefined && readText !== content && !replaced.includes(readText)) setDiscardKey((k) => k + 1);
+        setHasUnsavedChanges(false);
+        setSaveFlash(true);
+        if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
+        saveFlashTimerRef.current = setTimeout(() => setSaveFlash(false), 2000);
         onSaved?.();
         successToast(tI18nHardcoded.raw('i18nComplete.text8d63209935bf'));
       } catch (err) {

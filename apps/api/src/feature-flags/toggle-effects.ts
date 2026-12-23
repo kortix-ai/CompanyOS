@@ -104,6 +104,16 @@ const TOGGLE_EFFECTS: Partial<Record<FeatureFlagKey, ToggleEffect>> = {
     if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:path_access', { switched: true });
     await syncAccessWhenPathAccessTurnsOn(ctx);
   },
+  // One tree on (it never goes off again): the repository's files are on the config volume now. Every session's view
+  // holds them, `/Project` leaves its box and `/Memory` comes, and git gets the moved files. Every write that leaves it
+  // on lets the mounts follow again: a box that kept `/Project` loses it.
+  config_one_tree: async ({ projectId, metadata, previousMetadata }) => {
+    if (!resolveFeatureFlag(metadata, 'config_one_tree')) return;
+    const unchanged = previousMetadata !== undefined && resolveFeatureFlag(previousMetadata, 'config_one_tree');
+    if (!unchanged) notifyConfigViewChanged(projectId, 'feature-flag:config_one_tree', { switched: true });
+    await enforceDriveMounts({ projectId });
+    if (!unchanged) await makeConfigExportDue(projectId);
+  },
   // Bots v1: a primary agent's session mounts its own folder at /drives/agent only while the
   // flag is on (drives/agent-folder.ts). Running sessions gain or lose it now, not at next boot.
   kortix_v2_ux: async ({ projectId }) => {
@@ -153,9 +163,15 @@ export function runFeatureFlagToggleEffects(ctx: FeatureFlagToggleContext): Prom
 // replica-local: the effects this process started; tests await them (toggleEffectsSettled).
 const inflight = new Set<Promise<void>>();
 
+/** Work that follows a toggle's effects; `run` never throws. */
+export function trackToggleEffect(run: Promise<void>): void {
+  const tracked = run.finally(() => inflight.delete(tracked));
+  inflight.add(tracked);
+}
+
 /** Resolves when every toggle effect this process started has finished. */
 export async function toggleEffectsSettled(): Promise<void> {
-  await Promise.all([...inflight]);
+  while (inflight.size) await Promise.all([...inflight]);
 }
 
 async function runWithRetry(ctx: FeatureFlagToggleContext): Promise<void> {

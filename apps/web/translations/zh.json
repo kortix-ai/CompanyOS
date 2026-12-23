@@ -22041,7 +22041,7 @@
       "approved": "已批准",
       "denied": "已拒绝",
       "failed": "决定未能生效",
-      "askedAgo": "{time} 前提问",
+      "askedAgo": "提问于 {time}",
       "fromWorker": "来自工作会话",
       "inSession": "在 {title} 中",
       "permissionTitle": "运行 {tool}？",
@@ -31384,7 +31384,8 @@
     "connectRowTitle": "连接现有仓库",
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
     "connectAction": "连接",
-    "managedByKortix": "由 Kortix 管理。"
+    "managedByKortix": "由 Kortix 管理。",
+    "configVolumeDescription": "与此工作区关联的仓库。配置本身保存在 Kortix 中。"
   },
   "configExport": {
     "title": "Git 导出",
@@ -31509,7 +31510,13 @@
       "link": "链接和子模块不会被复制。",
       "name": "文件名或文件夹无法在双方使用。"
     },
-    "more": "{count, plural, other {另外 # 个文件}}"
+    "more": "{count, plural, other {另外 # 个文件}}",
+    "oneTree": {
+      "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。任何能编辑工作区文件的人都会更改该仓库。",
+      "onDescription": "在 Kortix 中的更改会成为 <code>{branch}</code> 上的提交。推送到 <code>{branch}</code> 会更改工作区的文件及其记忆。双方更改相同的行时，保留较新的更改，另一份保存在历史记录中。",
+      "folderTaken": "“文件”中已有名为 Memory 的文件夹。将其中的文件移到别处，然后重新同步。",
+      "tooManyFiles": "工作区的文件数超过同步上限。删除一些文件，然后重新同步。"
+    }
   },
   "configVersions": {
     "title": "版本",

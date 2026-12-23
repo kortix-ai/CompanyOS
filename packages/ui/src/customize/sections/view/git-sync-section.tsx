@@ -26,8 +26,9 @@ type GitSync = ReturnType<typeof useGitSync>;
  * the sync did last, and what waits for a person. The switch says who can
  * change the workspace while it is on, and turning it on asks first. The
  * server sends paths only to a viewer who may change it (`can_manage`).
+ * With one tree there is no Project folder, so the copy names none.
  */
-export function GitSyncSection({ sync, state, canRun }: { sync: GitSync; state: GitSyncState; canRun: boolean }) {
+export function GitSyncSection({ sync, state, canRun, oneTree }: { sync: GitSync; state: GitSyncState; canRun: boolean; oneTree: boolean }) {
   const t = useI18nTranslations('gitSync');
   const [asking, setAsking] = useState(false);
   const { refetch } = sync;
@@ -55,9 +56,10 @@ export function GitSyncSection({ sync, state, canRun }: { sync: GitSync; state: 
     });
 
   const problem = state.problem && gitSyncProblem(state.problem.code);
+  const warning = t(oneTree ? 'oneTree.warning' : 'warning');
   const detail: ReactNode = problem ? (
     <>
-      {t(`problem.${problem}`)}
+      {t(oneTree && (problem === 'folderTaken' || problem === 'tooManyFiles') ? `oneTree.${problem}` : `problem.${problem}`)}
       {/* The validator's own words name the line to fix; the server sends them only to a manager. */}
       {(problem === 'configInvalid' || problem === 'accessChange') && state.problem?.message ? <span className="mt-1 block font-mono break-words">{state.problem.message}</span> : null}
       {state.can_manage ? null : ` ${t('askManager')}`}
@@ -72,7 +74,7 @@ export function GitSyncSection({ sync, state, canRun }: { sync: GitSync; state: 
     <section className="space-y-3" data-testid="git-sync">
       <SettingsSubsectionHeader title={t('title')} description={t('description')} />
       <SettingsRowGroup>
-        <SettingsRow label={t('switchLabel')} description={t('warning')}>
+        <SettingsRow label={t('switchLabel')} description={warning}>
           <Switch
             checked={state.enabled}
             onCheckedChange={(on) => (on ? setAsking(true) : setEnabled(false))}
@@ -120,8 +122,8 @@ export function GitSyncSection({ sync, state, canRun }: { sync: GitSync; state: 
         title={t('onTitle')}
         description={
           <div className="space-y-2">
-            <p>{t.rich('onDescription', { code, branch: state.branch ?? '' })}</p>
-            <p className="text-foreground">{t('warning')}</p>
+            <p>{t.rich(oneTree ? 'oneTree.onDescription' : 'onDescription', { code, branch: state.branch ?? '' })}</p>
+            <p className="text-foreground">{warning}</p>
           </div>
         }
         confirmLabel={t('onAction')}

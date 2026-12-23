@@ -46,8 +46,8 @@ import type { AccessRefusalReason } from './agent-split-access';
 import { agentFilesFolder } from './agent-files';
 import { configReaderAt, type ConfigRefReader } from './config-source';
 import { CANONICAL_SPELLING_RULE, contentDeclarations, misspelledReferences } from './config-source/config-paths';
-import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations, nestedFilesOf, nestedReadRefusal } from './config-source/nested-references';
-import { CONFIG_COMPILE_MAX_READ_BYTES, boundedFileReader, readBudget } from './config-volume/record';
+import { boundedRefFiles } from './config-source/bounded-ref-files';
+import { NESTED_CHECK_TOO_LARGE_CODE, NestedCheckTooLargeError, nestedContentDeclarations } from './config-source/nested-references';
 import { findConfigVolumeRow } from './config-volume/rows';
 import { isRepoFileNotFoundError } from './git/files';
 import { saveConfigChange, systemConfigWriter } from './lib/config-save';
@@ -342,19 +342,7 @@ async function refuseContentDeclarations(reader: ConfigRefReader): Promise<void>
   }
   if (!manifest || !raw) return;
   // The head's files within the compile's read bounds: past one, the check fails closed (A4.9 round 3).
-  const files = nestedFilesOf(
-    boundedFileReader(
-      {
-        list: async (folder, recursive) =>
-          recursive
-            ? (await reader.listFiles(folder || null)).map((entry): [string, number] => [entry.path, entry.size ?? 0])
-            : (await reader.listFolder(folder || null)).filter((entry) => entry.type === 'file').map((entry): [string, number] => [entry.path, entry.size ?? 0]),
-        read: async (path) => [await reader.readFile(path), ''],
-      },
-      readBudget(CONFIG_COMPILE_MAX_READ_BYTES),
-      nestedReadRefusal,
-    ),
-  );
+  const files = boundedRefFiles(reader);
   const declared = [
     ...contentDeclarations(raw, manifest.imports?.files.map((f) => f.path) ?? [], manifest.legacy?.opencodeDir ?? null),
     ...(await nestedContentDeclarations(raw, files).catch((err: unknown) => {

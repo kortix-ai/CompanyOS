@@ -45,7 +45,7 @@ async function syncLink(link: SyncLink, opts: PassOptions): Promise<boolean> {
     await touchSyncLink(link.linkId);
     return false;
   }
-  const claimed = await claimSyncLink(link.linkId);
+  const claimed = await claimSyncLink(link.linkId, project);
   if (!claimed) return false;
   let result: SyncLinkWrite;
   try {

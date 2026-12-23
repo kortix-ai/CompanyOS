@@ -1320,7 +1320,7 @@ async function settleSandboxStoppedDuringCreate(
     // `/Project` level is followed after it. A folder that does not leave the
     // box throws, and the failure path removes the box.
     const { recordBootedBox } = await import('../../drives/service');
-    await recordBootedBox(sandbox.sandboxId, { provider: providerName, externalId: result.externalId }, boot.mountedDrives, (kept) =>
+    await recordBootedBox(sandbox.sandboxId, { provider: providerName, externalId: result.externalId, oneTree: state.driveMounts?.oneTree === true }, boot.mountedDrives, (kept) =>
       transitionSandbox('stop', sandbox.sandboxId, {
         columns: { externalId: result.externalId, baseUrl: result.baseUrl || null },
         metadata: sandboxInitMetadataPatch(snapshot, kept === boot.mountedDrives ? stopMetadata : { ...stopMetadata, driveMounts: kept }),
@@ -1409,7 +1409,7 @@ async function activateProvisionedSandbox(
   const { recordBootedBox } = await import('../../drives/service');
   const finished = await recordBootedBox(
     sandbox.sandboxId,
-    { provider: providerName, externalId: result.externalId },
+    { provider: providerName, externalId: result.externalId, oneTree: state.driveMounts?.oneTree === true },
     boot.mountedDrives,
     (kept) =>
       transitionSandbox('activate', sandbox.sandboxId, {

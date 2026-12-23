@@ -63,12 +63,16 @@ interface CheckpointsPanelProps {
  */
 export function CheckpointsPanel({ open = false, onClose }: CheckpointsPanelProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tSection = useTranslations('sidebar.filter.section');
   const locale = useLocale();
   const [selectedSha, setSelectedSha] = useState<string | null>(null);
   const { data, isLoading, error, refetch, isFetching } = useCommits({ limit: 50, enabled: open });
 
   const commits = useMemo(() => data?.commits ?? [], [data?.commits]);
-  const groups = useMemo(() => groupByDate(commits, tsFromCommit), [commits]);
+  const groups = useMemo(
+    () => groupByDate(commits, tsFromCommit, locale, tSection),
+    [commits, locale, tSection],
+  );
   const total = commits.length;
   const shaList = useMemo(() => commits.map((c) => c.hash), [commits]);
 

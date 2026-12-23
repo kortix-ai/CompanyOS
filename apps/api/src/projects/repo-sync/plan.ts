@@ -11,6 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import ignore, { type Ignore } from 'ignore';
+import { workspaceFolderOf } from '../../drives/project-folder';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
 import { projectFolderPath } from '../config-volume/project-folder-paths';
 
@@ -65,12 +66,19 @@ export function blobOid(bytes: Uint8Array): string {
 
 // ─── The path of a `/Project` file in the repository ────────────────────────
 
+const MEMORY_ROOT = `${workspaceFolderOf({ oneTree: true }).dir}/`;
+
+/** Where a folder path of the repository is in Files: in `/Project`, or with one tree in `/Memory` (`memory/` alone is a folder path then). */
+export const folderPathOf = (path: string, { oneTree }: { oneTree: boolean }): string =>
+  oneTree ? `${MEMORY_ROOT}${path.slice('memory/'.length)}` : projectFolderPath(path).drivePath;
+
 /**
- * The repository path of a file in `/Project`: the reverse of
- * `projectFolderPath`. Null for a file no repository path lands on (a file
+ * The repository path of a file in `/Project` (one tree: `/Memory`): the
+ * reverse of {@link folderPathOf}. Null for a file no repository path lands on (a file
  * directly in `/Project/Apps`, a `/Project/memory` folder beside `Memory`).
  */
-export function repositoryPath(drivePath: string): string | null {
+export function repositoryPath(drivePath: string, { oneTree }: { oneTree: boolean } = { oneTree: false }): string | null {
+  if (oneTree) return drivePath.startsWith(MEMORY_ROOT) && drivePath.length > MEMORY_ROOT.length ? `memory/${drivePath.slice(MEMORY_ROOT.length)}` : null;
   const root = `${PROJECT_FOLDER_DIR}/`;
   if (!drivePath.startsWith(root)) return null;
   const inside = drivePath.slice(root.length);

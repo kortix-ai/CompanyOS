@@ -25,6 +25,7 @@
 import type { InlineExtension } from '@earendil-works/pi-coding-agent'
 import { CHAT_POST_NOTE_TYPE } from './chat-post'
 import { REPLY_NOTE_TYPE } from './reply-guard'
+import { UNSAVED_NOTE_TYPE } from './unsaved-changes'
 
 export const FOLLOW_THROUGH_NOTE_TYPE = 'kortix-follow-through'
 /** The project flag behind session loops and wake-ups (`reminders`, named Loops). */
@@ -187,8 +188,8 @@ export function followThroughNote(wait: OpenWait, chat = false): string {
   ].join('\n')
 }
 
-/** The hidden notes the runtime adds before a run may settle: this one, goal mode's (`goal-mode.ts`), the reply guard's (`reply-guard.ts`) and the chat post guard's (`chat-post.ts`). */
-const HIDDEN_NOTE_TYPES = new Set([FOLLOW_THROUGH_NOTE_TYPE, 'kortix-goal', REPLY_NOTE_TYPE, CHAT_POST_NOTE_TYPE])
+/** The hidden notes the runtime adds before a run may settle: this one, goal mode's (`goal-mode.ts`), the reply guard's (`reply-guard.ts`), the chat post guard's (`chat-post.ts`) and the unsaved changes' (`unsaved-changes.ts`). */
+const HIDDEN_NOTE_TYPES = new Set([FOLLOW_THROUGH_NOTE_TYPE, 'kortix-goal', REPLY_NOTE_TYPE, CHAT_POST_NOTE_TYPE, UNSAVED_NOTE_TYPE])
 
 /** A session entry that is a hidden settle note: the session log writes no message for it. */
 export function isHiddenNote(entry: { type?: string; customType?: string }): boolean {

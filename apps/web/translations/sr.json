@@ -22041,7 +22041,7 @@
       "approved": "Odobreno",
       "denied": "Odbijeno",
       "failed": "Odluka nije sprovedena",
-      "askedAgo": "Pitano pre {time}",
+      "askedAgo": "Pitano {time}",
       "fromWorker": "iz radne sesije",
       "inSession": "U {title}",
       "permissionTitle": "Pokrenuti {tool}?",
@@ -31384,7 +31384,8 @@
     "connectRowTitle": "Poveži postojeći repozitorijum",
     "connectRowDescription": "Usmeri ovaj radni prostor na GitHub repozitorijum koji već imaš. Potrebna mu je datoteka manifesta u korenu.",
     "connectAction": "Poveži",
-    "managedByKortix": "Управља Kortix."
+    "managedByKortix": "Управља Kortix.",
+    "configVolumeDescription": "Репозиторијум повезан са овим радним простором. Сама конфигурација је у Kortix-у."
   },
   "configExport": {
     "title": "Git извоз",
@@ -31509,7 +31510,13 @@
       "link": "Линкови и подмодули се не копирају.",
       "name": "Њен назив или фасцикла не раде на обе стране."
     },
-    "more": "{count, plural, one {Још # датотека} few {Још # датотеке} other {Још # датотека}}"
+    "more": "{count, plural, one {Још # датотека} few {Још # датотеке} other {Још # датотека}}",
+    "oneTree": {
+      "warning": "Док је укључено, свако ко може да уради push у репозиторијум може да мења агенте, њихове промптове и дозволе, чак и без приступа у Kortix-у. Свако ко може да мења датотеке радног простора мења и репозиторијум.",
+      "onDescription": "Измене у Kortix-у постају commit-и на <code>{branch}</code>. Push на <code>{branch}</code> мења датотеке радног простора и његову меморију. Када обе стране измене исте редове, остаје новија измена, а друга се чува у историји.",
+      "folderTaken": "У Датотекама већ постоји фасцикла Memory. Премести њене датотеке, па поново синхронизуј.",
+      "tooManyFiles": "Радни простор има више датотека него што синхронизација подржава. Обриши неке, па поново синхронизуј."
+    }
   },
   "configVersions": {
     "title": "Верзије",

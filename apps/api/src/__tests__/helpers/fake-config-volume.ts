@@ -390,7 +390,7 @@ export function fakePlatinum(): FakePlatinum {
     if (!versions) return null;
     const route = rest.join('/');
     const head = headOf(versions);
-    const json = (raw: unknown) => JSON.parse(typeof raw === 'string' ? raw : '{}') as Record<string, unknown>;
+    const json = (raw: unknown) => JSON.parse(typeof raw === 'string' && raw ? raw : '{}') as Record<string, unknown>;
     if (method === 'GET' && rest.length === 0) return Response.json({ id: volumeId, type: 'block', head_commit_id: head, retention: retentions.get(volumeId) ?? null });
     if (method === 'POST' && route === 'files/upload') {
       const plan = json(body) as { files: Array<{ path: string; blocks: string[] }>; removes?: string[]; base_id?: string; on_behalf_of?: { kind: string; id: string; label: string }; message?: string };
@@ -628,7 +628,8 @@ export function fakePlatinum(): FakePlatinum {
     if (written) return await written;
     if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams, onBehalfOf, messages, knobs.dropAttribution, knobs.dropParentIds);
     if (rest[0] === 'diff' && rest.length === 1 && method === 'GET') return diff(volumeId!, url.searchParams);
-    const at = url.searchParams.get('at') ?? '';
+    // A Drive's read and write name no version: they are about its head, which an upload moves.
+    const at = url.searchParams.get('at') ?? (knobs.storesDriveWrites ? headOf(versions) : '');
     const files = versions.get(at);
     if (!files) return refuse(404, 'commit_not_found');
     if (knobs.storesDriveWrites && method === 'PUT' && route === 'content' && !url.searchParams.has('at')) return driveWrite(files, path, url.searchParams.get('overwrite') !== 'false', body);

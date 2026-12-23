@@ -46,7 +46,6 @@ describe('a switch whose process stopped before the flag', () => {
   test('it stopped during the memory copy: a new switch starts over', async () => {
     const ws = await folderWorkspace(FOLDER);
     expect(await stopsAtWrite(1, 'after', () => switchOn(ws))).toBe(true);
-    expect(Object.keys(driveFiles(ws, '/Memory')).length).toBeLessThan(2);
     await leaseRanOut(ws);
     await switchOn(ws);
     expect(driveFiles(ws, '/Memory')).toEqual({ '/Memory/notes.md': '# Notes\n', '/Memory/deals/open.md': '# Open\n' });

@@ -80,8 +80,13 @@ export async function deleteMemberFileDefaults(accountId: string, userId: string
  */
 export async function fileScopeOfSession(sessionId: string): Promise<string[] | null> {
   const [row] = await db.select({ metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
-  const paths = row ? sessionFileScope(row.metadata) : null;
-  return paths ? withGoalFolder(paths, sessionGoalFolder(row!.metadata)) : null;
+  return row ? fileScopeOfMetadata(row.metadata) : null;
+}
+
+/** {@link fileScopeOfSession} for a session whose metadata is read already. */
+export function fileScopeOfMetadata(metadata: unknown): string[] | null {
+  const paths = sessionFileScope(metadata);
+  return paths ? withGoalFolder(paths, sessionGoalFolder(metadata)) : null;
 }
 
 /**

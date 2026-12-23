@@ -79,7 +79,7 @@ export function ReviewViewMenu({
       <DropdownMenuContent align="start" className="w-80">
         <DropdownMenuRadioGroup value={view} onValueChange={(v) => onViewChange(v as ReviewPageView)}>
           {views.map(({ value, icon: Icon }) => (
-            <DropdownMenuRadioItem key={value} value={value} data-view={value} className="gap-2">
+            <DropdownMenuRadioItem key={value} value={value} data-view={value}>
               <Icon className="text-muted-foreground size-4 shrink-0" />
               <span className="min-w-0 flex-1 truncate">{t(`view.${value}`)}</span>
               {counts[value] ? (
@@ -98,7 +98,6 @@ export function ReviewViewMenu({
               <DropdownMenuItem
                 key={item.id}
                 data-recent-id={item.id}
-                className="gap-2"
                 onSelect={() => onOpenRecent(item.id)}
               >
                 {item.number != null ? (

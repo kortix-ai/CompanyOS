@@ -32,13 +32,15 @@
  * - "Pinned" first (KRTX-2418): the sessions the viewer pinned, any starter
  *   and any depth, open by default.
  *   A pinned session is not repeated below, also while Pinned is collapsed.
- * - Slack sessions are hidden by default. Show Slack sessions includes them
- *   in a separate Slack section, persisted per project.
  * - Three sections of top-level sessions, by who started the run (KRTX-639):
  *   "Sessions" (yours, open), "Shared" (other members', collapsed) and
- *   "Automated" (triggers, other channels, API keys; collapsed). A side section
- *   keeps its header and "Show more" while its cursor remains, even with no
- *   visible rows. Its "Show more" reads pages until one adds a row it shows
+ *   "Automated" (triggers, other channels, API keys; collapsed).
+ *   Slack-started sessions are in none of them, with no control to show them
+ *   (KRTX-5918): the Sessions page lists them, and one the viewer pins shows
+ *   under Pinned. A section with no row to show has no header and no "Show
+ *   more", whatever its cursor, unless its loaded pages held Slack sessions: then
+ *   both stay while a next page remains, so its older rows are reachable. A
+ *   section's "Show more" reads pages until one adds a row it shows
  *   (`fetchUntilShownRowsGrow`). No section renders while the viewer's own
  *   list or the pinned list still loads. A page can be empty and still carry
  *   a cursor (KRTX-1727): each list reads past such pages on its own, and with
@@ -119,7 +121,6 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { Switch } from '@/components/kortix/switch';
 import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PixelDeadFlower } from '@/components/kortix/PixelDeadFlower';
 import { DrawerSessionNode, NESTED_SESSION_INDENT, useSessionStarterOf } from './DrawerSessionRows';
@@ -153,8 +154,8 @@ import {
 import {
   buildDrawerItems,
   childCountOf,
+  drawerRootRows,
   isParentExpanded,
-  rootRowsOnly,
   sessionsInView,
   uniqueSessions,
   type DrawerItem,
@@ -351,7 +352,7 @@ const drawerItemKey = (item: DrawerItem) =>
       ? `more:${item.section}`
       : `${item.kind}:${item.session.session_id}`;
 /** The sections with their own Show more. */
-type SideSection = 'pinned' | 'shared' | 'slack' | 'automated';
+type SideSection = 'pinned' | 'shared' | 'automated';
 /** Pinned, Automated and Shared page size: small, they load only to show a header or a first screen. */
 const SIDE_SECTION_PAGE_SIZE = 20;
 /** Shared empty map: a fresh one per render would re-derive the lists. */
@@ -415,11 +416,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const starterOf = useSessionStarterOf(viewerId);
   const choices = useSessionTreeStore((state) => state.choices);
   const setChoice = useSessionTreeStore((state) => state.setChoice);
-  const showSlack = useSessionTreeStore((state) => state.showSlackByProject[projectId] ?? false);
-  const setShowSlack = useSessionTreeStore((state) => state.setShowSlack);
-  const visibleSource = useCallback((session: ProjectSession) => showSlack || !isSlackSession(session), [showSlack]);
   const sectionOpen = (id: DrawerSectionId) =>
-    choices[sectionKey(projectId, id)] ?? (id === 'sessions' || id === 'pinned' || id === 'slack');
+    choices[sectionKey(projectId, id)] ?? (id === 'sessions' || id === 'pinned');
   const sharedOpen = sectionOpen('shared');
   // Needs you is the list header, not a list section: its own key, collapsed by default.
   const needsYouKey = `${projectId}:section:needs-you`;
@@ -478,14 +476,10 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const fetchNextShared = shared.fetchNextPage;
   const fetchNextAutomated = automated.fetchNextPage;
   const fetchNextPinned = pinned.fetchNextPage;
-  const pinnedRows = useMemo(() => sessionsInView(pinned.sessions, 'pinned').filter(visibleSource), [pinned.sessions, visibleSource]);
-  const mineRoots = useMemo(() => rootRowsOnly(mine.sessions).filter(visibleSource), [mine.sessions, visibleSource]);
-  const sharedRoots = useMemo(() => rootRowsOnly(shared.sessions).filter(visibleSource), [shared.sessions, visibleSource]);
-  const automatedRoots = useMemo(() => rootRowsOnly(automated.sessions).filter((session) => !isSlackSession(session)), [automated.sessions]);
-  const slackRoots = useMemo(
-    () => showSlack ? rootRowsOnly(automated.sessions).filter(isSlackSession) : [],
-    [automated.sessions, showSlack]
-  );
+  const pinnedRows = useMemo(() => sessionsInView(pinned.sessions, 'pinned'), [pinned.sessions]);
+  const mineRoots = useMemo(() => drawerRootRows(mine.sessions), [mine.sessions]);
+  const sharedRoots = useMemo(() => drawerRootRows(shared.sessions), [shared.sessions]);
+  const automatedRoots = useMemo(() => drawerRootRows(automated.sessions), [automated.sessions]);
   // Depends on the `refetch` functions (stable), not the query objects (new on
   // every render): the callback must not change on each fetch's re-render.
   const refetchMine = mine.refetch;
@@ -507,14 +501,14 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const needsYouSessions = useMemo(
     () =>
       // One row per session: the four caches can each hold it (`uniqueSessions`).
-      uniqueSessions([...pinnedRows, ...mineRoots, ...sharedRoots, ...slackRoots, ...automatedRoots])
+      uniqueSessions([...pinnedRows, ...mineRoots, ...sharedRoots, ...automatedRoots])
         .filter((session) => needsYouBySession.has(session.session_id))
         .sort(
           (a, b) =>
             (needsYouBySession.get(b.session_id)?.newestAt ?? 0) -
             (needsYouBySession.get(a.session_id)?.newestAt ?? 0)
         ),
-    [pinnedRows, mineRoots, sharedRoots, slackRoots, automatedRoots, needsYouBySession]
+    [pinnedRows, mineRoots, sharedRoots, automatedRoots, needsYouBySession]
   );
   const withoutNeedsYou = useCallback(
     (rows: ProjectSession[]) => rows.filter((session) => !needsYouBySession.has(session.session_id)),
@@ -524,15 +518,14 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // you, and not claimed by an earlier section (`buildDrawerItems` order).
   const shownCountFor = useCallback(
     (section: SideSection) => {
-      const earlier = section === 'pinned' ? [] : [...pinnedRows, ...mineRoots, ...(section === 'automated' || section === 'slack' ? sharedRoots : [])];
+      const earlier = section === 'pinned' ? [] : [...pinnedRows, ...mineRoots, ...(section === 'automated' ? sharedRoots : [])];
       const claimed = new Set(earlier.map((session) => session.session_id));
       return (rows: ProjectSession[]) =>
-        withoutNeedsYou(section === 'pinned' ? sessionsInView(rows, 'pinned') : rootRowsOnly(rows)).filter(
-          (session) => !claimed.has(session.session_id) && visibleSource(session)
-            && (section === 'slack' ? isSlackSession(session) : section !== 'automated' || !isSlackSession(session))
+        withoutNeedsYou(section === 'pinned' ? sessionsInView(rows, 'pinned') : drawerRootRows(rows)).filter(
+          (session) => !claimed.has(session.session_id)
         ).length;
     },
-    [withoutNeedsYou, pinnedRows, mineRoots, sharedRoots, visibleSource]
+    [withoutNeedsYou, pinnedRows, mineRoots, sharedRoots]
   );
   // A side section's "Show more": reads pages until the section gains a row
   // it shows, so a press never ends with nothing new on screen. One read per
@@ -585,19 +578,18 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     pinned.isPending ||
     (!listShown && sidesWanted && (sideFirstRead(shared) || sideFirstRead(automated)));
   if (!sessionsLoading && !listShown) setListShown(true);
-  // When a side section has no visible rows and a next page, read on once
-  // on its own. Its manual Show more remains after this bounded scan.
+  // A side section with no row to show has no header, so no Show more: when
+  // its loaded rows all sit in an earlier section or in Needs you and it has
+  // a next page, read on once on its own (the same bounded read).
   const autoReadRef = useRef(new Set<string>());
   useEffect(() => {
     if (sessionsLoading) return;
     const sides = [
       ['pinned', pinned],
       ['shared', shared],
-      ['slack', automated],
       ['automated', automated],
     ] as const;
     for (const [section, query] of sides) {
-      if (section === 'slack' && !showSlack) continue;
       const key = `${projectId}:${section}`;
       if (autoReadRef.current.has(key)) continue;
       if (!query.hasNextPage || query.isPending || query.isFetchingNextPage || query.isScanning) continue;
@@ -608,7 +600,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   }, [
     sessionsLoading,
     projectId,
-    showSlack,
     pinned.hasNextPage,
     pinned.isPending,
     pinned.isFetchingNextPage,
@@ -649,6 +640,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 // own list, and Needs you for rows that wait on the user.
                 open: sectionOpen('sessions'),
                 hasMore: hasNextPage,
+                hidSlack: mine.sessions.some(isSlackSession),
               },
               {
                 id: 'shared',
@@ -656,13 +648,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 rows: withoutNeedsYou(sharedRoots),
                 open: sharedOpen,
                 hasMore: shared.hasNextPage,
-              },
-              {
-                id: 'slack',
-                title: 'Slack',
-                rows: withoutNeedsYou(slackRoots),
-                open: sectionOpen('slack'),
-                hasMore: showSlack && automated.hasNextPage,
+                hidSlack: shared.sessions.some(isSlackSession),
               },
               {
                 id: 'automated',
@@ -670,12 +656,13 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
                 rows: withoutNeedsYou(automatedRoots),
                 open: automatedOpen,
                 hasMore: automated.hasNextPage,
+                hidSlack: automated.sessions.some(isSlackSession),
               },
             ],
             isExpanded
           ),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- sectionOpen reads `choices`
-    [sessionsLoading, pinnedRows, mineRoots, sharedRoots, slackRoots, automatedRoots, withoutNeedsYou, sharedOpen, automatedOpen, choices, projectId, hasNextPage, pinned.hasNextPage, shared.hasNextPage, automated.hasNextPage, showSlack, isExpanded, t]
+    [sessionsLoading, pinnedRows, mineRoots, sharedRoots, automatedRoots, withoutNeedsYou, sharedOpen, automatedOpen, choices, projectId, hasNextPage, pinned.hasNextPage, shared.hasNextPage, automated.hasNextPage, isExpanded, t]
   );
   // loading / error / empty / more / rows — shared with the Sessions page
   // (lib/session/session-pages) so a failed fetch, or a first load paused
@@ -685,7 +672,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const sessionsListState = sessionListState({
     isPending: sessionsLoading,
     isError: projectSessionsErrored,
-    hasSessions: pinnedRows.length > 0 || mineRoots.length > 0 || sharedRoots.length > 0 || slackRoots.length > 0 || automatedRoots.length > 0,
+    hasSessions: pinnedRows.length > 0 || mineRoots.length > 0 || sharedRoots.length > 0 || automatedRoots.length > 0,
     hasMore: hasNextPage,
   });
   // Shared and Automated still loading or reading past empty pages: no flower
@@ -712,8 +699,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // for rows still starting: a running mark would stay after its run ends.
   // While the open drawer shows a running row, the lists refresh every 10 s.
   const runningPollMs = useMemo(
-    () => drawerRunningPollInterval(open && isFocused, [...pinnedRows, ...mineRoots, ...sharedRoots, ...slackRoots, ...automatedRoots]),
-    [open, isFocused, pinnedRows, mineRoots, sharedRoots, slackRoots, automatedRoots]
+    () => drawerRunningPollInterval(open && isFocused, [...pinnedRows, ...mineRoots, ...sharedRoots, ...automatedRoots]),
+    [open, isFocused, pinnedRows, mineRoots, sharedRoots, automatedRoots]
   );
   useEffect(() => {
     if (!runningPollMs) return;
@@ -862,7 +849,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   );
 
   const renderChild = useCallback(
-    (child: ProjectSession, trunkBelow: boolean) => visibleSource(child) ? (
+    (child: ProjectSession, trunkBelow: boolean) => (
       <DrawerSessionNode
         key={child.session_id}
         session={child}
@@ -874,8 +861,8 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         onLongPress={onSessionActions}
         onPressSubsession={handleOpenSubsession}
       />
-    ) : null,
-    [visibleSource, activeProjectSessionId, activeRuntimeSessionId, handleOpenProjectSession, handleOpenSubsession, onSessionActions]
+    ),
+    [activeProjectSessionId, activeRuntimeSessionId, handleOpenProjectSession, handleOpenSubsession, onSessionActions]
   );
 
   const renderItem = useCallback(
@@ -901,7 +888,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
         );
       }
       if (item.kind === 'more') {
-        const section = item.section === 'pinned' || item.section === 'shared' || item.section === 'slack' ? item.section : 'automated';
+        const section = item.section === 'pinned' || item.section === 'shared' ? item.section : 'automated';
         const fetchingNext =
           Boolean(readingMore[section]) ||
           (section === 'pinned' ? pinnedFetchingNext : section === 'shared' ? sharedFetchingNext : automatedFetchingNext);
@@ -926,7 +913,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             session={item.session}
             shown={shown}
             activeRuntimeId={shown ? activeRuntimeSessionId : null}
-            starter={item.section === 'shared' || item.section === 'slack' || item.section === 'automated' ? starterOf(item.session) : undefined}
+            starter={item.section === 'shared' || item.section === 'automated' ? starterOf(item.session) : undefined}
             expanded={isExpanded(item.session)}
             onToggleChildren={toggleParent}
             onPress={handleOpenProjectSession}
@@ -1027,14 +1014,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
             />
           ) : null}
         </View>
-        <View className="flex-row items-center justify-between px-5 py-2">
-          <Text variant="muted">Show Slack sessions</Text>
-          <Switch
-            checked={showSlack}
-            onCheckedChange={(checked) => { haptics.selection(); setShowSlack(projectId, checked); }}
-            accessibilityLabel="Show Slack sessions"
-          />
-        </View>
         {onOpenBot && onOpenSessionById ? (
           <DrawerBotsSection
             projectId={projectId}
@@ -1106,8 +1085,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       showReview,
       showLibrary,
       reviewNeedsYouCount,
-      showSlack,
-      setShowSlack,
       needsYouSessions,
       needsYouBySession,
       needsYouOpen,
@@ -1162,10 +1139,9 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     pinned: pinnedRows,
     sessions: mineRoots,
     shared: sharedRoots,
-    slack: slackRoots,
     automated: automatedRoots,
   });
-  sectionRowsRef.current = { pinned: pinnedRows, sessions: mineRoots, shared: sharedRoots, slack: slackRoots, automated: automatedRoots };
+  sectionRowsRef.current = { pinned: pinnedRows, sessions: mineRoots, shared: sharedRoots, automated: automatedRoots };
   const listBottomPaddingRef = useRef(listBottomPadding);
   listBottomPaddingRef.current = listBottomPadding;
   // A row that leaves Needs you drops its measurement: when it rejoins, the

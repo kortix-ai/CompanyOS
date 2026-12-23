@@ -42,7 +42,7 @@ afterAll(async () => {
   }
 });
 
-test.each(['stopped', 'none', 'running'])('inline and side-panel PDF/XLSX with box=%s read their files only through the volume; HTML frames volume bytes unless the computer runs', async (box) => {
+test.each(['stopped', 'none', 'running'])('inline and side-panel PDF/XLSX with box=%s read their files only through the volume; HTML frames volume bytes', async (box) => {
   const previous = platformConfig();
   const requested: string[] = [];
   const volume = '/v1/workspaces/proj_reports/sessions/ses_reports/workspace-volume';
@@ -102,11 +102,7 @@ test.each(['stopped', 'none', 'running'])('inline and side-panel PDF/XLSX with b
     ));
     await expectRevision(1);
     const html = host.querySelector('iframe[title="report.html"]');
-    if (box === 'running') {
-      // A running computer's preview server serves the page and its relative assets (html-preview.test.tsx): no
-      // volume bytes are framed for it. The viewer still reads its text (the source view) through the volume.
-      expect(html).toBeNull();
-    } else {
+    {
       const htmlUrl = html?.getAttribute('src');
       expect(htmlUrl?.startsWith('blob:')).toBe(true);
       expect(html?.getAttribute('sandbox')).not.toContain('allow-same-origin');

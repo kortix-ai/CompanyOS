@@ -9,7 +9,7 @@
  * Pure data and pure functions only: `bun test` cannot load native modules.
  */
 import { sessionParentId } from '@kortix/sdk';
-import { classifySessionStarter } from '@kortix/shared/session/session-starter';
+import { classifySessionStarter, isSlackSession } from '@kortix/shared/session/session-starter';
 
 import type { ProjectSession } from '@/lib/projects/projects-client';
 
@@ -25,7 +25,9 @@ export const SESSION_SCOPES: readonly { value: SessionScope; label: string }[] =
 
 export type SessionStartedBy = 'me' | 'others' | 'automated' | 'humans';
 
-/** All sessions includes every source; the drawer's source preference never narrows it. */
+/** The `started_by` query param a scope maps to. All = every session, whoever
+ *  or whatever started it: the drawer leaves Slack sessions out, so this list
+ *  and its search are the way to them (KRTX-5918). */
 export function startedByForScope(scope: SessionScope): SessionStartedBy | undefined {
   if (scope === 'mine') return 'me';
   if (scope === 'shared') return 'others';
@@ -97,6 +99,14 @@ export function searchQueryParam(text: string | null | undefined): string | unde
  */
 export function rootRowsOnly(rows: readonly ProjectSession[]): ProjectSession[] {
   return rows.filter((row) => sessionParentId(row) === null);
+}
+
+/**
+ * The top-level rows a drawer section lists: Slack-started sessions stay out
+ * (KRTX-5918). Pinned does not use this: a pin is the viewer's own choice.
+ */
+export function drawerRootRows(rows: readonly ProjectSession[]): ProjectSession[] {
+  return rootRowsOnly(rows).filter((row) => !isSlackSession(row));
 }
 
 /**
@@ -183,7 +193,7 @@ export function sessionStarter(session: ProjectSession, viewerId: string | null 
 
 // ── Drawer list ─────────────────────────────────────────────────────────────
 
-export type DrawerSectionId = 'pinned' | 'sessions' | 'shared' | 'slack' | 'automated';
+export type DrawerSectionId = 'pinned' | 'sessions' | 'shared' | 'automated';
 
 /** One drawer section as `buildDrawerItems` takes it. */
 export interface DrawerSectionInput {
@@ -191,10 +201,12 @@ export interface DrawerSectionInput {
   title: string;
   /** Rows already loaded for this section, in server order: top-level rows, every pinned row in Pinned. */
   rows: readonly ProjectSession[];
-  /** Rows show only while open. An empty side section keeps its header while it has another page. */
+  /** Rows show only while open. */
   open: boolean;
   /** The section has another page ("Show more"). */
   hasMore: boolean;
+  /** Its loaded pages held Slack sessions, which `rows` leaves out. */
+  hidSlack?: boolean;
 }
 
 export type DrawerItem =
@@ -225,9 +237,10 @@ export function buildDrawerItems(
       shown.add(session.session_id);
       return true;
     });
-    // The automatic scan is bounded. Keep manual paging reachable when it
-    // ends without a visible row; Sessions pages through its list footer.
-    if (rows.length === 0 && (!section.hasMore || section.id === 'sessions')) continue;
+    // No bare header, and no "Show more", over a section with no row: a next
+    // page alone does not show a section (the hook reads past empty pages).
+    // Except past hidden Slack sessions: "Show more" is the way to older rows.
+    if (rows.length === 0 && !(section.hidSlack && section.hasMore)) continue;
     items.push({ kind: 'header', section: section.id, title: section.title, open: section.open });
     if (!section.open) continue;
     for (const session of rows) {

@@ -243,15 +243,14 @@ export function matchesStatusFilters(
   );
 }
 
-/** Sidebar mode makes Slack opt-in; inventory mode keeps empty = every source. */
+/** An empty filter keeps every source. `sidebar`: every source but Slack, which only its own filter
+ *  adds, without narrowing the others (KRTX-5921). */
 export function matchesSourceFilters(
   session: ProjectSession,
   filters: readonly SessionSourceFilter[],
   tI18nComplete: UiTranslator,
   sidebar = false,
 ): boolean {
-  // Sidebar Slack is an additive include toggle. Other facets retain their
-  // OR semantics; the full inventory keeps empty = every source.
   if (sidebar) {
     if (isSlackSession(session)) return filters.includes('slack');
     const otherSources = filters.filter((filter) => filter !== 'slack');

@@ -222,17 +222,34 @@ export function hasSessionAwaitingTitle(
   return (sessions ?? []).some((session) => isAwaitingTitle(session, now));
 }
 
+const ageFormats = new Map<string, Intl.NumberFormat>();
+/** `short`, not `narrow`: Japanese and Serbian write minutes and months alike in `narrow`. */
+function getAgeFormat(locale: string, unit: string): Intl.NumberFormat {
+  const key = `${locale} ${unit}`;
+  let format = ageFormats.get(key);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { style: 'unit', unit, unitDisplay: 'short' });
+    ageFormats.set(key, format);
+  }
+  return format;
+}
+
+const justNow = (locale: string) =>
+  new Intl.RelativeTimeFormat(locale, { numeric: 'auto' }).format(0, 'second');
+
 /** Compresses date-fns' `formatDistanceToNowStrict` output ("5 minutes") down
  *  to the sidebar's fixed-width form ("5m") so the relative-time column never
  *  reflows the row. "0 seconds" and "less than a minute" both collapse to
- *  "now". Unrecognized input (a future date-fns phrasing change, or a locale
- *  string) is passed through unchanged rather than dropped. */
-export function shortRelative(input: string): string {
-  if (input === 'less than a minute') return 'now';
+ *  "now". Any `locale` but English reads the same age from Intl ("5 Min.").
+ *  Unrecognized input (a future date-fns phrasing change) is passed through
+ *  unchanged rather than dropped. */
+export function shortRelative(input: string, locale = 'en'): string {
+  if (input === 'less than a minute') return justNow(locale);
   const match = input.match(/^(\d+)\s+(second|minute|hour|day|month|year)s?$/);
   if (!match) return input;
-  if (match[1] === '0' && match[2] === 'second') return 'now';
+  if (match[1] === '0' && match[2] === 'second') return justNow(locale);
   const [, n, unit] = match;
+  if (!locale.startsWith('en')) return getAgeFormat(locale, unit).format(Number(n));
   const suffix =
     unit === 'second'
       ? 's'
@@ -259,9 +276,10 @@ export function shortRelative(input: string): string {
  *  "sessions exist but none match the active filter". */
 export type SessionListViewState = 'loading' | 'error' | 'empty' | 'no-matches' | 'more' | 'content';
 
-/** Server scans and client filters can leave no visible rows with a cursor
- *  left. While an empty list scans on its own (`scanning`) it is loading;
- *  after that, `more` keeps Load more available for later matching rows. */
+/** KRTX-1727: the server drops rows the viewer may not see after a bounded
+ *  scan, so zero rows with a cursor left is not an empty list. While the list
+ *  reads past empty pages on its own (`scanning`) it is loading; after that,
+ *  `more` offers Load more instead of "No sessions yet". */
 export function resolveSessionListViewState(params: {
   hasData: boolean;
   isError: boolean;
@@ -276,7 +294,7 @@ export function resolveSessionListViewState(params: {
 }): SessionListViewState {
   if (!params.hasData) return params.isError ? 'error' : 'loading';
   if (params.totalCount === 0 && params.scanning) return 'loading';
-  if (params.visibleCount === 0 && params.hasMore) return 'more';
+  if (params.totalCount === 0 && params.hasMore) return 'more';
   if (params.totalCount === 0) return params.serverFiltered ? 'no-matches' : 'empty';
   if (params.visibleCount === 0) return 'no-matches';
   return 'content';

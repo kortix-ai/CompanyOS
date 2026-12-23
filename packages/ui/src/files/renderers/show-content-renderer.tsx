@@ -462,9 +462,9 @@ export function ShowContentRenderer({
   // sha256 when another surface already loaded those bytes, else read once.
   const sharedImage = useSharedImage(isImage && !isHeic ? blobFilePath : null, isImage && !isHeic ? sha256 : null, { owner: blobOwner });
   // A saved copy always wins: its stream and its Blob fallback both read
-  // private storage, never the stopped computer. Live media keeps its daemon stream.
+  // private storage, never the stopped computer. Live workspace media follows its owning session.
   const storedStream = useStoredMediaStream(isVideo || isAudio ? storedCopy : null);
-  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy && !owner ? sandboxPath : null);
+  const liveStream = useMediaStream((isVideo || isAudio) && !storedCopy ? sandboxPath : null, owner ?? undefined);
   const mediaStream = storedCopy ? storedStream : liveStream;
   const binaryPath = mediaStream.active || (isImage && !isHeic) ? null : blobFilePath;
   const activeBinary = useBinaryBlob(blobOwner ? null : binaryPath);
@@ -497,14 +497,11 @@ export function ShowContentRenderer({
   const csvLoadPath = isCsv && !content && sandboxPath ? sandboxPath : null;
   const { data: csvData, isLoading: csvLoading } = useShowText(csvLoadPath, ownerSource, !!owner);
 
-  // A running computer's preview server (or a confirmed legacy session's) serves a static HTML page and its
-  // assets. While the computer does not run, the page comes from its volume through the file source, in an
-  // opaque-origin frame (FileContentRenderer below), its relative assets inlined from the same volume: that
-  // server would wake it.
+  // Only legacy sessions need the static server. Volume pages inline their assets.
   const htmlPath = isHtmlFile || (isHtml && !content) ? sandboxPath : null;
   const htmlVolume = useWorkspaceVolumeSource(false, htmlPath, owner);
   const htmlStatic =
-    htmlPath && (htmlVolume === 'other' || htmlVolume === 'running-volume') && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
+    htmlPath && htmlVolume === 'other' && !sessionDriveMountPath(htmlPath) ? htmlPath : null;
   // Wait for classification before fetching: on a legacy session a parallel
   // body read would start an unnecessary sandbox request before the iframe.
   const htmlBytesPath = htmlPath && !htmlStatic ? htmlPath : null;
@@ -633,7 +630,7 @@ export function ShowContentRenderer({
   }
 
   // ═════════════════════════════════════════════════════════════════════════
-  // HTML file path → render via static file server (port 3211) as proxied iframe
+  // Legacy HTML file path → render via static file server (port 3211) as proxied iframe
   // Handles: type='file' with .html/.htm extension, OR type='html' with path only
   // ═════════════════════════════════════════════════════════════════════════
   if (htmlBytesPath && htmlError) return <LoadError message={String(htmlError)} />;

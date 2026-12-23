@@ -60,8 +60,8 @@ function scopeKey(projectId: string, surface: SessionViewSurface): string {
  * `??` and not `||`: a surface that has explicitly chosen "no filters" stores
  * an empty array, and that is a real answer, not an absent one. Only
  * `undefined` — never chosen here — falls through to the sidebar. So the page
- * opens showing exactly what the sidebar shows, and stops tracking it the
- * moment you change something on the page.
+ * opens with the sidebar's choices (but its Source filter and its folds), and
+ * stops tracking each the moment you change it on the page.
  */
 function readScoped<V>(
   map: Record<string, V>,

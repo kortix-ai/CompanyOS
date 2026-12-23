@@ -362,7 +362,9 @@ export function AgentSelector({
         side="top"
         align={popoverAlign}
         sideOffset={8}
-        className="w-[min(16rem,calc(100vw-1.5rem))]"
+        // In the phone drawer the wider gap starts the search text on the agent
+        // names: their mark is wider than the search glyph.
+        className="w-[min(16rem,calc(100vw-1.5rem))] max-md:[&_[data-slot=command-input-wrapper]]:gap-4"
       >
         {/*
           A search field over four agents is a control that costs a row of

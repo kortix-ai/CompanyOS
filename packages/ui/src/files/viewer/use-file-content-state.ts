@@ -8,7 +8,7 @@ import { isHeicFile } from '../../internal/lib/utils/heic-convert';
 import { findDiagnosticsForFile, useDiagnosticsStore } from '../../internal/stores/diagnostics-store';
 import { isRuntimeStartingError } from '@kortix/sdk';
 import { type Dispatch, type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FILE_SAVE_SUGGESTED, type MediaStreamResult, type SharedImageResult, useFileSource } from './file-source';
+import { FILE_SAVE_SUGGESTED, type FileContent, type MediaStreamResult, type SharedImageResult, useFileSource } from './file-source';
 import { useFileCaption } from '../../internal/stores/file-preview-store';
 import { useFileAnnotations } from './file-annotations';
 import { getFileCategory, getLanguageFromExt, type FileCategory } from './preview-policy';
@@ -48,6 +48,23 @@ function isNotFoundError(errorMsg: string): boolean {
   );
 }
 
+/** A string field of what a source's `save` or `refetch` resolved (`unknown` in its contract). */
+function textField(value: unknown, key: 'content' | 'revision'): string | undefined {
+  const field: unknown = value && typeof value === 'object' ? Reflect.get(value, key) : undefined;
+  return typeof field === 'string' ? field : undefined;
+}
+
+/** This long after a save, a read can still answer the text from before it: a cache, or a read that left earlier. */
+const STALE_READ_MS = 2000;
+
+/** The latest save: what it wrote, and the texts that were the file before it and the saves right before it. */
+interface LastSave {
+  written: FileContent;
+  replaced: string[];
+}
+
+/** The latest save of each file, by path. Its owner outlives the file's own viewer: a stale read can wait in a cache. */
+export type LastSaves = ReadonlyMap<string, LastSave>;
 
 export function useFileContentState({
   filePath,
@@ -57,7 +74,8 @@ export function useFileContentState({
   onMarkdownPreviewChange,
   onStatusChange,
   targetLine,
- }: Pick<FileContentRendererProps, 'filePath' | 'onSaved' | 'readOnly' | 'markdownPreview' | 'onMarkdownPreviewChange' | 'onStatusChange' | 'targetLine'> & { readOnly: boolean }) {
+  lastSaves: [lastSaves, setLastSaves],
+ }: Pick<FileContentRendererProps, 'filePath' | 'onSaved' | 'readOnly' | 'markdownPreview' | 'onMarkdownPreviewChange' | 'onStatusChange' | 'targetLine'> & { readOnly: boolean; lastSaves: [LastSaves, Dispatch<SetStateAction<LastSaves>>] }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
   const fileName = filePath.split('/').pop() || '';
@@ -93,12 +111,42 @@ export function useFileContentState({
   const sharedImageSha = useFileCaption(filePath, source.captionScope)?.sha256;
   const sharedImage = (source.useSharedImage ?? noSharedImage)(sharedImagePath, sharedImageSha);
   const {
-    data: fileContent,
+    data: read,
     isLoading,
     error,
     refetch,
     dataUpdatedAt,
   } = useFileContent(isHeicImage || readsBytesOnly || sharedImagePath ? null : filePath);
+  // Right after a save, a read of the text it replaced is stale: the file stays what was written, with the
+  // revision of that write. Any other text is newer and shows at once.
+  const lastSave = lastSaves.get(filePath);
+  const readIsStale = !!read && !!lastSave && lastSave.replaced.includes(read.content);
+  const fileContent = readIsStale ? lastSave.written : read;
+  // A source may return a new `refetch` on every render: the timer below runs from the save, not from a render.
+  const refetchRef = useRef(refetch);
+  useEffect(() => {
+    refetchRef.current = refetch;
+  }, [refetch]);
+  useEffect(() => {
+    if (!lastSave) return;
+    let left = false;
+    const timer = setTimeout(async () => {
+      // Someone may have put that text back: read once more, and show whatever the file is now.
+      if (readIsStale) await refetchRef.current().catch(() => undefined);
+      // Leaving the file can end that read without an answer: the next visit reads again.
+      if (left) return;
+      setLastSaves((current) => {
+        if (current.get(filePath) !== lastSave) return current;
+        const next = new Map(current);
+        next.delete(filePath);
+        return next;
+      });
+    }, STALE_READ_MS);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
+  }, [filePath, lastSave, readIsStale, setLastSaves]);
 
   // The agent's turn end refetches this file. The sqlite renderer still
   // reads its own bytes, and the xlsx renderer re-parses the blob its parent
@@ -109,17 +157,26 @@ export function useFileContentState({
   const contentRevision = useContentRevision(fileContent);
   const fetchRevision = useContentRevision(dataUpdatedAt || undefined);
 
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [hasUnsavedChanges, setUnsavedState] = useState(false);
+  // The same, true from the key on: a read in the render of that key must not pass for the draft's base.
+  const hasDraftRef = useRef(false);
+  const setHasUnsavedChanges = useCallback((unsaved: boolean) => {
+    hasDraftRef.current = unsaved;
+    setUnsavedState(unsaved);
+  }, []);
   // A refetch may replace server content while CodeEditor retains a dirty draft.
   // CAS must compare against the revision that draft started from.
   const draftRevisionRef = useRef(fileContent?.revision);
-  useEffect(() => {
-    if (!hasUnsavedChanges) draftRevisionRef.current = fileContent?.revision;
-  }, [hasUnsavedChanges, fileContent?.revision]);
-  const [isSaving, setIsSaving] = useState(false);
-  const [saveFlash, setSaveFlash] = useState(false);
   // Tracks the latest editor content so we can save from the header button.
   const latestContentRef = useRef<string>('');
+  // Follow the file while there is no draft; header Save must keep the visible dirty draft.
+  useEffect(() => {
+    if (hasDraftRef.current) return;
+    draftRevisionRef.current = fileContent?.revision;
+    latestContentRef.current = fileContent?.content ?? '';
+  }, [hasUnsavedChanges, fileContent?.revision, fileContent?.content]);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveFlash, setSaveFlash] = useState(false);
   // Bumped on discard to force-remount the CodeEditor and reset its internal state.
   const [discardKey, setDiscardKey] = useState(0);
 
@@ -220,37 +277,6 @@ export function useFileContentState({
 
   const displayContent = fileContent?.content ?? '';
 
-  // Refresh clean content only; header Save must keep the visible dirty draft.
-  useEffect(() => {
-    if (!hasUnsavedChanges) {
-      latestContentRef.current = fileContent?.content ?? '';
-    }
-  }, [fileContent?.content, hasUnsavedChanges]);
-
-  // Reset state when the FILE changes — markdown defaults to rendered preview.
-  //
-  // `setIsMarkdownPreview` MUST NOT be a dependency here, and this effect must
-  // not call it. That callback is memoized on the preview flag itself, so
-  // listing it made every toggle re-run this effect and force the flag back to
-  // `true` inside the same commit: the source/preview button flipped and
-  // snapped back, which reads as a dead button. It killed BOTH toggles — this
-  // component's own header button and `file-preview-modal`'s toolbar button,
-  // which drives the same state through `onMarkdownPreviewChange`.
-  //
-  // Only the internal (uncontrolled) flag is reset. A controlling parent owns
-  // its copy and resets it on the same file change — see
-  // `file-preview-modal.tsx`'s own `[selectedFilePath]` effect — so notifying
-  // it from here would be a second writer for one piece of state.
-  useEffect(() => {
-    setInternalMarkdownPreview(true);
-    setIsJsonTreeView(false);
-    setHasUnsavedChanges(false);
-    setSaveFlash(false);
-    // HTML files go back to their default view (preview, or source at a line)
-    setHtmlPreviewChoice(null);
-    latestContentRef.current = '';
-  }, [filePath]);
-
   // Download handler
   const handleDownload = useCallback(async () => {
     if (!fileName) return;
@@ -269,12 +295,15 @@ export function useFileContentState({
     async (content: string) => {
       if (readOnly) return;
       const generation = draftGeneration.current;
+      const replaced = [...(lastSave?.replaced ?? []), fileContent?.content ?? ''];
+      const sentRevision = draftRevisionRef.current;
+      let writtenRevision: string | undefined;
       setIsSaving(true);
       try {
         const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
         const file = new File([blob], fileName, { type: 'text/plain' });
         if (source.save) {
-          const outcome = await source.save(filePath, file, draftRevisionRef.current);
+          const outcome = await source.save(filePath, file, sentRevision);
           if (outcome === FILE_SAVE_SUGGESTED) {
             // Nothing was saved and the source said where the change went: back to the file's own content.
             if (draftGeneration.current !== generation) return;
@@ -283,21 +312,27 @@ export function useFileContentState({
             setDiscardKey((k) => k + 1);
             return;
           }
+          writtenRevision = textField(outcome, 'revision');
         } else {
           const parentPath = filePath.substring(0, filePath.lastIndexOf('/'));
           await source.upload(file, parentPath || undefined);
         }
+        // A draft typed during the save starts from the text just written, never from a later writer's. When a
+        // read moved the revision before this answer came, the editor already shows that read.
+        if (writtenRevision && draftRevisionRef.current === sentRevision) draftRevisionRef.current = writtenRevision;
+        const written: FileContent = { ...fileContent, type: 'text', content, ...(writtenRevision ? { revision: writtenRevision } : {}) };
+        setLastSaves((current) => new Map(current).set(filePath, { written, replaced }));
         // Refetch so fileContent.content (= originalContent for CodeEditor) updates.
         // CodeEditor's originalContent effect will then sync savedContent.current
         // to match localContent, clearing its internal hasChanges flag.
         const refreshed = await refetch();
-        if (refreshed && typeof refreshed === 'object' && 'data' in refreshed) {
-          const data = refreshed.data;
-          if (data && typeof data === 'object' && 'revision' in data && typeof data.revision === 'string') {
-            draftRevisionRef.current = data.revision;
-          }
-        }
+        const readBack = refreshed && typeof refreshed === 'object' && 'data' in refreshed ? refreshed.data : undefined;
+        const readText = textField(readBack, 'content');
+        // The store named no revision: the read-back does, when it is the text just written.
+        if (!writtenRevision && readText === content) draftRevisionRef.current = textField(readBack, 'revision');
         if (draftGeneration.current !== generation) return;
+        // Another writer saved right after this one: open the editor on their text.
+        if (readText !== undefined && readText !== content && !replaced.includes(readText)) setDiscardKey((k) => k + 1);
         setHasUnsavedChanges(false);
         setSaveFlash(true);
         if (saveFlashTimerRef.current) clearTimeout(saveFlashTimerRef.current);
@@ -318,7 +353,7 @@ export function useFileContentState({
         setIsSaving(false);
       }
     },
-    [filePath, fileName, refetch, onSaved, readOnly, source, tHardcodedUi, tI18nHardcoded, fileContent?.content],
+    [filePath, fileName, refetch, onSaved, readOnly, source, tHardcodedUi, tI18nHardcoded, fileContent, lastSave, setLastSaves],
   );
 
   // Discard handler — force-remounts CodeEditor so it re-initialises from fileContent.content.
@@ -334,16 +369,20 @@ export function useFileContentState({
     (content: string) => {
       if (readOnly) return;
       draftGeneration.current++;
+      hasDraftRef.current = content !== (fileContent?.content ?? '');
       latestContentRef.current = content;
     },
-    [readOnly],
+    [readOnly, fileContent?.content],
   );
 
   // Cmd+S handler for when CodeEditor is not mounted (e.g. markdown preview). Text only: a workbook's unsaved
   // edits are the grid's, which saves its own bytes.
   const isText = fileContent?.type === 'text';
+  const editorMounted = isHtmlFile
+    ? !isHtmlPreview
+    : !(isJsonFile && isJsonTreeView) && !(hasPreviewToggle && isMarkdownPreview);
   useEffect(() => {
-    if (readOnly || !isMarkdownPreview || !isText) return;
+    if (readOnly || editorMounted || !isText) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
@@ -354,7 +393,7 @@ export function useFileContentState({
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [readOnly, isMarkdownPreview, isText, hasUnsavedChanges, handleSave]);
+  }, [readOnly, editorMounted, isText, hasUnsavedChanges, handleSave]);
 
   // Warn before leaving the page with unsaved changes
   useEffect(() => {

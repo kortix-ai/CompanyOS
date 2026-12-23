@@ -41,6 +41,10 @@
  */
 import { sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
+import type { FindMatch } from '@kortix/sdk';
+import { searchIndexedWorkspaceEntries, toWorkspaceSearchEntry } from '@kortix/sdk/workspace-search';
+import { RE2JS } from 're2js';
+import { openWorkspaceRegexScanner } from './workspace-volume-regex-scanner';
 
 import {
   DriveStorageError,
@@ -48,6 +52,9 @@ import {
   getDriveVolume,
   listVolumeCommits,
   listVolumeFiles,
+  listVolumeFilesPage,
+  statVolumeFile,
+  type VolumeEntry,
   listVolumeMounts,
   type VolumeCommit,
   type VolumeMount,
@@ -352,6 +359,138 @@ export async function readWorkspaceFile(sessionId: string, sessionMetadata: unkn
   await freshen(sessionId, volume, requestedAt);
   return { path, response: await readVolumeFile(storage(volume), path, range) };
 }
+
+/** Metadata only: do not download the file to answer a native image probe. */
+export async function statWorkspaceFile(sessionId: string, sessionMetadata: unknown, rawPath: string, requestedAt: number) {
+  const volume = await volumeOf(sessionId, sessionMetadata);
+  const path = volumePath(rawPath, { allowRoot: false });
+  await freshen(sessionId, volume, requestedAt);
+  const stat = await statVolumeFile(storage(volume), path);
+  if (stat.type !== 'file') throw new WorkspaceVolumeFilesError(404, 'file_not_found', 'File not found');
+  return stat;
+}
+
+const MAX_SEARCH_PAGES = 10;
+/** Paths one request may rank: ranking runs synchronously on the shared event loop. */
+const MAX_SEARCH_ENTRIES = 5_000;
+const MAX_TEXT_FILE_BYTES = 2_000_000;
+const MAX_TEXT_SCAN_BYTES = 16_000_000;
+const MAX_TEXT_READS = 256;
+const MAX_TEXT_MATCHES = 1_000;
+/** Returned highlights are capped separately from matched lines. */
+const MAX_TEXT_SUBMATCHES = 1_000;
+/** CPU is bounded by terminating the scan worker, including inside one long line. */
+const MAX_TEXT_SCAN_MS = 2_000;
+
+function hiddenSearchPath(path: string) {
+  return path === '/lost+found' || path.startsWith('/lost+found/') || path.split('/').includes('.git');
+}
+
+/** A bounded scan of the current volume, never one call to a sandbox. */
+export async function findWorkspaceFiles(
+  sessionId: string,
+  sessionMetadata: unknown,
+  requestedAt: number,
+  query: { query?: string; pattern?: string; type?: 'file' | 'directory'; limit?: number },
+  requestSignal: AbortSignal,
+) {
+  const volume = await volumeOf(sessionId, sessionMetadata);
+  const signal = AbortSignal.any([requestSignal, AbortSignal.timeout(LIST_TIMEOUT_MS)]);
+  let regex: RE2JS | undefined;
+  if (query.pattern !== undefined) {
+    try { regex = RE2JS.compile(query.pattern); } catch {
+      throw new WorkspaceVolumeFilesError(400, 'invalid_pattern', 'Invalid text search pattern');
+    }
+  }
+  await freshen(sessionId, volume, requestedAt);
+  const at = storage(volume);
+  const entries: VolumeEntry[] = [];
+  let cursor: string | undefined;
+  for (let i = 0; i < MAX_SEARCH_PAGES && entries.length < MAX_SEARCH_ENTRIES; i++) {
+    try {
+      const page = await listVolumeFilesPage(at, '/', { recursive: true, cursor, signal });
+      for (const entry of page.entries) {
+        if (entries.length >= MAX_SEARCH_ENTRIES) break;
+        if (entry.type !== 'symlink' && entry.path.startsWith('/') && !hiddenSearchPath(entry.path)) entries.push(entry);
+      }
+      if (!page.next_cursor || entries.length >= MAX_SEARCH_ENTRIES) break;
+      cursor = page.next_cursor;
+    } catch (error) {
+      if (i === 0 && error instanceof DriveStorageError && error.status === 404 && error.code === 'path_not_found') break;
+      throw error;
+    }
+  }
+  if (!regex) {
+    const names = entries.map((entry) => toWorkspaceSearchEntry(mountPath(entry.path), entry.type === 'dir'));
+    const limit = query.limit ?? 100;
+    const selected = query.query?.trim()
+      ? searchIndexedWorkspaceEntries(names, query.query, { type: query.type, limit })
+      : names.filter((entry) => query.type === undefined || entry.isDir === (query.type === 'directory')).slice(0, limit);
+    return selected.map((entry) => `${entry.path.slice(MOUNT_PREFIX_LENGTH)}${!query.type && entry.isDir ? '/' : ''}`);
+  }
+
+  const matches: FindMatch[] = [];
+  let budget = MAX_TEXT_SCAN_BYTES;
+  let reads = 0;
+  let submatchesUsed = 0;
+  const scanner = openWorkspaceRegexScanner(query.pattern!, MAX_TEXT_SCAN_MS);
+  try {
+    for (const entry of entries) {
+      if (matches.length >= MAX_TEXT_MATCHES || submatchesUsed >= MAX_TEXT_SUBMATCHES || reads >= MAX_TEXT_READS || budget <= 0) break;
+      if (entry.type !== 'file' || entry.size <= 0 || entry.size > MAX_TEXT_FILE_BYTES || entry.size > budget) continue;
+      // Read a bounded byte range; a file may have grown since the listing.
+      const response = await readVolumeFile(at, entry.path, `bytes=0-${entry.size - 1}`, undefined, signal);
+      reads++;
+      budget -= entry.size;
+      if (response.status === 416) { await response.body?.cancel(); continue; }
+      const range = response.headers.get('content-range');
+      const length = Number(response.headers.get('content-length'));
+      if ((range && !range.endsWith(`/${entry.size}`)) || length > entry.size) {
+        await response.body?.cancel();
+        continue;
+      }
+      const bytes = await boundedSearchBytes(response, entry.size);
+      if (!bytes || bytes.includes(0)) continue;
+      let text: string;
+      try { text = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { continue; }
+      const scanned = await scanner.scan(
+        text,
+        MAX_TEXT_MATCHES - matches.length,
+        MAX_TEXT_SUBMATCHES - submatchesUsed,
+        signal,
+      );
+      // The wall-clock budget or the caller ended the scan: return matches found so far.
+      if (!scanned) break;
+      submatchesUsed += scanned.submatchesUsed;
+      for (const match of scanned.matches) matches.push({ path: entry.path.slice(1), ...match });
+    }
+  } finally {
+    scanner.close();
+  }
+  return matches;
+}
+
+/** Do not buffer a body larger than the listed size, even if storage ignores a range. */
+async function boundedSearchBytes(response: Response, size: number): Promise<Uint8Array | null> {
+  const reader = response.body?.getReader();
+  if (!reader) return null;
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) return bytes.subarray(0, offset);
+      if (offset + value.byteLength > size) {
+        await reader.cancel();
+        return null;
+      }
+      bytes.set(value, offset);
+      offset += value.byteLength;
+    }
+  } finally { reader.releaseLock(); }
+}
+
+const MOUNT_PREFIX_LENGTH = WORKSPACE_VOLUME_MOUNT.length + 1;
 
 /** The volume of a write, refused unless {@link workspaceVolumeWritable}. */
 async function writableVolume(sessionId: string, sessionMetadata: unknown): Promise<DriveVolume> {

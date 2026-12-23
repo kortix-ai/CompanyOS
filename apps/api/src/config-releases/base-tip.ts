@@ -21,7 +21,7 @@
  */
 
 import { baseTipChecks } from '@kortix/db';
-import { and, eq, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import { refreshIntervalMs, refreshMirror, resolveCommitShaAt, type GitBackedProject } from '../projects/surface';
 import { db, withDbTransaction } from '../shared/db';
 
@@ -59,6 +59,23 @@ export interface BaseTipStore {
 
 export const dbBaseTipStore: BaseTipStore = {
   async claim(projectId, ref, now, staleBefore) {
+    // Nearly every ask finds a tip proven inside the interval. This is the answer the fence gives
+    // it, in one read: no transaction, and no lock on the one row every box of the project asks for.
+    // An expiry clears the tip and `checked_at` in one commit, so a read after it goes to the fence.
+    const [fresh] = await db
+      .select({ tip: baseTipChecks.tip })
+      .from(baseTipChecks)
+      .where(
+        and(
+          eq(baseTipChecks.projectId, projectId),
+          eq(baseTipChecks.ref, ref),
+          gte(baseTipChecks.checkedAt, staleBefore),
+          isNotNull(baseTipChecks.tip),
+          isNotNull(baseTipChecks.provenAt),
+        ),
+      )
+      .limit(1);
+    if (fresh?.tip) return { tip: fresh.tip };
     return withProjectFence(projectId, async () => {
       const invalidatedAt = await projectInvalidatedAt(projectId);
       const [won] = await db

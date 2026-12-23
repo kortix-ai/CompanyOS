@@ -39,6 +39,7 @@ mock.module('../drives/volumes', () => ({
     return { path, size: body.byteLength };
   },
   readVolumeFile: async (_v: string, path: string) => new Response(`content of ${path}`, { status: 200 }),
+  listVolumeFiles: async () => [],
   listVolumeFilesPage: async () => ({ entries: [], next_cursor: null }),
   statVolumeFile: async (_v: string, path: string) => ({ path, type: 'dir', size: 0, mtime: 1 }),
   removeVolumeFile: async (_v: string, path: string) => {
@@ -199,6 +200,18 @@ describe('a scheduled run reaches the folders added to its agent', () => {
     expect(writes).toEqual([]);
   });
 
+  test('a listing reads its drive, session, grants and project row once for the plan, not once per question', async () => {
+    const list = () => as(SCHEDULED, `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Company')}`);
+    await list();
+    const res = await list();
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { entries: Array<{ path: string }> }).entries.map((e) => e.path).sort()).toEqual([FEEDBACK, '/Company/Reports']);
+    const statements = Number(/\bdb;[^,]*desc="n=(\d+)/.exec(res.headers.get('server-timing') ?? '')?.[1]);
+    expect(statements).toBeGreaterThan(0);
+    // Measured on this fixture (2026-12-23): 28 before, 20 after.
+    expect(statements).toBeLessThanOrEqual(22);
+  });
+
   test('the access listing shows the stored grants only', async () => {
     const res = await as(SCHEDULED, `/v1/drives/${driveId}/access?path=${encodeURIComponent(REPORTS)}`);
     expect(res.status).toBe(200);
@@ -214,6 +227,17 @@ describe("the person's own private session keeps the person's access", () => {
     expect(read.status).toBe(200);
     const written = await put(PRIVATE, `${OTHER}/q3.md`);
     expect(written.status).toBe(200);
+  });
+
+  test('a listing takes the project row and the session from the request, and reads neither again', async () => {
+    const list = () => as(PRIVATE, `/v1/drives/${driveId}/files?path=${encodeURIComponent('/Company')}`);
+    await list();
+    const res = await list();
+    expect(res.status).toBe(200);
+    const statements = Number(/\bdb;[^,]*desc="n=(\d+)/.exec(res.headers.get('server-timing') ?? '')?.[1]);
+    expect(statements).toBeGreaterThan(0);
+    // Measured on this fixture (2026-12-23): 29 before, 26 after.
+    expect(statements).toBeLessThanOrEqual(27);
   });
 });
 

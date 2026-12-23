@@ -402,6 +402,15 @@ describe('shortRelative', () => {
   test('passes unrecognized input through unchanged', () => {
     expect(shortRelative('a while ago')).toBe('a while ago');
   });
+
+  test('reads the same age in another language', () => {
+    expect(shortRelative('5 minutes', 'de')).toBe('5 Min.');
+    expect(shortRelative('1 hour', 'de')).toBe('1 Std.');
+    expect(shortRelative('0 seconds', 'de')).toBe('jetzt');
+    expect(shortRelative('less than a minute', 'de')).toBe('jetzt');
+    // The narrow Intl form writes both of these "5m".
+    expect(shortRelative('5 minutes', 'ja')).not.toBe(shortRelative('5 months', 'ja'));
+  });
 });
 
 describe('resolveSessionListViewState', () => {
@@ -426,12 +435,6 @@ describe('resolveSessionListViewState', () => {
         hasMore: true,
         serverFiltered: true,
       }),
-    ).toBe('more');
-  });
-
-  test('filtered-out rows with a remaining cursor keep pagination available', () => {
-    expect(
-      resolveSessionListViewState({ hasData: true, isError: false, totalCount: 3, visibleCount: 0, hasMore: true }),
     ).toBe('more');
   });
 

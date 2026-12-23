@@ -1812,6 +1812,7 @@ test('session(...).files hits THIS session\'s own runtime URL, not whichever ses
       return jsonResponse(sessionStartPayload('sb-files-a', 'ocs-files-a'));
     if (url.includes('/sessions/FILES-B/start'))
       return jsonResponse(sessionStartPayload('sb-files-b', 'ocs-files-b'));
+    if (url.includes('/workspace-volume/')) return jsonResponse({ code: 'no_workspace_volume' }, 404);
     if (url.includes('/file?path=')) return jsonResponse([]);
     return jsonResponse({ ok: true });
   }) as unknown as typeof fetch;

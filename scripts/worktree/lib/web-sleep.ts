@@ -21,7 +21,7 @@ export interface SleepyWeb {
   state(): WebState;
   /** pid of the running `next dev` launcher, or null while asleep. */
   pid(): number | null;
-  wake(): Promise<void>;
+  wake(reason?: string): Promise<void>;
   sleep(): Promise<void>;
   /** Stops the server and releases the port for good. */
   stop(): Promise<KillResult>;
@@ -35,6 +35,8 @@ const SAMPLE_MS = 30_000;
 const TICK_MS = 5_000;
 /** Quiet for this long is enough to hand the turn to a page that waits in another worktree. */
 const YIELD_IDLE_MS = 15_000;
+/** A page compile uses tens of CPU seconds; a server that answered no page uses almost none after it is ready. */
+const COMPILED_CPU_SECONDS = 5;
 const BOOT_TIMEOUT_MS = 180_000;
 /** Below this share of one core the server is idle. An open tab's 60 s maintenance poll stays under it. */
 const IDLE_CPU_SHARE = 0.03;
@@ -122,7 +124,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
 
   const answer = async (req: Request): Promise<Response> => {
     if (!shouldWake(req)) return new Response('the web server of this worktree sleeps; open a page to wake it\n', { status: 503, headers: { 'cache-control': 'no-store' } });
-    try { await wake(); } catch (error) {
+    try { await wake(`${req.method} ${new URL(req.url).pathname} (${(req.headers.get('user-agent') ?? 'no user agent').slice(0, 40)})`); } catch (error) {
       return new Response(`${(error as Error).message}\nThe worktree start log has the reason. Reload to try again.\n`, { status: 502, headers: { 'cache-control': 'no-store', connection: 'close' } });
     }
     const { pathname, search } = new URL(req.url);
@@ -138,8 +140,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
     if (watchers.length || state !== 'asleep') return;
     watchers = sources.map((dir) => watch(dir, { recursive: true }, (_event, file) => {
       if (state !== 'asleep' || tabs === 0 || !file || !SOURCE_FILE.test(String(file))) return;
-      log(`web: ${file} changed and a tab is open`);
-      wake().catch((error) => log(`web: ${(error as Error).message}`));
+      wake(`an edit of ${file}, a tab is open`).catch((error) => log(`web: ${(error as Error).message}`));
     }));
   };
 
@@ -174,7 +175,7 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
   };
 
   const watchIdle = () => {
-    let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now(), compiled = false;
+    let last = sampleCpu(), lastAt = Date.now(), busyAt = Date.now(), compiled = false, spent = 0;
     sampler = setInterval(() => {
       if (!child) return;
       turns?.beat();
@@ -182,18 +183,23 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
       if (!wanted && compiled && now - lastAt < SAMPLE_MS) return;
       const cpu = sampleCpu();
       const used = treeCpuDelta(expandTree([child.pid], psTable()), last, cpu);
-      if (used / ((now - lastAt) / 1000) > IDLE_CPU_SHARE) busyAt = now;
-      else if (!compiled) { compiled = true; turns?.settled(); }
+      const quiet = used / ((now - lastAt) / 1000) <= IDLE_CPU_SHARE;
+      spent += used;
+      if (!quiet) busyAt = now;
+      else if (!compiled && spent > COMPILED_CPU_SECONDS) { compiled = true; turns?.settled(); }
       last = cpu; lastAt = now;
-      if (now - busyAt >= idleWindowMs(idleMs, underMemoryPressure(), wanted)) void sleep();
+      // Woken, but nobody loaded a page (`curl` without -L): awake without a compile turn, its first page would later
+      // compile beside another one. Three did: 16.4 GB.
+      const window = compiled ? idleWindowMs(idleMs, underMemoryPressure(), wanted) : Math.min(idleMs, YIELD_IDLE_MS);
+      if (now - busyAt >= window) void sleep();
     }, TICK_MS);
     sampler.unref();
   };
 
-  const boot = async (): Promise<void> => {
+  const boot = async (reason: string): Promise<void> => {
     state = 'waking';
     unwatch();
-    log('web: waking');
+    log(`web: waking for ${reason}`);
     await turns?.take(() => stopped); // the port stays held, so the requests that woke us wait here
     if (stopped) { turns?.release(); return; }
     const held = holder;
@@ -232,9 +238,9 @@ export async function startSleepyWeb(opts: { port: number; spawn: () => Child; i
     });
   };
 
-  const wake = async (): Promise<void> => {
+  const wake = async (reason = 'a page'): Promise<void> => {
     if (state === 'awake') return;
-    waking ??= boot().finally(() => { waking = null; });
+    waking ??= boot(reason).finally(() => { waking = null; });
     await waking;
   };
 

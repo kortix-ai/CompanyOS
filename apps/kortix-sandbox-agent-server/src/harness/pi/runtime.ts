@@ -44,7 +44,7 @@ import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './e
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
-import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
+import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
 import { cloudChildReport, cloudChildToolDetails, cloudSpawnSession, cloudStopChild, cloudSubagentApiFrom, routeSubagent, subagentContextFrom, type CloudSubagentApi, type SubagentContext } from './cloud-subagent'
@@ -713,6 +713,8 @@ export class PiRuntime {
   private readonly loadingSteers = new Map<string, { retracted?: boolean }>()
   /** Steered ids the running turn read. */
   private readonly steerReads = new Set<string>()
+  /** The texts of this turn's `synthetic` prompts, the one that opened it and the steered ones: apps/api wrote them, not the person. */
+  private readonly platformTexts = new Set<string>()
   /** The user message the next assistant message answers: the turn's, then the newest steered one read. */
   private turnParent: string | null = null
   /**
@@ -1344,6 +1346,7 @@ export class PiRuntime {
         content: [{ type: 'text', text: modelPromptText(input.text || '(attachment)', input) }, ...images],
         timestamp: this.now(),
       }
+      if (input.synthetic) this.platformTexts.add(input.text)
       this.steered.push({ messageId, input, message })
       this.agent.steer(message)
       // The steer is read only after the running tool batch, and a call that
@@ -1694,6 +1697,8 @@ export class PiRuntime {
     this.turnPromptMapped = false
     this.turnPromptRelived = false
     this.steerReads.clear()
+    this.platformTexts.clear()
+    if (turn.input.synthetic) this.platformTexts.add(turn.input.text)
     turn.clock?.started()
     this.hooks.onTurnBegin?.({ rootId: this.rootId, messageId: turn.messageId })
     // A runner's turn starts failed until its workflow ends done (a spent runner's: with its run's outcome). On a
@@ -2207,6 +2212,10 @@ export class PiRuntime {
             this.ultracodeLine(),
           ].filter(Boolean).join('\n\n'),
         }))
+        pi.on('context', (event) => {
+          const messages = this.frontAgents?.length && this.dispatches() ? withDispatchNote(event.messages, this.platformTexts) : null
+          return messages ? { messages } : undefined
+        })
         // A transient model error retries inside pi's loop, so every step after the retry runs
         // pi's own post-run checks: a context threshold, an overflow or a cut answer then still
         // compacts (Kortix's retry no longer steps outside the loop).

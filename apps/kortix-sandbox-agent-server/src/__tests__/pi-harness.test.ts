@@ -39,6 +39,7 @@ import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime
 import { workspaceTreeNote, type WorkspaceTree } from '@/services/workspace-tree'
 import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
+import { DISPATCH_TURN_NOTE } from '@/harness/pi/front'
 import { permissionArgsHash } from '@/harness/pi/interactions'
 import { PARKED_QUESTION_RESULT } from '@/harness/pi/tools'
 import { createPiSessionLogPort, piSessionLog, piLive } from '@/harness/pi/session-log'
@@ -2777,6 +2778,29 @@ describe('pi subagents extension', () => {
       expect(first).not.toContain('- mykortix')
       expect(agentTool).toContain('hand it over before you start it yourself')
       expect(agentTool).not.toContain('When in doubt, do not spawn')
+      // KRTX-5952: in a longer chat the rule above is far from the newest message, so the first request of a person's
+      // turn repeats it beside their words. It is in no later request, not in the transcript, and not for a platform message.
+      const lastSent = (index: number) => JSON.stringify(gateway.sent[index]?.at(-1)?.content ?? '')
+      expect(lastSent(from)).toContain('Draft a welcome email for new bread subscribers.')
+      expect(lastSent(from)).toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(JSON.stringify(gateway.sent[from + 1])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      expect(await top.bearer(`/kortix/runtime/messages/${top.service.runtime()!.rootId}`).then((res) => res.text())).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      // apps/api marks what it wrote as synthetic. A message steered into a turn is judged by itself: the turn's own prompt says nothing about it.
+      const runtime = top.service.runtime()!
+      const noted = (index: number) => JSON.stringify(gateway.sent[index]).includes(DISPATCH_TURN_NOTE.slice(0, 60))
+      const turn = async (opens: { text: string; synthetic?: boolean }, steers: { text: string; synthetic?: boolean }) => {
+        const at = gateway.sent.length
+        gateway.script([{ tool: 'bash', args: { command: 'sleep 0.3' } }, { text: 'Noted.' }])
+        expect((await prompt(top, runtime.rootId, { parts: [{ type: 'text', ...opens }] })).status).toBe(204)
+        await waitFor(() => gateway.sent.length > at)
+        expect(await runtime.steer({ messageID: siblingId(runtime.activeTurnMessageId()!, 'z'), files: [], ...steers })).toBe('steered')
+        await waitFor(() => runtime.idle())
+        return [noted(at), noted(at + 1)]
+      }
+      const person = { text: 'Now draft one for cake subscribers.' }
+      const platform = { text: 'The person approved that call. Run exactly the same call again now.', synthetic: true }
+      expect(await turn(person, platform)).toEqual([true, false])
+      expect(await turn(platform, person)).toEqual([false, true])
       expect(creates).toMatchObject([{ agent_name: 'writer', initial_prompt: 'Draft a welcome email for new bread subscribers.' }])
 
       // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".
@@ -2793,6 +2817,7 @@ describe('pi subagents extension', () => {
       from = gateway.sent.length
       await promptAndSettle(child, 'check it')
       expect(systemSent(gateway.sent[from] ?? [])).not.toContain('## Agents you can hand work to')
+      expect(JSON.stringify(gateway.sent[from])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
       expect(gateway.toolDescriptions[from]?.agent).toContain('When in doubt, do not spawn')
     } finally {
       server.stop(true)

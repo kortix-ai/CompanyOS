@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import type { SessionTreeAnswer, SessionTreeFile, SessionTreeRequest } from './workspace-tree';
-import { dropForeignSessionTree, readSessionTreeEdits, readSessionTreeState, syncSessionTree, withSessionTreeLock, writeSessionTreeState, type SessionTreeSource } from './workspace-tree-fs';
+import { dropForeignSessionTree, inFolderOf, readSessionTreeEdits, readSessionTreeState, syncSessionTree, withSessionTreeLock, writeSessionTreeState, writeTreeFile, type SessionTreeSource } from './workspace-tree-fs';
 
 let dir: string;
 beforeEach(() => void (dir = mkdtempSync(join(tmpdir(), 'tree-test-'))));
@@ -330,6 +330,29 @@ describe('a state file is data the agent can write', () => {
     await writeSessionTreeState(inner, { ...state, session_id: 's1' });
     await syncSessionTree({ dir: inner, workspaceId: 'w1', sessionId: 's1' }, new Api([{ a: '1' }]));
     expect([existsSync(join(outside, 'keep.txt')), existsSync(join(outside, 'sub/empty'))]).toEqual([true, true]);
+  });
+
+  test('a folder swapped for a link while a change runs sends it nowhere else', async () => {
+    const outside = join(dir, 'outside');
+    const inner = join(dir, 'ws');
+    for (const at of [outside, join(inner, 'a/docs')]) mkdirSync(at, { recursive: true });
+    for (const at of [outside, join(inner, 'a/docs')]) writeFileSync(join(at, 'x.md'), 'x');
+    const swap = () => {
+      renameSync(join(inner, 'a/docs'), join(inner, 'a/moved'));
+      symlinkSync(outside, join(inner, 'a/docs'));
+    };
+    if (process.platform === 'linux') {
+      await inFolderOf(inner, 'a/docs/x.md', false, async (at) => {
+        swap();
+        unlinkSync(at);
+      });
+      expect([existsSync(join(outside, 'x.md')), existsSync(join(inner, 'a/moved/x.md'))]).toEqual([true, false]);
+    } else swap();
+    // Behind the link from now on: nothing is opened, made, written or removed there.
+    expect(await inFolderOf(inner, 'a/docs/x.md', false, async () => 'opened')).toBeNull();
+    expect(await inFolderOf(inner, 'a/docs/new/y.md', true, async () => 'opened')).toBeNull();
+    expect(await writeTreeFile(inner, ['a/docs/x.md', '100755', sha('y'), 1], Buffer.from('y'))).toBeNull();
+    expect([readFileSync(join(outside, 'x.md'), 'utf8'), readdirSync(outside)]).toEqual(['x', ['x.md']]);
   });
 
   test('an entry of another shape is dropped', async () => {

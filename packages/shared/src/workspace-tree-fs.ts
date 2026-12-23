@@ -9,10 +9,9 @@
  *   written over or removed. Each write checks the file again just before it.
  * - A write is a temporary file in the tree's own folder and a rename, so no
  *   reader sees half a file.
- * - A path never leaves the tree: every folder on the way is a real folder,
- *   looked at again right before each change. A process that swaps a folder for
- *   a link in that instant is not stopped (Node has no `openat`): kortixd runs
- *   as the agent's own user in the agent's own box, so it gains nothing.
+ * - A path never leaves the tree. Each change holds its file's folder open and
+ *   works through that handle ({@link inFolderOf}), so a folder swapped for a
+ *   link meanwhile sends nothing elsewhere.
  * - The state file is written before the first write or removal (`pending`,
  *   `removing`) and after the last. One process at a time holds the lock.
  * - The state file is in the box, so the agent can write it: a path in it that
@@ -490,7 +489,7 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
   const written = new Set(plan.write.map(([path]) => path));
   for (const [path, mode] of Object.entries(plan.chmod)) {
     // Gone since: the box's own deletion.
-    if (!written.has(path) && (await new Disk(dir).reachable(path))) await setMode(disk.full(path), mode);
+    if (!written.has(path)) await inFolderOf(dir, path, false, (at) => setMode(at, mode));
   }
   for (const path of plan.remove) {
     if (!(await still(path))) {
@@ -534,34 +533,65 @@ async function setMode(full: string, mode: SessionTreeMode): Promise<void> {
   }
 }
 
+const FOLDER_ONLY = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW;
+/** Codes that say a folder on the way is gone, a link or a file. */
+const NO_FOLDER = ['ENOENT', 'ENOTDIR', 'ELOOP'];
+
+/**
+ * `work` with a name for `path` that stays in its folder: `/proc/self/fd/<n>/<file>`
+ * of a handle opened one folder at a time, never through a link (Node has no
+ * `openat`). Null: a folder on the way is not there, or is a link or a file.
+ * `make`: make the folders that are missing. Only a sandbox needs the handle:
+ * elsewhere (`kortix config` on a laptop) the folders are checked right before.
+ */
+export async function inFolderOf<T>(dir: string, path: string, make: boolean, work: (at: string) => Promise<T>): Promise<T | null> {
+  const folders = path.split('/');
+  const name = folders.pop()!;
+  if (process.platform !== 'linux') {
+    const disk = new Disk(dir);
+    if (!(await disk.reachable(path))) return null;
+    if (make) await mkdir(dirname(disk.full(path)), { recursive: true });
+    return work(disk.full(path));
+  }
+  let folder = await open(dir, constants.O_RDONLY | constants.O_DIRECTORY);
+  try {
+    for (const next of folders) {
+      const at = `/proc/self/fd/${folder.fd}/${next}`;
+      if (make) await mkdir(at).catch((error: NodeJS.ErrnoException) => (error.code === 'EEXIST' ? undefined : Promise.reject(error)));
+      const opened = await open(at, FOLDER_ONLY).catch((error: NodeJS.ErrnoException) => (NO_FOLDER.includes(error.code ?? '') ? null : Promise.reject(error)));
+      if (!opened) return null;
+      const last = folder;
+      folder = opened;
+      await last.close();
+    }
+    return await work(`/proc/self/fd/${folder.fd}/${name}`);
+  } finally {
+    await folder.close();
+  }
+}
+
 /** Write one file of the tree, with `diskMode` when the box gave it a mode of its own. Null: a folder or a link the box made stands in its way. */
 export async function writeTreeFile(dir: string, [path, mode]: SessionTreeFile, bytes: Uint8Array, diskMode = mode): Promise<SessionTreeEntry | null> {
-  const disk = new Disk(dir);
-  const full = disk.full(path);
-  if (!(await disk.reachable(path))) return null;
-  let entry: Stats;
+  let entry: Stats | null;
   try {
-    await mkdir(dirname(full), { recursive: true });
-    entry = await replaceFile(dir, full, bytes, diskMode === '100755' ? 0o755 : 0o644);
+    entry = await inFolderOf(dir, path, true, (at) => replaceFile(dir, at, bytes, diskMode === '100755' ? 0o755 : 0o644));
   } catch (error) {
     if (['EISDIR', 'ENOTDIR', 'EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
     throw error;
   }
+  if (!entry) return null;
   return [createHash('sha256').update(bytes).digest('hex'), entry.size, entry.mtimeMs, mode];
 }
 
-/** Remove one file of the tree, never one behind a link: the folders on the way are looked at again right before it. */
+/** Remove one file of the tree, never one behind a link. */
 async function removeTreeFile(dir: string, path: string): Promise<void> {
-  const disk = new Disk(dir);
-  if (!(await disk.reachable(path))) return;
-  await unlink(disk.full(path)).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? undefined : Promise.reject(error)));
+  await inFolderOf(dir, path, false, (at) => unlink(at).catch((error: NodeJS.ErrnoException) => (error.code === 'ENOENT' ? undefined : Promise.reject(error))));
 }
 
 async function dropEmptyFolders(dir: string, path: string): Promise<void> {
-  // A folder behind a link is not the tree's.
-  if (!(await new Disk(dir).reachable(path))) return;
   for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) {
-    if (!(await rmdir(join(dir, ...path.slice(0, at).split('/'))).then(() => true, () => false))) return;
+    // Not empty, gone, or behind a link: the folders above stay too.
+    if (!(await inFolderOf(dir, path.slice(0, at), false, (folder) => rmdir(folder).then(() => true, () => false)))) return;
   }
 }
 

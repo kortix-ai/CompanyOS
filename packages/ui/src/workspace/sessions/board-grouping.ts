@@ -9,6 +9,7 @@ import { agentDisplayName } from '../../internal/components/agent-mark';
 import { resolveSessionTitle, UNTITLED_SESSION_LABEL } from '../../internal/lib/session-summary';
 import { visibleSessionLabels } from '../sidebar/modal/session-labels';
 import type { ProjectSession, SessionBoardState } from '@kortix/sdk';
+import { shortRelative } from '../../session/actions/project-session-list-helpers';
 
 /** The board's groups, top to bottom. */
 export const BOARD_GROUPS = ['pinned', 'needs_input', 'working', 'review', 'completed', 'ended'] as const;
@@ -191,14 +192,14 @@ export function boardRowOrder(groups: readonly BoardGroup[]): string[] {
   return groups.flatMap((group) => group.sessions.map((session) => session.session_id));
 }
 
-/** The row's age as Claude Code prints it: `now`, `3m`, `2h`, `4d`. */
-export function compactAge(fromIso: string, nowMs: number): string {
+/** The row's age as Claude Code prints it: `now`, `3m`, `2h`, `4d`; in German `jetzt`, `3 Min.`. */
+export function compactAge(fromIso: string, nowMs: number, locale = 'en'): string {
   const then = Date.parse(fromIso);
   if (!Number.isFinite(then)) return '';
   const minutes = Math.floor(Math.max(0, nowMs - then) / 60_000);
-  if (minutes < 1) return 'now';
-  if (minutes < 60) return `${minutes}m`;
+  if (minutes < 1) return shortRelative('0 seconds', locale);
+  if (minutes < 60) return shortRelative(`${minutes} minutes`, locale);
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  if (hours < 24) return shortRelative(`${hours} hours`, locale);
+  return shortRelative(`${Math.floor(hours / 24)} days`, locale);
 }

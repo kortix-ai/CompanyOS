@@ -14,6 +14,7 @@
 import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import { HeldMessages } from './HeldMessages';
 import { SessionPendingApprovals } from './SessionPendingApprovals';
+import { SessionPendingChangeRequests } from './SessionPendingChangeRequests';
 import React, { useMemo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import {
   View,
@@ -2489,6 +2490,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       {/* Messages + Fresh Session Hero — flat continuation of the page
           surface (the rounded "sheet" card treatment was removed app-wide). */}
       <View style={{ flex: 1 }} className="bg-background">
+        {/* Around the list and the composer: the turns' rows and the ask above
+            the chat input read the same change requests. */}
+        <SessionChangeRequestsProvider projectId={projectId} sessionId={projectSessionId} busy={isBusy}>
         {/* iOS: the list's drag-to-dismiss starts at the top of the composer.
             Only the list sits inside: below Android 11 this renders its
             children alone, so the absolute siblings keep the View above. */}
@@ -2498,7 +2502,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           textInputNativeID={composerInputNativeID}>
         <ConnectorHandoffContext.Provider value={connectorHandoffApi}>
         <MarkdownActionsProvider value={markdownActions}>
-        <SessionChangeRequestsProvider projectId={projectId} sessionId={projectSessionId} busy={isBusy}>
         <FlatList
           ref={flatListRef}
           style={LIST_DRAWS_UNDER_KEYBOARD}
@@ -2535,7 +2538,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           ListFooterComponent={listFooter}
           onScrollToIndexFailed={handleScrollToIndexFailed}
         />
-        </SessionChangeRequestsProvider>
         </MarkdownActionsProvider>
         </ConnectorHandoffContext.Provider>
         </ComposerGestureArea>
@@ -2598,6 +2600,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               streamConnected={streamConnected}
             />
           ) : null}
+          {!hasQuestion && !isSubThread ? (
+            <SessionPendingChangeRequests
+              key={`changes-${projectSessionId}`}
+              items={sessionChanges}
+              onOpen={openChangeRequest}
+            />
+          ) : null}
           <SessionChatInput
             // A new field per question: the draft typed before it waits (and
             // comes back after), and the keyboard stays as it was. A new field
@@ -2653,6 +2662,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       </View>
       </Reanimated.View>
         </View>
+        </SessionChangeRequestsProvider>
       </View>
 
       <ConnectProviderSheet

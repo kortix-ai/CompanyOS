@@ -20,6 +20,8 @@ const can = (allowed: boolean, isLoading = false): Can => ({ allowed, reason: nu
 let cans: Record<string, Can> = {};
 /** The workspace's `config_volume` flag (Versions row). */
 let configVolume = false;
+/** The workspace's `goals` flag (Goals row under Customize). */
+let goalsEnabled = false;
 const probes: Array<{ target: unknown; actions: readonly string[] }> = [];
 const openedPages: string[] = [];
 let rows: Array<{ label?: string; onPress?: () => void }> = [];
@@ -60,7 +62,10 @@ const fakes: Record<string, Record<string, unknown>> = {
       probes.push({ target, actions });
       return Object.fromEntries(actions.map((action) => [action, cans[action] ?? can(false, true)]));
     },
-    useFeatureFlag: (_projectId: string, key: string) => ({ enabled: key === 'config_volume' && configVolume, isLoading: false }),
+    useFeatureFlag: (_projectId: string, key: string) => ({
+      enabled: (key === 'config_volume' && configVolume) || (key === 'goals' && goalsEnabled),
+      isLoading: false,
+    }),
   },
   '@/components/accounts/account-management': { AccountManagement: ({ accountId, projectId, children }: { accountId: string; projectId: string; children?: React.ReactNode }) => React.createElement('Management', { accountId, projectId }, children) },
   '@/components/kortix/page-content': { PageContent: host('PageContent') },
@@ -140,6 +145,7 @@ afterEach(() => {
   openedPages.length = 0;
   confirms = [];
   configVolume = false;
+  goalsEnabled = false;
 });
 
 const row = (label: string) => rows.find((r) => r.label === label);
@@ -249,6 +255,26 @@ describe('Customize group follows the read leaf and a write leaf', () => {
     expect(row('Secrets')).toBeTruthy();
     expect(row('Trigger')).toBeUndefined();
     expect(row('More on kortix.com')).toBeTruthy();
+  });
+  test('goals flag on shows Goals under Customize and pushes page:goals without exposing write-gated rows', () => {
+    goalsEnabled = true;
+    renderAs({});
+    expect(row('Goals')).toBeTruthy();
+    expect(row('Trigger')).toBeUndefined();
+    expect(row('More on kortix.com')).toBeUndefined();
+    row('Goals')?.onPress?.();
+    expect(openedPages).toEqual(['page:goals']);
+  });
+  test('trigger read + write shows Trigger under Customize and pushes page:schedules', () => {
+    renderAs({
+      'project.trigger.read': can(true),
+      'project.trigger.create': can(true),
+      'project.trigger.update': can(false),
+      'project.trigger.delete': can(false),
+    });
+    expect(row('Trigger')).toBeTruthy();
+    row('Trigger')?.onPress?.();
+    expect(openedPages).toEqual(['page:schedules']);
   });
 });
 

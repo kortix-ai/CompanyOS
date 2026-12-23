@@ -65,9 +65,9 @@
  * The navigation runs one frame after the close (`closeThen`): the close
  * then animates on the UI thread while the new page renders, instead of
  * waiting for that render. Search, Files, Artifacts and Account go through
- * `onNavigateRoute`, Review and Goals through `onOpenPage`, and Triggers
- * through `onOpenSubPage`. A navigation guard ignores a second tap while the
- * drawer closes, so a double tap never navigates twice.
+ * `onNavigateRoute`, and Review through `onOpenPage`. A navigation guard
+ * ignores a second tap while the drawer closes, so a double tap never
+ * navigates twice.
  *
  * Layout rules: apps/mobile/design.md → Project sidebar.
  */
@@ -82,11 +82,9 @@ import { useColorScheme } from 'nativewind';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   BooksRegularIcon,
-  CheckCircleIcon,
   FileTextIcon,
   CaretDownIcon,
   CaretRightIcon,
-  LightningIcon,
   MagnifyingGlassIcon,
   PlusIcon,
   GitPullRequestIcon,
@@ -125,7 +123,7 @@ import { useCans, useFeatureFlag, useProjectApps } from '@kortix/sdk/react';
 import type { Bot } from '@kortix/sdk';
 import { useProject, useProjectSessionsPaged } from '@/lib/projects/hooks';
 import { drawerRunningPollInterval } from '@/lib/projects/poll-policy';
-import { NAV_ACTIONS, REVIEW_ACCESS, SCHEDULES_ACCESS, appsRowVisible, artifactsRowVisible, navAccessAllowed } from '@/lib/session/nav-access';
+import { NAV_ACTIONS, REVIEW_ACCESS, appsRowVisible, artifactsRowVisible, navAccessAllowed } from '@/lib/session/nav-access';
 import { fetchUntilShownRowsGrow, sessionListState, shouldLoadMoreSessions } from '@/lib/session/session-pages';
 import type { ProjectSession } from '@/lib/projects/projects-client';
 import {
@@ -135,7 +133,6 @@ import {
   PROJECT_SESSIONS_ROUTE,
   type DrawerPageId,
   type ProjectDrawerRoute,
-  type SubPageId,
 } from '@/lib/session/project-stack';
 import {
   buildDrawerItems,
@@ -368,8 +365,8 @@ export interface ProjectLeftDrawerProps {
   needsYouBySession?: ReadonlyMap<string, SessionNeedsYou>;
   /** The Bot whose chat is on screen (`kortix_bot`): its row is highlighted. */
   activeBotId?: string | null;
-  /** Top-level drawer destination currently on screen (`files`, `library`, `review`, `goals`). */
-  activeNavKey?: 'files' | 'library' | 'review' | 'goals' | null;
+  /** Top-level drawer destination currently on screen (`files`, `library`, `review`). */
+  activeNavKey?: 'files' | 'library' | 'review' | null;
   /** A Bot row (`kortix_bot`): open the viewer's chat with that Bot. */
   onOpenBot?: (bot: Bot) => void;
   /** A Bot's ask in another session (`kortix_bot`): open the session that answers it, by its id. */
@@ -385,10 +382,8 @@ export interface ProjectLeftDrawerProps {
   onOpenSubsession: (parent: ProjectSession, childId: string) => void;
   /** Sessions, Files, Artifacts, or Account: push over home, or replace the covering screen. */
   onNavigateRoute: (route: ProjectDrawerRoute, routeParams?: Record<string, string>) => void;
-  /** Review or Goals: a tab-store page, shown in the view route. */
+  /** Review: a tab-store page, shown in the view route. */
   onOpenPage: (pageId: DrawerPageId) => void;
-  /** Pushed workspace sub-pages (e.g. Triggers / Schedules). */
-  onOpenSubPage?: (pageId: SubPageId) => void;
   /**
    * Long press on a session row: opens `SessionActionsSheet` over the drawer
    * (COR-140 Task 5) — the drawer does not close for it, the same exception
@@ -445,7 +440,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   onOpenSubsession,
   onNavigateRoute,
   onOpenPage,
-  onOpenSubPage,
   onSessionActions,
   onOpenSwitcher,
   onClose,
@@ -463,7 +457,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   // Poll for provisioning rows only while the project screen is focused.
   const isFocused = useIsFocused();
 
-  // Review, Apps and Triggers show only to a caller who can act on them (web's rule):
+  // Review and Apps show only to a caller who can act on them (web's rule):
   // nothing renders before the verdict lands.
   const navCans = useCans({ projectId }, NAV_ACTIONS);
   const appsQuery = useProjectApps(projectId);
@@ -471,10 +465,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
   const showApps = appsRowVisible(navCans, appsQuery.data?.length);
   // Artifacts: the platform stores a Drive, and the caller may read artifacts.
   const artifactsFlag = useFeatureFlag(projectId, 'artifacts');
-  const goalsFlag = useFeatureFlag(projectId, 'goals');
   const showArtifacts = artifactsRowVisible(navCans, artifactsFlag.enabled);
-  const showGoals = goalsFlag.enabled;
-  const showTriggers = Boolean(onOpenSubPage) && navAccessAllowed(navCans, SCHEDULES_ACCESS);
   // One Library row (web's /apps): the project's artifacts and its Apps.
   const showLibrary = showArtifacts || showApps;
 
@@ -861,16 +852,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     [navigateOnce, onOpenPage]
   );
 
-  const goToGoals = useCallback(
-    () => navigateOnce(() => onOpenPage('page:goals')),
-    [navigateOnce, onOpenPage]
-  );
-
-  const goToTriggers = useCallback(
-    () => navigateOnce(() => onOpenSubPage?.('page:schedules')),
-    [navigateOnce, onOpenSubPage]
-  );
-
   const handleOpenProjectSession = useCallback(
     (session: ProjectSession) => navigateOnce(() => onOpenProjectSession(session), false),
     [navigateOnce, onOpenProjectSession]
@@ -1083,21 +1064,6 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
               trailing={<CountBadge count={reviewNeedsYouCount} tone="waiting" />}
             />
           ) : null}
-          {showGoals ? (
-            <NavPill
-              icon={CheckCircleIcon}
-              label={t('sidebar.goals', 'Goals')}
-              onPress={goToGoals}
-              active={activeNavKey === 'goals'}
-            />
-          ) : null}
-          {showTriggers ? (
-            <NavPill
-              icon={LightningIcon}
-              label={t('sidebar.triggers', 'Triggers')}
-              onPress={goToTriggers}
-            />
-          ) : null}
         </View>
         {sessionsListState === 'rows' ? null : stateBlock}
       </View>
@@ -1108,11 +1074,7 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       goToArtifacts,
       t,
       goToReview,
-      goToGoals,
-      goToTriggers,
       showReview,
-      showGoals,
-      showTriggers,
       showLibrary,
       reviewNeedsYouCount,
       activeNavKey,

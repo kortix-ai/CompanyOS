@@ -184,9 +184,10 @@ describe('androidBackMove', () => {
 });
 
 describe('sub-pages', () => {
-  test('project Settings, Schedules, Secrets, Members, Files and Versions are the pages that open as sub-pages', () => {
+  test('project Settings, Goals, Schedules, Secrets, Members, Files and Versions are the pages that open as sub-pages', () => {
     expect([...SUB_PAGE_IDS]).toEqual([
       'page:settings',
+      'page:goals',
       'page:schedules',
       'page:secrets-nav',
       'page:members',
@@ -206,6 +207,7 @@ describe('sub-pages', () => {
 describe('subPageOpenMove', () => {
   test('push the sub-page over the screen it is opened from', () => {
     expect(subPageOpenMove({ name: PROJECT_ACCOUNT_ROUTE }, 'page:settings')).toBe('push');
+    expect(subPageOpenMove({ name: PAGE, pageId: 'page:settings' }, 'page:goals')).toBe('push');
     expect(subPageOpenMove({ name: PAGE, pageId: 'page:settings' }, 'page:schedules')).toBe('push');
   });
 

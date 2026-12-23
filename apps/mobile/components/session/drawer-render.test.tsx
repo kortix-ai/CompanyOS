@@ -435,11 +435,11 @@ describe('ProjectLeftDrawer renders', () => {
     expect(selected[0]).toStartWith('Child 6, sub-session of ');
   });
 
-  test('the nav pills are Search, Files, Library, Review and Triggers (with no Explore or Agents), while Avatar and + New session pill sit in the bottom bar', async () => {
+  test('the nav pills are Search, Files, Library and Review (with no Explore, Agents, Goals or Triggers), while Avatar and + New session pill sit in the bottom bar', async () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review', 'Triggers']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review']);
     expect(botsRenders).toHaveLength(0);
 
     const accountButtons = tree.root.findAll(
@@ -536,7 +536,7 @@ describe('ProjectLeftDrawer renders', () => {
     expect(markProps.filter((p) => p.status === 'needs-you')).toHaveLength(2);
   });
 
-  test('Explore and workspace Agents are hidden in the sidebar while Goals and Triggers render directly when enabled', async () => {
+  test('Explore, workspace Agents, Goals, and Triggers are hidden in the sidebar', async () => {
     botsAvailable = true;
     goalsAvailable = true;
     await act(async () => {
@@ -545,15 +545,17 @@ describe('ProjectLeftDrawer renders', () => {
           projectId: 'proj',
           ...handlers,
           activeBotId: 'my-kortix',
-          activeNavKey: 'goals',
+          activeNavKey: 'review',
           open: true,
         })
       );
     });
     const labels = [...new Set(navPills.map((p) => p.label))];
     expect(labels).not.toContain('Explore');
-    expect(labels).toEqual(['Search', 'Files', 'library.title', 'Review', 'Goals', 'Triggers']);
-    expect(navPills.find((p) => p.label === 'Goals')?.active).toBe(true);
+    expect(labels).not.toContain('Goals');
+    expect(labels).not.toContain('Triggers');
+    expect(labels).toEqual(['Search', 'Files', 'library.title', 'Review']);
+    expect(navPills.find((p) => p.label === 'Review')?.active).toBe(true);
     expect(botsRenders).toHaveLength(0);
   });
 
@@ -593,7 +595,7 @@ describe('ProjectLeftDrawer renders', () => {
     await act(async () => {
       tree = create(React.createElement(Drawer.ProjectLeftDrawer, { projectId: 'proj', ...handlers, open: true }));
     });
-    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review', 'Triggers']);
+    expect([...new Set(navPills.map((props) => props.label))]).toEqual(['Search', 'Files', 'library.title', 'Review']);
   });
 
   test('no Drive, or no read leaf, and no App hides Library', async () => {

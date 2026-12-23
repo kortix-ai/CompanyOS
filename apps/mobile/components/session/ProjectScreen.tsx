@@ -830,12 +830,11 @@ export function ProjectScreen() {
   // The left drawer. It mounts through renderDrawerContent, so it stays mounted while visually closed.
   // The drawer's gear button is gone (COR-123/COR-160 Task 4): the project
   // Settings page is reached from Settings (drawer avatar) → project row.
-  const activeNavKey = useMemo<'files' | 'library' | 'review' | 'goals' | null>(() => {
+  const activeNavKey = useMemo<'files' | 'library' | 'review' | null>(() => {
     if (topRouteName === PROJECT_FILES_ROUTE) return 'files';
     if (topRouteName === PROJECT_ARTIFACTS_ROUTE) return 'library';
     if (topRouteName === PROJECT_VIEW_ROUTE) {
       if (activePageId === 'page:review') return 'review';
-      if (activePageId === 'page:goals') return 'goals';
     }
     return null;
   }, [topRouteName, activePageId]);
@@ -860,7 +859,6 @@ export function ProjectScreen() {
           onOpenSubsession={openSubsessionFromDrawer}
           onNavigateRoute={navigateDrawerRoute}
           onOpenPage={openDrawerPage}
-          onOpenSubPage={openSubPage}
           onSessionActions={openSessionActions}
           onOpenSwitcher={openSwitcher}
           onClose={closeDrawer}
@@ -883,7 +881,6 @@ export function ProjectScreen() {
       openSubsessionFromDrawer,
       navigateDrawerRoute,
       openDrawerPage,
-      openSubPage,
       openSessionActions,
       openSwitcher,
       closeDrawer,
@@ -1177,6 +1174,8 @@ export function ProjectScreen() {
           return (
             <Pages.SettingsNavPage page={page} projectId={projectId} onBack={onBack} onOpenPage={onOpenPage} />
           );
+        case 'page:goals':
+          return <Pages.GoalsPage projectId={projectId} onOpenMenu={openDrawer} onBack={onBack} />;
         case 'page:schedules':
           return <Pages.SchedulesPage page={page} projectId={projectId} onBack={onBack} />;
         case 'page:secrets-nav':
@@ -1189,7 +1188,7 @@ export function ProjectScreen() {
           return <Pages.VersionsPage page={page} projectId={projectId} onBack={onBack} />;
       }
     },
-    [projectId, openSubPage]
+    [projectId, openSubPage, openDrawer]
   );
 
   // The session ··· sheet's Files row (KRTX-1636): the project's Files as a

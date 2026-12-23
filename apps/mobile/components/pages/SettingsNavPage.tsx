@@ -63,6 +63,7 @@ import { PROJECT_ACTIONS } from '@kortix/sdk';
 import { useCans, useFeatureFlag } from '@kortix/sdk/react';
 
 import {
+  CheckCircleIcon,
   ClockCounterClockwiseIcon,
   FileCodeIcon,
   GitBranchIcon as GitBranch,
@@ -402,6 +403,7 @@ export function SettingsNavPage({
   const canDelete = allowed(PROJECT_WRITE, PROJECT_DELETE);
   // Versions (Config Volume Plan P5.2): only while the workspace keeps its config on its config volume.
   const configVolume = useFeatureFlag(projectId, 'config_volume').enabled;
+  const showGoals = useFeatureFlag(projectId, 'goals').enabled;
   const canReadVersions = configVolume && allowed(PROJECT_FILE_READ);
   const visibleItems = visibleCustomizeItems(cans);
   const customizeItems = visibleItems.filter((item) => item.icon !== 'members');
@@ -536,8 +538,18 @@ export function SettingsNavPage({
                   }} />
                 ) : null}
               </AccountManagement>
-              {customizeItems.length > 0 ? (
+              {showGoals || customizeItems.length > 0 ? (
               <SettingsGroup title="Customize">
+                {showGoals ? (
+                  <SettingsRow
+                    icon={CheckCircleIcon}
+                    label={t('sidebar.goals', 'Goals')}
+                    onPress={() => {
+                      haptics.tap();
+                      onOpenPage('page:goals');
+                    }}
+                  />
+                ) : null}
                 {customizeItems.map((item) => (
                   <SettingsRow
                     key={item.label}
@@ -550,7 +562,9 @@ export function SettingsNavPage({
                     }}
                   />
                 ))}
-                <SettingsRow icon={Globe} label="More on kortix.com" external onPress={openCustomizeOnWeb} />
+                {customizeItems.length > 0 ? (
+                  <SettingsRow icon={Globe} label="More on kortix.com" external onPress={openCustomizeOnWeb} />
+                ) : null}
               </SettingsGroup>
               ) : null}
 

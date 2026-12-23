@@ -49,6 +49,7 @@ export const PROJECT_PAGE_ROUTE = 'page';
  */
 export const SUB_PAGE_IDS = [
   'page:settings',
+  'page:goals',
   'page:schedules',
   'page:secrets-nav',
   'page:members',

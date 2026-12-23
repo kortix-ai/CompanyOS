@@ -13,6 +13,7 @@ import type { BrowserAccount, BrowserAccountSignIn, BrowserRegion, BrowserSettin
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
+import { focusWithoutScroll, keepFrameFocus } from '../../internal/lib/utils/focus-without-scroll';
 import { Alert, AlertDescription } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -412,6 +413,9 @@ type ReadySignIn = Extract<BrowserAccountSignIn, { status: 'ready' }>;
 
 function LiveFrame({ view, title, onEvent }: { view: ReadySignIn; title: string; onEvent: (event: string) => void }) {
   const src = safeLiveUrl(view.live_url);
+  const frameRef = useRef<HTMLIFrameElement>(null);
+  // The person opened this browser to sign in: typing and native shortcuts go to it, not to the dialog's buttons.
+  useEffect(() => focusWithoutScroll(frameRef.current), [src]);
   useEffect(() => {
     if (!src) return;
     const origin = new URL(src).origin;
@@ -426,6 +430,8 @@ function LiveFrame({ view, title, onEvent }: { view: ReadySignIn; title: string;
   if (!src) return null;
   return (
     <iframe
+      ref={frameRef}
+      onLoad={keepFrameFocus}
       src={src}
       title={title}
       className="bg-muted aspect-[16/10] w-full rounded-lg border-0"

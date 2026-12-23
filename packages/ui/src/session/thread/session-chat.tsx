@@ -4,9 +4,10 @@ import { registerChatOlderLoader } from './older-history-registry';
 import { withWorkspaceSkills } from '../composer/workspace-skills';
 import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
-import { isQuestionTool } from '@kortix/sdk';
+import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
+import { SessionChangeRequestPrompt, UndoMergeHost } from '../prompts/session-change-request-prompt';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -5303,6 +5304,30 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
+  // The change requests that wait on a person, docked on the chat input. The
+  // read lives in `SessionOutcomesProvider`; a session switch clears it.
+  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
+    { sessionId: undefined, requests: [] },
+  );
+  const handleAwaitingCrs = useCallback(
+    (requests: ChangeRequest[]) =>
+      setAwaitingCrs((prev) =>
+        prev.requests.length === 0 && requests.length === 0 ? prev : { sessionId: projectSessionId, requests },
+      ),
+    [projectSessionId],
+  );
+  const changeRequestDock = useMemo(
+    () =>
+      projectId && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
+        <SessionChangeRequestPrompt
+          key={projectSessionId}
+          projectId={projectId}
+          requests={awaitingCrs.requests}
+          onOpen={setOpenCrId}
+        />
+      ) : undefined,
+    [projectId, projectSessionId, awaitingCrs, setOpenCrId],
+  );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
   const crParam = readOnly ? null : (searchParams?.get('cr') ?? null);
@@ -5709,6 +5734,7 @@ export function SessionChat({
                       onOpen={handleOpenOutcome}
                       onJump={handleJumpToOutcome}
                       jumping={jumpingToOutcome}
+                      onAwaitingPersonChange={readOnly ? undefined : handleAwaitingCrs}
                     >
                       <ToolActivateContext.Provider value={toolActivate}>
                         {/* The first prompt's producer copy (`useFirstPromptPreviewStore`),
@@ -6051,7 +6077,7 @@ export function SessionChat({
 
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
-            <>
+            <UndoMergeHost>
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
@@ -6146,6 +6172,8 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
+                inputSlot={changeRequestDock}
+                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
@@ -6174,7 +6202,7 @@ export function SessionChat({
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
-            </>
+            </UndoMergeHost>
           )}
         </SessionBodyRow>
       </ComposerDropZone>

@@ -3,8 +3,8 @@
  * their new place. `/Project` is written with a files right alone, so the
  * switch never brings a new file there: nobody who may change config has saved
  * it. Two questions, both of the config that is served now:
- * - {@link servedConfigTest}, by path: what the manifest, a legacy config folder
- *   and the sandbox templates name, and what those files read in turn (a tool's
+ * - {@link servedConfigTest}, by path: what the manifest (a folder it imports
+ *   whole, too), a legacy config folder and the sandbox templates name, and what those files read in turn (a tool's
  *   imports, an eval's tasks, an API index's files);
  * - {@link loadedByAgents}, by content: what the release builder itself would
  *   load once the files are there (a skill's links, a tool's folder, package
@@ -23,7 +23,10 @@ export async function servedConfigTest(project: ProjectRow): Promise<(path: stri
   const manifest = await configSourceFor(project, { gitAuth: 'none' }).readManifest({ rethrowReadErrors: true });
   if (!rules?.references || !manifest?.raw) throw new Error('the served manifest cannot be read');
   const [nested, templates] = await Promise.all([nestedReadsAt(project, manifest.raw), templateDockerfilePaths(project.projectId)]);
+  // An import may name a folder: every YAML in it is manifest text, one that is not there yet too.
+  const imported = [manifest.raw, ...(manifest.imports?.files ?? []).map((file) => file.raw)].flatMap((doc) => (Array.isArray(doc?.imports) ? doc.imports : []));
   const named = [
+    ...imported.flatMap((path) => (typeof path === 'string' ? (openedPath(path) ?? []) : [])),
     ...manifestReferences(manifest.raw, manifest.imports?.files.map((file) => file.path) ?? [], manifest.legacy?.opencodeDir ?? null).map((ref) => ref.path),
     ...(manifest.legacy?.opencodeDir ? [openedPath(manifest.legacy.opencodeDir) ?? manifest.legacy.opencodeDir] : []),
     ...templates.map((path) => openedPath(path) ?? path),

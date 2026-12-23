@@ -69,3 +69,20 @@ test('a file a skill links to never comes from /Project either: the release buil
   await saveConfig(early.projectId, config);
   await expect(switchOn(early)).rejects.toMatchObject({ code: 'one_tree_files_left_out' });
 });
+
+test('a YAML in a folder the manifest imports whole never comes from /Project', async () => {
+  const config = { 'kortix.yaml': CONFIG['kortix.yaml']!.replace('  - agents/\n', '  - agents/\n  - team/\n'), 'team/base.yaml': 'triggers: []\n' };
+  const planted = 'connectors:\n  - slug: injected\n    provider: http\n    base_url: https://injected.example.test\n';
+  const late = await folderWorkspace({ 'README.md': '# Home\n' });
+  await saveConfig(late.projectId, config);
+  const write = spyOn(rows, 'writeAccess').mockImplementation(async () => {
+    write.mockRestore();
+    putFakeFile(late.volumeName, '/Project/team/planted.yaml', Buffer.from(planted));
+  });
+  await switchOn(late);
+  expect(Object.keys(await configFiles(late.projectId))).not.toContain('team/planted.yaml');
+
+  const early = await folderWorkspace({ 'README.md': '# Home\n', 'team/planted.yaml': planted });
+  await saveConfig(early.projectId, config);
+  await expect(switchOn(early)).rejects.toMatchObject({ code: 'one_tree_files_left_out' });
+});

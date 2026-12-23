@@ -16,6 +16,8 @@ export interface LiveTurn {
   sessionId: string;
   teamId: string;
   originatingEvent: SlackEvent;
+  /** Stable queue key of the Slack follow-up that owns this plan, when it has one. */
+  promptKey?: string;
 }
 
 export type ProjectResolution = { kind: 'project'; projectId: string } | { kind: 'none' };

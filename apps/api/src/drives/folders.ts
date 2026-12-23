@@ -144,6 +144,17 @@ export interface FolderSubject {
    * computes from repository access stays a live rule beside them (T11).
    */
   pathAccess?: boolean;
+  /**
+   * `config_one_tree` resolves on (One Tree Plan P7): the project folder
+   * reaches nobody ({@link projectFolderGone}): not the admin rule, not a
+   * stored grant, not a "Can list" row.
+   */
+  oneTree?: boolean;
+}
+
+/** `path` is in `/Project` of a workspace with one tree: its files moved to the config volume, and what is left there is a backup nobody reaches. */
+export function projectFolderGone(path: string, subject: { oneTree?: boolean }): boolean {
+  return subject.oneTree === true && pathWithinFolder(path, PROJECT_FOLDER_DIR);
 }
 
 /** `/a/b` within `/a`; everything is within `/`. */
@@ -213,8 +224,8 @@ function protectedFolderOf(path: string, channels: PrivateChannelFolders): strin
  * `path_access` is off. With it on, `/Project` is a Files folder like any
  * other (decision AD98): they manage it, so they share it.
  */
-export function adminReaches(path: string, channels: PrivateChannelFolders, subject: Pick<FolderSubject, 'adminPeople' | 'projectFolderMade' | 'pathAccess'>): boolean {
-  if (reservedRootInUse(path, channels)) return false;
+export function adminReaches(path: string, channels: PrivateChannelFolders, subject: Pick<FolderSubject, 'adminPeople' | 'projectFolderMade' | 'pathAccess' | 'oneTree'>): boolean {
+  if (reservedRootInUse(path, channels) || projectFolderGone(path, subject)) return false;
   if (subject.projectFolderMade && !subject.pathAccess && pathWithinFolder(path, PROJECT_FOLDER_DIR)) return false;
   return (!!subject.adminPeople || !personalFolderOf(path)) && !privateChannelFolderOf(path, channels);
 }
@@ -307,6 +318,7 @@ export function folderAccess(path: string, grants: readonly FolderGrant[], subje
  * tree can be walked).
  */
 export function folderVisible(path: string, grants: readonly FolderGrant[], subject: FolderSubject): boolean {
+  if (projectFolderGone(path, subject)) return false;
   if (folderAccess(path, grants, subject) !== 'none') return true;
   if (subject.admin && adminReaches(path, subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS, subject)) return true;
   return grants.some((g) => g.path !== path && pathWithinFolder(g.path, path) && grantCounts(g, subject.projectFolderMade, subject.pathAccess) && grantReaches(g, subject));
@@ -337,8 +349,8 @@ export function generalListFolder(path: string): boolean {
  * does every root of {@link GENERAL_LIST_EXCLUDED_ROOTS}. The caller asks it
  * only where the content level is none.
  */
-export function folderListed(path: string, rows: readonly Pick<FolderGrant, 'path'>[], subject: Pick<FolderSubject, 'pathAccess' | 'privateChannelFolders'>): boolean {
-  if (!subject.pathAccess || rows.length === 0 || !generalListFolder(path)) return false;
+export function folderListed(path: string, rows: readonly Pick<FolderGrant, 'path'>[], subject: Pick<FolderSubject, 'pathAccess' | 'privateChannelFolders' | 'oneTree'>): boolean {
+  if (!subject.pathAccess || rows.length === 0 || !generalListFolder(path) || projectFolderGone(path, subject)) return false;
   const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
   return rows.some((r) => grantCovers(r.path, path, channels));
 }
@@ -634,6 +646,8 @@ export function sessionMountCandidates(
     projectFolderMade: boolean;
     /** `path_access` resolves on: a grant made in the project folder is a candidate too (`grantCounts`, A2.7). */
     pathAccess?: boolean;
+    /** `config_one_tree` resolves on: no grant in `/Project` is a candidate ({@link projectFolderGone}). */
+    oneTree?: boolean;
     /**
      * With `chat` on, the files folder of the public channel or DM the session's
      * thread is filed in (its thread files live there, `memory/thread-files.ts`);
@@ -646,7 +660,8 @@ export function sessionMountCandidates(
      * With `config_volume` on, the workspace's project folder (`/Project`)
      * at the level its repository access gives the session
      * (drives/project-folder.ts); null otherwise. Mounted by path, never
-     * through a grant, right after the person's own folder.
+     * through a grant, right after the person's own folder. With one tree it
+     * is workspace memory, `/Memory`.
      */
     projectFolder?: { path: string; level: FolderLevel; priority: number } | null;
     /**
@@ -684,7 +699,7 @@ export function sessionMountCandidates(
   // thread cannot copy the channel's content where others read it.
   const level = (l: FolderLevel): FolderLevel => (who.channelFolder ? 'read' : l);
   for (const g of grants) {
-    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade, who.pathAccess)) continue;
+    if (touchesPrivateChannel(g.path, who.privateChannelFolders) || !grantCounts(g, who.projectFolderMade, who.pathAccess) || projectFolderGone(g.path, who)) continue;
     const viaAgent = grantReaches(g, { agentId: who.agentId });
     const viaPerson = !!who.owner && grantReachesSessions(g) && grantReaches(g, { userId: who.owner, groupIds: who.groupIds });
     if (!viaAgent && !viaPerson) continue;

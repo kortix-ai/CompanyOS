@@ -128,7 +128,6 @@ export function BotComposer({
     providers,
     config,
     sessionId,
-    projectSessionId: sessionId,
     boundAgentName: agentName,
     defaultAgentName: agentName,
   });

@@ -69,7 +69,9 @@ import { harnessSystemPrompt } from './kortix-harness/prompt'
 import { listCheckout } from './extensions/workflow-store'
 import { promptOrigin, TRIGGER_EVENT_TAG, ULTRACODE_SYSTEM_LINE, ultracodeRequested, type PromptOrigin } from './prompt-origin'
 import { modelPromptText, PROMPT_AUTHOR_SECTION, type PromptAuthor } from './prompt-author'
+import { unsavedChanges } from './extensions/unsaved-changes'
 import { enabledFeatureFlags } from '@/lib/config/feature-flags'
+import type { WorkspaceTree } from '@/services/workspace-tree'
 import { PROGRAM_AGENTS_FLAG, PROGRAM_PROVIDER_ID, programProvider, programSelectedModel, programStep, type ProgramRun } from './program'
 import type { WorkflowRunMetadata } from '@kortix/api-contract/kortix-tool-card'
 import type { WorkflowControlBody } from '@kortix/api-contract/multi-agent'
@@ -498,6 +500,8 @@ export interface PiRuntimeOptions {
   env?: NodeJS.ProcessEnv
   /** The config release the runtime reads skills, project tools, the root AGENTS.md and the session notice from (config-release.ts). */
   releases?: Pick<PiConfigReleases, 'projectRoot' | 'notice'>
+  /** The workspace's files in `/workspace` (services/workspace-tree); null with `config_one_tree` off. */
+  tree?: Pick<WorkspaceTree, 'note' | 'refresh' | 'unsaved'> | null
 }
 
 /** A child session a system extension spawned (a subagent). Lives beside the root, never in its transcript. */
@@ -646,6 +650,7 @@ export class PiRuntime {
   private readonly now: () => number
   private readonly hooks: PiRuntimeHooks
   private readonly releases: Pick<PiConfigReleases, 'projectRoot' | 'notice'> | null
+  private readonly tree: NonNullable<PiRuntimeOptions['tree']> | null
   private readonly clock = new MessageIdClock()
   private state: HarnessState = 'down'
   private startError: string | null = null
@@ -787,6 +792,7 @@ export class PiRuntime {
     this.now = () => Date.now()
     this.hooks = opts.hooks ?? {}
     this.releases = opts.releases ?? null
+    this.tree = opts.tree ?? null
     this.rootId = mintRootId(opts.sessionId)
     this.createdAt = this.now()
     this.updatedAt = this.createdAt
@@ -1048,7 +1054,7 @@ export class PiRuntime {
         prebuilt: project.prebuilt,
         baseTools: this.baseTools,
         // The nested-call gate is first: pi runs `tool_call` handlers in load order and stops at the first block.
-        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...this.settleGuardExtensions(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
+        extensions: [this.nestedCallGate(), this.presentationExtension(), this.turnExtension(), ...this.builtinExtensions(), ...this.contextExtensions(), subagents(this.kortixHost()), workflow(this.kortixHost()), ...this.voiceExtensions(), ...this.multiAgentExtensions(), ...this.goalModeExtensions(), ...this.followThroughExtensions(), ...this.unsavedChangesExtensions(), ...this.settleGuardExtensions(), ...this.browserWarmExtensions(), ...codemodeExtensions(this.codemodeMode, coding.createCodemodeExtension), ...local, ...project.extensions],
         systemPrompt: () => this.systemPrompt(),
         skillAllowed: (name) => this.skillVisible(this.policy, name),
         // Every provider a turn may switch to: the gateway, Claude subscription models, and a program agent's stand-in.
@@ -1228,6 +1234,8 @@ export class PiRuntime {
     this.clock.observe(messageId)
     // The turn's tools read /opt/kortix/workspace: it shows /Project as it is now.
     refreshWorkspaceView()
+    // What others saved reaches the session's files.
+    this.tree?.refresh()
     const agentName = this.resolveTurnAgent(input.agent)
     // The prompt's model, else the model the picked agent pins, else the current one.
     const modelId = input.model
@@ -2351,6 +2359,13 @@ export class PiRuntime {
     ]
   }
 
+  /** Unsaved changes (`extensions/unsaved-changes.ts`): the agent hears of them once when its turn ends. */
+  private unsavedChangesExtensions(): InlineExtension[] {
+    const tree = this.tree
+    if (!tree) return []
+    return [unsavedChanges({ unsaved: () => tree.unsaved(), onNudge: (count) => logger.info('[pi] unsaved-changes nudge', { rootId: this.rootId, count }) })]
+  }
+
   /**
    * The last guard before a run settles. Where the person reads the session, the reply guard
    * (`extensions/reply-guard.ts`): a run with no text for them goes back to the model once. In a
@@ -3140,13 +3155,15 @@ export class PiRuntime {
     const workspaceSetup = this.readInstruction(WORKSPACE_SETUP_NOTE_PATH)
     if (workspaceSetup) parts.push(workspaceSetup)
     // The workspace's files in one tree laid out like the repository, while it is mounted (services/workspace-view).
-    const workspaceView = this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
-    if (workspaceView) parts.push(workspaceView)
+    // With `config_one_tree` they are in the session's own folder instead, to edit there (services/workspace-tree).
+    const workspaceFiles = this.tree?.note() ?? this.readInstruction(WORKSPACE_VIEW_NOTE_PATH)
+    if (workspaceFiles) parts.push(workspaceFiles)
     // The session agent's network; a child shares this sandbox, so it is told the same.
     const network = networkSection(this.compiledAgent()?.network)
     if (network) parts.push(network)
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
-    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG)) parts.push(CONFIG_ON_VOLUME)
+    // The session tree's note says how every file is saved, config included.
+    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG) && !this.tree?.note()) parts.push(CONFIG_ON_VOLUME)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,

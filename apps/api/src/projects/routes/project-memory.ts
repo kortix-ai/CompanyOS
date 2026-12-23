@@ -164,7 +164,7 @@ export function registerProjectMemoryRoutes(): void {
       tags: ['memory'],
       summary: 'Read a memory layer: its Drive folder and page counts',
       description:
-        '`layerKey` is `company` (workspace memory: the project folder’s `/Project/Memory`, flag `config_volume` on; 404 with it off), `mykortix`, ' +
+        '`layerKey` is `company` (workspace memory: the project folder’s `/Project/Memory`, or `/Memory` with `config_one_tree` on; flag `config_volume` on; 404 with it off), `mykortix`, ' +
         'or the space id of a channel or the caller’s DM. Another member’s DM is 404 `memory_not_found`.',
       ...auth,
       request: { params: layerParams },

@@ -11,6 +11,7 @@
 import type { ReviewVerdict } from '@kortix/sdk';
 import { uiRoutes } from '../../lib/routes';
 import { approvalReviewable } from '../../session/prompts/session-approval-review';
+import { compactAge } from '../sessions/board-grouping';
 import { type ReviewItem, type ReviewRisk, segmentForStatus } from './types';
 
 export const CR_ID_PREFIX = 'cr:';
@@ -216,19 +217,18 @@ export function bulkResultMessage(
   return parts.join(' · ');
 }
 
-/** Time left on a pending approval, in the row's compact idiom ("3h"), and
- *  whether it is under one hour. Null when it has no expiry or already passed. */
+/** Time left on a pending approval, in the row's compact idiom ("3h", "3 Std."),
+ *  and whether it is under one hour. Null when it has no expiry or already passed. */
 export function formatExpiresIn(
   iso: string | undefined,
+  locale: string,
   now = Date.now(),
 ): { time: string; soon: boolean } | null {
   const left = iso ? new Date(iso).getTime() - now : Number.NaN;
   if (!(left > 0)) return null;
-  // Floored at every step: time left never reads longer than it is, so the
-  // under-one-hour glyph never sits beside "1h".
-  const mins = Math.max(1, Math.floor(left / 60_000));
-  const hrs = Math.floor(mins / 60);
-  const time = mins < 60 ? `${mins}m` : hrs < 24 ? `${hrs}h` : `${Math.floor(hrs / 24)}d`;
+  // The age of `now` at the expiry. Floored: time left never reads longer than it
+  // is, so the under-one-hour glyph never sits beside "1h". The last minute is "1m".
+  const time = compactAge(new Date(now).toISOString(), now + Math.max(left, 60_000), locale);
   return { time, soon: left < 3_600_000 };
 }
 

@@ -36,6 +36,7 @@ import { createPiTurnService } from '@/harness/pi/turns'
 import { createProjectEnvStore } from '@/services/sandbox-env/project-env'
 import { createEnvRouter } from '@/routes/kortix/env'
 import { expandCommandTemplate, type PiRuntimeHooks } from '@/harness/pi/runtime'
+import { workspaceTreeNote, type WorkspaceTree } from '@/services/workspace-tree'
 import { WORKSPACE_VIEW_NOTE_PATH } from '@/services/workspace-view'
 import { MessageIdClock } from '@/harness/pi/message-id'
 import { DISPATCH_TURN_NOTE } from '@/harness/pi/front'
@@ -272,6 +273,7 @@ async function boot(input: {
   hooks?: PiRuntimeHooks
   /** Config release store and notice paths; a rig reads no release unless its env names an API. */
   releases?: { root: string; noticePath: string }
+  tree?: WorkspaceTree
 }): Promise<Rig> {
   const workspace = input.workspace ?? mkdtempSync(join(tmpdir(), 'pi-harness-'))
   input.prepare?.(workspace)
@@ -279,7 +281,7 @@ async function boot(input: {
   gateway.catalog(input.catalog === undefined ? TEST_CATALOG : input.catalog)
   const env = rigEnv(workspace, input.env)
   const cfg = requirePiConfig(loadConfig(env))
-  const service = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases })
+  const service = createPiHarnessService(cfg, undefined, { env, hooks: input.hooks, releases: input.releases, tree: input.tree })
   const bootState: PiBootState = { timeline: [], initialRuntimeSessionRequired: false }
   if (input.start !== false) await service.lifecycle.start()
   const app = buildDaemonApp(cfg, service, Date.now(), bootState)
@@ -2191,6 +2193,37 @@ describe('pi extensions', () => {
       const [plain] = gateway.sent.slice(offBefore).map(systemSent)
       expect(plain).not.toContain('keeps its config in Kortix')
     }
+  })
+
+  test('a box with the session tree: every agent is told to edit in place and save with one command, a turn asks for the news, and unsaved changes are told once', async () => {
+    let refreshed = 0
+    let edits: Array<{ path: string; key: string }> = []
+    const tree = { note: () => workspaceTreeNote('on', '/workspace'), refresh: () => void (refreshed += 1), unsaved: async () => edits } as unknown as WorkspaceTree
+    const r = await boot({
+      script: [{ text: 'a' }, { tool: 'task', args: { description: 'Check', prompt: 'check it', subagent_type: 'general' } }, { text: 'child done' }, { text: 'parent done' }, { text: 'edited' }, { text: '' }, { text: 'later' }],
+      env: { KORTIX_FEATURE_FLAGS: 'config_volume,path_access,config_one_tree' },
+      tree,
+    })
+    const sentBefore = gateway.sent.length
+    await promptAndSettle(r, 'one')
+    await promptAndSettle(r, 'delegate it')
+    const [root, , child] = gateway.sent.slice(sentBefore).map(systemSent)
+    for (const prompt of [root, child]) {
+      expect(prompt).toContain('`kortix config push -m "<what and why>"`')
+      expect(prompt).toContain('Nothing is saved by itself')
+      expect(prompt).not.toContain('kortix config pull <dir>')
+      expect(prompt).not.toContain('still changes through Git')
+    }
+    expect(refreshed).toBe(2)
+
+    edits = [{ path: 'apps/site/index.ts', key: '1' }]
+    const before = gateway.sent.length
+    await promptAndSettle(r, 'edit it')
+    await promptAndSettle(r, 'and now?')
+    const asked = gateway.sent.slice(before).map((request) => JSON.stringify(request))
+    expect(asked).toHaveLength(3)
+    expect(asked[0]).not.toContain('[unsaved]')
+    expect(asked[1]).toContain('[unsaved] 1 file you changed')
   })
 
   test('an extension that throws is reported and skipped; lifecycle events reach the others', async () => {

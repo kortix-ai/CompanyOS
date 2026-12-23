@@ -26,8 +26,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { CheckIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
+import { timeAgo } from '../../internal/lib/relative-time';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
@@ -60,15 +61,6 @@ interface Staged {
   verdict: Verdict;
   answers?: string[][];
   timer: ReturnType<typeof setTimeout>;
-}
-
-function relativeTime(iso: string): string {
-  const seconds = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
-  if (seconds < 60) return `${seconds}s`;
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours}h` : `${Math.round(hours / 24)}d`;
 }
 
 export function AskDeck({
@@ -305,6 +297,7 @@ function AskCard({
   link: string | null;
 }) {
   const t = useTranslations('hardcodedUi.askDeck');
+  const locale = useLocale();
   const tCommon = useTranslations('common');
   const [drag, setDrag] = useState(0);
   const dragStart = useRef<number | null>(null);
@@ -435,7 +428,7 @@ function AskCard({
             {ask.session_title}
           </button>
         ) : null}
-        <span className="shrink-0">{t('askedAgo', { time: relativeTime(ask.asked_at) })}</span>
+        <span className="shrink-0">{t('askedAgo', { time: timeAgo(ask.asked_at, locale) })}</span>
         {fromWorker ? <span className="shrink-0">· {t('fromWorker')}</span> : null}
         {/* A question's own Skip lets the agent decide: this one only moves the card back. */}
         {link ? <CopyButton code={link} label={t('copyLink')} size="sm" hintSide="top" className="text-muted-foreground ml-auto" /> : null}

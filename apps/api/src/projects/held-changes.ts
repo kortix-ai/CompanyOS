@@ -108,6 +108,7 @@ import { buildDenialError } from '../iam/denial-message';
 import { logger } from '../lib/logger';
 import { db, withDbTransaction } from '../shared/db';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
+import { TimeoutError, withTimeout } from '../shared/with-timeout';
 import type { MergeChangeRequestResult, MergeRefusal } from './change-request-merge';
 import {
   HELD_CHANGE_KEY,
@@ -1744,6 +1745,18 @@ async function versionDiff(
   };
 }
 
+/**
+ * How long a preview waits for the config volume. Reading a change request
+ * must not hang on storage: past this, the answer says it was not checked.
+ */
+const PREVIEW_BUDGET_MS = 3_000;
+let previewBudgetMs = PREVIEW_BUDGET_MS;
+
+/** Tests set a budget of a few ms; null sets it back. */
+export function setHeldPreviewBudgetForTests(ms: number | null): void {
+  previewBudgetMs = ms ?? PREVIEW_BUDGET_MS;
+}
+
 /** The merge preview route's body for a held change. */
 export interface HeldMergePreview {
   base_sha: string;
@@ -1753,22 +1766,56 @@ export interface HeldMergePreview {
   can_merge: boolean;
   conflicts: string[];
   is_up_to_date: boolean;
+  /** The config volume did not answer: nobody compared the files. Absent: they were compared. */
+  checked?: false;
 }
 
 /**
- * The merge preview of held request `cr`, read from Postgres only (no volume
- * read): `base_sha` the recorded head, `merge_base` the held base. Open on a
- * workspace served from its volume: `can_merge` true and no conflict named;
- * a file another write moved since the base shows at the merge (409
- * `MERGE_CONFLICT`). Merged or closed: `can_merge` false.
+ * The merge preview of held request `cr`. Open, on a workspace served from
+ * its volume: the merge's own check, before anyone merges. `base_sha` is the
+ * live head, `merge_base` the held base; a held path another write moved
+ * since the base it was written on is a conflict ({@link movedSinceTheirBases},
+ * which reads nothing for a base that is the head), and `can_merge` is then
+ * false. Merged or closed: `can_merge` false, no conflict, no volume read.
+ *
+ * `hide` and `viewHides` are the diff's ({@link heldChangeDiff}): a
+ * conflicting path they hide is left out of `conflicts`, and `can_merge`
+ * stays false. Both are asked only when a path conflicts, and within the
+ * limit below: they read the served manifest, so they wait for storage too.
+ *
+ * When the volume does not answer within {@link PREVIEW_BUDGET_MS}, the
+ * request's page still opens: `can_merge` true and no conflict, as for a
+ * change nothing overlaps, with `checked: false`. The merge does its own
+ * check and refuses without an answer, so nothing lands on this guess.
  */
-export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow): Promise<HeldMergePreview> {
+export async function heldMergePreview(project: ProjectRow, cr: ChangeRequestRow, hide?: HeldScope, viewHides?: () => Promise<HiddenPaths>): Promise<HeldMergePreview> {
   const record = heldChangeOf(cr);
   const base = record?.base ?? '';
   if (cr.status !== 'open' || !record) {
     return { base_sha: record?.version_id ?? base, head_sha: '', merge_base: base || null, can_fast_forward: false, can_merge: false, conflicts: [], is_up_to_date: cr.status === 'merged' };
   }
   const cv = await servedConfigVolume(project);
-  const head = cv?.head ?? base;
-  return { base_sha: head, head_sha: '', merge_base: base, can_fast_forward: head === base, can_merge: cv !== null, conflicts: [], is_up_to_date: false };
+  const at = (head: string, can: boolean, conflicts: string[]): HeldMergePreview => ({
+    base_sha: head, head_sha: '', merge_base: base, can_fast_forward: head === base, can_merge: can, conflicts, is_up_to_date: false,
+  });
+  if (!cv) return at(base, false, []);
+  const check = async (): Promise<HeldMergePreview> => {
+    const head = servableVolumeHead(await readLiveConfigHead(cv));
+    if (!head) return at(cv.head ?? base, false, []);
+    const files = await heldFilesOf(cr.crId);
+    const conflicts = await movedSinceTheirBases(cv, head, files);
+    if (!conflicts.length) return at(head, files.length > 0, []);
+    const scoped = hide ? await hiddenInHeldChange(cv, async () => head, project, record, files, hide) : null;
+    const hidden = eitherHides(scoped, viewHides ? await viewHides() : null);
+    return at(head, false, hidden ? conflicts.filter((path) => !hidden(path)) : conflicts);
+  };
+  try {
+    return await withTimeout(check(), previewBudgetMs, 'the merge preview');
+  } catch (error) {
+    // A base the volume no longer knows: the merge answers that the base is unavailable.
+    if (isUnknownVersion(error)) return at(cv.head ?? base, false, []);
+    if (!(error instanceof TimeoutError) && !volumeReadUnavailable(project.projectId, error)) throw error;
+    logger.warn(`[held-changes] the merge preview of change request ${cr.crId} was not checked:`, { error: error instanceof Error ? error.message : String(error) });
+    return { ...at(cv.head ?? base, true, []), checked: false };
+  }
 }

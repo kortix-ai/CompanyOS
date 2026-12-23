@@ -49,8 +49,8 @@ function getShortDateFormat(locale: string, year?: 'numeric'): Intl.DateTimeForm
  * must not read as if it already had.
  */
 export function relativeTime(
-  t?: string | number | null,
-  locale = 'en',
+  t: string | number | null | undefined,
+  locale: string,
   now = Date.now(),
   options: {
     style?: Intl.RelativeTimeFormatStyle;

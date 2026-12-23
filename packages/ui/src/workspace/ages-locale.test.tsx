@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
-import type { ApiReviewWork, ChangeRequest, ProjectCommitDetail, ProjectSession, ProjectSessionGroup, SessionAuditAction } from '@kortix/sdk';
+import { afterEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
+import type { ApiReviewWork, ChangeRequest, ProjectCommitDetail, ProjectSandboxHealth, ProjectSession, ProjectSessionGroup, ProjectTrigger, SessionAsk, SessionAuditAction } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
 import { act, type ReactNode } from 'react';
@@ -18,6 +18,12 @@ Object.assign(globalThis, {
   requestAnimationFrame: win.requestAnimationFrame.bind(win), cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
   HTMLElement: win.HTMLElement, Element: win.Element, Node: win.Node, DOMRect: win.DOMRect, CSS: win.CSS,
 });
+
+// A fold in motion when a test unmounts it rejects through happy-dom's `animate`; without it, motion runs in JS.
+Reflect.deleteProperty(win.Element.prototype, 'animate');
+
+// Noon: hours ago is still "Today", whenever this runs.
+setSystemTime(new Date().setHours(12, 0, 0, 0));
 
 /** Half a minute past the hour, so a slow run cannot reach the next unit. */
 const HOURS_AGO = (hours: number) => new Date(Date.now() - hours * 3_600_000 - 30_000).toISOString();
@@ -54,6 +60,31 @@ const WORK: ApiReviewWork = {
   events: [{ id: '1', revision: 1, kind: 'submitted', at: HOURS_AGO(3), actor_id: 'u1', files: [{ path: 'clip.mp4', ref: 'b'.repeat(40) }] }],
 };
 
+const ASK: SessionAsk = {
+  id: 'question:q1', kind: 'question', session_id: 's1', surface_session_id: 's1', request_id: 'q1',
+  session_title: null, title: 'Which report?', asked_at: HOURS_AGO(3), expires_at: null,
+  question: { questions: [{ question: 'Which report?', header: 'Report', options: [] }] },
+};
+const FAILED_BUILD: NonNullable<ProjectSandboxHealth['latest_failure']> = {
+  build_id: 'b1', slug: 'default', template_slug: 'default', snapshot_name: 'snap', content_hash: 'hash', status: 'failed',
+  error: null, error_category: null, fixable_by_agent: false, source: 'manual', started_at: HOURS_AGO(4), finished_at: HOURS_AGO(3),
+};
+const SANDBOX: ProjectSandboxHealth = {
+  primary_slug: 'default', primary_template: null, ready: false, building: false, latest_build: FAILED_BUILD, latest_failure: FAILED_BUILD,
+  status: {
+    state: 'blocked', snapshot_name: 'snap', current_failure: FAILED_BUILD, stale_failure: null, stale_reason: null,
+    ready_providers: [], building_providers: [], failed_providers: ['platinum'], fix_with_agent_available: false,
+  },
+};
+/** A schedule that never ran. */
+const TRIGGER: ProjectTrigger = {
+  slug: 'triage', path: 'kortix.yaml#triggers.triage', name: 'Inbox triage', type: 'cron', agent: 'default', model: null, enabled: true,
+  cron: '0 */10 * * * *', run_at: null, timezone: 'UTC', secret_env: null, run: null, mode: null, interval_seconds: null,
+  expect_event_within_seconds: null, prompt_template: 'Triage the inbox', session_mode: 'reuse', session_id: null, session_key: null,
+  filter: null, session_access: { mode: 'private', memberIds: [], groupIds: [] }, last_fired_at: null, last_status: null, last_error: null,
+  last_attempt_at: null, webhook_url: null, event: null,
+};
+
 const query = <T,>(data: T) => ({ data, isLoading: false, isError: false, error: null, refetch: () => undefined });
 const sessions = {
   ...query({ pages: [{ items: [SESSION], next_cursor: null }] }),
@@ -68,6 +99,8 @@ mock.module('@kortix/sdk/react', () => ({
   useWorkspaceSessionGroups: () => query([SPACE]),
   useWorkspaceMemoryPages: () => query([]),
   useVisibleAgents: () => [],
+  useCans: (_: unknown, actions: readonly string[]) => Object.fromEntries(actions.map((action) => [action, { allowed: true, reason: null, isLoading: false, isError: false }])),
+  useSessionAsks: () => query({ asks: [ASK], total: 1 }),
 }));
 mock.module('../session/composer/composer-chat-input', () => ({ ComposerChatInput: () => null }));
 const changeRequests = await import('../files/project/hooks/use-change-requests');
@@ -116,6 +149,11 @@ const { SessionAuditPanel } = await import('../session/panel/session-audit-panel
 const { sessionAuditKey } = await import('../session/panel/session-audit-shared');
 const { SessionPendingApprovalsIndicator } = await import('../session/header/session-pending-approvals-indicator');
 const { SessionApprovalNotice } = await import('../session/prompts/session-approval-prompt');
+const { AskDeck } = await import('../session/prompts/ask-deck');
+const { SessionMetadataList } = await import('../session/tool/shared/session-helpers');
+const { ScheduleDetailSheet } = await import('../customize/triggers/schedule/schedule-detail-sheet');
+const { ProjectSandboxAlert } = await import('./sidebar/footer/project-sandbox-alert');
+const { SANDBOX_HEALTH_QUERY_KEY } = await import('./sidebar/footer/sandbox-health');
 const { SessionIdsProvider } = await import('../providers/session-ids');
 const { MOCK_ITEMS } = await import('./review/mock-data');
 const { ReviewCenter } = await import('./review/review-center');
@@ -123,7 +161,7 @@ const { ReviewDetail } = await import('./review/review-detail');
 const { ReviewSwipeDeck } = await import('./review/review-swipe-deck');
 const { WorkReview } = await import('./review/work-review');
 
-const [CHANGE, OUTPUT] = (['change', 'output'] as const).map((kind) => {
+const [CHANGE, OUTPUT, APPROVAL] = (['change', 'output', 'approval'] as const).map((kind) => {
   const item = MOCK_ITEMS.find((candidate) => candidate.kind === kind);
   if (!item) throw new Error(`no mock ${kind} item`);
   return { ...item, createdAt: HOURS_AGO(3) };
@@ -141,6 +179,7 @@ async function textOf(node: ReactNode, locale: keyof typeof MESSAGES) {
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
   client.setQueryData(sessionAuditKey('p1', 's1'), { actions: [ACTION, PENDING] });
   client.setQueryData(['session-audit-timeline', 'p1', 's1'], { pages: [{ events: [] }], pageParams: [undefined] });
+  client.setQueryData(SANDBOX_HEALTH_QUERY_KEY('p1'), SANDBOX);
   client.setQueryData(sessionAuditKey('p1', 's2'), { actions: [] });
   client.setQueryData(['session-audit-timeline', 'p1', 's2'], { pages: [{ events: [EVENT] }], pageParams: [undefined] });
   await act(async () => root?.render(
@@ -150,7 +189,9 @@ async function textOf(node: ReactNode, locale: keyof typeof MESSAGES) {
       </IntlTestProvider>
     </QueryClientProvider>,
   ));
-  await act(async () => document.querySelector<HTMLElement>('[data-testid="session-turn-meta-trigger"], [data-testid="approvals"] button')?.click());
+  await act(async () => document.querySelector<HTMLElement>('[data-testid="session-turn-meta-trigger"], [data-testid="approvals"] button, [data-testid="sandbox"] button')?.click());
+  const details = [...document.querySelectorAll<HTMLElement>('[role="dialog"] [aria-expanded="false"]')].find((el) => el.textContent === 'Details');
+  await act(async () => details?.click());
   return document.body.textContent;
 }
 
@@ -181,9 +222,21 @@ describe('ages follow the reader language', () => {
     ['applied change', () => <ChangeRequestsPanel open onClose={() => undefined} />, 'Applied 2h ago', 'vor 2 Std. angewendet'],
     ['dismissed change', () => <ChangeRequestsPanel open onClose={() => undefined} />, 'Dismissed 1h ago', 'vor 1 Std. verworfen'],
     ['checkpoints list', () => <CheckpointsPanel open onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
+    ['proposed changes heading', () => <ChangeRequestsPanel open onClose={() => undefined} />, 'Today', 'Heute'],
+    ['checkpoints heading', () => <CheckpointsPanel open onClose={() => undefined} />, 'Today', 'Heute'],
     ['checkpoint dialog', () => <CheckpointDetailDialog sha={COMMIT.hash} onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
     ['file history', () => <FileHistoryPopoverContent filePath="a.md" onClose={() => undefined} />, '3h ago', 'vor 3 Std.'],
     ['review list', () => <ReviewCenter initialItems={[OUTPUT]} />, '3h', '3 Std.'],
+    ['approval expiry', () => <ReviewCenter initialItems={[{ ...APPROVAL, expiresAt: HOURS_AGO(-4) }]} />, 'Expires in 3h', 'Läuft in 3 Std. ab'],
+    ['ask deck', () => <AskDeck projectId="p1" />, 'Asked 3h ago', 'Gefragt vor 3 Std.'],
+    ['session list in a tool result', () => (
+      <SessionMetadataList sessions={[{ id: 's1', slug: 's1', title: 'Report', time: { created: Date.parse(HOURS_AGO(3)), updated: Date.parse(HOURS_AGO(3)) } }]} />
+    ), '3h ago', 'vor 3 Std.'],
+    ['sandbox build alert', () => <div data-testid="sandbox"><ProjectSandboxAlert projectId="p1" /></div>, '3h ago', 'vor 3 Std.'],
+    ['schedule that never ran', () => (
+      <ScheduleDetailSheet projectId="p1" trigger={TRIGGER} controls={{ canCreate: true, canFire: true, canUpdate: true, canDelete: true }} eventsEnabled={false} open initialTab="settings"
+        onOpenChange={() => undefined} onRun={() => undefined} running={false} onDelete={() => undefined} onMutated={() => undefined} />
+    ), 'Last runNever', 'Letzter LaufNie'],
     ['review swipe card', () => <ReviewSwipeDeck items={[OUTPUT]} allows={() => true} onDecide={() => undefined} onOpen={() => undefined} />, '3h', '3 Std.'],
     ['review detail', () => <ReviewDetail item={CHANGE} actions={{ resolve: () => undefined, decideAction: () => undefined, connected: true, allows: () => true }} onBack={() => undefined} onResolved={() => undefined} />, '3h ago', 'vor 3 Std.'],
     ['work review', () => (

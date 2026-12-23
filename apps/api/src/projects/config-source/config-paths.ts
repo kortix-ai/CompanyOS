@@ -345,6 +345,40 @@ export function namesContent(path: string, folder: boolean, rules: Pick<ConfigPa
 }
 
 /**
+ * Every manifest key that holds a command (or a list of them) a box runs:
+ * each command field of the manifest schema but an App's own (`apps.*`, which
+ * run on the App's machine, never in an agent's box), and `sandbox.on_boot`,
+ * which the daemon reads and the schema does not name. `*` is any entry.
+ * config-paths.test.ts fails when the schema gains a command field that is
+ * not here.
+ */
+export const BOX_COMMAND_KEYS = [
+  'agents.*.run',
+  'agents.*.workspace.setup',
+  'config_validator',
+  'environments.*.entrypoint',
+  'environments.*.setup',
+  'sandbox.on_boot',
+  'sandbox.templates.*.entrypoint',
+  'sandboxes.*.entrypoint',
+] as const;
+
+/**
+ * The {@link BOX_COMMAND_KEYS} a merged manifest document sets. The text of a
+ * command does not say which files it opens (AD54), so a caller asks only
+ * whether one is there. A value of any other shape counts: fail closed.
+ */
+export function boxCommandKeys(raw: Record<string, unknown>): string[] {
+  const at = (value: unknown, [key, ...rest]: readonly string[]): boolean => {
+    if (key === undefined) return !(value === undefined || value === null || (typeof value === 'string' && !value.trim()) || (Array.isArray(value) && !value.length));
+    if (value === null || typeof value !== 'object') return false;
+    if (key === '*') return Object.values(value).some((entry) => at(entry, rest));
+    return at((value as Record<string, unknown>)[key], rest);
+  };
+  return BOX_COMMAND_KEYS.filter((key) => at(raw, key.split('.')));
+}
+
+/**
  * The declarations of workspace content (`memory/`, `apps/<slug>/`,
  * {@link isContentPath}) a merged manifest document (`raw`, its imported files
  * `importFiles`, a legacy manifest's `legacyOpencodeDir`) makes: each

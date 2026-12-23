@@ -34,6 +34,7 @@ mock.module('../models/use-model-connection-gate', () => ({
   resolveGateProjectId: (id: string | null | undefined) => id ?? null,
 }));
 
+const { Editor } = await import('@tiptap/core');
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
 const { TooltipProvider } = await import('../../primitives/tooltip');
@@ -59,13 +60,10 @@ afterEach(async () => act(async () => root?.unmount()));
 
 const text = () => document.querySelector('[role="textbox"]')?.textContent;
 
-// The session layout keeps chats mounted in an `<Activity>`. Hiding one destroys
-// its editor; showing it runs the question lock's effect again, on that editor.
-test.each([
-  ['answered after coming back', [{ shown: true, asking: true }, { shown: true, asking: false }]],
-  ['answered on coming back', [{ shown: true, asking: false }]],
-  ['answered while hidden', [{ shown: false, asking: false }, { shown: true, asking: false }]],
-])('leaving a chat with an open question keeps the unsent draft: %s', async (_case, views) => {
+type View = { shown: boolean; asking: boolean };
+
+/** A chat with a stored draft, kept as the session layout keeps it: hiding it destroys its editor. */
+async function openChat() {
   localStorage.clear();
   writeDraft(SCOPE, {
     v: 1,
@@ -74,9 +72,9 @@ test.each([
     files: [],
     uploads: [],
   });
-  let setView: (view: { shown: boolean; asking: boolean }) => void = () => {};
+  let setView: (view: View) => void = () => {};
   function Layout() {
-    const [view, set] = useState({ shown: true, asking: false });
+    const [view, set] = useState<View>({ shown: true, asking: false });
     setView = set;
     return (
       <Activity mode={view.shown ? 'visible' : 'hidden'}>
@@ -106,11 +104,33 @@ test.each([
     ),
   );
   expect(text()).toBe(DRAFT);
-  await settle(() => setView({ shown: true, asking: true }));
+  return { settle, show: (view: View) => settle(() => setView(view)) };
+}
+
+test.each<[string, View[]]>([
+  ['answered after coming back', [{ shown: true, asking: true }, { shown: true, asking: false }]],
+  ['answered on coming back', [{ shown: true, asking: false }]],
+  ['answered while hidden', [{ shown: false, asking: false }, { shown: true, asking: false }]],
+])('leaving a chat with an open question keeps the unsent draft: %s', async (_case, views) => {
+  const { show } = await openChat();
+  await show({ shown: true, asking: true });
   expect(text()).toBe('');
-  await settle(() => setView({ shown: false, asking: true }));
+  await show({ shown: false, asking: true });
   for (const view of views) {
-    await settle(() => setView(view));
+    await show(view);
     if (view.shown) expect(text()).toBe(view.asking ? '' : DRAFT);
   }
+});
+
+test('leaving a chat with a half-typed answer keeps the answer, then the draft', async () => {
+  const { settle, show } = await openChat();
+  await show({ shown: true, asking: true });
+  const editor: unknown = Reflect.get(document.querySelector('[role="textbox"]') ?? {}, 'editor');
+  if (!(editor instanceof Editor)) throw new Error('The composer editor is not mounted');
+  await settle(() => editor.commands.insertContent('Half an answer'));
+  await show({ shown: false, asking: true });
+  await show({ shown: true, asking: true });
+  expect(text()).toBe('Half an answer');
+  await show({ shown: true, asking: false });
+  expect(text()).toBe(DRAFT);
 });

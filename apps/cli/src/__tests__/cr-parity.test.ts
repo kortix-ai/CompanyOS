@@ -173,7 +173,7 @@ function startServer(): string {
   return `http://127.0.0.1:${server.port}`;
 }
 
-async function runCli(args: string[], configFile?: string) {
+async function runCli(args: string[], configFile?: string, extraEnv: Record<string, string> = {}) {
   const env: Record<string, string | undefined> = {
     ...process.env,
     KORTIX_NO_UPDATE_CHECK: '1',
@@ -195,6 +195,7 @@ async function runCli(args: string[], configFile?: string) {
   ]) {
     delete env[key];
   }
+  Object.assign(env, extraEnv);
   const proc = Bun.spawn({
     cmd: [process.execPath, CLI_ENTRY, ...args],
     cwd: tmp,
@@ -246,6 +247,17 @@ describe('kortix cr — review parity', () => {
     const r = await runCli(['cr', 'show', CR_ID, '--workspace', PROJECT, '--json'], config);
     expect(r.code).toBe(0);
     expect(JSON.parse(r.stdout).url).toBe(`http://127.0.0.1:3000/workspaces/${PROJECT}/review?id=cr%3A${CR_ID}`);
+  });
+
+  test('in the session that opened it, the agent gets the ask and a link to that session', async () => {
+    const config = writeConfig(startServer());
+    const own = `http://127.0.0.1:3000/workspaces/${PROJECT}/sessions/sess_1?cr=${CR_ID}`;
+    const args = ['cr', 'open', '--head', 'feature', '--title', 'Synthetic change', '--workspace', PROJECT];
+    const opened = await runCli(args, config, { KORTIX_SESSION_ID: 'sess_1' });
+    expect(opened.code).toBe(0);
+    expect(opened.stdout).toContain(`Ask the user to approve it, with this link: ${own}`);
+    const show = await runCli(['cr', 'show', CR_ID, '--workspace', PROJECT, '--json'], config, { KORTIX_SESSION_ID: 'sess_2' });
+    expect(JSON.parse(show.stdout).url).toBe(`http://127.0.0.1:3000/workspaces/${PROJECT}/review?id=cr%3A${CR_ID}`);
   });
 
   test('show and open use the server-provided workspace URL on a nonstandard self-host', async () => {

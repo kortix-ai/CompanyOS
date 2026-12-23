@@ -1,7 +1,7 @@
 /**
  * The list header, a row and its detail through the real German catalog. An
  * English render cannot tell a hardcoded label from a catalog hit, and the
- * i18n audit does not see a literal inside a conditional or a template string.
+ * i18n audit misses some literals inside conditionals and template strings.
  */
 import type { ProjectSession } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';

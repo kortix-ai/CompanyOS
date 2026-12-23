@@ -194,7 +194,7 @@ function MachineRow({
       : null;
 
   // Same lanes as a release row: id (w-20), state and version on one line,
-  // time (w-15), one action (w-20).
+  // time (min-w-15), one action (min-w-20).
   return (
     <li className="hover:bg-muted/50 flex h-11 items-center gap-3 rounded-lg px-2">
       <span className="text-foreground w-20 shrink-0 font-mono text-sm font-medium">{machine.machine_id.slice(0, 8)}</span>
@@ -202,8 +202,8 @@ function MachineRow({
         <span className={running ? 'text-kortix-green' : 'text-foreground'}>{stateLabel}</span>
         <span className="text-muted-foreground"> · {detail}</span>
       </span>
-      <span className="text-muted-foreground w-15 shrink-0 text-right text-xs tabular-nums">{since}</span>
-      <span className="flex w-20 shrink-0 justify-end">
+      <span className="text-muted-foreground min-w-15 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">{since}</span>
+      <span className="flex min-w-20 shrink-0 justify-end">
         {canDeploy && running ? (
           <Button
             variant="ghost"

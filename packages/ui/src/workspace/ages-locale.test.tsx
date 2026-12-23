@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { afterEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
 import type { ApiReviewWork, ChangeRequest, ProjectCommitDetail, ProjectSandboxHealth, ProjectSession, ProjectSessionGroup, ProjectTrigger, SessionAsk, SessionAuditAction } from '@kortix/sdk';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Window } from 'happy-dom';
@@ -21,6 +21,9 @@ Object.assign(globalThis, {
 
 // A fold in motion when a test unmounts it rejects through happy-dom's `animate`; without it, motion runs in JS.
 Reflect.deleteProperty(win.Element.prototype, 'animate');
+
+// Noon: hours ago is still "Today", whenever this runs.
+setSystemTime(new Date().setHours(12, 0, 0, 0));
 
 /** Half a minute past the hour, so a slow run cannot reach the next unit. */
 const HOURS_AGO = (hours: number) => new Date(Date.now() - hours * 3_600_000 - 30_000).toISOString();

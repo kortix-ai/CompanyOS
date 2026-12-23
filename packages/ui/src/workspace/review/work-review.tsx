@@ -12,7 +12,7 @@ import { ArrowsOutIcon, ArrowCounterClockwiseIcon, CaretDownIcon, ChatCircleIcon
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useId, useRef, useState } from 'react';
 import { getFileCategory } from '../../files/viewer/preview-policy';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import {
@@ -29,7 +29,7 @@ import type { ReviewItem } from './types';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { ReassignReview } from './reassign-review';
 import { ReviewActionPill } from './review-action-pill';
-import { formatItemAgeLong } from './review-actions';
+import { timeAgo } from '../../internal/lib/relative-time';
 import { ReviewFile, WorkActivity } from './work-activity';
 import { WorkPreview } from './work-preview';
 
@@ -151,6 +151,7 @@ function submittedAnchor(anchor: ApiReviewAnchor) {
 /** Keep this version selected even if a new one arrives while the reviewer is typing. */
 export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReviewProps) {
   const t = useTranslations('hardcodedUi.reviewWork');
+  const locale = useLocale();
   const [revision, setRevision] = useState(work.revision);
   const [path, setPath] = useState(work.files[0]?.path);
   const [compare, setCompare] = useState(false);
@@ -266,7 +267,7 @@ export function WorkReview({ projectId, item, work, onPrev, onNext }: WorkReview
               <AgentMark slug={item.agent} hint />
               <span className="text-foreground font-medium wrap-anywhere">{item.agent}</span>
               {item.source === 'slack' && <SlackLogoIcon aria-label="Slack" />}
-              <span>{formatItemAgeLong(item.createdAt)}</span>
+              <span>{timeAgo(item.createdAt, locale)}</span>
               <ReassignReview
                 projectId={projectId}
                 itemId={item.id}

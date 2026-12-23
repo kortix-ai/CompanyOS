@@ -9,9 +9,7 @@ import {
   connectorCallId,
   crChangeRequestId,
   formatExpiresIn,
-  formatItemAge,
   isApprovalExpiredError,
-  formatItemAgeLong,
   isQuickDecidableApproval,
   itemDeepLink,
   resolveBulkOutcome,
@@ -156,23 +154,6 @@ describe('bulkResultMessage', () => {
   });
 });
 
-describe('formatItemAge', () => {
-  const base = new Date('2026-07-08T12:00:00.000Z').getTime();
-  test('minutes under an hour', () => {
-    expect(formatItemAge(new Date(base - 7 * 60_000).toISOString(), base)).toBe('7m');
-  });
-  test('floors at 1 minute for sub-minute / future timestamps', () => {
-    expect(formatItemAge(new Date(base).toISOString(), base)).toBe('1m');
-    expect(formatItemAge(new Date(base + 60_000).toISOString(), base)).toBe('1m');
-  });
-  test('hours under a day', () => {
-    expect(formatItemAge(new Date(base - 3 * 3_600_000).toISOString(), base)).toBe('3h');
-  });
-  test('days at or beyond 24 hours', () => {
-    expect(formatItemAge(new Date(base - 50 * 3_600_000).toISOString(), base)).toBe('2d');
-  });
-});
-
 describe('isQuickDecidableApproval', () => {
   test('a single-action connector approval requires the parameter-review modal', () => {
     expect(
@@ -198,15 +179,6 @@ describe('isQuickDecidableApproval', () => {
   });
   test('non-approval kinds are never quick-decidable', () => {
     expect(isQuickDecidableApproval({ kind: 'change', id: 'call:e1' })).toBe(false);
-  });
-});
-
-describe('formatItemAgeLong', () => {
-  const base = new Date('2026-07-08T12:00:00.000Z').getTime();
-  test('appends "ago" at every scale', () => {
-    expect(formatItemAgeLong(new Date(base - 7 * 60_000).toISOString(), base)).toBe('7m ago');
-    expect(formatItemAgeLong(new Date(base - 3 * 3_600_000).toISOString(), base)).toBe('3h ago');
-    expect(formatItemAgeLong(new Date(base - 50 * 3_600_000).toISOString(), base)).toBe('2d ago');
   });
 });
 

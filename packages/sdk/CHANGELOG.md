@@ -16,6 +16,11 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   a gateway fallback outranks a pick only after a prompt carried it.
 - `useModelStore`: `isSessionModelUnsent(sessionId)`, and `setSessionModel` takes `sent`.
 
+### Changed (the age of a message follows `locale`; no type changes)
+- `formatMessageDay` writes the age in the `locale` it is given ("vor 3 Stunden"), as it already did
+  the date. Without a `locale`, with an English one, or on a runtime without
+  `Intl.RelativeTimeFormat` (Hermes), the text is the same English as before.
+
 ### Added (one agent's own model fallback chain)
 - `setGatewayAgentFallback(workspaceId, agentName, chain)` and `resetGatewayAgentFallback(workspaceId, agentName)`,
   on the client as `workspace(id).gateway.routing.setAgent` and `.resetAgent`, and on React

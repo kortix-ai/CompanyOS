@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { formatDistance, formatDistanceStrict } from 'date-fns';
-import { agoLocale, relativeTime } from './relative-time';
+import { agoLocale, relativeTime, timeAgo } from './relative-time';
 const now = Date.UTC(2026, 0, 15, 12);
 test('relative-time adapters preserve narrow, long, zero and invalid labels', () => {
   expect(relativeTime(now - 120000, 'en', now)).toBe('2m ago');
@@ -18,6 +18,32 @@ test('relative-time adapters preserve future countdown direction and style', () 
   expect(relativeTime(now + 300000, 'en', now)).toBe('in 5m');
   expect(relativeTime(now + 86400000, 'en', now)).toBe('in 1d');
   expect(relativeTime(now + 300000, 'en', now, { style: 'long' })).toBe('in 5 minutes');
+});
+
+test('a date in another year states the year', () => {
+  expect(relativeTime(Date.UTC(2025, 10, 3, 12), 'en', now)).toBe('Nov 3, 2025');
+  expect(relativeTime(Date.UTC(2025, 10, 3, 12), 'de', now)).toBe('3. Nov. 2025');
+  expect(relativeTime(Date.UTC(2026, 0, 3, 12), 'en', Date.UTC(2026, 5, 3, 12))).toBe('Jan 3');
+});
+
+test('timeAgo reads the age of a past event in every language', () => {
+  const MINUTE = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
+  const read = (locale: string) =>
+    [10_000, 5 * MINUTE, 3 * HOUR, DAY, 9 * DAY].map((age) => timeAgo(now - age, locale, now).replace(/\s/g, ' '));
+  expect(read('en')).toEqual(['just now', '5m ago', '3h ago', '1d ago', '9d ago']);
+  expect(read('de')).toEqual(['jetzt', 'vor 5 Min.', 'vor 3 Std.', 'vor 1 Tag', 'vor 9 Tagen']);
+  // The narrow French style is "-3 h", which reads as a number, not an age.
+  expect(read('fr')).toEqual(['maintenant', 'il y a 5 min', 'il y a 3 h', 'il y a 1 j', 'il y a 9 j']);
+  expect(timeAgo(new Date(now - 3 * HOUR).toISOString(), 'de', now)).toBe('vor 3 Std.');
+});
+
+test('timeAgo: a server clock ahead of this one reads as now, never "in 1m"', () => {
+  expect(timeAgo(now + 5_000, 'en', now)).toBe('just now');
+  expect(timeAgo(now + 5 * 60_000, 'de', now)).toBe('jetzt');
+});
+
+test('timeAgo: no usable time is an em dash', () => {
+  expect([null, undefined, '', 'nope'].map((t) => timeAgo(t, 'de', now))).toEqual(['—', '—', '—', '—']);
 });
 
 test('agoLocale puts the same date-fns age into another language', () => {

@@ -187,7 +187,7 @@ export async function sweepStaleSlackTurns(): Promise<void> {
           .where(and(eq(chatTurnStreams.sessionId, row.sessionId), eq(chatTurnStreams.finalized, false)));
         continue;
       }
-      if (!(await claimFinalize(row.sessionId))) continue;
+      if (!(await claimFinalize(row.sessionId, rowToHandle(row, '')))) continue;
       const token = await loadSlackTokenForProject(row.projectId);
       if (token) {
         // Last-resort close: the runtime holds no turn, yet no end relay reached
@@ -205,7 +205,7 @@ export async function sweepStaleSlackTurns(): Promise<void> {
           sessionId: row.sessionId,
         });
       }
-      await deleteTurn(row.sessionId);
+      await deleteTurn(row.sessionId, rowToHandle(row, ''));
       await abortDeadRuntimeTurn(row.sessionId);
     }
   } finally {
@@ -931,9 +931,9 @@ export async function relayTurnAnswerDetailed(
   if (handle.finalized) return { ok: false, reason: 'turn_finalized' };
   // Win the finalize race against a late session.idle/error relay (or a duplicate
   // send) so the turn is closed exactly once.
-  if (!(await claimFinalize(sessionId))) return { ok: false, reason: 'finalize_lost_race' };
+  if (!(await claimFinalize(sessionId, handle))) return { ok: false, reason: 'finalize_lost_race' };
   const delivered = await finalizeTurn(handle, { answer: text, blocks });
-  await deleteTurn(sessionId);
+  await deleteTurn(sessionId, handle);
   // Every write failed: say so, so `slack send` exits non-zero instead of
   // claiming a reply the thread never got.
   if (!delivered) return { ok: false, reason: 'post_failed' };
@@ -979,10 +979,10 @@ export async function closeTurnAnsweredInThread(input: {
 }): Promise<boolean> {
   const handle = await loadTurn(input.sessionId);
   if (!handle || handle.finalized || !inTurnThread(handle, input.channel, input.threadTs)) return false;
-  if (!(await claimFinalize(input.sessionId))) return false;
+  if (!(await claimFinalize(input.sessionId, handle))) return false;
   await finalizeTurn(handle, { controls: false });
   await addReaction(handle.token, handle.channel, handle.triggerTs, 'white_check_mark').catch(() => {});
-  await deleteTurn(input.sessionId);
+  await deleteTurn(input.sessionId, handle);
   if (input.postedTs) {
     const thread = await readThread(handle.token, handle.channel, input.threadTs, input.sessionId);
     await retireOlderControls(handle.token, handle.channel, thread, input.postedTs, input.sessionId);
@@ -1189,10 +1189,10 @@ export async function relayTurnEnd(
 export async function relayProvisioningFailure(sessionId: string, message: string): Promise<boolean> {
   const handle = await loadTurn(sessionId);
   if (!handle || handle.finalized) return false;
-  if (!(await claimFinalize(sessionId))) return false;
+  if (!(await claimFinalize(sessionId, handle))) return false;
   const detail = (message ?? '').trim().slice(0, 400) || 'Provisioning failed before the run could start.';
   await finalizeTurn(handle, { error: `:warning: *I couldn't start this run.* ${detail}`, title: "Couldn't start" });
-  await deleteTurn(sessionId);
+  await deleteTurn(sessionId, handle);
   return true;
 }
 

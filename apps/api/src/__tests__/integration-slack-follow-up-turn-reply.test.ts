@@ -52,6 +52,7 @@ type SlackCall = { method: string; body: Record<string, unknown> };
 let slackCalls: SlackCall[] = [];
 /** Slack refuses every post while this is set (both the block post and its plain fallback). */
 let slackRefusesPosts = false;
+let onPost: (() => Promise<void>) | null = null;
 const realFetch = globalThis.fetch;
 beforeAll(() => {
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -64,6 +65,7 @@ beforeAll(() => {
     const answer = (payload: Record<string, unknown>) =>
       new Response(JSON.stringify(payload), { headers: { 'content-type': 'application/json' } });
     if (method === 'chat.postMessage') {
+      await onPost?.();
       if (slackRefusesPosts) return answer({ ok: false, error: 'channel_not_found' });
       return answer({ ok: true, ts: '1795884999.000001' });
     }
@@ -160,6 +162,7 @@ beforeEach(async () => {
   detached = [];
   slackCalls = [];
   slackRefusesPosts = false;
+  onPost = null;
   sessionId = crypto.randomUUID();
   threadTs = `1795882847.${Math.floor(Math.random() * 1e6)}`;
   await seedSlackSession(sessionId, threadTs);
@@ -273,6 +276,23 @@ describe('Slack replies require an explicit send', () => {
       ]);
     });
   }
+
+  test('a slow explicit send cannot delete the newer Slack plan', async () => {
+    await beginSlackTurn();
+    const newerEvent = { type: 'app_mention', channel: CHANNEL, ts: `${threadTs}-new`, user: 'U0SYNTH' };
+    onPost = async () => {
+      onPost = null;
+      const newer = await startTurn(project.project_id, TEAM, newerEvent);
+      if (!newer) throw new Error('New plan did not open');
+      await saveTurn({ ...newer, sessionId, promptKey: slackFollowUpKey(TEAM, newerEvent) });
+    };
+    const sent = await relayContent(responder, { kind: 'answer', text: 'The result.' }, sessionId);
+    expect(await sent.json()).toEqual({ ok: true });
+    expect(posts()).toHaveLength(1);
+    expect(await db.select().from(chatTurnStreams).where(eq(chatTurnStreams.sessionId, sessionId))).toMatchObject([
+      { triggerTs: newerEvent.ts, finalized: false },
+    ]);
+  });
 
   test('a refused explicit send does not fall back to the final assistant text', async () => {
     const messageId = await colleagueReport();

@@ -6,7 +6,10 @@
     "searchById": "Buscar sesiones o ID",
     "activeFilters": "Filtros activos",
     "removeFilter": "Quitar el filtro {label} de {category}",
-    "conversationCount": "{count, number}",
+    "clearAll": "Quitar todos",
+    "showDetails": "Mostrar los detalles de {title}",
+    "hideDetails": "Ocultar los detalles de {title}",
+    "deletedBy": "por {name}",
     "conversationCountWithArchived": "{count, number} · {archived, number} archivadas"
   },
   "agentNavPrototype": {
@@ -11928,7 +11931,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: primer borrador de la personalidad",
       "text1c85c12229a4": "Afirmaciones",
       "text1c8a00d1f262": "No se pudo iniciar la sesión de recuperación",
-      "text1c8c818388dd": "{value0} detalles de {value1}",
       "text1c92f49889dd": "Miembros de este espacio de trabajo",
       "text1ca52f90af41": "Asignaciones de grupos",
       "text1ca8b28b3e6a": "Añade una aplicación SaaS en Cloudflare Access",

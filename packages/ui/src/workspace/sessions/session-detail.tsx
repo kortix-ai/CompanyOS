@@ -96,6 +96,7 @@ export function SessionDetail({
   const tSessions = useTranslations('workspaceSessions');
   const tCopy = useTranslations('commandPalette');
   const tFilter = useTranslations('sidebar.filter');
+  const tGit = useTranslations('settings.git');
   const user = useUiViewer();
 
   const access = sessionAccessMeta(session, tI18nComplete);
@@ -127,13 +128,13 @@ export function SessionDetail({
   if (session.branch_name && session.branch_name !== session.session_id) {
     techItems.push({ label: tI18nComplete.raw('text52656e8104ee'), value: session.branch_name, copyable: true });
   }
-  if (session.base_ref) techItems.push({ label: tI18nComplete.raw('text9acbb9ebea63'), value: session.base_ref });
+  if (session.base_ref) techItems.push({ label: tGit('baseBranch'), value: session.base_ref });
   if (conversations.length > 0) {
     techItems.push({
       label: tI18nComplete.raw('text1d432f58690c'),
       value: archivedCount > 0
         ? tSessions('conversationCountWithArchived', { count: conversations.length, archived: archivedCount })
-        : tSessions('conversationCount', { count: conversations.length }),
+        : String(conversations.length),
     });
   }
 
@@ -217,7 +218,7 @@ export function SessionDetail({
             <span>
               {tI18nComplete.raw('textb48ff39c2e0f')}{' '}
               {formatted.deleted ?? tI18nComplete.raw('texted8aa125a36b')}
-              {session.deleted_by ? ` by ${session.deleted_by}` : ''}
+              {session.deleted_by ? ` ${tSessions('deletedBy', { name: session.deleted_by })}` : ''}
               {tI18nComplete.raw('text78a10fea0bef')}
             </span>
           </BannerAlertDescription>

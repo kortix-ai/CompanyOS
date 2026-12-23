@@ -6,7 +6,10 @@
     "searchById": "搜索会话或 ID",
     "activeFilters": "已启用的筛选条件",
     "removeFilter": "移除{category}筛选条件“{label}”",
-    "conversationCount": "{count, number}",
+    "clearAll": "全部清除",
+    "showDetails": "显示“{title}”的详细信息",
+    "hideDetails": "隐藏“{title}”的详细信息",
+    "deletedBy": "（操作者：{name}）",
     "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个"
   },
   "agentNavPrototype": {
@@ -11928,7 +11931,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: 人设初稿",
       "text1c85c12229a4": "声明",
       "text1c8a00d1f262": "启动恢复会话失败",
-      "text1c8c818388dd": "{value1} 的 {value0} 详细信息",
       "text1c92f49889dd": "此工作区中的成员",
       "text1ca52f90af41": "群组映射",
       "text1ca8b28b3e6a": "在 Cloudflare Access 中添加 SaaS 应用",

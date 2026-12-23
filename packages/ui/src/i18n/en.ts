@@ -7,7 +7,10 @@ const catalog = {
     "searchById": "Search sessions or ID",
     "activeFilters": "Active filters",
     "removeFilter": "Remove {category} filter {label}",
-    "conversationCount": "{count, number}",
+    "clearAll": "Clear all",
+    "showDetails": "Show details for {title}",
+    "hideDetails": "Hide details for {title}",
+    "deletedBy": "by {name}",
     "conversationCountWithArchived": "{count, number} · {archived, number} archived"
   },
   "repositoryDisconnected": {
@@ -3456,7 +3459,6 @@ const catalog = {
       "text1c6225ec7092": "Budget",
       "text1c791e8c04de": "Audit logs are an Enterprise feature",
       "text1c8a00d1f262": "Failed to start recovery session",
-      "text1c8c818388dd": "{value0} details for {value1}",
       "text1ce93dacbcf4": "chars",
       "text1d0447543fac": "python:3.12-slim",
       "text1d0486014da5": "Failed to remove",

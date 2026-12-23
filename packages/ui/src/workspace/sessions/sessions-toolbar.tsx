@@ -209,7 +209,7 @@ export function SessionsToolbar({
               className="text-muted-foreground"
               onClick={onClearAllFilters}
             >
-              {tI18nComplete.raw('text29a390f9237e')}
+              {tSessions('clearAll')}
             </Button>
           ) : null}
         </div>

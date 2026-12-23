@@ -1,13 +1,16 @@
 {
   "workspaceSessions": {
-    "conversationId": "ID razgovora",
-    "ownerId": "ID vlasnika",
-    "selectAll": "Izaberi sve sesije",
-    "searchById": "Pretraži sesije ili ID",
-    "activeFilters": "Aktivni filteri",
-    "removeFilter": "Ukloni filter {label} iz kategorije {category}",
-    "conversationCount": "{count, number}",
-    "conversationCountWithArchived": "{count, number} · Arhivirano: {archived, number}"
+    "conversationId": "ID разговора",
+    "ownerId": "ID власника",
+    "selectAll": "Изабери све сесије",
+    "searchById": "Претражи сесије или ID",
+    "activeFilters": "Активни филтери",
+    "removeFilter": "Уклони филтер {label} из категорије {category}",
+    "clearAll": "Уклони све",
+    "showDetails": "Прикажи детаље за {title}",
+    "hideDetails": "Сакриј детаље за {title}",
+    "deletedBy": "од стране корисника {name}",
+    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}"
   },
   "agentNavPrototype": {
     "variantRail": "Leva traka (trenutno)",
@@ -11928,7 +11931,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: први нацрт персоне",
       "text1c85c12229a4": "Тврдње",
       "text1c8a00d1f262": "Покретање сесије за опоравак није успело",
-      "text1c8c818388dd": "{value0} детаљи за {value1}",
       "text1c92f49889dd": "Чланови овог радног простора",
       "text1ca52f90af41": "Мапирања група",
       "text1ca8b28b3e6a": "Додајте SaaS апликацију у Cloudflare Access",

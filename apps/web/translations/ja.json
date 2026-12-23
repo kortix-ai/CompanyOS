@@ -1,12 +1,15 @@
 {
   "workspaceSessions": {
-    "conversationId": "会話 ID",
-    "ownerId": "所有者 ID",
+    "conversationId": "会話ID",
+    "ownerId": "オーナーID",
     "selectAll": "すべてのセッションを選択",
     "searchById": "セッション名または ID で検索",
     "activeFilters": "適用中のフィルター",
     "removeFilter": "{category} のフィルター「{label}」を解除",
-    "conversationCount": "{count, number}",
+    "clearAll": "すべてクリア",
+    "showDetails": "{title} の詳細を表示",
+    "hideDetails": "{title} の詳細を隠す",
+    "deletedBy": "（{name} による）",
     "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み"
   },
   "agentNavPrototype": {
@@ -11928,7 +11931,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: ペルソナの初稿",
       "text1c85c12229a4": "主張",
       "text1c8a00d1f262": "復旧セッションの開始に失敗しました",
-      "text1c8c818388dd": "{value1} の {value0} 詳細",
       "text1c92f49889dd": "このワークスペースのメンバー",
       "text1ca52f90af41": "グループマッピング",
       "text1ca8b28b3e6a": "Cloudflare AccessでSaaSアプリケーションを追加",

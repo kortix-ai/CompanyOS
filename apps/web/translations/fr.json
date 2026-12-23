@@ -6,7 +6,10 @@
     "searchById": "Rechercher des sessions ou un ID",
     "activeFilters": "Filtres actifs",
     "removeFilter": "Retirer le filtre {label} de la catégorie {category}",
-    "conversationCount": "{count, number}",
+    "clearAll": "Tout effacer",
+    "showDetails": "Afficher les détails de {title}",
+    "hideDetails": "Masquer les détails de {title}",
+    "deletedBy": "par {name}",
     "conversationCountWithArchived": "{count, number} · {archived, number} archivées"
   },
   "agentNavPrototype": {
@@ -11928,7 +11931,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: première version de la persona",
       "text1c85c12229a4": "Affirmations",
       "text1c8a00d1f262": "Échec du démarrage de la session de récupération",
-      "text1c8c818388dd": "{value0} détails pour {value1}",
       "text1c92f49889dd": "Membres de cet espace de travail",
       "text1ca52f90af41": "Mappages de groupes",
       "text1ca8b28b3e6a": "Ajoutez une application SaaS dans Cloudflare Access",

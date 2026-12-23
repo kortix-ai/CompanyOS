@@ -314,6 +314,8 @@ function SessionRowImpl({
   const tStatus = useTranslations('sidebar.sessionList.status');
   const tLabels = useTranslations('sidebar.labels');
   const tPinArchive = useTranslations('sidebar.pinArchive');
+  const tSessions = useTranslations('workspaceSessions');
+  const tSpaces = useTranslations('sessionSpaces');
   const [menuOpen, setMenuOpen] = useState(false);
 
   const title = getSessionDisplayTitle(session);
@@ -398,10 +400,7 @@ function SessionRowImpl({
           <DisclosureTrigger>
             <button
               type="button"
-              aria-label={tI18nComplete('text1c8c818388dd', {
-                value0: open ? 'Hide' : 'Show',
-                value1: title,
-              })}
+              aria-label={tSessions(open ? 'hideDetails' : 'showDetails', { title })}
               className="flex min-w-0 items-center gap-1.5 text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
             >
               <span
@@ -537,7 +536,7 @@ function SessionRowImpl({
                       onSelect={() => deferAfterClose(() => actions.onShare(session))}
                     >
                       <ShareNetworkIcon />
-                      {canManageSharing ? 'Share' : tI18nComplete.raw('textadc01d813da0')}
+                      {canManageSharing ? tSpaces('share') : tI18nComplete.raw('textadc01d813da0')}
                     </DropdownMenuItem>
                   ) : null}
                   {hasLifecycleActions && session.pinned_at !== undefined ? (

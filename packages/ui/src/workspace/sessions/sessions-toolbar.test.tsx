@@ -13,9 +13,9 @@
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
 
+import frMessages from '../../../../../apps/web/translations/fr.json';
 import { TooltipProvider } from '../../primitives/tooltip';
 import { UiProvider, type UiI18nHost } from '../../providers/ui-provider';
 
@@ -82,14 +82,25 @@ describe('SessionsToolbar — filter trigger wiring & inline search', () => {
   });
 
   test('localizes search and filter controls with the host catalog', () => {
-    const messages = JSON.parse(readFileSync(new URL('../../../../../apps/web/translations/fr.json', import.meta.url), 'utf8'));
     const markup = render({
-      activeFilters: [{ key: 'source:email', category: 'Source', label: 'E-mail', onRemove: () => {} }],
-    }, { locale: 'fr', messages });
+      activeFilters: [
+        { key: 'source:email', category: 'Source', label: 'E-mail', onRemove: () => {} },
+        { key: 'label:alpha', category: 'Libellés', label: 'alpha', onRemove: () => {} },
+      ],
+      onClearAllFilters: () => {},
+    }, {
+      locale: 'fr',
+      messages: {
+        hardcodedUi: { i18nComplete: frMessages.hardcodedUi.i18nComplete },
+        workspaceSessions: frMessages.workspaceSessions,
+        sidebar: frMessages.sidebar,
+      },
+    });
 
     expect(markup).toContain('placeholder="Rechercher des sessions ou un ID"');
     expect(markup).toContain('aria-label="Filtres actifs"');
     expect(markup).toContain('aria-label="Retirer le filtre E-mail de la catégorie Source"');
+    expect(markup).toContain('>Tout effacer<');
   });
 
   test('keeps scope navigation reachable when there are no sessions', () => {

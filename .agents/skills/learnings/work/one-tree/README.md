@@ -121,6 +121,8 @@ box with the flag has. The other skills point to it and describe no flagged beha
   config reader reads still refuses the import.
 - The export takes up to 20,000 files a version with one tree (5,000 without). The
   100 MB cap stays.
+- The one-way export neither writes nor deletes `.github/workflows/` and
+  `.github/actions/` with one tree: those stay as the repository has them.
 - A change request that changes app source a tool or an extension imports configures
   every agent, as any other module does.
 
@@ -138,8 +140,20 @@ off and every file and row as it was.
 
 - **Nothing is deleted.** `/Project` stays in storage with its rows: hidden, unmounted,
   404. No cleanup is built.
-- **Idempotent.** The files are saved as one version. A run that stopped is run again. A
-  file edited during the copy is caught before the flag is written, and once more after.
+- **One version.** The files are saved as one version. A file edited or deleted in
+  `/Project` during the copy is caught before the flag is written, and once more after. A
+  late delete removes the file at its new place only while that still holds the copy.
+- **A switch that stops is finished or undone.** `kortix.one_tree_switches` holds one row
+  per unfinished switch, written before the first file is copied, with a lease its
+  process renews. When the lease runs out, the job `one-tree-switch` (each minute) acts
+  on `phase`:
+  - `switching` (the flag is not stored): it takes back the files the switch added, and
+    only those nobody changed since. Other saves stay.
+  - `settling` (stored in the same transaction as the flag): it brings the late edits and
+    deletes over.
+  - A failed attempt is logged and tried again after 1, 2, 4 … 60 minutes.
+- **The repository waits.** While a switch is not decided, GitHub sync and the git export
+  skip the workspace. A version that was taken back sends nothing to the repository.
 - **Collisions.** Two files on one path move when their bytes are the same. Different
   bytes refuse.
 - **Access.** `one-tree/access.ts` computes each audience's level per file before and
@@ -172,6 +186,7 @@ The operator route (`PUT /v1/admin/api/projects/:id/features`) does step 5 for a
 | `one_tree_path_collision` | Two files claim one path, or a person made `/Memory`: move or rename one |
 | `one_tree_files_left_out` | Shrink or move the files, or `--accept-left-out` |
 | `one_tree_files_moving`, `one_tree_sync_busy` | Run it again |
+| `one_tree_running` | Another switch runs, or one stopped less than 3 minutes ago: run it again after that |
 | `one_tree_access_changes` | Shares cannot express everybody's level. The message says why: a member who may do less than their role, two files with different levels on one path, or over 5,000 rows. Change those, then run it again |
 | `one_tree_storage_full`, `one_tree_too_large` | Free space; the tree is over the script's bound |
 

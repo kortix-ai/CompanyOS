@@ -6355,7 +6355,7 @@ await s.send('Write the tests.', { model: { providerID: 'kortix', modelID: 'glm-
 s.setModel({ providerID: 'kortix', modelID: 'glm-5.3-flash' }); // later send() calls on this handle
 ```
 
-Model precedence: the `send()` option, then `setModel()` on this handle, then the session's saved default. An agent named by `send()` or `setAgent()` is a switch, the same one `switchAgent()` makes: the session saves it, and every later prompt from every client runs it. A switch is refused while the session works or a message waits in its queue (`ApiError` `409 SESSION_BUSY`); the refused `send()` queues nothing. Model ids come from `kortix.projects.modelPicker(projectId)`. Agent names come from `kortix.projects.detail(projectId)`, in `config.agents`. To change the saved model, see [Control the session](#control-the-session).
+Model precedence: the `send()` option, then `setModel()` on this handle, then the session's saved default. An agent named by `send()` or `setAgent()` is a switch, the same one `switchAgent()` makes: the session saves it, and every later prompt from every client runs it. A switch is refused while the session works, starts or does not answer, or a message waits in its queue (`ApiError` `409 SESSION_BUSY`); the refused `send()` queues nothing. Model ids come from `kortix.projects.modelPicker(projectId)`. Agent names come from `kortix.projects.detail(projectId)`, in `config.agents`. To change the saved model, see [Control the session](#control-the-session).
 
 #### Sending while the agent works
 
@@ -6605,7 +6605,7 @@ The session's computer can have a desktop, streamed on port `6901`. The daemon l
 | --- | --- |
 | `s.abort()` | Ends the running turn. The session stays. |
 | `s.setModel(model)` / `s.setAgent(agent)` | The model for later `send()` calls on this handle. The agent of later `send()` calls, which switch the session to it. |
-| `s.switchAgent(agent)` | Saves another agent for the session and keeps the conversation (`PUT …/sessions/:id/agent`). Refused while the session works or a message waits (`409 SESSION_BUSY`), for an agent the workspace does not turn on (`400 AGENT_NOT_DECLARED`), and for an agent you or the session owner may not run (`403`). |
+| `s.switchAgent(agent)` | Saves another agent for the session and keeps the conversation (`PUT …/sessions/:id/agent`). Refused while the session works, starts or does not answer, or a message waits (`409 SESSION_BUSY`), for an agent the workspace does not turn on (`400 AGENT_NOT_DECLARED`), and for an agent you or the session owner may not run (`403`). |
 | `s.changeModel(modelId)` | Saves a new model for the session. See below. |
 | `s.compact(model?)` | Starts a fresh context: with `session.context_record`, the agent continues and searches the session's full record; otherwise the conversation is summarized with `model`. Needs `session.compact`. |
 | `s.restart()` | Stops and starts the sandbox in place. Clears a failed-start verdict. |
@@ -10159,7 +10159,7 @@ Never send a peer message to yourself to continue a model switch.
 
 ### Switch a session's agent
 
-`session.switchAgent(agent)` (`PUT …/sessions/:id/agent`) saves another agent for an existing session and keeps the conversation. Every client switches through it: the web and mobile pickers, **Switch agent** under an answer in a Slack thread, a prompt that names another agent, and `kortix sessions agent <session-id> <agent>` (`kortix sessions agent <session-id>` prints the saved agent). The switch is refused, and changes nothing, while the session works or a message waits in its queue (`409 SESSION_BUSY`), for an agent the workspace does not turn on (`400 AGENT_NOT_DECLARED`), for an agent the caller or the session owner may not run (`403`), and for an agent the running session could not load (`409 AGENT_NOT_LOADED`). A prompt sent while a switch runs waits for it. A channel's agent for new threads (`/kortix agents`) and a new chat's starting agent are defaults: changing one never switches a running conversation, and a switch never changes them.
+`session.switchAgent(agent)` (`PUT …/sessions/:id/agent`) saves another agent for an existing session and keeps the conversation. Every client switches through it: the web and mobile pickers, **Switch agent** under an answer in a Slack thread, a prompt that names another agent, and `kortix sessions agent <session-id> <agent>` (`kortix sessions agent <session-id>` prints the saved agent). The switch is refused, and changes nothing, while the session works, starts or does not answer, or a message waits in its queue (`409 SESSION_BUSY`), for an agent the workspace does not turn on (`400 AGENT_NOT_DECLARED`), for an agent the caller or the session owner may not run (`403`), and for an agent the running session could not load (`409 AGENT_NOT_LOADED`). A prompt sent while a switch runs waits for it. A channel's agent for new threads (`/kortix agents`) and a new chat's starting agent are defaults: changing one never switches a running conversation, and a switch never changes them.
 
 
 ### Session inventory permission

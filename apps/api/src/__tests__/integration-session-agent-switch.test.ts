@@ -5,13 +5,15 @@
  * stubbed; the session row, its lock and the inbox are real.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
-import { accounts, projectSessions, projects, sessionLifecycleCommands } from '@kortix/db';
+import { accounts, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
 import { db } from '../shared/db';
 
 const calls: string[] = [];
 let turnInFlight: boolean | null = false;
 let reachable = true;
+/** What happens to the box while the switch waits for its health answer. */
+let whileProbed: (() => Promise<unknown>) | null = null;
 let declared = true;
 let ownerMay = true;
 let callerMay = true;
@@ -25,7 +27,10 @@ mock.module('../projects/lib/session-token-grant', () => ({ ...realGrant, agentL
 const realReload = await import('../projects/lib/session-reload');
 mock.module('../projects/lib/session-reload', () => ({
   ...realReload,
-  readSandboxConfigState: async () => ({ reachable, turnInFlight }),
+  readSandboxConfigState: async () => {
+    await whileProbed?.();
+    return { reachable, turnInFlight };
+  },
   reloadSessionConfig: async () => {
     calls.push(`reload as ${await savedAgent()}`);
     return (reloads.length > 1 ? reloads.shift()! : reloads[0]!)();
@@ -57,6 +62,10 @@ let SESSION = '';
 const row = async () => (await db.select().from(projectSessions).where(eq(projectSessions.sessionId, SESSION)))[0]!;
 const savedAgent = async () => (await row()).agentName;
 const accepted = () => db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, SESSION));
+/** The session's box row, as the control plane keeps it. */
+const boxIs = (status: typeof sessionSandboxes.$inferInsert.status) =>
+  db.insert(sessionSandboxes).values({ sandboxId: SESSION, sessionId: SESSION, accountId: ACCOUNT, projectId: PROJECT, status })
+    .onConflictDoUpdate({ target: sessionSandboxes.sessionId, set: { status } });
 const settle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function switchTo(to: string, options: { promptKey?: string; canManageLifecycle?: boolean } = {}) {
@@ -104,9 +113,11 @@ beforeEach(async () => {
   calls.length = 0;
   turnInFlight = false;
   reachable = declared = ownerMay = callerMay = true;
+  whileProbed = null;
   reloads = [applied];
 });
 afterAll(async () => {
+  await db.delete(sessionSandboxes).where(eq(sessionSandboxes.projectId, PROJECT));
   await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.projectId, PROJECT));
   await db.delete(projectSessions).where(eq(projectSessions.projectId, PROJECT));
   await db.delete(projects).where(eq(projects.accountId, ACCOUNT));
@@ -121,10 +132,39 @@ describe('the switch', () => {
     expect((await row()).metadata).not.toHaveProperty('agent_switch');
   });
 
-  test('a stopped box: the row moves and the next start runs the agent; no reload', async () => {
+  for (const status of ['stopped', 'error', 'archived'] as const) {
+    test(`a box that is ${status}: the row moves and the next start runs the agent; no reload`, async () => {
+      reachable = false;
+      await boxIs(status);
+      expect(await switchTo('reviewer')).toMatchObject({ ok: true, agent_name: 'reviewer', applied_live: false });
+      expect(calls).toEqual(['kortix -> reviewer']);
+      expect(await savedAgent()).toBe('reviewer');
+    });
+  }
+
+  for (const status of ['active', 'provisioning'] as const) {
+    test(`a box that is ${status} and does not answer may work on the old agent → 409 SESSION_BUSY, nothing moves`, async () => {
+      reachable = false;
+      turnInFlight = null;
+      await boxIs(status);
+      expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+      expect(calls).toEqual([]);
+      expect(await row()).toMatchObject({ agentName: 'kortix', metadata: { model: 'kept' } });
+      expect((await row()).metadata).not.toHaveProperty('agent_switch');
+      // The refused agent is not the one the next message is accepted under.
+      await expect(send('reviewer')).rejects.toBeInstanceOf(SessionAgentMoved);
+      expect((await send('kortix')).deduped).toBe(false);
+    });
+  }
+
+  test('the box row is read when the agent moves, not before the probe: one that woke refuses, one that parked is switched', async () => {
     reachable = false;
-    expect(await switchTo('reviewer')).toMatchObject({ ok: true, agent_name: 'reviewer', applied_live: false });
-    expect(calls).toEqual(['kortix -> reviewer']);
+    await boxIs('stopped');
+    whileProbed = () => boxIs('active');
+    expect(await switchTo('reviewer')).toMatchObject({ ok: false, status: 409, body: { code: 'SESSION_BUSY' } });
+    expect(await savedAgent()).toBe('kortix');
+    whileProbed = () => boxIs('stopped');
+    expect(await switchTo('reviewer')).toMatchObject({ ok: true, applied_live: false });
     expect(await savedAgent()).toBe('reviewer');
   });
 

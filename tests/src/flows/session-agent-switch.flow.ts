@@ -24,7 +24,7 @@ flow(
   'SESS-68',
   {
     domain: 'sessions',
-    routes: [`PUT ${AGENT}`, `GET ${SESSION}`],
+    routes: [`PUT ${AGENT}`, `GET ${SESSION}`, `POST ${PROMPTS}`, `GET ${PROMPTS}`],
     timeoutMs: 120_000,
   },
   async (ctx) => {
@@ -83,6 +83,24 @@ flow(
         const params = { projectId: project.id, sessionId: memberSession };
         (await asMember.put(AGENT, { agent_name: 'reviewer' }, { params })).status(403);
         if ((await agentOf(params, asMember)) !== 'kortix') throw new Error('a refused switch changed the member session agent');
+      });
+
+      await ctx.step('a session whose box runs but gives no answer → 409 SESSION_BUSY, by PUT and by prompt; it keeps kortix and nothing is queued', async () => {
+        const silent = await insertSession(world, ctx.P.OWNER.userId!, 'private');
+        const params = { projectId: project.id, sessionId: silent };
+        await world.db.query(
+          `INSERT INTO kortix.session_sandboxes (sandbox_id, session_id, account_id, project_id, status) VALUES ($1::uuid, $1, $2, $3, 'active')`,
+          [silent, world.accountId, project.id],
+        );
+        (await owner.put(AGENT, { agent_name: 'reviewer' }, { params })).status(409).body().has('$.code', 'SESSION_BUSY');
+        (await owner.post(PROMPTS, promptNaming('reviewer'), { params })).status(409).body().has('$.code', 'SESSION_BUSY');
+        const { prompts } = (await owner.get(PROMPTS, { params })).status(200).json<{ prompts: unknown[] }>();
+        if (prompts.length !== 0) throw new Error('a refused switch queued its prompt');
+        if ((await agentOf(params)) !== 'kortix') throw new Error('a refused switch changed the agent');
+        // The control plane parked the box: now the switch is stored for its next start.
+        await world.db.query(`UPDATE kortix.session_sandboxes SET status = 'stopped' WHERE session_id = $1`, [silent]);
+        (await owner.put(AGENT, { agent_name: 'reviewer' }, { params })).status(200).body().has('$.applied_live', false);
+        if ((await agentOf(params)) !== 'reviewer') throw new Error('a parked session did not take the agent');
       });
 
       await ctx.step("a member cannot see, so cannot switch, the owner's private session → 404", async () => {

@@ -123,10 +123,11 @@ The web, mobile and Slack pickers switch through the same server contract: the
 session's saved agent moves, and every later prompt runs it. Without <agent>
 it prints the agent the session saves.
 
-A switch is refused, and changes nothing, while the session works or a message
-waits in its queue (409 SESSION_BUSY), for an agent the workspace does not turn
-on (400 AGENT_NOT_DECLARED), for an agent you or the session owner may not run
-(403), and for one the running session could not load (409 AGENT_NOT_LOADED).
+A switch is refused, and changes nothing, while the session works, starts or
+does not answer, or a message waits in its queue (409 SESSION_BUSY), for an
+agent the workspace does not turn on (400 AGENT_NOT_DECLARED), for an agent you
+or the session owner may not run (403), and for one the running session could
+not load (409 AGENT_NOT_LOADED).
 
 Options:
   --workspace <id>  Operate on this workspace id (default: linked).

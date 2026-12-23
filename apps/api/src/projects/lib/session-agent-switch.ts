@@ -11,14 +11,19 @@
  * Ordering: a switch is accepted only while nothing of the session's queue is
  * waiting or running, so every accepted prompt runs on the agent the session
  * had when the prompt was accepted (`session-agent-lock.ts` keeps the order).
+ * A box that does not answer may still work: only one the control plane has
+ * stopped takes the agent at its next start, any other refuses the switch.
  * A refusal changes nothing and names why, also when the running box does not
  * load the agent.
  */
 import { randomUUID } from 'node:crypto';
+import { sessionSandboxes } from '@kortix/db';
+import { eq } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { sessionHasWaitingMessage } from '../session-lifecycle/inbox-rows';
+import { RUNNING_SANDBOX_STATUSES } from '../session-turn-ledger';
 import { resolveAndAuthorizeAgentAs } from './agent-access';
 import { loadProjectRow } from './project-access';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
@@ -57,10 +62,14 @@ const refused = (status: SessionAgentSwitchRefused['status'], code: string, erro
 type SwitchProject = Pick<ProjectRow, 'projectId' | 'accountId' | 'repoUrl' | 'defaultBranch' | 'manifestPath' | 'metadata'>;
 type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRef' | 'spaceId' | 'metadata'>;
 
-/** Move the session from `from` to `to`, or say why not. `live`: the box runs and still has to load the agent. */
+/**
+ * Move the session from `from` to `to`, or say why not. `live`: the box answered and still has to load the agent.
+ * One that did not answer moves only when its row says it does not run. The row is read here, not at the probe:
+ * a wake writes the session row too, so it is over and seen, or it comes after the move and loads the new agent.
+ */
 function claimSwitch(input: { sessionId: string; from: string; to: string; live: boolean; promptKey?: string }) {
   const { sessionId, from, to } = input;
-  type Claim = { outcome: 'moved'; switchId: string | null } | { outcome: 'already' } | { outcome: 'changed' } | { outcome: 'waiting' };
+  type Claim = { outcome: 'moved'; switchId: string | null } | { outcome: 'already' } | { outcome: 'changed' } | { outcome: 'waiting' } | { outcome: 'silent' };
   return withSessionAgent<Claim>(sessionId, 'update', async (tx, session) => {
     // A retry of a prompt already accepted moves nothing, whatever the session runs now.
     if (input.promptKey && (await promptAccepted(input.promptKey, tx))) return { outcome: 'already' };
@@ -68,6 +77,10 @@ function claimSwitch(input: { sessionId: string; from: string; to: string; live:
     if (session.agentName === to) return { outcome: 'already' };
     if (session.agentName !== from) return { outcome: 'changed' };
     if (await sessionHasWaitingMessage(sessionId, tx)) return { outcome: 'waiting' };
+    if (!input.live) {
+      const [box] = await tx.select({ status: sessionSandboxes.status }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
+      if (box && RUNNING_SANDBOX_STATUSES.has(box.status)) return { outcome: 'silent' };
+    }
     const switchId = input.live ? randomUUID() : null;
     await moveAgent(tx, sessionId, to, switchId);
     return { outcome: 'moved', switchId };
@@ -132,6 +145,9 @@ export async function switchSessionAgentInPlace(input: {
   if (claim.outcome === 'already') return { ok: true, agent_name: to, previous_agent: from, applied_live: false };
   if (claim.outcome === 'waiting') {
     return refused(409, 'SESSION_BUSY', 'A message is waiting to run in this session. Switch the agent after it runs.');
+  }
+  if (claim.outcome === 'silent') {
+    return refused(409, 'SESSION_BUSY', 'This session is starting or does not answer right now. Switch the agent when it answers.');
   }
   if (claim.outcome === 'changed') {
     return refused(409, 'AGENT_CHANGED', 'The session agent changed meanwhile. Read the session and try again.');

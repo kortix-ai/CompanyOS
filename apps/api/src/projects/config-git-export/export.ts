@@ -145,7 +145,8 @@ import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { projectsView } from '../../workspaces/rows';
-import { configPathsByName, isConfigPath, isContentPath } from '../config-source/config-paths';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { configPathsByName, isContentPath, isRuntimeConfigPath, type ConfigPathRules } from '../config-source/config-paths';
 import { configVolumeFlag } from '../config-source';
 import { gitAuthorName, gitManifestValidator, type ManifestValidator } from '../config-source/git';
 import type { ConfigTreeEntry } from '../config-source/types';
@@ -200,6 +201,13 @@ const MINUTE_MS = 60_000;
  * be over this cap.
  */
 export const CONFIG_EXPORT_MAX_FILES = 5_000;
+
+/** The workspace's `config_one_tree` (One Tree Plan P1): app source is on the volume, and only `memory/` is content. */
+type TreeRules = Pick<ConfigPathRules, 'oneTree'>;
+
+/** The files one version exports at most with one tree: a whole repository, not its config alone. {@link CONFIG_EXPORT_MAX_BYTES} still bounds the memory. */
+export const CONFIG_EXPORT_TREE_MAX_FILES = 20_000;
+const maxFilesOf = (tree: TreeRules) => (tree.oneTree ? CONFIG_EXPORT_TREE_MAX_FILES : CONFIG_EXPORT_MAX_FILES);
 /**
  * The most bytes of files one version may hold to be exported: 100 MiB, the
  * largest config tree the import takes from git (plan decision D4,
@@ -462,7 +470,7 @@ const byPathBytes = (a: { path: string }, b: { path: string }) => Buffer.compare
  * listed with no size counts when it is read). Stops at the run's deadline (a
  * page in flight too), and lets other work run between two pages.
  */
-async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadline): Promise<ConfigTreeEntry[]> {
+async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadline, tree: TreeRules): Promise<ConfigTreeEntry[]> {
   const files: ConfigTreeEntry[] = [];
   let bytes = 0;
   deadline.check();
@@ -472,7 +480,7 @@ async function configFilesWithin(cv: ConfigVolume, at: string, deadline: Deadlin
       if (Number.isFinite(entry.size)) bytes += entry.size!;
     }
     // Leaving the loop stops the listing: no further page is read.
-    if (files.length > CONFIG_EXPORT_MAX_FILES || bytes > CONFIG_EXPORT_MAX_BYTES) throw tooLarge();
+    if (files.length > maxFilesOf(tree) || bytes > CONFIG_EXPORT_MAX_BYTES) throw tooLarge();
     await new Promise<void>((resolve) => setImmediate(resolve));
     deadline.check();
   }
@@ -524,17 +532,17 @@ const isDiffTooLarge = (err: unknown) => err instanceof DriveStorageError && err
  * export, or more entries than the diff reader follows (`diff_too_large`), is
  * read as one whole tree, within the caps.
  */
-async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline): Promise<VersionChange> {
+async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline, tree: TreeRules): Promise<VersionChange> {
   let diff: string[];
   try {
     diff = await volumeCommitChangedPaths(cv.volume, at, { signal: deadline.signal });
   } catch (err) {
-    if (isDiffTooLarge(err)) return wholeVersion(cv, at, target, parent, heldAt, deadline);
+    if (isDiffTooLarge(err)) return wholeVersion(cv, at, target, parent, heldAt, deadline, tree);
     throw err;
   }
-  const changed = diff.filter((path) => !isContentPath(path));
+  const changed = diff.filter((path) => !isContentPath(path, tree));
   const paths = changed.filter(isExportablePath);
-  if (paths.length > CONFIG_EXPORT_MAX_FILES) return wholeVersion(cv, at, target, parent, heldAt, deadline);
+  if (paths.length > maxFilesOf(tree)) return wholeVersion(cv, at, target, parent, heldAt, deadline, tree);
   const read = await readWithin(cv, at, paths.map((path) => ({ path })), deadline);
   const gone = paths.filter((_, i) => read[i] === 'gone');
   const folders = paths.filter((_, i) => read[i] === 'not_a_file');
@@ -549,7 +557,7 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
   const removed = new Set([...files, ...under.filter((path) => isFileEntry(inside.get(path)))]);
   return {
     writes: read.filter(isFile),
-    deletes: [...removed].filter((path) => held.has(path) && !isContentPath(path)),
+    deletes: [...removed].filter((path) => held.has(path) && !isContentPath(path, tree)),
     held,
     unkeepable: paths.length < changed.length ? null : 'carried',
   };
@@ -565,15 +573,15 @@ async function changedSinceParent(cv: ConfigVolume, at: string, target: ExportTa
  * stays while the version holds it (git on Linux keeps HFS+ aliases). Within
  * the caps and the deadline ({@link configFilesWithin}, {@link readWithin}).
  */
-async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline): Promise<VersionChange> {
-  const tree = (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path));
-  const kept = tree.filter((entry) => isExportablePath(entry.path));
+async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, parent: string | null, heldAt: HeldAt, deadline: Deadline, tree: TreeRules): Promise<VersionChange> {
+  const listed = (await configFilesWithin(cv, at, deadline, tree)).filter((entry) => !isContentPath(entry.path, tree));
+  const kept = listed.filter((entry) => isExportablePath(entry.path));
   const read = await readWithin(cv, at, kept, deadline);
-  const holds = new Set(tree.map((entry) => entry.path));
+  const holds = new Set(listed.map((entry) => entry.path));
   const held = parent ? await heldAt() : new Set<string>();
-  const lacks = [...held].filter((path) => !holds.has(path) && !isContentPath(path));
+  const lacks = [...held].filter((path) => !holds.has(path) && !isContentPath(path, tree));
   const there = await entriesAt(target, parent, lacks);
-  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: tree.length - kept.length };
+  return { writes: read.filter(isFile), deletes: lacks.filter((path) => there.get(path)?.type === 'blob'), held, unkeepable: listed.length - kept.length };
 }
 
 /**
@@ -582,9 +590,9 @@ async function wholeVersion(cv: ConfigVolume, at: string, target: ExportTarget, 
  * the count only feeds the status, so it never stops the export. The log
  * names the error.
  */
-async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, deadline: Deadline): Promise<number | null> {
+async function countUnkeepable(projectId: string, cv: ConfigVolume, at: string, deadline: Deadline, tree: TreeRules): Promise<number | null> {
   try {
-    return (await configFilesWithin(cv, at, deadline)).filter((entry) => !isContentPath(entry.path) && !isExportablePath(entry.path)).length;
+    return (await configFilesWithin(cv, at, deadline, tree)).filter((entry) => !isContentPath(entry.path, tree) && !isExportablePath(entry.path)).length;
   } catch (err) {
     logger.warn(`[config-git-export] project ${projectId}: counting the paths git cannot keep in version ${at} failed; the status keeps its code`, {
       error: err instanceof Error ? err.name : typeof err,
@@ -666,7 +674,7 @@ interface ExportRun {
  * {@link CONFIG_DRIFT_SCAN_PATHS} paths. Past them, the rest of the push is
  * not read: {@link configPathsChanged} answers.
  */
-async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
+async function configDrifted(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt, tree: TreeRules): Promise<boolean> {
   let read = 0;
   let past = false;
   for await (const path of changedPathsBetween(target, target.exported!.commit, parent)) {
@@ -675,10 +683,11 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
       past = true;
       break;
     }
-    if (isContentPath(path)) continue;
-    if (isConfigPath(path, { manifestPath }) || (await heldAt()).has(path)) return true;
+    if (isContentPath(path, tree)) continue;
+    // One tree: a path the volume does not hold (a file it cannot keep) is no drift by name alone.
+    if (isRuntimeConfigPath(path, { manifestPath, ...tree }) || (await heldAt()).has(path)) return true;
   }
-  return past && configPathsChanged(target, parent, manifestPath, heldAt);
+  return past && configPathsChanged(target, parent, manifestPath, heldAt, tree);
 }
 
 /**
@@ -694,10 +703,10 @@ async function configDrifted(target: ExportTarget, parent: string, manifestPath:
  * only by an empty folder (git never commits one), which counts as a change
  * here.
  */
-async function configPathsChanged(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt): Promise<boolean> {
+async function configPathsChanged(target: ExportTarget, parent: string, manifestPath: string | null, heldAt: HeldAt, tree: TreeRules): Promise<boolean> {
   const exported = target.exported!.commit;
   if (await pathsDiffer(target, exported, parent, configPathsByName(manifestPath))) return true;
-  const held = [...(await heldAt())].filter((path) => !isContentPath(path) && !isConfigPath(path, { manifestPath }));
+  const held = [...(await heldAt())].filter((path) => !isContentPath(path, tree) && !isRuntimeConfigPath(path, { manifestPath, ...tree }));
   return pathsDiffer(target, exported, parent, { files: held, folders: [] });
 }
 
@@ -736,6 +745,7 @@ async function syncedAnchor(projectId: string, target: ExportTarget): Promise<Ex
 /** {@link exportVersions} within `deadline`. */
 async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: string, authed: GitBackedProject, counted: string | null, deadline: Deadline): Promise<ExportRun> {
   const target = await openExportTarget(authed, branch);
+  const tree: TreeRules = { oneTree: resolveFeatureFlag(project.metadata, 'config_one_tree') };
   target.exported = (await syncedAnchor(project.projectId, target)) ?? target.exported;
   const { pending, anchored, listed } = await unexportedVersions(cv, target.exported?.versionId ?? null);
   if (target.exported && !anchored) {
@@ -745,7 +755,7 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   const known = target.exported !== null && target.exported.commit === counted ? 0 : null;
   if (pending.length === 0) {
     // Only a version the walk found is listed: a trailer the volume does not list leaves the count unknown.
-    const unkeepable = target.exported ? (known ?? (anchored ? await countUnkeepable(project.projectId, cv, target.exported.versionId, deadline) : null)) : 0;
+    const unkeepable = target.exported ? (known ?? (anchored ? await countUnkeepable(project.projectId, cv, target.exported.versionId, deadline, tree) : null)) : 0;
     return { exported: 0, last: target.exported, failure: null, complete: true, unkeepable, dropped: 0, shadowed: 0 };
   }
   const checkValidator = branch === authed.defaultBranch;
@@ -772,11 +782,11 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
       let held: Set<string> | undefined;
       const heldAt = async () => (held ??= await indexedPaths(project.projectId, listed.slice(0, listed.indexOf(commit.id))));
       // The branch's config changed after the last export: the first commit restores the whole version.
-      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt))) previous = null;
+      if (built.length === 0 && previous !== null && parent && (await configDrifted(target, parent, project.manifestPath, heldAt, tree))) previous = null;
       const change =
         previous !== null && commit.parent_id === previous
-          ? await changedSinceParent(cv, commit.id, target, parent, heldAt, deadline)
-          : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline);
+          ? await changedSinceParent(cv, commit.id, target, parent, heldAt, deadline, tree)
+          : await wholeVersion(cv, commit.id, target, parent, heldAt, deadline, tree);
       const record = records.get(commit.id);
       const author = versionAuthor(commit, record);
       const next = await buildExportCommit(target, parent, {
@@ -814,7 +824,7 @@ async function exportWithin(project: ProjectRow, cv: ConfigVolume, branch: strin
   if (built.length === 0) throw new ConfigExportError(failure ?? 'git_failed', 'No version could be exported');
   const last = built.at(-1)!;
   // Still unknown (a diff named such a path, or no row counted git's last export): one listing counts them; a failed one leaves it unknown.
-  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(project.projectId, cv, last.versionId, deadline);
+  if (failure === null && unkeepable === null) unkeepable = await countUnkeepable(project.projectId, cv, last.versionId, deadline, tree);
   await pushExport(target, last.commit);
   const complete = failure === null && last.versionId === newest.id;
   return { exported: built.length, last, failure, complete, unkeepable: failure ? null : unkeepable, dropped, shadowed };

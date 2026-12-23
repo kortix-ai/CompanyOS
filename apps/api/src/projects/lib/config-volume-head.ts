@@ -1,5 +1,5 @@
 import type { ParsedManifest } from '../trigger-types';
-import { configSourceFor, configVolumeFlag, type ConfigStoreProject } from '../config-source';
+import { configOneTreeFlag, configSourceFor, configVolumeFlag, type ConfigStoreProject } from '../config-source';
 import { readConfigHead } from '../config-volume';
 import type { ConfigManifestReadOptions } from '../config-source/types';
 import { ConfigVolumeNoManifestError, VOLUME_VERSION_ID, servableVolumeHead } from '../config-source/volume';
@@ -97,13 +97,17 @@ export async function servedConfigWriteRule(project: ConfigStoreProject): Promis
     (read) => read,
     () => undefined,
   );
-  if (manifest === undefined) return { projectId: project.projectId, rules: null };
+  // One tree: every path but memory/ is on the volume, whatever the manifest names, so an
+  // unreadable manifest changes nothing about which paths the volume holds.
+  const oneTree = await configOneTreeFlag(project);
+  if (manifest === undefined) return { projectId: project.projectId, rules: oneTree ? { manifestPath: project.manifestPath, oneTree } : null };
   const references = manifest ? configReferences(manifest.raw, manifest.imports?.files.map((f) => f.path) ?? []) : null;
   return {
     projectId: project.projectId,
     rules: {
       manifestPath: project.manifestPath,
       ...(references ? { references: { files: references.files, folders: [...references.folders] } } : {}),
+      ...(oneTree ? { oneTree } : {}),
     },
   };
 }

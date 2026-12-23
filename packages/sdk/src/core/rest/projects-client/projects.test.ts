@@ -1078,6 +1078,7 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'change_request_automerge',
     'change_request_lifecycle',
     'path_access',
+    'config_one_tree',
     'agent_vault',
     'agent_payments',
     'platinum_browser',

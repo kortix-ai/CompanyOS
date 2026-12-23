@@ -579,6 +579,7 @@ export const KORTIX_SKILL_NAMES = [
   'kortix-ui',
   'kortix-user-memory',
   'kortix-vault',
+  'kortix-workspace-files',
 ] as const;
 /** The prefix only Kortix skills use. */
 export const KORTIX_SKILL_PREFIX = 'kortix-';

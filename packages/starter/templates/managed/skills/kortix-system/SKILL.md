@@ -22,7 +22,7 @@ A flag-gated skill exists only while its flag is on.
 - An **agent** is one block under `agents:` in `kortix.yaml` or
   `agents/<name>.yaml`: prompt, model, tool permissions, and the things it may use.
 - Every session starts from the current config. A change reaches other sessions only when it is saved: a new config version, or a merged CR.
-- `/workspace` starts empty: Kortix checks out the repository there only when
+- Have the `kortix-workspace-files` skill? Load it: `/workspace` then holds the workspace's files, and its rules replace the rest of this point and `<config>` steps 1 and 2. Without it, `/workspace` starts empty: Kortix checks out the repository there only when
   your agent's environment declares a clone in `repos` (your prompt then names
   it and its setup progress). Otherwise `kortix workspaces clone` clones the
   repository onto your session branch. Send it with `kortix cr`; config: `<config>`.

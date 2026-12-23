@@ -65,7 +65,7 @@ mock.module('../sandbox-proxy/backend', () => ({
   buildSandboxUpstreamHeaders: async () => ({}),
 }));
 
-/** The agents the box holds. A turn that names another, or none, runs the box's first agent, as the runtime does. */
+/** The agents the box holds. A turn that names another, or none, runs the agent the box was created with, as the runtime does. */
 let boxAgents = ['kortix'];
 /** What reached the box, in order: `calls` holds the reloads too. */
 const box = Bun.serve({
@@ -74,12 +74,12 @@ const box = Bun.serve({
     const { pathname } = new URL(request.url);
     if (request.method === 'GET') return Response.json(pathname.includes('agent') ? { agents: boxAgents.map((name) => ({ name })) } : {});
     const { agent } = (await request.json()) as { agent?: string };
-    calls.push(`turn on ${agent && boxAgents.includes(agent) ? agent : 'kortix'}`);
+    calls.push(`turn on ${agent && boxAgents.includes(agent) ? agent : boxAgents[0]}`);
     return Response.json({ ok: true }, { status: 202 });
   },
 });
 
-const { switchSessionAgentInPlace } = await import('../projects/lib/session-agent-switch');
+const { loadSwitchedAgent, switchSessionAgentInPlace } = await import('../projects/lib/session-agent-switch');
 const { keepAgentSwitch, SessionAgentMoved } = await import('../projects/lib/session-agent-lock');
 const { enqueueContinueSessionCommand } = await import('../projects/session-lifecycle/store');
 const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle/drain');
@@ -116,6 +116,7 @@ const refusedAsBusy = async () => {
   await expect(send('reviewer')).rejects.toBeInstanceOf(SessionAgentMoved);
   expect((await send('kortix')).deduped).toBe(false);
 };
+const mark = async () => (await db.select({ metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, SESSION)))[0]?.metadata?.switchedAgent;
 const settle = (ms = 150) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function switchTo(to: string, options: { promptKey?: string; canManageLifecycle?: boolean } = {}) {
@@ -421,12 +422,12 @@ describe('the next turn after a switch', () => {
   /** One delivery of a queued message, as `continueSession` posts it. */
   const deliver = async () => postPrompt(boxId(), 'ses_1', 'say hi', PERSON, SESSION, crypto.randomUUID(), { overrides: { agent: (await savedAgent())! } });
   /** A `/` command: the client posts it through the proxy, with no queue. */
-  const command = () => forwardToSandbox(
+  const command = (agent?: string) => forwardToSandbox(
     boxId(), 8000,
     { kind: 'principal', userId: PERSON, callerSessionId: null, boundCredentialSessionId: null, sandboxAuthored: false },
     'POST', '/session/ses_1/command', '',
     new Headers({ 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }),
-    new TextEncoder().encode(JSON.stringify({ command: 'review', arguments: '' })).buffer as ArrayBuffer,
+    new TextEncoder().encode(JSON.stringify({ command: 'review', arguments: '', ...(agent ? { agent } : {}) })).buffer as ArrayBuffer,
     'http://localhost:3000',
   );
 
@@ -437,10 +438,10 @@ describe('the next turn after a switch', () => {
     expect(calls).toEqual(['reload as reviewer', 'turn on reviewer', 'turn on reviewer']);
   });
 
-  test('a command that names no agent runs the switched agent too', async () => {
+  test('a command that names no agent runs the switched agent, every time', async () => {
     await switchedThenWoken();
-    expect((await command()).ok).toBe(true);
-    expect(calls).toEqual(['reload as reviewer', 'turn on reviewer']);
+    for (const agent of [undefined, undefined, 'default']) expect((await command(agent)).ok).toBe(true);
+    expect(calls).toEqual(['reload as reviewer', 'turn on reviewer', 'turn on reviewer', 'turn on reviewer']);
   });
 
   test('a box that refuses the agent gets no turn: the message fails with the reason; one sent after it loads runs', async () => {
@@ -481,13 +482,55 @@ describe('the next turn after a switch', () => {
     reloads = [async () => { boxAgents = ['kortix', 'reviewer']; return applied(); }];
     expect(await switchTo('reviewer')).toMatchObject({ ok: true, applied_live: true });
     expect(await deliver()).toBe('accepted');
-    expect(calls).toEqual(['turn on kortix', 'kortix -> reviewer', 'reload as reviewer', 'turn on reviewer']);
+    expect((await command()).ok).toBe(true);
+    expect(calls).toEqual(['turn on kortix', 'kortix -> reviewer', 'reload as reviewer', 'turn on reviewer', 'turn on reviewer']);
+  });
+
+  test('a config that is broken elsewhere stops no session: the box runs the agent from the config it has', async () => {
+    await switchedThenWoken();
+    boxAgents = ['kortix', 'reviewer'];
+    reloads = [keptOld];
+    expect(await deliver()).toBe('accepted');
+    expect(await switchTo('kortix')).toMatchObject({ ok: true, applied_live: true });
+    expect(await deliver()).toBe('accepted');
+    expect(calls).toEqual(['reload as reviewer', 'turn on reviewer', 'reviewer -> kortix', 'reload as kortix', 'turn on kortix']);
+  });
+
+  test('a refused switch keeps what the box still owes from the one before it', async () => {
+    await switchedThenWoken();
+    const loads = reloads[0]!;
+    reloads = [async () => ({ applied: false, runtime_reload: null, reason: 'could not confirm the session is idle' }), loads];
+    expect(await switchTo('editor')).toMatchObject({ ok: false, body: { code: 'SESSION_BUSY' } });
+    calls.length = 0;
+    expect(await deliver()).toBe('accepted');
+    expect(calls).toEqual(['reload as reviewer', 'turn on reviewer']);
+  });
+
+  test('a slow load of one agent does not answer for the next one', async () => {
+    await switchedThenWoken();
+    const [first, second] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    const [loadingFirst, loadingSecond] = [Promise.withResolvers<void>(), Promise.withResolvers<void>()];
+    reloads = [
+      async () => { loadingFirst.resolve(); await first.promise; return applied(); },
+      async () => { loadingSecond.resolve(); await second.promise; return applied(); },
+    ];
+    const turn = loadSwitchedAgent(SESSION);
+    await loadingFirst.promise;
+    const switched = switchTo('editor');
+    await loadingSecond.promise;
+    first.resolve();
+    await turn;
+    expect(await mark()).toEqual({ name: 'editor', loaded: false });
+    second.resolve();
+    expect((await switched).ok).toBe(true);
+    expect(await mark()).toEqual({ name: 'editor', loaded: true });
   });
 
   test('a refused switch whose box did not confirm the old agent loads it before the next turn', async () => {
     await boxIs('active');
     const silent = async () => ({ applied: false, runtime_reload: null, reason: 'the sandbox did not answer the config convergence' });
-    reloads = [silent, silent, applied];
+    // It moves to a config without either agent, and says nothing.
+    reloads = [async () => { boxAgents = ['other']; return silent(); }, silent, async () => { boxAgents = ['kortix']; return applied(); }];
     expect(await switchTo('reviewer')).toMatchObject({ ok: false, body: { code: 'AGENT_NOT_LOADED' } });
     calls.length = 0;
     expect(await deliver()).toBe('accepted');

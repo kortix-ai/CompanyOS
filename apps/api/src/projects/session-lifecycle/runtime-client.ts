@@ -401,13 +401,16 @@ async function sessionRuntimeAgentRoster(
   directory: string,
   wanted: string,
 ): Promise<{ names: readonly string[] | null }> {
-  return runtimeAgentRoster(runtimeAgentRosterCacheKey(externalId, directory), wanted, async () => {
-    const resolved = await resolveSessionRuntimeEndpoint(callerSessionId, actorUserId);
-    if (!resolved) return null;
-    const res = await sessionRuntimeFetch(resolved.endpoint, 'GET', runtimeVerbPaths.agents(directory));
-    if (!res.ok) return null;
-    return parseRuntimeAgentNames(await res.json().catch(() => null));
-  });
+  return runtimeAgentRoster(runtimeAgentRosterCacheKey(externalId, directory), wanted, () => readRuntimeAgentNames(callerSessionId, actorUserId, directory));
+}
+
+/** The agent names the session's runtime reports now; null when it does not say. */
+export async function readRuntimeAgentNames(sessionId: string, actorUserId: string | null, directory = WORKSPACE): Promise<string[] | null> {
+  const resolved = await resolveSessionRuntimeEndpoint(sessionId, actorUserId);
+  if (!resolved) return null;
+  const res = await sessionRuntimeFetch(resolved.endpoint, 'GET', runtimeVerbPaths.agents(directory));
+  if (!res.ok) return null;
+  return parseRuntimeAgentNames(await res.json().catch(() => null));
 }
 
 /** Thrown out of `sendPrompt` when the runtime accepted a prompt and never

@@ -323,7 +323,7 @@ export async function syncEnvBeforeTurnStart(
   providerHeaders: Record<string, string>,
 ): Promise<Response | null> {
   const { record, sandboxId, port, userId, origin, serviceKey, access, incomingHeaders, promptDedupeKey } = req;
-  const notLoaded = await loadStaleAgent(req, state);
+  const notLoaded = await runSwitchedAgent(req, state);
   if (notLoaded) {
     if (promptDedupeKey && !state.promptDeliveryMayHaveReachedUpstream) releasePromptDelivery(promptDedupeKey);
     return notLoaded;
@@ -389,17 +389,20 @@ export async function syncEnvBeforeTurnStart(
 }
 
 /**
- * A box that has not loaded the agent its session was switched to loads it before the turn (KRTX-5912). Its own default
- * stays the agent it was created with, so a turn that names no agent names the session's. Returns the refusal, or null.
+ * The turn of a session that switched its agent on this box (KRTX-5912). The box loads the agent first. Its own default
+ * stays the agent it was created with, so a turn that names none names the session's. Returns the refusal, or null.
  * A Managed PI session has no daemon that loads a config, as for the env push.
  */
-async function loadStaleAgent({ record, origin }: ForwardRequest, state: ForwardState): Promise<Response | null> {
-  if (!record.agentStale || record.provider === 'managed_pi') return null;
-  // Dynamic: the proxy's static graph stays out of projects/ (module-graph.test.ts).
-  const { loadSwitchedAgent } = await import('../../projects/surface');
-  const failed = await loadSwitchedAgent(record.sessionId);
-  if (failed) return jsonProxyError({ ...failed, code: 'AGENT_NOT_LOADED' }, failed.retry ? 503 : 409, origin);
-  if (record.agentName && !requestedPromptAgent(state.requestBody)) state.requestBody = withPromptAgent(state.requestBody, record.agentName);
+async function runSwitchedAgent({ record, origin }: ForwardRequest, state: ForwardState): Promise<Response | null> {
+  if (typeof record.switchedAgentLoaded !== 'boolean' || record.provider === 'managed_pi') return null;
+  if (!record.switchedAgentLoaded) {
+    // Dynamic: the proxy's static graph stays out of projects/ (module-graph.test.ts).
+    const { loadSwitchedAgent } = await import('../../projects/surface');
+    const failed = await loadSwitchedAgent(record.sessionId);
+    if (failed) return jsonProxyError({ ...failed, code: 'AGENT_NOT_LOADED' }, failed.retry ? 503 : 409, origin);
+  }
+  const named = requestedPromptAgent(state.requestBody);
+  if (record.agentName && (!named || named === DEFAULT_AGENT_SENTINEL)) state.requestBody = withPromptAgent(state.requestBody, record.agentName);
   return null;
 }
 

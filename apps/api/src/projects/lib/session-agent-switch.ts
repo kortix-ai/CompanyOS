@@ -14,20 +14,21 @@
  * A box that does not answer may still work, or start on the old agent: only a
  * session whose box is stopped, and not on its way up, takes the agent at its
  * next start. Any other refuses the switch. A box wakes with the config it had:
- * the switch marks it `agentStale`, and it loads the agent before its next turn.
+ * the switch marks it (`shared/switched-agent.ts`), and it loads the agent before
+ * its next turn.
  * A refusal changes nothing and names why, also when the running box does not
  * load the agent.
  */
 import { randomUUID } from 'node:crypto';
-import { sessionSandboxes } from '@kortix/db';
-import { eq } from 'drizzle-orm';
+import { projectSessions, sessionSandboxes } from '@kortix/db';
+import { and, eq, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import type { Actor } from '../../iam/actor';
 import { db } from '../../shared/db';
 import { sessionHasWaitingMessage } from '../session-lifecycle/inbox-rows';
 import { runtimeWakeInProgress } from '../session-lifecycle/runtime-wake-fence';
-import { AGENT_STALE_KEY } from '../session-lifecycle/sandbox-metadata-sql';
+import { readRuntimeAgentNames } from '../session-lifecycle/runtime-client';
 import { patchedSandboxMetadata } from '../session-lifecycle/status-transitions';
 import { RUNNING_SANDBOX_STATUSES } from '../session-turn-ledger';
 import { resolveAndAuthorizeAgentAs } from './agent-access';
@@ -36,13 +37,14 @@ import { PROVISIONING_SESSION_STATUSES } from './session-status';
 import { loadVisibleSession, sessionIsTombstoned } from './session-visibility';
 import { agentLaunchableInProject } from './session-token-grant';
 import { mayChangeSessionModel } from './session-model-change';
-import { agentSwitchInProgress, keepAgentSwitch, moveAgent, promptAccepted, restoreAgent, SessionAgentMoved, sessionIsSwitchingAgent, settleAgentSwitch, SWITCH_IN_PROGRESS, withSessionAgent, type SessionAgentTx } from './session-agent-lock';
+import { agentSwitchInProgress, keepAgentSwitch, moveAgent, promptAccepted, restoreAgent, SessionAgentMoved, settleAgentSwitch, SWITCH_IN_PROGRESS, withSessionAgent, type SessionAgentTx } from './session-agent-lock';
 import { loadConvergenceTarget } from './session-config-convergence';
 import { readSandboxConfigState, reloadDetail, reloadSessionConfig, type SessionReloadResult } from './session-reload';
 import { noteAgentSwitched, ownerMayUseAgent } from '../../config-releases/repoint';
 import { viewAgentSwitchRefusal } from '../../config-releases/view';
 import { logger } from '../../lib/logger';
 import { errorMessage } from '../../shared/error-message';
+import { SWITCHED_AGENT_KEY, type SwitchedAgent, switchedAgentOf } from '../../shared/switched-agent';
 import type { ProjectRow, ProjectSessionRow } from './serializers';
 
 export interface SessionAgentSwitched {
@@ -74,24 +76,19 @@ type SwitchSession = Pick<ProjectSessionRow, 'agentName' | 'createdBy' | 'baseRe
  * Does the session's box run, or is one on its way up? A new box has no row until it is allocated: the session's own
  * status says so. A wake leaves the row `stopped` until the provider confirms the box: its lease says so.
  */
-async function boxRunsOrStarts(tx: SessionAgentTx, sessionId: string, sessionStatus: string | null): Promise<boolean> {
+function boxRunsOrStarts(sessionStatus: string | null, box: { status: string; metadata: Record<string, unknown> | null } | undefined): boolean {
   if (PROVISIONING_SESSION_STATUSES.some((status) => status === sessionStatus)) return true;
-  const [box] = await tx
-    .select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata })
-    .from(sessionSandboxes)
-    .where(eq(sessionSandboxes.sessionId, sessionId))
-    .limit(1);
   return !!box && (RUNNING_SANDBOX_STATUSES.has(box.status) || runtimeWakeInProgress(box.metadata));
 }
 
 /**
  * Move the session from `from` to `to`, or say why not. `live`: the box answered and still has to load the agent.
  * One that did not answer moves only when none runs or starts. That is read here, not at the probe: a start that is
- * not seen here takes its agent after the move, a new box from the session row and a woken one from `agentStale`.
+ * not seen here takes its agent after the move, a new box from the session row and a woken one from its mark.
  */
 function claimSwitch(input: { sessionId: string; from: string; to: string; live: boolean; promptKey?: string }) {
   const { sessionId, from, to } = input;
-  type Claim = { outcome: 'moved'; switchId: string | null } | { outcome: 'already' } | { outcome: 'changed' } | { outcome: 'waiting' } | { outcome: 'silent' };
+  type Claim = { outcome: 'moved'; switchId: string | null; markBefore: SwitchedAgent | null } | { outcome: 'already' } | { outcome: 'changed' } | { outcome: 'waiting' } | { outcome: 'silent' };
   return withSessionAgent<Claim>(sessionId, 'update', async (tx, session) => {
     // A retry of a prompt already accepted moves nothing, whatever the session runs now.
     if (input.promptKey && (await promptAccepted(input.promptKey, tx))) return { outcome: 'already' };
@@ -99,17 +96,24 @@ function claimSwitch(input: { sessionId: string; from: string; to: string; live:
     if (session.agentName === to) return { outcome: 'already' };
     if (session.agentName !== from) return { outcome: 'changed' };
     if (await sessionHasWaitingMessage(sessionId, tx)) return { outcome: 'waiting' };
-    if (!input.live && (await boxRunsOrStarts(tx, sessionId, session.status))) return { outcome: 'silent' };
+    const [box] = await tx.select({ status: sessionSandboxes.status, metadata: sessionSandboxes.metadata }).from(sessionSandboxes).where(eq(sessionSandboxes.sessionId, sessionId)).limit(1);
+    if (!input.live && boxRunsOrStarts(session.status, box)) return { outcome: 'silent' };
     const switchId = input.live ? randomUUID() : null;
     await moveAgent(tx, sessionId, to, switchId);
-    await setAgentStale(sessionId, true, tx);
-    return { outcome: 'moved', switchId };
+    await markBox(sessionId, { name: to, loaded: false }, tx);
+    return { outcome: 'moved', switchId, markBefore: switchedAgentOf(box?.metadata) };
   });
 }
 
-async function setAgentStale(sessionId: string, stale: boolean, exec: Pick<SessionAgentTx, 'update'> = db): Promise<void> {
-  const metadata = patchedSandboxMetadata(stale ? { merge: { [AGENT_STALE_KEY]: true } } : { strip: [AGENT_STALE_KEY] });
-  await exec.update(sessionSandboxes).set({ metadata }).where(eq(sessionSandboxes.sessionId, sessionId));
+/** Set the box's mark (null: remove it). `loaded: true` lands only while the mark still names that agent. */
+async function markBox(sessionId: string, mark: SwitchedAgent | null, exec: Pick<SessionAgentTx, 'update'> = db): Promise<void> {
+  await exec
+    .update(sessionSandboxes)
+    .set({ metadata: patchedSandboxMetadata(mark ? { merge: { [SWITCHED_AGENT_KEY]: mark } } : { strip: [SWITCHED_AGENT_KEY] }) })
+    .where(and(
+      eq(sessionSandboxes.sessionId, sessionId),
+      mark?.loaded ? sql`${sessionSandboxes.metadata} -> ${SWITCHED_AGENT_KEY}::text ->> 'name' = ${mark.name}` : undefined,
+    ));
 }
 
 /** Does the box run the agent its session now names? A project with no compiled config has nothing to load. */
@@ -118,25 +122,32 @@ function agentLoaded(result: SessionReloadResult): boolean {
   return result.reason === 'already current' || result.reason === 'no compiled agent config';
 }
 
-/** Load the session's saved agent into its running box. A box that loaded it is no longer stale. */
-async function loadIntoBox(target: Parameters<typeof reloadSessionConfig>[0]): Promise<SessionReloadResult> {
+const boxWasBusy = (result: SessionReloadResult) => result.reason === 'session is mid-turn' || result.reason === 'could not confirm the session is idle';
+
+/**
+ * Load `agent`, the one the session saves now, into its running box. A box that does not take the newest config but
+ * holds the agent in the one it has runs it all the same: a config that is broken elsewhere never stops a session.
+ */
+async function loadIntoBox(target: Parameters<typeof reloadSessionConfig>[0], agent: string): Promise<{ loaded: boolean; result: SessionReloadResult }> {
   const result = await reloadSessionConfig({ ...target, refreshRepo: false });
-  if (agentLoaded(result)) await setAgentStale(target.sessionId, false);
-  return result;
+  const loaded = agentLoaded(result) || (!boxWasBusy(result) && !!(await readRuntimeAgentNames(target.sessionId, null).catch(() => null))?.includes(agent));
+  if (loaded) await markBox(target.sessionId, { name: agent, loaded: true });
+  return { loaded, result };
 }
 
 /**
- * The proxy asks this before it forwards a turn to a box marked `agentStale`, so no message runs on the agent the box
- * had before a switch. Null: the box runs the session's agent now. Else why the turn must not run; `retry`: the box
- * may still take the agent, else it refused the config.
+ * The proxy asks this before it forwards a turn to a box that has not loaded the agent its session was switched to, so
+ * no message runs on the agent the box had before. Null: the box runs the session's agent now. Else why the turn must
+ * not run; `retry`: the box may still take the agent, else it refused the config.
  */
 export async function loadSwitchedAgent(sessionId: string): Promise<{ error: string; retry: boolean } | null> {
+  const [session] = await db.select({ agentName: projectSessions.agentName, metadata: projectSessions.metadata }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
   // Its box may still go back to the old agent.
-  if (await sessionIsSwitchingAgent(sessionId)) return { error: 'This session is switching its agent. Try again in a moment.', retry: true };
+  if (agentSwitchInProgress(session?.metadata)) return { error: 'This session is switching its agent. Try again in a moment.', retry: true };
   const target = await loadConvergenceTarget(sessionId);
-  if (!target) return { error: 'This session no longer exists.', retry: false };
-  const result = await loadIntoBox(target);
-  if (agentLoaded(result)) return null;
+  if (!session || !target) return { error: 'This session no longer exists.', retry: false };
+  const { loaded, result } = await loadIntoBox(target, session.agentName);
+  if (loaded) return null;
   const refusedByBox = result.runtime_reload === 'kept-old' || result.release_outcome === 'quarantined';
   return { error: `This session could not load the agent it was switched to: ${result.reason ?? 'the runtime kept its config'}.`, retry: !refusedByBox };
 }
@@ -201,12 +212,12 @@ export async function switchSessionAgentInPlace(input: {
     return refused(409, 'AGENT_CHANGED', 'The session agent changed meanwhile. Read the session and try again.');
   }
   await noteAgentSwitched(subject, from, to, loaded.userId);
-  const { switchId } = claim;
+  const { switchId, markBefore } = claim;
   if (!switchId) {
     return { ok: true, agent_name: to, previous_agent: from, applied_live: false, detail: 'The session starts with this agent next time.' };
   }
 
-  const reload = () => loadIntoBox({
+  const load = (agent: string) => loadIntoBox({
     projectId,
     accountId: loaded.row.accountId,
     sessionId,
@@ -215,23 +226,24 @@ export async function switchSessionAgentInPlace(input: {
     manifestPath: loaded.row.manifestPath,
     baseRef: visible.row.baseRef ?? loaded.row.defaultBranch,
     projectMetadata: loaded.row.metadata,
-  });
+  }, agent);
   const putBack = async (boxMayHaveMoved: boolean) => {
     if (!(await restoreAgent(sessionId, switchId, to, from))) return;
     await noteAgentSwitched(subject, to, from, loaded.userId);
-    if (!boxMayHaveMoved) return setAgentStale(sessionId, false);
+    if (!boxMayHaveMoved) return markBox(sessionId, markBefore);
     // A box that did not answer may have loaded the new agent after all: it stays marked until it loaded the old one.
-    await reload().catch((error) =>
+    await markBox(sessionId, { name: from, loaded: false });
+    await load(from).catch((error) =>
       logger.warn('[sessions] the box did not confirm its agent after a refused switch', { session_id: sessionId, error: errorMessage(error) }),
     );
   };
   const stopKeeping = keepAgentSwitch(sessionId, switchId);
   try {
-    const result = await reload();
-    if (agentLoaded(result)) {
+    const { loaded: taken, result } = await load(to);
+    if (taken) {
       return { ok: true, agent_name: to, previous_agent: from, applied_live: true, detail: reloadDetail(result) };
     }
-    if (result.reason === 'session is mid-turn' || result.reason === 'could not confirm the session is idle') {
+    if (boxWasBusy(result)) {
       await putBack(false);
       return refused(409, 'SESSION_BUSY', 'This session started working. Switch the agent when it is idle.');
     }

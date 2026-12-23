@@ -30,10 +30,10 @@ import {
   type SandboxIngressRequest,
   type SandboxIngressRoute,
 } from '../platform/providers';
-import { AGENT_STALE_KEY } from '../projects/session-lifecycle/sandbox-metadata-sql';
 import { recoverTurnsAfterRuntimeRestart } from '../projects/session-lifecycle/runtime-restart-recovery';
 import { isPlatinumNotRunningVerdict } from '../shared/platinum-not-running';
 import { setBounded } from '../shared/bounded-cache';
+import { SWITCHED_AGENT_KEY } from '../shared/switched-agent';
 import { db } from '../shared/db';
 import { isUuid } from '../shared/validate';
 import { resolvePreviewUserContext } from '../shared/preview-ownership';
@@ -63,8 +63,8 @@ export interface SandboxRecord {
   baseUrl: string;
   /** Sandbox INTERNAL_SERVICE_KEY — proxy authenticates upstream with this. */
   serviceKey: string | null;
-  /** The session switched its agent and this box has not loaded it yet (`loadSwitchedAgent`). */
-  agentStale?: boolean;
+  /** Has this box loaded the agent its session was switched to? Null: the session never switched on this box. */
+  switchedAgentLoaded?: boolean | null;
 }
 
 // ── Caches ───────────────────────────────────────────────────────────────────
@@ -211,7 +211,7 @@ function sandboxRecordQuery(condition: SQL) {
       status: sessionSandboxes.status,
       baseUrl: sessionSandboxes.baseUrl,
       config: sessionSandboxes.config,
-      agentStale: sql<boolean>`${sessionSandboxes.metadata} -> ${AGENT_STALE_KEY}::text is not null`,
+      switchedAgentLoaded: sql<boolean | null>`(${sessionSandboxes.metadata} -> ${SWITCHED_AGENT_KEY}::text ->> 'loaded')::boolean`,
     })
     .from(sessionSandboxes)
     .leftJoin(projectSessions, eq(projectSessions.sessionId, sessionSandboxes.sessionId))
@@ -252,7 +252,7 @@ export async function loadSandbox(externalId: string): Promise<SandboxRecord | n
     status: row.status,
     baseUrl: row.baseUrl || '',
     serviceKey,
-    agentStale: row.agentStale,
+    switchedAgentLoaded: row.switchedAgentLoaded,
   };
 }
 

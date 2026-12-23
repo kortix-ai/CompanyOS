@@ -20,7 +20,7 @@ import {
   ArrowCounterClockwiseIcon as RotateCcw,
   FloppyDiskIcon as Save,
 } from '@phosphor-icons/react';
-import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror';
+import CodeMirror, { ExternalChange, type ReactCodeMirrorRef } from '@uiw/react-codemirror';
 import { useIsDark } from '../../hooks/use-is-dark';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { contentAfterExternalChange } from './external-content';
@@ -328,8 +328,6 @@ export function CodeEditor({
   const editorContainerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<ReactCodeMirrorRef>(null);
   const [editorHeight, setEditorHeight] = useState<string>('100%');
-  // Track initialization state — ready once content is present
-  const [isReady, setIsReady] = useState(!!content);
   // Track last targetLine we scrolled to, so we only scroll once per value
   const lastScrolledLine = useRef<number | null>(null);
   // CodeMirror creates its view in its own effect, after this component's
@@ -343,23 +341,19 @@ export function CodeEditor({
     onUnsavedChangeRef.current = onUnsavedChange;
   }, [onUnsavedChange]);
 
-  // After a save, briefly ignore external content prop changes so a stale
-  // refetch doesn't flash the old content back into the editor.
-  const saveTimestampRef = useRef(0);
-
-  // Compute hasChanges - only after editor is ready and content differs from saved
-  const hasChanges = isReady && localContent !== savedContent.current;
+  const hasChanges = localContent !== savedContent.current;
 
   // Track previous hasChanges to notify parent only on change
   const prevHasChanges = useRef(false);
 
-  // Notify parent when hasChanges state changes
+  // Notify parent when hasChanges state changes. On every text change: `savedContent` moves without a
+  // render, so the first edit after a save can render the same `hasChanges` as before it.
   useEffect(() => {
     if (prevHasChanges.current !== hasChanges) {
       prevHasChanges.current = hasChanges;
       onUnsavedChangeRef.current?.(hasChanges);
     }
-  }, [hasChanges]);
+  }, [hasChanges, localContent]);
 
   // Update savedContent ref when originalContent prop changes (e.g., after external save)
   // Also sync localContent if it matches the old saved content (no local edits)
@@ -377,18 +371,25 @@ export function CodeEditor({
       // it). Decided here, against the saved content from BEFORE the change:
       // the content effect below runs after `savedContent` has already moved,
       // so it reads an unedited editor as edited and never adopts the update.
-      if (isReady && originalContent !== previousSaved) {
+      if (originalContent !== previousSaved) {
         const adopted = contentAfterExternalChange({
           local: localContent,
           saved: previousSaved,
           next: originalContent,
           readOnly,
-          justSaved: !!saveTimestampRef.current && Date.now() - saveTimestampRef.current < 2000,
         });
-        if (adopted !== null) setLocalContent(adopted);
+        if (adopted !== null) {
+          // Into the document now: `value` alone waits until 200 ms after the last key, and a key
+          // pressed meanwhile would be an edit of the old text saved over the new one.
+          editorView?.dispatch({
+            changes: { from: 0, to: editorView.state.doc.length, insert: adopted },
+            annotations: ExternalChange.of(true),
+          });
+          setLocalContent(adopted);
+        }
       }
     }
-  }, [originalContent, localContent, isReady, readOnly]);
+  }, [originalContent, localContent, readOnly, editorView]);
 
   // Set mounted state & inject diagnostic CSS
   useEffect(() => {
@@ -468,7 +469,6 @@ export function CodeEditor({
       setSaveState('saving');
       await onSave(localContent);
       savedContent.current = localContent;
-      saveTimestampRef.current = Date.now();
       setSaveState('saved');
 
       // Reset to idle after showing saved state
@@ -502,30 +502,19 @@ export function CodeEditor({
     [onChange],
   );
 
-  // Update local content when external content changes (but not if we have unsaved local changes)
+  // The same without an `originalContent`: `content` is the file. With one, `content` can be a draft, and the
+  // effect above follows the file.
   useEffect(() => {
+    if (originalContent !== undefined) return;
     // For read-only mode (preview/streaming), always update when content changes
     // For editable mode, only update if we don't have local modifications
-    const hasNoLocalChanges = readOnly || localContent === savedContent.current || !localContent;
+    const hasNoLocalChanges = readOnly || localContent === savedContent.current;
 
     if (content !== localContent && hasNoLocalChanges) {
-      // After a save, ignore stale external content for a short window.
-      // Query refetches / SSE invalidations can briefly serve the old cached
-      // value before the fresh response arrives. Without this guard the editor
-      // flashes back to the pre-save content.
-      if (!readOnly && saveTimestampRef.current && Date.now() - saveTimestampRef.current < 2000) {
-        return;
-      }
-
       setLocalContent(content);
-      // Also update savedContent when content is first loaded
-      if (!isReady && content) {
-        savedContent.current = originalContent ?? content;
-        // Mark as ready after first real content load
-        setIsReady(true);
-      }
+      savedContent.current = content;
     }
-  }, [content, localContent, originalContent, isReady, readOnly]);
+  }, [content, localContent, originalContent, readOnly]);
 
   // Manual save handler (Cmd/Ctrl + S)
   const handleKeyDown = useCallback(

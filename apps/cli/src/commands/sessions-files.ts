@@ -13,13 +13,12 @@ import {
 } from 'node:path';
 import { posix } from 'node:path';
 
-import { sessionModelPin, toSandboxAbsolutePath } from '@kortix/sdk';
+import { ApiError, sessionModelPin, toSandboxAbsolutePath } from '@kortix/sdk';
 
-import { kortixFromAuth } from '../api/sdk.ts';
+import { kortixFromAuth, withKortixScope } from '../api/sdk.ts';
 import { splitHelp } from '../command-argv.ts';
-import { emitJson, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
+import { emitJson, locateSessionAnywhere, surfaceApiError, takeFlagBool, takeFlagValue } from '../command-helpers.ts';
 import { C, help, status } from '../style.ts';
-import { loadSessionForChat } from './sessions-chat.ts';
 
 const HELP = help`Usage: kortix sessions cp <src> <dst> [options]
 
@@ -31,7 +30,8 @@ between two sandboxes in the workspace. scp-style refs:
 
 Sandbox paths resolve under /workspace unless absolute (/workspace, /tmp,
 /home, /opt). The destination is overwritten at the exact path. Bytes are
-relayed through this process — both sandboxes are woken if needed.
+relayed through this process. Persistent source files are read without
+starting a sandbox. Writes and legacy reads may start the sandbox.
 
 Examples:
   kortix sessions cp report.pdf ses_abc:out/report.pdf
@@ -233,7 +233,10 @@ async function localIsDir(path: string): Promise<boolean | null> {
 async function remoteNodeType(files: SessionFilesOps, absPath: string): Promise<string | null> {
   if (absPath === '/workspace') return 'directory';
   const parent = posix.dirname(absPath);
-  const nodes = await files.list(parent).catch(() => null);
+  const nodes = await files.list(parent).catch((error: unknown) => {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  });
   if (!nodes) return null;
   const node = nodes.find(
     (n) => toSandboxAbsolutePath(n.path) === absPath || n.name === posix.basename(absPath),
@@ -322,15 +325,19 @@ export async function runSessionsCp(argv: string[]): Promise<number> {
   const endpoints = new Map<string, SessionFilesOps>();
   for (const ref of [srcRef, dstRef]) {
     if (ref.kind !== 'remote' || endpoints.has(ref.session)) continue;
-    const resolved = await loadSessionForChat(ref.session, { projectArg, hostArg }, 'sessions cp', {
-      onNotRunning: 'ignore',
+    const found = await locateSessionAnywhere(ref.session, { projectArg, hostArg }, (host) => `kortix sessions cp ${positional.join(' ')} --host ${host}`);
+    if (!found) return 1;
+    const { auth, projectId, session } = found.located;
+    const files = kortixFromAuth(auth).session(projectId, session.session_id).files;
+    // Source and destination need not belong to the same deployment or user.
+    endpoints.set(ref.session, {
+      list: (path) => withKortixScope(auth, () => files.list(path)),
+      readBlob: (path) => withKortixScope(auth, () => files.readBlob(path)),
+      upload: (file, path, name) => withKortixScope(auth, () => files.upload(file, path, name)),
+      remove: (path) => withKortixScope(auth, () => files.remove(path)),
+      mkdir: (path) => withKortixScope(auth, () => files.mkdir(path)),
+      rename: (from, to) => withKortixScope(auth, () => files.rename(from, to)),
     });
-    if (!resolved) return 1;
-    const handle = kortixFromAuth(resolved.auth).session(
-      resolved.ctx.projectId,
-      resolved.session.session_id,
-    );
-    endpoints.set(ref.session, handle.files as SessionFilesOps);
   }
 
   const src: Endpoint =
@@ -343,7 +350,8 @@ export async function runSessionsCp(argv: string[]): Promise<number> {
       : { kind: 'remote', sessionId: dstRef.session, files: endpoints.get(dstRef.session)! };
 
   const srcPath =
-    srcRef.kind === 'remote' ? toSandboxAbsolutePath(srcRef.path || '/workspace') : srcRef.path;
+    srcRef.kind === 'remote' && !srcRef.path.startsWith('/drives/') && srcRef.path !== '/drives'
+      ? toSandboxAbsolutePath(srcRef.path || '/workspace') : srcRef.path;
   const rawDstPath = dstRef.kind === 'remote' ? dstRef.path || '/workspace' : dstRef.path;
 
   try {

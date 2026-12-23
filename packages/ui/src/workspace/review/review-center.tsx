@@ -2693,11 +2693,9 @@ export function ReviewCenter({
                   {sessionOpts.length > 0 && (
                     <>
                       <DropdownMenuSeparator />
-                      {/* `pl-8` lines this label up with the rows above. */}
                       <DropdownMenuCheckboxItem
                         checked={grouped}
                         onCheckedChange={setGrouped}
-                        className="pl-8"
                       >
                         {tI18nComplete.raw('text137f98df3b9b')}
                       </DropdownMenuCheckboxItem>

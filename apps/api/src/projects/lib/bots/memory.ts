@@ -169,9 +169,10 @@ export async function sessionBot(projectId: string, sessionId: string): Promise<
 /**
  * The Bot folder a session mounts (`/Bots/<bot_id>`, drives/service.ts
  * `planSessionDrives`), or null: flag `kortix_v2_ux` off, or no Bot session.
+ * `on`: the flag, from a project row the caller read already.
  */
-export async function botSessionFolder(projectId: string, sessionId: string): Promise<string | null> {
-  if (!(await projectFeatureFlagEnabled(projectId, 'kortix_v2_ux'))) return null;
+export async function botSessionFolder(projectId: string, sessionId: string, on?: boolean): Promise<string | null> {
+  if (!(on ?? (await projectFeatureFlagEnabled(projectId, 'kortix_v2_ux')))) return null;
   const bot = await sessionBot(projectId, sessionId);
   return bot ? botFolder(bot.botId) : null;
 }

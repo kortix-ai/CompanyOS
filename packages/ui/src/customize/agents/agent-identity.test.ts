@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 
 import { proposedUsername, toggleCapability } from './agent-identity';
 
@@ -15,6 +15,22 @@ describe('proposedUsername', () => {
     expect(proposedUsername('Sales Helper!', 42)).toBe('sales-helper-0042');
     expect(proposedUsername('スカウト', 4720)).toBe('agent-4720');
     expect(proposedUsername('a'.repeat(80), 1).length).toBeLessThanOrEqual(35);
+  });
+  test('draws the digits from Web Crypto, and draws again when the value has more than four', () => {
+    const draws = [10_000, 0x3fff, 9_999, 0, 0x4000 + 42];
+    const random = spyOn(crypto, 'getRandomValues').mockImplementation(<T>(array: T) => {
+      if (array instanceof Uint16Array) array[0] = draws.shift() ?? 0;
+      return array;
+    });
+    try {
+      expect(proposedUsername('Scout')).toBe('scout-9999');
+      expect(proposedUsername('Scout')).toBe('scout-0000');
+      expect(proposedUsername('Scout')).toBe('scout-0042');
+      expect(random).toHaveBeenCalledTimes(5);
+    } finally {
+      random.mockRestore();
+    }
+    expect(proposedUsername('Scout')).toMatch(/^scout-\d{4}$/);
   });
 });
 

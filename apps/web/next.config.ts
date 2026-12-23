@@ -1234,6 +1234,10 @@ const nextConfig = (phase: string): NextConfig => ({
         source: '/api/session-attachment-media/:path*',
         headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
       },
+      {
+        source: '/api/session-workspace-media/:path*',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox" }],
+      },
       // The session page is framed by host pages for a living (the Share
       // dialog's Embed snippet). Its rule must come after the global
       // `/:path*` rule: for the same header key, the LAST matching rule wins,

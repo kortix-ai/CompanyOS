@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  LIST_OMITTED_SESSION_METADATA_KEYS,
-  serializeSession,
-} from './serializers';
+import { serializeSession } from './serializers';
 
 /**
  * The inventory LIST drops the write-only heavy metadata keys; the
@@ -71,7 +68,7 @@ describe('list metadata trimming', () => {
     const out = serializeSession(row(), { trimListMetadata: true }) as Record<string, unknown>;
     const metadata = out.metadata as Record<string, unknown>;
 
-    for (const key of LIST_OMITTED_SESSION_METADATA_KEYS) {
+    for (const key of Object.keys(HEAVY_METADATA)) {
       expect(metadata).not.toHaveProperty(key);
     }
   });

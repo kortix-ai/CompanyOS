@@ -34,7 +34,7 @@ import {
   nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
-import { readRequestingSessionId } from './db-deps-connect';
+import { readRequestingSessionId } from './connect-request';
 import {
   createStoredDelegatedCredential,
   parseDelegatedCredential,

@@ -97,9 +97,8 @@ import {
   loadComposioAdapter,
   loadComposioConnector,
   loadMcpConnector,
-  mergeRequestingSession,
-  readRequestingSessionId,
 } from './db-deps-connect';
+import { mergeRequestingSession, readRequestingSessionId } from './connect-request';
 import { makeDbGatewayDeps } from './db-deps-gateway';
 import {
   resolveAccountHolder,

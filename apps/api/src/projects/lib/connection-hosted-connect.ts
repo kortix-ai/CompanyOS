@@ -8,7 +8,8 @@ import {
 } from '../../connectors/composio';
 import { connectedAsOf, relabelToIdentity, resolveConnectedAs } from '../../connectors/connection-identity';
 import { composioConnectionMetadata } from '../../connectors/db-deps';
-import { composioMetadataWrite, readRequestingSessionId } from '../../connectors/db-deps-connect';
+import { readRequestingSessionId } from '../../connectors/connect-request';
+import { composioMetadataWrite } from '../../connectors/db-deps-connect';
 import { notifyConnectorSession } from '../../connectors/notify-session';
 import { db } from '../../shared/db';
 import { completeConnection, connectConnection } from '../../connectors/connection-status';

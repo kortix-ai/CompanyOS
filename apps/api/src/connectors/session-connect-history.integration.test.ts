@@ -6,7 +6,8 @@ import { db, withDbTransaction } from '../shared/db';
 
 import { dbConnectorRouterDeps } from './db-deps';
 import { serializeConnection } from '../projects/lib/connection-view';
-import { composioConnectionMetadata, mergeRequestingSession, takeRequestingSession } from './db-deps-connect';
+import { mergeRequestingSession, takeRequestingSession } from './connect-request';
+import { composioConnectionMetadata } from './db-deps-connect';
 
 const outsideTransaction = new AsyncResource('connect-history-stamp');
 

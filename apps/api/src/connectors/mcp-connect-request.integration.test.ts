@@ -15,7 +15,7 @@ import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { upsertConnectionCredential } from './credentials';
 import { dbConnectorRouterDeps } from './db-deps';
-import { mergeRequestingSession, readRequestingSessionId } from './db-deps-connect';
+import { mergeRequestingSession, readRequestingSessionId } from './connect-request';
 import { createStoredDelegatedCredential } from './oauth2-delegated';
 import {
   completeAuthorizationCodeSession,

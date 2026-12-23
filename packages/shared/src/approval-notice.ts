@@ -60,7 +60,7 @@ const AFTER = new RegExp(`^\\s*(?:This session asked for it[^\n]*(?:\n\\s*|$))?(
 const FAILURES: ReadonlyArray<[RegExp, ApprovalNoticeReason]> = [
   [/^upstream_timeout\b|^upstream_504$/i, 'timeout'],
   [/^composio_upstream_unavailable\b|^upstream_5\d\d$|\bservice unavailable\b/i, 'unavailable'],
-  [/\bupstream_429\b|\btoo many requests\b|(?:\b|_)rate[_ ]?limit/i, 'rate_limited'],
+  [/\bupstream_429\b|\btoo many requests\b|(?:\b|_)rate[_ ]limit|ratelimit/i, 'rate_limited'],
   [/^credential_rejected\b|\bupstream_401\b|\bunauthori[sz]ed\b|\bunauthenticated\b|\binvalid_grant\b/i, 'sign_in'],
   [/\bupstream_403\b|\bforbidden\b|\binsufficient[^.]{0,40}(?:scope|permission)|\b(?:permission|access)[_ ]denied\b|\bmissing_scope\b/i, 'permission'],
   [/\btimed out\b/i, 'timeout'],

@@ -18,7 +18,7 @@ describe('approval notice', () => {
       // The same status and words mean other things too.
       ['credential_rejected: gmail rejected the credential stored in account "Synthetic" (HTTP 401): it expired. Upstream: upstream_401: {"message":"Access Denied"}', 'sign_in'],
       ['upstream_403: {"message":"API rate limit exceeded for user"}', 'rate_limited'],
-      ['upstream_403: {"reason":"rateLimitExceeded"}', 'rate_limited'],
+      ['upstream_403: {"reason":"userRateLimitExceeded"}', 'rate_limited'],
       ['upstream_429: {"error":"slow down"}', 'rate_limited'],
       ['composio_rate_limited: Request was throttled', 'rate_limited'],
       ['composio_upstream_unavailable: Composio answered 403 with an HTML error page (page: 403 Forbidden)', 'unavailable'],

@@ -70,10 +70,15 @@ export function scrub(message: string): string {
     message
       // First, so the patterns below never run over a huge message.
       .slice(0, 2_000)
-      .replace(/"[^"]*"|“[^”]*”|‘[^’]*’/g, '"…"')
-      .replace(/(^|\W)'(?![\w$]+')[^']*'(?!\w)/g, '$1"…"')
+      // A quote the cut left open runs to the end.
+      .replace(/"(?:\\[\s\S]|[^"\\])*(?:"|\\?$)|“[^”]*(?:”|$)|‘[^’]*(?:’|$)/g, '"…"')
+      // Keeps `'x'` and `'Module.method'`, not `'report.pdf'`: a file extension is short.
+      .replace(/(^|\W)'(?![\w$]+(?:\.[\w$]{6,})?')[^']*(?:'(?!\w)|$)/g, '$1"…"')
       // A path runs on to a later file extension: file names hold spaces.
-      .replace(/(^|[\s(=:])(?:[a-z][a-z0-9+.-]*:\/)?\/[^\s/]*\/\S*(?:.*\.\w{1,5}\b)?/gi, '$1<path>')
+      .replace(
+        /(^|[\s(=:[<`])(?:[a-z][a-z0-9+.-]*:\/)?\/[^\s/]*\/\S*(?:.*\.\w{1,5}\b)?/gi,
+        '$1<path>'
+      )
       .replace(/[^\s@<>()]+@[^\s@<>()]+/g, '<email>')
       .replace(/\b(?=[\w-]*\d)[\w-]{20,}\b/g, '<id>')
       .slice(0, 500)
@@ -97,7 +102,7 @@ function isRequestFailure(error: unknown): boolean {
  */
 function framesOf(stack: string | undefined) {
   return [
-    ...(stack ?? '').matchAll(/^\s*at (.+?) \((?!.*InternalBytecode\.js:).*:(\d+):(\d+)\)$/gm),
+    ...(stack ?? '').matchAll(/^[ \t]*at (.+?) \((?!.*InternalBytecode\.js:).*:(\d+):(\d+)\)$/gm),
   ]
     .reverse()
     .map(([, name, line, column]) => ({
@@ -166,7 +171,7 @@ function createReporter(options: BuildInfo): Report {
       const signature = `${exception.type}: ${exception.value} ${exception.frames.at(-1)?.colno}`;
       let report = sent.get(signature);
       if (!report) {
-        // A crash always reports: it ends the launch.
+        // The cap never drops a crash: it ends the launch.
         if (sent.size >= MAX_REPORTS_PER_LAUNCH && !fatal) return;
         report = send(exception, mechanism, fatal, options);
         sent.set(signature, report);

@@ -301,6 +301,19 @@ describe('scrub', () => {
     ["File '/data/user/0/app/Acme salaries.pdf' isn't readable", 'File "…" isn\'t readable'],
     ["open 'Jane Doe.docx' failed", 'open "…" failed'],
     ['no such file: /var/mobile/Documents/Jane Doe.docx (2)', 'no such file: <path> (2)'],
+    [`Unhandled ${JSON.stringify({ message: 'No "Jane Doe" here' })}`, 'Unhandled {"…":"…"}'],
+    [`Bad token "${'Jane Doe '.repeat(500)}"`, 'Bad token "…"'],
+    ["Cannot open 'Acme salaries", 'Cannot open "…"'],
+    ['[/var/mobile/Jane Doe.pdf]', '[<path>]'],
+    ["File 'salaries.pdf' is empty", 'File "…" is empty'],
+    [
+      "Call to function 'ExpoFileSystem.readAsStringAsync' has been rejected",
+      "Call to function 'ExpoFileSystem.readAsStringAsync' has been rejected",
+    ],
+    [
+      "Cannot read property 'a' of null, can't read 'b'",
+      "Cannot read property 'a' of null, can't read 'b'",
+    ],
     ['either/or n/a 1/2 / 3', 'either/or n/a 1/2 / 3'],
   ])('%s', (message, expected) => {
     expect(scrub(message)).toBe(expected);

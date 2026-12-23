@@ -78,6 +78,26 @@ Predicted from the code: about 89 statements before. Measured: 12. Git itself is
 
 A person's own session does not use the plan here: no change in either test.
 
+**Drive listing in a person's own session** (`drives/service.ts` `driveSubjectFor`). The request passes on the project row and the session it read already, and works out the session's agent folder next to the other access reads, not after them. 29 to 25 statements. Base `520914fd`, same setup:
+
+| Database | | Base | Candidate | p99 gain |
+|---|---|---|---|---:|
+| 4.2 ms away | p50 | 251 to 262 | 182 to 183 | |
+| | p99 | 290 to 308 | 207 to 212 | 27% |
+| same machine | p50 | 21.1 to 22.9 | 18.0 to 20.6 | |
+| | p99 | 40.5 to 50.7 | 36.4 to 44.3 | not claimed |
+
+**Correction: one change request, and config release.** Their tables above come from runs with each version on different cores. Repeated on the same cores, `6b839516` against `398c6320`, 1,220 requests a round, 4 alternating rounds a version:
+
+| | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| merged request | same machine | 11.0-11.5 to 7.3-8.1 | 27.3-28.9 to 22.9-24.9 | 9%, not 21% |
+| | 4.2 ms away | 109-114 to 48-50 | 128-133 to 63-69 | 46% |
+| open request | same machine | 26.8-29.1 to 24.2-25.9 | 53.8-55.8 to 46.0-48.9 | 9% |
+| | 4.2 ms away | 143-152 to 107-114 | 175-195 to 135-151 | 14% |
+| config release | same machine | 13.3-15.2 to 10.9-11.9 | 35.4-39.3 to 28.7-31.6 | not claimed, inside the noise |
+| | 4.2 ms away | 112-114 to 77-79 | 136-150 to 98-104 | 23% |
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.

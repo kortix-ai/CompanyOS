@@ -15,7 +15,7 @@ import {
   useModelDefaults,
   useProjectModels,
 } from '@kortix/sdk/react';
-import { useIsFetching, useQueries, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useIsMutating, useQueries, useQueryClient } from '@tanstack/react-query';
 
 import { useTranslations } from '../../i18n';
 import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
@@ -68,9 +68,11 @@ export function AgentRoutingSection({
     })),
   });
 
-  // A save starts from settled reads only. The policy's key covers the previews too.
-  const reading =
-    useIsFetching({ queryKey: gatewayRoutingPolicyKey(projectId) }) + useIsFetching({ queryKey: defaultsKey }) > 0;
+  // Use my own copies the route on screen, so it waits until that route is settled.
+  const readingRoute = useIsFetching({ queryKey: gatewayRoutingPolicyKey(projectId) }) > 0;
+  const readingDefaults = useIsFetching({ queryKey: defaultsKey }) > 0;
+  const savingDefaults = useIsMutating({ mutationKey: defaultsKey }) > 0;
+  const settled = !readingRoute && !readingDefaults && !savingDefaults;
 
   if (!routing.data) return null;
 
@@ -138,7 +140,7 @@ export function AgentRoutingSection({
           {!own && canWrite && !failed ? (
             <AddModelButton
               label={t('useMyOwn')}
-              disabled={!inherited || reading}
+              disabled={!inherited || !settled}
               onClick={() =>
                 inherited && save({ ...inherited, models: inherited.models.filter((model) => model !== primary) })
               }

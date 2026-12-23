@@ -220,6 +220,24 @@ test('while the model defaults are read again, the old model cannot decide the c
   expect(saved).toHaveLength(1);
 });
 
+test("while another model is being saved for the agent, the old model's chain cannot be saved", async () => {
+  await show();
+  const put = Promise.withResolvers<void>();
+  const saving = client.getMutationCache()
+    .build(client, { mutationKey: ['model-defaults', 'synthetic-project'], mutationFn: () => put.promise })
+    .execute(undefined);
+  await settle();
+  await click('Use my own');
+  expect(saved).toEqual([]);
+  await act(async () => {
+    put.resolve();
+    await saving;
+  });
+  await settle();
+  await click('Use my own');
+  expect(saved).toHaveLength(1);
+});
+
 test('in a workspace with no default model, Use my own starts from the workspace chain', async () => {
   workspaceModel = '';
   await show();

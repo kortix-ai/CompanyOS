@@ -86,7 +86,7 @@ let pendingQuestions: unknown[] = [];
 let pendingSwitch: Promise<boolean> | null = null;
 let resolvedModel: { providerID: string; modelID: string } | null = null;
 let resolvedAgent: { name: string } | null = null;
-const sessionModels: Record<string, { providerID: string; modelID: string }> = {};
+let sessionModels: { providerID: string; modelID: string }[] = [];
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
@@ -149,8 +149,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
   '@/lib/session/local-config': {
-    useLocalConfigStore: { getState: () => ({ sessionModels }) },
-    useResolvedConfig: () => ({ agent: resolvedAgent, agents: [], model: null, modelKey: resolvedModel, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
+    useResolvedConfig: () => ({ agent: resolvedAgent, agents: [], model: null, modelKey: resolvedModel, sessionModels, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
   },
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
@@ -512,25 +511,44 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   await act(async () => { tree?.update(<SessionPage sessionId="ses_other" projectId="project" projectSessionId="other-session" onBack={noop} onOpenDrawer={noop} />); });
   await act(async () => { moved.resolve(true); await settled(); });
   expect(posted.at(-1)).toEqual({ agent: null, model: null, variant: null });
-
-  // The person leaves the thread during the wait: the same, but a model picked for this session is still named.
-  const before = posted.length;
-  const chosen = { providerID: 'kortix', modelID: 'model-c' };
-  resolvedModel = chosen;
-  for (const picked of [false, true]) {
-    if (picked) sessionModels['project-session'] = { ...chosen };
-    const left = Promise.withResolvers<boolean>();
-    pendingSwitch = left.promise;
-    await act(async () => { tree?.unmount(); });
-    await act(async () => { tree = create(page()); });
-    await act(async () => { void composer?.onSend('sent before leaving', { model: chosen, variant: 'high' }); await settled(); });
-    await act(async () => { tree?.unmount(); });
-    left.resolve(true);
-    await settled();
-  }
-  expect(posted.slice(before)).toEqual([{ agent: null, model: null, variant: null }, { agent: null, model: chosen, variant: 'high' }]);
-  delete sessionModels['project-session'];
   tree = undefined;
   pendingSwitch = null;
   resolvedModel = null;
+});
+
+test("a message whose thread is left before it is posted names no default of an agent the session left, and keeps every other model (KRTX-5912)", async () => {
+  busy = false;
+  thread = threadOf(rowsOf(1, false));
+  const chosen = { providerID: 'kortix', modelID: 'model-c' };
+  const options = { agent: 'generic', model: chosen, variant: 'high' };
+  const none = { agent: null, model: null, variant: null };
+  const kept = { agent: null, model: chosen, variant: 'high' };
+  resolvedAgent = { name: 'generic' };
+  const settled = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+  /** Send on a new page and leave it: before the switch settles, or before the upload ends. */
+  const sendAndLeave = async (waitsFor: 'switch' | 'upload', pick?: string) => {
+    posted.length = 0;
+    const switching = Promise.withResolvers<boolean>();
+    pendingSwitch = pick ? switching.promise : null;
+    await act(async () => { tree = create(<SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={noop} onOpenDrawer={noop} />); });
+    const send = composer?.onSend;
+    if (pick) composer?.onAgentChange(pick);
+    if (waitsFor === 'switch') void send?.('sent before leaving', options);
+    await act(async () => { tree?.unmount(); });
+    switching.resolve(true);
+    await settled();
+    if (waitsFor === 'upload') { pendingSwitch = null; await send?.('with a file', options); }
+    return posted;
+  };
+  expect(await sendAndLeave('switch', 'reviewer')).toEqual([none]);
+  expect(await sendAndLeave('upload', 'reviewer')).toEqual([none]);
+  // No switch: nothing to drop.
+  expect(await sendAndLeave('upload')).toEqual([kept]);
+  // The session's own model (picked for it, or the one it runs on) stays across a switch.
+  sessionModels = [{ ...chosen }];
+  expect(await sendAndLeave('switch', 'reviewer')).toEqual([kept]);
+  sessionModels = [];
+  tree = undefined;
+  pendingSwitch = null;
+  resolvedAgent = null;
 });

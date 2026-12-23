@@ -122,6 +122,8 @@ export interface ResolvedConfig {
   agents: Agent[];
   model: FlatModel | null;
   modelKey: { providerID: string; modelID: string } | null;
+  /** The session's own models, which an agent switch keeps: picked for it, or the one it was set to or last ran on. */
+  sessionModels: ReadonlyArray<{ providerID: string; modelID: string }>;
   variant: string | null;
   variants: string[];
   setAgent: (name: string) => void;
@@ -187,16 +189,16 @@ export function useResolvedConfig(i: {
   const agent = agentName ? (agents.find((a) => a.name === agentName) ?? ({ name: agentName } as Agent)) : null;
 
   const agentSlot = agentName ?? '_default';
+  const sessionModels = [
+    ...(threadPick ? [threadPick] : []),
+    ...sessionModelCandidates({
+      session: i.session,
+      lastPromptModel: i.lastPromptModel,
+    }),
+  ];
   const { model: modelKey } = resolveComposerModel({
     models: i.models,
-    picks: [
-      threadPick,
-      ...sessionModelCandidates({
-        session: i.session,
-        lastPromptModel: i.lastPromptModel,
-      }),
-      store.agentModels[agentSlot],
-    ],
+    picks: [...sessionModels, store.agentModels[agentSlot]],
     serverDefault: resolveModelDefault(i.modelDefaults, agentName ?? undefined),
     globalDefault: store.globalDefault ?? undefined,
     agentModel: agent?.model,
@@ -225,6 +227,7 @@ export function useResolvedConfig(i: {
     agents,
     model,
     modelKey: model ? { providerID: model.providerID, modelID: model.modelID } : null,
+    sessionModels,
     variant,
     variants,
     setAgent: (name) => {

@@ -346,8 +346,10 @@ export function ComposerChatInput({
       mountedRef.current = false;
     };
   }, []);
-  // Read at send-time so the latest selections are captured.
-  const options = (): ComposerOptions => {
+  // Read at send-time so the latest selections are captured. `left`: the composer
+  // left the screen while a pick switched the agent, so it still holds the old
+  // agent's default. It names only the session's own model then.
+  const options = (left = false): ComposerOptions => {
     const o: ComposerOptions = {};
     // A new session starts on the resolved name, never `local.agent.current`:
     // the composer must send the agent it is SHOWING, and an inaccessible
@@ -355,9 +357,7 @@ export function ComposerChatInput({
     // An existing session runs the agent its row saves, which a pick switches
     // first (`useSessionModelSelection`, KRTX-5912): its send names none.
     if (selectedAgentName && !sessionId) o.agent = selectedAgentName;
-    // A composer that left the screen during a switch still holds the old agent's
-    // default: it names only the session's own model.
-    if (mountedRef.current || local.model.fromSession) {
+    if (!left || local.model.fromSession) {
       if (local.model.currentKey) o.model = local.model.currentKey;
       if (local.model.variant.current) o.variant = local.model.variant.current;
     }
@@ -377,14 +377,14 @@ export function ComposerChatInput({
       // A first message has no session send to write the `@` mention blocks
       // (`session-chat.tsx` `handleSend`), so they go into the text here.
       onSend={(text, files, mentions, attachments, placement) => {
-        const send = () =>
-          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...optionsRef.current(), placement }, attachments);
+        const send = (left = false) =>
+          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...optionsRef.current(left), placement }, attachments);
         // A pick that is still switching the session runs this message, or keeps it as the draft.
         const picked = local.agent.pendingSwitch();
         if (!picked) return send();
         return picked.then((ran) => {
           if (!ran) throw new Error('The agent switch was refused');
-          return send();
+          return send(!mountedRef.current);
         });
       }}
       promptAttachments={promptAttachments}

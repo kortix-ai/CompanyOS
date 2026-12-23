@@ -209,7 +209,7 @@ import { useSandboxContext } from '@/contexts/SandboxContext';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useTranslation } from 'react-i18next';
 import type { Command } from '@/lib/session/runtime-data';
-import { useLocalConfigStore, useResolvedConfig } from '@/lib/session/local-config';
+import { useResolvedConfig, type ResolvedConfig } from '@/lib/session/local-config';
 import { log } from '@/lib/logger';
 
 import {
@@ -713,20 +713,24 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     shownSessionRef.current = sessionId;
     return () => { shownSessionRef.current = ''; };
   }, [sessionId]);
+  // By thread id, for a send whose page closed or shows another thread by now:
+  // the agent a pick here switched the session to, and the session's own models.
+  const switchedAgents = useRef<Record<string, string>>({});
+  const ownModels = useRef<Record<string, ResolvedConfig['sessionModels']>>({});
   const promptOverrides = useCallback(async (options: PromptOptions) => {
     const picked = pendingSwitch();
     if (picked && !(await picked)) throw new Error('The agent switch was refused');
-    // The page is closed or shows another thread by now: the send names only a model picked for this session.
-    if (shownSessionRef.current !== sessionId) {
-      const own = useLocalConfigStore.getState().sessionModels[projectSessionId ?? sessionId];
-      const keeps = own && own.providerID === options.model?.providerID && own.modelID === options.model.modelID;
-      return { agent: null, model: keeps ? own : null, variant: (keeps && options.variant) || null };
-    }
+    const named = (model?: PromptOptions['model'] | null, variant?: string | null) => ({ agent: null, model: model ?? null, variant: variant ?? null });
+    const shown = shownSessionRef.current === sessionId;
+    const agentNow = shown ? resolvedRef.current.agent?.name : (switchedAgents.current[sessionId] ?? options.agent);
     // Also a pick that settled while this send's uploads ran.
-    const switched = picked || (options.agent && options.agent !== resolvedRef.current.agent?.name);
-    const { modelKey, variant } = switched ? resolvedRef.current : { modelKey: options.model, variant: options.variant };
-    return { agent: null, model: modelKey ?? null, variant: variant ?? null };
-  }, [pendingSwitch, projectSessionId, sessionId]);
+    const switched = picked || (options.agent && options.agent !== agentNow);
+    if (!switched) return named(options.model, options.variant);
+    if (shown) return named(resolvedRef.current.modelKey, resolvedRef.current.variant);
+    // Nothing here resolved the new agent's default: only the session's own model is still right.
+    const keeps = ownModels.current[sessionId]?.some((own) => own.providerID === options.model?.providerID && own.modelID === options.model.modelID);
+    return keeps ? named(options.model, options.variant) : named();
+  }, [pendingSwitch, sessionId]);
 
   // The composer calls this while a turn runs: the running turn reads the
   // message at its next step (`steer`, D9.1). A prompt request from another
@@ -1130,6 +1134,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // through a ref that always calls the latest resolved config.
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
+  ownModels.current[sessionId] = resolved.sessionModels;
 
   // A prompt the session actions sheet asks this thread to send (Open change
   // request): sent as the composer sends it — at once when idle, with the
@@ -1180,7 +1185,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       return;
     }
     switchAgent(name);
-  }, [projectId, projectSessionId, isSubThread, switchAgent]);
+    void pendingSwitch()?.then((ran) => { if (ran) switchedAgents.current[sessionId] = name; });
+  }, [projectId, projectSessionId, sessionId, isSubThread, switchAgent, pendingSwitch]);
   const handleModelChange = useCallback(
     (providerID: string, modelID: string) => resolvedRef.current.setModel(providerID, modelID),
     [],

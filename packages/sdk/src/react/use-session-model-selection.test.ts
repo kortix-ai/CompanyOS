@@ -19,6 +19,7 @@ function model(id: string): Model {
 const originalFetch = globalThis.fetch;
 const A = { providerID: 'kortix', modelID: 'model-a' };
 const B = { providerID: 'kortix', modelID: 'model-b' };
+const C = { providerID: 'kortix', modelID: 'model-c' };
 let root: ReactTestRenderer | undefined;
 let selection: SessionModelSelection | undefined;
 const writes: string[] = [];
@@ -28,7 +29,7 @@ const THREAD = { sessionId: 'ses_synthetic_runtime', projectSessionId: 'syntheti
 let props: Partial<Parameters<typeof useSessionModelSelection>[0]> = THREAD;
 function Probe() {
   selection = useSessionModelSelection({ onModelChanged: () => { modelChanges++; }, providers: {
-    all: [{ id: 'kortix', name: 'Kortix', source: 'custom', env: [], options: {}, models: { 'model-a': model('model-a'), 'model-b': model('model-b') } }],
+    all: [{ id: 'kortix', name: 'Kortix', source: 'custom', env: [], options: {}, models: { 'model-a': model('model-a'), 'model-b': model('model-b'), 'model-c': model('model-c') } }],
     connected: ['kortix'], default: { kortix: 'model-a' },
   }, ...props });
   return null;
@@ -120,10 +121,46 @@ test('a pick stays in its own session', async () => {
 
 test('a CLI or API model switch outranks an older pick, and a pick made after it wins', async () => {
   mockApi();
-  await render();
+  await render({ ...THREAD, projectSession: { metadata: {} } });
   pick(B);
   await render({ ...THREAD, projectSession: { metadata: { model: 'kortix/model-a', model_source: 'explicit', model_picked_at: 1_000 } } });
   expect(selection?.model.sendKey).toEqual(A);
   pick(B);
+  expect(selection?.model.sendKey).toEqual(B);
+});
+
+// The gateway moves a session off a model that cannot serve. That says nothing
+// about a pick no prompt has carried yet.
+test('a fallback of the running turn leaves an unsent pick alone, and outranks it once it was sent', async () => {
+  mockApi();
+  const fellBack = (from: string, atMs: number) => ({ metadata: { model: 'kortix/model-c', model_source: 'fallback', model_fallback_from: `kortix/${from}`, model_fallback_at: atMs } });
+  await render({ ...THREAD, projectSession: { metadata: {} }, lastPromptModel: A });
+  pick(B);
+  await render({ ...THREAD, projectSession: fellBack('model-a', 1_000), lastPromptModel: A });
+  expect(selection?.model.sendKey).toEqual(B);
+  // The prompt that carried B reached the transcript, then B could not serve either.
+  await render({ ...THREAD, projectSession: fellBack('model-a', 1_000), lastPromptModel: B });
+  expect(selection?.model.sendKey).toEqual(B);
+  await render({ ...THREAD, projectSession: fellBack('model-a', 2_000), lastPromptModel: B });
+  expect(selection?.model.sendKey).toEqual(C);
+  // The next prompt ran on the fallback: the old pick stays outranked.
+  await render({ ...THREAD, projectSession: fellBack('model-a', 2_000), lastPromptModel: C });
+  expect(selection?.model.sendKey).toEqual(C);
+});
+
+test('a pick made before the session row loads outranks a switch the row already had', async () => {
+  mockApi();
+  await render({ ...THREAD, projectSession: undefined });
+  pick(B);
+  await render({ ...THREAD, projectSession: { metadata: { model: 'kortix/model-a', model_source: 'explicit', model_picked_at: Date.now() - 60_000 } } });
+  expect(selection?.model.sendKey).toEqual(B);
+});
+
+test("a boot composer's leftover seed does not outrank the session's own model", async () => {
+  mockApi();
+  const agents = [{ name: 'synthetic-agent', mode: 'primary' as const, permission: [], options: {}, model: A }];
+  const projectSession = { metadata: { model: 'kortix/model-b', model_source: 'explicit' } };
+  await render({ sessionId: THREAD.projectSessionId, projectSession, agents });
+  await render({ ...THREAD, projectSession });
   expect(selection?.model.sendKey).toEqual(B);
 });

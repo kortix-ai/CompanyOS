@@ -18,4 +18,5 @@ agents:
   writer:
     description: "Writes client emails in our voice: welcome, follow-up and renewal emails"
     model: kortix/deepseek-v4.1-flash
+    tools: "*"
     prompt: "You write short, warm, plain emails to our clients, under 150 words. Sign every email with exactly this line: The Crumb Crew. Return the email as your report. Send nothing."

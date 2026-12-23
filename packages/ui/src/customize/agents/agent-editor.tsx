@@ -331,8 +331,14 @@ function grantWord(value: Parameters<typeof grantCount>[0], t: (key: 'all' | 'no
 
 /** A screen stacked under a heading in a row: no bottom room of its own. The gutter is the room `hang` adds, for the cards that hang. */
 const STACKED_EMBED = 'px-0 pt-0 pb-0 sm:px-4 md:px-4';
+/** What a failed save says: the server's reason, or a plain line where that names only the file that changed meanwhile. */
+function saveErrorText(error: unknown, fallback: string): string {
+  const message = (error as Error)?.message;
+  return !message || message.includes('changed since it was read') ? fallback : message;
+}
+
 /** Picks within this window write once, as the last pick. */
-const AVATAR_SAVE_DEBOUNCE_MS = 700;
+const AVATAR_SAVE_DEBOUNCE_MS = 1000;
 
 export interface AgentEditorProps {
   host: AgentEditorHost;
@@ -575,7 +581,7 @@ export function AgentEditor({
           dismissToast(saveToastId);
           void dropCachedBlock();
           if (bot) void queryClient.invalidateQueries({ queryKey: qk.project.bot(projectId, bot.bot_id) });
-          errorToast((error as Error)?.message || t('dialog.saveFailed'));
+          errorToast(saveErrorText(error, t('dialog.saveFailed')));
         }
       };
       avatarWrites.current = avatarWrites.current.then(write, write);
@@ -656,7 +662,7 @@ export function AgentEditor({
       // The rules went as a suggestion (202): the rules editor said so, and the draft went with it.
       if (connectorRulesHeld(error)) return true;
       // The block went as a suggestion (202, `path_access` on): the draft is the person's suggestion now.
-      const failed = (error as Error)?.message || t('dialog.saveFailed');
+      const failed = saveErrorText(error, t('dialog.saveFailed'));
       if (heldToast.toastWriteFailure(error, failed) === 'held') {
         editor.commit(editor.draft);
         return true;

@@ -157,6 +157,8 @@ describe('the working state', () => {
     await draw({ chat: working });
     expect(dots()).toBe(1);
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
+    // The agent's avatar stands right before the orb.
+    expect(document.querySelector('[data-testid="typing-indicator"]')?.previousElementSibling?.getAttribute('data-slot')).toBe('agent-mark');
     activity = 'Working on it...';
     await draw({ chat: { ...working } });
     expect(dots()).toBe(1);

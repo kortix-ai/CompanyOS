@@ -30,6 +30,7 @@ import { findGrantEscalation } from '../../../iam/grant-escalation';
 import { extractAgents, grantsByAgent } from '../../agents';
 import { rethrowConfigVolumeUnavailable } from '../../config-source';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../../git/branches';
+import { retryRevisionConflict } from '../revision-retry';
 import { isRemotePushPolicyRejection } from '../../git/mirror';
 import { ManifestWriteRefusedError } from '../../manifest-io';
 import { MANIFEST_FILENAME, manifestWrites } from '../../triggers';
@@ -114,13 +115,25 @@ function personWriterGrant(userId: string): AgentGrant {
  * {@link AgentBotPassthroughError} for a store refusal (a read-only config,
  * a conflict, a push rejection).
  */
-export async function writeBotBlock(input: {
+export async function writeBotBlock(input: BotBlockWrite): Promise<void> {
+  try {
+    await retryRevisionConflict(() => writeBotBlockOnce(input));
+  } catch (error) {
+    if (error instanceof GitFileRevisionConflictError) throw new AgentBotPassthroughError(409, { error: error.message });
+    throw error;
+  }
+}
+
+interface BotBlockWrite {
   project: ProjectRow;
   actor: Actor;
   slug: string;
   create: boolean;
   block: BotBlockInput;
-}): Promise<void> {
+}
+
+/** One read, edit and save of kortix.yaml. Throws `GitFileRevisionConflictError` when the file changed in between. */
+async function writeBotBlockOnce(input: BotBlockWrite): Promise<void> {
   const { project, slug } = input;
   const manifest = await manifestForEdit(project);
   const before = grantsByAgent(extractAgents(manifest));
@@ -169,6 +182,7 @@ export async function writeBotBlock(input: {
       { files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null },
       manifestPath,
     );
+    if (!saved.ok && saved.conflict) throw new GitFileRevisionConflictError(manifestPath);
     if (!saved.ok) throw new AgentBotPassthroughError(saved.status, saved.body as Record<string, unknown>);
     return;
   }
@@ -183,7 +197,6 @@ export async function writeBotBlock(input: {
         manifest.revision === undefined ? undefined : { path: manifestPath, sha: manifest.revision, candidatePaths: manifest.candidatePaths },
     });
   } catch (error) {
-    if (error instanceof GitFileRevisionConflictError) throw new AgentBotPassthroughError(409, { error: error.message });
     if (isRemotePushPolicyRejection(error)) {
       throw new AgentBotPassthroughError(409, {
         error: `The repository rejected the push to "${project.defaultBranch}". Allow the Kortix GitHub App to push to it, then try again.`,

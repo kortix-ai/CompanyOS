@@ -89,9 +89,20 @@ export function applyAgentConfigSaveResponse(
   );
 }
 
+/**
+ * How every save of a workspace's agents runs. One at a time, whoever started
+ * them (`scope`): all of them write kortix.yaml, and a dialog closed and
+ * opened again must not race its own earlier save. `onError`: every caller
+ * says itself what failed, so the app adds no second, generic toast.
+ */
+export function agentConfigSaveOptions(projectId: string) {
+  return { scope: { id: `agent-config:${projectId}` }, onError: () => {} };
+}
+
 export function useUpdateAgentConfig(projectId: string, agentName: string) {
   const qc = useQueryClient();
   return useMutation({
+    ...agentConfigSaveOptions(projectId),
     mutationFn: (block: AgentConfigBlock) => updateAgentConfig(projectId, agentName, block),
     onSuccess: (response) => {
       // The save response is the committed block, so the cache takes it as is.

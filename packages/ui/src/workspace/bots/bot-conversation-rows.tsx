@@ -1,12 +1,13 @@
 'use client';
 
-import type { BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
+import type { Bot, BotRun, BotTask, ToolCallBlock } from '@kortix/sdk';
 import { useBotTasks, useBotThreadLiveReply, useFeatureFlag, useWorkspaceSession, type KortixSendError } from '@kortix/sdk/react';
 import { ArrowBendDownRightIcon, BellSimpleIcon, GlobeSimpleIcon, XCircleIcon } from '@phosphor-icons/react';
 import { Fragment, memo, useEffect, useMemo, useRef, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
+import { BotMarkTile } from '../../internal/components/bot-mark';
 import { ChatOutcomeTile } from '../../internal/components/chat-outcome-card';
 import { PostedFileOwnerContext } from '../../internal/stores/file-preview-store';
 import { useSessionIds } from '../../providers/session-ids';
@@ -82,6 +83,9 @@ export interface UnreadMarker {
 /** No "New" line: history read later (`BotEarlierSessions`). */
 export const NO_UNREAD: UnreadMarker = { key: null, lineRef: () => {} };
 
+/** What an Agent's avatar is drawn from. */
+export type AgentFace = Pick<Bot, 'bot_id' | 'color' | 'avatar' | 'builtin'>;
+
 export interface GroupProps {
   enter: ReadonlySet<string>;
   /** The chat's session page. Unused since the reply menu lost "View tasks": a task's chip opens the task. */
@@ -93,6 +97,8 @@ export interface GroupProps {
   botId?: string;
   /** The Agent's name: the typing bubble's spoken label ("Muse is typing…"). Needed where `typing` can be true. */
   agentName?: string;
+  /** The Agent whose avatar stands before the orb while it works. Absent: the orb alone. */
+  agent?: AgentFace;
   /** The Bot works and no reply streams in yet: this group ends in the session's working indicator. */
   typing: boolean;
   /** What the Bot does now, read from its log, beside the typing dots. Null or absent: the dots alone. */
@@ -199,13 +205,14 @@ export function BotGroup({
   unread,
   onReply,
   agentName,
+  agent,
   onShowMessage,
   onOpenWork,
 }: GroupProps & { items: ConversationItem[] }) {
   const last = items[items.length - 1];
   const shapes = runPartCorners(items, 'start');
   return (
-    <div className="flex flex-col items-start gap-1">
+    <div className="flex flex-col items-start gap-0.5">
       {items.map((item, index) => {
         const node = (
           <BotItem
@@ -219,12 +226,13 @@ export function BotGroup({
             onReply={onReply}
             onShowMessage={onShowMessage}
             agentName={agentName}
+            agent={agent}
             onOpenWork={onOpenWork}
           />
         );
         return withUnread(item, index, unread, node);
       })}
-      {typing ? <WorkingLine name={agentName} step={step} /> : null}
+      {typing ? <WorkingLine agent={agent} name={agentName} step={step} className={items.length > 0 ? 'mt-1.5' : undefined} /> : null}
     </div>
   );
 }
@@ -265,6 +273,7 @@ function BotItem({
   onReply,
   onShowMessage,
   agentName,
+  agent,
   onOpenWork,
 }: {
   item: ConversationItem;
@@ -277,6 +286,7 @@ function BotItem({
   onReply?: (item: ConversationItem) => void;
   onShowMessage?: (messageId: string) => void;
   agentName?: string;
+  agent?: AgentFace;
   onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage');
@@ -291,7 +301,7 @@ function BotItem({
     if (results.length > 0 && viewer.length === 0) return <ResultItems items={results} entering={entering} />;
     if (results.length > 0)
       return (
-        <div className={cn('flex w-full flex-col gap-1', BUBBLE_WIDTH)}>
+        <div className={cn('flex w-full flex-col gap-0.5', BUBBLE_WIDTH)}>
           <div className={cn('w-full rounded-2xl *:rounded-[inherit] [&_[data-component=tool-trigger]]:rounded-[inherit]', entering && ENTER)}>
             <ResultCards calls={viewer} runtimeSessionId={runtimeSessionId} />
           </div>
@@ -314,7 +324,7 @@ function BotItem({
     ) : (
       <NoticeRow text={item.text} className={cn('py-1', entering && ENTER)} />
     );
-  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} onOpenWork={onOpenWork} />;
+  if (item.kind === 'working') return <ThreadWorkingItem item={item} entering={entering} agentName={agentName} agent={agent} onOpenWork={onOpenWork} />;
   if (item.kind === 'failed') {
     // A Retry that only a file blocks says so, where the Retry would stand.
     const reattach = retry === 'reattach' ? <p className="text-muted-foreground text-xs">{t('chat.reattachToRetry')}</p> : null;
@@ -377,7 +387,7 @@ function BotItem({
     parts.length > 0 ? (
       <div
         data-item-key={item.key}
-        className={cn('group/message flex w-full flex-col gap-1', ITEM_SCROLL_MARGIN, entering && ENTER)}
+        className={cn('group/message flex w-full flex-col gap-0.5', ITEM_SCROLL_MARGIN, entering && ENTER)}
       >
         {parts.map(draw)}
       </div>
@@ -389,7 +399,7 @@ function BotItem({
   const cards = shapes.slice(parts.length);
   return (
     <PostedBy sessionId={item.workSessionId}>
-      <div data-item-key={message ? undefined : item.key} className={cn('flex w-full flex-col items-start gap-1', !message && ITEM_SCROLL_MARGIN)}>
+      <div data-item-key={message ? undefined : item.key} className={cn('flex w-full flex-col items-start gap-0.5', !message && ITEM_SCROLL_MARGIN)}>
         {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" /> : null}
         {message}
         {artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
@@ -412,7 +422,7 @@ function PostedBy({ sessionId, children }: { sessionId?: string; children: React
  */
 function MessageArtifacts({ urls, shapes, entering = false }: { urls: readonly string[]; shapes?: readonly string[]; entering?: boolean }) {
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-1', entering && ENTER)}>
+    <div className={cn('flex w-full min-w-0 flex-col gap-0.5', entering && ENTER)}>
       {urls.map((url, index) => (
         <ArtifactChatCard key={url} url={url} shape={shapes?.[index]} />
       ))}
@@ -432,11 +442,13 @@ function ThreadWorkingItem({
   item,
   entering,
   agentName,
+  agent,
   onOpenWork,
 }: {
   item: Extract<ConversationItem, { kind: 'working' }>;
   entering: boolean;
   agentName?: string;
+  agent?: AgentFace;
   onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage.chat');
@@ -447,7 +459,7 @@ function ThreadWorkingItem({
   const live = useBotThreadLiveReply(projectId, item.sessionId, { enabled: showStep && item.sessionId !== null, threadRootId: item.rootId });
   const workSessionId = item.workSessionId;
   const open = about && workSessionId && onOpenWork ? () => onOpenWork(workSessionId, about) : undefined;
-  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} />;
+  const line = about ? <BackgroundWorkLine about={about} goesOn={item.answered} onOpen={open} /> : <WorkingLine agent={agent} name={agentName} step={showStep ? workStepOf(live?.activity) : null} slow={showStep && item.slowStart} />;
   return (
     <div className={cn('flex max-w-full min-w-0 flex-col items-start gap-1', entering && ENTER)}>
       {/* Debugging only (`debugWorkLinks`): a person never opens the hidden session from the chat. */}
@@ -472,16 +484,17 @@ function ThreadWorkingItem({
 }
 
 /**
- * The Agent works and writes no text yet: the orb, and beside it what it does
+ * The Agent works and writes no text yet: its avatar, the orb, and beside them what it does
  * in plain words. A step the log names ("Reading files"), a slow start
  * (`slow`), or "Thinking" from the moment the message is sent. `quiet`: the
  * orb alone, for the pause between two messages of the introduction.
  */
-export function WorkingLine({ name = 'Kortix', step, slow = false, quiet = false, className }: { name?: string; step?: WorkStep | null; slow?: boolean; quiet?: boolean; className?: string }) {
+export function WorkingLine({ agent, name = 'Kortix', step, slow = false, quiet = false, className }: { agent?: AgentFace; name?: string; step?: WorkStep | null; slow?: boolean; quiet?: boolean; className?: string }) {
   const t = useTranslations('botPage.chat');
   const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : t('step.thinking');
   return (
     <div className={cn('flex max-w-full min-w-0 items-center gap-2', className)}>
+      {agent ? <BotMarkTile bot={agent} size={21} /> : null}
       <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} />
       {quiet ? null : (
         // A new step fades in at the same place. No live region: a reader hears "typing", not every step.
@@ -575,7 +588,7 @@ function PersonGroup({
   const people = items.filter((item) => item.kind === 'person');
   const shapes = runPartCorners(people, align).map((parts) => parts[0] ?? '');
   return (
-    <div className={cn('flex flex-col gap-1', align === 'end' ? 'items-end' : 'items-start')}>
+    <div className={cn('flex flex-col gap-0.5', align === 'end' ? 'items-end' : 'items-start')}>
       {sender ? <p className="text-muted-foreground max-w-[80%] truncate text-xs">{sender}</p> : null}
       {items.map((item, index) =>
         item.kind === 'person'
@@ -734,7 +747,7 @@ function ResultItems({
   const files = items.filter((item): item is Extract<BotMediaItem, { kind: 'file' }> => item.kind === 'file');
   const links = items.filter((item): item is Extract<BotMediaItem, { kind: 'link' }> => item.kind === 'link');
   return (
-    <div className={cn('flex w-full min-w-0 flex-col gap-1', entering && ENTER)}>
+    <div className={cn('flex w-full min-w-0 flex-col gap-0.5', entering && ENTER)}>
       {files.map((result, index) => (
         <BotFileCard key={result.key} result={result} shape={shapes?.[index]} />
       ))}

@@ -54,7 +54,7 @@ function Hello({ bot }: { bot: Bot }) {
   }, [bot.bot_id]);
 
   return (
-    <div className={cn('flex flex-col items-start gap-1', enter && ENTER)}>
+    <div className={cn('flex flex-col items-start gap-0.5', enter && ENTER)}>
       {hello.map((line, index) => (
         <Bubble key={index} variant="secondary" className={cn('mr-0 max-w-[80%] min-w-0', bubbleCorners(index, hello.length, 'start'))}>
           <p className={cn(MESSAGE_TEXT_CLASS, 'wrap-break-word whitespace-pre-wrap')}>{line}</p>
@@ -110,7 +110,7 @@ function Introduction({ bot, empty = false, onStart, ready = false }: BotConvers
 
   return (
     <div className="flex flex-col gap-3">
-      <div data-testid="agent-introduction" className="flex flex-col items-start gap-1">
+      <div data-testid="agent-introduction" className="flex flex-col items-start gap-0.5">
         {/* The name starts on the bubbles' text edge (their `px-3.5`). */}
         <div className="text-muted-foreground flex max-w-full min-w-0 items-center gap-2 text-xs @4xl/botchat:pl-3.5">
           <BotMarkTile bot={bot} className="@4xl/botchat:hidden" />

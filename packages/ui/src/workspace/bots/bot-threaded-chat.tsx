@@ -59,7 +59,7 @@ import {
 import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
-import { RowView, UnreadLine } from './bot-conversation-rows';
+import { type AgentFace, RowView, UnreadLine } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, runningRoots, withSending } from './bot-conversation-threads';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
@@ -318,6 +318,8 @@ interface ThreadedSource {
   botId: string;
   /** The Agent whose read state the chat marks once its newest answer is on screen. */
   readBot: Pick<Bot, 'bot_id' | 'unread'>;
+  /** The Agent whose avatar stands before the orb while it works. */
+  agent: AgentFace;
   /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
   background?: readonly BotRun[];
   /** Open a session the Agent started in the right panel: My Kortix only (`bot.builtin`). Absent: the started line is plain text. */
@@ -453,6 +455,7 @@ export function BotThreadedChat({
       agentName: bot.name,
       botId: bot.bot_id,
       readBot: bot,
+      agent: bot,
       intro: (props) => <BotConversationEmpty bot={bot} {...props} />,
       background,
       // My Kortix runs other agents for you: its started line opens that work. Any other agent's line stays text.
@@ -606,12 +609,13 @@ function ThreadedConversation({
       sessionId: '',
       botId: source.botId,
       agentName,
+      agent: source.agent,
       onReply: canChat ? startReply : undefined,
       senderName,
       onShowMessage: showMessage,
       onOpenWork: source.onOpenWork,
     }),
-    [enter, source.botId, agentName, canChat, startReply, senderName, showMessage, source.onOpenWork],
+    [enter, source.botId, source.agent, agentName, canChat, startReply, senderName, showMessage, source.onOpenWork],
   );
   const resendIfAllowed = canChat && confirmed ? resend : undefined;
 

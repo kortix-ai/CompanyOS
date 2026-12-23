@@ -433,8 +433,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const runtimeSessionId = session.runtimeSessionId ?? undefined;
   const onReply = canChat ? startReply : undefined;
   const groupProps = useMemo(
-    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, onReply, senderName }),
-    [enter, workHref, runtimeSessionId, session.sessionId, bot.bot_id, bot.name, onReply, senderName],
+    () => ({ enter, workHref, runtimeSessionId, sessionId: session.sessionId, botId: bot.bot_id, agentName: bot.name, agent: bot, onReply, senderName }),
+    [enter, workHref, runtimeSessionId, session.sessionId, bot, onReply, senderName],
   );
 
   // A chat with older sessions draws them at once: a session just switched has no log yet

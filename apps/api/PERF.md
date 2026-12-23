@@ -48,6 +48,16 @@ It still visits every session. With the records on a cold disk the first search 
 
 **One at a time**, 265 endpoints at 80 requests a round: p99 is then the second slowest request, and two rounds understate its noise. 16 endpoints looked slower; with 1,200 requests a round, none did. Use at least 1,200 for a p99 verdict on a fast endpoint.
 
+**One change request** (`projects/routes/change-requests.ts`). The Git credential is read only for an open request, the read filter only for a closed one: the filter tests every open suggestion of the workspace. A member's read of a merged request runs 5 statements, not 12. Base `c28292f4`, 24 open suggestions, 1,200 requests a round at 20/s. p50 / p95 / p99 in ms:
+
+| Request | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| merged | 15.1/24.7/36.0, 15.4/30.8/40.6 | 8.9/16.9/27.3, 9.0/14.8/28.6 | 21% |
+| closed | 17.3/30.5/39.5, 21.0/37.5/55.0 | 14.3/23.3/34.8, 14.0/23.9/32.9 | not claimed, base noise 15 |
+| open | 29.7/47.1/58.2, 29.3/50.5/73.2 | 26.0/42.2/51.7, 29.8/47.6/62.4 | no change |
+
+Predicted from the code: about 89 statements before. Measured: 12. Git itself is not in these numbers, the fixture has no upstream.
+
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 
 **Contract.** 6,794 paired requests over every GET and HEAD route, legacy aliases included: owner, second tenant, anonymous, bad credential, unknown id, bad query, gzip. The only differences were fields on which the base revision also differs from itself (clocks, ids it creates on first read). Streams are not covered.

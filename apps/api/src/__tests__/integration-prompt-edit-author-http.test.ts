@@ -20,6 +20,7 @@ const { app } = await import('../index');
 const { inboxPromptPersonId } = await import('../projects/lib/prompt-author');
 const { claimBootPrompt } = await import('../projects/session-lifecycle/boot-claim');
 const { convertPendingPromptToInboxRow } = await import('../projects/session-lifecycle/pending-prompt');
+const { enqueueSessionNotice } = await import('../projects/session-notice-batch');
 const { createAccountToken } = await import('../repositories/account-tokens');
 const { db } = await import('../shared/db');
 const { insertIntoView } = await import('./helpers/compat-views');
@@ -167,5 +168,28 @@ test("an agent's edit of a first prompt held for the box's boot ends the hold: t
   expect(after.payload.authorSessionId).toBe(OTHER);
   expect(after.payload).not.toHaveProperty('bootClaimUntil');
   expect(after.status).toBe('queued');
+  // Due now, as when the hold is released: nothing else would wake it before the hold's end.
+  expect(after.availableAt.getTime()).toBeLessThanOrEqual(Date.now());
   expect(await claimBootPrompt({ sessionId: TARGET, sandboxId: TARGET, projectId: PROJECT, agentName: 'kortix' })).toBeNull();
+});
+
+// A waiting notice batch takes the next session's report into its row.
+test("a person's edit of a waiting notice batch closes it: the next agent's report is a prompt of its own", async () => {
+  const notice = (key: string, text: string) =>
+    enqueueSessionNotice({ source: 'system:subagent-finished', projectId: PROJECT, accountId: ACCOUNT, sessionId: TARGET, actorUserId: PERSON, text, key, authorSessionId: OTHER });
+  const byKey = async (key: string) => {
+    const [found] = await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.idempotencyKey, key));
+    if (!found) throw new Error(`no row for ${key}`);
+    return found;
+  };
+  const [first, second] = [crypto.randomUUID(), crypto.randomUUID()];
+  await notice(first, 'The totals are done.');
+  const mine = await edited((await byKey(first)).commandId, person, 'Check the totals again.');
+  expect(inboxPromptPersonId(mine)).toBe(PERSON);
+
+  expect(await notice(second, 'The report is done.')).toMatchObject({ deduped: false, coalesced: false });
+  expect((await byKey(first)).payload).toEqual(mine.payload);
+  expect(inboxPromptPersonId(await byKey(second))).toBeNull();
+  // The edited row still answers for the notice it carried.
+  expect(await notice(first, 'The totals are done.')).toMatchObject({ deduped: true });
 });

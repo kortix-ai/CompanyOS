@@ -241,13 +241,13 @@ export type InboxPromptEdit =
   | InboxNotAuthor;
 
 /**
- * The row's payload, marked with who wrote its text as `POST /prompts` marks
- * a prompt they send. An agent session is the author (`authorSessionId`) and
- * never moves the turn to the person's identity (`bindTurnIdentity`); delivery
- * still checks that person's agent grant (`checkSenderAgent`), and the box may
- * not take the row at boot, a path for a person's own words
- * (`bootClaimHoldEligible`). A person who rewrites an agent's text is its
- * author again.
+ * The row's payload, marked with who wrote its text. An agent session is the
+ * author (`authorSessionId`) and never moves the turn to the person's identity
+ * (`bindTurnIdentity`); delivery still checks that person's agent grant
+ * (`checkSenderAgent`), and the box may not take the row at boot, a path for a
+ * person's own words (`bootClaimHoldEligible`). A person who rewrites an
+ * agent's text is its author again, and a notice batch then takes no more
+ * agents' reports into the row (`enqueueSessionNotice`).
  */
 function payloadWrittenBy(actor: InboxActor): SQL {
   const payload = qualifiedColumn(sessionLifecycleCommands.payload);
@@ -256,7 +256,7 @@ function payloadWrittenBy(actor: InboxActor): SQL {
         || jsonb_build_object('authorSessionId', ${actor.agentSessionId}::text)
         || CASE WHEN ${payload} ? 'bindTurnIdentity' THEN '{"checkSenderAgent": true}'::jsonb ELSE '{}'::jsonb END`
     : sql`CASE WHEN ${payload} ? 'authorSessionId'
-        THEN (${payload} - 'authorSessionId') || '{"bindTurnIdentity": true}'::jsonb
+        THEN (${payload} - '{authorSessionId,noticeBatch}'::text[]) || '{"bindTurnIdentity": true}'::jsonb
         ELSE ${payload} END`;
 }
 
@@ -292,6 +292,10 @@ async function editInboxPromptOnce(
                   WITH ORDINALITY AS parts(part, position)
             WHERE COALESCE(part->>'type', 'text') <> 'text'),
           '[]'::jsonb))`,
+      // Only the boot hold made the row due later: with the hold gone it is due now (`releaseBootHold`).
+      ...(actor.agentSessionId
+        ? { availableAt: sql`CASE WHEN ${qualifiedColumn(sessionLifecycleCommands.payload)} ? 'bootClaimUntil' THEN now() ELSE ${qualifiedColumn(sessionLifecycleCommands.availableAt)} END` }
+        : {}),
       updatedAt: new Date(),
     })
     .where(

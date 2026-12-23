@@ -186,7 +186,7 @@ function capOutputTokens(body: Record<string, unknown>, cap: number): Record<str
 }
 
 /** Fallback models beyond this many are ignored. The API accepts at most 8 per chain. */
-const MAX_FALLBACK_MODELS = 8;
+export const MAX_FALLBACK_MODELS = 8;
 
 // 4xx statuses that mean "this upstream will not serve you now" rather than
 // "the request is wrong": the model is unavailable (404 — OpenAI's

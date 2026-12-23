@@ -36,8 +36,8 @@ const RELAY_HINTS: Record<string, string> = {
   stream_open_failed:
     'Slack refused to open the live plan block. Continue working; post the answer with `slack send` when done.',
   no_slack_thread: 'This session has no Slack thread to fall back to.',
-  answer_already_posted: 'This exact answer was already posted to the thread.',
-  post_failed: 'Slack rejected the post. Retry once; if it keeps failing, report it in the thread with `--channel/--thread`.',
+  answer_already_posted: 'This exact answer was already attempted. Check the thread before sending it again.',
+  post_failed: 'Delivery did not confirm. Check the thread with `slack thread`; if the reply is absent, use `slack send --channel <id> --thread <ts>`.',
   missing_session_context:
     'KORTIX_PROJECT_ID / KORTIX_SESSION_ID are not set in this environment, so there is no turn to relay into.',
 };
@@ -89,7 +89,9 @@ async function relayTurnStream(
     return {
       ok: false,
       reason: 'relay_request_failed',
-      hint: `The turn-stream request failed: ${message}. This is an API/auth problem, not a missing turn — retry once, then report it in the thread with \`slack send --channel <id> --thread <ts>\`.`,
+      hint: kind === 'answer'
+        ? `The answer request failed: ${message}. Check the Slack thread before retrying; if the reply is absent, use \`slack send --channel <id> --thread <ts>\`.`
+        : `The progress request failed: ${message}. Retry the step once.`,
       ...(status ? { status } : {}),
     };
   }
@@ -608,7 +610,7 @@ async function main(): Promise<void> {
           break;
         }
         throw new CliError(
-          `The answer was not delivered into a Slack turn (${relayed.reason}). ${relayed.hint}`,
+          `Slack answer delivery was not confirmed (${relayed.reason}). ${relayed.hint}`,
           'ANSWER_NOT_RELAYED',
           1,
           { reason: relayed.reason, ...(relayed.status ? { status: relayed.status } : {}) },

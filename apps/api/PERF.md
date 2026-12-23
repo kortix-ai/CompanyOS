@@ -98,7 +98,24 @@ A person's own session does not use the plan here: no change in either test.
 | config release | same machine | 13.3-15.2 to 10.9-11.9 | 35.4-39.3 to 28.7-31.6 | not claimed, inside the noise |
 | | 4.2 ms away | 112-114 to 77-79 | 136-150 to 98-104 | 23% |
 
+**Session log, read again** (`projects/session-log-read.ts`). In 24 h of prod, one CLI read one log 42,294 times of 60,843 reads of all logs, and 20 sessions made 94% of them. A page made before is now checked against its rows and sent again, compressed once. The check compares the transaction that wrote each row (`xmin`) of the log, its threads and the window: it catches every write, and opens no payload (0.13 ms). The first read of a page runs the same single statement. Up to 64 MiB a process. Base `05f03cb5`, gzip, 4 alternating rounds a version on the same cores, ranges of the rounds in ms:
+
+| Reads | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| again, 5 logs, 2 MiB pages, 10/s | 4.2 ms away | 147-158 to 70-73 | 168-199 to 83-95 | 44% |
+| | same machine | 88-91 to 12-13 | 114-125 to 27-33 | 71% |
+| again, 10 logs, 2 MiB pages, 10/s | same machine | 91-92 to 90-92 | 124-126 to 117-128 | no change |
+| first, 0.7 MB and 2 MiB pages, 10/s | same machine | 56-58 to 54-57 | 108-110 to 104-109 | no change |
+
+The first two rows and the third are of the merged version `8c36d91`. It reserves room for a page in both encodings, so about 7 pages of 2 MiB fit in a process: 10 logs read in turn push each other out. In prod 3 logs made 88% of the reads.
+
+A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at p99 on the same machine, and no verdict 4.2 ms away.
+
+**The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads: the answer for the owner, a stranger, no credential and a wrong one, the fields the answer must have, and the statements it may run, also with four times the rows. All 34 resource-relative reads reject an absent id; `/me` and `/notifications` describe the caller and have no resource id. The 14 child-resource reads also reject an absent child inside an accessible workspace. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
+
+**Rejected: session list.** Passing on the project row's flags and reading the models next to the working state saves 2 of 27 statements and three waits. With the database 4.2 ms away the median went from 176-196 to 151-174 ms, but p99 had no verdict in 4 and then in 8 rounds a version: 207-340 to 205-256. Session detail already reads in parallel up to the pool size: nothing safe to gain.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 

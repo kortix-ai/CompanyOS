@@ -914,6 +914,8 @@ export function registerChangeRequestsRoutes(): void {
             // words (an agent or another person may have written it), so it stays out.
             text: `Please revise change request #${cr.number} based on this feedback:\n\n${feedback}`,
             userId: loaded.userId,
+            // A session token's note is its agent's, not the person's.
+            authorSessionId: callerKortixSessionId(c),
             // Delivery checks again that the person (a session token's person
             // too) may run the agent it runs: a newer prompt can change it.
             checkSenderAgent: true,

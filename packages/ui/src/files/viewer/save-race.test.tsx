@@ -38,6 +38,7 @@ const { useProjectFileSource } = await import('../project/file-source');
 const { ProjectFilesProvider } = await import('../project/context');
 const { FileSourceProvider } = await import('./file-source');
 const { FileContentRenderer } = await import('./file-content-renderer');
+const { FilePreviewModal } = await import('./file-preview-modal');
 await import('../editor/code-editor');
 
 /** The file both writers edit, as its store answers a read and a write. */
@@ -88,7 +89,7 @@ afterAll(async () => {
   }
 });
 
-type SourceName = 'plain source' | 'repository';
+type SourceName = 'plain source' | 'repository' | 'preview modal';
 
 /** An open editor on a file that starts as `text`, and the other writer. */
 async function openEditor(text: string, from: SourceName = 'plain source') {
@@ -121,7 +122,8 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     id: 'plain',
     useFileContent: (path) => useQuery({
       queryKey: ['file', path],
-      queryFn: async () => { await hold; return { type: 'text' as const, ...(path === 'other.yaml' ? other : store.read()) }; },
+      // `signal`: a read ends when nobody shows its file any more.
+      queryFn: async ({ signal }) => { await hold; signal.throwIfAborted(); return { type: 'text' as const, ...(path === 'other.yaml' ? other : store.read()) }; },
       enabled: !!path,
       staleTime: Infinity,
     }),
@@ -142,8 +144,24 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
   };
   const container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
+  /** Where the preview asked to go. */
+  let stepTo: string | null = null;
   const open = async (path: string) => {
-    const viewer = <FileContentRenderer filePath={path} showHeader />;
+    stepTo = null;
+    const viewer = from !== 'preview modal' ? <FileContentRenderer filePath={path} showHeader /> : (
+      <FilePreviewModal
+        embedded
+        selectedFilePath={path}
+        panelMode="viewer"
+        filePathList={['notes.yaml', 'other.yaml']}
+        currentFileIndex={path === 'other.yaml' ? 1 : 0}
+        onClose={() => undefined}
+        onNext={() => { stepTo = 'other.yaml'; }}
+        onPrev={() => { stepTo = 'notes.yaml'; }}
+        source={{ ...plain, editablePreview: true }}
+        renderFileIcon={() => null}
+      />
+    );
     await act(async () => root?.render(
       <QueryClientProvider client={queryClient}>
         {from === 'repository' ? (
@@ -193,6 +211,13 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     staleRefetch: async (old: string, revision: string) => { stale = { content: old, revision }; await refetch(); stale = null; },
     staleReads: (old: string, revision: string) => { stale = { content: old, revision }; },
     freshReads: () => { stale = null; },
+    /** A click on the preview's "Next file" or "Previous file". */
+    step: async (to: 'Next' | 'Previous') => {
+      const button = [...container.querySelectorAll('button')].find((node) => node.getAttribute('aria-label') === `${to} file`);
+      if (!button) throw new Error(`no ${to} button`);
+      await act(async () => button.click());
+      if (stepTo) await open(stepTo);
+    },
     /** The keys alone, for a moment that is already inside `act`. */
     keys,
     type: async (next: string) => { await act(async () => keys(next)); await settle(); },
@@ -348,6 +373,131 @@ test('another file opened before the read-back of a save keeps its own revision'
   expect(editor.other()).toBe('other, edited');
   expect(editor.file()).toBe('mine');
 });
+
+for (const [from, away] of [['plain source', 0], ['plain source', 5000], ['repository', 0], ['repository', 5000]] as const) {
+  test(`${from}, ${away} ms in another file: a save whose read-back was stale still shows on the way back, and the next save goes through`, async () => {
+    const editor = await openEditor('original', from);
+    await editor.type('mine');
+    editor.onceSaved(() => editor.staleReads('original', 'r1'));
+    await editor.save.button();
+    await editor.open('other.yaml');
+    editor.freshReads();
+    await act(async () => { jest.advanceTimersByTime(away); });
+    await settle();
+    await editor.open('notes.yaml');
+    expect(editor.shown()).toBe('mine');
+    expect(editor.unsaved()).toBe(false);
+    await editor.type('mine again');
+    await editor.save.button();
+    expect(editor.file()).toBe('mine again');
+  });
+}
+
+test('a save in the next file does not forget the save before it', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  editor.onceSaved(() => editor.staleReads('original', 'r1'));
+  await editor.save.button();
+  await editor.open('other.yaml');
+  await editor.type('other, edited');
+  await editor.save.button();
+  await editor.open('notes.yaml');
+  expect(editor.shown()).toBe('mine');
+});
+
+test('a save answered while another file is open shows on the way back', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  editor.onceSaved(() => editor.staleReads('original', 'r1'));
+  const answer = editor.holdAnswer();
+  await editor.save.button();
+  await editor.open('other.yaml');
+  await answer();
+  expect(editor.shown()).toBe('other');
+  await editor.open('notes.yaml');
+  expect(editor.shown()).toBe('mine');
+});
+
+test('a save stays known when the person leaves during the read that would confirm it', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  editor.onceSaved(() => editor.staleReads('original', 'r1'));
+  await editor.save.button();
+  editor.freshReads();
+  const release = editor.holdReads();
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  await settle();
+  await editor.open('other.yaml');
+  await release();
+  await editor.open('notes.yaml');
+  expect(editor.shown()).toBe('mine');
+});
+
+test('on the way back, the text another writer restored shows once a stale read is ruled out', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  await editor.save.button();
+  editor.otherWriter('original');
+  await editor.refetch();
+  await editor.open('other.yaml');
+  await editor.open('notes.yaml');
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  await settle();
+  expect(editor.shown()).toBe('original');
+  await editor.type('mine again');
+  await editor.save.button();
+  expect(editor.file()).toBe('mine again');
+});
+
+for (const cached of [true, false]) {
+  test(`a draft is dropped with its file: the next file, ${cached ? 'read before' : 'not read yet'}, opens on its own text and stays as it is`, async () => {
+    const editor = await openEditor('original');
+    if (cached) {
+      await editor.open('other.yaml');
+      await editor.open('notes.yaml');
+    }
+    await editor.type('mine');
+    await editor.open('other.yaml');
+    expect(editor.shown()).toBe('other');
+    expect(editor.unsaved()).toBe(false);
+    await editor.save.keyboard();
+    expect(editor.other()).toBe('other');
+    await editor.type('other, edited');
+    await editor.save.button();
+    expect(editor.other()).toBe('other, edited');
+    await editor.open('notes.yaml');
+    expect(editor.shown()).toBe('original');
+    expect(editor.unsaved()).toBe(false);
+  });
+}
+
+for (const cached of [true, false]) {
+  test(`the preview asks before it drops a draft, then the next file, ${cached ? 'read before' : 'not read yet'}, is its own`, async () => {
+    const editor = await openEditor('original', 'preview modal');
+    if (cached) {
+      await editor.step('Next');
+      await editor.step('Previous');
+    }
+    await editor.type('mine');
+    const confirm = mock((_question?: string) => false);
+    Object.defineProperty(browser, 'confirm', { configurable: true, value: confirm });
+    await editor.step('Next');
+    expect(confirm).toHaveBeenCalledWith('Discard unsaved changes?');
+    expect(editor.shown()).toBe('mine');
+    expect(editor.unsaved()).toBe(true);
+    confirm.mockReturnValue(true);
+    await editor.step('Next');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(editor.shown()).toBe('other');
+    expect(editor.unsaved()).toBe(false);
+    await editor.save.keyboard();
+    expect(editor.other()).toBe('other');
+    // Nothing is unsaved: the way back asks nothing.
+    await editor.step('Previous');
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(editor.shown()).toBe('original');
+  });
+}
 
 test('an edit undone right after a save reads as saved', async () => {
   const editor = await openEditor('original');

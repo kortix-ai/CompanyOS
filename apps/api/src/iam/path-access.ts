@@ -627,6 +627,12 @@ export interface ConfigAccessFacts {
    */
   seeded?: boolean;
   /**
+   * The workspace's `config_one_tree` (One Tree Plan P1): app source
+   * (`apps/<slug>/`) is in the tree and takes its level like every tree
+   * path; only `memory/` is workspace content. Absent or false: the split.
+   */
+  oneTree?: boolean;
+  /**
    * The principal holds `project.file.read`, the read term of the rule at
    * `/Config/skills` and `/Config` ({@link roleRule}). Absent: the decision point
    * asked its own read right before it asks the level, and that right

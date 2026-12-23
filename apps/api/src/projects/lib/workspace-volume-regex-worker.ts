@@ -1,8 +1,10 @@
 /** Isolated, killable regular-expression scan for `findWorkspaceFiles`. */
+import { parentPort } from 'node:worker_threads';
 import { RE2JS } from 're2js';
 import type { ScannedLineMatch } from './workspace-volume-regex-scanner';
 
-declare const self: Worker;
+if (!parentPort) throw new Error('workspace regex scanner requires a worker parent');
+const parent = parentPort;
 
 const MAX_LINE_SUBMATCHES = 20;
 const MAX_LINE_MATCHES = 50;
@@ -17,8 +19,9 @@ interface Request {
   maxSubmatches: number;
 }
 
-self.addEventListener('message', (event: MessageEvent<Request>) => {
-  const { id, pattern, text, maxLines, maxSubmatches } = event.data;
+// This dedicated Bun worker receives requests only through its creating thread.
+parent.on('message', (request: Request) => {
+  const { id, pattern, text, maxLines, maxSubmatches } = request;
   try {
     if (pattern !== compiledPattern) {
       compiled = RE2JS.compile(pattern);
@@ -48,8 +51,8 @@ self.addEventListener('message', (event: MessageEvent<Request>) => {
       }
       offset += Buffer.byteLength(line) + 1;
     }
-    self.postMessage({ id, matches, submatchesUsed });
+    parent.postMessage({ id, matches, submatchesUsed });
   } catch (error) {
-    self.postMessage({ id, invalidPattern: true, error: error instanceof Error ? error.message : String(error) });
+    parent.postMessage({ id, invalidPattern: true, error: error instanceof Error ? error.message : String(error) });
   }
 });

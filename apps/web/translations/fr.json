@@ -1443,6 +1443,10 @@
           "name": "Accès façon Drive",
           "description": "Les personnes, les équipes et les agents obtiennent la lecture, l'écriture ou la gestion sur des fichiers et dossiers précis de la configuration et des Fichiers de cet espace de travail, comme dans Google Drive. Nécessite le volume de configuration. Kortix l'active, un espace de travail à la fois."
         },
+        "config_one_tree": {
+          "name": "Une seule arborescence",
+          "description": "Chaque fichier du dépôt de ce workspace, sauf memory/, vit dans sa configuration, à son chemin du dépôt, et se partage comme la configuration : par fichier ou dossier, avec des personnes, des équipes et des agents. Il n'y a pas de dossier Project. Nécessite l'accès façon Drive. Kortix l'active, workspace par workspace."
+        },
         "agent_rail": {
           "name": "Barre des agents",
           "description": "Sur ordinateur, la barre liste l'espace de travail, My Kortix et les agents principaux, les pages partagées (Révision, Toutes les sessions, Drive, Apps, Objectifs) et Personnaliser. Un agent ouvre sa propre barre latérale : Nouvelle session, juste dessous ses réglages (Instructions, Déclencheurs, Connecteurs, Compétences, Plus) et ses sessions."

@@ -46,6 +46,8 @@ export interface UiStrings {
   close: string;
   /** A phone menu sheet's Back, from a submenu to its parent. */
   back: string;
+  /** Screen-reader label of a search field's clear button. */
+  clear: string;
   /** CommandDialog screen-reader title. */
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
@@ -57,6 +59,7 @@ export const defaultUiStrings: UiStrings = {
   cancel: 'Cancel',
   close: 'Close',
   back: 'Back',
+  clear: 'Clear',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
 };

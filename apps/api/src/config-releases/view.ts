@@ -97,6 +97,7 @@ import { db } from '../shared/db';
 import { errorMessage } from '../shared/error-message';
 import { projectsView } from '../workspaces/rows';
 import { VIEW_OF_OWNER, type ConfigReleaseVariant } from './release-tree';
+import { resolveFeatureFlag } from '../feature-flags/registry';
 import { viewModeOn } from './view-mode';
 
 export { VIEW_OF_OWNER };
@@ -215,6 +216,12 @@ export interface ConfigViewFacts {
    * `agentPrincipalMay`). Null for an owner (`person.fileRead`).
    */
   agentFileRead: boolean | null;
+  /**
+   * The workspace's `config_one_tree` (One Tree Plan P1): every repository path
+   * but `memory/` is in the tree a level opens, app source included. Absent
+   * or false: `apps/<slug>/` is content and no view reads it.
+   */
+  oneTree?: boolean;
 }
 
 /** One principal's view of the config. */
@@ -247,7 +254,8 @@ export function viewKey(facts: ConfigViewFacts): string {
   const grants = [...new Set(facts.grants.map((g) => `${g.path}\0${g.level}`))].sort();
   const person = facts.person ? [facts.person.fileRead, facts.person.objects, ...generalPrint(facts.person.general)] : null;
   return createHash('sha256')
-    .update(JSON.stringify([facts.root, principalId(facts.principal), grants, person, facts.agentFileRead]))
+    // `oneTree` joins the key only when on, so every key of a workspace without it stays what it was.
+    .update(JSON.stringify([facts.root, principalId(facts.principal), grants, person, facts.agentFileRead, ...(facts.oneTree ? ['one-tree'] : [])]))
     .digest('hex');
 }
 
@@ -297,7 +305,7 @@ function atAgents(path: string, root: string): boolean {
  * routes never open it through a grant (it is in `/Project`).
  */
 function reads(facts: ConfigViewFacts, path: string): boolean {
-  return !isContentPath(path) && pathLevelAtLeast(levelOf(facts, path), 'read');
+  return !isContentPath(path, { oneTree: facts.oneTree }) && pathLevelAtLeast(levelOf(facts, path), 'read');
 }
 
 /** The view of `facts`. Pure. */
@@ -554,7 +562,8 @@ export async function loadConfigView(project: ViewProject, variant: ConfigReleas
   if (!principal || !viewModeOn(project)) return null;
   // Read now, never memoized here (#14190): a grant or IAM write moves the key at the next load.
   const facts = await loadViewFacts(project.projectId, principal, generalAccessOn(project.metadata));
-  return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, ...facts });
+  const oneTree = resolveFeatureFlag(project.metadata, 'config_one_tree');
+  return viewOf({ root: project.manifestPath ?? 'kortix.yaml', principal, ...facts, ...(oneTree ? { oneTree } : {}) });
 }
 
 /**

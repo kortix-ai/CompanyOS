@@ -1443,6 +1443,10 @@
           "name": "Pristup kao u Drive-u",
           "description": "Ljudi, timovi i agenti dobijaju čitanje, pisanje ili upravljanje nad pojedinačnim fajlovima i folderima konfiguracije i Fajlova ovog radnog prostora, kao u Google Drive-u. Potreban je konfiguracioni volumen. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "config_one_tree": {
+          "name": "Jedno stablo",
+          "description": "Svaka datoteka repozitorijuma ovog radnog prostora osim memory/ nalazi se u njegovoj konfiguraciji, na svojoj putanji iz repozitorijuma, i deli se kao konfiguracija: po datoteci ili folderu, sa osobama, timovima i agentima. Nema foldera Project. Potreban je pristup kao u Drive-u. Kortix ga uključuje, radni prostor po radni prostor."
+        },
         "agent_rail": {
           "name": "Трака агената",
           "description": "На десктопу трака приказује радни простор, My Kortix и примарне агенте, заједничке странице (Преглед, Све сесије, Drive, Апликације, Циљеви) и Прилагоди. Агент отвара своју бочну траку: Нова сесија, одмах испод његова подешавања (Упутства, Окидачи, Конектори, Вештине, Више) и његове сесије."

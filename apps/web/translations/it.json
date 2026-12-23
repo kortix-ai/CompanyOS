@@ -1443,6 +1443,10 @@
           "name": "Accesso stile Drive",
           "description": "Persone, team e agenti ottengono lettura, scrittura o gestione su singoli file e cartelle della configurazione e dei File di questo workspace, come in Google Drive. Richiede il volume di configurazione. Kortix lo attiva, un workspace alla volta."
         },
+        "config_one_tree": {
+          "name": "Un solo albero",
+          "description": "Ogni file del repository di questo workspace, tranne memory/, vive nella sua configurazione, nel suo percorso del repository, e si condivide come la configurazione: per file o cartella, con persone, team e agenti. Non esiste la cartella Project. Richiede l'accesso in stile Drive. Kortix lo attiva, un workspace alla volta."
+        },
         "agent_rail": {
           "name": "Barra degli agenti",
           "description": "Su desktop, la barra elenca il workspace, My Kortix e gli agenti principali, le pagine condivise (Revisione, Tutte le sessioni, Drive, App, Obiettivi) e Personalizza. Un agente apre la propria barra laterale: Nuova sessione, subito sotto le sue impostazioni (Istruzioni, Trigger, Connettori, Skill, Altro) e le sue sessioni."

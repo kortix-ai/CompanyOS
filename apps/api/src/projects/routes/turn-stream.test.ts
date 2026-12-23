@@ -762,6 +762,18 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
     });
   });
 
+  test('an end frame never passes assistant text to the Slack turn relay', async () => {
+    sessionRow = session({ source: 'slack' });
+    const response = await post({
+      session_id: SESSION_ID,
+      kind: 'end',
+      turn_message_id: 'msg1',
+      text: 'This stays in the session.',
+    }, sandboxCtx);
+    expect(response.status).toBe(200);
+    expect(relayEndArgs).toEqual([SESSION_ID, 'idle', undefined, 'msg1']);
+  });
+
   test('turn_end is the alias and answers the same settlement shape', async () => {
     completionResult = { outcome: 'already_closed', activeTurnCount: 2, closedTurnCount: 0 };
     const response = await post({
@@ -792,6 +804,7 @@ describe('POST /v1/projects/:projectId/turn-stream — end / turn_end settlement
         isRetryable: false,
         providerID: 'anthropic',
       },
+      undefined,
     ]);
   });
 

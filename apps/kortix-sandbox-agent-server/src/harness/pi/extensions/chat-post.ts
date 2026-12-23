@@ -31,7 +31,7 @@ const BOARD_COMMAND = /\bkortix\s+(?:board|chat)\s/
 const HANDS_OFF = new Set(['agent', 'task', 'workflow', 'send_message', 'question', 'kortix_schedules'])
 
 /** In every notice apps/api writes into a session (a background session's report, a monitor, a merged change): nobody waits for its answer. */
-export const PLATFORM_NOTICE = 'This message is from the platform, not from the user.'
+const PLATFORM_NOTICE = 'This message is from the platform, not from the user.'
 
 /** What the person is missing when this run ends now; null: nothing. */
 export type MissingPost = 'none' | 'stale'

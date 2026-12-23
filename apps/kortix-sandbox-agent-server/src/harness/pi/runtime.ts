@@ -713,6 +713,8 @@ export class PiRuntime {
   private readonly loadingSteers = new Map<string, { retracted?: boolean }>()
   /** Steered ids the running turn read. */
   private readonly steerReads = new Set<string>()
+  /** The texts of this turn's `synthetic` prompts, the one that opened it and the steered ones: apps/api wrote them, not the person. */
+  private readonly platformTexts = new Set<string>()
   /** The user message the next assistant message answers: the turn's, then the newest steered one read. */
   private turnParent: string | null = null
   /**
@@ -1344,6 +1346,7 @@ export class PiRuntime {
         content: [{ type: 'text', text: modelPromptText(input.text || '(attachment)', input) }, ...images],
         timestamp: this.now(),
       }
+      if (input.synthetic) this.platformTexts.add(input.text)
       this.steered.push({ messageId, input, message })
       this.agent.steer(message)
       // The steer is read only after the running tool batch, and a call that
@@ -1694,6 +1697,8 @@ export class PiRuntime {
     this.turnPromptMapped = false
     this.turnPromptRelived = false
     this.steerReads.clear()
+    this.platformTexts.clear()
+    if (turn.input.synthetic) this.platformTexts.add(turn.input.text)
     turn.clock?.started()
     this.hooks.onTurnBegin?.({ rootId: this.rootId, messageId: turn.messageId })
     // A runner's turn starts failed until its workflow ends done (a spent runner's: with its run's outcome). On a
@@ -2208,7 +2213,7 @@ export class PiRuntime {
           ].filter(Boolean).join('\n\n'),
         }))
         pi.on('context', (event) => {
-          const messages = this.frontAgents?.length && this.dispatches() ? withDispatchNote(event.messages) : null
+          const messages = this.frontAgents?.length && this.dispatches() ? withDispatchNote(event.messages, this.platformTexts) : null
           return messages ? { messages } : undefined
         })
         // A transient model error retries inside pi's loop, so every step after the retry runs

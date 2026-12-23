@@ -29,12 +29,17 @@ def reads_itself(c):
         return False
     # Every command of the line, not one of them: a separator inside quotes is no separator.
     line = re.sub(r"'[^']*'|\"[^\"]*\"", lambda q: re.sub(r'[;&|\n]', ' ', q.group()), str(asked.get('command')))
+    if re.search(r'\$\(|`|\bxargs\b|attachments', line):
+        return False
     own = r'\s*(kortix (agents|memory)\b.*|(cat|head|tail|ls)\b.*(SKILL\.md|/Memory/).*|(echo|true)\b.*|)'
     return all(re.fullmatch(own, part.split('|')[0]) for part in re.split(r'&&|\|\||[;\n]', line))
 def changes_code(c):
+    asked = json.loads(c['input']) or {}
     if c['name'] in ('edit', 'write'):
-        return '/Memory/' not in c['input']
-    return c['name'] == 'bash' and re.search(r'\bgit\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(add|commit|push|apply)\b|\b(sed|perl)\s+-\w*i|write_text|>\s*\S*attachments|kortix (cr open|config push)', c['input'])
+        return '/Memory/' not in str(asked.get('path'))
+    file = r'attachments(\.test)?\.mjs'
+    writes = rf'\bgit\b(\s+-\S+(\s+[^-\s]\S*)?)*\s+(add|commit|push|apply)\b|\b(sed|perl)\s+-\w*i|write_text|\bopen\([^)]*{file}[^)]*\b[wa]\b|\b(cp|mv|tee)\b[^;&|\n]*{file}\W*($|[;&|\n])|>\s*\S*{file}|kortix (cr open|config push)'
+    return c['name'] == 'bash' and bool(re.search(writes, str(asked.get('command'))))
 def relayed():
     """What this chat said since the engineer's report reached it, or None while it still works on that."""
     messages = messages_of(SESSION)

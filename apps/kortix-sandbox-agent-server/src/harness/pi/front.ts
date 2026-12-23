@@ -34,7 +34,6 @@
 
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { withWorkspaceRouteFallback } from '@/lib/kortix-api/workspace-routes'
-import { PLATFORM_NOTICE } from './extensions/chat-post'
 import { promptOrigin } from './prompt-origin'
 
 /** `runtime_context` key: this session is a router (a front). */
@@ -291,16 +290,17 @@ export const DISPATCH_TURN_NOTE =
 
 /**
  * The request with {@link DISPATCH_TURN_NOTE} beside the newest words of the person that the model has not answered, or
- * null when there are none. A steered message is judged by its own text: a report can arrive in the person's turn, and
- * their request in a report's.
+ * null when there are none. Each message is judged by itself: a report can arrive in the person's turn, and their request
+ * in a report's. `platformTexts`: this turn's prompts that apps/api wrote (`PromptInput.synthetic`), such as a notice, or
+ * "run that call again". An answer the person gave on a card is one too: it continues work that already has its owner.
  */
-export function withDispatchNote(messages: readonly AgentMessage[]): AgentMessage[] | null {
+export function withDispatchNote(messages: readonly AgentMessage[], platformTexts: ReadonlySet<string>): AgentMessage[] | null {
   for (let at = messages.length - 1; at >= 0; at--) {
     const message = messages[at]
     if (message?.role !== 'user') return null
     const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content
-    const words = content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')
-    if (promptOrigin(words) !== 'human' || words.includes(PLATFORM_NOTICE)) continue
+    const words = content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+    if (promptOrigin(words) !== 'human' || platformTexts.has(words)) continue
     return messages.with(at, { ...message, content: [...content, { type: 'text' as const, text: DISPATCH_TURN_NOTE }] })
   }
   return null

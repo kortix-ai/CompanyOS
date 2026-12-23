@@ -2785,15 +2785,22 @@ describe('pi subagents extension', () => {
       expect(lastSent(from)).toContain(DISPATCH_TURN_NOTE.slice(0, 60))
       expect(JSON.stringify(gateway.sent[from + 1])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
       expect(await top.bearer(`/kortix/runtime/messages/${top.service.runtime()!.rootId}`).then((res) => res.text())).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
-      for (const platform of [
-        'A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: cloud-child-1\nstatus: completed',
-        'This message is from the platform, not from the user.\nMonitor m1 (inbox):\none new email',
-      ]) {
+      // apps/api marks what it wrote as synthetic. A message steered into a turn is judged by itself: the turn's own prompt says nothing about it.
+      const runtime = top.service.runtime()!
+      const noted = (index: number) => JSON.stringify(gateway.sent[index]).includes(DISPATCH_TURN_NOTE.slice(0, 60))
+      const turn = async (opens: { text: string; synthetic?: boolean }, steers: { text: string; synthetic?: boolean }) => {
         const at = gateway.sent.length
-        gateway.script([{ text: 'Noted.' }])
-        await promptAndSettle(top, platform)
-        expect(JSON.stringify(gateway.sent[at])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+        gateway.script([{ tool: 'bash', args: { command: 'sleep 0.3' } }, { text: 'Noted.' }])
+        expect((await prompt(top, runtime.rootId, { parts: [{ type: 'text', ...opens }] })).status).toBe(204)
+        await waitFor(() => gateway.sent.length > at)
+        expect(await runtime.steer({ messageID: siblingId(runtime.activeTurnMessageId()!, 'z'), files: [], ...steers })).toBe('steered')
+        await waitFor(() => runtime.idle())
+        return [noted(at), noted(at + 1)]
       }
+      const person = { text: 'Now draft one for cake subscribers.' }
+      const platform = { text: 'The person approved that call. Run exactly the same call again now.', synthetic: true }
+      expect(await turn(person, platform)).toEqual([true, false])
+      expect(await turn(platform, person)).toEqual([false, true])
       expect(creates).toMatchObject([{ agent_name: 'writer', initial_prompt: 'Draft a welcome email for new bread subscribers.' }])
 
       // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".

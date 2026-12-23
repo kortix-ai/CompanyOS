@@ -1010,20 +1010,23 @@ describe('the router (front.ts) — routing', () => {
     const answered = { role: 'toolResult' as const, toolCallId: 'c1', toolName: 'bash', content: [], isError: false, timestamp: 1 }
     const note = { type: 'text' as const, text: DISPATCH_TURN_NOTE }
     const report = user('A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: c1')
-    const monitor = user('This message is from the platform, not from the user.\nMonitor m1 (build):\ndone')
-    const merged = user('<kortix_system type="cr-merged" source="kortix-change-requests">CR #1 was merged into main.</kortix_system>\nThis message is from the platform, not from the user.')
+    const again = user('The person approved that call. Run exactly the same call again now.')
+    const platformTexts = new Set([again.content])
+    const noted = (...messages: Parameters<typeof withDispatchNote>[0][number][]) => withDispatchNote(messages, platformTexts)
+    const ask = user('Fix the upload bug')
+    const askNoted = { role: 'user' as const, content: [{ type: 'text' as const, text: 'Fix the upload bug' }, note], timestamp: 1 }
 
-    expect(withDispatchNote([user('Fix the upload bug')])).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Fix the upload bug' }, note], timestamp: 1 }])
-    expect(withDispatchNote([{ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image], timestamp: 1 }])).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image, note], timestamp: 1 }])
-    // Steered into a turn a report opened, alone or with another report behind it.
-    expect(withDispatchNote([report, answered, user('Fix the upload bug')])?.[2]).toMatchObject({ content: [{ text: 'Fix the upload bug' }, note] })
-    expect(withDispatchNote([answered, user('Fix the upload bug'), report])).toMatchObject([answered, { content: [{ text: 'Fix the upload bug' }, note] }, report])
-    for (const platform of [report, monitor, merged]) {
-      expect(withDispatchNote([platform])).toBeNull()
-      expect(withDispatchNote([user('Fix the upload bug'), answered, platform])).toBeNull()
+    expect(noted(ask)).toEqual([askNoted])
+    expect(noted({ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image], timestamp: 1 })).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image, note], timestamp: 1 }])
+    // Steered into a turn a report opened, alone or with another platform message behind it.
+    expect(noted(report, answered, ask)).toEqual([report, answered, askNoted])
+    expect(noted(answered, ask, again)).toEqual([answered, askNoted, again])
+    for (const platform of [report, again]) {
+      expect(noted(platform)).toBeNull()
+      expect(noted(ask, answered, platform)).toBeNull()
     }
-    expect(withDispatchNote([user('Fix the upload bug'), answered])).toBeNull()
-    expect(withDispatchNote([])).toBeNull()
+    expect(noted(ask, answered)).toBeNull()
+    expect(noted()).toBeNull()
   })
 
   test('fetchFrontAgents reads /v1/workspaces/:id/detail with the box token, and answers null on a failure', async () => {

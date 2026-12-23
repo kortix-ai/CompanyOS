@@ -23895,6 +23895,27 @@
     "calendarUpcomingSr": "Bevorstehend",
     "onEvent": "Bei einem Ereignis"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Genehmigt, noch nicht ausgeführt",
+      "denied": "Abgelehnt",
+      "succeeded": "Erfolgreich",
+      "failed": "Fehlgeschlagen",
+      "unknown": "Möglicherweise ausgeführt",
+      "not_run": "Genehmigt, aber nicht ausgeführt"
+    },
+    "reason": {
+      "permission": "Das verbundene Konto hat dafür keine Berechtigung.",
+      "sign_in": "Die App hat die Anmeldung des verbundenen Kontos nicht akzeptiert.",
+      "rate_limited": "Die App begrenzt, wie oft sie genutzt werden kann. Versuche es später erneut.",
+      "timeout": "Die App hat nicht rechtzeitig geantwortet. Prüfe sie, bevor du die Aktion erneut ausführst.",
+      "unavailable": "Die App ist gerade nicht verfügbar. Versuche es später erneut.",
+      "app_error": "Die App hat einen Fehler zurückgegeben.",
+      "content_changed": "Der Inhalt hat sich nach der Genehmigung geändert und braucht eine neue.",
+      "expired": "Die Genehmigung ist abgelaufen, bevor die Aktion gestartet ist."
+    },
+    "checkFirst": "Kortix hat diese Aktion aus den Augen verloren. Prüfe die App, bevor du sie erneut ausführst."
+  },
   "chrome": {
     "pill": "Kortix in Chrome",
     "connectTitle": "Kortix zu Chrome hinzufügen",

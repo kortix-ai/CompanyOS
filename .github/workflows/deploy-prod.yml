@@ -865,7 +865,6 @@ jobs:
             AZURE_SIGNING_ENDPOINT?
             AZURE_SIGNING_ACCOUNT?
             AZURE_SIGNING_PROFILE?
-            KORTIX_DESKTOP_SENTRY_DSN?
 
       # Never hard-fail on missing certs — a release should always ship an
       # installer. Sign (+ notarize on macOS) when the platform's secrets are
@@ -924,10 +923,8 @@ jobs:
             --publish never \
             --config.extraMetadata.version="${{ needs.version.outputs.version }}" \
             --config.extraMetadata.kortixDefaultUrl="$DESKTOP_URL" \
-            --config.extraMetadata.kortixDesktopSentryDsn="$KORTIX_DESKTOP_SENTRY_DSN" \
             --config.extraMetadata.kortixUpdateChannel="stable"
         env:
-          KORTIX_DESKTOP_SENTRY_DSN: ${{ env.KORTIX_DESKTOP_SENTRY_DSN || secrets.KORTIX_DESKTOP_SENTRY_DSN }}
           CSC_LINK: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_CERTIFICATE || secrets.APPLE_CERTIFICATE) || '' }}
           CSC_KEY_PASSWORD: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD) || '' }}
           APPLE_API_KEY_ID: ${{ steps.sign.outputs.enabled == 'true' && env.APPLE_API_KEY_ID || '' }}

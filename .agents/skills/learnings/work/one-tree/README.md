@@ -100,9 +100,33 @@ Today a path is config (`manifest`, `convention`, `reference`, `closure`), conte
 ### Who may save app source
 
 An agent's save that may configure another agent waits for a person. App source
-(`apps/<slug>/…`) names no agent, so it saves with write access alone, unless the
-manifest or a sandbox template's Dockerfile names it. Every other path outside the
-config folders (`scripts/`, documents) still waits: a skill or a tool can ship it.
+(`apps/<slug>/…`) names no agent, so it saves with write access alone, while nothing in
+the config runs or reads it. It waits for a person when:
+
+- the config or a sandbox template made in the dashboard sets any command a box runs:
+  `agents.*.run`, `setup`, an `entrypoint`, `sandbox.on_boot`, `config_validator`
+  (`BOX_COMMAND_KEYS` in `config-paths.ts`; a test fails when the manifest schema gains
+  one). The text of a command does not say which files it opens, so any command counts,
+  for every app file. An App's own commands (`apps.*`) run on the App's machine and do
+  not count;
+- the manifest or a template's Dockerfile names it;
+- a file the config names reads it in turn: a Postman index, an eval job, the imports of
+  a tool or an extension (`nestedReadsOf`).
+
+Every other path outside the config folders (`scripts/`, documents) still waits: a skill
+or a tool can ship it. No check sees code that opens an app file by a path it computes (a
+tool module, a script an image holds) or a prompt that tells an agent to run one.
+
+### What the box records
+
+`.kortix/tree/state.json` holds, per file, the sha256, size, time and the workspace's
+mode. Bytes and mode are decided apart: `chmod` is an edit, and it stays when new bytes
+come in. An entry of an older build has no mode; its file then follows the workspace. The
+agent can write this file, so a path in it that is no tree file is dropped on read.
+`pending` and `removing` name what a sync is about to write and remove: after a sync that
+died, neither counts as an edit. Two gaps stay, both a few system calls wide: an edit
+between the last check of a file and its rename or unlink, and a third process that takes
+the lock while a second one puts it back.
 
 ### P4: Apps
 

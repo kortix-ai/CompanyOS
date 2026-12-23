@@ -882,13 +882,16 @@ flow(
     domain: "config-versions",
     requires: ["database", "configVolume"],
     timeoutMs: 240_000,
-    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${VERSION_FILES}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
+    routes: [`GET ${VERSIONS}`, `GET ${VERSION}`, `GET ${VERSION_FILES}`, `GET ${RAW}`, `POST ${CHANGES}`, `POST ${RESTORE}`, `POST ${REVERT}`, `POST ${IMPORT}`, `PUT ${FEATURES}`],
   },
   async (ctx) => {
     const w = await configWorld(ctx);
     const cli = new CliSandbox("cfgv8");
     const file = (path: string) => join(cli.cwd, "cfg", ...path.split("/"));
     const at = ["--workspace", w.projectId];
+    /** The version OWNER's push saved (prompts/a.md → A2), and the other writer's (prompts/b.md → B-server). */
+    let editOfA = "";
+    let anotherWriter = "";
     try {
       const pat = await ctx.fixtures.pat({ name: ctx.fixtures.name("cli-cfgv8") });
       const login = await cli.login(pat, { noProject: true });
@@ -908,11 +911,12 @@ flow(
         check(r.exitCode === 0 && r.stdout.includes("Saved version"), "push saves", r.all);
         const head = await w.head();
         check(head.message === "CLI edit of a" && JSON.stringify(head.paths) === '["prompts/a.md"]', "the version the CLI saved", head);
+        editOfA = head.id;
       });
 
       await ctx.step("another writer changes prompts/b.md; OWNER's local edit of it → push exits 1, keeps it as prompts/b.md.mine, writes the server's", async () => {
         const head = await w.head();
-        await w.applied(w.owner, { files: [{ path: "prompts/b.md", content: "B-server\n" }], base: head.id, message: "Another writer" });
+        anotherWriter = (await w.applied(w.owner, { files: [{ path: "prompts/b.md", content: "B-server\n" }], base: head.id, message: "Another writer" })).version.id;
         writeFileSync(file("prompts/b.md"), "B-mine\n");
         const r = await cli.run(["config", "push", "cfg", ...at]);
         check(r.exitCode === 1 && r.stderr.includes("prompts/b.md"), "push exits 1 naming the path", r.all);
@@ -925,6 +929,24 @@ flow(
         const head = await w.head();
         const detail = await w.detail(head.id);
         ConfigWorld.fileIs(detail, "prompts/a.md", "A1\n");
+      });
+
+      await ctx.step("OWNER runs kortix config revert <the other writer's version> -m → exit 0; the head holds B1 again, its message starts `Revert <version>` and ends with -m, and prompts/a.md stays A1", async () => {
+        const r = await cli.run(["config", "revert", anotherWriter, "-m", "CLI revert of b", ...at]);
+        check(r.exitCode === 0 && r.stdout.includes("Saved version") && r.stdout.includes(`version ${anotherWriter} is undone`), "revert saves", r.all);
+        const head = await w.head();
+        check(head.message.startsWith(`Revert ${anotherWriter}`) && head.message.endsWith("CLI revert of b"), "the revert's message", head);
+        check(JSON.stringify(head.paths) === '["prompts/b.md"]', "the revert changed only prompts/b.md", head);
+        const detail = await w.detail(head.id);
+        ConfigWorld.fileIs(detail, "prompts/b.md", "B1\n");
+        ConfigWorld.fileIs(detail, "prompts/a.md", "A1\n");
+      });
+
+      await ctx.step("OWNER runs kortix config revert <the push of A2>, whose prompts/a.md the restore changed since → exit 1 naming prompts/a.md; nothing saved", async () => {
+        const before = await w.head();
+        const r = await cli.run(["config", "revert", editOfA, ...at]);
+        check(r.exitCode === 1 && r.stderr.includes("prompts/a.md") && r.stderr.includes("nothing was saved"), "revert refuses naming the file", r.all);
+        await w.unchanged(before.id);
       });
     } finally {
       cli.dispose();

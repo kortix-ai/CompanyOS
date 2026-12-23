@@ -577,9 +577,10 @@ adminApp.openapi(
     const before = await findProject(projectId);
     if (!before || before.status === 'archived') return c.json({ error: 'Not found' }, 404);
     const { writeProjectFeatureFlag, FeatureFlagRequiresError } = await import('../feature-flags/write');
+    const { ONE_TREE_ROUTE_LIMITS } = await import('../projects/surface');
     let row: Awaited<ReturnType<typeof writeProjectFeatureFlag>>;
     try {
-      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null, operatorChecked: true });
+      row = await writeProjectFeatureFlag(projectId, feature, enabled, { actorUserId: c.get('userId') ?? null, operatorChecked: true, oneTree: { limits: ONE_TREE_ROUTE_LIMITS } });
     } catch (err) {
       // A flag that builds on another (`path_access` on `config_volume`) is refused while that one is off.
       if (err instanceof FeatureFlagRequiresError) {
@@ -587,10 +588,10 @@ adminApp.openapi(
       }
       // `config_volume` to on imports first, `path_access` to on refuses a Drive that holds a reserved top-level name
       // and splits the agents first: a refusal is the answer, and the flag stays as it was.
-      const { loadAgentSplit, loadConfigImport } = await import('../projects/surface');
+      const { loadAgentSplit, loadConfigImport, oneTreeHttpAnswer } = await import('../projects/surface');
       const { filesReservedNameHttpAnswer } = await import('../drives/reserved-names');
       const answer =
-        filesReservedNameHttpAnswer(err) ?? (await loadAgentSplit()).agentSplitHttpAnswer(err) ?? (await loadConfigImport()).configImportHttpAnswer(err, projectId);
+        filesReservedNameHttpAnswer(err) ?? oneTreeHttpAnswer(err) ?? (await loadAgentSplit()).agentSplitHttpAnswer(err) ?? (await loadConfigImport()).configImportHttpAnswer(err, projectId);
       if (!answer) throw err;
       return c.json(answer.body, answer.status);
     }

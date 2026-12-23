@@ -110,6 +110,16 @@ describe('the notice text', () => {
     expect(body).not.toContain('undefined')
   })
 
+  test('with the session tree, config is edited in /workspace and saved with no folder; without a volume version the box has no tree', () => {
+    const base = { sourceCommit: COMMIT, sourcePaths: PI_RELEASE_SOURCE_PATHS, oneTree: true, manifestIssues: [{ path: 'agents', message: 'x', severity: 'error' as const }] }
+    const body = renderConfigReleaseNotice({ ...base, sourceVersion: 'vc_1' })
+    expect(body).toContain('edit those files in `/workspace`')
+    expect(body).toContain('`kortix config push -m "<what and why>"`')
+    expect(body).not.toContain('config pull')
+    expect(body).not.toContain('<dir>')
+    expect(renderConfigReleaseNotice(base)).toContain('`kortix config pull <dir>`')
+  })
+
   test('names the manifest and the registered files as repository paths, never as /workspace paths', () => {
     const body = renderConfigReleaseNotice({ sourceCommit: COMMIT, sourcePaths: PI_RELEASE_SOURCE_PATHS })
     expect(body).toContain('`kortix.yaml`')

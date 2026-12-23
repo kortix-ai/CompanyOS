@@ -61,10 +61,10 @@ let agentCommandsData: { name: string }[] | undefined = [];
 /** The options the last render passed to `useRuntimeAgents`. */
 let runtimeAgentsArgs: { directory?: string; projectId?: string | null } | undefined;
 /** The props the last render handed the composer — the host-wire observables. */
-let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange'] } | undefined;
+let composerProps: { commandsResolved?: boolean; onSend?: SessionChatInputProps['onSend']; onModelChange?: SessionChatInputProps['onModelChange']; selectedModel?: SessionChatInputProps['selectedModel'] } | undefined;
 // Query data keeps its reference between renders, as react-query's does.
 const RUNTIME_AGENTS = { data: [{ name: 'build' }] };
-const RUNTIME_PROVIDERS = { data: [], isLoading: false };
+let runtimeProviders: { data: unknown; isLoading: boolean } = { data: [], isLoading: false };
 mock.module('@kortix/sdk/react', () => ({
   ...realSdk,
   useSessionTurnOutcome: () => persistedOutcome,
@@ -86,7 +86,7 @@ mock.module('@kortix/sdk/react', () => ({
   useRuntimeCommands: (opts?: { agent?: string }) => ({
     data: opts !== undefined ? agentCommandsData : runtimeCommandsData,
   }),
-  useRuntimeProviders: () => RUNTIME_PROVIDERS,
+  useRuntimeProviders: () => runtimeProviders,
   useRuntimeSessions: () => ({ data: [] }),
   useRuntimeConfig: () => ({ data: {} }),
   useProjectConfig: () => ({}),
@@ -122,6 +122,7 @@ mock.module('../composer/composer', () => ({
     commandsResolved?: boolean;
     onSend?: SessionChatInputProps['onSend'];
     onModelChange?: SessionChatInputProps['onModelChange'];
+    selectedModel?: SessionChatInputProps['selectedModel'];
   }) => {
     composerProps = props;
     return (
@@ -952,43 +953,7 @@ describe('SessionChat agent roster source', () => {
   });
 });
 
-// A thread mounts SessionChat with the runtime id (`sessionId`) and the durable
-// id (`projectSessionId`). The project API accepts only the durable one, so a
-// composer pick must save to it, never to the runtime id.
-describe('SessionChat model pick', () => {
-  test('a composer pick saves to the durable session, not the runtime session', async () => {
-    const writes: string[] = [];
-    const originalFetch = globalThis.fetch;
-    configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
-    globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const request = new Request(input, init);
-      if (request.method === 'PUT') writes.push(new URL(request.url).pathname);
-      return Response.json({ model: 'kortix/model-b', applied_live: true });
-    }, { preconnect: originalFetch.preconnect });
-    try {
-      renderToStaticMarkup(
-        <QueryClientProvider client={new QueryClient()}>
-          <IntlTestProvider locale="en" messages={enMessages} onError={() => {}}>
-            <TestUiHost params={ROUTE} viewerId="viewer-1">
-              <KortixWorkspaceProvider projectId="project-fixture">
-                <SidebarProvider>
-                  <SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" />
-                </SidebarProvider>
-              </KortixWorkspaceProvider>
-            </TestUiHost>
-          </IntlTestProvider>
-        </QueryClientProvider>,
-      );
-      composerProps?.onModelChange?.({ providerID: 'kortix', modelID: 'model-b' });
-      for (let i = 0; i < 50 && writes.length === 0; i++) await new Promise((resolve) => setTimeout(resolve, 10));
-      expect(writes).toEqual(['/v1/workspaces/project-fixture/sessions/project-session-fixture/model']);
-    } finally {
-      globalThis.fetch = originalFetch;
-    }
-  });
-});
-
-test('a confirmed model pick clears a stale provider failure from the mounted transcript', async () => {
+test('a model pick clears a stale provider failure from the mounted transcript', async () => {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1000,9 +965,8 @@ test('a confirmed model pick clears a stale provider failure from the mounted tr
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const originalFetch = globalThis.fetch;
   configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
-  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    return Response.json(request.method === 'PUT' ? { model: 'kortix/model-b', applied_live: true } : { turns: {}, models: [], providers: [], sessions: [], prompts: [], accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults: {}, freeTier: false });
+  globalThis.fetch = Object.assign(async () => {
+    return Response.json({ turns: {}, models: [], providers: [], sessions: [], prompts: [], accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults: {}, freeTier: false });
   }, { preconnect: originalFetch.preconnect });
   fixtureMessages = [
     baseFixtureMessages[0],
@@ -1026,7 +990,9 @@ test('a confirmed model pick clears a stale provider failure from the mounted tr
   }
 });
 
-test('a late model save preserves a newer composer send failure', async () => {
+// The picker answers the click, not the API: a pick during a running turn writes
+// nothing and sends nothing. The next send carries the last pick.
+test('a model pick on a running turn makes no request and rides the next send', async () => {
   const { Window } = await import('happy-dom');
   const browser = new Window();
   Object.defineProperty(globalThis, 'window', { value: browser, configurable: true });
@@ -1038,46 +1004,45 @@ test('a late model save preserves a newer composer send failure', async () => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   const originalFetch = globalThis.fetch;
   configureKortix({ backendUrl: 'http://synthetic.local/v1', getToken: async () => 'synthetic-token' });
-  const save = Promise.withResolvers<Response>();
-  const saveStarted = Promise.withResolvers<void>();
+  const writes: string[] = [];
   globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
     const request = new Request(input, init);
-    if (request.method === 'PUT') { saveStarted.resolve(); return save.promise; }
-    return Response.json(request.method === 'PUT' ? { model: 'kortix/model-b', applied_live: true } : { turns: {}, models: [], providers: [], sessions: [], prompts: [], accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults: {}, freeTier: false });
+    if (request.method === 'PUT') {
+      writes.push(new URL(request.url).pathname);
+      return new Promise<Response>(() => {});
+    }
+    return Response.json({ turns: {}, models: [], providers: [], sessions: [], prompts: [], accountDefault: null, projectDefault: null, platformDefault: 'kortix/model-a', agentDefaults: {}, freeTier: false });
   }, { preconnect: originalFetch.preconnect });
-  fixtureMessages = [
-    baseFixtureMessages[0],
-    { info: { ...baseFixtureMessages[1].info, time: { created: 2, completed: 3 }, error: { name: 'APIError', data: { message: 'synthetic provider exhausted' } } }, parts: [] },
-  ];
-  persistedOutcome = { recent_failures: [{ message_id: 'user-fixture', ended_at: new Date(3).toISOString(), error: { name: 'Error', message: 'synthetic provider exhausted' } }] };
+  const originalProviders = runtimeProviders;
+  runtimeProviders = { isLoading: false, data: {
+    all: [{ id: 'kortix', name: 'Kortix', source: 'custom', env: [], options: {}, models: Object.fromEntries(['model-a', 'model-b'].map((id) => [id, { id, name: id, providerID: 'kortix' }])) }],
+    connected: ['kortix'], default: { kortix: 'model-a' },
+  } };
+  const sent: CreateSessionPromptInput[] = [];
+  enqueuePrompt = async (input) => { sent.push(input); return { state: 'pending' }; };
+  busy = true;
   const client = new QueryClient();
   const tree = <QueryClientProvider client={client}><IntlTestProvider locale="en" messages={enMessages} onError={() => {}}><TestUiHost params={ROUTE} viewerId="viewer-1"><KortixWorkspaceProvider projectId="project-fixture"><SidebarProvider><SessionChat sessionId="ses_runtime_fixture" projectId="project-fixture" projectSessionId="project-session-fixture" /></SidebarProvider></KortixWorkspaceProvider></TestUiHost></IntlTestProvider></QueryClientProvider>;
   let mounted: ReturnType<typeof create> | undefined;
   try {
     await act(async () => { mounted = create(tree); });
-    expect(JSON.stringify(mounted?.toJSON())).toContain('synthetic provider exhausted');
-    await act(async () => {
-      composerProps?.onModelChange?.({ providerID: 'kortix', modelID: 'model-b' });
-      await saveStarted.promise;
-    });
-    enqueuePrompt = async () => { throw new Error('synthetic newer send failure'); };
-    await act(async () => {
-      await Promise.resolve(composerProps?.onSend?.('synthetic second prompt', [])).catch(() => {});
-    });
-    expect(JSON.stringify(mounted?.toJSON())).toContain('synthetic newer send failure');
-    await act(async () => {
-      save.resolve(Response.json({ model: 'kortix/model-b', applied_live: true }));
-    });
-    expect(JSON.stringify(mounted?.toJSON())).toContain('synthetic newer send failure');
-    expect(JSON.stringify(mounted?.toJSON())).not.toContain('synthetic provider exhausted');
+    for (const modelID of ['model-b', 'model-a', 'model-b']) {
+      act(() => { composerProps?.onModelChange?.({ providerID: 'kortix', modelID }); });
+      expect(composerProps?.selectedModel).toEqual({ providerID: 'kortix', modelID });
+    }
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+    expect(writes).toEqual([]);
+    expect(sent).toEqual([]);
+    await act(async () => { await composerProps?.onSend?.('synthetic next prompt', []); });
+    expect(sent.map((input) => input.overrides?.model)).toEqual([{ providerID: 'kortix', modelID: 'model-b' }]);
+    expect(writes).toEqual([]);
   } finally {
     await act(async () => mounted?.unmount());
-    save.resolve(Response.json({ model: 'kortix/model-b', applied_live: true }));
-    enqueuePrompt = async () => undefined;
     client.clear();
     globalThis.fetch = originalFetch;
-    fixtureMessages = baseFixtureMessages;
-    persistedOutcome = {};
+    runtimeProviders = originalProviders;
+    enqueuePrompt = async () => undefined;
+    busy = false;
   }
 });
 

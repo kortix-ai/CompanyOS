@@ -8,6 +8,7 @@ import { emitJson, fail, takeFlagBool, takeFlagValue } from '../command-helpers.
 import { resolveLocalManifest } from '../manifest.ts';
 import { terminalSafe } from '../token-denial.ts';
 import { loadManifestApps, type ContextOptions } from './apps-deploy.ts';
+import { sessionTreeRoot } from './config-tree.ts';
 import { copyProjectFolderApp, linkedFolderNote, projectFolderMountFor, projectFolderPart, sourceFolder, type ProjectFolderMount, type SourceFolder } from './apps-source.ts';
 
 /** A slug names one folder: no separator and no dot segment. */
@@ -36,7 +37,8 @@ interface Located extends SourceFolder {
 /** The folder of one App (or, with no slug, of every App): the manifest block's `path` (default `apps/<slug>`) mapped by the rule in apps-source.ts. */
 async function locate(slug: string | undefined, options: ContextOptions, command: string): Promise<Located | number> {
   if (slug !== undefined && !isAppSlug(slug)) return fail(`"${slug}" is not an App slug`);
-  const root = findRepoRoot(process.cwd());
+  // An agent that may not read kortix.yaml has its workspace files without it.
+  const root = findRepoRoot(process.cwd()) ?? sessionTreeRoot();
   if (!root) {
     return fail(
       'No kortix.yaml and no git checkout above this directory. Run the command from the workspace checkout: ' +

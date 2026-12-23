@@ -108,6 +108,8 @@ const WORKSPACE: RunningConfig = {
 const MAX_FALLBACK_REASON = 1_000
 
 export interface PiConfigReleasesOptions {
+  /** This box lays the workspace's files out in `/workspace` (services/workspace-tree). */
+  oneTree?: boolean
   cfg: Config
   /** The env the runtime reads its governance from; `process.env` in production. */
   env: NodeJS.ProcessEnv
@@ -255,6 +257,7 @@ export function createPiConfigReleases(options: PiConfigReleasesOptions): PiConf
           releaseDir: dir,
           sessionId: env.KORTIX_SESSION_ID ?? null,
           agentRepoint: manifest.agent_repoint_reason ?? null,
+          oneTree: options.oneTree === true,
           manifestIssues: manifestIssuesOf(parseCompiledAgentConfig(manifest.compiled_governance ?? undefined)),
         },
         noticePath,

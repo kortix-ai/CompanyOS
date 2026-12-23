@@ -56,6 +56,7 @@ import { PROJECT_FOLDER_DIR, isMyKortixAgentName } from '@kortix/shared';
 import { toLegacyAction } from '@kortix/shared/workspace-actions';
 import { eq } from 'drizzle-orm';
 import type { AgentGrant } from '@kortix/db';
+import { workspaceFolderOf } from '../drives/project-folder';
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { actorForUser } from '../iam/actor';
 import { bindAgentDefaultRolesFor } from '../iam/agent-default-role';
@@ -333,8 +334,9 @@ export async function seedListAccess(project: ProjectRow, opts: { apply?: boolea
   const { listVolumeFiles } = await import('../drives/volumes');
   const drive = await findProjectDrive(project.projectId);
   const entries = drive ? await readDriveVolume(drive, (volume) => listVolumeFiles(volume, '/', false), () => []) : [];
-  // `/Project` takes a row a manager sets (AD98), never a seeded one: who reads it stays what their project rights give.
-  const tops = entries.filter((e) => e.type === 'dir' && generalListFolder(e.path) && e.path !== PROJECT_FOLDER_DIR).map((e) => e.path);
+  // `/Project`, or `/Memory` with one tree, takes a row a manager sets (AD98), never a seeded one: who reads it stays what their project rights give.
+  const ownFolder = workspaceFolderOf({ oneTree: resolveFeatureFlag(project.metadata, 'config_one_tree') }).dir;
+  const tops = entries.filter((e) => e.type === 'dir' && generalListFolder(e.path) && e.path !== PROJECT_FOLDER_DIR && e.path !== ownFolder).map((e) => e.path);
   const held = new Set((drive ? await listFolderListRows(drive) : []).map((r) => r.path));
   const filesAdd = tops.filter((path) => !held.has(path));
   const result: ListAccessSeedResult = { config: 'off', filesAdded: filesAdd.length, filesKept: tops.length - filesAdd.length, applied: apply };

@@ -1069,7 +1069,11 @@ async function repeatCommit(cv: ConfigVolume, uploadId: string, base: string | u
  * ({@link repeatCommit}).
  */
 async function commitFiles(cv: ConfigVolume, save: StagedSave, blocks: Map<string, Uint8Array<ArrayBuffer>>, said: VolumeAttribution): Promise<VolumeWriteCommit> {
-  const uploadId = await stageUpload(cv, save, blocks, said);
+  return commitStaged(cv, save, await stageUpload(cv, save, blocks, said));
+}
+
+/** The commit half of {@link commitFiles}, for an upload whose blocks are at the store. */
+async function commitStaged(cv: ConfigVolume, save: Pick<StagedSave, 'base'>, uploadId: string): Promise<VolumeWriteCommit> {
   let raw: unknown;
   try {
     raw = await commitVolumeUpload(cv.volume, uploadId, save.base !== undefined ? { base_id: save.base } : undefined);
@@ -1135,9 +1139,19 @@ export async function saveConfigVersionBytes(
   const files = planFiles(write.files, blocks);
   const head = await reconcileConfigHead(cv);
   if (write.base !== undefined && write.base !== head) return { status: 'head_moved' };
+  return landSave(cv, write, head, () => commitFiles(cv, { files, removes, ...(write.base !== undefined ? { base: write.base } : {}) }, blocks, configAttribution(write.author, write.message)));
+}
+
+/** Run `commitSave` and record the head it leaves; `head` is the one read before it. */
+async function landSave(
+  cv: ConfigVolume,
+  write: { base?: string; author: ConfigWrite['author']; message: string },
+  head: string | null,
+  commitSave: () => Promise<VolumeWriteCommit>,
+): Promise<ConfigWriteResult> {
   let commit: VolumeWriteCommit;
   try {
-    commit = await commitFiles(cv, { files, removes, ...(write.base !== undefined ? { base: write.base } : {}) }, blocks, configAttribution(write.author, write.message));
+    commit = await commitSave();
   } catch (err) {
     if (write.base !== undefined && isHeadMoved(err)) return { status: 'head_moved', ...(err instanceof DriveHeadMovedError && err.mergePending ? { merge_pending: true as const } : {}) };
     throw err;
@@ -1166,6 +1180,37 @@ export async function saveConfigVersionBytes(
   return {
     status: 'applied',
     version: { id: commit.commit_id, author: write.author, message: write.message, created_at: new Date().toISOString() },
+  };
+}
+
+/** A save whose bytes are at the store and that nobody sees yet. */
+export interface StagedConfigSave {
+  /** Land it on its base: `head_moved` when another write came first. Once. */
+  commit(): Promise<ConfigWriteResult>;
+  /** Give the upload back. Never throws. */
+  cancel(): Promise<void>;
+}
+
+/**
+ * The two halves of {@link saveConfigVersionBytes} apart, for a large save
+ * that must land at one moment (the `config_one_tree` switch): this sends the
+ * bytes, `commit()` makes the version. An upload the store holds lapses after
+ * minutes: commit it at once.
+ */
+export async function stageConfigVersionBytes(
+  cv: ConfigVolume,
+  write: { files: ConfigFileBytes[]; base: string; author: ConfigWrite['author']; message: string },
+): Promise<StagedConfigSave> {
+  const blocks = new Map<string, Uint8Array<ArrayBuffer>>();
+  const files = planFiles(write.files, blocks);
+  const uploadId = await stageUpload(cv, { files, removes: [], base: write.base }, blocks, configAttribution(write.author, write.message));
+  return {
+    commit: async () => {
+      const head = await reconcileConfigHead(cv);
+      if (head !== write.base) return { status: 'head_moved' };
+      return landSave(cv, write, head, () => commitStaged(cv, write, uploadId));
+    },
+    cancel: () => cancelVolumeUpload(cv.volume, uploadId).then(() => undefined, () => undefined),
   };
 }
 

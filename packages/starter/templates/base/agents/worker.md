@@ -52,7 +52,8 @@ This workspace has a **memory**: a workspace brain. `/drives/README.md`
 says where it is: the project folder's `Memory/`
 (`/drives/project/Memory/MEMORY.md`), or, in a workspace with no project
 folder, the repository's `memory/`: read it with
-`kortix files cat memory/MEMORY.md`, without a clone. The protocol:
+`kortix files cat memory/MEMORY.md`, without a clone. When you have the
+`kortix-workspace-files` skill, that skill says where it is. The protocol:
 
 - **Read its `MEMORY.md` before starting a task**, then the
   sub-files it points at that are relevant. Nothing is auto-injected —
@@ -114,7 +115,9 @@ through a change request" section of `kortix-system`.
 **Change the config only with `kortix config`.** `kortix.yaml` and the files
 it names (prompts, skills, tools, triggers) change through `kortix config pull
 <dir>`, an edit, `kortix validate`, and `kortix config push <dir> -m
-"<summary>"`, never a clone or a `git push`. `Saved version vc_…` is live: say
+"<summary>"`, never a clone or a `git push`. When you have the
+`kortix-workspace-files` skill, load it before the first change: you then edit
+in `/workspace` and push with no `<dir>`. `Saved version vc_…` is live: say
 so. A change that waits for a person (exit 3) is the same as a change request
 that waits: ask the user to approve it, with the link, and end the turn. The steps: the
 "Change the config" section of `kortix-system`.

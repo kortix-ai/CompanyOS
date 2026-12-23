@@ -22091,7 +22091,7 @@
       "approved": "Approved",
       "denied": "Denied",
       "failed": "The decision did not go through",
-      "askedAgo": "Asked {time} ago",
+      "askedAgo": "Asked {time}",
       "fromWorker": "from a worker session",
       "inSession": "In {title}",
       "permissionTitle": "Run {tool}?",
@@ -31385,7 +31385,8 @@
     "connectRowTitle": "Connect an existing repository",
     "connectRowDescription": "Point this workspace at a GitHub repository you already have. It needs a manifest file at its root.",
     "connectAction": "Connect",
-    "managedByKortix": "Managed by Kortix."
+    "managedByKortix": "Managed by Kortix.",
+    "configVolumeDescription": "The repository linked to this workspace. The config itself lives in Kortix."
   },
   "configExport": {
     "title": "Git export",
@@ -31510,7 +31511,13 @@
       "link": "Links and submodules are not copied.",
       "name": "Its name or folder does not work on both sides."
     },
-    "more": "{count, plural, one {# more file} other {# more files}}"
+    "more": "{count, plural, one {# more file} other {# more files}}",
+    "oneTree": {
+      "warning": "While this is on, anyone who can push to the repository can change agents, their prompts and their permissions, even without access in Kortix. Anyone who can edit the workspace's files changes the repository.",
+      "onDescription": "Changes in Kortix become commits on <code>{branch}</code>. Pushes to <code>{branch}</code> change the workspace's files and its memory. When both sides change the same lines, the newer change stays and the other one is kept in history.",
+      "folderTaken": "Files already has a folder named Memory. Move its files elsewhere, then sync again.",
+      "tooManyFiles": "The workspace holds more files than the sync supports. Delete some, then sync again."
+    }
   },
   "configVersions": {
     "title": "Versions",

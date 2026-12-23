@@ -20,7 +20,7 @@
  * or on a Space's, a Bot's or an agent's own folder. No row stores it, so
  * nothing removes it.
  */
-import { PROJECT_FOLDER_DIR } from '@kortix/shared';
+import { PROJECT_FOLDER_DIR, WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import type { FolderAccessView, FolderGeneralAccessRow, FolderGeneralLevel, FolderGrant, FolderLevel, FolderShareInput } from '@kortix/sdk';
 
 /**
@@ -89,9 +89,9 @@ export function inProjectFolder(path: string): boolean {
   return path === PROJECT_FOLDER_DIR || path.startsWith(`${PROJECT_FOLDER_DIR}/`);
 }
 
-/** Why Kortix gives a derived grant: `/Project` follows repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
+/** Why Kortix gives a derived grant: `/Project`, and `/Memory` with one tree, follow repository access; any other is Kortix's own (a Space's, a Bot's, an agent's folder). */
 export function derivedFrom(g: Pick<FolderGrant, 'path'>): DerivedReason {
-  return inProjectFolder(g.path) ? 'repository' : 'kortix';
+  return inProjectFolder(g.path) || g.path === WORKSPACE_MEMORY_FOLDER_DIR ? 'repository' : 'kortix';
 }
 
 /** A row's React key: the grant's id, or for one Kortix derives (one per principal and path) those two. */

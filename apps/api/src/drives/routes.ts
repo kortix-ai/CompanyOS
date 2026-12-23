@@ -73,7 +73,7 @@ import {
   reservedNameMessage,
   reservedNamesIn,
 } from './reserved-names';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, projectDriveState, projectFolderOwnsPath } from './project-folder';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE, type ProjectFolderRight, driveStateOf, projectDriveState, projectFolderOwnsPath } from './project-folder';
 import { ensureAgentServiceAccount } from '../repositories/service-accounts';
 import { isUuid } from '../shared/validate';
 import type { AppEnv } from '../types';
@@ -373,7 +373,7 @@ interface Caller {
 }
 
 // replica-local: one entry per in-flight request, dropped with the request.
-const sessionScopes = new WeakMap<Request, { sessionId: string; session: SessionFacts }>();
+const sessionScopes = new WeakMap<Request, { scope: 'person' | 'session'; sessionId: string; session: SessionFacts }>();
 
 /**
  * The name each person's own folder lists under: their display name, else
@@ -402,7 +402,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
   const project = await projectFor(c, projectId, 'read');
   if (!project) fail(404, 'Files not found');
   const scoped = sessionScopes.get(c.req.raw);
-  if (scoped) return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
+  if (scoped?.scope === 'session') return sessionCallerOn(drive, project, userId, scoped.sessionId, scoped.session);
   const bound = callerKortixSessionId(c);
   const actor = await actorFor(c, drive.accountId);
   if (await agentGrantWithoutSession(actor ?? null, bound)) fail(404, 'Files not found');
@@ -426,6 +426,7 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
       projectRights,
       // With `kortix_v2_ux` on, writing agents is the key to write every primary agent's own folder.
       () => mayWriteConfigPath('agents', (action) => projectCapabilityAllowed(c, userId, drive.accountId, projectId, action)),
+      { state: driveStateOf(project.row.metadata), ...(scoped && scoped.sessionId === bound ? { session: scoped.session } : {}) },
     )),
   };
 }
@@ -949,7 +950,7 @@ drivesApp.use('*', async (c, next) => {
   if (c.get('authType') === 'pat' && sessionId) {
     const found = await sessionFilesScopeFor(sessionId, c.get('userId') ?? null);
     if (!found) fail(403, 'Only a session a person started can use Files');
-    if (found.scope === 'session') sessionScopes.set(c.req.raw, { sessionId, session: found.session });
+    sessionScopes.set(c.req.raw, { ...found, sessionId });
   }
   await next();
 });

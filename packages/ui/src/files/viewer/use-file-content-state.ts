@@ -129,9 +129,12 @@ export function useFileContentState({
   }, [refetch]);
   useEffect(() => {
     if (!lastSave) return;
+    let left = false;
     const timer = setTimeout(async () => {
       // Someone may have put that text back: read once more, and show whatever the file is now.
       if (readIsStale) await refetchRef.current().catch(() => undefined);
+      // Leaving the file can end that read without an answer: the next visit reads again.
+      if (left) return;
       setLastSaves((current) => {
         if (current.get(filePath) !== lastSave) return current;
         const next = new Map(current);
@@ -139,7 +142,10 @@ export function useFileContentState({
         return next;
       });
     }, STALE_READ_MS);
-    return () => clearTimeout(timer);
+    return () => {
+      left = true;
+      clearTimeout(timer);
+    };
   }, [filePath, lastSave, readIsStale, setLastSaves]);
 
   // The agent's turn end refetches this file. The sqlite renderer still

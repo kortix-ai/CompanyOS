@@ -122,7 +122,8 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     id: 'plain',
     useFileContent: (path) => useQuery({
       queryKey: ['file', path],
-      queryFn: async () => { await hold; return { type: 'text' as const, ...(path === 'other.yaml' ? other : store.read()) }; },
+      // `signal`: a read ends when nobody shows its file any more.
+      queryFn: async ({ signal }) => { await hold; signal.throwIfAborted(); return { type: 'text' as const, ...(path === 'other.yaml' ? other : store.read()) }; },
       enabled: !!path,
       staleTime: Infinity,
     }),
@@ -413,6 +414,21 @@ test('a save answered while another file is open shows on the way back', async (
   await editor.open('other.yaml');
   await answer();
   expect(editor.shown()).toBe('other');
+  await editor.open('notes.yaml');
+  expect(editor.shown()).toBe('mine');
+});
+
+test('a save stays known when the person leaves during the read that would confirm it', async () => {
+  const editor = await openEditor('original');
+  await editor.type('mine');
+  editor.onceSaved(() => editor.staleReads('original', 'r1'));
+  await editor.save.button();
+  editor.freshReads();
+  const release = editor.holdReads();
+  await act(async () => { jest.advanceTimersByTime(2000); });
+  await settle();
+  await editor.open('other.yaml');
+  await release();
   await editor.open('notes.yaml');
   expect(editor.shown()).toBe('mine');
 });

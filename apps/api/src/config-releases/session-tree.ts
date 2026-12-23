@@ -15,7 +15,8 @@
  * versions, and only the changed files are read. A box with nothing gets the
  * newest whole tree already built for its view when the head is a small step
  * away, then the step: a save does not make every new session wait for a
- * whole build.
+ * whole build. A box that holds a version never gets an older one: an agent
+ * at work in it would see saved files go back.
  *
  * Bounds: {@link SESSION_TREE_MAX_FILES} and {@link SESSION_TREE_MAX_BYTES}
  * per tree (413, never a part of it); one whole build and two change builds
@@ -367,7 +368,8 @@ export async function sessionTree(asked: Asked, request: SessionTreeRequest, arc
     return { status: 'full', version: head, view: NO_VIEW_KEY, complete: true, files: [], archive: url(head) };
   }
   const store = asked.store ?? getSessionTreeStore();
-  const since = request.view === view.key && request.since && VOLUME_VERSION_ID.test(request.since) ? request.since : null;
+  const held = request.since && VOLUME_VERSION_ID.test(request.since) ? request.since : null;
+  const since = request.view === view.key ? held : null;
   if (since === head) return { status: 'current', version: head, view: view.key };
   return withinAnswer(
     (async (): Promise<SessionTreeAnswer> => {
@@ -377,7 +379,7 @@ export async function sessionTree(asked: Asked, request: SessionTreeRequest, arc
       const atHead = await storedManifest(store, wholeKey(project, view, head));
       if (atHead) return whole(head, atHead);
       const near = view.closed ? null : await newestStored(store, project, view, head);
-      if (near && (await ensureChanges(store, project, view, near, head))) {
+      if (near && (!held || near >= held) && (await ensureChanges(store, project, view, near, head))) {
         const manifest = await storedManifest(store, wholeKey(project, view, near));
         if (manifest) return whole(near, manifest);
       }

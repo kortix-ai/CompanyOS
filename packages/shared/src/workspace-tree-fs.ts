@@ -348,7 +348,7 @@ export async function syncLocked(target: SessionTreeTarget, source: SessionTreeS
   for (let round = 0; round < MAX_ROUNDS; round++) {
     const settled: { state: SessionTreeState | null; whole: boolean } = state ? await settle(target, state) : { state: null, whole: true };
     state = settled.state;
-    const answer = await source.ask(state && !settled.whole ? { since: state.version, view: state.view } : {});
+    const answer = await source.ask(!state ? {} : settled.whole ? { since: state.version } : { since: state.version, view: state.view });
     if (!answer) return round === 0 ? null : { ...done, behind: behindOf(state) };
     done.version = answer.version;
     if (answer.status === 'current') return { ...done, behind: behindOf(state) };

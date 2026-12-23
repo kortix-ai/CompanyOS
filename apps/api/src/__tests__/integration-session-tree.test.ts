@@ -353,6 +353,28 @@ describe('cost and bounds', () => {
     expect(fake.reads.slice(from).filter((read) => read.route === 'content' && read.path.startsWith('/apps/'))).toEqual([]);
   });
 
+  test('access given and taken away again: a box never gets a version before the one it holds', async () => {
+    const w = await setUp('tree-no-way-back');
+    await grant(w, 'alpha', '/Config/apps/site');
+    const s = await w.session('alpha');
+    // The view of the narrow access is stored at the first version alone.
+    const narrow = await answer(w, s);
+    const head = await land(w, { 'README.md': '# Two\n' });
+    await grant(w, 'alpha', '/Config');
+    clearAuthorizeCaches();
+    const wide = await answer(w, s, narrow);
+    expect([wide.version, wide.view === narrow.view]).toEqual([head, false]);
+    await revoke(w, 'alpha');
+    await grant(w, 'alpha', '/Config/apps/site');
+    clearAuthorizeCaches();
+    expect(await answer(w, s, wide)).toMatchObject({ status: 'full', version: head, view: narrow.view, complete: true });
+    // The same box after a sync that died: it asks for the whole tree and names its version alone.
+    store.objects.forEach((_, key) => key.includes(head) && store.objects.delete(key));
+    __clearSessionTreesForTests();
+    const again = (await (await ask(w, s, { since: head })).json()) as SessionTreeAnswer;
+    expect(again).toMatchObject({ status: 'full', version: head, complete: true });
+  });
+
   test('a step past its bound: the whole tree', async () => {
     const w = await setUp('tree-step-bound');
     await grant(w, 'alpha', '/Config');

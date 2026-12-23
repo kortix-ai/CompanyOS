@@ -167,6 +167,8 @@ describe('a sync that fails', () => {
     api.breakArchive = null;
     api.versions.push({ ...files, f1: 'newer' });
     const done = await sync(api);
+    // It asks for everything again, and names the version it holds: an answer never takes the box back.
+    expect(api.asked.at(-1)).toEqual({ since: V(0) });
     expect(done!.behind).toEqual([]);
     expect([get('f0'), get('f1'), get('f39')]).toEqual([files.f0!, 'newer', files.f39!]);
     expect(await edits()).toEqual({ added: [], changed: [], removed: [] });

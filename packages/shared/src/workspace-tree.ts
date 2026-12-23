@@ -50,7 +50,7 @@ export type SessionTreeFile = [path: string, mode: '100644' | '100755', sha256: 
 export interface SessionTreeRequest {
   /** The version the box holds. */
   since?: string;
-  /** The view it was read through (`view` of the answer that brought it). */
+  /** The view it was read through (`view` of the answer that brought it). Left out: answer the whole tree, of no version before `since`. */
   view?: string;
 }
 

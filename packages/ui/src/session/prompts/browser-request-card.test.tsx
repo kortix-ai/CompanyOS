@@ -5,8 +5,8 @@ import { Window } from 'happy-dom';
 /**
  * The take-over card under the agent's `request_human` call (KRTX-5957), with the real SDK
  * browser read over a fake API: the button always opens the Agent browser, asks for control
- * only with the call's own handoff id, and the card settles only on a read started after that
- * id arrived.
+ * only with the call's own handoff id, and a read from before that id arrived never settles
+ * the card.
  */
 
 const saved = new Map<string, PropertyDescriptor | undefined>();

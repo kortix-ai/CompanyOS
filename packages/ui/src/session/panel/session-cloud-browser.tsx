@@ -166,11 +166,11 @@ export function SessionCloudBrowser({
   }, [frame]);
 
   // Take over from the transcript's card: once per click, as soon as the browser runs and reports that handoff open.
-  // The API refuses one that ended since that read. A click made while this viewer already drives asks for nothing.
+  // The API refuses one that ended since that read. A click for the handoff this viewer already drives asks for nothing.
   const takeoverAsked = useSessionBrowserStore((s) => !!request && s.takeoverRequestBySession[projectSessionId] === request.id);
   useEffect(() => {
     if (!takeoverAsked || !live || takeOver.isPending) return;
-    if (useSessionBrowserStore.getState().consumeCloudBrowserTakeover(projectSessionId) && !control) void onTakeOver(request?.id);
+    if (useSessionBrowserStore.getState().consumeCloudBrowserTakeover(projectSessionId) && frame?.handoffId !== request?.id) void onTakeOver(request?.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onTakeOver reads the latest mutations
   }, [takeoverAsked, live, control, takeOver.isPending, projectSessionId]);
 

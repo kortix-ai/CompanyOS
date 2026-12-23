@@ -29,7 +29,7 @@ const running = (over: Partial<SessionBrowser> = {}): SessionBrowser => ({
 });
 let status: SessionBrowserStatus = { enabled: true, browser: running() };
 const mintLink = mock(async (_mode: string) => ({ url: 'https://live.example.test/view', expires_at: '2026-12-31T00:00:00.000Z' }));
-const takeOver = mock(async (_handoffId?: string) => ({ live_url: 'https://live.example.test/drive', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: 'hnd_synthetic' }));
+const takeOver = mock(async (handoffId?: string) => ({ live_url: 'https://live.example.test/drive', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: handoffId ?? 'hnd_synthetic' }));
 const release = mock(async (_handoffId: string | null): Promise<{ released: boolean }> => ({ released: true }));
 
 const sdkReact = await import('@kortix/sdk/react');
@@ -55,6 +55,11 @@ async function render(width: number) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
+  await paint();
+}
+
+/** Renders the panel with the current `status`, as its next poll does. */
+async function paint() {
   await act(async () => {
     root.render(
       <IntlTestProvider locale="en" messages={defaultUiMessages} onError={() => {}}>
@@ -278,6 +283,18 @@ test('Take over pressed again while the person drives does not take control back
   await click(action());
   expect(takeOver).toHaveBeenCalledTimes(1);
   expect(action().textContent).toBe('Take control');
+});
+
+test('the agent asks again while the panel still drives an earlier handoff: Take over on the new card takes the new one', async () => {
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  await render(1440);
+  status = { enabled: true, browser: running({ request: { ...request, id: 'hnd_second' } }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', 'hnd_second');
+  await paint();
+  expect(takeOver.mock.calls).toEqual([[request.id], ['hnd_second']]);
+  await click(action());
+  expect(release).toHaveBeenLastCalledWith('hnd_second');
 });
 
 test('a passive viewer keeps focus where it is: first view link, and the one after a release', async () => {

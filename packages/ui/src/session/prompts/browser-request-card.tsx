@@ -13,8 +13,8 @@
  * id) the button reads Open: the same panel, and no control is asked for.
  * The person presses Done in the panel; the API tells the agent, which resumes
  * on the same tab. The card reads the request from the session's browser
- * (`SessionBrowser.request`) and settles once a read started after the id arrived
- * no longer shows that request.
+ * (`SessionBrowser.request`) and settles once a fresh read no longer shows that
+ * request.
  */
 
 import { type ToolCallBlock, toolCallBrowserRequest } from '@kortix/sdk';

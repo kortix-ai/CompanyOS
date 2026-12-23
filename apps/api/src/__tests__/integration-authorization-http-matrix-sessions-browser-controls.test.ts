@@ -74,6 +74,12 @@ async function contract(cell: AuthorizationMatrixCell, operation: string) {
     expect(output).toEqual({ live_url: 'https://browser.example.test/control', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: 'synthetic-handoff' });
     expect(providerCalls.slice(calls)).toContainEqual({ key: `POST /v1/browsers/${browserId}/handoff`, body: {
       instructions: "The agent's clicks and typing are held until you press Done.", timeout_seconds: 1800, block: 'input' } });
+    // Naming a request of the agent that no longer waits: refused, and no handoff starts.
+    const refusedFrom = providerCalls.length;
+    const refused = await cell.request(operation, { params: { sessionId }, body: { handoff_id: 'hnd_ended' } });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ code: 'session_browser_request_ended' });
+    expect(providerCalls.slice(refusedFrom).filter(({ key }) => key.startsWith('POST'))).toEqual([]);
   } else {
     expect(output).toMatchObject({ enabled: true, browser: { kind: 'session', state: 'running', account: null, headful: true,
       proxy: 'auto', takeover: null, starting: null, request: null, captcha: { mode: 'off', solved: 0, last: null }, activity: null } });

@@ -47,6 +47,8 @@ function readServerPublicEnv(): PublicRuntimeEnv {
       read('VERSION') ||
       (Reflect.get(process.env, 'NEXT_PUBLIC_KORTIX_VERSION') as string | undefined) ||
       undefined,
+    SENTRY_DSN: read('SENTRY_DSN') || undefined,
+    KORTIX_ENV: read('KORTIX_ENV') || undefined,
   });
 }
 

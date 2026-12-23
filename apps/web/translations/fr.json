@@ -23899,6 +23899,27 @@
     "calendarUpcomingSr": "À venir",
     "onEvent": "Sur un événement"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Approuvée, pas encore exécutée",
+      "denied": "Refusée",
+      "succeeded": "Réussie",
+      "failed": "Échouée",
+      "unknown": "Peut-être exécutée",
+      "not_run": "Approuvée, mais pas exécutée"
+    },
+    "reason": {
+      "permission": "Le compte connecté n’a pas l’autorisation de faire cela.",
+      "sign_in": "L’application n’a pas accepté la connexion du compte connecté.",
+      "rate_limited": "L’application limite sa fréquence d’utilisation. Réessayez plus tard.",
+      "timeout": "L’application n’a pas répondu à temps. Vérifiez-la avant de relancer l’action.",
+      "unavailable": "L’application n’est pas disponible pour le moment. Réessayez plus tard.",
+      "app_error": "L’application a renvoyé une erreur.",
+      "content_changed": "Le contenu a changé après l’approbation : il en faut une nouvelle.",
+      "expired": "L’approbation a expiré avant le début de l’action."
+    },
+    "checkFirst": "Kortix a perdu la trace de cette action. Vérifiez l’application avant de la relancer."
+  },
   "chrome": {
     "pill": "Kortix dans Chrome",
     "connectTitle": "Ajouter Kortix à Chrome",
@@ -29573,7 +29594,11 @@
     "onlyOnHeader": "Seulement en cas de",
     "projectDefault": "Défaut de l’espace de travail · chaque requête",
     "kortixPicks": "Kortix choisit",
-    "useMyOwn": "Utiliser les miens"
+    "useMyOwn": "Utiliser les miens",
+    "agentTitle": "Si le modèle échoue",
+    "agentInherits": "Suit le routage de l’espace de travail.",
+    "agentOwn": "Défini pour cet agent.",
+    "agentReset": "Utiliser celui de l’espace"
   },
   "sessionModelSwitch": {
     "agentSession": "Session d'agent · {id}",

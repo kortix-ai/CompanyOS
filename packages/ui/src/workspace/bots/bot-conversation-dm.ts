@@ -108,7 +108,7 @@ export function dmItem(message: BotMessage): ConversationItem {
 }
 
 /** The log items the DM does not store: they join the DM by time. */
-const EXTRA_KINDS = new Set<ConversationItem['kind']>(['reminder', 'remind', 'failed', 'result']);
+const EXTRA_KINDS = new Set<ConversationItem['kind']>(['reminder', 'approval', 'remind', 'failed', 'result']);
 
 /**
  * Where the legacy history ends: the first stored message. When that message

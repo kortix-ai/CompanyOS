@@ -2492,6 +2492,15 @@ export const projectLlmRoutingPolicies = kortixSchema.table(
      */
     modelOverrides: jsonb('model_overrides').default({}).$type<Record<string, boolean>>().notNull(),
     /**
+     * Fallback chains of single agents, as `agentName -> chain`. An agent with
+     * no entry inherits the project's chain and rules; an entry replaces both
+     * for that agent's sessions, and an empty `models` means no fallback.
+     */
+    agentFallbacks: jsonb('agent_fallbacks')
+      .default({})
+      .$type<Record<string, Omit<ProjectLlmRoutingRule, 'model' | 'fallbackModels'> & { models: string[] }>>()
+      .notNull(),
+    /**
      * @deprecated Superseded by `modelOverrides`. Retained un-read for one
      * release so a mixed-version rollout can't hit a missing column on the
      * gateway's hot path; the contract migration drops it.

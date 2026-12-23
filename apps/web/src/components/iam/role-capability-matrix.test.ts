@@ -194,7 +194,7 @@ function seededRolePermissions(): Map<string, string[]> {
  * Grants a later migration copies from another leaf with INSERT ... SELECT
  * (20261009115640000: every role holding project.app.write also gets
  * project.app.admin; 20261202140515082: every role holding
- * project.gitops.merge also gets project.config.automerge; 20261222010642000:
+ * project.gitops.merge also gets project.config.automerge; 20261223194258000:
  * built-in roles holding file read or write get the corresponding memory leaf). The parser above
  * reads only literal rows, so the fixture applies the same copy rule.
  */

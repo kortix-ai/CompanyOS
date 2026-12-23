@@ -8509,6 +8509,27 @@ const catalog = {
     "calendarUpcomingSr": "Upcoming",
     "onEvent": "On an event"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Approved, not run yet",
+      "denied": "Denied",
+      "succeeded": "Succeeded",
+      "failed": "Failed",
+      "unknown": "May have run",
+      "not_run": "Approved, but didn't run"
+    },
+    "reason": {
+      "permission": "The connected account doesn't have permission to do this.",
+      "sign_in": "The app didn't accept the connected account's sign-in.",
+      "rate_limited": "The app is limiting how often it can be used. Try again later.",
+      "timeout": "The app didn't answer in time. Check it before you run this again.",
+      "unavailable": "The app isn't available right now. Try again later.",
+      "app_error": "The app returned an error.",
+      "content_changed": "The content changed after the approval, so it needs a new one.",
+      "expired": "The approval ran out before the action started."
+    },
+    "checkFirst": "Kortix lost track of this action. Check the app before you run it again."
+  },
   "chrome": {
     "pill": "Kortix in Chrome",
     "connectTitle": "Add Kortix to Chrome",
@@ -12587,7 +12608,11 @@ const catalog = {
     "onlyOnHeader": "Only on",
     "projectDefault": "Workspace default · every request",
     "kortixPicks": "Kortix picks",
-    "useMyOwn": "Use my own"
+    "useMyOwn": "Use my own",
+    "agentTitle": "If the model fails",
+    "agentInherits": "Follows the workspace routing.",
+    "agentOwn": "Set for this agent.",
+    "agentReset": "Use workspace routing"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent session · {id}",

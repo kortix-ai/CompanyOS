@@ -868,6 +868,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'DELETE /v1/projects/:workspaceId/gateway/routing-policy': { action: 'gateway.routing_policy.delete', title: 'Deleted gateway routing policy' },
   'GET /v1/projects/:workspaceId/gateway/routing-policy': { action: 'gateway.routing_policy.read', title: 'Viewed gateway routing policy' },
   'PUT /v1/projects/:workspaceId/gateway/routing-policy': { action: 'gateway.routing_policy.update', title: 'Updated gateway routing policy' },
+  'DELETE /v1/projects/:workspaceId/gateway/routing-policy/agents/:agentName': { action: 'gateway.routing_policy.agent.delete', title: 'Removed agent fallback models' },
+  'PUT /v1/projects/:workspaceId/gateway/routing-policy/agents/:agentName': { action: 'gateway.routing_policy.agent.update', title: 'Updated agent fallback models' },
   'POST /v1/projects/:workspaceId/gateway/routing-policy/preview': { action: 'gateway.routing_policy.preview', title: 'Previewed gateway routing policy' },
   'GET /v1/projects/:workspaceId/gateway/series': { action: 'gateway.series.read', title: 'Viewed LLM gateway daily usage' },
   'GET /v1/projects/:workspaceId/gateway/sessions': { action: 'gateway.session_spend.list', title: 'Listed LLM gateway spend by session' },

@@ -284,6 +284,28 @@ test('request_human: one handoff holds the agent, the panel shows why, Take over
   expect(await sessionBrowserView({ ...person(session), projectMetadata: ON })).toMatchObject({ request: null, activity: null });
 });
 
+test('Take over for one request: control only while that request waits, never a new handoff or the agent’s next request', async () => {
+  const session = await newSession();
+  await launch(session);
+  const browserId = (await openRun(session))!.platinumBrowserId!;
+  const started = () => calls.filter((c) => c.path === `/v1/browsers/${browserId}/handoff`).length;
+  const first = (await agent(session, 'request_human', { reason: 'Sign in to Example' })).output!.request_id as string;
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: first })).toMatchObject({ handoff_id: first });
+
+  // It ran out: nothing waits, and no handoff starts in its place.
+  handoffs.get(browserId)!.status = 'timeout';
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: first }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_request_ended' });
+  expect(started()).toBe(1);
+
+  // The agent asked again: the earlier card does not take the new request, which keeps waiting.
+  const second = (await agent(session, 'request_human', { reason: 'Sign in to Example' })).output!.request_id as string;
+  expect(second).not.toBe(first);
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: first }).catch((e) => e)).toMatchObject({ status: 409, code: 'session_browser_request_ended' });
+  expect(handoffs.get(browserId)).toMatchObject({ id: second, status: 'active' });
+  expect(await takeOverSessionBrowser({ ...person(session), handoffId: second })).toMatchObject({ handoff_id: second });
+  expect(await releaseSessionBrowser({ ...person(session), handoffId: second, userId: USER })).toEqual({ released: true });
+});
+
 test('a request nobody finished in time is told to the agent at the next sweep', async () => {
   const session = await newSession();
   await launch(session);

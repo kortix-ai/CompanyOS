@@ -29023,10 +29023,9 @@
     "finished": "Concluído: de volta ao Kortix",
     "fallbackReason": "Uma etapa que só você pode fazer",
     "subtitleWaiting": "Assuma o controle, faça esta etapa e pressione Concluído.",
-    "subtitleHolding": "Você está no controle. Pressione Concluído no painel Navegador do agente ao terminar.",
     "subtitleDone": "O Kortix continua na mesma página.",
     "takeOver": "Assumir o controle",
-    "preparing": "Preparando…"
+    "open": "Abrir"
   },
   "browserDefaults": {
     "title": "Navegador do agente",

@@ -52,6 +52,8 @@ export const FRONT_AGENTS_TIMEOUT_MS = 4_000
 /** A router's prompt lists at most this many agents. My Kortix's lists all: the ones after these with a shorter description. */
 const ROSTER_MAX = 40
 const DESCRIPTION_MAX = 240
+/** My Kortix picks who does the work from the description alone: at 240, an agent with several jobs lost the one that fit. */
+const DISPATCH_DESCRIPTION_MAX = 800
 const DESCRIPTION_MAX_PAST_ROSTER = 80
 
 /** In the worker's system prompt: its answer reaches the thread once, as its run's report; its full result stays in the thread's results/ folder. */
@@ -271,15 +273,16 @@ export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): str
   if (agents.length === 0) return null
   return [
     '## Agents you can hand work to',
-    ...rosterLines(agents),
+    ...rosterLines(agents, DISPATCH_DESCRIPTION_MAX),
+    'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task and when it mostly does other work. It takes the task from you directly, on its own computer with the workspace\'s code: do not look for, open or clone the code or files first, not even to brief it.',
     'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.',
   ].join('\n')
 }
 
 /** One line per agent: its name and what it is for. */
-function rosterLines(agents: readonly FrontAgent[]): string[] {
+function rosterLines(agents: readonly FrontAgent[], longest = DESCRIPTION_MAX): string[] {
   return agents.map((agent, index) => {
-    const max = index < ROSTER_MAX ? DESCRIPTION_MAX : DESCRIPTION_MAX_PAST_ROSTER
+    const max = index < ROSTER_MAX ? longest : DESCRIPTION_MAX_PAST_ROSTER
     const description = agent.description && agent.description.length > max ? `${agent.description.slice(0, max - 1)}…` : agent.description
     return `- ${agent.name}${description ? `: ${description}` : ''}`
   })

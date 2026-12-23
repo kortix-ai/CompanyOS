@@ -25,6 +25,7 @@ export * from './reference-blocks';
 export * from './html';
 export * from './trigger-event';
 export * from './reminder-prompt';
+export * from './approval-notice';
 export * from './peer-message-prompt';
 export * from './channel-header';
 export * from './channel-message';

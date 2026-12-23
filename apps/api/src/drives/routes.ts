@@ -142,8 +142,7 @@ import {
   removeFolderGrant,
   removeFolderListRowsUnder,
   type SessionFacts,
-  planSessionDrives,
-  projectPrivateChannelFolders,
+  planSessionDrivesWithGrants,
   sessionFilesScopeFor,
   setFolderGrant,
   setFolderListRow,
@@ -442,17 +441,16 @@ async function callerOn(c: DriveContext, drive: DriveRow): Promise<Caller> {
 async function sessionCallerOn(drive: DriveRow, project: LoadedProject, userId: string, sessionId: string, session: SessionFacts): Promise<Caller> {
   const projectId = drive.projectId!;
   if (session.projectId !== projectId) fail(404, 'Files not found');
-  const [plan, grants, privateChannelFolders, listRows] = await Promise.all([
-    planSessionDrives({
+  const [{ plan, grants, privateChannelFolders }, listRows] = await Promise.all([
+    planSessionDrivesWithGrants({
       accountId: drive.accountId,
       projectId,
       sessionId,
       bootingUserId: null,
       agentName: session.agentName,
       slots: Number.MAX_SAFE_INTEGER,
+      known: { drive, session, metadata: project.row.metadata },
     }),
-    listFolderGrants(drive),
-    projectPrivateChannelFolders(projectId),
     // A session sees listed names too (AD82), so its agent can ask for one; it never mounts them.
     resolveFeatureFlag(project.row.metadata, 'path_access') ? listFolderListRows(drive) : Promise.resolve([]),
   ]);

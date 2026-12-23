@@ -43,6 +43,7 @@ import { Button } from '../../primitives/button';
 import { ButtonGroup } from '../../primitives/button-group';
 import Loading from '../../primitives/loading';
 import { useIsMobile } from '../../internal/hooks';
+import { focusWithoutScroll, keepFrameFocus } from '../../internal/lib/utils/focus-without-scroll';
 import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import { PanelWidthButton } from '../../files/viewer/viewer-actions';
 import { CloseButton, DetailSidebarToggle } from '../../files/viewer/viewer-chrome';
@@ -154,11 +155,16 @@ export function SessionCloudBrowser({
       const held = await takeOver.mutateAsync();
       setFrame({ url: held.live_url, mode: 'drive', handoffId: held.handoff_id, at: Date.now() });
       setError(null);
-      frameRef.current?.focus();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
+
+  // Taking control mounts a new frame (keyed by its link): focus it once React has put it in the page, so typing and
+  // native shortcuts reach the browser. A view link never takes focus.
+  useEffect(() => {
+    if (frame?.mode === 'drive') focusWithoutScroll(frameRef.current);
+  }, [frame]);
 
   // Take over from the transcript's card: once per click, as soon as the browser runs.
   const takeoverAsked = useSessionBrowserStore((s) => !!s.takeoverRequestBySession[projectSessionId]);
@@ -290,6 +296,7 @@ export function SessionCloudBrowser({
           <iframe
             key={frame.url}
             ref={frameRef}
+            onLoad={keepFrameFocus}
             src={frame.url}
             title={t('title')}
             className="h-full w-full border-0"

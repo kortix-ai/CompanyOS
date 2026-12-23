@@ -209,7 +209,7 @@ import { useSandboxContext } from '@/contexts/SandboxContext';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useTranslation } from 'react-i18next';
 import type { Command } from '@/lib/session/runtime-data';
-import { useResolvedConfig } from '@/lib/session/local-config';
+import { useLocalConfigStore, useResolvedConfig } from '@/lib/session/local-config';
 import { log } from '@/lib/logger';
 
 import {
@@ -716,13 +716,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const promptOverrides = useCallback(async (options: PromptOptions) => {
     const picked = pendingSwitch();
     if (picked && !(await picked)) throw new Error('The agent switch was refused');
-    // The page is closed or shows another thread by now: its model is not this session's.
-    if (shownSessionRef.current !== sessionId) return { agent: null, model: null, variant: null };
+    // The page is closed or shows another thread by now: the send names only a model picked for this session.
+    if (shownSessionRef.current !== sessionId) {
+      const own = useLocalConfigStore.getState().sessionModels[projectSessionId ?? sessionId];
+      const keeps = own && own.providerID === options.model?.providerID && own.modelID === options.model.modelID;
+      return { agent: null, model: keeps ? own : null, variant: (keeps && options.variant) || null };
+    }
     // Also a pick that settled while this send's uploads ran.
     const switched = picked || (options.agent && options.agent !== resolvedRef.current.agent?.name);
     const { modelKey, variant } = switched ? resolvedRef.current : { modelKey: options.model, variant: options.variant };
     return { agent: null, model: modelKey ?? null, variant: variant ?? null };
-  }, [pendingSwitch, sessionId]);
+  }, [pendingSwitch, projectSessionId, sessionId]);
 
   // The composer calls this while a turn runs: the running turn reads the
   // message at its next step (`steer`, D9.1). A prompt request from another

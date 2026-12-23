@@ -195,6 +195,7 @@ export function ComposerChatInput({
     providers,
     config,
     sessionId,
+    // An agent pick in an existing session switches that session (KRTX-5912).
     projectSessionId: sessionId,
     boundAgentName,
     defaultAgentName: startAgent,
@@ -338,6 +339,13 @@ export function ComposerChatInput({
     [sessionScopeToolbar, toolbarSlot],
   );
 
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   // Read at send-time so the latest selections are captured.
   const options = (): ComposerOptions => {
     const o: ComposerOptions = {};
@@ -347,8 +355,12 @@ export function ComposerChatInput({
     // An existing session runs the agent its row saves, which a pick switches
     // first (`useSessionModelSelection`, KRTX-5912): its send names none.
     if (selectedAgentName && !sessionId) o.agent = selectedAgentName;
-    if (local.model.currentKey) o.model = local.model.currentKey;
-    if (local.model.variant.current) o.variant = local.model.variant.current;
+    // A composer that left the screen during a switch still holds the old agent's
+    // default: it names only the session's own model.
+    if (mountedRef.current || local.model.fromSession) {
+      if (local.model.currentKey) o.model = local.model.currentKey;
+      if (local.model.variant.current) o.variant = local.model.variant.current;
+    }
     const newSessionScope = newSessionScopeRef.current;
     if (!sessionId && newSessionScope && newSessionScope.agentName === selectedAgentName) {
       o.scope = newSessionScope.commit;
@@ -359,14 +371,6 @@ export function ComposerChatInput({
   // The newest render's selections: after a pick settled, the picked agent's model.
   const optionsRef = useRef(options);
   optionsRef.current = options;
-  // A composer that left the screen meanwhile renders no newer ones: the session decides.
-  const mountedRef = useRef(false);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
 
   return (
     <SessionChatInput
@@ -374,7 +378,7 @@ export function ComposerChatInput({
       // (`session-chat.tsx` `handleSend`), so they go into the text here.
       onSend={(text, files, mentions, attachments, placement) => {
         const send = () =>
-          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...(mountedRef.current ? optionsRef.current() : {}), placement }, attachments);
+          onSend(appendMentionRefs(text, mentions, driveUploadsOf(files)), files, { ...optionsRef.current(), placement }, attachments);
         // A pick that is still switching the session runs this message, or keeps it as the draft.
         const picked = local.agent.pendingSwitch();
         if (!picked) return send();

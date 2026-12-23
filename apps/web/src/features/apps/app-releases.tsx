@@ -15,8 +15,8 @@
  */
 import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
-import { useTranslations } from '@/i18n/use-translations';
-import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { cn } from '@kortix/ui';
 import type { App, AppDeployment, AppDeployStrategy } from '@kortix/sdk';
 import { useAppDeployment, useAppMachines } from '@kortix/sdk/react';
@@ -99,6 +99,7 @@ export function AppReleasesPanel({
   initialExpandedId: string | null;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const live = deployments.find((row) => row.deployment_id === app.active_deployment_id) ?? null;
   const history = useMemo(
     () => historyItems(deployments.filter((row) => row !== live)),
@@ -166,8 +167,8 @@ export function AppReleasesPanel({
                         {t('text13b411b641ec', { value0: oldest.version, value1: newest.version })}
                       </span>
                     </span>
-                    <span className="text-muted-foreground w-15 shrink-0 text-right text-xs tabular-nums">
-                      {relativeTime(newest.created_at)}
+                    <span className="text-muted-foreground min-w-15 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">
+                      {timeAgo(newest.created_at, locale)}
                     </span>
                     <span className="w-20 shrink-0" aria-hidden />
                   </button>
@@ -197,6 +198,7 @@ function LiveRelease({
   serving: boolean;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const appCopy = localizedAppCopy(t);
   // Only an App with machines has a count to show; `null` keeps the query off.
   const machines = useAppMachines(projectId, appCan(app, 'machines') ? app.app_id : null);
@@ -225,7 +227,7 @@ function LiveRelease({
             </span>
           </span>
           <span className="text-muted-foreground shrink-0 text-xs">
-            {t('textb1a7e40c2d03', { value0: relativeTime(releasedAt(deployment)) })}
+            {t('textb1a7e40c2d03', { value0: timeAgo(releasedAt(deployment), locale) })}
           </span>
         </div>
         {facts.length ? (
@@ -263,6 +265,7 @@ const ReleaseRow = memo(function ReleaseRow({
   onRollback: (deployment: AppDeployment) => void;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const appCopy = localizedAppCopy(t);
   const failed = deployment.status === 'failed';
   const ready = deployment.status === 'ready';
@@ -271,7 +274,8 @@ const ReleaseRow = memo(function ReleaseRow({
   const reason = failed ? deployment.error?.split('\n')[0] : ready ? t.raw('textb1a7e40c2d07') : null;
   const toggleLabel = expanded ? t.raw('textb1a7e40c2d0a') : t.raw('textb1a7e40c2d09');
 
-  // The action slot is fixed-width on every row so the age column lines up.
+  // The action slot has a minimum width on every row so the age column lines up; a longer
+  // language grows it instead of covering the age.
   const action =
     ready && canRollback ? (
       <Button variant="secondary" disabled={rollbackPending} onClick={() => onRollback(deployment)}>
@@ -287,7 +291,7 @@ const ReleaseRow = memo(function ReleaseRow({
   if (expanded) {
     return (
       <li className="bg-muted/50 flex flex-col rounded-xl pb-2">
-        {/* Same lanes as a closed row (age w-15, action w-20, gap-3), so
+        {/* Same lanes as a closed row (age min-w-15, action min-w-20, gap-3), so
             opening a row moves nothing on its right edge. */}
         <div className="flex h-11 items-center gap-3 px-2">
           <button
@@ -306,11 +310,11 @@ const ReleaseRow = memo(function ReleaseRow({
               />
               <span className={cn('truncate text-sm', failed ? 'text-destructive' : 'text-foreground')}>{label}</span>
             </span>
-            <span className="text-muted-foreground w-15 shrink-0 text-right text-xs tabular-nums">
-              {relativeTime(deployment.created_at)}
+            <span className="text-muted-foreground min-w-15 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">
+              {timeAgo(deployment.created_at, locale)}
             </span>
           </button>
-          <span className="flex w-20 shrink-0 justify-end">{action}</span>
+          <span className="flex min-w-20 shrink-0 justify-end">{action}</span>
         </div>
         <ReleaseLog projectId={projectId} deployment={deployment} live={live} />
       </li>
@@ -331,11 +335,11 @@ const ReleaseRow = memo(function ReleaseRow({
           <span className={cn('text-sm', failed ? 'text-destructive' : 'text-foreground')}>{label}</span>
           {reason ? <span className="text-muted-foreground truncate text-xs">{reason}</span> : null}
         </span>
-        <span className="text-muted-foreground w-15 shrink-0 text-right text-xs tabular-nums">
-          {relativeTime(deployment.created_at)}
+        <span className="text-muted-foreground min-w-15 shrink-0 text-right text-xs whitespace-nowrap tabular-nums">
+          {timeAgo(deployment.created_at, locale)}
         </span>
       </button>
-      <span className="flex w-20 shrink-0 justify-end">{action}</span>
+      <span className="flex min-w-20 shrink-0 justify-end">{action}</span>
     </li>
   );
 });
@@ -354,6 +358,7 @@ function ReleaseLog({
   live: AppDeployment | null;
 }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const detail = useAppDeployment(projectId, deployment.app_id, deployment.deployment_id);
   const [showOutput, setShowOutput] = useState(deployment.status === 'failed');
   const events = detail.data?.events;
@@ -393,7 +398,7 @@ function ReleaseLog({
       {replaced ? (
         <LogLine
           tone="muted"
-          text={t('textb1a7e40c2d0c', { value0: replaced.version, value1: relativeTime(releasedAt(replaced)) })}
+          text={t('textb1a7e40c2d0c', { value0: replaced.version, value1: timeAgo(releasedAt(replaced), locale) })}
           time={null}
         />
       ) : null}

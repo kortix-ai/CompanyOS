@@ -22041,7 +22041,7 @@
       "approved": "Aprovado",
       "denied": "Negado",
       "failed": "A decisão não foi aplicada",
-      "askedAgo": "Perguntado há {time}",
+      "askedAgo": "Perguntado {time}",
       "fromWorker": "de uma sessão de trabalho",
       "inSession": "Em {title}",
       "permissionTitle": "Executar {tool}?",

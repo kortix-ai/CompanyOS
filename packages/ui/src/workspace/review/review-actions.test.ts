@@ -247,20 +247,28 @@ describe('bulkSkipMessage', () => {
 describe('formatExpiresIn', () => {
   const now = Date.parse('2026-07-01T10:00:00.000Z');
   test('time left in the row idiom; soon under one hour', () => {
-    expect(formatExpiresIn('2026-07-01T13:00:00.000Z', now)).toEqual({ time: '3h', soon: false });
-    expect(formatExpiresIn('2026-07-01T10:59:00.000Z', now)).toEqual({ time: '59m', soon: true });
-    expect(formatExpiresIn('2026-07-03T10:00:00.000Z', now)).toEqual({ time: '2d', soon: false });
+    expect(formatExpiresIn('2026-07-01T13:00:00.000Z', 'en', now)).toEqual({ time: '3h', soon: false });
+    expect(formatExpiresIn('2026-07-01T10:59:00.000Z', 'en', now)).toEqual({ time: '59m', soon: true });
+    expect(formatExpiresIn('2026-07-03T10:00:00.000Z', 'en', now)).toEqual({ time: '2d', soon: false });
     // Floored: 59.6 min is "59m", never "1h" beside the under-one-hour glyph.
-    expect(formatExpiresIn(new Date(now + 59.6 * 60_000).toISOString(), now)).toEqual({
+    expect(formatExpiresIn(new Date(now + 59.6 * 60_000).toISOString(), 'en', now)).toEqual({
       time: '59m',
       soon: true,
     });
-    expect(formatExpiresIn(new Date(now + 150 * 60_000).toISOString(), now)?.time).toBe('2h');
+    expect(formatExpiresIn(new Date(now + 150 * 60_000).toISOString(), 'en', now)?.time).toBe('2h');
+  });
+  test('the last minute is "1m", never "now"', () => {
+    expect(formatExpiresIn(new Date(now + 20_000).toISOString(), 'en', now)?.time).toBe('1m');
+  });
+  test('German names its units; soon is the same', () => {
+    expect(formatExpiresIn('2026-07-01T13:00:00.000Z', 'de', now)).toEqual({ time: '3 Std.', soon: false });
+    expect(formatExpiresIn('2026-07-01T10:59:00.000Z', 'de', now)).toEqual({ time: '59 Min.', soon: true });
+    expect(formatExpiresIn('2026-07-03T10:00:00.000Z', 'de', now)).toEqual({ time: '2 Tg.', soon: false });
   });
   test('no expiry, an unparseable value, or a past time has no label', () => {
-    expect(formatExpiresIn(undefined, now)).toBeNull();
-    expect(formatExpiresIn('not a date', now)).toBeNull();
-    expect(formatExpiresIn('2026-07-01T09:59:00.000Z', now)).toBeNull();
+    expect(formatExpiresIn(undefined, 'en', now)).toBeNull();
+    expect(formatExpiresIn('not a date', 'en', now)).toBeNull();
+    expect(formatExpiresIn('2026-07-01T09:59:00.000Z', 'en', now)).toBeNull();
   });
 });
 

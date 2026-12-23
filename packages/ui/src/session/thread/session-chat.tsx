@@ -1446,9 +1446,9 @@ export function SessionChat({
   const [commandError, setCommandError] = useState<KortixSendError | null>(null);
   const [modelErrorReset, setModelErrorReset] = useState<{ sessionId: string; atMs: number } | null>(null);
   const clearCommandError = useCallback((pickedAtMs: number) => {
-    setCommandError((current) => current === commandError ? null : current);
+    setCommandError(null);
     setModelErrorReset({ sessionId, atMs: pickedAtMs });
-  }, [sessionId, commandError]);
+  }, [sessionId]);
   const lastPromptModel = useMemo(() => latestPromptModel(messages), [messages]);
   const local = useSessionModelSelection({
     onModelChanged: clearCommandError,
@@ -3585,9 +3585,10 @@ export function SessionChat({
   }, [pendingAgentSwitch]);
 
   // The newest render's model, for a send that waited. A thread that left the
-  // screen renders no newer one: its send names none and the session decides.
-  const selectionRef = useRef<{ model?: ModelKey; variant?: string }>({});
-  selectionRef.current = { model: local.model.sendKey, variant: local.model.variant.current };
+  // screen renders no newer one: its send names only the session's own model,
+  // never a default of the agent it had.
+  const selectionRef = useRef<{ model?: ModelKey; variant?: string; fromSession?: boolean }>({});
+  selectionRef.current = { model: local.model.sendKey, variant: local.model.variant.current, fromSession: local.model.fromSession };
   const mountedRef = useRef(false);
   useEffect(() => {
     mountedRef.current = true;
@@ -3595,7 +3596,8 @@ export function SessionChat({
       mountedRef.current = false;
     };
   }, []);
-  const selectionNow = () => (mountedRef.current ? selectionRef.current : {});
+  const selectionNow = (): typeof selectionRef.current =>
+    mountedRef.current || selectionRef.current.fromSession ? selectionRef.current : {};
   const queryClient = useQueryClient();
   /** The agent the session row names; undefined: no row yet, or the workspace default. */
   const savedAgent = () => {

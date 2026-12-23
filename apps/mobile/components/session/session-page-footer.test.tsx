@@ -77,7 +77,7 @@ let busy = false;
 /** Overrides the busy/idle status the session store reports. */
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
-type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
+type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
 let composer: ComposerProps | undefined;
 const posted: unknown[] = [];
 const picks: string[] = [];
@@ -86,6 +86,7 @@ let pendingQuestions: unknown[] = [];
 let pendingSwitch: Promise<boolean> | null = null;
 let resolvedModel: { providerID: string; modelID: string } | null = null;
 let resolvedAgent: { name: string } | null = null;
+const sessionModels: Record<string, { providerID: string; modelID: string }> = {};
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
@@ -148,6 +149,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
   '@/lib/session/local-config': {
+    useLocalConfigStore: { getState: () => ({ sessionModels }) },
     useResolvedConfig: () => ({ agent: resolvedAgent, agents: [], model: null, modelKey: resolvedModel, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
   },
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
@@ -511,15 +513,23 @@ test("a message sent right after an agent pick waits for the switch: it carries 
   await act(async () => { moved.resolve(true); await settled(); });
   expect(posted.at(-1)).toEqual({ agent: null, model: null, variant: null });
 
-  // The person leaves the thread during the wait: the same.
-  const left = Promise.withResolvers<boolean>();
-  pendingSwitch = left.promise;
-  await act(async () => { void composer?.onSend('sent before leaving', { model: resolvedModel }); await settled(); });
+  // The person leaves the thread during the wait: the same, but a model picked for this session is still named.
   const before = posted.length;
-  await act(async () => { tree?.unmount(); });
-  left.resolve(true);
-  await settled();
-  expect(posted.slice(before)).toEqual([{ agent: null, model: null, variant: null }]);
+  const chosen = { providerID: 'kortix', modelID: 'model-c' };
+  resolvedModel = chosen;
+  for (const picked of [false, true]) {
+    if (picked) sessionModels['project-session'] = { ...chosen };
+    const left = Promise.withResolvers<boolean>();
+    pendingSwitch = left.promise;
+    await act(async () => { tree?.unmount(); });
+    await act(async () => { tree = create(page()); });
+    await act(async () => { void composer?.onSend('sent before leaving', { model: chosen, variant: 'high' }); await settled(); });
+    await act(async () => { tree?.unmount(); });
+    left.resolve(true);
+    await settled();
+  }
+  expect(posted.slice(before)).toEqual([{ agent: null, model: null, variant: null }, { agent: null, model: chosen, variant: 'high' }]);
+  delete sessionModels['project-session'];
   tree = undefined;
   pendingSwitch = null;
   resolvedModel = null;

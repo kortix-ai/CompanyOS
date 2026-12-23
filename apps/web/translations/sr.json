@@ -22041,7 +22041,7 @@
       "approved": "Odobreno",
       "denied": "Odbijeno",
       "failed": "Odluka nije sprovedena",
-      "askedAgo": "Pitano pre {time}",
+      "askedAgo": "Pitano {time}",
       "fromWorker": "iz radne sesije",
       "inSession": "U {title}",
       "permissionTitle": "Pokrenuti {tool}?",

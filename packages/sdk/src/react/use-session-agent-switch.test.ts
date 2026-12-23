@@ -186,12 +186,19 @@ test('the models follow the saved agent, not an older local pick: a switch sends
   client.clear();
 });
 
-test('a model picked for the session stays across an agent switch', async () => {
+test.each(['another client', 'this composer'])('a model picked for the session by %s stays across an agent switch, also to an agent with its own model', async (picker) => {
   mockApi();
   agentDefaults = { kortix: 'model-a', reviewer: 'model-b' };
-  sessionMetadata = { model: 'kortix/model-c', model_source: 'explicit', model_picked_at: 1 };
+  agents = [agent('kortix'), { ...agent('reviewer'), model: model('model-b') }];
+  if (picker === 'another client') sessionMetadata = { model: 'kortix/model-c', model_source: 'explicit', model_picked_at: 1 };
   const client = await mount();
+  if (picker === 'this composer') {
+    // A default of the agent, until a person picks.
+    expect(selection?.model.fromSession).toBe(false);
+    await act(async () => { selection?.model.set(model('model-c'), { recent: true }); });
+  }
   expect(selection?.model.sendKey).toEqual(model('model-c'));
+  expect(selection?.model.fromSession).toBe(true);
   await act(async () => { selection?.agent.set('reviewer'); await new Promise((resolve) => setTimeout(resolve, 0)); });
   expect(selection?.agent.current?.name).toBe('reviewer');
   expect(selection?.model.sendKey).toEqual(model('model-c'));

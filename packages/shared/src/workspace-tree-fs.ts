@@ -549,9 +549,3 @@ export async function readSessionTreeEdits(dir: string, state: SessionTreeState)
   );
   return sessionTreeEdits(state, local);
 }
-
-/** The state entry of the file at `path` now, for a caller that saved it; null when it is no plain file. */
-export async function treeEntryNow(dir: string, path: string): Promise<SessionTreeEntry | null> {
-  const side = await new Disk(dir).side(path);
-  return Array.isArray(side) ? side : null;
-}

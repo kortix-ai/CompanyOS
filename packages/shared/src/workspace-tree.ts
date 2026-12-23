@@ -34,6 +34,10 @@ export const SESSION_TREE_MAX_ARCHIVE_BYTES = 100 * 1024 * 1024;
 export const SESSION_TREE_MAX_CHANGED_FILES = 2_000;
 export const SESSION_TREE_MAX_CHANGED_BYTES = 25 * 1024 * 1024;
 
+/** The most files and bytes one `kortix config push` saves: the bounds of `POST /config/changes` (`CONFIG_CHANGE_MAX_PATHS`, `CONFIG_CHANGE_MAX_BYTES` of `@kortix/api-contract`). */
+export const SESSION_TREE_SAVE_MAX_FILES = 500;
+export const SESSION_TREE_SAVE_MAX_BYTES = 25 * 1024 * 1024;
+
 export const SESSION_TREE_TOO_LARGE_CODE = 'config_tree_too_large';
 /** 503 with `Retry-After`: the API builds the tree; ask again. */
 export const SESSION_TREE_BUILDING_CODE = 'config_tree_building';

@@ -297,6 +297,22 @@ test('the agent asks again while the panel still drives an earlier handoff: Take
   expect(release).toHaveBeenLastCalledWith('hnd_second');
 });
 
+test('a slow Done of the earlier handoff does not end control of the one taken meanwhile', async () => {
+  let land = () => {};
+  release.mockImplementationOnce(() => new Promise((resolve) => (land = () => resolve({ released: true }))));
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  await render(1440);
+  await click(action());
+  status = { enabled: true, browser: running({ request: { ...request, id: 'hnd_second' } }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', 'hnd_second');
+  await paint();
+  await act(async () => land());
+  expect(action().textContent).toBe('Done');
+  await click(action());
+  expect(release).toHaveBeenLastCalledWith('hnd_second');
+});
+
 test('a passive viewer keeps focus where it is: first view link, and the one after a release', async () => {
   let resolveView: (link: { url: string; expires_at: string }) => void = () => {};
   mintLink.mockImplementationOnce(() => new Promise((resolve) => (resolveView = resolve)));

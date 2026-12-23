@@ -183,7 +183,8 @@ export function SessionCloudBrowser({
       setError(err instanceof Error ? err.message : String(err));
       if (!ended) return;
     }
-    setFrame(null);
+    // A handoff taken while this release was on its way keeps its frame.
+    setFrame((current) => (current?.handoffId === frame?.handoffId ? null : current));
   };
   useEffect(() => {
     handoffEndedRef.current = () => void (control && frame?.handoffId ? onRelease(true) : setFrame(null));

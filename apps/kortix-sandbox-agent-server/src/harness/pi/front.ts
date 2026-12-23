@@ -274,7 +274,7 @@ export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): str
   return [
     '## Agents you can hand work to',
     ...rosterLines(agents, DISPATCH_DESCRIPTION_MAX),
-    'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task and when it mostly does other work. It takes the task from you directly, on its own computer with the workspace\'s code: do not look for, open or clone the code or files first, not even to brief it.',
+    'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task, when it mostly does other work, and when you did the last one yourself. It takes the task from you directly, on its own computer with the workspace\'s code: do not look for, open or clone the code or files first, not even to brief it.',
     'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.',
   ].join('\n')
 }

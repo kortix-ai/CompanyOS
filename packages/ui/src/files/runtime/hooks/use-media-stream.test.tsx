@@ -334,3 +334,25 @@ test('a host without a same-origin route keeps its existing Blob read', async ()
   await mount(<StoredCard refValue={STORED} />);
   expect(inline).toMatchObject({ active: false, url: null });
 });
+
+for (const status of [206, 403, 404, 416, 503]) {
+  test(`scoped media: ${status} only probes the volume, never the daemon`, async () => {
+    const requests: string[] = [];
+    const endpoint = '/api/session-workspace-media/p1/s1?path=%2Fworkspace%2Fclips%2Fstage+test.mp4';
+    globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+      requests.push(`${init?.method ?? 'GET'} ${input} ${new Headers(init?.headers).get('range')}`);
+      return status === 206
+        ? new Response('x', { status, headers: { etag: '"r1"' } })
+        : Response.json({ code: 'volume_read_failed' }, { status });
+    }, { preconnect: globalThis.fetch.preconnect });
+    await mount(
+      <UiProvider config={{ sessionWorkspaceMediaPath: '/api/session-workspace-media' }}>
+        <SessionIdsProvider projectId="p1" sessionId="s1">
+          <InlineCard path={VIDEO} />
+        </SessionIdsProvider>
+      </UiProvider>,
+    );
+    expect(requests).toEqual([`GET ${endpoint} bytes=0-0`]);
+    expect(inline).toMatchObject({ active: status === 206, url: status === 206 ? `${endpoint}&v=%22r1%22` : null });
+  });
+}

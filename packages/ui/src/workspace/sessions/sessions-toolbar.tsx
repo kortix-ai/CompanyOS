@@ -65,6 +65,7 @@ export function SessionsToolbar({
   onScopeChange: (scope: SessionsTab) => void;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const tSessions = useTranslations('workspaceSessions');
   const startedBy = useTranslations('sidebar.startedBy');
   const archived = useTranslations('sidebar.pinArchive');
   const deleted = useTranslations('sidebar.recentlyDeleted');
@@ -109,7 +110,7 @@ export function SessionsToolbar({
                 else event.currentTarget.blur();
               }
             }}
-            placeholder="Search sessions or ID"
+            placeholder={tSessions('searchById')}
             aria-label={tI18nComplete.raw('text8cb650539ec8')}
           />
           {search ? (
@@ -182,7 +183,7 @@ export function SessionsToolbar({
       </div>
 
       {activeCount > 0 ? (
-        <div className="flex flex-wrap items-center gap-1.5" aria-label="Active filters">
+        <div className="flex flex-wrap items-center gap-1.5" aria-label={tSessions('activeFilters')}>
           {activeFilters.map((chip) => (
             <span
               key={chip.key}
@@ -192,7 +193,7 @@ export function SessionsToolbar({
               <span className="max-w-36 truncate font-medium">{chip.label}</span>
               <button
                 type="button"
-                aria-label={`Remove ${chip.category} filter ${chip.label}`}
+                aria-label={tSessions('removeFilter', { category: chip.category, label: chip.label })}
                 onClick={chip.onRemove}
                 className="text-muted-foreground hover:text-foreground -mr-0.5 inline-flex size-4 cursor-pointer items-center justify-center rounded-sm transition-colors duration-fast"
               >
@@ -208,7 +209,7 @@ export function SessionsToolbar({
               className="text-muted-foreground"
               onClick={onClearAllFilters}
             >
-              Clear all
+              {tSessions('clearAll')}
             </Button>
           ) : null}
         </div>

@@ -480,7 +480,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     if (agentFilter) {
       chips.push({
         key: `agent:${agentFilter}`,
-        category: 'Agent',
+        category: tI18nComplete.raw('text11b39c93777e'),
         label: agentDisplayName(agentFilter),
         onRemove: () => setAgentFilter(projectId, null, SURFACE),
       });
@@ -541,6 +541,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     sessions,
     projectId,
     tFilter,
+    tI18nComplete,
     setAgentFilter,
     toggleStatusFilter,
     toggleSourceFilter,

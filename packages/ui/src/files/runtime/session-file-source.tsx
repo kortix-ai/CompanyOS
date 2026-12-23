@@ -9,6 +9,7 @@ import { blobToFileContent } from '../../internal/files/session-drive-files';
 import { listVolumeFolder, ownerVolumeForRead, readVolumeBlob } from '../../internal/files/session-workspace-volume';
 import { type FileOwner, fileOwnerScope } from '../../internal/stores/file-preview-store';
 import type { FileSource } from '../viewer/file-source';
+import { useMediaStream } from './hooks/use-media-stream';
 import { keepBlobIfUnchanged } from './hooks/blob-identity';
 
 /** The query key prefix of every read of `owner`'s files, text and bytes. */
@@ -118,6 +119,7 @@ export function useSessionFileSource(owner: FileOwner, asleep: AsleepPolicy = 'r
       bytesOnly: true,
       volumeOwner: { projectId, sessionId },
       editablePreview: false,
+      useMediaStream: (path) => useMediaStream(path, owner),
       useFileContent: (path) => useQuery({
         queryKey: [...filesKey, 'text', path, ...policyKey],
         queryFn: async () => {

@@ -217,6 +217,8 @@ export const defaultUiNavigation: UiNavigation = {
 export interface UiHostConfig {
   /** Same-origin route prefix for authenticated stored audio/video (no token in the URL). */
   sessionAttachmentMediaPath?: string;
+  /** Same-origin media range requests for a session workspace volume. */
+  sessionWorkspaceMediaPath?: string;
   /**
    * The backend serves the hosted app-connector catalog ("Easy connect").
    * False hides that catalog; custom connectors stay. Default: true.

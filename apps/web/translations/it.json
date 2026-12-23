@@ -1,4 +1,17 @@
 {
+  "workspaceSessions": {
+    "conversationId": "ID conversazione",
+    "ownerId": "ID proprietario",
+    "selectAll": "Seleziona tutte le sessioni",
+    "searchById": "Cerca sessioni o ID",
+    "activeFilters": "Filtri attivi",
+    "removeFilter": "Rimuovi il filtro {label} da {category}",
+    "clearAll": "Rimuovi tutti",
+    "showDetails": "Mostra i dettagli di {title}",
+    "hideDetails": "Nascondi i dettagli di {title}",
+    "deletedBy": "da {name}",
+    "conversationCountWithArchived": "{count, number} · {archived, number} archiviate"
+  },
   "agentNavPrototype": {
     "variantRail": "Barra sinistra (attuale)",
     "variantTabs": "Schede sottolineate raggruppate",
@@ -11922,7 +11935,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: prima bozza della persona",
       "text1c85c12229a4": "Affermazioni",
       "text1c8a00d1f262": "Impossibile avviare la sessione di ripristino",
-      "text1c8c818388dd": "{value0} dettagli per {value1}",
       "text1c92f49889dd": "Membri in questo workspace",
       "text1ca52f90af41": "Mappature dei gruppi",
       "text1ca8b28b3e6a": "Aggiungi un'applicazione SaaS in Cloudflare Access",

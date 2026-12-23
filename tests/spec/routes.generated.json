@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2162,
-  "aliases": 866,
+  "count": 2164,
+  "aliases": 867,
   "routes": [
     {
       "method": "GET",
@@ -5588,6 +5588,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content"
     },
     {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/find",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/find"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir"
@@ -9212,6 +9217,10 @@
     {
       "method": "PUT",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/content"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/workspace-volume/files/find"
     },
     {
       "method": "POST",

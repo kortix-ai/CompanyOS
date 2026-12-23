@@ -970,6 +970,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/projects/:workspaceId/sessions/:sessionId/drives': { action: 'session.drive.list', title: 'Listed session drives' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume': { action: 'session.workspace_volume.read', title: 'Viewed a session\'s workspace volume' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files': { action: 'session.workspace_volume.files.list', title: 'Listed a session workspace folder' },
+  'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/find': { action: 'session.workspace_volume.files.find', title: 'Searched session workspace files' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/content': { action: 'session.workspace_volume.files.read', title: 'Downloaded a session workspace file' },
   'PUT /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/content': { action: 'session.workspace_volume.files.write', title: 'Wrote a session workspace file' },
   'POST /v1/projects/:workspaceId/sessions/:sessionId/workspace-volume/files/mkdir': { action: 'session.workspace_volume.files.mkdir', title: 'Created a session workspace folder' },

@@ -1,4 +1,17 @@
 {
+  "workspaceSessions": {
+    "conversationId": "Unterhaltungs-ID",
+    "ownerId": "Eigentümer-ID",
+    "selectAll": "Alle Sitzungen auswählen",
+    "searchById": "Nach Sitzungen oder ID suchen",
+    "activeFilters": "Aktive Filter",
+    "removeFilter": "Filter {label} aus {category} entfernen",
+    "clearAll": "Alle zurücksetzen",
+    "showDetails": "Details zu {title} anzeigen",
+    "hideDetails": "Details zu {title} ausblenden",
+    "deletedBy": "von {name}",
+    "conversationCountWithArchived": "{count, number} · {archived, number} archiviert"
+  },
   "agentNavPrototype": {
     "variantRail": "Linke Leiste (heute)",
     "variantTabs": "Gruppierte Unterstrich-Tabs",
@@ -1913,10 +1926,10 @@
       "grouping": "Gruppierung",
       "ordering": "Sortierung",
       "show": "Anzeigen",
-      "filters": "Filters",
+      "filters": "Filter",
       "reset": "Zurücksetzen",
       "status": "Status",
-      "source": "Source",
+      "source": "Quelle",
       "collapseAll": "Alle einklappen",
       "group": {
         "status": "Status",
@@ -11922,7 +11935,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: erster Entwurf der Persona",
       "text1c85c12229a4": "Aussagen",
       "text1c8a00d1f262": "Wiederherstellungssitzung konnte nicht gestartet werden",
-      "text1c8c818388dd": "{value0}-Details für {value1}",
       "text1c92f49889dd": "Mitglieder in diesem Workspace",
       "text1ca52f90af41": "Gruppenzuordnungen",
       "text1ca8b28b3e6a": "Fügen Sie in Cloudflare Access eine SaaS-Anwendung hinzu",

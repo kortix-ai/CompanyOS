@@ -7,6 +7,7 @@
  * otherwise with 409 {@link WORKSPACE_VOLUME_MOUNTED_CODE}, and the caller
  * writes through the box. Paths are the box's: `/workspace/…`.
  */
+import type { FindMatch } from '../../files/types';
 import { ApiError } from '../../http/api-client';
 import { authenticatedFetch } from '../../http/auth';
 import { platformConfig } from '../../http/config';
@@ -49,9 +50,9 @@ function volumeBase(projectId: string, sessionId: string): string {
 const q = (query: Record<string, string>) => new URLSearchParams(query);
 
 /** The response, or an `ApiError` with the API's status, sentence and `code`. */
-async function send(url: string, init: RequestInit = {}): Promise<Response> {
+async function send(url: string, init: RequestInit = {}, acceptRangeRefusal = false): Promise<Response> {
   const response = await authenticatedFetch(url, init);
-  if (response.ok) return response;
+  if (response.ok || (acceptRangeRefusal && response.status === 416)) return response;
   const body = (await response.json().catch(() => null)) as { error?: unknown; message?: unknown; code?: unknown } | null;
   const message = [body?.error, body?.message].find((v): v is string => typeof v === 'string' && v !== '') ?? `Workspace volume request failed (${response.status})`;
   throw new ApiError(message, { status: response.status, response, ...(typeof body?.code === 'string' ? { code: body.code } : {}) });
@@ -70,9 +71,34 @@ export async function listWorkspaceVolumeFiles(projectId: string, sessionId: str
   return (await json<{ entries: WorkspaceVolumeEntry[] }>(await send(`${volumeBase(projectId, sessionId)}/files?${q({ path })}`, { signal }))).entries;
 }
 
+export function workspaceVolumeContentUrl(projectId: string, sessionId: string, path: string): string {
+  return `${volumeBase(projectId, sessionId)}/files/content?${q({ path })}`;
+}
+
+export function workspaceVolumeRawResponse(projectId: string, sessionId: string, path: string, options?: { signal?: AbortSignal; range?: string; method?: 'GET' | 'HEAD' }): Promise<Response> {
+  return send(workspaceVolumeContentUrl(projectId, sessionId, path), {
+    signal: options?.signal,
+    method: options?.method,
+    headers: options?.range ? { Range: options.range } : undefined,
+  }, Boolean(options?.range));
+}
+
+/** Ranked workspace-relative paths; directories in mixed results end in `/`. Never starts the computer. */
+export async function findWorkspaceVolumeFiles(projectId: string, sessionId: string, query: string, options?: { type?: 'file' | 'directory'; limit?: number }): Promise<string[]> {
+  const params = q({ query });
+  if (options?.type) params.set('type', options.type);
+  if (options?.limit !== undefined) params.set('limit', String(options.limit));
+  return json(await send(`${volumeBase(projectId, sessionId)}/files/find?${params}`));
+}
+
+/** Regex matches from a bounded scan of the current workspace volume. */
+export async function findWorkspaceVolumeText(projectId: string, sessionId: string, pattern: string): Promise<FindMatch[]> {
+  return json(await send(`${volumeBase(projectId, sessionId)}/files/find?${q({ pattern })}`));
+}
+
 /** A file's bytes and the version they are (the ETag): the `ifMatch` of a later write. Never starts a box. */
 export async function readWorkspaceVolumeFile(projectId: string, sessionId: string, path: string, signal?: AbortSignal): Promise<{ blob: Blob; version: string | null }> {
-  const response = await send(`${volumeBase(projectId, sessionId)}/files/content?${q({ path })}`, { signal });
+  const response = await workspaceVolumeRawResponse(projectId, sessionId, path, { signal });
   return { blob: await response.blob(), version: response.headers.get('etag') };
 }
 

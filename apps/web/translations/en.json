@@ -1,4 +1,17 @@
 {
+  "workspaceSessions": {
+    "conversationId": "Conversation ID",
+    "ownerId": "Owner ID",
+    "selectAll": "Select all sessions",
+    "searchById": "Search sessions or ID",
+    "activeFilters": "Active filters",
+    "removeFilter": "Remove {category} filter {label}",
+    "clearAll": "Clear all",
+    "showDetails": "Show details for {title}",
+    "hideDetails": "Hide details for {title}",
+    "deletedBy": "by {name}",
+    "conversationCountWithArchived": "{count, number} · {archived, number} archived"
+  },
   "agentNavPrototype": {
     "variantRail": "Left rail (today)",
     "variantTabs": "Grouped underline tabs",
@@ -11972,7 +11985,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: first draft of the persona",
       "text1c85c12229a4": "Claims",
       "text1c8a00d1f262": "Failed to start recovery session",
-      "text1c8c818388dd": "{value0} details for {value1}",
       "text1c92f49889dd": "Members in this workspace",
       "text1ca52f90af41": "Group mappings",
       "text1ca8b28b3e6a": "Add a SaaS application in Cloudflare Access",

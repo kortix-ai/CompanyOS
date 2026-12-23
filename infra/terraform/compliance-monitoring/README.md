@@ -27,13 +27,29 @@ It manages:
   `kortix-betterstack-cloudwatch-webhook` (eu-central-1). The thresholds and
   the 7 days of data behind them are in the file's header.
   `tests/prod_outage_alarms.tftest.hcl` checks them with mocked AWS reads.
+- Config watch alarms for the config volume rollout
+  (`config-watch-alarms.tf`): 11 prod alarms named
+  `kortix-prod-euc1-config-watch-*` that notify nobody (no alarm, OK or
+  insufficient-data action). An agent reads their state on demand. They cover
+  the busiest API web task's CPU, git reads summed over every workspace, the
+  5xx rate and the p95 and p99 latency of the config, file and drive routes
+  and of session create and start, and warn and error lines from
+  `[config-releases]`, `[drives]` and `[repo-sync]`. The file header has the
+  method and the thresholds (variables, `TODO(A4.1)` until they come from 7
+  days of prod data). The runbook is
+  `.agents/skills/learnings/work/config-volume/watch.md`.
+  `tests/config_watch_alarms.tftest.hcl` checks the names, the empty actions
+  and the patterns with mocked AWS reads.
+  `scripts/check_config_watch_patterns.py` checks the patterns with
+  CloudWatch's own parser (`aws logs test-metric-filter`, read-only); run it
+  before a merge that changes the file.
 - CPU-utilization CloudWatch alarms for every running EC2 instance in
   eu-west-2, discovered on every plan so replacement workers remain covered
   (Drata DCF-86).
 - Message-age CloudWatch alarms for the manifest queue and DLQ in dev
   (us-east-2), staging and prod (eu-west-2), with regional SNS actions
   (Drata test 115 / DCF-86). Queue names are explicit because the AWS provider
-  has no SQS discovery data source. `scripts/test_sqs_message_age_alarms.py`
+  has no SQS discovery data source. `../scripts/test_sqs_message_age_alarms.py`
   covers dev; `tests/sqs_message_age.tftest.hcl` checks the evaluated eu-west-2
   alarm plan with mocked AWS reads. All six alarms belong to this global root;
   applying the environment roots alone does not create them.

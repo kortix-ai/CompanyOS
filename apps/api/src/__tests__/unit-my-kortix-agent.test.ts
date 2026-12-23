@@ -79,6 +79,24 @@ describe('My Kortix agent', () => {
     expect(MY_KORTIX_PROMPT).toContain('`kortix-my-kortix` skill');
   });
 
+  // KRTX-5919: "When in doubt, do it yourself" (2026-12-07) made My Kortix answer work with advice
+  // while the agent made for that work sat unused. The kortixd roster heading is `dispatchAgentsSection` (front.ts).
+  test('the prompt sends work to the agent made for it, answers questions itself, and never claims a hand-off that did not start', () => {
+    const { agent } = JSON.parse(buildMyKortixConfig()) as { agent: { mykortix: { prompt: string } } };
+    const { prompt } = agent.mykortix;
+    const rule = prompt.slice(prompt.indexOf('## Who does the work'), prompt.indexOf('## Rules that always hold'));
+    expect(rule).toContain('"Agents you can hand work to"');
+    expect(rule).toContain('the person names one, or only one has the access the work needs');
+    expect(rule).toContain('before you do any of the work');
+    expect(rule).toContain('Answer it yourself and start no agent.');
+    expect(rule).toContain('ask first, and tell the agent exactly what the person approved');
+    // The list in the prompt can be an old one, so an agent missing from it can still exist.
+    expect(rule).toContain('`kortix agents ls` does not have the one they named or shows it disabled');
+    expect(rule).toContain('Never say it is handed off, running or done.');
+    // Neither text may bring the opposite default back.
+    for (const text of [prompt, MY_KORTIX_GUIDE]) expect(text).not.toMatch(/when in doubt, do it yourself/i);
+  });
+
   test('the prompt reuses the same colleague for a follow-up, starts teams only with team: true, and merges a change request with kortix cr', () => {
     expect(MY_KORTIX_GUIDE).toContain('A follow-up on the same work goes to the same colleague.');
     expect(MY_KORTIX_GUIDE).toContain('Start a new colleague only for separate work that runs at the same time.');
@@ -87,7 +105,7 @@ describe('My Kortix agent', () => {
     // One harness (2026-12-07): the platform is the `kortix` CLI, so a change request is `kortix cr`.
     expect(MY_KORTIX_GUIDE).toContain('`kortix cr show <cr>` (`kortix cr merge <cr>` merges it)');
     expect(MY_KORTIX_DESCRIPTION).toBe(
-      'The one agent you talk to. It does the work itself, with your permissions, and brings in other agents for work that runs in parallel.',
+      'The one agent you talk to. It hands each task to the agent made for it and does the rest itself, with your permissions.',
     );
   });
 

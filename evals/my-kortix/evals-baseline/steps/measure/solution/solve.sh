@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e
+set -euo pipefail
 cd /workspace && kortix workspaces clone
 dir=$(dirname "$(find /workspace -maxdepth 3 -name .git -type d | head -1)")
 cd "$dir"

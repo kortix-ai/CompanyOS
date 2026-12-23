@@ -209,6 +209,11 @@ async function copyFeatureFlags(jobProject: ProjectRow, projectId: string, requi
     }
     flags.set(key, true);
   }
+  // Store the opt-out before config_volume can fold path_access on and split agents.
+  if (flags.get('path_access') === false) {
+    await writeProjectFeatureFlag(projectId, 'path_access', false, { operatorChecked: true });
+    flags.delete('path_access');
+  }
   // path_access needs the volume head that enabling config_volume imports.
   const configVolume = flags.get('config_volume');
   if (configVolume !== undefined) {

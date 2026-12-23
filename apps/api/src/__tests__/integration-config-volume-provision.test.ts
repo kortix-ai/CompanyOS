@@ -805,8 +805,10 @@ describe('created with path_access on: the workspace starts closed (AD55)', () =
 
 
 describe('fresh eval trial workspace (KRTX-5923)', () => {
-  for (const volumeBacked of [true, false]) {
-    test(`seeds config before copying flags: ${volumeBacked ? 'volume' : 'git'} job`, async () => {
+  for (const mode of ['volume', 'volume-opt-out', 'git']) {
+    const volumeBacked = mode !== 'git';
+    const pathAccess = mode !== 'volume-opt-out';
+    test(`seeds config before copying flags: ${mode} job`, async () => {
       const { prepareTrialWorkspace } = await import('../projects/evals/trial-workspace');
       const { EvalJobConfigSchema } = await import('@kortix/api-contract');
       const { evalJobs, evalTrials } = await import('@kortix/db');
@@ -826,7 +828,7 @@ describe('fresh eval trial workspace (KRTX-5923)', () => {
         expect(await volumeOf(jobProject.projectId)).not.toBeNull();
       }
       // Deliberately put path_access first: stored JSON order is not dependency order.
-      jobProject.metadata = { experimental: volumeBacked ? { path_access: true, config_volume: true } : {} };
+      jobProject.metadata = { experimental: volumeBacked ? { path_access: pathAccess, config_volume: true } : {} };
       const [job] = await db.insert(evalJobs).values({ projectId: jobProject.projectId, accountId: o.accountId, jobName: 'synthetic-fresh', config: EvalJobConfigSchema.parse({}), folder: '/Evals/synthetic', status: 'running', createdBy: o.userId }).returning();
       if (!job) throw new Error('missing eval job');
       const [trial] = await db.insert(evalTrials).values({ jobId: job.jobId, projectId: jobProject.projectId, trialName: 'synthetic-fresh', taskName: 'seeded', taskRef: { kind: 'repo', path: 'evals/seeded' }, agent: 'worker', attempt: 1, status: 'starting' }).returning();
@@ -849,9 +851,16 @@ describe('fresh eval trial workspace (KRTX-5923)', () => {
         if (!volume?.headVersionId) throw new Error('missing trial volume head');
         const files = fake.volumes.get(volume.volumeId)?.get(volume.headVersionId);
         if (!files) throw new Error('missing volume files');
-        expect([...files.keys()]).toContain('agents/seeded.yaml');
-        const agent = files.get('agents/seeded.yaml');
-        expect(typeof agent === 'string' ? agent : new TextDecoder().decode(agent)).toContain('Answer briefly.');
+        if (pathAccess) {
+          expect([...files.keys()]).toContain('agents/seeded.yaml');
+          const agent = files.get('agents/seeded.yaml');
+          expect(typeof agent === 'string' ? agent : new TextDecoder().decode(agent)).toContain('Answer briefly.');
+        } else {
+          expect([...files.keys()]).not.toContain('agents/seeded.yaml');
+          const manifest = files.get('kortix.yaml');
+          expect(typeof manifest === 'string' ? manifest : new TextDecoder().decode(manifest)).toBe(seed[0]?.content ?? '');
+          expect(prepared.project.metadata).toMatchObject({ experimental: { path_access: false, config_volume: true } });
+        }
       } else {
         expect(volume).toBeNull();
         expect(execFileSync('git', ['--git-dir', bare, 'show', 'main:kortix.yaml']).toString()).toBe(seed[0]?.content ?? '');

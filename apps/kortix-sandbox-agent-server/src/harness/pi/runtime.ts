@@ -44,7 +44,7 @@ import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './e
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
-import { DISPATCH_TURN_NOTE, FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
+import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
 import { cloudChildReport, cloudChildToolDetails, cloudSpawnSession, cloudStopChild, cloudSubagentApiFrom, routeSubagent, subagentContextFrom, type CloudSubagentApi, type SubagentContext } from './cloud-subagent'
@@ -2199,12 +2199,9 @@ export class PiRuntime {
             this.ultracodeLine(),
           ].filter(Boolean).join('\n\n'),
         }))
-        // The person's words are still the newest message: the turn's first request.
         pi.on('context', (event) => {
-          const last = event.messages.at(-1)
-          if (last?.role !== 'user' || this.turnOrigin() !== 'human' || !this.frontAgents?.length || !this.dispatches()) return undefined
-          const words = typeof last.content === 'string' ? [{ type: 'text' as const, text: last.content }] : last.content
-          return { messages: [...event.messages.slice(0, -1), { ...last, content: [...words, { type: 'text' as const, text: DISPATCH_TURN_NOTE }] }] }
+          const messages = this.frontAgents?.length && this.dispatches() ? withDispatchNote(event.messages) : null
+          return messages ? { messages } : undefined
         })
         // A transient model error retries inside pi's loop, so every step after the retry runs
         // pi's own post-run checks: a context threshold, an overflow or a cut answer then still

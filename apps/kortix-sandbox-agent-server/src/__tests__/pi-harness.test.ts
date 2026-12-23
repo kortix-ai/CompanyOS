@@ -2746,16 +2746,21 @@ describe('pi subagents extension', () => {
       expect(agentTool).toContain('hand it over before you start it yourself')
       expect(agentTool).not.toContain('When in doubt, do not spawn')
       // KRTX-5952: in a longer chat the rule above is far from the newest message, so the first request of a person's
-      // turn repeats it beside their words. It is in no later request, not in the transcript, and not for a report.
+      // turn repeats it beside their words. It is in no later request, not in the transcript, and not for a platform message.
       const lastSent = (index: number) => JSON.stringify(gateway.sent[index]?.at(-1)?.content ?? '')
       expect(lastSent(from)).toContain('Draft a welcome email for new bread subscribers.')
       expect(lastSent(from)).toContain(DISPATCH_TURN_NOTE.slice(0, 60))
       expect(JSON.stringify(gateway.sent[from + 1])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
       expect(await top.bearer(`/kortix/runtime/messages/${top.service.runtime()!.rootId}`).then((res) => res.text())).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
-      const report = gateway.sent.length
-      gateway.script([{ text: 'Here is the draft.' }])
-      await promptAndSettle(top, 'A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: cloud-child-1\nstatus: completed')
-      expect(JSON.stringify(gateway.sent[report])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      for (const platform of [
+        'A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: cloud-child-1\nstatus: completed',
+        'This message is from the platform, not from the user.\nMonitor m1 (inbox):\none new email',
+      ]) {
+        const at = gateway.sent.length
+        gateway.script([{ text: 'Noted.' }])
+        await promptAndSettle(top, platform)
+        expect(JSON.stringify(gateway.sent[at])).not.toContain(DISPATCH_TURN_NOTE.slice(0, 60))
+      }
       expect(creates).toMatchObject([{ agent_name: 'writer', initial_prompt: 'Draft a welcome email for new bread subscribers.' }])
 
       // The box holds only My Kortix's own config, so the writer runs in its own session even when the call says "same".

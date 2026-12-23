@@ -32,7 +32,10 @@
  * worker's system prompt.
  */
 
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { withWorkspaceRouteFallback } from '@/lib/kortix-api/workspace-routes'
+import { PLATFORM_NOTICE } from './extensions/chat-post'
+import { promptOrigin } from './prompt-origin'
 
 /** `runtime_context` key: this session is a router (a front). */
 export const FRONT_CONTEXT_KEY = 'kortix.front'
@@ -280,11 +283,28 @@ export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): str
 }
 
 /**
- * Beside the person's words in the first model request of their turn (runtime.ts, pi's `context` event), never stored or
- * shown. In a chat where My Kortix had done such work itself, the same rule in the system prompt changed nothing.
+ * Beside the person's words in the model request that first reads them ({@link withDispatchNote}), never stored or shown.
+ * In a chat where My Kortix had done such work itself, the same rule in the system prompt changed nothing.
  */
 export const DISPATCH_TURN_NOTE =
   '[Kortix, not the person: settle who does this first. Work that an agent under "Agents you can hand work to" is made for goes to that agent, with `agent` as your first tool call, also when you did the last change in this chat yourself. A general-purpose agent (worker) is made for no kind of work: when only that is left, do it yourself. Answer a question, or a request for advice, yourself.]'
+
+/**
+ * The request with {@link DISPATCH_TURN_NOTE} beside the newest words of the person that the model has not answered, or
+ * null when there are none. A steered message is judged by its own text: a report can arrive in the person's turn, and
+ * their request in a report's.
+ */
+export function withDispatchNote(messages: readonly AgentMessage[]): AgentMessage[] | null {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const message = messages[at]
+    if (message?.role !== 'user') return null
+    const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content
+    const words = content.map((part) => (part.type === 'text' ? part.text : '')).join('\n')
+    if (promptOrigin(words) !== 'human' || words.includes(PLATFORM_NOTICE)) continue
+    return messages.with(at, { ...message, content: [...content, { type: 'text' as const, text: DISPATCH_TURN_NOTE }] })
+  }
+  return null
+}
 
 /** One line per agent: its name and what it is for. */
 function rosterLines(agents: readonly FrontAgent[], longest = DESCRIPTION_MAX): string[] {

@@ -15,7 +15,7 @@
  * `task_stop` by id and by name (`cloudStopChild`). No real time, no network.
  */
 import { describe, expect, spyOn, test } from 'bun:test'
-import { FRONT_TOOLS, dispatchAgentsSection, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
+import { DISPATCH_TURN_NOTE, FRONT_TOOLS, dispatchAgentsSection, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom, withDispatchNote } from '@/harness/pi/front'
 import { FORK_PROMPT } from '@/harness/pi/extensions/subagents'
 import {
   childToolAllowlist,
@@ -1001,6 +1001,29 @@ describe('the router (front.ts) — routing', () => {
     expect(section).toContain(`- engineering: ${engineering}\n`)
     expect(section).toContain('your first tool call is `agent` with its name')
     expect(section).toContain('do not look for, open or clone')
+  })
+
+  // KRTX-5952: read from the turn's first prompt, the reminder sat beside a steered report and missed a steered request.
+  test('the hand-off reminder goes beside the newest words the person wrote and the model has not answered, never beside a platform message', () => {
+    const user = (text: string) => ({ role: 'user' as const, content: text, timestamp: 1 })
+    const image = { type: 'image' as const, data: 'aGk=', mimeType: 'image/png' }
+    const answered = { role: 'toolResult' as const, toolCallId: 'c1', toolName: 'bash', content: [], isError: false, timestamp: 1 }
+    const note = { type: 'text' as const, text: DISPATCH_TURN_NOTE }
+    const report = user('A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: c1')
+    const monitor = user('This message is from the platform, not from the user.\nMonitor m1 (build):\ndone')
+    const merged = user('<kortix_system type="cr-merged" source="kortix-change-requests">CR #1 was merged into main.</kortix_system>\nThis message is from the platform, not from the user.')
+
+    expect(withDispatchNote([user('Fix the upload bug')])).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Fix the upload bug' }, note], timestamp: 1 }])
+    expect(withDispatchNote([{ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image], timestamp: 1 }])).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image, note], timestamp: 1 }])
+    // Steered into a turn a report opened, alone or with another report behind it.
+    expect(withDispatchNote([report, answered, user('Fix the upload bug')])?.[2]).toMatchObject({ content: [{ text: 'Fix the upload bug' }, note] })
+    expect(withDispatchNote([answered, user('Fix the upload bug'), report])).toMatchObject([answered, { content: [{ text: 'Fix the upload bug' }, note] }, report])
+    for (const platform of [report, monitor, merged]) {
+      expect(withDispatchNote([platform])).toBeNull()
+      expect(withDispatchNote([user('Fix the upload bug'), answered, platform])).toBeNull()
+    }
+    expect(withDispatchNote([user('Fix the upload bug'), answered])).toBeNull()
+    expect(withDispatchNote([])).toBeNull()
   })
 
   test('fetchFrontAgents reads /v1/workspaces/:id/detail with the box token, and answers null on a failure', async () => {

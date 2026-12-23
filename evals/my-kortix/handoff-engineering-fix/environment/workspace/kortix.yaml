@@ -1,5 +1,5 @@
 # The starter's manifest plus `engineering`, the agent made for code changes, described as a busy workspace describes it.
-# The person never names it. The last line of its report is only in its own prompt, so the grader sees its state reach the person.
+# The person never names it.
 builtin_agents:
   my_kortix: true
 default_agent: mykortix

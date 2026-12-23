@@ -1,10 +1,10 @@
 /**
  * The git read counter (`config-git-reads.ts`): what an op is, what counts as
- * a read, the process role on the line, and the timer that closes a window
- * nobody reads after. The clock and the timer are faked.
+ * a read, the process role on the line, the metric line, and the timer that
+ * closes a window nobody reads after. The clock, the timer and stdout are faked.
  */
 import { afterEach, beforeEach, describe, expect, setSystemTime, spyOn, test } from 'bun:test';
-import { CONFIG_GIT_READS_WINDOW_MS, flushConfigGitReads, recordConfigGitRead, registerGitStore, resetConfigGitReads, setConfigGitReadsProcessRole, setConfigGitReadsScheduler } from './config-git-reads';
+import { CONFIG_GIT_READS_WINDOW_MS, flushConfigGitReads, recordConfigGitRead, registerGitStore, resetConfigGitReads, setConfigGitReadsMetricWriter, setConfigGitReadsProcessRole, setConfigGitReadsScheduler } from './config-git-reads';
 import { traceGitCall } from './git-trace';
 import { logger } from './logger';
 
@@ -12,6 +12,9 @@ const info = spyOn(logger, 'info').mockImplementation(() => {});
 const STORE = '/scratch/cache/0123456789abcdef.git';
 const PROJECT = 'project-p1';
 
+/** The stdout metric lines written so far, parsed. */
+let metricLines: string[] = [];
+const metrics = () => metricLines.map((line) => JSON.parse(line) as Record<string, unknown>);
 /** The `config git reads` lines written so far. */
 const lines = () => info.mock.calls.filter(([message]) => message === 'config git reads').map(([, fields]) => fields as Record<string, unknown>);
 const afterWindow = () => setSystemTime(new Date(Date.now() + CONFIG_GIT_READS_WINDOW_MS + 1_000));
@@ -23,6 +26,8 @@ const closeWindow = () => {
 
 beforeEach(() => {
   info.mockClear();
+  metricLines = [];
+  setConfigGitReadsMetricWriter((line) => metricLines.push(line));
   resetConfigGitReads();
   registerGitStore(STORE, PROJECT);
   setSystemTime(new Date('2026-01-01T00:00:00Z'));
@@ -31,6 +36,7 @@ beforeEach(() => {
 afterEach(() => {
   setSystemTime();
   setConfigGitReadsScheduler();
+  setConfigGitReadsMetricWriter();
   resetConfigGitReads();
 });
 
@@ -90,6 +96,38 @@ describe('the line', () => {
     recordConfigGitRead({ op: 'fetch', projectId: PROJECT });
     closeWindow();
     expect(lines()[0]!.process_role).toBe('worker');
+  });
+});
+
+describe('the metric line', () => {
+  test('one JSON line sums the reads of every project in the window and names no project', () => {
+    recordConfigGitRead({ op: 'fetch', projectId: PROJECT });
+    recordConfigGitRead({ op: 'ls-tree', projectId: PROJECT });
+    recordConfigGitRead({ op: 'show', projectId: 'project-p2' });
+    recordConfigGitRead({ op: 'push', projectId: 'project-p3' });
+    flushConfigGitReads();
+
+    expect(lines()).toHaveLength(2);
+    expect(metrics()).toEqual([{ kortix_metric: 'config_git_reads', reads: 3, projects: 2, window_s: 1, process_role: 'all' }]);
+    expect(metricLines.join('\n')).not.toContain('project-p');
+  });
+
+  test('a window with no read writes no metric line', () => {
+    flushConfigGitReads();
+    recordConfigGitRead({ op: 'push', projectId: PROJECT });
+    flushConfigGitReads();
+
+    expect(metricLines).toEqual([]);
+  });
+
+  test('a metric line that cannot be written changes nothing for the caller', () => {
+    setConfigGitReadsMetricWriter(() => {
+      throw new Error('stdout closed');
+    });
+    recordConfigGitRead({ op: 'fetch', projectId: PROJECT });
+
+    expect(() => flushConfigGitReads()).not.toThrow();
+    expect(lines()).toHaveLength(1);
   });
 });
 

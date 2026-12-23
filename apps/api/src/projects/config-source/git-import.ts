@@ -67,7 +67,9 @@ import {
   referencePath,
   repositorySpecs,
   type ConfigPathClass,
+  type ConfigPathRules,
 } from './config-paths';
+import { configOneTreeFlag } from './one-tree';
 import { lazyGitProject, type AuthResolver, type ConfigStoreProject } from './git';
 
 /** One config file's bytes at most (plan decision D4); equal to the store's own cap (`CONFIG_FILE_MAX_BYTES`). */
@@ -175,6 +177,13 @@ export interface GitConfigTip {
   /** Config symlinks whose file lies under `memory/` or `apps/<slug>/`: workspace content saved as config (plan task P6.1 moves that content). */
   contentLinks: number;
   executables: number;
+  /**
+   * One Tree Plan P1 (`config_one_tree`): repository files of class `tree`
+   * the volume cannot hold (a symlink that leads to no file, a file over the
+   * file limit, a path the volume refuses), sorted. They stay in git. A file
+   * a config reader reads is never skipped: the import refuses for it.
+   */
+  skipped: string[];
 }
 
 export interface GitConfigImportReader {
@@ -481,7 +490,7 @@ interface LinkTarget {
  * most {@link MAX_LINK_HOPS} links; refuses a link to a folder, a dangling
  * link, a link out of the repository, and a loop.
  */
-async function resolveLinks(repoPath: string, sha: string, entries: Map<string, TreeEntry>, links: readonly string[]): Promise<Map<string, LinkTarget>> {
+async function resolveLinks(repoPath: string, sha: string, entries: Map<string, TreeEntry>, links: readonly string[], skip?: { may(path: string): boolean; skipped: string[] }): Promise<Map<string, LinkTarget>> {
   const targets = new Map<string, string>();
   const resolved = new Map<string, LinkTarget>();
   const bad: string[] = [];
@@ -500,6 +509,8 @@ async function resolveLinks(repoPath: string, sha: string, entries: Map<string, 
     }
     pending = next;
   }
+  // A tree file's link that leads to no file is left out, not refused (`GitConfigTip.skipped`).
+  if (skip) for (const path of bad.splice(0)) (skip.may(path) ? skip.skipped : bad).push(path);
   if (bad.length) {
     throw new ConfigImportRefusedError(
       'config_import_symlink_unsupported',
@@ -528,7 +539,9 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
       const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
       refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
       const closure = await closureAt(authed, repoPath, sha);
-      const rules = { manifestPath: authed.manifestPath, references, closure };
+      const oneTree = await configOneTreeFlag(project);
+      const rules: ConfigPathRules = { manifestPath: authed.manifestPath, references, closure, ...(oneTree ? { oneTree } : {}) };
+      const skipped: string[] = [];
 
       const picked: Array<{ path: string; entry: TreeEntry; class: ConfigPathClass }> = [];
       const conflicts: string[] = [];
@@ -536,8 +549,8 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
       for (const [path, entry] of entries) {
         const cls = configPathClass(path, rules);
         if (!cls) continue;
-        if (isContentPath(path)) conflicts.push(path);
-        else if (!storePathOk(path)) rejected.push(path);
+        if (isContentPath(path, rules)) conflicts.push(path);
+        else if (!storePathOk(path)) (cls === 'tree' ? skipped : rejected).push(path);
         else picked.push({ path, entry, class: cls });
       }
       if (conflicts.length) {
@@ -556,9 +569,12 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
           { git_sha: sha, paths: refusalPaths(rejected) },
         );
       }
-      const linked = await resolveLinks(repoPath, sha, entries, picked.filter((p) => p.entry.mode === '120000').map((p) => p.path));
+      const classOf = new Map(picked.map((p) => [p.path, p.class]));
+      const inTree = (path: string) => classOf.get(path) === 'tree';
+      const linked = await resolveLinks(repoPath, sha, entries, picked.filter((p) => p.entry.mode === '120000').map((p) => p.path), { may: inTree, skipped });
 
-      const sources = picked.map((p) => ({ ...p, source: linked.get(p.path)?.entry ?? p.entry }));
+      const unlinked = new Set(skipped);
+      let sources = picked.filter((p) => !unlinked.has(p.path)).map((p) => ({ ...p, source: linked.get(p.path)?.entry ?? p.entry }));
       const oids = [...new Set(sources.map((s) => s.source.oid))];
       const treeMax = opts.treeMaxBytes ?? CONFIG_IMPORT_TREE_MAX_BYTES;
       try {
@@ -582,7 +598,11 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
           paths: refusalPaths(missing),
         });
       }
-      const over = sources.filter((s) => sizes.get(s.source.oid)! > CONFIG_IMPORT_FILE_MAX_BYTES).map((s) => s.path);
+      const big = sources.filter((s) => sizes.get(s.source.oid)! > CONFIG_IMPORT_FILE_MAX_BYTES).map((s) => s.path);
+      const over = big.filter((path) => !inTree(path));
+      const left = new Set(big.filter(inTree));
+      skipped.push(...left);
+      sources = sources.filter((s) => !left.has(s.path));
       if (over.length) {
         throw new ConfigImportRefusedError(
           'config_import_file_too_large',
@@ -618,8 +638,9 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
         bytes,
         classes,
         links: files.filter((f) => f.link).length,
-        contentLinks: [...linked.values()].filter((target) => isContentPath(target.path)).length,
+        contentLinks: [...linked.values()].filter((target) => isContentPath(target.path, rules)).length,
         executables: files.filter((f) => f.mode === 0o755).length,
+        skipped: skipped.sort(),
       };
     },
     async read(tip) {

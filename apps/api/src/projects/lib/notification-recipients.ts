@@ -123,6 +123,17 @@ export async function turnPromptSource(sessionId: string, messageId: string | nu
   return row?.source ?? null;
 }
 
+/** Is this wire id (original, reminted, or forwarded) from the named follow-up? */
+export async function turnMatchesFollowUp(sessionId: string, messageId: string, promptKey: string): Promise<boolean> {
+  const [row] = await db.select({ id: sessionLifecycleCommands.commandId }).from(sessionLifecycleCommands).where(and(
+    eq(sessionLifecycleCommands.sessionId, sessionId),
+    eq(sessionLifecycleCommands.commandType, 'continue_session'),
+    eq(sessionLifecycleCommands.idempotencyKey, promptKey),
+    wireMessageIdMatches(messageId),
+  )).limit(1);
+  return Boolean(row);
+}
+
 /** The person who prompted the session's running turn (the newest live turn). */
 export async function runningTurnPrompter(sessionId: string, accountId: string): Promise<string | null> {
   const [box] = await db

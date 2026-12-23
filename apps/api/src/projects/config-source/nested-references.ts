@@ -39,7 +39,7 @@ import { resolvePostmanSource } from '../../connectors/postman-source';
 import { canonicalTreePath } from '../../shared/config-folders';
 import { CODE_FILE, MAX_PARSED_MODULE_BYTES, followsImport, importCandidates, importLoaderOf, parsesImports, resolutionCandidates, scopeFolders } from '../../config-releases/import-resolution';
 import type { BoundedReadRefusal, SizedVersionReader } from '../config-volume/record';
-import { BOX_DRIVES_ROOT, manifestReferences, namesContent, openedPath, repositorySpecs, type ConfigReference } from './config-paths';
+import { BOX_DRIVES_ROOT, manifestReferences, namesContent, openedPath, repositorySpecs, type ConfigPathRules, type ConfigReference } from './config-paths';
 
 /**
  * What the nested walk reads of one version. A read or a listing the store
@@ -137,15 +137,15 @@ const BOX_WORKSPACE = '/workspace/';
  * key, then path. Throws {@link NestedCheckTooLargeError} past a bound of
  * the walk, with what it found before it.
  */
-export async function nestedContentDeclarations(raw: Record<string, unknown>, files: NestedFiles): Promise<ConfigReference[]> {
+export async function nestedContentDeclarations(raw: Record<string, unknown>, files: NestedFiles, rules: Pick<ConfigPathRules, 'oneTree'> = {}): Promise<ConfigReference[]> {
   const out: ConfigReference[] = [];
   const found = () =>
-    out.filter(({ path, folder }) => namesContent(path, folder)).sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
+    out.filter(({ path, folder }) => namesContent(path, folder, rules)).sort((a, b) => (a.key === b.key ? a.path.localeCompare(b.path) : a.key < b.key ? -1 : 1));
   try {
     // The few eval and spec files first: a walk that stops at a module bound has compared them.
     await evalJobReferences(raw, files, out);
-    await postmanSpecReferences(raw, files, out);
-    await moduleImportReferences(raw, files, out);
+    await postmanSpecReferences(raw, files, out, rules);
+    await moduleImportReferences(raw, files, out, rules);
   } catch (err) {
     if (err instanceof NestedCheckTooLargeError) throw new NestedCheckTooLargeError(err.unit, err.bound, err.module, found());
     throw err;
@@ -191,7 +191,7 @@ async function evalJobReferences(raw: Record<string, unknown>, files: NestedFile
 }
 
 /** Each Postman connector's repository spec: every file the Postman reader asks for, a content one left unread. */
-async function postmanSpecReferences(raw: Record<string, unknown>, files: NestedFiles, out: ConfigReference[]): Promise<void> {
+async function postmanSpecReferences(raw: Record<string, unknown>, files: NestedFiles, out: ConfigReference[], rules: Pick<ConfigPathRules, 'oneTree'> = {}): Promise<void> {
   const slugOf = new Map(manifestReferences({ connectors: raw.connectors }).map(({ key, path }) => [path, key.replace(/\.spec$/, '')]));
   for (const { provider, spec } of repositorySpecs(raw)) {
     if (provider !== 'postman') continue;
@@ -212,7 +212,7 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
         return text;
       }
       out.push({ key, path, folder: false, value: source });
-      if (namesContent(path, false)) throw new Error(`${source} is workspace content`);
+      if (namesContent(path, false, rules)) throw new Error(`${source} is workspace content`);
       const text = await read(path);
       if (text === null) throw new Error(`${source} is not in the version`);
       return text;
@@ -245,7 +245,7 @@ async function postmanSpecReferences(raw: Record<string, unknown>, files: Nested
  * `MAX_PARSED_MODULE_BYTES`. A listing that fails throws as it fails: a
  * folder the walk cannot list could hold the next module of the chain.
  */
-async function moduleImportReferences(raw: Record<string, unknown>, files: NestedFiles, out: ConfigReference[]): Promise<void> {
+async function moduleImportReferences(raw: Record<string, unknown>, files: NestedFiles, out: ConfigReference[], rules: Pick<ConfigPathRules, 'oneTree'> = {}): Promise<void> {
   const roots: Array<{ key: string; modules: string[]; tool: boolean }> = [];
   for (const ref of manifestReferences({ tools: raw.tools, extensions: raw.extensions })) {
     const key = `${ref.key}.imports`;
@@ -298,7 +298,7 @@ async function moduleImportReferences(raw: Record<string, unknown>, files: Neste
         if (!relative && !specifier.startsWith('/')) continue;
         const path = nestedPath(specifier, posix.dirname(module));
         if (!path) continue;
-        if (namesContent(path, true)) {
+        if (namesContent(path, true, rules)) {
           out.push({ key, path, folder: true, value: specifier });
           continue;
         }

@@ -562,6 +562,7 @@ async function readAccessOf(ctx: ResourceAccessContext): Promise<ConfigAccessFac
     root: ctx.row.manifestPath ?? MANIFEST_FILENAME,
     seeded: pathAccessSeedOf(ctx.row.metadata) !== null,
     ...(levelOpened ? { fileRead: false } : {}),
+    ...(resolveFeatureFlag(ctx.row.metadata, 'config_one_tree') ? { oneTree: true } : {}),
   };
 }
 
@@ -676,7 +677,7 @@ export function buildResourceDenier(
   // or a folder that holds only content): a read IAM opened reads it, as `/Project` follows repository access
   // ({@link GENERAL_LEAVES_TO_IAM}). The scope's hidden test comes first: a closed agent's prompt or a closed
   // skill's folder declared there stays hidden ({@link SCOPE_HIDES_BEFORE_CONTENT}).
-  const opens = terms.opens ?? { manifestPath: access?.root ?? null };
+  const opens: ConfigPathRules = { ...(terms.opens ?? { manifestPath: access?.root ?? null }), ...(access?.oneTree ? { oneTree: true } : {}) };
   const general = !!access && generalAccessOf(access) !== undefined;
   const isDenied = levelOpened
     ? (path: string) => !levelOpensPath(path, opens) || scoped(path)
@@ -709,9 +710,9 @@ export function buildResourceDenier(
   return { isDenied, containsDenied, denied: [...exact, ...prefixes] };
 }
 
-/** Whether `path` is workspace content (`isContentPath`), or a folder whose every path is (`memory`, `apps/<name>`). */
-function holdsOnlyContent(path: string): boolean {
-  return isContentPath(path) || isContentPath(`${path}/child`);
+/** Whether `path` is workspace content (`isContentPath`), or a folder whose every path is (`memory`, `apps/<name>`; one tree: `memory` only). */
+function holdsOnlyContent(path: string, rules: Pick<ConfigPathRules, 'oneTree'> = {}): boolean {
+  return isContentPath(path, rules) || isContentPath(`${path}/child`, rules);
 }
 
 /**
@@ -744,7 +745,7 @@ export const SCOPE_HIDES_BEFORE_CONTENT = true;
 
 /** Whether stored general access leaves `path` to IAM ({@link GENERAL_LEAVES_TO_IAM}). */
 function leftToIam(path: string, opens: ConfigPathRules): boolean {
-  return GENERAL_LEAVES_TO_IAM === 'content' ? holdsOnlyContent(trimPath(path)) : !levelOpensPath(path, opens);
+  return GENERAL_LEAVES_TO_IAM === 'content' ? holdsOnlyContent(trimPath(path), opens) : !levelOpensPath(path, opens);
 }
 
 /** What a scope hides of a config ({@link scopeFactsOf}), before any grant. */

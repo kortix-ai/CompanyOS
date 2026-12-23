@@ -1254,6 +1254,10 @@
           "name": "Drive-style access",
           "description": "People, teams and agents get read, write or manage on single files and folders of this workspace's config and Files, as in Google Drive. Needs Config volume. Kortix turns it on, one workspace at a time."
         },
+        "config_one_tree": {
+          "name": "One tree",
+          "description": "Every file of this workspace's repository but memory/ lives in its config, at its repository path, and is shared like config: per file or folder, with people, teams and agents. There is no Project folder. Needs Drive-style access. Kortix turns it on, one workspace at a time."
+        },
         "agent_rail": {
           "name": "Agent rail",
           "description": "On desktop, the rail lists the workspace, My Kortix and the primary agents, the shared pages (Review, All sessions, Drive, Apps, Goals) and Customize. An agent opens its own sidebar: New session, its settings right under it (Instructions, Triggers, Connectors, Skills, More) and its sessions."

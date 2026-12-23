@@ -142,7 +142,7 @@ async function main(): Promise<number> {
 
   const states = new Map<State, number>();
   const codes = new Map<string, number>();
-  const classes = { manifest: 0, convention: 0, reference: 0, closure: 0 };
+  const classes = { manifest: 0, convention: 0, reference: 0, closure: 0, tree: 0 };
   const totals = { content_links: 0, modes_unconfirmed: 0 };
   let failures = 0;
   const bump = (map: Map<string, number>, key: string) => map.set(key, (map.get(key) ?? 0) + 1);

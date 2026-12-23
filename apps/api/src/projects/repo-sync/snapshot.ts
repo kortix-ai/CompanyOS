@@ -14,6 +14,7 @@ import { db } from '../../shared/db';
 import { mapWithConcurrency } from '../../shared/map-with-concurrency';
 import { templateDockerfilePaths } from '../../snapshots/templates';
 import { type ExportTarget, isExportablePath } from '../config-git-export/writer';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { ConfigImportRefusedError, gitConfigImportReader } from '../config-source';
 import { isConfigPath, isContentPath } from '../config-source/config-paths';
 import { type ConfigVolume, readConfigFileBytes } from '../config-volume';
@@ -192,7 +193,9 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
   const tree = new Map((await commitPaths(repoPath, commit)).map((entry) => [entry.path, entry]));
   const config = await configFilesAt(cv, head);
   const rule = await servedConfigWriteRule(project);
-  const named = (path: string) => isConfigPath(path, rule?.rules ?? { manifestPath: project.manifestPath });
+  const oneTree = resolveFeatureFlag(project.metadata, 'config_one_tree');
+  const rules = { ...(rule?.rules ?? { manifestPath: project.manifestPath }), ...(oneTree ? { oneTree } : {}) };
+  const named = (path: string) => isConfigPath(path, rules);
 
   // The config files of the commit are read only when git changed something they depend on.
   const recordedConfig = (path: string) => config.has(path) || records.get(path)?.side === 'config' || named(path);
@@ -206,8 +209,9 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
   const tip = readTip ? await tipAt(project, commit) : null;
 
   const sideOf = (path: string): SyncSide => {
-    if (isContentPath(path)) return 'folder';
-    if (config.has(path)) return 'config';
+    if (isContentPath(path, rules)) return 'folder';
+    // One tree: every other path is on the config volume, a file it cannot hold included (that one is held, never sent to the folder).
+    if (oneTree || config.has(path)) return 'config';
     if (tip?.files) return tip.files.has(path) ? 'config' : 'folder';
     return records.get(path)?.side ?? (named(path) ? 'config' : 'folder');
   };
@@ -250,7 +254,7 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
     } else if (side === 'folder' && repositoryPath(projectFolderPath(path).drivePath) !== path) hold('collision');
     else item(path, side, { oid: entry.oid, mode: entry.mode as Copy['mode'] });
     const record = records.get(path);
-    const onDrive = side === 'config' && !isContentPath(path) ? folder.files.get(projectFolderPath(path).drivePath) : undefined;
+    const onDrive = side === 'config' && !isContentPath(path, rules) ? folder.files.get(projectFolderPath(path).drivePath) : undefined;
     // The path became config: its `/Project` copy goes when nobody edited it.
     if (onDrive && record?.side === 'folder' && record.copy && record.stamp === onDrive.stamp) {
       leftovers.push(onDrive);

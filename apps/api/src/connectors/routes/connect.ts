@@ -123,7 +123,7 @@ export function registerConnectRoutes(app: OpenAPIHono, deps: ConnectorRouterDep
       }
       // A new shared account may activate pending event triggers.
       await reconcileEventSubscriptionsFromCatalog(projectId, admin.accountId);
-      return c.json(result);
+      return c.json({ ...result, signInId: undefined });
     },
   );
 

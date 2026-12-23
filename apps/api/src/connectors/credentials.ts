@@ -519,7 +519,8 @@ export async function upsertConnectionCredential(input: {
    * device poll, a hosted-connect finalize): a revoke that landed after
    * `startedAt`, or any revoke when `startedAt` is unset, wins
    * (`ConnectionRevokedError`, nothing is stored). A session that asked after
-   * `startedAt` keeps waiting for its own sign-in.
+   * `startedAt` keeps waiting for its own sign-in; unset (a pasted secret), the
+   * credential settles its request.
    */
   startedAt?: Date;
   /** A person sets this credential at request time (a pasted secret): it (re)connects a revoked account. */
@@ -842,6 +843,7 @@ export async function upsertCredential(opts: {
     .update(connectorConnections)
     .set({ metadata: sql`${connectorConnections.metadata} - 'credential_rejected_at'` })
     .where(eq(connectorConnections.connectionId, connectionId));
+  await takeRequestingSession(connectionId);
   // Reflect "connected" in the connector status.
   await db
     .update(connectors)

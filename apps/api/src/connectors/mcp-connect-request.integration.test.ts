@@ -13,7 +13,7 @@ import { app } from '../index';
 import { encryptProjectSecret } from '../projects/secrets';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
-import { upsertConnectionCredential } from './credentials';
+import { ensureDefaultConnection, upsertConnectionCredential, upsertCredential } from './credentials';
 import { dbConnectorRouterDeps } from './db-deps';
 import { mergeRequestingSession, readRequestingSessionId } from './connect-request';
 import { createStoredDelegatedCredential } from './oauth2-delegated';
@@ -34,6 +34,8 @@ const PROVIDER_HOST = 'example.com';
 const realFetch = globalThis.fetch;
 let project: SeededProject;
 let token = '';
+/** Whether the provider publishes its sign-in metadata, so a sign-in can start. */
+let discoverable = false;
 
 beforeAll(async () => {
   project = await seedProject('mcp-connect-request');
@@ -61,11 +63,21 @@ beforeAll(async () => {
     },
     { fetchImpl: async () => Response.json({ client_id: 'synthetic-client', token_endpoint_auth_method: 'none' }, { status: 201 }) },
   );
-  // The provider: a token for every redeemed code, 401 for the MCP server itself, no sign-in metadata.
+  // The provider: a token for every redeemed code, 401 for the MCP server itself, sign-in metadata once `discoverable`.
   globalThis.fetch = (async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(String(input instanceof Request ? input.url : input));
     const host = new Headers(init?.headers).get('host') ?? url.host;
     if (host !== PROVIDER_HOST) return realFetch(input, init);
+    const origin = `https://${PROVIDER_HOST}`;
+    if (discoverable && url.pathname.startsWith('/.well-known/oauth-protected-resource'))
+      return Response.json({ resource: `${origin}/mcp`, authorization_servers: [origin] });
+    if (discoverable && url.pathname.startsWith('/.well-known/'))
+      return Response.json({
+        issuer: origin, authorization_endpoint: `${origin}/authorize`, token_endpoint: `${origin}/token`,
+        registration_endpoint: `${origin}/register`, code_challenge_methods_supported: ['S256'],
+      });
+    if (discoverable && url.pathname === '/register')
+      return Response.json({ client_id: 'synthetic-client', token_endpoint_auth_method: 'none' }, { status: 201 });
     if (url.pathname !== '/token') return new Response('{}', { status: 401 });
     return Response.json({ token_type: 'bearer', expires_in: 3600, access_token: 'new-access', refresh_token: 'new-refresh' });
   }) as typeof fetch;
@@ -168,14 +180,33 @@ test('an older token never settles a new sign-in request: not before, not after 
   expect(await told(current)).toHaveLength(1);
 });
 
-test('a sign-in that cannot start leaves no open request on a working account', async () => {
+test('only a sign-in that starts opens a request: one that cannot leaves a working account as it was', async () => {
   const session = await seedSession(project, USER);
-  const started = await dbConnectorRouterDeps
-    .connectorConnect?.(project.project_id, 'cloudflare', USER, undefined, session, 'me')
-    .catch(() => null);
-  expect(started).toBeNull();
+  const start = () =>
+    dbConnectorRouterDeps.connectorConnect?.(project.project_id, 'cloudflare', USER, undefined, session, 'me').catch(() => null);
+  expect(await start()).toBeNull();
   expect(await openRequest()).toBeNull();
   expect(await finalizeConnected()).toEqual([true, true]);
+
+  discoverable = true;
+  expect(await start()).toMatchObject({ provider: 'mcp', connectionId: CONNECTION });
+  expect(await openRequest()).toBe(session);
+  expect(await finalizeConnected()).toEqual([false, false]);
+});
+
+test('a token the person pastes settles the request, on their own account and on the shared one', async () => {
+  const session = await seedSession(project, USER);
+  const target = { projectId: project.project_id, connectorId: CONNECTOR };
+  await mergeRequestingSession(CONNECTION, session);
+  expect(await cardConnected(session)).toEqual([false]);
+  await upsertConnectionCredential({ ...target, connectionId: CONNECTION, value: 'pasted', connectNow: true });
+  expect(await cardConnected(session)).toEqual([true]);
+
+  const other = await seedSession(project, USER);
+  await mergeRequestingSession(await ensureDefaultConnection(target), other);
+  expect(await cardConnected(other)).toEqual([false]);
+  await upsertCredential({ ...target, userId: null, value: 'pasted' });
+  expect(await cardConnected(other)).toEqual([true]);
 });
 
 test('a device-code sign-in settles the request too, and tells the agent once', async () => {

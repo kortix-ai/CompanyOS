@@ -5,8 +5,8 @@
  * The agent mints a connect link mid-turn and stops. Before this module the
  * only way the loop learned the account landed was a human typing a message,
  * so the common outcome was the agent re-minting a second link on its next run
- * and posting it again. The finalize call is the one place that knows BOTH that
- * the credential landed AND which session asked for it, so it owns the
+ * and posting it again. The step that records the account knows BOTH that the
+ * credential landed AND which session asked for it, so it owns the
  * notification.
  *
  * Two finalize surfaces share this: the hosted setup-link page

@@ -171,12 +171,27 @@ test('no credential and a wrong one get 401, another workspace gets 403 or 404 a
   }
 }, 60_000);
 
-test('an id that does not exist gets 400 or 404', async () => {
+test('an absent resource is denied on at least 30 reads', async () => {
+  // Caller-relative reads have no resource id. Every other read must reject an
+  // absent id, including workspace and account paths (not just child resources).
+  const reads = READS.filter(([path]) => !OWN.has(path));
+  expect(reads.length).toBeGreaterThanOrEqual(30);
   const known = ids;
-  const absent = crypto.randomUUID();
-  ids = { ...known, s: absent, d: absent, merged: absent, closed: absent };
+  ids = Object.fromEntries(Object.keys(known).map((key) => [key, crypto.randomUUID()]));
   try {
-    for (const [path] of READS.filter(([p]) => /:(s|d|merged|closed)\b/.test(p))) expect([400, 404], path).toContain((await get(path, 'owner')).status);
+    for (const [path] of reads) {
+      const res = await get(path, 'owner');
+      // Account membership checks conceal whether an account exists with 403;
+      // canonical workspace paths answer 404 for an unknown workspace.
+      expect(path === '/v1/accounts/:a/members' ? [403] : [400, 404], path).toContain(res.status);
+      expect(await res.text(), path).not.toMatch(new RegExp([known.s, known.merged, known.closed].join('|')));
+    }
+    // Keep the existing child-resource checks inside a real, accessible workspace:
+    // replacing its parent too would let the parent guard hide a missing check.
+    ids = { ...ids, w: known.w!, a: known.a! };
+    for (const [path] of reads.filter(([p]) => /:(s|d|merged|closed)\b/.test(p))) {
+      expect([400, 404], path).toContain((await get(path, 'owner')).status);
+    }
   } finally {
     ids = known;
   }

@@ -1,4 +1,17 @@
 {
+  "workspaceSessions": {
+    "conversationId": "ID de conversación",
+    "ownerId": "ID del propietario",
+    "selectAll": "Seleccionar todas las sesiones",
+    "searchById": "Buscar sesiones o ID",
+    "activeFilters": "Filtros activos",
+    "removeFilter": "Quitar el filtro {label} de {category}",
+    "clearAll": "Quitar todos",
+    "showDetails": "Mostrar los detalles de {title}",
+    "hideDetails": "Ocultar los detalles de {title}",
+    "deletedBy": "por {name}",
+    "conversationCountWithArchived": "{count, number} · {archived, number} archivadas"
+  },
   "agentNavPrototype": {
     "variantRail": "Barra izquierda (actual)",
     "variantTabs": "Pestañas subrayadas agrupadas",
@@ -1425,6 +1438,10 @@
         "path_access": {
           "name": "Acceso estilo Drive",
           "description": "Personas, equipos y agentes obtienen lectura, escritura o gestión sobre archivos y carpetas concretos de la configuración y los Archivos de este espacio de trabajo, como en Google Drive. Requiere el volumen de configuración. Kortix lo activa, un espacio de trabajo cada vez."
+        },
+        "config_one_tree": {
+          "name": "Un solo árbol",
+          "description": "Cada archivo del repositorio de este workspace, salvo memory/, vive en su configuración, en su ruta del repositorio, y se comparte como la configuración: por archivo o carpeta, con personas, equipos y agentes. No hay carpeta Project. Requiere acceso estilo Drive. Kortix lo activa, workspace por workspace."
         },
         "agent_rail": {
           "name": "Barra de agentes",
@@ -11918,7 +11935,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: primer borrador de la personalidad",
       "text1c85c12229a4": "Afirmaciones",
       "text1c8a00d1f262": "No se pudo iniciar la sesión de recuperación",
-      "text1c8c818388dd": "{value0} detalles de {value1}",
       "text1c92f49889dd": "Miembros de este espacio de trabajo",
       "text1ca52f90af41": "Asignaciones de grupos",
       "text1ca8b28b3e6a": "Añade una aplicación SaaS en Cloudflare Access",

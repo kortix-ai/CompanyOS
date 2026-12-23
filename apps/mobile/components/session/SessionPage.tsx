@@ -11,6 +11,7 @@
  * thread sends to that sub-agent's own runtime session.
  */
 
+import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import { HeldMessages } from './HeldMessages';
 import { SessionPendingApprovals } from './SessionPendingApprovals';
 import React, { useMemo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
@@ -230,7 +231,7 @@ import { QuestionPrompt } from './QuestionPrompt';
 import { PermissionPromptCard } from './PermissionPromptCard';
 import { MarkdownActionsProvider } from '@/components/markdown/inline-code';
 import { SessionChangeRequestsProvider } from './SessionChangeRequestsProvider';
-import { ToolFilePreviewHost, useToolFilePreviewStore } from '@/components/session/tool/shared/navigation';
+import { ToolFilePreviewHost } from '@/components/session/tool/shared/navigation';
 import { SandboxPreviewSheet } from '@/components/session/SandboxPreviewSheet';
 import { ActivitySheetHost } from '@/components/session/turn/activity-sheet';
 import type { PermissionReply } from '@/components/session/tool/tool-part-renderer';
@@ -1201,9 +1202,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // A file mention or attachment tile opens the transcript's file preview
   // (`ToolFilePreviewHost`, the Recent files sheet), like a tool row's file.
-  const handleFileMention = useCallback((path: string) => {
-    useToolFilePreviewStore.getState().openPreview(path);
-  }, []);
+  const handleFileMention = useOpenSessionFile();
 
   // ── Edit a sent message ────────────────────────────────────────────────
   // Same mechanism as apps/web `session-chat.tsx` `handleEditSend`: rewind the
@@ -2683,7 +2682,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
  * Memoized so a parent render with unchanged props does not re-render the
  * thread. Callers pass stable callbacks.
  */
-export const SessionPage = React.memo(SessionPageImpl);
+export const SessionPage = React.memo(function SessionPage(props: SessionPageProps) {
+  const { user } = useAuthContext();
+  return (
+    <SessionFileScope projectId={props.projectId} sessionId={props.projectSessionId} userId={user?.id}>
+      <SessionPageImpl {...props} />
+    </SessionFileScope>
+  );
+});
 
 const FILL = { flex: 1 } as const;
 /** The question card starts under the floating header row: its 8pt offset, the button, and an 8pt gap. */

@@ -113,7 +113,7 @@ describe('config import into the volume', () => {
       executables: 1,
       modes_unconfirmed: 0,
     });
-    expect(first.classes).toEqual({ manifest: 1, convention: files - 2, reference: 1, closure: 0 });
+    expect(first.classes).toEqual({ manifest: 1, convention: files - 2, reference: 1, closure: 0, tree: 0 });
     expect(first.tree_sha256).toBe(configTreeHash(expectedTree()));
     // ONE version on top of the volume's creation, with author, message and the executable bit.
     expect(vol.commits).toHaveLength(2);

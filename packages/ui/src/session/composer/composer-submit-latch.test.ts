@@ -480,9 +480,7 @@ describe('the composer submits through the latch', () => {
     // uploads a draft keeps by handle. Those are listed, never handed off to a
     // send, so the release cannot reach a send's uploads.
     expect(code().split('.forget(').length - 1).toBe(1);
-    expect(code()).toContain(
-      'promptAttachmentsRef.current.forget(finishedUploadsRef.current.map(({ uploadId }) => uploadId));',
-    );
+    // The true-unmount handoff is exercised by composer-kept-draft.test.tsx.
   });
 
   test('the composer never revokes a picture a Send took', () => {

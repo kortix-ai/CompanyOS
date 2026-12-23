@@ -11,11 +11,13 @@ import { assertProjectCapability, loadProjectForUser } from '../lib/access';
 import { projectsApp } from '../lib/app';
 import { guardSession } from '../lib/http-session-access';
 import {
+  findWorkspaceFiles,
   listWorkspaceFiles,
   makeWorkspaceFolder,
   moveWorkspaceFile,
   readWorkspaceFile,
   removeWorkspaceFile,
+  statWorkspaceFile,
   workspaceVolumeView,
   WorkspaceVolumeFilesError,
   writeWorkspaceFile,
@@ -157,6 +159,34 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
     },
   );
 
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: `${base}/files/find`,
+      ...meta('sessions.workspace_volume.files.find', 'Search the Workspace Volume', 'Returns ranked workspace-relative paths for query, or UTF-8 regex matches for pattern. Searches a bounded portion of the current volume; never starts a box.'),
+      request: { params: Params, query: z.object({
+        query: z.string().max(512).optional(),
+        pattern: z.string().min(1).max(256).optional(),
+        type: z.enum(['file', 'directory']).optional(),
+        limit: z.coerce.number().int().min(1).max(1000).optional(),
+      }) },
+      responses: { 200: json(z.union([z.array(z.string()), z.array(z.object({
+        path: z.string(), lines: z.string(), line_number: z.number(), absolute_offset: z.number(),
+        submatches: z.array(z.object({ start: z.number(), end: z.number() })),
+      }))]), 'Ranked paths or text matches'), ...ERRORS },
+    }),
+    async (c) => {
+      const requestedAt = performance.now();
+      const s = await sessionFor(c, false);
+      if (isRefusal(s)) return refuse(c, s);
+      try {
+        return c.json(await findWorkspaceFiles(s.sessionId, s.metadata, requestedAt, c.req.valid('query'), c.req.raw.signal), 200);
+      } catch (err) {
+        return refuse(c, refusalOf(err));
+      }
+    },
+  );
+
   // GET …/workspace-volume/files/content?path=&download=
   projectsApp.openapi(
     createRoute({
@@ -166,6 +196,7 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       request: { params: Params, query: z.object({ path: z.string(), download: z.string().optional() }) },
       responses: {
         200: { description: 'File bytes', content: { 'application/octet-stream': { schema: z.any() } } },
+        416: { description: 'Unsatisfiable byte range' },
         206: { description: 'Partial file bytes', content: { 'application/octet-stream': { schema: z.any() } } },
         ...ERRORS,
       },
@@ -175,6 +206,15 @@ export function registerSessionWorkspaceVolumeRoutes(): void {
       const s = await sessionFor(c, false);
       if (isRefusal(s)) return refuse(c, s);
       try {
+        if (c.req.method === 'HEAD') {
+          const stat = await statWorkspaceFile(s.sessionId, s.metadata, c.req.valid('query').path, requestedAt);
+          const headers = new Headers({
+            'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store',
+            'content-length': String(stat.size), 'accept-ranges': 'bytes',
+          });
+          if (stat.version) headers.set('etag', stat.version);
+          return new Response(null, { headers });
+        }
         const { path, response } = await readWorkspaceFile(s.sessionId, s.metadata, c.req.query('path'), requestedAt, c.req.header('range') ?? undefined);
         const headers = new Headers({ 'content-type': 'application/octet-stream', 'x-content-type-options': 'nosniff', 'cache-control': 'private, no-store' });
         for (const h of ['content-length', 'content-range', 'etag', 'accept-ranges']) {

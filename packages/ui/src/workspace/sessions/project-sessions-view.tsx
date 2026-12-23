@@ -26,7 +26,7 @@ import { resolveSectionLabels } from '../sidebar/session-section-labels';
 import { formatSessionLabel } from '../sidebar/modal/session-labels';
 import { useDebounce } from '../../internal/hooks/use-debounced-value';
 import { useIsCreatingProjectSession } from '../../internal/hooks/projects/new-session-guard';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import {
   selectExpandedIds,
@@ -61,7 +61,7 @@ import {
 } from '@kortix/sdk/react';
 import { CaretRightIcon, KanbanIcon, ListIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { format, formatDistanceToNowStrict } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns';
 import { useUiPathname, useUiRouter, useUiSearchParams } from '../../providers/ui-provider';
 import { useSessionListActions } from '../../session/actions/use-session-list-actions';
 import {
@@ -85,7 +85,7 @@ import {
   summarizeBulkDelete,
   toggleSelection,
 } from './project-sessions-helpers';
-import { DeletedSessionRow } from './deleted-session-row';
+import { DeletedSessionRow, getExactFormat } from './deleted-session-row';
 import { SessionDetail } from './session-detail';
 import {
   SESSION_TABLE_GRID,
@@ -130,18 +130,6 @@ const SESSION_COLUMN_INSET = 'pl-9';
 const SEARCH_DEBOUNCE_MS = 250;
 const CHILDREN_PAGE_SIZE = 20;
 const DELETE_CONCURRENCY = 4;
-
-function formatTimestamp(value: string): { relative: string; exact: string } {
-  try {
-    const date = new Date(value);
-    return {
-      relative: formatDistanceToNowStrict(date, { addSuffix: false }),
-      exact: format(date, 'MMM d, yyyy, h:mm a'),
-    };
-  } catch {
-    return { relative: 'Unknown', exact: value };
-  }
-}
 
 const SKELETON_ROW_WIDTHS = ['w-56', 'w-40', 'w-64', 'w-44', 'w-72', 'w-36', 'w-52', 'w-48'];
 
@@ -270,6 +258,21 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
   const tDeleted = useTranslations('sidebar.recentlyDeleted');
   const tSessionDelete = useTranslations('sessionDelete');
   const tBoard = useTranslations('multiAgent.board');
+  const locale = useLocale();
+  const formatTimestamp = useCallback(
+    (value: string): { relative: string; exact: string } => {
+      try {
+        const date = new Date(value);
+        return {
+          relative: formatDistanceToNowStrict(date, { addSuffix: false }),
+          exact: getExactFormat(locale).format(date),
+        };
+      } catch {
+        return { relative: tI18nComplete.raw('textb764cdc0eab7'), exact: value };
+      }
+    },
+    [locale, tI18nComplete],
+  );
   const queryClient = useQueryClient();
   const router = useUiRouter();
   const pathname = useUiPathname();
@@ -480,7 +483,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     if (agentFilter) {
       chips.push({
         key: `agent:${agentFilter}`,
-        category: 'Agent',
+        category: tI18nComplete.raw('text11b39c93777e'),
         label: agentDisplayName(agentFilter),
         onRemove: () => setAgentFilter(projectId, null, SURFACE),
       });
@@ -541,6 +544,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
     sessions,
     projectId,
     tFilter,
+    tI18nComplete,
     setAgentFilter,
     toggleStatusFilter,
     toggleSourceFilter,
@@ -555,7 +559,7 @@ export function ProjectSessionsView({ projectId }: { projectId: string }) {
       map.set(session.session_id, formatTimestamp(sessionLastActivityAt(session)));
     }
     return map;
-  }, [sessions]);
+  }, [sessions, formatTimestamp]);
 
   // The paged list contains parents only. Include loaded children while their group is mounted.
   const [childRows, setChildRows] = useState(() => new Map<string, ProjectSession[]>());

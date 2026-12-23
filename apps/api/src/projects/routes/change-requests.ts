@@ -50,7 +50,7 @@ import { requestDeadlineAt } from '../../middleware/request-deadline';
 import { sandboxTokenMayActOnSession } from '../lib/sandbox-token-session';
 import { ChangeRequestListSchema, ChangeRequestSchema, projectsApp } from '../lib/app';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { changeRequestHideAt, changeRequestVisibleTo, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
+import { changeRequestHideAt, changeRequestReadFilter, changeRequestVisibleTo, heldChangeScope, ownHeldChangeRequest, readableCr } from '../lib/change-request-read';
 import { readsConfigVolumeHead } from '../lib/config-volume-files';
 import { withProjectGitAuth } from '../lib/git';
 import { projectReadView } from '../lib/project-read-view';
@@ -734,19 +734,22 @@ export function registerChangeRequestsRoutes(): void {
       let cr = await readableCr(c, loaded, crId, ownHeldChangeRequest(c, loaded, crId));
       if (!cr) return c.json({ error: 'Change request not found' }, 404);
 
+      // Only an open request has live tips, so only it needs the git credential.
       // A held config change has no branch: no tips to refresh (held-changes.ts).
-      if (!isHeldChangeRequest(cr)) {
+      if (cr.status === 'open' && !isHeldChangeRequest(cr)) {
         await refreshCrTips({
           cr,
           project: await withProjectGitAuth(loaded.row),
         });
         cr = (await getCrById(crId, projectId))!;
       }
-      const view = await projectReadView(c, loaded);
-      const replaced = await supersededByFor(projectId, [cr], await changeRequestVisibleTo(c, loaded, view));
+      // Only a closed request can be superseded. The filter tests every open suggestion, so no other request builds it.
+      const replaced = cr.status === 'closed'
+        ? await supersededByFor(projectId, [cr], await changeRequestReadFilter(c, loaded))
+        : null;
 
       // In view mode, its held change's record names no path the caller may not read (M1, `viewHeldRecordHides`).
-      return c.json({ change_request: serializeChangeRequest(cr, replaced.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c))) });
+      return c.json({ change_request: serializeChangeRequest(cr, replaced?.get(cr.crId) ?? null, await viewHeldRecordHides(loaded.actor, loaded.row, sessionReadsConfigOnly(c))) });
     },
   );
 
@@ -911,6 +914,8 @@ export function registerChangeRequestsRoutes(): void {
             // words (an agent or another person may have written it), so it stays out.
             text: `Please revise change request #${cr.number} based on this feedback:\n\n${feedback}`,
             userId: loaded.userId,
+            // A session token's note is its agent's, not the person's.
+            authorSessionId: callerKortixSessionId(c),
             // Delivery checks again that the person (a session token's person
             // too) may run the agent it runs: a newer prompt can change it.
             checkSenderAgent: true,

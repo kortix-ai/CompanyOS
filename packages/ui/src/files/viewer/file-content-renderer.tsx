@@ -41,7 +41,7 @@ import { HtmlDocumentFrame, HtmlPreview } from './html-preview';
 import { useSessionIds } from '../../providers/session-ids';
 import { JsonTreeView } from './json-tree-view';
 import { FileHeader } from './file-header';
-import { useFileContentState } from './use-file-content-state';
+import { type LastSaves, useFileContentState } from './use-file-content-state';
 import { type FileCaption, useFileCaption } from '../../internal/stores/file-preview-store';
 import { Download } from '../../internal/icons/download';
 
@@ -249,7 +249,13 @@ export interface FileContentRendererProps {
 /** What a saved workbook is, for the source that stores it. */
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
-export function FileContentRenderer({
+/** One viewer per file: the draft and the chosen view of one never reach the next. What was saved outlives it. */
+export function FileContentRenderer(props: FileContentRendererProps) {
+  const lastSaves = useState<LastSaves>(() => new Map());
+  return <SingleFileRenderer key={props.filePath} {...props} lastSaves={lastSaves} />;
+}
+
+function SingleFileRenderer({
   filePath,
   showHeader = true,
   headerSlot,
@@ -272,7 +278,8 @@ export function FileContentRenderer({
   compact = false,
   editWorkbook = false,
   docMarkdown = false,
-}: FileContentRendererProps) {
+  lastSaves,
+}: FileContentRendererProps & Pick<Parameters<typeof useFileContentState>[0], 'lastSaves'>) {
   const {
     source, Breadcrumbs, fileContent, isLoading, error, suggests,
     contentRevision, fetchRevision, hasUnsavedChanges, setHasUnsavedChanges, isSaving,
@@ -293,6 +300,7 @@ export function FileContentRenderer({
     onMarkdownPreviewChange,
     onStatusChange,
     targetLine,
+    lastSaves,
   });
   const storedCaption = useFileCaption(filePath, source.captionScope);
   const caption = showCaption ? storedCaption : undefined;

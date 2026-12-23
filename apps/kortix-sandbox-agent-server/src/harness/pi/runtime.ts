@@ -44,7 +44,7 @@ import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './e
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
-import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
+import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
 import { cloudChildReport, cloudChildToolDetails, cloudSpawnSession, cloudStopChild, cloudSubagentApiFrom, routeSubagent, subagentContextFrom, type CloudSubagentApi, type SubagentContext } from './cloud-subagent'
@@ -226,6 +226,26 @@ export const TEMPORARY_COMPUTER = [
   '- Only /workspace is kept. Everything else on this computer, such as your home folder, installed packages and /tmp, can be gone the next time the session opens.',
   '- Every program you start stops when the session goes idle. A dev server, a watcher or a background job does not keep running. When you share a preview link, say that it works only while the session is active.',
   '- Keep every file that must last in /workspace.',
+].join('\n')
+
+/** The project flag that serves a workspace's config from its config volume (apps/api feature-flags/registry.ts). */
+export const CONFIG_VOLUME_FLAG = 'config_volume'
+
+/**
+ * The section every agent's prompt gets, root and subagent, while the project flag `config_volume` is in
+ * KORTIX_FEATURE_FLAGS: Kortix serves kortix.yaml and the files it names from the workspace's config volume,
+ * and the repository holds a copy. The git proxy refuses a push of them (`served_from_config_volume`); GitHub
+ * sync, when on, imports a change merged on GitHub only after its checks. A workspace's own skills and prompts were written for Git and
+ * still say "commit, push, open a pull request" for config; this section wins over them, so no workspace
+ * edits its repository when the flag turns on.
+ */
+export const CONFIG_ON_VOLUME = [
+  '## This workspace keeps its config in Kortix, not in Git',
+  '- `kortix.yaml` and the files it names (agents, skills, prompts, tools, commands, triggers) are served from the workspace config in Kortix. Its Git repository holds a copy.',
+  '- Change them only with `kortix config pull <dir>` and `kortix config push <dir> -m "<why>"`. This rule wins over any skill, agent prompt or README that says to change them with a commit, a push or a pull request.',
+  '- Kortix refuses a git push that changes these files. Never open or merge a pull request to change them: with GitHub sync on, a change merged on GitHub reaches the workspace only after its checks and can be refused; with GitHub sync off, it never reaches the workspace.',
+  '- A clone of the repository can hold an older copy of these files. Read the current config with `kortix config pull`, never from a clone.',
+  '- Every other file of the repository (scripts, docs, app source) still changes through Git as before.',
 ].join('\n')
 
 /** Added to {@link TEMPORARY_COMPUTER} when this box's boot restored the conversation onto a new computer. */
@@ -436,7 +456,7 @@ export interface TurnEnd {
   messageId: string
   status: 'idle' | 'error'
   error?: { name: string; message?: string; statusCode?: number; code?: TurnErrorCode }
-  /** The text of the turn's last assistant message: a chat channel posts it when the agent sent no reply itself. */
+  /** The text of the turn's last assistant message, for API consumers that use it. Not a Slack send. */
   finalText?: string
   /** The turn's time to first output, from its clock (turn-clock.ts). */
   timing?: TurnTiming
@@ -646,7 +666,7 @@ export class PiRuntime {
   private readonly runner: RunnerRef = {}
   /** The running turn's `system` addition, applied through `before_agent_start`. */
   private turnSystem: string | null = null
-  /** A router's roster (front.ts): the project agents it may route to. Null until a read succeeds. */
+  /** The roster (front.ts) of a router or of My Kortix (`dispatches`): the project agents it may hand work to. Null until a read succeeds. */
   private frontAgents: FrontAgent[] | null = null
   /** The thread's files, from the newest prompt that carried them: a notice turn keeps the last. */
   private threadFiles: FrontThreadFiles | null = null
@@ -1706,6 +1726,8 @@ export class PiRuntime {
       // A worker's notice carries none: the space's list stays the one of the person's last message.
       if (turn.input.spaceAgents) this.spaceAgents = turn.input.spaceAgents
       if (this.subagentContext.front) await this.refreshFrontAgents()
+      // An agent made a moment ago, in this chat or in the app, may be the one this turn's work is for.
+      else if (this.dispatches()) await this.refreshFrontAgents(0)
       // pi's prompt path: `input` and `before_agent_start` handlers, extension commands, `/skill:` and templates.
       const images = await this.images(turn.input)
       // A transient model error continues the turn at the settle boundary (`turnExtension`).
@@ -2172,7 +2194,7 @@ export class PiRuntime {
             event.systemPrompt,
             todayLine(this.now()),
             // A router reads its roster each turn: agents change without a reboot.
-            this.subagentContext.front ? this.frontRosterSection() : null,
+            this.subagentContext.front ? this.frontRosterSection() : this.dispatches() ? dispatchAgentsSection(this.frontAgents) : null,
             this.turnSystem,
             this.ultracodeLine(),
           ].filter(Boolean).join('\n\n'),
@@ -2449,6 +2471,7 @@ export class PiRuntime {
         if (space) return { agents: space.agents.map((agent) => agent.name), files: this.threadFiles, spaceDefault: space.defaultAgent }
         return { agents: this.frontAgents?.map((agent) => agent.name) ?? null, files: this.threadFiles }
       },
+      dispatches: () => this.dispatches(),
       currentAgentName: () => this.agentName,
       toolNames: () => this.ownToolNames(),
       spawnSession: (input) => this.resolveSpawn(input),
@@ -3119,6 +3142,7 @@ export class PiRuntime {
     const network = networkSection(this.compiledAgent()?.network)
     if (network) parts.push(network)
     if (this.cfg.workspaceVolume) parts.push(this.newComputer ? `${TEMPORARY_COMPUTER}\n${NEW_COMPUTER_NOTE}` : TEMPORARY_COMPUTER)
+    if (enabledFeatureFlags(this.env).has(CONFIG_VOLUME_FLAG)) parts.push(CONFIG_ON_VOLUME)
     const ids = sessionIdsSection({
       sessionId: this.env.KORTIX_SESSION_ID,
       projectId: this.env.KORTIX_PROJECT_ID,
@@ -3166,25 +3190,33 @@ export class PiRuntime {
   }
 
   /**
-   * Read a router's roster when it is older than FRONT_AGENTS_TTL_MS. The
-   * read is bounded (FRONT_AGENTS_TIMEOUT_MS); a failed read keeps the last
-   * roster and tries again next turn.
+   * My Kortix talking with its person (depth 0): it hands work to the workspace agent made for it, so
+   * its turns carry the roster. A session it started, and a router, do not route this way.
    */
+  private dispatches(): boolean {
+    return this.env.KORTIX_META_AGENT === '1' && this.kortixHarness() && this.cloudTarget()?.depth === 0
+  }
+
   /** The router's roster section: the space's agents inside a space, else the project's. */
   private frontRosterSection(): string {
     const space = frontSpaceRoster(this.frontAgents, this.spaceAgents)
     return space ? frontSpaceRosterSection(space) : frontAgentsSection(this.frontAgents)
   }
 
-  private refreshFrontAgents(): Promise<void> {
-    if (this.frontAgentsReadAt && this.now() - this.frontAgentsReadAt < FRONT_AGENTS_TTL_MS) return Promise.resolve()
+  /**
+   * Read the roster when it is older than `maxAgeMs`. The
+   * read is bounded (FRONT_AGENTS_TIMEOUT_MS); a failed read keeps the last
+   * roster and tries again next turn.
+   */
+  private refreshFrontAgents(maxAgeMs = FRONT_AGENTS_TTL_MS): Promise<void> {
+    if (this.frontAgentsReadAt && this.now() - this.frontAgentsReadAt < maxAgeMs) return Promise.resolve()
     const cloud = this.cloudTarget()
     if (!cloud) return Promise.resolve()
     // One read at a time: the boot warm-up and the first turn share it.
     this.frontAgentsRead ??= fetchFrontAgents({ apiUrl: cloud.apiUrl, projectId: cloud.projectId, token: cloud.token })
       .then((agents) => {
         if (agents === null) {
-          logger.warn('[pi] router roster read failed; keeping the last roster')
+          logger.warn('[pi] roster read failed; keeping the last roster')
           return
         }
         this.frontAgents = agents

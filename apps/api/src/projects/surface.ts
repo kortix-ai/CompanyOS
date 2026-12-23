@@ -39,6 +39,7 @@ export {
   type ConfigWriteResult,
   type ConfigWriter,
 } from './config-source';
+export { configOneTreeFlag } from './config-source';
 
 // A config volume at one version (consumed by config-releases: the release of a volume version).
 export { VOLUME_VERSION_ID } from './config-source/volume';
@@ -450,7 +451,7 @@ export { savedProjectConfig, scheduleConfigSummary } from './config-summary/serv
 // sandbox-proxy/forward/abort-authority.ts).
 export { readRunningTurn, sessionLifecycleStandingFor, turnPrompterOf } from './session-lifecycle/turn-stop-authority';
 // A chat's /stop and /new: the source of the running turn's prompt (consumed by channels/core/commands.ts).
-export { turnPromptSource } from './lib/notification-recipients';
+export { turnPromptSource, turnMatchesFollowUp } from './lib/notification-recipients';
 // Who may rewind a session (consumed by sandbox-proxy/forward/forward-to-sandbox.ts).
 export { mayRewindSession } from './session-lifecycle/rewind-authority';
 // Wakes the first prompts waiting on a box that went active on any replica (consumed by bootstrap.ts).
@@ -488,9 +489,9 @@ export {
 } from './git/push-manifest-check';
 // A manifest write refused while the default branch's kortix.yaml is not YAML (consumed by the HTTP error handler).
 export { CONFIG_VOLUME_SERVED_CODE, ConfigServedFromVolumeError, ManifestWriteRefusedError } from './manifest-io';
-export { refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
+export { levelReadRules, refusedServedConfigPaths, servedConfigVolumeHead, servedConfigWriteRule, volumeServedWriteRule } from './lib/config-volume-head';
 // Workspace content (`memory/`, `apps/<slug>/`): no config grant opens it (consumed by config-releases/view).
-export { isContentPath } from './config-source/config-paths';
+export { isContentPath, isRuntimeConfigPath } from './config-source/config-paths';
 // The agent and skill read scope at one version (consumed by config-releases/view: an owner's view hides what IAM closes).
 export { buildResourceDenier, skillId } from './lib/project-resources';
 // The agents whose configuration a caller may not read (consumed by the connector access views).

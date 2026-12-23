@@ -59,28 +59,69 @@ export interface MergeClassification {
   grantsAfter: AgentGrantMap;
   /** What the change's commits add that looks like a secret; `unscanned` when it could not read them all. */
   secrets: SecretScan;
-  /** The agents the merge configures (`agentsChangedByConfig`); null when it could not tell. */
+  /**
+   * The agents the merge configures (`agentsChangedByConfig`); null when it
+   * could not tell, or when the caller did not ask (`agentsChanged: false`).
+   * A null reads as every agent.
+   */
   agentsChanged: string[] | null;
+  /**
+   * Set when the caller passed `skipUnchangedManifest` and the merge changes
+   * no file the manifest is built from: neither manifest was read, `required`
+   * is empty and both grant maps are empty, because the manifest is the same
+   * at both ends.
+   */
+  manifestUnchanged?: true;
+}
+
+/** What the classification reads besides the base and the head. */
+export interface ClassifyOptions {
+  /**
+   * Default true. False skips which agents the merge configures: it builds
+   * the release of every agent at both commits, which costs git processes in
+   * proportion to the agents of kortix.yaml. The merge and the revert decide
+   * the agent boundary from it; the Review risk rating never reads it.
+   */
+  agentsChanged?: boolean;
+  /**
+   * Default false. True skips both manifest reads when the merge changes no
+   * file the manifest is built from ({@link changesManifest}): reading a
+   * kortix.yaml that imports many files costs about five git processes per
+   * imported file at each end. The Review risk rating sets it; the merge and
+   * the revert read both manifests on every classification.
+   */
+  skipUnchangedManifest?: boolean;
 }
 
 /**
- * Classify what merging `cr` does.
- *
- * Both refs are proved current first: the head branch is usually pushed
- * seconds before the merge, often through another API replica, and each
- * replica's mirror serves refs up to KORTIX_GIT_REFRESH_INTERVAL_MS stale.
- * Reading a stale mirror made the head ref unresolvable (release gate GH-17,
- * v0.13.31).
- *
- * Throws when a side cannot be read. The caller refuses the merge with a
- * retryable 503 (`CR_GOVERNANCE_UNVERIFIED`): it never merges a change it
- * could not classify. A change over the secret scan's bounds comes back with
- * `secrets.unscanned` set, and the caller refuses it unless a person overrides.
+ * Whether a merge that changes `paths` can change the manifest. The manifest
+ * is the root file and the `.yaml`/`.yml` files it imports, alone or by
+ * directory (`@kortix/manifest-schema` imports), so a change to no such file
+ * and no candidate root leaves it as it is. Unknown paths (null) can.
  */
-export async function classifyMerge(
+export function changesManifest(paths: readonly string[] | null, candidates: readonly string[]): boolean {
+  if (!paths) return true;
+  return paths.some((path) => /\.(ya?ml|toml)$/i.test(path) || candidates.includes(path));
+}
+
+/** The two branch tips a classification reads, in the mirror that holds them. */
+export interface MergeTips {
+  repoPath: string;
+  baseSha: string;
+  headSha: string;
+}
+
+/**
+ * Prove both refs of `cr` current, then resolve them. The head branch is
+ * usually pushed seconds before the merge, often through another API
+ * replica, and each replica's mirror serves refs up to
+ * KORTIX_GIT_REFRESH_INTERVAL_MS stale. Reading a stale mirror made the head
+ * ref unresolvable (release gate GH-17, v0.13.31).
+ */
+export async function resolveMergeTips(
   project: GitBackedProject,
   cr: { baseRef: string; headRef: string },
-): Promise<MergeClassification> {
+): Promise<MergeTips> {
   validateRef(cr.baseRef);
   validateRef(cr.headRef);
   // One ls-remote per ref when it has not moved; a fetch when it has or when
@@ -90,7 +131,25 @@ export async function classifyMerge(
   const resolve = async (ref: string) =>
     (await runGit(['rev-parse', '--verify', `refs/heads/${ref}^{commit}`], repoPath, false)).stdout.trim();
   const [headSha, baseSha] = [await resolve(cr.headRef), await resolve(cr.baseRef)];
-  return classifyCommits(project, repoPath, { baseRef: cr.baseRef, baseSha, headSha });
+  return { repoPath, baseSha, headSha };
+}
+
+/**
+ * Classify what merging `cr` does. Both refs are proved current first
+ * ({@link resolveMergeTips}).
+ *
+ * Throws when a side cannot be read. The caller refuses the merge with a
+ * retryable 503 (`CR_GOVERNANCE_UNVERIFIED`): it never merges a change it
+ * could not classify. A change over the secret scan's bounds comes back with
+ * `secrets.unscanned` set, and the caller refuses it unless a person overrides.
+ */
+export async function classifyMerge(
+  project: GitBackedProject,
+  cr: { baseRef: string; headRef: string },
+  options: ClassifyOptions = {},
+): Promise<MergeClassification> {
+  const { repoPath, baseSha, headSha } = await resolveMergeTips(project, cr);
+  return classifyCommits(project, repoPath, { baseRef: cr.baseRef, baseSha, headSha }, options);
 }
 
 /**
@@ -103,7 +162,10 @@ export async function classifyCommits(
   project: GitBackedProject,
   repoPath: string,
   input: { baseRef: string; baseSha: string; headSha: string },
+  options: ClassifyOptions = {},
 ): Promise<MergeClassification> {
+  const withAgents = options.agentsChanged !== false;
+  const skipUnchangedManifest = options.skipUnchangedManifest === true;
   const { baseSha, headSha } = input;
   const cr = { baseRef: input.baseRef };
   const { manifestCandidatePaths } = await import('@kortix/manifest-schema');
@@ -118,17 +180,23 @@ export async function classifyCommits(
         .then((r) => r.stdout.trim() || null)
         .catch(() => null);
   const manifestRef = landed ?? headSha;
+  // `-z`: raw paths, NUL-separated. Without it git C-quotes a path with
+  // unusual bytes (`"skills/\303\251/SKILL.md"`), which no registry matches.
+  // The agent boundary reads them, and `skipUnchangedManifest` decides from them.
+  const changedPathsRead: Promise<string[] | null> =
+    withAgents || skipUnchangedManifest
+      ? runGit(['diff', '--name-only', '-z', '--no-renames', mergeBase ?? baseSha, manifestRef], repoPath, false)
+          .then((r) => r.stdout.split('\0').filter(Boolean))
+          .catch(() => null)
+      : Promise.resolve(null);
+  const readManifests = !skipUnchangedManifest || changesManifest(await changedPathsRead, candidates);
   const [before, after, secrets, changedPaths] = await Promise.all([
     // git-only: the git merge at commit shas; a served workspace refuses a merge that changes config (`mergeBranches`).
-    readManifestFromRepo(project, candidates, mergeBase ?? baseSha, { strictRef: true }),
+    readManifests ? readManifestFromRepo(project, candidates, mergeBase ?? baseSha, { strictRef: true }) : null,
     // git-only: the landed git commit (or the head commit) of the same merge.
-    readManifestFromRepo(project, candidates, manifestRef, { strictRef: true }),
+    readManifests ? readManifestFromRepo(project, candidates, manifestRef, { strictRef: true }) : null,
     scanSecrets(repoPath, { baseRef: cr.baseRef, baseSha, headSha, landed }),
-    // `-z`: raw paths, NUL-separated. Without it git C-quotes a path with
-    // unusual bytes (`"skills/\303\251/SKILL.md"`), which no registry matches.
-    runGit(['diff', '--name-only', '-z', '--no-renames', mergeBase ?? baseSha, manifestRef], repoPath, false)
-      .then((r) => r.stdout.split('\0').filter(Boolean))
-      .catch(() => null),
+    withAgents ? changedPathsRead : null,
   ]);
   const baseText = before?.content ?? null;
   const headText = after?.content ?? null;
@@ -136,11 +204,12 @@ export async function classifyCommits(
     headSha,
     baseSha,
     manifestRef,
-    required: requiredManifestActions(baseText, headText, after?.path ?? before?.path ?? null),
+    required: readManifests ? requiredManifestActions(baseText, headText, after?.path ?? before?.path ?? null) : [],
     grantsBefore: grantsOfManifestText(baseText),
     grantsAfter: grantsOfManifestText(headText),
     secrets,
     agentsChanged: changedPaths ? await agentsChangedWithClosure(project, repoPath, [mergeBase ?? baseSha, manifestRef], baseText, headText, changedPaths) : null,
+    ...(readManifests ? {} : { manifestUnchanged: true as const }),
   };
 }
 
@@ -158,13 +227,15 @@ async function agentsChangedWithClosure(
   headText: string | null,
   changedPaths: readonly string[],
 ): Promise<string[] | null> {
-  const first = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath);
+  const { configOneTreeFlag } = await import('./config-source');
+  const oneTree = await configOneTreeFlag(project);
+  const first = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, undefined, oneTree);
   if (first === null || first.includes('*') || changedPaths.length === 0) return first;
   try {
     const { agentReleaseClosure } = await import('../config-releases/builder');
     const closure = new Set<string>();
     for (const commit of new Set(commits)) for (const path of await agentReleaseClosure(project, repoPath, commit)) closure.add(path);
-    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure);
+    const named = agentsChangedByConfig(baseText, headText, changedPaths, project.manifestPath, closure, oneTree);
     if (named === null || named.includes('*')) return named;
     // A file one agent's registry entry owns can ship in another agent's
     // release too (a skill that links into it): each agent whose own release

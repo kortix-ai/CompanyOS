@@ -1,4 +1,17 @@
 {
+  "workspaceSessions": {
+    "conversationId": "ID de conversation",
+    "ownerId": "ID du propriétaire",
+    "selectAll": "Sélectionner toutes les sessions",
+    "searchById": "Rechercher des sessions ou un ID",
+    "activeFilters": "Filtres actifs",
+    "removeFilter": "Retirer le filtre {label} de la catégorie {category}",
+    "clearAll": "Tout effacer",
+    "showDetails": "Afficher les détails de {title}",
+    "hideDetails": "Masquer les détails de {title}",
+    "deletedBy": "par {name}",
+    "conversationCountWithArchived": "{count, number} · {archived, number} archivées"
+  },
   "agentNavPrototype": {
     "variantRail": "Barre latérale gauche (actuelle)",
     "variantTabs": "Onglets soulignés groupés",
@@ -1425,6 +1438,10 @@
         "path_access": {
           "name": "Accès façon Drive",
           "description": "Les personnes, les équipes et les agents obtiennent la lecture, l'écriture ou la gestion sur des fichiers et dossiers précis de la configuration et des Fichiers de cet espace de travail, comme dans Google Drive. Nécessite le volume de configuration. Kortix l'active, un espace de travail à la fois."
+        },
+        "config_one_tree": {
+          "name": "Une seule arborescence",
+          "description": "Chaque fichier du dépôt de ce workspace, sauf memory/, vit dans sa configuration, à son chemin du dépôt, et se partage comme la configuration : par fichier ou dossier, avec des personnes, des équipes et des agents. Il n'y a pas de dossier Project. Nécessite l'accès façon Drive. Kortix l'active, workspace par workspace."
         },
         "agent_rail": {
           "name": "Barre des agents",
@@ -11918,7 +11935,6 @@
       "text1c839837c15a": "1d90b73  invoice-clerk: première version de la persona",
       "text1c85c12229a4": "Affirmations",
       "text1c8a00d1f262": "Échec du démarrage de la session de récupération",
-      "text1c8c818388dd": "{value0} détails pour {value1}",
       "text1c92f49889dd": "Membres de cet espace de travail",
       "text1ca52f90af41": "Mappages de groupes",
       "text1ca8b28b3e6a": "Ajoutez une application SaaS dans Cloudflare Access",

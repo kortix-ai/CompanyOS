@@ -59,8 +59,8 @@ afterEach(async () => {
   host.remove();
 });
 
-async function mount(props: { readOnly?: boolean; docMarkdown?: boolean }) {
-  root = createRoot(host);
+async function mount(props: { filePath?: string; readOnly?: boolean; docMarkdown?: boolean }) {
+  root ??= createRoot(host);
   await act(async () => root!.render(<FileSourceProvider value={source}><FileContentRenderer filePath={PATH} docMarkdown {...props} /></FileSourceProvider>));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   return host.querySelector('.ProseMirror') as HTMLElement | null;
@@ -93,6 +93,7 @@ describe('a Markdown file in the Files viewer is the doc editor', () => {
     expect(saveButton()).toBeNull();
 
     await act(async () => root!.unmount());
+    root = null;
     const reopened = (await mount({}))!;
     expect(reopened.textContent).toContain('Last line!.');
     expect(tabs()).toEqual(['Viewing:true', 'Editing:false']);
@@ -107,6 +108,19 @@ describe('a Markdown file in the Files viewer is the doc editor', () => {
     expect(editor.getAttribute('contenteditable')).toBe('false');
     expect(saveButton()).toBeNull();
     expect(writes).toEqual([]);
+  });
+
+  test('View source stays on for this file, and the next file opens rendered', async () => {
+    await mount({});
+    const toggle = () => host.querySelector('button[aria-pressed]') as HTMLButtonElement;
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
+    await act(async () => toggle().click());
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    expect(toggle().getAttribute('aria-pressed')).toBe('false');
+    expect(host.querySelector('.ProseMirror')).toBeNull();
+
+    expect(await mount({ filePath: '/workspace/notes/next.md' })).not.toBeNull();
+    expect(toggle().getAttribute('aria-pressed')).toBe('true');
   });
 
   test('an embedded render (no docMarkdown) keeps the light Markdown renderer', async () => {

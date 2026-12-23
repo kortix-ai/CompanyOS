@@ -1,17 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 
-import { agentRunsProgram, isModelUnavailable, sessionModelRef, selectComposerModel } from './composer-model';
+import { agentRunsProgram, isModelUnavailable, selectComposerModel } from './composer-model';
 
 describe('composer model pick', () => {
   test('picking the default clears the pick; any other model pins it', () => {
     expect(selectComposerModel('kortix/claude-sonnet-4-6', 'kortix/claude-sonnet-4-6')).toBeNull();
     expect(selectComposerModel('kortix/gpt-5', 'kortix/claude-sonnet-4-6')).toBe('kortix/gpt-5');
     expect(selectComposerModel('kortix/gpt-5', null)).toBe('kortix/gpt-5');
-  });
-
-  test('model: the bare gateway wire id', () => {
-    expect(sessionModelRef({ providerID: 'kortix', modelID: 'anthropic/claude-sonnet-5' })).toBe('anthropic/claude-sonnet-5');
-    expect(sessionModelRef({ providerID: 'kortix', modelID: 'kimi-k3' })).toBe('kimi-k3');
   });
 });
 

@@ -439,6 +439,17 @@ function startServer(): string {
         );
       }
 
+      if (method === 'GET' && path.startsWith(`${session}/workspace-volume/`)) {
+        if (compactStatus !== 'stopped') return Response.json({ code: 'no_workspace_volume' }, { status: 404 });
+        if (path.endsWith('/files')) return Response.json({ entries: [
+          { name: 'report.md', path: '/workspace/out/report.md', type: 'file', size: 22, mtime: 1 },
+        ] });
+        if (path.endsWith('/files/content')) return new Response('synthetic report bytes');
+        if (path.endsWith('/files/find')) return Response.json([
+          { path: 'out/report.md', lines: 'report line', line_number: 4, absolute_offset: 0, submatches: [] },
+        ]);
+      }
+
       // ── sandbox daemon (through the /v1/p proxy) ─────────────────────────
       if (method === 'GET' && path === `${daemon}/kortix/health`) {
         return Response.json({
@@ -1251,6 +1262,24 @@ describe('kortix sessions approvals', () => {
 
 describe('kortix sessions files', () => {
   const daemon = `/v1/p/${EXTERNAL}/8000`;
+
+  test('stopped sessions list, search and download using only the volume', async () => {
+    compactStatus = 'stopped';
+    const volume = `/v1/workspaces/${PROJECT}/sessions/${SESSION}/workspace-volume`;
+    const r = await runCli(['sessions', 'files', SESSION, 'ls', 'out', '--json', ...P], config);
+    expect(r.code).toBe(0);
+    expect(JSON.parse(r.stdout)[0].path).toBe('/workspace/out/report.md');
+    expect(calls('GET', `${volume}/files?path=%2Fworkspace%2Fout`)).toHaveLength(1);
+    const grep = await runCli(['sessions', 'files', SESSION, 'find', 'report', '--content', ...P], config);
+    expect(grep.code).toBe(0);
+    expect(grep.stdout).toContain('out/report.md:4');
+    const target = join(tmp, 'copied.md');
+    const copy = await runCli(['sessions', 'cp', `${SESSION}:out/report.md`, target, ...P], config);
+    expect(copy.code).toBe(0);
+    expect(await Bun.file(target).text()).toBe('synthetic report bytes');
+    expect(calls('GET', `${volume}/files/content`)).toHaveLength(1);
+    expect(seen.filter((request) => request.path.includes('/start') || request.path.startsWith('/v1/p/'))).toEqual([]);
+  });
 
   test('ls reads the daemon file listing for the resolved sandbox', async () => {
     const r = await runCli(['sessions', 'files', SESSION, 'ls', 'out', '--json', ...P], config);

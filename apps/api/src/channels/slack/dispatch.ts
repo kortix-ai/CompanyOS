@@ -659,6 +659,10 @@ async function answerSlackQuestion(
     p,
     answer,
     async (a) => {
+      if (opened) {
+        opened.promptKey = press.key;
+        await saveTurn(opened);
+      }
       const delivery = await deliver({ ...event, text: a.prompt }, opened);
       if (delivery.handled) return 'handled';
       await dropPressTurn(sessionId, delivery.handle);
@@ -746,12 +750,13 @@ const showQuestionEarlier = (projectId: string, event: SlackEvent, press: SlackQ
   editQuestionMessage(projectId, event, press, questions, QUESTION_EARLIER, earlierQuestionBlocks);
 
 /** A turn on `event` for the session: ⏳ on it, steps and reply into it. Null when one is in flight: its answer covers `event` too. */
-async function openThreadTurn(projectId: string, teamId: string, event: SlackEvent, sessionId: string): Promise<LiveTurn | null> {
+async function openThreadTurn(projectId: string, teamId: string, event: SlackEvent, sessionId: string, promptKey?: string): Promise<LiveTurn | null> {
   const inflight = await loadTurn(sessionId);
   if (inflight && !inflight.finalized) return null;
   const handle = await startTurn(projectId, teamId, event, 'On it');
   if (handle) {
     handle.sessionId = sessionId;
+    handle.promptKey = promptKey;
     await saveTurn(handle);
   }
   return handle;
@@ -805,7 +810,7 @@ async function deliverToExistingThread(
   // The turn the caller already opened for `event` (openThreadTurn).
   opened?: LiveTurn | null,
 ) {
-  const handle = opened === undefined ? await openThreadTurn(projectId, teamId, event, existing.sessionId) : opened;
+  const handle = opened === undefined ? await openThreadTurn(projectId, teamId, event, existing.sessionId, idempotencyKey) : opened;
   const plan = await slackFollowUpModel({
     project: { projectId, accountId: project.accountId, metadata: project.metadata },
     userId: actorUserId,

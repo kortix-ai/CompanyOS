@@ -181,6 +181,22 @@ describe('gateway control-plane route resolver', () => {
       .toMatchObject({ policyId: 'project:default', fallbackModels: ['project-fallback'] });
   });
 
+  test('image requests respect explicitly disabled project fallback chains', async () => {
+    for (const exact of [false, true]) {
+      const resolver = createGatewayRouteResolver({
+        defaultModel: 'primary', visionModel: 'vision', policies: [], supportsImage: () => true,
+        getProjectPolicy: async () => ({
+          visionModel: 'vision',
+          defaultFallback: exact ? null : { models: [], fallbackOn: 'any-error' },
+          rules: exact ? [{ model: 'primary', fallbackModels: [], fallbackOn: 'any-error' }] : [],
+        }),
+      });
+      expect(await resolver({ ...principal, projectId: 'p' }, {
+        requestedModel: 'primary', requires: { imageInput: true },
+      })).toMatchObject({ fallbackModels: [] });
+    }
+  });
+
   test('"No fallback" covers every model, and a project with no chain keeps the platform route', async () => {
     let defaultFallback: { models: string[]; fallbackOn: 'any-error' } | null = { models: [], fallbackOn: 'any-error' };
     const projectResolver = createGatewayRouteResolver({
@@ -207,7 +223,7 @@ describe('gateway control-plane route resolver', () => {
       defaultModel: 'platform-default',
       visionModel: 'platform-vision',
       policies: [],
-      supportsImage: (model) => model === 'project-vision',
+      supportsImage: (model) => model === 'project-vision' || model === 'project-fallback',
       getProjectPolicy: async () => ({
         visionModel: 'project-vision',
         defaultFallback: {

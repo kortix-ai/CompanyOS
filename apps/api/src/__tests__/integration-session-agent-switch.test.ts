@@ -1,8 +1,9 @@
 /**
  * The one session agent switch (KRTX-5912) against real Postgres: its
- * refusals, its order against prompt admission, and what a running box that
- * does not load the agent leaves behind. Only the box and the grants are
- * stubbed; the session row, its lock and the inbox are real.
+ * refusals, its order against prompt admission, what a running box that does
+ * not load the agent leaves behind, and which agent the next turn runs. Only
+ * the box and the grants are stubbed; the session row, its lock, the inbox,
+ * the delivery and the proxy's turn path are real.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { accounts, projectSessions, projects, sessionLifecycleCommands, sessionSandboxes } from '@kortix/db';
@@ -23,7 +24,11 @@ const applied = async () => ({ applied: true, runtime_reload: null });
 const keptOld = async () => ({ applied: false, runtime_reload: 'kept-old', reason: 'the new config did not pass its check' });
 
 const realGrant = await import('../projects/lib/session-token-grant');
-mock.module('../projects/lib/session-token-grant', () => ({ ...realGrant, agentLaunchableInProject: async () => declared }));
+mock.module('../projects/lib/session-token-grant', () => ({
+  ...realGrant,
+  agentLaunchableInProject: async () => declared,
+  remintGrantForAgentSwitch: async () => ({ action: 'skip' }),
+}));
 const realReload = await import('../projects/lib/session-reload');
 mock.module('../projects/lib/session-reload', () => ({
   ...realReload,
@@ -48,10 +53,38 @@ mock.module('../config-releases/repoint', () => ({
 const realView = await import('../config-releases/view');
 mock.module('../config-releases/view', () => ({ ...realView, viewAgentSwitchRefusal: async () => null }));
 
+const realOwnership = await import('../shared/preview-ownership');
+mock.module('../shared/preview-ownership', () => ({ ...realOwnership, canAccessPreviewSandbox: async () => true, canAccessSandboxSession: async () => true }));
+const realEnvSync = await import('../projects/lib/sandbox-env-sync');
+mock.module('../projects/lib/sandbox-env-sync', () => ({ ...realEnvSync, syncSandboxEnvForPrompt: async () => {} }));
+const realBackend = await import('../sandbox-proxy/backend');
+mock.module('../sandbox-proxy/backend', () => ({
+  ...realBackend,
+  routeSandboxIngress: () => ({ effectivePort: 8000 }),
+  resolveSandboxIngress: async () => ({ url: `http://127.0.0.1:${box.port}`, headers: {} }),
+  buildSandboxUpstreamHeaders: async () => ({}),
+}));
+
+/** The agents the box holds. A turn that names another, or none, runs the box's first agent, as the runtime does. */
+let boxAgents = ['kortix'];
+/** What reached the box, in order: `calls` holds the reloads too. */
+const box = Bun.serve({
+  port: 0,
+  fetch: async (request) => {
+    const { pathname } = new URL(request.url);
+    if (request.method === 'GET') return Response.json(pathname.includes('agent') ? { agents: boxAgents.map((name) => ({ name })) } : {});
+    const { agent } = (await request.json()) as { agent?: string };
+    calls.push(`turn on ${agent && boxAgents.includes(agent) ? agent : 'kortix'}`);
+    return Response.json({ ok: true }, { status: 202 });
+  },
+});
+
 const { switchSessionAgentInPlace } = await import('../projects/lib/session-agent-switch');
 const { keepAgentSwitch, SessionAgentMoved } = await import('../projects/lib/session-agent-lock');
 const { enqueueContinueSessionCommand } = await import('../projects/session-lifecycle/store');
 const { drainSessionLifecycleQueue } = await import('../projects/session-lifecycle/drain');
+const { postPrompt } = await import('../projects/session-lifecycle/runtime-client');
+const { forwardToSandbox } = await import('../sandbox-proxy/routes/preview');
 const { retryInboxPrompt } = await import('../projects/session-lifecycle/inbox-rows');
 const { RUNTIME_WAKE_LEASE_MS } = await import('../projects/session-lifecycle/runtime-wake-fence');
 
@@ -65,8 +98,9 @@ const savedAgent = async () => (await row()).agentName;
 const accepted = () => db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, SESSION));
 /** The session's box row, as the control plane keeps it. */
 const boxIs = (status: typeof sessionSandboxes.$inferInsert.status, metadata: Record<string, unknown> = {}) =>
-  db.insert(sessionSandboxes).values({ sandboxId: SESSION, sessionId: SESSION, accountId: ACCOUNT, projectId: PROJECT, status, metadata })
-    .onConflictDoUpdate({ target: sessionSandboxes.sessionId, set: { status, metadata } });
+  db.insert(sessionSandboxes).values({
+    sandboxId: SESSION, sessionId: SESSION, accountId: ACCOUNT, projectId: PROJECT, externalId: `box-${SESSION}`, provider: 'platinum', config: { serviceKey: 'svc-key' }, status, metadata,
+  }).onConflictDoUpdate({ target: sessionSandboxes.sessionId, set: { status, metadata } });
 /** What a wake writes on the row it leaves `stopped` (`resumeStoppedSandbox`), claimed `agoMs` ago. */
 const wake = (agoMs = 0) => ({
   runtimeWakeId: crypto.randomUUID(),
@@ -124,15 +158,19 @@ beforeEach(async () => {
   SESSION = crypto.randomUUID();
   await db.insert(projectSessions).values({
     sessionId: SESSION, accountId: ACCOUNT, projectId: PROJECT, branchName: SESSION, baseRef: 'main',
-    agentName: 'kortix', status: 'stopped', createdBy: PERSON, visibility: 'project', metadata: { model: 'kept' },
+    agentName: 'kortix', runtimeSessionId: 'ses_1', status: 'stopped', createdBy: PERSON, visibility: 'project', metadata: { model: 'kept' },
   });
   calls.length = 0;
   turnInFlight = false;
   reachable = declared = ownerMay = callerMay = true;
   whileProbed = null;
   reloads = [applied];
+  boxAgents = ['kortix'];
 });
 afterAll(async () => {
+  await box.stop(true);
+  // `guard_session_sandbox_identity` deletes the box row of a deleted session only.
+  await db.update(projectSessions).set({ metadata: { deletedAt: new Date().toISOString() } }).where(eq(projectSessions.projectId, PROJECT));
   await db.delete(sessionSandboxes).where(eq(sessionSandboxes.projectId, PROJECT));
   await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.projectId, PROJECT));
   await db.delete(projectSessions).where(eq(projectSessions.projectId, PROJECT));
@@ -365,6 +403,95 @@ describe('a switch and a prompt keep one order', () => {
     // Waits for the write, however slow the machine: a renewal that never comes fails on the test's own timeout.
     while ((await until()).until <= mark.until) await settle(20);
     stop();
+  });
+});
+
+describe('the next turn after a switch', () => {
+  /** The session was switched while its box was stopped; then the same box woke, with the config it had. */
+  async function switchedThenWoken() {
+    reachable = false;
+    await boxIs('stopped');
+    expect(await switchTo('reviewer')).toMatchObject({ ok: true, applied_live: false });
+    await db.update(sessionSandboxes).set({ status: 'active' }).where(eq(sessionSandboxes.sessionId, SESSION));
+    reachable = true;
+    calls.length = 0;
+    reloads = [async () => { boxAgents = ['kortix', 'reviewer']; return applied(); }];
+  }
+  const boxId = () => `box-${SESSION}`;
+  /** One delivery of a queued message, as `continueSession` posts it. */
+  const deliver = async () => postPrompt(boxId(), 'ses_1', 'say hi', PERSON, SESSION, crypto.randomUUID(), { overrides: { agent: (await savedAgent())! } });
+  /** A `/` command: the client posts it through the proxy, with no queue. */
+  const command = () => forwardToSandbox(
+    boxId(), 8000,
+    { kind: 'principal', userId: PERSON, callerSessionId: null, boundCredentialSessionId: null, sandboxAuthored: false },
+    'POST', '/session/ses_1/command', '',
+    new Headers({ 'content-type': 'application/json', 'idempotency-key': crypto.randomUUID() }),
+    new TextEncoder().encode(JSON.stringify({ command: 'review', arguments: '' })).buffer as ArrayBuffer,
+    'http://localhost:3000',
+  );
+
+  test('a woken box loads the agent before the message reaches it, once', async () => {
+    await switchedThenWoken();
+    expect(await deliver()).toBe('accepted');
+    expect(await deliver()).toBe('accepted');
+    expect(calls).toEqual(['reload as reviewer', 'turn on reviewer', 'turn on reviewer']);
+  });
+
+  test('a command that names no agent runs the switched agent too', async () => {
+    await switchedThenWoken();
+    expect((await command()).ok).toBe(true);
+    expect(calls).toEqual(['reload as reviewer', 'turn on reviewer']);
+  });
+
+  test('a box that refuses the agent gets no turn: the message fails with the reason; one sent after it loads runs', async () => {
+    await switchedThenWoken();
+    const loads = reloads[0]!;
+    reloads = [keptOld];
+    await expect(deliver()).rejects.toThrow('could not load the agent it was switched to: the new config did not pass its check');
+    expect((await command()).status).toBe(409);
+    reloads = [loads];
+    expect(await deliver()).toBe('accepted');
+    expect(calls).toEqual(['reload as reviewer', 'reload as reviewer', 'reload as reviewer', 'turn on reviewer']);
+  });
+
+  test('a box that does not answer yet gets no turn, and the message is tried again', async () => {
+    await switchedThenWoken();
+    reloads = [async () => ({ applied: false, runtime_reload: null, reason: 'could not confirm the session is idle' })];
+    expect(await deliver()).toBe('unreachable');
+    expect(calls).toEqual(['reload as reviewer']);
+  });
+
+  test('a turn during a live switch waits for its outcome', async () => {
+    await boxIs('active');
+    const loading = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<void>();
+    reloads = [async () => { loading.resolve(); await answer.promise; return keptOld(); }, applied];
+    const switched = switchTo('reviewer');
+    await loading.promise;
+    expect((await command()).status).toBe(503);
+    answer.resolve();
+    expect((await switched).ok).toBe(false);
+    expect((await command()).ok).toBe(true);
+    expect(calls).toEqual(['kortix -> reviewer', 'reload as reviewer', 'reviewer -> kortix', 'reload as kortix', 'turn on kortix']);
+  });
+
+  test('after a live switch to an agent the box did not have, a message names it at once', async () => {
+    await boxIs('active');
+    expect(await deliver()).toBe('accepted');
+    reloads = [async () => { boxAgents = ['kortix', 'reviewer']; return applied(); }];
+    expect(await switchTo('reviewer')).toMatchObject({ ok: true, applied_live: true });
+    expect(await deliver()).toBe('accepted');
+    expect(calls).toEqual(['turn on kortix', 'kortix -> reviewer', 'reload as reviewer', 'turn on reviewer']);
+  });
+
+  test('a refused switch whose box did not confirm the old agent loads it before the next turn', async () => {
+    await boxIs('active');
+    const silent = async () => ({ applied: false, runtime_reload: null, reason: 'the sandbox did not answer the config convergence' });
+    reloads = [silent, silent, applied];
+    expect(await switchTo('reviewer')).toMatchObject({ ok: false, body: { code: 'AGENT_NOT_LOADED' } });
+    calls.length = 0;
+    expect(await deliver()).toBe('accepted');
+    expect(calls).toEqual(['reload as kortix', 'turn on kortix']);
   });
 });
 

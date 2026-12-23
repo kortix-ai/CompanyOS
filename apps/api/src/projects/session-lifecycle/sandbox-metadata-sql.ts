@@ -2,6 +2,12 @@ import { sessionSandboxes } from '@kortix/db';
 import { sql, type AnyColumn, type SQL } from 'drizzle-orm';
 
 /**
+ * On a box row: the session switched its agent and this box has not loaded it
+ * yet. No turn runs on it before it did (`loadSwitchedAgent`, lib/session-agent-switch.ts).
+ */
+export const AGENT_STALE_KEY = 'agentStale';
+
+/**
  * `coalesce(metadata, '{}') - 'a' - 'b' - …`, generated from a key list.
  *
  * Hand-written `-` chains are how the readiness clocks drifted apart: the wake

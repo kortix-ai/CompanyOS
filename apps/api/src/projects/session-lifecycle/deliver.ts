@@ -10,6 +10,7 @@ import { recordSessionActivity } from '../session-activity';
 import { deliveryCountsAsActivity } from './delivery-activity';
 import { PromptNeverLandedError } from './runtime-client';
 import { armSessionRuntimeActive } from './runtime-active-signal';
+import { AGENT_STALE_KEY } from './sandbox-metadata-sql';
 import { transitionSession } from './status-transitions';
 import { boxServesRuntimeFloor } from '../session-open/runtime-floor-policy';
 import { stampIfBoxServesRuntimeFloor } from '../session-open/runtime-floor';
@@ -387,6 +388,7 @@ export async function awakeDeliveryTarget(sessionId: string): Promise<DeliveryTa
       status: box.status,
       baseUrl: box.baseUrl || '',
       serviceKey: typeof serviceKey === 'string' ? serviceKey : null,
+      agentStale: AGENT_STALE_KEY in ((box.metadata ?? {}) as Record<string, unknown>),
     },
   };
 }

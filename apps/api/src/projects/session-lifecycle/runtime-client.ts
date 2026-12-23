@@ -399,8 +399,9 @@ async function sessionRuntimeAgentRoster(
    *  different set per directory, so reading the roster for `/workspace` while
    *  forwarding under another directory dropped valid project-scoped agents. */
   directory: string,
+  wanted: string,
 ): Promise<{ names: readonly string[] | null }> {
-  return runtimeAgentRoster(runtimeAgentRosterCacheKey(externalId, directory), async () => {
+  return runtimeAgentRoster(runtimeAgentRosterCacheKey(externalId, directory), wanted, async () => {
     const resolved = await resolveSessionRuntimeEndpoint(callerSessionId, actorUserId);
     if (!resolved) return null;
     const res = await sessionRuntimeFetch(resolved.endpoint, 'GET', runtimeVerbPaths.agents(directory));
@@ -550,6 +551,7 @@ export async function postPrompt(
           // Same directory the forward below sends, so the roster read and the
           // prompt forward always agree.
           overrides?.directory || WORKSPACE,
+          overrides.agent,
         )
       : { names: null },
   );

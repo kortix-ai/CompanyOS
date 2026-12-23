@@ -89,8 +89,8 @@ export { revertIdleSessionFallbacks } from './lib/session-model-fallback-revert'
 
 // Chat (`chat`): a thread's board of the chat's other threads (consumed by the turn-start path).
 export { chatThreadBoardTurn } from './lib/chat-threads';
-// Slack's "Switch agent" in a thread: the one session agent switch (KRTX-5912).
-export { switchSessionAgentAs } from './lib/session-agent-switch';
+// Slack's "Switch agent" in a thread: the one session agent switch (KRTX-5912). The proxy loads a switched agent before a turn.
+export { loadSwitchedAgent, switchSessionAgentAs } from './lib/session-agent-switch';
 export { sessionWhereTurn } from './lib/session-where';
 // The phone channel binds a conversation's session to its number's account.
 export { ensureChannelAccountSessionBinding } from './lib/session-connector-bindings';

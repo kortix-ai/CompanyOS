@@ -3,7 +3,7 @@ import { createElement, act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { Bot, BotChat, BotMessage } from '@kortix/sdk';
+import type { Bot, BotChat, BotChatDrafts, BotMessage } from '@kortix/sdk';
 
 // Synthetic values only.
 const win = new Window({ url: 'http://localhost/workspaces/p1/agent/ledger' });
@@ -28,6 +28,8 @@ const CHAT: BotChat = { bot_id: 'ledger', session_id: '', generation: 1, previou
 let v2 = true;
 let stored: BotMessage[] = [];
 let activity = '';
+let live: BotChatDrafts = { drafts: [], adopted: new Map() };
+let read: readonly string[] = [];
 const send = mock((draft: { message_id: string; text: string }): Promise<BotMessage> => new Promise(() => void draft));
 const refetch = mock(async () => {});
 const sdk = await import('@kortix/sdk/react');
@@ -36,6 +38,7 @@ mock.module('@kortix/sdk/react', () => ({
   useFeatureFlag: (_id: string, key: string) => ({ enabled: key === 'kortix_v2_ux' ? v2 : key !== 'drives', isLoading: false }),
   useBotMessages: () => ({ messages: stored, hasOlder: false, loadOlder: async () => {}, isLoadingOlder: false, isLoading: false, isError: false, error: null, refetch }),
   useBotRuns: () => ({ data: [], refetch }),
+  useBotChatDrafts: (_p: string, sessions: readonly string[]) => ((read = sessions), live),
   useSendBotMessage: () => ({ mutateAsync: send }),
   useMarkBotRead: () => ({ mutate: () => {} }),
   useBotThreadLiveReply: (_p: string, session: string | null, options: { enabled: boolean }) => (session && options.enabled ? { activity } : null),
@@ -79,6 +82,7 @@ beforeEach(() => {
   v2 = true;
   stored = [];
   activity = '';
+  live = { drafts: [], adopted: new Map() };
   localStorage.clear();
   send.mockClear();
   const host = document.createElement('div');
@@ -176,5 +180,32 @@ describe('the working state', () => {
     await draw({ chat: done });
     expect(dots()).toBe(0);
     expect(document.querySelectorAll('[data-item-key="dm:b"]')).toHaveLength(1);
+  });
+
+  test('the answer grows in the place of the dots, and its stored message keeps the bubble', async () => {
+    stored = [ask];
+    await draw({ chat: working });
+    expect(read).toEqual(['s']);
+    const draft = { draftId: 'd', sessionId: 's', state: 'writing' as const, text: 'The month', startedAt: new Date().toISOString(), before: [] };
+    live = { ...live, drafts: [draft] };
+    await draw({ chat: { ...working } });
+    expect(dots()).toBe(0);
+    const bubble = document.querySelector('[data-item-key="live:d"]');
+    expect(bubble).not.toBeNull();
+    live = { ...live, drafts: [{ ...draft, text: 'The month is closed.' }] };
+    await draw({ chat: { ...working } });
+    expect(document.querySelector('[data-item-key="live:d"]')).toBe(bubble);
+    // Nothing to copy or answer until it is a message.
+    expect(bubble!.querySelectorAll('button')).toHaveLength(0);
+
+    live = { drafts: [], adopted: new Map([['b', 'd']]) };
+    stored = [ask, message({ message_id: 'b', seq: 2, author: 'agent', user_id: null, session_id: 's', thread_root_id: 'a', source: 'cli', text: 'The month is closed.' })];
+    await draw({ chat: { ...working } });
+    expect(document.querySelector('[data-item-key="dm:b"]')).toBe(bubble);
+    // The rest is written out, not dropped in: until then there is still nothing to copy.
+    expect(bubble!.querySelectorAll('button')).toHaveLength(0);
+    for (let step = 0; step < 20 && bubble!.querySelectorAll('button').length === 0; step += 1) await act(async () => new Promise((done) => setTimeout(done, 10)));
+    expect(bubble!.textContent).toContain('The month is closed.');
+    expect(bubble!.querySelectorAll('button').length).toBeGreaterThan(0);
   });
 });

@@ -2450,6 +2450,7 @@
     "useBot",
     "useBotChannels",
     "useBotChat",
+    "useBotChatDrafts",
     "useBotImessageHandles",
     "useBotInbox",
     "useBotMembers",

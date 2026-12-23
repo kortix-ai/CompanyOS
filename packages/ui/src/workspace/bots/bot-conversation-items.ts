@@ -51,6 +51,8 @@ export type ConversationItem =
       streaming: boolean;
       /** A row of the stored DM (`bot-conversation-dm.ts`): `stored`, a post; `live`, the reply the turn writes until a post carries it. Absent: a session-log reply. */
       post?: 'stored' | 'live';
+      /** The stored message behind the row, when its key is not that message's: it was drawn while it was written (`useBotChatDrafts`) and kept its place. */
+      messageId?: string;
       /** The files a post carries: paths in the Bot's workspace, drawn as result cards. */
       files?: readonly { path: string; kind: string }[];
       /** The session that wrote the post: "View work" opens it. Absent: no such session. */

@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import Loading from '../../../primitives/loading';
 
 import type { GenuiNode } from '../sdk';
+import { GenuiTable } from './data';
 import { mapStyles } from './map-geo';
 
 /**
@@ -31,8 +32,25 @@ const RESERVED: Record<string, string> = {
   PieChart: CHART_FIGURE_HEIGHT,
 };
 
-/** A node the model has not finished. Heavy nodes hold their space with the one Kortix spinner; text nodes wait invisibly. */
+/**
+ * A table the model still writes: its header, and each row once the next one starts, so a long table comes in row
+ * by row instead of all at once. The caption is written last and stands above the table: it waits for the whole.
+ * Null before the first row starts.
+ */
+function writtenTable(node: GenuiNode): ReactNode {
+  const { columns, rows, caption } = node.props;
+  if (!Array.isArray(columns) || columns.length === 0 || !Array.isArray(rows)) return null;
+  // A caption, even half of one, means every row is written.
+  const finished = (caption === undefined ? rows.slice(0, -1) : rows).filter(Array.isArray);
+  return <GenuiTable node={node} props={{ columns, rows: finished }} renderChild={() => null} streaming />;
+}
+
+/** A node the model has not finished. A table shows the rows it has; other heavy nodes hold their space with the one Kortix spinner; text nodes wait invisibly. */
 export function GenuiPending(node: GenuiNode): ReactNode {
+  if (node.type === 'Table') {
+    const table = writtenTable(node);
+    if (table) return table;
+  }
   if (node.type === 'Map') {
     // With the map switched off it is a list of places, text that grows like prose: nothing to reserve.
     if (!mapStyles()) return null;

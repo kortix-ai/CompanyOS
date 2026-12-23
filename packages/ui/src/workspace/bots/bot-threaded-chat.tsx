@@ -6,6 +6,7 @@ import {
   type Bot,
   type BotChat,
   type BotChatWorker,
+  type BotChatDrafts,
   type BotMessage,
   type BotRun,
 } from '@kortix/sdk';
@@ -13,6 +14,7 @@ import {
   qk,
   classifySendError,
   projectDriveQueryOptions,
+  useBotChatDrafts,
   useBotMessages,
   useBotRuns,
   useFeatureFlag,
@@ -60,7 +62,7 @@ import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
 import { type AgentFace, RowView, UnreadLine } from './bot-conversation-rows';
-import { anyThreadWaits, chatTimeline, runningRoots, withSending } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import type { BotAskPlan } from './bot-ask-plan';
@@ -127,7 +129,7 @@ function sendingMessage(draft: ThreadedDraft & { message_id: string }): BotMessa
  * again. The thread limit (`429 bot_thread_limit`) says so in that row and
  * nowhere else: no toast, no error card.
  */
-function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessage[]): ThreadedSend {
+function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessage[], onSent: () => unknown): ThreadedSend {
   const t = useTranslations('botPage.chat');
   const { mutateAsync } = useSendBotMessage(projectId, bot.bot_id);
   // What "Not sent" says for the thread limit.
@@ -136,12 +138,18 @@ function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessag
   // The hook's optimistic row lives in the read's cache: a read that started before the server stored the
   // message answers without it, and the bubble and its dots would blink out. This copy holds them.
   const [sending, setSending] = useState<BotMessage[]>([]);
+  const sent = useRef(onSent);
+  useEffect(() => {
+    sent.current = onSent;
+  }, [onSent]);
   const deliver = useCallback(
     (draft: ThreadedDraft & { message_id: string }) => {
       const others = (list: BotMessage[]) => list.filter((message) => message.message_id !== draft.message_id);
       setSending((list) => [...others(list), sendingMessage(draft)]);
       mutateAsync(draft).then((message) => {
         setSending((list) => [...others(list), message]);
+        // The session it reached is on the server now: its answer is read while it is written, so not at the next poll.
+        void sent.current();
         // Then the reads own it: a copy kept for good would outlive a page the chat let go of.
         setTimeout(() => setSending(others), SENT_HOLD_MS);
       }, (error: unknown) => {
@@ -393,7 +401,7 @@ export function BotThreadedChat({
   const [clockOn, setClockOn] = useState(false);
   const now = useNow(clockOn);
   const stored = useBotMessages(projectId, bot.bot_id, { sessionIds: workerIds, live: clockOn });
-  const send = useThreadedSend(projectId, bot, stored.messages);
+  const send = useThreadedSend(projectId, bot, stored.messages, refetchChat);
   const { sending } = send;
   const dm = useMemo<BotMessagesView>(() => ({ ...stored, messages: withSending(stored.messages, sending) }), [stored, sending]);
   const settling = useSettlingRoots(workers);
@@ -408,6 +416,10 @@ export function BotThreadedChat({
   usePoll(refetchChat, busy, LIVE_CHAT_MS);
   // Somebody watches the dots: the answer must not sit on the server for a whole live read.
   usePoll(dm.refetch, waiting, FIRST_WORD_MS);
+  // The answer comes in while the Agent writes it; its stored message then takes its place.
+  const expecting = waiting || waitingRoots.length > 0;
+  const writers = useMemo(() => liveSessions(workers, expecting), [workers, expecting]);
+  const live = useBotChatDrafts(projectId, writers, { messages: stored.messages, onPosted: dm.refetch });
   // The chat and the messages poll apart: a worker that ends after the last message read gets one more read.
   useRefetchWhenDone(runningIds, dm.refetch);
   // And the other way: an answer that lands while its worker still reads as running re-reads the workers.
@@ -482,6 +494,7 @@ export function BotThreadedChat({
       projectId={projectId}
       source={source}
       dm={dm}
+      live={live}
       send={send}
       confirmed={confirmed}
       linkedThreadId={linkedThreadId}
@@ -517,6 +530,7 @@ function ThreadedConversation({
   projectId,
   source,
   dm,
+  live,
   send,
   confirmed,
   linkedThreadId,
@@ -527,6 +541,8 @@ function ThreadedConversation({
   projectId: string;
   source: ThreadedSource;
   dm: BotMessagesView;
+  /** The answers the Agent writes now (`useBotChatDrafts`). */
+  live: BotChatDrafts;
   send: ThreadedSend;
   confirmed: boolean;
   linkedThreadId: string | null;
@@ -549,11 +565,11 @@ function ThreadedConversation({
   const { failures, post, resend } = send;
   const { background, waitingRoots } = source;
   const shown = useMemo<ConversationItem[]>(() => {
-    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background });
+    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background, drafts: live.drafts, adopted: live.adopted });
     const working = (item: ConversationItem) => item.kind === 'working';
     // What works now stays last, under a message that did not send.
     return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...items.filter(working)];
-  }, [dm.messages, workers, now, failures, viewerId, background, waitingRoots]);
+  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots]);
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
   const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);
@@ -589,8 +605,9 @@ function ThreadedConversation({
   const agentName = source.agentName;
   const startReply = useCallback(
     (item: ConversationItem) => {
-      if ((item.kind !== 'bot' && item.kind !== 'person') || !item.key.startsWith('dm:')) return;
-      const id = item.key.slice(3);
+      if (item.kind !== 'bot' && item.kind !== 'person') return;
+      const id = (item.kind === 'bot' && item.messageId) || (item.key.startsWith('dm:') ? item.key.slice(3) : null);
+      if (!id) return;
       const own = item.kind === 'bot' ? markdownToPlainText(postWords(item.text)) : parseReply(item.text).text;
       setReplyTo({
         key: item.key,

@@ -548,6 +548,16 @@ Frame classification (`V1_TRANSCRIPT_EVENTS` in
   beyond `KortixSessionEvent` (`session.created`, `session.updated`,
   `session.diff`, `session.compacted`, pty, lsp, `kortix.*` daemon frames).
 
+`kortix.chat.draft` is one of the daemon frames: `{ runtime_session_id,
+draft_id, state: writing|sent|failed, text }`. A chat session answers with
+`kortix board post`, a `bash` call, so its answer is no assistant text.
+`pi/chat-draft.ts` reads the post's text out of the arguments of that call
+while the model writes them and publishes the whole text so far, at most every
+80 ms; then `sent` or `failed` once the command ends. Only the session's own
+agent publishes it, only for a command that is the post itself with its text
+inline, and only up to the first text the shell fills in (`$`, a backtick). A
+post it cannot read shows when it is stored.
+
 The copy is a `tap` on the v1 bus (`kortixEventBus()` installs it): a
 daemon-internal listener that runs before the subscribers and is not counted
 in `subscriberCount`. The journal's v1 listener is a tap too. The

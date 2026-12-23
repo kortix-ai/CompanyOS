@@ -27,10 +27,12 @@ import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
 import { messageTime, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
+import { dmKey } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { BotMessageActions } from './bot-message-actions';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './tasks/task-status';
 import { BotFileCard } from './bot-result-card';
+import { useWrittenText } from './use-written-text';
 import { FailureNoticeRow, NoticeRow } from './bot-thread-summary';
 import { ChatTaskList } from './chat-task-list';
 import { uiRoutes } from '../../lib/routes';
@@ -290,7 +292,6 @@ function BotItem({
   onOpenWork?: (sessionId: string, title: string) => void;
 }) {
   const t = useTranslations('botPage');
-  const { projectId } = useSessionIds();
   const shape = shapes[0] ?? '';
   if (item.kind === 'result') {
     // Files and links the Bot handed over: one compact card each (icon, title, kind, Preview),
@@ -347,9 +348,35 @@ function BotItem({
     );
   }
   if (item.kind !== 'bot') return null;
+  return <PostItem item={item} shapes={shapes} entering={entering} onReply={onReply} onShowMessage={onShowMessage} />;
+}
+
+/**
+ * One message of the Agent: its words, then what it hands over. The words are
+ * written out as they come in, one that lands whole while the reader watches
+ * too (`useWrittenText`).
+ */
+function PostItem({
+  item,
+  shapes,
+  entering,
+  onReply,
+  onShowMessage,
+}: {
+  item: Extract<ConversationItem, { kind: 'bot' }>;
+  shapes: readonly string[];
+  entering: boolean;
+  onReply?: (item: ConversationItem) => void;
+  onShowMessage?: (messageId: string) => void;
+}) {
+  const { projectId } = useSessionIds();
+  const written = useWrittenText(item.key, item.text, { live: item.streaming, fresh: entering && (item.streaming || item.post === 'stored') });
+  const writing = written !== null;
+  // The stored message, for a link, a quote or a reply that points at it.
+  const target = item.messageId ? dmKey(item.messageId) : item.key;
   // A post that only hands over files has no bubble. Its ```openui blocks stand on the page, between the bubbles of its words.
-  const parts = postParts(item.text);
-  const actions = item.streaming ? null : (
+  const parts = postParts(written ?? item.text);
+  const actions = writing ? null : (
     <BotMessageActions
       text={item.text}
       reply
@@ -362,7 +389,7 @@ function BotItem({
   );
   const draw = (part: PostPart, index: number) => {
     const last = index === parts.length - 1;
-    const streaming = item.streaming && last;
+    const streaming = writing && last;
     const markdown = (
       <div className={REPLY_CLASS}>
         <ThrottledMarkdown content={part.text} isStreaming={streaming} revealKey={streaming ? `${item.key}:${index}` : undefined} />
@@ -386,7 +413,7 @@ function BotItem({
   const message =
     parts.length > 0 ? (
       <div
-        data-item-key={item.key}
+        data-item-key={target}
         className={cn('group/message flex w-full flex-col gap-0.5', ITEM_SCROLL_MARGIN, entering && ENTER)}
       >
         {parts.map(draw)}
@@ -394,16 +421,16 @@ function BotItem({
     ) : null;
   const artifacts = item.artifacts ?? [];
   const files = item.files?.length ? postFiles(item.files, item.at) : [];
-  if (artifacts.length === 0 && files.length === 0 && !item.answers) return <PostedBy sessionId={item.workSessionId}>{message}</PostedBy>;
-  // Under its text, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
+  // Under its text, once that is all there, what the post hands over: the artifacts (the outcome itself) first, then the files, one card each.
+  // One shape for every post: a draft whose message brings cards keeps its bubble in place.
   const cards = shapes.slice(parts.length);
   return (
     <PostedBy sessionId={item.workSessionId}>
-      <div data-item-key={message ? undefined : item.key} className={cn('flex w-full flex-col items-start gap-0.5', !message && ITEM_SCROLL_MARGIN)}>
+      <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', !message && ITEM_SCROLL_MARGIN)}>
         {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" /> : null}
         {message}
-        {artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
-        {files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}
+        {!writing && artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
+        {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}
       </div>
     </PostedBy>
   );
@@ -493,8 +520,9 @@ export function WorkingLine({ agent, name = 'Kortix', step, slow = false, quiet 
   const t = useTranslations('botPage.chat');
   const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : t('step.thinking');
   return (
-    <div className={cn('flex max-w-full min-w-0 items-center gap-2', className)}>
-      {agent ? <BotMarkTile bot={agent} size={21} /> : null}
+    <div className={cn('relative flex min-h-7 max-w-full min-w-0 items-center gap-2', className)}>
+      {/* In the margin, as beside the introduction, so the orb starts on the bubbles' edge. A narrow chat has no margin: in the row. */}
+      {agent ? <BotMarkTile bot={agent} size={21} className="@4xl/botchat:absolute @4xl/botchat:right-full @4xl/botchat:mr-2.5" /> : null}
       <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} />
       {quiet ? null : (
         // A new step fades in at the same place. No live region: a reader hears "typing", not every step.

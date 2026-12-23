@@ -103,6 +103,26 @@ export interface SessionStreamEnd {
   at: number;
 }
 
+/**
+ * The chat message the agent writes now (`kortix.chat.draft`): the text of a
+ * `kortix board post` while the model still writes it. An agent whose computer
+ * is older sends none, and its message shows when it is stored.
+ */
+export interface SessionChatDraft {
+  /** One id for the whole life of the draft. */
+  draftId: string;
+  /** `writing`; then `sent` once it is posted, or `failed` when it never was. */
+  state: 'writing' | 'sent' | 'failed';
+  /** The whole text so far, never a piece of it. */
+  text: string;
+}
+
+function chatDraftOf(payload: unknown): SessionChatDraft | null {
+  const { draft_id: draftId, state, text } = (payload ?? {}) as Record<string, unknown>;
+  if (typeof draftId !== 'string' || typeof text !== 'string') return null;
+  return state === 'writing' || state === 'sent' || state === 'failed' ? { draftId, state, text } : null;
+}
+
 export interface SessionControlStreamTiming {
   /** Reconnect delays in ms; the last one repeats. */
   backoffMs?: readonly number[];
@@ -143,6 +163,8 @@ export interface SessionControlStreamOptions {
   onControl?: (frame: SessionControlFrame) => void;
   /** Runtime events (`runtime: true` only), shaped as the runtime's own wire. */
   onRuntimeEvent?: (event: RuntimeEvent) => void;
+  /** The chat message the agent writes now (`runtime: true` only). */
+  onChatDraft?: (draft: SessionChatDraft) => void;
   onRuntimeStatus?: (status: SessionRuntimeStatus) => void;
   /** The box's `GET /kortix/health` document, pushed by the API on change. */
   onRuntimeHealth?: (health: Record<string, unknown>) => void;
@@ -525,6 +547,15 @@ async function run(options: SessionControlStreamOptions, shared: SharedStream): 
           }
           if (typeof frame.epoch === 'string') epoch = frame.epoch;
           if (typeof frame.seq === 'number') seq = frame.seq;
+          if (type === 'kortix.chat.draft') {
+            const draft = chatDraftOf(frame.payload);
+            if (draft) {
+              each(shared, (subscriber) => {
+                if (subscriber.runtime) subscriber.onChatDraft?.(draft);
+              });
+            }
+            continue;
+          }
           // Daemon bookkeeping (`kortix.hello`, `kortix.turn`, `kortix.heartbeat`,
           // `kortix.boot`) is the server's to read, not the reducer's.
           if (!type || type.startsWith('kortix.') || typeof frame.seq !== 'number') continue;

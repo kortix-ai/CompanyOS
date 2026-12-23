@@ -1,8 +1,8 @@
-import { parseArtifactUrl, type BotChatWorker, type BotMessage, type BotRun } from '@kortix/sdk';
+import { parseArtifactUrl, type BotChatDraft, type BotChatWorker, type BotMessage, type BotRun } from '@kortix/sdk';
 
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { messageArtifactUrls } from './bot-artifacts';
-import { dmItem, dmKey } from './bot-conversation-dm';
+import { dmItem, dmKey, liveKey } from './bot-conversation-dm';
 import { messageTime, parseReply, postWords, replyExcerpt, taskTitle, type ConversationItem } from './bot-conversation-items';
 
 /**
@@ -113,6 +113,44 @@ export interface ChatTimelineInput {
   now: number;
   /** Sessions the Agent started that run now (its `child` runs), newest first. */
   background?: readonly Pick<BotRun, 'run_id' | 'title' | 'session_id' | 'created_at' | 'steps'>[];
+  /** The posts the Agent writes now, not stored yet (`useBotChatDrafts`). */
+  drafts?: readonly BotChatDraft[];
+  /** Stored message id → the draft whose place it took. */
+  adopted?: ReadonlyMap<string, string>;
+}
+
+/** The sessions read live at most: each is one open connection. */
+const LIVE_SESSIONS_MAX = 2;
+
+/**
+ * The sessions whose posts are read while they are written: while a message
+ * waits for a session (`waiting`), the newest one, because a message sent in
+ * a row goes to it, then the ones that run. Pure.
+ */
+export function liveSessions(workers: readonly BotChatWorker[], waiting: boolean): string[] {
+  const newest = [...workers].sort((a, b) => b.created_at.localeCompare(a.created_at));
+  const running = newest.filter((worker) => worker.status === 'running');
+  return [...new Set([...(waiting ? newest.slice(0, 1) : []), ...running].map((worker) => worker.session_id).filter(Boolean))].slice(0, LIVE_SESSIONS_MAX);
+}
+
+/** A draft as the message it becomes: after everything the chat holds, in the thread its session works on. */
+function draftMessage(draft: BotChatDraft, seq: number, workers: readonly BotChatWorker[]): BotMessage {
+  const own = workers.filter((worker) => worker.session_id === draft.sessionId);
+  return {
+    message_id: liveKey(draft.draftId),
+    chat_id: '',
+    seq,
+    author: 'agent',
+    user_id: null,
+    session_id: draft.sessionId,
+    run_id: null,
+    task_id: null,
+    thread_root_id: (own.find((worker) => worker.status === 'running') ?? own[0])?.thread_root_id ?? null,
+    text: draft.text,
+    files: [],
+    source: 'cli',
+    created_at: draft.startedAt,
+  };
 }
 
 /** The replies of each thread in `messages`, by root id, oldest first. */
@@ -156,10 +194,16 @@ function aboutText(message: BotMessage): string {
  *             answered `WORK_LINE_AFTER_MS` ago (`answered`), by its ask. A thread with no worker `START_GRACE_MS` after
  *             its last ask is `slowStart`. How many things work is the page
  *             header's count, not this row's.
+ *   draft     a post being written stands where it will land, as the message
+ *             it becomes. That message keeps its key (`adopted`): the row
+ *             stays, only its text settles. A link in a draft may be half
+ *             written, so its cards wait for the message.
  *
  * Pure.
  */
-export function chatTimeline({ messages, workers, waitingRoots = [], now, background = [] }: ChatTimelineInput): ConversationItem[] {
+export function chatTimeline({ messages: stored, workers, waitingRoots = [], now, background = [], drafts = [], adopted }: ChatTimelineInput): ConversationItem[] {
+  const newestSeq = drafts.length > 0 ? stored.reduce((max, message) => Math.max(max, message.seq), 0) : 0;
+  const messages = drafts.length > 0 ? [...stored, ...drafts.map((draft, index) => draftMessage(draft, newestSeq + 1 + index, workers ?? []))] : stored;
   const running = runningRoots(workers);
   const replies = repliesByRoot(messages);
   // The session of each thread, the newest run of it: a person's message opens the work it started.
@@ -174,7 +218,7 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   const items = threadedItems(messages);
   for (const [index, message] of messages.entries()) {
     const thread = threadOf(message);
-    const read = items[index]!;
+    const read = placed(items[index]!, message, index >= stored.length, adopted);
     const session = read.kind === 'person' ? sessionOf.get(thread) : undefined;
     const item = session && read.kind === 'person' ? { ...read, workSessionId: session } : read;
     if (item.kind === 'notice') {
@@ -213,7 +257,8 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   const rootId = lastWritten([...running].filter((id) => !answered.has(id))) ?? lastWritten(waiting);
   const started = rootId === null ? background[0] : undefined;
   if (rootId === null && !started) {
-    const goesOn = lastWritten([...answered].filter((id) => now - Date.parse(newestOf.get(id)!.created_at) >= WORK_LINE_AFTER_MS));
+    const written = new Set(messages.slice(stored.length).map(threadOf));
+    const goesOn = lastWritten([...answered].filter((id) => !written.has(id) && now - Date.parse(newestOf.get(id)!.created_at) >= WORK_LINE_AFTER_MS));
     const ask = goesOn === null ? undefined : messages.findLast((message) => threadOf(message) === goesOn && message.author === 'person');
     const about = ask ? aboutText(ask) : '';
     const session = goesOn === null ? null : runningWorker(workers, goesOn);
@@ -230,6 +275,14 @@ export function chatTimeline({ messages, workers, waitingRoots = [], now, backgr
   } else if (rootId !== null && startIsSlow(rootId, { replies, root: rootsById.get(rootId), workers, now })) out.push({ ...row, slowStart: true });
   else out.push(row);
   return out;
+}
+
+/** A row under the key it is drawn with: a draft's own, or the one its stored message took over. */
+function placed(item: ConversationItem, message: BotMessage, writing: boolean, adopted: ReadonlyMap<string, string> | undefined): ConversationItem {
+  if (item.kind !== 'bot') return item;
+  if (writing) return { ...item, key: message.message_id, streaming: true, artifacts: undefined };
+  const draft = adopted?.get(message.message_id);
+  return draft === undefined ? item : { ...item, key: liveKey(draft), messageId: message.message_id };
 }
 
 /**

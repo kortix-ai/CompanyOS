@@ -693,6 +693,8 @@ const REVEAL_SETTLE_MS = 1_000;
 export function useConversationScroll(items: ConversationItem[], working: boolean): ConversationScroll {
   const scroller = useRef<HTMLDivElement | null>(null);
   const atEnd = useRef(true);
+  // Where the list stood at its last scroll event.
+  const lastTop = useRef(0);
   const [content, setContent] = useState<HTMLDivElement | null>(null);
   const lastKey = items[items.length - 1]?.key ?? null;
   const lastKeyRef = useRef(lastKey);
@@ -731,9 +733,12 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
     const el = scroller.current;
     if (!el) return;
     const distance = el.scrollHeight - el.scrollTop - el.clientHeight;
-    const end = distance < END_SLACK_PX;
+    // Only a move up leaves the end. The event of the list's own scroll comes a frame late: a table row or a
+    // card that landed in the meantime puts the end further away, and the reader did nothing.
+    const end = distance < END_SLACK_PX || (atEnd.current && el.scrollTop >= lastTop.current);
+    lastTop.current = el.scrollTop;
     atEnd.current = end;
-    setFar(distance > el.clientHeight);
+    setFar(!end && distance > el.clientHeight);
     setLeftAt((prev) => (end ? undefined : prev === undefined ? lastKeyRef.current : prev));
   }, []);
 

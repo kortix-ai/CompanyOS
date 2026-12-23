@@ -98,6 +98,16 @@ A person's own session does not use the plan here: no change in either test.
 | config release | same machine | 13.3-15.2 to 10.9-11.9 | 35.4-39.3 to 28.7-31.6 | not claimed, inside the noise |
 | | 4.2 ms away | 112-114 to 77-79 | 136-150 to 98-104 | 23% |
 
+**Session log, read again** (`projects/session-log-read.ts`). In 24 h of prod, one CLI read one log 42,294 times of 60,843 reads of all logs, and 20 sessions made 94% of them. A page made before is now checked against its rows and sent again, compressed once. The check compares the transaction that wrote each row (`xmin`) of the log, its threads and the window: it catches every write, and opens no payload (0.13 ms). The first read of a page runs the same single statement. Up to 64 MiB a process. Base `05f03cb5`, gzip, 4 alternating rounds a version on the same cores, ranges of the rounds in ms:
+
+| Reads | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| again, 2 MiB pages, 10/s | 4.2 ms away | 147-151 to 70-72 | 165-178 to 87-99 | 40% |
+| | same machine | 86-89 to 11-12 | 107-111 to 26-44 | 59% |
+| first, 0.7 MB and 2 MiB pages, 10/s | same machine | 56-58 to 54-57 | 108-110 to 104-109 | no change |
+
+A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at p99 on the same machine, and no verdict 4.2 ms away.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.

@@ -6,6 +6,7 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 import deMessages from '../../../../apps/web/translations/de.json';
+import frMessages from '../../../../apps/web/translations/fr.json';
 
 const win = new Window({ url: 'http://localhost/workspaces/p1/sessions' });
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { configurable: true, value: true });
@@ -74,12 +75,13 @@ afterEach(async () => {
   document.body.replaceChildren();
 });
 
-async function textOf(node: ReactNode, locale: 'en' | 'de') {
+const MESSAGES = { en: undefined, de: deMessages, fr: frMessages };
+async function textOf(node: ReactNode, locale: keyof typeof MESSAGES) {
   root = createRoot(document.body.appendChild(document.createElement('div')));
   const client = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
   await act(async () => root?.render(
     <QueryClientProvider client={client}>
-      <IntlTestProvider locale={locale} messages={locale === 'de' ? deMessages : undefined}>
+      <IntlTestProvider locale={locale} messages={MESSAGES[locale]}>
         <TooltipProvider><SidebarProvider>{node}</SidebarProvider></TooltipProvider>
       </IntlTestProvider>
     </QueryClientProvider>,
@@ -102,5 +104,9 @@ describe('ages follow the reader language', () => {
   });
   test.each(surfaces)('English is unchanged: %s', async (_name, node, english) => {
     expect(await textOf(node(), 'en')).toContain(english);
+  });
+  // Intl's French age brings its own "il y a", so the sentence around it has no "à".
+  test('French: change request dialog', async () => {
+    expect(await textOf(<ChangeRequestDetailDialog crId="cr1" onClose={() => undefined} />, 'fr')).toContain('Proposé il y a 3 heures');
   });
 });

@@ -102,11 +102,16 @@ A person's own session does not use the plan here: no change in either test.
 
 | Reads | Database | p50 | p99 | p99 gain |
 |---|---|---|---|---:|
-| again, 2 MiB pages, 10/s | 4.2 ms away | 147-151 to 70-72 | 165-178 to 87-99 | 40% |
-| | same machine | 86-89 to 11-12 | 107-111 to 26-44 | 59% |
+| again, 5 logs, 2 MiB pages, 10/s | 4.2 ms away | 147-158 to 70-73 | 168-199 to 83-95 | 44% |
+| | same machine | 88-91 to 12-13 | 114-125 to 27-33 | 71% |
+| again, 10 logs, 2 MiB pages, 10/s | same machine | 91-92 to 90-92 | 124-126 to 117-128 | no change |
 | first, 0.7 MB and 2 MiB pages, 10/s | same machine | 56-58 to 54-57 | 108-110 to 104-109 | no change |
 
+The first two rows and the third are of the merged version `8c36d91`. It reserves room for a page in both encodings, so about 7 pages of 2 MiB fit in a process: 10 logs read in turn push each other out. In prod 3 logs made 88% of the reads.
+
 A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at p99 on the same machine, and no verdict 4.2 ms away.
+
+**The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads: the answer for the owner, a stranger, no credential, a wrong one and an absent id, the fields the answer must have, and the statements it may run, also with four times the rows. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
 
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 

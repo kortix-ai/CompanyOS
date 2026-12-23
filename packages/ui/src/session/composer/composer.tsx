@@ -902,10 +902,10 @@ function ComposerImpl(props: SessionChatInputProps) {
       const files = attachedFilesRef.current;
       if (draftScopedRef.current) {
         keepFilesForThisTab();
-        const { forget } = promptAttachmentsRef.current;
+        const attachments = promptAttachmentsRef.current;
         const ids = finishedUploadsRef.current.map(({ uploadId }) => uploadId);
         // Forget can notify a host that shares this controller. Do that outside insertion.
-        if (ids.length > 0) queueMicrotask(() => forget(ids));
+        if (ids.length > 0) queueMicrotask(() => attachments.forget(ids));
       }
       for (const file of files) {
         if (file.kind === 'local') revokeUnsentPreview(file.localUrl);

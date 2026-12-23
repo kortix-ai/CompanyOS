@@ -57,6 +57,13 @@ mock.module('../shared/in-process-caller', () => ({ ...inProcess,
 }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 
+/** The mint time sealed in a link: finalize answers only for a sign-in begun after it. */
+function mintedAt(token: string) {
+  const link = resolveSetupLink(token);
+  if (!link.ok || !link.payload.iat) throw new Error('Expected a live link with a mint time');
+  return new Date(link.payload.iat);
+}
+
 function linkToken(url: unknown) {
   const path = typeof url === 'string' ? URL.parse(url)?.pathname : undefined;
   return path?.startsWith('/connect/') ? path.split('/').at(-1) : undefined;
@@ -153,6 +160,6 @@ registerAuthorizationMatrix('identity-connector-intake', {
     const response = await cell.request(finalize, { params, headers: client, body: { connection_id: own.id } });
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ connected: true, connected_as: connectedAs, connection_id: own.id, label });
-    expect(finalized.slice(before)).toEqual([[cell.projectId, slug, cell.userId, { connectionId: own.id }, 'me']]);
+    expect(finalized.slice(before)).toEqual([[cell.projectId, slug, cell.userId, { connectionId: own.id, since: mintedAt(params.token) }, 'me']]);
   },
 });

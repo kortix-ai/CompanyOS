@@ -402,7 +402,8 @@ function needsTitle(row: ProjectSessionRow): boolean {
 
 /** The clean text a session was created to be titled from — set at create when
  *  the baked `initial_prompt` is a rendered envelope (Slack/Teams/Telegram)
- *  rather than the user's own words. It outranks whatever text a later fallback
+ *  rather than the user's own words, or when a composer sent its first message
+ *  as `pending_prompt`. It outranks whatever text a later fallback
  *  hook happens to carry, so a create-hook failure can never leak turn
  *  instructions or workspace/channel ids into a project-visible title. */
 function storedTitleSource(row: ProjectSessionRow): string | null {

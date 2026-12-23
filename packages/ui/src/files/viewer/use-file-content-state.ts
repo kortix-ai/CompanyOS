@@ -143,21 +143,23 @@ export function useFileContentState({
   const contentRevision = useContentRevision(fileContent);
   const fetchRevision = useContentRevision(dataUpdatedAt || undefined);
 
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+  const [hasUnsavedChanges, setUnsavedState] = useState(false);
+  // The same, true from the key on: a read in the render of that key must not pass for the draft's base.
+  const hasDraftRef = useRef(false);
+  const setHasUnsavedChanges = useCallback((unsaved: boolean) => {
+    hasDraftRef.current = unsaved;
+    setUnsavedState(unsaved);
+  }, []);
   // A refetch may replace server content while CodeEditor retains a dirty draft.
   // CAS must compare against the revision that draft started from.
   const draftRevisionRef = useRef(fileContent?.revision);
-  // An edit whose `hasUnsavedChanges` has not rendered yet: a read in that same render must not pass for its base.
-  const editPendingRef = useRef(false);
   // Tracks the latest editor content so we can save from the header button.
   const latestContentRef = useRef<string>('');
   // Follow the file while there is no draft; header Save must keep the visible dirty draft.
   useEffect(() => {
-    if (!hasUnsavedChanges && !editPendingRef.current) {
-      draftRevisionRef.current = fileContent?.revision;
-      latestContentRef.current = fileContent?.content ?? '';
-    }
-    if (hasUnsavedChanges) editPendingRef.current = false;
+    if (hasDraftRef.current) return;
+    draftRevisionRef.current = fileContent?.revision;
+    latestContentRef.current = fileContent?.content ?? '';
   }, [hasUnsavedChanges, fileContent?.revision, fileContent?.content]);
   const [isSaving, setIsSaving] = useState(false);
   const [saveFlash, setSaveFlash] = useState(false);
@@ -385,7 +387,7 @@ export function useFileContentState({
     (content: string) => {
       if (readOnly) return;
       draftGeneration.current++;
-      editPendingRef.current = content !== (fileContent?.content ?? '');
+      hasDraftRef.current = content !== (fileContent?.content ?? '');
       latestContentRef.current = content;
     },
     [readOnly, fileContent?.content],

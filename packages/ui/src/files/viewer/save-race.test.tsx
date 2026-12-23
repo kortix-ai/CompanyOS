@@ -189,6 +189,12 @@ async function openEditor(text: string, from: SourceName = 'plain source') {
     /** The keys alone, for a moment that is already inside `act`. */
     keys,
     type: async (next: string) => { await act(async () => keys(next)); await settle(); },
+    discard: async () => {
+      const button = [...container.querySelectorAll('button')].find((node) => node.getAttribute('aria-label')?.startsWith('Discard'));
+      if (!button) throw new Error('no Discard button');
+      await act(async () => button.click());
+      await settle();
+    },
     save: {
       button: async () => {
         const button = [...container.querySelectorAll('button')].find((node) => node.title.startsWith('Save'));
@@ -346,3 +352,24 @@ test('an edit undone right after a save reads as saved', async () => {
   expect(editor.unsaved()).toBe(false);
   expect(editor.shown()).toBe('mine');
 });
+
+for (const end of ['save', 'discard'] as const) {
+  test(`an edit of several keys, then ${end}: the next text and the next file save at their own revision`, async () => {
+    const editor = await openEditor('original');
+    await editor.open('other.yaml');
+    await editor.open('notes.yaml');
+    for (const text of ['m', 'mi', 'mine']) await editor.type(text);
+    await (end === 'save' ? editor.save.button() : editor.discard());
+    await act(async () => { jest.advanceTimersByTime(2500); });
+    editor.otherWriter('theirs');
+    await editor.refetch();
+    expect(editor.shown()).toBe('theirs');
+    for (const text of ['theirs+', 'theirs++']) await editor.type(text);
+    await editor.save.button();
+    expect(editor.file()).toBe('theirs++');
+    await editor.open('other.yaml');
+    await editor.type('other, edited');
+    await editor.save.button();
+    expect(editor.other()).toBe('other, edited');
+  });
+}

@@ -2,7 +2,7 @@
 title: Config Volume Plan — workspace config moves from git to a versioned Platinum volume
 status: in progress (started 2026-12-02); P0 and P1 in flight
 owner: Dimitrije; canonical branches `config-volume-p0` to `config-volume-p9`, one per phase
-updated: 2026-12-02
+updated: 2026-12-23
 ---
 
 # Config Volume Plan
@@ -49,5 +49,6 @@ The task tracker, the decisions and the doc of each phase are on the team's Miro
 
 ## Related
 
+- `concurrent-edits.md`: A5, concurrent edits by agents against GitHub, persons and each other: the matrix with the observed result per case, the tests, bugs B1 (two mounts lose a write) and B2 (a held request names no conflict after a 409), and the manual dev plan.
 - `../volume-first/`: the earlier plan for the same goal. This plan keeps the goal. It differs in the store (one block config volume per workspace, written only by the API) and in the default (auto-merge on, one permission decides).
 - `../change-request-auto-merge/`: the intent that P1 builds.

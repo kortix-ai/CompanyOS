@@ -59,11 +59,14 @@ const READS: Array<[path: string, statements: number | null, fields: string]> = 
   ['/v1/workspaces/:w/spaces', 18, 'spaces private_channels_available'],
   ['/v1/workspaces/:w/triggers', 18, 'triggers triggers_paused webhook_base_url account_automations_paused errors'],
   ['/v1/connectors/workspaces/:w/connectors', 26, 'connectors'],
+  ['/v1/usage/session-costs', 15, 'sessions total limit offset next_offset reconciliation'],
+  ['/v1/usage/cost-by-project', 11, 'projects total limit offset next_offset'],
+  ['/v1/usage/cost-summary', 17, 'totals previous series models model_series members member_series'],
   ['/v1/drives?projectId=:w', 31, 'drives'],
   ['/v1/drives/:d/files?path=/', 24, 'access entries'],
 ];
 /** Answers about the caller, not about a workspace: a stranger gets their own. */
-const OWN = new Set(['/v1/me', '/v1/notifications']);
+const OWN = new Set(['/v1/me', '/v1/notifications', '/v1/usage/session-costs', '/v1/usage/cost-by-project', '/v1/usage/cost-summary']);
 
 const FLAGS = { artifacts: true, channels: true, drives: true, goals: true, kortix_v2_ux: true, reminders: true, shared_drives: true };
 const tokens: Record<string, string> = { bad: 'kortix_pat_00000000000000000000000000000000' };

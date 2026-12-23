@@ -73,7 +73,7 @@ import {
 import { catalogDegraded, catalogPublishesMcpUrl, kortixMcpCatalog, mcpAppForUrl } from './mcp-apps';
 import { connectorIdentity } from './catalog-install';
 import { catalogTools } from './catalog-tools';
-import { oauth2ConnectionStatus, startConnectionSignIn } from './oauth2-store';
+import { connectionSignInFinished, startConnectionSignIn } from './oauth2-store';
 import { discoverDraftConnectorAuth, syncProjectConnectors } from './sync';
 import {
   createComputerConnector,
@@ -99,7 +99,6 @@ import {
   loadMcpConnector,
   mergeRequestingSession,
   readRequestingSessionId,
-  takeRequestingSession,
 } from './db-deps-connect';
 import { makeDbGatewayDeps } from './db-deps-gateway';
 import {
@@ -271,11 +270,17 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
       if (row.ownerType !== 'member' && row.ownerType !== 'project') continue;
       if (row.status === 'revoked') continue;
       const metadata = (row.metadata ?? {}) as Record<string, unknown>;
-      const connected = await connectorConnected(row.connector, null, {
-        connectionId: row.connectionId,
-        isDefault: row.isDefault,
-        metadata,
-      });
+      // An MCP account keeps its older token while a new sign-in is open, so
+      // that token says nothing about this session's request (Composio's start
+      // clears the old account itself).
+      const open = row.connector.providerType === 'mcp' && readRequestingSessionId(metadata) === sessionId;
+      const connected =
+        !open &&
+        (await connectorConnected(row.connector, null, {
+          connectionId: row.connectionId,
+          isDefault: row.isDefault,
+          metadata,
+        }));
       out.push({
         slug: row.connector.slug,
         name: row.connector.name?.trim() || row.connector.slug,
@@ -556,13 +561,14 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         connectOwner === 'me'
           ? await ensureMemberConnection({ projectId, connectorId: mcp.connectorId, userId })
           : await ensureDefaultConnection({ projectId, connectorId: mcp.connectorId });
-      await mergeRequestingSession(connectionId, requestingSessionId);
       const connectUrl = await startConnectionSignIn({
         identity: { accountId: mcp.accountId, projectId, connectorId: mcp.connectorId, connectionId },
         initiatedBy: userId,
         redirects,
       });
       if (!connectUrl) return null;
+      // Only a sign-in that started is a request to finish.
+      await mergeRequestingSession(connectionId, requestingSessionId);
       return { provider: 'mcp', app: mcpAppForUrl(mcp.url)?.slug ?? slug, connectUrl, connectionId };
     }
     return null;
@@ -716,12 +722,8 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
         if (selector?.connectionId) throw new HTTPException(404, { message: 'connector connection not found' });
         return { provider: 'mcp', connected: false };
       }
-      const connected = (await oauth2ConnectionStatus(connection.connectionId)).status === 'active';
-      if (connected) {
-        // Told once: only the call that clears the waiting session notifies it.
-        const waiting = await takeRequestingSession(connection.connectionId);
-        if (waiting) void notifyConnectorSession(waiting, projectId, _userId ?? null, slug, mcpAppForUrl(mcp.url)?.slug ?? slug);
-      }
+      // The OAuth callback stores the token and tells the waiting session.
+      const connected = await connectionSignInFinished(connection.connectionId);
       return { provider: 'mcp', connected, connectionId: connection.connectionId };
     }
     return null;

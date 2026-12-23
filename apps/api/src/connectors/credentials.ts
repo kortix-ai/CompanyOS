@@ -27,6 +27,7 @@ import {
   type OAuth2AccessToken,
 } from './oauth2';
 import { DEFAULT_MEMBER_LABEL, DEFAULT_SLOT_KEY } from './connection-identity';
+import { takeRequestingSession } from './db-deps-connect';
 import { resolveStoredDelegatedCredential } from './oauth2-delegated';
 
 /* ─── credentials (split per user) ────────────────────────────────────────── */
@@ -504,6 +505,7 @@ export async function connectionCredentialExists(input: {
   return !!row;
 }
 
+/** Store/replace one account's credential. Resolves to the session whose sign-in request it settled, if one was open. */
 export async function upsertConnectionCredential(input: {
   projectId: string;
   connectorId: string;
@@ -521,7 +523,7 @@ export async function upsertConnectionCredential(input: {
   startedAt?: Date;
   /** A person sets this credential at request time (a pasted secret): it (re)connects a revoked account. */
   connectNow?: boolean;
-}): Promise<void> {
+}): Promise<string | null> {
   const [connection] = await db
     .select({ connectionId: connectorConnections.connectionId })
     .from(connectorConnections)
@@ -535,7 +537,7 @@ export async function upsertConnectionCredential(input: {
     .limit(1);
   if (!connection) throw new Error('Connection not found');
   const valueEnc = encryptProjectSecret(input.projectId, input.value);
-  await db.transaction(async (tx) => {
+  return db.transaction(async (tx) => {
     // The status first: it locks the row, so a revoke cannot land between the
     // check and the credential write. A new credential is no longer the one
     // the upstream rejected, and the account is no longer revoked.
@@ -557,6 +559,7 @@ export async function upsertConnectionCredential(input: {
       targetWhere: sql`${connectionCredentials.connectionId} is not null`,
       set: { valueEnc, kind: input.kind ?? 'secret', updatedAt: new Date() },
     });
+    return takeRequestingSession(input.connectionId, tx);
   });
 }
 

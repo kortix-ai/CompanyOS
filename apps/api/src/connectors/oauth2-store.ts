@@ -34,7 +34,7 @@ import {
   nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
-import { takeRequestingSession } from './db-deps-connect';
+import { readRequestingSessionId } from './db-deps-connect';
 import {
   createStoredDelegatedCredential,
   parseDelegatedCredential,
@@ -535,14 +535,11 @@ async function signInConnector(connectionId: string): Promise<
  * the only step an MCP sign-in is sure to reach: a raw link the agent handed
  * out opens no Kortix page, so no finalize poll ever runs for it.
  */
-async function notifyWaitingSession(
-  connector: { projectId: string; slug: string; app: string },
-  connectionId: string,
-  initiatedBy: string,
-): Promise<void> {
+async function notifyWaitingSession(waiting: string | null, connectionId: string, initiatedBy: string): Promise<void> {
+  if (!waiting) return;
   try {
-    const waiting = await takeRequestingSession(connectionId);
-    if (!waiting) return;
+    const connector = await signInConnector(connectionId);
+    if (!connector) return;
     const { notifyConnectorSession } = await import('./notify-session');
     await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app);
   } catch (error) {
@@ -746,7 +743,7 @@ async function finishAuthorizationCodeSession(
         pkceVerifier: unboundVerifier(decryptProjectSecret(claimed.projectId, claimed.pkceVerifierEnc)),
       },
     );
-    await upsertConnectionCredential({
+    const waiting = await upsertConnectionCredential({
       projectId: loaded.projectId,
       connectorId: loaded.connectorId,
       connectionId: loaded.connectionId,
@@ -762,7 +759,7 @@ async function finishAuthorizationCodeSession(
     // The catalog was last fetched WITHOUT this credential, so the connector is
     // very likely sitting on a 401. Refetch before the user sees the result.
     await rematerializeAfterOAuthCompletion(loaded.connectionId);
-    if (connector) await notifyWaitingSession(connector, loaded.connectionId, claimed.initiatedBy);
+    await notifyWaitingSession(waiting, loaded.connectionId, claimed.initiatedBy);
     return { connector: shown, redirectUri: claimed.successRedirectUri, ok: true };
   } catch (error) {
     // The redirect only carries `token_exchange_failed`; the cause lives here.
@@ -889,8 +886,9 @@ export async function pollDeviceAuthorizationSession(input: {
         .where(eq(connectionOAuthSessions.sessionId, session.sessionId));
       return { status: 'error' as const, error_code: result.status };
     }
+    let waiting: string | null;
     try {
-      await upsertConnectionCredential({
+      waiting = await upsertConnectionCredential({
         projectId: loaded.projectId,
         connectorId: loaded.connectorId,
         connectionId: loaded.connectionId,
@@ -913,12 +911,27 @@ export async function pollDeviceAuthorizationSession(input: {
       .update(connectionOAuthSessions)
       .set({ status: 'active', consumedAt: new Date(), updatedAt: new Date() })
       .where(eq(connectionOAuthSessions.sessionId, session.sessionId));
+    await notifyWaitingSession(waiting, loaded.connectionId, session.initiatedBy);
     return {
       status: 'active' as const,
       expires_at: new Date(result.token.expires_at).toISOString(),
       scopes: result.token.scopes,
     };
   });
+}
+
+/**
+ * Whether the account's MCP sign-in is done. A token alone does not say it: a
+ * session can ask to sign in again on an account that still holds an older one,
+ * and that request stays open until its own sign-in stores a new credential.
+ */
+export async function connectionSignInFinished(connectionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ metadata: connectorConnections.metadata })
+    .from(connectorConnections)
+    .where(eq(connectorConnections.connectionId, connectionId))
+    .limit(1);
+  return !readRequestingSessionId(row?.metadata) && (await oauth2ConnectionStatus(connectionId)).status === 'active';
 }
 
 export async function oauth2ConnectionStatus(connectionId: string) {

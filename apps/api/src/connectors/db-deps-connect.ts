@@ -88,11 +88,12 @@ export async function mergeRequestingSession(
 
 /**
  * Archive the session for its transcript card, then consume its notification
- * in one statement: only the caller that clears it notifies, so the finalize poll,
- * the completion watch and the OAuth callback tell the agent once between them.
+ * in one statement: only the caller that clears it notifies the agent. An MCP
+ * request is open until this runs, in the transaction that stores its new
+ * credential (`upsertConnectionCredential`).
  */
-export async function takeRequestingSession(connectionId: string): Promise<string | null> {
-  const rows = (await db.execute(sql`
+export async function takeRequestingSession(connectionId: string, exec: Pick<typeof db, 'execute'> = db): Promise<string | null> {
+  const rows = (await exec.execute(sql`
     update kortix.connector_connections c
        set metadata = (c.metadata - 'requesting_session_id') || jsonb_build_object(
          'connect_session_ids', coalesce(c.metadata->'connect_session_ids', '[]'::jsonb)

@@ -23893,6 +23893,26 @@
     "calendarUpcomingSr": "Próxima",
     "onEvent": "Ante un evento"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Aprobada, aún no ejecutada",
+      "denied": "Rechazada",
+      "succeeded": "Completada",
+      "failed": "Fallida",
+      "unknown": "Puede haberse ejecutado",
+      "not_run": "Aprobada, pero no se ejecutó"
+    },
+    "reason": {
+      "permission": "La cuenta conectada no tiene permiso para hacer esto.",
+      "sign_in": "La aplicación no aceptó el inicio de sesión de la cuenta conectada.",
+      "rate_limited": "La aplicación limita la frecuencia de uso. Inténtalo más tarde.",
+      "no_answer": "La aplicación no respondió.",
+      "app_error": "La aplicación devolvió un error.",
+      "content_changed": "El contenido cambió después de la aprobación, así que necesita una nueva.",
+      "expired": "La aprobación venció antes de que empezara la acción."
+    },
+    "checkFirst": "Kortix perdió el rastro de esta acción. Revisa la aplicación antes de volver a ejecutarla."
+  },
   "chrome": {
     "pill": "Kortix en Chrome",
     "connectTitle": "Añadir Kortix a Chrome",

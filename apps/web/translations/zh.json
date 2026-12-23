@@ -23893,6 +23893,26 @@
     "calendarUpcomingSr": "即将触发",
     "onEvent": "事件触发"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "已批准，尚未执行",
+      "denied": "已拒绝",
+      "succeeded": "成功",
+      "failed": "失败",
+      "unknown": "可能已执行",
+      "not_run": "已批准，但未执行"
+    },
+    "reason": {
+      "permission": "已连接的账户没有执行此操作的权限。",
+      "sign_in": "应用未接受已连接账户的登录。",
+      "rate_limited": "应用限制了使用频率。请稍后再试。",
+      "no_answer": "应用没有响应。",
+      "app_error": "应用返回了错误。",
+      "content_changed": "内容在批准后发生了变化，需要重新批准。",
+      "expired": "批准在操作开始前已过期。"
+    },
+    "checkFirst": "Kortix 无法确认此操作的结果。再次执行前请先检查应用。"
+  },
   "chrome": {
     "pill": "Chrome 中的 Kortix",
     "connectTitle": "将 Kortix 添加到 Chrome",

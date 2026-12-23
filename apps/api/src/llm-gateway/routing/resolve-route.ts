@@ -1,5 +1,6 @@
 import {
   createModelFallbackPolicyEngine,
+  MAX_FALLBACK_MODELS,
   type AuthedPrincipal,
   type ModelFallbackPolicy,
   type ModelGenerationDefaults,
@@ -124,8 +125,14 @@ export function createGatewayRouteResolver(
     const fallbackModelsFor = (models: readonly string[]): string[] => {
       if (!input.requires.imageInput) return [...models];
       const visionTarget = projectPolicy?.visionModel || valueOf(options.visionModel);
-      return [...new Set([...models, ...(visionTarget ? [visionTarget] : [])])]
+      const eligible = [...new Set(models)]
         .filter((model) => model !== primaryModel && options.supportsImage(model));
+      if (!visionTarget || visionTarget === primaryModel || !options.supportsImage(visionTarget)) return eligible;
+      // Reserve the last dispatch slot for the configured target when the
+      // policy already fills the model-attempt budget.
+      const targetIndex = eligible.indexOf(visionTarget);
+      if (targetIndex >= 0 && targetIndex < MAX_FALLBACK_MODELS) return eligible;
+      return [...eligible.filter((model) => model !== visionTarget).slice(0, MAX_FALLBACK_MODELS - 1), visionTarget];
     };
     const exactRule = projectPolicy?.rules.find((rule) => rule.model === primaryModel);
     if (exactRule) {

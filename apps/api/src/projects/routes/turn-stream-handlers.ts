@@ -131,7 +131,7 @@ export async function claimInitialTurn(
   authenticatedSandboxMetadata: unknown,
   turnStreamMetadata: Record<string, unknown>,
   runtimeSessionId: string | null,
-  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; createdBy?: string | null; promptBody: boolean },
+  boot: { sessionId: string; projectId: string; accountId: string; agentName: string | null; createdBy?: string | null; parentSessionId?: string | null; promptBody: boolean },
 ): Promise<Response> {
   const claimStartedMs = Date.now();
   const denial = requireSandboxCredential(c, authenticatedSandboxId, 'initial_turn_claim');
@@ -207,7 +207,8 @@ export async function claimInitialTurn(
       sandboxAuthored: true,
       // A creator is only a candidate: the freshly minted token must agree.
       // Automations and unlinked senders have no bound person on that token.
-      memoryPrompter: boot.createdBy ?? null,
+      // Another session's agent wrote a child's prompt, not the creator.
+      memoryPrompter: boot.parentSessionId ? null : (boot.createdBy ?? null),
     }, raw.buffer);
     if (layered) firstBody = JSON.parse(new TextDecoder().decode(layered));
   }

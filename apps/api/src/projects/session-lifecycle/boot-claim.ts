@@ -46,7 +46,6 @@ import { requeueAbandonedPrompt } from './redelivery';
 import { promptAgent } from './agent-availability';
 import { forwardedSql, notHeldSql } from './delivery-state';
 import type { QueuedContinueSessionPayload } from './prompt-payload';
-import { deliveryMemoryPerson } from './turn-reach';
 
 const commands = sessionLifecycleCommands;
 /** `RUNNING_SANDBOX_STATUSES`: the states whose turn records mean anything. */
@@ -123,13 +122,13 @@ export async function claimBootPrompt(input: {
   if (row.status === 'succeeded') {
     const token = (row.result as { boot_turn_token?: unknown } | null)?.boot_turn_token;
     if (typeof token !== 'string' || !(await bootTurnStillDelivering(input.sandboxId, token))) return null;
-    const body = await bootPromptBody({ ...input, accountId: row.accountId, actorUserId: row.actorUserId, source: row.source, payload, messageId });
+    const body = await bootPromptBody({ ...input, accountId: row.accountId, actorUserId: row.actorUserId, payload, messageId });
     return { prompt: payload.text, turnToken: token, messageId, body };
   }
 
   // Built before the claim: a failure here leaves the row queued, and the
   // daemon retries the claim.
-  const body = await bootPromptBody({ ...input, accountId: row.accountId, actorUserId: row.actorUserId, source: row.source, payload, messageId });
+  const body = await bootPromptBody({ ...input, accountId: row.accountId, actorUserId: row.actorUserId, payload, messageId });
   // Too slow to answer before the daemon stops reading (BOOT_CLAIM_ANSWER_BUDGET_MS):
   // take nothing, and the drain sends the prompt now.
   if (Date.now() - startedMs > (input.answerBudgetMs ?? BOOT_CLAIM_ANSWER_BUDGET_MS)) {
@@ -323,7 +322,6 @@ async function bootPromptBody(input: {
   agentName: string | null;
   accountId: string;
   actorUserId: string;
-  source: string;
   payload: QueuedContinueSessionPayload;
   messageId: string;
 }): Promise<Record<string, unknown>> {
@@ -349,7 +347,9 @@ async function bootPromptBody(input: {
     ...(picks?.model ? { model: `${picks.model.providerID}/${picks.model.modelID}` } : {}),
     ...(variant ? { variant } : {}),
   };
-  const author = await promptAuthorName(inboxPromptPersonId({ actorUserId: input.actorUserId, payload }));
+  // A held row is always the first prompt a person composed (`bootClaimHoldEligible`).
+  const person = inboxPromptPersonId({ actorUserId: input.actorUserId, payload });
+  const author = await promptAuthorName(person);
   // Dynamic, as the session lifecycle's other reach into the proxy.
   const { withTurnStartLayers } = await import('../../sandbox-proxy/forward/turn-start');
   const layered = await withTurnStartLayers(
@@ -358,7 +358,7 @@ async function bootPromptBody(input: {
       userId: input.actorUserId,
       sandboxAuthored: false,
       promptAuthor: author,
-      memoryPrompter: deliveryMemoryPerson({ source: input.source, userId: input.actorUserId, bindTurnIdentity: payload.bindTurnIdentity }),
+      memoryPrompter: person,
     },
     new TextEncoder().encode(JSON.stringify(raw)).buffer as ArrayBuffer,
   );

@@ -54,18 +54,6 @@ export function deliveryPrompter(delivery: { source: string; userId: string | nu
 }
 
 /**
- * Whose personal memory a delivery's turn may read: its prompter, else the
- * person who wrote its text with no bind (a composer's first prompt). Only a
- * candidate: the session's token must name the same person
- * (memory/store-turn.ts `turnAccess`).
- */
-export function deliveryMemoryPerson(delivery: Parameters<typeof deliveryPrompter>[0]): string | null {
-  const prompter = deliveryPrompter(delivery);
-  if (prompter !== undefined) return prompter;
-  return PERSON_TEXT_SOURCES.has(delivery.source) ? delivery.userId : null;
-}
-
-/**
  * Runs the reach decision before the box receives the turn. The turn marks
  * the session (`markSessionReachedByTurn`) when its sender is no person
  * (`prompter` null), when another session wrote its text (`fromSessions`: a

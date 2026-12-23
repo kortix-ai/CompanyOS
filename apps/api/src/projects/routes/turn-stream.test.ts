@@ -118,6 +118,20 @@ const databaseMock = {
 
 mock.module('../../shared/db', () => ({ db: databaseMock, hasDatabase: true }));
 
+// Memory v2 is off in every case but the first-turn one.
+let memoryV2 = false;
+const memoryPrompters: unknown[] = [];
+const realTurnBody = await import('../../memory/turn-body');
+mock.module('../../memory/turn-body', () => ({ ...realTurnBody, memoryV2Metadata: async () => (memoryV2 ? {} : undefined) }));
+const realTurnStart = await import('../../sandbox-proxy/forward/turn-start');
+mock.module('../../sandbox-proxy/forward/turn-start', () => ({
+  ...realTurnStart,
+  withTurnStartLayers: async (req: { memoryPrompter?: string | null }, body: ArrayBuffer) => {
+    memoryPrompters.push(req.memoryPrompter);
+    return body;
+  },
+}));
+
 mock.module('../lib/access', () => ({
   ...realAccess,
   loadProjectForUser: async (_c: unknown, projectId: string, action: string) => {
@@ -618,6 +632,23 @@ describe('POST /v1/projects/:projectId/turn-stream — initial_turn_claim', () =
       },
       runtime_session_id: null,
     });
+  });
+
+  test('Memory v2: the first turn may read the creator\u2019s memory, never for a session another agent started', async () => {
+    memoryV2 = true;
+    memoryPrompters.length = 0;
+    try {
+      for (const parentSessionId of [null, 'parent-session']) {
+        sessionRow = { ...session({ initial_prompt: 'build it' }), createdBy: 'person-1', parentSessionId };
+        sandboxRow = { sandboxId: SANDBOX_ID, sessionId: SESSION_ID };
+        ownedRow = { sessionId: SESSION_ID, metadata: { activeTurns: { 'turn-token-1': { state: 'delivering', messageId: 'msg_1' } } } };
+        const response = await post({ session_id: SESSION_ID, kind: 'initial_turn_claim', prompt_body: true }, sandboxCtx);
+        expect(await response.json()).toMatchObject({ initial_turn: { body: { message_id: 'msg_1', parts: [{ type: 'text', text: 'build it' }] } } });
+      }
+      expect(memoryPrompters).toEqual(['person-1', null]);
+    } finally {
+      memoryV2 = false;
+    }
   });
 });
 

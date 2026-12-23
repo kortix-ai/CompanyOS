@@ -168,6 +168,7 @@ export function registerTurnStreamRoutes(): void {
           sessionId: projectSessions.sessionId,
           accountId: projectSessions.accountId,
           createdBy: projectSessions.createdBy,
+          parentSessionId: projectSessions.parentSessionId,
           origin: projectSessions.origin,
           metadata: projectSessions.metadata,
           runtimeSessionId: projectSessions.runtimeSessionId,
@@ -218,6 +219,7 @@ export function registerTurnStreamRoutes(): void {
               accountId: turnStreamSession.accountId,
               agentName: turnStreamSession.agentName ?? null,
               createdBy: turnStreamSession.createdBy ?? null,
+              parentSessionId: turnStreamSession.parentSessionId ?? null,
               promptBody: body.prompt_body === true,
             },
           );

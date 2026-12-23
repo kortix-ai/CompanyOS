@@ -270,9 +270,13 @@ describe('continueSession — project default reasoning effort', () => {
 });
 
 describe('continueSession — whose personal memory the turn may read', () => {
-  test('the person who wrote an unbound prompt; nobody for an automation or a prompt without a person', async () => {
+  test('the person of a first prompt; never the sender of another unbound prompt or an automation', async () => {
     awakeSession();
-    for (const command of [{ source: 'ui', userId: 'person-1' }, { source: 'trigger:cron', userId: 'person-1' }, { source: 'ui' }]) {
+    for (const command of [
+      { source: 'ui', userId: 'person-1', firstPromptPersonId: 'person-1' },
+      { source: 'ui', userId: 'person-1' },
+      { source: 'trigger:cron', userId: 'person-1', firstPromptPersonId: 'person-1' },
+    ] as const) {
       expect(await continueSession({ sessionId: SESSION_ID, text: 'hello', ...command })).toBe('delivered');
     }
     expect(memoryPrompters).toEqual(['person-1', null, null]);

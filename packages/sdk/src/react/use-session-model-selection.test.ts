@@ -1,5 +1,5 @@
 import { afterEach, expect, spyOn, test } from 'bun:test';
-import { createElement } from 'react';
+import { createElement, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { configureKortix } from '../core/http/config';
@@ -27,11 +27,18 @@ let modelChanges = 0;
 // The thread's runtime id (`sessionId`) differs from the durable id (`projectSessionId`).
 const THREAD = { sessionId: 'ses_synthetic_runtime', projectSessionId: 'synthetic-project-session' };
 let props: Partial<Parameters<typeof useSessionModelSelection>[0]> = THREAD;
+/** Runs once inside the next commit, before that render's passive effects. */
+let onCommit: (() => void) | undefined;
 function Probe() {
   selection = useSessionModelSelection({ onModelChanged: () => { modelChanges++; }, providers: {
     all: [{ id: 'kortix', name: 'Kortix', source: 'custom', env: [], options: {}, models: { 'model-a': model('model-a'), 'model-b': model('model-b'), 'model-c': model('model-c') } }],
     connected: ['kortix'], default: { kortix: 'model-a' },
   }, ...props });
+  useLayoutEffect(() => {
+    const run = onCommit;
+    onCommit = undefined;
+    run?.();
+  });
   return null;
 }
 afterEach(() => {
@@ -42,6 +49,7 @@ afterEach(() => {
   writes.length = 0;
   props = THREAD;
   modelChanges = 0;
+  onCommit = undefined;
   runIdentityResets();
 });
 
@@ -116,6 +124,26 @@ test('a pick stays in its own session', async () => {
   await render({ sessionId: 'ses_other_runtime', projectSessionId: 'other-project-session', projectSession: { metadata: { model: 'kortix/model-a', model_source: 'explicit' } } });
   expect(selection?.model.sendKey).toEqual(A);
   await render(THREAD);
+  expect(selection?.model.sendKey).toEqual(B);
+});
+
+test('a pick made while an older one settles is not overwritten', async () => {
+  mockApi();
+  await render({ ...THREAD, projectSession: undefined });
+  pick(B);
+  // The session row loads, which settles B; the person picks C before that write runs.
+  onCommit = () => selection?.model.set(C, { recent: true });
+  await render({ ...THREAD, projectSession: { metadata: {} } });
+  expect(selection?.model.sendKey).toEqual(C);
+});
+
+test('switching to an agent that has its own model keeps the pick', async () => {
+  mockApi();
+  const agent = (name: string, own: typeof A) => ({ name, mode: 'primary' as const, permission: [], options: {}, model: own });
+  await render({ ...THREAD, agents: [agent('first', A), agent('second', C)] });
+  pick(B);
+  act(() => { selection?.agent.set('second'); });
+  expect(selection?.agent.current?.name).toBe('second');
   expect(selection?.model.sendKey).toEqual(B);
 });
 

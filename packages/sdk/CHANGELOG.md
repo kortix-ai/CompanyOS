@@ -14,7 +14,7 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `useRuntimeLocal` takes `projectSessionId`: a pick is kept under the durable session id, so one made
   while the session boots stands in the live thread. An automatic seed no longer replaces a pick, and
   a gateway fallback outranks a pick only after a prompt carried it.
-- `useModelStore`: `isSessionModelUnsent(sessionId)`, and `setSessionModel` takes `sent`.
+- `useModelStore`: `isSessionModelUnsent(sessionId)` and `settleSessionModel(sessionId, pick, atMs, sent)`.
 
 ### Changed (the age of a message follows `locale`; no type changes)
 - `formatMessageDay` writes the age in the `locale` it is given ("vor 3 Stunden"), as it already did

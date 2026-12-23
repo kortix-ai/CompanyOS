@@ -461,16 +461,27 @@ export function useModelStore(
 
   /**
    * `fallbackAtMs`: the `atMs` of the switch the composer showed when a person made this pick
-   * (0: none). Omit it for a seed. `sent`: a prompt already carried the pick.
+   * (0: none). Omit it for a seed.
    */
-  const setSessionModel = useCallback((sessionId: string, model: ModelKey | undefined, fallbackAtMs?: number, sent = false) => {
+  const setSessionModel = useCallback((sessionId: string, model: ModelKey | undefined, fallbackAtMs?: number) => {
     const s = getStore();
     const stamp = model ? fallbackAtMs : undefined;
     setStore({
       ...s,
       sessionModel: mapEntry(s.sessionModel, sessionId, model),
       sessionModelFallbackAt: mapEntry(s.sessionModelFallbackAt, sessionId, stamp),
-      sessionModelUnsent: mapEntry(s.sessionModelUnsent, sessionId, stamp !== undefined && !sent ? true : undefined),
+      sessionModelUnsent: mapEntry(s.sessionModelUnsent, sessionId, stamp !== undefined ? true : undefined),
+    });
+  }, []);
+
+  /** Restamp `pick` and record whether a prompt carried it. Does nothing once another pick replaced it. */
+  const settleSessionModel = useCallback((sessionId: string, pick: ModelKey, atMs: number | undefined, sent: boolean) => {
+    const s = getStore();
+    if (s.sessionModel?.[sessionId] !== pick) return;
+    setStore({
+      ...s,
+      sessionModelFallbackAt: mapEntry(s.sessionModelFallbackAt, sessionId, atMs),
+      sessionModelUnsent: mapEntry(s.sessionModelUnsent, sessionId, sent ? undefined : true),
     });
   }, []);
 
@@ -504,6 +515,7 @@ export function useModelStore(
     getSessionModelFallbackAt,
     isSessionModelUnsent,
     setSessionModel,
+    settleSessionModel,
     globalDefault,
     setGlobalDefault,
     /** All user visibility preferences (for manage models dialog) */

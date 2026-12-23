@@ -494,10 +494,10 @@ export function useRuntimeLocal({
         : pickAtMs;
   const settles = !!personPick && (settledAtMs !== pickAtMs || (pickUnsent && pickRanLast));
   const pickSent = !pickUnsent || pickRanLast;
-  const { setSessionModel } = modelStore;
+  const { settleSessionModel } = modelStore;
   useEffect(() => {
-    if (settles && sessionPickKey) setSessionModel(sessionPickKey, personPick, settledAtMs, pickSent);
-  }, [settles, sessionPickKey, personPick, settledAtMs, pickSent, setSessionModel]);
+    if (settles && sessionPickKey) settleSessionModel(sessionPickKey, personPick, settledAtMs, pickSent);
+  }, [settles, sessionPickKey, personPick, settledAtMs, pickSent, settleSessionModel]);
 
   // ---- Model resolution — the framework-free chain (`resolveComposerModel`):
   // explicit (session slots > the session's own model > per-agent slots) >
@@ -601,7 +601,7 @@ export function useRuntimeLocal({
           modelStore.setSessionModel(scopedSessionModelKey, next);
         }
       } else if (next && sessionPickKey) {
-        modelStore.setSessionModel(sessionPickKey, next, sessionRowLoaded ? Math.max(switchAtMs, 0) : PICKED_BEFORE_ROW, sameModel(next, lastPromptModel));
+        modelStore.setSessionModel(sessionPickKey, next, sessionRowLoaded ? Math.max(switchAtMs, 0) : PICKED_BEFORE_ROW);
       }
       if (options?.recent && model) {
         modelStore.pushRecent(model);
@@ -611,7 +611,7 @@ export function useRuntimeLocal({
         // for NEW sessions even when they change model in an existing session.
       }
     },
-    [agentModelSlotKey, scopedSessionModelKey, sessionPickKey, fallbackModel, modelStore, isModelValid, switchAtMs, sessionRowLoaded, lastPromptModel?.providerID, lastPromptModel?.modelID],
+    [agentModelSlotKey, scopedSessionModelKey, sessionPickKey, fallbackModel, modelStore, isModelValid, switchAtMs, sessionRowLoaded],
   );
 
   // ---- Agent set (matching SolidJS local.tsx:52-63) ----

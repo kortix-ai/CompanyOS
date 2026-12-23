@@ -27,6 +27,16 @@ Local, synthetic, **not** a production claim. Base `e30f245d`; Bun 1.4.4, Postgr
 - **Documents** (`shared/encoded-document.ts`). Bodies that are the same for every caller are serialized and compressed once per catalog revision. Predicted: under 20 ms. Costs one string and up to two encodings per live catalog.
 - **Cost summary** (`shared/cost-rollups.ts`). Requests collapse per session, model and day before six grouping sets count distinct sessions.
 
+**Session search** (`projects/lib/session-list.ts`). Each session's stored record is read once instead of once per searched field. Base `8ca515cf`, 24,000 sessions with records of 8 to 60 KB, 241 requests a round at 1/s, query compilation (`jit`) off in both. p50 / p95 / p99 in ms:
+
+| Search | Base | Candidate | p99 gain |
+|---|---|---|---:|
+| sidebar (`parent=root`), little or no match | 1227/1299/1563, 1221/1274/1292 | 582/597/609, 590/702/845 | 35% |
+| every session, no match | 1175/1363/2098, 1186/1246/1292 | 567/589/623, 567/585/664 | not claimed, base noise 805 |
+| plain list, 10/s, control | 38/47/59, 38/50/56 | 38/47/56, 39/47/57 | no change |
+
+It still visits every session. With the records on a cold disk the first search took over 25 s on both. A stored, indexed search text would end that; it needs a migration.
+
 **Rejected, reverted.** One metadata read per sandbox-template list and one grant read per secret-resource list instead of one per row (the lists issue 16 and 26 queries at 8 templates and 20 secrets): no p99 gain at those sizes.
 
 **Contract.** 6,794 paired requests over every GET and HEAD route, legacy aliases included: owner, second tenant, anonymous, bad credential, unknown id, bad query, gzip. The only differences were fields on which the base revision also differs from itself (clocks, ids it creates on first read). Streams are not covered.

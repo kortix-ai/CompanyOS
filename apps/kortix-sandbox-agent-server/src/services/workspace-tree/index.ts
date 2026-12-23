@@ -181,7 +181,8 @@ export function startWorkspaceTree(options: WorkspaceTreeOptions): WorkspaceTree
       const { changed, added, removed } = await readSessionTreeEdits(dir, state)
       const keyed = async (path: string): Promise<UnsavedChange> => {
         const entry = await lstat(join(dir, path)).catch(() => null)
-        return { path, key: entry ? `${entry.size}:${entry.mtimeMs}` : 'gone' }
+        // `chmod` moves neither the size nor the time.
+        return { path, key: entry ? `${entry.size}:${entry.mtimeMs}${entry.mode & 0o111 ? ':x' : ''}` : 'gone' }
       }
       const all = await Promise.all([...changed, ...added].map(keyed))
       return [...all, ...removed.map((path) => ({ path, key: 'gone' }))].sort((a, b) => (a.path < b.path ? -1 : 1))

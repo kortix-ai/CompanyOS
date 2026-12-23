@@ -203,6 +203,17 @@ describe('kortix config with no folder, in a session with the workspace files', 
     expect(posted).toHaveLength(1);
   });
 
+  test('chmod alone is a change: status and diff show it, push saves it, and a second push sends nothing', async () => {
+    await kortix(['config', 'pull']);
+    chmodSync(at('apps/site/index.ts'), 0o755);
+    expect((await kortix(['config', 'status'])).stdout).toBe(`At version ${V(1)}.\n  changed  apps/site/index.ts\n`);
+    expect((await kortix(['config', 'diff'])).stdout).toContain('old mode 100644\nnew mode 100755\n');
+    const pushed = await kortix(['config', 'push', '-m', 'x']);
+    expect([pushed.code, posted.map((sent) => sent.files)]).toEqual([0, [[{ path: 'apps/site/index.ts', content: 'one\ntwo\n', mode: '100755' }]]]);
+    expect((await kortix(['config', 'push'])).stdout).toContain('Nothing to push');
+    expect(posted).toHaveLength(1);
+  });
+
   test("push brings in others' saves first, and saves on top of them", async () => {
     await kortix(['config', 'pull']);
     put('apps/site/index.ts', 'mine\n');

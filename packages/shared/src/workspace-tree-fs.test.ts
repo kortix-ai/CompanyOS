@@ -47,12 +47,17 @@ class Api implements SessionTreeSource {
   view = VIEW;
   readable: (path: string) => boolean = () => true;
   breakArchive: ((bytes: Buffer) => Buffer) | null = null;
+  /** The mode of a path at a version; default: 100755 for `.sh`. */
+  modes: Record<string, '100644' | '100755'>[] = [];
   constructor(readonly versions: Files[]) {}
   private seen(n: number): Files {
     return Object.fromEntries(Object.entries(this.versions[n]!).filter(([path]) => this.readable(path)));
   }
+  private mode(n: number, path: string): '100644' | '100755' {
+    return this.modes[n]?.[path] ?? (path.endsWith('.sh') ? '100755' : '100644');
+  }
   private listed(files: Files): SessionTreeFile[] {
-    return Object.entries(files).map(([path, text]) => [path, path.endsWith('.sh') ? '100755' : '100644', sha(text), Buffer.byteLength(text)]);
+    return Object.entries(files).map(([path, text]) => [path, this.mode(this.versions.length - 1, path), sha(text), Buffer.byteLength(text)]);
   }
   async ask(request: SessionTreeRequest): Promise<SessionTreeAnswer> {
     this.asked.push(request);
@@ -62,7 +67,7 @@ class Api implements SessionTreeSource {
     if (request.view !== this.view || since < 0) return { status: 'full', ...at, files: this.listed(this.seen(head)), archive: '/v1/full' };
     if (since === head) return { status: 'current', version: V(head), view: this.view };
     const [a, b] = [this.seen(since), this.seen(head)];
-    const changed = Object.fromEntries(Object.entries(b).filter(([path, text]) => a[path] !== text));
+    const changed = Object.fromEntries(Object.entries(b).filter(([path, text]) => a[path] !== text || this.mode(since, path) !== this.mode(head, path)));
     return { status: 'changes', since: request.since!, ...at, files: this.listed(changed), removed: Object.keys(a).filter((path) => !(path in b)), archive: '/v1/changes' };
   }
   async archive(): Promise<AsyncIterable<Uint8Array>> {
@@ -227,6 +232,116 @@ describe('the lock', () => {
     await sync(new Api([{ a: '1' }]));
     expect(readdirSync(join(dir, '.kortix/tree'))).toEqual(['state.json']);
   });
+});
+
+describe('the mode of a file', () => {
+  const x = (path: string) => (statSync(join(dir, path)).mode & 0o111) !== 0;
+  const none = { added: [], changed: [], removed: [] };
+
+  test('a change of the mode alone in the workspace reaches the box, both ways, also where the box edited the bytes', async () => {
+    const files = { run: 'same', edited: 'same', plain: '1' };
+    const api = new Api([files]);
+    await sync(api);
+    put('edited', 'mine');
+    api.versions.push(files);
+    api.modes[1] = { run: '100755', edited: '100755' };
+    await sync(api);
+    expect([x('run'), x('edited'), get('edited'), await edits()]).toEqual([true, true, 'mine', { ...none, changed: ['edited'] }]);
+    api.versions.push(files);
+    await sync(api);
+    expect([x('run'), x('edited'), get('edited')]).toEqual([false, false, 'mine']);
+    expect(api.downloads).toBe(1);
+  });
+
+  test('chmod in the box is an edit; it stays through a change of the bytes in the workspace', async () => {
+    const api = new Api([{ run: '1', other: '1' }]);
+    await sync(api);
+    chmodSync(join(dir, 'run'), 0o755);
+    expect(await edits()).toEqual({ ...none, changed: ['run'] });
+    api.versions.push({ run: '2', other: '2' });
+    const done = await sync(api);
+    expect([get('run'), x('run'), get('other'), done!.behind, await edits()]).toEqual(['2', true, '2', [], { ...none, changed: ['run'] }]);
+    // The workspace takes the same mode: no edit is left.
+    api.versions.push({ run: '2', other: '2' });
+    api.modes[2] = { run: '100755' };
+    await sync(api);
+    expect([x('run'), await edits()]).toEqual([true, none]);
+  });
+
+  test('a file of the box with the bytes of the workspace keeps its mode, as an edit', async () => {
+    put('mine', '1');
+    chmodSync(join(dir, 'mine'), 0o755);
+    await sync(new Api([{ mine: '1' }]));
+    expect([x('mine'), await edits()]).toEqual([true, { ...none, changed: ['mine'] }]);
+  });
+
+  test('a state of an older build names no mode: it reads, no file of it is an edit, and it follows the workspace', async () => {
+    const files = { run: '1', other: '1' };
+    const api = new Api([files]);
+    await sync(api);
+    const state = (await readSessionTreeState(dir))!;
+    await writeSessionTreeState(dir, { ...state, files: Object.fromEntries(Object.entries(state.files).map(([path, [sha, size, at]]) => [path, [sha, size, at] as [string, number, number]])) });
+    chmodSync(join(dir, 'other'), 0o755);
+    expect(await edits()).toEqual(none);
+    api.versions.push(files);
+    api.modes[1] = { run: '100755' };
+    await sync(api);
+    expect([x('run'), x('other'), await edits()]).toEqual([true, true, none]);
+  });
+});
+
+describe('a state file is data the agent can write', () => {
+  test('its paths outside the tree, and those no tree holds, are dropped: nothing there is removed or read as a removal', async () => {
+    const outside = join(dir, 'outside.txt');
+    const inner = join(dir, 'ws');
+    mkdirSync(join(inner, '.git'), { recursive: true });
+    mkdirSync(join(inner, 'memory'));
+    writeFileSync(outside, 'x');
+    writeFileSync(join(inner, '.git/config'), 'x');
+    writeFileSync(join(inner, 'memory/a.md'), 'x');
+    const entry: [string, number, number] = [sha('x'), 1, -1];
+    const paths = ['../outside.txt', outside, '.git/config', 'memory/a.md'];
+    const state = { format: 1 as const, workspace_id: 'w1', session_id: 'other', version: V(0), view: VIEW, behind: { '../outside.txt': null }, files: Object.fromEntries(paths.map((path) => [path, entry])), pending: { '../outside.txt': sha('x') } };
+    await writeSessionTreeState(inner, state);
+    expect(await readSessionTreeState(inner)).toMatchObject({ files: {}, behind: {}, pending: {} });
+    await dropForeignSessionTree({ dir: inner, workspaceId: 'w1', sessionId: 's1' });
+    expect([outside, join(inner, '.git/config'), join(inner, 'memory/a.md')].map((path) => existsSync(path))).toEqual([true, true, true]);
+    // The same state as this session's own, and a whole tree that names none of them.
+    rmSync(join(inner, '.git'), { recursive: true });
+    await writeSessionTreeState(inner, { ...state, session_id: 's1' });
+    await syncSessionTree({ dir: inner, workspaceId: 'w1', sessionId: 's1' }, new Api([{ a: '1' }]));
+    expect([existsSync(outside), existsSync(join(inner, 'memory/a.md'))]).toEqual([true, true]);
+  });
+
+  test('an entry of another shape is dropped', async () => {
+    await writeSessionTreeState(dir, { format: 1, workspace_id: 'w1', session_id: 's1', version: V(0), view: VIEW, files: { a: 'x', b: [sha('1'), 1, 1], c: [1, 2, 3], d: null } as never, behind: { e: 1, f: null } as never });
+    const state = (await readSessionTreeState(dir))!;
+    expect([state.files, state.behind]).toEqual([{ b: [sha('1'), 1, 1] }, { f: null }]);
+  });
+});
+
+describe('a sync that died after it removed a file', () => {
+  test('the file comes back with the same bytes: it is written, not read as a deletion of the box', async () => {
+    const api = new Api([{ a: '1', b: '1' }]);
+    await sync(api);
+    api.versions.push({ b: '2' });
+    api.breakArchive = (bytes) => bytes.subarray(0, 20);
+    await expect(sync(api)).rejects.toThrow();
+    expect(get('a')).toBeNull();
+    expect(await edits()).toEqual({ added: [], changed: [], removed: [] });
+    api.breakArchive = null;
+    api.versions.push({ a: '1', b: '2' });
+    await sync(api);
+    expect([get('a'), get('b'), await edits()]).toEqual(['1', '2', { added: [], changed: [], removed: [] }]);
+  });
+});
+
+test('after a sync that died: what it wrote is no edit, and an ignored file of the box where it was to write is none either', async () => {
+  put('.gitignore', 'dist/\n');
+  put('dist/a', 'mine');
+  put('b', 'new');
+  await writeSessionTreeState(dir, { format: 1, workspace_id: 'w1', session_id: 's1', version: V(0), view: '', files: {}, behind: {}, pending: { 'dist/a': sha('theirs'), b: sha('new') } });
+  expect(await edits()).toEqual({ added: ['.gitignore'], changed: [], removed: [] });
 });
 
 test('a state that does not read is no state', async () => {

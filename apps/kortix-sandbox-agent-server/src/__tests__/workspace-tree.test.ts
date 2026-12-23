@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test'
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { gzipSync } from 'node:zlib'
@@ -138,6 +138,10 @@ describe('the sync loop', () => {
     writeFileSync(join(dir, 'new.txt'), 'n')
     rmSync(join(dir, 'b.txt'))
     expect((await tree.unsaved()).map(({ path, key }) => [path, key === 'gone'])).toEqual([['a.txt', false], ['b.txt', true], ['new.txt', false]])
+    // `chmod` after the agent was told: another change, told again.
+    const told = (await tree.unsaved())[0]!.key
+    chmodSync(join(dir, 'a.txt'), 0o755)
+    expect((await tree.unsaved())[0]!.key).not.toBe(told)
     expect(await start(box(), { ...api.source, ask: async () => null }).unsaved()).toEqual([])
   })
 })

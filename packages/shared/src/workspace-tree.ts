@@ -130,8 +130,14 @@ export function treePathRefused(path: string): 'unsafe' | 'not_tree' | null {
   return null;
 }
 
-/** The sha256, size and modification time (ms) of a file as the sync left it: a file with the same size and time is not hashed again. */
-export type SessionTreeEntry = [sha256: string, size: number, mtimeMs: number];
+export type SessionTreeMode = SessionTreeFile[1];
+
+/**
+ * A file as the sync left it: its sha256, size and modification time (ms), so
+ * one with the same size and time is not hashed again, and its mode in the
+ * workspace. An older build wrote no mode: the box's then counts as unedited.
+ */
+export type SessionTreeEntry = [sha256: string, size: number, mtimeMs: number, mode?: SessionTreeMode];
 
 /** What the box holds: `<tree>/.kortix/tree/state.json`. */
 export interface SessionTreeState {
@@ -151,6 +157,8 @@ export interface SessionTreeState {
    * bytes as written by the tree, not as edits, and asks for the whole tree.
    */
   pending?: Record<string, string>;
+  /** Files being removed, set with `pending`: one that is gone after a sync that died was removed by the tree, not by the box. */
+  removing?: string[];
 }
 
 /** A path on disk: the sha256 of a plain file, null for nothing there, `other` for a folder, a link or a special file. */
@@ -160,10 +168,14 @@ export const LOCAL_OTHER = 'other';
 export interface SessionTreePlan {
   /** Files to write, from the archive. */
   write: SessionTreeFile[];
+  /** The mode a file on disk takes, by path. A file of `write` named here keeps the mode the box gave it. */
+  chmod: Record<string, SessionTreeMode>;
   /** Files on disk already as the workspace holds them, to record. */
   adopt: SessionTreeFile[];
   /** Unedited files that left the tree. */
   remove: string[];
+  /** Files whose bytes the box changed and the workspace did not: the mode the workspace holds, to record. */
+  edited: Record<string, SessionTreeMode>;
   /** Paths to drop from the state: gone here and there. */
   forget: string[];
   /** `behind` after the sync. */
@@ -173,30 +185,52 @@ export interface SessionTreePlan {
 /**
  * What one answer does to the box. `local` says what is on disk at a path.
  * Pure: it is asked only about paths the answer or `behind` names, and, for a
- * whole tree, about every path of the state.
+ * whole tree, about every path of the state. `localMode` says the mode of a
+ * plain file there.
+ *
+ * Bytes and mode are decided apart: a mode the box did not change follows the
+ * workspace, and one it did change stays as its edit, also when new bytes
+ * come in. A mode alone keeps no file the workspace removed.
  */
 export function planSessionTree(
   state: Pick<SessionTreeState, 'files' | 'behind'> | null,
   answer: { status: 'changes'; files: readonly SessionTreeFile[]; removed: readonly string[] } | { status: 'full'; files: readonly SessionTreeFile[] },
   local: (path: string) => LocalSide,
+  localMode: (path: string) => SessionTreeMode | undefined = () => undefined,
 ): SessionTreePlan {
   const files = state?.files ?? {};
   const base = (path: string): string | undefined => (Object.hasOwn(files, path) ? files[path]![0] : undefined);
   const behind: Record<string, string | null> = answer.status === 'full' ? {} : { ...(state?.behind ?? {}) };
-  const plan: SessionTreePlan = { write: [], adopt: [], remove: [], forget: [], behind };
+  const plan: SessionTreePlan = { write: [], chmod: {}, adopt: [], edited: {}, remove: [], forget: [], behind };
   /** The box did not change `path`: it is as the tree left it. */
   const unedited = (path: string, now: LocalSide) => now !== null && now === base(path);
+  /** The box gave `path` a mode of its own: not the one the tree left, or the file is not the tree's. */
+  const modeEdited = (path: string) => {
+    const now = localMode(path);
+    if (now === undefined) return false;
+    return !Object.hasOwn(files, path) || (files[path]![3] !== undefined && files[path]![3] !== now);
+  };
 
   for (const file of answer.files) {
-    const [path, , sha] = file;
+    const [path, mode, sha] = file;
     const now = local(path);
     delete behind[path];
-    if (now === sha) plan.adopt.push(file);
+    const follows = now !== null && localMode(path) !== undefined && localMode(path) !== mode && !modeEdited(path);
+    if (now === sha) {
+      plan.adopt.push(file);
+      if (follows) plan.chmod[path] = mode;
+    }
     // Nothing there: a new file, or one the box deleted. A deletion stays the box's edit.
     else if (now === null && base(path) === undefined) plan.write.push(file);
-    else if (now !== null && unedited(path, now)) plan.write.push(file);
+    else if (now !== null && unedited(path, now)) {
+      plan.write.push(file);
+      if (modeEdited(path)) plan.chmod[path] = localMode(path)!;
+    }
     // The box's edit alone: the workspace still holds what the box started from.
-    else if (base(path) === sha) continue;
+    else if (base(path) === sha) {
+      plan.edited[path] = mode;
+      if (follows) plan.chmod[path] = mode;
+    }
     else behind[path] = sha;
   }
 
@@ -224,12 +258,16 @@ export interface SessionTreeEdits {
   removed: string[];
 }
 
-/** The edits of the box, from what is on disk (`local`: path → sha256, tree files only). */
-export function sessionTreeEdits(state: Pick<SessionTreeState, 'files'>, local: ReadonlyMap<string, string>): SessionTreeEdits {
+/** The edits of the box, from what is on disk (`local`: path → sha256, and `modes`, tree files only). */
+export function sessionTreeEdits(state: Pick<SessionTreeState, 'files'>, local: ReadonlyMap<string, string>, modes: ReadonlyMap<string, SessionTreeMode> = new Map()): SessionTreeEdits {
   const out: SessionTreeEdits = { added: [], changed: [], removed: [] };
   for (const [path, sha] of local) {
-    if (!Object.hasOwn(state.files, path)) out.added.push(path);
-    else if (state.files[path]![0] !== sha) out.changed.push(path);
+    if (!Object.hasOwn(state.files, path)) {
+      out.added.push(path);
+      continue;
+    }
+    const [was, , , mode] = state.files[path]!;
+    if (was !== sha || (mode !== undefined && modes.has(path) && modes.get(path) !== mode)) out.changed.push(path);
   }
   for (const path of Object.keys(state.files)) if (!local.has(path)) out.removed.push(path);
   out.added.sort();

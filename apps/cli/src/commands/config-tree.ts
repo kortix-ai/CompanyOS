@@ -18,7 +18,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/
 import { existsSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve, sep } from 'node:path';
-import { SESSION_TREE_DIR, SESSION_TREE_SAVE_MAX_BYTES, SESSION_TREE_SAVE_MAX_FILES, type SessionTreeEdits, type SessionTreeEntry, type SessionTreeState } from '@kortix/shared/workspace-tree';
+import { SESSION_TREE_DIR, SESSION_TREE_SAVE_MAX_BYTES, SESSION_TREE_SAVE_MAX_FILES, type SessionTreeEdits, type SessionTreeEntry, type SessionTreeMode, type SessionTreeState } from '@kortix/shared/workspace-tree';
 import { SessionTreeApiError, sessionTreeSource } from '@kortix/shared/workspace-tree-client';
 import {
   readSessionTreeEdits,
@@ -218,18 +218,21 @@ export async function treeDiff(ctx: TreeCtx, root: string, only: readonly string
   const scratch = await mkdtemp(join(tmpdir(), 'kortix-diff-'));
   try {
     for (const side of ['a', 'b']) await mkdir(join(scratch, side));
-    const put = async (side: string, path: string, bytes: Uint8Array, mode = 0o644) => {
+    const put = async (side: string, path: string, bytes: Uint8Array, mode: SessionTreeMode) => {
       const full = join(scratch, side, ...path.split('/'));
       await mkdir(dirname(full), { recursive: true });
-      await writeFile(full, bytes, { mode });
+      await writeFile(full, bytes, { mode: mode === '100755' ? 0o755 : 0o644 });
     };
     await Promise.all(
       picked.map(async (path) => {
+        const full = join(root, ...path.split('/'));
+        const here = gone.has(path) ? null : modeOf(await lstat(full));
         if (!isNew.has(path)) {
           const base = await ctx.read(path, state.version).catch((error: { status?: unknown }) => (error?.status === 404 ? null : Promise.reject(error)));
-          if (base) await put('a', path, base);
+          // A state of an older build names no mode: then the patch shows none.
+          if (base) await put('a', path, base, state.files[path]?.[3] ?? here ?? '100644');
         }
-        if (!gone.has(path)) await put('b', path, await readFile(join(root, ...path.split('/'))));
+        if (here) await put('b', path, await readFile(full), here);
       }),
     );
     const ran = runGit(scratch, ['-c', 'core.quotePath=false', 'diff', '--no-index', '--no-prefix', '--no-renames', '--no-ext-diff', 'a', 'b'], { maxBuffer: 256 * 1024 * 1024 });
@@ -249,16 +252,18 @@ interface Applied {
 
 interface SentFile {
   path: string;
-  body: { path: string; content?: string; content_base64?: string; mode: '100644' | '100755' };
+  body: { path: string; content?: string; content_base64?: string; mode: SessionTreeMode };
   entry: SessionTreeEntry;
 }
+
+const modeOf = (entry: { mode: number }): SessionTreeMode => ((entry.mode & 0o111) !== 0 ? '100755' : '100644');
 
 /** One local file as the API takes it: its text, or its bytes in base64. */
 async function fileToSend(root: string, path: string): Promise<SentFile> {
   const full = join(root, ...path.split('/'));
   const before = await lstat(full);
   const bytes = await readFile(full);
-  const mode = (before.mode & 0o111) !== 0 ? ('100755' as const) : ('100644' as const);
+  const mode = modeOf(before);
   let text: string | null;
   try {
     text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -268,7 +273,7 @@ async function fileToSend(root: string, path: string): Promise<SentFile> {
   return {
     path,
     body: { path, ...(text === null ? { content_base64: bytes.toString('base64') } : { content: text }), mode },
-    entry: [sha256(bytes), before.size, before.mtimeMs],
+    entry: [sha256(bytes), before.size, before.mtimeMs, mode],
   };
 }
 

@@ -10,13 +10,15 @@
  * - A write is a temporary file in the tree's own folder and a rename, so no
  *   reader sees half a file.
  * - A path never leaves the tree: every folder on the way is a real folder.
- * - The state file is written before the first write (`pending`) and after
- *   the last. One process at a time holds the lock.
+ * - The state file is written before the first write or removal (`pending`,
+ *   `removing`) and after the last. One process at a time holds the lock.
+ * - The state file is in the box, so the agent can write it: a path in it that
+ *   is no tree file is dropped as it is read.
  */
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createReadStream, readFileSync } from 'node:fs';
-import { chmod, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
+import { constants, createReadStream, readFileSync, type Stats } from 'node:fs';
+import { chmod, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createGunzip } from 'node:zlib';
@@ -33,6 +35,7 @@ import {
   type SessionTreeEdits,
   type SessionTreeEntry,
   type SessionTreeFile,
+  type SessionTreeMode,
   type SessionTreeRequest,
   type SessionTreeState,
 } from './workspace-tree';
@@ -73,7 +76,22 @@ export function readSessionTreeStateSync(dir: string): SessionTreeState | null {
 function parseState(text: string): SessionTreeState | null {
   const raw = JSON.parse(text) as Partial<SessionTreeState>;
   const strings = [raw.workspace_id, raw.session_id, raw.version, raw.view].every((value) => typeof value === 'string');
-  return raw.format === 1 && strings && isRecord(raw.files) && isRecord(raw.behind) ? (raw as SessionTreeState) : null;
+  if (raw.format !== 1 || !strings || !isRecord(raw.files) || !isRecord(raw.behind)) return null;
+  return {
+    ...(raw as SessionTreeState),
+    files: treePaths(raw.files, isEntry),
+    behind: treePaths(raw.behind, (sha): sha is string | null => sha === null || typeof sha === 'string'),
+    ...(raw.pending === undefined ? {} : { pending: treePaths(isRecord(raw.pending) ? raw.pending : {}, (sha): sha is string => typeof sha === 'string') }),
+    ...(raw.removing === undefined ? {} : { removing: (Array.isArray(raw.removing) ? raw.removing : []).filter((path) => typeof path === 'string' && !treePathRefused(path)) }),
+  };
+}
+
+const isEntry = (value: unknown): value is SessionTreeEntry =>
+  Array.isArray(value) && typeof value[0] === 'string' && typeof value[1] === 'number' && typeof value[2] === 'number' && (value[3] === undefined || value[3] === '100644' || value[3] === '100755');
+
+/** The tree files of `map` whose value is one: any other key would send a removal or a write out of the tree. */
+function treePaths<T>(map: Record<string, unknown>, valid: (value: unknown) => value is T): Record<string, T> {
+  return Object.fromEntries(Object.entries(map).filter((pair): pair is [string, T] => !treePathRefused(pair[0]) && valid(pair[1])));
 }
 
 export async function writeSessionTreeState(dir: string, state: SessionTreeState): Promise<void> {
@@ -83,14 +101,20 @@ export async function writeSessionTreeState(dir: string, state: SessionTreeState
 let tempSeq = 0;
 const tempPath = (dir: string) => join(dir, SESSION_TREE_META_DIR, `in-${process.pid}-${++tempSeq}`);
 
-/** Write `body` as `full` in one step: a temporary file in the tree's folder, then a rename. */
-async function replaceFile(dir: string, full: string, body: string | Uint8Array, mode?: number): Promise<void> {
+/**
+ * Write `body` as `full` in one step: a temporary file in the tree's folder,
+ * then a rename. Answers the file as written, read before the rename: after
+ * it, another process may have written the file already.
+ */
+async function replaceFile(dir: string, full: string, body: string | Uint8Array, mode?: number): Promise<Stats> {
   const tmp = tempPath(dir);
   await mkdir(dirname(tmp), { recursive: true });
   try {
     await writeFile(tmp, body, { flag: 'wx' });
     if (mode !== undefined) await chmod(tmp, mode);
+    const written = await lstat(tmp);
     await rename(tmp, full);
+    return written;
   } catch (error) {
     await rm(tmp, { force: true }).catch(() => undefined);
     throw error;
@@ -119,6 +143,32 @@ function lockIsStale(text: string): boolean {
   }
 }
 
+/** The lock file as one read saw it, or null: gone. Its time and inode tell it from a later lock with the same text. */
+async function readLock(path: string): Promise<{ text: string; mtimeMs: number; ino: number } | null> {
+  const handle = await open(path, 'r').catch(() => null);
+  if (!handle) return null;
+  try {
+    const { mtimeMs, ino } = await handle.stat();
+    return { text: await handle.readFile('utf8'), mtimeMs, ino };
+  } finally {
+    await handle.close();
+  }
+}
+
+/**
+ * Take the stale lock `seen` away. Another waiting process may have done so
+ * and made its own since: that one goes back. (Node has no OS file lock and
+ * no "rename if it is still this file". A third process that makes a lock in
+ * the moment between the two calls would run beside the one put aside.)
+ */
+async function dropStaleLock(dir: string, lock: string, seen: { text: string; mtimeMs: number; ino: number }): Promise<void> {
+  const aside = tempPath(dir);
+  if (!(await rename(lock, aside).then(() => true, () => false))) return;
+  const moved = await readLock(aside);
+  if (moved && (moved.ino !== seen.ino || moved.mtimeMs !== seen.mtimeMs || moved.text !== seen.text)) await link(aside, lock).catch(() => undefined);
+  await rm(aside, { force: true });
+}
+
 /** The process that holds a lock now, by its folder. A pid alone would let two syncs of one process in at once. */
 const heldHere = new Set<string>();
 
@@ -142,13 +192,10 @@ export async function withSessionTreeLock<T>(dir: string, waitMs: number, work: 
       } catch (error) {
         heldHere.delete(lock);
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-        const text = await readFile(lock, 'utf8').catch(() => null);
+        const seen = await readLock(lock);
         // An empty lock is one another process just made: it is not stale until it is old.
-        const old = text === '' ? await lstat(lock).then((s) => Date.now() - s.mtimeMs > 10_000, () => false) : false;
-        if (text !== null && (old || (text !== '' && (text === mine || lockIsStale(text))))) {
-          // One of the waiting processes moves it away; the others find it gone.
-          const aside = tempPath(dir);
-          await rename(lock, aside).then(() => rm(aside, { force: true }), () => undefined);
+        if (seen && (seen.text === '' ? Date.now() - seen.mtimeMs > 10_000 : seen.text === mine || lockIsStale(seen.text))) {
+          await dropStaleLock(dir, lock, seen);
           continue;
         }
       }
@@ -172,7 +219,9 @@ async function sha256Of(full: string): Promise<string> {
   return hash.digest('hex');
 }
 
-/** What is on disk under `dir`, by repository path. A file as its state entry left it (size and time) is not read. */
+const modeOf = (entry: Stats): SessionTreeMode => ((entry.mode & 0o111) !== 0 ? '100755' : '100644');
+
+/** What is on disk under `dir`, by repository path. The mode in an entry it answers is the disk's, where a state entry's is the workspace's. A file as its state entry left it (size and time) is not read. */
 class Disk {
   /** Folders known to be real folders in the tree. */
   private readonly folders = new Map<string, Promise<boolean>>();
@@ -203,7 +252,7 @@ class Disk {
   /** The file at `path`: its entry, null for nothing there, `other` for what is no plain file or lies behind a link. */
   async side(path: string, known?: SessionTreeEntry): Promise<SessionTreeEntry | null | typeof LOCAL_OTHER> {
     if (!(await this.reachable(path))) return LOCAL_OTHER;
-    let entry: Awaited<ReturnType<typeof lstat>>;
+    let entry: Stats;
     try {
       entry = await lstat(this.full(path));
     } catch (error) {
@@ -212,8 +261,8 @@ class Disk {
       throw error;
     }
     if (!entry.isFile()) return LOCAL_OTHER;
-    if (known && known[1] === entry.size && known[2] === entry.mtimeMs) return known;
-    return [await sha256Of(this.full(path)), entry.size, entry.mtimeMs];
+    if (known && known[1] === entry.size && known[2] === entry.mtimeMs) return [known[0], known[1], known[2], modeOf(entry)];
+    return [await sha256Of(this.full(path)), entry.size, entry.mtimeMs, modeOf(entry)];
   }
 
   /** The sides of `paths`. */
@@ -223,6 +272,9 @@ class Disk {
     return out;
   }
 }
+
+/** `side` as the state records it: with the mode the workspace holds, when that is known. */
+const recorded = ([sha, size, mtimeMs]: SessionTreeEntry, mode: SessionTreeMode | undefined): SessionTreeEntry => (mode === undefined ? [sha, size, mtimeMs] : [sha, size, mtimeMs, mode]);
 
 const shaOf = (side: SessionTreeEntry | null | typeof LOCAL_OTHER | undefined): LocalSide => (side === undefined || side === null ? null : side === LOCAL_OTHER ? LOCAL_OTHER : side[0]);
 
@@ -370,12 +422,15 @@ const behindOf = (state: SessionTreeState | null) => Object.keys(state?.behind ?
 async function settle(target: SessionTreeTarget, state: SessionTreeState): Promise<{ state: SessionTreeState; whole: boolean }> {
   const next: SessionTreeState = { ...state, session_id: target.sessionId, files: { ...state.files }, behind: { ...state.behind } };
   const pending = state.pending ?? {};
+  const removing = state.removing ?? [];
   delete next.pending;
-  const sides = await new Disk(target.dir).sides([...Object.keys(pending), ...Object.keys(next.behind)], next.files);
+  delete next.removing;
+  const sides = await new Disk(target.dir).sides([...Object.keys(pending), ...removing, ...Object.keys(next.behind)], next.files);
   for (const [path, sha] of Object.entries(pending)) {
     const side = sides.get(path);
-    if (Array.isArray(side) && side[0] === sha) next.files[path] = side;
+    if (Array.isArray(side) && side[0] === sha) next.files[path] = recorded(side, Object.hasOwn(next.files, path) ? next.files[path]![3] : undefined);
   }
+  for (const path of removing) if (sides.get(path) === null) delete next.files[path];
   const free = Object.keys(next.behind).some((path) => shaOf(sides.get(path)) === (Object.hasOwn(next.files, path) ? next.files[path]![0] : null));
   return { state: next, whole: state.pending !== undefined || state.session_id !== target.sessionId || free };
 }
@@ -391,7 +446,10 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
   });
   const removed = answer.status === 'changes' ? answer.removed.filter((path) => !treePathRefused(path)) : [];
   const sides = await disk.sides([...files.map(([path]) => path), ...removed, ...(answer.status === 'full' ? Object.keys(held) : [])], held);
-  const plan = planSessionTree(state, answer.status === 'full' ? { status: 'full', files } : { status: 'changes', files, removed }, (path) => shaOf(sides.get(path)));
+  const plan = planSessionTree(state, answer.status === 'full' ? { status: 'full', files } : { status: 'changes', files, removed }, (path) => shaOf(sides.get(path)), (path) => {
+    const side = sides.get(path);
+    return Array.isArray(side) ? side[3] : undefined;
+  });
 
   const next: SessionTreeState = {
     format: 1,
@@ -402,7 +460,8 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
     files: { ...held },
     behind: plan.behind,
   };
-  for (const [path] of plan.adopt) next.files[path] = sides.get(path) as SessionTreeEntry;
+  for (const [path, mode] of plan.adopt) next.files[path] = recorded(sides.get(path) as SessionTreeEntry, mode);
+  for (const [path, mode] of Object.entries(plan.edited)) next.files[path] = recorded(next.files[path]!, mode);
   for (const path of plan.forget) delete next.files[path];
 
   if (plan.write.length || plan.remove.length) {
@@ -413,13 +472,20 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
       view: '',
       behind: state?.behind ?? {},
       pending: Object.fromEntries(plan.write.map(([path, , sha]) => [path, sha])),
+      removing: plan.remove,
     });
   }
   /** The box's file at `path` is still as the plan saw it. */
   const still = async (path: string) => {
-    const now = await new Disk(dir).side(path, sides.get(path) === null || sides.get(path) === LOCAL_OTHER ? undefined : (sides.get(path) as SessionTreeEntry));
-    return shaOf(now) === shaOf(sides.get(path));
+    const was = sides.get(path);
+    const now = await new Disk(dir).side(path, Array.isArray(was) ? was : undefined);
+    return shaOf(now) === shaOf(was) && (!Array.isArray(now) || !Array.isArray(was) || now[3] === was[3]);
   };
+  const written = new Set(plan.write.map(([path]) => path));
+  for (const [path, mode] of Object.entries(plan.chmod)) {
+    // Gone since: the box's own deletion.
+    if (!written.has(path) && (await disk.reachable(path))) await setMode(disk.full(path), mode);
+  }
   for (const path of plan.remove) {
     if (!(await still(path))) {
       next.behind[path] = null;
@@ -437,7 +503,7 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
       if (!file) continue;
       wanted.delete(path);
       if (createHash('sha256').update(bytes).digest('hex') !== file[2]) throw new Error(`the tree archive holds other bytes for ${path} than the answer names`);
-      const entry = (await still(path)) ? await writeTreeFile(dir, file, bytes) : null;
+      const entry = (await still(path)) ? await writeTreeFile(dir, file, bytes, plan.chmod[path]) : null;
       if (entry) {
         next.files[path] = entry;
         done.written.push(path);
@@ -451,20 +517,31 @@ async function apply(target: SessionTreeTarget, state: SessionTreeState | null, 
   return next;
 }
 
-/** Write one file of the tree. Null: a folder or a link the box made stands in its way. */
-export async function writeTreeFile(dir: string, [path, mode]: SessionTreeFile, bytes: Uint8Array): Promise<SessionTreeEntry | null> {
+/** Set the mode of the plain file at `full`, never through a link. */
+async function setMode(full: string, mode: SessionTreeMode): Promise<void> {
+  const handle = await open(full, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK).catch((error: NodeJS.ErrnoException) => (['ENOENT', 'ELOOP', 'EACCES'].includes(error.code ?? '') ? null : Promise.reject(error)));
+  if (!handle) return;
+  try {
+    if ((await handle.stat()).isFile()) await handle.chmod(mode === '100755' ? 0o755 : 0o644);
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Write one file of the tree, with `diskMode` when the box gave it a mode of its own. Null: a folder or a link the box made stands in its way. */
+export async function writeTreeFile(dir: string, [path, mode]: SessionTreeFile, bytes: Uint8Array, diskMode = mode): Promise<SessionTreeEntry | null> {
   const disk = new Disk(dir);
   const full = disk.full(path);
   if (!(await disk.reachable(path))) return null;
+  let entry: Stats;
   try {
     await mkdir(dirname(full), { recursive: true });
-    await replaceFile(dir, full, bytes, mode === '100755' ? 0o755 : 0o644);
+    entry = await replaceFile(dir, full, bytes, diskMode === '100755' ? 0o755 : 0o644);
   } catch (error) {
     if (['EISDIR', 'ENOTDIR', 'EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')) return null;
     throw error;
   }
-  const entry = await lstat(full);
-  return [createHash('sha256').update(bytes).digest('hex'), entry.size, entry.mtimeMs];
+  return [createHash('sha256').update(bytes).digest('hex'), entry.size, entry.mtimeMs, mode];
 }
 
 async function dropEmptyFolders(dir: string, path: string): Promise<void> {
@@ -486,14 +563,23 @@ export async function dropForeignSessionTree(target: SessionTreeTarget): Promise
   const files = { ...state.files };
   for (const [path, sha] of Object.entries(state.pending ?? {})) files[path] = [sha, -1, -1];
   const disk = new Disk(target.dir);
+  const sides = await disk.sides(Object.keys(files), files);
+  const gone = new Set(state.removing ?? []);
   const kept: Record<string, SessionTreeEntry> = {};
-  await eachOf(Object.keys(files), async (path) => {
-    const side = await disk.side(path, files[path]);
-    if (shaOf(side) === files[path]![0]) await unlink(disk.full(path));
+  const remove: string[] = [];
+  for (const [path, entry] of Object.entries(files)) {
+    const side = sides.get(path);
+    if (shaOf(side) === entry[0]) remove.push(path);
+    else if (Object.hasOwn(state.files, path) && !(side === null && gone.has(path))) kept[path] = entry;
+  }
+  // Written first: a boot that dies half way does not leave them as deletions of this session.
+  if (remove.length) await writeSessionTreeState(target.dir, { ...state, removing: [...gone, ...remove] });
+  await eachOf(remove, async (path) => {
+    if (shaOf(await disk.side(path, sides.get(path) as SessionTreeEntry)) === files[path]![0]) await unlink(disk.full(path));
     else if (Object.hasOwn(state.files, path)) kept[path] = files[path]!;
   });
   for (const path of Object.keys(files)) if (!Object.hasOwn(kept, path)) await dropEmptyFolders(target.dir, path);
-  await writeSessionTreeState(target.dir, { ...state, workspace_id: target.workspaceId, session_id: target.sessionId, view: '', behind: {}, files: state.workspace_id === target.workspaceId ? kept : {}, pending: undefined });
+  await writeSessionTreeState(target.dir, { ...state, workspace_id: target.workspaceId, session_id: target.sessionId, view: '', behind: {}, files: state.workspace_id === target.workspaceId ? kept : {}, pending: undefined, removing: undefined });
   return true;
 }
 
@@ -534,18 +620,31 @@ function git(args: string[], env: Record<string, string>, cwd?: string): Promise
   });
 }
 
-/** What the box changed since the tree's state. A new file is named, never read. */
+/** What the box changed since the tree's state. A new file is named, never read. What a sync that died wrote or removed is no edit of the box. */
 export async function readSessionTreeEdits(dir: string, state: SessionTreeState): Promise<SessionTreeEdits> {
   const disk = new Disk(dir);
-  const [untracked, sides] = await Promise.all([untrackedFiles(dir), disk.sides(Object.keys(state.files), state.files)]);
+  const pending = state.pending ?? {};
+  const removing = new Set(state.removing ?? []);
+  const [untracked, sides] = await Promise.all([untrackedFiles(dir), disk.sides([...Object.keys(state.files), ...Object.keys(pending)], state.files)]);
+  const files = { ...state.files };
+  for (const [path, side] of sides) {
+    if (Array.isArray(side) && Object.hasOwn(pending, path) && side[0] === pending[path]) files[path] = side;
+    else if (side === null && removing.has(path)) delete files[path];
+  }
   const local = new Map<string, string>();
+  const modes = new Map<string, SessionTreeMode>();
   // A folder or a link where the tree had a file is a file that is gone.
-  for (const [path, side] of sides) if (Array.isArray(side)) local.set(path, side[0]);
+  for (const [path, side] of sides) {
+    // Not in the state: a file of the box where a dead sync was to write. `untracked` names it, unless it is ignored.
+    if (!Array.isArray(side) || !Object.hasOwn(files, path)) continue;
+    local.set(path, side[0]);
+    modes.set(path, side[3]!);
+  }
   await eachOf(
-    untracked.filter((path) => !local.has(path) && !Object.hasOwn(state.files, path) && !treePathRefused(path)),
+    untracked.filter((path) => !local.has(path) && !Object.hasOwn(files, path) && !treePathRefused(path)),
     async (path) => {
       if (await lstat(disk.full(path)).then((entry) => entry.isFile(), () => false)) local.set(path, '');
     },
   );
-  return sessionTreeEdits(state, local);
+  return sessionTreeEdits({ files }, local, modes);
 }

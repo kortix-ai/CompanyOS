@@ -274,10 +274,17 @@ export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): str
   return [
     '## Agents you can hand work to',
     ...rosterLines(agents, DISPATCH_DESCRIPTION_MAX),
-    'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task, when it mostly does other work, and when you did the last one yourself. It takes the task from you directly, on its own computer: do not look for, open or clone the code or files first, not even to brief it.',
+    'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task and when it mostly does other work. It takes the task from you directly, on its own computer: do not look for, open or clone the code or files first, not even to brief it.',
     'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.',
   ].join('\n')
 }
+
+/**
+ * Beside the person's words in the first model request of their turn (runtime.ts, pi's `context` event), never stored or
+ * shown. In a chat where My Kortix had done such work itself, the same rule in the system prompt changed nothing.
+ */
+export const DISPATCH_TURN_NOTE =
+  '[Kortix, not the person: settle who does this first. Work that an agent under "Agents you can hand work to" is made for goes to that agent, with `agent` as your first tool call, also when you did the last change in this chat yourself. A general-purpose agent (worker) is made for no kind of work: when only that is left, do it yourself. Answer a question, or a request for advice, yourself.]'
 
 /** One line per agent: its name and what it is for. */
 function rosterLines(agents: readonly FrontAgent[], longest = DESCRIPTION_MAX): string[] {

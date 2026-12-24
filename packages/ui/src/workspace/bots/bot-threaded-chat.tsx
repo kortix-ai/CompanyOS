@@ -43,7 +43,7 @@ import type { AttachmentSubmission } from '../../session/composer/attachment-sub
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
-import { focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
+import { BOT_CARD_CLASS, focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
 import { BotChatSkeleton } from './bot-chat-skeleton';
 import { ReviewSettings } from './review-settings';
 import { BotModelSwitcher } from './bot-model-switcher';
@@ -896,7 +896,7 @@ function AgentMessageComposer({
   return (
     <SessionChatInput
       inline
-      cardClassName={CARD_CLASS}
+      cardClassName={BOT_CARD_CLASS}
       projectId={projectId}
       draftScope={draftScope}
       hideAgentPicker
@@ -916,6 +916,3 @@ function AgentMessageComposer({
     />
   );
 }
-
-/** The Agent card: a pill while it is one row, the card's own radius once the text wraps (as `BotComposer`). */
-const CARD_CLASS = 'data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full';

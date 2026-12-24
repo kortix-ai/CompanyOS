@@ -520,6 +520,26 @@ describe('a reader disclosure keeps the viewport still (KRTX-6049)', () => {
     expect(page.el.dataset.follow).toBe('true');
   });
 
+  test('a history hold does not resume follow when the reader scrolls up during it', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 600 },
+    ]);
+    page.settle();
+    expect(page.el.dataset.follow).toBe('true');
+    let hold: { apply: () => void; release: () => void } | null = null;
+    act(() => {
+      hold = autoRef!.holdHistoryAnchor();
+    });
+    expect(page.el.dataset.follow).toBe('false');
+    page.scrollTo(0);
+    act(() => {
+      hold!.release();
+    });
+    expect(page.el.dataset.follow).toBe('false');
+    expect(page.el.scrollTop).toBe(0);
+  });
+
   test('a disclosure click during a send glide stops the glide instead of scrolling the row away', () => {
     const page = live(
       [

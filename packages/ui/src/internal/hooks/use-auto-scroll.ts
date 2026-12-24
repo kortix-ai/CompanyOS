@@ -512,6 +512,9 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const content = contentRef.current;
     if (!el || !content) return { apply() {}, release() {} };
     const wasFollowing = followRef.current;
+    // The hold cancels follow; remember whether it may resume. A reader intent that leaves
+    // the end during the hold (`leaveEnd`) clears this, so release must not pull them back.
+    followResumeRef.current = wasFollowing;
     if (wasFollowing) setFollow(false, 'history-anchor');
     historyHoldRef.current = true;
     readerAnchorRef.current = null;
@@ -527,12 +530,14 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
         readerAnchorRef.current = null;
         const node = scrollRef.current;
         if (!node) return;
-        if (wasFollowing) {
-          // The reader was following when the pull started; keep following even if content grew
-          // mid-hold (the next settle puts the view back at the end), as before this hold.
+        if (followRef.current || (wasFollowing && followResumeRef.current)) {
+          // The reader was following when the pull started and did not leave the end during the
+          // hold; keep following even if content grew mid-hold (the next settle puts the view
+          // back at the end). A reader who scrolled up stays where they are.
           setFollow(true, 'history-end');
           setShowScrollButton(false);
         } else {
+          followResumeRef.current = false;
           ensureReaderAnchor(node);
           setShowScrollButton(chevronVisible(distanceFromEnd(node) - spacerHeightRef.current));
         }

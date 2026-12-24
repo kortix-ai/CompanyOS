@@ -120,6 +120,13 @@ function distanceFromEnd(el: HTMLElement): number {
   return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
+/** `scrollTop` at the end with `room` under the content. Not read from `scrollHeight`: a browser
+ *  never reports less than the viewport, so a chat shorter than the page would seem to scroll. */
+const endWith = (at: { scrollTop: number; blank: number }, room: number): number => Math.max(0, at.scrollTop - at.blank + room);
+
+/** Open or closed, as the control says it: `aria-expanded`, or its `<details>`. */
+const toggleState = (trigger: Element): string => trigger.getAttribute('aria-expanded') ?? String(trigger.closest('details')?.open);
+
 /** The last turn of the transcript: the live one while the agent works. The spacer follows the
  *  column the turns sit in. */
 function lastTurnBefore(spacer: HTMLElement): Element | null {
@@ -160,8 +167,9 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
    *  the viewport's size. A lower `scrollTop` after a layout change is the browser's clamp. Also what a session view
    *  hidden in an `<Activity>` gets back when it is shown again: `display: none` drops its offset. */
   const viewRef = useRef<{ top: number; turn: Element | null; turnTop: number; size: string }>({ top: 0, turn: null, turnTop: 0, size: '' });
-  /** The row the reader just opened or closed, and where it stood in the viewport. */
-  const holdRef = useRef<{ el: Element; top: number } | null>(null);
+  /** The control the reader just pressed, its state then, and where its row and its turn stood in
+   *  the viewport. The turn stands in for a control that leaves once pressed ("Show all"). */
+  const holdRef = useRef<{ trigger: Element; state: string; places: { el: Element; top: number }[] } | null>(null);
   /** The follow stopped for a row opened past the end: closing it again resumes the follow. */
   const openedPastEndRef = useRef(false);
   /** The one bit, with its reason, mirrored onto the scroll element as `data-follow` /
@@ -207,8 +215,6 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       size: `${el.clientWidth}x${viewport}`,
       viewTop,
       scrollTop: el.scrollTop,
-      /** `scrollTop` at the end of the content, with no room under it. */
-      contentEnd: el.scrollHeight - prevRoom - viewport,
       /** The part of the viewport under the last line. */
       blank: viewTop + viewport - end,
       room: prevRoom,
@@ -279,22 +285,28 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       if (waitedSince !== null) glide(true);
       return;
     }
-    const hold = holdRef.current?.el.isConnected ? holdRef.current : null;
+    const pressed = holdRef.current;
     holdRef.current = null;
+    // A press that opened and closed nothing holds nothing.
+    const hold =
+      pressed && (!pressed.trigger.isConnected || toggleState(pressed.trigger) !== pressed.state)
+        ? pressed.places.find(({ el }) => el.isConnected)
+        : undefined;
     // How far the view must move for the lines the reader looks at to stay where they were.
     let shift = 0;
     if (hold) shift = hold.el.getBoundingClientRect().top - at.viewTop - hold.top;
-    else if (viewRef.current.turn === at.turn && at.contentEnd + at.room - scrollTop <= 1) {
+    else if (viewRef.current.turn === at.turn && endWith(at, at.room) - scrollTop <= 1) {
       // The browser's clamp, less what left above the live turn: what the live turn itself gave up.
       const clamped = viewRef.current.top - scrollTop;
       if (clamped > 1) shift = Math.max(0, Math.min(clamped, clamped + at.turnTop - viewRef.current.turnTop));
       const resized = viewRef.current.size !== at.size;
       if (!holdsLiveTurn({ blank: at.blank + shift, viewport: at.viewport, baseRoom, resized })) shift = 0;
     }
-    const wanted = roomFor(at.blank + shift, baseRoom);
+    // At the top there is nothing to hold: a chat shorter than the page is blank under its end.
+    const wanted = scrollTop + shift > 0 ? roomFor(at.blank + shift, baseRoom) : baseRoom;
     // With nothing to hold, the room only shrinks, by what the content fills.
     const room = hold || shift > 0 ? wanted : Math.max(baseRoom, Math.min(at.room, wanted));
-    const end = at.contentEnd + room;
+    const end = endWith(at, room);
     // The reader opened a row past the end: they read it, the view stops following until it is closed.
     if (hold && (followRef.current || openedPastEndRef.current)) setFollow(isAtEnd(end - scrollTop - shift), 'toggle');
     // A send that has not rendered yet moves nothing: its glide starts from here.
@@ -318,7 +330,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
         return;
       }
       stopGlide();
-      place(at, at.baseRoom, at.contentEnd + at.baseRoom);
+      place(at, at.baseRoom, endWith(at, at.baseRoom));
     },
     [setFollow, measure, place, glide, stopGlide, chevron],
   );
@@ -396,9 +408,14 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       const target = e.target as HTMLElement | null;
       const trigger = target?.closest?.(TOGGLE_SELECTOR);
       if (!trigger || glideRef.current || sendWaitRef.current !== null) return;
-      const region = trigger.getAttribute('aria-expanded') === 'false' && el.ownerDocument.getElementById(trigger.getAttribute('aria-controls') ?? '');
+      const state = toggleState(trigger);
+      const region = state === 'false' && el.ownerDocument.getElementById(trigger.getAttribute('aria-controls') ?? '');
       const row = region && region.compareDocumentPosition(trigger) & Node.DOCUMENT_POSITION_FOLLOWING ? region : trigger;
-      const hold = { el: row, top: row.getBoundingClientRect().top - el.getBoundingClientRect().top };
+      const viewTop = el.getBoundingClientRect().top;
+      const places = [row, trigger.closest('[data-turn-id]')].flatMap((node) =>
+        node ? [{ el: node, top: node.getBoundingClientRect().top - viewTop }] : [],
+      );
+      const hold = { trigger, state, places };
       holdRef.current = hold;
       // Its layout lands in the next frame. A press that changed nothing holds nothing after it.
       requestAnimationFrame(() =>

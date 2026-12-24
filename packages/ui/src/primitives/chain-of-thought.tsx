@@ -48,7 +48,7 @@ export type ChainOfThoughtStepProps = React.ComponentProps<typeof Disclosure>;
  * ended up as the one row in the chain with no rail beside it. The `has-`
  * clause asks the descendants instead: if anything inside this step is open,
  * there is content, and content is what the line is for. A row left open under
- * a closed one (`data-folded`, `DisclosureContent`) is out of sight: no line.
+ * a closed one (`hidden`, `DisclosureContent`) is out of sight: no line.
  *
  * Positioning: the rail is absolute so `bottom-0` stretches it to whatever the
  * step currently is — a search card, a command block, a paragraph of reasoning.
@@ -76,7 +76,7 @@ export function ChainOfThoughtStep({ children, className, ...props }: ChainOfTho
         className={cn(
           'bg-muted-foreground/15 absolute top-6 bottom-0 left-2 w-[1px]',
           'hidden group-data-[state=open]/step:block',
-          'group-has-[[data-state=open]:not([data-folded]_*)]/step:block',
+          'group-has-[[data-state=open]:not([hidden]_*)]/step:block',
         )}
       />
       {children}

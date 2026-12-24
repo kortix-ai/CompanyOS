@@ -158,7 +158,8 @@ function live(rows: { id: string; height: number }[], initialViewport = 600) {
   const room = () => parseFloat(spacer.style.height || '0');
   const max = () => Math.max(0, contentEnd() + room() - viewport);
   Object.defineProperty(el, 'clientHeight', { get: () => viewport, configurable: true });
-  Object.defineProperty(el, 'scrollHeight', { get: () => contentEnd() + room(), configurable: true });
+  // A browser never reports less than the viewport.
+  Object.defineProperty(el, 'scrollHeight', { get: () => Math.max(viewport, contentEnd() + room()), configurable: true });
   Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = Math.min(Math.max(0, v), max())), configurable: true });
   const rowEls = Array.from(content.querySelectorAll('[data-turn-id]'));
   const docTop = (id: string) => {
@@ -179,6 +180,11 @@ function live(rows: { id: string; height: number }[], initialViewport = 600) {
     top = Math.min(top, max());
     act(() => observers.forEach((observer) => observer.fire()));
   };
+  /** The reader presses a control: React flips its state in the same event. */
+  const press = (control: Element, event: Event = new win.MouseEvent('click', { bubbles: true }) as unknown as Event) => {
+    act(() => void control.dispatchEvent(event));
+    control.setAttribute('aria-expanded', String(control.getAttribute('aria-expanded') === 'false'));
+  };
   const toggleOf = (id: string) => rowEls[rows.findIndex((row) => row.id === id)]!.querySelector('button')!;
   stubLive(spacer, () => contentEnd() - top, room);
   return {
@@ -186,6 +192,7 @@ function live(rows: { id: string; height: number }[], initialViewport = 600) {
     room,
     max,
     layout,
+    press,
     toggleOf,
     /** The composer shrinks or a panel closes: the viewport changes size, the content does not. */
     resizeViewport: (height: number) => {
@@ -197,7 +204,7 @@ function live(rows: { id: string; height: number }[], initialViewport = 600) {
     rowTop: (id: string) => docTop(id) - top,
     /** The reader presses a row's header; its content then takes `height`. */
     toggle: (id: string, height: number) => {
-      act(() => void toggleOf(id).dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as unknown as Event));
+      press(toggleOf(id));
       layout(id, height);
     },
     /** The scroll event of the last move, delivered in the next frame before its layout. */
@@ -310,12 +317,13 @@ describe('a sent message sits at the top, its reply fills the page under it', ()
   });
 
   test('a reply longer than the page leaves only the gap, and the viewport glides to the end', () => {
-    const { scroll } = mount([{ id: 'u0', top: 0, height: 2000 }], 600, 2000);
+    // 2000 px of content and the 24 px gap: the end is 2024 − 600.
+    const { scroll } = mount([{ id: 'u0', top: 0, height: 2000 }], 600, 2024);
     act(() => autoRef?.anchorTurn('u0'));
     expect(spacerHeight()).toBe('24px');
     expect((scroll as HTMLElement).dataset.follow).toBe('true');
     runFrames(0, 225, 450);
-    expect((scroll as HTMLElement).scrollTop).toBe(1400);
+    expect((scroll as HTMLElement).scrollTop).toBe(1424);
   });
 
   test('the send glide eases toward the end and re-aims when the end moves mid-glide', () => {
@@ -417,21 +425,52 @@ describe('a row the reader opens or closes stays under the pointer (KRTX-6049)',
 
   test('a key toggles it the same way', () => {
     const page = atEnd();
-    act(() => void page.toggleOf('row').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event));
+    page.press(page.toggleOf('row'), new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
     page.resize('row', 340);
     expect(page.rowTop('row')).toBe(36);
   });
 
-  test('a press that changes nothing, or opens a menu, leaves the follow alone', () => {
+  test('a press that opens nothing, or opens a menu, leaves the follow alone', () => {
     const page = atEnd();
+    // The control stays as it was, and a line lands in the same frame.
     act(() => void page.toggleOf('row').dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as unknown as Event));
-    runFrames(16, 32);
     page.layout('u1', 700);
+    expect(page.el.scrollTop).toBe(page.max());
+    // It opens content that takes no space, and a line lands two frames later.
+    page.press(page.toggleOf('row'));
+    runFrames(16, 32);
+    page.layout('u1', 800);
     expect(page.el.scrollTop).toBe(page.max());
     page.toggleOf('row').setAttribute('aria-haspopup', 'menu');
     page.toggle('row', 80);
     expect(page.el.scrollTop).toBe(page.max());
     expect(page.el.dataset.follow).toBe('true');
+  });
+
+  test('a control that leaves once pressed ("Show all") holds its turn', () => {
+    const page = atEnd();
+    const control = page.toggleOf('row');
+    page.press(control);
+    control.remove();
+    page.layout('row', 340);
+    expect(page.rowTop('row')).toBe(36);
+    expect(page.el.dataset.follow).toBe('false');
+  });
+
+  test('in a chat shorter than the page nothing scrolls, and the follow goes on', () => {
+    const page = live([{ id: 'u0', height: 100 }, { id: 'row', height: 40 }, { id: 'u1', height: 230 }]);
+    page.settle();
+    expect(page.room()).toBe(24);
+    page.layout('u1', 240);
+    expect(page.room()).toBe(24);
+    page.toggle('row', 140);
+    expect(page.el.scrollTop).toBe(0);
+    expect(page.room()).toBe(24);
+    expect(page.el.dataset.follow).toBe('true');
+    // The answer grows past the page: its newest line stays in view.
+    page.layout('u1', 900);
+    expect(page.max()).toBeGreaterThan(0);
+    expect(page.el.scrollTop).toBe(page.max());
   });
 
   test('a "Show more" under the text it opens keeps the text in place, and "Show less" the control', () => {
@@ -448,17 +487,15 @@ describe('a row the reader opens or closes stays under the pointer (KRTX-6049)',
     let height = 200;
     stubLive(region, () => page.rowTop('text'), () => height);
     stubLive(control, () => page.rowTop('text') + height, () => 20);
-    height = 200;
-    act(() => void control.dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as unknown as Event));
+    page.press(control);
     height = 900;
     page.layout('text', 900);
     expect(page.rowTop('text')).toBe(20);
     // Read to its end, then closed from there: the control stays, the text above it folds down.
-    control.setAttribute('aria-expanded', 'true');
     page.scrollTo(700);
     runFrames(200);
     const at = page.rowTop('text') + height;
-    act(() => void control.dispatchEvent(new win.MouseEvent('click', { bubbles: true }) as unknown as Event));
+    page.press(control);
     height = 700;
     page.layout('text', 700);
     expect(page.rowTop('text') + height).toBe(at);

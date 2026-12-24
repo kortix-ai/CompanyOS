@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import { act, useEffect, useState } from 'react';
+import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
@@ -16,6 +16,7 @@ Object.defineProperty(globalThis, 'window', { value: win, configurable: true, wr
 Object.defineProperty(globalThis, 'document', { value: win.document, configurable: true, writable: true });
 
 const { Disclosure, DisclosureContent, DisclosureTrigger } = await import('./disclosure');
+const { Accordion, AccordionContent, AccordionItem, AccordionTrigger } = await import('./accordion');
 const { TurnViewport } = await import('../session/turn/turn-viewport');
 
 let mounts = 0;
@@ -77,38 +78,55 @@ describe('a disclosure inside a transcript turn', () => {
     press('body');
     const body = find('[data-testid="body"]');
     press('row');
-    expect(find('.content')?.style.display).toBe('none');
+    expect(find('.content')?.hidden).toBe(true);
     press('row');
-    expect(find('.content')?.style.display).toBe('');
+    expect(find('.content')?.hidden).toBe(false);
     expect(find('[data-testid="body"]')).toBe(body);
     expect(body?.textContent).toBe('pressed 1');
     expect(mounts).toBe(1);
   });
 
-  test('a closed body runs no effect: a timer in it stops', () => {
-    let running = 0;
-    function Timer() {
-      useEffect(() => {
-        running++;
-        return () => void running--;
-      }, []);
-      return null;
+  test('a closed body does not render with the stream around it, and opens on the latest', () => {
+    let renders = 0;
+    function Output({ text }: { text: string }) {
+      renders++;
+      return <p>{text}</p>;
     }
-    mount(
+    const streamed = (text: string) => (
       <TurnViewport turnId="t1">
         <Disclosure defaultOpen>
           <DisclosureTrigger>
-            <div data-testid="row">Thinking</div>
+            <div data-testid="row">Ran a command</div>
           </DisclosureTrigger>
-          <DisclosureContent>
-            <Timer />
+          <DisclosureContent contentClassName="content">
+            <Output text={text} />
           </DisclosureContent>
         </Disclosure>
-      </TurnViewport>,
+      </TurnViewport>
     );
-    expect(running).toBe(1);
+    mount(streamed('one'));
     press('row');
-    expect(running).toBe(0);
+    renders = 0;
+    act(() => root?.render(streamed('one two')));
+    act(() => root?.render(streamed('one two three')));
+    expect(renders).toBe(0);
+    press('row');
+    expect(find('.content')?.textContent).toBe('one two three');
+  });
+
+  test('an accordion takes its height in one layout too, and animates it elsewhere', () => {
+    const accordion = (
+      <Accordion type="single" defaultValue="a">
+        <AccordionItem value="a">
+          <AccordionTrigger>Details</AccordionTrigger>
+          <AccordionContent>body</AccordionContent>
+        </AccordionItem>
+      </Accordion>
+    );
+    mount(<TurnViewport turnId="t1">{accordion}</TurnViewport>);
+    expect(find('[data-slot="accordion-content"]')?.className).not.toContain('animate-accordion');
+    act(() => root?.render(accordion));
+    expect(find('[data-slot="accordion-content"]')?.className).toContain('animate-accordion-down');
   });
 
   test('content that is open when it mounts does not fade in', () => {

@@ -889,6 +889,7 @@ export function MessageAttachments({
                 <li key={file.key} className="contents">
                   <button
                     type="button"
+                    aria-expanded={false}
                     onClick={(e) => {
                       e.stopPropagation();
                       setExpanded(true);

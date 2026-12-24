@@ -1385,10 +1385,11 @@ export async function getVolumeCommit(volume: DriveVolume, commitId: string, opt
  * Platinum's verdict on whether the volume holds everything written to it:
  * `ok` once no mount, merge queue, open commit or block not yet in object
  * storage holds a write. `probe=false` reads it from Platinum's database.
+ * `reason` is the code of the worst finding, `ageSeconds` how long it holds.
  */
-export async function volumeHealth(volume: DriveVolume): Promise<{ status: string; reason: string | null }> {
-  const r = await callJson<{ status?: string; reason?: string | null }>(volume, `${v(volume)}/health?probe=false`, { signal: AbortSignal.timeout(15_000) });
-  return { status: r.status ?? 'unknown', reason: r.reason ?? null };
+export async function volumeHealth(volume: DriveVolume): Promise<{ status: string; reason: string | null; ageSeconds: number | null }> {
+  const r = await callJson<{ status?: string; reason?: string | null; reasons?: Array<{ code?: string; age_seconds?: number | null }> }>(volume, `${v(volume)}/health?probe=false`, { signal: AbortSignal.timeout(15_000) });
+  return { status: r.status ?? 'unknown', reason: r.reason ?? null, ageSeconds: r.reasons?.find((x) => x.code === r.reason)?.age_seconds ?? null };
 }
 
 /** One mount of a volume on a sandbox, running or stopped. */

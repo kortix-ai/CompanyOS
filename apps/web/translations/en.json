@@ -22137,7 +22137,7 @@
       "denyDescription": "The agents do not run these actions.",
       "denyConfirm": "Deny {count}",
       "dismissTitle": "Dismiss {count, plural, one {# item} other {# items}}?",
-      "dismissDescription": "Moves to Done.",
+      "dismissDescription": "{count, plural, one {It moves} other {They move}} to Done.",
       "dismissConfirm": "Dismiss {count}",
       "riskNone": "No risk",
       "riskLow": "Low risk",
@@ -22548,7 +22548,7 @@
         "takeover": "You’re reviewing this version.",
         "escalate": "A person needs to review this version."
       },
-      "versionGone": "This version is no longer stored.",
+      "versionGone": "This version can’t be opened. It is private or no longer stored.",
       "title": "Review",
       "notFound": "This item is no longer available.",
       "approveAsk": "Approve this work?",

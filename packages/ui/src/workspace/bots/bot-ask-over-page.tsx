@@ -18,7 +18,7 @@ export function AskOverPage({ projectId, ask, onClose }: { projectId: string; as
   const [shown, setShown] = useState(ask);
   if (ask && ask !== shown) setShown(ask);
   const { data: feed } = useNeedsYou(projectId, { enabled: !!ask });
-  const asks = useSessionAsks(projectId).data?.asks;
+  const asks = useSessionAsks(projectId, { enabled: !!ask }).data?.asks;
   const plan = useMemo(
     () => (shown ? botAskPlan({ botId: shown.bot_id ?? '', items: [{ ...shown, bot_id: shown.bot_id ?? '' }], asks, roots: NO_THREADS }) : null),
     [shown, asks],

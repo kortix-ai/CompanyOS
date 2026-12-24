@@ -21,6 +21,8 @@ Object.assign(globalThis, {
   requestAnimationFrame: win.requestAnimationFrame.bind(win),
   cancelAnimationFrame: win.cancelAnimationFrame.bind(win),
   HTMLElement: win.HTMLElement,
+  HTMLInputElement: win.HTMLInputElement,
+  HTMLTextAreaElement: win.HTMLTextAreaElement,
   Element: win.Element,
   Node: win.Node,
   ShadowRoot: win.ShadowRoot,
@@ -179,6 +181,58 @@ test('an access request no session carries is a row, and opens in the pane', asy
   }
 });
 
+const press = (key: string) =>
+  act(async () => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  });
+
+test('an open ask takes only the keys it uses: digits switch lists over a permission, not over a question', async () => {
+  const permission = { ...ask, id: 'permission:synthetic', kind: 'permission', title: 'Run the build?' } as SessionAsk;
+  for (const [open, segments] of [[ask, []], [permission, ['waiting']]] as const) {
+    const asked: string[] = [];
+    const page = await mountPage(
+      { initialItems: [], sessionAsks: [open], segment: 'needs_you', onSegmentChange: (next) => asked.push(next) },
+      new URLSearchParams({ id: open.id }).toString(),
+    );
+    try {
+      await press('2');
+      expect(asked).toEqual([...segments]);
+    } finally {
+      page.unmount();
+    }
+  }
+});
+
+test('with an ask open, select mode still answers x', async () => {
+  const outputs = MOCK_ITEMS.filter((item) => item.kind === 'output' && item.status === 'needs_you').slice(0, 1);
+  const items = [outputs[0], { ...outputs[0], id: 'second-output', title: 'Second output' }] as ReviewItem[];
+  const page = await mountPage({ initialItems: items, sessionAsks: [ask] }, new URLSearchParams({ id: ask.id }).toString());
+  const checked = () => page.host.querySelectorAll('[role="option"][aria-selected="true"]').length;
+  try {
+    const box = page.host.querySelector<HTMLElement>('[data-item-id="second-output"] [role="checkbox"]')!;
+    await act(async () => box.click());
+    expect(checked()).toBe(1);
+    await press('x');
+    expect(checked()).toBe(0);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('closing and opening the list keeps the open item mounted, with what was typed', async () => {
+  const page = await mountPage({ initialItems: [change('cr:one', 'Make the plan')], sessionAsks: [ask] }, new URLSearchParams({ id: ask.id }).toString());
+  try {
+    const deck = page.deck();
+    for (const listShown of [false, true]) {
+      await act(async () => page.host.querySelector<HTMLElement>('[data-testid="review-peek-open"]')!.click());
+      expect(page.titles().length > 0).toBe(listShown);
+      expect(page.deck() === deck).toBe(true);
+    }
+  } finally {
+    page.unmount();
+  }
+});
+
 async function openMenu(trigger: HTMLElement) {
   await act(async () => {
     trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
@@ -241,13 +295,15 @@ test('a store that did not answer reads as an incomplete list, never as nothing 
 test('in the swipe view, Questions holds the asks beside the review cards', async () => {
   const page = await mountPage({ initialItems: [change('cr:one', 'Make the plan')], sessionAsks: [ask], deckEnabled: true, defaultView: 'cards' });
   const pick = async (label: string) => {
-    const tab = [...page.host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === label);
+    const tab = [...page.host.querySelectorAll('[role="tab"]')].find((node) => node.textContent?.startsWith(label));
     if (!tab) throw new Error(`Missing tab ${label}`);
     // Tabs activate on mousedown.
     await act(async () => { tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
   };
   try {
     expect(page.deck()?.textContent).toStartWith('paused');
+    // Each tab counts what it holds.
+    expect([...page.host.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Reviews1', 'Questions1']);
     await pick('Questions');
     expect(page.deck()?.textContent).toStartWith('shown');
     await pick('Reviews');

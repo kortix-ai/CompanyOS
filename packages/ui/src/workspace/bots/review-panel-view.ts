@@ -112,8 +112,11 @@ function askKind(ask: NeedsYouItem): PanelReviewKind {
 /** The Review id a needs-you item opens (`/review?id=<id>`), or null when it is answered elsewhere. */
 const reviewIdOf = (ask: NeedsYouItem) => (ask.href.startsWith('/review?') ? new URLSearchParams(ask.href.slice('/review?'.length)).get('id') : null);
 
-/** Every row, each thing once: what waits on the person (`asks`), then the reviews. An ask with a review takes its facts (pure). */
-export function reviewRows(items: readonly ApiReviewItem[], asks: readonly NeedsYouItem[]): PanelReviewRow[] {
+/**
+ * Every row, each thing once: what waits on the person (`asks`), then the reviews. An ask with a review takes its facts (pure).
+ * `asksOnly`: the person decides nothing but `asks`, so any other open review waits on someone else.
+ */
+export function reviewRows(items: readonly ApiReviewItem[], asks: readonly NeedsYouItem[], asksOnly = false): PanelReviewRow[] {
   const byId = new Map(items.map((item) => [item.review_item_id, item]));
   const rows = new Map<string, PanelReviewRow>();
   for (const ask of asks) {
@@ -126,7 +129,11 @@ export function reviewRows(items: readonly ApiReviewItem[], asks: readonly Needs
         : { id, kind: askKind(ask), title: ask.title, status: 'needs_you', createdAt: ask.created_at, updatedAt: ask.created_at, risk: ask.risk ?? null, number: null, files: null, sessionTitle: null, ask },
     );
   }
-  for (const item of byId.values()) if (!rows.has(item.review_item_id)) rows.set(item.review_item_id, itemRow(item, null));
+  for (const item of byId.values()) {
+    if (rows.has(item.review_item_id)) continue;
+    const row = itemRow(item, null);
+    rows.set(item.review_item_id, asksOnly && row.status === 'needs_you' ? { ...row, status: 'waiting' } : row);
+  }
   return [...rows.values()];
 }
 

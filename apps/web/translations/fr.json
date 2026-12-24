@@ -22090,7 +22090,7 @@
       "denyDescription": "Les agents n'exécutent pas ces actions.",
       "denyConfirm": "Refuser {count}",
       "dismissTitle": "Ignorer {count, plural, one {# élément} other {# éléments}} ?",
-      "dismissDescription": "Ils passent dans Terminé.",
+      "dismissDescription": "{count, plural, one {Il passe} other {Ils passent}} dans Terminé.",
       "dismissConfirm": "Ignorer {count}",
       "riskNone": "Aucun risque",
       "riskLow": "Risque faible",
@@ -22501,7 +22501,7 @@
         "takeover": "Vous examinez cette version.",
         "escalate": "Une personne doit examiner cette version."
       },
-      "versionGone": "Cette version n’est plus enregistrée.",
+      "versionGone": "Impossible d’ouvrir cette version. Elle est privée ou n’est plus enregistrée.",
       "title": "Revue",
       "notFound": "Cet élément n’est plus disponible.",
       "approveAsk": "Approuver ce travail ?",

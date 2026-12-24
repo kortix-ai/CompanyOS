@@ -4,16 +4,17 @@ import { getProject, type ApiReviewItem, REVIEW_CONTROL_ACTIONS, reviewVerdictAl
 import { contract, qk } from '@kortix/sdk/react';
 import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 
 import { ProjectFilesProvider } from '../../files/project/context';
 import { useTranslations } from '../../i18n';
 import { useProjectCans } from '../../internal/lib/use-project-can';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
+import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
 import { ErrorState } from '../../primitives/error-state';
 import { Hint } from '../../primitives/hint';
-import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
+import { Modal, ModalContent, modalDismissesOnOutsideInteraction, ModalTitle } from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, infoToast, successToast } from '../../primitives/toast';
 import { UiLink, useUiRouter } from '../../providers/ui-provider';
@@ -52,11 +53,27 @@ export function ReviewItemOverPage({
   if (itemId && itemId !== shownId) setShownId(itemId);
   const reviewPath = uiRoutes().review?.(projectId);
   const close = () => onChange(null);
+  const content = useRef<HTMLDivElement>(null);
+  /** A note is typed and not sent: Escape and a click outside must not discard it. */
+  const noteTyped = () =>
+    [...(content.current?.querySelectorAll('textarea') ?? [])].some((field) => !field.readOnly && field.value.trim() !== '');
   return (
     <ProjectFilesProvider value={{ projectId, ref: project.data?.default_branch ?? 'main', defaultBranch: project.data?.default_branch }}>
       <Modal open={!!itemId} onOpenChange={(open) => !open && close()}>
         <ModalContent
+          ref={content}
           variant="base"
+          onEscapeKeyDown={(event) => {
+            if (hasOpenFloatingLayer()) return event.preventDefault();
+            // The first Escape leaves the field; the next one closes.
+            if (noteTyped() && document.activeElement?.matches('textarea, input') && content.current?.contains(document.activeElement)) {
+              event.preventDefault();
+              content.current.focus();
+            }
+          }}
+          onInteractOutside={(event) => {
+            if (noteTyped() || !modalDismissesOnOutsideInteraction(event.detail.originalEvent.target, true)) event.preventDefault();
+          }}
           aria-describedby={undefined}
           data-testid="review-item-over-page"
           className="flex h-[94dvh] max-h-[94dvh] min-h-0 w-full flex-col gap-0 space-y-0 overflow-hidden p-0 lg:h-[90vh] lg:max-h-[90vh] lg:max-w-5xl"

@@ -22090,7 +22090,7 @@
       "denyDescription": "Die Agenten führen diese Aktionen nicht aus.",
       "denyConfirm": "{count} ablehnen",
       "dismissTitle": "{count, plural, one {# Eintrag} other {# Einträge}} verwerfen?",
-      "dismissDescription": "Sie wechseln zu Erledigt.",
+      "dismissDescription": "{count, plural, one {Er wechselt} other {Sie wechseln}} zu Erledigt.",
       "dismissConfirm": "{count} verwerfen",
       "riskNone": "Kein Risiko",
       "riskLow": "Geringes Risiko",
@@ -22501,7 +22501,7 @@
         "takeover": "Du prüfst diese Version.",
         "escalate": "Eine Person muss diese Version prüfen."
       },
-      "versionGone": "Diese Version ist nicht mehr gespeichert.",
+      "versionGone": "Diese Version lässt sich nicht öffnen. Sie ist privat oder nicht mehr gespeichert.",
       "title": "Review",
       "notFound": "Dieser Eintrag ist nicht mehr verfügbar.",
       "approveAsk": "Diese Arbeit genehmigen?",

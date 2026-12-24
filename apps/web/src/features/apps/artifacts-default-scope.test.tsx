@@ -47,10 +47,11 @@ mock.module('@kortix/ui/providers/ui-provider', () => ({
   useUiViewerId: () => 'me',
 }));
 mock.module('@kortix/ui/internal/layout/sidebar-toggle', () => ({ SidebarToggle: () => null }));
+let denied = '';
 const projectCan = await import('@kortix/ui/internal/lib/use-project-can');
 mock.module('@kortix/ui/internal/lib/use-project-can', () => ({
   ...projectCan,
-  useProjectCan: () => ({ allowed: true }),
+  useProjectCan: (_project: string, action: string) => ({ allowed: action !== denied }),
 }));
 
 // After the DOM: Base UI reads at import whether there is one.
@@ -245,4 +246,16 @@ test('Review with nothing in it says what will show there', async () => {
   const page = await open([mine], '?scope=review');
   expect(page.selected()).toBe('Review');
   expect(page.text()).toContain('Outputs an agent submits for review show here.');
+});
+
+test('without review access there is no Review tab, and its link opens the artifacts', async () => {
+  denied = 'project.review.read';
+  try {
+    const page = await open([mine], '?scope=review', [output('r1', 'Launch deck', 's1', [artifactFile('a4')])]);
+    expect(page.tabs()).toEqual(['All', 'Yours', 'Shared with you']);
+    expect(page.selected()).toBe('Yours');
+    expect(page.text()).toContain('My plan');
+  } finally {
+    denied = '';
+  }
 });

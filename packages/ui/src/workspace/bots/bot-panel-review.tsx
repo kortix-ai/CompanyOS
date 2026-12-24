@@ -8,7 +8,9 @@ import { useMemo, useState, type ComponentType, type MouseEvent } from 'react';
 
 import { useLoadReveal } from '../../customize/shared/capability-skeleton';
 import { useLocale, useTranslations } from '../../i18n';
+import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { relativeTime } from '../../internal/lib/relative-time';
+import { useProjectCan } from '../../internal/lib/use-project-can';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { InlineMeta, InlineMetaTime } from '../../primitives/inline-meta';
@@ -74,8 +76,12 @@ export function BotPanelReview() {
   const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
   const client = useQueryClient();
   const listKey = qk.project.reviewItemsScope(projectId);
+  // Without review access the list answers 403; what waits on the person still shows.
+  const canRead = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ);
+  const canAct = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_REVIEW_ACT);
+  const reads = canRead.allowed || canRead.isError ? (listed.length > 0 ? listed : [null]) : [];
   const read = useQueries({
-    queries: (listed.length > 0 ? listed : [null]).map((agent) => ({
+    queries: reads.map((agent) => ({
       // Under the scope every verdict refreshes.
       queryKey: [...listKey, 'agent-panel', agent],
       queryFn: () => readAll(projectId, agent),
@@ -87,19 +93,21 @@ export function BotPanelReview() {
     combine: joinReads,
   });
   const feed = useNeedsYou(projectId, own ? { bot: bot.bot_id } : undefined);
-  const loading = read.loading || feed.isPending;
+  const loading = canRead.isLoading || read.loading || feed.isPending;
+  // A feed cut at a page, or with a store that did not answer, proves nothing about what it lacks.
+  const asksOnly = !canAct.allowed && !canAct.isLoading && !canAct.isError && !!feed.data && !feed.data.next_cursor && !feed.data.failed_sources?.length;
   const reveal = useLoadReveal(loading);
   const names = listed.join('\n');
   const groups = useMemo(() => {
     const agents = names ? names.split('\n') : [];
     const asks = (feed.data?.items ?? []).filter((ask) => own || agents.length === 0 || agents.some((name) => name === ask.bot_id || name === ask.agent_name));
     const rows = reviewOrder(
-      reviewRows(read.rows, asks).filter((row) => reviewMatches(row, needle, { kinds: view.kinds, statuses: view.statuses, dates: view.dates })),
+      reviewRows(read.rows, asks, asksOnly).filter((row) => reviewMatches(row, needle, { kinds: view.kinds, statuses: view.statuses, dates: view.dates })),
       view.sort,
       view.direction,
     );
     return REVIEW_GROUPS.map((id) => ({ id, rows: rows.filter((row) => rowGroup(row) === id) })).filter((group) => group.rows.length > 0);
-  }, [read.rows, feed.data, own, names, needle, view.kinds, view.statuses, view.dates, view.sort, view.direction]);
+  }, [read.rows, feed.data, asksOnly, own, names, needle, view.kinds, view.statuses, view.dates, view.sort, view.direction]);
   const setScope = (next: PanelScope) => {
     set({ scope: next });
     view.set({ agents: [] });

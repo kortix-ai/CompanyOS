@@ -269,13 +269,17 @@ export function LibraryView({
   // Review lists what agents handed in for review, one folder per session (`?scope=review`, and
   // `&session=<id>` for an open one). It reads the review list, not the artifact list: an output
   // may be a file, and the server leaves an artifact made for a review out of the other tabs.
-  const inReview = showsArtifacts && searchParams.get('scope') === REVIEW;
+  // Without review access there is no such tab, and a link to it opens the artifacts.
+  const reviewRead = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_REVIEW_READ);
+  const canReview = reviewRead.allowed === true;
+  const inReview = showsArtifacts && (canReview || reviewRead.isLoading) && searchParams.get('scope') === REVIEW;
   const reviewFlag = useFeatureFlag(projectId, 'review_outcome');
   const review = useReviewFolders(projectId, {
-    enabled: inReview || (showsArtifacts && !reviewFlag.isLoading && reviewFlag.enabled !== true),
+    enabled: canReview && (inReview || (showsArtifacts && !reviewFlag.isLoading && reviewFlag.enabled !== true)),
     all: inReview,
   });
-  const showsReview = showsArtifacts && (inReview || reviewFlag.enabled === true || review.any);
+  const reviewLoading = reviewRead.isLoading || review.loading;
+  const showsReview = inReview || (showsArtifacts && canReview && (reviewFlag.enabled === true || review.any));
   const reviewKey = inReview ? searchParams.get('session') : null;
   const reviewFolder = reviewKey ? review.folders.find((f) => f.key === reviewKey) : undefined;
   const openReview = (session: string | null) => {
@@ -574,7 +578,7 @@ export function LibraryView({
     if (!inReview) setScope('all');
   };
 
-  const reveal = useLoadReveal(inReview ? review.loading : loading);
+  const reveal = useLoadReveal(inReview ? reviewLoading : loading);
   const folderMissing = !!folderId && (folders.isError || (folders.isSuccess && !currentFolder));
   const empty = !items.length && !shownFolders.length && !background.length && !create.isPending;
   // Yours is where the page opens, not a filter the reader set: empty, it reads as a first visit.
@@ -776,7 +780,7 @@ export function LibraryView({
       {reviewKey ? (
         <ProjectPageHeader
           // A review folder's path: Artifacts › Review › the session.
-          title={reviewFolder?.name ?? (review.loading ? '' : t('folderUnavailable'))}
+          title={reviewFolder?.name ?? (reviewLoading ? '' : t('folderUnavailable'))}
           breadcrumb={
             <nav
               aria-label={t('folderNavigation')}
@@ -794,7 +798,7 @@ export function LibraryView({
             </nav>
           }
           titleAccessory={
-            review.loading ? (
+            reviewLoading ? (
               <span role="status" aria-label={tCommon('loading')}>
                 <Loading className="size-3.5" />
               </span>
@@ -1033,7 +1037,7 @@ export function LibraryView({
             />
           ) : null}
           {inReview ? (
-            review.loading ? (
+            reviewLoading ? (
               <div aria-busy>
                 <LibraryBodySkeleton layout={layout} grid={APP_GRID_COLUMN_OPTIONS[gridColumns].grid} />
               </div>

@@ -437,6 +437,8 @@ export function ReviewCenter({
    */
   needsYouDeck?: (opts: {
     paused: boolean;
+    /** Select mode: the list's keys are in charge, the card's answer nothing. */
+    keysOff: boolean;
     visibleAskIds: readonly string[];
     selectedAskId: string | null;
     onClearSelection?: () => void;
@@ -1283,9 +1285,14 @@ export function ReviewCenter({
     const openItem = selectedItemId
       ? (items.find((i) => i.id === selectedItemId) ?? sourceItems.find((i) => i.id === selectedItemId))
       : undefined;
-    // An open ask owns its keys: ← → answer it, digits pick a choice.
+    // An open ask owns the keys it answers with: Y, N, S, and the digits that
+    // pick a question's choice. Every other key still belongs to the list.
     const askOpen = !!selectedAskId || (focusCards && deckTab === 'questions' && !openId);
-    if (askOpen && !['j', 'k', 'ArrowDown', 'ArrowUp'].includes(e.key)) return;
+    if (askOpen && !selectMode) {
+      if (['y', 'n', 's'].includes(e.key.toLowerCase())) return;
+      const asked = selectedAskId ? sessionAsks.find((ask) => ask.id === selectedAskId) : undefined;
+      if (/^[1-9]$/.test(e.key) && (!selectedAskId || asked?.kind === 'question')) return;
+    }
     if (openItem && !selectMode && openItem.kind === 'change') {
       const digit = ['1', '2', '3'].indexOf(e.key);
       if (digit >= 0 && digit < changeChoices(openItem).length) {
@@ -1378,7 +1385,8 @@ export function ReviewCenter({
       }
       e.preventDefault();
       if (cur) setSelectedId(cur.id);
-    } else if (cur?.item) {
+    } else if (cur?.item && !askOpen) {
+      // With an ask open, a/e/d never decide a row the pane does not show.
       if (e.key === 'a') quickPrimary(cur.item);
       else if (e.key === 'e') quickAskChanges(cur.item);
       else if (e.key === 'd') dismissOne(cur.item);
@@ -2008,21 +2016,21 @@ export function ReviewCenter({
     dismiss: {
       title: tBulk('dismissTitle', { count: confirmCount }),
       confirm: tBulk('dismissConfirm', { count: confirmCount }),
-      description: tBulk('dismissDescription'),
+      description: tBulk('dismissDescription', { count: confirmCount }),
     },
   }[confirm.verb];
   const mergeRows = mergeConfirm?.rows;
   const mergeCount = mergeRows?.length ?? lowRiskCount;
 
   const column = (
-    <div className={cn('min-h-0 min-w-0 flex-1 flex-col', listPaneShown && !wide ? 'hidden' : 'flex', reveal)}>
+    <div className={cn('flex min-h-0 min-w-0 flex-1 flex-col', reveal)}>
       {selected ? null : plainBar(barTitle ?? (headerTools ? tPage(`view.${segment}`) : undefined))}
       {deckShown && asksShown ? (
         <div className="flex shrink-0 justify-center px-6 pt-4">
           <Tabs value={deckTab} onValueChange={(value) => setDeckTab(value as 'reviews' | 'questions')}>
             <TabsList variant="secondary" size="xs">
-              <TabsTrigger value="reviews" className={ACTIVE_TAB}>{tDeck('reviews')}</TabsTrigger>
-              <TabsTrigger value="questions" className={ACTIVE_TAB}>{tDeck('questions')}</TabsTrigger>
+              <TabsTrigger value="reviews" className={ACTIVE_TAB}>{tDeck('reviews')}{visibleItems.length > 0 ? <CountBadge count={visibleItems.length} /> : null}</TabsTrigger>
+              <TabsTrigger value="questions" className={ACTIVE_TAB}>{tDeck('questions')}<CountBadge count={visible.length - visibleItems.length} /></TabsTrigger>
             </TabsList>
           </Tabs>
         </div>
@@ -2034,6 +2042,7 @@ export function ReviewCenter({
             {askShown && !selectedAskId && accessRequests.length > 0 ? renderAccessRequest?.(null) : null}
             {needsYouDeck({
               paused: !askShown,
+              keysOff: !!selectMode,
               visibleAskIds,
               selectedAskId,
               onClearSelection: selectedAskId ? () => advanceFrom(selectedAskId) : undefined,
@@ -2059,6 +2068,35 @@ export function ReviewCenter({
     </div>
   );
 
+  // Below `@3xl` the open list stands alone; the item stays mounted behind it.
+  const listAlone = listPaneShown && !wide;
+  const split = listPaneShown && wide;
+  const selectionBar = selectMode && segment === 'needs_you' ? (
+    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4" data-testid="review-selection-bar">
+      <div className="pointer-events-auto w-full max-w-xl">
+        <SelectionBar
+          selectedCount={selectedItems.length}
+          allSelected={
+            selectableIds.length > 0 &&
+            selectedItems.length >= Math.min(BULK_MAX, selectableIds.length)
+          }
+          canSelectAll={selectableIds.length > 0}
+          onSelectAll={() => setSelectedIds(new Set(selectableIds.slice(0, BULK_MAX)))}
+          onClear={() => setSelectedIds(new Set())}
+          onExit={exitSelectMode}
+          actions={bulkActions}
+          progress={bulkProgress}
+          animateIn={selectMode !== 'key'}
+          note={
+            selectedItems.length >= BULK_MAX && selectableIds.length > BULK_MAX
+              ? tBulk('limitNote', { count: BULK_MAX })
+              : undefined
+          }
+        />
+      </div>
+    </div>
+  ) : null;
+
   return (
     <div
       ref={rootRef}
@@ -2074,51 +2112,26 @@ export function ReviewCenter({
       <div ref={setBarEl} className="shrink-0" />
       <div className="relative flex min-h-0 flex-1">
         {listToggle && (listPaneShown || !selected || approval) ? <div className="absolute top-2.5 left-2.5 z-20">{listToggle}</div> : null}
-        {!listPaneShown ? (
-          column
-        ) : !wide ? (
-          <>
-            <div className="min-h-0 min-w-0 flex-1">{reviewList}</div>
-            {column}
-          </>
-        ) : (
+        {listAlone ? <div className="min-h-0 min-w-0 flex-1">{reviewList}</div> : null}
+        {/* The item keeps one place in the tree whatever the list does: a remount
+            would drop a typed note and send a staged answer before its Undo window. */}
+        <div className={cn('min-h-0 min-w-0 flex-1', listAlone ? 'hidden' : 'flex')}>
           <ResizablePanelGroup direction="horizontal" autoSaveId="kortix:review-list-split" className="min-h-0 flex-1">
-            <ResizablePanel id="review-list" order={1} minSize={18} maxSize={45} defaultSize={28} className="flex min-w-0 flex-col">
-              {reviewList}
-            </ResizablePanel>
-            <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" />
-            <ResizablePanel id="review-main" order={2} minSize={40} className="flex min-w-0 flex-col">
+            {split ? (
+              <ResizablePanel id="review-list" order={1} minSize={18} maxSize={45} defaultSize={28} className="flex min-w-0 flex-col">
+                {reviewList}
+              </ResizablePanel>
+            ) : null}
+            {split ? <ResizableHandle className="w-0 border-l after:absolute after:inset-y-0 after:-left-1.5 after:w-3" /> : null}
+            <ResizablePanel id="review-main" order={2} minSize={40} className="relative flex min-w-0 flex-col">
               {column}
+              {listAlone ? null : selectionBar}
             </ResizablePanel>
           </ResizablePanelGroup>
-        )}
+        </div>
       </div>
 
-      {selectMode && segment === 'needs_you' ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-4 z-10 flex justify-center px-4" data-testid="review-selection-bar">
-          <div className="pointer-events-auto w-full max-w-xl">
-            <SelectionBar
-              selectedCount={selectedItems.length}
-              allSelected={
-                selectableIds.length > 0 &&
-                selectedItems.length >= Math.min(BULK_MAX, selectableIds.length)
-              }
-              canSelectAll={selectableIds.length > 0}
-              onSelectAll={() => setSelectedIds(new Set(selectableIds.slice(0, BULK_MAX)))}
-              onClear={() => setSelectedIds(new Set())}
-              onExit={exitSelectMode}
-              actions={bulkActions}
-              progress={bulkProgress}
-              animateIn={selectMode !== 'key'}
-              note={
-                selectedItems.length >= BULK_MAX && selectableIds.length > BULK_MAX
-                  ? tBulk('limitNote', { count: BULK_MAX })
-                  : undefined
-              }
-            />
-          </div>
-        </div>
-      ) : null}
+      {listAlone ? selectionBar : null}
 
       <ConfirmDialog
         open={confirm.open}

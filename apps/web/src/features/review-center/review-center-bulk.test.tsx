@@ -244,7 +244,7 @@ describe('the bar enables a verb only for rows that support it', () => {
     click(rowCheckbox('Send report 1'));
     expect(barButton('Approve')?.disabled).toBe(false);
     expect(barButton('Deny')?.disabled).toBe(false);
-    expect(barButton('Dismiss')?.disabled).toBe(true);
+    expect(barButton('Dismiss')).toBeFalsy();
   });
 });
 

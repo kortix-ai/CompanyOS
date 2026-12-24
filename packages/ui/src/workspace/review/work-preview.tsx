@@ -20,6 +20,7 @@ import { Button } from '../../primitives/button';
 import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
 import { Skeleton } from '../../primitives/skeleton';
 import { anchorLabel, useCommentClicks } from './output-comments';
+import { reviewFileLabel } from './review-file-label';
 
 type PreviewStatus = 'loading' | 'ready' | 'error';
 type MediaKind = 'image' | 'video' | 'audio';
@@ -362,7 +363,7 @@ export function WorkPreviewFullScreen({
         aria-describedby={undefined}
         className="flex h-[96dvh] max-h-[96dvh] min-h-0 w-full flex-col space-y-0 overflow-hidden lg:h-[94vh] lg:max-w-[96vw]"
       >
-        <ModalTitle className="flex h-13 shrink-0 items-center truncate px-4 pe-14 text-sm font-medium">{file.path}</ModalTitle>
+        <ModalTitle className="flex h-13 shrink-0 items-center truncate px-4 pe-14 text-sm font-medium">{reviewFileLabel(file)}</ModalTitle>
         <div className="min-h-0 flex-1 px-3 pb-3">
           <WorkPreview projectId={projectId} file={file} fill />
         </div>

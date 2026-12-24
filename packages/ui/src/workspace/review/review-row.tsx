@@ -15,6 +15,7 @@ import {
 import { memo } from 'react';
 
 import { RiskSignal } from '../../files/project/components/risk-badge';
+import { riskReasonLines } from '../../files/project/risk-copy';
 import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { cn } from '../../internal/lib/utils';
@@ -48,7 +49,18 @@ function TimeAgo({ iso, mounted }: { iso: string; mounted: boolean }) {
 }
 
 /** The 32 px leading tile: the app a call goes to, a change's risk, or the kind's own glyph. */
-function RowTile({ row, pending, className }: { row: ReviewRow; pending: boolean; className?: string }) {
+function RowTile({
+  row,
+  pending,
+  risk,
+  className,
+}: {
+  row: ReviewRow;
+  pending: boolean;
+  /** "High risk · why": part of the tile's name, since its glyph shows the level. */
+  risk: string | null;
+  className?: string;
+}) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const { item } = row;
   const connector = item?.kind === 'approval' ? reviewApprovalDetails(item) : null;
@@ -63,7 +75,7 @@ function RowTile({ row, pending, className }: { row: ReviewRow; pending: boolean
   return (
     <span
       className={cn('relative flex size-8 shrink-0', className)}
-      aria-label={reviewKindLabel(row.kind, tI18nComplete)}
+      aria-label={[reviewKindLabel(row.kind, tI18nComplete), risk].filter(Boolean).join(' · ')}
       role="img"
     >
       {who ? (
@@ -144,6 +156,7 @@ export const ReviewListRow = memo(function ReviewListRow({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tBulk = useTranslations('hardcodedUi.reviewBulk');
   const tReview = useTranslations('hardcodedUi.approvalPage');
+  const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const locale = useLocale();
   const { item } = row;
   const segment = item ? segmentForStatus(item.status) : 'needs_you';
@@ -162,20 +175,32 @@ export const ReviewListRow = memo(function ReviewListRow({
   const agent = group === 'agent' ? null : row.agent;
   const session = group === 'session' || !row.sessionId ? null : (row.sessionTitle ?? null);
 
+  // A medium or high change says why on its leading slot.
+  const risk =
+    item?.kind === 'change' && (item.risk === 'medium' || item.risk === 'high')
+      ? [
+          tRisk(`level.${item.risk}`),
+          riskReasonLines(item.detail, (key, values) => tRisk(key as never, values as never))[0],
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : null;
+
   // One fixed 32 px slot: the tile, swapped for the checkbox on row hover and
   // for the whole of select mode. Nothing shifts.
   const tile = (
     <RowTile
       row={row}
       pending={pending}
+      risk={risk}
       className={cn(selectable && !selecting && 'group-focus-within:hidden group-hover:hidden')}
     />
   );
-  const leading = !selectable ? (
-    tile
-  ) : (
+  const slot = (
     <span className="flex size-8 shrink-0 items-center justify-center">
-      {selecting ? (
+      {!selectable ? (
+        tile
+      ) : selecting ? (
         <Checkbox checked={selectionChecked} tabIndex={-1} aria-hidden className="pointer-events-none" />
       ) : (
         <>
@@ -193,6 +218,14 @@ export const ReviewListRow = memo(function ReviewListRow({
         </>
       )}
     </span>
+  );
+  // On the slot, not the glyph: hover swaps the glyph for the checkbox.
+  const leading = risk ? (
+    <Hint label={risk} side="top">
+      {slot}
+    </Hint>
+  ) : (
+    slot
   );
 
   const body = (

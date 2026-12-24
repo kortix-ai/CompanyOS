@@ -83,7 +83,7 @@ import { DismissReasonPopover } from './dismiss-reason-popover';
 import { isSuggestionRef } from './map';
 import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
-import { outputKind, outputShape } from './output-shape';
+import { outputKind, outputShape, SMALL_LINES } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
 import { timeAgo } from '../../internal/lib/relative-time';
 import { ReviewChoices } from './review-choices';
@@ -330,6 +330,9 @@ function ChangeBody({
   // What a person can look at shows on the page; code is read behind Details.
   const visuals = useMemo(() => outputs.filter((f) => outputKind(f.path) !== 'code'), [outputs]);
   const code = useMemo(() => outputs.filter((f) => outputKind(f.path) === 'code'), [outputs]);
+  // Details reopens by itself on every change (`useDetailsOpen`): a diff past the
+  // small-change limit, of any file kind, waits for a click on this change.
+  const largeDiff = diffFiles.reduce((sum, f) => sum + (f.additions ?? 0) + (f.deletions ?? 0), 0) > SMALL_LINES;
   const largeCode = useMemo(() => outputShape(code).kind === 'code-large', [code]);
 
   const [preview, setPreview] = useState<{
@@ -554,6 +557,13 @@ function ChangeBody({
                   diffOpen={diffOpen}
                   onDiffOpenChange={setDiffOpen}
                 />
+              ) : diffNode && largeDiff ? (
+                <div className="space-y-4">
+                  <Button variant="outline" size="sm" onClick={() => setDiffOpen(!diffOpen)}>
+                    {diffOpen ? tPage('hideFullDiff') : tPage('openFullDiff')}
+                  </Button>
+                  {diffOpen ? <div data-pane-part="changes">{diffNode}</div> : null}
+                </div>
               ) : diffNode ? (
                 <div data-pane-part="changes">{diffNode}</div>
               ) : null}
@@ -1266,7 +1276,6 @@ function DismissButton({
   const button = (
     <Button
       variant="ghost"
-      size="icon"
       data-testid="change-dismiss"
       aria-label={tOutcome('dismiss')}
       aria-keyshortcuts="D"
@@ -1278,9 +1287,10 @@ function DismissButton({
         actions.resolve(item.id, 'dismissed');
         onDone();
       }}
-      className="text-muted-foreground hover:text-foreground"
+      className="text-muted-foreground hover:text-foreground px-1.5 @xl:px-3"
     >
-      <EyeSlash className="size-4" />
+      <EyeSlash className="size-4 @xl:hidden" />
+      <span className="hidden @xl:inline">{tOutcome('dismiss')}</span>
     </Button>
   );
   const withHint = (
@@ -2008,7 +2018,8 @@ export function ReviewDetail({
           firstTab={change ? undefined : tPage('about')}
           risk={shownChange && showRisk ? <RiskMenu item={shownChange} onSetRisk={setRisk} /> : null}
         >
-          <div className="mx-auto w-full max-w-2xl px-6 pt-8 pb-12">
+          {/* The same outer column as `WorkReview`: the title stays put while the list is walked. */}
+          <div className="mx-auto w-full max-w-5xl px-4 pt-6 pb-12 sm:px-6 *:max-w-2xl">
             <div className="space-y-3">
               <h1 className="text-foreground text-xl font-medium tracking-tight text-balance wrap-anywhere">
                 {item.title}

@@ -22090,7 +22090,7 @@
       "denyDescription": "代理不会执行这些操作。",
       "denyConfirm": "拒绝 {count} 项",
       "dismissTitle": "关闭 {count, plural, other {# 项}}？",
-      "dismissDescription": "它们将移至已完成。",
+      "dismissDescription": "{count, plural, other {# 项}}将移至已完成。",
       "dismissConfirm": "关闭 {count} 项",
       "riskNone": "无风险",
       "riskLow": "低风险",
@@ -22501,7 +22501,7 @@
         "takeover": "你正在审查此版本。",
         "escalate": "此版本需要人工审查。"
       },
-      "versionGone": "此版本已不再保存。",
+      "versionGone": "无法打开此版本。它是私有的，或已不再保存。",
       "title": "审阅",
       "notFound": "此项目已不可用。",
       "approveAsk": "批准此成果？",

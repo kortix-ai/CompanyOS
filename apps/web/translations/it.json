@@ -22090,7 +22090,7 @@
       "denyDescription": "Gli agenti non eseguono queste azioni.",
       "denyConfirm": "Nega {count}",
       "dismissTitle": "Ignorare {count, plural, one {# elemento} other {# elementi}}?",
-      "dismissDescription": "Passano in Completati.",
+      "dismissDescription": "{count, plural, one {Passa} other {Passano}} in Completati.",
       "dismissConfirm": "Ignora {count}",
       "riskNone": "Nessun rischio",
       "riskLow": "Rischio basso",
@@ -22501,7 +22501,7 @@
         "takeover": "Stai rivedendo questa versione.",
         "escalate": "Una persona deve rivedere questa versione."
       },
-      "versionGone": "Questa versione non è più salvata.",
+      "versionGone": "Impossibile aprire questa versione. È privata o non è più salvata.",
       "title": "Revisione",
       "notFound": "Questo elemento non è più disponibile.",
       "approveAsk": "Approvare questo lavoro?",

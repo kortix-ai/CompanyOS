@@ -22090,7 +22090,7 @@
       "denyDescription": "Агенти не изводе ове акције.",
       "denyConfirm": "Одбиј {count}",
       "dismissTitle": "Затворити {count, plural, one {# ставку} few {# ставке} other {# ставки}}?",
-      "dismissDescription": "Прелазе у Завршено.",
+      "dismissDescription": "{count, plural, one {Прелази} few {Прелазе} other {Прелазе}} у Завршено.",
       "dismissConfirm": "Затвори {count}",
       "riskNone": "Без ризика",
       "riskLow": "Низак ризик",
@@ -22501,7 +22501,7 @@
         "takeover": "Ти прегледаш ову верзију.",
         "escalate": "Особа мора да прегледа ову верзију."
       },
-      "versionGone": "Ова верзија више није сачувана.",
+      "versionGone": "Ова верзија не може да се отвори. Приватна је или више није сачувана.",
       "title": "Преглед",
       "notFound": "Ова ставка више није доступна.",
       "approveAsk": "Одобрити овај рад?",

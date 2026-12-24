@@ -52,3 +52,11 @@ test('types, statuses, a date range and the search narrow together', () => {
   expect(match({ kinds: ['output'] })).toEqual([]);
   expect(match({}, '#1')).toEqual(['old']);
 });
+
+test('an open review waits on someone else when the person decides nothing but their asks', () => {
+  const items = [item('cr:7', 'needs_you', 1), item('u1', 'needs_you', 2, { kind: 'output' })];
+  const feed = [ask('cr:7', 'change_request', '/review?id=cr%3A7')];
+  const groups = (asksOnly: boolean) => reviewRows(items, feed, asksOnly).map((row) => [row.id, rowGroup(row)]);
+  expect(groups(true)).toEqual([['cr:7', 'needs_you'], ['u1', 'waiting']]);
+  expect(groups(false)).toEqual([['cr:7', 'needs_you'], ['u1', 'needs_you']]);
+});

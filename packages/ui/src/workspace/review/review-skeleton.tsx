@@ -64,7 +64,7 @@ export function ReviewPageSkeleton() {
       data-testid="review-page-skeleton"
       role="status"
       aria-busy="true"
-      className="kx-skeleton-group mx-auto w-full max-w-2xl px-6 pt-8 pb-12"
+      className="kx-skeleton-group mx-auto w-full max-w-5xl px-4 pt-6 pb-12 sm:px-6 *:max-w-2xl"
     >
       <div className="space-y-3">
         <Bone className="h-6 w-3/5" />

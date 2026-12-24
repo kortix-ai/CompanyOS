@@ -22090,7 +22090,7 @@
       "denyDescription": "Los agentes no ejecutan estas acciones.",
       "denyConfirm": "Denegar {count}",
       "dismissTitle": "¿Descartar {count, plural, one {# elemento} other {# elementos}}?",
-      "dismissDescription": "Pasan a Hecho.",
+      "dismissDescription": "{count, plural, one {Pasa} other {Pasan}} a Hecho.",
       "dismissConfirm": "Descartar {count}",
       "riskNone": "Sin riesgo",
       "riskLow": "Riesgo bajo",
@@ -22501,7 +22501,7 @@
         "takeover": "Estás revisando esta versión.",
         "escalate": "Una persona debe revisar esta versión."
       },
-      "versionGone": "Esta versión ya no está guardada.",
+      "versionGone": "No se puede abrir esta versión. Es privada o ya no está guardada.",
       "title": "Revisión",
       "notFound": "Este elemento ya no está disponible.",
       "approveAsk": "¿Aprobar este trabajo?",

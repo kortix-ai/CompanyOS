@@ -118,7 +118,7 @@ export function ReviewActionPill({
     </Button>
   ) : null;
   return (
-    <div data-pane-part="pill" className="pointer-events-none sticky bottom-0 z-10 mt-auto">
+    <div data-pane-part="pill" className="@container pointer-events-none sticky bottom-0 z-10 mt-auto">
       {!docked && (
         <div
           aria-hidden
@@ -154,14 +154,14 @@ export function ReviewActionPill({
                   <Hint label={t('reply')} side="top">
                     <Button
                       variant="ghost"
-                      size="icon"
                       data-testid="pill-reply"
                       aria-label={t('reply')}
                       aria-keyshortcuts="A"
                       onClick={onReply}
-                      className="text-muted-foreground hover:text-foreground"
+                      className="text-muted-foreground hover:text-foreground px-1.5 @xl:px-3"
                     >
-                      <ChatCircle className="size-4" />
+                      <ChatCircle className="size-4 @xl:hidden" />
+                      <span className="hidden @xl:inline">{t('reply')}</span>
                     </Button>
                   </Hint>
                 ) : null}

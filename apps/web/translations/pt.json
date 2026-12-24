@@ -22090,7 +22090,7 @@
       "denyDescription": "Os agentes não executam estas ações.",
       "denyConfirm": "Negar {count}",
       "dismissTitle": "Dispensar {count, plural, one {# item} other {# itens}}?",
-      "dismissDescription": "Passam para Concluído.",
+      "dismissDescription": "{count, plural, one {Passa} other {Passam}} para Concluído.",
       "dismissConfirm": "Dispensar {count}",
       "riskNone": "Sem risco",
       "riskLow": "Risco baixo",
@@ -22501,7 +22501,7 @@
         "takeover": "Você está revisando esta versão.",
         "escalate": "Uma pessoa precisa revisar esta versão."
       },
-      "versionGone": "Esta versão não está mais armazenada.",
+      "versionGone": "Não é possível abrir esta versão. Ela é privada ou não está mais armazenada.",
       "title": "Revisão",
       "notFound": "Este item não está mais disponível.",
       "approveAsk": "Aprovar este trabalho?",

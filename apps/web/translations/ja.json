@@ -22090,7 +22090,7 @@
       "denyDescription": "エージェントはこれらのアクションを実行しません。",
       "denyConfirm": "{count} 件を拒否",
       "dismissTitle": "{count, plural, other {# 件の項目}}を閉じますか？",
-      "dismissDescription": "完了に移動します。",
+      "dismissDescription": "{count, plural, other {# 件}}を完了に移動します。",
       "dismissConfirm": "{count} 件を閉じる",
       "riskNone": "リスクなし",
       "riskLow": "低リスク",
@@ -22501,7 +22501,7 @@
         "takeover": "このバージョンをレビューしています。",
         "escalate": "このバージョンは人によるレビューが必要です。"
       },
-      "versionGone": "このバージョンはもう保存されていません。",
+      "versionGone": "このバージョンは開けません。非公開か、もう保存されていません。",
       "title": "レビュー",
       "notFound": "この項目は利用できなくなりました。",
       "approveAsk": "この成果物を承認しますか？",

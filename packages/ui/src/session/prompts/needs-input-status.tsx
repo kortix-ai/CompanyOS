@@ -52,7 +52,8 @@ export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } =
 /**
  * The fill of the one primary action on a card the run waits on: the
  * question's Next / Submit, the colleague access Allow, the permission
- * Allow once. The brand accent (`kortix-base`), the same on all three. The
+ * Allow once, a held call's Approve. The brand accent (`kortix-base`), the
+ * same on all of them, so stacked cards read as one set. The
  * Button keeps its own press scale. White is the label on the brand blue in
  * both themes; no semantic ink token stays white in dark.
  */

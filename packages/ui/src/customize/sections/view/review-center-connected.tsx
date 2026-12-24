@@ -150,9 +150,10 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
   const idParam = search?.get('id') ?? null;
   // An ask (`?id=question:…`) and an access request are not review items: they have no by-id read.
   const askParam = isAskLink(idParam) ? idParam : null;
-  const itemParam = askParam || idParam?.startsWith(ACCESS_REQUEST_PREFIX) ? null : idParam;
+  const requestLinked = Boolean(idParam?.startsWith(ACCESS_REQUEST_PREFIX));
+  const itemParam = askParam || requestLinked ? null : idParam;
   // The card loads with the first ask or ask link, then stays: a staged answer outlives the list.
-  const askWanted = Boolean(askParam) || openAsks.length > 0;
+  const askWanted = Boolean(askParam) || openAsks.length > 0 || accessRequests.length > 0;
   const [askUsed, setAskUsed] = useState(askWanted);
   if (askWanted && !askUsed) setAskUsed(true);
   const linkedMissing = Boolean(
@@ -499,7 +500,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       )}
       needsYouDeck={
         projectId && askUsed
-          ? ({ paused, visibleAskIds, selectedAskId, onClearSelection }) => (
+          ? ({ paused, keysOff, visibleAskIds, selectedAskId, onClearSelection }) => (
               // `empty={null}`: in the 5 s Undo window after the last card the
               // deck draws nothing; the page shows its own empty state.
               <Suspense fallback={null}>
@@ -508,6 +509,7 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
                   onOpenSession={openSession}
                   empty={null}
                   paused={paused}
+                  keysOff={keysOff}
                   visibleAskIds={visibleAskIds}
                   onHiddenAskIdsChange={setHiddenAskIds}
                   selectedAskId={selectedAskId}
@@ -537,7 +539,8 @@ export function ReviewCenterConnected({ projectName }: { projectName: string }) 
       isFetching={isFetching}
       // A linked item outside the pages holds the skeleton until its own read settles.
       // The Cards flag settles first too: Cards opens on the deck, not on the first item.
-      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched)}
+      // A linked access request waits for the requests, loaded or failed.
+      isFetched={isFetched && !deckFlag.isLoading && (!linkedMissing || linked.isFetched) && (!requestLinked || requests.isFetched)}
       isError={isError}
       incomplete={needs.incomplete || asks.isError || requests.isError}
       sessionLabels={sessionLabels}

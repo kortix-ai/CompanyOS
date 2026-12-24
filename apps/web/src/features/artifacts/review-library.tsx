@@ -82,9 +82,10 @@ export function useReviewFolders(projectId: string, { enabled, all }: { enabled:
     });
   }, [query.data, locale, t]);
   // The counts are right only once the last page is in: until the first full walk, the frame stays.
-  const [walked, setWalked] = useState(false);
+  const [walkedId, setWalkedId] = useState<string | null>(null);
+  const walked = walkedId === projectId;
   const complete = query.isSuccess && !hasNextPage;
-  if (all && complete && !walked) setWalked(true);
+  if (all && complete && !walked) setWalkedId(projectId);
   return {
     folders,
     any: folders.length > 0,

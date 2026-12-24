@@ -22,7 +22,7 @@ const { WorkPreview } = await import('./work-preview');
 const { createRoot } = await import('react-dom/client');
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 
-test('an artifact is read at the version under review; a version no longer stored says so and offers no retry', async () => {
+test('an artifact is read at the version under review; one that cannot be opened says so and offers no retry', async () => {
   const host = document.createElement('div');
   const root = createRoot(host);
   const statuses: string[] = [];
@@ -41,7 +41,7 @@ test('an artifact is read at the version under review; a version no longer store
   error = new sdk.ApiError('gone', { status: 404 });
   await draw();
   expect(asked[0]!.slice(0, 3)).toEqual(['p1', 'art-1', 'v2']);
-  expect(host.textContent).toContain('This version is no longer stored.');
+  expect(host.textContent).toContain('It is private or no longer stored.');
   expect(host.textContent).not.toContain('Retry');
   expect(statuses.at(-1)).toBe('error');
 

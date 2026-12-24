@@ -21,6 +21,10 @@ const queries: unknown[] = [];
 mock.module('@kortix/sdk', () => ({ ...sdk, listReviewItems: async (_project: string, query: unknown) => (queries.push(query), { review_items: ITEMS, next_cursor: null }) }));
 const react = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({ ...react, useNeedsYou: () => ({ data: FEED, isPending: false, isError: false, refetch: async () => {} }) }));
+let canRead = true;
+let canAct = true;
+const projectCan = await import('../../internal/lib/use-project-can');
+mock.module('../../internal/lib/use-project-can', () => ({ ...projectCan, useProjectCan: (_project: string, action: string) => ({ allowed: action === 'project.review.act' ? canAct : canRead, reason: null, isLoading: false, isError: false }) }));
 mock.module('./bot-ask-over-page', () => ({ AskOverPage: ({ ask }: { ask: { title: string } | null }) => (ask ? <div role="dialog">{ask.title}</div> : null) }));
 
 const page = new Window({ url: 'https://app.example.test' });
@@ -33,7 +37,7 @@ const { AgentPanelProvider } = await import('./agent-panel-context');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 const { createRoot } = await import('react-dom/client');
 
-test('what waits on the person is on top, whatever its kind, and a row opens on the page', async () => {
+async function mountPanel() {
   const host = page.document.createElement('div');
   page.document.body.append(host);
   const root = createRoot(host as unknown as Element);
@@ -55,6 +59,11 @@ test('what waits on the person is on top, whatever its kind, and a row opens on 
     ),
   );
   await settle();
+  return { host, root };
+}
+
+test('what waits on the person is on top, whatever its kind, and a row opens on the page', async () => {
+  const { host, root } = await mountPanel();
   expect(queries).toEqual([{ limit: 200, agent: 'ledger' }]);
   expect([...host.querySelectorAll('[role=heading]')].map((node) => node.textContent!)).toEqual(['Needs you2', 'Waiting1', 'Done1']);
   const rows = [...host.querySelectorAll('li')];
@@ -67,5 +76,24 @@ test('what waits on the person is on top, whatever its kind, and a row opens on 
   const question = rows.find((row) => row.textContent!.includes('Which colour?'))!;
   await act(async () => question.querySelector('a')!.click());
   expect(host.querySelector('[role="dialog"]')!.textContent).toBe('Which colour?');
+  await act(async () => root.unmount());
+});
+
+test('a person who may read reviews but not decide them sees an open one under Waiting', async () => {
+  canAct = false;
+  ITEMS.push(review('u2', 'output', 'needs_you', 'Price list'));
+  const { host, root } = await mountPanel();
+  expect([...host.querySelectorAll('[role=heading]')].map((node) => node.textContent!)).toEqual(['Needs you2', 'Waiting2', 'Done1']);
+  await act(async () => root.unmount());
+  canAct = true;
+  ITEMS.pop();
+});
+
+test('without review access the list is not read, and what waits on the person still shows', async () => {
+  canRead = false;
+  queries.length = 0;
+  const { host, root } = await mountPanel();
+  expect(queries).toEqual([]);
+  expect([...host.querySelectorAll('[role=heading]')].map((node) => node.textContent!)).toEqual(['Needs you2']);
   await act(async () => root.unmount());
 });

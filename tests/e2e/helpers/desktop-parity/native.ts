@@ -90,6 +90,103 @@ nativeBrowserTest?.(
   },
 );
 nativeBrowserTest?.(
+  "27 — desktop parity closes tabs in browser order, a popup first, and the window with the last tab",
+  async ({ baseURL }) => {
+    browserTest.setTimeout(300_000);
+    const native = await openNativeDesktop(baseURL!, "close-tab");
+    const { session, accounts, project, dispose } = await provisionDesktopScene({
+      databaseUrl: desktopDatabaseUrl(),
+      emailPrefix: "e2e-desktop-close-tab",
+      name: "Desktop close tab",
+    });
+    try {
+      const app = await native.launch();
+      const main = app
+        .windows()
+        .find((window) => window.url().startsWith(baseURL!));
+      if (!main) throw new Error("native main window not found");
+      // The shell answers the unload prompt, not Playwright.
+      main.on("dialog", () => {});
+      await installBrowserSessionDirect(
+        main,
+        session,
+        `${baseURL}/workspaces/${project.id}/review`,
+        authOptions,
+      );
+      await selectAccountForUi(main, accounts[0].account_id);
+      await dismissOnboarding(main);
+      const strip = main.locator("[data-kx-desktop-tabs]");
+      const tabs = strip.getByRole("tab");
+      const active = strip.locator("[role=tab][aria-selected=true]");
+      const openPage = async (name: string, href: string) => {
+        await main.locator(`a[href="/workspaces/${project.id}/${href}"]`).first().click();
+        await expect(active).toContainText(name, { timeout: 120_000 });
+      };
+      // What Mod+W runs: the menu item, with the window that has focus.
+      const closeTab = (target: "main" | "popup") =>
+        app.evaluate(({ BrowserWindow, Menu }, wanted) => {
+          const window = BrowserWindow.getAllWindows().find(
+            (candidate) =>
+              (candidate.webContents.getURL() === "about:blank") === (wanted === "popup"),
+          );
+          const item = Menu.getApplicationMenu()?.getMenuItemById("kx-file-close-tab");
+          if (!window || !item) throw new Error(`Close Tab unavailable for ${wanted}`);
+          item.click(undefined, window, undefined);
+        }, target);
+
+      await openPage("Drive", "drive");
+      await openPage("Apps", "apps");
+      await openPage("Artifacts", "artifacts");
+      // Review was in front last, but Drive's right neighbour is Apps.
+      await tabs.nth(0).click();
+      await expect(active).toContainText("Review");
+      await tabs.nth(1).click();
+      await expect(active).toContainText("Drive");
+      await closeTab("main");
+      await expect(tabs).toHaveCount(3);
+      await expect(active).toContainText("Apps");
+
+      await tabs.nth(0).click({ button: "middle" });
+      await expect(tabs).toHaveCount(2);
+      await expect(active).toContainText("Apps");
+
+      await main.evaluate(() => {
+        window.open("", "connector-auth", "width=520,height=720");
+      });
+      await expect.poll(() => app.windows().length).toBe(2);
+      await closeTab("popup");
+      await expect.poll(() => app.windows().length).toBe(1);
+      await expect(tabs).toHaveCount(2);
+
+      await tabs.nth(1).click();
+      await expect(active).toContainText("Artifacts");
+      await closeTab("main");
+      await expect(tabs).toHaveCount(1);
+      await expect(active).toContainText("Apps");
+
+      const answerUnload = (response: number) =>
+        app.evaluate(({ dialog }, answer) => {
+          dialog.showMessageBoxSync = () => answer;
+        }, response);
+      await main.evaluate(() =>
+        window.addEventListener("beforeunload", (event) => event.preventDefault()),
+      );
+      await active.click();
+      await answerUnload(1);
+      await closeTab("main");
+      await expect(tabs).toHaveCount(1);
+      await expect(active).toContainText("Apps");
+      expect(main.isClosed()).toBe(false);
+      await answerUnload(0);
+      await closeTab("main");
+      await expect.poll(() => main.isClosed()).toBe(true);
+    } finally {
+      await native.dispose();
+      await dispose();
+    }
+  },
+);
+nativeBrowserTest?.(
   "27 — desktop parity guards reload, Home, close, and quit with an unsaved agent draft",
   async ({ baseURL }) => {
     browserTest.setTimeout(240_000);

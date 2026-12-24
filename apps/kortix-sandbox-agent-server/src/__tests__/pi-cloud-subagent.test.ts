@@ -58,6 +58,7 @@ type FakeCreate = { status: number; body: unknown; headers?: Record<string, stri
 
 function fakeApi(opts: {
   create?: FakeCreate | FakeCreate[]
+  prompt?: FakeCreate | FakeCreate[]
   children?: unknown[]
   rows?: unknown[]
   log?: { status: number; body: unknown }
@@ -68,6 +69,7 @@ function fakeApi(opts: {
   const calls: Call[] = []
   let rowIdx = 0
   let createIdx = 0
+  let promptIdx = 0
   const rows = opts.rows ?? []
   const impl = (async (url: string, init?: RequestInit) => {
     const method = (init?.method ?? 'GET').toUpperCase()
@@ -79,6 +81,12 @@ function fakeApi(opts: {
       const list = Array.isArray(opts.create) ? opts.create : opts.create ? [opts.create] : []
       const create = list[Math.min(createIdx - 1, list.length - 1)] ?? { status: 201, body: { session_id: `child-${createIdx}` } }
       return new Response(JSON.stringify(create.body), { status: create.status, ...(create.headers ? { headers: create.headers } : {}) })
+    }
+    if (method === 'POST' && path.endsWith('/prompts')) {
+      promptIdx += 1
+      const list = Array.isArray(opts.prompt) ? opts.prompt : opts.prompt ? [opts.prompt] : []
+      const prompt = list[Math.min(promptIdx - 1, list.length - 1)] ?? { status: 202, body: {} }
+      return new Response(JSON.stringify(prompt.body), { status: prompt.status, ...(prompt.headers ? { headers: prompt.headers } : {}) })
     }
     if (method === 'POST') return new Response('{}', { status: 202 })
     if (path.endsWith('/sessions')) return new Response(JSON.stringify(opts.children ?? []), { status: 200 })
@@ -437,7 +445,11 @@ describe('cloudSpawnSession — guardrails', () => {
       { ...fast, sleep: async (ms) => { waits.push(ms) } },
     )
     expect(result).toMatchObject({ sessionId: 'child-1', status: 'completed', text: 'done after queue' })
-    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))).toHaveLength(3)
+    const creates = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))
+    expect(creates).toHaveLength(3)
+    const keys = creates.map((c) => c.headers['idempotency-key'])
+    expect(typeof keys[0]).toBe('string')
+    expect(new Set(keys).size).toBe(1)
     expect(waits).toEqual([1000, 0])
   })
 
@@ -645,6 +657,29 @@ describe('cloudSpawnSession — task_id resume', () => {
     expect(prompt.body.parts).toEqual([{ type: 'text', text: 'and the tests?' }])
     expect(typeof prompt.body.client_message_id).toBe('string')
     expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sessions'))).toBe(false)
+  })
+
+  test('capacity pressure queues a follow-up prompt with the same client_message_id', async () => {
+    let tick = 0
+    const { impl, calls } = fakeApi({
+      prompt: [
+        { status: 503, body: { error: 'at capacity' }, headers: { 'retry-after': '1' } },
+        { status: 429, body: { error: 'slow down' }, headers: { 'retry-after': '0' } },
+        { status: 202, body: {} },
+      ],
+      rows: [OWN_IDLE, OWN_IDLE, IDLE],
+      log: report('follow-up after queue'),
+    })
+    const result = await cloudSpawnSession(
+      api(impl),
+      { sessionId: 'child-7', title: 'x', agent: 'general', systemPrompt: '', prompt: 'and the tests?' },
+      { ...fast, now: () => (tick += 1000) },
+    )
+    expect(result).toMatchObject({ sessionId: 'child-7', status: 'completed', text: 'follow-up after queue' })
+    const posts = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/prompts'))
+    expect(posts).toHaveLength(3)
+    expect(new Set(posts.map((p) => p.body.client_message_id)).size).toBe(1)
+    expect(new Set(posts.map((p) => p.body.client_sent_at_ms)).size).toBe(1)
   })
 
   test('a follow-up turn that fails returns error, never the previous turn report', async () => {

@@ -54,6 +54,20 @@ describe('workflowCardModel', () => {
     expect(stopped.headerOnly).toBe(false);
   });
 
+  test('a live run counts a starting agent without a session as waiting', () => {
+    const model = workflowCardModel(
+      run({
+        agents: [
+          { id: 'a1', label: 'Working', phase: 'Investigate', status: 'running', sessionId: 'ses_1', startedAt: 1_790_000_000_000 },
+          { id: 'a2', label: 'Queued', phase: 'Investigate', status: 'starting' },
+          { id: 'a3', label: 'Queued too', phase: 'Investigate', status: 'starting' },
+        ],
+      }),
+      { live: true, now: NOW, settled: false },
+    );
+    expect(model.subtitle).toContain('1 working · 2 waiting');
+  });
+
   test('a call that returned while the run goes on says it runs in the background', () => {
     expect(workflowCardModel(run(), { live: false, now: NOW, settled: true }).subtitle.startsWith('Running in the background · Investigate')).toBe(true);
   });

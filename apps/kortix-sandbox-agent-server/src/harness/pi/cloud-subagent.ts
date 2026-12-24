@@ -469,12 +469,15 @@ export async function cloudSpawnSession(
     const sent = await (api.flushHistory ?? (() => flushSessionLogJournal(FORK_HISTORY_FLUSH_MS)))()
     if (!sent) logger.warn('[cloud-subagent] fork: the history was not acknowledged before the copy', { parent: api.sessionId })
   }
+  // One key for every attempt: a retry after a 408/502/504 that the API already
+  // started answers with that same child instead of creating a second one.
+  const idempotencyKey = crypto.randomUUID()
   let created: Response
   try {
     const queued = await fetchWithCapacityQueue(input, opts, () =>
       http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
         method: 'POST',
-        headers: http.headers,
+        headers: { ...http.headers, 'idempotency-key': idempotencyKey },
         body: JSON.stringify(createBody),
       }),
     )
@@ -670,6 +673,10 @@ async function resumeChild(
   // A background child stays one: the API delivers this turn's report too.
   const background = row.metadata?.[SUBAGENT_NOTIFY_PARENT_KEY] === true
 
+  // One id for every attempt: the API dedupes a retried prompt on the same
+  // client_message_id, so a 408/502/504 after it queued does not run it twice.
+  const clientMessageId = crypto.randomUUID()
+  const clientSentAtMs = (opts.now ?? Date.now)()
   let sent: Response
   try {
     const queued = await fetchWithCapacityQueue(input, opts, () =>
@@ -677,9 +684,9 @@ async function resumeChild(
         method: 'POST',
         headers: http.headers,
         body: JSON.stringify({
-          client_message_id: crypto.randomUUID(),
+          client_message_id: clientMessageId,
           parts: [{ type: 'text', text: input.prompt }],
-          client_sent_at_ms: (opts.now ?? Date.now)(),
+          client_sent_at_ms: clientSentAtMs,
         }),
       }),
     )

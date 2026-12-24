@@ -164,6 +164,19 @@ test('a succeeded row, and one another request is still running, replay as-is', 
   expect(updates).toHaveLength(0);
 });
 
+test('a failed row colliding under another account or project is never reclaimed', async () => {
+  for (const overrides of [{ accountId: 'acct-other' }, { projectId: 'proj-other' }]) {
+    existingRows = [rowFor({ status: 'dead_lettered', ...overrides })];
+    reclaimedRows = [rowFor({ status: 'running', lastError: null })];
+
+    const claimed = await claimCreateSessionCommand(commandFor(), { initialStatus: 'running' });
+
+    expect(claimed.existing).toBe(true);
+    expect(claimed.row).toMatchObject(overrides);
+    expect(updates).toHaveLength(0);
+  }
+});
+
 test('a lost reclaim race replays the row as-is', async () => {
   existingRows = [rowFor({ status: 'dead_lettered' })];
   reclaimedRows = [];

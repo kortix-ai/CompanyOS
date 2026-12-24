@@ -476,17 +476,27 @@ export async function cloudSpawnSession(
   const idempotencyKey = crypto.randomUUID()
   const now = opts.now ?? Date.now
   const sleep = opts.sleep ?? delay
-  const createDeadline = now() + (input.waitMs ?? opts.waitCeilingMs ?? WAIT_CEILING_MS)
+  // Once the API has accepted the create (a 202 pending with no session id),
+  // the child may exist under this key even if the parent aborts or its wait
+  // ceiling passes. Keep polling that key until the API resolves it, so an
+  // aborted parent can stop the child instead of leaving it unmanaged.
+  const pendingDeadline = now() + Math.max(input.waitMs ?? 0, opts.waitCeilingMs ?? 0, WAIT_CEILING_MS)
+  let pendingSeen = false
   let created: Response | undefined
   let createdJson: { session_id?: string; sessionId?: string; status?: string } | null = null
   try {
     for (let pending = 0; ; pending++) {
-      const queued = await fetchWithCapacityQueue(input, opts, () =>
-        http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
-          method: 'POST',
-          headers: { ...http.headers, 'idempotency-key': idempotencyKey },
-          body: JSON.stringify(createBody),
-        }),
+      const queued = await fetchWithCapacityQueue(
+        pendingSeen
+          ? { ...input, signal: undefined, beforeCreate: undefined, waitMs: undefined }
+          : input,
+        pendingSeen ? { ...opts, waitCeilingMs: Number.MAX_SAFE_INTEGER / 2 } : opts,
+        () =>
+          http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
+            method: 'POST',
+            headers: { ...http.headers, 'idempotency-key': idempotencyKey },
+            body: JSON.stringify(createBody),
+          }),
       )
       if (queued.kind === 'aborted') return { sessionId: '', status: 'aborted', text: '', model }
       if (queued.kind === 'exhausted') {
@@ -501,11 +511,12 @@ export async function cloudSpawnSession(
         createdJson = body
         break
       }
+      pendingSeen = true
       const wait = Math.min(CAPACITY_RETRY_BASE_MS * 2 ** pending, CAPACITY_RETRY_MAX_MS)
-      if (now() + wait > createDeadline) {
+      if (now() + wait > pendingDeadline) {
         return { sessionId: '', status: 'error', text: '', error: `child session create is still ${body?.status ?? 'queued'} after waiting`, model }
       }
-      await sleep(wait, input.signal)
+      await sleep(wait, input.signal?.aborted ? undefined : input.signal)
     }
   } catch (err) {
     if (input.signal?.aborted) return { sessionId: '', status: 'aborted', text: '', model }

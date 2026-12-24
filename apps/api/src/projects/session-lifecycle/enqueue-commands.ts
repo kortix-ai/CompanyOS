@@ -256,7 +256,7 @@ export async function claimCreateSessionCommand(
       const [existing] = await tx.select().from(sessionLifecycleCommands)
         .where(eq(sessionLifecycleCommands.idempotencyKey, command.idempotencyKey!)).limit(1);
       if (!existing) throw new Error('Create command idempotency conflict');
-      return existingCreateReplay(existing, tx);
+      return existingCreateReplay(existing, tx, command);
     });
   }
 
@@ -277,7 +277,7 @@ export async function claimCreateSessionCommand(
   if (!existing) {
     throw new Error(`Idempotent command ${command.idempotencyKey} conflicted but could not be loaded`);
   }
-  return existingCreateReplay(existing, db);
+  return existingCreateReplay(existing, db, command);
 }
 
 /**
@@ -290,16 +290,22 @@ export async function claimCreateSessionCommand(
 async function existingCreateReplay(
   row: SessionLifecycleCommandRow,
   writer: Pick<typeof db, 'update'>,
+  command: CreateSessionCommand,
 ): Promise<{ row: SessionLifecycleCommandRow; existing: boolean }> {
-  const reclaimed = await reclaimFailedCreateCommand(row, writer);
+  const reclaimed = await reclaimFailedCreateCommand(row, writer, command);
   return reclaimed ? { row: reclaimed, existing: false } : { row, existing: true };
 }
 
 async function reclaimFailedCreateCommand(
   row: SessionLifecycleCommandRow,
   writer: Pick<typeof db, 'update'>,
+  command: CreateSessionCommand,
 ): Promise<SessionLifecycleCommandRow | null> {
   if (row.sessionId || (row.status !== 'failed' && row.status !== 'dead_lettered')) return null;
+  // Only the caller's own command may be re-run: a colliding key from another
+  // account or project must replay through the cross-account guard, never be
+  // reclaimed and rewritten with the caller's session.
+  if (row.accountId !== command.project.accountId || row.projectId !== command.project.projectId) return null;
   const result = (row.result ?? {}) as Record<string, unknown>;
   if (typeof result.session_id === 'string' || typeof result.sessionId === 'string') return null;
   const now = new Date();
@@ -316,6 +322,8 @@ async function reclaimFailedCreateCommand(
       and(
         eq(sessionLifecycleCommands.commandId, row.commandId),
         eq(sessionLifecycleCommands.idempotencyKey, row.idempotencyKey!),
+        eq(sessionLifecycleCommands.accountId, command.project.accountId),
+        eq(sessionLifecycleCommands.projectId, command.project.projectId),
         isNull(sessionLifecycleCommands.sessionId),
         inArray(sessionLifecycleCommands.status, ['failed', 'dead_lettered']),
       ),

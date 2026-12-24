@@ -76,6 +76,7 @@ function PrivateSession({
         // A stale `/start` 404 would keep the boundary on this page.
         void queryClient.resetQueries({ queryKey: sessionStartKey(projectId, sessionId) });
         queryClient.setQueryData(qk.project.session(projectId, sessionId), session);
+        void queryClient.invalidateQueries({ queryKey: qk.project.sessionsScope(projectId) });
       },
       (error: unknown) => {
         // Any other failure waits for the next poll.

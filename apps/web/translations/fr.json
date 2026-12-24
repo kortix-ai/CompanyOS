@@ -3936,6 +3936,7 @@
     "arrival": {
       "inProject": "{kind} dans {project}",
       "openSession": "Ouvrir la session",
+      "openReview": "Ouvrir Vérifier",
       "openReminders": "Ouvrir les boucles",
       "openTriggers": "Ouvrir les déclencheurs",
       "openChannels": "Ouvrir les canaux",

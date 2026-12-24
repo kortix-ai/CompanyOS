@@ -2251,19 +2251,21 @@ flow(
         (await decide(asker, requestId, 'allow')).status(403);
         (await read(asker, sessionId)).status(404);
       });
-      await ctx.step('the session owner is told once, and reads who asks for which session', async () => {
+      await ctx.step('the session owner is told once, with a link to Review, and reads who asks for which session', async () => {
         const row = await waitFor(async () => {
-          const inbox = (await as(sharer).get('/v1/notifications', { query: { limit: 50 } })).status(200).json<{ notifications: Array<{ kind: string; session_id: string | null; title: string; body: string }> }>();
+          const inbox = (await as(sharer).get('/v1/notifications', { query: { limit: 50 } })).status(200).json<{ notifications: Array<{ kind: string; session_id: string | null; title: string; body: string; url: string; resolved: boolean }> }>();
           const rows = inbox.notifications.filter((n) => n.session_id === sessionId);
           if (rows.length > 1) throw new Error(`told ${rows.length} times`);
           return rows[0];
         }, { until: (found) => found !== undefined, timeoutMs: 15_000, intervalMs: 250, description: 'the owner is told' });
-        if (row?.title !== TITLE || !row.body.includes('asks for access')) throw new Error(`notification ${JSON.stringify(row)}`);
+        if (row?.kind !== 'permission' || row.title !== TITLE || row.resolved || !row.body.includes('asks for access') || !row.url.includes('/review')) throw new Error(`notification ${JSON.stringify(row)}`);
         const seen = (await requestsOf(sharer)).find((r) => r.request_id === requestId);
         if (seen?.resource_name !== TITLE || !seen.requester_name) throw new Error(`the owner sees ${JSON.stringify(seen)}`);
       });
       await ctx.step('the owner denies: the session stays private and the member may ask again', async () => {
         (await decide(sharer, requestId, 'deny')).status(200).body().has('$.outcome', null);
+        const told = (await as(sharer).get('/v1/notifications', { query: { limit: 50 } })).status(200).json<{ notifications: Array<{ session_id: string | null; resolved: boolean }> }>();
+        if (!told.notifications.every((n) => n.session_id !== sessionId || n.resolved)) throw new Error('a decided request still waits on the owner');
         (await read(sharer, sessionId)).status(200).body().has('$.visibility', 'private').has('$.sharing.mode', 'private');
         (await read(asker, sessionId)).status(404);
         (await decide(sharer, requestId, 'allow')).status(409);

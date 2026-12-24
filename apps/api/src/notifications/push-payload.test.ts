@@ -112,6 +112,14 @@ describe('a channel health alert', () => {
   });
 });
 
+describe('an access request', () => {
+  test('opens Review, where the person decides it, not the session it names', () => {
+    const base = { notificationId: 'n-1', projectId: PROJECT, sessionId: SESSION, triggerSlug: null, kind: 'permission' };
+    expect(notificationUrl({ ...base, dedupeKey: 'grant:r-1' })).toBe(`/projects/${PROJECT}/review?notification=n-1`);
+    expect(notificationUrl({ ...base, dedupeKey: `permission:${SESSION}:req-1` })).toBe(`/projects/${PROJECT}/sessions/${SESSION}?notification=n-1`);
+  });
+});
+
 describe('a completion with a report line', () => {
   test('the push says the line; without one it keeps the generic line', () => {
     const base = { notificationId: 'n2', kind: 'turn_done' as const, title: 'Total the invoices', body: '', projectId: PROJECT, sessionId: SESSION, triggerSlug: null };

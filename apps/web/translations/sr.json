@@ -3936,6 +3936,7 @@
     "arrival": {
       "inProject": "{kind} у радном простору {project}",
       "openSession": "Отвори сесију",
+      "openReview": "Отвори Преглед",
       "openReminders": "Отвори петље",
       "openTriggers": "Отвори окидаче",
       "openChannels": "Отвори канале",

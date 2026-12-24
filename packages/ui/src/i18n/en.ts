@@ -2564,6 +2564,7 @@ const catalog = {
     "arrival": {
       "inProject": "{kind} in {project}",
       "openSession": "Open session",
+      "openReview": "Open Review",
       "openReminders": "Open loops",
       "openTriggers": "Open triggers",
       "openChannels": "Open channels",

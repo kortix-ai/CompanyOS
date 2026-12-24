@@ -3936,6 +3936,7 @@
     "arrival": {
       "inProject": "{project} 中的{kind}",
       "openSession": "打开会话",
+      "openReview": "打开审核",
       "openReminders": "打开循环",
       "openTriggers": "打开触发器",
       "openChannels": "打开渠道",

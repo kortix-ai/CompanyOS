@@ -138,7 +138,7 @@ async function share(sessionId: string, intent: SharingIntent, sharerId = SHARER
   );
 }
 
-async function sharedRows(sessionId: string) {
+async function sharedRows(sessionId: string, kind: 'shared' | 'permission' = 'shared') {
   return db
     .select({
       userId: notifications.userId,
@@ -149,7 +149,7 @@ async function sharedRows(sessionId: string) {
       dedupeKey: notifications.dedupeKey,
     })
     .from(notifications)
-    .where(and(eq(notifications.sessionId, sessionId), eq(notifications.kind, 'shared')));
+    .where(and(eq(notifications.sessionId, sessionId), eq(notifications.kind, kind)));
 }
 
 const sorted = (ids: string[]) => [...ids].sort();
@@ -237,13 +237,14 @@ describe('asks for access', () => {
     const asked = request(sessionId);
     expect(await notifySessionAccessRequested(asked, send)).toEqual([EARLIER_MEMBER]);
     await notifySessionAccessRequested(asked, send);
-    const rows = await sharedRows(sessionId);
+    const rows = await sharedRows(sessionId, 'permission');
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
       userId: EARLIER_MEMBER,
       title: 'Quarterly report',
-      body: 'Avery Example asks for access to this session. Approve or deny it in Review.',
+      body: 'Avery Example asks for access to this session',
       actorUserId: SHARER,
+      dedupeKey: `grant:${asked.id}`,
     });
   });
 

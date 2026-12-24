@@ -3936,6 +3936,7 @@
     "arrival": {
       "inProject": "{project} の{kind}",
       "openSession": "セッションを開く",
+      "openReview": "レビューを開く",
       "openReminders": "ループを開く",
       "openTriggers": "トリガーを開く",
       "openChannels": "チャネルを開く",

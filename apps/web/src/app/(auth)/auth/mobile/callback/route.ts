@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { KORTIX_SUPABASE_AUTH_COOKIE } from '@/lib/supabase/constants';
 import { buildMobileBounceHtml } from '@/lib/auth/desktop-bounce';
+import { parseMobileHandoffState } from '@/lib/auth/mobile-handoff';
+import { issueMobileHandoffCode } from '@/lib/auth/mobile-handoff-server';
 import { emailLinkPageUrl } from '@/lib/auth/email-link';
 import { sameOriginRequest } from '@/lib/auth/submit-auth';
 import { createClient } from '@/lib/supabase/server';
@@ -65,7 +67,7 @@ async function completeMobileCallback(request: NextRequest, searchParams: URLSea
   const signupTokenHash =
     searchParams.get('type') === 'signup' ? searchParams.get('token_hash') : null;
 
-  if (searchParams.get('mobile_callback') !== '1' || !state) {
+  if (searchParams.get('mobile_callback') !== '1' || !state || !parseMobileHandoffState(state)) {
     return authError(request, 'invalid_mobile_callback');
   }
 
@@ -94,13 +96,19 @@ async function completeMobileCallback(request: NextRequest, searchParams: URLSea
     return authError(request, error?.message || 'auth_exchange_failed');
   }
 
-  // buildMobileBounceHtml puts the two session tokens in the deep link's
-  // fragment, never its query.
+  // The app exchanges a one-time, PKCE-bound code for its session: no access
+  // or refresh token is placed in the `kortix://` link (KRTX-6025).
+  const handoffCode = await issueMobileHandoffCode({
+    state,
+    accessToken: data.session.access_token,
+    refreshToken: data.session.refresh_token,
+  });
+  if (!handoffCode) return authError(request, 'invalid_mobile_callback');
+
   const handoffParams = new URLSearchParams();
   handoffParams.set('mobile_callback', '1');
   handoffParams.set('state', state);
-  handoffParams.set('access_token', data.session.access_token);
-  handoffParams.set('refresh_token', data.session.refresh_token);
+  handoffParams.set('handoff_code', handoffCode);
   for (const key of ['terms_accepted', 'returnUrl']) {
     const value = searchParams.get(key);
     if (value) handoffParams.set(key, value);
@@ -108,6 +116,6 @@ async function completeMobileCallback(request: NextRequest, searchParams: URLSea
 
   return new NextResponse(buildMobileBounceHtml(handoffParams), {
     status: 200,
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }

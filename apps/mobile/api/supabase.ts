@@ -82,6 +82,10 @@ export const supabase = (() => {
         autoRefreshToken: true,
         persistSession: true,
         detectSessionInUrl: false,
+        // Authorization-code flow: the callback URL carries a one-time code
+        // and the verifier stays in this app's storage, never a session token
+        // in a `kortix://` URL (KRTX-6025).
+        flowType: 'pkce',
       },
       global: {
         // The wrapper has fetch's call signature; `typeof fetch` also carries

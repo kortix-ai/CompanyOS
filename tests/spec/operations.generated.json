@@ -9081,6 +9081,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/auth/mobile-handoff/exchange",
+    "typed": true,
+    "operation_id": "auth.mobile_handoff.exchange",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Exchange a one-time PKCE-bound mobile handoff code for a session",
+    "tags": [
+      "auth"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/auth/mobile-handoff/issue",
+    "typed": true,
+    "operation_id": "auth.mobile_handoff.issue",
+    "action": "none",
+    "exposure": "human",
+    "summary": "Seal a signed-in web session behind a one-time PKCE-bound mobile handoff code",
+    "tags": [
+      "auth"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/auth/oauth/exchange",
     "typed": true,
     "operation_id": "auth.oauth.exchange",

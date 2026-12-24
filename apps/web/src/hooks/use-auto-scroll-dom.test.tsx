@@ -47,6 +47,7 @@ Object.defineProperties(globalThis, {
   cancelAnimationFrame: { value: () => {}, configurable: true },
   ResizeObserver: { value: TestResizeObserver, configurable: true },
   MutationObserver: { value: win.MutationObserver, configurable: true },
+  HTMLElement: { value: win.HTMLElement, configurable: true },
   IS_REACT_ACT_ENVIRONMENT: { value: true, configurable: true },
 });
 
@@ -159,6 +160,20 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
   const room = () => parseFloat(spacer.style.height || '0');
   const max = () => Math.max(0, contentEnd() + room() - viewport);
   stubLive(el, () => 0, () => viewport);
+  Object.defineProperty(win.document, 'elementFromPoint', {
+    value: (x: number, y: number) => {
+      if (x < 0 || x > 800 || y < 0 || y > viewport) return null;
+      const rowIndex = rows.findIndex((row) => {
+        const rowTop = docTop(row.id) - top;
+        return y >= rowTop && y < rowTop + (heights.get(row.id) ?? 0);
+      });
+      if (rowIndex >= 0) return rowEls[rowIndex] ?? null;
+      const spacerTop = contentEnd() - top;
+      if (y >= spacerTop && y < spacerTop + room()) return spacer;
+      return content;
+    },
+    configurable: true,
+  });
   Object.defineProperty(el, 'clientHeight', { value: viewport, configurable: true });
   Object.defineProperty(el, 'scrollHeight', { get: () => contentEnd() + room(), configurable: true });
   const fireScroll = () => {
@@ -232,9 +247,9 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
   };
 }
 
-const stubLive = (el: Element, top: () => number, height: () => number) => {
+const stubLive = (el: Element, top: () => number, height: () => number, width = 800) => {
   Object.defineProperty(el, 'getBoundingClientRect', {
-    value: () => ({ top: top(), bottom: top() + height(), height: height(), left: 0, right: 0, width: 0, x: 0, y: top(), toJSON: () => ({}) }),
+    value: () => ({ top: top(), bottom: top() + height(), height: height(), left: 0, right: width, width, x: 0, y: top(), toJSON: () => ({}) }),
     configurable: true,
   });
 };
@@ -316,6 +331,28 @@ describe('a sent message sits at the top, its reply fills the page under it', ()
     page.resize('u1', 1540);
     expect(page.el.scrollTop).toBe(384);
     expect(autoRef?.showScrollButton).toBe(true);
+  });
+
+  test('a pinned send keeps the sent row fixed while its reply streams (hit-test skips the spacer)', () => {
+    const page = live(
+      [
+        { id: 'u0', height: 400 },
+        { id: 'u1', height: 40 },
+      ],
+      900,
+    );
+    act(() => autoRef?.anchorTurn('u1'));
+    runFrames(0, 225, 450);
+    expect(page.el.scrollTop).toBe(384);
+    expect(page.seenAt('u1')).toBe(16);
+    // A layout pass while the send is pinned captures the reader anchor.
+    page.resize('u1', 40);
+    // The reply grows 160 px into the room under it. The hit test at 25% and 50% of the tall
+    // viewport lands on the spacer, which is not content: the anchor must stay on the turn,
+    // not walk the sent row up.
+    page.resize('u1', 200);
+    expect(page.el.scrollTop).toBe(384);
+    expect(page.seenAt('u1')).toBe(16);
   });
 
   test('a reply longer than the page leaves only the gap, and the viewport glides to the end', () => {

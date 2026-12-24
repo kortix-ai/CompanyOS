@@ -130,7 +130,12 @@ function visibleContentAt(el: HTMLElement): HTMLElement | null {
   const x = box.left + box.width / 2;
   for (const fraction of [0.25, 0.5]) {
     const hit = hitTest(x, box.top + box.height * fraction);
-    if (hit instanceof HTMLElement && hit !== el && el.contains(hit)) return hit;
+    if (!(hit instanceof HTMLElement) || hit === el || !el.contains(hit)) continue;
+    // Only content inside a turn is an anchor: the bottom spacer fills the viewport under a
+    // short pinned send, and anchoring to it would walk the sent row off screen as the reply
+    // streams. Wrappers fall back to `captureTurnScrollAnchor` in the caller.
+    const turn = hit.closest('[data-turn-id]');
+    if (turn && el.contains(turn)) return hit;
   }
   return null;
 }

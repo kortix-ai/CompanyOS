@@ -69,6 +69,7 @@ const WORKERS: Record<string, string> = {
   'eval-runner': 'worker/jobs/eval-runner.ts',
   'config-git-export': 'worker/jobs/config-git-export.ts',
   'repo-sync': 'worker/jobs/repo-sync.ts',
+  'one-tree-switch': 'worker/jobs/one-tree-switch.ts',
   'workspace-cache-builder': 'worker/jobs/workspace-cache-builder.ts',
   'session-lifecycle': 'projects/session-lifecycle/drain.ts',
   'tunnel-cleanup': 'worker/jobs/tunnel-cleanup.ts',
@@ -137,9 +138,11 @@ const NOT_WORKERS: Record<string, string> = {
   'projects/lib/session-control-reconciler.ts': 'read-only reconcile of one open session stream',
   'projects/provider-transition/provider-transition-service.ts': 'renews a lease inside the provider-transition tick',
   'projects/lib/session-event-stream.ts': 'heartbeat on one open session stream',
+  'projects/one-tree/intent.ts': 'renews the lease of one switch to one tree while its process works on it; cleared when it ends',
   'drives/path-leases.ts': 'renews the path lease of one move or delete while its storage call runs; cleared when it settles',
   'projects/session-lifecycle/command-lease.ts':
     'renews the lock of one claimed command while its drain lane or inline create runs',
+  'projects/lib/session-agent-lock.ts': 'renews the lease of one running agent switch; cleared when it settles',
   'router/config/model-pricing.ts': 'refreshes the in-memory model pricing',
   'sandbox-proxy/ws-proxy.ts': 'keepalive ping on one open preview WebSocket',
   'sandbox-proxy/preview-bridge.ts':

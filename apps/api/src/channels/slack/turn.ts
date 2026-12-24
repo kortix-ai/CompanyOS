@@ -733,7 +733,7 @@ const MAX_CONTROLS_RETIRED = 20;
 
 /**
  * What the newest agent post in a thread ends with: Switch agent (the
- * channel's agent picker, in a modal for the clicker) and Open in Kortix (the
+ * thread's agent picker, in a modal for the clicker) and Open in Kortix (the
  * whole session: logs, files, diff). The agent is already named by the post's
  * author and face. A button, not a slash command: it works in every app's
  * command name and in the DM assistant pane, which runs no slash command.

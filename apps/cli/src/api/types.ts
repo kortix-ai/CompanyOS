@@ -367,6 +367,8 @@ export interface ProjectTrigger {
   max_runs_per_hour?: number | null;
   /** Runs it may start in a UTC day; null = no daily cap. Older servers omit it. */
   max_runs_per_day?: number | null;
+  /** Who may read its runs on top of their sharing (`session_readers`). Absent when unset. */
+  session_readers?: { humans: 'none' | 'members'; agents: string[] };
   /** Overlap (KRTX-1721), every session mode. Null when unset: skip for cron, allow otherwise. */
   overlap?: 'skip' | 'allow' | null;
   /** Set while the trigger paused itself after a sustained run-limit breach (KRTX-1721). */

@@ -63,7 +63,8 @@ import { actorForUser } from '../iam/actor';
 import { authorize } from '../iam/authorize';
 import { pathLevel } from '../iam/path-access';
 import { editGrantRefusal, editorsWithin, grantedEditors, grantersAfter, lapsedEditors, regrantedEditors, shareEditHolds, type GranterStanding } from './share-edit';
-import { PROJECT_FOLDER_DIR } from '@kortix/shared';
+import { listMovedFiles, movedArtifact, type MovedLevel, onConfigVolume, readMovedFile } from './moved';
+import { PROJECT_FOLDER_DIR, WORKSPACE_MEMORY_FOLDER_DIR } from '@kortix/shared';
 import { projectDriveState, projectFolderOwned, projectFolderOwnsPath, type ProjectFolderRight } from '../drives/project-folder';
 import {
   driveVolume,
@@ -264,7 +265,12 @@ export interface Viewer {
   boundSessionId: string | null;
   /** The person's project rights that `/Project` follows, asked as the Drive routes ask them. */
   projectRights: (action: ProjectFolderRight) => Promise<boolean>;
+  /** One tree on (`config_one_tree`): the caller's level on the config volume, where an artifact of `/Project` is now (moved.ts). Absent: off. */
+  movedLevel?: MovedLevel;
 }
+
+/** `/Memory` with one tree: Kortix's folder, whose access follows the project rights as `/Project`'s does. */
+const inWorkspaceMemory = (path: string, viewer: Viewer): boolean => !!viewer.movedLevel && pathWithinFolder(path, WORKSPACE_MEMORY_FOLDER_DIR);
 
 async function accessAt(drive: DriveRow, path: string, viewer: Viewer, level: FolderLevel, keep: string | null = null): Promise<boolean> {
   return folderAccessAtLeast(await levelAt(drive, path, viewer, keep), level);
@@ -302,13 +308,15 @@ function viewerGrants(drive: DriveRow, viewer: Viewer, keep: string | null = nul
 
 /** What the viewer may do at `path` in Files: the Files level of `pathLevel`. */
 async function levelAt(drive: DriveRow, path: string, viewer: Viewer, keep: string | null = null): Promise<FolderAccess> {
+  // On the config volume an artifact only shows: it is edited in Files or by an agent.
+  if (viewer.movedLevel && onConfigVolume({ root: path })) return (await viewer.movedLevel(path)) === 'none' ? 'none' : 'read';
   const people = !!viewer.peopleGrants;
   let grants = onlyVisiblePrivateGrants((await viewerGrants(drive, viewer, keep)).grants, { all: viewer.allPrivateFolders, visible: viewer.privateFolders });
   const groupIds = people && !viewer.boundSessionId ? await groupIdsOf(viewer.userId, drive.accountId) : undefined;
   // `/Project` follows repository access, as in the Drive routes (`driveSubjectFor`):
   // once the import made it, the admin rule stops there and only the grant Kortix
   // computes reaches it. Both cover `/Project` alone, so another path reads nothing more.
-  const state = pathWithinFolder(path, PROJECT_FOLDER_DIR) ? await projectDriveState(drive.projectId!) : null;
+  const state = pathWithinFolder(path, PROJECT_FOLDER_DIR) || inWorkspaceMemory(path, viewer) ? await projectDriveState(drive.projectId!) : null;
   if (state) grants = [...grants, ...(await projectFolderGrantsFor(drive, state, viewer.userId, viewer.boundSessionId, viewer.projectRights))];
   if (viewer.channelFolder) grants = readOnlyOutside(grants, viewer.channelFolder);
   return pathLevel(
@@ -322,6 +330,7 @@ async function levelAt(drive: DriveRow, path: string, viewer: Viewer, keep: stri
           privateChannelFolders: viewer.allPrivateFolders,
           projectFolderMade: state ? state.projectFolderMade : false,
           pathAccess: state?.pathAccess === true,
+          ...(state?.oneTree ? { oneTree: true } : {}),
         },
       },
     },
@@ -380,15 +389,15 @@ export function publisherReads(): PublisherCheck {
       loading = getDrive(row.driveId).then((d) => (d ? listFolderGrants(d, { people: true }) : null));
       drives.set(row.driveId, loading);
     }
-    const grants = await loading;
-    if (!grants) return false;
     const key = `${row.createdByUserId}|${row.projectId}`;
     let facts = people.get(key);
     if (!facts) {
       facts = publisherFacts(row.createdByUserId, row.accountId, row.projectId);
       people.set(key, facts);
     }
-    const { admin, groupIds, folders } = await facts;
+    // The grants and the person do not depend on each other: both reads run at once.
+    const [grants, { admin, groupIds, folders }] = await Promise.all([loading, facts]);
+    if (!grants) return false;
     const level = pathLevel(
       {
         files: {
@@ -435,10 +444,15 @@ function refuseWiderThanChannel(folder: string | null, visibility: ArtifactVisib
  * 400 `project_folder_not_shareable` for a path in the project folder while Kortix owns it:
  * who reaches it follows repository access, as `PUT /v1/drives/:id/access` refuses.
  */
-async function refuseProjectFolderShare(projectId: string, path: string): Promise<void> {
-  if (await projectFolderOwnsPath(projectId, path)) {
-    throw new ArtifactError(400, `${PROJECT_FOLDER_DIR} follows repository access, so nothing in it is shared as an artifact. Share a copy from your own folder.`, 'project_folder_not_shareable');
+async function refuseProjectFolderShare(projectId: string, path: string, viewer: Viewer): Promise<void> {
+  if (await followsRepository(projectId, path, viewer)) {
+    throw new ArtifactError(400, `${viewer.movedLevel ? 'The workspace’s own folder' : PROJECT_FOLDER_DIR} follows repository access, so nothing in it is shared as an artifact. Share a copy from your own folder.`, 'project_folder_not_shareable');
   }
+}
+
+/** Whether `path` is in a folder whose access follows the repository's: `/Project` while Kortix owns it; with one tree `/Memory` and the config volume. */
+async function followsRepository(projectId: string, path: string, viewer: Viewer): Promise<boolean> {
+  return inWorkspaceMemory(path, viewer) || (!!viewer.movedLevel && onConfigVolume({ root: path })) || projectFolderOwnsPath(projectId, path);
 }
 
 /** 400 kind_mismatch when `kind` does not go with the artifact: doc with a doc, a file's own kind with a file, the others with html. */
@@ -588,7 +602,7 @@ export async function share(
   const level = await levelAt(drive, path, viewer);
   if (!folderAccessAtLeast(level, 'read')) throw new ArtifactError(404, 'File or folder not found', 'not_found');
   // An artifact would show the project folder's content to people its repository access leaves out.
-  await refuseProjectFolderShare(scope.projectId, path);
+  await refuseProjectFolderShare(scope.projectId, path, viewer);
   if (input.visibility && input.visibility !== 'private') refuseReadOnlyPublish(viewer, level);
   const target = await readDriveVolume(drive, async (volume) => {
     const stat = await statVolumeFile(volume, path).catch((err) => {
@@ -660,8 +674,9 @@ async function driveOf(row: ArtifactRow): Promise<DriveRow> {
  * its path, `share` when its creator shared it with them to edit (`edit_user_ids`, only through the
  * artifact, never a session-bound credential), null otherwise.
  */
-export async function writeAccess(row: ArtifactRow, viewer: Viewer): Promise<'files' | 'share' | null> {
-  if (await accessAt(await driveOf(row), sharedPath(row), viewer, 'write', keptPath(row, viewer))) return 'files';
+export async function writeAccess(row: ArtifactRow, viewer: Viewer, drive: Promise<DriveRow> | null = null): Promise<'files' | 'share' | null> {
+  if (onConfigVolume(row)) return null;
+  if (await accessAt(await (drive ?? driveOf(row)), sharedPath(row), viewer, 'write', keptPath(row, viewer))) return 'files';
   return (await sharedToEdit(row, viewer)) ? 'share' : null;
 }
 
@@ -737,8 +752,9 @@ async function fileRevision(volume: DriveVolume, path: string, version: string |
 }
 
 /** The entry file's current version (its ETag): what `base_version` names. Null when the file is gone. */
-export async function entryVersion(row: ArtifactRow, at?: string): Promise<string | null> {
-  const drive = await driveOf(row);
+export async function entryVersion(row: ArtifactRow, at?: string, known: Promise<DriveRow> | null = null): Promise<string | null> {
+  if (onConfigVolume(row)) return null;
+  const drive = await (known ?? driveOf(row));
   return readDriveVolume(drive, async (volume) => (await statVolumeFile(volume, entryPath(row), at)).version, () => null)
     .catch((err) => {
       if (err instanceof DriveStorageError && err.status === 404) return null;
@@ -824,6 +840,7 @@ export interface ArtifactVersion {
  * ponytail: one stat per commit (16 at a time); a per-path log from Platinum would make this one call.
  */
 export async function listVersions(row: ArtifactRow): Promise<ArtifactVersion[]> {
+  if (onConfigVolume(row)) return [];
   const drive = await driveOf(row);
   return readDriveVolume(drive, async (volume) => {
     const commits = (await listVolumeCommits(volume, HISTORY_COMMITS)).filter((c) => c.kind !== 'init').reverse();
@@ -853,14 +870,38 @@ export async function restoreVersion(row: ArtifactRow, commit: string): Promise<
   return publishChanges(row, { files, stored: true });
 }
 
-/** The artifact's files, now or at a commit: a folder's tree, or the single file. */
-export async function listFiles(row: ArtifactRow, at?: string): Promise<Array<{ path: string; size: number; content_type: string; revision?: string }>> {
-  const drive = await driveOf(row);
+/** One file of an artifact. `revision`: its storage ETag, or the hash of its bytes. */
+type ArtifactFile = { path: string; size: number; content_type: string; revision?: string };
+
+/** A single-file artifact's one file and its version, from one stat. A drive with no volume holds none. */
+function singleFile(row: ArtifactRow, drive: DriveRow, at?: string): Promise<{ files: ArtifactFile[]; version: string | null }> {
   return readDriveVolume(drive, async (volume) => {
-    if (!row.folder) {
-      const stat = await statVolumeFile(volume, entryPath(row), at);
-      return [{ path: row.entry, size: stat.size, content_type: contentTypeFor(row.entry), revision: await fileRevision(volume, entryPath(row), stat.version, at) }];
-    }
+    const { size, version } = await statVolumeFile(volume, entryPath(row), at);
+    return { files: [{ path: row.entry, size, content_type: contentTypeFor(row.entry), revision: await fileRevision(volume, entryPath(row), version, at) }], version };
+  }, () => ({ files: [], version: null }));
+}
+
+/** What an artifact's page reads of its files: {@link writeAccess}, {@link entryVersion} and {@link listFiles}, with the drive and a single file read once. */
+export async function artifactFiles(row: ArtifactRow, viewer: Viewer, at?: string) {
+  // On the config volume none of the three reads the Drive.
+  const drive = onConfigVolume(row) ? null : driveOf(row);
+  const files = drive && !row.folder
+    ? drive.then((known) => singleFile(row, known, at))
+    : Promise.all([listFiles(row, at, drive), entryVersion(row, at, drive)]).then(([listed, version]) => ({ files: listed, version }));
+  // A save needs project.artifact.write on top of the artifact's own write access: without it every save answers 403.
+  const [via, read] = await Promise.all([viewer.artifactWrite === false ? null : writeAccess(row, viewer, drive), files]);
+  return { via, ...read };
+}
+
+/** The artifact's files, now or at a commit: a folder's tree, or the single file. */
+export async function listFiles(row: ArtifactRow, at?: string, known: Promise<DriveRow> | null = null): Promise<ArtifactFile[]> {
+  if (onConfigVolume(row)) {
+    if (at) throw new DriveStorageError(404, 'File not found');
+    return (await listMovedFiles(row)).map((file) => ({ ...file, content_type: contentTypeFor(file.path) }));
+  }
+  const drive = await (known ?? driveOf(row));
+  if (!row.folder) return (await singleFile(row, drive, at)).files;
+  return readDriveVolume(drive, async (volume) => {
     const prefix = row.root === '/' ? '/' : `${row.root}/`;
     const entries = (await listVolumeFiles(volume, row.root, true, undefined, at))
       .filter((e) => e.type === 'file' && !isKortixInternalPath(e.path));
@@ -904,6 +945,10 @@ export async function topLevelFiles(row: ArtifactRow): Promise<string[]> {
 /** One file of the artifact, now or at a commit; `range` reads part of it (video seeking). A single-file artifact serves only its entry. */
 export async function readArtifactFile(row: ArtifactRow, rel: string, at?: string | null, range?: string): Promise<Response> {
   if (!row.folder && rel !== row.entry) throw new DriveStorageError(404, 'File not found');
+  if (onConfigVolume(row)) {
+    if (at) throw new DriveStorageError(404, 'File not found');
+    return new Response(await readMovedFile(row, rel));
+  }
   const drive = await driveOf(row);
   return readVolumeFile(driveVolume(drive), join(row.root, rel), range, at ?? undefined);
 }
@@ -970,7 +1015,9 @@ export async function listArtifacts(
   if (opts.scope === 'pinned') filters.push(sql`${userId}::uuid = any(${artifacts.pinnedByUserIds})`);
   if (opts.type) filters.push(eq(artifacts.type, opts.type));
   if (opts.q?.trim()) filters.push(sql`(${artifacts.title} ilike ${`%${opts.q.trim()}%`} or ${artifacts.description} ilike ${`%${opts.q.trim()}%`})`);
-  const rows = await db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
+  const found = await db.select().from(artifacts).where(and(...filters)).orderBy(desc(artifacts.updatedAt)).limit(opts.limit);
+  const { movedLevel } = viewer;
+  const rows = movedLevel ? found.map((row) => movedArtifact(row, movedLevel)) : found;
   // `listed` lists nothing `canView` refuses; `mayView` adds the project folder's rule, and reads nothing for a row outside it
   // (with `path_access` on, the publisher's level: the grants and each publisher read once for the list).
   const publishers = publisherReads();
@@ -1003,7 +1050,7 @@ export async function artifactSight(row: ArtifactRow, viewer: Viewer, publishers
   if (!canView(row, viewer)) return 'hidden';
   const path = sharedPath(row);
   if (await cutHides(row, path, viewer)) return 'hidden';
-  if (!(await projectFolderOwnsPath(row.projectId, path))) {
+  if (!(await followsRepository(row.projectId, path, viewer))) {
     if (!viewer.peopleGrants || (await publishers(row))) return 'shown';
     return row.createdByUserId === viewer.userId ? 'unpublished' : 'hidden';
   }
@@ -1064,6 +1111,7 @@ export async function contentServed(row: ArtifactRow): Promise<boolean> {
   const path = sharedPath(row);
   const state = await projectDriveState(row.projectId);
   if (pathWithinFolder(path, PROJECT_FOLDER_DIR) && projectFolderOwned(state)) return false;
+  if (state.oneTree && pathWithinFolder(path, WORKSPACE_MEMORY_FOLDER_DIR)) return false;
   return !state.pathAccess || (await publisherReads()(row));
 }
 
@@ -1115,7 +1163,7 @@ export async function updateArtifactMeta(
     (!!patch.visibility && VISIBILITY_RANK[patch.visibility] > VISIBILITY_RANK[row.visibility as ArtifactVisibility]) ||
     !!patch.shared_with_user_ids?.some((id) => !known.has(id.toLowerCase())) ||
     !!editors?.some((id) => !knownEditors.has(id.toLowerCase()));
-  if (widens) await refuseProjectFolderShare(row.projectId, sharedPath(row));
+  if (widens) await refuseProjectFolderShare(row.projectId, sharedPath(row), viewer);
   if (widens && viewer.peopleGrants) refuseReadOnlyPublish(viewer, await levelAt(await driveOf(row), sharedPath(row), viewer, keptPath(row, viewer)));
   const meta = {
     ...(patch.title?.trim() ? { title: patch.title.trim() } : {}),

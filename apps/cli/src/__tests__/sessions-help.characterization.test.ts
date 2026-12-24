@@ -37,7 +37,8 @@ const trailingNewlines = (s: string) => /(\n+)$/.exec(s)?.[1].length ?? 0;
 type Pin = [number, string, number, ('help' | 'empty')?];
 
 const PINS: Record<string, Pin> = {
-  chat: [1, '53ac2cd37bf635481e1db17ddd449b5f5d798700d8c70939731c099a8c6102d9', 2, 'empty'],
+  // `--agent` switches the session (KRTX-5912).
+  chat: [1, '957720a021092b660a130217f252af7fa8065c414d72a0f3ba0669fe078a97a0', 2, 'empty'],
   log: [1, '1c2aa839ede4a9bb2df73c8a8574f6fd150d27e4008de41e9534f4783669f1c1', 2, 'empty'],
   status: [1, '5f209fc572d0a7acb8d95907588435959c13c2cdf13b74503b603524afdb59a3', 2, 'empty'],
   digest: [1, '1b98706b9b37fff00642271c6dab8ed12e0c236d4cf58cf3c05a80835803e029', 2, 'empty'],
@@ -57,6 +58,7 @@ const PINS: Record<string, Pin> = {
   restore: [2, '4ef80b50c8cd6ab9e2ca1523a8dc863c7af7dfcab6bc0b9770e1fd7fb23369ee', 2],
   recover: [2, '830ab1b89ca9a3907a29e2329b3b04f5dc6c61c97a9f39aa2d41157fdda35080', 2],
   model: [2, '771511ba280e0a606b36a83cd0cba29dba939cb134470f81bada615b27539884', 2],
+  agent: [2, '511ee5e5b0d36f45f20d1cd1ede0453eb37458997df7834b872beeed50286064', 2],
   compact: [2, 'a5d0b1abfd4003235499140032d54cdbf0c181a08718b80fdc1ffd498d6fd4cb', 2],
   queue: [2, '165125be3cb823515f69e2a44143ac1d80d646d39832382d974066a2247729af', 2],
   files: [2, 'b2019aa205bb81dbe0eebfd6a1bb9f9781ac0dd148cb745e8e2edf7769b5e2c9', 2],
@@ -73,7 +75,8 @@ const PINS: Record<string, Pin> = {
  *  guard and the group's own `--help` all print the same bytes. */
 // PR #12798 added space-related session flags to the group help. The terminal
 // protocol with resume added `shell -- <command>`. `resize` added its line.
-const GROUP_HELP_SHA = '1e7143480e2ad985eca397c2291560ba76c59bbbe45908c1fcc0ff4f77f90e21';
+// `agent` added its line (KRTX-5912).
+const GROUP_HELP_SHA = '58487191a5cf28c59c8dbee7e4113fd77cff4844c8f2d4a1b3daeed162f52f69';
 
 async function runCli(args: string[]) {
   const env: Record<string, string | undefined> = {

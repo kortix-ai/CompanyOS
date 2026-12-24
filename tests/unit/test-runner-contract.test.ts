@@ -172,6 +172,11 @@ describe('local test runner contract', () => {
     );
   });
 
+  it('runs the UI suite with isolated parallel workers', () => {
+    const uiPackage = JSON.parse(readRepoFile('packages/ui/package.json'));
+    expect(uiPackage.scripts.test).toBe(guarded('bun test --isolate --parallel=4'));
+  });
+
   it('routes every workspace package test script through the Mac guard', () => {
     const unguarded: string[] = [];
     for (const group of ['apps', 'packages']) {

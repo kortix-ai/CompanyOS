@@ -10,7 +10,8 @@
     "showDetails": "Details zu {title} anzeigen",
     "hideDetails": "Details zu {title} ausblenden",
     "deletedBy": "von {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archiviert"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archiviert",
+    "agentReaders": "Agenten mit Lesezugriff"
   },
   "agentNavPrototype": {
     "variantRail": "Linke Leiste (heute)",
@@ -1415,6 +1416,10 @@
           "name": "Konfigurations-Volume",
           "description": "Die Konfiguration dieses Workspaces (kortix.yaml, agents/, skills/) liegt auf einem versionierten Platinum-Volume statt in Git. Kortix schaltet es ein, Workspace für Workspace."
         },
+        "memory_v2": {
+          "name": "Speicher v2",
+          "description": "Der Speicher besteht aus drei Bereichen: dem Wiki, einem Speicher pro Agent und Nur ich. Agents sehen jeden Index in jedem Schritt und öffnen die Seiten, die sie brauchen. Benötigt Konfigurations-Volume. Kortix schaltet es ein, Workspace für Workspace."
+        },
         "change_request_automerge": {
           "name": "Automatisches Zusammenführen von Änderungsanfragen",
           "description": "Eine Änderungsanfrage eines Agents mit der Berechtigung `project.config.automerge` wird von selbst zusammengeführt, statt auf eine Prüfung zu warten. Kortix schaltet es ein, Workspace für Workspace."
@@ -2255,6 +2260,13 @@
     "missing": {
       "title": "Sitzung nicht gefunden",
       "message": "Diese Sitzung ist nicht mehr verfügbar oder du hast keinen Zugriff darauf."
+    },
+    "private": {
+      "title": "Diese Sitzung ist privat",
+      "message": "Nur Personen, mit denen sie geteilt ist, können sie öffnen. Frage Zugriff an. Wer die Sitzung teilen darf, entscheidet.",
+      "waitingTitle": "Wartet auf Genehmigung",
+      "waitingMessage": "Wer diese Sitzung teilen darf, entscheidet. Nach der Genehmigung öffnet sie sich hier.",
+      "denied": "Deine Anfrage wurde nicht genehmigt. Du kannst erneut anfragen."
     },
     "legacy": {
       "title": "Legacy-Sitzung",
@@ -3929,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} in {project}",
       "openSession": "Sitzung öffnen",
+      "openReview": "„Prüfen“ öffnen",
       "openReminders": "Schleifen öffnen",
       "openTriggers": "Trigger öffnen",
       "openChannels": "Kanäle öffnen",
@@ -22041,7 +22054,7 @@
       "approved": "Genehmigt",
       "denied": "Abgelehnt",
       "failed": "Die Entscheidung wurde nicht übernommen",
-      "askedAgo": "Vor {time} gefragt",
+      "askedAgo": "Gefragt {time}",
       "fromWorker": "aus einer Worker-Sitzung",
       "inSession": "In {title}",
       "permissionTitle": "{tool} ausführen?",
@@ -23261,7 +23274,10 @@
     "becomesShared": "Es wird ein geteiltes Konto. Auch Verbindungsverwalter können es verwalten.",
     "onlyYouOpenDescription": "Niemand sonst kann darauf zugreifen.",
     "loadFailed": "Zugriffe konnten nicht geladen werden",
-    "roleKept": "Personen und Gruppen, die schon im Workspace sind, behalten ihre Rolle."
+    "roleKept": "Personen und Gruppen, die schon im Workspace sind, behalten ihre Rolle.",
+    "triggerReadersMembers": "Jedes Workspace-Mitglied hat über den Trigger ebenfalls Lesezugriff.",
+    "triggerReadersAgents": "Diese Agenten haben über den Trigger ebenfalls Lesezugriff: {agents}.",
+    "triggerReadersSave": "Wenn du hier eine Auswahl speicherst, ersetzt sie diesen Zugriff."
   },
   "mfaStepUp": {
     "title": "Bestätige, dass du es bist",
@@ -23895,6 +23911,27 @@
     "calendarUpcomingSr": "Bevorstehend",
     "onEvent": "Bei einem Ereignis"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Genehmigt, noch nicht ausgeführt",
+      "denied": "Abgelehnt",
+      "succeeded": "Erfolgreich",
+      "failed": "Fehlgeschlagen",
+      "unknown": "Möglicherweise ausgeführt",
+      "not_run": "Genehmigt, aber nicht ausgeführt"
+    },
+    "reason": {
+      "permission": "Das verbundene Konto hat dafür keine Berechtigung.",
+      "sign_in": "Die App hat die Anmeldung des verbundenen Kontos nicht akzeptiert.",
+      "rate_limited": "Die App begrenzt, wie oft sie genutzt werden kann. Versuche es später erneut.",
+      "timeout": "Die App hat nicht rechtzeitig geantwortet. Prüfe sie, bevor du die Aktion erneut ausführst.",
+      "unavailable": "Die App ist gerade nicht verfügbar. Versuche es später erneut.",
+      "app_error": "Die App hat einen Fehler zurückgegeben.",
+      "content_changed": "Der Inhalt hat sich nach der Genehmigung geändert und braucht eine neue.",
+      "expired": "Die Genehmigung ist abgelaufen, bevor die Aktion gestartet ist."
+    },
+    "checkFirst": "Kortix hat diese Aktion aus den Augen verloren. Prüfe die App, bevor du sie erneut ausführst."
+  },
   "chrome": {
     "pill": "Kortix in Chrome",
     "connectTitle": "Kortix zu Chrome hinzufügen",
@@ -24500,6 +24537,14 @@
     "manageFolderAccess": "Zugriff verwalten",
     "viewFolderAccess": "Zugriff ansehen",
     "myDrive": "My drive",
+    "workspaceFolder": "Arbeitsbereich",
+    "namedFolder": "{name} (Ordner)",
+    "memory": {
+      "title": "Gedächtnis",
+      "wiki": "Wiki",
+      "agents": "Agenten",
+      "onlyMe": "Nur ich"
+    },
     "allFiles": "All files",
     "users": "Benutzer",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24594,8 +24639,8 @@
       "key_scope_insufficient": "Dein Zugriffsschlüssel erlaubt hier keine Änderung des Zugriffs.",
       "grantee_not_in_workspace": "Diese Person ist nicht in diesem Workspace. Füge sie zuerst dem Workspace hinzu und teile dann.",
       "config_path_follows_agent": "Der Zugriff auf diese Datei folgt der Definition ihres Agenten. Teile stattdessen die Datei des Agenten in /Config/agents.",
-      "project_folder_not_shareable": "/Project folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
-      "project_folder_follows_repository": "/Project folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
+      "project_folder_not_shareable": "Arbeitsbereich folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
+      "project_folder_follows_repository": "Arbeitsbereich folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
       "agent_view_follows_release": "Die Ansicht dieses Agenten folgt seiner veröffentlichten Version. Ändere stattdessen den Agenten.",
       "files_reserved_name_taken": "Ein oberster Ordner nutzt bereits einen reservierten Namen: {folders}. Benenne ihn um und versuche es erneut.",
       "files_move_crosses_config": "Zwischen Dateien und der Workspace-Einrichtung wird nichts verschoben.",
@@ -28188,12 +28233,6 @@
       "palette": {
         "heading": "Speicher"
       },
-      "company": {
-        "subtitle": "Was jeder Agent in diesem Workspace weiß.",
-        "title": "Workspace-Speicher",
-        "place": "Workspace",
-        "unavailable": "In diesem Workspace noch nicht verfügbar."
-      },
       "rememberThis": {
         "label": "Merken",
         "saved": "Im Speicher gesichert",
@@ -29002,10 +29041,9 @@
     "finished": "Fertig: zurück an Kortix",
     "fallbackReason": "Ein Schritt, den nur du machen kannst",
     "subtitleWaiting": "Übernimm, erledige diesen Schritt und drücke dann Fertig.",
-    "subtitleHolding": "Du hast die Steuerung. Drücke Fertig im Agent-Browser-Panel, wenn du fertig bist.",
     "subtitleDone": "Kortix macht auf derselben Seite weiter.",
     "takeOver": "Übernehmen",
-    "preparing": "Wird vorbereitet…"
+    "open": "Öffnen"
   },
   "browserDefaults": {
     "title": "Agent-Browser",
@@ -29567,7 +29605,11 @@
     "onlyOnHeader": "Nur bei",
     "projectDefault": "Workspace-Standard · jede Anfrage",
     "kortixPicks": "Kortix wählt",
-    "useMyOwn": "Eigene nutzen"
+    "useMyOwn": "Eigene nutzen",
+    "agentTitle": "Wenn das Modell ausfällt",
+    "agentInherits": "Folgt dem Workspace-Routing.",
+    "agentOwn": "Für diesen Agenten festgelegt.",
+    "agentReset": "Workspace-Routing nutzen"
   },
   "sessionModelSwitch": {
     "agentSession": "Agent-Sitzung · {id}",
@@ -31360,7 +31402,8 @@
     "connectRowTitle": "Bestehendes Repository verbinden",
     "connectRowDescription": "Verknüpft diesen Workspace mit einem vorhandenen GitHub-Repository. Es braucht eine Manifestdatei im Stammverzeichnis.",
     "connectAction": "Verbinden",
-    "managedByKortix": "Von Kortix verwaltet."
+    "managedByKortix": "Von Kortix verwaltet.",
+    "configVolumeDescription": "Das Repository, das mit diesem Arbeitsbereich verbunden ist. Die Konfiguration selbst liegt in Kortix."
   },
   "configExport": {
     "title": "Git-Export",
@@ -31485,7 +31528,13 @@
       "link": "Links und Submodule werden nicht kopiert.",
       "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten."
     },
-    "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}"
+    "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}",
+    "oneTree": {
+      "warning": "Solange dies an ist, kann jede Person mit Push-Zugriff auf das Repository Agents, ihre Prompts und ihre Berechtigungen ändern, auch ohne Zugriff in Kortix. Wer die Dateien des Arbeitsbereichs bearbeiten kann, ändert damit das Repository.",
+      "onDescription": "Änderungen in Kortix werden zu Commits auf <code>{branch}</code>. Pushes auf <code>{branch}</code> ändern die Dateien des Arbeitsbereichs und sein Gedächtnis. Wenn beide Seiten dieselben Zeilen ändern, bleibt die neuere Änderung und die andere bleibt im Verlauf erhalten.",
+      "folderTaken": "In Dateien gibt es schon einen Ordner namens Memory. Verschiebe seine Dateien und synchronisiere dann erneut.",
+      "tooManyFiles": "Der Arbeitsbereich enthält mehr Dateien, als der Sync unterstützt. Lösche einige und synchronisiere dann erneut."
+    }
   },
   "configVersions": {
     "title": "Versionen",
@@ -31973,7 +32022,8 @@
       "command": "Befehl",
       "extension": "Erweiterung",
       "tool": "Tool",
-      "role": "Rolle"
+      "role": "Rolle",
+      "session": "Sitzung"
     },
     "levels": {
       "read": "lesen",

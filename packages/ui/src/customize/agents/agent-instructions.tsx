@@ -116,7 +116,8 @@ export function AgentInstructions({
   );
 
   useEffect(() => {
-    if (!editor || body === null || body === written.current) return;
+    // Destroyed: the text came with a new editor, which renders next.
+    if (!editor || editor.isDestroyed || body === null || body === written.current) return;
     written.current = body;
     editor.commands.setContent(markdownToHtml(body), { emitUpdate: false });
     loaded.current = { source: body, saved: htmlToMarkdown(editor.getHTML()) };

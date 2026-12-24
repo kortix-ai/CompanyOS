@@ -122,6 +122,8 @@ export interface ResolvedConfig {
   agents: Agent[];
   model: FlatModel | null;
   modelKey: { providerID: string; modelID: string } | null;
+  /** The session's own models, which an agent switch keeps: picked for it, or the one it was set to or last ran on. */
+  sessionModels: ReadonlyArray<{ providerID: string; modelID: string }>;
   variant: string | null;
   variants: string[];
   setAgent: (name: string) => void;
@@ -135,9 +137,11 @@ export interface ResolvedConfig {
  * `resolveModelDefault`, `resolveComposerModel`), fed web's inputs; this hook
  * only adds mobile's persisted picks.
  *
- * Agent: this thread's pick, else the agent of its latest assistant turn, else
- * the session's bound agent, else the project default, else the first. The
- * pick is persisted per session, so switching threads or reopening keeps it.
+ * Agent: a project session's root thread runs the agent its row saves
+ * (`boundAgent`); a pick there switches the session through the server
+ * (KRTX-5912), never this phone's store. Any other thread: its pick, else the
+ * agent of its latest assistant turn, else the project default, else the
+ * first. That pick is persisted per session, so switching threads keeps it.
  * Model: a pick made in this thread, else the model the session already runs
  * (`sessionModelCandidates`: its pin, its last prompt), else the persisted
  * per-agent pick, else `/model-defaults` (agent → project → account →
@@ -178,22 +182,23 @@ export function useResolvedConfig(i: {
     agents: i.agents,
     boundAgent: i.boundAgent,
     defaultAgent: i.defaultAgent,
-    selectedAgent: pickedAgent ?? i.latestAgent,
+    // A saved agent outranks this phone's picks: another client may have switched it.
+    selectedAgent: i.boundAgent ? null : (pickedAgent ?? i.latestAgent),
   }).selected;
   // A bound agent outside the roster still runs server-side: name it.
   const agent = agentName ? (agents.find((a) => a.name === agentName) ?? ({ name: agentName } as Agent)) : null;
 
   const agentSlot = agentName ?? '_default';
+  const sessionModels = [
+    ...(threadPick ? [threadPick] : []),
+    ...sessionModelCandidates({
+      session: i.session,
+      lastPromptModel: i.lastPromptModel,
+    }),
+  ];
   const { model: modelKey } = resolveComposerModel({
     models: i.models,
-    picks: [
-      threadPick,
-      ...sessionModelCandidates({
-        session: i.session,
-        lastPromptModel: i.lastPromptModel,
-      }),
-      store.agentModels[agentSlot],
-    ],
+    picks: [...sessionModels, store.agentModels[agentSlot]],
     serverDefault: resolveModelDefault(i.modelDefaults, agentName ?? undefined),
     globalDefault: store.globalDefault ?? undefined,
     agentModel: agent?.model,
@@ -222,6 +227,7 @@ export function useResolvedConfig(i: {
     agents,
     model,
     modelKey: model ? { providerID: model.providerID, modelID: model.modelID } : null,
+    sessionModels,
     variant,
     variants,
     setAgent: (name) => {

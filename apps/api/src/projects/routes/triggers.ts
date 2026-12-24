@@ -5,6 +5,7 @@ import { projectTriggerRuntime } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { mutateManifestWithRetry } from '../../connectors/manifest-mutation';
 import { requestConfigWriter } from '../../middleware/config-writer';
+import { isHumanCaller } from '../../connectors/share';
 import { heldOnDenial } from '../lib/config-save';
 import { HELD_CHANGE_RESPONSE } from '../lib/held-change-response';
 import { addedManifestErrors, manifestIssueSummary } from '../manifest-io';
@@ -80,7 +81,7 @@ import { connectorInfo, eventPayload } from '../trigger-events/payload';
 import { unknownSourceMessage } from '../trigger-events/registry';
 import { listAppEventTypes, listConnectorEventTypes, listEventApps, validateEventTrigger } from '../trigger-events/catalog';
 import { reconcileEventSubscriptions } from '../trigger-events/subscriptions';
-import { setTriggerSessionAccess } from '../trigger-session-access';
+import { revokeStaleMemberReaders, setTriggerSessionAccess } from '../trigger-session-access';
 import {
   dmAgentMismatch,
   resolveTriggerSpaceCreate,
@@ -614,6 +615,71 @@ export function registerTriggersRoutes(): void {
       const row = await setProjectTriggersPaused(projectId, paused);
       if (!row || row.status === 'archived') return c.json({ error: 'Not found' }, 404);
       return c.json(await loadTriggersForResponse(projectId, row, { userId: loaded.userId, bound: callerKortixSessionId(c) }));
+    },
+  );
+
+  // POST /v1/projects/:projectId/triggers/session-readers/reconcile
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/triggers/session-readers/reconcile',
+      operationId: 'triggers.session_readers.reconcile',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE,
+      'x-kortix-exposure': 'agent',
+      tags: ['triggers'],
+      summary: "End members' read of existing runs whose trigger no longer grants it",
+      description:
+        'A run keeps the `session_readers` its trigger had when it started. This sets `humans: none` on every run stamped `humans: members` whose trigger now grants members nothing, or no longer exists. ' +
+        'It never grants access, and it keeps the agent readers and the sharing of each run. Running it again changes nothing. It cannot be undone in bulk, so an agent session or a service account may only preview: 403 `session_readers_person_only`.',
+      ...auth,
+      request: {
+        params: z.object({ workspaceId: z.string() }),
+        body: { content: { 'application/json': { schema: lenientBody({
+            dry_run: z.boolean().openapi({ description: 'true counts the runs and changes nothing; false applies the change.' }),
+          }) } } },
+      },
+      responses: {
+        200: json(
+          z.object({
+            dry_run: z.boolean(),
+            sessions: z.number().int(),
+            triggers: z.array(z.object({ slug: z.string(), sessions: z.number().int() })),
+          }),
+          'The runs members can no longer read (dry_run: would no longer read), per trigger',
+        ),
+        ...errors(400, 401, 403, 404),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const body = await readJsonObject(c);
+      const loaded = await loadProjectForUser(c, projectId, 'read');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      await assertProjectCapability(
+        c,
+        loaded.userId,
+        loaded.row.accountId,
+        projectId,
+        PROJECT_ACTIONS.PROJECT_TRIGGER_UPDATE,
+      );
+      // Required: an unreadable body parses to `{}`, and that must never apply the change.
+      const dryRun = body.dry_run;
+      if (typeof dryRun !== 'boolean') return c.json({ error: 'dry_run must be true or false' }, 400);
+      // No bulk undo, so an agent session or a service account previews and a person applies.
+      if (!dryRun && !isHumanCaller({ credentialKind: loaded.actor?.credential.kind, boundSessionId: callerKortixSessionId(c) })) {
+        return c.json(
+          {
+            error: 'Only a person can end this access. Tell the person to run: kortix triggers reconcile-readers --apply',
+            code: 'session_readers_person_only',
+          },
+          403,
+        );
+      }
+      const triggers = await revokeStaleMemberReaders(projectId, { dryRun });
+      const result = { dry_run: dryRun, sessions: triggers.reduce((sum, trigger) => sum + trigger.sessions, 0), triggers };
+      annotateAuditEvent({ metadata: { session_readers: result } });
+      return c.json(result, 200);
     },
   );
 

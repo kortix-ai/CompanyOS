@@ -131,6 +131,9 @@ export function driveRefusalLine(refusal: DriveAccessRefusal, at: { path: string
       return refusal.code === 'share_needs_manage' ? `You need manage on ${path} to move or delete it: it is shared.` : `You need write on ${path} to change it.`;
     case 'grantee_not_in_workspace':
       return at.principal?.type === 'group' ? `No team ${name} in this account.` : `${name || 'This person'} has no access to this workspace: add them to it first, then share.`;
+    case 'project_folder_not_shareable':
+    case 'project_folder_follows_repository':
+      return FALLBACK[refusal.code];
     default:
       return server || FALLBACK[refusal.code];
   }
@@ -145,8 +148,8 @@ const FALLBACK: Record<DriveAccessRefusal['code'], string> = {
   key_scope_insufficient: "This key's scope cannot change who has access to this path.",
   grantee_not_in_workspace: 'This person has no access to this workspace. Add them to the workspace first, then share.',
   config_path_follows_agent: "Access to this path follows its agent's file (/Config/agents/<name>.yaml): share that instead.",
-  project_folder_not_shareable: 'Who reaches /Project follows repository access, so it is not shared.',
-  project_folder_follows_repository: "A person's or a team's access to /Project is their repository access: share it with an agent instead.",
+  project_folder_not_shareable: 'Workspace (/Project) follows repository access and cannot be shared here.',
+  project_folder_follows_repository: "Access to Workspace (/Project) follows repository access: share it with an agent instead.",
   agent_view_follows_release: "The agent's read access to this path stays: change it to read instead.",
   files_reserved_name_taken: 'Config is the config folder at the top of Files, and a name that looks like it is taken: rename that folder first.',
   files_move_crosses_config: 'Nothing moves between the config folder (/Config) and the rest of Files.',

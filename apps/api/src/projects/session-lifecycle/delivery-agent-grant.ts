@@ -8,7 +8,7 @@
  * or provisions a box for that agent, with its secrets and repository access.
  * So the drain asks again, from fresh reads, before admission, placement or a
  * box: the same gate as `/start`, about the agent the delivery will actually
- * run (its `overrides.agent` after `continuationOverrides`, else the session's).
+ * run (its own `overrides.agent`, else the session's).
  *
  * Only a person's own input is checked: a row of the prompt route that a
  * human caller sent (`bindTurnIdentity`, `inboxPromptPersonId`), or a
@@ -33,10 +33,9 @@ import { continuationOverrides } from './queued-continue-delivery';
 import type { SessionLifecycleCommandRow } from './store';
 
 /**
- * The agent a queued prompt's delivery runs: its own `overrides.agent`, or the
- * one `continuationOverrides` inherits with the newest model-naming row's
- * picks; null or undefined means the session's own agent. "Send now" and the
- * drain both ask the gate about this agent, never about the row's own field alone.
+ * The agent a queued prompt's delivery runs: its own `overrides.agent`; null
+ * or undefined means the session's own agent (`continuationOverrides` inherits
+ * no agent). "Send now" and the drain both ask the gate about this agent.
  */
 export async function deliveredAgent(sessionId: string, own: PromptOverridesWire | undefined): Promise<string | null | undefined> {
   return (await continuationOverrides(sessionId, own))?.agent;
@@ -96,12 +95,12 @@ export async function assertSenderMayRunAgent(
 
 /**
  * The overrides a claimed row is delivered with. A person's row is checked
- * (`assertSenderMayRunAgent`) against the agent its delivery inherits
- * (`continuationOverrides`), and gets that approved agent pinned: delivery
- * resolves its overrides again, and a colleague's prompt that names another
- * agent can land between the two reads. With the agent pinned, the one the
- * gate approved is the one that runs (Strix CWE-863 on #13923). The model and
- * variant still follow the session's newest pick. Any other row keeps its own.
+ * (`assertSenderMayRunAgent`) against the agent its delivery runs (its own, else
+ * the session's), and gets that approved agent pinned: delivery resolves its
+ * overrides again, and a colleague can switch the session's agent between the
+ * two reads. With the agent pinned, the one the gate approved is the one that
+ * runs (Strix CWE-863 on #13923). The model and variant still follow the
+ * session's newest pick. Any other row keeps its own.
  */
 export async function pinnedSenderOverrides(
   row: Pick<SessionLifecycleCommandRow, 'actorUserId' | 'payload' | 'projectId' | 'sessionId'>,

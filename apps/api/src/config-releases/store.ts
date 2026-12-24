@@ -136,7 +136,7 @@ export class S3ConfigArchiveStore implements ConfigArchiveStore {
 }
 
 /** The bucket, endpoint and credentials of the config archive store. */
-function configArchiveTarget() {
+export function configArchiveTarget() {
   return {
     name: 'config archive',
     bucket: config.KORTIX_CONFIG_ARCHIVE_S3_BUCKET,

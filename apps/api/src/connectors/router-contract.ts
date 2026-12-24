@@ -505,7 +505,9 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     projectId: string,
     slug: string,
     userId: string,
-    selector?: { connectionId?: string; requestId?: string },
+    /** `since`: a connect link's mint time. An MCP account then counts as
+     *  connected only by a sign-in begun after it, never by an older token. */
+    selector?: { connectionId?: string; requestId?: string; since?: Date },
     /** Whose account the matching connect started on. Defaults to `me`. */
     owner?: ConnectorConnectOwner,
   ): Promise<{
@@ -513,6 +515,8 @@ export interface ConnectorRouterDeps extends ConnectorRouterAuth {
     connected: boolean;
     accountId?: string;
     connectionId?: string;
+    /** The sign-in behind `connected`: the agent is told once per sign-in. */
+    signInId?: string | null;
     isNoAuth?: boolean;
     /** The authorized identity (an email, login, or name). `null` when unknown. */
     connectedAs?: string | null;

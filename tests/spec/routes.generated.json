@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2150,
-  "aliases": 860,
+  "count": 2174,
+  "aliases": 872,
   "routes": [
     {
       "method": "GET",
@@ -4333,6 +4333,16 @@
       "aliasOf": "/v1/workspaces/:workspaceId/gateway/routing-policy"
     },
     {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/gateway/routing-policy/agents/:agentName",
+      "aliasOf": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/gateway/routing-policy/agents/:agentName",
+      "aliasOf": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName"
+    },
+    {
       "method": "POST",
       "path": "/v1/projects/:workspaceId/gateway/routing-policy/preview",
       "aliasOf": "/v1/workspaces/:workspaceId/gateway/routing-policy/preview"
@@ -4641,6 +4651,41 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/memory/search",
       "aliasOf": "/v1/workspaces/:workspaceId/memory/search"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name/history",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/search",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/search"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/memory/stores/me/migrate",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/me/migrate"
     },
     {
       "method": "GET",
@@ -5096,6 +5141,16 @@
       "method": "POST",
       "path": "/v1/projects/:workspaceId/sessions/:sessionId/config-release",
       "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-release"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/config-tree",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/sessions/:sessionId/config-tree/archive",
+      "aliasOf": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree/archive"
     },
     {
       "method": "DELETE",
@@ -5799,6 +5854,11 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/triggers/scheduling-state",
       "aliasOf": "/v1/workspaces/:workspaceId/triggers/scheduling-state"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/triggers/session-readers/reconcile",
+      "aliasOf": "/v1/workspaces/:workspaceId/triggers/session-readers/reconcile"
     },
     {
       "method": "POST",
@@ -7820,6 +7880,14 @@
       "path": "/v1/workspaces/:workspaceId/gateway/routing-policy"
     },
     {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/agents/:agentName"
+    },
+    {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/gateway/routing-policy/preview"
     },
@@ -8385,6 +8453,34 @@
     },
     {
       "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/search"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/me/migrate"
+    },
+    {
+      "method": "GET",
       "path": "/v1/workspaces/:workspaceId/model-access"
     },
     {
@@ -8790,6 +8886,14 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-release"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/sessions/:sessionId/config-tree/archive"
     },
     {
       "method": "DELETE",
@@ -9370,6 +9474,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/triggers/scheduling-state"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/triggers/session-readers/reconcile"
     },
     {
       "method": "POST",

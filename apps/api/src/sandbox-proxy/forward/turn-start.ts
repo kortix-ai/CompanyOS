@@ -24,6 +24,7 @@ import {
   requestedPromptManagedModelId,
   runPrePromptEnvSync,
 } from '../pre-prompt-env-sync';
+import { withPromptAgent } from '../prompt-body';
 import {
   PROMPT_TRANSCRIPT_READ_LIMIT,
   WIRE_ID_PLACED_HEADER,
@@ -41,11 +42,12 @@ import {
 } from '../prompt-dedupe';
 import { recordSessionActivity } from '../../projects/session-activity';
 import { MEMORY_TURN_SYSTEM_MAX_CHARS } from '@kortix/api-contract';
-import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem, workspaceMemoryOn } from '../../memory/turn-body';
+import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, memoryV2Metadata, myKortixTurnMemory, turnSystemText, withMemoryTurn, withNoReply, withPromptAuthor, withSpaceAgents, withThreadFiles, withoutClientSystem, workspaceMemoryOn } from '../../memory/turn-body';
 import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { isPlatinumConfigured } from '../../shared/platinum';
-import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
+import { chatThreadBoardTurn, loadSwitchedAgent, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
+import type { StartedListings } from '../../memory/store-turn';
 import type { ForwardRequest, ForwardState } from './context';
 
 // Turn-start preparation on the forward path: runtime convergence before the
@@ -322,6 +324,11 @@ export async function syncEnvBeforeTurnStart(
   providerHeaders: Record<string, string>,
 ): Promise<Response | null> {
   const { record, sandboxId, port, userId, origin, serviceKey, access, incomingHeaders, promptDedupeKey } = req;
+  const notLoaded = await runSwitchedAgent(req, state);
+  if (notLoaded) {
+    if (promptDedupeKey && !state.promptDeliveryMayHaveReachedUpstream) releasePromptDelivery(promptDedupeKey);
+    return notLoaded;
+  }
   const requestedAgent = requestedPromptAgent(state.requestBody);
   // Authorization runs before the dedupe claim. Drop only the legacy
   // 'default' sentinel so the runtime resolves the manifest's `default_agent` (the
@@ -331,6 +338,7 @@ export async function syncEnvBeforeTurnStart(
   if (requestedAgent === DEFAULT_AGENT_SENTINEL) {
     state.requestBody = bodyWithoutPromptAgent(state.requestBody);
   }
+  const memoryListings = startMemoryListings(req, state);
   const refusal = await runPrePromptEnvSync(
     {
       record,
@@ -378,7 +386,23 @@ export async function syncEnvBeforeTurnStart(
     }
     return refusal;
   }
-  await addMemoryTurnLayers(req, state);
+  await addMemoryTurnLayers(req, state, memoryListings);
+  return null;
+}
+
+/**
+ * The turn of a session that switched its agent on this box (KRTX-5912). The box loads the agent first. Its own default
+ * stays the agent it was created with, so a turn that names none names the session's. Returns the refusal, or null.
+ * A Managed PI session has no daemon that loads a config, as for the env push.
+ */
+async function runSwitchedAgent({ record, origin }: ForwardRequest, state: ForwardState): Promise<Response | null> {
+  if (typeof record.switchedAgentLoaded !== 'boolean' || record.provider === 'managed_pi') return null;
+  if (!record.switchedAgentLoaded) {
+    const failed = await loadSwitchedAgent(record.sessionId, record.agentName);
+    if (failed) return jsonProxyError({ ...failed, code: 'AGENT_NOT_LOADED' }, failed.retry ? 503 : 409, origin);
+  }
+  const named = requestedPromptAgent(state.requestBody);
+  if (record.agentName && (!named || named === DEFAULT_AGENT_SENTINEL)) state.requestBody = withPromptAgent(state.requestBody, record.agentName);
   return null;
 }
 
@@ -397,19 +421,40 @@ export async function syncEnvBeforeTurnStart(
  * memory list. Any failure: the body goes on with what was built.
  * `/steer` never passes here (the API posts it to the box directly).
  */
-async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState): Promise<void> {
+async function addMemoryTurnLayers(req: ForwardRequest, state: ForwardState, listings?: Promise<StartedListings | undefined>): Promise<void> {
   // Once per request: a retry attempt keeps the body the first attempt built.
   if (state.memoryLayersChecked || !isMemoryTurnRoute(req.method, req.remainingPath)) return;
   state.memoryLayersChecked = true;
-  state.requestBody = await withTurnStartLayers(req, state.requestBody);
+  state.requestBody = await withTurnStartLayers(req, state.requestBody, listings);
+}
+
+/** Whose personal memory the turn may read: the queued delivery's person, or the person at the proxy; never a sandbox's own request. */
+const memoryPersonOf = (req: TurnLayerRequest) => req.memoryPrompter !== undefined ? req.memoryPrompter : req.sandboxAuthored ? null : req.userId;
+
+/**
+ * The turn's memory listings, started beside the env sync it waits for anyway.
+ * They start after the prompt arrived, so they hold every edit saved before it.
+ * The turn resolves its access again after the sync, and takes only a listing
+ * of a folder it may read then.
+ */
+function startMemoryListings(req: ForwardRequest, state: ForwardState): Promise<StartedListings | undefined> | undefined {
+  if (state.memoryLayersChecked || !isMemoryTurnRoute(req.method, req.remainingPath)) return undefined;
+  const { projectId, accountId, agentName } = req.record;
+  return memoryV2Metadata(projectId).then(async (metadata) => {
+    if (metadata === undefined) return undefined;
+    const { prewarmMemoryTurn } = await import('../../memory/store-turn');
+    return prewarmMemoryTurn({ projectId, accountId, metadata }, agentName, memoryPersonOf(req));
+  }).catch(() => undefined);
 }
 
 /** What the turn-start layers read of a request: the proxy's, or the boot claim's (boot-claim.ts). */
 export interface TurnLayerRequest {
-  record: Pick<SandboxRecord, 'projectId' | 'sessionId' | 'agentName'>;
+  record: Pick<SandboxRecord, 'projectId' | 'accountId' | 'sessionId' | 'agentName'>;
   userId: string;
   sandboxAuthored: boolean;
   promptAuthor?: string | null;
+  /** The resolved person of a queued delivery; null when it has none. */
+  memoryPrompter?: string | null;
 }
 
 /**
@@ -417,11 +462,19 @@ export interface TurnLayerRequest {
  * The proxy runs it on every Kortix prompt; the boot claim runs it on a
  * composer's first prompt, so the box admits the body the proxy would forward.
  */
-export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuffer | undefined): Promise<ArrayBuffer | undefined> {
+export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuffer | undefined, listings?: Promise<StartedListings | undefined>): Promise<ArrayBuffer | undefined> {
   const state = { requestBody: withoutClientSystem(input) };
   // Who wrote the prompt, from the API's own delivery only (KRTX-5121).
   if (req.promptAuthor) state.requestBody = withPromptAuthor(state.requestBody, req.promptAuthor);
-  const sessionId = req.record.sessionId;
+  const { projectId, accountId, sessionId, agentName } = req.record;
+  // Identity and mounts are already settled by admission. Read the indexes in
+  // parallel with the other turn sections, not after them.
+  const memoryV2 = memoryV2Metadata(projectId).then(async (metadata) => {
+    if (metadata === undefined) return null;
+    const { memoryStoreTurn } = await import('../../memory/store-turn');
+    return memoryStoreTurn({ projectId, accountId, metadata }, sessionId, memoryPersonOf(req), agentName, listings);
+  });
+  memoryV2.catch(() => undefined);
   // The prompter: the caller's person, never a sandbox's own request (no person: the owner rule alone).
   const where = await sessionWhereTurn(req.record.projectId, sessionId, req.sandboxAuthored ? null : req.userId).catch((error: unknown) => {
     logger.warn('[turn] turn start forwarded without its origin block', {
@@ -453,6 +506,21 @@ export async function withTurnStartLayers(req: TurnLayerRequest, input: ArrayBuf
   };
   try {
     const myKortix = isMyKortixAgentName(req.record.agentName);
+    const v2 = await memoryV2;
+    if (v2) {
+      const { otherMemoryTurnContext } = await import('../../memory/turn-context');
+      const [other, board] = await Promise.all([
+        otherMemoryTurnContext(projectId, sessionId, req.sandboxAuthored ? null : req.userId),
+        myKortix ? chatThreadBoardTurn(projectId, sessionId, req.userId) : null,
+      ]);
+      // Channel and Bot memory (including the thread board) is more specific
+      // than the wiki. Leave the wiki at the tail of the shared text budget.
+      const [directions, ...stores] = v2;
+      const wiki = stores.find((section) => section.startsWith('## Workspace wiki\n'));
+      put([board, other, directions, ...stores.filter((section) => section !== wiki), wiki]);
+      return state.requestBody;
+    }
+
     if (myKortix && myKortixTurnMemory(where?.space ?? null, isMyKortixAgentName) === 'personal') {
       const [memory, board] = await Promise.all([
         isPlatinumConfigured()

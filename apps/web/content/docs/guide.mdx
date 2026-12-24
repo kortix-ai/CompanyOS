@@ -533,6 +533,8 @@ A tool that runs somewhere else can be listed on the Apps page too. An agent add
 
 Drive holds files that outlive a session. Every person has their own folder, **My files**. When an agent makes a file for you, it saves it there, and what agents remember about you lives there too. Open **Drive** in the sidebar to browse, upload and edit your files.
 
+Where Memory v2 is available, open **Files → Memory** and choose **Wiki**, **Agents**, or **Only me**. These are ordinary Markdown files. If Files shows the wiki as read-only, your workspace may still allow you to edit it with `kortix memory` or through your agent.
+
 ### Folders
 
 - **My files.** Your own folder. Only you and the people you share it with see it. Workspace admins open it only when a workspace owner turns on **Admins can open private sessions, channels and folders** under **Workspace settings** → **General**. The folder lists each admin who opened it. In a private session that you started, it opens as `/drives/me` and as `~/Desktop`, so the agent reads your context and saves its work where you look. With Drive-style access on, a session you start with an agent sees only the agent's view: none of your files, until you add them. You can add all of them, or some files and folders. My Kortix acts as you, so it always sees all of your files. A picked file arrives in the session as a copy, and a save goes back to Drive. Your **Memory** folder reaches every session, whatever you choose, so your personal memory keeps working. In a private channel's thread, Memory is read-only, like the rest of your folder. Before you send the first message, open the session settings menu (the gear beside the composer) and pick **Files**: **None of your files**, **All your files**, or **Choose files…**, which picks files and folders of **My files**. That choice is for one session, and the row shows it read-only once the session runs. To save your own default for an agent, open the agent, then **Basics** → **Your sessions** → **Your files**. It applies only to sessions you start and changes no one else's. From the CLI, `kortix sessions new --files plan.md,notes/`, `--no-files` or `--all-files` changes it for one session. A session that an agent starts for you, such as the sessions of a goal it starts, never sees more of your files than the agent's own session. The one addition is the goal's own folder, `Goals/<goal>` in **My files**: the goal's sessions always read and write it, and no other session does. When you leave a workspace or are removed, your saved choices there are deleted. When a member leaves the workspace or is removed, their folder is never given to a new member.
@@ -619,7 +621,7 @@ Artifacts are on in every project.
 - **Versions.** **History**, the clock button in the header, lists the saves by day. Saves less than 5 minutes apart show as one row. Open a save to read it. **Restore** writes it back as a new save.
 - **Ask AI** in the header opens a chat beside the Artifact. Your first message starts a session that edits it, and you see the edits as they land.
 
-Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. Filter by **All**, **Yours**, **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
+Open **Artifacts** in the sidebar to see the Artifacts listed for you: yours, those shared with you or with the workspace, and public ones in a folder. The page opens on **Yours**. Select **All** to see everything listed for you, with its folders. Filter by **Shared with you** or **Pinned**, search by title and description, and select **New doc** to start a doc.
 
 ### Organize Artifacts in folders
 
@@ -627,7 +629,7 @@ Select **New folder** in Artifacts. Enter a name and choose an icon or emoji wit
 
 Drag an Artifact onto a folder, or use its menu → **Move to folder**. Choose **No folder** to return it to the root. Drag a folder onto another folder to nest it, or onto the path above the grid to move it up. A folder's menu lets its creator or a workspace manager edit its name and icon, move it, or delete it. Deleting a folder moves its subfolders and Artifacts up one level. Moving an Artifact does not change its Drive path, links, or sharing.
 
-Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search from the root to find Artifacts across folders.
+Folder names are visible to workspace members. Each Artifact keeps its own access rules. Search on the **All** tab to find Artifacts across folders.
 
 Agents publish and save Artifacts from the command line. The full list is in [Artifact commands](/docs/developers#artifact-commands).
 
@@ -1054,7 +1056,7 @@ Open **Customize** → **Models** → **Providers** and paste a key. For a ChatG
 For a Claude subscription, open **Customize** → **Models** → **Providers** → **Anthropic**. Under **Claude accounts**, choose **Sign in with Claude**, name the account and choose who can use it. Approve Kortix on claude.com, paste the code that Claude shows you, and choose **Connect Claude**. The Claude models then appear in the model picker under **Claude subscription**. To share an account later, open its menu and choose **Manage access**. From a terminal, run `kortix providers login claude`. A token made with `claude setup-token` works too: pipe it to `kortix providers login claude --token-stdin`.
 </Step>
 <Step title="Pick another model">
-Choose a model in the composer's model picker. A stopped session uses the new model when it starts again. Switching the model of a running session restarts the agent on its computer and ends the turn in progress.
+Choose a model in the composer's model picker. The picker changes at once and the next turn runs on the new model. A turn in progress keeps its own model, also for a message you send while it runs.
 </Step>
 <Step title="Set a budget">
 Open **Customize** → **Models** → **Costs**. Set a limit per day, week or month. Choose **Block** to refuse new requests at the limit, or **Warn only** to let them run.

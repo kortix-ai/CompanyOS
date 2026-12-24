@@ -40,6 +40,15 @@ the build number (EAS keeps it remotely).
 OTA updates alike: `eas env:list production`. Change them there, never in
 `eas.json`, or a build and an update of the same release disagree.
 
+## Error reports
+
+A release build on `api.kortix.com` (every `prod-*` profile) sends its JavaScript
+errors to the same Better Stack application as the web app. Filter on the release
+`kortix-mobile@<version>` or the tag `surface: mobile`. Any other build sends
+nothing. The rules, and what a report never contains, are in
+`lib/error-reporting/reporter.ts`. Native (Swift, Kotlin) crashes are not
+reported: read them in App Store Connect and the Play Console.
+
 ## TestFlight with the production API
 
 `Mobile TestFlight` runs once a day at 04:23 UTC on the `dev` HEAD. It

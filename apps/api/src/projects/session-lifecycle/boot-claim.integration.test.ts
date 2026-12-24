@@ -20,9 +20,12 @@ import * as realTurnStart from '../../sandbox-proxy/forward/turn-start';
 import * as realDrain from './drain';
 
 let layersGate: Promise<void> | null = null;
+/** Whose personal memory the last boot turn may read. */
+let memoryPrompter: string | null | undefined;
 mock.module('../../sandbox-proxy/forward/turn-start', () => ({
   ...realTurnStart,
-  withTurnStartLayers: async (_req: unknown, body: ArrayBuffer) => {
+  withTurnStartLayers: async (req: realTurnStart.TurnLayerRequest, body: ArrayBuffer) => {
+    memoryPrompter = req.memoryPrompter;
     if (layersGate) await layersGate;
     const parsed = JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>;
     return new TextEncoder().encode(JSON.stringify({ ...parsed, system: '## Where you are\n- test' })).buffer;
@@ -124,6 +127,7 @@ describe('a composer first prompt held for the boot claim', () => {
 
     const claim = await boxClaim(sessionId);
     expect(claim).toMatchObject({ prompt: 'Run uname -r', messageId: wireId });
+    expect(memoryPrompter).toBe(userId);
     expect(claim!.body).toMatchObject({
       message_id: wireId,
       parts: [{ type: 'text', text: 'Run uname -r' }],

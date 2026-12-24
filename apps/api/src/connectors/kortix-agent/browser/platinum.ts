@@ -366,9 +366,14 @@ export function captchaRefused(error: unknown): boolean {
   return captchaNotGranted(error) || (error.status === 503 && error.code === 'captcha_solving_unavailable');
 }
 
+/** A Platinum older than the request field `key` refuses the whole request (`400 … Unrecognized key: "<key>"`), before it does anything. */
+function unknownKey(error: BrowserPlatformError, key: 'captcha' | 'mode'): boolean {
+  return error.status === 400 && new RegExp(`unrecognized key[^"]*"${key}"`, 'i').test(error.message);
+}
+
 /** The captcha refusals Platinum repeats until an operator changes something: not granted, or an older Platinum. */
 function captchaNotGranted(error: BrowserPlatformError): boolean {
-  return (error.status === 403 && error.code === 'captcha_solving_not_enabled') || (error.status === 400 && /unrecognized key[^"]*"captcha"/i.test(error.message));
+  return (error.status === 403 && error.code === 'captcha_solving_not_enabled') || unknownKey(error, 'captcha');
 }
 function withoutCaptcha(fields: Record<string, unknown>): Record<string, unknown> {
   const { captcha: _captcha, ...rest } = fields;
@@ -412,7 +417,7 @@ export async function captchaReport(browserId: string): Promise<CaptchaReport | 
  */
 export function autoRefused(error: unknown): boolean {
   if (!(error instanceof BrowserPlatformError)) return false;
-  return (error.status === 403 && error.code === 'auto_mode_not_enabled') || (error.status === 400 && /unrecognized key[^"]*"mode"/i.test(error.message));
+  return (error.status === 403 && error.code === 'auto_mode_not_enabled') || unknownKey(error, 'mode');
 }
 /** Without "auto": the datacenter network, as a session browser opens when no network is asked for. */
 function withoutAuto(fields: Record<string, unknown>): Record<string, unknown> {
@@ -711,9 +716,8 @@ export async function dropCdpClients(browserId: string): Promise<void> {
 
 /**
  * A `control` live link for the person signing in: the page's screen, their
- * mouse and keyboard once they press "Take control", no address bar, no
- * script, no cookies. Platinum's public live page (the one a link opens) takes
- * input only from a `control` link; a `drive` link shows there as view only.
+ * mouse and keyboard once they press "Take control", no address bar (a `drive`
+ * link has one: the person here only signs in), no script, no cookies.
  * TODO(platinum ask: `allowed_origins` on live links): a link the person
  * follows on the site still leaves it, until the link or the lease ends.
  */
@@ -916,16 +920,25 @@ export async function mintLiveLink(browserId: string, mode: LiveMode, ttlSeconds
  * Start a handoff: the browser's CDP connections (the agent's) are held back
  * (`block: input` refuses input, navigation and tab changes; `all` refuses
  * nearly everything) until it is completed or times out. Live links still act.
+ * The person's link is a `drive` link: an address bar, tabs to open and close; it shows nothing of a tab
+ * a page sent to a private address. A Platinum older than `mode` refuses the field: the same handoff
+ * without it, on a `control` link.
  */
 export async function startHandoff(
   browserId: string,
   input: { instructions: string; timeoutSeconds: number; block: 'input' | 'all' },
 ): Promise<{ handoff_id: string | null; url: string; expires_at: string }> {
-  const res = await call<{ handoff?: { id?: string }; url: string; expires_at: string }>(
-    'POST',
-    `/v1/browsers/${encodeURIComponent(browserId)}/handoff`,
-    { instructions: input.instructions, timeout_seconds: input.timeoutSeconds, block: input.block },
-  );
+  const start = (link: { mode?: 'drive' }) =>
+    call<{ handoff?: { id?: string }; url: string; expires_at: string }>('POST', `/v1/browsers/${encodeURIComponent(browserId)}/handoff`, {
+      instructions: input.instructions,
+      timeout_seconds: input.timeoutSeconds,
+      block: input.block,
+      ...link,
+    });
+  const res = await start({ mode: 'drive' }).catch((error: unknown) => {
+    if (error instanceof BrowserPlatformError && unknownKey(error, 'mode')) return start({});
+    throw error;
+  });
   return { handoff_id: res.body.handoff?.id ?? null, url: res.body.url, expires_at: res.body.expires_at };
 }
 

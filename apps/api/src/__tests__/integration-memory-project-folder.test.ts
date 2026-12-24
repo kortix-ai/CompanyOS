@@ -19,6 +19,8 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import { createPage, layerView, listPages, pageIdOf } from '../memory/files';
 import { resolveLayer, type Viewer } from '../memory/layers';
 import { searchMemory } from '../memory/search';
+import { sharedLayer } from '../memory/store-access';
+import { deleteStorePage, saveStorePage } from '../memory/stores';
 import { recordThreadLoad, threadUsage } from '../memory/thread-loads';
 import { memoryTurnContext, personalTurnMemory } from '../memory/turn-context';
 import { setVolumeOpsForTests } from '../memory/volume-ops';
@@ -194,6 +196,20 @@ describe('a flagged project the import made', () => {
     expect(turn.loaded.map((layer) => [layer.layer_id, layer.scope])).toEqual([['company', 'company']]);
   });
 
+  test('a wiki page deleted with Memory v2 is not listed after the flag goes off', async () => {
+    const wiki = sharedLayer(flagged, await ensureProjectDrive(flagged.accountId, FLAGGED), null, true);
+    await saveStorePage(wiki, 'retired-rule', 'Writer', { type: 'note', description: 'An old rule', body: 'Old.' });
+    try {
+      expect((await memoryTurnContext(FLAGGED, MOUNTED_THREAD, WRITER))!.system).toContain('retired-rule.md');
+      await deleteStorePage(wiki, 'retired-rule');
+      const { system } = (await memoryTurnContext(FLAGGED, MOUNTED_THREAD, WRITER))!;
+      expect(system).toContain('- conventions (conventions.md)');
+      expect(system).not.toContain('retired-rule');
+    } finally {
+      volume.files.delete('/Project/Memory/retired-rule.md');
+    }
+  });
+
   test('a turn of a session that does not mount it lists no file and says where workspace memory is; nothing is recorded as "Used memory"', async () => {
     const turn = (await memoryTurnContext(FLAGGED, UNMOUNTED_THREAD, READER))!;
     expect(turn.system).toContain(UNMOUNTED_NOTE);
@@ -300,5 +316,33 @@ describe('a channel thread in an imported project, without the project folder mo
     expect(turn.system).not.toContain('### Workspace');
     expect(turn.firstTurn).toBe(true);
     expect(turn.loaded.map((layer) => [layer.layer_id, layer.scope])).toEqual([[TEAM_CHANNEL, 'channel']]);
+  });
+});
+
+describe('with config_one_tree on, workspace memory is /Memory', () => {
+  const ONE = { experimental: { config_volume: true, path_access: true, config_one_tree: true } };
+  const moved = { ...flagged, metadata: { ...ONE, project_folder: MADE } };
+  const fresh = { ...unimported, metadata: ONE };
+
+  test('the layer, its pages, search and the turn read /Memory, never the backup in /Project/Memory', async () => {
+    volume.put('/Memory/release.md', '# Release\n\nEvery branch ships on Tuesday.\n');
+    await db.update(projects).set({ metadata: moved.metadata }).where(eq(projects.projectId, FLAGGED));
+    await db.execute(sql`update kortix.session_sandboxes set metadata = jsonb_set(jsonb_set(metadata, '{driveMounts,0,subdir}', '"/Memory"'), '{driveMounts,0,mountPath}', '"/drives/memory"') where session_id = ${MOUNTED_THREAD}`);
+    expect(await resolveLayer(moved, 'company', writer())).toMatchObject({ key: 'company', name: 'Workspace', root: '/Memory', canWrite: true });
+    expect(await resolveLayer(moved, 'company', reader())).toMatchObject({ root: '/Memory', canWrite: false });
+    await expect(resolveLayer(moved, 'company', nobody())).rejects.toMatchObject({ status: 404 });
+    const { pages } = await listPages(await resolveLayer(moved, 'company', reader()));
+    expect(pages.map((page) => page.path)).toEqual(['/Memory/release.md']);
+    expect((await searchMemory(moved, reader(), { q: 'branch', limit: 20 })).hits.map((hit) => hit.title)).toEqual(['Release']);
+    const turn = (await memoryTurnContext(FLAGGED, MOUNTED_THREAD, WRITER))!;
+    expect(turn.system).toContain('### Workspace: /drives/memory/\n- release (release.md)');
+    expect((await memoryTurnContext(FLAGGED, UNMOUNTED_THREAD, READER))!.system).toContain('This workspace’s memory is in its Files folder /Memory, which this session does not mount.');
+  });
+
+  test('a workspace that never had a project folder writes its memory at once: no import opens it', async () => {
+    await db.update(projects).set({ metadata: ONE }).where(eq(projects.projectId, UNIMPORTED));
+    expect(await resolveLayer(fresh, 'company', writer())).toMatchObject({ root: '/Memory', readOnly: false, canWrite: true });
+    await createPage(await resolveLayer(fresh, 'company', writer()), 'Writer', { type: 'other', title: 'First page', body: 'Synthetic.' });
+    expect([...volume.files.keys()]).toContain('/Memory/first-page.md');
   });
 });

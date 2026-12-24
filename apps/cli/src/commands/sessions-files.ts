@@ -194,23 +194,21 @@ export function buildSpawnPrompt(prompt: string, opts: { fromSandbox: boolean })
 }
 
 /**
- * The persisted model + agent a prompt to this session must carry (mirrors
- * the SDK's own `send()` resolution). An async prompt WITHOUT them lets
- * the runtime fall back to its built-in default model, which is not provisioned
- * in Kortix sandboxes — the message lands but the agent loop never starts.
+ * The persisted model a prompt to this session must carry (mirrors the SDK's
+ * own `send()` resolution). An async prompt WITHOUT it lets the runtime fall
+ * back to its built-in default model, which is not provisioned in Kortix
+ * sandboxes — the message lands but the agent loop never starts. The agent is
+ * not carried: the server runs the session's saved agent, and a prompt that
+ * names one switches the session to it (KRTX-5912).
  */
 export function sessionPromptDefaults(session: {
-  agent_name?: string | null;
   metadata?: Record<string, unknown> | null;
-}): { agent?: string; model?: { providerID: string; modelID: string } } {
+}): { model?: { providerID: string; modelID: string } } {
   const reference = sessionModelPin(session) ?? '';
   const separator = reference.indexOf('/');
-  const model =
-    separator > 0 && separator < reference.length - 1
-      ? { providerID: reference.slice(0, separator), modelID: reference.slice(separator + 1) }
-      : undefined;
-  const agent = session.agent_name?.trim() || undefined;
-  return { ...(agent ? { agent } : {}), ...(model ? { model } : {}) };
+  return separator > 0 && separator < reference.length - 1
+    ? { model: { providerID: reference.slice(0, separator), modelID: reference.slice(separator + 1) } }
+    : {};
 }
 
 type Endpoint = { kind: 'local' } | { kind: 'remote'; sessionId: string; files: SessionFilesOps };

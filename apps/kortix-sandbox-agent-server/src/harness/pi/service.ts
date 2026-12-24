@@ -19,6 +19,7 @@ import { createPiDiagnosticsService } from './diagnostics'
 import { createPiQueryService } from './queries'
 import { registerRuntimeStateReader, scheduleRuntimeProjectionPush } from '../shared/projection-relay'
 import { stopSessionLogJournal } from '../shared/session-log-journal'
+import type { WorkspaceTree } from '@/services/workspace-tree'
 import { onWorkspaceViewNote } from '@/services/workspace-view'
 import { PiRuntime, parseCompiledAgentConfig, type PiRuntimeHooks } from './runtime'
 import { createPiSurface } from './surface'
@@ -40,12 +41,14 @@ export function createPiHarnessService(
     sessionId?: string
     env?: NodeJS.ProcessEnv
     releases?: Omit<PiConfigReleasesOptions, 'cfg' | 'env'>
+    /** The workspace's files in this box (services/workspace-tree); none with `config_one_tree` off. */
+    tree?: WorkspaceTree | null
   } = {},
 ): PiHarnessService {
   const env = options.env ?? process.env
   const sessionId = (options.sessionId ?? env.KORTIX_SESSION_ID ?? '').trim() || 'session-local'
-  const releases = createPiConfigReleases({ cfg, env, ...options.releases })
-  const runtime = new PiRuntime({ cfg, sessionId, hooks: options.hooks, env, releases })
+  const releases = createPiConfigReleases({ cfg, env, oneTree: Boolean(options.tree), ...options.releases })
+  const runtime = new PiRuntime({ cfg, sessionId, hooks: options.hooks, env, releases, tree: options.tree })
   let started = false
   const live = () => (started ? runtime : null)
   registerPiSkillReload(async () => live()?.reloadSkills())

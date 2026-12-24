@@ -15,7 +15,7 @@
  * `task_stop` by id and by name (`cloudStopChild`). No real time, no network.
  */
 import { describe, expect, spyOn, test } from 'bun:test'
-import { FRONT_TOOLS, dispatchAgentsSection, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom } from '@/harness/pi/front'
+import { DISPATCH_TURN_NOTE, FRONT_TOOLS, dispatchAgentsSection, fetchFrontAgents, frontAgentsFromDetail, frontAgentsSection, frontCall, frontContextBlock, frontTaskName, frontThreadFilesFrom, withDispatchNote } from '@/harness/pi/front'
 import { FORK_PROMPT } from '@/harness/pi/extensions/subagents'
 import {
   childToolAllowlist,
@@ -978,19 +978,55 @@ describe('the router (front.ts) — routing', () => {
   })
 
   test("My Kortix's roster: the agents, and the full list to read before it says that one is not here; nothing when there are none", () => {
+    const pick = 'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task and when it mostly does other work. It takes the task from you directly, on its own computer: do not look for, open or clone the code or files first, not even to brief it.'
     const lookUp = 'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.'
-    expect(dispatchAgentsSection([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])).toBe(`## Agents you can hand work to\n- researcher: Finds facts\n- bare\n${lookUp}`)
+    expect(dispatchAgentsSection([{ name: 'researcher', description: 'Finds facts' }, { name: 'bare' }])).toBe(`## Agents you can hand work to\n- researcher: Finds facts\n- bare\n${pick}\n${lookUp}`)
     expect(dispatchAgentsSection([])).toBeNull()
     expect(dispatchAgentsSection(null)).toContain('did not load. Read it with `kortix agents ls --json`')
   })
 
   // An agent left off the list was called unavailable, or its work was never handed to it (KRTX-5919 review).
   test("My Kortix's roster names every agent past 40 and says what each is for, in fewer words", () => {
-    const agents = Array.from({ length: 45 }, (_, i) => ({ name: `agent${i + 1}`, description: `Job ${i + 1} ${'d'.repeat(300)}` }))
-    const lines = dispatchAgentsSection(agents)?.split('\n').slice(1, -1) ?? []
+    const agents = Array.from({ length: 45 }, (_, i) => ({ name: `agent${i + 1}`, description: `Job ${i + 1} ${'d'.repeat(900)}` }))
+    const lines = dispatchAgentsSection(agents)?.split('\n').slice(1, -2) ?? []
     expect(lines.map((line) => line.split(':')[0])).toEqual(agents.map((agent) => `- ${agent.name}`))
-    expect(lines[39]).toBe(`- agent40: Job 40 ${'d'.repeat(232)}…`)
+    expect(lines[39]).toBe(`- agent40: Job 40 ${'d'.repeat(592)}…`)
     expect(lines[40]).toBe(`- agent41: Job 41 ${'d'.repeat(72)}…`)
+  })
+  // KRTX-5952: a list cut at 240 characters hid that an engineering agent also takes a direct bug fix, so My Kortix fixed it alone.
+  test("My Kortix's roster keeps the end of a long description, and says to pick from it before any other tool call", () => {
+    const engineering = `Runs ticket intake${', one more sweep'.repeat(25)}, and takes direct engineering tasks: a bug fix, a feature.`
+    expect(engineering.length).toBeGreaterThan(300)
+    const section = dispatchAgentsSection([{ name: 'engineering', description: engineering }])
+    expect(section).toContain(`- engineering: ${engineering}\n`)
+    expect(section).toContain('your first tool call is `agent` with its name')
+    expect(section).toContain('do not look for, open or clone')
+  })
+
+  // KRTX-5952: read from the turn's first prompt, the reminder sat beside a steered report and missed a steered request.
+  test('the hand-off reminder goes beside the newest words the person wrote and the model has not answered, never beside a platform message', () => {
+    const user = (text: string) => ({ role: 'user' as const, content: text, timestamp: 1 })
+    const image = { type: 'image' as const, data: 'aGk=', mimeType: 'image/png' }
+    const answered = { role: 'toolResult' as const, toolCallId: 'c1', toolName: 'bash', content: [], isError: false, timestamp: 1 }
+    const note = { type: 'text' as const, text: DISPATCH_TURN_NOTE }
+    const report = user('A background subagent you started has finished. This message is from the platform, not from the user.\ntask_id: c1')
+    const again = user('The person approved that call. Run exactly the same call again now.')
+    const platformTexts = new Set([again.content])
+    const noted = (...messages: Parameters<typeof withDispatchNote>[0][number][]) => withDispatchNote(messages, platformTexts)
+    const ask = user('Fix the upload bug')
+    const askNoted = { role: 'user' as const, content: [{ type: 'text' as const, text: 'Fix the upload bug' }, note], timestamp: 1 }
+
+    expect(noted(ask)).toEqual([askNoted])
+    expect(noted({ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image], timestamp: 1 })).toEqual([{ role: 'user', content: [{ type: 'text', text: 'Fix this' }, image, note], timestamp: 1 }])
+    // Steered into a turn a report opened, alone or with another platform message behind it.
+    expect(noted(report, answered, ask)).toEqual([report, answered, askNoted])
+    expect(noted(answered, ask, again)).toEqual([answered, askNoted, again])
+    for (const platform of [report, again]) {
+      expect(noted(platform)).toBeNull()
+      expect(noted(ask, answered, platform)).toBeNull()
+    }
+    expect(noted(ask, answered)).toBeNull()
+    expect(noted()).toBeNull()
   })
 
   test('fetchFrontAgents reads /v1/workspaces/:id/detail with the box token, and answers null on a failure', async () => {

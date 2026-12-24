@@ -692,10 +692,7 @@
       "count": 2
     },
     "kortix-api/projects-surface": {
-      "count": 6
-    },
-    "no-restricted-imports": {
-      "count": 2
+      "count": 4
     },
     "no-restricted-syntax": {
       "count": 2
@@ -917,7 +914,7 @@
       "count": 4
     },
     "kortix-api/path-access-read-gate": {
-      "count": 2
+      "count": 1
     }
   },
   "src/ensure-schema.ts": {

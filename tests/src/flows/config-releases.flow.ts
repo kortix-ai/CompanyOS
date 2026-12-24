@@ -3009,3 +3009,45 @@ flow(
     }
   },
 );
+
+// ── CFG-43 — the session tree routes while a workspace has no tree ──────────
+// Which files a session gets is proven in apps/api
+// (`integration-session-tree.test.ts`), against a fake volume store.
+const SESSION_TREE = 'POST /v1/projects/:projectId/sessions/:sessionId/config-tree';
+const SESSION_TREE_ARCHIVE = 'GET /v1/projects/:projectId/sessions/:sessionId/config-tree/archive';
+flow(
+  'CFG-43',
+  {
+    domain: 'config-releases',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [MINT, SESSION_TREE, SESSION_TREE_ARCHIVE],
+  },
+  async (ctx) => {
+    const fixture = await setup(ctx);
+    const origin = new URL(ctx.env.apiUrl).origin;
+    try {
+      const own = await fixture.mint();
+      const sibling = await fixture.mint();
+      const both = async (token: string | null) => {
+        const base = `${origin}/v1/projects/${fixture.projectId}/sessions/${own.sessionId}/config-tree`;
+        const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+        const signal = AbortSignal.timeout(60_000);
+        const asked = await fetchRetryingTransport(base, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: '{}', signal });
+        const bytes = await fetchRetryingTransport(`${base}/archive?version=vc_00000000000000000000000001&view=${'0'.repeat(64)}`, { headers, redirect: 'manual', signal });
+        return [asked.status, bytes.status];
+      };
+      const expectBoth = async (token: string | null, status: number) => {
+        const got = await both(token);
+        if (got.some((code) => code !== status)) throw new Error(`expected ${status} on both routes, got ${got.join(' and ')}`);
+      };
+      await ctx.step('no credential is rejected with 401 on both routes', () => expectBoth(null, 401));
+      await ctx.step("the workspace owner is refused (403): only the session's own box reads its tree", () =>
+        expectBoth((ctx.P.OWNER.auth as { token?: string }).token ?? null, 403));
+      await ctx.step("a sibling session's token is refused (403)", () => expectBoth(sibling.secret, 403));
+      await ctx.step("the session's own token gets 404 while the workspace has no `config_one_tree`", () => expectBoth(own.secret, 404));
+    } finally {
+      await fixture.cleanup();
+    }
+  },
+);

@@ -19,6 +19,7 @@ import { keepsWireIdOnStableRuntime } from './forwarded-placement';
 import { recordSteerFallback } from './command-transitions';
 import { MAX_LIVE_PLACEMENT_REPAIRS, hasLaterForwardedSibling, recordRepairedForward, remintForRepair, remintWireMessageId, verifyLivePlacement } from './inbox-placement';
 import { MAX_RUNTIME_UNREACHABLE_RETRIES, markCommandFailed, parkPromptForUnreachableRuntime, markCommandForwarded, requeueForAdmission, requeueUnlandedPrompt, markCommandSucceeded, type SessionLifecycleCommandRow, type QueuedContinueSessionPayload } from './store';
+import { firstPromptPersonId } from './pending-prompt';
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import { DELIVERY_FAILURE_COPY, type SessionDeliveryOutcome, type SessionInvocationSource } from './types';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
@@ -110,9 +111,12 @@ async function repairPlacement(row: SessionLifecycleCommandRow, wireMessageId: s
 /**
  * A continuation that names no model (approval resume, connector connected,
  * secret submitted, auto-recovery, a trigger without its own model) runs on the
- * agent/model/variant of the session's newest turn that named one. Without
- * this the runtime falls back to its default model (`KORTIX_MODEL`, else the
- * agent's own `model:` pin), which can be a model the user no longer uses or the gateway cannot serve.
+ * model/variant of the session's newest turn that named one. Without this the
+ * runtime falls back to its default model (`KORTIX_MODEL`, else the agent's own
+ * `model:` pin), which can be a model the user no longer uses or the gateway
+ * cannot serve. The agent is not inherited: the session's saved agent runs,
+ * which only `session-agent-switch.ts` moves (KRTX-5912), so a turn queued
+ * before a switch never brings the old agent back.
  */
 export async function continuationOverrides(
   sessionId: string,
@@ -134,7 +138,6 @@ export async function continuationOverrides(
   const picked = last?.overrides ?? undefined;
   if (!picked?.model) return own;
   return {
-    ...(picked.agent ? { agent: picked.agent } : {}),
     model: picked.model,
     ...(picked.variant ? { variant: picked.variant } : {}),
     // The continuation's own non-null picks (e.g. a directory) still win.
@@ -169,6 +172,7 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
         ...(payload.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
         // A Bot chat prompt names its sender in its own first line (`senderStamped`).
         authorUserId: payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload }),
+        firstPromptPersonId: firstPromptPersonId(row),
         ...(payload.authorSessionId ? { authorSessionId: payload.authorSessionId } : {}),
         ...(payload.noticeAuthorSessionIds?.length ? { noticeAuthorSessionIds: payload.noticeAuthorSessionIds } : {}),
         ...(payload.clientMessageId ? {} : { queuedAt: row.createdAt }),

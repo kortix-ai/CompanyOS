@@ -144,6 +144,10 @@ describe('who opens a folder that a derived grant covers: never "admins only"', 
     expect([folderAudience([]).mode, folderAudience([]).derivedReason]).toEqual(['restricted', null]);
   });
 
+  test('a derived grant on /Memory follows repository access, like the /Project/Memory it replaces', () => {
+    expect(['/Memory', '/Project/Memory', '/Users/ana', '/Memory notes'].map((path) => derivedFrom({ path }))).toEqual(['repository', 'repository', 'kortix', 'kortix']);
+  });
+
   test('inProjectFolder: /Project and below, never a sibling that starts the same; isDerivedGrant: no id', () => {
     expect(['/Project', '/Project/docs', '/Projects', '/'].map(inProjectFolder)).toEqual([true, true, false, false]);
     expect([mine, { ...mine, grantId: 'g-1' }].map(isDerivedGrant)).toEqual([true, false]);

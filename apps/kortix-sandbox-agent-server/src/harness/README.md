@@ -1489,13 +1489,17 @@ call started; compaction and context records do not count): a failed last
 assistant message is an error, an earlier turn's report is never returned,
 and an answer over 16,000 characters is cut with a `[truncated: …]` marker. `task_id` sends a follow-up through `POST …/sessions/:child/prompts`
 to a child of this session only. An aborted call, and a wait past the 30 min
-ceiling, stop the child. Guardrails: at most
-`KORTIX_PI_CLOUD_SUBAGENTS_MAX` (4) children wait at once per parent, and a
-session at depth `KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH` (2, from
-`kortix.subagent.depth`) starts no separate child. Both refuse the call with
-an error that names `session: "same"` as the way to run it here. A separate
-child runs its own pi with the `agent` tool, so it may delegate again up to
-that depth.
+ceiling, stop the child. There is no fixed count of children per parent: a
+launch is never refused for a count. A create or follow-up prompt that the
+API answers 408, 429, 502, 503 or 504 waits (`Retry-After`, else exponential
+backoff) and retries by itself until answered, the call aborts, or the wait
+ceiling passes. The one guardrail is depth: a session at
+`KORTIX_PI_CLOUD_SUBAGENTS_MAX_DEPTH` (2, from `kortix.subagent.depth`)
+starts no separate child and refuses with an error that names
+`session: "same"` as the way to run it here. A separate child runs its own pi
+with the `agent` tool, so it may delegate again up to that depth. Stopping
+the parent call stops its children, including a child created while the call
+was already aborting.
 
 **Background** (`run_in_background: true`, separate sessions only). The
 default is `true` for a separate call from a session at depth 0 (a session a
@@ -1512,9 +1516,8 @@ turn, source `system:subagent-finished`, holding a `session-report` element
 child's `<task_result>` or `<task_error>`. It wakes a stopped parent, so it
 survives this box restarting. A `task_id` follow-up to a background child
 returns at once too. A background call routed to `same` (asked for, or no
-control plane) waits, and the result says so. The live cap counts this box's
-slots plus the background children `GET …/sessions?parent=<this>` lists as
-provisioning or working.
+control plane) waits, and the result says so. A background launch does not
+read the child list unless it names a child to reuse.
 
 **Workflows.** The `workflow` tool (`pi/extensions/workflow.ts`) starts each
 `agent()` through the same spawn, with three more inputs: `stallMs` (a child

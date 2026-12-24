@@ -31,7 +31,7 @@ describe('workflowCardModel', () => {
   test('a live run names the phase at work and the time; the ring counts the whole run', () => {
     const model = workflowCardModel(run(), { live: true, now: NOW, settled: false });
     expect(model.title).toBe('Kortix growth marketing deep dive');
-    expect(model.subtitle).toBe('Investigate 1 of 3 done · 1 failed · 7m 51s');
+    expect(model.subtitle).toBe('Investigate 1 of 3 done · 1 failed · 1 working · 7m 51s');
     expect(model.ring).toEqual({ done: 1, failed: 1, total: 3, ended: null });
     expect(model.headerOnly).toBe(false);
   });

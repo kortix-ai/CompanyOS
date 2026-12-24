@@ -2,7 +2,7 @@
 
 import { HubLink, useHubSearchParams } from '@kortix/ui/internal/account-hub/account-hub-location';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 // Guided identity setup — Vercel-style wizards for SAML SSO and Directory
 // Sync (SCIM). Screen 1 picks the identity provider; screen 2 walks the
 // provider-specific steps (guides.ts) with a vertical stepper, copyable
@@ -64,7 +64,7 @@ import { type SamlSpUrls, buildSamlSpUrls } from '@/lib/saml-sp';
 import { latestScimSyncAt, scimSyncFreshness } from '@/lib/scim-sync';
 import { buildScimBaseUrl } from '@/lib/scim-url';
 import { cn } from '@kortix/ui';
-import { relativeTime } from '@/lib/utils/date';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { listAccountMembers } from '@kortix/sdk';
 import {
   type GuideStep,
@@ -1327,6 +1327,7 @@ function ProvisionedStatusPanel({
   cadenceHint?: string;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   const membersQuery = useQuery({
     queryKey: ['scim-verify-members', accountId],
     queryFn: () => listAccountMembers(accountId),
@@ -1399,7 +1400,7 @@ function ProvisionedStatusPanel({
             {tI18nComplete.raw('text97df9d6eae8f')}
           </span>
           <span className="text-foreground font-medium whitespace-nowrap">
-            {lastSyncAt ? relativeTime(lastSyncAt) : tI18nComplete.raw('text98ca0d518997')}
+            {lastSyncAt ? timeAgo(lastSyncAt, locale) : tI18nComplete.raw('text98ca0d518997')}
           </span>
         </p>
         {freshness === 'never' && !tokensQuery.isLoading && (

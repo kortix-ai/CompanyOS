@@ -11,14 +11,13 @@ import { DriveStorageError } from '../../drives/volumes';
 import { isExportablePath, buildExportCommit, CONFIG_VERSION_TRAILER, entriesAt, type ExportFile, type ExportTarget } from '../config-git-export/writer';
 import { exportMessage, versionAuthor } from '../config-git-export/export';
 import { gitAuthorName, manifestTextValidator } from '../config-source/git';
-import { addedLines } from '../config-source/apply-change';
 import { readConfigFileBytes, type ConfigVolume } from '../config-volume';
 import { versionRecords } from '../config-volume/paths';
 import { RepoFileNotFoundError } from '../git/files';
-import { bytesAddSecret, scanFilePatches } from '../secret-scan';
 import { configVersionsAfter } from './config-side';
-import { type Blobs, mergeableText, type Landing } from './git';
+import type { Blobs, Landing } from './git';
 import { blobOid, type Copy, foldersAbove, sameCopy } from './plan';
+import { addsSecret } from './send-check';
 import type { HoldReason, SyncItem } from './snapshot';
 
 /** A path the pass changes on at least one side. */
@@ -36,29 +35,24 @@ export interface Change {
 export const changesGit = (change: Change): boolean => !sameCopy(change.final, change.item.git) || change.keepsCopy;
 export const changesKortix = (change: Change): boolean => !sameCopy(change.final, change.item.kortix);
 
-/** Time one file's secret scan may spend comparing its lines. */
-const SCAN_MS = 250;
-
 /**
  * What GitHub Actions runs with the repository's own credentials: changed in
  * the repository alone. GitHub also refuses a whole push that holds a
  * workflow, since the Kortix GitHub App may not write one.
  */
 const ACTIONS_FOLDERS = ['.github/workflows/', '.github/actions/'];
+export const runsInActions = (path: string): boolean => ACTIONS_FOLDERS.some((folder) => path.startsWith(folder));
 
 /** Why Kortix's copy of a file may not go to the repository; null when it may. */
 export async function sendRefusal(blobs: Blobs, change: Change): Promise<HoldReason | null> {
   const { item } = change;
-  if (ACTIONS_FOLDERS.some((folder) => item.path.startsWith(folder))) return 'workflow';
+  if (runsInActions(item.path)) return 'workflow';
   if (item.link) return 'symlink';
   if (!isExportablePath(item.path)) return 'path_rejected';
   // A config file passed the secret check when it was saved, or a person who checked the finding saved it anyway (`allow_secrets`).
-  if (item.side !== 'folder' || !item.bytes) return null;
-  const before = item.git ? await blobs.read(item.git.oid) : null;
-  const text = mergeableText(item.bytes);
-  if (text === null) return (await bytesAddSecret(before, item.bytes)) ? 'secret' : null;
-  const scan = scanFilePatches([{ path: item.path, lines: addedLines((before && mergeableText(before)) ?? '', text, SCAN_MS) }]);
-  return scan.total ? 'secret' : null;
+  // One tree: that holds for runtime config; the rest of the tree may have come from `/Project`, unchecked.
+  if ((item.side !== 'folder' && !item.tree) || !item.bytes) return null;
+  return (await addsSecret(item.path, item.git ? await blobs.read(item.git.oid) : null, item.bytes)) ? 'secret' : null;
 }
 
 /** An outbound manifest that names `config_validator`: the repository's own review owns the config then. */
@@ -129,7 +123,10 @@ export async function buildCommits(input: {
         const { path } = change.item;
         if (!touches(i, path)) continue;
         const later = versions.some((_, j) => j > i && touches(j, path));
-        files.push(later ? { path, bytes: await configBytesAt(cv, path, version.commit.id), mode: change.item.kortix?.mode ?? ('100644' as const) } : own(change));
+        const bytes = later ? await configBytesAt(cv, path, version.commit.id) : null;
+        // The newest copy was checked ({@link sendRefusal}); an older one of a tree file was not.
+        if (bytes && change.item.tree && (await addsSecret(path, null, new Uint8Array(bytes)))) continue;
+        files.push(later ? { path, bytes, mode: change.item.kortix?.mode ?? ('100644' as const) } : own(change));
       }
       const record = records.get(version.commit.id);
       const author = versionAuthor(version.commit, record);

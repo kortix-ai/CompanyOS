@@ -174,7 +174,8 @@ function TimeAgo({ iso, mounted }: { iso: string; mounted: boolean }) {
  *  glyph, never text). Client-only, like `TimeAgo`. Nothing once no time is left. */
 function ExpiresIn({ iso, mounted }: { iso: string; mounted: boolean }) {
   const tHardcodedUi = useTranslations('hardcodedUi');
-  const left = mounted ? formatExpiresIn(iso) : null;
+  const locale = useLocale();
+  const left = mounted ? formatExpiresIn(iso, locale) : null;
   if (!left) return null;
   return (
     <>

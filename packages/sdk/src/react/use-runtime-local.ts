@@ -39,6 +39,11 @@ export interface UseRuntimeLocalOptions {
   /** Session ID — used to persist agent selection per-session in localStorage */
   sessionId?: string;
   /**
+   * The durable session id. Model picks are kept under it, so one made while
+   * the session boots stands once the thread mounts with its runtime `sessionId`.
+   */
+  projectSessionId?: string;
+  /**
    * Server-bound immutable agent for project sessions. When present, it seeds
    * the session picker instead of the global last-used agent so existing
    * sessions never accidentally prompt with a different agent.
@@ -180,6 +185,13 @@ export function formatPromptModel(model: ModelKey): ModelKey {
   return model;
 }
 
+/** The stamp of a pick made before the session row loaded: it stands over any switch the row then shows. */
+const PICKED_BEFORE_ROW = Number.MAX_SAFE_INTEGER;
+
+function sameModel(a: ModelKey | undefined, b: ModelKey | undefined): boolean {
+  return !!a && a.providerID === b?.providerID && a.modelID === b.modelID;
+}
+
 function isRemovedAutoModel(model: ModelKey | undefined): boolean {
   return model?.modelID === 'auto' || model?.modelID === 'kortix/auto';
 }
@@ -282,6 +294,7 @@ export function useRuntimeLocal({
   providers,
   config,
   sessionId,
+  projectSessionId,
   boundAgentName,
   defaultAgentName,
   rememberAgent = false,
@@ -363,9 +376,14 @@ export function useRuntimeLocal({
     rememberedAgentName,
     lastAgentName: modelStore.lastAgentName,
   });
+  // Seeds stay under the mount's own id. A person's pick is kept under the durable id.
   const scopedSessionModelKey = useMemo(
     () => scopedModelSelectionKey(sessionId, providerMode),
     [sessionId, providerMode],
+  );
+  const sessionPickKey = useMemo(
+    () => scopedModelSelectionKey(projectSessionId ?? sessionId, providerMode),
+    [projectSessionId, sessionId, providerMode],
   );
 
   const setCurrentAgentName = useCallback(
@@ -447,12 +465,39 @@ export function useRuntimeLocal({
     ],
   );
   const pickedAt = projectSession?.metadata?.model_picked_at;
-  const switchAtMs = Math.max(sessionFallback?.atMs ?? -1, typeof pickedAt === 'number' ? pickedAt : -1);
+  const sessionRowLoaded = !!projectSession;
+  const explicitSwitch = typeof pickedAt === 'number' ? { atMs: pickedAt } : undefined;
+  const switchAtMs = Math.max(sessionFallback?.atMs ?? -1, explicitSwitch?.atMs ?? -1);
   const sessionSwitch = switchAtMs >= 0 ? { atMs: switchAtMs } : undefined;
+  // A fallback is about a model that ran: it cannot outrank a pick no prompt has carried.
   const sessionPick = (key: string | undefined): ModelKey | undefined =>
-    key && sessionPickStands(modelStore.getSessionModelFallbackAt(key), sessionSwitch)
+    key &&
+    sessionPickStands(
+      modelStore.getSessionModelFallbackAt(key),
+      modelStore.isSessionModelUnsent(key) ? explicitSwitch : sessionSwitch,
+    )
       ? modelStore.getSessionModel(key)
       : undefined;
+  // Only a stamped entry is a person's pick; an unstamped one is a seed of the boot composer.
+  const pickAtMs = sessionPickKey ? modelStore.getSessionModelFallbackAt(sessionPickKey) : undefined;
+  const personPick = pickAtMs === undefined ? undefined : sessionPick(sessionPickKey);
+  // Settle the pick as the row and the transcript arrive. Once the row loads, the pick
+  // stands over the switch it shows. Once a prompt carried the pick, a newer fallback
+  // outranks it; until then a fallback of another model is one the pick was made over.
+  const pickUnsent = !!sessionPickKey && modelStore.isSessionModelUnsent(sessionPickKey);
+  const pickRanLast = !!personPick && sameModel(personPick, lastPromptModel);
+  const settledAtMs =
+    pickAtMs === PICKED_BEFORE_ROW
+      ? sessionRowLoaded ? Math.max(switchAtMs, 0) : pickAtMs
+      : pickUnsent && lastPromptModel && !pickRanLast && !sameModel(personPick, sessionFallback?.from)
+        ? Math.max(switchAtMs, pickAtMs ?? 0)
+        : pickAtMs;
+  const settles = !!personPick && (settledAtMs !== pickAtMs || (pickUnsent && pickRanLast));
+  const pickSent = !pickUnsent || pickRanLast;
+  const { settleSessionModel } = modelStore;
+  useEffect(() => {
+    if (settles && sessionPickKey) settleSessionModel(sessionPickKey, personPick, settledAtMs, pickSent);
+  }, [settles, sessionPickKey, personPick, settledAtMs, pickSent, settleSessionModel]);
 
   // ---- Model resolution — the framework-free chain (`resolveComposerModel`):
   // explicit (session slots > the session's own model > per-agent slots) >
@@ -469,6 +514,8 @@ export function useRuntimeLocal({
         models: flatModels,
         picks: [
           // Per-session model (user's explicit choice in this session — survives reload)
+          personPick,
+          // A seed, or a pick an older build stored under the runtime id.
           sessionPick(scopedSessionModelKey),
           // Back-compat: the old unscoped slot, only if valid in the current mode.
           sessionPick(sessionId),
@@ -492,6 +539,7 @@ export function useRuntimeLocal({
     [
       flatModels,
       scopedSessionModelKey,
+      personPick,
       sessionId,
       agentModelSlotKey,
       currentAgent,
@@ -545,12 +593,15 @@ export function useRuntimeLocal({
       if (next) {
         modelStore.setSelectedModel(agentModelSlotKey, next);
       }
-      // Also persist per-session so the selection survives page reload
-      if (scopedSessionModelKey && next) {
-        // A person's pick records the switch it was made over, so it outranks
-        // that switch and no newer one. A seed was picked before this session
-        // existed: it records none and never outranks a switch.
-        modelStore.setSessionModel(scopedSessionModelKey, next, options?.autoSeed ? undefined : sessionSwitch?.atMs);
+      // Also persist per-session so the selection survives page reload. A person's
+      // pick records the switch it was made over (0: none), so it outranks that
+      // switch and no newer one. A seed records nothing and never replaces a pick.
+      if (next && options?.autoSeed) {
+        if (scopedSessionModelKey && modelStore.getSessionModelFallbackAt(scopedSessionModelKey) === undefined) {
+          modelStore.setSessionModel(scopedSessionModelKey, next);
+        }
+      } else if (next && sessionPickKey) {
+        modelStore.setSessionModel(sessionPickKey, next, sessionRowLoaded ? Math.max(switchAtMs, 0) : PICKED_BEFORE_ROW);
       }
       if (options?.recent && model) {
         modelStore.pushRecent(model);
@@ -560,7 +611,7 @@ export function useRuntimeLocal({
         // for NEW sessions even when they change model in an existing session.
       }
     },
-    [agentModelSlotKey, scopedSessionModelKey, fallbackModel, modelStore, isModelValid, switchAtMs],
+    [agentModelSlotKey, scopedSessionModelKey, sessionPickKey, fallbackModel, modelStore, isModelValid, switchAtMs, sessionRowLoaded],
   );
 
   // ---- Agent set (matching SolidJS local.tsx:52-63) ----
@@ -693,9 +744,8 @@ export function useRuntimeLocal({
 
   // ---- Per-session model exists check ----
   const hasSessionModel = useMemo<boolean>(() => {
-    if (!scopedSessionModelKey) return false;
-    return !!modelStore.getSessionModel(scopedSessionModelKey);
-  }, [scopedSessionModelKey, modelStore]);
+    return [sessionPickKey, scopedSessionModelKey].some((key) => !!key && !!modelStore.getSessionModel(key));
+  }, [sessionPickKey, scopedSessionModelKey, modelStore]);
 
   // ---- Assemble return value ----
   return {

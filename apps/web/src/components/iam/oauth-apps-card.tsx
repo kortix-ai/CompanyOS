@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 /**
  * OAuth apps: the account's "Sign in with Kortix" client registry.
  *
@@ -76,7 +76,7 @@ import {
   rotateOAuthClientSecret,
   updateOAuthClient,
 } from '@/lib/iam-client';
-import { relativeTime } from '@kortix/ui/internal/lib/relative-time';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import {
   AppWindowIcon,
   ArrowsClockwiseIcon,
@@ -255,6 +255,7 @@ export function OAuthAppsDescription({ quiet = false }: { quiet?: boolean }) {
 export function OAuthAppsCard({ accountId, canManage, heading = true }: OAuthAppsCardProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tKeys = useTranslations('workspaces.settings.keys');
+  const locale = useLocale();
   const queryClient = useQueryClient();
   const invalidate = () =>
     queryClient.invalidateQueries({ queryKey: OAUTH_CLIENTS_KEY(accountId) });
@@ -437,7 +438,7 @@ export function OAuthAppsCard({ accountId, canManage, heading = true }: OAuthApp
                     </p>
                   </div>
                   <span className="text-muted-foreground hidden shrink-0 text-xs tabular-nums sm:block">
-                    {relativeTime(client.created_at)}
+                    {timeAgo(client.created_at, locale)}
                   </span>
                   <span className="flex size-7 shrink-0 items-center justify-center">
                     {rowBusy ? (

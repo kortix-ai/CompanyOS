@@ -47,17 +47,17 @@ export async function mergeRequestingSession(
  * request is open until this runs, in the transaction that stores its new
  * credential (`upsertConnectionCredential`). `startedAt` is when that sign-in
  * started: one that started before the session asked is not its answer, and
- * leaves the request open.
+ * leaves the request open. With `only`, another session that asked in the
+ * meantime keeps its request.
  */
 export async function takeRequestingSession(
   connectionId: string,
-  exec: Pick<typeof db, 'execute'> = db,
-  startedAt?: Date,
+  { exec = db, startedAt, only }: { exec?: Pick<typeof db, 'execute'>; startedAt?: Date; only?: string } = {},
 ): Promise<string | null> {
   const rows = (await exec.execute(sql`
     update kortix.connector_connections c
        set metadata = (c.metadata - 'requesting_session_id' - 'requesting_session_at') || jsonb_build_object(
-         'connect_session_ids', coalesce(c.metadata->'connect_session_ids', '[]'::jsonb)
+         'connect_session_ids', (coalesce(c.metadata->'connect_session_ids', '[]'::jsonb) - old.waiting)
            || jsonb_build_array(old.waiting))
       from (select connection_id, metadata->>'requesting_session_id' as waiting,
                    metadata->>'requesting_session_at' as asked_at
@@ -66,6 +66,7 @@ export async function takeRequestingSession(
                for update) old
      where c.connection_id = old.connection_id and old.waiting is not null
        and coalesce(old.asked_at <= ${startedAt?.toISOString() ?? null}::text, true)
+       and old.waiting = coalesce(${only ?? null}::text, old.waiting)
     returning old.waiting as waiting`)) as unknown as Array<{ waiting: string }>;
   return rows[0]?.waiting ?? null;
 }

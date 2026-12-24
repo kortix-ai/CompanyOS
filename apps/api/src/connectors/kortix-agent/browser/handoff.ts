@@ -188,9 +188,10 @@ export async function sessionBrowserLiveLink(input: { projectId: string; session
  * still read the page), and the person gets the handoff's own link on the page
  * the agent left. During a handoff only that link takes input; its page says
  * the person has control and offers Done. Ends with {@link releaseSessionBrowser},
- * Done on that page, or after 30 minutes.
+ * Done on that page, or after 30 minutes. `handoffId`: only within that request
+ * of the agent (its card in the transcript), refused once it no longer waits.
  */
-export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; mayUseAccount: AccountGate }): Promise<{
+export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; mayUseAccount: AccountGate; handoffId?: string | null }): Promise<{
   live_url: string;
   expires_at: string;
   handoff_id: string | null;
@@ -200,6 +201,9 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     // The agent asked for a person (request_human): its handoff already holds the agent's input; the person drives within it.
     const [browser, pending] = await Promise.all([platinum.getBrowser(current.browserId), readBrowserRequest(input.sessionId)]);
     const asked = openRequest(pending, browser?.handoff ?? null);
+    if (input.handoffId && asked?.id !== input.handoffId) {
+      throw new SessionBrowserError(409, 'session_browser_request_ended', 'This step no longer waits for you.');
+    }
     // A browser that idle-paused while it waited for the person: its own resume wakes it, and that resume
     // revokes every earlier URL (the request's saved link too), so the person gets a fresh link for the handoff.
     // A resume runs the browser again, so it passes the billing admission on this same read.

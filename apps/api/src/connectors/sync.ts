@@ -37,7 +37,7 @@ import {
 } from '../projects/connectors';
 import { type GitBackedProject, isRepoFileNotFoundError } from '../projects/git';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { MANIFEST_PROJECT_NAME_KEY, configReaderAt, configSourceFor, metadataMerge, projectNameAction, renameAccountOfSoleProject, servedConfigVolumeHead, withProjectGitAuth } from '../projects/surface';
+import { ConfigPathInvalidError, MANIFEST_PROJECT_NAME_KEY, configReaderAt, configSourceFor, metadataMerge, projectNameAction, renameAccountOfSoleProject, servedConfigVolumeHead, withProjectGitAuth } from '../projects/surface';
 import { extractProjectPolicies } from '../projects/policies';
 import { hideSupersededSlack } from './channel-rules';
 import {
@@ -1754,6 +1754,11 @@ async function loadSpecDoc(project: GitBackedProject, spec: string): Promise<any
   return parseSpecDocument(await loadSourceText(project, spec), spec);
 }
 
+/** A repository spec path no config store opens: absolute, climbing with `..`, or over the store limit. */
+function isInvalidSpecPathError(err: unknown): boolean {
+  return err instanceof ConfigPathInvalidError || (err instanceof Error && err.message === 'Invalid path');
+}
+
 /** A fetched spec: at most 20 MiB (as `catalog-tools.ts` reads one), within 30 s. */
 const SPEC_FETCH_MAX_BYTES = 20 * 1024 * 1024;
 const SPEC_FETCH_TIMEOUT_MS = 30_000;
@@ -1799,6 +1804,9 @@ async function loadSourceText(project: GitBackedProject, spec: string): Promise<
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`connector spec not found in repository: ${spec}`);
+      }
+      if (isInvalidSpecPathError(err)) {
+        throw new SpecLoadError(`connector spec path is invalid: ${spec}`);
       }
       throw err;
     }
@@ -1927,6 +1935,9 @@ async function loadHttpRoutes(
     } catch (err) {
       if (isRepoFileNotFoundError(err)) {
         throw new Error(`http routes spec not found in repository: ${spec}`);
+      }
+      if (isInvalidSpecPathError(err)) {
+        throw new SpecLoadError(`http routes spec path is invalid: ${spec}`);
       }
       throw err;
     }

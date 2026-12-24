@@ -77,6 +77,7 @@ const FolderAccessDialog = dynamic(
 );
 import { FolderAccessPanel, generalAccessTitle } from './folder-access-panel';
 import { CONFIG_TREE_FOLDERS, configAudience, folderAudience, isConfigAccess, isConfigTreePath, workspaceLevel } from './folder-audience';
+import { oneTreeDrivePath } from './one-tree-path';
 
 /**
  * The workspace file browser. Drive and Repo keep their own listings and
@@ -194,7 +195,7 @@ function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
           <ProjectFilesView projectId={projectId} headerStart={jump} />
         ) : (
           <>
-            <DrivePathInUrl personal={drive.personalFolder} />
+            <DrivePathInUrl personal={drive.personalFolder} projectId={projectId} />
             <FilesExplorer drive={drive} projectId={projectId} jump={jump} />
           </>
         )}
@@ -208,7 +209,8 @@ function DriveBrowserContent({ drive, projectId, repo, onOpen }: {
  * reload or a shared link opens it, and the sidebar marks the place. 300 ms
  * after the last move, through `history.replaceState`: no history entry per folder.
  */
-function DrivePathInUrl({ personal }: { personal: string | null }) {
+function DrivePathInUrl({ personal, projectId }: { personal: string | null; projectId: string }) {
+  const { enabled: oneTree } = useFeatureFlag(projectId, 'config_one_tree');
   const currentPath = useFilesStore((s) => s.currentPath);
   const navigateToPath = useFilesStore((s) => s.navigateToPath);
   const store = useFilesStoreApi();
@@ -217,9 +219,10 @@ function DrivePathInUrl({ personal }: { personal: string | null }) {
   // match the store, so they do nothing.
   const param = useSearchParams().get('path');
   useEffect(() => {
-    const want = drivePathFromParam(param, personal);
+    const asked = drivePathFromParam(param, personal);
+    const want = oneTree ? oneTreeDrivePath(toDrivePath(asked)) : asked;
     if (toDrivePath(want) !== toDrivePath(store.getState().currentPath)) navigateToPath(want);
-  }, [param, personal, store, navigateToPath]);
+  }, [param, personal, oneTree, store, navigateToPath]);
   const { debouncedValue } = useDebounce(currentPath, 300);
   useEffect(() => {
     if (store.getState().currentPath !== debouncedValue) return;

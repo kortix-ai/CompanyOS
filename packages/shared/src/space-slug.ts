@@ -100,3 +100,11 @@ export const PROJECT_FOLDER_MEMORY_DIR = 'Memory';
 
 /** The folder of the project folder that holds the repository's `apps/<name>/`. */
 export const PROJECT_FOLDER_APPS_DIR = 'Apps';
+
+/**
+ * Workspace memory's folder with the flag `config_one_tree` on (One Tree
+ * Plan P3): the repository's `memory/`, moved out of the project folder. The
+ * repository's other files are on the config volume then, and no
+ * {@link PROJECT_FOLDER_DIR} shows.
+ */
+export const WORKSPACE_MEMORY_FOLDER_DIR = '/Memory';

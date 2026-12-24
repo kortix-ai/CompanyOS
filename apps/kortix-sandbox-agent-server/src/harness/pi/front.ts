@@ -32,7 +32,9 @@
  * worker's system prompt.
  */
 
+import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { withWorkspaceRouteFallback } from '@/lib/kortix-api/workspace-routes'
+import { promptOrigin } from './prompt-origin'
 
 /** `runtime_context` key: this session is a router (a front). */
 export const FRONT_CONTEXT_KEY = 'kortix.front'
@@ -52,6 +54,8 @@ export const FRONT_AGENTS_TIMEOUT_MS = 4_000
 /** A router's prompt lists at most this many agents. My Kortix's lists all: the ones after these with a shorter description. */
 const ROSTER_MAX = 40
 const DESCRIPTION_MAX = 240
+/** My Kortix picks who does the work from the description alone: at 240, an agent with several jobs lost the one that fit. */
+const DISPATCH_DESCRIPTION_MAX = 600
 const DESCRIPTION_MAX_PAST_ROSTER = 80
 
 /** In the worker's system prompt: its answer reaches the thread once, as its run's report; its full result stays in the thread's results/ folder. */
@@ -271,15 +275,41 @@ export function dispatchAgentsSection(agents: readonly FrontAgent[] | null): str
   if (agents.length === 0) return null
   return [
     '## Agents you can hand work to',
-    ...rosterLines(agents),
+    ...rosterLines(agents, DISPATCH_DESCRIPTION_MAX),
+    'Pick who does it from this list before any other tool call: when one of these is made for what the person asked you to do, your first tool call is `agent` with its name, also for a small task and when it mostly does other work. It takes the task from you directly, on its own computer: do not look for, open or clone the code or files first, not even to brief it.',
     'This list can miss an agent. When the person names one that is not listed, look it up with `kortix agents ls --json`. Only when that does not have it either, or shows it with `enabled: false`, say first that it is not available here.',
   ].join('\n')
 }
 
+/**
+ * Beside the person's words in the model request that first reads them ({@link withDispatchNote}), never stored or shown.
+ * In a chat where My Kortix had done such work itself, the same rule in the system prompt changed nothing.
+ */
+export const DISPATCH_TURN_NOTE =
+  '[Kortix, not the person: settle who does this first. Work that an agent under "Agents you can hand work to" is made for goes to that agent, with `agent` as your first tool call, also when you did the last change in this chat yourself. A general-purpose agent (worker) is made for no kind of work: when only that is left, do it yourself. Answer a question, or a request for advice, yourself.]'
+
+/**
+ * The request with {@link DISPATCH_TURN_NOTE} beside the newest words of the person that the model has not answered, or
+ * null when there are none. Each message is judged by itself: a report can arrive in the person's turn, and their request
+ * in a report's. `platformTexts`: this turn's prompts that apps/api wrote (`PromptInput.synthetic`), such as a notice, or
+ * "run that call again". An answer the person gave on a card is one too: it continues work that already has its owner.
+ */
+export function withDispatchNote(messages: readonly AgentMessage[], platformTexts: ReadonlySet<string>): AgentMessage[] | null {
+  for (let at = messages.length - 1; at >= 0; at--) {
+    const message = messages[at]
+    if (message?.role !== 'user') return null
+    const content = typeof message.content === 'string' ? [{ type: 'text' as const, text: message.content }] : message.content
+    const words = content.flatMap((part) => (part.type === 'text' ? [part.text] : [])).join('\n')
+    if (promptOrigin(words) !== 'human' || platformTexts.has(words)) continue
+    return messages.with(at, { ...message, content: [...content, { type: 'text' as const, text: DISPATCH_TURN_NOTE }] })
+  }
+  return null
+}
+
 /** One line per agent: its name and what it is for. */
-function rosterLines(agents: readonly FrontAgent[]): string[] {
+function rosterLines(agents: readonly FrontAgent[], longest = DESCRIPTION_MAX): string[] {
   return agents.map((agent, index) => {
-    const max = index < ROSTER_MAX ? DESCRIPTION_MAX : DESCRIPTION_MAX_PAST_ROSTER
+    const max = index < ROSTER_MAX ? longest : DESCRIPTION_MAX_PAST_ROSTER
     const description = agent.description && agent.description.length > max ? `${agent.description.slice(0, max - 1)}…` : agent.description
     return `- ${agent.name}${description ? `: ${description}` : ''}`
   })

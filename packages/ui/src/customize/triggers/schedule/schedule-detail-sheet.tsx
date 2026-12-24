@@ -80,7 +80,7 @@ import {
   parseConfigErrors,
   schemaFields,
 } from './event-trigger-copy';
-import { describeLastRun, describeWhen, triggerName, triggerSubtitle } from './schedule-copy';
+import { describeWhen, triggerName, triggerSubtitle } from './schedule-copy';
 import { PropertyList } from './schedule-fields';
 import { ThenFields } from './then-fields';
 import { EmitterHealth } from './emitter-health';
@@ -853,7 +853,7 @@ function Details({ trigger }: { trigger: ProjectTrigger }) {
                       ? lastRunFormatter.format(new Date(trigger.last_fired_at))
                       : trigger.last_status === 'failed' && trigger.last_attempt_at
                         ? `${t.raw('text031a8f0f659d')} · ${lastRunFormatter.format(new Date(trigger.last_attempt_at))}`
-                        : describeLastRun(null)}
+                        : t.raw('text6300ef800bb8')}
                   </span>
                 ),
               },

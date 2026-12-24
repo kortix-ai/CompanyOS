@@ -81,6 +81,7 @@ interface ChangeRequestsPanelProps {
 export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPanelProps) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tSidebar = useTranslations('sidebar');
+  const tSection = useTranslations('sidebar.filter.section');
   const locale = useLocale();
   const ctx = useProjectContext();
   const activeRef = ctx?.ref ?? '';
@@ -104,7 +105,10 @@ export function ChangeRequestsPanel({ open = false, onClose }: ChangeRequestsPan
   const prefetch = usePrefetchChangeRequest();
 
   const crs = useMemo(() => data?.pages.flatMap((page) => page.change_requests) ?? [], [data]);
-  const groups = useMemo(() => groupByDate(crs, tsFromCr), [crs]);
+  const groups = useMemo(
+    () => groupByDate(crs, tsFromCr, locale, tSection),
+    [crs, locale, tSection],
+  );
   const total = crs.length;
 
   const initialHeadForDialog =

@@ -540,7 +540,8 @@ export function defineQueueParity(): void {
               .toMatchObject({ enabled: false });
             await expect
               .poll(() => menuState("kx-file-close-tab"))
-              .toMatchObject({ enabled: false });
+              // Off macOS, Ctrl+W on a page without tabs closes the window.
+              .toMatchObject({ enabled: process.platform !== "darwin" });
             await clickNativeMenu("kx-app-settings");
             await expect(page).toHaveURL(/\/settings(?:\?|$)/, {
               timeout: 60_000,

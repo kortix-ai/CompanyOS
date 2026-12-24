@@ -435,7 +435,7 @@ export const loadEventTriggers: typeof import('./events/match').loadMatchedHandl
   async (...args) => (await import('./events/match')).loadMatchedHandlers(...args);
 
 // Drive sync's last push before a synced box loses a writable folder (consumed by drives/service.ts).
-export { flushDriveSyncBeforeStop } from './reaping/stop-box';
+export { flushDriveSyncBeforeStop, stopBoxHoldingLostFolder } from './reaping/stop-box';
 
 // Close the stored copy of a question a client answered (consumed by ../sandbox-proxy).
 export { clearOpenQuestions } from './lib/pending-questions';

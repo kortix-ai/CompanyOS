@@ -133,7 +133,7 @@ describe('permission asks', () => {
 
   test('connector approvals of any number of workers find their root sessions in one read', async () => {
     const read = async (workers: number) => {
-      const pairs: string[][] = [];
+      const pairs: [string, string][] = [];
       for (let i = 0; i < workers; i++) {
         const root = await seedSession();
         const worker = await seedSession(await seedSession(root));
@@ -141,7 +141,7 @@ describe('permission asks', () => {
         pairs.push([worker, root]);
       }
       return runWithContext('GET', '/asks', async () => {
-        const asks = await listOpenAsks({ projectId: project.project_id, sessionIds: pairs.map(([worker]) => worker!) });
+        const asks = await listOpenAsks({ projectId: project.project_id, sessionIds: pairs.map(([worker]) => worker) });
         expect(asks.map((a) => [a.session_id, a.surface_session_id]).sort()).toEqual(pairs.sort());
         return stageSnapshot().db?.count;
       });

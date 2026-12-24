@@ -647,8 +647,8 @@ const RESOLVERS: Record<string, Resolver> = {
   // The default agent runs every unnamed session and `agent: default` trigger; pausing triggers stops every agent's.
   'default_agent.set': async () => ['*'],
   'triggers.activation.set': pauseOrEveryAgent,
-  // A preview reads; the handler refuses an agent that applies it (`session_readers_person_only`).
-  'triggers.session_readers.reconcile': async (args) => (args.dry_run === true ? [] : ['*']),
+  // The same rule: a preview only reads, and the handler refuses an agent that applies it (`session_readers_person_only`).
+  'triggers.session_readers.reconcile': async (args) => (typeof args.dry_run === 'boolean' ? [] : ['*']),
 };
 
 /**

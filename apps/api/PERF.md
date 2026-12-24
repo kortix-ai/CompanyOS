@@ -177,6 +177,8 @@ Not changed: 104 of 27,158 connector lists took over a second in prod in 24 h. 3
 
 **Looked at, not changed: triggers and review summary.** Triggers (1,010 reads a day, p50 238 ms) waits for a Git fetch that keeps the list true to the manifest. Review summary already makes its counts at once.
 
+**Session log, one session with 318 threads** (`apps/cli/src/commands/sessions-chat.ts`). In 24 h of prod, 42,612 of 95,204 reads were one CLI on one log: about 318 requests at once, about every 10 minutes, p50 351 ms on 0.18.27 against about 90 ms for all other logs. `kortix sessions log` asked for every thread of the session, one request each, and the text view printed only the root thread. It now asks for the root thread alone; `--json` prints every thread and still asks for each. Local, 319 threads, 4 runs: 319 requests and 30 MB to 1 request and 0.3 MB, 1.9-2.5 s to 0.25-0.28 s, same output. One such page costs the server the same as a page of a 2-thread session (16-19 ms against 13-18), so the route itself is unchanged. Whether that prod client reads text or `--json` is not known.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

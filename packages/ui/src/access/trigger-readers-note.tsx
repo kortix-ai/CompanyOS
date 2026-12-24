@@ -1,5 +1,7 @@
 'use client';
 
+import type { ProjectSession } from '@kortix/sdk';
+
 import { useTranslations } from '../i18n';
 import { agentDisplayName } from '../internal/components/agent-mark';
 
@@ -8,7 +10,7 @@ export function TriggerReadersNote({
   readers,
   saveReplaces = false,
 }: {
-  readers: { humans: 'none' | 'members'; agents: string[] } | null | undefined;
+  readers: ProjectSession['trigger_readers'];
   /** One run: a sharing choice replaces its readers. A trigger's own setting stays. */
   saveReplaces?: boolean;
 }) {

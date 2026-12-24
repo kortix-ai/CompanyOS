@@ -65,7 +65,7 @@ const versionDiffKeys = {
  * more than one of them. The panel's own entry is paged (`useChangeRequestPages`,
  * `{ pages, pageParams }`) and sits in the same scope, so both shapes count.
  */
-type ChangeRequestList = { change_requests: ChangeRequest[] };
+export type ChangeRequestList = { change_requests: ChangeRequest[] };
 export type CachedListEntry = readonly [
   readonly unknown[],
   ChangeRequestList | InfiniteData<ChangeRequestList> | undefined,
@@ -91,7 +91,8 @@ export function findCachedChangeRequest(
       : 'pages' in data
         ? data.pages.flatMap((page) => page.change_requests)
         : data.change_requests;
-    const cr = rows.find((row) => row.cr_id === crId);
+    // This only saves a wait: a list in another shape is a miss, never a crash of the page.
+    const cr = rows?.find((row) => row.cr_id === crId);
     if (cr) return { cr, key };
   }
   return undefined;

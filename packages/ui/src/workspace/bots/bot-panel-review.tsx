@@ -7,6 +7,7 @@ import { useMemo, useState } from 'react';
 import { useLoadReveal } from '../../customize/shared/capability-skeleton';
 import { fetchChangeRequests } from '../../files/project/api/change-requests';
 import { ChangeRequestGlyph, useChangeRequestState } from '../../internal/components/change-request-glyph';
+import type { ChangeRequestList } from '../../files/project/hooks/use-change-requests';
 import { changeRequestKeys } from '../../files/project/hooks/use-change-requests';
 import { useLocale, useTranslations } from '../../i18n';
 import { relativeTime } from '../../internal/lib/relative-time';
@@ -23,8 +24,8 @@ import { TaskRowsSkeleton } from './tasks/task-row';
 const PAGE = 500;
 const PAGES = 10;
 
-/** Every change request of one Agent, or of all: an order or a date range over the first page alone would be wrong. */
-async function readAll(projectId: string, agent: string | null): Promise<ChangeRequest[]> {
+/** Every change request of one Agent, or of all, in the shape each cached list has (opening a change looks for it in them): an order or a date range over the first page alone would be wrong. */
+async function readAll(projectId: string, agent: string | null): Promise<ChangeRequestList> {
   const rows: ChangeRequest[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < PAGES; page += 1) {
@@ -33,14 +34,14 @@ async function readAll(projectId: string, agent: string | null): Promise<ChangeR
     if (!read.next_cursor) break;
     cursor = read.next_cursor;
   }
-  return rows;
+  return { change_requests: rows };
 }
 
 /** One result for every Agent's read. */
-const joinReads = (reads: UseQueryResult<ChangeRequest[]>[]) => ({
+const joinReads = (reads: UseQueryResult<ChangeRequestList>[]) => ({
   loading: reads.some((one) => !one.data && !one.isError),
   failed: reads.some((one) => !one.data && one.isError),
-  rows: reads.flatMap((one) => one.data ?? []),
+  rows: reads.flatMap((one) => one.data?.change_requests ?? []),
 });
 
 /** The Review section: the change requests this Agent opened, or other Agents'. A row opens the change, where it is merged or dismissed. */
@@ -60,7 +61,7 @@ export function BotPanelReview() {
       queryFn: () => readAll(projectId, agent),
       staleTime: 5_000,
       // A long list is a large answer: it is read again less often.
-      refetchInterval: (query: { state: { data?: ChangeRequest[] } }) => ((query.state.data?.length ?? 0) > 100 ? 60_000 : 15_000),
+      refetchInterval: (query: { state: { data?: ChangeRequestList } }) => ((query.state.data?.change_requests.length ?? 0) > 100 ? 60_000 : 15_000),
       refetchIntervalInBackground: false,
     })),
     combine: joinReads,

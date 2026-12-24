@@ -24,7 +24,7 @@ const { AgentPanelProvider } = await import('./agent-panel-context');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 const { createRoot } = await import('react-dom/client');
 
-test('a row names its state on the icon, with no badge', async () => {
+test('a row names its state on the icon, and a click opens the change', async () => {
   const host = page.document.createElement('div');
   page.document.body.append(host);
   const root = createRoot(host as unknown as Element);
@@ -49,5 +49,10 @@ test('a row names its state on the icon, with no badge', async () => {
   const row = host.querySelector('li')!;
   expect(row.textContent).toContain('Add the orders page');
   expect(row.querySelector('.sr-only')!.textContent).toBe('Merged');
+  // Opening one looks for it in every cached list first, this list included.
+  await import('../../files/project/components/change-request-detail-dialog');
+  await act(async () => row.querySelector('button')!.click());
+  await settle();
+  expect(page.document.querySelector('[role="dialog"]')?.textContent).toContain('Add the orders page');
   await act(async () => root.unmount());
 });

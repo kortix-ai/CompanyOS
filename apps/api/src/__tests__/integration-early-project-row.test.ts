@@ -54,7 +54,8 @@ test('a read that failed is made again, and one nobody takes rejects nothing', a
   // The early read fails once; the retry reads the row from the database.
   // `db` is the request-context Proxy; spyOn cannot install a spy through it,
   // so spy on the pooled database outside a request.
-  const pooled = (globalThis as { __kortixApiDb?: typeof db }).__kortixApiDb!;
+  const pooled = (globalThis as { __kortixApiDb?: typeof db }).__kortixApiDb;
+  if (!pooled) throw new Error('the pooled database is not initialised');
   const early = spyOn(pooled, 'select').mockImplementationOnce(() => {
     throw new Error('early read failed');
   });

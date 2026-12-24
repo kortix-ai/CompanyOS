@@ -115,7 +115,7 @@ export function planAttachmentGrid(
 }
 
 /** A picture tile: a previewable image with a delivered source or a sent identity. */
-const isImageAttachment = (file: NormalizedAttachment) =>
+export const isImageAttachment = (file: NormalizedAttachment) =>
   isPreviewableImage(file.filename, file.mime) && Boolean(file.src || file.id);
 
 // `AttachmentTile` (name top-left, extension badge bottom-left, or the picture
@@ -150,7 +150,7 @@ function useAttachmentPicture(file: NormalizedAttachment): string | null {
 type OpenMedia = (key: string, src?: string) => void;
 
 /** A picture attachment's tile. With no picture yet it is the named tile, and swaps once when the bytes decode. */
-function AttachmentImage({ file, onOpenMedia }: { file: NormalizedAttachment; onOpenMedia: OpenMedia }) {
+export function AttachmentImage({ file, onOpenMedia }: { file: NormalizedAttachment; onOpenMedia: OpenMedia }) {
   const src = useAttachmentPicture(file);
   return (
     <AttachmentTile
@@ -222,7 +222,7 @@ let handoff: ViewerHandoff | null = null;
 const viewerTakers = new Set<(left: ViewerHandoff) => boolean>();
 
 /** One message's pictures and videos, in the order they were attached. `viewer` mounts beside the strip. */
-function useAttachmentMedia(files: readonly NormalizedAttachment[]): { openMedia: OpenMedia; viewer: ReactNode } {
+export function useAttachmentMedia(files: readonly NormalizedAttachment[]): { openMedia: OpenMedia; viewer: ReactNode } {
   // By place, not by the file's own key: that key changes when a sent message is stored.
   const names = files.map((file) => file.filename).join('\n');
   const [resumed, setResumed] = useState(false);
@@ -550,7 +550,7 @@ export function MessageAttachments({
  * Key each mention segment by its character offset in the text — stable
  * across renders, unlike an array index.
  */
-function keyMentionSegments(segs: MentionSegment[]) {
+export function keyMentionSegments(segs: MentionSegment[]) {
   const keyed: Array<MentionSegment & { key: string }> = [];
   let offset = 0;
   for (const seg of segs) {

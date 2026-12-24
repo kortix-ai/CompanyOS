@@ -19,6 +19,7 @@ import { accountDataBoundary } from '../../../accounts/data-boundary-core';
 import { checkBillingAdmission } from '../../../billing/services/billing-gate';
 import { config } from '../../../config';
 import { logger } from '../../../lib/logger';
+import { sandboxOwnershipMarker } from '../../../platform/sandbox-ownership';
 import { resolveSessionPersonalOwner } from '../../../projects/surface';
 import { db } from '../../../shared/db';
 import { isUniqueViolation } from '../../../shared/postgres-errors';
@@ -299,10 +300,13 @@ async function ensureBrowser(
       profileId: current.platinumProfileId!,
       fields,
       maxDurationMinutes: purpose === 'connect' ? CONNECT_MAX_MINUTES : settings.max_minutes + AGENT_STOP_MARGIN_MINUTES,
-      metadata: platinumMetadata(current, {
-        kortix_purpose: purpose,
-        ...(caller.sessionId ? { kortix_session: caller.sessionId.slice(0, 512) } : {}),
-      }),
+      metadata: {
+        ...platinumMetadata(current, {
+          kortix_purpose: purpose,
+          ...(caller.sessionId ? { kortix_session: caller.sessionId.slice(0, 512) } : {}),
+        }),
+        'kortix.managed': await sandboxOwnershipMarker(),
+      },
       idempotencyKey: current.pendingBrowserKey!,
       waitMs,
       // A person's sign-in dialog asks again on its own (ConnectLink `starting`); an agent's open waits up to half a minute.
@@ -335,6 +339,7 @@ async function ensureBrowser(
     if (!run.closedAt) await meterBrowserOpened(run, connectionId, platinum.billedFrom(browser, (await timesRequest)?.startedAt ?? null));
     const usage = await platinum.getBrowser(browser.id).then((b) => b?.usage ?? null).catch(() => null);
     await platinum.deleteBrowser(browser.id);
+    logger.info('[browser-account] stray browser deleted', { browserId: browser.id, browserAccountId: row.browserAccountId });
     await closeRun(browser.id, 'stray', usage);
     throw new BrowserAccountError(409, LEASE_MOVED_ON, 'The account changed hands while its browser started. Try again.', { lease_moved_on: true });
   }
@@ -460,12 +465,13 @@ async function customProxyFor(row: AccountRow, settings: BrowserSettings): Promi
  * charge its seconds too.
  */
 async function deleteStrayBrowsers(row: AccountRow, keep: string | null): Promise<void> {
-  const rows = await platinum.listBrowsers({ kortix_browser_account: row.browserAccountId });
+  const rows = await platinum.listBrowsers({ kortix_browser_account: row.browserAccountId, 'kortix.managed': await sandboxOwnershipMarker() });
   for (const browser of rows) {
     if (browser.id === keep || browser.status === 'deleted') continue;
     await recordStrayRun(row, browser);
     const usage = await platinum.getBrowser(browser.id).then((b) => b?.usage ?? null).catch(() => null);
     await platinum.deleteBrowser(browser.id);
+    logger.info('[browser-account] stray browser deleted', { browserId: browser.id, browserAccountId: row.browserAccountId });
     await closeRun(browser.id, 'stray', usage);
   }
 }

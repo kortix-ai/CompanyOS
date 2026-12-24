@@ -1,7 +1,17 @@
-import { defaultLocale } from '@/i18n/config';
+import { defaultLocale, locales } from '@/i18n/config';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 export const WORKING_SESSION_PATH = '/working-session';
+
+/** True for the booking path with or without a supported locale prefix (SSR uses the prefixed path). */
+export function isWorkingSessionPath(pathname: string | null): boolean {
+  if (!pathname) return false;
+  const [, first, ...rest] = pathname.split('/');
+  const publicPath = (locales as readonly string[]).includes(first)
+    ? `/${rest.join('/')}`
+    : pathname;
+  return publicPath.replace(/\/$/, '') === WORKING_SESSION_PATH;
+}
 
 export const workingSessionCopy = {
   cta: 'Book a working session',

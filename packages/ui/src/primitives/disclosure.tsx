@@ -3,7 +3,7 @@
 import { cn } from '../lib/utils';
 import { AnimatePresence, m, MotionConfig, Transition, Variant, Variants } from 'motion/react';
 import * as React from 'react';
-import { createContext, useCallback, useContext, useId, useMemo, useRef, useState } from 'react';
+import { Activity, createContext, useCallback, useContext, useId, useMemo, useRef, useState } from 'react';
 
 export const DISCLOSURE_TRANSITION = { duration: 0.15, ease: 'easeOut' } as const;
 
@@ -277,17 +277,54 @@ export function DisclosureTrigger({
   );
 }
 
-export function DisclosureContent({
-  children,
-  className,
-  contentClassName,
-  variant = 'default',
-}: {
+type DisclosureContentProps = {
   children: React.ReactNode;
   className?: string;
   contentClassName?: string;
   variant?: 'default' | 'outline';
-}) {
+};
+
+/**
+ * True inside a transcript turn (`TurnViewport`): content opens in place, with no height
+ * animation. A transcript is one long scroll area. Each frame of an animated height laid the
+ * whole thing out again and moved every line under the row, and Motion's measurement of
+ * `height: auto` made the browser clamp the scroll position for a frame (KRTX-6049).
+ */
+export const DisclosureInPlaceContext = createContext(false);
+
+/**
+ * Content that takes its whole height in one layout and fades in. Once opened it stays mounted
+ * while closed (`<Activity>`): opening it again renders and highlights nothing anew, and a row
+ * inside it keeps its own open state and scroll position.
+ */
+function InPlaceContent({ children, className, contentClassName, variant }: DisclosureContentProps) {
+  const { open, contentId } = useDisclosure();
+  const [mounted, setMounted] = useState(open);
+  // Content that is open when it mounts was already there: only an opening fades in.
+  const [fades, setFades] = useState(!open);
+  if (open && !mounted) setMounted(true);
+  if (!open && !fades) setFades(true);
+  return (
+    <div
+      data-folded={open ? undefined : ''}
+      className={cn('overflow-hidden', variant === 'outline' && 'group-data-[state=open]:rounded-b-lg', className)}
+    >
+      {mounted && (
+        <Activity mode={open ? 'visible' : 'hidden'}>
+          <div id={contentId} className={cn(fades && 'animate-in fade-in-0 duration-normal ease-out', contentClassName)}>
+            {children}
+          </div>
+        </Activity>
+      )}
+    </div>
+  );
+}
+
+export function DisclosureContent(props: DisclosureContentProps) {
+  return useContext(DisclosureInPlaceContext) ? <InPlaceContent {...props} /> : <AnimatedContent {...props} />;
+}
+
+function AnimatedContent({ children, className, contentClassName, variant = 'default' }: DisclosureContentProps) {
   const { open, variants, contentId } = useDisclosure();
 
   const combinedVariants = useMemo<Variants>(

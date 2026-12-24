@@ -1209,7 +1209,7 @@ describe('chain rail', () => {
   test('the rail asks both questions', () => {
     const markup = railStep(false);
     expect(markup).toContain('group-data-[state=open]/step:block');
-    expect(markup).toContain('group-has-[[data-state=open]]/step:block');
+    expect(markup).toContain('group-has-[[data-state=open]:not([data-folded]_*)]/step:block');
   });
 });
 

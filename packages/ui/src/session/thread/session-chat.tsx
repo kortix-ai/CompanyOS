@@ -12,7 +12,7 @@ import { SessionConnectRequestsProvider } from '../prompts/session-connect-card'
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
 import { NeedsInputStatus } from '../prompts/needs-input-status';
-import { ScrollToLatestButton, type ScrollToLatestStatus } from './scroll-to-latest-button';
+import { ScrollToLatestChevron, type ScrollToLatestStatus } from './scroll-to-latest-button';
 import { useSessionWallpaperLayer } from '../panel/session-wallpaper-layer';
 import { useTranslations } from '../../i18n';
 import { errorMessageOf, isDeliveredButDisconnected } from '../../internal/lib/delivered-but-disconnected';
@@ -2156,7 +2156,7 @@ export function SessionChat({
     scrollRef,
     contentRef,
     spacerElRef,
-    showScrollButton,
+    chevron,
     scrollToBottom,
     smoothScrollToAbsoluteBottom,
     anchorTurn,
@@ -3173,9 +3173,14 @@ export function SessionChat({
     return keys;
   }, [turns, sessionId, optimisticOriginOf]);
   // User messages a Stop stranded, while the session is idle (`strandedPromptIds`).
-  const interruptedTurnIds = useMemo(
-    () => (lastTurnWorking ? EMPTY_STRING_SET : strandedPromptIds(turns, messages)),
+  // Keyed by its content: a new empty set on each render re-rendered every settled turn.
+  const interruptedKey = useMemo(
+    () => (lastTurnWorking ? '' : [...strandedPromptIds(turns, messages)].join('\n')),
     [turns, messages, lastTurnWorking],
+  );
+  const interruptedTurnIds = useMemo(
+    () => (interruptedKey ? new Set(interruptedKey.split('\n')) : EMPTY_STRING_SET),
+    [interruptedKey],
   );
   // Reference-stabilized historical turns (the turns before `trailingTurnsStart`) and their
   // derived lookup tables so `<SettledTurnsList>` skips reconciling all
@@ -6122,8 +6127,8 @@ export function SessionChat({
               )}
 
               <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
-                <ScrollToLatestButton
-                  visible={showScrollButton}
+                <ScrollToLatestChevron
+                  chevron={chevron}
                   status={scrollToLatestStatus}
                   questionCount={scrollToLatestQuestionCount}
                   onClick={smoothScrollToAbsoluteBottom}

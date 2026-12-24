@@ -1,6 +1,7 @@
 'use client';
 
 import { cn } from '../../lib/utils';
+import { DisclosureInPlaceContext } from '../../primitives/disclosure';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 /**
@@ -447,7 +448,7 @@ export function TurnViewport({
       className={turnViewportClassName(state, className, height, containedOffscreen)}
       style={containIntrinsicSize ? { containIntrinsicSize } : undefined}
     >
-      {children}
+      <DisclosureInPlaceContext.Provider value>{children}</DisclosureInPlaceContext.Provider>
     </div>
   );
 }

@@ -37,7 +37,7 @@ import {
   utf8Bytes,
   type PastedContent,
 } from '@kortix/shared';
-import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
 import {
   PencilSimpleIcon,
@@ -1546,7 +1546,8 @@ export function userMessageCopyText(blocks: readonly SessionLogBlock[]): string 
   return expandPastedContent(messagePromptText(blocks));
 }
 
-export function UserMessage({
+/** Memoized: the turn around it renders on every streamed frame of its reply, the prompt never changes. */
+export const UserMessage = memo(function UserMessage({
   message,
   author,
   showAuthor,
@@ -2190,4 +2191,4 @@ export function UserMessage({
       )}
     </div>
   );
-}
+});

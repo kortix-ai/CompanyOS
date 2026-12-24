@@ -28,6 +28,25 @@ export function roomUnderSent(input: { viewport: number; tail: number | null }):
   return Math.max(BOTTOM_GAP_PX, input.viewport - SENT_TOP_PX - input.tail);
 }
 
+/**
+ * Pure: the room for a view with `blank` px under the last line, never less than its own size.
+ * Rounded up: a browser rounds `scrollHeight`, and a room a fraction short moves the view 1 px.
+ */
+export function roomFor(blank: number, baseRoom: number): number {
+  return blank - baseRoom < 0.5 ? baseRoom : Math.ceil(blank);
+}
+
+/**
+ * Pure: does the view stay where it is when the live turn gets shorter by itself? At most half a
+ * page of blank space: past that the reader would look at an empty screen, and the end of the
+ * content is the better place to be. A viewport that changed size (the composer shrank, a panel
+ * closed) took no content away: it opens no blank space. (A row the reader toggles is on screen,
+ * so it always holds.)
+ */
+export function holdsLiveTurn(input: { blank: number; viewport: number; baseRoom: number; resized: boolean }): boolean {
+  return input.blank <= (input.resized ? input.baseRoom : Math.max(input.baseRoom, input.viewport / 2));
+}
+
 /** Pure: is the reader at the end? */
 export function isAtEnd(distanceFromEnd: number): boolean {
   return distanceFromEnd <= AT_END_PX;

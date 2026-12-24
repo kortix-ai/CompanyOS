@@ -11,6 +11,7 @@ import {
   setOpenChangeRequest,
   useChangeRequestStore,
 } from '../internal/stores/change-request-store';
+import { registerReviewItemHost, setOpenReviewItem, useReviewItemStore } from '../internal/stores/review-item-store';
 import { useOptionalSidebar } from '../primitives/sidebar';
 import { useUiPathname } from '../providers/ui-provider';
 import { changeRequestToOpenHere } from './change-request-here';
@@ -18,6 +19,7 @@ import { changeRequestToOpenHere } from './change-request-here';
 const ChangeRequestDetailDialog = lazy(() =>
   import('../files/project/components/change-request-detail-dialog').then((m) => ({ default: m.ChangeRequestDetailDialog })),
 );
+const ReviewItemOverPage = lazy(() => import('./review/review-item-over-page').then((m) => ({ default: m.ReviewItemOverPage })));
 
 /** One change request over the page on screen, where it is read, merged or dismissed; `crId` null: closed. */
 export function ChangeRequestOverPage({ projectId, crId, onChange }: { projectId: string; crId: string | null; onChange: (crId: string | null) => void }) {
@@ -38,7 +40,25 @@ export function ChangeRequestOverPage({ projectId, crId, onChange }: { projectId
  */
 export function WorkspaceChangeRequest({ projectId }: { projectId: string }) {
   const v2 = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
-  return v2 ? <ChangeRequestHost key={projectId} projectId={projectId} /> : null;
+  return v2 ? (
+    <>
+      <ChangeRequestHost key={projectId} projectId={projectId} />
+      <ReviewItemHost key={`review:${projectId}`} projectId={projectId} />
+    </>
+  ) : null;
+}
+
+/** The output an ask in a chat opens (`openReviewItemHere`): it stays open when the answer takes the ask away. */
+function ReviewItemHost({ projectId }: { projectId: string }) {
+  const itemId = useReviewItemStore((state) => state.itemId);
+  const pathname = useUiPathname();
+  useEffect(() => registerReviewItemHost(projectId), [projectId]);
+  useEffect(() => setOpenReviewItem(null), [pathname]);
+  return itemId ? (
+    <Suspense fallback={null}>
+      <ReviewItemOverPage projectId={projectId} itemId={itemId} onChange={setOpenReviewItem} />
+    </Suspense>
+  ) : null;
 }
 
 function ChangeRequestHost({ projectId }: { projectId: string }) {

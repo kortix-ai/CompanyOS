@@ -14,6 +14,7 @@ import {
   rulesDraftReachesSaveBar,
   saveBarRows,
 } from './agent-editor';
+import { agentMemoryKey } from './agent-tabs';
 import { IdentityHero } from './agent-editor-general';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -165,6 +166,20 @@ describe('agentEditorRows, simple nav (flag `kortix_v2_ux` on)', () => {
   test('My Kortix: unchanged', () => {
     expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: true, ...simple })).toEqual(['general', 'browser']);
     expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: false, ...simple })).toEqual(['general']);
+  });
+  test('Memory: after Instructions, for every mode, while the Bot names a layer; none without one', () => {
+    for (const mode of ['config', 'bot', 'read'] as const) {
+      const rows = agentEditorRows({ mode, isBot: true, drivesOn: true, capabilities: true, memory: true, ...simple });
+      expect(rows.slice(0, 4)).toEqual(['general', 'instructions', 'memory', 'model']);
+      expect(agentEditorRows({ mode, isBot: true, drivesOn: true, capabilities: true, ...simple })).not.toContain('memory');
+    }
+    expect(agentEditorRows({ mode: 'read', isBot: true, builtin: true, drivesOn: true, capabilities: true, memory: true, ...simple })).toEqual(['general', 'memory', 'browser']);
+  });
+  test('the layer Memory opens: the agent\'s own, My Kortix\'s per person, none from an API that names none', () => {
+    expect(agentMemoryKey({ memory_layer_keys: { bot: 'agent:ledger', mine: '' } })).toBe('agent:ledger');
+    expect(agentMemoryKey({ memory_layer_keys: { bot: '', mine: 'mykortix' } })).toBe('mykortix');
+    expect(agentMemoryKey({ memory_layer_keys: { bot: '', mine: '' } })).toBeNull();
+    expect(agentMemoryKey(null)).toBeNull();
   });
   test('no mode sees a row in the simple nav that it cannot see with the flag off (merged rows map to their holder)', () => {
     const merged: Record<string, string> = { rules: 'kortix', workspace: 'general', channels: 'identity' };

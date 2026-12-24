@@ -1454,8 +1454,12 @@ function openMainWindow() {
     const origin = instanceStore.appOrigin();
     if (origin) session.defaultSession.preconnect?.({ url: origin, numSockets: 4 });
 
-    // Register kortix:// so the OS routes auth callbacks back to the app.
-    if (process.defaultApp && process.argv.length >= 2) {
+    // Register kortix:// so the OS routes auth callbacks back to the app. An
+    // isolated profile (a test run beside the real app) never takes the links
+    // over: the registration is the machine's and outlives the run.
+    if (process.env.KORTIX_DESKTOP_USER_DATA) {
+      console.log('[kortix] isolated profile: kortix:// links stay with the installed app.');
+    } else if (process.defaultApp && process.argv.length >= 2) {
       app.setAsDefaultProtocolClient(URL_SCHEME, process.execPath, [path.resolve(process.argv[1])]);
     } else {
       app.setAsDefaultProtocolClient(URL_SCHEME);

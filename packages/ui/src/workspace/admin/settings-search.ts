@@ -510,6 +510,9 @@ const SIMPLE_ENTRY_SECTIONS: Readonly<Record<string, string>> = {
   'danger-leave': 'general',
   'danger-delete': 'general',
   'api-keys-oauth': 'oauth',
+  'git-access': 'git-people',
+  'git-local': 'git-local',
+  'git-client': 'git-local',
 };
 
 /**

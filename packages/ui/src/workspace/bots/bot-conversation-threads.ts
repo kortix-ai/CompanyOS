@@ -102,6 +102,12 @@ export const WORK_LINE_AFTER_MS = 5_000;
 /** A thread with no worker this long after its last ask says its start takes longer than usual; a shorter wait is a normal start (ms). */
 export const START_GRACE_MS = 15_000;
 
+/** An ask that the person answered: its thread, and the `seq` of the Agent's newest message at that moment. */
+export interface DecidedAsk {
+  rootId: string;
+  seq: number;
+}
+
 export interface ChatTimelineInput {
   /** The chat's stored messages read so far (every thread), oldest first (`useBotMessages`). */
   messages: readonly BotMessage[];
@@ -109,6 +115,8 @@ export interface ChatTimelineInput {
   workers?: readonly BotChatWorker[];
   /** `BotChat.waiting_thread_root_ids`: the threads with no worker yet, the first in line first. */
   waitingRoots?: readonly string[];
+  /** A decision the person just made on an ask of a thread, and the newest Agent message then: until a newer one, they wait for its words. */
+  decided?: DecidedAsk | null;
   /** Now (ms): `PENDING_WORK_MS` is measured against it. */
   now: number;
   /** Sessions the Agent started that run now (its `child` runs), newest first. */
@@ -201,7 +209,7 @@ function aboutText(message: BotMessage): string {
  *
  * Pure.
  */
-export function chatTimeline({ messages: all, workers, waitingRoots = [], now, background = [], drafts = [], adopted }: ChatTimelineInput): ConversationItem[] {
+export function chatTimeline({ messages: all, workers, waitingRoots = [], decided = null, now, background = [], drafts = [], adopted }: ChatTimelineInput): ConversationItem[] {
   // What the Agent says about its suggestions shows in the Tasks panel, beside them.
   const stored = all.filter((message) => message.origin?.kind !== 'suggestions');
   const newestSeq = drafts.length > 0 ? stored.reduce((max, message) => Math.max(max, message.seq), 0) : 0;
@@ -246,7 +254,9 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], now, b
   const rootsById = new Map(messages.filter((message) => !message.thread_root_id).map((root) => [root.message_id, root]));
   // The server's line, then what it has not listed yet: a message just sent, or a reply a worker is about to take.
   // That line can be one read old: a thread whose last word is an answer or a notice waits for nothing.
+  const owesWords = (id: string) => decided?.rootId === id && !messages.some((message) => message.author === 'agent' && threadOf(message) === id && message.seq > decided.seq);
   const answeredLast = (id: string) => {
+    if (owesWords(id)) return false;
     const last = replies.get(id)?.at(-1) ?? rootsById.get(id);
     return last !== undefined && (last.author !== 'person' || last.source === 'notice');
   };
@@ -255,7 +265,7 @@ export function chatTimeline({ messages: all, workers, waitingRoots = [], now, b
   // The newest message's time: work that goes on is no quiet gap, so it starts no time line of its own.
   const at = out.at(-1)?.at ?? new Date(now).toISOString();
   // An answered thread shows no typing dots: its worker may still finish something, but nobody waits for a first word.
-  const answered = new Set([...running].filter((id) => newestOf.get(id)?.author === 'agent'));
+  const answered = new Set([...running].filter((id) => newestOf.get(id)?.author === 'agent' && !owesWords(id)));
   const rootId = lastWritten([...running].filter((id) => !answered.has(id))) ?? lastWritten(waiting);
   const started = rootId === null ? background[0] : undefined;
   if (rootId === null && !started) {

@@ -158,7 +158,7 @@ const PreviewImageContent = React.forwardRef<HTMLDivElement, PreviewImageContent
               size="icon"
               type="button"
               aria-label="Close image preview"
-              className="text-background"
+              className="text-background hover:bg-action"
             >
               <Close className="size-4" />
             </Button>

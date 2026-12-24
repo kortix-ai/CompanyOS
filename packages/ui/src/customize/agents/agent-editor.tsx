@@ -73,6 +73,7 @@ import {
   CubeIcon,
   SlidersHorizontalIcon,
   SquaresFourIcon,
+  SunDimIcon,
   TimerIcon,
   UsersIcon,
 } from '@phosphor-icons/react';
@@ -148,6 +149,7 @@ import { AgentBrowser } from './agent-browser';
 import { AgentFolderRows, AgentIdentity, useAvailableCapabilities } from './agent-identity';
 import { AgentInstructions } from './agent-instructions';
 import { AgentKortixView } from './agent-kortix-view';
+import { AgentMemory } from './agent-memory';
 import { AgentModelView } from './agent-model-view';
 import { AgentRoutingSection } from './agent-routing-section';
 import { grantCount } from './agent-overview';
@@ -164,6 +166,7 @@ import {
   type AgentEditorLocation,
   type AgentEditorRow,
   agentEditorHref,
+  agentMemoryKey,
   changedEditorRows,
   resolveAgentEditorRow,
 } from './agent-tabs';
@@ -187,6 +190,7 @@ export type AgentEditorHost = 'page' | 'dialog';
 const ROW_ICON: Record<AgentEditorRow, ComponentType<{ className?: string }>> = {
   general: SquaresFourIcon,
   instructions: FileTextIcon,
+  memory: SunDimIcon,
   model: CpuIcon,
   people: UsersIcon,
   channels: ChatsCircleIcon,
@@ -441,6 +445,10 @@ export function AgentEditor({
     [config.manifest_raw, config.agents, agent.name],
   );
   const hasCommands = registryOptions.commands.length > 0;
+  const memoryKey = agentMemoryKey(bot);
+  // A memory page open for editing holds text of its own: it is no part of the Save bar, only of what a close would lose.
+  const [memoryDraft, setMemoryDraft] = useState(false);
+  const [pendingRow, setPendingRow] = useState<AgentEditorLocation | null>(null);
 
   const rows = useMemo(
     () =>
@@ -450,12 +458,13 @@ export function AgentEditor({
         builtin,
         drivesOn,
         capabilities: capabilities.loading || capabilities.available.length > 0,
+        memory: memoryKey !== null,
         // The dialog links out to the page's Apps screen.
         appsScreen: host === 'dialog' || renderApps !== undefined,
         simple,
         hasCommands,
       })),
-    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, host, renderApps, simple, hasCommands, only],
+    [mode, isBot, builtin, drivesOn, capabilities.loading, capabilities.available.length, memoryKey, host, renderApps, simple, hasCommands, only],
   );
   const location =
     host === 'page'
@@ -482,9 +491,10 @@ export function AgentEditor({
           if (confirmLeaveRef.current) confirmLeaveRef.current(leave);
           else leave();
         }
-      } else onLocationChange?.({ row, focus });
+      } else if (memoryDraft) setPendingRow({ row, focus });
+      else onLocationChange?.({ row, focus });
     },
-    [host, rows, shallow, pathname, router, hrefFor, onLocationChange],
+    [host, memoryDraft, rows, shallow, pathname, router, hrefFor, onLocationChange],
   );
 
   // ── The name and the instructions ──────────────────────────────────────
@@ -696,7 +706,7 @@ export function AgentEditor({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
 
   // Page: a link off the page asks; row links only change the query, so they pass.
-  const leaveGuard = useUnsavedChangesGuard(host === 'page' && dirty, pathname);
+  const leaveGuard = useUnsavedChangesGuard(host === 'page' && (dirty || memoryDraft), pathname);
   const confirmPageLeave = leaveGuard.confirmLeave;
   useEffect(() => {
     confirmLeaveRef.current = confirmPageLeave;
@@ -704,8 +714,8 @@ export function AgentEditor({
   useSaveShortcut(host === 'page' && dirty, saveNow);
   useEffect(() => {
     // A close loses nothing while the save of these very edits runs: the toast reports it.
-    onDirtyChange?.(dirty && savingDraft !== editor.draft);
-  }, [dirty, savingDraft, editor.draft, onDirtyChange]);
+    onDirtyChange?.((dirty && savingDraft !== editor.draft) || memoryDraft);
+  }, [dirty, savingDraft, editor.draft, memoryDraft, onDirtyChange]);
 
   const dirtyRows = useMemo(
     () => saveBarRows(changedEditorRows(unsaved, editor.baseline, { simple }), !!rulesDraft, simple),
@@ -967,6 +977,9 @@ export function AgentEditor({
             </CapabilityShellEmbedProvider>
           </div>
         );
+      // Drawn full height, in place of the pane (`body`).
+      case 'memory':
+        return null;
       case 'files':
         const ownFolder = bot ? (
           <AgentFolderRows projectId={projectId} bot={bot} readOnly={!bot.access.configure} simple={simple} />
@@ -1132,7 +1145,9 @@ export function AgentEditor({
         </AlertActions>
       </Alert>
     ) : null;
-  const body = fullHeight ? (
+  const body = location.row === 'memory' && bot && memoryKey ? (
+    <AgentMemory projectId={projectId} layerKey={memoryKey} name={name} personal={builtin} host={host} onDraftChange={setMemoryDraft} />
+  ) : fullHeight ? (
     // In the dialog its first line starts where every other section's does.
     <CapabilityShellEmbedProvider value={{ agentName: agent.name, className: host === 'dialog' ? 'pt-2' : undefined }}>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
@@ -1183,6 +1198,21 @@ export function AgentEditor({
     />
   );
 
+  const leaveMemoryDialog = (
+    <ConfirmDialog
+      open={pendingRow !== null}
+      onOpenChange={(next) => (next ? undefined : setPendingRow(null))}
+      title={t('dialog.discardTitle')}
+      description={t('dialog.discardDescription', { name })}
+      confirmLabel={t('dialog.discard')}
+      confirmVariant="destructive"
+      onConfirm={() => {
+        if (pendingRow) onLocationChange?.(pendingRow);
+        setPendingRow(null);
+      }}
+    />
+  );
+
   if (host === 'dialog') {
     // ⌘S and ⌘Enter save inside the dialog: the page shortcut skips dialogs.
     const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -1204,6 +1234,7 @@ export function AgentEditor({
           </div>
         </div>
         {discardDialog}
+        {leaveMemoryDialog}
         {deleteDialog}
         {configure.composer}
       </LeaveGuardProvider>

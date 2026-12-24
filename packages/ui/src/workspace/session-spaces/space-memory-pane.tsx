@@ -70,7 +70,7 @@ export function SpaceMemoryPane({
     return (
       <div className="flex min-h-0 flex-1 flex-col">
         <div className="border-b px-6 py-3">{controls}</div>
-        <MemoryView projectId={projectId} layerKey={groupId} place={space.name} />
+        <MemoryView projectId={projectId} layerKey={groupId} place={space.name} onDraftChange={onDraftChange} />
       </div>
     );
   }

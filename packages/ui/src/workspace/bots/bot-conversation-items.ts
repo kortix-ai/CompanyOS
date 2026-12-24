@@ -5,6 +5,7 @@ import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parse
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
+import { shownResults } from './bot-media';
 import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '../../session/thread/reply-context';
 
 /**
@@ -848,10 +849,16 @@ const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', '
 
 /**
  * The parts an item stacks in a run, in order: a post's bubbles, each card
- * under it (artifacts, then files), and the blocks between them. `false`: a
+ * under it (artifacts, then files), and the blocks between them; what the
+ * Agent showed: one card each, under one for the calls with nothing to open. `false`: a
  * block, drawn on the page, which no bubble joins.
  */
 function stackedParts(item: ConversationItem): boolean[] {
+  if (item.kind === 'result') {
+    const shown = shownResults(item.calls, item.at).length;
+    const inline = shown === 0 || item.calls.some((call) => shownResults([call], item.at).length === 0);
+    return Array.from({ length: shown + (inline ? 1 : 0) }, () => true);
+  }
   if (item.kind !== 'bot') return UNJOINED_KINDS.has(item.kind) ? [] : [true];
   const cards = (item.artifacts?.length ?? 0) + new Set(item.files?.map((file) => file.path)).size;
   return [...postParts(item.text).map((part) => part.kind === 'words'), ...Array.from({ length: cards }, () => true)];

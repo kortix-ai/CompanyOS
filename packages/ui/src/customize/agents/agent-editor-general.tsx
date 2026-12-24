@@ -130,6 +130,13 @@ export function AgentGeneral({
     }
   };
 
+  const sections = (
+    <>
+      {review}
+      <AgentFileScopeSection projectId={projectId} agentName={agent.name} agentLabel={name} />
+    </>
+  );
+
   return (
     <EditorSectionStyleProvider value={simple ? 'flush' : 'panel'}>
       <div className={cn('mx-auto flex w-full max-w-3xl flex-col', simple ? 'gap-4' : 'gap-10')}>
@@ -166,6 +173,7 @@ export function AgentGeneral({
             identityElsewhere
             simple={simple}
             environment={environment}
+            sections={sections}
             onDelete={onDelete}
             deleteBlocked={deleteBlocked}
             identityRows={
@@ -204,8 +212,8 @@ export function AgentGeneral({
             }
           />
         )}
-        {review}
-        <AgentFileScopeSection projectId={projectId} agentName={agent.name} agentLabel={name} />
+        {/* With the simple editor, an agent's own page puts them before its danger zone. */}
+        {simple && !builtin ? null : sections}
       </div>
     </EditorSectionStyleProvider>
   );

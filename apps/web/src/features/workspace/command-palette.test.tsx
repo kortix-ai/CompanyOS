@@ -2,17 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 
 import {
-  ACCOUNT_SCOPED_SETTINGS_TABS,
-  isSettingsTabAllowed,
-} from '@/features/workspace/settings/settings-panel-body';
-import {
-  DEFAULT_SETTINGS_TAB,
   SETTINGS_TABS,
   resolveSettingsOverlayHref,
   type SettingsTab,
 } from '@kortix/ui/customize/settings/settings-tabs';
 import { isSimpleSettingsPath } from '@kortix/ui/workspace/admin/simple-settings';
-import { STANDALONE_DEFAULT_SETTINGS_TAB } from '@/features/workspace/settings/standalone-settings-route';
 import { getItemsForSurface } from '@/lib/menu-registry';
 import { firstChatMatchesPaletteQuery, sessionMatchesPaletteQuery } from './command-palette';
 import {
@@ -96,56 +90,16 @@ describe('settings tab coverage', () => {
   });
 });
 
-/**
- * The two constants `settings-palette-items.ts` mirrors rather than imports —
- * see that file's header for why (importing either source drags the whole
- * settings tab tree into the command-palette chunk, including on
- * `/accounts/**` where the panel never mounts). The mirror is only safe
- * because these assertions fail the moment it drifts.
- */
-describe('mirrored settings-panel constants', () => {
-  test('PALETTE_ACCOUNT_SCOPED_TABS equals ACCOUNT_SCOPED_SETTINGS_TABS', () => {
-    expect([...PALETTE_ACCOUNT_SCOPED_TABS]).toEqual([...ACCOUNT_SCOPED_SETTINGS_TABS]);
-  });
-
-  test('PALETTE_NO_PROJECT_DEFAULT_TAB equals STANDALONE_DEFAULT_SETTINGS_TAB', () => {
-    expect(PALETTE_NO_PROJECT_DEFAULT_TAB).toBe(STANDALONE_DEFAULT_SETTINGS_TAB);
-    // The two defaults converged when project configuration left the overlay:
-    // `DEFAULT_SETTINGS_TAB` was `general`, a project tab, and is `profile`
-    // now. What still has to hold is that this one renders with no project.
-    expect(ACCOUNT_SCOPED_SETTINGS_TABS).toContain(PALETTE_NO_PROJECT_DEFAULT_TAB);
-    expect(isSettingsTabAllowed(DEFAULT_SETTINGS_TAB, { hasProject: false })).toBe(true);
-  });
-});
-
-/**
- * The palette must not offer a destination that gets filtered away on
- * arrival. `isSettingsTabAllowed` is the panel's own rule; every tab the
- * palette offers is run through it here with the same inputs, so an
- * offered-but-unreachable tab is a test failure rather than a dead click.
- */
-describe('offered tabs survive the panel filter', () => {
-  const allowedParams = (hasProject: boolean) => ({ hasProject });
-
-  test('with a project, every offered tab is allowed', () => {
-    for (const tab of tabsFor(IN_A_PROJECT)) {
-      expect(isSettingsTabAllowed(tab, allowedParams(true))).toBe(true);
-    }
-  });
-
-  test('with NO project, every offered tab is allowed', () => {
-    const offered = tabsFor(NO_PROJECT);
-    expect(offered.length).toBeGreaterThan(0);
-    for (const tab of offered) {
-      expect(isSettingsTabAllowed(tab, allowedParams(false))).toBe(true);
-    }
+describe('what the palette offers', () => {
+  test('the default tab with no project is one that needs none', () => {
+    expect(PALETTE_ACCOUNT_SCOPED_TABS).toContain(PALETTE_NO_PROJECT_DEFAULT_TAB);
   });
 
   test('with NO project, every live tab but Computer is offered — all of them are personal', () => {
     const offered = tabsFor(NO_PROJECT);
     // Computer pairs a machine from a project, so it needs one open.
     expect([...offered].sort()).toEqual(SETTINGS_TABS.filter((tab) => tab !== 'computer').sort());
-    for (const tab of offered) expect(ACCOUNT_SCOPED_SETTINGS_TABS).toContain(tab);
+    for (const tab of offered) expect(PALETTE_ACCOUNT_SCOPED_TABS).toContain(tab);
     // The project configuration tabs specifically — these were the ones the
     // old `Customize · X` entries offered from `/accounts/**`. They are not
     // offered from anywhere in this list now: they are `?section=` values on

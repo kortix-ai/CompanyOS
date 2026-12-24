@@ -45,10 +45,6 @@ const chrome = require_(join(repoRoot, 'apps/desktop-electron/src/window-chrome.
 
 const css = readFileSync(join(repoRoot, 'apps/web/src/app/globals.css'), 'utf8');
 
-test('the overlay sidebar titlebar puts its utilities right on macOS', () => {
-  expect(css).toMatch(/html\[data-desktop-platform='macos'\] \.kx-overlay-sidebar-titlebar\s*\{[^}]*justify-content:\s*flex-end/);
-});
-
 test('desktop chrome never resizes or drags generic product tab lists', () => {
   const desktopRules = css
     .replace(/\/\*[\s\S]*?\*\//g, '')
@@ -473,11 +469,6 @@ describe('top-reaching standalone surfaces clear native macOS controls', () => {
     );
     expect(css).toContain('min-height: 2.75rem;');
     expect(sources.presentation).toContain('kx-titlebar-row');
-  });
-
-  test('the overlay sidebar clears the native lights', () => {
-    expect(css).toMatch(/html\[data-desktop-platform='macos'\] \.kx-overlay-sidebar-titlebar\s*\{[^}]*padding-left:\s*var\(--kx-titlebar-control-left\)/);
-    expect(css).toMatch(/html\[data-desktop-platform='macos'\]\[data-desktop-fullscreen='true'\] \.kx-overlay-sidebar-titlebar\s*\{[^}]*padding-left:\s*0/);
   });
 
   test('project-only top inset does not push the account sidebar below its breadcrumb', () => {

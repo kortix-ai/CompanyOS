@@ -108,8 +108,9 @@ export function ScrollToLatestButton({
         'hit-area-2 bg-background dark:bg-background relative h-8 w-auto max-w-full min-w-8 gap-0 rounded-full',
         'transition-[opacity,scale,border-color,padding] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
         EASE,
-        // The pill keeps its own amber hover (the wash below); grey would muddy it.
-        needsYou ? 'border-kortix-orange/40 hover:bg-background dark:hover:bg-background px-3' : 'hover:bg-muted dark:hover:bg-muted px-0',
+        // The fill stays the page's own on hover: a grey one matches the agent's bubble and disappears on it.
+        'hover:bg-background dark:hover:bg-background',
+        needsYou ? 'border-kortix-orange/40 px-3' : 'px-0',
         // While the agent works, the border takes the ring's blue too.
         status === 'working' && !showCaret && 'border-ring/50',
         visible

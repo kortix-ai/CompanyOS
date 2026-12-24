@@ -1,6 +1,6 @@
 'use client';
 
-import { useProjectContext } from '../../../files/project/context';
+import { useProjectContext } from '../context';
 import {
   type ApiReviewItem,
   type ReviewSegment,

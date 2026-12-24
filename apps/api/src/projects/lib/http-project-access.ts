@@ -418,7 +418,7 @@ export async function assertAgentSessionWorkspaceAllowsRepository(
 
 export async function loadProjectForUser(c: Context<AppEnv>, projectId: string, action: ProjectAccessAction) {
   const userId = c.get('userId') as string;
-  const row = await loadProjectRow(projectId);
+  const row = await loadProjectRow(projectId, c);
   if (!row) return null;
   requestProjectRows.set(c, row);
 

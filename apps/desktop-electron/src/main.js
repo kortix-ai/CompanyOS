@@ -80,9 +80,11 @@ const { installMediaPermissionPolicy } = require('./media-permission');
 const { attachContextMenu } = require('./context-menu');
 const { SHORTCUTS, shortcutLabel } = require('./quick-entry-rules');
 
+const { kortixDesktopSentryDsn, kortixUpdateChannel } = require('../package.json');
 const reportCrash = setupCrashTelemetry({
   app,
-  dsn: process.env.KORTIX_DESKTOP_SENTRY_DSN || require('../package.json').kortixDesktopSentryDsn,
+  channel: kortixUpdateChannel,
+  dsn: process.env.KORTIX_DESKTOP_SENTRY_DSN || kortixDesktopSentryDsn,
 });
 
 /* ─── Config ──────────────────────────────────────────────────────────── */

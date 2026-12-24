@@ -7,6 +7,7 @@ const Pass = ({ children }: { children?: React.ReactNode }) => children;
 const WebView = (_props: {
   source: { uri: string; headers?: Record<string, string> };
   sharedCookiesEnabled?: boolean;
+  onNavigationStateChange?: (nav: { url: string }) => void;
 }) => null;
 const Button = (_props: { children?: React.ReactNode; onPress: () => void }) => null;
 let resolveToken: () => Promise<string | null> = async () => 'first';
@@ -95,6 +96,22 @@ for (const url of [
     expect(authenticatedRequest).toHaveBeenCalledTimes(0);
   });
 }
+
+test('a preview that navigates to an artifact URL on the API host drops credentials and shared cookies', async () => {
+  await mount();
+  await open();
+  expect(views()[0].props.source.headers).toEqual({ authorization: 'Bearer first' });
+  expect(views()[0].props.sharedCookiesEnabled).toBe(true);
+  expect(views()[0].props.onNavigationStateChange).toBeFunction();
+  await act(async () => {
+    views()[0].props.onNavigationStateChange?.({ url: 'https://api.example.test/v1/artifacts/s/synthetic-token/' });
+  });
+  expect(views()[0].props.source).toEqual({
+    uri: 'https://api.example.test/v1/artifacts/s/synthetic-token/',
+    headers: undefined,
+  });
+  expect(views()[0].props.sharedCookiesEnabled).toBe(false);
+});
 
 for (const failure of ['missing', 'rejected']) {
   test(`${failure} credentials can be retried`, async () => {

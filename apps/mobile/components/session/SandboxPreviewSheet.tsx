@@ -80,7 +80,8 @@ function PreviewPage({ url, pageBackground, loading }: {
   pageBackground: string;
   loading: React.ReactElement;
 }) {
-  const trusted = isTrustedProxyUrl(url, API_URL);
+  const [currentUrl, setCurrentUrl] = React.useState(url);
+  const trusted = isTrustedProxyUrl(currentUrl, API_URL);
   const [credential, setCredential] = React.useState<
     { status: 'loading' } | { status: 'error' } | { status: 'ready'; headers: Record<string, string> }
   >({ status: 'loading' });
@@ -119,11 +120,12 @@ function PreviewPage({ url, pageBackground, loading }: {
   return (
     <WebView
       source={{
-        uri: url,
+        uri: currentUrl,
         headers: trusted && credential.status === 'ready' ? credential.headers : undefined,
       }}
       originWhitelist={['*']}
       onShouldStartLoadWithRequest={allowBrowserNavigation}
+      onNavigationStateChange={(nav) => setCurrentUrl(nav.url)}
       startInLoadingState
       renderLoading={() => loading}
       javaScriptEnabled

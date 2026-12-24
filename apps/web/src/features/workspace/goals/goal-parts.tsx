@@ -2,6 +2,7 @@
 
 import { Button } from '@kortix/ui/button';
 import { EmptyState } from '@kortix/ui/empty-state';
+import { useInPanelTab } from '@kortix/ui/file-viewer';
 import { Hint } from '@kortix/ui/hint';
 import { Close } from '@kortix/ui/icons';
 import { UnifiedMarkdown } from '@kortix/ui/markdown';
@@ -20,6 +21,8 @@ import { useState, type ReactNode } from 'react';
 function GoalFrame({ projectId, title, controls, onClose, children }: { projectId: string; title: string; controls?: ReactNode; onClose?: () => void; children: ReactNode }) {
   const t = useTranslations('goals');
   const tPanel = useTranslations('botPage.panel');
+  // The tab strip above it closes it.
+  const inTab = useInPanelTab();
   const listHref = uiRoutes().goals(projectId) ?? '#';
   // In a panel beside a chat: one bar with the controls and the panel's close button. The goal names itself below it.
   if (onClose)
@@ -29,11 +32,13 @@ function GoalFrame({ projectId, title, controls, onClose, children }: { projectI
         <div className="kx-titlebar-row relative flex h-11 shrink-0 items-center gap-1 pr-2 pl-5">
           <span className="min-w-0 flex-1 truncate text-sm font-medium">{t('title')}</span>
           {controls}
-          <Hint label={tPanel('close')} side="bottom">
-            <Button variant="ghost" size="icon" aria-label={tPanel('close')} onClick={onClose}>
-              <Close />
-            </Button>
-          </Hint>
+          {inTab ? null : (
+            <Hint label={tPanel('close')} side="bottom">
+              <Button variant="ghost" size="icon" aria-label={tPanel('close')} onClick={onClose}>
+                <Close />
+              </Button>
+            </Hint>
+          )}
         </div>
         <div className="@container/goal min-h-0 flex-1 overflow-y-auto">
           <div className="px-5 pt-4 pb-12">{children}</div>

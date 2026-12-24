@@ -49,7 +49,7 @@ import { Tabs, TabsList, TabsTrigger } from '../../primitives/tabs';
 import { errorToast, successToast } from '../../primitives/toast';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
-import { CapabilityPageShell } from '../shared/capability-page-shell';
+import { CapabilityPageShell, useCapabilityShellEmbed } from '../shared/capability-page-shell';
 import { cn } from '../../internal/lib/utils';
 import { useLoadReveal } from '../shared/capability-skeleton';
 import {
@@ -392,14 +392,16 @@ export function ScheduleView({
   // `?id=<trigger id>[&tab=runs]` is the open trigger: a link, Back and Forward all open it.
   // On an agent's page `?tab=` is the agent's tab, and on a `/settings/<page>` page it is the
   // page's tab (`?tab=triggers`): the sheet keeps its own tab in `?sheet=` there.
-  const sheetTabParam: TriggerSheetTabParam = agentName || isSimpleSettingsPath(pathname) ? 'sheet' : 'tab';
+  // In a panel beside a chat (`toolbar`) the list stays on its page: no link to the Events page.
+  const inPanel = !!useCapabilityShellEmbed()?.toolbar;
+  const sheetTabParam: TriggerSheetTabParam = agentName || inPanel || isSimpleSettingsPath(pathname) ? 'sheet' : 'tab';
   const sheet = readTriggerSheet(searchParams, sheetTabParam);
   // `?view=events` was the Events tab of this page; the Events page took it over. An old link lands there.
-  const legacyEvents = agentName ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');
+  const legacyEvents = agentName || inPanel ? null : legacyEventsRedirect(projectId, searchParams?.toString() ?? '');
   useEffect(() => {
     if (legacyEvents) router.replace(legacyEvents);
   }, [legacyEvents, router]);
-  const eventsHref = agentName ? null : workspaceEventHref(projectId);
+  const eventsHref = agentName || inPanel ? null : workspaceEventHref(projectId);
   const tEvents = useTranslations('workspaceEvents');
   // App events are a beta feature behind the project flag `event_triggers`. Fail
   // closed: until the flag resolves on, nothing that lists, browses or requests events renders.
@@ -729,6 +731,7 @@ export function ScheduleView({
                       onChat={() => configure.compose(triggerChatPrompt(agentName))}
                       manual={{ onSelect: () => openCreate() }}
                       caret={false}
+                      iconOnly={inPanel}
                     />
                     {configure.composer}
                   </>

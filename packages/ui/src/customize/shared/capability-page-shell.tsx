@@ -55,6 +55,12 @@ export interface CapabilityShellEmbed {
   titled?: boolean;
   /** The scroller reaches `-mx-4` past the column, so it does not cut the side borders of a hanging card (`SETTINGS_ROW_GROUP_CLASS`). */
   hang?: boolean;
+  /**
+   * The row over the screen, drawn by the host from the screen's own search and
+   * action: it stays while the list scrolls. The shell then draws no header of
+   * its own. For a screen shown in a narrow panel (the Agent page's Triggers tab).
+   */
+  toolbar?: (parts: { search: ReactNode; action: ReactNode }) => ReactNode;
 }
 const CapabilityShellEmbedContext = createContext<CapabilityShellEmbed | null>(null);
 export const CapabilityShellEmbedProvider = CapabilityShellEmbedContext.Provider;
@@ -95,6 +101,20 @@ export function CapabilityPageShell({
   const settingsTitle = useSettingsPageTitle();
   // The settings page's one column replaces this page's own width.
   const settingsColumn = useSettingsPageColumn();
+  if (embed?.toolbar) {
+    return (
+      <div className="flex min-h-0 flex-1 flex-col" data-capability-embed="">
+        <h2 className="sr-only">{title}</h2>
+        {embed.toolbar({ search, action })}
+        <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          <div className={cn('w-full space-y-4 px-3 pb-24', embed.className)}>
+            {filters ? <div className="flex flex-wrap items-center justify-between gap-2">{filters}</div> : null}
+            <CapabilityScrollRootProvider scrollRef={scrollRef}>{children}</CapabilityScrollRootProvider>
+          </div>
+        </div>
+      </div>
+    );
+  }
   if (embed?.titled) {
     // Beside the agent page's rail: the view's title left (no sentence under
     // it, the Settings dialect), its grant control (`filters`) right; search

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { browserTabsToStored } from './bot-add-menu';
+import { browserTabsToStored } from './agent-pins';
 
 /** The server's tab id rule (`TabIdSchema` in @kortix/api-contract). */
 const TAB_ID = /^[A-Za-z0-9_-]{1,64}$/;

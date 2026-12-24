@@ -9411,8 +9411,7 @@ const catalog = {
       "storage": "Check the folder in Files, then resume it.",
       "flag_off": "Turn on Goals for this workspace, then resume it.",
       "setup": "This finishes by itself within a minute."
-    },
-    "search": "Search goals"
+    }
   },
   "agentEditor": {
     "manage": "Manage",
@@ -13863,30 +13862,20 @@ const catalog = {
       }
     },
     "add": {
-      "label": "Add",
-      "tabsLabel": "Agent tabs",
-      "chat": "Chat",
+      "tabsLabel": "Pinned",
       "new": "New {kind}",
-      "newGoal": "New goal",
       "import": "Import",
-      "all": "View all",
-      "drive": "Drive",
-      "review": "Review",
-      "skills": "Skills",
-      "triggers": "Triggers",
-      "connectors": "Connectors",
-      "saveFailed": "The tabs were not saved. Try again.",
+      "saveFailed": "The pins were not saved. Try again.",
       "options": "Options for {name}",
-      "removeTab": "Remove tab",
-      "removed": "{name} removed",
-      "undo": "Undo"
+      "undo": "Undo",
+      "unpin": "Unpin",
+      "unpinned": "{name} unpinned",
+      "morePins": "{count} more pinned",
+      "full": "The header holds {count} pins. Unpin one first."
     },
     "panel": {
       "label": "{name} details",
       "close": "Close",
-      "unsaved": "Unsaved changes",
-      "discard": "Discard",
-      "save": "Save",
       "browser": "Browser",
       "files": "Files",
       "terminal": "Terminal",
@@ -13904,10 +13893,63 @@ const catalog = {
         "review": "Review",
         "artifacts": "Artifacts",
         "tasks": "Tasks",
-        "files": "Files",
         "browser": "Browser",
-        "terminal": "Terminal"
-      }
+        "terminal": "Terminal",
+        "apps": "Apps",
+        "drive": "Drive",
+        "goals": "Goals",
+        "triggers": "Triggers",
+        "skills": "Skills",
+        "connectors": "Connectors",
+        "new": "New tab"
+      },
+      "artifact": "Artifact",
+      "scope": {
+        "label": "Whose to show",
+        "agent": "This agent",
+        "all": "All agents"
+      },
+      "filter": {
+        "kind": "Type",
+        "allKinds": "All types",
+        "status": "Status",
+        "allStatuses": "All statuses"
+      },
+      "reviewStatus": {
+        "open": "Open",
+        "merged": "Merged",
+        "closed": "Closed"
+      },
+      "noMatch": "Nothing matches.",
+      "clearSearch": "Clear search and filter",
+      "showAll": "Show all agents",
+      "pin": "Pin {name} to the header",
+      "unpin": "Unpin {name}",
+      "searchApps": "Search apps",
+      "searchGoals": "Search goals",
+      "searchReview": "Search changes",
+      "noApps": "No apps yet.",
+      "appsFailed": "Apps did not load",
+      "appGone": "This app is no longer available.",
+      "noGoals": "No goals yet.",
+      "goalsFailed": "Goals did not load",
+      "newTab": {
+        "search": "Search or open…",
+        "sections": "Sections",
+        "recent": "Recent",
+        "matches": "Results"
+      },
+      "editSkills": "Edit skills",
+      "noSkills": "No skills yet.",
+      "editConnectors": "Edit connectors",
+      "noConnectors": "No connectors yet.",
+      "connectorsFailed": "Could not load the connectors",
+      "terminalSession": "Session",
+      "sessionFrom": "Session · {time}",
+      "thisSession": "This session",
+      "sessionWorking": "Working",
+      "driveRoot": "All files",
+      "driveFileMissing": "This file is no longer in the Drive."
     },
     "tabs": {
       "work": "Tasks",

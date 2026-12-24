@@ -215,8 +215,8 @@ export interface Bot {
  */
 export type BotTabKind = 'artifact' | 'app' | 'goal' | 'page';
 
-/** The workspace pages a `page` tab opens. */
-export type BotTabPage = 'drive' | 'review' | 'skills' | 'triggers' | 'connectors';
+/** The sections a `page` tab opens in the Agent's panel. */
+export type BotTabPage = 'drive' | 'review' | 'skills' | 'triggers' | 'connectors' | 'artifacts' | 'apps' | 'goals';
 
 /** One tab of an Agent page after Chat. Chat is always the first tab and is never listed. */
 export interface BotTab {

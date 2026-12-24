@@ -75,6 +75,7 @@ const { browserSession, useBotBrowser } = await import('./use-bot-browser');
 const { BotBrowserPanel } = await import('./bot-browser-panel');
 const { BotPanel } = await import('./bot-panel');
 const { reviewOrder } = await import('./bot-panel-review');
+const { useBotPanelTabs } = await import('./bot-panel-tabs');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 
 function render(node: ReactNode, search = ''): string {
@@ -237,6 +238,7 @@ let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {
   await cleanup?.();
   cleanup = undefined;
+  useBotPanelTabs.setState({ agents: {} });
   bot = BOT;
   tasks = [];
   artifacts = [];
@@ -252,7 +254,7 @@ async function mount() {
     Object.defineProperty(globalThis, key, { configurable: true, writable: true, value });
   };
   put('window', page);
-  for (const key of ['document', 'navigator', 'localStorage', 'Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLIFrameElement', 'SVGElement', 'ShadowRoot', 'Event', 'CustomEvent', 'KeyboardEvent', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'CSS'])
+  for (const key of ['document', 'navigator', 'localStorage', 'Node', 'Element', 'HTMLElement', 'HTMLInputElement', 'HTMLIFrameElement', 'SVGElement', 'ShadowRoot', 'Event', 'CustomEvent', 'KeyboardEvent', 'MouseEvent', 'MutationObserver', 'ResizeObserver', 'IntersectionObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'CSS'])
     put(key, (page as unknown as Record<string, unknown>)[key]);
   const { createRoot } = await import('react-dom/client');
   const host = page.document.createElement('div');
@@ -295,60 +297,107 @@ async function mount() {
   };
 }
 
-describe('the right panel shows one thing beside the chat', () => {
-  test('a tab opens beside a chat that stays on screen; the tab again, or Chat, closes it', async () => {
+describe('the right panel of tabs beside the chat', () => {
+  /** The panel's own tab strip, by name. */
+  const strip = (page: Awaited<ReturnType<typeof mount>>) =>
+    [...page.panel()!.querySelectorAll('[role="tablist"]')[0]!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+  const field = (page: Awaited<ReturnType<typeof mount>>) => page.panel()!.querySelector('input') as HTMLInputElement;
+  const type = async (page: Awaited<ReturnType<typeof mount>>, value: string) => {
+    await act(async () => {
+      const input = field(page);
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+  };
+
+  test('the header shows no tab and no "+" until something is pinned', async () => {
+    const page = await mount();
+    expect(page.el.querySelector('nav[aria-label="Pinned"]')).toBeNull();
+    expect([...page.el.querySelectorAll('button')].some((node) => node.getAttribute('aria-label') === 'Add')).toBe(false);
+  });
+
+  test('a pin opens its tab beside a chat that stays on screen; pressed again it closes the panel', async () => {
     bot = { ...BOT, tabs: TABS };
     const page = await mount();
     expect(page.panel()).toBeNull();
     const chatBody = page.chat().lastElementChild;
+    const pin = (name: string) => [...page.el.querySelectorAll('nav[aria-label="Pinned"] button')].find((node) => node.textContent === name) as HTMLButtonElement;
+    const press = async (name: string) => {
+      await act(async () => pin(name).click());
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    };
 
-    await page.click('Orders board');
-    expect(page.panel()?.textContent).toContain('Orders board');
+    await press('Orders board');
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'Orders board']);
     // The same chat, still mounted and not hidden.
     expect(page.chat().lastElementChild).toBe(chatBody);
     expect(chatBody?.classList.contains('hidden')).toBe(false);
-    expect(page.button('Orders board').getAttribute('aria-current')).toBe('page');
+    expect(pin('Orders board').getAttribute('aria-pressed')).toBe('true');
 
-    await page.click('Stock board');
-    expect(page.panel()?.textContent).toContain('Stock board');
-    await page.click('Stock board');
-    expect(page.panel()).toBeNull();
-
-    await page.click('Orders board');
-    await page.click('Chat');
-    expect(page.panel()).toBeNull();
-    expect(page.button('Chat').getAttribute('aria-current')).toBe('page');
-
-    await page.click('Orders board');
-    await page.press('Escape');
+    await press('Stock board');
+    expect(strip(page).slice(-2)).toEqual(['Orders board', 'Stock board']);
+    expect(pin('Orders board').getAttribute('aria-pressed')).toBe('false');
+    await press('Stock board');
     expect(page.panel()).toBeNull();
   });
 
-  test('a file the chat opens replaces the tab, and closing it leaves the chat alone', async () => {
-    const { closeChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
-    bot = { ...BOT, tabs: TABS };
+  test('what the chat opens takes a tab, and the way to the others stays', async () => {
+    const { useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
     const page = await mount();
-    await page.click('Orders board');
     await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
-    expect(page.button('Orders board').getAttribute('aria-current')).toBeNull();
-    // A tab takes the panel back from an open file.
-    await page.click('Stock board');
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
     expect(useChatSidePanelStore.getState().target).toBeNull();
-    expect(page.button('Stock board').getAttribute('aria-current')).toBe('page');
-    await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
-    await act(async () => closeChatSidePanel());
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'Artifact']);
+    await page.click('Close Artifact');
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review']);
+    expect(page.panel()).not.toBeNull();
+  });
+
+  test('"+" opens a page, not a menu: sections as cards, and a search that also finds things by name', async () => {
+    artifacts = [ARTIFACT, { ...ARTIFACT, artifact_id: 'artifact-2', title: 'Another agent\'s plan', agent: 'scribe' }];
+    const page = await mount();
+    await page.press('i', { metaKey: true });
+    await page.click('Add a tab');
+    expect(page.el.ownerDocument.querySelector('[role="menu"]')).toBeNull();
+    expect(strip(page).at(-1)).toBe('New tab');
+    const options = () => [...page.panel()!.querySelectorAll('[role="option"]')].map((node) => node.querySelector('.text-foreground')?.textContent);
+    // Goals and Drive are off in this workspace, so neither is offered.
+    expect(options()).toEqual(['Artifacts', 'Apps', 'Tasks', 'Browser', 'Review', 'Triggers', 'Skills', 'Connectors', 'Terminal', 'Quarter report']);
+    await type(page, 'plan');
+    expect(options()).toEqual(['Another agent\'s plan']);
+    await act(async () => { field(page).dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); });
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)); });
+    // The page gives its place to what was picked.
+    expect(strip(page)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'Another agent\'s plan']);
+  });
+
+  test('Artifacts shows this agent\'s, then everyone\'s; the search says when nothing matches', async () => {
+    artifacts = [ARTIFACT, { ...ARTIFACT, artifact_id: 'artifact-2', title: 'Another agent\'s plan', agent: 'scribe' }];
+    const page = await mount();
+    await page.press('i', { metaKey: true });
+    expect(page.panel()?.textContent).toContain('Quarter report');
+    expect(page.panel()?.textContent).not.toContain('Another agent');
+    await act(async () => {
+      const all = [...page.panel()!.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'All agents') as HTMLElement;
+      all.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0 }));
+      all.click();
+    });
+    expect(page.panel()?.textContent).toContain('Another agent');
+    await type(page, 'zzz');
+    expect(page.panel()?.textContent).toContain('Nothing matches.');
+    await page.click('Clear search and filter');
+    expect(page.panel()?.textContent).toContain('Quarter report');
+    await page.press('i', { metaKey: true });
     expect(page.panel()).toBeNull();
   });
 
-  test('Tasks opens in the panel with All, Suggestions and Done, replaces a tab, and closes', async () => {
-    bot = { ...BOT, tabs: TABS };
+  test('Tasks opens in the panel with All, Suggestions and Done, and closes', async () => {
     tasks = [TASK, { ...TASK, task_id: 'task-2', title: 'Sort receipts', state: 'done', status: 'done' }];
     const page = await mount();
-    await page.click('Orders board');
     await page.click('Tasks');
     expect(page.el.querySelectorAll('[data-bot-panel]')).toHaveLength(1);
-    expect(page.button('Orders board').getAttribute('aria-current')).toBeNull();
-    expect([...page.panel()!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Review', 'Artifacts', 'Tasks', 'All', 'Suggestions', 'Done']);
+    expect([...page.panel()!.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent)).toEqual(['Artifacts', 'Apps', 'Tasks', 'Review', 'All', 'Suggestions', 'Done']);
     expect(page.panel()?.textContent).toContain('Check invoices');
     expect(page.panel()?.textContent).toContain('Sort receipts');
     expect(page.button('Tasks').getAttribute('aria-pressed')).toBe('true');
@@ -359,22 +408,6 @@ describe('the right panel shows one thing beside the chat', () => {
     expect(page.panel()).toBeNull();
   });
 
-  test('⌘I opens the tabs; what the Agent made is listed there, and a file opened from it brings them back', async () => {
-    const { closeChatSidePanel, useChatSidePanelStore } = await import('../../internal/stores/chat-side-panel-store');
-    artifacts = [ARTIFACT, { ...ARTIFACT, artifact_id: 'artifact-2', title: 'Another agent\'s plan', agent: 'scribe' }];
-    const page = await mount();
-    await page.press('i', { metaKey: true });
-    await page.click('Artifacts');
-    expect(page.panel()?.textContent).toContain('Quarter report');
-    expect(page.panel()?.textContent).not.toContain('Another agent');
-    await act(async () => useChatSidePanelStore.setState({ target: { kind: 'artifact', url: 'https://app.example.test/none' } }));
-    expect(page.panel()?.textContent).not.toContain('Quarter report');
-    await act(async () => closeChatSidePanel());
-    expect(page.panel()?.textContent).toContain('Quarter report');
-    await page.press('i', { metaKey: true });
-    expect(page.panel()).toBeNull();
-  });
-
   test('with no tasks the panel says so in one line', async () => {
     const page = await mount();
     await page.click('Tasks');
@@ -382,7 +415,7 @@ describe('the right panel shows one thing beside the chat', () => {
   });
 });
 
-test('a tab just clicked keeps its icon: only hover, the open menu or keyboard focus on ⋯ hides it', () => {
+test('a pin just clicked keeps its icon: only hover, the open menu or keyboard focus on ⋯ hides it', () => {
   bot = { ...BOT, tabs: TABS };
   const html = render(<BotView projectId={PROJECT} botId="ledger" />);
   expect(html).not.toContain('group-focus-within/tab:opacity-0');

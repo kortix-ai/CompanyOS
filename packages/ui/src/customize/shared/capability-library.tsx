@@ -444,7 +444,7 @@ export function CapabilityLibrary({
 const noopOpenSkill = () => undefined;
 
 /** Skills' own controls, in both modes: New (chat or form), each skill's files, Remove. */
-function useSkillManagement(projectId: string, on: boolean) {
+export function useSkillManagement(projectId: string, on: boolean) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const accountId = useProjectAccountId(projectId);
   const canWrite = useProjectCan(projectId, PROJECT_ACTIONS.PROJECT_SKILL_WRITE, { accountId }).allowed === true;

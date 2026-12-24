@@ -707,7 +707,7 @@ describe("the agent adds an App, a goal and a workspace page to its page's tabs"
         ...[board.appId, 'status-board', 'status board', appPublicUrl(board), `${appPublicUrl(board)}/today?x=1`, `/workspaces/${PROJECT}/apps?app=${board.appId}`].map((ref): [string, string, string] => ['app', ref, board.appId]),
         ['app', 'https://docs.example.test/start', site.appId],
         ...[launch.goalId, 'launch the site', `/workspaces/${PROJECT}/goals/${launch.goalId}`].map((ref): [string, string, string] => ['goal', ref, launch.goalId]),
-        ...['drive', 'review', 'skills', 'triggers', 'connectors'].map((ref): [string, string, string] => ['page', ref, ref]),
+        ...['drive', 'review', 'skills', 'triggers', 'connectors', 'artifacts', 'apps', 'goals'].map((ref): [string, string, string] => ['page', ref, ref]),
       ];
       for (const [kind, ref, stored] of named) {
         expect((await put([])).status).toBe(200);

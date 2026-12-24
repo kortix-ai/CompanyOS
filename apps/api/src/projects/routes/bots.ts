@@ -509,7 +509,7 @@ function registerBotTabRoutes(): void {
       description:
         "The whole ordered list after Chat (Chat is always first and is never stored): add, remove, rename and reorder in one call. Every member " +
         'who opens the agent sees the same tabs. At most 20 tabs, titles 1–60 characters, ids 1–64 of `A-Za-z0-9_-`, each id and each target once. ' +
-        "`ref`: an artifact, App or goal by its id, link or name (an artifact also by its path in Files, an App by its slug), stored as its id, or `drive`, `review`, `skills`, `triggers` or `connectors` (`page`). " +
+        "`ref`: an artifact, App or goal by its id, link or name (an artifact also by its path in Files, an App by its slug), stored as its id, or `drive`, `review`, `skills`, `triggers`, `connectors`, `artifacts`, `apps` or `goals` (`page`). " +
         "A person needs `configure` (the agent's owner, or `project.agent.write`). A session token may for its own agent only. Anyone else who " +
         'sees the agent gets `403 bot_forbidden`. Flag `kortix_v2_ux`.',
       ...auth,

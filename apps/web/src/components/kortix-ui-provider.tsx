@@ -132,6 +132,13 @@ const components: UiHostComponents = {
   GoalViewer: lazyClient(() =>
     import('@/features/workspace/goals/goal-detail').then((m) => m.GoalViewer),
   ),
+  // The Drive and its files beside an Agent's chat: loaded on first open only.
+  DriveFolderView: lazyClient(() =>
+    import('@/features/drives/space-folder-view').then((m) => m.DriveFolderPanel),
+  ),
+  DriveFileView: lazyClient(() =>
+    import('@/features/drives/space-file-view').then((m) => m.SpaceFileView),
+  ),
   // The project home's announcement: the Kortix mobile app. Not in the Kortix in
   // Chrome side panel: its width reads as a phone, and a send passes through home.
   HomeAnnouncement: lazyClient(() =>

@@ -470,6 +470,27 @@ export interface UiHostComponents {
   }>;
   /** One goal beside a chat (an Agent's kept goal tab). Without it, the tab opens the goal's own page. */
   GoalViewer?: React.ComponentType<{ projectId: string; goalId: string; onClose: () => void }>;
+  /** A Drive folder beside a chat, with every folder under it. Without it, a plain list of the folder's files. */
+  DriveFolderView?: React.ComponentType<{
+    projectId: string;
+    /** `/`: the whole Drive. */
+    path: string;
+    label: string;
+    /** The start of its toolbar, in every state. */
+    leading?: React.ReactNode;
+    /** Shown for a folder that does not exist: opening it never makes it. */
+    missing: React.ReactNode;
+    /** A Drive path: `/Company/report.pdf`. */
+    onOpenFile: (path: string) => void;
+  }>;
+  /** One Drive file by its Drive path, read only. */
+  DriveFileView?: React.ComponentType<{
+    projectId: string;
+    path: string;
+    title: string;
+    missing: React.ReactNode;
+    loading?: React.ReactNode;
+  }>;
   /** The decorative background of an empty session. Without it, the plain surface. */
   Wallpaper?: React.ComponentType;
   /**

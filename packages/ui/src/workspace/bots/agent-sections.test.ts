@@ -8,7 +8,6 @@ import {
   agentSettingsFocusOf,
   agentSettingsHref,
   agentSettingsRowOf,
-  keptPageTabHref,
 } from './agent-sections';
 
 const P = 'p1';
@@ -56,17 +55,5 @@ describe('agent sections', () => {
     expect(agentSettingsRowOf('channels')).toBe('identity');
     expect(agentSettingsRowOf('nope')).toBeNull();
     expect(agentSettingsRowOf(null)).toBeNull();
-  });
-});
-
-describe('keptPageTabHref', () => {
-  test("a kept Skills, Triggers or Connectors tab opens the Agent's own row", () => {
-    expect(keptPageTabHref(P, 'support', 'skills')).toBe(`/workspaces/${P}/agent/support?settings=skills`);
-    expect(keptPageTabHref(P, 'support', 'triggers')).toBe(`/workspaces/${P}/agent/support?settings=triggers`);
-    expect(keptPageTabHref(P, 'support', 'connectors')).toBe(`/workspaces/${P}/agent/support?settings=connections`);
-  });
-  test('any other kept page keeps its stored address', () => {
-    expect(keptPageTabHref(P, 'support', 'drive')).toBeNull();
-    expect(keptPageTabHref(P, 'support', 'toString')).toBeNull();
   });
 });

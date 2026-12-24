@@ -191,8 +191,8 @@ export type BotAvatar = z.infer<typeof BotAvatarSchema>;
  * one of {@link BOT_TAB_PAGES} (`page`).
  */
 export const BOT_TAB_KINDS = ['artifact', 'app', 'goal', 'page'] as const;
-/** The workspace pages a `page` tab opens. */
-export const BOT_TAB_PAGES = ['drive', 'review', 'skills', 'triggers', 'connectors'] as const;
+/** The sections of the Agent's panel a `page` tab opens. */
+export const BOT_TAB_PAGES = ['drive', 'review', 'skills', 'triggers', 'connectors', 'artifacts', 'apps', 'goals'] as const;
 
 /**
  * One stored tab of an Agent page (`agent_profiles.tabs`): the same shape as

@@ -2,99 +2,131 @@
 
 import type { Artifact } from '@kortix/sdk';
 import { useArtifacts } from '@kortix/sdk/react';
+import { PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { useMemo, useState } from 'react';
 
 import { ArtifactGalleryThumb } from '../../artifacts/artifact-session';
+import { useLoadReveal } from '../../customize/shared/capability-skeleton';
 import { useLocale, useTranslations } from '../../i18n';
+import { agentDisplayName } from '../../internal/components/agent-mark';
 import { relativeTime } from '../../internal/lib/relative-time';
+import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
-import { ErrorState } from '../../primitives/error-state';
-import { InlineMetaTime } from '../../primitives/inline-meta';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '../../primitives/dropdown-menu';
+import Hint from '../../primitives/hint';
+import { InlineMeta, InlineMetaTime } from '../../primitives/inline-meta';
 import { artifactKindOf, KIND_GLYPH } from '../../primitives/kind-glyphs';
-import { Skeleton } from '../../primitives/skeleton';
-import { PanelEmpty } from './bot-panel-empty';
-import type { BotChatSessionRef } from './use-bot-browser';
+import { useUiRouter } from '../../providers/ui-provider';
+import { useArtifactCreate } from '../sidebar/footer/project-apps-nav';
+import { useAgentPanel, usePanelView } from './agent-panel-context';
+import { GALLERY_PAGE, GalleryCard, PanelGallery } from './agent-panel-gallery';
+import { PanelListEmpty, PanelListFailed, PanelToolbar } from './agent-panel-toolbar';
+import { itemTab } from './bot-panel-tabs';
 
-/** Cards shown at first, and added by each Show more: every one draws a live page. */
-const PAGE = 8;
+/** Newest change first (pure). */
+const newest = (artifacts: readonly Artifact[]) => [...artifacts].sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
 
 /** What one Agent published: its own, or made by a session of the chat. Newest change first (pure). */
 export function agentArtifacts(artifacts: readonly Artifact[], agentName: string, sessionIds: ReadonlySet<string>): Artifact[] {
-  return artifacts
-    .filter((item) => item.agent === agentName || (!!item.created_by_session_id && sessionIds.has(item.created_by_session_id)))
-    .sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+  return newest(artifacts.filter((item) => item.agent === agentName || (!!item.created_by_session_id && sessionIds.has(item.created_by_session_id))));
 }
 
-const GRID = 'grid grid-cols-1 gap-x-3 gap-y-5 @xs/artifacts:grid-cols-2 @2xl/artifacts:grid-cols-3';
+const KINDS = ['doc', 'sheet', 'slides', 'page', 'pdf', 'canvas'] as const;
 
-/**
- * The Artifacts tab: what the Agent published, each with its live first page.
- * A card is a link to the artifact, so the app opens it in this panel's place,
- * as a card in the chat does.
- */
-export function BotPanelArtifacts({ projectId, agentName, sessions }: { projectId: string; agentName: string; sessions: readonly BotChatSessionRef[] }) {
+/** The Artifacts section: what this Agent published, or every Agent, each with its live first page. */
+export function BotPanelArtifacts() {
   const t = useTranslations('botPage.panel');
-  const tPage = useTranslations('botPage');
+  const tArtifacts = useTranslations('artifacts');
+  const tApps = useTranslations('appsList');
   const locale = useLocale();
-  const [shown, setShown] = useState(PAGE);
-  const read = useArtifacts(projectId);
-  const artifacts = useMemo(
-    () => agentArtifacts(read.data ?? [], agentName, new Set(sessions.map((session) => session.session_id))),
-    [read.data, agentName, sessions],
+  const { projectId, agentName, sessions, open } = useAgentPanel();
+  const view = usePanelView('artifacts');
+  const [shown, setShown] = useState(GALLERY_PAGE);
+  const read = useArtifacts(projectId, { scope: 'all' });
+  const reveal = useLoadReveal(!read.data);
+  const scoped = useMemo(
+    () => (view.scope === 'all' ? newest(read.data ?? []) : agentArtifacts(read.data ?? [], agentName, new Set(sessions.map((session) => session.session_id)))),
+    [read.data, view.scope, agentName, sessions],
   );
-  if (!read.data && read.isError)
-    return (
-      <ErrorState
-        size="sm"
-        className="py-12"
-        title={t('artifactsFailed')}
-        action={
-          <Button variant="outline" onClick={() => void read.refetch()}>
-            {tPage('tryAgain')}
-          </Button>
-        }
-      />
-    );
-  if (read.data && artifacts.length === 0) return <PanelEmpty>{t('noArtifacts')}</PanelEmpty>;
+  const listed = scoped.filter((item) => (view.filter === 'all' || artifactKindOf(item) === view.filter) && item.title.toLowerCase().includes(view.needle));
+  const kinds = new Set(scoped.map(artifactKindOf));
+  // Only the kinds there are.
+  const options = KINDS.filter((kind) => kinds.has(kind) || kind === view.filter).map((kind) => ({ id: kind, label: tApps(`tabs.${kind}`) }));
   return (
-    <div className="@container/artifacts min-h-0 flex-1 overflow-y-auto px-3 pt-2 pb-6">
-      <ul aria-label={t('tab.artifacts')} aria-busy={!read.data || undefined} className={GRID}>
-        {read.data
-          ? artifacts.slice(0, shown).map((item) => {
-              const Glyph = KIND_GLYPH[artifactKindOf(item)];
-              return (
-                <li key={item.artifact_id} className="group/artifact relative min-w-0">
-                  <div className="bg-muted relative aspect-[16/10] overflow-hidden rounded-lg border">
-                    <ArtifactGalleryThumb url={`/workspaces/${projectId}/artifacts/${item.artifact_id}`} />
-                    <span aria-hidden className="duration-fast group-hover/artifact:bg-hover absolute inset-0 transition-colors" />
-                  </div>
-                  <a
+    <>
+      <PanelToolbar section="artifacts" search={tArtifacts('search')} filter={{ label: t('filter.kind'), all: t('filter.allKinds'), options }}>
+        <NewArtifact />
+      </PanelToolbar>
+      {!read.data && read.isError ? (
+        <PanelListFailed title={t('artifactsFailed')} onRetry={() => void read.refetch()} />
+      ) : read.data && listed.length === 0 ? (
+        <PanelListEmpty section="artifacts">{t('noArtifacts')}</PanelListEmpty>
+      ) : (
+        <PanelGallery label={t('tab.artifacts')} reveal={reveal} more={listed.length > shown ? () => setShown((count) => count + GALLERY_PAGE) : undefined}>
+          {read.data
+            ? listed.slice(0, shown).map((item) => {
+                const Glyph = KIND_GLYPH[artifactKindOf(item)];
+                const target = { kind: 'artifact', id: item.artifact_id } as const;
+                return (
+                  <GalleryCard
+                    key={item.artifact_id}
                     href={`/workspaces/${projectId}/artifacts/${item.artifact_id}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="after:focus-visible:ring-ring text-foreground mt-2 flex min-w-0 items-center gap-1.5 text-sm outline-none after:absolute after:inset-0 after:rounded-lg after:focus-visible:ring-2"
-                  >
-                    <Glyph aria-hidden className="text-muted-foreground size-4 shrink-0" />
-                    <span className="truncate">{item.title}</span>
-                  </a>
-                  <p className="text-muted-foreground pl-5.5 text-xs">
-                    <InlineMetaTime date={item.updated_at}>{relativeTime(item.updated_at, locale)}</InlineMetaTime>
-                  </p>
-                </li>
-              );
-            })
-          : Array.from({ length: 4 }, (_, index) => (
-              <li key={index} aria-hidden>
-                <Skeleton className="aspect-[16/10] w-full rounded-lg" />
-                <Skeleton className="mt-2 h-3.5 w-2/3" />
-              </li>
-            ))}
-      </ul>
-      {artifacts.length > shown ? (
-        <Button variant="outline" className="mt-5" onClick={() => setShown((count) => count + PAGE)}>
-          {t('showMore')}
-        </Button>
-      ) : null}
-    </div>
+                    title={item.title}
+                    glyph={<Glyph />}
+                    preview={<ArtifactGalleryThumb url={`/workspaces/${projectId}/artifacts/${item.artifact_id}`} />}
+                    meta={
+                      <InlineMeta className="flex-nowrap">
+                        {view.scope === 'all' && item.agent ? <span className="truncate">{agentDisplayName(item.agent)}</span> : null}
+                        <InlineMetaTime date={item.updated_at}>{relativeTime(item.updated_at, locale)}</InlineMetaTime>
+                      </InlineMeta>
+                    }
+                    pin={{ ...target, label: item.title }}
+                    onOpen={() => open(itemTab({ ...target, title: item.title }))}
+                  />
+                );
+              })
+            : null}
+        </PanelGallery>
+      )}
+    </>
+  );
+}
+
+/** Makes a doc or a sheet and opens it in a tab. Slides and an import start on the Artifacts page. */
+function NewArtifact() {
+  const t = useTranslations('botPage.add');
+  const tApps = useTranslations('appsList');
+  const router = useUiRouter();
+  const { projectId, open } = useAgentPanel();
+  const href = uiRoutes().artifacts(projectId);
+  const make = useArtifactCreate(projectId, (to) => open(itemTab({ kind: 'artifact', id: decodeURIComponent(to.split('/').pop()!), title: tApps('kind.doc') })));
+  if (!make.allowed || !href) return null;
+  const Doc = KIND_GLYPH.doc;
+  const Sheet = KIND_GLYPH.sheet;
+  const Deck = KIND_GLYPH.slides;
+  return (
+    <DropdownMenu>
+      <Hint side="bottom" label={tApps('createMenu')}>
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon" aria-label={tApps('createMenu')} aria-busy={make.pending || undefined} className="text-muted-foreground hover:text-foreground">
+            <PlusIcon />
+          </Button>
+        </DropdownMenuTrigger>
+      </Hint>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem onSelect={() => void make.newDoc()} disabled={make.pending}>
+          <Doc /> {t('new', { kind: tApps('kind.doc') })}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void make.newSheet()} disabled={make.pending}>
+          <Sheet /> {t('new', { kind: tApps('kind.sheet') })}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => router.push(`${href}?create=deck`)}>
+          <Deck /> {t('new', { kind: tApps('kind.slides') })}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => router.push(`${href}?create=import`)}>
+          <UploadSimpleIcon /> {t('import')}
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

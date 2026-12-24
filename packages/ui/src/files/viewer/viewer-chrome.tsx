@@ -10,6 +10,7 @@ import { cn } from '../../lib/utils';
 import { useKortixComputerStore } from '../../internal/stores/kortix-computer-store';
 import { XIcon as X } from '@phosphor-icons/react';
 import { useSyncExternalStore } from 'react';
+import { useInPanelTab } from './in-panel-tab';
 
 /** Closes the detail. Exported so a body with its own toolbar can host it. */
 export function CloseButton({
@@ -22,6 +23,7 @@ export function CloseButton({
   variant?: 'secondary' | 'ghost';
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  if (useInPanelTab()) return null;
   return (
     <Button
       variant={variant}
@@ -80,8 +82,9 @@ export function DetailSidebarToggle({ className }: { className?: string }) {
   const panelFullscreen = useFullscreenSnapshot();
   const isMobile = useIsMobile();
   const sidebar = useOptionalSidebar();
+  const inTab = useInPanelTab();
 
-  if (!panelFullscreen || isMobile || !sidebar) return null;
+  if (inTab || !panelFullscreen || isMobile || !sidebar) return null;
 
   const { state, toggleSidebar, peek, peekEnter, peekLeave } = sidebar;
   // Owner direction (supersedes the show-in-every-state round): the docked

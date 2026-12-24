@@ -163,7 +163,7 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
         <TaskDetail key={taskId} projectId={projectId} taskId={taskId} onBack={back} close={null} onDone={actions.done} onArchive={actions.archive} onStart={actions.start} />
       ) : (
         <>
-          <div className="flex shrink-0 items-center justify-between gap-2 px-3 pt-1 pb-2">
+          <div className="flex shrink-0 items-center justify-between gap-2 px-3 py-2.5">
             <Tabs value={tab} onValueChange={(next) => setTab(next as TasksTab)}>
               <TabsList type="secondary" size="sm" aria-label={t('tabsLabel')}>
                 {TABS.map((id) => (
@@ -187,7 +187,7 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
               <TaskQuickAdd projectId={projectId} botId={botId} botName={bot.name} />
             </div>
           ) : null}
-          <div className="min-h-0 flex-1 overflow-y-auto pt-1">{body}</div>
+          <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
         </>
       )}
     </section>

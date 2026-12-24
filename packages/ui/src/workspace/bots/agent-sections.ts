@@ -80,21 +80,3 @@ export function agentSettingsRowOf(word: string | null | undefined): AgentEditor
   if (!location) return null;
   return MERGED_EDITOR_ROW[location.row]?.row ?? location.row;
 }
-
-/** The editor row each workspace page an Agent's tabs once kept now lives on. */
-const KEPT_PAGE_ROW: Readonly<Record<string, AgentEditorRow>> = {
-  skills: 'skills',
-  triggers: 'triggers',
-  connectors: 'connections',
-};
-
-/**
- * Where a kept `page` tab of an Agent opens. Its Skills, Triggers and
- * Connectors tabs once stored a Workspace settings root, which now opens the
- * Agents list: they open this Agent's own row instead. Null: the stored
- * address stands (Drive, Review). Pure.
- */
-export function keptPageTabHref(projectId: string, botId: string, pageId: string): string | null {
-  const row = Object.hasOwn(KEPT_PAGE_ROW, pageId) ? KEPT_PAGE_ROW[pageId] : undefined;
-  return row ? agentSettingsHref(projectId, botId, row) : null;
-}

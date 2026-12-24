@@ -145,5 +145,11 @@ linux:
     - AppImage
   artifactName: ${productName}-${version}-${arch}.${ext}
 
+# The NSIS toolset the Windows installer is compiled with. The default ("0.0.0")
+# is makensis 3.0.4.1; "1.2.1" is NSIS 3.12. scripts/check-installer-nsis.js
+# fails the release build when the installer carries a stub older than 3.12.
+toolsets:
+  nsis: "1.2.1"
+
 # No native modules to rebuild — keeps packaging fast.
 npmRebuild: false

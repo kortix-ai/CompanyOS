@@ -24,7 +24,8 @@ test('cold and warm diff reads attribute refresh, object hydration and diff comm
       expect(diff.files.map((file) => file.path)).toEqual(['notes.md']);
       expect(diff.patch).toContain('+after');
       const stages = stageSnapshot();
-      expect(stages.git_refresh?.count).toBe(1);
+      // Two recorded commits the store holds never change: their diff asks the upstream nothing.
+      expect(stages.git_refresh?.count).toBe(phase === 'cold' ? 1 : undefined);
       if (phase === 'cold') expect(stages.git_objects?.count).toBeGreaterThan(0);
       else expect(stages.git_objects).toBeUndefined();
       expect(stages.git_diff?.count).toBe(3);

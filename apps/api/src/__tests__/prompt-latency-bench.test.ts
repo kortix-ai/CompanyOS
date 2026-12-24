@@ -1,5 +1,5 @@
 import { expect, test, spyOn } from 'bun:test';
-import { canaryEvent, ship, table } from './prompt-latency-bench';
+import { canaryEvent, ship, table } from '../../scripts/prompt-latency-bench';
 
 const session = {
   label: 'synthetic', at: '2026-10-29T00:00:00Z', sessionId: 'synthetic-session', externalId: null,

@@ -5,7 +5,7 @@ import { mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-const script = new URL('./e2e-workspace-volume.ts', import.meta.url).pathname;
+const script = new URL('../../scripts/e2e-workspace-volume.ts', import.meta.url).pathname;
 const flags = { CONFIRM: 'synthetic', TOKEN: 'synthetic-key', ORG_ID: 'test-org', TEMPLATE: 'test-template', REGION: 'eu-west' };
 
 function run(settings: Record<string, string>, ...args: string[]) {

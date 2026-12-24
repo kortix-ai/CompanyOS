@@ -5,11 +5,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { execFile } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import { rename } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { listBranches } from './branches';
 import { commitFileToBranch, commitMultipleFilesToBranch } from './commit-writer';
 import { getCommit, getCommitDiff, listCommits } from './commits';
-import { getBranchDiff, mergeBranches, previewMerge } from './merge';
+import { getBranchDiff, getDiffBetweenShas, mergeBranches, previewMerge } from './merge';
 import { refreshMirror, runGitCapture } from './mirror';
 import { createPartialStoreFixture, type PartialStoreFixture } from './__tests__/partial-store-fixture';
 import { classifyMerge } from '../change-request-governance';
@@ -50,6 +51,22 @@ describe('change requests on a partial store', () => {
     expect(diff.patch_truncated).toBe(false);
     expect(await fx.storeHas(await fx.upstreamBlob('notes.md', 'feature'))).toBe(true);
     expect(await fx.storeHas(setup.bigBlob)).toBe(false);
+  });
+
+  test('two recorded commits read without the upstream once the store holds them, and fetch when it does not', async () => {
+    fx = (await repoWithFeature()).fx;
+    const [base, first] = [await upstream(fx, 'rev-parse', 'main'), await upstream(fx, 'rev-parse', 'feature')];
+    // No store yet: the first read fetches.
+    const read = await getDiffBetweenShas(fx.project, base, first);
+    expect(read).toMatchObject({ files_changed: 1, base_sha: base, head_sha: first, merge_base: base, patch_truncated: false });
+    // A commit pushed since is not in the store: it is fetched, never answered as an empty diff.
+    const second = await fx.push({ 'notes.md': `${NOTES}line 21\n` }, 'more', 'feature');
+    expect((await getDiffBetweenShas(fx.project, base, second)).patch).toContain('+line 21');
+    // The upstream is gone: what the store holds still reads, byte for byte. A branch asks for its tip and fails.
+    await rename(fx.upstream, `${fx.upstream}.away`);
+    expect(await getDiffBetweenShas(fx.project, base, first)).toEqual(read);
+    await expect(getBranchDiff(fx.project, 'main', 'feature')).rejects.toThrow();
+    await expect(getDiffBetweenShas(fx.project, base, 'f'.repeat(40))).rejects.toThrow();
   });
 
   test('a renamed and edited file reads as a rename', async () => {

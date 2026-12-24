@@ -74,7 +74,9 @@ test('cold and warm bursts report fixed stage timings on the real open and merge
       expect(body.patch_truncated).toBe(false);
       const timing = response.headers.get('server-timing') ?? '';
       expect(timing).toContain('git_diff;dur=');
-      expect(timing).toMatch(/git_(refresh|wait);dur=/);
+      // An open request asks the upstream for its tips every time. A merged one is two recorded commits: once the store holds them, it asks nothing.
+      if (index % 2 === 0) expect(timing).toMatch(/git_(refresh|wait);dur=/);
+      else if (phase === 'warm') expect(timing).not.toMatch(/git_(refresh|wait|objects);dur=/);
       for (const privateValue of [token, workspace.projectId, fixture.project.repoUrl, headSha, 'notes.md']) expect(timing).not.toContain(privateValue);
       return { duration: performance.now() - started, timing };
     }));

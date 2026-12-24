@@ -169,6 +169,10 @@ describe('broad deploy role trust is pinned to deploying subjects (KRTX-6027)', 
   it('PR jobs that need no AWS credentials carry no id-token: write', () => {
     const ci = jobsOf(readWorkflow('ci.yml'));
     expect(ci.get('self-host-schema')).not.toContain('id-token');
+    const nonPr = ci.get('self-host-schema-non-pr');
+    expect(nonPr, 'non-PR self-host job').toBeDefined();
+    expect(nonPr).toContain('id-token: write');
+    expect(nonPr).toContain('docker-hub-cache');
 
     const drata = jobsOf(readWorkflow('drata-compliance.yml'));
     const prScan = [...drata].filter(([, text]) =>

@@ -409,18 +409,9 @@ describe('build caches live in our ECR, never on Docker Hub', () => {
         const job = jobBlock(source, jobId);
         if (!job.includes('env.BUILD_CACHE')) continue;
         jobs++;
-        // A job may log in itself, or take BUILD_CACHE from a login job it needs
-        // (ci.yml's ecr-cache-login, so its PR path carries no id-token).
-        const needs = /^ {4}needs: (.+)$/m.exec(job)?.[1] ?? '';
-        const loginJob = needs
-          .replace(/[[\],]/g, ' ')
-          .split(/\s+/)
-          .filter(Boolean)
-          .map((id) => jobBlock(source, id))
-          .find((block) => block.includes(CACHE_STEP));
         const login = job.indexOf(CACHE_STEP);
-        expect(login > -1 || Boolean(loginJob), `${file} ${jobId}: docker-hub-cache step`).toBe(true);
-        if (login > -1) expect(login, `${file} ${jobId}`).toBeLessThan(job.indexOf(BUILD_PUSH));
+        expect(login, `${file} ${jobId}: docker-hub-cache step`).toBeGreaterThan(-1);
+        expect(login, `${file} ${jobId}`).toBeLessThan(job.indexOf(BUILD_PUSH));
       }
     }
     expect(jobs).toBeGreaterThanOrEqual(7);

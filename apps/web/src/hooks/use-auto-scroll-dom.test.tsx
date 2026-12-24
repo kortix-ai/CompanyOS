@@ -541,7 +541,14 @@ describe('a reader disclosure keeps the viewport still (KRTX-6049)', () => {
     // keeping the clicked row at the same screen position.
     expect(page.el.scrollTop).toBe(beforeTop);
     expect(page.seenAt('u2')).toBe(beforeSeen);
+    // The browser delivers our restoration as a scroll event on the next frame; it must not
+    // re-arm follow and end the interaction mid-collapse.
+    act(() => {
+      page.el.dispatchEvent(new win.Event('scroll') as unknown as Event);
+    });
     page.frame(1016);
+    expect(page.el.dataset.follow).toBe('false');
+    expect(page.el.scrollTop).toBe(beforeTop);
     page.frame(1032);
     expect(page.el.dataset.follow).toBe('true');
   });

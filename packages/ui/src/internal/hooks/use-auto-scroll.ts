@@ -406,16 +406,23 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const anchor = !followRef.current ? readerAnchorRef.current : null;
     const anchorTop = anchor ? contentSpaceTop(el, anchor.element) : null;
     const targetTop = anchor && anchorTop !== null ? anchorTop - anchor.seenTop : null;
-    if (targetTop !== null && plan) {
+    if (targetTop !== null && plan && basePlan) {
       // A collapse at the end would clamp scrollTop before we could restore the anchor. Grow the
       // room by exactly what the clamp would take so the row stays under the pointer; streamed
       // growth later consumes this slack before follow moves again.
       const extra = targetTop - (expectedScrollHeight - clientHeight);
       if (extra > 0) {
-        slackRoomRef.current = slack + extra;
-        plan.room += extra;
-        room += extra;
-        expectedScrollHeight += extra;
+        // `scrollHeight` is a rounded integer while the spacer is fractional: a deficit under
+        // one pixel would leave `scrollHeight` unchanged, and the next ResizeObserver pass
+        // (our own write) would add another sub-pixel forever — a layout loop that also kept
+        // the interaction hold open. Grow to a whole pixel so one write settles it, and keep
+        // `slack` absolute to the room just written.
+        const nextRoom = Math.ceil(plan.room + extra);
+        const grow = nextRoom - plan.room;
+        plan.room = nextRoom;
+        room += grow;
+        expectedScrollHeight += grow;
+        slackRoomRef.current = Math.max(0, nextRoom - basePlan.room);
       }
     }
 
@@ -670,13 +677,15 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       lastTopRef.current = top;
       lastScrollHeight = scrollHeight;
       lastClientHeight = clientHeight;
+      // A glide writes every frame, and a busy main thread can deliver one of its scroll
+      // events after the write's window: the glide's frames are ours while it runs.
+      const ours =
+        performance.now() < ownScrollUntilRef.current || glideRef.current !== null || sendWaitRef.current !== null;
       // Never fight a scroll we did not make. See `shouldReleaseFollow`.
       if (
         shouldReleaseFollow({
           following: followRef.current,
-          // A glide writes every frame, and a busy main thread can deliver one of its scroll
-          // events after the write's window: the glide's frames are ours while it runs.
-          ours: performance.now() < ownScrollUntilRef.current || glideRef.current !== null || sendWaitRef.current !== null,
+          ours,
           geometryChanged,
           distanceFromEnd: dist,
         })
@@ -685,12 +694,12 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
         setFollow(false, 'scroll-away');
       }
       // Re-arm only when the viewport ARRIVED at the end moving toward it: the first frame of a
-      // keyboard scroll up is 2-3px off the end, inside AT_END_PX.
-      if (!followRef.current && movedTowardEnd && isAtEnd(dist)) {
+      // keyboard scroll up is 2-3px off the end, inside AT_END_PX. Never for our own anchor
+      // write: a row collapse held at the end writes back to the same offset and must keep the
+      // interaction's hold until finishInteraction decides whether follow resumes.
+      if (!followRef.current && !ours && movedTowardEnd && isAtEnd(dist)) {
         setFollow(true, 'scroll-to-end');
       }
-      const ours =
-        performance.now() < ownScrollUntilRef.current || glideRef.current !== null || sendWaitRef.current !== null;
       if (followRef.current) readerAnchorRef.current = null;
       // A reader scroll moves the anchor's viewport slot; a layout clamp does not (keep the
       // captured slot so settle can restore it).

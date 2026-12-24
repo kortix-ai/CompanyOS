@@ -35,12 +35,15 @@ export interface ConfigSwitchPlan {
   /** The project as it reads now, and its metadata once the flag is written. */
   project: ProjectRow;
   after: Record<string, unknown>;
+  /** Git's config; null when it is not read: the volume serves already, or the read refused. */
   tip: GitConfigTip | null;
   reader: GitConfigImportReader;
-  /** The flag is on already: only what is missing is brought. */
-  on: boolean;
+  /** The volume serves already, so Kortix is the truth: only what is missing is brought. */
+  heal: boolean;
   /** The config: `import` git's tree, or keep the volume's head because it holds what git does not (`keep`) or serves already (`served`). */
   config: 'import' | 'keep' | 'served';
+  /** The folder is made by this run, for a workspace the volume serves already: shares in it counted until now. */
+  adopts: boolean;
   /** Null: the folder is complete already. */
   folder: FolderCopyPlan | null;
   /** Null: `path_access` does not turn on with the write. */
@@ -59,12 +62,14 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
   const on = resolveFeatureFlag(project.metadata, 'config_volume');
   const cv = await findConfigVolume(project.projectId);
   const copy = projectFolderCopyOf(project.metadata);
-  const kept = on && servableVolumeHead(cv?.head) ? null : await keptVolumeHead(project.projectId, !on && !!copy?.copying.length);
-  const config = on && servableVolumeHead(cv?.head) ? 'served' : kept ? 'keep' : 'import';
+  // On with no version to serve (the platform default turned it on): git serves, so this is a switch.
+  const heal = on && Boolean(servableVolumeHead(cv?.head));
+  const kept = heal ? null : await keptVolumeHead(project.projectId, !!copy?.copying.length);
+  const config = heal ? 'served' : kept ? 'keep' : 'import';
   const splits = !resolveFeatureFlag(project.metadata, 'path_access') && resolveFeatureFlag(after, 'path_access');
-  const folderDone = on && copyIsWhole(project.metadata);
+  const folderDone = heal && copyIsWhole(project.metadata);
   const reader = gitConfigImportReader(project, { templateDockerfiles: await templateDockerfilePaths(project.projectId) });
-  const plan: ConfigSwitchPlan = { project, after, tip: null, reader, on, config, folder: null, split: null, configFiles: [], refusals: [] };
+  const plan: ConfigSwitchPlan = { project, after, tip: null, reader, heal, config, adopts: heal && copy === null, folder: null, split: null, configFiles: [], refusals: [] };
   if (config === 'served' && folderDone && !splits) return plan;
   /** Runs a step; its refusal goes on the list and the plan goes on. A failure that is no refusal throws. */
   const step = async (run: () => Promise<void>): Promise<void> => {
@@ -76,9 +81,33 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
     }
   };
 
-  if (config === 'import' || !folderDone) {
+  const planSplit = async (bounded: boolean): Promise<void> => {
+    if (!splits) return;
+    await step(() => refuseReservedDriveNames(project.projectId));
+    // Past the request's bound the files are not read here either: the script answers the rest.
+    if (!bounded) {
+      await step(async () => {
+        const { tip } = plan;
+        const files = config === 'import' ? (tip?.manifestPath ? await reader.read(tip) : null) : await volumeFiles(cv!, kept ?? cv!.head!);
+        if (!files) return;
+        plan.configFiles = files;
+        const version = memoryVersion(config === 'import' ? tip!.sha : (kept ?? cv!.head!), files, project.manifestPath ?? null);
+        plan.split = await checkAgentSplit({ ...project, metadata: after } as ProjectRow, version);
+        plan.refusals.push(...plan.split.refusals);
+      });
+    }
+  };
+
+  let source: { sha: string; config: Set<string> } | null = null;
+  if (heal && !folderDone) {
     await step(async () => {
-      plan.tip = await reader.tip();
+      source = await reader.paths();
+    });
+  } else if (!heal) {
+    await step(async () => {
+      const tip = await reader.tip();
+      plan.tip = tip;
+      source = { sha: tip.sha, config: new Set(tip.files.map((file) => file.path)) };
     });
   }
   const { tip } = plan;
@@ -87,35 +116,24 @@ export async function planConfigSwitch(project: ProjectRow, after: Record<string
     plan.refusals.push(...tipRefusals(project.projectId, tip, opts.limits === 'route' && !cv ? CONFIG_IMPORT_ROUTE_LIMITS : undefined, CONFIG_SWITCH_SCRIPT));
   }
   const bounded = plan.refusals.some((err) => err instanceof ConfigImportRefusedError && err.code === 'config_import_use_script');
-  if (!folderDone && tip) {
+  const from = source as { sha: string; config: Set<string> } | null;
+  if (!folderDone && from) {
     await step(async () => {
-      const repoPath = await refreshMirror(await lazyGitProject(project, withProjectGitAuth)(), false, { freshRef: tip.sha });
+      const repoPath = await refreshMirror(await lazyGitProject(project, withProjectGitAuth)(), false, { freshRef: from.sha });
       const { plan: folder, refusals } = await planFolderCopy({
         project,
         repoPath,
-        sha: tip.sha,
-        config: new Set(tip.files.map((file) => file.path)),
+        ...from,
         limits: opts.limits === 'route' ? { ...PROJECT_FOLDER_IMPORT_ROUTE_LIMITS, script: CONFIG_SWITCH_SCRIPT } : PROJECT_FOLDER_IMPORT_SCRIPT_LIMITS,
-        // On already: what Files cannot hold is missing with or without this run, and the report names it.
-        acceptLeftOut: opts.acceptLeftOut || on,
-        heal: on,
+        // What Files cannot hold is missing with or without this run, and the report names it.
+        acceptLeftOut: opts.acceptLeftOut || heal,
+        heal,
       });
       plan.folder = folder;
       plan.refusals.push(...refusals);
     });
   }
-  if (splits) await step(() => refuseReservedDriveNames(project.projectId));
-  // Past the request's bound the files are not read here either: the script answers the rest.
-  if (splits && !bounded) {
-    await step(async () => {
-      const files = config === 'import' ? (tip?.manifestPath ? await reader.read(tip) : null) : await volumeFiles(cv!, kept ?? cv!.head!);
-      if (!files) return;
-      plan.configFiles = files;
-      const version = memoryVersion(config === 'import' ? tip!.sha : (kept ?? cv!.head!), files, project.manifestPath ?? null);
-      plan.split = await checkAgentSplit({ ...project, metadata: after } as ProjectRow, version);
-      plan.refusals.push(...plan.split.refusals);
-    });
-  }
+  await planSplit(bounded);
   return plan;
 }
 

@@ -104,7 +104,8 @@ const actualStore = await import('../config-releases/store');
 mock.module('../config-releases/store', () => ({ ...actualStore, getConfigArchiveStore: () => archive }));
 
 const { eq, sql } = await import('drizzle-orm');
-const { accountMembers, configVolumes, platinumVolumeDeletions, projectGitConnections, projectMembers, projects } = await import('@kortix/db');
+const { projectFolderCopyOf } = await import('../drives/project-folder');
+const { accountMembers, configVolumes, drives, platinumVolumeDeletions, projectGitConnections, projectMembers, projects } = await import('@kortix/db');
 const { db } = await import('../shared/db');
 const { config } = await import('../config');
 const { app } = await import('../index');
@@ -120,11 +121,14 @@ const { runProvision } = await import('../projects/provision-core');
 const { deleteProjectRows, projectsView } = await import('../workspaces/rows');
 
 const NOT_CONFIGURED = { error: 'Managed git provider "github" is not configured on this server' };
-/** The starter files that are no config path: they stay out of the config volume. */
+/** The starter files that are no config path: they are in `/Project`, not on the config volume. */
 const NOT_CONFIG = ['.gitignore', 'README.md', 'memory/MEMORY.md'];
 const STARTER_AUTHOR = { kind: 'system', id: 'starter', label: 'Kortix' };
 
 const fake = fakePlatinum();
+// Files too: `/Project` holds what the config volume does not.
+fake.opensDrives = true;
+fake.storesDriveWrites = true;
 const saved = { configVolumes: config.KORTIX_CONFIG_VOLUMES, pathAccess: config.KORTIX_PATH_ACCESS };
 const root = mkdtempSync(join(tmpdir(), 'kortix-config-volume-provision-'));
 const previousCacheDir = process.env.KORTIX_GIT_CACHE_DIR;
@@ -231,9 +235,12 @@ describe('no managed git backend, config volumes the default', () => {
     expect((await projectsOf(o.accountId)).map((p) => p.projectId)).toEqual([projectId]);
     expect(await connectionOf(projectId)).toBeNull();
 
-    // One new volume; its head holds every starter file that is a config path, byte for byte.
-    expect(fake.volumes.size).toBe(volumesBefore + 1);
+    // Two new volumes: the config volume, whose head holds every starter file that is a config path, byte for byte,
+    // and Files, whose /Project holds the others.
+    expect(fake.volumes.size).toBe(volumesBefore + 2);
     const row = await volumeOf(projectId);
+    const [files] = await db.select({ volume: drives.platinumVolumeName }).from(drives).where(eq(drives.projectId, projectId));
+    expect(volumeState(files!.volume).paths).toEqual(['Project/.gitignore', 'Project/Memory/MEMORY.md', 'Project/README.md']);
     expect(row?.headVersionId).toMatch(/^vc_/);
     // The volume keeps every version (plan task P2.2): storage's default keeps only the newest 50 and the last 7 days.
     expect(fake.retentions.get(row!.volumeId)).toEqual({ mode: 'never_expire' });
@@ -252,6 +259,7 @@ describe('no managed git backend, config volumes the default', () => {
     const metadata = stored!.metadata as Record<string, any>;
     expect(metadata.git).toEqual({ seed: expect.objectContaining({ seeded: true, expected: true, reason: 'seeded' }) });
     expect(metadata.experimental).toMatchObject({ config_volume: true });
+    expect(projectFolderCopyOf(metadata)).toEqual({ copied: '', copying: [] });
     expect(metadata.default_agent).toBeTruthy();
     expect(metadata.default_agent).toBe(defaultAgentFromSeedFiles(starter.files, 'kortix.yaml'));
 
@@ -360,7 +368,8 @@ describe('no managed git backend, config volumes the default', () => {
     expect(again.status).toBe(201);
     // The replay reads the caller's role from its grant: the create made the caller the workspace's manager.
     expect(again.body).toMatchObject({ project_id: first.body.project_id, repo_url: '', push_token: null, repo_id: null, seeded: true, project_role: 'manager' });
-    expect(fake.volumes.size).toBe(volumesBefore + 1);
+    // The config volume and Files, once.
+    expect(fake.volumes.size).toBe(volumesBefore + 2);
   });
 
   test('a retry while the first create still runs: 409 provision_in_flight; the first then answers 201', async () => {
@@ -813,9 +822,6 @@ describe('fresh eval trial workspace (KRTX-5923)', () => {
       const { EvalJobConfigSchema } = await import('@kortix/api-contract');
       const { evalJobs, evalTrials } = await import('@kortix/db');
       backendConfigured = true;
-      // The switch copies the repository's other files to `/Project`.
-      fake.opensDrives = true;
-      fake.storesDriveWrites = true;
       config.KORTIX_CONFIG_VOLUMES = '';
       const bare = join(root, `trial-${++seq}.git`);
       execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);

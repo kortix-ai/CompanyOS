@@ -188,6 +188,8 @@ export interface GitConfigTip {
 
 export interface GitConfigImportReader {
   tip(): Promise<GitConfigTip>;
+  /** The commit `tip()` reads and the paths of its config, whatever the volume could hold of them: for a workspace whose config no longer comes from git. */
+  paths(): Promise<{ sha: string; config: Set<string> }>;
   /** The exact bytes of every file of `tip`, in its order. */
   read(tip: GitConfigTip): Promise<Array<{ path: string; bytes: Uint8Array; mode: 0o644 | 0o755 }>>;
 }
@@ -526,21 +528,30 @@ const emptyCounts = (): ConfigClassCounts => Object.fromEntries(CONFIG_PATH_CLAS
 
 export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConfigImportOptions = {}): GitConfigImportReader {
   const git = lazyGitProject(project, opts.resolveAuth ?? withProjectGitAuth);
+  /** The tree of the commit, and the rules that say which of its paths are config. `strict` refuses a path a reader opens by name through a symlink. */
+  const treeAndRules = async (strict: boolean) => {
+    const authed = await git();
+    // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
+    const sha = opts.at ?? (await resolveCommitSha(authed, undefined, true));
+    const repoPath = await refreshMirror(authed, false, { freshRef: sha });
+    const entries = await treeEntries(repoPath, sha);
+    // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
+    if (strict) refuseLinkedPaths(sha, entries, fixedConfigPaths(authed.manifestPath));
+    const manifest = await manifestAt(authed, sha);
+    const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
+    if (strict) refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
+    const closure = await closureAt(authed, repoPath, sha);
+    const oneTree = await configOneTreeFlag(project);
+    const rules: ConfigPathRules = { manifestPath: authed.manifestPath, references, closure, ...(oneTree ? { oneTree } : {}) };
+    return { authed, sha, repoPath, entries, manifest, rules };
+  };
   return {
+    async paths() {
+      const { sha, entries, rules } = await treeAndRules(false);
+      return { sha, config: new Set([...entries.keys()].filter((path) => configPathClass(path, rules) && !isContentPath(path, rules))) };
+    },
     async tip() {
-      const authed = await git();
-      // A forced refresh: the import copies the remote's tip, not this replica's last fetch.
-      const sha = opts.at ?? (await resolveCommitSha(authed, undefined, true));
-      const repoPath = await refreshMirror(authed, false, { freshRef: sha });
-      const entries = await treeEntries(repoPath, sha);
-      // Before the manifest read: a manifest under a symlinked folder reads as "no manifest" in git.
-      refuseLinkedPaths(sha, entries, fixedConfigPaths(authed.manifestPath));
-      const manifest = await manifestAt(authed, sha);
-      const references = await referencesAt(authed, sha, manifest, opts.templateDockerfiles ?? []);
-      refuseLinkedPaths(sha, entries, [...references.files, ...references.folders]);
-      const closure = await closureAt(authed, repoPath, sha);
-      const oneTree = await configOneTreeFlag(project);
-      const rules: ConfigPathRules = { manifestPath: authed.manifestPath, references, closure, ...(oneTree ? { oneTree } : {}) };
+      const { authed, sha, repoPath, entries, manifest, rules } = await treeAndRules(true);
       const skipped: string[] = [];
 
       const picked: Array<{ path: string; entry: TreeEntry; class: ConfigPathClass }> = [];

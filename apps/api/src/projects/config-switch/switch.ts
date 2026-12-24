@@ -39,7 +39,7 @@ export const CONFIG_SWITCH_AUDIT_ACTION = 'admin.project.config_volume.switch';
 /** What a switch did or would do: paths where the other records name paths, never content. */
 export interface ConfigSwitchReport {
   project_id: string;
-  /** `healed`: the flag was on, and files were missing. */
+  /** `healed`: the volume served already, and files were missing. */
   status: 'would_switch' | 'would_heal' | 'switched' | 'healed' | 'already_switched' | 'refused';
   git_sha: string | null;
   refusals: SwitchRefusal[];
@@ -54,6 +54,8 @@ export interface PreparedSwitch {
   sha: string | null;
   /** `keep`: the volume holds changes git does not, and git's own since come in after the flag. `served`: a heal. */
   config: ConfigSwitchPlan['config'];
+  /** See {@link ConfigSwitchPlan.adopts}. */
+  adopts: boolean;
   report: ConfigSwitchReport;
 }
 
@@ -63,7 +65,7 @@ export function reportOf(plan: ConfigSwitchPlan | null, projectId: string, statu
   return {
     project_id: projectId,
     status,
-    git_sha: plan?.tip?.sha ?? null,
+    git_sha: plan?.tip?.sha ?? folder?.sha ?? null,
     refusals: (plan?.refusals ?? []).map((err) => switchRefusalOf(err)!),
     config: { files: plan?.tip?.files.length ?? 0, bytes: plan?.tip?.bytes ?? 0 },
     project_folder: folder && {
@@ -94,11 +96,10 @@ export async function prepareConfigSwitch(projectId: string, after: Record<strin
   if (plan.folder && plan.config === 'import') await startProjectFolderCopy(projectId, plan.folder.sha);
   const imported = plan.config === 'import' ? await importTipForSwitch(plan.project, plan.reader, plan.tip!, opts.actorUserId) : null;
   if (plan.folder) {
-    await applyFolderCopy(plan.project, plan.folder, { heal: plan.on });
+    await applyFolderCopy(plan.project, plan.folder, { heal: plan.heal });
     await recordSwitchedState(projectId, remoteKeyOf(plan.project), switchedFiles(plan, imported !== null), imported && { commit: plan.tip!.sha, version: imported.version_id! });
   }
-  const healed = plan.on && plan.folder !== null;
-  return { sha: plan.tip?.sha ?? null, config: plan.config, report: reportOf(plan, projectId, plan.on ? (healed ? 'healed' : 'already_switched') : 'switched') };
+  return { sha: plan.tip?.sha ?? null, config: plan.config, adopts: plan.adopts && plan.folder !== null, report: reportOf(plan, projectId, plan.heal ? (plan.folder ? 'healed' : 'already_switched') : 'switched') };
 }
 
 /** What both sides hold now, as GitHub sync records it: the split and every change from here on is a change to these. */

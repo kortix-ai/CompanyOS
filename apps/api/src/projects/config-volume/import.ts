@@ -253,7 +253,7 @@ const tipCounts = (tip: GitConfigTip) => ({
  * moved the head during the import. `mirror`: such files go instead, in the
  * same version (the switch, while git is the truth).
  */
-export async function importGitTipIntoVolume(cv: ConfigVolume, reader: GitConfigImportReader, tip: GitConfigTip, opts: { mirror?: boolean } = {}): Promise<ConfigImportResult> {
+export async function importGitTipIntoVolume(cv: ConfigVolume, reader: Omit<GitConfigImportReader, 'paths'>, tip: GitConfigTip, opts: { mirror?: boolean } = {}): Promise<ConfigImportResult> {
   const timings = { git: 0, volume_read: 0, save: 0, verify: 0 };
   let start = performance.now();
   const gitFiles = await reader.read(tip);
@@ -403,7 +403,7 @@ export function tipRefusals(projectId: string, tip: GitConfigTip, limits?: Confi
  */
 export async function importWorkspaceConfigFromGit(
   projectId: string,
-  opts: { limits?: ConfigImportLimits; reader?: GitConfigImportReader; actor?: ConfigImportActor; dryRun?: boolean } = {},
+  opts: { limits?: ConfigImportLimits; reader?: Omit<GitConfigImportReader, 'paths'>; actor?: ConfigImportActor; dryRun?: boolean } = {},
 ): Promise<ConfigImportResult> {
   const row = await loadProjectRow(projectId);
   if (!row) throw new ConfigImportRefusedError('project_not_found', 404, 'Project not found');

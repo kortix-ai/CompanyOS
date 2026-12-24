@@ -101,7 +101,8 @@ export async function writeProjectFeatureFlag(
   const left = feature === 'config_volume' ? await leaveBeforeConfigVolumeOff(projectId, enabled, opts.configOff) : null;
   const folds = feature === 'config_volume' && (await pathAccessFoldsWith(projectId, enabled));
   const writes: FlagWrites = folds ? { [feature]: enabled, path_access: true } : { [feature]: enabled };
-  const { brought, split } = feature === 'config_volume' ? await bringRepository(projectId, writes, { ...opts.configOn, actorUserId }) : { brought: null, split: await splitBeforePathAccessOn(projectId, writes) };
+  // `path_access` too: with it on, a session gets no repository, so `/Project` has to hold the files (view mode, M1).
+  const { brought, split } = feature === 'config_volume' || (feature === 'path_access' && enabled) ? await bringRepository(projectId, writes, { ...opts.configOn, actorUserId }) : { brought: null, split: await splitBeforePathAccessOn(projectId, writes) };
   // A flag's earlier keys go with every write, so a reset returns it to its default (registry.ts RENAMED_FROM).
   // A mirrored earlier key is written with the flag's value instead, and cleared only by a reset.
   const mirrored = enabled === null ? [] : (MIRRORED_EARLIER[feature] ?? []);
@@ -221,12 +222,11 @@ async function bringRepository(projectId: string, writes: FlagWrites, opts: Part
   const project = await loadProjectRow(projectId);
   const after = project && metadataAfterWrite(project.metadata, writes);
   if (!after || !resolveFeatureFlag(after, 'config_volume')) return { brought: null, split: await splitBeforePathAccessOn(projectId, writes) };
-  // While git serves, the rows of the agents' own sets carry the names its YAML knows.
-  const rowsWithFlag = !resolveFeatureFlag(project.metadata, 'config_volume');
   const { prepareConfigSwitch, watchesGit, gitMovedSince, gitKeepsMoving, CONFIG_SWITCH_ROUNDS } = await loadConfigSwitch();
   for (let round = 1; round <= CONFIG_SWITCH_ROUNDS; round++) {
     const brought = await prepareConfigSwitch(projectId, after, { limits: opts.limits ?? 'route', acceptLeftOut: opts.acceptLeftOut ?? false, actorUserId: opts.actorUserId });
-    const split = await splitBeforePathAccessOn(projectId, writes, { rowsWithFlag });
+    // While git serves, the rows of the agents' own sets carry the names its YAML knows.
+    const split = await splitBeforePathAccessOn(projectId, writes, { rowsWithFlag: brought !== null && brought.config !== 'served', foldersCount: brought?.adopts });
     if (!watchesGit(brought) || !(await gitMovedSince(projectId, brought.sha))) return { brought, split };
   }
   throw gitKeepsMoving();
@@ -266,9 +266,10 @@ async function bringRepository(projectId: string, writes: FlagWrites, opts: Part
  * `agent_split_access_moved` when a row changed since, and with 409
  * `agent_split_head_moved` when the config head is no longer the version it
  * checked (null: no switch).
+ * `foldersCount`: this write made `/Project` itself, so every share in it counted until now and stays.
  * A write that turns `path_access` off moves nothing back.
  */
-async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites, opts: { rowsWithFlag?: boolean } = {}) {
+async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites, { foldersCount = false, ...opts }: { rowsWithFlag?: boolean; foldersCount?: boolean } = {}) {
   // Only these two keys decide what `path_access` resolves to (registry `requires`).
   if (!('path_access' in writes) && !('config_volume' in writes)) return null;
   const row = await loadProjectRow(projectId);
@@ -285,7 +286,7 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites, op
   const stamped = await stampHeldRevisions(projectId);
   const oldPeople = await deleteOldPeopleGrants(projectId);
   // Only what was shared before the first switch: a share made while the flag was on before is the person's choice.
-  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata), seed.reseed ? new Date(seed.seededAt) : null);
+  const inertProjectFolder = await deleteInertProjectFolderGrants(projectId, projectFolderMade(row.metadata) && !foldersCount, seed.reseed ? new Date(seed.seededAt) : null);
   logger.info(
     `[path-access-switch] project ${projectId}: ${agentDefaults} agent(s) with no role given agent-default; ${seed.pruned} stale config grant(s), ${oldPeople} Drive share(s) with a person or a team from before 2026-11-03 and ${inertProjectFolder} inert /Project grant(s) deleted; ${stamped} open held change(s) given revision 1; ${split.access.moved} access row(s) in the agents' files, ${split.access.skipped} of agents the config does not declare skipped`,
   );

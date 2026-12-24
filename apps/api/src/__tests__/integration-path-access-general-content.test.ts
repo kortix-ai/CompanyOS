@@ -663,11 +663,11 @@ describe('a listing the check cannot read fails the save and the switch closed (
     expect(fx.headOf(w)).toBe(head);
   });
 
-  test('the switch on a head whose tool imports through a folder Platinum fails to list: the switch fails, the flag stays off', async () => {
+  test('the switch on a head Platinum fails to list: the switch fails, the flag stays off', async () => {
     const files = { ...CONFIG, ...CONTENT, ...NESTED_BASE, ...REAL, ...toolImporting(CONFIG['kortix.yaml']!, ['../../lib/real/helper.ts']) };
     const w = await fx.workspace('on', { main: files, volume: files });
     await db.update(projects).set({ metadata: { experimental: { config_volume: true, change_request_automerge: true } } }).where(eq(projects.projectId, w.projectId));
-    world.fake.inject(/^list \/lib\/real$/, 503, 'unavailable', 99);
+    world.fake.inject(/^list /, 503, 'unavailable', 99);
     const r = await world.operatorPut(w.projectId, 'path_access', true).finally(() => world.fake.clearFaults());
     expect([r.status, r.body.enabled ?? null, r.body.code ?? null]).toEqual([503, null, 'config_volume_unavailable']);
     const [row] = await db.select({ metadata: projects.metadata }).from(projects).where(eq(projects.projectId, w.projectId));

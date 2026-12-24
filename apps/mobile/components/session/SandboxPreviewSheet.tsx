@@ -12,8 +12,9 @@
  * a preview row opens.
  *
  * The WebView carries the SDK's request headers (`authenticatedRequest`, the
- * live session token) ONLY for the sandbox-proxy origin (`isTrustedProxyUrl`),
- * exactly as `BrowserPage` does: any other origin must not see the token.
+ * live session token) and shared cookies ONLY for a sandbox-preview proxy URL
+ * (`isTrustedProxyUrl`), exactly as `BrowserPage` does: any other origin or
+ * API-host path must not see them.
  */
 
 import * as React from 'react';
@@ -127,7 +128,7 @@ function PreviewPage({ url, pageBackground, loading }: {
       renderLoading={() => loading}
       javaScriptEnabled
       domStorageEnabled
-      sharedCookiesEnabled
+      sharedCookiesEnabled={trusted}
       style={{ flex: 1, backgroundColor: pageBackground }}
     />
   );

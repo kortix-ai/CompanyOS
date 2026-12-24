@@ -4,7 +4,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useToolPreviewStore } from '@/stores/tool-preview-store';
 
 const Pass = ({ children }: { children?: React.ReactNode }) => children;
-const WebView = (_props: { source: { uri: string; headers?: Record<string, string> } }) => null;
+const WebView = (_props: {
+  source: { uri: string; headers?: Record<string, string> };
+  sharedCookiesEnabled?: boolean;
+}) => null;
 const Button = (_props: { children?: React.ReactNode; onPress: () => void }) => null;
 let resolveToken: () => Promise<string | null> = async () => 'first';
 // The SDK's `authenticatedRequest` rejects without a token.
@@ -61,6 +64,7 @@ test('resolves the current token on every opening, including the same URL', asyn
   expect(authenticatedRequest).toHaveBeenCalledTimes(0);
   await open();
   expect(views()[0].props.source.headers).toEqual({ authorization: 'Bearer first' });
+  expect(views()[0].props.sharedCookiesEnabled).toBe(true);
   await act(async () => { useToolPreviewStore.getState().closePreview(); });
   resolveToken = async () => 'second';
   await open();
@@ -73,8 +77,24 @@ test('public previews render without resolving or sending credentials', async ()
   await open('https://public.example.test/app');
   expect(views()).toHaveLength(1);
   expect(views()[0].props.source.headers).toBeUndefined();
+  expect(views()[0].props.sharedCookiesEnabled).toBe(false);
   expect(authenticatedRequest).toHaveBeenCalledTimes(0);
 });
+
+for (const url of [
+  'https://api.example.test/v1/artifacts/s/synthetic-token/',
+  'https://api.example.test/v1/projects/synthetic-project',
+  'https://api.example.test/v1/p/config',
+]) {
+  test(`an API-host path outside the preview proxy gets no credentials or shared cookies: ${url}`, async () => {
+    await mount();
+    await open(url);
+    expect(views()).toHaveLength(1);
+    expect(views()[0].props.source).toEqual({ uri: url, headers: undefined });
+    expect(views()[0].props.sharedCookiesEnabled).toBe(false);
+    expect(authenticatedRequest).toHaveBeenCalledTimes(0);
+  });
+}
 
 for (const failure of ['missing', 'rejected']) {
   test(`${failure} credentials can be retried`, async () => {

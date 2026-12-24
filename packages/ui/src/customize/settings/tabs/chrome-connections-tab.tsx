@@ -5,7 +5,7 @@ import { useChromeConnections, useDeleteChromeConnection, useUpdateChromeConnect
 import { PencilSimpleIcon } from '@phosphor-icons/react';
 import { useState } from 'react';
 
-import { Alert, AlertActions, AlertDescription } from '../../../primitives/alert';
+import { Alert, AlertDescription } from '../../../primitives/alert';
 import { Button } from '../../../primitives/button';
 import { ConfirmDialog } from '../../../primitives/confirm-dialog';
 import { InlineMeta } from '../../../primitives/inline-meta';
@@ -29,10 +29,8 @@ import { relativeTime } from '../../../internal/lib/relative-time';
 import {
   ChromeButtonMark,
   ChromeConnectModal,
-  ChromeConnectSteps,
-  ChromeCopyLink,
-  ChromeInstallActions,
   ChromeOnlineDot,
+  ChromeSetupRows,
   useChromeConnect,
 } from '../../../internal/chrome/chrome-connect';
 import { BrowserLogoTile } from '../../../internal/chrome/browser-icon';
@@ -48,8 +46,8 @@ const LAST_SEEN_AFTER_MS = 10 * 60_000;
 
 /**
  * Settings → Kortix in Chrome: the browsers this person connected with the
- * Kortix extension. With none, the three connect steps stand inline and the
- * connect action sits in the page header.
+ * Kortix extension. With none, a picture of it at work and the steps to
+ * connect one.
  */
 export function ChromeConnectionsTab() {
   const t = useTranslations('chrome');
@@ -65,6 +63,8 @@ export function ChromeConnectionsTab() {
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <SettingsTabHeader
         tab="chrome"
+        hideDescription
+        actionInTabs
         action={
           list.length > 0 ? (
             <Button
@@ -97,25 +97,14 @@ export function ChromeConnectionsTab() {
           }
         />
       ) : (
-        <>
-          <section className="space-y-3">
-            <SettingsSubsectionHeader title={t('listTitle')} />
-            <ul className="space-y-3">
-              {list.map((chrome) => (
-                <ChromeRow key={chrome.id} chrome={chrome} displayName={names.get(chrome.id) ?? chrome.name} />
-              ))}
-            </ul>
-          </section>
-
-          <section className="space-y-2">
-            <SettingsSubsectionHeader title={t('how.title')} />
-            <ul className="text-muted-foreground list-disc space-y-1 pl-5 text-sm text-pretty">
-              <li>{t('how.group')}</li>
-              <li>{t('how.control')}</li>
-              <li>{t('how.own')}</li>
-            </ul>
-          </section>
-        </>
+        <section className="space-y-3">
+          <SettingsSubsectionHeader title={t('listTitle')} />
+          <ul className="space-y-3">
+            {list.map((chrome) => (
+              <ChromeRow key={chrome.id} chrome={chrome} displayName={names.get(chrome.id) ?? chrome.name} />
+            ))}
+          </ul>
+        </section>
       )}
 
       <ChromeConnectModal open={connectOpen} onOpenChange={setConnectOpen} fresh />
@@ -123,32 +112,14 @@ export function ChromeConnectionsTab() {
   );
 }
 
-/**
- * No browser yet. In a browser that runs the extension the steps stand inline
- * and the one action is in the header. In any other browser (or the desktop
- * app) the page says so first, with the link to carry over.
- */
+/** No browser yet: what it looks like, then the steps, with the next button on its own step. */
 function ChromeEmptyTab() {
-  const t = useTranslations('chrome');
   const state = useChromeConnect();
-  const unsupported = state.environment === 'unsupported';
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
-      <SettingsTabHeader tab="chrome" action={unsupported ? undefined : <ChromeInstallActions state={state} />} />
-      {unsupported ? (
-        <Alert>
-          <AlertDescription>{t('unsupported')}</AlertDescription>
-          <AlertActions>
-            <ChromeCopyLink variant="outline" />
-          </AlertActions>
-        </Alert>
-      ) : null}
+      <SettingsTabHeader tab="chrome" hideDescription actionInTabs />
       <ChromeMock className="sm:-mx-4" />
-      {unsupported ? null : (
-        <div className="bg-popover border-border/60 flex flex-col gap-5 rounded-xl border px-4 py-5 sm:-mx-4">
-          <ChromeConnectSteps state={state} showActions={false} />
-        </div>
-      )}
+      <ChromeSetupRows state={state} />
     </div>
   );
 }

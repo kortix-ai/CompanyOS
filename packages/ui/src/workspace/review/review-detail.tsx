@@ -1717,6 +1717,7 @@ export function ReviewDetail({
   onPrev,
   onNext,
   stepper = true,
+  overPage = false,
   inSidebar,
   viewMenu,
   tools,
@@ -1747,6 +1748,8 @@ export function ReviewDetail({
   onNext?: () => void;
   /** False: no ↑ ↓ in the bar (an item opened from the cards returns to the deck). */
   stepper?: boolean;
+  /** Drawn in a dialog (`ReviewItemOverPage`): the bar leaves room for the dialog's own buttons. */
+  overPage?: boolean;
 }) {
   const composerProjectId = useProjectContext()?.projectId ?? '';
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -2006,10 +2009,10 @@ export function ReviewDetail({
   const canDismiss = Boolean(change && change.status === 'needs_you' && actions.allows(change, 'dismiss'));
 
   const bar = (
-        <header className={REVIEW_BAR}>
+        <header className={cn(REVIEW_BAR, overPage && 'z-0 pe-24 sm:pe-24')}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
-          {!closable || barTarget ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
+          {(!closable || barTarget) && !overPage ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
           <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />

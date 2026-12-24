@@ -992,17 +992,14 @@
       "localTitle": "Радите локално",
       "localDescription": "Копирајте овај радни простор на свој рачунар и уређујте га у свом уређивачу.",
       "installTitle": "Инсталирајте Kortix командну линију",
-      "installHint": "Једнократно подешавање на macOS-у или Linux-у. Прескочите ако је већ инсталирана.",
+      "installHint": "Nalepi ovo u Terminal na macOS-u ili Linuxu.",
       "installCommand": "Команда за инсталацију",
       "cloneTitle": "Копирајте радни простор на рачунар",
-      "cloneHint": "Преузима код у нову фасциклу и повезује је са овим радним простором.",
       "cloneCommand": "Команда за клонирање",
       "setupTitle": "Завршите подешавање у новој фасцикли",
-      "setupHint": "Уписује локалну конфигурацију, затим преузима тајне радног простора да би код могао да се покрене.",
       "setupCommand": "Команда за подешавање",
       "secretsCommand": "Команда за тајне",
       "ownClientTitle": "Користите свој Git клијент",
-      "ownClientDescription": "Клонирајте обичним <code>git</code>-ом уместо Kortix командном линијом.",
       "ownClientHelp": "Клонирајте било којим Git клијентом, уз Kortix API кључ као лозинку.",
       "cloneAddressDescription": "Клонирајте са ове адресе било којим Git клијентом. Kortix потписује захтев, па не морате да правите нити чувате приступни токен.",
       "cloneAddress": "Адреса за клонирање",
@@ -1022,7 +1019,25 @@
       "invite": "Позови",
       "title": "Git складиште",
       "loadFailed": "Складиште овог радног простора није могло да се учита",
-      "retry": "Покушај поново"
+      "retry": "Покушај поново",
+      "steps": {
+        "login": "Prijavi se",
+        "loginHint": "Otvara pregledač. Odobri tamo.",
+        "cloneHint": "Stavlja kod u novi folder, <code>{folder}</code>.",
+        "setup": "Otvori folder i podesi ga",
+        "setupHint": "Podešava tvog agenta za kod i pravi <code>.env</code> fajl sa imenom svake tajne. Vrednosti ostaju u Kortixu.",
+        "push": "Pošalji svoj rad nazad",
+        "pushHint": "Posle komita. Prvo preuzima najnovije, pa šalje tvoje izmene."
+      },
+      "people": {
+        "workspaceTitle": "Pozovi u radni prostor",
+        "workspaceHint": "Za većinu ljudi. Razgovaraju sa agentima i vide rad. Bez GitHuba.",
+        "workspaceLabel": "Pozovi e-poštom",
+        "workspaceAction": "Pozovi ljude",
+        "codeTitle": "Pozovi na kod",
+        "codeHint": "Za programere. Potreban im je GitHub nalog.",
+        "codeNext": "GitHub im šalje pozivnicu e-poštom. Pristup dobijaju kada je prihvate."
+      }
     },
     "workspace": {
       "updateFailed": "Радни простор није могао да се ажурира",
@@ -1652,18 +1667,23 @@
       "disconnectFailed": "Прекид GitHub везе није успео"
     },
     "mcp": {
-      "serverTitle": "Сервер",
-      "serverDescription": "Један URL за сваки радни простор који можете да отворите.",
       "urlLabel": "URL сервера",
-      "clientsTitle": "Клијенти",
-      "clientsDescription": "Додајте Kortix у клијент који користите."
+      "pasteTitle": "Nalepi adresu u svoju aplikaciju",
+      "toolsTitle": "Alati za kod",
+      "paste": {
+        "claude": "Settings → Connectors → Add custom connector",
+        "chatgpt": "Uključi režim za programere, pa dodaj sopstveni konektor",
+        "other": "Nalepi gde aplikacija traži URL servera"
+      }
     },
     "computer": {
       "oneClickDescription": "Десктоп апликација повезује овај рачунар једним кликом.",
       "desktopLabel": "Десктоп апликација",
       "download": "Преузми",
       "cliLabel": "Командна линија",
-      "otherComputerHint": "Инсталирајте тамо десктоп апликацију и пријавите се."
+      "otherComputerHint": "Инсталирајте тамо десктоп апликацију и пријавите се.",
+      "desktopHint": "Instaliraj, prijavi se i ovaj računar je povezan.",
+      "cliHint": "Nalepi komandu u Terminal i odobri prikazani kod."
     }
   },
   "triggers": {
@@ -22499,7 +22519,13 @@
         "comment": "Коментар је сачуван.",
         "takeover": "Ти прегледаш ову верзију.",
         "escalate": "Особа мора да прегледа ову верзију."
-      }
+      },
+      "title": "Преглед",
+      "notFound": "Ова ставка више није доступна.",
+      "approveAsk": "Одобрити овај рад?",
+      "openNamed": "Отвори {name}",
+      "notSaved": "Ваш одговор није потврђен. Покушајте поново.",
+      "approveWork": "Одобри"
     },
     "reviewPage": {
       "review": "Прегледај",
@@ -23964,7 +23990,6 @@
     "connect": "Повежи",
     "connecting": "Повезивање…",
     "done": "Готово",
-    "unsupported": "Отвори Kortix у Chrome-у, Edge-у, Brave-у или Arc-у да га повежеш.",
     "connectFailed": "Повезивање прегледача није успело. Покушајте поново.",
     "online": "На мрежи",
     "offline": "Ван мреже",
@@ -23995,12 +24020,6 @@
       "own": "Само картице које отвара",
       "all": "Све картице",
       "description": "Које картице сесија може да види."
-    },
-    "how": {
-      "title": "Како функционише",
-      "group": "Свака сесија ради у својој групи картица, са сјајем на страници.",
-      "control": "Преузми контролу или Заустави са траке на страници, у било ком тренутку.",
-      "own": "Само твоје сесије могу да користе твој претраживач."
     },
     "copyLink": "Копирај везу",
     "linkCopied": "Веза је копирана",
@@ -28971,11 +28990,16 @@
     "subtitle": "Користи Kortix у свом прегледачу, на свом рачунару, на свом телефону и из својих алата.",
     "allDownloads": "Сва преузимања",
     "mock": {
-      "group": "Kortix · Врати моју поруџбину",
-      "button": "Покрени повраћај",
       "working": "Kortix ради",
       "takeOver": "Преузми контролу",
-      "stop": "Заустави"
+      "stop": "Заустави",
+      "ask": "Preuzmi moju poslednju fakturu",
+      "invoices": "Fakture",
+      "download": "Preuzmi",
+      "stepOpened": "Otvorena stranica za naplatu",
+      "stepFound": "Pronađena poslednja faktura",
+      "stepNow": "Preuzimanje",
+      "composer": "Pitaj Kortix…"
     },
     "chrome": {
       "name": "Kortix у Chrome-у",
@@ -29855,7 +29879,10 @@
         "keys": "Кључеви",
         "folders": "Дељене фасцикле",
         "rules": "Правила",
-        "workspace": "Радни простор"
+        "workspace": "Радни простор",
+        "repository": "Repozitorijum",
+        "gitPeople": "Pozovi ljude",
+        "gitLocal": "Radi lokalno"
       }
     },
     "cli": {

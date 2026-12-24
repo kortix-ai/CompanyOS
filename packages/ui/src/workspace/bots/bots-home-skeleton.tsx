@@ -12,8 +12,8 @@ import { Skeleton, SkeletonText } from '../../primitives/skeleton';
 
 /** The page column: the Artifacts page uses the same cap and gutter. */
 export const BOTS_HOME_PAGE = 'mx-auto w-full max-w-5xl px-4 md:px-10';
-/** The header row: the title at the left, search and New agent at the right. As tall as its controls while they load. */
-export const BOTS_HOME_HEADER = 'flex min-h-8 items-center gap-3 pt-14 pb-1';
+/** The header row: the title at the left, search and New agent at the right. The title's line is taller than its controls, so the row holds still while they load. */
+export const BOTS_HOME_HEADER = 'flex items-center gap-3 pt-14 pb-1';
 /** The grid of Agent cards: one, two or three across by the column's width (`@container/agents`). */
 export const BOTS_HOME_GRID = 'grid grid-cols-1 gap-x-8 gap-y-10 @lg/agents:grid-cols-2 @3xl/agents:grid-cols-3';
 

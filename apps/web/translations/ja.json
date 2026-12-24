@@ -992,17 +992,14 @@
       "localTitle": "ローカルで作業",
       "localDescription": "このワークスペースを自分のコンピューターにコピーし、任意のエディターで編集します。",
       "installTitle": "Kortix コマンドラインをインストール",
-      "installHint": "macOS または Linux で一度だけ設定します。すでにインストール済みの場合はスキップしてください。",
+      "installHint": "macOS または Linux のターミナルに貼り付けます。",
       "installCommand": "インストールコマンド",
       "cloneTitle": "ワークスペースをコンピューターにコピー",
-      "cloneHint": "コードを新しいフォルダーにダウンロードし、そのフォルダーをこのワークスペースに連携します。",
       "cloneCommand": "クローンコマンド",
       "setupTitle": "新しいフォルダー内で設定を完了",
-      "setupHint": "ローカル設定を書き込み、このワークスペースのシークレットを取得してコードを実行できるようにします。",
       "setupCommand": "セットアップコマンド",
       "secretsCommand": "シークレット取得コマンド",
       "ownClientTitle": "任意の Git クライアントを使用",
-      "ownClientDescription": "Kortix コマンドラインの代わりに通常の <code>git</code> でクローンします。",
       "ownClientHelp": "任意の Git クライアントでクローンし、パスワードに Kortix API キーを使います。",
       "cloneAddressDescription": "任意の Git クライアントでこのアドレスからクローンできます。Kortix がリクエストに署名するため、アクセストークンの作成や保存は不要です。",
       "cloneAddress": "クローンアドレス",
@@ -1022,7 +1019,25 @@
       "invite": "招待",
       "title": "Git リポジトリ",
       "loadFailed": "このワークスペースのリポジトリを読み込めませんでした",
-      "retry": "再試行"
+      "retry": "再試行",
+      "steps": {
+        "login": "サインイン",
+        "loginHint": "ブラウザーが開きます。そこで承認します。",
+        "cloneHint": "コードを新しいフォルダー <code>{folder}</code> に入れます。",
+        "setup": "フォルダーを開いて設定する",
+        "setupHint": "コーディングエージェントを設定し、各シークレットの名前を書いた <code>.env</code> を作成します。値は Kortix に残ります。",
+        "push": "作業内容を送り返す",
+        "pushHint": "コミットした後に実行します。最新の内容を取得してから、変更を送ります。"
+      },
+      "people": {
+        "workspaceTitle": "ワークスペースに招待",
+        "workspaceHint": "ほとんどの人はこちらです。エージェントと会話し、作業を確認できます。GitHub は不要です。",
+        "workspaceLabel": "メールで招待",
+        "workspaceAction": "メンバーを招待",
+        "codeTitle": "コードに招待",
+        "codeHint": "開発者向けです。GitHub アカウントが必要です。",
+        "codeNext": "GitHub から招待メールが届きます。承認するとアクセスできます。"
+      }
     },
     "workspace": {
       "updateFailed": "ワークスペースを更新できませんでした",
@@ -1652,18 +1667,23 @@
       "disconnectFailed": "GitHub の接続を解除できませんでした"
     },
     "mcp": {
-      "serverTitle": "サーバー",
-      "serverDescription": "開けるすべてのワークスペース用の 1 つの URL。",
       "urlLabel": "サーバー URL",
-      "clientsTitle": "クライアント",
-      "clientsDescription": "使用しているクライアントに Kortix を追加します。"
+      "pasteTitle": "アドレスをアプリに貼り付ける",
+      "toolsTitle": "コーディングツール",
+      "paste": {
+        "claude": "Settings → Connectors → Add custom connector",
+        "chatgpt": "開発者モードをオンにして、カスタムコネクタを追加します",
+        "other": "アプリがサーバー URL を求める場所に貼り付けます"
+      }
     },
     "computer": {
       "oneClickDescription": "デスクトップアプリはワンクリックでこのコンピューターを接続します。",
       "desktopLabel": "デスクトップアプリ",
       "download": "ダウンロード",
       "cliLabel": "コマンドライン",
-      "otherComputerHint": "そのコンピューターにデスクトップアプリを入れてサインインします。"
+      "otherComputerHint": "そのコンピューターにデスクトップアプリを入れてサインインします。",
+      "desktopHint": "インストールしてサインインすると、このコンピューターが接続されます。",
+      "cliHint": "コマンドをターミナルに貼り付け、表示されたコードを承認します。"
     }
   },
   "triggers": {
@@ -22499,7 +22519,13 @@
         "comment": "コメントを保存しました。",
         "takeover": "このバージョンをレビューしています。",
         "escalate": "このバージョンは人によるレビューが必要です。"
-      }
+      },
+      "title": "レビュー",
+      "notFound": "この項目は利用できなくなりました。",
+      "approveAsk": "この成果物を承認しますか？",
+      "openNamed": "{name} を開く",
+      "notSaved": "回答を確認できませんでした。もう一度お試しください。",
+      "approveWork": "承認"
     },
     "reviewPage": {
       "review": "レビュー",
@@ -23964,7 +23990,6 @@
     "connect": "接続",
     "connecting": "接続中…",
     "done": "完了",
-    "unsupported": "Chrome、Edge、Brave、Arc のいずれかで Kortix を開いて接続してください。",
     "connectFailed": "ブラウザーを接続できませんでした。もう一度お試しください。",
     "online": "オンライン",
     "offline": "オフライン",
@@ -23995,12 +24020,6 @@
       "own": "自分で開いたタブのみ",
       "all": "すべてのタブ",
       "description": "セッションが見られるタブ。"
-    },
-    "how": {
-      "title": "仕組み",
-      "group": "セッションごとに専用のタブグループで作業し、ページが光ります。",
-      "control": "ページ上のバーからいつでも引き継ぎまたは停止できます。",
-      "own": "あなたのブラウザを使えるのは、あなた自身のセッションだけです。"
     },
     "copyLink": "リンクをコピー",
     "linkCopied": "リンクをコピーしました",
@@ -28971,11 +28990,16 @@
     "subtitle": "ブラウザー、コンピューター、スマートフォン、ツールから Kortix を使えます。",
     "allDownloads": "すべてのダウンロード",
     "mock": {
-      "group": "Kortix · 注文を返品する",
-      "button": "返品を開始",
       "working": "Kortix が作業中",
       "takeOver": "引き継ぐ",
-      "stop": "停止"
+      "stop": "停止",
+      "ask": "最新の請求書をダウンロードして",
+      "invoices": "請求書",
+      "download": "保存",
+      "stepOpened": "請求ページを開きました",
+      "stepFound": "最新の請求書を見つけました",
+      "stepNow": "ダウンロード中",
+      "composer": "Kortix に質問…"
     },
     "chrome": {
       "name": "Chrome の Kortix",
@@ -29855,7 +29879,10 @@
         "keys": "キー",
         "folders": "共有フォルダー",
         "rules": "ルール",
-        "workspace": "ワークスペース"
+        "workspace": "ワークスペース",
+        "repository": "リポジトリ",
+        "gitPeople": "メンバーを招待",
+        "gitLocal": "ローカルで作業"
       }
     },
     "cli": {

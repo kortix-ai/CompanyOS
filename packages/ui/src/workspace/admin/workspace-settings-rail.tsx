@@ -25,6 +25,7 @@ import {
   ShieldIcon,
   SquaresFourIcon,
   UserIcon,
+  TerminalWindowIcon,
   UsersIcon,
   UsersThreeIcon,
   type Icon,
@@ -60,6 +61,8 @@ import { useWorkspaceSettingsRailStore, type WorkspaceSettingsRail } from '../..
 import { useUiPathname } from '../../providers/ui-provider';
 import {
   isWorkspaceSettingsPath,
+  GIT_LOCAL_SECTION,
+  GIT_PEOPLE_SECTION,
   OAUTH_SECTION,
   PERSONAL_SECTION_TAB,
   PERSONAL_SETTINGS_SECTIONS,
@@ -392,6 +395,26 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
             account: true,
           }
         : null;
+    // Git › Invite people and Git › Work locally: for a caller who may open Git.
+    const git = personalOn ? rowFor('git') : null;
+    const gitParts: RailRow[] = git?.project
+      ? [
+          {
+            key: GIT_PEOPLE_SECTION,
+            label: tSettings('tabs.gitPeople'),
+            icon: UsersIcon,
+            project: true,
+            account: false,
+          },
+          {
+            key: GIT_LOCAL_SECTION,
+            label: tSettings('tabs.gitLocal'),
+            icon: TerminalWindowIcon,
+            project: true,
+            account: false,
+          },
+        ]
+      : [];
     // `kortix_v2_ux` lists no agent-level row, but a page below one (a
     // subagent's editor, `/admin/agents/<name>`) still opens in its pane: the
     // row, by the same permission rule, without a place in the rail.
@@ -435,6 +458,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
       'api-keys': 'tabs.keys',
       drives: 'tabs.folders',
       'personal-keys': 'tabs.keys',
+      git: 'tabs.repository',
     };
     const tabLabel = (row: RailRow): RailRow => {
       const word = TAB_WORDS[row.key];
@@ -447,6 +471,7 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
         ? buildRailPages(
             [
               ...listedGroups.flatMap((group) => group.rows),
+              ...gitParts,
               ...[signIn, oauth, workspaces].filter((row): row is RailRow => row !== null),
             ],
             pageLabel,

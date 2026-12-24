@@ -1,25 +1,14 @@
 'use client';
 
 /**
- * "Approve this change?": the change requests this session opened that still
- * wait on a person, one at a time, as the last item of the transcript.
- *
- * It is a card of its own, drawn like the agent's question (`QuestionPrompt`):
- * the "Needs your input" line, a header band, the body, then the decisions.
- * It never shares a box with the chat input, which stays free under it. The
- * transcript keeps the turn's own card as the record; this one is the ask, and
- * it leaves once the request is merged or dismissed, here or anywhere else.
+ * One change request as the ask docked on the chat input draws it
+ * (`SessionReviewPrompt` holds the card, its header and its pager).
  *
  * Merge, Ask for changes (a note to this session's agent) and Dismiss show
  * only to a person the API lets use them. A high-risk change opens its diff
  * instead of merging from here, and one with conflicts offers to resolve them.
  */
 
-import {
-  CaretDownIcon,
-  CaretLeftIcon,
-  CaretRightIcon,
-} from '@phosphor-icons/react';
 import type { ChangeRequest } from '@kortix/sdk';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 
@@ -33,12 +22,12 @@ import { useRequestChangesOnChangeRequest } from '../../files/project/hooks/use-
 import { useUndoMerge, type MergeTarget } from '../../files/project/merge-feedback';
 import { riskReasonLines } from '../../files/project/risk-copy';
 import { useChangeRequestDecision } from '../outcomes/use-change-request-decision';
-import { NEEDS_INPUT_PRIMARY_BUTTON, NeedsInputStatus } from './needs-input-status';
+import { NEEDS_INPUT_PRIMARY_BUTTON } from './needs-input-status';
 
 const UndoMergeContext = createContext<((target: MergeTarget) => ToastAction) | null>(null);
 
 /**
- * Holds the Undo merge confirm above the card: the card unmounts when
+ * Holds the Undo merge confirm above the docked card: the card unmounts when
  * its request merges, and the toast's Undo opens the confirm after that.
  */
 export function UndoMergeHost({ children }: { children: ReactNode }) {
@@ -51,112 +40,22 @@ export function UndoMergeHost({ children }: { children: ReactNode }) {
   );
 }
 
-export function SessionChangeRequestPrompt({
-  projectId,
-  requests,
-  onOpen,
-}: {
-  projectId: string;
-  /** The session's `changeRequestsAwaitingPerson`: never empty while this is mounted. */
-  requests: readonly ChangeRequest[];
-  /** Opens a request's full diff over the session. */
-  onOpen: (crId: string) => void;
-}) {
-  const t = useTranslations('sessionUi.changeRequest');
-  const tCommon = useTranslations('common');
-  const tQuestion = useTranslations('questionPrompt');
-  const [currentId, setCurrentId] = useState(requests[0]?.cr_id);
-  const [collapsed, setCollapsed] = useState(false);
-  const panelId = useId();
-
-  // The card stays on the request it shows when a newer one arrives: Merge must
-  // never move to another request under the cursor. Only a settled one gives way.
-  const index = Math.max(0, requests.findIndex((cr) => cr.cr_id === currentId));
-  const current = requests[index];
-  if (current && current.cr_id !== currentId) setCurrentId(current.cr_id);
-  if (!current) return null;
-  const total = requests.length;
-
-  return (
-    <section aria-label={t('approveAsk')} data-testid="session-change-request-prompt" data-cr-id={current.cr_id} className="w-full">
-      <NeedsInputStatus />
-      <div className="bg-background w-full overflow-hidden rounded-xl border wrap-anywhere">
-        <div className={cn('bg-muted/50 pt-1.5 pr-1.5 pb-3 pl-4', !collapsed && 'border-b')}>
-          <div className="text-muted-foreground flex items-center gap-2 text-xs">
-            {total > 1 ? (
-              <span className="-ml-1.5 flex items-center tabular-nums">
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={index === 0}
-                  aria-label={tCommon('back')}
-                  onClick={() => setCurrentId(requests[index - 1].cr_id)}
-                >
-                  <CaretLeftIcon />
-                </Button>
-                <span aria-live="polite" className="px-0.5">
-                  {tQuestion('position', { current: index + 1, total })}
-                </span>
-                <Button
-                  variant="ghost"
-                  size="icon-xs"
-                  disabled={index === total - 1}
-                  aria-label={tCommon('next')}
-                  onClick={() => setCurrentId(requests[index + 1].cr_id)}
-                >
-                  <CaretRightIcon />
-                </Button>
-              </span>
-            ) : null}
-            <span className="min-w-0 truncate">{t('approveAsk')}</span>
-            <Button
-              variant="ghost"
-              size="icon"
-              className="ml-auto"
-              aria-label={collapsed ? tQuestion('expand') : tQuestion('minimize')}
-              aria-expanded={!collapsed}
-              aria-controls={panelId}
-              onClick={() => setCollapsed((value) => !value)}
-            >
-              <CaretDownIcon
-                className={cn('duration-normal transition-transform ease-out motion-reduce:transition-none', collapsed && '-rotate-90')}
-              />
-            </Button>
-          </div>
-          <button
-            type="button"
-            onClick={() => onOpen(current.cr_id)}
-            className="text-foreground line-clamp-2 max-w-full cursor-pointer pr-2.5 text-left text-sm font-medium text-pretty hover:underline"
-          >
-            {current.title}
-          </button>
-        </div>
-        <div id={panelId} hidden={collapsed}>
-          <ChangeRequestAsk
-            key={current.cr_id}
-            projectId={projectId}
-            request={current}
-            onOpen={() => onOpen(current.cr_id)}
-          />
-        </div>
-      </div>
-    </section>
-  );
-}
-
 /** The agent's one-sentence report (`kortix cr open --summary`), when it gave one. */
-function reportedSummary(cr: ChangeRequest): string | null {
+function reportedSummary(cr: Partial<ChangeRequest>): string | null {
   const outcome = cr.metadata?.outcome as { summary?: unknown } | null | undefined;
   return typeof outcome?.summary === 'string' && outcome.summary.trim() ? outcome.summary.trim() : null;
 }
 
-function ChangeRequestAsk({
+/** A request as a list names it; the card reads the rest itself. */
+export type WaitingChangeRequest = Pick<ChangeRequest, 'cr_id' | 'title'> & Partial<ChangeRequest>;
+
+export function ChangeRequestAsk({
   projectId,
   request,
   onOpen,
 }: {
   projectId: string;
-  request: ChangeRequest;
+  request: WaitingChangeRequest;
   onOpen: () => void;
 }) {
   const t = useTranslations('sessionUi.changeRequest');
@@ -167,20 +66,20 @@ function ChangeRequestAsk({
   const tCommon = useTranslations('common');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const undoAction = useContext(UndoMergeContext);
-  if (!undoAction) throw new Error('SessionChangeRequestPrompt needs an UndoMergeHost above it');
+  if (!undoAction) throw new Error('ChangeRequestAsk needs an UndoMergeHost above it');
   const { cr, open, diff, preview, conflicts, risk, controls, merging, busy, onMerge, onClose, onResolve } =
     useChangeRequestDecision({ projectId, crId: request.cr_id, undoAction });
   const requestChanges = useRequestChangesOnChangeRequest();
   const [note, setNote] = useState<string | null>(null);
   const noteId = useId();
 
-  const shown = cr ?? request;
+  const shown: WaitingChangeRequest = cr ?? request;
   const hasConflicts = conflicts.length > 0;
   // Settled here or elsewhere: the list drops it on its next read.
   const locked = busy || requestChanges.isPending || (cr !== null && !open);
   const summary = reportedSummary(shown);
   const facts = [
-    t('number', { number: shown.number }),
+    shown.number != null ? t('number', { number: shown.number }) : null,
     diff ? t('files', { count: diff.files_changed }) : null,
     hasConflicts ? t('conflicts', { count: conflicts.length }) : null,
   ].filter(Boolean);

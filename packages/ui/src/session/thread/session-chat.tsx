@@ -7,7 +7,9 @@ import { uiRoutes } from '../../lib/routes';
 import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
-import { SessionChangeRequestPrompt, UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { SessionReviewPrompt } from '../prompts/session-review-prompt';
+import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -921,6 +923,9 @@ function sameAuthor(a: SessionMessageAuthor, b: SessionMessageAuthor): boolean {
 }
 /** A turn the control plane recorded no ending for. One object, so its rows never re-render for it. */
 const NO_TURN_OUTCOME: SessionTurnOutcome = {};
+
+/** One empty list, so a chat with no waiting change request keeps its card. */
+const NO_REQUESTS: ChangeRequest[] = [];
 
 /** The composer notice in the host's words (`TranscriptRows.notices`), else the SDK's. */
 function hostNotice(notice: string | null, notices: TranscriptRows['notices']): string | null {
@@ -2461,6 +2466,9 @@ export function SessionChat({
   const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
     { sessionId: undefined, requests: [] },
   );
+  const waitingCrs = !readOnly && awaitingCrs.sessionId === projectSessionId ? awaitingCrs.requests : NO_REQUESTS;
+  // The outputs it submitted for review wait in the same card, before them.
+  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2997,7 +3005,7 @@ export function SessionChat({
           ? 'working'
           : scrollToLatestQuestion
             ? 'question'
-            : pendingPermissions.length || approvalShown || (awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length)
+            : pendingPermissions.length || approvalShown || waitingOutputs.length + waitingCrs.length > 0
               ? 'permission'
               : accessShown
                 ? 'access'
@@ -5377,17 +5385,18 @@ export function SessionChat({
       ),
     [projectSessionId],
   );
-  const changeRequestCard = useMemo(
+  const reviewCard = useMemo(
     () =>
-      projectId && !readOnly && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
-        <SessionChangeRequestPrompt
+      projectId && waitingOutputs.length + waitingCrs.length > 0 ? (
+        <SessionReviewPrompt
           key={projectSessionId}
           projectId={projectId}
-          requests={awaitingCrs.requests}
-          onOpen={setOpenCrId}
+          outputs={waitingOutputs}
+          requests={waitingCrs}
+          onOpenChange={setOpenCrId}
         />
       ) : undefined,
-    [projectId, projectSessionId, awaitingCrs, setOpenCrId, readOnly],
+    [projectId, projectSessionId, waitingOutputs, waitingCrs, setOpenCrId],
   );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
@@ -6007,7 +6016,7 @@ export function SessionChat({
                         </div>
                         {/* The host stays mounted: the Undo of a merge opens its confirm after the card left. */}
                         <div className="mt-6 w-full empty:hidden">
-                          <UndoMergeHost>{changeRequestCard}</UndoMergeHost>
+                          <UndoMergeHost>{reviewCard}</UndoMergeHost>
                         </div>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>

@@ -992,17 +992,14 @@
       "localTitle": "Travailler en local",
       "localDescription": "Copiez cet espace de travail sur votre ordinateur et modifiez-le dans votre propre éditeur.",
       "installTitle": "Installer la ligne de commande Kortix",
-      "installHint": "Configuration unique sous macOS ou Linux. Ignorez cette étape si elle est déjà installée.",
+      "installHint": "Collez ceci dans le Terminal sur macOS ou Linux.",
       "installCommand": "Commande d'installation",
       "cloneTitle": "Copier l’espace de travail sur votre ordinateur",
-      "cloneHint": "Télécharge le code dans un nouveau dossier et associe ce dossier à cet espace de travail.",
       "cloneCommand": "Commande de clonage",
       "setupTitle": "Terminer la configuration dans le nouveau dossier",
-      "setupHint": "Écrit la configuration locale, puis récupère les secrets de cet espace de travail pour exécuter le code.",
       "setupCommand": "Commande de configuration",
       "secretsCommand": "Commande des secrets",
       "ownClientTitle": "Utiliser votre propre client Git",
-      "ownClientDescription": "Clonez avec <code>git</code> directement plutôt qu'avec la ligne de commande Kortix.",
       "ownClientHelp": "Clonez avec tout client Git, avec une clé d'API Kortix comme mot de passe.",
       "cloneAddressDescription": "Clonez cette adresse avec n'importe quel client Git. Kortix signe la requête, donc aucun jeton d'accès n'est à créer ou conserver.",
       "cloneAddress": "Adresse de clonage",
@@ -1022,7 +1019,25 @@
       "invite": "Inviter",
       "title": "Dépôt Git",
       "loadFailed": "Impossible de charger le dépôt de cet espace de travail",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "steps": {
+        "login": "Se connecter",
+        "loginHint": "Ouvre votre navigateur. Validez-y la demande.",
+        "cloneHint": "Place le code dans un nouveau dossier, <code>{folder}</code>.",
+        "setup": "Ouvrir le dossier et le configurer",
+        "setupHint": "Configure votre agent de code et crée un fichier <code>.env</code> avec le nom de chaque secret. Les valeurs restent dans Kortix.",
+        "push": "Renvoyer votre travail",
+        "pushHint": "Après votre commit. Récupère d’abord la dernière version, puis envoie vos changements."
+      },
+      "people": {
+        "workspaceTitle": "Inviter dans l’espace de travail",
+        "workspaceHint": "Pour la plupart des gens. Ils discutent avec les agents et voient le travail. Sans GitHub.",
+        "workspaceLabel": "Inviter par e-mail",
+        "workspaceAction": "Inviter des personnes",
+        "codeTitle": "Inviter sur le code",
+        "codeHint": "Pour les développeurs. Un compte GitHub est nécessaire.",
+        "codeNext": "GitHub leur envoie une invitation par e-mail. L’accès s’ouvre dès qu’elle est acceptée."
+      }
     },
     "workspace": {
       "updateFailed": "Impossible de mettre à jour l’espace de travail",
@@ -1652,18 +1667,23 @@
       "disconnectFailed": "Impossible de déconnecter GitHub"
     },
     "mcp": {
-      "serverTitle": "Serveur",
-      "serverDescription": "Une URL pour chaque espace que vous pouvez ouvrir.",
       "urlLabel": "URL du serveur",
-      "clientsTitle": "Clients",
-      "clientsDescription": "Ajoutez Kortix au client que vous utilisez."
+      "pasteTitle": "Collez l’adresse dans votre application",
+      "toolsTitle": "Outils de code",
+      "paste": {
+        "claude": "Settings → Connectors → Add custom connector",
+        "chatgpt": "Activez le mode développeur, puis ajoutez un connecteur personnalisé",
+        "other": "Collez-la là où l’application demande l’URL du serveur"
+      }
     },
     "computer": {
       "oneClickDescription": "L'application de bureau connecte cet ordinateur en un clic.",
       "desktopLabel": "Application de bureau",
       "download": "Télécharger",
       "cliLabel": "Ligne de commande",
-      "otherComputerHint": "Installez-y l'app de bureau et connectez-vous."
+      "otherComputerHint": "Installez-y l'app de bureau et connectez-vous.",
+      "desktopHint": "Installez-la, connectez-vous, et cet ordinateur est connecté.",
+      "cliHint": "Collez la commande dans le Terminal et validez le code affiché."
     }
   },
   "triggers": {
@@ -22499,7 +22519,13 @@
         "comment": "Commentaire enregistré.",
         "takeover": "Vous examinez cette version.",
         "escalate": "Une personne doit examiner cette version."
-      }
+      },
+      "title": "Revue",
+      "notFound": "Cet élément n’est plus disponible.",
+      "approveAsk": "Approuver ce travail ?",
+      "openNamed": "Ouvrir {name}",
+      "notSaved": "Impossible de confirmer votre réponse. Réessayez.",
+      "approveWork": "Approuver"
     },
     "reviewPage": {
       "review": "Examiner",
@@ -23964,7 +23990,6 @@
     "connect": "Connecter",
     "connecting": "Connexion…",
     "done": "OK",
-    "unsupported": "Ouvrez Kortix dans Chrome, Edge, Brave ou Arc pour le connecter.",
     "connectFailed": "Impossible de connecter le navigateur. Réessayez.",
     "online": "En ligne",
     "offline": "Hors ligne",
@@ -23995,12 +24020,6 @@
       "own": "Uniquement les onglets qu’elle ouvre",
       "all": "Tous les onglets",
       "description": "Quels onglets une session peut voir."
-    },
-    "how": {
-      "title": "Comment ça marche",
-      "group": "Chaque session travaille dans son propre groupe d’onglets, avec une lueur sur la page.",
-      "control": "Prendre la main ou Arrêter depuis la barre de la page, à tout moment.",
-      "own": "Seules vos propres sessions peuvent utiliser votre navigateur."
     },
     "copyLink": "Copier le lien",
     "linkCopied": "Lien copié",
@@ -28971,11 +28990,16 @@
     "subtitle": "Utilisez Kortix dans votre navigateur, sur votre ordinateur, sur votre téléphone et depuis vos outils.",
     "allDownloads": "Tous les téléchargements",
     "mock": {
-      "group": "Kortix · Retourner ma commande",
-      "button": "Lancer le retour",
       "working": "Kortix travaille",
       "takeOver": "Prendre la main",
-      "stop": "Arrêter"
+      "stop": "Arrêter",
+      "ask": "Télécharge ma dernière facture",
+      "invoices": "Factures",
+      "download": "Télécharger",
+      "stepOpened": "Page de facturation ouverte",
+      "stepFound": "Dernière facture trouvée",
+      "stepNow": "Téléchargement",
+      "composer": "Demander à Kortix…"
     },
     "chrome": {
       "name": "Kortix dans Chrome",
@@ -29855,7 +29879,10 @@
         "keys": "Clés",
         "folders": "Dossiers partagés",
         "rules": "Règles",
-        "workspace": "Espace de travail"
+        "workspace": "Espace de travail",
+        "repository": "Dépôt",
+        "gitPeople": "Inviter",
+        "gitLocal": "Travailler en local"
       }
     },
     "cli": {

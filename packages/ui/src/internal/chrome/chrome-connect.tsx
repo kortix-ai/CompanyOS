@@ -16,6 +16,8 @@ import { Button } from '../../primitives/button';
 import Loading from '../../primitives/loading';
 import { Modal, ModalContent, ModalDescription, ModalTitle } from '../../primitives/modal';
 import { BeamsShader } from '../../primitives/paper-wallpaper-shaders';
+import { SETTINGS_ROW_GROUP_CLASS } from '../../primitives/settings-row';
+import { StepNumber } from '../components/step-number';
 import { errorToast } from '../../primitives/toast';
 import { SolidCheckIcon } from '../icons/solid-check-icon';
 import { useCopy } from '../hooks/use-copy';
@@ -110,6 +112,40 @@ export function useChromeConnect({ fresh = false }: { fresh?: boolean } = {}) {
   };
 }
 
+/**
+ * Settings → Kortix in Chrome with no browser yet: the steps as rows, with the
+ * one button that is next on the row of the step it does. A step that waits
+ * has no button; a done step has its check.
+ */
+export function ChromeSetupRows({ state }: { state: ChromeConnectState }) {
+  const t = useTranslations('chrome');
+  const { environment, installed, signedIn, connected } = state;
+  const unsupported = environment === 'unsupported';
+  const steps = [
+    // This browser cannot run the extension: the path starts in one that can.
+    ...(unsupported ? [{ key: 'open' as const, done: false, action: <ChromeCopyLink variant="default" /> }] : []),
+    { key: 'install' as const, done: installed, action: <ChromeInstallActions state={state} /> },
+    { key: 'connect' as const, done: signedIn, action: <ChromeInstallActions state={state} /> },
+  ];
+  const next = connected ? -1 : steps.findIndex((step) => !step.done);
+  return (
+    <ol className={SETTINGS_ROW_GROUP_CLASS}>
+      {steps.map(({ key, done, action }, index) => (
+        <li key={key} className="flex min-h-14 flex-wrap items-center gap-3 px-4 py-3">
+          <StepNumber state={done ? 'done' : index === next ? 'now' : 'later'}>{index + 1}</StepNumber>
+          <div className="min-w-0 flex-1">
+            <p className="text-sm font-medium">{t(`steps.${key}.title`)}</p>
+            <p className="text-muted-foreground text-xs text-pretty">
+              {key !== 'open' && done ? t(`steps.${key}.done`) : t(`steps.${key}.description`)}
+            </p>
+          </div>
+          {index === next ? <div className="shrink-0">{action}</div> : null}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
 /** The Chrome mark on a small white tile, for a button label. */
 export function ChromeButtonMark() {
   return <BrowserLogoTile brand="chrome" className="size-5 shrink-0 ring-0" iconClassName="size-3.5" />;
@@ -163,7 +199,7 @@ export function ChromeCopyLink({
   className,
 }: {
   size?: 'sm' | 'lg';
-  variant?: 'secondary' | 'outline';
+  variant?: 'default' | 'secondary' | 'outline';
   className?: string;
 }) {
   const t = useTranslations('chrome');
@@ -233,18 +269,15 @@ export function ChromeInstallActions({
 }
 
 /**
- * The three steps and the one action that moves them. Used in the connect
- * dialog and, with no browser connected yet, inline in Settings → Kortix in
- * Chrome (`showActions={false}`: the page header holds the action there).
+ * The three steps and the one action that moves them, in the connect dialog.
+ * The settings page draws the same steps as rows (`ChromeSetupRows`).
  */
 export function ChromeConnectSteps({
   state,
   onDone,
-  showActions = true,
 }: {
   state: ChromeConnectState;
   onDone?: () => void;
-  showActions?: boolean;
 }) {
   const t = useTranslations('chrome');
   const { environment, installed, signedIn, connected } = state;
@@ -319,7 +352,7 @@ export function ChromeConnectSteps({
       </ol>
 
       {/* Unsupported: the one action (copy the link) is on the first row. */}
-      {!unsupported && (showActions || connected) ? (
+      {!unsupported ? (
         <div className="mt-auto space-y-2">
           {connected ? (
             onDone ? (

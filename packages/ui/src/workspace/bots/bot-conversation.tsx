@@ -32,6 +32,7 @@ import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/t
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
+import { BotReviewCard } from './bot-review-card';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
@@ -539,7 +540,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
               {canChat ? (
                 <BotAsks session={session} ask={ask} />
               ) : null}
-              <OtherSessionAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
+              <OtherSessionAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} canChat={canChat} />
             </div>
           )}
         </div>
@@ -618,9 +619,18 @@ export function useMarkReadWhenSeen(
  * The Agent's asks that come from another session than this chat's (a
  * background task, an earlier chat), answered here with the same cards.
  */
-function OtherSessionAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
+function OtherSessionAsks({ projectId, sessionId, botId, canChat }: { projectId: string; sessionId: string | null; botId: string; canChat: boolean }) {
   const plan = useBotAskPlan(projectId, botId, undefined, sessionId);
-  return <BotAskCards projectId={projectId} plan={plan} />;
+  // A viewer who cannot answer here gets the way to the finished work instead of its card.
+  if (!canChat) return <BotAskCards projectId={projectId} plan={{ ...plan, pages: [...plan.work, ...plan.pages] }} />;
+  return (
+    <>
+      <BotAskCards projectId={projectId} plan={plan} />
+      <div className="w-full empty:hidden">
+        <BotReviewCard projectId={projectId} items={plan.work} />
+      </div>
+    </>
+  );
 }
 
 /** The composer slot of a chat the viewer can no longer write to. */

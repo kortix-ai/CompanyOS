@@ -97,6 +97,7 @@
     "./customize/sections/view/account-secret-resources-panel": "./src/customize/sections/view/account-secret-resources-panel.tsx",
     "./customize/sections/view/agent-editor-primitives": "./src/customize/sections/view/agent-editor-primitives.tsx",
     "./customize/sections/view/channels-view": "./src/customize/sections/view/channels-view.tsx",
+    "./customize/sections/view/connection-state": "./src/customize/sections/view/connection-state.tsx",
     "./customize/sections/view/connector-connections": "./src/customize/sections/view/connector-connections.ts",
     "./customize/sections/view/connectors-personal": "./src/customize/sections/view/connectors-personal.ts",
     "./customize/sections/view/gateway/_metrics": "./src/customize/sections/view/gateway/_metrics.tsx",
@@ -424,6 +425,7 @@
     "./markdown/setup-links/secret-intake-form": "./src/markdown/setup-links/secret-intake-form.tsx",
     "./markdown/setup-links/util": "./src/markdown/setup-links/util.ts",
     "./marker": "./src/primitives/marker.tsx",
+    "./member-faces": "./src/primitives/member-faces.tsx",
     "./menu-recipe": "./src/primitives/menu-recipe.ts",
     "./mermaid-render": "./src/primitives/mermaid-render.ts",
     "./mermaid-renderer": "./src/primitives/mermaid-renderer.tsx",
@@ -904,6 +906,10 @@
       "./customize/sections/view/channels-view": {
         "types": "./dist/customize/sections/view/channels-view.d.ts",
         "import": "./dist/customize/sections/view/channels-view.js"
+      },
+      "./customize/sections/view/connection-state": {
+        "types": "./dist/customize/sections/view/connection-state.d.ts",
+        "import": "./dist/customize/sections/view/connection-state.js"
       },
       "./customize/sections/view/connector-connections": {
         "types": "./dist/customize/sections/view/connector-connections.d.ts",
@@ -2206,6 +2212,10 @@
       "./marker": {
         "types": "./dist/primitives/marker.d.ts",
         "import": "./dist/primitives/marker.js"
+      },
+      "./member-faces": {
+        "types": "./dist/primitives/member-faces.d.ts",
+        "import": "./dist/primitives/member-faces.js"
       },
       "./menu-recipe": {
         "types": "./dist/primitives/menu-recipe.d.ts",

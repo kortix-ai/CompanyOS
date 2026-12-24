@@ -487,17 +487,14 @@ const catalog = {
       "localTitle": "Work on this locally",
       "localDescription": "Edit this workspace on your own computer.",
       "installTitle": "Install the Kortix command line",
-      "installHint": "A one-time setup on macOS or Linux. Skip this if you already have it.",
+      "installHint": "Paste this into Terminal on macOS or Linux.",
       "installCommand": "Install command",
       "cloneTitle": "Copy the workspace to your computer",
-      "cloneHint": "Downloads the code and links the folder.",
       "cloneCommand": "Clone command",
       "setupTitle": "Finish setup inside the new folder",
-      "setupHint": "Writes the local config and fetches secrets.",
       "setupCommand": "Setup command",
       "secretsCommand": "Secrets command",
       "ownClientTitle": "Use your own Git client",
-      "ownClientDescription": "Clone with plain <code>git</code> instead of the Kortix command line.",
       "ownClientHelp": "Clone with any Git client, using a Kortix API key as the password.",
       "cloneAddressDescription": "Clone from this address with any Git client. Kortix signs the request for you, so there is no access token to create, paste, or keep on your machine.",
       "cloneAddress": "Clone address",
@@ -517,7 +514,25 @@ const catalog = {
       "invite": "Invite",
       "title": "Git repo",
       "loadFailed": "Could not load this workspace's repository",
-      "retry": "Retry"
+      "retry": "Retry",
+      "steps": {
+        "login": "Sign in",
+        "loginHint": "Opens your browser. Approve it there.",
+        "cloneHint": "Puts the code in a new folder, <code>{folder}</code>.",
+        "setup": "Open the folder and set it up",
+        "setupHint": "Sets up your coding agent and writes a <code>.env</code> file with the name of each secret. Values stay in Kortix.",
+        "push": "Send your work back",
+        "pushHint": "After you commit. Gets the latest first, then sends your changes."
+      },
+      "people": {
+        "workspaceTitle": "Invite to the workspace",
+        "workspaceHint": "For most people. They chat with agents and see the work. No GitHub needed.",
+        "workspaceLabel": "Invite by email",
+        "workspaceAction": "Invite people",
+        "codeTitle": "Invite to the code",
+        "codeHint": "For developers. They need a GitHub account.",
+        "codeNext": "GitHub emails them an invite. They get access once they accept it."
+      }
     },
     "workspace": {
       "updateFailed": "Failed to update workspace",
@@ -7205,7 +7220,13 @@ const catalog = {
         "comment": "Comment saved.",
         "takeover": "You’re reviewing this version.",
         "escalate": "A person needs to review this version."
-      }
+      },
+      "title": "Review",
+      "notFound": "This item is no longer available.",
+      "approveAsk": "Approve this work?",
+      "openNamed": "Open {name}",
+      "notSaved": "Couldn’t confirm your response. Try again.",
+      "approveWork": "Approve"
     },
     "reviewPage": {
       "review": "Review",
@@ -8577,7 +8598,6 @@ const catalog = {
     "connect": "Connect",
     "connecting": "Connecting…",
     "done": "Done",
-    "unsupported": "Open Kortix in Chrome, Edge, Brave or Arc to connect it.",
     "connectFailed": "Could not connect the browser. Try again.",
     "online": "Online",
     "offline": "Offline",
@@ -8608,12 +8628,6 @@ const catalog = {
       "own": "Only tabs it opens",
       "all": "All tabs",
       "description": "Which tabs a session can see."
-    },
-    "how": {
-      "title": "How it works",
-      "group": "Each session works in its own tab group, with a glow on the page.",
-      "control": "Take over or Stop from the bar on the page at any time.",
-      "own": "Only your own sessions can use your browser."
     },
     "copyLink": "Copy link",
     "linkCopied": "Link copied",
@@ -12022,11 +12036,16 @@ const catalog = {
   },
   "appsModal": {
     "mock": {
-      "group": "Kortix · Return my order",
-      "button": "Start return",
       "working": "Kortix is working",
       "takeOver": "Take over",
-      "stop": "Stop"
+      "stop": "Stop",
+      "ask": "Download my latest invoice",
+      "invoices": "Invoices",
+      "download": "Download",
+      "stepOpened": "Opened your billing page",
+      "stepFound": "Found the latest invoice",
+      "stepNow": "Downloading it",
+      "composer": "Ask Kortix…"
     }
   },
   "sessionDesktop": {
@@ -12862,7 +12881,10 @@ const catalog = {
         "keys": "Keys",
         "folders": "Shared folders",
         "rules": "Rules",
-        "workspace": "Workspace"
+        "workspace": "Workspace",
+        "repository": "Repository",
+        "gitPeople": "Invite people",
+        "gitLocal": "Work locally"
       }
     },
     "models": {

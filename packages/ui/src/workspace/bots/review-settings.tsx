@@ -44,13 +44,13 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
     <>
       {suggest ? (
         // Opaque: the chat scrolls behind the dock this stands in.
-        <Item size="sm" variant="outline" className="bg-popover border-kortix-blue mb-2 flex-nowrap max-sm:flex-wrap">
+        <Item size="sm" variant="outline" className="bg-popover border-kortix-blue mb-2 flex-nowrap max-sm:flex-col max-sm:items-stretch">
           <ItemMedia>
             <ShieldCheckIcon weight="fill" className="text-kortix-blue size-5" />
           </ItemMedia>
           <ItemContent>
             <ItemTitle>{t('suggest')}</ItemTitle>
-            <ItemDescription>{t('explain')}</ItemDescription>
+            <ItemDescription className="max-sm:line-clamp-none">{t('explain')}</ItemDescription>
           </ItemContent>
           <ItemActions>
             <Button

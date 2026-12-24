@@ -238,7 +238,7 @@ export function GeneralTabView({
               {workspaceRows}
               {workspaceId ? (
                 <SettingsRow label={copy.workspaceId} description={copy.workspaceIdDescription}>
-                  <CopyRow value={workspaceId} wrap className="w-full" />
+                  <CopyRow value={workspaceId} compact wrap className="max-w-full min-w-0" />
                 </SettingsRow>
               ) : null}
             </SettingsRowGroup>

@@ -40,6 +40,7 @@
     "./customize/sections/view/account-secret-resources-panel",
     "./customize/sections/view/agent-editor-primitives",
     "./customize/sections/view/channels-view",
+    "./customize/sections/view/connection-state",
     "./customize/sections/view/connector-connections",
     "./customize/sections/view/connectors-personal",
     "./customize/sections/view/gateway/_metrics",

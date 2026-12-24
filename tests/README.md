@@ -306,7 +306,9 @@ a todo `deployed` flow. To add a seam, tag its flow
 (`tags: ['deployed']`, or add `deployed` to the existing tags) and add the row
 here and in that test. A `harnessFlow` tag covers both harness variants.
 
-The gate is three parallel jobs and an aggregator:
+The staging-credential jobs below run only on the trusted `workflow_dispatch`
+path; a pull request into `prod` runs only the secret-free jobs. On the
+dispatched path the gate is three parallel jobs and an aggregator:
 
 - `deployed api smoke`: one job, `--target-api-full`, 4 API and 5 sandbox
   workers. About 1 min of runner setup, then ~3 min of flows. The 30-minute

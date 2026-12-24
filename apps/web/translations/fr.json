@@ -26614,6 +26614,7 @@
       "rows": {
         "general": "Général",
         "instructions": "Instructions",
+        "memory": "Mémoire",
         "model": "Modèle",
         "people": "Personnes",
         "channels": "Canaux",
@@ -26671,6 +26672,10 @@
       "instructionsUnavailable": "Impossible de lire le fichier d'instructions. Réessayez plus tard.",
       "usesTitle": "Ce qu’il peut utiliser",
       "changeAvatar": "Changer d’avatar"
+    },
+    "memory": {
+      "shared": "Ce que {name} a appris. Toutes les personnes qui utilisent {name} partagent ces pages.",
+      "personal": "Ce que {name} retient à votre sujet. Chaque personne a ses propres pages."
     },
     "people": {
       "manage": "Gérer l’accès",
@@ -28226,7 +28231,9 @@
       "empty": {
         "title": "Pas encore de mémoire dans {place}",
         "titleDm": "Pas encore de mémoire avec {place}",
+        "titleAgent": "{place} n’a pas encore de mémoire",
         "description": "Les agents enregistrent ici ce qu’ils apprennent et le lisent avant chaque réponse.",
+        "descriptionAgent": "Ce qu’il apprend en travaillant est enregistré ici, et il le lit avant chaque réponse.",
         "titleCompany": "Pas encore de mémoire de l’espace de travail",
         "openCompany": "Ouvrir la mémoire de l’espace de travail · {count, plural, one {# page} other {# pages}}"
       },
@@ -28933,6 +28940,17 @@
       "yes": "Oui",
       "no": "Non"
     }
+  },
+  "mediaViewer": {
+    "title": "Aperçu",
+    "close": "Fermer l’aperçu",
+    "previous": "Précédent",
+    "next": "Suivant",
+    "position": "{index} sur {total}",
+    "loading": "Chargement",
+    "imageUnavailable": "Cette image ne peut pas être affichée ici.",
+    "videoUnavailable": "Cette vidéo ne peut pas être lue ici.",
+    "download": "Télécharger"
   },
   "imageGen": {
     "generating": "Génération de l’image",
@@ -30885,7 +30903,17 @@
       },
       "showAll": "Afficher tous les modèles",
       "customTitle": "Un agent à vous",
-      "customizeAvatar": "Personnaliser l’avatar de l’agent"
+      "customizeAvatar": "Personnaliser l’avatar de l’agent",
+      "nameYourAgent": "Nommez votre agent",
+      "modelLabel": "Modèle",
+      "modelDefault": "Valeur par défaut de l’espace",
+      "accessLabel": "Accès",
+      "addPeople": "Ajouter des personnes ou des groupes",
+      "searchPeople": "Rechercher des personnes et des groupes",
+      "loadingPeople": "Chargement des personnes",
+      "noPeople": "Aucune personne ni aucun groupe trouvé",
+      "owner": "Propriétaire",
+      "addPeopleFailed": "L’agent est créé, mais ces personnes n’ont pas pu être ajoutées : {names}"
     },
     "chat": {
       "privateHint": "Chat privé. Vous seul le voyez.",

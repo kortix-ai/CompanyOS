@@ -38,6 +38,14 @@ export interface MemoryViewProps {
   layerKey: string;
   /** "#marketing", the DM's agent, or "Company": the copy's name for the layer. */
   place: string;
+  /**
+   * `settings`: the view sits in a settings pane, whose own header says what
+   * the memory is. The open page is the view's own state, not the URL's, and
+   * nothing links away to Workspace memory.
+   */
+  variant?: 'page' | 'settings';
+  /** Whether an open page holds an edit that is not saved. */
+  onDraftChange?: (hasDraft: boolean) => void;
 }
 
 /**
@@ -47,7 +55,7 @@ export interface MemoryViewProps {
  * and offers "Remember this…". The same view serves a channel, a DM and the
  * Company page.
  */
-export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
+export function MemoryView({ projectId, layerKey, place, variant = 'page', onDraftChange }: MemoryViewProps) {
   const t = useTranslations('spaces.memory');
   const router = useUiRouter();
   const pathname = useUiPathname();
@@ -78,7 +86,9 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
     const all = list.data ?? [];
     return sortMemoryPages(gone && gone.list === list.data ? all.filter((page) => page.page_id !== gone.pageId) : all);
   }, [list.data, gone]);
-  const requested = searchParams.get(MEMORY_PAGE_PARAM);
+  const inSettings = variant === 'settings';
+  const [ownPage, setOwnPage] = useState<string | null>(null);
+  const requested = inSettings ? ownPage : searchParams.get(MEMORY_PAGE_PARAM);
   const explicit = useMemo(
     () => (requested ? pages.find((page) => page.page_id === requested) : undefined),
     [pages, requested],
@@ -92,6 +102,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
     (pageId: string | null) => {
       setEditing(false);
       if (pageId !== selectedPageId) setHistory(null);
+      if (inSettings) return setOwnPage(pageId);
       const params = new URLSearchParams(searchParams.toString());
       if (pageId) params.set(MEMORY_PAGE_PARAM, pageId);
       else params.delete(MEMORY_PAGE_PARAM);
@@ -101,7 +112,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
         scroll: false,
       });
     },
-    [selectedPageId, searchParams, pathname, router],
+    [inSettings, selectedPageId, searchParams, pathname, router],
   );
   const handleBack = useCallback(() => setPage(null), [setPage]);
   const handleEdit = useCallback(() => setEditing(true), []);
@@ -210,6 +221,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
           projectId={projectId}
           kind={kind}
           place={place}
+          inSettings={inSettings}
           action={
             canWrite ? (
               <RememberPopover {...rememberProps}>
@@ -234,6 +246,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
         pages={pages}
         selectedId={selected?.page_id ?? null}
         onSelect={setPage}
+        companyLink={!inSettings && layerKey !== 'company'}
         // `?remember=1` (#general's "Get started"): "Remember this…" opens under the header.
         anchor={
           canWrite && remembering
@@ -268,6 +281,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
               onEdit={handleEdit}
               onHistory={handleHistoryOpen}
               onEditDone={handleEditDone}
+              onDraftChange={onDraftChange}
               onReload={() => void page.refetch().then(() => setEditorRun((run) => run + 1))}
               onRemoved={() => {
                 setGone({ pageId: selected.page_id, list: list.data });
@@ -291,7 +305,7 @@ export function MemoryView({ projectId, layerKey, place }: MemoryViewProps) {
           ) : null}
         </SplitSheet>
       ) : (
-        <MemoryAll kind={kind} place={place} pages={pages} onSelect={setPage} className="@max-md/memory:hidden" />
+        <MemoryAll kind={kind} place={place} explained={!inSettings} pages={pages} onSelect={setPage} className="@max-md/memory:hidden" />
       )}
     </div>
   );

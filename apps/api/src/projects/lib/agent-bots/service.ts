@@ -16,6 +16,7 @@
  * of an update) reads the access facts only.
  */
 import { resolveFeatureFlag } from '../../../feature-flags/registry';
+import { agentMemoryLayerKey, MY_KORTIX_MEMORY_LAYER_KEY } from '@kortix/api-contract';
 import type {
   Bot,
   BotChat,
@@ -35,7 +36,8 @@ import { MY_KORTIX_AGENT_NAME, canonicalAgentName } from '@kortix/shared';
 import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
-import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
+import { agentFolderNamesOnDrive, agentMemoryRoot, onAgentDriveSwitch } from '../../../drives/agent-folder';
+import { driveStorageAvailable } from '../../../drives/volumes';
 import { PROJECT_ACTIONS } from '../../../iam/actions';
 import { authorize, filterAccessibleObjects } from '../../../iam/authorize';
 import { logger } from '../../../lib/logger';
@@ -244,6 +246,15 @@ function accessOf(bot: BotAgent, actor: BotActor, facts: BotAccessFactSet) {
   );
 }
 
+function memoryLayerKeysOf(project: ProjectRow, bot: BotAgent, driveEnabled: boolean): Bot['memory_layer_keys'] {
+  if (!bot.enabled || !driveStorageAvailable()) return { bot: '', mine: '' };
+  const v2 = resolveFeatureFlag(project.metadata, 'memory_v2');
+  // Before `memory_v2` the pages are in the agent's own folder: with that switched off, no session of it reads them.
+  if (!bot.builtin) return { bot: v2 || driveEnabled ? agentMemoryLayerKey(bot.slug) : '', mine: '' };
+  // With `memory_v2` a person's pages are their own store in Files, not the `mykortix` folder.
+  return { bot: '', mine: v2 ? '' : MY_KORTIX_MEMORY_LAYER_KEY };
+}
+
 function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts: BotFacts): Bot {
   const profile = profileOf(facts.profiles, bot.slug);
   const chat = facts.chats.get(bot.slug) ?? null;
@@ -264,8 +275,9 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
     owner_user_id: profile.ownerUserId ?? '',
     visibility: botVisibilityOf(facts.grants.get(bot.slug)),
     status,
-    memory_paths: { bot: `/Agents/${bot.slug}/Memory`, mine: `${facts.personalFolder}/Memory/${bot.slug}` },
-    memory_layer_keys: { bot: '', mine: '' },
+    memory_paths: { bot: agentMemoryRoot(project.metadata, bot.slug), mine: `${facts.personalFolder}/Memory/${bot.slug}` },
+    // Empty where nothing holds the pages: no Drive storage, a disabled agent, or its own folder switched off. My Kortix remembers each person apart.
+    memory_layer_keys: memoryLayerKeysOf(project, bot, profile.driveEnabled),
     blocked_connectors: [],
     open_inbox_count: needsYou,
     access: accessOf(bot, actor, facts),

@@ -51,6 +51,7 @@ export function MemoryReader({
   onHistory,
   onEditDone,
   onReload,
+  onDraftChange,
   onRemoved,
   previewId = null,
   previewFocus = false,
@@ -76,6 +77,8 @@ export function MemoryReader({
   onEditDone: () => void;
   /** Reload after `version_conflict`. */
   onReload: () => void;
+  /** Whether the open page holds an edit that is not saved. */
+  onDraftChange?: (hasDraft: boolean) => void;
   /** The page is gone: leave it. */
   onRemoved: () => void;
   /** A version picked in History to preview; null: the current page. */
@@ -201,6 +204,7 @@ export function MemoryReader({
                 onSelectPage={onSelectPage}
                 onDone={onEditDone}
                 onReload={onReload}
+                onDraftChange={onDraftChange}
               />
             </Suspense>
             <PageFooter projectId={projectId} page={page} onSelectPage={onSelectPage} />

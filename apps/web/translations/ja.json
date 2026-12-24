@@ -26614,6 +26614,7 @@
       "rows": {
         "general": "一般",
         "instructions": "指示",
+        "memory": "メモリ",
         "model": "モデル",
         "people": "メンバー",
         "channels": "チャンネル",
@@ -26671,6 +26672,10 @@
       "instructionsUnavailable": "指示ファイルを読み込めませんでした。しばらくしてからもう一度お試しください。",
       "usesTitle": "使えるもの",
       "changeAvatar": "アバターを変更"
+    },
+    "memory": {
+      "shared": "{name} が学んだことです。{name} を使う全員がこれらのページを共有します。",
+      "personal": "{name} があなたについて覚えていることです。ページは人ごとに分かれています。"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -28226,7 +28231,9 @@
       "empty": {
         "title": "{place} のメモリはまだありません",
         "titleDm": "{place} とのメモリはまだありません",
+        "titleAgent": "{place} のメモリはまだありません",
         "description": "エージェントは学んだことをここに保存し、毎回の返信の前に読みます。",
+        "descriptionAgent": "作業中に学んだことがここに保存され、返信のたびに読み込まれます。",
         "titleCompany": "ワークスペースのメモリはまだありません",
         "openCompany": "ワークスペースのメモリを開く · {count, plural, other {# ページ}}"
       },
@@ -28933,6 +28940,17 @@
       "yes": "はい",
       "no": "いいえ"
     }
+  },
+  "mediaViewer": {
+    "title": "プレビュー",
+    "close": "プレビューを閉じる",
+    "previous": "前へ",
+    "next": "次へ",
+    "position": "{index} / {total}",
+    "loading": "読み込み中",
+    "imageUnavailable": "この画像はここでは表示できません。",
+    "videoUnavailable": "この動画はここでは再生できません。",
+    "download": "ダウンロード"
   },
   "imageGen": {
     "generating": "画像を生成中",
@@ -30885,7 +30903,17 @@
       },
       "showAll": "すべてのテンプレートを表示",
       "customTitle": "自分だけのエージェント",
-      "customizeAvatar": "エージェントのアバターをカスタマイズ"
+      "customizeAvatar": "エージェントのアバターをカスタマイズ",
+      "nameYourAgent": "エージェントに名前を付ける",
+      "modelLabel": "モデル",
+      "modelDefault": "ワークスペースの既定",
+      "accessLabel": "アクセス",
+      "addPeople": "メンバーまたはグループを追加",
+      "searchPeople": "メンバーとグループを検索",
+      "loadingPeople": "メンバーを読み込み中",
+      "noPeople": "メンバーまたはグループが見つかりません",
+      "owner": "オーナー",
+      "addPeopleFailed": "エージェントは作成されましたが、次のメンバーを追加できませんでした: {names}"
     },
     "chat": {
       "privateHint": "プライベートチャット。あなただけが見られます。",

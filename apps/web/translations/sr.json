@@ -26614,6 +26614,7 @@
       "rows": {
         "general": "Опште",
         "instructions": "Упутства",
+        "memory": "Memorija",
         "model": "Модел",
         "people": "Људи",
         "channels": "Канали",
@@ -26671,6 +26672,10 @@
       "instructionsUnavailable": "Датотека са упутствима није могла да се прочита. Покушајте поново касније.",
       "usesTitle": "Шта може да користи",
       "changeAvatar": "Промени аватар"
+    },
+    "memory": {
+      "shared": "Šta je {name} naučio. Svi koji koriste {name} dele ove stranice.",
+      "personal": "Šta {name} pamti o tebi. Svaka osoba ima svoje stranice."
     },
     "people": {
       "manage": "Управљај приступом",
@@ -28226,7 +28231,9 @@
       "empty": {
         "title": "Још нема меморије у {place}",
         "titleDm": "Још нема меморије са {place}",
+        "titleAgent": "{place} još nema memoriju",
         "description": "Агенти овде чувају оно што науче и читају то пре сваког одговора.",
+        "descriptionAgent": "Ono što nauči tokom rada čuva se ovde i čita pre svakog odgovora.",
         "titleCompany": "Још нема меморије радног простора",
         "openCompany": "Отвори меморију радног простора · {count, plural, one {# страница} few {# странице} other {# страница}}"
       },
@@ -28933,6 +28940,17 @@
       "yes": "Da",
       "no": "Ne"
     }
+  },
+  "mediaViewer": {
+    "title": "Pregled",
+    "close": "Zatvori pregled",
+    "previous": "Prethodno",
+    "next": "Sledeće",
+    "position": "{index} od {total}",
+    "loading": "Učitavanje",
+    "imageUnavailable": "Ova slika ne može da se prikaže ovde.",
+    "videoUnavailable": "Ovaj video ne može da se pusti ovde.",
+    "download": "Preuzmi"
   },
   "imageGen": {
     "generating": "Generisanje slike",
@@ -30885,7 +30903,17 @@
       },
       "showAll": "Прикажи све шаблоне",
       "customTitle": "Ваш сопствени агент",
-      "customizeAvatar": "Прилагоди аватар агента"
+      "customizeAvatar": "Прилагоди аватар агента",
+      "nameYourAgent": "Дај име свом агенту",
+      "modelLabel": "Модел",
+      "modelDefault": "Подразумевано за радни простор",
+      "accessLabel": "Приступ",
+      "addPeople": "Додај људе или групе",
+      "searchPeople": "Претражи људе и групе",
+      "loadingPeople": "Учитавање људи",
+      "noPeople": "Нема пронађених људи ни група",
+      "owner": "Власник",
+      "addPeopleFailed": "Агент је направљен, али ове особе нису могле да буду додате: {names}"
     },
     "chat": {
       "privateHint": "Приватни чет. Само га ви видите.",

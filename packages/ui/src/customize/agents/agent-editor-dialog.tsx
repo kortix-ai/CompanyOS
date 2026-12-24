@@ -40,6 +40,7 @@ import {
   type AgentEditorLocation,
   type AgentEditorRow,
   agentEditorRows,
+  agentMemoryKey,
   resolveAgentEditorRow,
 } from './agent-tabs';
 
@@ -186,6 +187,7 @@ function DialogSkeleton({
     builtin: bot.builtin === true,
     drivesOn,
     capabilities: capabilities.available.length > 0,
+    memory: agentMemoryKey(bot) !== null,
     simple,
     hasCommands: false,
   });

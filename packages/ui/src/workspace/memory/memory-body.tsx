@@ -67,6 +67,7 @@ export function MemoryBody({
   onSelectPage,
   onDone,
   onReload,
+  onDraftChange,
 }: {
   projectId: string;
   page: ProjectMemoryPage;
@@ -76,6 +77,8 @@ export function MemoryBody({
   onSelectPage: (pageId: string) => void;
   onDone: () => void;
   onReload: () => void;
+  /** Whether the body holds an edit that is not saved. */
+  onDraftChange?: (hasDraft: boolean) => void;
 }) {
   const t = useTranslations('spaces.memory');
   const update = useUpdateProjectMemoryPage(projectId);
@@ -83,10 +86,11 @@ export function MemoryBody({
   const [initial] = useState(() => markdownToDoc(page.body));
   const [sources] = useState(() => new Map(page.sources.map((source) => [source.number, source])));
   // Handlers bound once by the editor: they read the newest props.
-  const latest = useRef<{ save: () => void; cancel: () => void; open: (href: string) => boolean }>({
+  const latest = useRef<{ save: () => void; cancel: () => void; open: (href: string) => boolean; changed: (edited: boolean) => void }>({
     save: () => {},
     cancel: () => {},
     open: () => false,
+    changed: () => {},
   });
 
   const editor = useEditor({
@@ -126,7 +130,11 @@ export function MemoryBody({
         },
       },
     },
-    onUpdate: () => setError(null),
+    // Fires too when the editor turns read-only: only an editable body that reads differently is an edit.
+    onUpdate: ({ editor: body }) => {
+      setError(null);
+      latest.current.changed(body.isEditable && docToMarkdown(body.getJSON()) !== docToMarkdown(initial));
+    },
   });
 
   // Edit turns the same document editable; Cancel puts the page back as it was.
@@ -165,8 +173,12 @@ export function MemoryBody({
     return true;
   };
   useEffect(() => {
-    latest.current = { save, cancel: onDone, open };
+    latest.current = { save, cancel: onDone, open, changed: (edited) => onDraftChange?.(edited) };
   });
+  // Saved, cancelled or gone: nothing is left to lose.
+  useEffect(() => {
+    if (editing) return () => onDraftChange?.(false);
+  }, [editing, onDraftChange]);
 
   return (
     <SourcesContext.Provider value={{ sources, projectId }}>

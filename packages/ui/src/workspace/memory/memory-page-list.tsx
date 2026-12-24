@@ -106,6 +106,7 @@ export function MemoryPageList({
   pages,
   selectedId,
   onSelect,
+  companyLink,
   anchor,
   className,
 }: {
@@ -117,6 +118,8 @@ export function MemoryPageList({
   selectedId: string | null;
   /** null: the All view. */
   onSelect: (pageId: string | null) => void;
+  /** End the list with Workspace memory, which the layer's agent also reads. */
+  companyLink: boolean;
   /** Wraps the header row: "Remember this…" anchors to it when a link opens it. */
   anchor?: (header: ReactElement) => ReactNode;
   className?: string;
@@ -244,7 +247,7 @@ export function MemoryPageList({
           ) : null}
         </div>
       )}
-      {layerKey === 'company' ? null : <CompanyMemoryLink projectId={projectId} />}
+      {companyLink ? <CompanyMemoryLink projectId={projectId} /> : null}
     </nav>
   );
 }
@@ -278,7 +281,7 @@ function MemoryPageGroup({
       <DisclosureTrigger>
         <Button
           variant="ghost"
-          className="text-muted-foreground hover:bg-secondary hover:text-foreground focus-visible:ring-ring duration-fast w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
+          className="text-muted-foreground hover:bg-secondary hover:text-foreground aria-expanded:not-hover:bg-transparent aria-expanded:not-hover:text-muted-foreground focus-visible:ring-ring duration-fast w-full justify-between gap-2 px-2 text-left text-xs font-normal transition-colors focus-visible:ring-2 has-[>svg]:px-2"
         >
           <span className="min-w-0 truncate">{label}</span>
           <CaretRightIcon

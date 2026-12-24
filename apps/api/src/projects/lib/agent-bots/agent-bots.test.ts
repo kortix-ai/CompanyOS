@@ -167,6 +167,19 @@ describe('agentChatNote', () => {
     }
   });
 
+  test('memory: the agent is told to save what lasts, and that its pages are shared; with memory_v2 it saves with `kortix memory`', () => {
+    const input = { projectId: PROJECT_ID, webUrl: WEB_URL, name: 'Ledger', driveEnabled: true, driveAvailable: true };
+    const folder = agentChatNote(input);
+    expect(folder).toContain('shared by all your users');
+    expect(folder).toContain('save what lasts, nothing private');
+    for (const threadRootId of [null, '00000000-0000-4000-8000-000000000001']) {
+      const store = agentChatNote({ ...input, name: 'n'.repeat(10_000), memoryV2: true, threadRootId });
+      expect(store).toContain('`kortix memory set <name> --store agent`');
+      expect(store).not.toContain('/drives/agent/Memory');
+      expect(store.length).toBeLessThan(AGENT_CHAT_NOTE_MAX - 80);
+    }
+  });
+
   test('a very long name keeps the note within the limit', () => {
     expect(agentChatNote({ projectId: PROJECT_ID, webUrl: WEB_URL, name: 'n'.repeat(10_000), driveEnabled: true }).length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
   });

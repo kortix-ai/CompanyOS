@@ -26,8 +26,21 @@ import { logger } from '../lib/logger';
 import { db } from '../shared/db';
 import { projectsView } from '../workspaces/rows';
 import { projectPrimaryAgents } from './agent-drives';
-import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder } from './folders';
+import { driveStateOf, workspaceFolderOf } from './project-folder';
+import { AGENTS_DIR, FOLDER_MARKER, agentFolder, agentFolderEligible, agentFolderGrants, agentFolderOwner, isAgentFolder, MEMORY_DIR_NAME } from './folders';
 import { DriveStorageError, type DriveVolume, driveStorageAvailable, listVolumeFilesPage, type VolumeEntry, writeVolumeFile } from './volumes';
+
+/**
+ * The folder agent `slug` keeps its memory in: the one its turns list and its
+ * sessions write. `memory_v2` moves it into workspace memory (the `agent`
+ * store, memory/store-access.ts); before that it is `Memory/` in the agent's own folder,
+ * mounted at /drives/agent.
+ */
+export function agentMemoryRoot(metadata: unknown, slug: string): string {
+  return resolveFeatureFlag(metadata, 'memory_v2')
+    ? `${workspaceFolderOf(driveStateOf(metadata)).memory}/agents/${slug}`
+    : `${agentFolder(slug)}/${MEMORY_DIR_NAME}`;
+}
 
 /** The same bound as the Bot v0 spawn-chain walk (projects/lib/bots/memory.ts `sessionBot`). */
 const MAX_CHAIN_DEPTH = 20;

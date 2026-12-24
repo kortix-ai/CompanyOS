@@ -21,12 +21,15 @@ export function MemoryEmpty({
   projectId,
   kind,
   place,
+  inSettings = false,
   action,
 }: {
   projectId: string;
   kind: 'company' | 'channel' | 'dm';
   /** "#marketing" or the DM's agent. */
   place: string;
+  /** An agent's settings: the agent has the memory, and nothing links away. */
+  inSettings?: boolean;
   action?: ReactNode;
 }) {
   const t = useTranslations('spaces.memory.empty');
@@ -34,10 +37,10 @@ export function MemoryEmpty({
     <EmptyState
       className="min-h-full"
       media={<EmptyArt icon={SunDimIcon} />}
-      title={t(kind === 'dm' ? 'titleDm' : kind === 'company' ? 'titleCompany' : 'title', { place })}
-      description={t('description')}
+      title={t(inSettings ? 'titleAgent' : kind === 'dm' ? 'titleDm' : kind === 'company' ? 'titleCompany' : 'title', { place })}
+      description={t(inSettings ? 'descriptionAgent' : 'description')}
       action={action}
-      secondaryAction={kind === 'company' ? undefined : <CompanyMemoryButton projectId={projectId} />}
+      secondaryAction={inSettings || kind === 'company' ? undefined : <CompanyMemoryButton projectId={projectId} />}
     />
   );
 }

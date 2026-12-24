@@ -23,6 +23,7 @@ const GRID = 'grid grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))] gap-3';
 export function MemoryAll({
   kind,
   place,
+  explained = true,
   pages,
   onSelect,
   className,
@@ -30,6 +31,8 @@ export function MemoryAll({
   kind: 'company' | 'channel' | 'dm';
   /** "#marketing" or the DM's agent. */
   place: string;
+  /** Say what this memory is; false where the host's header does. */
+  explained?: boolean;
   /** Sorted by `sortMemoryPages`. */
   pages: readonly ProjectMemoryPageSummary[];
   onSelect: (pageId: string) => void;
@@ -44,14 +47,14 @@ export function MemoryAll({
           <h2 className="text-2xl leading-tight font-semibold tracking-tight">{t('all.title')}</h2>
           <p className="text-muted-foreground text-xs leading-snug tabular-nums">{t('pageCount', { count: pages.length })}</p>
         </header>
-        <p className="text-muted-foreground mt-6 flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs">
+        {explained ? <p className="text-muted-foreground mt-6 flex items-center gap-2.5 rounded-lg border px-3 py-2 text-xs">
           <span className="bg-muted text-foreground flex size-6 shrink-0 items-center justify-center rounded-md">
             <SunDimIcon aria-hidden className="size-3.5" />
           </span>
           <span className="min-w-0 text-pretty">
             {t(kind === 'company' ? 'all.explainCompany' : kind === 'dm' ? 'all.explainDm' : 'all.explainChannel', { place })}
           </span>
-        </p>
+        </p> : null}
         {groupMemoryPages(pages).map((group) => (
           <section key={group.type} aria-label={t(`group.${group.type}`)} className="mt-8 flex flex-col gap-2">
             <h3 className="text-muted-foreground text-xs">{t(`group.${group.type}`)}</h3>

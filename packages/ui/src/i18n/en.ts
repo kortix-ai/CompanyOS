@@ -9775,6 +9775,7 @@ const catalog = {
       "rows": {
         "general": "General",
         "instructions": "Instructions",
+        "memory": "Memory",
         "model": "Model",
         "people": "People",
         "channels": "Channels",
@@ -9832,6 +9833,10 @@ const catalog = {
       "instructionsUnavailable": "The instructions file could not be read. Try again later.",
       "usesTitle": "What it can use",
       "changeAvatar": "Change avatar"
+    },
+    "memory": {
+      "shared": "What {name} has learned. Everyone who uses {name} shares these pages.",
+      "personal": "What {name} remembers about you. Each person has their own pages."
     },
     "people": {
       "manage": "Manage access",
@@ -11280,7 +11285,9 @@ const catalog = {
       "empty": {
         "title": "No memory in {place} yet",
         "titleDm": "No memory with {place} yet",
+        "titleAgent": "{place} has no memory yet",
         "description": "Agents save what they learn here, and read it before every reply.",
+        "descriptionAgent": "What it learns as it works is saved here, and it reads it before every reply.",
         "titleCompany": "No Workspace memory yet",
         "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
@@ -11987,6 +11994,17 @@ const catalog = {
       "yes": "Yes",
       "no": "No"
     }
+  },
+  "mediaViewer": {
+    "title": "Preview",
+    "close": "Close preview",
+    "previous": "Previous",
+    "next": "Next",
+    "position": "{index} of {total}",
+    "loading": "Loading",
+    "imageUnavailable": "This image can't be shown here.",
+    "videoUnavailable": "This video can't be played here.",
+    "download": "Download"
   },
   "imageGen": {
     "generating": "Generating image",
@@ -13698,7 +13716,17 @@ const catalog = {
       },
       "showAll": "Show all templates",
       "customTitle": "An agent of your own",
-      "customizeAvatar": "Customize agent avatar"
+      "customizeAvatar": "Customize agent avatar",
+      "nameYourAgent": "Name your agent",
+      "modelLabel": "Model",
+      "modelDefault": "Workspace default",
+      "accessLabel": "Access",
+      "addPeople": "Add people or groups",
+      "searchPeople": "Search people and groups",
+      "loadingPeople": "Loading people",
+      "noPeople": "No people or groups found",
+      "owner": "Owner",
+      "addPeopleFailed": "The agent is created, but these people could not be added: {names}"
     },
     "chat": {
       "privateHint": "Private chat. Only you see it.",

@@ -157,7 +157,7 @@ const row = (params: Partial<Record<'tab' | 'view' | 'section', string>>, rows: 
 describe('the one editor nav', () => {
   test('five groups hold all nineteen rows once, in nav order', () => {
     expect(AGENT_EDITOR_GROUPS.flatMap((group) => group.rows)).toEqual([...AGENT_EDITOR_ROWS]);
-    expect(AGENT_EDITOR_ROWS).toHaveLength(19);
+    expect(AGENT_EDITOR_ROWS).toHaveLength(20);
     expect(AGENT_EDITOR_GROUPS.map((group) => group.key)).toEqual(['agent', 'reach', 'work', 'boundary', 'build']);
   });
 
@@ -287,7 +287,7 @@ const simple = (params: Partial<Record<'tab' | 'view' | 'section', string>>, row
 describe('the simple editor nav', () => {
   test('three plain groups: Agent, Access, Work', () => {
     expect(AGENT_EDITOR_GROUPS_SIMPLE.map((group) => [group.key, [...group.rows]])).toEqual([
-      ['agent', ['general', 'instructions', 'model', 'identity']],
+      ['agent', ['general', 'instructions', 'memory', 'model', 'identity']],
       ['access', ['people', 'connections', 'browser', 'apps', 'files', 'secrets', 'kortix']],
       ['work', ['triggers', 'skills', 'commands', 'extensions', 'tools']],
     ]);

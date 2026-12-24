@@ -26614,6 +26614,7 @@
       "rows": {
         "general": "Allgemein",
         "instructions": "Anweisungen",
+        "memory": "Gedächtnis",
         "model": "Modell",
         "people": "Personen",
         "channels": "Kanäle",
@@ -26671,6 +26672,10 @@
       "instructionsUnavailable": "Die Anweisungsdatei konnte nicht gelesen werden. Versuche es später erneut.",
       "usesTitle": "Was er nutzen kann",
       "changeAvatar": "Avatar ändern"
+    },
+    "memory": {
+      "shared": "Was {name} gelernt hat. Alle, die {name} nutzen, teilen diese Seiten.",
+      "personal": "Was {name} sich über dich merkt. Jede Person hat eigene Seiten."
     },
     "people": {
       "manage": "Zugriff verwalten",
@@ -28226,7 +28231,9 @@
       "empty": {
         "title": "Noch kein Speicher in {place}",
         "titleDm": "Noch kein Speicher mit {place}",
+        "titleAgent": "{place} hat noch kein Gedächtnis",
         "description": "Agents speichern hier, was sie lernen, und lesen es vor jeder Antwort.",
+        "descriptionAgent": "Was der Agent bei der Arbeit lernt, wird hier gespeichert und vor jeder Antwort gelesen.",
         "titleCompany": "Noch kein Workspace-Speicher",
         "openCompany": "Workspace-Speicher öffnen · {count, plural, one {# Seite} other {# Seiten}}"
       },
@@ -28933,6 +28940,17 @@
       "yes": "Ja",
       "no": "Nein"
     }
+  },
+  "mediaViewer": {
+    "title": "Vorschau",
+    "close": "Vorschau schließen",
+    "previous": "Zurück",
+    "next": "Weiter",
+    "position": "{index} von {total}",
+    "loading": "Wird geladen",
+    "imageUnavailable": "Dieses Bild kann hier nicht angezeigt werden.",
+    "videoUnavailable": "Dieses Video kann hier nicht abgespielt werden.",
+    "download": "Herunterladen"
   },
   "imageGen": {
     "generating": "Bild wird erstellt",
@@ -30885,7 +30903,17 @@
       },
       "showAll": "Alle Vorlagen anzeigen",
       "customTitle": "Ein eigener Agent",
-      "customizeAvatar": "Agent-Avatar anpassen"
+      "customizeAvatar": "Agent-Avatar anpassen",
+      "nameYourAgent": "Benenne deinen Agenten",
+      "modelLabel": "Modell",
+      "modelDefault": "Workspace-Standard",
+      "accessLabel": "Zugriff",
+      "addPeople": "Personen oder Gruppen hinzufügen",
+      "searchPeople": "Personen und Gruppen suchen",
+      "loadingPeople": "Personen werden geladen",
+      "noPeople": "Keine Personen oder Gruppen gefunden",
+      "owner": "Eigentümer",
+      "addPeopleFailed": "Der Agent wurde erstellt, aber diese Personen konnten nicht hinzugefügt werden: {names}"
     },
     "chat": {
       "privateHint": "Privater Chat. Nur du siehst ihn.",

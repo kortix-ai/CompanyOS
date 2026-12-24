@@ -26614,6 +26614,7 @@
       "rows": {
         "general": "Generale",
         "instructions": "Istruzioni",
+        "memory": "Memoria",
         "model": "Modello",
         "people": "Persone",
         "channels": "Canali",
@@ -26671,6 +26672,10 @@
       "instructionsUnavailable": "Impossibile leggere il file delle istruzioni. Riprova più tardi.",
       "usesTitle": "Cosa può usare",
       "changeAvatar": "Cambia avatar"
+    },
+    "memory": {
+      "shared": "Ciò che {name} ha imparato. Chiunque usi {name} condivide queste pagine.",
+      "personal": "Ciò che {name} ricorda di te. Ogni persona ha le proprie pagine."
     },
     "people": {
       "manage": "Gestisci accesso",
@@ -28226,7 +28231,9 @@
       "empty": {
         "title": "Ancora nessuna memoria in {place}",
         "titleDm": "Ancora nessuna memoria con {place}",
+        "titleAgent": "{place} non ha ancora memoria",
         "description": "Gli agenti salvano qui ciò che imparano e lo leggono prima di ogni risposta.",
+        "descriptionAgent": "Ciò che impara lavorando viene salvato qui, e lo legge prima di ogni risposta.",
         "titleCompany": "Ancora nessuna memoria del workspace",
         "openCompany": "Apri la memoria del workspace · {count, plural, one {# pagina} other {# pagine}}"
       },
@@ -28933,6 +28940,17 @@
       "yes": "Sì",
       "no": "No"
     }
+  },
+  "mediaViewer": {
+    "title": "Anteprima",
+    "close": "Chiudi anteprima",
+    "previous": "Precedente",
+    "next": "Successivo",
+    "position": "{index} di {total}",
+    "loading": "Caricamento",
+    "imageUnavailable": "Questa immagine non può essere mostrata qui.",
+    "videoUnavailable": "Questo video non può essere riprodotto qui.",
+    "download": "Scarica"
   },
   "imageGen": {
     "generating": "Generazione immagine",
@@ -30885,7 +30903,17 @@
       },
       "showAll": "Mostra tutti i modelli",
       "customTitle": "Un agente tutto tuo",
-      "customizeAvatar": "Personalizza l’avatar dell’agente"
+      "customizeAvatar": "Personalizza l’avatar dell’agente",
+      "nameYourAgent": "Dai un nome al tuo agente",
+      "modelLabel": "Modello",
+      "modelDefault": "Predefinito dello spazio",
+      "accessLabel": "Accesso",
+      "addPeople": "Aggiungi persone o gruppi",
+      "searchPeople": "Cerca persone e gruppi",
+      "loadingPeople": "Caricamento delle persone",
+      "noPeople": "Nessuna persona o gruppo trovato",
+      "owner": "Proprietario",
+      "addPeopleFailed": "L’agente è stato creato, ma non è stato possibile aggiungere queste persone: {names}"
     },
     "chat": {
       "privateHint": "Chat privata. Solo tu la vedi.",

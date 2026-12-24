@@ -26614,6 +26614,7 @@
       "rows": {
         "general": "常规",
         "instructions": "指令",
+        "memory": "记忆",
         "model": "模型",
         "people": "成员",
         "channels": "频道",
@@ -26671,6 +26672,10 @@
       "instructionsUnavailable": "无法读取说明文件。请稍后重试。",
       "usesTitle": "它可以使用的内容",
       "changeAvatar": "更换头像"
+    },
+    "memory": {
+      "shared": "{name} 学到的内容。使用 {name} 的所有人共享这些页面。",
+      "personal": "{name} 记住的关于你的内容。每个人都有自己的页面。"
     },
     "people": {
       "manage": "管理访问",
@@ -28226,7 +28231,9 @@
       "empty": {
         "title": "{place} 中还没有记忆",
         "titleDm": "与 {place} 还没有记忆",
+        "titleAgent": "{place} 还没有记忆",
         "description": "智能体会把学到的内容保存在这里，并在每次回复前阅读。",
+        "descriptionAgent": "它在工作中学到的内容会保存在这里，并在每次回复前读取。",
         "titleCompany": "还没有工作区记忆",
         "openCompany": "打开工作区记忆 · {count, plural, other {# 个页面}}"
       },
@@ -28933,6 +28940,17 @@
       "yes": "是",
       "no": "否"
     }
+  },
+  "mediaViewer": {
+    "title": "预览",
+    "close": "关闭预览",
+    "previous": "上一个",
+    "next": "下一个",
+    "position": "{index} / {total}",
+    "loading": "正在加载",
+    "imageUnavailable": "无法在此显示此图片。",
+    "videoUnavailable": "无法在此播放此视频。",
+    "download": "下载"
   },
   "imageGen": {
     "generating": "正在生成图像",
@@ -30885,7 +30903,17 @@
       },
       "showAll": "显示全部模板",
       "customTitle": "你自己的智能体",
-      "customizeAvatar": "自定义智能体头像"
+      "customizeAvatar": "自定义智能体头像",
+      "nameYourAgent": "为你的智能体命名",
+      "modelLabel": "模型",
+      "modelDefault": "工作区默认",
+      "accessLabel": "访问权限",
+      "addPeople": "添加成员或群组",
+      "searchPeople": "搜索成员和群组",
+      "loadingPeople": "正在加载成员",
+      "noPeople": "未找到成员或群组",
+      "owner": "所有者",
+      "addPeopleFailed": "智能体已创建，但无法添加以下成员：{names}"
     },
     "chat": {
       "privateHint": "私聊。只有你能看到。",

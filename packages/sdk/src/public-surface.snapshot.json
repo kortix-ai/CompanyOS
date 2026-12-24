@@ -1047,6 +1047,7 @@
     "isWireIdAheadOf",
     "isWorkflowTool",
     "isWorkspaceHasProjectError",
+    "issueMobileHandoffCode",
     "joinProjectSpace",
     "joinWorkspaceSpace",
     "kortixAppViewerToken",

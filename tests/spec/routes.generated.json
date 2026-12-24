@@ -1,6 +1,6 @@
 {
   "generatedAt": "static",
-  "count": 2182,
+  "count": 2184,
   "aliases": 876,
   "routes": [
     {
@@ -1372,6 +1372,14 @@
     {
       "method": "POST",
       "path": "/v1/auth/mfa/factors/:factorId/verify"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/exchange"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/issue"
     },
     {
       "method": "POST",

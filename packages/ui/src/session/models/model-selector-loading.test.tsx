@@ -105,7 +105,8 @@ test('a disabled chip picker renders a disabled trigger without a caret', () => 
     models: [SYNTHETIC_MODEL],
     selectedModel: { providerID: 'kortix', modelID: 'synthetic/model-one' },
   });
-  expect(html).toMatch(/<button[^>]*disabled=""/);
-  expect(html).toContain('Synthetic Model One');
-  expect(html).not.toContain('rotate-180');
+  const trigger = html.match(/<button[^>]*disabled=""[^>]*>[\s\S]*?<\/button>/)?.[0];
+  expect(trigger).toBeDefined();
+  expect(trigger).toContain('Synthetic Model One');
+  expect(trigger).not.toContain('<svg');
 });

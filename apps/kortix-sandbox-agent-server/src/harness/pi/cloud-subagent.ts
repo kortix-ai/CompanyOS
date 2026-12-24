@@ -94,9 +94,10 @@
  *
  * Guardrails: there is no fixed count of children per parent. A launch is
  * never refused for a count; if the API answers a capacity or transient
- * status (408, 429, 502, 503, 504, with `Retry-After` honoured) the call
- * waits and retries by itself until capacity returns, its signal aborts, or
- * the wait ceiling passes. A child at depth `maxDepth` cannot start another
+ * status (408, 429, 502, 503, 504, with `Retry-After` honoured) or a create
+ * that is still pending (202 with no session id), the call waits and retries
+ * the same idempotency key until the child exists, its signal aborts, or the
+ * wait ceiling passes. A child at depth `maxDepth` cannot start another
  * separate child (depth rides in `runtime_context` as `kortix.subagent.depth`):
  * the depth cap is the one refusal, and it names `session: "same"` as the way
  * out. An aborted parent call stops its child.
@@ -470,26 +471,47 @@ export async function cloudSpawnSession(
     if (!sent) logger.warn('[cloud-subagent] fork: the history was not acknowledged before the copy', { parent: api.sessionId })
   }
   // One key for every attempt: a retry after a 408/502/504 that the API already
-  // started answers with that same child instead of creating a second one.
+  // started answers with that same child instead of creating a second one, and
+  // the API re-runs a keyed create whose earlier attempt failed with no session.
   const idempotencyKey = crypto.randomUUID()
-  let created: Response
+  const now = opts.now ?? Date.now
+  const sleep = opts.sleep ?? delay
+  const createDeadline = now() + (input.waitMs ?? opts.waitCeilingMs ?? WAIT_CEILING_MS)
+  let created: Response | undefined
+  let createdJson: { session_id?: string; sessionId?: string; status?: string } | null = null
   try {
-    const queued = await fetchWithCapacityQueue(input, opts, () =>
-      http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
-        method: 'POST',
-        headers: { ...http.headers, 'idempotency-key': idempotencyKey },
-        body: JSON.stringify(createBody),
-      }),
-    )
-    if (queued.kind === 'aborted') return { sessionId: '', status: 'aborted', text: '', model }
-    if (queued.kind === 'exhausted') {
-      return { sessionId: '', status: 'error', text: '', error: `child session create answered ${queued.status}: ${queued.body.slice(0, 500)}`, model }
+    for (let pending = 0; ; pending++) {
+      const queued = await fetchWithCapacityQueue(input, opts, () =>
+        http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
+          method: 'POST',
+          headers: { ...http.headers, 'idempotency-key': idempotencyKey },
+          body: JSON.stringify(createBody),
+        }),
+      )
+      if (queued.kind === 'aborted') return { sessionId: '', status: 'aborted', text: '', model }
+      if (queued.kind === 'exhausted') {
+        return { sessionId: '', status: 'error', text: '', error: `child session create answered ${queued.status}: ${queued.body.slice(0, 500)}`, model }
+      }
+      created = queued.response
+      if (created.status !== 202) break
+      // 202 with a session id is a created child; 202 without one is a create
+      // still queued or running under this key. Ask again with the same key.
+      const body = (await created.json().catch(() => null)) as { session_id?: string; sessionId?: string; status?: string } | null
+      if (body?.session_id || body?.sessionId) {
+        createdJson = body
+        break
+      }
+      const wait = Math.min(CAPACITY_RETRY_BASE_MS * 2 ** pending, CAPACITY_RETRY_MAX_MS)
+      if (now() + wait > createDeadline) {
+        return { sessionId: '', status: 'error', text: '', error: `child session create is still ${body?.status ?? 'queued'} after waiting`, model }
+      }
+      await sleep(wait, input.signal)
     }
-    created = queued.response
   } catch (err) {
     if (input.signal?.aborted) return { sessionId: '', status: 'aborted', text: '', model }
     return { sessionId: '', status: 'error', text: '', error: `child session create failed: ${errorText(err)}`, model }
   }
+  if (!created) return { sessionId: '', status: 'error', text: '', error: 'child session create got no response', model }
   if (created.status !== 201 && created.status !== 202) {
     const body = (await created.text().catch(() => '')).slice(0, 2000)
     // A colleague whose access waits for the person: nothing started, and that is not a failure.
@@ -497,7 +519,7 @@ export async function cloudSpawnSession(
     if (pending) return { sessionId: '', status: 'awaiting_approval', text: pending.text, ...(pending.askId ? { askId: pending.askId } : {}), model }
     return { sessionId: '', status: 'error', text: '', error: `child session create answered ${created.status}: ${body.slice(0, 500)}`, model }
   }
-  const createdJson = (await created.json().catch(() => null)) as { session_id?: string; sessionId?: string } | null
+  if (!createdJson) createdJson = (await created.json().catch(() => null)) as { session_id?: string; sessionId?: string } | null
   const childId = createdJson?.session_id ?? createdJson?.sessionId ?? ''
   if (!childId) {
     return { sessionId: '', status: 'error', text: '', error: 'child session create returned no session_id', model }

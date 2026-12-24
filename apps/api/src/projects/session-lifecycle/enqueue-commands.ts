@@ -1,5 +1,5 @@
 import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../shared/db';
 import { SessionAgentMoved, SWITCH_IN_PROGRESS, withSessionAgent, type SessionAgentTx } from '../lib/session-agent-lock';
@@ -256,7 +256,7 @@ export async function claimCreateSessionCommand(
       const [existing] = await tx.select().from(sessionLifecycleCommands)
         .where(eq(sessionLifecycleCommands.idempotencyKey, command.idempotencyKey!)).limit(1);
       if (!existing) throw new Error('Create command idempotency conflict');
-      return { row: existing, existing: true };
+      return existingCreateReplay(existing, tx);
     });
   }
 
@@ -277,7 +277,51 @@ export async function claimCreateSessionCommand(
   if (!existing) {
     throw new Error(`Idempotent command ${command.idempotencyKey} conflicted but could not be loaded`);
   }
-  return { row: existing, existing: true };
+  return existingCreateReplay(existing, db);
+}
+
+/**
+ * A keyed create that failed inline (dead-lettered) with NO session made is
+ * retryable under the SAME idempotency key (KRTX-6019). The capacity queue
+ * reuses one key across attempts, so a retry after a 503 must run the create
+ * again, not replay the dead row as a 500 for ever. Only a row holding no
+ * session is reclaimed; a post-create failure has its session and replays it.
+ */
+async function existingCreateReplay(
+  row: SessionLifecycleCommandRow,
+  writer: Pick<typeof db, 'update'>,
+): Promise<{ row: SessionLifecycleCommandRow; existing: boolean }> {
+  const reclaimed = await reclaimFailedCreateCommand(row, writer);
+  return reclaimed ? { row: reclaimed, existing: false } : { row, existing: true };
+}
+
+async function reclaimFailedCreateCommand(
+  row: SessionLifecycleCommandRow,
+  writer: Pick<typeof db, 'update'>,
+): Promise<SessionLifecycleCommandRow | null> {
+  if (row.sessionId || (row.status !== 'failed' && row.status !== 'dead_lettered')) return null;
+  const result = (row.result ?? {}) as Record<string, unknown>;
+  if (typeof result.session_id === 'string' || typeof result.sessionId === 'string') return null;
+  const now = new Date();
+  const [reclaimed] = await writer
+    .update(sessionLifecycleCommands)
+    .set({
+      status: 'running',
+      lockedBy: `session-lifecycle-inline:${process.pid}:${randomUUID()}`,
+      lockedUntil: new Date(now.getTime() + LIFECYCLE_CLAIM_LOCK_MS),
+      lastError: null,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(sessionLifecycleCommands.commandId, row.commandId),
+        eq(sessionLifecycleCommands.idempotencyKey, row.idempotencyKey!),
+        isNull(sessionLifecycleCommands.sessionId),
+        inArray(sessionLifecycleCommands.status, ['failed', 'dead_lettered']),
+      ),
+    )
+    .returning();
+  return reclaimed ?? null;
 }
 
 export function resultFromExistingCommand(row: SessionLifecycleCommandRow): SessionLifecycleResult {

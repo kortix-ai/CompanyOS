@@ -347,8 +347,10 @@ async function createThenFinalize(
   // This is the INLINE path — the queued branch returned above — so `result` is
   // about to be handed to a waiting caller. Marking it retryable would leave the
   // command row queued for the drainer as well, and the caller (told by the
-  // guide that a 429/503 is worth retrying) retries with a fresh key: two billed
-  // sandboxes for one intent, both running initial_prompt.
+  // guide that a 429/503 is worth retrying) retries too: two billed sandboxes
+  // for one intent, both running initial_prompt. A same-key retry after this
+  // dead-letter reclaims the row in claimCreateSessionCommand when no session
+  // was made, so the caller can retry with the key it already holds.
   await markCommandFailed(row, message, {
     retryable: mayRequeueFailedCreate({
       answeredSynchronously: true,

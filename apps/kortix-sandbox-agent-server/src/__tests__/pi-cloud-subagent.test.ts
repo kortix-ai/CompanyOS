@@ -453,6 +453,56 @@ describe('cloudSpawnSession — guardrails', () => {
     expect(waits).toEqual([1000, 0])
   })
 
+  test('two 503s from the API are retried with the same idempotency key and the child starts', async () => {
+    const { impl, calls } = fakeApi({
+      create: [
+        { status: 503, body: { error: 'at capacity' } },
+        { status: 503, body: { error: 'at capacity' } },
+        { status: 201, body: { session_id: 'child-1' } },
+      ],
+      rows: [IDLE],
+      log: report('done after two 503s'),
+    })
+    const result = await cloudSpawnSession(
+      api(impl),
+      { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' },
+      { ...fast, waitCeilingMs: 60_000 },
+    )
+    expect(result).toMatchObject({ sessionId: 'child-1', status: 'completed', text: 'done after two 503s' })
+    const creates = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))
+    expect(creates).toHaveLength(3)
+    expect(new Set(creates.map((c) => c.headers['idempotency-key'])).size).toBe(1)
+  })
+
+  test('a pending create (202, no session id) is asked again with the same key until 201', async () => {
+    const { impl, calls } = fakeApi({
+      create: [
+        { status: 202, body: { status: 'pending', session_id: null } },
+        { status: 202, body: { status: 'queued', session_id: null } },
+        { status: 201, body: { session_id: 'child-1' } },
+      ],
+      rows: [IDLE],
+      log: report('done after pending'),
+    })
+    const result = await cloudSpawnSession(
+      api(impl),
+      { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' },
+      { ...fast, waitCeilingMs: 60_000 },
+    )
+    expect(result).toMatchObject({ sessionId: 'child-1', status: 'completed', text: 'done after pending' })
+    const creates = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))
+    expect(creates).toHaveLength(3)
+    expect(new Set(creates.map((c) => c.headers['idempotency-key'])).size).toBe(1)
+  })
+
+  test('a create still pending past the wait ceiling returns an error, not an unmanaged child', async () => {
+    const { impl, calls } = fakeApi({ create: { status: 202, body: { status: 'pending', session_id: null } } })
+    const result = await cloudSpawnSession(api(impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' }, { ...fast, waitCeilingMs: 0 })
+    expect(result).toMatchObject({ sessionId: '', status: 'error' })
+    expect(result.error).toContain('still pending')
+    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))).toHaveLength(1)
+  })
+
   test('a queued launch aborted by the parent creates no child and stops waiting', async () => {
     const abort = new AbortController()
     const { impl, calls } = fakeApi({ create: { status: 503, body: { error: 'at capacity' }, headers: { 'retry-after': '1' } } })

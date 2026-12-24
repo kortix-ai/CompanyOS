@@ -349,11 +349,13 @@ describe('createKortixAuth — expiry, refresh, sign-out, abuse', () => {
       expect(res.status).toBe(403);
       expect(await res.json()).toEqual({ error: 'cross_site_request', error_description: 'Cross-site requests are not accepted.' });
     }
-    const secFetch = await auth.handler(new Request(`${APP}/api/kortix/auth/proxy/workspaces`, {
-      method: 'POST',
-      headers: { cookie, 'sec-fetch-site': 'cross-site' },
-    }));
-    expect(secFetch.status).toBe(403);
+    for (const site of ['cross-site', 'same-site']) {
+      const secFetch = await auth.handler(new Request(`${APP}/api/kortix/auth/proxy/workspaces`, {
+        method: 'POST',
+        headers: { cookie, 'sec-fetch-site': site },
+      }));
+      expect(secFetch.status).toBe(403);
+    }
     expect(calls.filter((c) => c.url.startsWith(BACKEND))).toEqual([]);
     expect(await auth.viewer(new Request(`${APP}/x`, { headers: { cookie } }))).not.toBeNull();
   });

@@ -220,7 +220,8 @@ export function safeReturnTo(value: string | null | undefined): string {
  * browsers always send one of them on a cross-site request.
  */
 function crossSiteRequest(request: Request): boolean {
-  if (request.headers.get('sec-fetch-site') === 'cross-site') return true;
+  const site = request.headers.get('sec-fetch-site');
+  if (site && site !== 'same-origin' && site !== 'none') return true;
   const origin = request.headers.get('origin');
   if (origin === null) return false;
   try {

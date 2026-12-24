@@ -175,6 +175,7 @@ function mount(rows: Row[], viewport = 600, scrollHeight = viewport) {
  */
 function live(rows: Omit<Row, 'top'>[], opened = 600) {
   let viewport = opened;
+  const folded = new Set<string>();
   const heights = new Map(rows.map((row) => [row.id, row.height] as const));
   act(() => {
     root.render(<Harness rows={rows.map((row) => ({ ...row, top: 0 }))} />);
@@ -216,10 +217,15 @@ function live(rows: Omit<Row, 'top'>[], opened = 600) {
     const noBox = () => row.controls === 'hidden' && trigger.getAttribute('aria-expanded') === 'false';
     stubLive(rowEls[i]!.querySelector('div')!, () => (noBox() ? 0 : docTop(row.id) - el.scrollTop), () => (noBox() ? 0 : height()));
     const triggerTop = () => docTop(row.id) + (above ? height() - 20 : 0) - el.scrollTop;
-    stubLive(trigger, () => (viewport === 0 ? 0 : triggerTop()), () => 20);
+    const unseen = () => viewport === 0 || folded.has(row.id);
+    stubLive(trigger, () => (unseen() ? 0 : triggerTop()), () => (unseen() ? 0 : 20));
   });
   const triggerOf = (id: string) => rowEls[rows.findIndex((row) => row.id === id)]!.querySelector<HTMLElement>('button')!;
   stubLive(spacer, () => contentEnd() - el.scrollTop, room);
+  const lay = (id: string, height: number) => {
+    heights.set(id, height);
+    moveTo(top);
+  };
   return {
     el,
     room,
@@ -227,10 +233,13 @@ function live(rows: Omit<Row, 'top'>[], opened = 600) {
     settle: () => act(() => autoRef?.scrollToBottom()),
     /** A row changes height: the browser clamps, then the observer settles. What follows is painted. */
     resize: (id: string, height: number) => {
-      heights.set(id, height);
-      moveTo(top);
+      lay(id, height);
       act(() => observers.forEach((observer) => observer.fire()));
     },
+    /** The same, read in the commit that made it: a layout effect runs before the observer. */
+    lay,
+    /** A turn's work is folded away: its row stays mounted with no box (`display: none`). */
+    fold: (id: string) => folded.add(id),
     /** The viewport gets another height: a tall draft, or 0 while the chat is hidden. */
     view: (height: number) => {
       viewport = height;
@@ -257,10 +266,10 @@ function live(rows: Omit<Row, 'top'>[], opened = 600) {
 }
 
 const stubLive = (el: Element, top: () => number, height: () => number) => {
-  Object.defineProperty(el, 'getBoundingClientRect', {
-    value: () => ({ top: top(), bottom: top() + height(), height: height(), left: 0, right: 0, width: 0, x: 0, y: top(), toJSON: () => ({}) }),
-    configurable: true,
-  });
+  const rect = () => ({ top: top(), bottom: top() + height(), height: height(), left: 0, right: 0, width: 0, x: 0, y: top(), toJSON: () => ({}) });
+  Object.defineProperty(el, 'getBoundingClientRect', { value: rect, configurable: true });
+  // No box: out of the document, or `display: none`.
+  Object.defineProperty(el, 'getClientRects', { value: () => (el.isConnected && height() > 0 ? [rect()] : []), configurable: true });
 };
 
 /** The spacer height after a settle (`scrollToBottom` drives one). */
@@ -577,6 +586,41 @@ describe('a row the reader opens or closes stays where it is on screen (KRTX-604
     expect(page.el.scrollHeight).toBe(1024);
   });
 
+  test('a click on a name inside an open row holds nothing either', () => {
+    const page = threeTurns();
+    page.toggle('u2');
+    animate(page, 'u2', [320], () => {});
+    page.settle();
+    runFrames(1000, 1016);
+    act(() => page.triggerOf('u2').querySelector<HTMLElement>('[data-test="name"]')!.click());
+    runFrames(1000);
+    page.resize('u2', 200);
+    expect(page.el.scrollHeight).toBe(1124);
+  });
+
+  test('an open row that is folded away with its turn\'s work does not move the view', () => {
+    const page = live([{ id: 'u0', height: 900 }, { id: 'u1', height: 300 }, { id: 'u2', height: 900 }]);
+    page.scrollTo(700);
+    runFrames(1000, 1016);
+    page.toggle('u1');
+    animate(page, 'u1', [400], () => {});
+    page.fold('u1');
+    page.resize('u1', 40);
+    for (const height of [950, 1000, 1050]) page.resize('u2', height);
+    expect(page.el.scrollTop).toBe(700);
+  });
+
+  test('a sideways wheel is not the reader leaving the row', () => {
+    const page = live([{ id: 'u0', height: 900 }, { id: 'u1', height: 1000, controls: 'above' }, { id: 'u2', height: 900 }]);
+    page.scrollTo(1500);
+    act(() => page.triggerOf('u1').click());
+    runFrames(1000, 1016);
+    const at = page.seen('u1');
+    page.toggle('u1');
+    act(() => page.el.dispatchEvent(new win.WheelEvent('wheel', { deltaX: 40, deltaY: 0 }) as unknown as Event));
+    animate(page, 'u1', [700, 300, 60], () => expect(page.seen('u1')).toBe(at));
+  });
+
   test('a closed row that leaves the chat leaves no blank page behind', () => {
     const page = threeTurns();
     page.toggle('u2');
@@ -746,6 +790,33 @@ describe('a history pull holds its own anchor (KRTX-6049)', () => {
     act(() => hold.release());
     page.resize('u2', 950);
     expect(page.seen('u1')).toBe(at);
+  });
+
+  test('a reader who scrolls during the pull takes the view with them, held row or not', () => {
+    const page = live([{ id: 'older', height: 0 }, { id: 'u0', height: 900 }, { id: 'u1', height: 200 }, { id: 'u2', height: 900 }]);
+    page.scrollTo(700);
+    runFrames(1000, 1016);
+    page.toggle('u1');
+    const hold = pull(page);
+    page.resize('older', 400);
+    expect(page.el.scrollTop).toBe(1100);
+    page.scrollTo(900);
+    runFrames(1000, 1016);
+    page.resize('u2', 950);
+    act(() => hold.release());
+    expect(page.el.scrollTop).toBe(900);
+  });
+
+  test('a held row that goes away with the end of the pull leaves the correction to the pull', () => {
+    const page = live([{ id: 'older', height: 0 }, { id: 'u0', height: 900 }, { id: 'u1', height: 200 }, { id: 'u2', height: 900 }]);
+    page.scrollTo(500);
+    runFrames(1000, 1016);
+    page.toggle('u1');
+    const hold = pull(page);
+    page.fold('u1');
+    page.lay('older', 400);
+    act(() => hold.release());
+    expect(page.el.scrollTop).toBe(900);
   });
 
   test('the browser anchors nothing during the pull, and the turns again after it', () => {

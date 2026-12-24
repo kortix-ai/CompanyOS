@@ -130,11 +130,16 @@ function seenTop(el: HTMLElement, row: HTMLElement): number {
   return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
 }
 
+/** Is `row` laid out? Not once it left the chat, nor inside work that is folded away. */
+function hasBox(row: HTMLElement): boolean {
+  return row.getClientRects().length > 0;
+}
+
 /** What opening a row leaves in place. A "Show more" sits under the text it opens and goes down with
  *  its end: that text, when it is on screen already. Else the trigger. */
 function opensUnder(trigger: HTMLElement): HTMLElement {
   const text = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
-  return text && text.getBoundingClientRect().height > 0 ? text : trigger;
+  return text && hasBox(text) ? text : trigger;
 }
 
 function isRowOpen(trigger: Element): boolean {
@@ -205,7 +210,10 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const seen = seenTop(el, row);
     return { row, seen, below: el.clientHeight - seen, top: el.scrollTop };
   }, []);
-  const isRowHeld = useCallback(() => !followRef.current && heldRef.current?.seen != null, []);
+  const isRowHeld = useCallback(() => {
+    const held = heldRef.current;
+    return !followRef.current && held !== null && held.seen !== null && hasBox(held.row);
+  }, []);
 
   /** The sent message's element, or null when none is on screen. */
   const sentElement = useCallback((): HTMLElement | null => {
@@ -303,7 +311,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const roomDelta = plan ? plan.room - plan.prevRoom : 0;
     const expectedScrollHeight = scrollHeight + roomDelta;
     const hasSentEl = sendWaitRef.current !== null ? Boolean(sentElement()) : false;
-    if (heldRef.current && !heldRef.current.row.isConnected) hold(null);
+    // In a hidden chat nothing has a box, and the row comes back with it.
+    if (heldRef.current && clientHeight > 0 && !hasBox(heldRef.current.row)) hold(null);
     const held = heldRef.current;
     const seen = held ? seenTop(el, held.row) : 0;
 
@@ -503,17 +512,17 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
         stopGlide();
         setFollow(false, 'row-toggle');
       }
-      if (isRowOpen(trigger)) {
-        if (openedRef.current) openedRef.current = 'closing';
-        hold(placeOf(el, trigger));
-        return;
-      }
-      const place = placeOf(el, opensUnder(trigger));
-      // Before the next layout, and only when the row did open: a click on a file name inside a
-      // closed row opens the file instead.
+      const wasOpen = isRowOpen(trigger);
+      const place = placeOf(el, wasOpen ? trigger : opensUnder(trigger));
+      // Before the next layout, and only when the row did open or close: a click on a file name
+      // inside the row opens the file instead.
       requestAnimationFrame(() => {
-        if (trigger.isConnected && !isRowOpen(trigger)) return;
+        if (trigger.isConnected && isRowOpen(trigger) === wasOpen) return;
         hold(place);
+        if (wasOpen) {
+          if (openedRef.current) openedRef.current = 'closing';
+          return;
+        }
         const givesBack = followRef.current || openedRef.current !== null;
         setFollow(false, 'row-opened');
         openedRef.current = givesBack ? 'open' : null;

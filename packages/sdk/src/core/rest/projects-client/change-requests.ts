@@ -176,6 +176,8 @@ export interface ListChangeRequestsOptions {
    * filtering at the source instead.
    */
   originSessionId?: string;
+  /** Only the requests opened from a session of this agent (its name). An older API ignores it. */
+  agent?: string;
   /** Page size. The server's default is 50; above 500 it answers 400. */
   limit?: number;
   /** A previous page's `next_cursor`: continue the list after it. */
@@ -208,6 +210,7 @@ export async function listChangeRequests(
   const params = new URLSearchParams();
   if (status) params.set('status', status);
   if (options?.originSessionId) params.set('origin_session_id', options.originSessionId);
+  if (options?.agent) params.set('agent', options.agent);
   if (options?.held) params.set('held', options.held);
   if (options?.path) params.set('path', options.path);
   if (options?.limit != null) params.set('limit', String(options.limit));
@@ -227,18 +230,20 @@ export async function listChangeRequests(
   );
 }
 
-export async function getChangeRequest(projectId: string, crId: string) {
+export async function getChangeRequest(projectId: string, crId: string, options?: { showErrors?: boolean }) {
   return unwrap(
     await backendApi.get<ChangeRequestDetailResponse>(
       `/workspaces/${projectId}/change-requests/${crId}`,
+      { showErrors: options?.showErrors },
     ),
   );
 }
 
-export async function getChangeRequestDiff(projectId: string, crId: string) {
+export async function getChangeRequestDiff(projectId: string, crId: string, options?: { showErrors?: boolean }) {
   return unwrap(
     await backendApi.get<ChangeRequestDiffResponse>(
       `/workspaces/${projectId}/change-requests/${crId}/diff`,
+      { showErrors: options?.showErrors },
     ),
   );
 }
@@ -767,6 +772,7 @@ export interface ChangeRequestDiffWithRevision {
  *   record. A git change request (no `held:` prefix) has no revision: only
  *   the diff is read. An empty `head_ref` is unknown: the record is read.
  * - Neither: the change request is read, then the diff.
+ * - `showErrors: false`: a refused read does not reach the host's `onError`.
  */
 export async function getChangeRequestDiffWithRevision(
   projectId: string,
@@ -774,12 +780,14 @@ export async function getChangeRequestDiffWithRevision(
   options?: {
     change_request?: Pick<ChangeRequest, 'head_ref' | 'origin_session_id' | 'metadata'>;
     head_ref?: string;
+    showErrors?: boolean;
   },
 ): Promise<ChangeRequestDiffWithRevision> {
   const known = options?.change_request;
   const git = !known && !!options?.head_ref && !options.head_ref.startsWith(HELD_HEAD_REF_PREFIX);
-  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId)).change_request);
-  const diff = await getChangeRequestDiff(projectId, crId);
+  const quiet = { showErrors: options?.showErrors };
+  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId, quiet)).change_request);
+  const diff = await getChangeRequestDiff(projectId, crId, quiet);
   const revision = record ? heldConfigChangeOf(record)?.revision : undefined;
   return revision === undefined ? { diff } : { diff, revision };
 }

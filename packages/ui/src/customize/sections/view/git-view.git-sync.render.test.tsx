@@ -20,7 +20,7 @@ import { UiProvider, type UiI18nHost } from '../../../providers/ui-provider';
 
 let canPush = true;
 const Passthrough = ({ children }: { children?: ReactNode }) => createElement('div', null, children);
-mock.module('../../../primitives/hint', () => ({ default: Passthrough }));
+mock.module('../../../primitives/hint', () => ({ default: Passthrough, Hint: Passthrough }));
 mock.module('../../../internal/lib/use-deployment-cli-install-command', () => ({
   useDeploymentCliInstallCommand: () => 'install kortix',
 }));

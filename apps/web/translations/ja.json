@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, other {# 件の警告}}",
       "errorsOff": "エラーのあるエージェントとトリガーは、修正されるまでオフになります。",
       "warningsOnly": "すべて引き続き動作します。",
+      "line": "{line}行目",
       "error": "エラー",
       "warning": "警告",
       "fix": "My Kortix で修正",
@@ -2426,6 +2427,7 @@
       "privateDescription": "{count, plural, other {{connectors}は一度に1つのアカウントを認証するため、このセッションを実行するアカウントで接続する必要があります。}}"
     },
     "composerMenus": {
+      "thisAgent": "このエージェント",
       "noMatches": "一致する項目はありません",
       "mentionSuggestions": "メンション候補",
       "searching": "検索中…",
@@ -11011,7 +11013,9 @@
       "expired": "このアップロードは期限切れです。削除して、ファイルをもう一度添付してください。",
       "checkConnection": "接続を確認してから、再試行してください。",
       "driveFileUnavailable": "{name} をドライブから添付できませんでした。移動されたか、開く権限がなくなった可能性があります。",
-      "driveFilePending": "ドライブのファイルの添付が終わるまで待ってから送信してください。"
+      "driveFilePending": "ドライブのファイルの添付が終わるまで待ってから送信してください。",
+      "pastedNotLoaded": "再度貼り付けてください",
+      "pastedNotShown": "この端末には表示できるテキストが残っていません。アップロード済みのファイルは添付されたままです。"
     },
     "i18nComplete": {
       "text73c2c404f25d": "チームとの通話を予約",
@@ -23159,14 +23163,11 @@
     "manageApps": "すべてのアプリ",
     "allLabel": "このワークスペースのすべてのアプリ（後から追加されるものも含む）。",
     "needsGrant": "許可が判定",
-    "openWithoutGrant": "許可は不要",
     "grantNote": "エージェントには Kortix 権限に <code>project.app.read</code> も必要です。",
     "emptyTitle": "アプリはまだありません",
     "emptyDescription": "このワークスペースにデプロイしたアプリが、エージェントの選択肢としてここに表示されます。",
-    "viewLabel": "表示するアプリ",
-    "viewAll": "すべてのアプリ",
-    "mineEmptyTitle": "このエージェントはまだアプリを作成していません",
-    "mineEmptyDescription": "このエージェントがデプロイしたアプリがここに表示されます。ほかのアプリを渡すには「すべてのアプリ」を開きます。"
+    "madeByAgent": "このエージェントが作成",
+    "everyAgent": "すべてのエージェントが利用可能"
   },
   "agentScope": {
     "modeAll": "すべて",
@@ -26500,7 +26501,10 @@
       "suggestChanges": "変更を提案",
       "suggestNote": "{changed}。このエージェントの管理権限を持つ人が承認します。",
       "accessSuggestNote": "アクセスの変更は提案になります。このエージェントの管理権限を持つ人が承認します。",
-      "suggestionOpen": "提案 #{number} が未処理"
+      "suggestionOpen": "提案 #{number} が未処理",
+      "colorReset": "色をリセット",
+      "colorSample": "あなたのメッセージ",
+      "messageColor": "メッセージの色"
     },
     "myKortix": {
       "allowed": "許可",
@@ -26703,7 +26707,7 @@
       "manageItem": "{name} を管理",
       "copied": "コピーしました",
       "copyFailed": "コピーできませんでした",
-      "copyAddress": "アドレスをコピー",
+      "copyAddress": "メールアドレスをコピー",
       "copyNumber": "番号をコピー",
       "remove": "削除",
       "removeTitle": "{name} を削除しますか？",
@@ -26715,7 +26719,9 @@
       "emailSendersMe": "あなただけが送信できます。後で変更できます。",
       "emailSendersAnyone": "誰でも送信できます。後で変更できます。",
       "cancel": "キャンセル",
-      "save": "保存"
+      "save": "保存",
+      "allAddresses": "すべてのメールアドレス",
+      "allNumbers": "すべての電話番号"
     },
     "folder": {
       "title": "専用フォルダー",
@@ -26738,13 +26744,23 @@
       "title": "{name} の設定",
       "close": "閉じる",
       "openFullPage": "ページ全体を開く",
-      "saved": "{name} を保存しました",
-      "saveFailed": "{name} を保存できませんでした",
+      "saved": "変更を保存しました",
+      "saveFailed": "変更を保存できませんでした",
       "discardTitle": "変更を破棄しますか？",
       "discardDescription": "{name} への変更は保存されていません。",
       "discard": "破棄",
       "loadError": "{name} の設定を読み込めませんでした",
-      "retry": "再試行"
+      "retry": "再試行",
+      "saving": "変更を保存しています…",
+      "deleteTitle": "{name} を削除しますか？",
+      "deleteDescription": "エージェントをワークスペースから削除します。これまでのチャットとファイルは残ります。",
+      "deleteWithTriggers": "エージェントと {count, plural, other {# 件のトリガー}}をワークスペースから削除します。これまでのチャットとファイルは残ります。",
+      "deleteDefault": "My Kortix がデフォルトのエージェントになります。",
+      "deleting": "{name} を削除しています…",
+      "deleted": "{name} を削除しました",
+      "deleteFailed": "{name} を削除できませんでした",
+      "deleteIsDefault": "これはデフォルトのエージェントです。先に別のデフォルトエージェントを選んでください。",
+      "deleteTriggersForbidden": "{name} のトリガーを削除する権限が必要です"
     },
     "inherits": {
       "missing": "このコネクタはワークスペースにありません。",
@@ -29026,7 +29042,10 @@
     "captchaSolving": "CAPTCHA を解いています…",
     "captchaSolved": "CAPTCHA を解決しました",
     "captchaFailed": "CAPTCHA にあなたの操作が必要です",
-    "onPage": "{host} を表示中"
+    "onPage": "{host} を表示中",
+    "off": "このワークスペースではエージェントブラウザーがオフです。",
+    "offHint": "オンにすると、エージェントの操作を見たり、引き継いだりできます。",
+    "turnOn": "このワークスペースでオンにする"
   },
   "browserLive": {
     "title": "ライブ",
@@ -29539,6 +29558,14 @@
     "cardLinearIssue": "Linear の課題",
     "cardGithubUser": "GitHub アカウント",
     "cardGithubRepo": "リポジトリ"
+  },
+  "markdownChangeRequestLinks": {
+    "open": "未適用",
+    "checking": "確認中",
+    "merged": "マージ済み",
+    "reverted": "取り消し済み",
+    "closed": "却下済み",
+    "files": "{count, plural, other {# 件のファイル}}"
   },
   "markdownSessionLinks": {
     "working": "作業中",
@@ -30879,7 +30906,13 @@
         "ask": "まず何から始めましょうか？",
         "putToWork": "{name}に任せる",
         "ownTitle": "自分で書く",
-        "ownHint": "メッセージ欄にやりたいことを書いてください"
+        "ownHint": "メッセージ欄にやりたいことを書いてください",
+        "can": "{list}ができます。",
+        "canGoals": "目標の設定と進み具合の確認",
+        "canDocuments": "ドキュメントの作成",
+        "canApps": "小さなアプリの作成",
+        "canChecks": "定期的なチェック",
+        "canBrowse": "ウェブブラウザの操作"
       },
       "examples": {
         "first": "何をしてくれますか？",
@@ -30905,8 +30938,6 @@
       "earlierFailed": "以前のメッセージを読み込めませんでした。",
       "dismissFailed": "質問を閉じられませんでした。もう一度お試しください。",
       "waitsElsewhere": "{count, plural, other {#件のリクエストがこのチャットの外で待っています}}",
-      "threadNeedsInput": "{count, plural, other {#件があなたの回答を待っています}}",
-      "answerInThread": "回答する",
       "openAsk": "開く",
       "votedWaiting": "{count, plural, other {#件の質問に投票済み · 他のメンバーを待っています}}",
       "reminder": "リマインダー",
@@ -30931,37 +30962,221 @@
       "threadLimit": "{name} はすでに 25 件の作業中です。どれかが終わってから再試行してください。",
       "driveFilesOnly": "このファイルはここでは送信できません。デバイス、自分のフォルダ、またはエージェントのフォルダのファイルを送信してください。",
       "uploadFailed": "ファイルをアップロードできませんでした。もう一度お試しください。",
-      "workingOn": "<b>{title}</b> に取り組み中"
+      "workingOn": "<b>{title}</b> に取り組み中",
+      "starters": {
+        "goal": {
+          "title": "目標を決める",
+          "line": "達成したいことを伝えると、進み具合を追います",
+          "message": "目標を作るのを手伝ってください。何をいつまでに達成したいかを私に聞き、手順を提案して、私が同意したら作成してください。"
+        },
+        "document": {
+          "title": "ドキュメントを書く",
+          "line": "共有できる概要、計画、レポート",
+          "message": "ドキュメントを書いてください。内容と読む人を私に聞いてから、最初の版を見せてください。"
+        },
+        "app": {
+          "title": "アプリを作る",
+          "line": "あなたやチームのための小さなツール",
+          "message": "チーム向けの小さなアプリを作ってください。何ができるとよいか、誰が使うかを私に聞いてから、最初の版を作ってください。"
+        },
+        "check": {
+          "title": "定期的なチェックを設定する",
+          "line": "決まった間隔で確認してお知らせします",
+          "message": "定期的なチェックを設定してください。何をどのくらいの間隔で見るかを私に聞き、対応が必要なときはここで知らせてください。"
+        },
+        "ideas": {
+          "title": "提案してもらう",
+          "line": "あなたの仕事に合ったアイデア",
+          "message": "このワークスペースで利用できるものを確認して、私のためにできる役立つことを3つ提案してください。まだどれも始めないでください。"
+        },
+        "roleMessage": "{title}。先に必要なことがあれば、ここで聞いてください。",
+        "role": {
+          "software-factory": {
+            "title": "未処理のプルリクエストを確認する",
+            "line": "待っているものと進められるもの"
+          },
+          "product-engineer": {
+            "title": "小さな機能を計画する",
+            "line": "大まかなアイデアから最初の手順まで"
+          },
+          "qa-engineer": {
+            "title": "重要な流れをテストする",
+            "line": "順番に試して、問題を一覧にします"
+          },
+          "code-health": {
+            "title": "古くなったパッケージを探す",
+            "line": "急ぎのものから短い一覧で"
+          },
+          "release-notes": {
+            "title": "今週のリリースノートを書く",
+            "line": "変わったことを分かりやすく"
+          },
+          "product-designer": {
+            "title": "画面をレビューする",
+            "line": "分かりにくい点と直し方"
+          },
+          "technical-writer": {
+            "title": "はじめてのガイドを書く",
+            "line": "新しいユーザーの最初の手順"
+          },
+          "data-analyst": {
+            "title": "データで質問に答える",
+            "line": "はっきりした数字とその出どころ"
+          },
+          "research-analyst": {
+            "title": "テーマを調べる",
+            "line": "出典付きの短いまとめ"
+          },
+          "marketing-writer": {
+            "title": "公開のお知らせを下書きする",
+            "line": "編集できる最初の版"
+          },
+          "sales-outbound": {
+            "title": "連絡する会社を探す",
+            "line": "優良顧客に近い会社の短い一覧"
+          },
+          "customer-support": {
+            "title": "未対応の問い合わせを整理する",
+            "line": "急ぎのものと返信の内容"
+          },
+          "chief-of-staff": {
+            "title": "今日の予定を立てる",
+            "line": "先にやることと後でよいこと"
+          },
+          "recruiter": {
+            "title": "求人情報を書く",
+            "line": "募集中の職種の最初の版"
+          }
+        }
+      },
+      "step": {
+        "thinking": "考えています",
+        "handoff": "別のエージェントに引き継いでいます",
+        "checkIn": "別のエージェントに確認しています",
+        "newTask": "タスクを始めています",
+        "progress": "進み具合を更新しています",
+        "taskList": "タスク一覧を確認しています",
+        "planning": "計画しています",
+        "readFiles": "ファイルを読んでいます",
+        "searchFiles": "ファイルを検索しています",
+        "readPage": "ウェブページを読んでいます",
+        "searchWeb": "ウェブを検索しています",
+        "searchImages": "画像を探しています",
+        "makeImage": "画像を作成しています",
+        "makeVideo": "動画を作成しています",
+        "makeSlides": "プレゼンテーションを作成しています",
+        "share": "結果を共有しています",
+        "change": "変更を加えています"
+      },
+      "origin": {
+        "task": "タスク",
+        "reminder": "リマインダー",
+        "trigger": "トリガー",
+        "channel": "チャンネル",
+        "email": "メール",
+        "phone": "電話",
+        "changeRequest": "変更リクエスト #{number}",
+        "changeRequestPlain": "変更リクエスト"
+      }
     },
     "add": {
-      "label": "追加",
-      "tabsLabel": "エージェントのタブ",
-      "chat": "チャット",
+      "tabsLabel": "固定済み",
       "new": "新規{kind}",
-      "newGoal": "新しい目標",
       "import": "インポート",
-      "all": "すべて表示",
-      "drive": "ドライブ",
-      "review": "レビュー",
-      "skills": "スキル",
-      "triggers": "トリガー",
-      "connectors": "コネクタ",
-      "saveFailed": "タブを保存できませんでした。もう一度お試しください。",
+      "saveFailed": "固定を保存できませんでした。もう一度お試しください。",
       "options": "{name} のオプション",
-      "removeTab": "タブを削除",
-      "removed": "{name} を削除しました",
-      "undo": "元に戻す"
+      "undo": "元に戻す",
+      "unpin": "固定を解除",
+      "unpinned": "{name} の固定を解除しました",
+      "morePins": "他 {count} 件の固定項目",
+      "full": "ヘッダーに固定できるのは {count} 件までです。先に 1 件解除してください。"
     },
     "panel": {
       "label": "{name} の詳細",
       "close": "閉じる",
-      "unsaved": "未保存の変更",
-      "discard": "破棄",
-      "save": "保存",
       "browser": "ブラウザ",
       "files": "ファイル",
       "terminal": "ターミナル",
-      "more": "ツールとフォルダー"
+      "more": "ツールとフォルダー",
+      "tabsLabel": "パネルのタブ",
+      "addTab": "タブを追加",
+      "closeTab": "{name}を閉じる",
+      "showMore": "さらに表示",
+      "noReview": "変更リクエストはまだありません。",
+      "reviewFailed": "変更リクエストを読み込めませんでした",
+      "noArtifacts": "公開されたものはまだありません。",
+      "artifactsFailed": "アーティファクトを読み込めませんでした",
+      "noTerminal": "エージェントが作業を始めるとターミナルを開けます。",
+      "tab": {
+        "review": "レビュー",
+        "artifacts": "アーティファクト",
+        "tasks": "タスク",
+        "browser": "ブラウザ",
+        "terminal": "ターミナル",
+        "apps": "アプリ",
+        "drive": "ドライブ",
+        "goals": "ゴール",
+        "triggers": "トリガー",
+        "skills": "スキル",
+        "connectors": "コネクタ",
+        "new": "新しいタブ"
+      },
+      "artifact": "アーティファクト",
+      "scope": {
+        "label": "表示する対象",
+        "agent": "このエージェント",
+        "all": "すべてのエージェント"
+      },
+      "filter": {
+        "kind": "種類",
+        "allKinds": "すべての種類",
+        "status": "ステータス",
+        "allStatuses": "すべてのステータス"
+      },
+      "reviewFilter": {
+        "agent": "エージェント",
+        "open": "オープンを先頭に",
+        "created": "作成日",
+        "updated": "最終更新",
+        "files": "変更ファイル数",
+        "asc": "昇順",
+        "desc": "降順"
+      },
+      "reviewStatus": {
+        "open": "オープン",
+        "merged": "マージ済み",
+        "closed": "クローズ"
+      },
+      "noMatch": "一致するものがありません。",
+      "clearSearch": "検索とフィルターをクリア",
+      "showAll": "すべてのエージェントを表示",
+      "pin": "{name} をヘッダーに固定",
+      "unpin": "{name} の固定を解除",
+      "searchApps": "アプリを検索",
+      "searchGoals": "ゴールを検索",
+      "searchReview": "変更を検索",
+      "noApps": "アプリはまだありません。",
+      "appsFailed": "アプリを読み込めませんでした",
+      "appGone": "このアプリは利用できなくなりました。",
+      "noGoals": "ゴールはまだありません。",
+      "goalsFailed": "ゴールを読み込めませんでした",
+      "newTab": {
+        "search": "検索または開く…",
+        "sections": "セクション",
+        "recent": "最近",
+        "matches": "結果"
+      },
+      "editSkills": "スキルを編集",
+      "noSkills": "スキルはまだありません。",
+      "editConnectors": "コネクタを編集",
+      "noConnectors": "コネクタはまだありません。",
+      "connectorsFailed": "コネクタを読み込めませんでした",
+      "terminalSession": "セッション",
+      "sessionFrom": "セッション · {time}",
+      "thisSession": "このセッション",
+      "sessionWorking": "作業中",
+      "driveRoot": "すべてのファイル",
+      "driveFileMissing": "このファイルはもう Drive にありません。"
     },
     "tabs": {
       "work": "タスク",
@@ -31089,6 +31304,21 @@
       "hideBots": "エージェントを非表示",
       "showArchived": "アーカイブ済みを表示",
       "compactView": "コンパクト表示",
+      "newSection": "新しいセクション",
+      "sectionName": "名前（空欄で区切り線）",
+      "moveToSection": "セクションに移動",
+      "renameSection": "名前を変更",
+      "moveUp": "上へ移動",
+      "moveDown": "下へ移動",
+      "removeSection": "セクションを削除",
+      "otherAgents": "その他のエージェント",
+      "sectionEmpty": "ここにエージェントをドラッグ",
+      "sectionOptions": "{name}のオプション",
+      "topOfList": "リストの一番上",
+      "noMessages": "まだメッセージはありません",
+      "stateReply": "新しい返信",
+      "stateWaiting": "{count, plural, one {あなたの対応待ち} other {#件があなたの対応待ち}}",
+      "stateWorking": "{count, plural, one {作業中} other {#件のタスクを作業中}}",
       "copyLink": "リンクをコピー",
       "linkCopied": "リンクをコピーしました",
       "pinTop": "上部に固定",
@@ -31238,7 +31468,8 @@
     "tabs": {
       "all": "すべて",
       "suggested": "提案",
-      "scheduled": "予定"
+      "scheduled": "予定",
+      "suggestions": "提案"
     },
     "groups": {
       "needs_you": "対応が必要",
@@ -31274,7 +31505,7 @@
     },
     "add": {
       "label": "タスクを追加",
-      "placeholder": "タスクを追加すると{bot}がすぐに始めます",
+      "placeholder": "{bot}に何を頼みますか？",
       "yourBot": "あなたのエージェント",
       "botPicker": "エージェントを選ぶ",
       "botPicked": "エージェント: {bot}。別のエージェントを選ぶ",
@@ -31288,7 +31519,8 @@
       "title": "タスクはまだありません",
       "description": "上でタスクを追加するか、提案から始めましょう。",
       "viewSuggestions": "提案を見る",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "完了したタスクはまだありません"
     },
     "emptyScheduled": {
       "title": "予定はありません",
@@ -31298,11 +31530,11 @@
       "ask": "タスクを提案",
       "askBot": "タスクをさらに提案",
       "looking": "{bot}がタスクを探しています…",
-      "lookingIn": "{bot} が {apps} を確認しています…",
+      "lookingIn": "{bot}が{count, plural, other {#個のアプリ}}を確認しています…",
       "emptyTitle": "提案はまだありません",
       "emptyDescription": "{bot}に、接続済みのアプリで仕事を探すよう頼みます。",
       "noneTitle": "今は提案がありません",
-      "noneDescription": "{bot}がチャットで理由を伝えます。",
+      "noneDescription": "{bot}は接続済みのアプリで新しい作業を見つけられませんでした。",
       "noAppsTitle": "接続済みのアプリはありません",
       "noAppsDescription": "アプリを接続すると、{bot} が作業を見つけます。",
       "connect": "アプリを接続",
@@ -31320,6 +31552,7 @@
       "next": "次のタスク",
       "more": "タスクの操作",
       "markDone": "完了にする",
+      "openSession": "セッションを開く",
       "rename": "名前を変更",
       "renameLabel": "タスクのタイトル",
       "reopen": "再開",
@@ -31838,10 +32071,10 @@
     "accessLabel": "{agent} のアクセス",
     "accessHelp": "エージェントのコネクタページで変更したり、ツールごとに許可・確認・ブロックを設定したりできます。",
     "connectDescription": "アプリのアカウントをワークスペースに追加し、{agent} に付与します。",
-    "levelDefaultHelp": "コネクタのルール。すべてのエージェントで共通です。",
-    "levelReadHelp": "読み取りは実行されます。それ以外はまず人に確認します。",
-    "levelFullHelp": "すべてのツールが実行されます。",
-    "levelCustomHelp": "ツールごとに許可・確認・ブロック。このエージェントとこのアカウントのみ。",
+    "levelDefaultHelp": "この接続のルールに従います。",
+    "levelReadHelp": "情報を調べます。変更の前に確認します。",
+    "levelFullHelp": "確認せずにすべてのツールを使います。",
+    "levelCustomHelp": "ツールごとに許可・確認・ブロックを選びます。",
     "giveAccess": "アクセスを付与",
     "connectorAccessDescription": "{connector} の各アカウントを使える人と、各エージェントがそのアカウントでできること。",
     "accountNoAgents": "このアカウントを使うエージェントはまだいません",

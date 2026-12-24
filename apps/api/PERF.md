@@ -161,6 +161,22 @@ Base `851fcca0d4`, 20/s, 4 alternating rounds a version on the same cores, 1,220
 
 On one machine `needs-input` p99 went from 32.4-32.9 to 32.6-35.8: the rounds overlap, no verdict. The gain on `asks` depends on how many connector calls wait: with none, nothing changes.
 
+**Connectors list, peer messages** (`connectors/db-deps-catalog.ts`, `lib/session-connector-bindings.ts`, `peer-messages/service.ts`). Prod, 24 h: 26,147 and 17,213 reads, p50 93 and 48 ms.
+- The connectors list read its rows after the check for the caller's own computers, then five batches in a row inside the account lookup, the ownership and the icons. The rows are now read next to the computer check, and again when that check wrote something. Only the audience still waits, for whether the caller is a service account. Still 18 statements.
+- Peer messages marked expired messages first, then listed. Both now start at once; the list is read again when a message expired.
+
+Base `066d917558`, 20/s, 27 connectors with 769 tools, lists of 15 to 100 messages, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| connectors list | 4.2 ms away | 129-132 to 89-90 | 160-167 to 113-124 | 22% |
+| peer messages | 4.2 ms away | 69-70 to 60-62 | 91-94 to 77-83 | 8% |
+| both | same machine | 11-18 to 11-15 | 29-38 to 28-37 | not claimed |
+
+Not changed: 104 of 27,158 connector lists took over a second in prod in 24 h. 31 of them ran Git commands, once per workspace, which fits the first list making the built-in connector. The other 73 are not explained.
+
+**Looked at, not changed: triggers and review summary.** Triggers (1,010 reads a day, p50 238 ms) waits for a Git fetch that keeps the list true to the manifest. Review summary already makes its counts at once.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

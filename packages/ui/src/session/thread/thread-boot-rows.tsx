@@ -8,6 +8,7 @@ import { cn } from '../../lib/utils';
 import { errorToast } from '../../primitives/toast';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { useUiViewerId } from '../../providers/ui-provider';
+import { COMPOSER_RAISED_CARD_CLASS } from '../composer/composer';
 import { ComposerChatInput } from '../composer/composer-chat-input';
 import type { DraftScope } from '../composer/draft/composer-draft';
 import { projectQueueRows } from '../composer/queue-projection';
@@ -172,6 +173,7 @@ export function ThreadBootRows({
       )}
       {readOnly ? null : (
         <ComposerChatInput
+          cardClassName={COMPOSER_RAISED_CARD_CLASS}
           onSend={handleSend}
           sessionId={sessionId}
           projectId={projectId}

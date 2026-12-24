@@ -137,7 +137,7 @@ function PreviewShell({
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2.5')}>
-        <DetailSidebarToggle />
+        <DetailSidebarToggle className="ml-1" />
         <ViewerPathPill
           icon={getFileIcon(fileName, { className: 'size-4', variant: 'monochrome' })}
           path={path}

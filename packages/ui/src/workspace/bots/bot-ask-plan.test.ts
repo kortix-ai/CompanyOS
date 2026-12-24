@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeedsYouItem, SessionAsk } from '@kortix/sdk';
 
-import { botAskPlan } from './bot-ask-plan';
+import { botAskPlan, workWaitsOnAsk } from './bot-ask-plan';
 
 const item = (id: string, kind: NeedsYouItem['kind'], over: Partial<NeedsYouItem> = {}): NeedsYouItem => ({
   id,
@@ -62,5 +62,16 @@ describe('botAskPlan', () => {
     });
     expect(plan.sessions).toEqual([]);
     expect(plan.access.map((a) => a.id)).toEqual(['grant:2']);
+  });
+});
+
+describe('workWaitsOnAsk', () => {
+  const work = { kind: 'working' as const, key: 'working', at: '', rootId: 'root-2', sessionId: 'worker-2' };
+  const access = { sessions: [], access: [ask('access:2', 'access')] };
+  test('an access ask hides the work it came after, not work sent later or a named line of another session', () => {
+    expect(workWaitsOnAsk(work, access, '2026-12-01T09:59:00Z')).toBe(true);
+    expect(workWaitsOnAsk(work, access, '2026-12-01T10:01:00Z')).toBe(false);
+    expect(workWaitsOnAsk({ ...work, about: 'Report' }, access, null)).toBe(false);
+    expect(workWaitsOnAsk({ ...work, about: 'Report', workSessionId: 'other' }, access, '2026-12-01T10:01:00Z')).toBe(true);
   });
 });

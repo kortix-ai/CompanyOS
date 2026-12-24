@@ -165,8 +165,8 @@ describe('buildMentionSections — Drive files', () => {
       query: 'report',
       currentSessionId: undefined,
     });
-    expect(sections[0]!.items.map((row) => row.value)).toEqual(['/Company/report/q3.md', '/Report Card.pdf']);
-    expect(sections[0]!.items[1]!.description).toBe('/');
+    expect(sections[0]!.items.map((row) => row.value)).toEqual(['/Report Card.pdf', '/Company/report/q3.md']);
+    expect(sections[0]!.items[0]!.description).toBe('/');
   });
 
   test('shows at most 8 Drive files', () => {

@@ -175,6 +175,7 @@ export function registerChangeRequestsRoutes(): void {
           .object({
             status: queryText('`open`, `merged`, `closed` or `all`. Default: every status. Anything else is a 400.'),
             origin_session_id: queryText('Only the change requests this session opened.'),
+            agent: queryText('Only the change requests opened from a session of this agent (its name).'),
             limit: queryText(
               `Change requests per page, an integer from 1 to ${CHANGE_REQUEST_LIST_MAX_LIMIT}. Default ${CHANGE_REQUEST_LIST_DEFAULT_LIMIT}. Anything else is a 400.`,
             ),
@@ -250,6 +251,7 @@ export function registerChangeRequestsRoutes(): void {
         await listChangeRequestsForProject(projectId, {
           status: statusFilter as 'open' | 'merged' | 'closed' | 'all' | undefined,
           originSessionId: originSessionId ?? undefined,
+          agent: normalizeString(c.req.query('agent')) ?? undefined,
           limit,
           cursor: cursor ?? undefined,
           visibleTo: await changeRequestVisibleTo(c, loaded, view),

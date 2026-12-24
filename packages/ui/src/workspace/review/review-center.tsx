@@ -2380,7 +2380,7 @@ export function ReviewCenter({
         {focus ? (
           toBar(
             <header className={REVIEW_BAR}>
-              <SidebarToggle />
+              <SidebarToggle className="ml-0.5 sm:-ml-1.5" />
               {focusCards ? <ClosePaneButton onClick={back} part="back" /> : null}
               <ReviewCrumb inSidebar={!!headerTools} viewMenu={viewMenu} title={selected.title} />
               {filterMenu}
@@ -2515,7 +2515,7 @@ export function ReviewCenter({
           <div className="border-border flex h-11 shrink-0 items-center gap-1 border-b px-2.5">
             {/* The page has no title row: the sidebar opener lives here. It draws
                 nothing while the sidebar is open. */}
-            <SidebarToggle />
+            <SidebarToggle className="ml-1" />
             <Tabs
               value={showQuestions ? 'questions' : segment}
               onValueChange={(v) => {
@@ -2867,7 +2867,7 @@ export function ReviewCenter({
               {focus && !selected
                 ? toBar(
                     <header className={REVIEW_BAR}>
-                      <SidebarToggle />
+                      <SidebarToggle className="ml-0.5 sm:-ml-1.5" />
                       <ReviewCrumb
                         inSidebar={!!headerTools}
                         viewMenu={viewMenu}

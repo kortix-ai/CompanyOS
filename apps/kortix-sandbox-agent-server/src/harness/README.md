@@ -548,6 +548,16 @@ Frame classification (`V1_TRANSCRIPT_EVENTS` in
   beyond `KortixSessionEvent` (`session.created`, `session.updated`,
   `session.diff`, `session.compacted`, pty, lsp, `kortix.*` daemon frames).
 
+`kortix.chat.draft` is one of the daemon frames: `{ runtime_session_id,
+draft_id, state: writing|sent|failed, text }`. A chat session answers with
+`kortix board post`, a `bash` call, so its answer is no assistant text.
+`pi/chat-draft.ts` reads the post's text out of the arguments of that call
+while the model writes them and publishes the whole text so far, at most every
+80 ms; then `sent` or `failed` once the command ends. Only the session's own
+agent publishes it, only for a command that is the post itself with its text
+inline, and only up to the first text the shell fills in (`$`, a backtick). A
+post it cannot read shows when it is stored.
+
 The copy is a `tap` on the v1 bus (`kortixEventBus()` installs it): a
 daemon-internal listener that runs before the subscribers and is not counted
 in `subscriberCount`. The journal's v1 listener is a tap too. The
@@ -1682,7 +1692,9 @@ retries, so a long turn whose connection drops now and then never runs out.
 A model call that sends nothing for `KORTIX_PI_MODEL_SILENCE_MS` (default 3 min,
 never above `KORTIX_PI_NO_PROGRESS_MS`) fails as a transient "timed out" error and is retried the same way
 (`model-stall.ts`). The gateway's keep-alives hold a silent upstream open, so pi
-is the only side that sees the stall. While a model call runs, the turn's
+is the only side that sees the stall. A call that writes more than 2,000 blank
+characters in a row into a tool call's arguments fails the same way: a stuck
+model sends those without end, so it is never silent. While a model call runs, the turn's
 no-progress watchdog stands down: it covers only the gaps between calls.
 
 A `/summarize` is a turn of its own, named by its compaction marker (the user

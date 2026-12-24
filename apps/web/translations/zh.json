@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, other {# 个警告}}",
       "errorsOff": "有错误的智能体和触发器会保持关闭，直到错误被修复。",
       "warningsOnly": "一切仍正常运行。",
+      "line": "第 {line} 行",
       "error": "错误",
       "warning": "警告",
       "fix": "使用 My Kortix 修复",
@@ -2426,6 +2427,7 @@
       "privateDescription": "{count, plural, other {{connectors}一次授权一个账户，因此必须使用此会话运行所用的账户进行连接。}}"
     },
     "composerMenus": {
+      "thisAgent": "此智能体",
       "noMatches": "没有匹配项",
       "mentionSuggestions": "提及建议",
       "searching": "搜索中…",
@@ -11011,7 +11013,9 @@
       "expired": "此上传已过期。请移除后重新添加文件。",
       "checkConnection": "请检查网络连接，然后重试。",
       "driveFileUnavailable": "无法从云盘附加 {name}。它可能已被移动，或者你已无法打开它。",
-      "driveFilePending": "请等待云盘文件附加完成后再发送。"
+      "driveFilePending": "请等待云盘文件附加完成后再发送。",
+      "pastedNotLoaded": "文本丢失，请重新粘贴",
+      "pastedNotShown": "此设备上已没有可显示的文本。已上传的文件仍在附件中。"
     },
     "i18nComplete": {
       "text73c2c404f25d": "预约与我们团队通话",
@@ -23159,14 +23163,11 @@
     "manageApps": "全部应用",
     "allLabel": "本工作区中的每个应用，包括之后新增的。",
     "needsGrant": "由授权决定",
-    "openWithoutGrant": "无需授权",
     "grantNote": "智能体的 Kortix 权限还需要包含 <code>project.app.read</code>。",
     "emptyTitle": "尚无应用",
     "emptyDescription": "部署到本工作区的应用会显示在这里，供智能体选择。",
-    "viewLabel": "显示哪些应用",
-    "viewAll": "所有应用",
-    "mineEmptyTitle": "此智能体尚未创建应用",
-    "mineEmptyDescription": "此智能体部署的应用会显示在这里。打开“所有应用”可为它分配其他应用。"
+    "madeByAgent": "由此智能体创建",
+    "everyAgent": "对所有智能体开放"
   },
   "agentScope": {
     "modeAll": "全部",
@@ -26500,7 +26501,10 @@
       "suggestChanges": "建议更改",
       "suggestNote": "{changed}。拥有此代理管理权限的人会接受它们。",
       "accessSuggestNote": "访问权限的更改是建议。拥有此代理管理权限的人会接受它们。",
-      "suggestionOpen": "建议 #{number} 待处理"
+      "suggestionOpen": "建议 #{number} 待处理",
+      "colorReset": "重置颜色",
+      "colorSample": "你的消息",
+      "messageColor": "消息颜色"
     },
     "myKortix": {
       "allowed": "已允许",
@@ -26703,7 +26707,7 @@
       "manageItem": "管理 {name}",
       "copied": "已复制",
       "copyFailed": "无法复制",
-      "copyAddress": "复制地址",
+      "copyAddress": "复制邮箱",
       "copyNumber": "复制号码",
       "remove": "移除",
       "removeTitle": "移除 {name}？",
@@ -26715,7 +26719,9 @@
       "emailSendersMe": "只有你可以来信。之后可以更改。",
       "emailSendersAnyone": "任何人都可以来信。之后可以更改。",
       "cancel": "取消",
-      "save": "保存"
+      "save": "保存",
+      "allAddresses": "所有邮箱地址",
+      "allNumbers": "所有电话号码"
     },
     "folder": {
       "title": "专属文件夹",
@@ -26738,13 +26744,23 @@
       "title": "{name} 设置",
       "close": "关闭",
       "openFullPage": "打开完整页面",
-      "saved": "已保存 {name}",
-      "saveFailed": "无法保存 {name}",
+      "saved": "更改已保存",
+      "saveFailed": "无法保存更改",
       "discardTitle": "放弃更改？",
       "discardDescription": "你对 {name} 的修改尚未保存。",
       "discard": "放弃",
       "loadError": "无法加载 {name} 的设置",
-      "retry": "重试"
+      "retry": "重试",
+      "saving": "正在保存更改…",
+      "deleteTitle": "删除 {name}？",
+      "deleteDescription": "该智能体将从工作区中移除。过去的聊天和文件会保留。",
+      "deleteWithTriggers": "该智能体及其 {count, plural, other {# 个触发器}}将从工作区中移除。过去的聊天和文件会保留。",
+      "deleteDefault": "My Kortix 将成为默认智能体。",
+      "deleting": "正在删除 {name}…",
+      "deleted": "已删除 {name}",
+      "deleteFailed": "无法删除 {name}",
+      "deleteIsDefault": "这是默认智能体。请先选择其他默认智能体。",
+      "deleteTriggersForbidden": "你需要有权限才能删除 {name} 的触发器"
     },
     "inherits": {
       "missing": "此连接器已不在工作区中。",
@@ -29026,7 +29042,10 @@
     "captchaSolving": "正在解决验证码…",
     "captchaSolved": "验证码已解决",
     "captchaFailed": "验证码需要你处理",
-    "onPage": "正在浏览 {host}"
+    "onPage": "正在浏览 {host}",
+    "off": "此工作区的智能体浏览器已关闭。",
+    "offHint": "开启后可观看智能体浏览并接管控制。",
+    "turnOn": "为此工作区开启"
   },
   "browserLive": {
     "title": "实时",
@@ -29539,6 +29558,14 @@
     "cardLinearIssue": "Linear 议题",
     "cardGithubUser": "GitHub 账户",
     "cardGithubRepo": "代码仓库"
+  },
+  "markdownChangeRequestLinks": {
+    "open": "待处理",
+    "checking": "检查中",
+    "merged": "已合并",
+    "reverted": "已撤销",
+    "closed": "已忽略",
+    "files": "{count, plural, other {# 个文件}}"
   },
   "markdownSessionLinks": {
     "working": "工作中",
@@ -30879,7 +30906,13 @@
         "ask": "我先做什么？",
         "putToWork": "让 {name} 开始工作",
         "ownTitle": "自己写",
-        "ownHint": "在消息框里写下你想做的事"
+        "ownHint": "在消息框里写下你想做的事",
+        "can": "我可以{list}。",
+        "canGoals": "设定并跟踪目标",
+        "canDocuments": "撰写文档",
+        "canApps": "制作小型应用",
+        "canChecks": "定期检查事项",
+        "canBrowse": "使用网页浏览器"
       },
       "examples": {
         "first": "你能为我做什么？",
@@ -30905,8 +30938,6 @@
       "earlierFailed": "无法加载更早的消息。",
       "dismissFailed": "无法关闭此问题。请重试。",
       "waitsElsewhere": "{count, plural, other {# 个请求在此聊天之外等待}}",
-      "threadNeedsInput": "{count, plural, other {# 项需要你的回复}}",
-      "answerInThread": "回答",
       "openAsk": "打开",
       "votedWaiting": "{count, plural, other {已对 # 个问题投票 · 等待其他人}}",
       "reminder": "提醒",
@@ -30931,37 +30962,221 @@
       "threadLimit": "{name} 已在处理 25 项任务。请等其中一项完成后再试。",
       "driveFilesOnly": "此文件无法在这里发送。请发送设备上、你的文件夹或智能体文件夹中的文件。",
       "uploadFailed": "文件未上传。请重试。",
-      "workingOn": "正在处理 <b>{title}</b>"
+      "workingOn": "正在处理 <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "设定目标",
+          "line": "告诉我想达成什么，我来跟踪步骤",
+          "message": "帮我设定一个目标。先问我想达成什么、什么时候完成，再建议步骤，等我同意后创建。"
+        },
+        "document": {
+          "title": "撰写文档",
+          "line": "可以分享的简报、计划或报告",
+          "message": "帮我写一份文档。先问我主题是什么、谁会读，再给我看第一版。"
+        },
+        "app": {
+          "title": "制作应用",
+          "line": "给你或团队用的小工具",
+          "message": "为我的团队做一个小应用。先问我它要做什么、谁会使用，再做出第一版。"
+        },
+        "check": {
+          "title": "设置定期检查",
+          "line": "我按计划查看，并告诉你结果",
+          "message": "帮我设置一项定期检查。先问我要看什么、多久看一次，有事需要我处理时在这里告诉我。"
+        },
+        "ideas": {
+          "title": "给些建议",
+          "line": "适合你工作的想法",
+          "message": "看看你在这个工作区能用到什么，建议三件你能为我做的有用的事。先不要开始做。"
+        },
+        "roleMessage": "{title}。如果需要我先提供什么，请在这里问我。",
+        "role": {
+          "software-factory": {
+            "title": "查看未处理的拉取请求",
+            "line": "哪些在等待，哪些可以推进"
+          },
+          "product-engineer": {
+            "title": "规划一个小功能",
+            "line": "从初步想法到清晰的第一步"
+          },
+          "qa-engineer": {
+            "title": "测试一个关键流程",
+            "line": "逐步走一遍，列出问题"
+          },
+          "code-health": {
+            "title": "找出过时的软件包",
+            "line": "简短清单，最紧急的在前"
+          },
+          "release-notes": {
+            "title": "撰写本周的发布说明",
+            "line": "用简单的话说明变化"
+          },
+          "product-designer": {
+            "title": "评审一个界面",
+            "line": "哪里让人困惑，怎么改进"
+          },
+          "technical-writer": {
+            "title": "撰写入门指南",
+            "line": "新用户的第一步"
+          },
+          "data-analyst": {
+            "title": "用数据回答问题",
+            "line": "清楚的数字和它的来源"
+          },
+          "research-analyst": {
+            "title": "调研一个主题",
+            "line": "附来源的简短总结"
+          },
+          "marketing-writer": {
+            "title": "起草发布文章",
+            "line": "可以继续编辑的第一版"
+          },
+          "sales-outbound": {
+            "title": "寻找可联系的公司",
+            "line": "与你的优质客户相似的简短清单"
+          },
+          "customer-support": {
+            "title": "整理未处理的支持请求",
+            "line": "哪些紧急，该怎么回复"
+          },
+          "chief-of-staff": {
+            "title": "安排我的一天",
+            "line": "哪些要先做，哪些可以等"
+          },
+          "recruiter": {
+            "title": "撰写招聘启事",
+            "line": "空缺职位的清晰初稿"
+          }
+        }
+      },
+      "step": {
+        "thinking": "正在思考",
+        "handoff": "正在交给另一个智能体",
+        "checkIn": "正在与另一个智能体沟通",
+        "newTask": "正在开始任务",
+        "progress": "正在更新进度",
+        "taskList": "正在查看任务列表",
+        "planning": "正在规划",
+        "readFiles": "正在读取文件",
+        "searchFiles": "正在搜索文件",
+        "readPage": "正在阅读网页",
+        "searchWeb": "正在搜索网页",
+        "searchImages": "正在搜索图片",
+        "makeImage": "正在制作图片",
+        "makeVideo": "正在制作视频",
+        "makeSlides": "正在制作演示文稿",
+        "share": "正在分享结果",
+        "change": "正在修改"
+      },
+      "origin": {
+        "task": "任务",
+        "reminder": "提醒",
+        "trigger": "触发器",
+        "channel": "频道",
+        "email": "电子邮件",
+        "phone": "电话",
+        "changeRequest": "变更请求 #{number}",
+        "changeRequestPlain": "变更请求"
+      }
     },
     "add": {
-      "label": "添加",
-      "tabsLabel": "智能体标签页",
-      "chat": "聊天",
+      "tabsLabel": "已固定",
       "new": "新建{kind}",
-      "newGoal": "新建目标",
       "import": "导入",
-      "all": "查看全部",
-      "drive": "云盘",
-      "review": "审核",
-      "skills": "技能",
-      "triggers": "触发器",
-      "connectors": "连接器",
-      "saveFailed": "标签页未保存，请重试。",
+      "saveFailed": "固定未保存，请重试。",
       "options": "{name} 的选项",
-      "removeTab": "移除标签页",
-      "removed": "已移除 {name}",
-      "undo": "撤销"
+      "undo": "撤销",
+      "unpin": "取消固定",
+      "unpinned": "已取消固定 {name}",
+      "morePins": "另有 {count} 个已固定",
+      "full": "顶部最多固定 {count} 项，请先取消一项。"
     },
     "panel": {
       "label": "{name} 的详情",
       "close": "关闭",
-      "unsaved": "未保存的更改",
-      "discard": "放弃",
-      "save": "保存",
       "browser": "浏览器",
       "files": "文件",
       "terminal": "终端",
-      "more": "工具和文件夹"
+      "more": "工具和文件夹",
+      "tabsLabel": "面板标签页",
+      "addTab": "添加标签页",
+      "closeTab": "关闭{name}",
+      "showMore": "显示更多",
+      "noReview": "还没有变更请求。",
+      "reviewFailed": "变更请求未能加载",
+      "noArtifacts": "还没有发布内容。",
+      "artifactsFailed": "制品未能加载",
+      "noTerminal": "智能体开始工作后即可打开终端。",
+      "tab": {
+        "review": "审阅",
+        "artifacts": "制品",
+        "tasks": "任务",
+        "browser": "浏览器",
+        "terminal": "终端",
+        "apps": "应用",
+        "drive": "云盘",
+        "goals": "目标",
+        "triggers": "触发器",
+        "skills": "技能",
+        "connectors": "连接器",
+        "new": "新标签页"
+      },
+      "artifact": "制品",
+      "scope": {
+        "label": "显示谁的内容",
+        "agent": "此智能体",
+        "all": "所有智能体"
+      },
+      "filter": {
+        "kind": "类型",
+        "allKinds": "所有类型",
+        "status": "状态",
+        "allStatuses": "所有状态"
+      },
+      "reviewFilter": {
+        "agent": "智能体",
+        "open": "未关闭优先",
+        "created": "创建日期",
+        "updated": "最近更新",
+        "files": "更改的文件数",
+        "asc": "升序",
+        "desc": "降序"
+      },
+      "reviewStatus": {
+        "open": "待处理",
+        "merged": "已合并",
+        "closed": "已关闭"
+      },
+      "noMatch": "没有匹配项。",
+      "clearSearch": "清除搜索和筛选",
+      "showAll": "显示所有智能体",
+      "pin": "将 {name} 固定到顶部",
+      "unpin": "取消固定 {name}",
+      "searchApps": "搜索应用",
+      "searchGoals": "搜索目标",
+      "searchReview": "搜索变更",
+      "noApps": "还没有应用。",
+      "appsFailed": "应用未能加载",
+      "appGone": "此应用已不可用。",
+      "noGoals": "还没有目标。",
+      "goalsFailed": "目标未能加载",
+      "newTab": {
+        "search": "搜索或打开…",
+        "sections": "分区",
+        "recent": "最近",
+        "matches": "结果"
+      },
+      "editSkills": "编辑技能",
+      "noSkills": "还没有技能。",
+      "editConnectors": "编辑连接器",
+      "noConnectors": "还没有连接器。",
+      "connectorsFailed": "无法加载连接器",
+      "terminalSession": "会话",
+      "sessionFrom": "会话 · {time}",
+      "thisSession": "此会话",
+      "sessionWorking": "进行中",
+      "driveRoot": "所有文件",
+      "driveFileMissing": "此文件已不在 Drive 中。"
     },
     "tabs": {
       "work": "任务",
@@ -31089,6 +31304,21 @@
       "hideBots": "隐藏智能体",
       "showArchived": "显示已归档",
       "compactView": "紧凑视图",
+      "newSection": "新建分区",
+      "sectionName": "名称，留空则为分隔线",
+      "moveToSection": "移动到分区",
+      "renameSection": "重命名",
+      "moveUp": "上移",
+      "moveDown": "下移",
+      "removeSection": "移除分区",
+      "otherAgents": "其他智能体",
+      "sectionEmpty": "将智能体拖到此处",
+      "sectionOptions": "{name} 的选项",
+      "topOfList": "列表顶部",
+      "noMessages": "暂无消息",
+      "stateReply": "新回复",
+      "stateWaiting": "{count, plural, other {# 项等你处理}}",
+      "stateWorking": "{count, plural, other {正在处理 # 个任务}}",
       "copyLink": "复制链接",
       "linkCopied": "链接已复制",
       "pinTop": "置顶",
@@ -31238,7 +31468,8 @@
     "tabs": {
       "all": "全部",
       "suggested": "建议",
-      "scheduled": "已安排"
+      "scheduled": "已安排",
+      "suggestions": "建议"
     },
     "groups": {
       "needs_you": "需要你处理",
@@ -31274,7 +31505,7 @@
     },
     "add": {
       "label": "添加任务",
-      "placeholder": "添加任务，{bot} 立即开始处理",
+      "placeholder": "要让 {bot} 做什么？",
       "yourBot": "你的智能体",
       "botPicker": "选择智能体",
       "botPicked": "智能体：{bot}。选择其他",
@@ -31288,7 +31519,8 @@
       "title": "还没有任务",
       "description": "在上方添加任务，或从建议开始。",
       "viewSuggestions": "查看建议",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "还没有已完成的任务"
     },
     "emptyScheduled": {
       "title": "没有安排",
@@ -31298,11 +31530,11 @@
       "ask": "建议任务",
       "askBot": "推荐更多任务",
       "looking": "{bot} 正在寻找任务…",
-      "lookingIn": "{bot} 正在查看 {apps}…",
+      "lookingIn": "{bot} 正在查看 {count, plural, other {# 个应用}}…",
       "emptyTitle": "还没有建议",
       "emptyDescription": "让 {bot} 在已连接的应用中寻找工作。",
       "noneTitle": "暂时没有可建议的任务",
-      "noneDescription": "{bot} 会在聊天中说明原因。",
+      "noneDescription": "{bot} 在你已连接的应用中没有找到新的工作。",
       "noAppsTitle": "尚未连接应用",
       "noAppsDescription": "连接一个应用，{bot} 就能为你找到工作。",
       "connect": "连接应用",
@@ -31320,6 +31552,7 @@
       "next": "下一个任务",
       "more": "任务操作",
       "markDone": "标记为完成",
+      "openSession": "打开会话",
       "rename": "重命名",
       "renameLabel": "任务标题",
       "reopen": "重新打开",
@@ -31838,10 +32071,10 @@
     "accessLabel": "{agent} 的访问权限",
     "accessHelp": "可在智能体的连接器页面更改，或按工具设置允许、询问或阻止。",
     "connectDescription": "将该应用的账户添加到工作区并交给 {agent}。",
-    "levelDefaultHelp": "连接器的规则，所有智能体相同。",
-    "levelReadHelp": "读取操作直接运行，其他操作先询问人员。",
-    "levelFullHelp": "所有工具直接运行。",
-    "levelCustomHelp": "按工具允许、询问或阻止，仅适用于此智能体和此账户。",
+    "levelDefaultHelp": "遵循此连接自己的规则。",
+    "levelReadHelp": "可以查询信息，更改前会先询问。",
+    "levelFullHelp": "无需询问即可使用所有工具。",
+    "levelCustomHelp": "为每个工具选择允许、询问或阻止。",
     "giveAccess": "授予访问权限",
     "connectorAccessDescription": "谁可以使用每个 {connector} 账户，以及每个智能体可以用它做什么。",
     "accountNoAgents": "还没有智能体使用此账户",

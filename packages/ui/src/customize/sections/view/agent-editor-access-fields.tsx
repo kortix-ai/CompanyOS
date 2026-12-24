@@ -27,7 +27,7 @@ import type { AgentConfigBlock, AgentGrantSetV2, WorkspaceEnvironment } from '@k
 import { useKortixRouteProjectId } from '@kortix/sdk/react';
 import { CaretDownIcon, CubeIcon } from '@phosphor-icons/react';
 import { UiLink as Link } from '../../../providers/ui-provider';
-import { EditorSection, SettingRow } from './agent-editor-primitives';
+import { EditorSection, SettingRow, useEditorSectionStyle } from './agent-editor-primitives';
 import { pruneRequiredConnectors } from './connectors-personal';
 import { plainGrant } from '../../shared/agent-resource-scope';
 import { type GrantOption, GrantSetField, KortixPermissionsField } from './grant-mode-field';
@@ -312,6 +312,8 @@ export function WorkspaceSection(props: EnvironmentRowsProps) {
 export function EnvironmentRows({ draft, set, environments, defaultEnvironment }: EnvironmentRowsProps) {
   const tI18nComplete = useI18nTranslations('hardcodedUi.i18nComplete');
   const tTabs = useI18nTranslations('agentEditor.tabs');
+  // The one agent editor (`kortix_v2_ux` on) names no config file.
+  const flush = useEditorSectionStyle() === 'flush';
   const chosen = draft.environment ?? null;
   const pinned = chosen && chosen !== KORTIX_IMAGE ? environments.find((e) => e.name === chosen) : undefined;
   const projectDefault = defaultEnvironment ? environments.find((e) => e.name === defaultEnvironment) : undefined;
@@ -385,7 +387,7 @@ export function EnvironmentRows({ draft, set, environments, defaultEnvironment }
       </SettingRow>
 
       {/* The environment's `network` (kortix.yaml). The provider enforces it; it reads, never edits, here. */}
-      <SettingRow label={tTabs('network')} help={tTabs('networkHelp', { name: effective?.name ?? '<name>' })}>
+      <SettingRow label={tTabs('network')} help={flush ? undefined : tTabs('networkHelp', { name: effective?.name ?? '<name>' })}>
         <span className="text-muted-foreground text-sm text-pretty sm:text-right">
           {networkSummary(effective === undefined ? null : (effective?.network ?? null), tTabs)}
         </span>

@@ -37,7 +37,7 @@ import { useProjectShellShortcuts } from '@/hooks/projects/use-project-shell-sho
 import { useSignedOutRedirect } from '@/lib/auth/use-signed-out-redirect';
 import { writeLastProjectId } from '@kortix/ui/internal/lib/onboarding/last-project-cookie';
 import { cn, uiRoutes } from '@kortix/ui';
-import { AgentFacesProvider } from '@kortix/ui/workspace';
+import { AgentFacesProvider, WorkspaceChangeRequest } from '@kortix/ui/workspace';
 import { BillingAccountProvider } from '@kortix/ui/internal/stores/billing-account-context';
 import { useProjectSessionTabsStore } from '@/stores/project-session-tabs-store';
 import { getProject, getProjectDetail } from '@kortix/sdk';
@@ -387,6 +387,7 @@ const ProjectSheelLayout = ({
       {/* Page headers can share z-50 with this fixed control. Paint the
           control after them so their macOS drag regions cannot take its click. */}
       {children}
+      <WorkspaceChangeRequest projectId={projectId} />
       {desktopShell && !isExpanded && !rail && (
         <Hint
           label={

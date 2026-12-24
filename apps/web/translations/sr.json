@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# упозорење} few {# упозорења} other {# упозорења}}",
       "errorsOff": "Агенти и окидачи са грешком су искључени док се она не исправи.",
       "warningsOnly": "Све и даље ради.",
+      "line": "Ред {line}",
       "error": "Грешка",
       "warning": "Упозорење",
       "fix": "Исправи помоћу My Kortix",
@@ -2426,6 +2427,7 @@
       "privateDescription": "{count, plural, one {{connectors} ауторизује један налог истовремено, па мора да буде повезан са налогом под којим ова сесија ради.} other {{connectors} ауторизују један налог истовремено, па морају да буду повезани са налогом под којим ова сесија ради.}}"
     },
     "composerMenus": {
+      "thisAgent": "Овај агент",
       "noMatches": "Нема подударања",
       "mentionSuggestions": "Предлози за помињање",
       "searching": "Претрага…",
@@ -11011,7 +11013,9 @@
       "expired": "Ово отпремање је истекло. Уклоните га и поново приложите датотеку.",
       "checkConnection": "Проверите везу, па покушајте поново.",
       "driveFileUnavailable": "{name} није могуће приложити из Drive-а. Можда је премештен или више немате приступ.",
-      "driveFilePending": "Сачекајте да се датотека из Drive-а приложи, па пошаљите."
+      "driveFilePending": "Сачекајте да се датотека из Drive-а приложи, па пошаљите.",
+      "pastedNotLoaded": "Нема текста. Налепите.",
+      "pastedNotShown": "Овај уређај више нема текст за приказ. Отпремљена датотека је и даље приложена."
     },
     "i18nComplete": {
       "text73c2c404f25d": "Закажите разговор са нашим тимом",
@@ -23159,14 +23163,11 @@
     "manageApps": "Све апликације",
     "allLabel": "Свака апликација у овом радном простору, укључујући и оне додате касније.",
     "needsGrant": "Одлучује дозвола",
-    "openWithoutGrant": "Дозвола није потребна",
     "grantNote": "Агенту је такође потребно <code>project.app.read</code> у његовим Kortix дозволама.",
     "emptyTitle": "Још нема апликација",
     "emptyDescription": "Апликације постављене у овом радном простору појављују се овде да их агент изабере.",
-    "viewLabel": "Које апликације",
-    "viewAll": "Све апликације",
-    "mineEmptyTitle": "Овај агент још није направио апликацију",
-    "mineEmptyDescription": "Апликације које овај агент објави појављују се овде. Отворите Све апликације да му дате неку другу."
+    "madeByAgent": "Napravio ovaj agent",
+    "everyAgent": "Otvoreno svim agentima"
   },
   "agentScope": {
     "modeAll": "Sve",
@@ -26500,7 +26501,10 @@
       "suggestChanges": "Предложи измене",
       "suggestNote": "{changed}. Особа са управљањем овим агентом их прихвата.",
       "accessSuggestNote": "Измене приступа су предлози. Особа са управљањем овим агентом их прихвата.",
-      "suggestionOpen": "Предлог #{number} отворен"
+      "suggestionOpen": "Предлог #{number} отворен",
+      "colorReset": "Vrati boju",
+      "colorSample": "Vaša poruka",
+      "messageColor": "Boja poruka"
     },
     "myKortix": {
       "allowed": "Дозвољено",
@@ -26703,7 +26707,7 @@
       "manageItem": "Управљај: {name}",
       "copied": "Копирано",
       "copyFailed": "Копирање није успело",
-      "copyAddress": "Копирај адресу",
+      "copyAddress": "Копирај имејл",
       "copyNumber": "Копирај број",
       "remove": "Уклони",
       "removeTitle": "Уклонити {name}?",
@@ -26715,7 +26719,9 @@
       "emailSendersMe": "Само ви можете да пишете. Ово можете касније да промените.",
       "emailSendersAnyone": "Свако може да пише. Ово можете касније да промените.",
       "cancel": "Откажи",
-      "save": "Сачувај"
+      "save": "Сачувај",
+      "allAddresses": "Све имејл адресе",
+      "allNumbers": "Сви бројеви телефона"
     },
     "folder": {
       "title": "Sopstvena fascikla",
@@ -26738,13 +26744,23 @@
       "title": "Подешавања за {name}",
       "close": "Затвори",
       "openFullPage": "Отвори целу страницу",
-      "saved": "{name} је сачуван",
-      "saveFailed": "Није могуће сачувати {name}",
+      "saved": "Izmene su sačuvane",
+      "saveFailed": "Izmene nisu sačuvane",
       "discardTitle": "Одбацити измене?",
       "discardDescription": "Ваше измене за {name} нису сачуване.",
       "discard": "Одбаци",
       "loadError": "Није могуће учитати подешавања за {name}",
-      "retry": "Покушајте поново"
+      "retry": "Покушајте поново",
+      "saving": "Čuvanje izmena…",
+      "deleteTitle": "Obrisati {name}?",
+      "deleteDescription": "Agent se uklanja iz radnog prostora. Dosadašnji razgovori i datoteke ostaju.",
+      "deleteWithTriggers": "Agent i {count, plural, one {# okidač} few {# okidača} other {# okidača}} uklanjaju se iz radnog prostora. Dosadašnji razgovori i datoteke ostaju.",
+      "deleteDefault": "My Kortix postaje podrazumevani agent.",
+      "deleting": "Brisanje: {name}…",
+      "deleted": "{name} je obrisan",
+      "deleteFailed": "Brisanje nije uspelo: {name}",
+      "deleteIsDefault": "Ovo je podrazumevani agent. Prvo izaberite drugog podrazumevanog agenta.",
+      "deleteTriggersForbidden": "Potrebna vam je dozvola za brisanje okidača agenta {name}"
     },
     "inherits": {
       "missing": "Овај конектор више није у радном простору.",
@@ -29026,7 +29042,10 @@
     "captchaSolving": "Rešava se captcha…",
     "captchaSolved": "Captcha je rešena",
     "captchaFailed": "Captcha traži tebe",
-    "onPage": "Na {host}"
+    "onPage": "Na {host}",
+    "off": "Pregledač agenta je isključen u ovom radnom prostoru.",
+    "offHint": "Uključi ga da pratiš agenta dok pregleda i preuzmeš kontrolu.",
+    "turnOn": "Uključi za ovaj radni prostor"
   },
   "browserLive": {
     "title": "Uživo",
@@ -29539,6 +29558,14 @@
     "cardLinearIssue": "Linear issue",
     "cardGithubUser": "GitHub nalog",
     "cardGithubRepo": "Repozitorijum"
+  },
+  "markdownChangeRequestLinks": {
+    "open": "Отворен",
+    "checking": "Провера у току",
+    "merged": "Спојен",
+    "reverted": "Поништен",
+    "closed": "Одбачен",
+    "files": "{count, plural, one {# датотека} few {# датотеке} other {# датотека}}"
   },
   "markdownSessionLinks": {
     "working": "Ради",
@@ -30879,7 +30906,13 @@
         "ask": "Na čemu da radim prvo?",
         "putToWork": "Zaposli {name}",
         "ownTitle": "Napiši svoj",
-        "ownHint": "Napiši šta ti treba u polje za poruku"
+        "ownHint": "Napiši šta ti treba u polje za poruku",
+        "can": "Mogu da {list}.",
+        "canGoals": "postavim ciljeve i pratim ih",
+        "canDocuments": "pišem dokumente",
+        "canApps": "pravim male aplikacije",
+        "canChecks": "redovno proveravam stvari",
+        "canBrowse": "koristim veb pregledač"
       },
       "examples": {
         "first": "Šta možeš da uradiš za mene?",
@@ -30905,8 +30938,6 @@
       "earlierFailed": "Nije moguće učitati ranije poruke.",
       "dismissFailed": "Pitanje nije moglo da se odbaci. Pokušaj ponovo.",
       "waitsElsewhere": "{count, plural, one {# zahtev čeka van ovog četa} few {# zahteva čekaju van ovog četa} other {# zahteva čeka van ovog četa}}",
-      "threadNeedsInput": "{count, plural, one {Čeka tvoj odgovor} few {# stvari čekaju tvoj odgovor} other {# stvari čeka tvoj odgovor}}",
-      "answerInThread": "Odgovori",
       "openAsk": "Otvori",
       "votedWaiting": "{count, plural, one {Glasali ste o # pitanju · čeka se na ostale} few {Glasali ste o # pitanja · čeka se na ostale} other {Glasali ste o # pitanja · čeka se na ostale}}",
       "reminder": "Подсетник",
@@ -30931,37 +30962,221 @@
       "threadLimit": "{name} већ ради на 25 задатака. Покушај поново када се неки заврши.",
       "driveFilesOnly": "Ова датотека се не може послати овде. Пошаљи датотеку са уређаја, из своје фасцикле или из фасцикле агента.",
       "uploadFailed": "Датотека није отпремљена. Покушај поново.",
-      "workingOn": "Ради на: <b>{title}</b>"
+      "workingOn": "Ради на: <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "Postavi cilj",
+          "line": "Reci šta želiš da postigneš, a ja pratim korake",
+          "message": "Pomozi mi da postavim cilj. Pitaj me šta želim da postignem i do kada, predloži korake i napravi ga kada se složim."
+        },
+        "document": {
+          "title": "Napiši dokument",
+          "line": "Sažetak, plan ili izveštaj za deljenje",
+          "message": "Napiši dokument za mene. Pitaj me o čemu je i ko će ga čitati, pa mi pokaži prvu verziju."
+        },
+        "app": {
+          "title": "Napravi aplikaciju",
+          "line": "Mali alat za tebe ili tvoj tim",
+          "message": "Napravi malu aplikaciju za moj tim. Pitaj me šta treba da radi i ko će je koristiti, pa napravi prvu verziju."
+        },
+        "check": {
+          "title": "Podesi redovnu proveru",
+          "line": "Gledam po rasporedu i javim šta nađem",
+          "message": "Podesi redovnu proveru za mene. Pitaj me šta da gledaš i koliko često, pa mi javi ovde kada nešto traži moju pažnju."
+        },
+        "ideas": {
+          "title": "Predloži nešto",
+          "line": "Ideje koje odgovaraju tvom poslu",
+          "message": "Pogledaj čemu imaš pristup u ovom radnom prostoru i predloži tri korisne stvari koje bi mogao da uradiš za mene. Nemoj još da počinješ nijednu."
+        },
+        "roleMessage": "{title}. Ako ti pre toga treba nešto od mene, pitaj me ovde.",
+        "role": {
+          "software-factory": {
+            "title": "Pregledaj otvorene pull request-ove",
+            "line": "Šta čeka i šta može dalje"
+          },
+          "product-engineer": {
+            "title": "Isplaniraj malu funkciju",
+            "line": "Od grube ideje do jasnih prvih koraka"
+          },
+          "qa-engineer": {
+            "title": "Testiraj važan tok",
+            "line": "Korak po korak, sa spiskom grešaka"
+          },
+          "code-health": {
+            "title": "Nađi zastarele pakete",
+            "line": "Kratak spisak, prvo najhitnije"
+          },
+          "release-notes": {
+            "title": "Napiši beleške o izdanju za ovu nedelju",
+            "line": "Šta se promenilo, jednostavnim rečima"
+          },
+          "product-designer": {
+            "title": "Pregledaj ekran",
+            "line": "Šta zbunjuje i kako to popraviti"
+          },
+          "technical-writer": {
+            "title": "Napiši uputstvo za početak",
+            "line": "Prvi koraci za novog korisnika"
+          },
+          "data-analyst": {
+            "title": "Odgovori na pitanje pomoću podataka",
+            "line": "Jasan broj i odakle potiče"
+          },
+          "research-analyst": {
+            "title": "Istraži temu",
+            "line": "Kratak sažetak sa izvorima"
+          },
+          "marketing-writer": {
+            "title": "Napiši nacrt objave o lansiranju",
+            "line": "Prva verzija koju možeš da menjaš"
+          },
+          "sales-outbound": {
+            "title": "Nađi firme za kontakt",
+            "line": "Kratak spisak nalik tvojim najboljim kupcima"
+          },
+          "customer-support": {
+            "title": "Razvrstaj otvorene zahteve za podršku",
+            "line": "Šta je hitno i šta odgovoriti"
+          },
+          "chief-of-staff": {
+            "title": "Isplaniraj moj dan",
+            "line": "Šta je prvo, a šta može da sačeka"
+          },
+          "recruiter": {
+            "title": "Napiši oglas za posao",
+            "line": "Jasna prva verzija za otvorenu poziciju"
+          }
+        }
+      },
+      "step": {
+        "thinking": "Razmišlja",
+        "handoff": "Predaje posao drugom agentu",
+        "checkIn": "Proverava sa drugim agentom",
+        "newTask": "Pokreće zadatak",
+        "progress": "Ažurira napredak",
+        "taskList": "Prolazi kroz listu zadataka",
+        "planning": "Planira",
+        "readFiles": "Čita datoteke",
+        "searchFiles": "Pretražuje datoteke",
+        "readPage": "Čita veb stranicu",
+        "searchWeb": "Pretražuje veb",
+        "searchImages": "Traži slike",
+        "makeImage": "Pravi sliku",
+        "makeVideo": "Pravi video",
+        "makeSlides": "Pravi prezentaciju",
+        "share": "Deli rezultat",
+        "change": "Unosi izmene"
+      },
+      "origin": {
+        "task": "Zadatak",
+        "reminder": "Podsetnik",
+        "trigger": "Okidač",
+        "channel": "Kanal",
+        "email": "Imejl",
+        "phone": "Poziv",
+        "changeRequest": "Zahtev za izmenu #{number}",
+        "changeRequestPlain": "Zahtev za izmenu"
+      }
     },
     "add": {
-      "label": "Додај",
-      "tabsLabel": "Картице агента",
-      "chat": "Ћаскање",
+      "tabsLabel": "Закачено",
       "new": "Ново: {kind}",
-      "newGoal": "Нови циљ",
       "import": "Увези",
-      "all": "Прикажи све",
-      "drive": "Диск",
-      "review": "Преглед",
-      "skills": "Вештине",
-      "triggers": "Окидачи",
-      "connectors": "Конектори",
-      "saveFailed": "Картице нису сачуване. Покушај поново.",
+      "saveFailed": "Измене нису сачуване. Покушај поново.",
       "options": "Опције за {name}",
-      "removeTab": "Уклони картицу",
-      "removed": "Уклоњено: {name}",
-      "undo": "Опозови"
+      "undo": "Опозови",
+      "unpin": "Откачи",
+      "unpinned": "Откачено: {name}",
+      "morePins": "Још {count} закачено",
+      "full": "Заглавље прима {count} ставки. Прво откачи једну."
     },
     "panel": {
       "label": "Детаљи за {name}",
       "close": "Zatvori",
-      "unsaved": "Nesačuvane izmene",
-      "discard": "Odbaci",
-      "save": "Sačuvaj",
       "browser": "Pregledač",
       "files": "Datoteke",
       "terminal": "Terminal",
-      "more": "Алати и фасцикла"
+      "more": "Алати и фасцикла",
+      "tabsLabel": "Kartice panela",
+      "addTab": "Dodaj karticu",
+      "closeTab": "Zatvori {name}",
+      "showMore": "Prikaži još",
+      "noReview": "Još nema zahteva za izmenu.",
+      "reviewFailed": "Zahtevi za izmenu nisu učitani",
+      "noArtifacts": "Još ništa nije objavljeno.",
+      "artifactsFailed": "Artefakti nisu učitani",
+      "noTerminal": "Terminal se otvara kada agent uradi nešto.",
+      "tab": {
+        "review": "Pregled",
+        "artifacts": "Artefakti",
+        "tasks": "Zadaci",
+        "browser": "Pregledač",
+        "terminal": "Terminal",
+        "apps": "Aplikacije",
+        "drive": "Drive",
+        "goals": "Ciljevi",
+        "triggers": "Okidači",
+        "skills": "Veštine",
+        "connectors": "Konektori",
+        "new": "Nova kartica"
+      },
+      "artifact": "Artefakt",
+      "scope": {
+        "label": "Čije prikazati",
+        "agent": "Ovaj agent",
+        "all": "Svi agenti"
+      },
+      "filter": {
+        "kind": "Tip",
+        "allKinds": "Svi tipovi",
+        "status": "Status",
+        "allStatuses": "Svi statusi"
+      },
+      "reviewFilter": {
+        "agent": "Agent",
+        "open": "Prvo otvoreni",
+        "created": "Datum kreiranja",
+        "updated": "Poslednja izmena",
+        "files": "Izmenjene datoteke",
+        "asc": "Rastuće",
+        "desc": "Opadajuće"
+      },
+      "reviewStatus": {
+        "open": "Otvoreno",
+        "merged": "Spojeno",
+        "closed": "Zatvoreno"
+      },
+      "noMatch": "Nema poklapanja.",
+      "clearSearch": "Obriši pretragu i filter",
+      "showAll": "Prikaži sve agente",
+      "pin": "Zakači {name} u zaglavlje",
+      "unpin": "Otkači {name}",
+      "searchApps": "Pretraži aplikacije",
+      "searchGoals": "Pretraži ciljeve",
+      "searchReview": "Pretraži izmene",
+      "noApps": "Još nema aplikacija.",
+      "appsFailed": "Aplikacije nisu učitane",
+      "appGone": "Ova aplikacija više nije dostupna.",
+      "noGoals": "Još nema ciljeva.",
+      "goalsFailed": "Ciljevi nisu učitani",
+      "newTab": {
+        "search": "Pretraži ili otvori…",
+        "sections": "Odeljci",
+        "recent": "Nedavno",
+        "matches": "Rezultati"
+      },
+      "editSkills": "Uredi veštine",
+      "noSkills": "Još nema veština.",
+      "editConnectors": "Uredi konektore",
+      "noConnectors": "Još nema konektora.",
+      "connectorsFailed": "Učitavanje konektora nije uspelo",
+      "terminalSession": "Sesija",
+      "sessionFrom": "Sesija · {time}",
+      "thisSession": "Ova sesija",
+      "sessionWorking": "Radi",
+      "driveRoot": "Svi fajlovi",
+      "driveFileMissing": "Ovaj fajl više nije u Drive-u."
     },
     "tabs": {
       "work": "Задаци",
@@ -31089,6 +31304,21 @@
       "hideBots": "Сакриј агенте",
       "showArchived": "Prikaži arhivirane",
       "compactView": "Kompaktan prikaz",
+      "newSection": "Novi odeljak",
+      "sectionName": "Naziv, ili prazno za liniju",
+      "moveToSection": "Premesti u odeljak",
+      "renameSection": "Preimenuj",
+      "moveUp": "Pomeri nagore",
+      "moveDown": "Pomeri nadole",
+      "removeSection": "Ukloni odeljak",
+      "otherAgents": "Ostali agenti",
+      "sectionEmpty": "Prevuci agenta ovde",
+      "sectionOptions": "Opcije za {name}",
+      "topOfList": "Vrh liste",
+      "noMessages": "Još nema poruka",
+      "stateReply": "Novi odgovor",
+      "stateWaiting": "{count, plural, one {Čeka na tebe} other {Čeka na tebe: #}}",
+      "stateWorking": "{count, plural, one {Trenutno radi} other {Radi na zadacima: #}}",
       "copyLink": "Копирај везу",
       "linkCopied": "Веза је копирана",
       "pinTop": "Закачи на врх",
@@ -31238,7 +31468,8 @@
     "tabs": {
       "all": "Сви",
       "suggested": "Предложени",
-      "scheduled": "Заказани"
+      "scheduled": "Заказани",
+      "suggestions": "Предлози"
     },
     "groups": {
       "needs_you": "Чека вас",
@@ -31274,7 +31505,7 @@
     },
     "add": {
       "label": "Додај задатак",
-      "placeholder": "Додајте задатак и {bot} почиње одмах",
+      "placeholder": "Шта {bot} треба да уради?",
       "yourBot": "ваш агент",
       "botPicker": "Изабери агента",
       "botPicked": "Агент: {bot}. Изабери другог",
@@ -31288,7 +31519,8 @@
       "title": "Још нема задатака",
       "description": "Додајте задатак изнад или почните од предлога.",
       "viewSuggestions": "Прикажи предлоге",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "Још нема завршених задатака"
     },
     "emptyScheduled": {
       "title": "Ништа није заказано",
@@ -31298,11 +31530,11 @@
       "ask": "Предложи задатке",
       "askBot": "Предложи још задатака",
       "looking": "{bot} тражи задатке…",
-      "lookingIn": "{bot} pregleda {apps}…",
+      "lookingIn": "{bot} прегледа {count, plural, one {# апликацију} few {# апликације} other {# апликација}}…",
       "emptyTitle": "Још нема предлога",
       "emptyDescription": "Затражите од {bot} да потражи посао у повезаним апликацијама.",
       "noneTitle": "Тренутно нема предлога",
-      "noneDescription": "{bot} каже зашто у ћаскању.",
+      "noneDescription": "{bot} није пронашао нов посао у вашим повезаним апликацијама.",
       "noAppsTitle": "Nijedna aplikacija nije povezana",
       "noAppsDescription": "Povežite aplikaciju da bi {bot} našao posao za vas.",
       "connect": "Poveži aplikaciju",
@@ -31320,6 +31552,7 @@
       "next": "Следећи задатак",
       "more": "Радње задатка",
       "markDone": "Означи као урађено",
+      "openSession": "Otvori sesiju",
       "rename": "Преименуј",
       "renameLabel": "Наслов задатка",
       "reopen": "Поново отвори",
@@ -31838,10 +32071,10 @@
     "accessLabel": "Приступ за {agent}",
     "accessHelp": "Можете га променити, или подесити Дозволи, Питај или Блокирај по алату, на страници Конектори агента.",
     "connectDescription": "Додаје налог апликације у радни простор и даје га агенту {agent}.",
-    "levelDefaultHelp": "Правила конектора, иста за сваког агента.",
-    "levelReadHelp": "Читања се извршавају. Све остало прво пита особу.",
-    "levelFullHelp": "Сваки алат се извршава.",
-    "levelCustomHelp": "Дозволи, Питај или Блокирај по алату, само за овог агента и овај налог.",
+    "levelDefaultHelp": "Прати правила ове везе.",
+    "levelReadHelp": "Тражи податке. Пита пре сваке измене.",
+    "levelFullHelp": "Користи сваки алат без питања.",
+    "levelCustomHelp": "Дозволи, питај или блокирај сваки алат.",
     "giveAccess": "Дај приступ",
     "connectorAccessDescription": "Ко може да користи сваки {connector} налог и шта сваки агент сме да ради с њим.",
     "accountNoAgents": "Ниједан агент још не користи овај налог",

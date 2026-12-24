@@ -20,12 +20,11 @@ import {
   useSidebar,
 } from '../../primitives/sidebar';
 import { ProjectPromoCards } from './footer/project-promo-cards';
-import { ProjectManifestIssuesAlert } from './footer/project-manifest-issues-alert';
-import { ProjectSandboxAlert } from './footer/project-sandbox-alert';
+import { WorkspaceAlerts } from './footer/workspace-alerts';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
-import { ProjectBotsNavItem } from './footer/project-bots-nav';
+import { ALL_SIDEBAR_BOTS, ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
 import { CustomizeSidebarModal } from './customize-sidebar-modal';
 import { ProjectSessionList } from './project-session-list';
@@ -52,9 +51,11 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react';
 import { UiLink as Link, useUiPathname, useUiRouter } from '../../providers/ui-provider';
+import { NeedsYouSection } from '../bots/bot-rail-panel';
+import { botIdFromPath } from '../bots/bot-sidebar-list';
 import { useCapabilityAccess } from '../../internal/layout/project-settings-nav';
 import { reviewHref } from '../../internal/lib/capability-tab-routes';
-import { SettingsReturnTracker, SidebarDrill } from './sidebar-drill';
+import { HiddenInSettings, SidebarHeaderStart, SettingsReturnTracker, SidebarDrill } from './sidebar-drill';
 import { WorkspaceSettingsRailPublisher, type WorkspaceSettingsRailHost } from '../admin/workspace-settings-rail';
 import { ProjectRail } from './project-rail';
 import { AgentRail } from './agent-rail/agent-rail';
@@ -139,9 +140,12 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
   onOpenMcp,
   onOpenComputer,
   onOpenDownloadApp,
+  rail = false,
 }: {
   projectId: string;
   accountId: string | undefined;
+  /** Beside the icon rail: the gear and Help are not in this panel. */
+  rail?: boolean;
   chat: boolean;
   isMobile: boolean;
   chrome: boolean;
@@ -158,8 +162,6 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
             Navigation lives in the top group. The ChatGPT connect row
             left the sidebar: it stays in Settings → Connected. */}
         <ProjectRepositoryDisconnectedAlert projectId={projectId} />
-        <ProjectSandboxAlert projectId={projectId} />
-        <ProjectManifestIssuesAlert projectId={projectId} />
         <SidebarBalanceWarning accountId={accountId} />
         {chat ? null : (
           <ProjectSidebarConnectRows
@@ -172,10 +174,27 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
             onOpenDownloadApp={onOpenDownloadApp}
           />
         )}
+        {/* Beside the icon rail the panel has no bottom bar: its icons end the rows. */}
+        {rail ? (
+          <SidebarMenuItem data-row-wrapper="" className="flex justify-end gap-0.5 py-1 empty:hidden">
+            <WorkspaceAlerts projectId={projectId} />
+          </SidebarMenuItem>
+        ) : null}
       </SidebarMenu>
     </SidebarGroup>
   );
 });
+
+/** What waits on the viewer, under the Agents: the open Agent's items, or every Agent's with none open. */
+function AgentsNeedYou({ projectId }: { projectId: string }) {
+  const botId = botIdFromPath(projectId, useUiPathname());
+  return (
+    // Its own scroller of at most half the column, so a long Agent list never pushes it out of view.
+    <SidebarGroup className="max-h-1/2 shrink-0 gap-2 overflow-y-auto pt-2 pb-0 [scrollbar-width:none] empty:hidden">
+      <NeedsYouSection key={botId ?? ''} projectId={projectId} botId={botId} />
+    </SidebarGroup>
+  );
+}
 
 interface ProjectSidebarShellProps {
   projectId: string;
@@ -332,13 +351,19 @@ function StandardProjectSidebar({
   const spaces = variantsOn && spacesParam;
   const agentSwitcher = variantsOn && agentSwitcherParam && !spaces;
   const menuInFooter = (spaces || agentSwitcher) && !!menu;
+  // Agent-centric: the sidebar is the Agents. The workspace's pages and its sessions are in the
+  // workspace menu (⌘J still opens a new session), so a host with no menu keeps the rows here.
+  const agentsOnly = kortixBot && !spaces && !!menu;
 
   const handleDrilledNavigate = useCallback(() => {
     if (isMobile) setOpenMobile(false);
   }, [isMobile, setOpenMobile]);
-  // One settings page: a gear before Help opens it, and
+  // One settings page: the gear, last in the footer, opens it, and
   // the Customize row is gone.
   const gear = <SidebarSettingsButton projectId={projectId} onNavigate={handleDrilledNavigate} />;
+
+  // What needs a fix: one icon before the gear.
+  const alerts = <WorkspaceAlerts projectId={projectId} />;
 
   const newSession = useNewProjectSession(projectId);
   const creatingSession = useIsCreatingProjectSession(projectId);
@@ -393,7 +418,12 @@ function StandardProjectSidebar({
       className="[scrollbar-width:'none'] [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden"
     >
       <SidebarHeader
-        className={cn('kx-project-sidebar-header space-y-2 pr-3', desktopToolbar && !isMobile && 'pb-0')}
+        className={cn(
+          'kx-project-sidebar-header space-y-2 pr-3',
+          desktopToolbar && !isMobile && 'pb-0',
+          // The page header's height, with the detail panel's border, so the bars across the window share one line.
+          agentsOnly && !(desktopToolbar && !isMobile) && 'min-h-11 justify-center border-b py-0',
+        )}
         data-peek={peek ? '' : undefined}
       >
         {/* The desktop shell ignores the sidebar variants (Spaces, agent switcher): its header and footer stay as they are. */}
@@ -422,63 +452,67 @@ function StandardProjectSidebar({
               !peek && 'kx-titlebar-row kx-titlebar-band-height kx-project-sidebar-titlebar',
             )}
           >
-            {spaces ? (
-              onOpenSearch ? (
-                <SidebarMenu className="min-w-0 flex-1">
-                  <SidebarMenuItem>
-                    <SidebarMenuButton
-                      type="button"
-                      onClick={handleOpenSearch}
-                      // The content's row inset (`SidebarContent`), so the glyph sits on the rows' icon lane.
-                      className="group/menu-button text-muted-foreground hover:text-sidebar-foreground relative pr-2 pl-2"
-                    >
-                      <MagnifyingGlassIcon />
-                      <span className="truncate">{t('search')}</span>
-                      {!isMobile && (
-                        <KbdGroup className="ml-auto">
-                          <Kbd>{modSymbol}</Kbd>
-                          <Kbd>K</Kbd>
-                        </KbdGroup>
-                      )}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                </SidebarMenu>
-              ) : null
-            ) : agentSwitcher ? (
-              <div className="min-w-0">
-                <AgentSwitcher projectId={projectId} />
-              </div>
-            ) : menu ? (
-              <div className="min-w-0">{menu}</div>
-            ) : null}
-            <div className="ml-auto flex shrink-0 items-center gap-0.5">
-              {onOpenSearch && !spaces && (
-                <Hint
-                  side="bottom"
-                  label={
-                    <span className="flex items-center gap-1.5">
-                      {t('search')}
-                      {!isMobile && (
-                        <KbdGroup>
-                          <Kbd>{modSymbol}</Kbd>
-                          <Kbd>K</Kbd>
-                        </KbdGroup>
-                      )}
-                    </span>
-                  }
-                >
-                  <Button
-                    type="button"
-                    aria-label={t('search')}
-                    variant="ghost"
-                    size="icon"
-                    onClick={handleOpenSearch}
-                    className="shrink-0 hit-area-y-3"
+            <SidebarHeaderStart projectId={projectId} onNavigate={handleDrilledNavigate}>
+              {spaces ? (
+                onOpenSearch ? (
+                  <SidebarMenu className="min-w-0 flex-1">
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        type="button"
+                        onClick={handleOpenSearch}
+                        // The content's row inset (`SidebarContent`), so the glyph sits on the rows' icon lane.
+                        className="group/menu-button text-muted-foreground hover:text-sidebar-foreground relative pr-2 pl-2"
+                      >
+                        <MagnifyingGlassIcon />
+                        <span className="truncate">{t('search')}</span>
+                        {!isMobile && (
+                          <KbdGroup className="ml-auto">
+                            <Kbd>{modSymbol}</Kbd>
+                            <Kbd>K</Kbd>
+                          </KbdGroup>
+                        )}
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </SidebarMenu>
+                ) : null
+              ) : agentSwitcher ? (
+                <div className="min-w-0">
+                  <AgentSwitcher projectId={projectId} />
+                </div>
+              ) : menu ? (
+                <div className="min-w-0">{menu}</div>
+              ) : null}
+            </SidebarHeaderStart>
+            <div className="relative ml-auto flex shrink-0 items-center gap-0.5">
+              <HiddenInSettings>
+                {onOpenSearch && !spaces && (
+                  <Hint
+                    side="bottom"
+                    label={
+                      <span className="flex items-center gap-1.5">
+                        {t('search')}
+                        {!isMobile && (
+                          <KbdGroup>
+                            <Kbd>{modSymbol}</Kbd>
+                            <Kbd>K</Kbd>
+                          </KbdGroup>
+                        )}
+                      </span>
+                    }
                   >
-                    <MagnifyingGlassIcon className="size-4" />
-                  </Button>
-                </Hint>
-              )}
+                    <Button
+                      type="button"
+                      aria-label={t('search')}
+                      variant="ghost"
+                      size="icon"
+                      onClick={handleOpenSearch}
+                      className="shrink-0 hit-area-y-3"
+                    >
+                      <MagnifyingGlassIcon className="size-4" />
+                    </Button>
+                  </Hint>
+                )}
+              </HiddenInSettings>
               {isMobile && (
                 <Button
                   type="button"
@@ -521,10 +555,11 @@ function StandardProjectSidebar({
         )}
       </SidebarHeader>
       <SidebarContent className="relative min-h-0 flex-1 [scrollbar-width:'none'] overflow-hidden [-ms-overflow-style:'none'] [&::-webkit-scrollbar]:hidden [&_[data-sidebar=menu-button]]:pl-2 [&_[data-sidebar=menu-button]]:pr-2">
-        <SidebarDrill projectId={projectId} onNavigate={handleDrilledNavigate}>
+        {/* The desktop shell's header holds only the window controls, so Back stays on top of the settings nav there. */}
+        <SidebarDrill projectId={projectId} onNavigate={handleDrilledNavigate} hideBack={!desktopToolbar || isMobile}>
           <SidebarGroup className="py-0">
             <SidebarMenu>
-              {chat ? null : (
+              {chat || kortixBotFlag.isLoading || agentsOnly ? null : (
                 <SidebarMenuItem>
                   {creatingSession ? (
                     <SidebarMenuButton
@@ -548,7 +583,7 @@ function StandardProjectSidebar({
                 </SidebarMenuItem>
               )}
 
-              {chat || kortixBotFlag.isLoading || spaces ? null : kortixBot ? (
+              {chat || kortixBotFlag.isLoading || spaces || agentsOnly ? null : kortixBot ? (
                 <ProjectBotNavItems projectId={projectId} />
               ) : (
                 <ProjectNavItems projectId={projectId} />
@@ -560,14 +595,21 @@ function StandardProjectSidebar({
 
           {kortixBot && !spaces ? (
             // Many Agents scroll in their own block: the session list below keeps at least 40% of the column.
-            <SidebarGroup className="max-h-3/5 shrink-0 overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]">
+            <SidebarGroup
+              className={cn(
+                'overflow-y-auto py-0 pt-0.5 [scrollbar-width:none]',
+                agentsOnly ? 'min-h-0' : 'max-h-3/5 shrink-0',
+              )}
+            >
               <SidebarMenu className="gap-0.5">
-                <ProjectBotsNavItem projectId={projectId} />
+                <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} />
               </SidebarMenu>
             </SidebarGroup>
           ) : null}
 
-          {spaces ? null : (
+          {agentsOnly ? <AgentsNeedYou projectId={projectId} /> : null}
+
+          {spaces || agentsOnly ? null : (
             <SidebarGroup className="min-h-0 flex-1 flex-col py-0" ref={sessionsGroupRef}>
               {chat ? (
                 <>
@@ -640,25 +682,30 @@ function StandardProjectSidebar({
                 </Button>
               </Hint>
             ) : null}
-            {gear}
             {help}
+            {alerts}
+            {gear}
           </div>
         </SidebarFooter>
       ) : menuInFooter ? (
-        // The agent switcher or Spaces: the workspace switcher moves here, then the gear, then Help.
+        // The agent switcher or Spaces: the workspace switcher moves here, then Help, then the gear.
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           <div className="min-w-0">{menu}</div>
           {help || gear ? (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
-              {gear}
               {help}
+              {alerts}
+              {gear}
             </div>
           ) : null}
         </SidebarFooter>
       ) : help || gear ? (
         <SidebarFooter className="flex-row gap-0.5 pt-0 pl-2.5">
-          {gear}
           {help}
+          <div className="mr-1 ml-auto flex gap-0.5">
+            {alerts}
+            {gear}
+          </div>
         </SidebarFooter>
       ) : null}
 
@@ -1012,6 +1059,7 @@ function RailedProjectSidebar({
             )}
 
             <ProjectSidebarFooter
+              rail
               projectId={projectId}
               accountId={accountId}
               chat={chat}

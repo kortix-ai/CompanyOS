@@ -2,11 +2,13 @@
 
 import Loading from '../../../primitives/loading';
 import { getFileIcon } from '../../../files/project/components/file-icon';
-import { listWorkspaceMembers, type ProjectSession } from '@kortix/sdk';
+import { capabilityGranted, listApps, listChangeRequests, listWorkspaceMembers, type ProjectSession } from '@kortix/sdk';
 import { useQuery } from '@tanstack/react-query';
 import {
   type Agent,
   type Session,
+  contract,
+  qk,
   useArtifacts,
   useChangeRequests,
   useFeatureFlag,
@@ -36,9 +38,11 @@ import { useCallback, useEffect, useMemo } from 'react';
 import { useDebouncedValue } from '../hooks/use-debounced-value';
 import { useFileSearch } from '../hooks/use-file-search';
 import type { DriveFileHit, MentionSection, MenuRow, PersonSource, SkillSource } from './menu-items';
-import { buildMentionSections } from './menu-items';
+import { appText, buildMentionSections, type MenuRowKind } from './menu-items';
 import { MenuCard, MenuRow as MenuRowButton, MenuSectionHeading, MenuTipFrame } from './menu-shell';
 import { usePublishSuggestionListbox } from './suggestion-aria';
+import { useAgentConfig } from '../../../internal/hooks/projects/use-agent-config';
+import { changeRequestKeys } from '../../../internal/lib/change-request-keys';
 import { AgentMark } from '../../../internal/components/agent-mark';
 import { KIND_GLYPH } from '../../../primitives/kind-glyphs';
 import { UserAvatar } from '../../../primitives/user-avatar';
@@ -115,7 +119,7 @@ export function MentionMenu({
         className="max-h-[19rem] space-y-1.5 overflow-y-auto p-1.5"
       >
         {sections.map((section) => (
-          <div key={section.kind}>
+          <div key={section.own ? 'own' : section.kind}>
             {section.heading ? <MenuSectionHeading>{section.heading}</MenuSectionHeading> : null}
             {section.items.map((row) => (
               <MenuRowButton
@@ -339,6 +343,8 @@ export interface MentionMenuHostProps {
   skills?: readonly SkillSource[];
   /** The project whose artifacts and Apps are listed. Null: neither category. */
   projectId?: string | null;
+  /** The agent the message goes to: what it made and uses is listed first. */
+  agentName?: string | null;
   /** Fixed at the moment the menu opened (`Date.now()`, computed in
    *  `mention-controller.ts`'s `onStart` — never inside this component's
    *  render, and never refreshed on every keystroke) so this prop's identity
@@ -370,6 +376,7 @@ export function MentionMenuHost({
   drive = null,
   skills = EMPTY_SKILLS,
   projectId = null,
+  agentName = null,
   now,
   selectedIndex,
   onSelect,
@@ -386,7 +393,7 @@ export function MentionMenuHost({
     () => (spaceMentions ? [] : availableMentionCategories({ space: false, drive: !!drive, project: !!projectId, goals: goalsOn })),
     [spaceMentions, drive, projectId, goalsOn],
   );
-  const { category: scope, rest } = parseMentionQuery(query, categories);
+  const { category: scope, rest, word } = parseMentionQuery(query, categories, categoryLabel);
   // A bare `@` shows only the category list: nothing to search yet.
   const listingCategories = categories.length > 0 && !scope && rest.trim() === '';
   const wants = (id: MentionCategoryId) => !listingCategories && (!scope || scope === id);
@@ -461,6 +468,41 @@ export function MentionMenuHost({
     [folder.data],
   );
   const driveFiles = !driveOn ? undefined : browsing || !driveSearch.data ? folderFiles : driveSearch.data.hits;
+  // What is this agent's own, by the same rules its side panel uses. Read only once such rows are listed.
+  const ownOf = (id: MentionCategoryId) => (agentName && projectId && extrasShown(id) ? projectId : null);
+  const madeApps = useQuery({
+    queryKey: [...qk.project.apps(projectId ?? ''), 'made-by', agentName],
+    queryFn: () => listApps(projectId!, { madeByAgent: agentName! }),
+    enabled: !!ownOf('apps'),
+    ...contract('inventory'),
+  });
+  const ownReviews = useQuery({
+    queryKey: [...changeRequestKeys.listScope(projectId ?? ''), 'mention', agentName],
+    queryFn: () => listChangeRequests(projectId!, 'open', { agent: agentName! }),
+    enabled: !!ownOf('review'),
+    staleTime: 60_000,
+  });
+  const agentConfig = useAgentConfig(ownOf('skills') ?? undefined, agentName ?? undefined);
+  const own = useMemo(() => {
+    if (!agentName) return undefined;
+    const mine = new Set<string>();
+    const add = (kind: MenuRowKind, value: string) => mine.add(`${kind}:${value}`);
+    for (const item of artifactsQuery.data ?? []) {
+      if (item.agent === agentName || (currentSessionId && item.created_by_session_id === currentSessionId)) add('artifact', item.path);
+    }
+    const made = new Set((madeApps.data ?? []).map((app) => app.app_id));
+    for (const app of appsQuery.data ?? []) if (app.display?.agent === agentName || made.has(app.app_id)) add('app', appText(app));
+    for (const goal of goalsQuery.data ?? []) if ((goal.record.agent ?? goal.goal?.agent) === agentName) add('goal', goal.goalId);
+    for (const cr of ownReviews.data?.change_requests ?? []) add('review', String(cr.number));
+    for (const session of workspaceSessions.sessions) if (session.agent_name === agentName) add('session', session.session_id);
+    // An agent allowed every skill has no skill of its own to put first.
+    const grant = agentConfig.data?.block?.skills;
+    if (Array.isArray(grant)) for (const skill of skills) if (capabilityGranted(grant, skill.name, 'none')) add('skill', skill.name);
+    return (kind: MenuRowKind, value: string) => mine.has(`${kind}:${value}`);
+  }, [
+    agentName, currentSessionId, artifactsQuery.data, madeApps.data, appsQuery.data, goalsQuery.data, ownReviews.data,
+    workspaceSessions.sessions, agentConfig.data, skills,
+  ]);
   const sections = useMemo(
     () =>
       spaceMentions ? buildSpaceMentionSections(spaceMentions, query) : buildMentionSections({
@@ -482,13 +524,18 @@ export function MentionMenuHost({
         changeRequests,
         categories,
         scope,
+        word,
+        isOwn: own,
+        ownHeading: t('thisAgent'),
         categoryLabel,
       }),
     [
       agents, mentionSessions, files, driveFiles, t, rest, currentSessionId, now, locale, tI18nComplete, spaceMentions,
-      skills, artifactsQuery.data, appsQuery.data, goals, people, changeRequests, categories, scope, categoryLabel,
+      skills, artifactsQuery.data, appsQuery.data, goals, people, changeRequests, categories, scope, word, own, categoryLabel,
     ],
   );
+  // The first read of a list is not "No matches" yet.
+  const listsLoading = artifactsQuery.isLoading || appsQuery.isLoading || goalsQuery.isLoading || crQuery.isLoading || membersQuery.isLoading;
   const sessionsLoading = sessionsShown && workspaceSessions.isLoading;
   const driveLoading =
     driveOn && (browsing ? workspaceDrive.isLoading || folder.isLoading : driveSearch.isFetching && !driveSearch.data);
@@ -503,7 +550,7 @@ export function MentionMenuHost({
     <MentionMenu
       sections={sections}
       selectedIndex={selectedIndex}
-      loading={spaceMentions ? false : isLoading || driveLoading || sessionsLoading}
+      loading={spaceMentions ? false : isLoading || driveLoading || sessionsLoading || listsLoading}
       onSelect={onSelect}
       onHover={onHover}
       space={!!spaceMentions}

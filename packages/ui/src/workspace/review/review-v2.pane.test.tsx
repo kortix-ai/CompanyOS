@@ -467,7 +467,7 @@ describe('the risk menu', () => {
         filesChanged: 1,
       }),
     );
-    expect(chip().textContent).toContain("Medium risk·Changes an agent's instructions");
+    expect(chip().textContent).toContain("Medium risk•Changes an agent's instructions");
     act(() => {
       chip().dispatchEvent(new win.PointerEvent('pointerdown', { bubbles: true, button: 0 }) as unknown as Event);
       chip().click();

@@ -3,8 +3,8 @@
  * `/workspaces/<id>/settings/<page>[?tab=<section>]`. Its rail (the Drill
  * Rail) lists a few pages in two groups, Personal and Workspace; each page
  * hosts the person's own settings (the Preferences overlay's panes) or the
- * Workspace settings sections it merges as tabs (`SETTINGS_PAGES`). The deep pages below a section (an agent, a connector,
- * an eval job) stay under `/admin`. Pure: no React, no store.
+ * Workspace settings sections it merges as tabs (`SETTINGS_PAGES`). The pages below a section (an agent, a connector,
+ * an eval job) are `/settings/<section>/<page>`. Pure: no React, no store.
  *
  * A section slug is its Workspace settings key (`general`, `api-keys`,
  * `models`, ...) or a Personal slug. A page key wins over both:
@@ -163,7 +163,9 @@ export const SETTINGS_PAGES = [
   { key: 'connect', group: 'personal', tabs: ['chrome', 'computer', 'mcp', 'personal-keys'] },
   // How people and programs reach the workspace from outside: API keys and OAuth apps.
   { key: 'keys', group: 'personal', tabs: ['api-keys', OAUTH_SECTION] },
-  { key: 'agents', group: 'agents', tabs: ['agents', 'skills'] },
+  { key: 'agents', group: 'agents', tabs: ['agents'] },
+  // What the agents can use: a page of its own, never a tab of Agents.
+  { key: 'skills', group: 'agents', tabs: ['skills'] },
   { key: 'connectors', group: 'agents', tabs: ['connectors'] },
   { key: 'triggers', group: 'agents', tabs: ['triggers'] },
   { key: 'events', group: 'agents', tabs: ['events'] },
@@ -229,7 +231,7 @@ export const FOLDED_SECTIONS: Readonly<
  */
 const MOVED_TABS: Readonly<Record<string, readonly SettingsSectionKey[]>> = {
   general: ['feature-flags', 'danger-zone'],
-  agents: ['connectors', 'triggers', 'events'],
+  agents: ['skills', 'connectors', 'triggers', 'events'],
   security: ['audit'],
   people: [WORKSPACES_SECTION],
   keys: ['secrets'],
@@ -436,6 +438,16 @@ export function simpleSettingsHrefForAdminSection(
   }
   const extra = Object.fromEntries(new URLSearchParams(query).entries());
   return `${settingsPageHref(projectId, target.page, target.tab ?? key, extra)}${landing}`;
+}
+
+/**
+ * Where an old `/workspaces/<id>/admin/**` address lives now: a section by
+ * `simpleSettingsHrefForAdminSection`, a page below one at the same path under
+ * `/settings`, a retired section at the Agents list. Never null.
+ */
+export function settingsHrefForAdminPath(projectId: string, segments: readonly string[], search = '', hash = ''): string {
+  if (segments.length > 1) return `/workspaces/${projectId}/settings/${segments.map(encodeURIComponent).join('/')}${search}${hash}`;
+  return simpleSettingsHrefForAdminSection(projectId, segments[0], search, hash) ?? `/workspaces/${projectId}/settings/agents`;
 }
 
 /**

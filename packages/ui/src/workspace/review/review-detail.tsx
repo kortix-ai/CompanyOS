@@ -37,7 +37,7 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { splitPath } from '../../changes';
-import { canRevertChangeRequest, changeRequestOutcome } from '../../files/project/change-request-outcome';
+import { canRevertChangeRequest, changeRequestOutcome } from '../../internal/lib/change-request-outcome';
 import { ChangeFiles, type ChangeFileFocus } from '../../files/project/components/change-files';
 import { ChangeRequestOutcomeNote } from '../../files/project/components/change-request-outcome-note';
 import { ChangeRequestRevertButton } from '../../files/project/components/change-request-revert-button';
@@ -2009,7 +2009,7 @@ export function ReviewDetail({
         <header className={REVIEW_BAR}>
           {/* The Review page has no other header: the sidebar opener lives here.
               It draws nothing while the sidebar is open. */}
-          {!closable || barTarget ? <SidebarToggle /> : null}
+          {!closable || barTarget ? <SidebarToggle className="ml-0.5 sm:-ml-1.5" /> : null}
           {closable ? <ClosePaneButton onClick={onBack} part="back" /> : null}
           {lead}
           <ReviewCrumb inSidebar={inSidebar} viewMenu={viewMenu} number={number} title={item.title} />

@@ -730,8 +730,8 @@ function defineSessionParity(desktop: boolean): void {
           expect(denied).toContain("Unauthorized IPC sender");
 
           await resize(page, desktopApp, 720, 480);
-          await page.goto(`${baseURL}/workspaces/${project.id}/settings/repositories`);
-          const changeRepository = page.getByRole('button', { name: 'Change', exact: true });
+          await page.goto(`${baseURL}/workspaces/${project.id}/settings/git`);
+          const changeRepository = page.getByRole('button', { name: 'Connect', exact: true });
           await expect(changeRepository).toBeVisible();
           await changeRepository.click();
           const repositoryDialog = page.getByRole('dialog', { name: 'Change repository' });

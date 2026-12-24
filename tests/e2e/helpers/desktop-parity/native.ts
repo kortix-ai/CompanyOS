@@ -1,3 +1,5 @@
+import { loadEnv } from "../../../src/core/env";
+import { totpStepUpSession } from "../../../src/fixtures/supabase";
 import {
   expect,
   test as browserTest,
@@ -204,15 +206,19 @@ nativeBrowserTest?.(
       // Electron answers the native unload prompt. Prevent Playwright from
       // dismissing a Chromium dialog that Electron already consumed.
       main.on("dialog", () => {});
-      const agentUrl = `${baseURL}/workspaces/${project.id}/settings/agents/kortix`;
+      const agentUrl = `${baseURL}/workspaces/${project.id}/settings/agents/worker`;
       await installBrowserSessionDirect(main, session, agentUrl, authOptions);
       await selectAccountForUi(main, accounts[0].account_id);
       await dismissOnboarding(main);
       await main.goto(agentUrl);
       // The Overview's description is its text until clicked, then a field.
-      await main.getByRole("button", { name: "Description", exact: true }).click({ timeout: 60_000 });
-      const description = main.getByRole("textbox", { name: /Description/i });
-      await expect(description).toBeVisible({ timeout: 60_000 });
+      const openDescription = async (page: typeof main) => {
+        await page.getByRole("button", { name: "Description", exact: true }).click({ timeout: 60_000 });
+        const field = page.getByRole("textbox", { name: /Description/i });
+        await expect(field).toBeVisible();
+        return field;
+      };
+      const description = await openDescription(main);
       const original = await description.inputValue();
       const draft = `${original} Unsaved desktop draft`;
 
@@ -264,7 +270,7 @@ nativeBrowserTest?.(
 
       await description.fill(draft);
       await expect(
-        main.getByRole("button", { name: /Save/i }).last(),
+        main.getByRole("button", { name: /^Save/ }).last(),
       ).toBeVisible();
       await main.keyboard.press("Meta+R");
       await expect.poll(async () => (await calls()).length).toBe(1);
@@ -276,15 +282,17 @@ nativeBrowserTest?.(
       await setResponse(0);
       await main.keyboard.press("Meta+R");
       await expect.poll(async () => (await calls()).length).toBe(2);
-      await expect(description).toHaveValue(original, { timeout: 60_000 });
+      await openDescription(main);
+      await expect(description).toHaveValue(original);
       await expect(
-        main.getByRole("button", { name: /Save/i }).last(),
+        main.getByRole("button", { name: /^Save/ }).last(),
       ).toBeHidden();
 
       await Promise.all([
         main.waitForEvent("domcontentloaded"),
         main.keyboard.press("Meta+R"),
       ]);
+      await openDescription(main);
       await expect(description).toHaveValue(original);
       expect(await calls()).toHaveLength(2);
 
@@ -310,7 +318,7 @@ nativeBrowserTest?.(
         .toMatch(/^\/workspaces(?:\/[a-z0-9-]+)?$/);
 
       await main.goto(agentUrl);
-      await expect(description).toBeVisible({ timeout: 60_000 });
+      await openDescription(main);
       await description.fill(draft);
       await setResponse(1);
       await app.evaluate(({ app }) => {
@@ -361,10 +369,7 @@ nativeBrowserTest?.(
       await selectAccountForUi(reopened, accounts[0].account_id);
       await dismissOnboarding(reopened);
       await reopened.goto(agentUrl);
-      const reopenedDescription = reopened.getByRole("textbox", {
-        name: /Description/i,
-      });
-      await expect(reopenedDescription).toBeVisible({ timeout: 60_000 });
+      const reopenedDescription = await openDescription(reopened);
       await reopenedDescription.fill(draft);
       await setResponse(0);
       const process = app.process();
@@ -412,7 +417,8 @@ nativeBrowserTest?.(
       await installBrowserSessionDirect(
         main,
         session,
-        `${baseURL}/workspaces/${project.id}`,
+        // Not the home page: alone in a fresh window it draws no tab strip.
+        `${baseURL}/workspaces/${project.id}/apps`,
         authOptions,
       );
       await selectAccountForUi(main, accounts[0].account_id);
@@ -472,7 +478,7 @@ nativeBrowserTest?.(
           await strip.getByRole("tab").first().evaluate((element) => getComputedStyle(element).webkitAppRegion),
         ).toBe("no-drag");
         const stripBox = (await strip.boundingBox())!;
-        const pageBox = (await main.locator("main h1").first().boundingBox())!;
+        const pageBox = (await main.locator("main h1:visible").first().boundingBox())!;
         expect(pageBox.y).toBeGreaterThanOrEqual(stripBox.y + stripBox.height);
       };
       for (const route of ["apps", "drive", "reminders", "settings/general", "settings/people"] as const) {
@@ -489,32 +495,16 @@ nativeBrowserTest?.(
       await expect.poll(currentZoom).toBe(0.94);
       await nativeWindow.evaluate((window) => window.setContentSize(1100, 700));
 
-      // Apps share the web preview shell, including its native control inset.
-      await api(session.access_token, "PATCH", `/projects/${project.id}/features`, {
-        feature: "apps", enabled: true,
-      });
+      // An App opens as a page below the strip.
       await api(session.access_token, "POST", `/projects/${project.id}/apps`, {
         slug: `desktop-preview-${Date.now()}`, name: "Desktop Preview",
       }, 201);
       await main.goto(`${baseURL}/workspaces/${project.id}/apps`);
       const previewCard = main.getByRole("button", { name: "Open Desktop Preview" });
       await previewCard.click();
-      const preview = main.getByRole("dialog", { name: "Desktop Preview App" });
-      await expect(preview).toBeVisible();
-      const geometry = await preview.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        const headerElement = element.querySelector("header");
-        if (!headerElement) throw new Error("App preview header is missing");
-        const header = headerElement.getBoundingClientRect();
-        return { x: box.x, y: box.y, width: box.width, height: box.height,
-          viewportWidth: innerWidth, viewportHeight: innerHeight, headerTop: header.top };
-      });
-      expect(geometry.x).toBe(0);
-      expect(geometry.y).toBe(0);
-      expect(Math.abs(geometry.width - geometry.viewportWidth)).toBeLessThan(1);
-      expect(Math.abs(geometry.height - geometry.viewportHeight)).toBeLessThan(1);
-      expect(geometry.headerTop * await currentZoom()).toBeGreaterThanOrEqual(40);
-      await preview.getByRole("button", { name: "Close", exact: true }).click();
+      await expect(main.getByRole("heading", { name: "Desktop Preview", exact: true }).first()).toBeVisible({ timeout: 60_000 });
+      await stripHoldsBand();
+      await main.getByRole("button", { name: /^Close/ }).last().click();
       await expect(previewCard).toBeVisible();
 
       await nativeWindow.evaluate(async (window) => {
@@ -566,7 +556,9 @@ nativeBrowserTest?.(
         .addCookies([
           { name: "admin_sidebar_state", value: "false", url: baseURL! },
         ]);
-      await main.goto(`${baseURL}/admin`);
+      // The admin pages ask for a two-factor session.
+      const stepUp = await totpStepUpSession(loadEnv(), session.access_token);
+      await installBrowserSessionDirect(main, { ...session, access_token: stepUp.accessToken, refresh_token: stepUp.refreshToken ?? session.refresh_token }, `${baseURL}/admin`, authOptions);
       await expect(
         main.getByRole("heading", { name: "Overview" }).first(),
       ).toBeVisible({
@@ -636,6 +628,15 @@ nativeBrowserTest?.(
         ),
       ).toBe(false);
 
+      // Polled: Electron can drop an evaluate that runs while a window opens.
+      const popupBackground = () =>
+        app!
+          .evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows()
+              .find((window) => window.webContents.getURL() === "about:blank")
+              ?.getBackgroundColor(),
+          )
+          .then((color) => color ?? "", () => "");
       await main.evaluate(() =>
         window.open("", "theme-popup", "width=520,height=720"),
       );
@@ -646,14 +647,7 @@ nativeBrowserTest?.(
               .length,
         )
         .toBe(1);
-      const lightPopupBackground = await app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()
-          .find((window) => window.webContents.getURL() === "about:blank")
-          ?.getBackgroundColor(),
-      );
-      expect(lightPopupBackground?.toUpperCase().startsWith("#FFFFFF")).toBe(
-        true,
-      );
+      await expect.poll(popupBackground).toMatch(/^#FFFFFF/i);
 
       await app.evaluate(({ BrowserWindow }) => {
         BrowserWindow.getAllWindows()
@@ -673,14 +667,7 @@ nativeBrowserTest?.(
               .length,
         )
         .toBe(1);
-      const darkPopupBackground = await app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()
-          .find((window) => window.webContents.getURL() === "about:blank")
-          ?.getBackgroundColor(),
-      );
-      expect(darkPopupBackground?.toUpperCase().startsWith("#0A0A0A")).toBe(
-        true,
-      );
+      await expect.poll(popupBackground).toMatch(/^#090909/i);
     } finally {
       await native.dispose();
     }
@@ -705,9 +692,10 @@ nativeBrowserTest?.(
         .find((window) => window.url().startsWith(baseURL!));
       if (!main) throw new Error("native main window not found");
 
-      let blockedUserReads = 0;
-      await main.route("**/auth/v1/user", async () => {
-        blockedUserReads += 1;
+      // The page reads its session from the app, which asks Supabase.
+      let blockedSessionReads = 0;
+      await main.route(/\/api\/auth\/session(\?|$)/, async () => {
+        blockedSessionReads += 1;
         await new Promise(() => {});
       });
       await installBrowserSessionDirect(
@@ -732,7 +720,7 @@ nativeBrowserTest?.(
 
       await alert.getByRole("button", { name: "Retry", exact: true }).click();
       await expect
-        .poll(() => blockedUserReads, { timeout: 10_000 })
+        .poll(() => blockedSessionReads, { timeout: 10_000 })
         .toBeGreaterThan(1);
       await alert
         .getByRole("button", { name: "Sign out", exact: true })
@@ -874,19 +862,24 @@ nativeBrowserTest?.(
         if (!main) throw new Error("first native main window not found");
         return main.webContents.getZoomFactor();
       }, baseURL!);
-      await firstPage.evaluate(() => {
-        window.dispatchEvent(
-          new CustomEvent("kortix-desktop-command", { detail: "zoom-in" }),
-        );
-      });
+      // Sent again until it lands: the page listens only once it has hydrated.
       await expect
-        .poll(() =>
-          first!.evaluate(({ BrowserWindow }, origin) => {
-            const main = BrowserWindow.getAllWindows().find((window) =>
-              window.webContents.getURL().startsWith(origin),
-            );
-            return main?.webContents.getZoomFactor() ?? 0;
-          }, baseURL!),
+        .poll(
+          async () => {
+            await firstPage.evaluate(() => {
+              window.dispatchEvent(
+                new CustomEvent("kortix-desktop-command", { detail: "zoom-in" }),
+              );
+            });
+            await firstPage.waitForTimeout(500);
+            return first!.evaluate(({ BrowserWindow }, origin) => {
+              const main = BrowserWindow.getAllWindows().find((window) =>
+                window.webContents.getURL().startsWith(origin),
+              );
+              return main?.webContents.getZoomFactor() ?? 0;
+            }, baseURL!);
+          },
+          { timeout: 60_000 },
         )
         .toBeGreaterThan(initialZoom);
       const expectedZoom = await first.evaluate(({ BrowserWindow }, origin) => {

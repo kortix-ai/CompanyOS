@@ -1,9 +1,10 @@
 /**
  * The bridge from a Hono request to an IAM `Actor`: what the auth middleware
  * put on the context, folded into the plain values `iam/` authorizes. The
- * Actor type and token classification live in the leaf `iam/token-credential.ts`;
+ * The Actor type and token classification live in the leaf
+ * `iam/token-credential.ts`, which breaks the import cycle with `iam/actor.ts`;
  * the out-of-band builders (`actorForUser`, `actorForToken`, …) live in
- * `iam/actor.ts`, which re-exports these three.
+ * `iam/actor.ts`.
  */
 import type { Context } from 'hono';
 import type { TokenBinding } from '../types';

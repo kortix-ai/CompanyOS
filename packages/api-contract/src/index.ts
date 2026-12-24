@@ -90,6 +90,7 @@ export const FeatureFlagMapSchema = z.object({
   kortix_bot: z.boolean(),
   agent_rail: z.boolean(),
   config_volume: z.boolean(),
+  memory_v2: z.boolean(),
   change_request_automerge: z.boolean(),
   change_request_lifecycle: z.boolean(),
   /** Drive-style access: read, write or manage on single files and folders of config and Files. Operator-only, needs `config_volume`. */

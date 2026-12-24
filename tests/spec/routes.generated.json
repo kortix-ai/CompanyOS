@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2158,
-  "aliases": 864,
+  "count": 2172,
+  "aliases": 871,
   "routes": [
     {
       "method": "GET",
@@ -4654,6 +4654,41 @@
     },
     {
       "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/pages/:name/history",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/memory/stores/:store/search",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/:store/search"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/memory/stores/me/migrate",
+      "aliasOf": "/v1/workspaces/:workspaceId/memory/stores/me/migrate"
+    },
+    {
+      "method": "GET",
       "path": "/v1/projects/:workspaceId/model-access",
       "aliasOf": "/v1/workspaces/:workspaceId/model-access"
     },
@@ -8410,6 +8445,34 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/memory/search"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/pages/:name/history"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/:store/search"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/memory/stores/me/migrate"
     },
     {
       "method": "GET",

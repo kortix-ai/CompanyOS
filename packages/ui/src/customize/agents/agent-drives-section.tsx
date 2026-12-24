@@ -1,5 +1,6 @@
 'use client';
 
+import { driveDisplayLabel } from '../../files/drives/drive-display-label';
 import type { AgentMount, DriveEntry, FolderLevel } from '@kortix/sdk';
 import { useAgentMounts, useProjectMounts } from '@kortix/sdk/react';
 import { CaretRightIcon, FoldersIcon, FolderSimpleIcon, PlusIcon, XIcon } from '@phosphor-icons/react';
@@ -247,6 +248,7 @@ function FolderPicker({
   mounted: ReadonlySet<string>;
 }) {
   const t = useTranslations('agentMounts');
+  const tDrive = useTranslations('drives');
   const [path, setPath] = useState('/');
   const [level, setLevel] = useState<'read' | 'write'>('read');
   const folder = useDriveFolder(open ? driveId : null, path);
@@ -291,7 +293,7 @@ function FolderPicker({
                   className={i === crumbs.length - 1 ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}
                   onClick={() => setPath(`/${crumbs.slice(0, i + 1).join('/')}`)}
                 >
-                  {name}
+                  {driveDisplayLabel(`/${crumbs.slice(0, i + 1).join('/')}`, tDrive) ?? name}
                 </button>
               </span>
             ))}
@@ -314,7 +316,7 @@ function FolderPicker({
                       className="hover:bg-hover flex min-h-10 w-full items-center gap-2 px-4 py-2 text-left text-sm"
                     >
                       <FolderSimpleIcon aria-hidden className="text-muted-foreground size-4 shrink-0" />
-                      <span className="text-foreground min-w-0 flex-1 truncate">{entry.name}</span>
+                      <span className="text-foreground min-w-0 flex-1 truncate">{driveDisplayLabel(next, tDrive) ?? entry.name}</span>
                       {mounted.has(next) ? <span className="text-muted-foreground text-xs">{t('alreadyMounted')}</span> : null}
                       <CaretRightIcon aria-hidden className="text-muted-foreground size-3.5 shrink-0" />
                     </button>

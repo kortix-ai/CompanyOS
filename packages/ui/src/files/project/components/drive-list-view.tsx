@@ -70,6 +70,7 @@ function ChalkBadge({ label }: { label: string }) {
 }
 interface ListRowProps {
   node: FileNode;
+  displayName?: string;
   onClick: (node: FileNode) => void;
   onDoubleClick?: (node: FileNode) => void;
   onDownload?: (node: FileNode) => void;
@@ -98,6 +99,7 @@ interface ListRowProps {
 
 const ListRow = memo(function ListRow({
   node,
+  displayName,
   onClick,
   onDoubleClick,
   onDownload,
@@ -251,7 +253,7 @@ const ListRow = memo(function ListRow({
                     node.name.startsWith('.') && 'text-muted-foreground',
                   )}
                 >
-                  {node.name}
+                  {displayName ?? node.name}
                 </span>
               )}
               {!isRenaming ? <ListedMark node={node} /> : null}
@@ -367,6 +369,7 @@ export function DriveListView(props: DriveListViewProps) {
     onShare,
     canShare,
     onRequestAccess,
+    pathLabel,
   } = props;
   const shareOf = (node: FileNode) => (canShare?.(node.path) ? onShare : undefined);
   // Drives first, then folders, then files: a drive is never one of the folders.
@@ -433,6 +436,7 @@ export function DriveListView(props: DriveListViewProps) {
             <ListRow
               key={node.path}
               node={node}
+              displayName={pathLabel?.(node.path)}
               drive={i < drives.length}
               onClick={onNavigateToDir}
               {...itemHandlers(node, {

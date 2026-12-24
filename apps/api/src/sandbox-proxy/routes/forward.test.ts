@@ -71,7 +71,29 @@ mock.module('../../projects/lib/sandbox-env-sync', () => ({
   // Spread the real module: a hand-listed stub deletes every other export —
   // the session-open graph imports `pushSessionAgentConfigToSandbox` from it.
   ...realSandboxEnvSync,
-  syncSandboxEnvForPrompt: async () => {},
+  syncSandboxEnvForPrompt: async () => {
+    if (!memoryOn) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    memoryOrder.push('env synced');
+  },
+}));
+// Memory v2 is off in every case but the listing-order one (its stores are tested in integration-memory-stores).
+let memoryOn = false;
+let memoryOrder: string[] = [];
+const realTurnBody = await import('../../memory/turn-body');
+mock.module('../../memory/turn-body', () => ({ ...realTurnBody, memoryV2Metadata: async () => (memoryOn ? {} : undefined) }));
+const realStoreTurn = await import('../../memory/store-turn');
+const startedListings = new Map();
+mock.module('../../memory/store-turn', () => ({
+  ...realStoreTurn,
+  prewarmMemoryTurn: async (_project: unknown, _agent: unknown, person: string) => {
+    memoryOrder.push(`listing started for ${person}`);
+    return startedListings;
+  },
+  memoryStoreTurn: async (...args: unknown[]) => {
+    memoryOrder.push((await args[4]) === startedListings ? 'turn read the started listing' : 'turn listed for itself');
+    return [];
+  },
 }));
 // The real grant re-mint fails a prompt CLOSED when it cannot read the session
 // token, so an unmocked db turns every delivery case red for a reason that has
@@ -239,6 +261,21 @@ afterEach(() => {
 afterAll(() => {
   (globalThis as { fetch: unknown }).fetch = ORIGINAL_FETCH;
   globalThis.setTimeout = ORIGINAL_SET_TIMEOUT;
+});
+
+describe('forwardToSandbox — memory listings run beside the env sync', () => {
+  test('a prompt starts its listings before the env sync ends and hands them to the turn', async () => {
+    memoryOrder = [];
+    memoryOn = true;
+    queueFetch(new Response('{}', { status: 202 }));
+    try {
+      const res = await forwardToSandbox('sb-1', 8000, principal, 'POST', '/kortix/runtime/sessions/sess-1/prompt', '', jsonHeaders(), PROMPT_BODY, 'http://app.local');
+      expect(res.status).toBe(202);
+      expect(memoryOrder).toEqual(['listing started for u1', 'env synced', 'turn read the started listing']);
+    } finally {
+      memoryOn = false;
+    }
+  });
 });
 
 describe('forwardToSandbox — prompt delivery is never double-sent', () => {

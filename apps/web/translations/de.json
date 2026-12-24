@@ -1415,6 +1415,10 @@
           "name": "Konfigurations-Volume",
           "description": "Die Konfiguration dieses Workspaces (kortix.yaml, agents/, skills/) liegt auf einem versionierten Platinum-Volume statt in Git. Kortix schaltet es ein, Workspace für Workspace."
         },
+        "memory_v2": {
+          "name": "Speicher v2",
+          "description": "Der Speicher besteht aus drei Bereichen: dem Wiki, einem Speicher pro Agent und Nur ich. Agents sehen jeden Index in jedem Schritt und öffnen die Seiten, die sie brauchen. Benötigt Konfigurations-Volume. Kortix schaltet es ein, Workspace für Workspace."
+        },
         "change_request_automerge": {
           "name": "Automatisches Zusammenführen von Änderungsanfragen",
           "description": "Eine Änderungsanfrage eines Agents mit der Berechtigung `project.config.automerge` wird von selbst zusammengeführt, statt auf eine Prüfung zu warten. Kortix schaltet es ein, Workspace für Workspace."
@@ -24521,6 +24525,14 @@
     "manageFolderAccess": "Zugriff verwalten",
     "viewFolderAccess": "Zugriff ansehen",
     "myDrive": "My drive",
+    "workspaceFolder": "Arbeitsbereich",
+    "namedFolder": "{name} (Ordner)",
+    "memory": {
+      "title": "Gedächtnis",
+      "wiki": "Wiki",
+      "agents": "Agenten",
+      "onlyMe": "Nur ich"
+    },
     "allFiles": "All files",
     "users": "Benutzer",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24615,8 +24627,8 @@
       "key_scope_insufficient": "Dein Zugriffsschlüssel erlaubt hier keine Änderung des Zugriffs.",
       "grantee_not_in_workspace": "Diese Person ist nicht in diesem Workspace. Füge sie zuerst dem Workspace hinzu und teile dann.",
       "config_path_follows_agent": "Der Zugriff auf diese Datei folgt der Definition ihres Agenten. Teile stattdessen die Datei des Agenten in /Config/agents.",
-      "project_folder_not_shareable": "/Project folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
-      "project_folder_follows_repository": "/Project folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
+      "project_folder_not_shareable": "Arbeitsbereich folgt dem Repository-Zugriff und kann hier nicht geteilt werden.",
+      "project_folder_follows_repository": "Arbeitsbereich folgt dem Repository-Zugriff. Teile es mit einem Agenten oder ändere den Repository-Zugriff der Person.",
       "agent_view_follows_release": "Die Ansicht dieses Agenten folgt seiner veröffentlichten Version. Ändere stattdessen den Agenten.",
       "files_reserved_name_taken": "Ein oberster Ordner nutzt bereits einen reservierten Namen: {folders}. Benenne ihn um und versuche es erneut.",
       "files_move_crosses_config": "Zwischen Dateien und der Workspace-Einrichtung wird nichts verschoben.",
@@ -28208,12 +28220,6 @@
       "searchResults": "Suchergebnisse",
       "palette": {
         "heading": "Speicher"
-      },
-      "company": {
-        "subtitle": "Was jeder Agent in diesem Workspace weiß.",
-        "title": "Workspace-Speicher",
-        "place": "Workspace",
-        "unavailable": "In diesem Workspace noch nicht verfügbar."
       },
       "rememberThis": {
         "label": "Merken",

@@ -1415,6 +1415,10 @@
           "name": "Volumen de configuración",
           "description": "La configuración de este espacio de trabajo (kortix.yaml, agents/, skills/) vive en un volumen de Platinum con versiones en lugar de en git. Kortix lo activa, un espacio de trabajo a la vez."
         },
+        "memory_v2": {
+          "name": "Memoria v2",
+          "description": "La memoria son tres almacenes: la wiki, una memoria por agente y Solo yo. Los agentes ven cada índice en cada turno y abren las páginas que necesitan. Requiere el volumen de configuración. Kortix lo activa, un espacio de trabajo cada vez."
+        },
         "change_request_automerge": {
           "name": "Fusión automática de solicitudes de cambio",
           "description": "Una solicitud de cambio de un agente con el permiso `project.config.automerge` se fusiona sola en lugar de esperar una revisión. Kortix lo activa, un espacio de trabajo a la vez."
@@ -24521,6 +24525,14 @@
     "manageFolderAccess": "Gestionar acceso",
     "viewFolderAccess": "Ver acceso",
     "myDrive": "My drive",
+    "workspaceFolder": "Espacio de trabajo",
+    "namedFolder": "{name} (carpeta)",
+    "memory": {
+      "title": "Memoria",
+      "wiki": "Wiki",
+      "agents": "Agentes",
+      "onlyMe": "Solo yo"
+    },
     "allFiles": "All files",
     "users": "Usuarios",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24615,8 +24627,8 @@
       "key_scope_insufficient": "Tu clave de acceso no permite cambiar quién tiene acceso aquí.",
       "grantee_not_in_workspace": "Esa persona no está en este espacio de trabajo. Añádela primero al espacio de trabajo y luego comparte.",
       "config_path_follows_agent": "El acceso a este archivo sigue la definición de su agente. Comparte el archivo del agente en /Config/agents.",
-      "project_folder_not_shareable": "/Project sigue el acceso al repositorio y no se puede compartir aquí.",
-      "project_folder_follows_repository": "/Project sigue el acceso al repositorio. Compártelo con un agente o cambia el acceso al repositorio de la persona.",
+      "project_folder_not_shareable": "Espacio de trabajo sigue el acceso al repositorio y no se puede compartir aquí.",
+      "project_folder_follows_repository": "Espacio de trabajo sigue el acceso al repositorio. Compártelo con un agente o cambia el acceso al repositorio de la persona.",
       "agent_view_follows_release": "La vista de este agente sigue su versión publicada. Cambia el agente.",
       "files_reserved_name_taken": "Una carpeta superior ya usa un nombre reservado: {folders}. Cámbiale el nombre y vuelve a intentarlo.",
       "files_move_crosses_config": "Nada se mueve entre Archivos y la configuración del espacio de trabajo.",
@@ -28208,12 +28220,6 @@
       "searchResults": "Resultados de búsqueda",
       "palette": {
         "heading": "Memoria"
-      },
-      "company": {
-        "subtitle": "Lo que sabe cada agente de este espacio de trabajo.",
-        "title": "Memoria del espacio de trabajo",
-        "place": "Espacio de trabajo",
-        "unavailable": "Aún no está disponible en este espacio de trabajo."
       },
       "rememberThis": {
         "label": "Recordar esto",

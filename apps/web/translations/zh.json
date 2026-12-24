@@ -1415,6 +1415,10 @@
           "name": "配置卷",
           "description": "本工作区的配置（kortix.yaml、agents/、skills/）保存在一个带版本的 Platinum 卷上，而不是 git 中。由 Kortix 按工作区逐个开启。"
         },
+        "memory_v2": {
+          "name": "记忆 v2",
+          "description": "记忆分为三个存储区：Wiki、每个智能体的记忆和仅自己。智能体每一轮都会看到各个索引，并打开所需的页面。需要配置卷。Kortix 会逐个工作区开启。"
+        },
         "change_request_automerge": {
           "name": "变更请求自动合并",
           "description": "拥有 `project.config.automerge` 权限的智能体提交的变更请求会自动合并，无需等待审核。由 Kortix 按工作区逐个开启。"
@@ -24521,6 +24525,14 @@
     "manageFolderAccess": "管理访问权限",
     "viewFolderAccess": "查看访问权限",
     "myDrive": "My drive",
+    "workspaceFolder": "工作区",
+    "namedFolder": "{name} (文件夹)",
+    "memory": {
+      "title": "记忆",
+      "wiki": "维基",
+      "agents": "智能体",
+      "onlyMe": "仅自己"
+    },
     "allFiles": "All files",
     "users": "用户",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24615,8 +24627,8 @@
       "key_scope_insufficient": "你的访问密钥不允许更改此处的访问权限。",
       "grantee_not_in_workspace": "此人不在该工作区中。请先将其添加到工作区，然后再共享。",
       "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Config/agents 中该智能体的文件。",
-      "project_folder_not_shareable": "/Project 跟随仓库访问权限，无法在此共享。",
-      "project_folder_follows_repository": "/Project 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
+      "project_folder_not_shareable": "工作区 跟随仓库访问权限，无法在此共享。",
+      "project_folder_follows_repository": "工作区 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
       "agent_view_follows_release": "此智能体的视图跟随其已发布版本。请改为修改智能体。",
       "files_reserved_name_taken": "已有顶层文件夹使用了保留名称：{folders}。请重命名后重试。",
       "files_move_crosses_config": "文件与工作区设置之间不能移动内容。",
@@ -28208,12 +28220,6 @@
       "searchResults": "搜索结果",
       "palette": {
         "heading": "记忆"
-      },
-      "company": {
-        "subtitle": "此工作区中每个智能体都知道的内容。",
-        "title": "工作区记忆",
-        "place": "工作区",
-        "unavailable": "此工作区中尚不可用。"
       },
       "rememberThis": {
         "label": "记住这个",

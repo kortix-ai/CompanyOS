@@ -1230,6 +1230,10 @@
           "name": "Config volume",
           "description": "This workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of in git. Kortix turns it on, one workspace at a time."
         },
+        "memory_v2": {
+          "name": "Memory v2",
+          "description": "Files → Memory opens the Wiki, Agents, and Only me folders. They hold plain Markdown. Agents get an index of the memory they can read each turn. Requires Config volume."
+        },
         "change_request_automerge": {
           "name": "Change request auto-merge",
           "description": "A change request from an agent that holds the permission `project.config.automerge` merges by itself instead of waiting for a review. Kortix turns it on, one workspace at a time."
@@ -24521,6 +24525,14 @@
     "manageFolderAccess": "Manage access",
     "viewFolderAccess": "See access",
     "myDrive": "My files",
+    "workspaceFolder": "Workspace",
+    "namedFolder": "{name} (folder)",
+    "memory": {
+      "title": "Memory",
+      "wiki": "Wiki",
+      "agents": "Agents",
+      "onlyMe": "Only me"
+    },
     "allFiles": "All files",
     "users": "Users",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24615,8 +24627,8 @@
       "key_scope_insufficient": "Your access key doesn't allow changes to who has access here.",
       "grantee_not_in_workspace": "That person isn't in this workspace. Add them to the workspace first, then share.",
       "config_path_follows_agent": "Access to this file follows its agent's definition. Share the agent's file in /Config/agents instead.",
-      "project_folder_not_shareable": "/Project follows repository access and can't be shared here.",
-      "project_folder_follows_repository": "/Project follows repository access. Share it with an agent, or change the person's repository access.",
+      "project_folder_not_shareable": "Workspace follows repository access and can't be shared here.",
+      "project_folder_follows_repository": "Workspace follows repository access. Share it with an agent, or change the person's repository access.",
       "agent_view_follows_release": "This agent's view follows its released version. Change the agent instead.",
       "files_reserved_name_taken": "A top folder already uses a reserved name: {folders}. Rename it, then try again.",
       "files_move_crosses_config": "Nothing moves between Files and the workspace setup.",
@@ -28163,12 +28175,6 @@
       "searchResults": "Search results",
       "palette": {
         "heading": "Memory"
-      },
-      "company": {
-        "subtitle": "What every agent in this workspace knows.",
-        "title": "Workspace memory",
-        "place": "Workspace",
-        "unavailable": "Not available in this workspace yet."
       },
       "rememberThis": {
         "label": "Remember this",

@@ -23,6 +23,8 @@ const FILES = '/v1/drives/:driveId/files';
 const FILE = '/v1/drives/:driveId/files/content';
 const ACCESS = '/v1/drives/:driveId/access';
 const VERSIONS = '/v1/workspaces/:projectId/config/versions';
+const STORE = '/v1/workspaces/:projectId/memory/stores/:store';
+const STORE_PAGE = `${STORE}/pages/:name`;
 
 /** The repository: a split config, a document, an app and memory. */
 const REPO: Record<string, string> = {
@@ -52,7 +54,7 @@ flow(
     domain: 'drives',
     requires: ['database', 'configVolume'],
     timeoutMs: 240_000,
-    routes: [`POST ${IMPORT}`, `POST ${FOLDER_IMPORT}`, `PUT ${FEATURES}`, `PATCH ${PROJECT_FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`, `GET ${VERSIONS}`],
+    routes: [`POST ${IMPORT}`, `POST ${FOLDER_IMPORT}`, `PUT ${FEATURES}`, `PATCH ${PROJECT_FEATURES}`, `GET ${DRIVES}`, `GET ${FILES}`, `GET ${FILE}`, `PUT ${FILE}`, `GET ${ACCESS}`, `PUT ${ACCESS}`, `GET ${VERSIONS}`, `GET ${STORE}`, `GET ${STORE_PAGE}`, `PUT ${STORE_PAGE}`],
   },
   async (ctx) => {
     const { team, project, world } = await openWorld(ctx);
@@ -91,6 +93,15 @@ flow(
         (await owner.put(ACCESS, { path: '/Project/docs', principalType: 'user', principalId: member.userId, level: 'write' }, { params: { driveId } })).status(200);
         (await asMember.put(FILE, '# Plan, edited\n', { ...at('/Project/docs/plan.md'), raw: true })).status(200);
         (await owner.patch(PROJECT_FEATURES, { feature: 'config_one_tree', enabled: true }, { params: { projectId: project.id } })).status(403).body().has('$.code', 'feature_operator_only');
+      });
+
+      const wiki = (store: string, name: string) => ({ params: { projectId: project.id, store, name }, query: store === 'agent' ? { agent: 'worker' } : {} });
+      const saveNote = async (store: string, name: string, body: string, etag?: string) =>
+        (await owner.put(STORE_PAGE, { type: 'note', description: `About ${name}`, body, ...(etag ? { etag } : {}) }, wiki(store, name))).status(etag ? 200 : 201).json<{ path: string; etag: string }>();
+      await ctx.step('memory_v2 on: OWNER saves a wiki page and a page of the worker agent → 201 in /Project/Memory', async () => {
+        await setFeatureAsOperator(ctx, project.id, 'memory_v2', true);
+        const paths = [(await saveNote('workspace', 'ship-day', 'We ship on Tuesday.')).path, (await saveNote('agent', 'tag-first', 'Tag before a deploy.')).path];
+        if (paths.join() !== '/Project/Memory/ship-day.md,/Project/Memory/agents/worker/tag-first.md') fail('the pages are in the project folder', paths);
       });
 
       const before: Record<string, string> = {};
@@ -132,6 +143,18 @@ flow(
         (await owner.put(FILE, 'A new synthetic fact.\n', { ...at('/Memory/facts.md'), raw: true })).status(200);
         if ((await head()) !== saved) fail('memory makes no config version', await head());
         if ((await read(owner, '/Config/docs/plan.md')) !== '# Plan, again\n' || (await read(owner, '/Memory/facts.md')) !== 'A new synthetic fact.\n') fail('both edits read back', 'other bytes');
+      });
+
+      await ctx.step('the memory stores moved too: both pages open from /Memory; a save naming the version → 200 there, one naming the older version → 409; the wiki lists the old and the new page', async () => {
+        const page = (await owner.get(STORE_PAGE, wiki('workspace', 'ship-day'))).status(200).json<{ path: string; body: string; etag: string }>();
+        if (page.path !== '/Memory/ship-day.md' || page.body !== 'We ship on Tuesday.') fail('the wiki page moved', page);
+        (await owner.get(STORE_PAGE, wiki('agent', 'tag-first'))).status(200).body().has('$.path', '/Memory/agents/worker/tag-first.md');
+        await saveNote('workspace', 'ship-day', 'We ship on Thursday.', page.etag);
+        (await owner.put(STORE_PAGE, { type: 'note', description: 'Stale', body: 'stale', etag: page.etag }, wiki('workspace', 'ship-day'))).status(409).body().has('$.code', 'version_conflict');
+        if (!(await read(owner, '/Memory/ship-day.md')).includes('We ship on Thursday.')) fail('Files shows the save', await read(owner, '/Memory/ship-day.md'));
+        if ((await saveNote('workspace', 'after-switch', 'Saved with one tree.')).path !== '/Memory/after-switch.md') fail('a new page is in /Memory', 'elsewhere');
+        const listed = (await owner.get(STORE, { params: { projectId: project.id, store: 'workspace' } })).status(200).json<{ folder: string; entries: Array<{ name: string }> }>();
+        if (listed.folder !== '/Memory' || listed.entries.map((entry) => entry.name).sort().join() !== 'after-switch,facts,ship-day') fail('the wiki lists /Memory', listed);
       });
 
       await ctx.step('on again → 200 with no new version; config_one_tree, path_access or config_volume off → 409 one_tree_off_refused, and the edits stay', async () => {

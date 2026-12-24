@@ -1,5 +1,6 @@
 import type { NeedsYouItem, SessionAsk } from '@kortix/sdk';
 
+import { askCameAfter } from '../../session/status/work-waits-on-ask';
 import type { ConversationItem } from './bot-conversation-items';
 
 /** One session whose question, tool permission or connector approval is answered at the end of the Agent's chat. */
@@ -69,6 +70,6 @@ export function workWaitsOnAsk(work: Extract<ConversationItem, { kind: 'working'
     if (ask.root !== null && ask.root === work.rootId) return true;
     if ([work.sessionId, work.workSessionId].some((id) => id && ask.sessions.includes(id))) return true;
     // A named line is other work, by its title: it goes on beside the ask.
-    return !work.about && (sentAt === null || Date.parse(sentAt) <= Date.parse(ask.at));
+    return !work.about && askCameAfter(ask.at, sentAt);
   });
 }

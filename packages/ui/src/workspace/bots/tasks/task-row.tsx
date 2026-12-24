@@ -13,8 +13,8 @@ import { TextShimmer } from '../../../primitives/text-shimmer';
 import { shortAge } from './task-model';
 import { TaskStatusGlyph, useTaskWhen } from './task-status';
 
-/** The one leading slot of every row: all text starts on one x. As tall as the title's line, so the glyph and the checkbox stand level with it. */
-export const LEAD = 'flex h-5 w-5 shrink-0 items-center justify-center';
+/** The one leading slot of every row: all text starts on one x. The glyph and the checkbox have a `p-1` of room around them; `-my-1` keeps them level with the title's line. */
+export const LEAD = '-my-1 box-content flex h-5 w-5 p-1 shrink-0 items-center justify-center';
 /** One row of the panel: two lines, the lead slot and one trailing slot, all from the title's line down. As tall as the panel's other rows (`h-13`). */
 export const ROW = 'group/row relative flex items-start gap-3 rounded-lg px-3 py-1.75 transition-colors duration-fast';
 /** The button that opens a row: its hit area is the whole row. */
@@ -73,7 +73,7 @@ export const TaskRow = memo(function TaskRow({
       <span className="text-foreground truncate text-sm leading-5">{task.title}</span>
       {/* The line keeps its height when it says nothing: every row is as tall. */}
       <span className="text-muted-foreground flex min-h-4 min-w-0 text-xs leading-4">
-        {line.shimmer ? <TextShimmer className="min-w-0 truncate">{text}</TextShimmer> : <span className="min-w-0 truncate tabular-nums">{text}</span>}
+        {line.shimmer ? <TextShimmer className="min-w-0 truncate text-xs leading-4">{text}</TextShimmer> : <span className="min-w-0 truncate tabular-nums">{text}</span>}
       </span>
     </>
   );
@@ -131,8 +131,8 @@ function rowDetail(
 const SKELETON_TITLES = ['w-3/5', 'w-4/5', 'w-2/5'];
 const SKELETON_LINES = ['w-4/5', 'w-3/5', 'w-11/12'];
 
-/** Loading rows in the loaded layout. `action`: each row ends in a button, as a suggestion's does. */
-export function TaskRowsSkeleton({ label, rows = 3, action = false }: { label?: string; rows?: number; action?: boolean }) {
+/** Loading rows in the loaded layout. */
+export function TaskRowsSkeleton({ label, rows = 3 }: { label?: string; rows?: number }) {
   return (
     <ul aria-busy={label ? true : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="px-1.5">
       {Array.from({ length: rows }, (_, index) => (
@@ -144,7 +144,6 @@ export function TaskRowsSkeleton({ label, rows = 3, action = false }: { label?: 
             <SkeletonText className="h-5 text-sm" barClassName={SKELETON_TITLES[index % SKELETON_TITLES.length]} />
             <SkeletonText className="h-4 text-xs" barClassName={SKELETON_LINES[index % SKELETON_LINES.length]} />
           </span>
-          {action ? <Skeleton className="h-6 w-12 self-center rounded-lg py-0 motion-reduce:animate-none" /> : null}
         </li>
       ))}
     </ul>

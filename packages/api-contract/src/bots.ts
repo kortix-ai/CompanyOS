@@ -258,6 +258,62 @@ export const BotTabsResponseSchema = z.object({
 });
 export type BotTabsResponse = z.infer<typeof BotTabsResponseSchema>;
 
+/** What one person's saved arrangement of the Agents list may hold. */
+export const BOT_LAYOUT_LIMITS = {
+  sections: 100,
+  nameLength: 100,
+  idLength: 128,
+  /** Agents in one section, or in one pin list. */
+  agents: 500,
+  /** The whole arrangement as JSON, in characters. */
+  jsonLength: 48_000,
+} as const;
+
+/** Postgres `jsonb` refuses U+0000 and a lone surrogate. */
+const storableText = (value: string) => !/[\u0000\p{Cs}]/u.test(value);
+const layoutText = (max: number) => z.string().max(max).refine(storableText, 'Holds a character that cannot be stored.');
+const layoutAgents = z
+  .array(layoutText(BOT_LAYOUT_LIMITS.idLength).min(1))
+  .max(BOT_LAYOUT_LIMITS.agents);
+
+/** One section: its name and the Agents filed in it. The section `top` has no name: its Agents list above every heading. */
+export const BotLayoutSectionSchema = z
+  .object({
+    id: layoutText(BOT_LAYOUT_LIMITS.idLength).min(1),
+    name: layoutText(BOT_LAYOUT_LIMITS.nameLength),
+    agents: layoutAgents,
+  })
+  .strict();
+export type BotLayoutSection = z.infer<typeof BotLayoutSectionSchema>;
+
+/**
+ * One person's arrangement of the Agents list in one workspace: the sections
+ * in order, and the pinned Agents. A slug that names no Agent any more is
+ * kept and draws nowhere. Whether a section is folded stays on the device.
+ */
+export const BotLayoutSchema = z
+  .object({
+    sections: z.array(BotLayoutSectionSchema).max(BOT_LAYOUT_LIMITS.sections),
+    pins: z
+      .object({
+        /** Listed first in the Agents list. */
+        top: layoutAgents,
+        /** Shown as their own button on the icon rail. */
+        rail: layoutAgents,
+      })
+      .strict(),
+  })
+  .strict()
+  .refine((layout) => JSON.stringify(layout).length <= BOT_LAYOUT_LIMITS.jsonLength, 'The arrangement is too large.');
+export type BotLayout = z.infer<typeof BotLayoutSchema>;
+
+/** `GET` and `PUT /workspaces/:id/bot-layout`: null when the person saved none. */
+export const BotLayoutResponseSchema = z.object({
+  layout: BotLayoutSchema.nullable(),
+  updated_at: z.string().nullable(),
+});
+export type BotLayoutResponse = z.infer<typeof BotLayoutResponseSchema>;
+
 export const BotSchema = z.object({
   review_policy: AgentReviewPolicySchema.optional(),
   bot_id: z.string(),
@@ -869,6 +925,22 @@ export const BotMessageArtifactSchema = z.object({
 });
 export type BotMessageArtifact = z.infer<typeof BotMessageArtifactSchema>;
 
+/**
+ * What an agent's message came from, when that is not the person's message
+ * above it. `task`: the report of work it ran in the background. `suggestions`:
+ * the person asked what it can do. `reminder`, `trigger`, `channel` and
+ * `change_request`: what woke it.
+ */
+export const BOT_MESSAGE_ORIGIN_KINDS = ['task', 'suggestions', 'reminder', 'trigger', 'channel', 'change_request'] as const;
+export const BotMessageOriginSchema = z.object({
+  kind: z.enum(BOT_MESSAGE_ORIGIN_KINDS),
+  /** The task's id, the trigger's slug, the channel (`slack`, `email`, …) or the change request's id. */
+  id: z.string().nullable(),
+  /** The task's title, the trigger's slug or the change request's number. */
+  label: z.string().nullable(),
+});
+export type BotMessageOrigin = z.infer<typeof BotMessageOriginSchema>;
+
 export const BotMessageSchema = z.object({
   message_id: z.string().uuid(),
   chat_id: z.string().uuid(),
@@ -907,6 +979,8 @@ export const BotMessageSchema = z.object({
    */
   artifacts: z.array(BotMessageArtifactSchema).optional(),
   source: BotMessageSourceSchema,
+  /** Sent in a page of messages, on agent messages; null: it answers the person, or its origin is not known. Optional on the wire. */
+  origin: BotMessageOriginSchema.nullable().optional(),
   /** ISO 8601. */
   created_at: z.string(),
 });

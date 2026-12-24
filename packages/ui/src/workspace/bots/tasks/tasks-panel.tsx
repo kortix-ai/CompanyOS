@@ -16,21 +16,24 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 
 import { useTranslations } from '../../../i18n';
 import { hasOpenFloatingLayer } from '../../../lib/z-stack';
+import { BotMarkTile } from '../../../internal/components/bot-mark';
 import { Button } from '../../../primitives/button';
+import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../../primitives/disclosure';
 import { ErrorState } from '../../../primitives/error-state';
 import Hint from '../../../primitives/hint';
+import { InlineMeta } from '../../../primitives/inline-meta';
 import Loading from '../../../primitives/loading';
 import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
 import { errorToast, infoToast } from '../../../primitives/toast';
 import { SuggestionSearch } from './suggestion-search';
 import { TaskDetail } from './task-detail';
-import { groupTasks, newestBotPost } from './task-model';
+import { groupTasks, newestBotPost, suggestionAnswer } from './task-model';
 import { retryAtOf, TaskQuickAdd } from './task-quick-add';
 import { TaskRow, TaskRowsSkeleton } from './task-row';
 import { useTaskWhen } from './task-status';
 import { SuggestionRow, useSuggestionWait } from './task-suggestions';
+import { showTasks, useTasksView, type TasksTab } from './tasks-view';
 
-type TasksTab = 'all' | 'suggested' | 'done';
 const TABS: readonly TasksTab[] = ['all', 'suggested', 'done'];
 
 /**
@@ -38,13 +41,14 @@ const TABS: readonly TasksTab[] = ['all', 'suggested', 'done'];
  * `kortix_v2_ux`). Three tabs: All (what waits on the person first, finished
  * work last), Suggestions (what the Agent offers: Start or dismiss) and Done.
  * A row opens its task in the list's place; back, or Escape, returns to the
- * list. The panel keeps its own state: no address opens it.
+ * list. A message in the chat opens the task it came from here (`showTasks`).
  */
 export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: string; bot: Bot; /** Opens where the person connects an app to the Agent. Absent: they may not. */ onConnectApps?: () => void }) {
   const t = useTranslations('botTasks');
   const botId = bot.bot_id;
-  const [tab, setTab] = useState<TasksTab>('all');
-  const [taskId, setTaskId] = useState<string | null>(null);
+  const { tab, taskId } = useTasksView(projectId, botId);
+  const setTab = (next: TasksTab) => showTasks(projectId, botId, { tab: next });
+  const setTaskId = useCallback((next: string | null) => showTasks(projectId, botId, { taskId: next }), [projectId, botId]);
   const open = useBotTasks(projectId, { botId, view: 'open' });
   const suggested = useBotTasks(projectId, { botId, view: 'suggested' });
   const done = useBotTasks(projectId, { botId, view: 'done' });
@@ -65,12 +69,17 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
 
   const suggestions = suggested.data?.tasks ?? [];
   const ask = useSuggestionRequest(projectId, bot, suggestions.length, post);
+  // What the Agent said about this look. The chat leaves it out (`chatTimeline`).
+  const reason = useMemo(() => suggestionAnswer(chat.messages, ask.requestedAt), [chat.messages, ask.requestedAt]);
 
   const groups = useMemo(
     () => groupTasks([...(open.data?.tasks ?? []), ...(suggested.data?.tasks ?? []), ...(done.data?.tasks ?? [])]),
     [open.data, suggested.data, done.data],
   );
   const doneTasks = groupTasks(done.data?.tasks ?? []).flatMap((group) => group.tasks);
+
+  /** The groups the person folded. Held here, so a group stays folded while a task is open over the list. */
+  const [folded, setFolded] = useState<readonly string[]>([]);
 
   const root = useRef<HTMLElement>(null);
   /** Back to the list, with focus on the row the task was opened from. */
@@ -121,37 +130,39 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
       suggestions.length > 0 ? (
         <ul className="px-1.5 pb-6">{suggestions.map(row)}</ul>
       ) : ask.waiting ? (
-        <>
-          <SuggestionSearch projectId={projectId} apps={ask.apps} text={ask.looking} />
-          <TaskRowsSkeleton action />
-        </>
+        <SuggestionSearch projectId={projectId} apps={ask.apps} text={ask.looking} />
       ) : (
         <Empty
-          text={ask.noApps ? t('suggested.noAppsDescription', { bot: bot.name }) : ask.foundNone ? t('suggested.noneTitle') : t('suggested.emptyTitle')}
+          bot={bot}
+          title={ask.noApps ? t('suggested.noAppsTitle') : ask.foundNone ? t('suggested.noneTitle') : t('suggested.emptyTitle')}
+          description={
+            ask.noApps
+              ? t('suggested.noAppsDescription', { bot: bot.name })
+              : ask.foundNone
+                ? (reason ?? t('suggested.noneDescription', { bot: bot.name }))
+                : t('suggested.emptyDescription', { bot: bot.name })
+          }
           action={
-            <Button variant="outline" onClick={ask.noApps && onConnectApps ? onConnectApps : ask.request}>
+            <Button onClick={ask.noApps && onConnectApps ? onConnectApps : ask.request}>
               {ask.noApps && onConnectApps ? t('suggested.connect') : t('suggested.ask')}
             </Button>
           }
         />
       );
   } else if (tab === 'done') {
-    body = doneTasks.length > 0 ? <ul className="px-1.5 pb-6">{doneTasks.map(row)}</ul> : <Empty text={t('empty.done')} />;
+    body = doneTasks.length > 0 ? <ul className="px-1.5 pb-6">{doneTasks.map(row)}</ul> : <Empty title={t('empty.done')} />;
   } else {
     body =
       groups.length > 0 ? (
-        <div className="flex flex-col gap-4 px-1.5 pb-6">
+        <div className="flex flex-col gap-2 px-1.5 pb-6">
           {groups.map((group) => (
-            <section key={group.id} aria-labelledby={`bot-tasks-${group.id}`}>
-              <h3 id={`bot-tasks-${group.id}`} className="text-muted-foreground px-3 pb-1 text-xs">
-                {t(`groups.${group.id}`)}
-              </h3>
-              <ul>{group.tasks.map(row)}</ul>
-            </section>
+            <TaskGroupFold key={group.id} label={t(`groups.${group.id}`)} count={group.tasks.length} open={!folded.includes(group.id)} onOpenChange={(next) => setFolded((ids) => (next ? ids.filter((id) => id !== group.id) : [...ids, group.id]))}>
+              {group.tasks.map(row)}
+            </TaskGroupFold>
           ))}
         </div>
       ) : (
-        <Empty text={t('empty.title')} />
+        <Empty title={t('empty.title')} description={t('empty.description')} />
       );
   }
 
@@ -192,11 +203,36 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
   );
 }
 
-/** Nothing on this tab: one line, and at most one action. */
-function Empty({ text, action }: { text: string; action?: ReactNode }) {
+/** One group of the All tab: its name and count fold the rows under it. */
+function TaskGroupFold({ label, count, open, onOpenChange, children }: { label: string; count: number; open: boolean; onOpenChange: (open: boolean) => void; children: ReactNode }) {
   return (
-    <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-      <p className="text-muted-foreground text-sm text-pretty">{text}</p>
+    <Disclosure open={open} onOpenChange={onOpenChange}>
+      <div role="heading" aria-level={3}>
+        <DisclosureTrigger>
+          <div className="hover:bg-hover focus-visible:ring-ring flex h-8 cursor-pointer items-center rounded-lg px-3 transition-colors duration-fast outline-none focus-visible:ring-2 focus-visible:ring-inset">
+            <InlineMeta>
+              <span>{label}</span>
+              <span className="tabular-nums">{count}</span>
+            </InlineMeta>
+          </div>
+        </DisclosureTrigger>
+      </div>
+      <DisclosureContent>
+        <ul>{children}</ul>
+      </DisclosureContent>
+    </Disclosure>
+  );
+}
+
+/** Nothing on this tab: what is missing, what fills it, and at most one action, where the wait for suggestions stands too. */
+function Empty({ bot, title, description, action }: { /** The Agent the action asks. */ bot?: Bot; title: string; description?: string; action?: ReactNode }) {
+  return (
+    <div className="flex h-full flex-col items-center justify-center gap-4 px-6 pt-10 pb-12 text-center">
+      {bot ? <BotMarkTile bot={bot} size={28} /> : null}
+      <div className="flex max-w-72 flex-col gap-1 text-sm">
+        <p className="text-foreground font-medium text-balance">{title}</p>
+        {description ? <p className="text-muted-foreground text-balance">{description}</p> : null}
+      </div>
       {action}
     </div>
   );
@@ -263,7 +299,8 @@ function useSuggestionRequest(projectId: string, bot: Bot, count: number, post: 
   const t = useTranslations('botTasks');
   const { mutate } = useRequestBotSuggestions(projectId, bot.bot_id);
   // The SDK keeps when this page asked and re-reads the list from then; a refusal takes the time back.
-  const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, bot.bot_id).data ?? null, count, post);
+  const requestedAt = useBotSuggestionsRequestedAt(projectId, bot.bot_id).data ?? null;
+  const wait = useSuggestionWait(requestedAt, count, post);
   // What the server said: the apps the Agent looks through, or that it has none. In the cache, so it outlives this tab like the wait does.
   const queryClient = useQueryClient();
   const answerKey = useMemo(() => ['bot-suggestions-answer', projectId, bot.bot_id], [projectId, bot.bot_id]);
@@ -281,6 +318,7 @@ function useSuggestionRequest(projectId: string, bot: Bot, count: number, post: 
   const apps = answer?.requested ? answer.apps : [];
   return {
     ...wait,
+    requestedAt,
     request,
     noApps: answer?.requested === false,
     apps,

@@ -11011,7 +11011,9 @@
       "expired": "Este envio expirou. Remova-o e anexe o arquivo novamente.",
       "checkConnection": "Verifique sua conexão e tente novamente.",
       "driveFileUnavailable": "Não foi possível anexar {name} do Drive. Ele pode ter sido movido ou você não pode mais abri-lo.",
-      "driveFilePending": "Aguarde o arquivo do Drive terminar de anexar e depois envie."
+      "driveFilePending": "Aguarde o arquivo do Drive terminar de anexar e depois envie.",
+      "pastedNotLoaded": "Sem texto. Cole de novo.",
+      "pastedNotShown": "Este dispositivo não tem mais o texto para mostrar. O arquivo enviado continua anexado."
     },
     "i18nComplete": {
       "text73c2c404f25d": "Agende uma conversa com nossa equipe",
@@ -31063,6 +31065,16 @@
         "makeSlides": "Criando uma apresentação",
         "share": "Compartilhando o resultado",
         "change": "Fazendo alterações"
+      },
+      "origin": {
+        "task": "Tarefa",
+        "reminder": "Lembrete",
+        "trigger": "Gatilho",
+        "channel": "Canal",
+        "email": "E-mail",
+        "phone": "Chamada",
+        "changeRequest": "Solicitação de mudança #{number}",
+        "changeRequestPlain": "Solicitação de mudança"
       }
     },
     "add": {
@@ -31520,7 +31532,7 @@
       "emptyTitle": "Ainda não há sugestões",
       "emptyDescription": "Peça a {bot} para procurar trabalho nos seus apps conectados.",
       "noneTitle": "Nada a sugerir no momento",
-      "noneDescription": "{bot} diz o motivo no chat.",
+      "noneDescription": "{bot} não encontrou trabalho novo nos seus apps conectados.",
       "noAppsTitle": "Nenhuma app ligada",
       "noAppsDescription": "Ligue uma app para que {bot} encontre trabalho para si.",
       "connect": "Ligar uma app",
@@ -31538,6 +31550,7 @@
       "next": "Próxima tarefa",
       "more": "Ações da tarefa",
       "markDone": "Marcar como concluída",
+      "openSession": "Abrir sessão",
       "rename": "Renomear",
       "renameLabel": "Título da tarefa",
       "reopen": "Reabrir",

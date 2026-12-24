@@ -23,6 +23,8 @@ import {
   removeBotImessageHandle,
   removeBotMember,
   resolveBotInboxItem,
+  getBotLayout,
+  setBotLayout,
   setBotTabs,
   unarchiveBot,
   updateBot,
@@ -46,6 +48,7 @@ import {
   type BotImessageHandle,
   type BotImessagePairing,
   type BotInboxItem,
+  type BotLayout,
   type BotMember,
   type BotRun,
   type BotTab,
@@ -343,6 +346,26 @@ describe('bots client', () => {
     configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
     expect(error).toBeInstanceOf(ApiError);
     expect(error).toMatchObject({ status: 403, code: 'bot_forbidden' });
+    expect(errors).toEqual([]);
+  });
+
+  test('getBotLayout and setBotLayout read and replace the caller\'s own arrangement', async () => {
+    const layout: BotLayout = { sections: [{ id: 's1', name: 'Work', agents: ['b1'] }], pins: { top: ['b1'], rail: [] } };
+    routes['GET /workspaces/p1/bot-layout'] = { status: 200, body: { layout: null, updated_at: null } };
+    routes['PUT /workspaces/p1/bot-layout'] = { status: 200, body: { layout, updated_at: '2026-12-24T00:00:00.000Z' } };
+    expect(await getBotLayout('p1')).toEqual({ layout: null, updated_at: null });
+    expect(await setBotLayout('p1', layout, { keepalive: true })).toEqual({ layout, updated_at: '2026-12-24T00:00:00.000Z' });
+    expect(calls.map((c) => c.key)).toEqual(['GET /workspaces/p1/bot-layout', 'PUT /workspaces/p1/bot-layout']);
+    expect(calls[1]?.body).toEqual(layout);
+  });
+
+  test('an API without the arrangement route rejects with a 404 and never reaches the host error handler', async () => {
+    const errors: unknown[] = [];
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok', onError: (e: unknown) => errors.push(e) });
+    routes['GET /workspaces/p1/bot-layout'] = { status: 404, body: { error: 'Not found' } };
+    const error = await getBotLayout('p1').catch((e: unknown) => e);
+    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'tok' });
+    expect(error).toMatchObject({ status: 404 });
     expect(errors).toEqual([]);
   });
 

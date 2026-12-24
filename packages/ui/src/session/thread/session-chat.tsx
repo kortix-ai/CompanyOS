@@ -187,6 +187,8 @@ import {
   type NormalizedAttachment,
 } from '../turn/user-message';
 import { SessionBusyIndicator } from '../status/session-busy-indicator';
+import { turnWaitsOnAsk } from '../status/work-waits-on-ask';
+import { useSessionAudit } from '../panel/session-audit-shared';
 import { useSessionBaseRef } from '../panel/session-changes-shared';
 import { resolveEffectiveBusy } from '../status/session-chat-busy';
 import { MODEL_USAGE_SETTLE_MS, servedModelNotice, sessionBilledCost, turnServedModelResolver } from '../turn/served-model';
@@ -2565,27 +2567,6 @@ export function SessionChat({
     // The raw SSE slot: any status but idle (busy, retry).
     rawSlotBusy: !!sessionStatus && sessionStatus.type !== 'idle',
   });
-  // What the scroll-to-latest button says while the reader is scrolled up.
-  // A live ask (the run is blocked on it) outranks the work streaming below;
-  // a parked question only shows once nothing else is going on.
-  const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
-  const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
-    ? 'question'
-    : livePermissions.length
-      ? 'permission'
-      : lastTurnWorking
-        ? 'working'
-        : scrollToLatestQuestion
-          ? 'question'
-          : pendingPermissions.length || approvalShown
-            ? 'permission'
-            : accessShown
-              ? 'access'
-              : 'idle';
-  // Every live ask counts toward "Answer # questions", not only the first.
-  const scrollToLatestQuestionCount = liveQuestions.length
-    ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
-    : (scrollToLatestQuestion?.questions.length ?? 1);
   /**
    * The prompts the server still holds in its inbox, in queue order: their
    * turns render after the transcript and the agent is provably not on them
@@ -2980,22 +2961,62 @@ export function SessionChat({
     const wt = turns.find((t) => t.id === workingTurn.workingTurnId);
     return !!wt && !!resolveTurnError(wt);
   }, [turns, workingTurn.workingTurnId]);
+  // A connector approval or an access request this turn asked for: the runtime
+  // reports no live ask for either, so the turn stays `working` while its card
+  // waits on the person. `null` once it is answered or the turn is a newer one.
+  const { data: audit } = useSessionAudit(projectId, projectSessionId);
+  const heldByAsk = useMemo(() => {
+    const turn = turns.find((t) => t.id === workingTurn.workingTurnId) ?? turns.at(-1);
+    return turnWaitsOnAsk({
+      sessionId: projectSessionId,
+      startedAt: turn?.user.created_at ?? null,
+      approvals: audit?.actions,
+      access: accessAsks,
+    });
+  }, [turns, workingTurn.workingTurnId, projectSessionId, audit?.actions, accessAsks]);
+  /** Any of the four asks holds the turn: its card stands where the busy line was. */
+  const waitsOnPerson = awaitingUserInput || heldByAsk !== null;
+  // What the scroll-to-latest button says while the reader is scrolled up.
+  // A live ask (the run is blocked on it) outranks the work streaming below;
+  // a parked question only shows once nothing else is going on.
+  const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
+  const scrollToLatestStatus: ScrollToLatestStatus = liveQuestions.length
+    ? 'question'
+    : livePermissions.length
+      ? 'permission'
+      : heldByAsk
+        ? heldByAsk === 'approval'
+          ? 'permission'
+          : 'access'
+        : lastTurnWorking
+          ? 'working'
+          : scrollToLatestQuestion
+            ? 'question'
+            : pendingPermissions.length || approvalShown
+              ? 'permission'
+              : accessShown
+                ? 'access'
+                : 'idle';
+  // Every live ask counts toward "Answer # questions", not only the first.
+  const scrollToLatestQuestionCount = liveQuestions.length
+    ? Math.max(1, liveQuestions.reduce((total, ask) => total + ask.questions.length, 0))
+    : (scrollToLatestQuestion?.questions.length ?? 1);
   const someTurnDrawsBusyRow = workingTurnDrawsBusyRow({
     lastTurnWorking,
     workingTurnId: workingTurn.workingTurnId,
     suppressed: suppressWorkingTurnBusy,
     workingTurnHasError,
     isRetrying: !!getRetryInfo(sessionStatus),
-    awaitingUser: awaitingUserInput,
+    awaitingUser: waitsOnPerson,
   });
   const showFallbackBusyRow =
     lastTurnWorking &&
     !someTurnDrawsBusyRow &&
     // The fallback exists so a busy session never shows zero rows. A session
-    // parked on a question is the one case where zero rows is the right
+    // that waits on the person is the one case where zero rows is the right
     // answer, so it is excluded here rather than catching the row the working
     // turn just declined to draw.
-    !awaitingUserInput &&
+    !waitsOnPerson &&
     !(
       showFirstPromptPreview &&
       firstPromptSource &&
@@ -4978,7 +4999,7 @@ export function SessionChat({
         resendHeldSend,
         firstPromptUploadStatus,
         suppressWorkingTurnBusy,
-        awaitingUserInput,
+        awaitingUserInput: waitsOnPerson,
         workingTurn,
         onRetryQueued: stableRetryQueued,
         onRemoveQueued: stableRemoveQueued,
@@ -5892,7 +5913,7 @@ export function SessionChat({
                             resendHeldSend={resendHeldSend}
                             firstPromptUploadStatus={firstPromptUploadStatus}
                             suppressWorkingTurnBusy={suppressWorkingTurnBusy}
-                            awaitingUserInput={awaitingUserInput}
+                            awaitingUserInput={waitsOnPerson}
                             workingTurn={workingTurn}
                             onRetryQueued={stableRetryQueued}
                             onRemoveQueued={stableRemoveQueued}

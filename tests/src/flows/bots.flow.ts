@@ -27,6 +27,8 @@
 import { createHmac } from 'node:crypto';
 import {
   BotChatSchema,
+  BotLayoutResponseSchema,
+  BotLayoutSchema,
   BotListResponseSchema,
   BotMessagesResponseSchema,
   BotRunListResponseSchema,
@@ -41,6 +43,7 @@ import {
   PostChatMessageResponseSchema,
   NeedsYouResponseSchema,
   type Bot,
+  type BotLayoutResponse,
   type BotListResponse,
   type BotMessagesResponse,
   type BotRunListResponse,
@@ -630,6 +633,53 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'ledger' } })).status(200).body().schema(NeedsYouResponseSchema);
       (await world.owner.get(NEEDS_YOU, { params, query: { tz: 'Not/AZone' } })).status(400).body().has('$.code', 'needs_you_invalid');
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'x'.repeat(65) } })).status(400).body().has('$.code', 'needs_you_invalid');
+    });
+  } finally {
+    await world.close();
+  }
+});
+
+const LAYOUT = '/v1/workspaces/:projectId/bot-layout';
+
+flow('BOT-5', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/bot-layout', 'PUT /v1/workspaces/:workspaceId/bot-layout', 'PATCH /v1/projects/:projectId/features'], { timeoutMs: 60_000 }), async (ctx) => {
+  const { team, project, world } = await openWorld(ctx);
+  const params = { projectId: project.id };
+  const layout = {
+    sections: [{ id: 'top', name: '', agents: ['ledger'] }, { id: 'work', name: 'Work', agents: ['helper', 'gone'] }],
+    pins: { top: ['ledger'], rail: [] },
+  };
+  try {
+    await ctx.step('with kortix_v2_ux off, GET and PUT /bot-layout → 403 feature_disabled; an anonymous caller → 401', async () => {
+      (await world.owner.get(LAYOUT, { params })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.put(LAYOUT, layout, { params })).status(403).body().has('$.code', 'feature_disabled');
+      (await ctx.client.as(ctx.P.ANON).get(LAYOUT, { params })).status(401);
+    });
+
+    await world.setFeature('kortix_v2_ux', true);
+    const member = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    const asMember = ctx.client.as(member);
+
+    await ctx.step('the owner has none → nulls; saves sections and pins → 200, and reads the same back', async () => {
+      (await world.owner.get(LAYOUT, { params })).status(200).body().has('$.layout', null).has('$.updated_at', null);
+      const saved = (await world.owner.put(LAYOUT, layout, { params })).status(200);
+      saved.body().schema(BotLayoutResponseSchema);
+      const read = (await world.owner.get(LAYOUT, { params })).status(200).json<BotLayoutResponse>();
+      const expected = JSON.stringify(BotLayoutSchema.parse(layout));
+      if (JSON.stringify(BotLayoutSchema.parse(read.layout)) !== expected) throw new Error(`read back: ${JSON.stringify(read)}`);
+      if (read.updated_at !== saved.json<BotLayoutResponse>().updated_at) throw new Error('updated_at differs from the save');
+    });
+
+    await ctx.step("another member never sees the owner's: they read none, and saving theirs leaves the owner's", async () => {
+      (await asMember.get(LAYOUT, { params })).status(200).body().has('$.layout', null);
+      (await asMember.put(LAYOUT, { sections: [], pins: { top: ['helper'], rail: [] } }, { params })).status(200);
+      (await world.owner.get(LAYOUT, { params })).status(200).body().has('$.layout.sections[1].name', 'Work');
+    });
+
+    await ctx.step('a non-member → 403 for read and write; a body with another key → 400 bot_invalid', async () => {
+      (await ctx.client.as(ctx.P.NONMEMBER).get(LAYOUT, { params })).status(403);
+      (await ctx.client.as(ctx.P.NONMEMBER).put(LAYOUT, layout, { params })).status(403);
+      (await world.owner.put(LAYOUT, { ...layout, owner: 'x' }, { params })).status(400).body().has('$.code', 'bot_invalid');
     });
   } finally {
     await world.close();

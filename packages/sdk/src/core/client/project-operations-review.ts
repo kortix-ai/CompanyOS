@@ -96,6 +96,11 @@ export function bindProjectOperationsReview(projectId: string) {
       delete: (botId: string) => P.deleteBot(projectId, botId),
       /** Replace the Agent page's tabs after Chat (the whole ordered list, at most 20) → `{ bot_id, tabs, can_edit }`. */
       setTabs: (botId: string, tabs: P.BotTab[]) => P.setBotTabs(projectId, botId, tabs),
+      /** The caller's own sections and pins of the Agents list; the last write wins. */
+      layout: {
+        get: () => P.getBotLayout(projectId),
+        set: (layout: P.BotLayout, options?: { keepalive?: boolean }) => P.setBotLayout(projectId, layout, options),
+      },
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */
       archive: (botId: string) => P.archiveBot(projectId, botId),
       /** @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently. */

@@ -236,6 +236,28 @@ export interface BotDeleteResponse {
   removed_triggers: string[];
 }
 
+/** One section of the Agents list. The section `top` has no name: its Agents list above every heading. */
+export interface BotLayoutSection {
+  id: string;
+  name: string;
+  /** `bot_id`s. One that names no Agent any more is kept; skip it. */
+  agents: string[];
+}
+
+/** One person's own arrangement of the Agents list in one workspace. */
+export interface BotLayout {
+  /** In order. */
+  sections: BotLayoutSection[];
+  /** `top`: listed first in the Agents list. `rail`: shown on the icon rail. */
+  pins: { top: string[]; rail: string[] };
+}
+
+/** `getBotLayout`, `setBotLayout`: both null when the caller saved none. */
+export interface BotLayoutResponse {
+  layout: BotLayout | null;
+  updated_at: string | null;
+}
+
 /** The tabs of one Agent page (`setBotTabs`). */
 export interface BotTabsResponse {
   bot_id: string;
@@ -487,6 +509,32 @@ export async function setBotTabs(projectId: string, botId: string, tabs: BotTab[
   return unwrap(await backendApi.put<BotTabsResponse>(`${botPath(projectId, botId)}/tabs`, { tabs }, { showErrors: false }), 'Bot tabs update failed');
 }
 
+const botLayoutPath = (projectId: string) => `/workspaces/${segment(projectId, 'workspace id')}/bot-layout`;
+
+/**
+ * The caller's own sections and pins of the Agents list. Nobody reads another
+ * person's. An API without the route rejects with a 404 `ApiError`. A
+ * background read: a refusal never reaches the host error handler.
+ */
+export async function getBotLayout(projectId: string): Promise<BotLayoutResponse> {
+  return unwrap(await backendApi.get<BotLayoutResponse>(botLayoutPath(projectId), { showErrors: false }), 'Bot layout request failed');
+}
+
+/**
+ * Replace the caller's own sections and pins of the Agents list; the last
+ * write wins. `keepalive`: the request outlives a page that is closing. A
+ * refusal never reaches the host error handler.
+ */
+export async function setBotLayout(projectId: string, layout: BotLayout, options?: { keepalive?: boolean }): Promise<BotLayoutResponse> {
+  return unwrap(
+    await backendApi.put<BotLayoutResponse>(botLayoutPath(projectId), layout, {
+      showErrors: false,
+      ...(options?.keepalive ? { keepalive: true } : {}),
+    }),
+    'Bot layout update failed',
+  );
+}
+
 /**
  * Archive a Bot (`access.configure`). Only people who can configure it still see it.
  * @deprecated Bots v1 retired this route (410 bot_route_retired). Kept permanently.
@@ -562,6 +610,16 @@ export type BotMessageAuthor = 'person' | 'agent';
  */
 export type BotMessageSource = 'person' | 'cli' | 'auto' | 'notice';
 
+/** What an agent's message came from, when that is not the person's message above it. */
+export interface BotMessageOrigin {
+  /** `task`: the report of work it ran in the background. `suggestions`: the person asked what it can do. The rest: what woke it. */
+  kind: 'task' | 'suggestions' | 'reminder' | 'trigger' | 'channel' | 'change_request';
+  /** The task's id, the trigger's slug, the channel (`slack`, `email`, …) or the change request's id. */
+  id: string | null;
+  /** The task's title, the trigger's slug or the change request's number. */
+  label: string | null;
+}
+
 /** A file a message carries: a path in the workspace of the session that posted it. */
 export interface BotMessageFile {
   path: string;
@@ -606,6 +664,8 @@ export interface BotMessage {
   /** Kortix artifacts the message hands over, oldest first. Each opens at `url`. */
   artifacts?: BotMessageArtifact[];
   source: BotMessageSource;
+  /** What an agent message came from. Null: it answers the person, or its origin is not known. Absent outside a page of messages and from an older server. */
+  origin?: BotMessageOrigin | null;
   /** ISO 8601. */
   created_at: string;
 }

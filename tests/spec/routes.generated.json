@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2176,
-  "aliases": 873,
+  "count": 2180,
+  "aliases": 875,
   "routes": [
     {
       "method": "GET",
@@ -3161,6 +3161,16 @@
       "method": "GET",
       "path": "/v1/projects/:workspaceId/audit",
       "aliasOf": "/v1/workspaces/:workspaceId/audit/events"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/projects/:workspaceId/bot-layout",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-layout"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/projects/:workspaceId/bot-layout",
+      "aliasOf": "/v1/workspaces/:workspaceId/bot-layout"
     },
     {
       "method": "GET",
@@ -6823,6 +6833,14 @@
     {
       "method": "PATCH",
       "path": "/v1/workspaces/:workspaceId/automations"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/workspaces/:workspaceId/bot-layout"
+    },
+    {
+      "method": "PUT",
+      "path": "/v1/workspaces/:workspaceId/bot-layout"
     },
     {
       "method": "GET",

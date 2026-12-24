@@ -12,6 +12,8 @@
  * The Agent page's tabs (`/bots/:botId/tabs`): `getAgentBotTabs` and
  * `setAgentBotTabs` in projects/lib/agent-bots/service.ts. The agent's own
  * session may replace them, so the routes ask only `project.read` (`read` tier).
+ * The caller's own sections and pins of the Agents list (`/bot-layout`):
+ * projects/lib/agent-bots/layout.ts. A person's own credential only.
  * Suggestions (`/bots/:botId/suggestions`, `/sessions/:sessionId/chat-suggestions`): a Bot
  * proposes tasks and the person starts or dismisses them: projects/lib/agent-bots/suggestions.ts.
  *
@@ -36,6 +38,8 @@ import {
   BotMessagesResponseSchema,
   BotCreateInputSchema,
   BotDeleteResponseSchema,
+  BotLayoutResponseSchema,
+  BotLayoutSchema,
   BotListResponseSchema,
   BotRunListResponseSchema,
   BotRunPlanBodySchema,
@@ -78,6 +82,7 @@ import type { ProjectRow } from '../lib/serializers';
 import { namedGoalReaderOf } from '../goals/http-access';
 import * as bots from '../lib/agent-bots/service';
 import type { TabAccess } from '../lib/agent-bots/tab-targets';
+import * as botLayout from '../lib/agent-bots/layout';
 import * as botTasks from '../lib/agent-bots/tasks';
 import * as botMessages from '../lib/agent-bots/messages';
 import * as botSuggestions from '../lib/agent-bots/suggestions';
@@ -547,6 +552,55 @@ function registerBotTabRoutes(): void {
   );
 }
 
+/** The caller's own arrangement of the Agents list. */
+function registerBotLayoutRoutes(): void {
+  const description =
+    "The caller's sections in order (`{ id, name, agents }`, `agents` are `bot_id`s; the nameless section `top` lists above every heading) and pins. " +
+    "Private: nobody reads another person's. A person's own credential only: `403 bot_forbidden` for any other. Flag `kortix_v2_ux`.";
+  const personOf = (scope: Scope): string => {
+    if (!scope.person) throw new AgentBotError(403, 'bot_forbidden', 'Only a person has an arrangement of the Agents list.');
+    return scope.actor.userId;
+  };
+  projectsApp.openapi(
+    createRoute({
+      method: 'get',
+      path: '/{workspaceId}/bot-layout',
+      operationId: 'bots.layout.get',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: "Read the caller's sections and pins of the Agents list",
+      description: `${description} \`layout\` is null when the caller saved none.`,
+      ...auth,
+      request: { params: projectParams },
+      responses: { 200: json(BotLayoutResponseSchema, 'The arrangement'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => c.json(await botLayout.getAgentListLayout(scope.project.projectId, personOf(scope)), 200), 'read'),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'put',
+      path: '/{workspaceId}/bot-layout',
+      operationId: 'bots.layout.set',
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: "Replace the caller's sections and pins of the Agents list",
+      description: `${description} The whole arrangement; the last write wins. At most 100 sections, 500 agents in each, names up to 100 characters, 48,000 characters of JSON.`,
+      ...auth,
+      request: { params: projectParams, body: { content: { 'application/json': { schema: lenientBody(BotLayoutSchema.shape) } } } },
+      responses: { 200: json(BotLayoutResponseSchema, 'The arrangement as stored'), ...BOT_ERRORS },
+    }),
+    handler(async (c, scope) => {
+      const userId = personOf(scope);
+      const body = await parseBody(c, BotLayoutSchema);
+      if (body instanceof Response) return body;
+      return c.json(await botLayout.setAgentListLayout(scope.project.projectId, userId, body), 200);
+    }, 'read'),
+  );
+}
+
 function registerBotTaskRoutes(): void {
   projectsApp.openapi(
     createRoute({
@@ -1000,6 +1054,7 @@ export function registerBotRoutes(): void {
   registerBotReadRoutes();
   registerBotWriteRoutes();
   registerBotTabRoutes();
+  registerBotLayoutRoutes();
   registerBotTaskRoutes();
   registerBotMessageRoutes();
   registerBotReminderRoutes();

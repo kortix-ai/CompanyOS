@@ -2,11 +2,12 @@
 
 import { ApiError, type BotTask, type BotTaskDetail, type BotTaskOutput } from '@kortix/sdk';
 import { useBotTask, useBotTaskReply, useUpdateBotTask } from '@kortix/sdk/react';
-import { ArchiveIcon, ArrowCounterClockwiseIcon, CaretLeftIcon, CheckIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react';
+import { ArchiveIcon, ArrowCounterClockwiseIcon, ArrowUpRightIcon, CaretLeftIcon, CheckIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../../i18n';
 import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
+import { uiRoutes } from '../../../lib/routes';
 import { cn } from '../../../lib/utils';
 import { appendMentionRefs } from '../../../internal/lib/project-preamble';
 import { Button } from '../../../primitives/button';
@@ -23,6 +24,7 @@ import { Input } from '../../../primitives/input';
 import { InlineMeta, InlineMetaTime } from '../../../primitives/inline-meta';
 import { Skeleton } from '../../../primitives/skeleton';
 import { errorToast } from '../../../primitives/toast';
+import { UiLink as Link } from '../../../providers/ui-provider';
 import { useSteerSession } from '../../../session/agents/steer-session';
 import type { AttachmentSubmission } from '../../../session/composer/attachment-submission';
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../../session/composer/session-chat-input';
@@ -157,6 +159,14 @@ function LoadedDetail({ projectId, task, onBack, close, onDone, onArchive, onSta
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
+            {task.session_id ? (
+              <DropdownMenuItem asChild>
+                <Link href={uiRoutes().session(projectId, task.session_id)}>
+                  <ArrowUpRightIcon />
+                  {t('detail.openSession')}
+                </Link>
+              </DropdownMenuItem>
+            ) : null}
             <DropdownMenuItem onSelect={() => setRenaming(true)}>
               <PencilSimpleIcon />
               {t('detail.rename')}

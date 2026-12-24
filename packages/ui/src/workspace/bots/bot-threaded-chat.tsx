@@ -11,12 +11,14 @@ import {
   type BotRun,
 } from '@kortix/sdk';
 import {
+  BOT_SUGGESTIONS_WAIT_MS,
   qk,
   classifySendError,
   projectDriveQueryOptions,
   useBotChatDrafts,
   useBotMessages,
   useBotRuns,
+  useBotSuggestionsRequestedAt,
   useFeatureFlag,
   useSendBotMessage,
   useSession,
@@ -562,16 +564,19 @@ function ThreadedConversation({
   );
   const workers = source.workers;
   const { failures, post, resend } = send;
+  const suggestionsAt = useBotSuggestionsRequestedAt(projectId, source.botId).data ?? null;
   const { background, waitingRoots } = source;
   const shown = useMemo<ConversationItem[]>(() => {
-    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background, drafts: live.drafts, adopted: live.adopted });
+    // While the Agent looks for suggestions, what it writes is for the Tasks panel, unless the person wrote since.
+    const suggesting = suggestionsAt !== null && now - suggestionsAt < BOT_SUGGESTIONS_WAIT_MS && !dm.messages.some((message) => message.author === 'person' && Date.parse(message.created_at) > suggestionsAt);
+    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted });
     const working = (item: ConversationItem) => item.kind === 'working';
     // What asks the person says that the Agent waits: no working line beside it.
     const sentAt = dm.messages.findLast((message) => message.author === 'person')?.created_at ?? null;
     const works = items.filter((item) => item.kind === 'working' && !workWaitsOnAsk(item, asks, sentAt));
     // What works now stays last, under a message that did not send.
     return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...works];
-  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, asks]);
+  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, asks, suggestionsAt]);
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
   const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);

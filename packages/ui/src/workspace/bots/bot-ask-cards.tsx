@@ -12,6 +12,7 @@ import { UiLink as Link } from '../../providers/ui-provider';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import type { NeedsInputAsk } from '../../session/prompts/needs-input-status';
 import { SessionAccessPrompt } from '../../session/prompts/session-access-prompt';
+import { askLeft, followDecision } from './bot-ask-follow';
 import { botAskPlan, type BotAskPlan, type BotSessionAsk } from './bot-ask-plan';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { needsYouHref } from './bot-needs-you-section';
@@ -42,15 +43,23 @@ export function useBotAskPlan(projectId: string, botId: string, workers: BotChat
     void queryClient.invalidateQueries({ queryKey: qk.project.asks(projectId) });
   }, [loaded, plan.missing, projectId, queryClient]);
   // An ask that left (decided here or elsewhere) leaves the Agent's row and header counts now too.
-  const open = items?.length ?? 0;
-  const lastOpen = useRef(open);
+  // Only this Agent's asks count, and only against a list that was read: moving between Agents decides nothing.
+  const openIds = useMemo(() => items?.map((item) => item.id), [items]);
+  const lastOpen = useRef<{ chat: string; ids: readonly string[] } | null>(null);
+  const stopFollowing = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopFollowing.current?.(), [projectId, botId]);
   useEffect(() => {
-    if (open < lastOpen.current) {
-      void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
-      void queryClient.invalidateQueries({ queryKey: [...qk.project.bots(projectId), 'bot'] });
-    }
-    lastOpen.current = open;
-  }, [open, projectId, queryClient]);
+    if (!openIds) return;
+    const chat = `${projectId}/${botId}`;
+    const before = lastOpen.current;
+    lastOpen.current = { chat, ids: openIds };
+    if (before?.chat !== chat || !askLeft(before.ids, openIds)) return;
+    void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+    void queryClient.invalidateQueries({ queryKey: [...qk.project.bots(projectId), 'bot'] });
+    // The Agent goes on from the decision: its words come with no message from the person before them.
+    stopFollowing.current?.();
+    stopFollowing.current = followDecision(queryClient, projectId, botId);
+  }, [openIds, botId, projectId, queryClient]);
   return plan;
 }
 

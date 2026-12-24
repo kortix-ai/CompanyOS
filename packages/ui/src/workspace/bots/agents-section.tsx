@@ -566,7 +566,10 @@ export function AgentsSection({
   /** A new section while its name is typed, with the Agent it was made for. It is saved once it has a name. */
   const [draft, setDraft] = useState<{ id: string; botId?: string } | null>(null);
   const withDraft = (all: readonly AgentGroup[], made: { id: string; botId?: string }, name: string) => {
-    const next = [{ id: made.id, name, folded: false, agents: [] }, ...all];
+    // Made again on a newer copy that may hold it already (`layoutEdited`).
+    const next = all.some((entry) => entry.id === made.id)
+      ? all.map((entry) => (entry.id === made.id ? { ...entry, name } : entry))
+      : [{ id: made.id, name, folded: false, agents: [] }, ...all];
     return made.botId ? fileAgent(next, made.botId, made.id) : next;
   };
   const groups = draft ? withDraft(saved, draft, '') : saved;

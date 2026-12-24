@@ -2,7 +2,6 @@
 
 import { ApiError, generateSessionId } from '@kortix/sdk';
 import { useCreateBotTask } from '@kortix/sdk/react';
-import { PlusIcon } from '@phosphor-icons/react';
 import { useId, useState } from 'react';
 
 import { useTranslations } from '../../../i18n';
@@ -38,8 +37,7 @@ export function TaskQuickAdd({ projectId, botId, botName }: { projectId: string;
 
   return (
     <InputGroup>
-      <InputGroupAddon align="block-start">
-        <PlusIcon aria-hidden />
+      <InputGroupAddon align="block-start" className="px-3">
         <label htmlFor={inputId}>{t('add.label')}</label>
       </InputGroupAddon>
       <InputGroupInput

@@ -4505,6 +4505,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/workspaces/:workspaceId/bot-layout",
+    "typed": true,
+    "operation_id": "bots.layout.get",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Read the caller's sections and pins of the Agents list",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/workspaces/:workspaceId/bot-runs",
     "typed": true,
     "operation_id": "bots.runs.all",
@@ -14545,6 +14557,18 @@
     "action": "project.session.start",
     "exposure": "agent",
     "summary": "Upload one ordered attachment chunk (chunked upload mode only)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "PUT",
+    "path": "/v1/workspaces/:workspaceId/bot-layout",
+    "typed": true,
+    "operation_id": "bots.layout.set",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Replace the caller's sections and pins of the Agents list",
     "tags": [
       "workspaces"
     ]

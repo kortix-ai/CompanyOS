@@ -113,6 +113,8 @@ export interface AttachmentTileProps {
   pastedName?: string;
   /** The card's second line. Without it the line reads `TXT`. */
   bytes?: number;
+  /** What the card's second line says instead of its size: its text could not be loaded. */
+  note?: string;
 }
 
 export function AttachmentTile({
@@ -126,6 +128,7 @@ export function AttachmentTile({
   title,
   pastedName,
   bytes,
+  note,
 }: AttachmentTileProps) {
   const cardName = pastedName ?? (PASTED_FILE.test(filename) ? filename : undefined);
   const ext = attachmentExtension(filename, mime);
@@ -165,8 +168,13 @@ export function AttachmentTile({
       <PastedPage />
       <span className="flex min-w-0 flex-1 flex-col gap-0.5 pr-1">
         <span className="text-foreground truncate text-sm leading-tight font-medium">{cardName}</span>
-        <span className="text-muted-foreground truncate text-xs leading-tight tabular-nums">
-          {bytes === undefined ? 'TXT' : formatFileSize(bytes)}
+        <span
+          className={cn(
+            'truncate text-xs leading-tight tabular-nums',
+            note === undefined ? 'text-muted-foreground' : 'text-destructive',
+          )}
+        >
+          {note ?? (bytes === undefined ? 'TXT' : formatFileSize(bytes))}
         </span>
       </span>
       {corner && <span className="flex shrink-0 pr-1">{corner}</span>}

@@ -11011,7 +11011,9 @@
       "expired": "Questo caricamento è scaduto. Rimuovilo e allega di nuovo il file.",
       "checkConnection": "Controlla la connessione, poi riprova.",
       "driveFileUnavailable": "Impossibile allegare {name} da Drive. Potrebbe essere stato spostato o non puoi più aprirlo.",
-      "driveFilePending": "Attendi che il file di Drive sia allegato, poi invia."
+      "driveFilePending": "Attendi che il file di Drive sia allegato, poi invia.",
+      "pastedNotLoaded": "Testo perso. Reincolla.",
+      "pastedNotShown": "Questo dispositivo non ha più il testo da mostrare. Il file caricato è ancora allegato."
     },
     "i18nComplete": {
       "text73c2c404f25d": "Prenota una chiamata con il nostro team",
@@ -31063,6 +31065,16 @@
         "makeSlides": "Crea una presentazione",
         "share": "Condivide il risultato",
         "change": "Fa delle modifiche"
+      },
+      "origin": {
+        "task": "Attività",
+        "reminder": "Promemoria",
+        "trigger": "Trigger",
+        "channel": "Canale",
+        "email": "Email",
+        "phone": "Chiamata",
+        "changeRequest": "Richiesta di modifica #{number}",
+        "changeRequestPlain": "Richiesta di modifica"
       }
     },
     "add": {
@@ -31520,7 +31532,7 @@
       "emptyTitle": "Ancora nessun suggerimento",
       "emptyDescription": "Chiedi a {bot} di cercare lavoro nelle app collegate.",
       "noneTitle": "Niente da suggerire per ora",
-      "noneDescription": "{bot} spiega il motivo nella chat.",
+      "noneDescription": "{bot} non ha trovato nuovo lavoro nelle tue app collegate.",
       "noAppsTitle": "Nessuna app collegata",
       "noAppsDescription": "Collega un'app così {bot} può trovare lavoro per te.",
       "connect": "Collega un'app",
@@ -31538,6 +31550,7 @@
       "next": "Attività successiva",
       "more": "Azioni dell’attività",
       "markDone": "Segna come fatta",
+      "openSession": "Apri sessione",
       "rename": "Rinomina",
       "renameLabel": "Titolo dell’attività",
       "reopen": "Riapri",

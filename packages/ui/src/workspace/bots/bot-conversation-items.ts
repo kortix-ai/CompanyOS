@@ -1,5 +1,5 @@
 import type { OrbState } from 'thinking-orbs';
-import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
+import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotMessageOrigin, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
 import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks, type ApprovalNotice } from '@kortix/shared';
 
@@ -59,6 +59,8 @@ export type ConversationItem =
       files?: readonly { path: string; kind: string }[];
       /** The session that wrote the post: "View work" opens it. Absent: no such session. */
       workSessionId?: string;
+      /** What the post came from, when not the message above it: drawn over its bubble. */
+      origin?: BotMessageOrigin;
       /** The Kortix artifacts the post shows under its text, as the URLs their cards open (`messageArtifactUrls`). */
       artifacts?: readonly string[];
       /** A threaded 1:1: the message it answers, when that one is not right above (`chatTimeline`). */
@@ -858,7 +860,7 @@ function stackedParts(item: ConversationItem): boolean[] {
 /**
  * The corners of every part of one run (`bubbleCorners` on
  * `edge`): the text bubbles and the cards under them join as one stack. An
- * item that names what it answers (a line above its bubble) starts a new
+ * item that names what it answers or came from (a line above its bubble) starts a new
  * stack, and so does what follows a chip, a caption or a drawn block (which
  * has no corners: ''). One list per item. Pure.
  */
@@ -867,7 +869,7 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
   let open = false;
   const places = items.map((item) => {
     const parts = stackedParts(item);
-    if (parts.length === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers)) open = false;
+    if (parts.length === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers) || (item.kind === 'bot' && item.origin)) open = false;
     const place = parts.map((joins) => {
       if (!joins) {
         open = false;
@@ -883,6 +885,12 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
     return place;
   });
   return places.map((place) => place.map((part) => (part ? bubbleCorners(part.at, stacks[part.stack]!, edge) : '')));
+}
+
+/** `items` of one run with each origin named once: a post from the same origin as the one above it needs no second button. Pure. */
+export function originsOnce(items: readonly ConversationItem[]): ConversationItem[] {
+  const originOf = (item: ConversationItem | undefined) => (item?.kind === 'bot' && item.origin ? `${item.origin.kind}:${item.origin.id ?? item.origin.label ?? ''}` : null);
+  return items.map((item, index) => (item.kind === 'bot' && item.origin && originOf(item) === originOf(items[index - 1]) ? { ...item, origin: undefined } : item));
 }
 
 // ── Tasks ───────────────────────────────────────────────────────────────────

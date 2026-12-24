@@ -60,6 +60,9 @@ describe('agentChatNote', () => {
     expect(note.length).toBeLessThanOrEqual(AGENT_CHAT_NOTE_MAX);
     expect(note).toContain('You are Ledger.');
     expect(note).toContain('1-4 short sentences in their language');
+    // Findings are a list, and a finished session is not retold: a wall of text is what people do not read.
+    expect(note).toContain('Never a paragraph of findings.');
+    expect(note).toContain('at most 3 findings, not its report');
     expect(note).toContain('do it, then post the outcome');
     expect(note).toContain('`run_in_background: true`');
     expect(note).toContain('`/drives/agent/Files/`');
@@ -186,7 +189,7 @@ describe('agentChatNote', () => {
       expect(note).toContain('a brief whose first sentence is a short title');
       expect(note).toContain('one post per deliverable; never wait for the others.');
       // The full address with the real workspace id, so the link opens the session on web and mobile.
-      expect(note).toContain(`ending with its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
+      expect(note).toContain(`then an empty line and its link \`[<short title>](${WEB_URL}/workspaces/${PROJECT_ID}/sessions/<session_id>)\`; never a bare id.`);
       expect(note).toContain('Asked something while work runs: answer at once; `kortix board history` says what is going on.');
       expect(note).not.toContain('Never mention sessions');
     }

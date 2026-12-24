@@ -348,3 +348,9 @@ test('liveSessions: the newest while a message waits, then the running ones, at 
   expect(liveSessions([...workers, since('d', 'running', 4)], true)).toEqual(['w-d', 'w-b']);
   expect(liveSessions([since('a', 'done', 1)], false)).toEqual([]);
 });
+
+test('what the Agent says about its suggestions stays out of the chat; an answer to the person does not', () => {
+  const suggestions = { kind: 'suggestions' as const, id: null, label: null };
+  const items = chatTimeline({ messages: [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('s', 3, 'agent', { origin: suggestions })], now: T0 + 60_000 });
+  expect(items.map((item) => ('text' in item ? item.text : item.kind))).toEqual(['a text', 'a1 text']);
+});

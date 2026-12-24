@@ -11011,7 +11011,9 @@
       "expired": "Ce téléversement a expiré. Supprimez-le, puis joignez de nouveau le fichier.",
       "checkConnection": "Vérifiez votre connexion, puis réessayez.",
       "driveFileUnavailable": "Impossible de joindre {name} depuis Drive. Le fichier a peut-être été déplacé, ou vous ne pouvez plus l’ouvrir.",
-      "driveFilePending": "Attendez que le fichier Drive soit joint, puis envoyez."
+      "driveFilePending": "Attendez que le fichier Drive soit joint, puis envoyez.",
+      "pastedNotLoaded": "Texte perdu. Recollez-le.",
+      "pastedNotShown": "Cet appareil n’a plus le texte à afficher. Le fichier téléversé reste joint."
     },
     "i18nComplete": {
       "text73c2c404f25d": "Réservez un appel avec notre équipe",
@@ -31063,6 +31065,16 @@
         "makeSlides": "Crée une présentation",
         "share": "Partage le résultat",
         "change": "Fait des modifications"
+      },
+      "origin": {
+        "task": "Tâche",
+        "reminder": "Rappel",
+        "trigger": "Déclencheur",
+        "channel": "Canal",
+        "email": "E-mail",
+        "phone": "Appel",
+        "changeRequest": "Demande de modification #{number}",
+        "changeRequestPlain": "Demande de modification"
       }
     },
     "add": {
@@ -31520,7 +31532,7 @@
       "emptyTitle": "Aucune suggestion pour l’instant",
       "emptyDescription": "Demandez à {bot} de chercher du travail dans vos apps connectées.",
       "noneTitle": "Rien à suggérer pour l’instant",
-      "noneDescription": "{bot} dit pourquoi dans le chat.",
+      "noneDescription": "{bot} n’a trouvé aucun nouveau travail dans vos applications connectées.",
       "noAppsTitle": "Aucune app connectée",
       "noAppsDescription": "Connectez une app pour que {bot} trouve du travail pour vous.",
       "connect": "Connecter une app",
@@ -31538,6 +31550,7 @@
       "next": "Tâche suivante",
       "more": "Actions de la tâche",
       "markDone": "Marquer comme terminée",
+      "openSession": "Ouvrir la session",
       "rename": "Renommer",
       "renameLabel": "Titre de la tâche",
       "reopen": "Rouvrir",

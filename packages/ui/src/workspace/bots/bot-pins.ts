@@ -2,14 +2,14 @@
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 
+import { layoutEdited, readLayoutKey, subscribeLayout, writeLayoutKey } from './agent-layout-local';
+
 /**
- * A person's own pins for Agents, kept in this browser per workspace
- * (localStorage), like the rail's page pins (`rail-pins.tsx`):
+ * A person's own pins for Agents, per workspace. This browser keeps them, and
+ * `agent-layout-sync.ts` brings them to the person's other devices:
  *
  * - `top`: the Agents listed first in the Agents panel, in pin order.
  * - `rail`: the Agents shown as their own button on the left icon rail.
- *
- * A private window or cleared site data starts with no pins, as the server render does.
  */
 export type BotPinKind = 'top' | 'rail';
 
@@ -18,13 +18,7 @@ type BotPinState = Record<BotPinKind, string[]>;
 const EMPTY = '{"top":[],"rail":[]}';
 const storageKey = (projectId: string) => `kortix:bot-pins:v1:${projectId}`;
 
-function readRaw(projectId: string): string {
-  try {
-    return localStorage.getItem(storageKey(projectId)) ?? EMPTY;
-  } catch {
-    return EMPTY;
-  }
-}
+const readRaw = (projectId: string) => readLayoutKey(storageKey(projectId)) ?? EMPTY;
 
 function parse(raw: string): BotPinState {
   try {
@@ -37,33 +31,29 @@ function parse(raw: string): BotPinState {
   }
 }
 
-// replica-local: the pin listeners of this tab; other tabs arrive through the `storage` event.
-const listeners = new Set<() => void>();
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
-  };
+export const readBotPins = (projectId: string) => parse(readRaw(projectId));
+
+/** Keep `pins` in this browser. A no-op when it has them already. */
+export function writeBotPins(projectId: string, pins: BotPinState) {
+  const raw = JSON.stringify({ top: pins.top, rail: pins.rail });
+  if (raw !== JSON.stringify(readBotPins(projectId))) writeLayoutKey(storageKey(projectId), raw);
 }
 
 export function useBotPins(projectId: string): BotPinState & {
   toggle: (kind: BotPinKind, botId: string) => void;
 } {
-  const raw = useSyncExternalStore(subscribe, () => readRaw(projectId), () => EMPTY);
+  const raw = useSyncExternalStore(subscribeLayout, () => readRaw(projectId), () => EMPTY);
   const state = useMemo(() => parse(raw), [raw]);
   const toggle = useCallback(
     (kind: BotPinKind, botId: string) => {
-      const current = parse(readRaw(projectId));
-      const list = current[kind];
-      current[kind] = list.includes(botId) ? list.filter((id) => id !== botId) : [...list, botId];
-      try {
-        localStorage.setItem(storageKey(projectId), JSON.stringify(current));
-      } catch {
-        // Storage refused (private window): the pin is not kept.
-      }
-      listeners.forEach((listener) => listener());
+      const pin = !readBotPins(projectId)[kind].includes(botId);
+      const apply = () => {
+        const now = readBotPins(projectId);
+        const others = now[kind].filter((id) => id !== botId);
+        writeBotPins(projectId, { ...now, [kind]: pin ? [...others, botId] : others });
+      };
+      apply();
+      layoutEdited(projectId, apply);
     },
     [projectId],
   );

@@ -128,6 +128,7 @@ import type {
   BotDeleteResponse,
   BotLastMessage,
   BotSuggestionsRequestResponse,
+  BotLayoutResponse,
   BotTab,
   BotTabsResponse,
   BotTask,
@@ -140,6 +141,7 @@ import type {
   BotTaskView,
   BotMessage,
   BotMessageArtifact,
+  BotMessageOrigin,
   BotMessageAuthor,
   BotMessageListOptions,
   BotMessageSendInput,
@@ -266,6 +268,11 @@ export function contractDrift(): void {
   fits<C.BotDeleteResponse>(wire<BotDeleteResponse>());
   noPhantom<NoPhantom<BotDeleteResponse, C.BotDeleteResponse>>();
   noPhantom<NoPhantom<C.BotDeleteResponse, BotDeleteResponse>>();
+  // The person's arrangement of the Agents list.
+  fits<BotLayoutResponse>(wire<C.BotLayoutResponse>());
+  fits<C.BotLayoutResponse>(wire<BotLayoutResponse>());
+  noPhantom<NoPhantom<BotLayoutResponse, C.BotLayoutResponse>>();
+  noPhantom<NoPhantom<C.BotLayoutResponse, BotLayoutResponse>>();
   fits<BotTabsResponse>(wire<C.BotTabsResponse>());
   fits<C.BotTabsResponse>(wire<BotTabsResponse>());
   noPhantom<NoPhantom<BotTabsResponse, C.BotTabsResponse>>();
@@ -323,6 +330,10 @@ export function contractDrift(): void {
   fits<C.BotMessageArtifact>(wire<BotMessageArtifact>());
   noPhantom<NoPhantom<BotMessageArtifact, C.BotMessageArtifact>>();
   noPhantom<NoPhantom<C.BotMessageArtifact, BotMessageArtifact>>();
+  fits<BotMessageOrigin>(wire<C.BotMessageOrigin>());
+  fits<C.BotMessageOrigin>(wire<BotMessageOrigin>());
+  noPhantom<NoPhantom<BotMessageOrigin, C.BotMessageOrigin>>();
+  noPhantom<NoPhantom<C.BotMessageOrigin, BotMessageOrigin>>();
   fits<BotMessagesResponse>(wire<C.BotMessagesResponse>());
   noPhantom<NoPhantom<BotMessagesResponse, C.BotMessagesResponse>>();
   noPhantom<NoPhantom<C.BotMessagesResponse, BotMessagesResponse>>();

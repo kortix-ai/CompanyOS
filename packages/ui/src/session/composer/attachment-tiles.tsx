@@ -22,6 +22,7 @@ import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode 
 
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
+import { errorToast } from '../../primitives/toast';
 import { IconRefresh } from '../../primitives/kortix-icons';
 import { ProgressRing } from '../../primitives/progress-ring';
 import { useTranslations } from '../../i18n';
@@ -42,6 +43,7 @@ import {
   attachmentFailureRetryable,
   type AttachmentFailureReason,
 } from './attachment-submission';
+import type { StoredPaste } from './draft/composer-draft';
 import type { AttachedFile } from './types';
 
 type AttachmentTileCopyKey =
@@ -52,7 +54,9 @@ type AttachmentTileCopyKey =
   | 'budgetExceeded'
   | 'tooLarge'
   | 'fileType'
-  | 'expired';
+  | 'expired'
+  | 'pastedNotLoaded'
+  | 'pastedNotShown';
 
 type AttachmentTileTranslator = (key: AttachmentTileCopyKey, values?: { name?: string }) => string;
 
@@ -72,6 +76,8 @@ export function attachmentTileCopy(t: AttachmentTileTranslator) {
     failureReason: (reason: AttachmentFailureReason) => t(REASON_COPY[reason]),
     retryNamed: (name: string) => t('retryNamed', { name }),
     didNotUpload: (name: string) => t('didNotUpload', { name }),
+    pastedNotLoaded: () => t('pastedNotLoaded'),
+    pastedNotShown: () => t('pastedNotShown'),
   };
 }
 
@@ -255,6 +261,9 @@ function AttachmentImageTile({
   );
 }
 
+/** A paste a stored draft named: its text is still loading from this device, or is not there. */
+export type RestoringPaste = StoredPaste & { missing?: true };
+
 export function AttachmentTiles({
   files,
   uploads = [],
@@ -263,6 +272,8 @@ export function AttachmentTiles({
   pastes = [],
   onRemovePaste,
   onOpenPaste,
+  restoring = [],
+  onRemoveRestoring,
 }: {
   files: AttachedFile[];
   uploads?: readonly PromptAttachmentItem[];
@@ -273,12 +284,15 @@ export function AttachmentTiles({
   onRemovePaste?: (id: string) => void;
   /** Pressing a paste tile opens its text (the side panel). Without it the tile opens `PastedTextModal`. */
   onOpenPaste?: (paste: PastedContent) => void;
+  /** Pastes a stored draft named, before their text is back. */
+  restoring?: readonly RestoringPaste[];
+  onRemoveRestoring?: (id: string) => void;
 }) {
   const t = useTranslations('hardcodedUi.composerAttachments');
   const copy = attachmentTileCopy(t);
   // A host with no side panel (project home) opens the paste in a modal instead.
   const [modalText, setModalText] = useState<string | null>(null);
-  if (files.length === 0 && pastes.length === 0) return null;
+  if (files.length === 0 && pastes.length === 0 && restoring.length === 0) return null;
 
   // One row that scrolls sideways, never a second row: at 720×480 six wrapped
   // tiles left the transcript ~60px. `pt-1.5 -mt-1.5` keeps the remove dots
@@ -345,9 +359,11 @@ export function AttachmentTiles({
               </span>
             </Hint>
           ) : undefined;
-        // A paste too large to send inline opens as every other paste does. After a reload the
-        // server holds its bytes and this tab has none, so that tile only names it.
+        // A paste too large to send inline opens as every other paste does, after a reload too
+        // (`draft/pasted-text-store.ts`). When this device lost its text, the server still has the
+        // file: it sends in full, and pressing the card says why it does not open.
         const pasted = af.kind === 'local' && !overlay && PASTED_FILE.test(name) ? af : null;
+        const notShown = af.kind === 'uploaded' && !overlay && PASTED_FILE.test(name);
         // Refused for its type: the bytes are not the picture the name promises.
         const tile =
           af.isImage && reason !== 'fileType' && isPreviewableImage(name, attachmentMime(af)) ? (
@@ -356,7 +372,7 @@ export function AttachmentTiles({
             <AttachmentTile
               filename={name}
               mime={attachmentMime(af)}
-              bytes={af.kind === 'local' ? af.file.size : undefined}
+              bytes={af.kind === 'local' ? af.file.size : af.kind === 'uploaded' ? af.size : undefined}
               corner={corner}
               overlay={overlay}
               onOpen={
@@ -365,7 +381,9 @@ export function AttachmentTiles({
                       void pasted.file.text().then((text) =>
                         onOpenPaste ? onOpenPaste({ id: pasted.uploadId ?? name, text }) : setModalText(text),
                       )
-                  : undefined
+                  : notShown
+                    ? () => errorToast(copy.pastedNotShown())
+                    : undefined
               }
             />
           );
@@ -400,6 +418,20 @@ export function AttachmentTiles({
               <span className="sr-only" aria-live="polite">
                 {failed ? copy.didNotUpload(name) : ''}
               </span>
+            </div>
+          </li>
+        );
+      })}
+      {restoring.map(({ id, filename, size, missing }) => {
+        const name = filename ?? pastedTextName(id);
+        const note = missing ? copy.pastedNotLoaded() : undefined;
+        return (
+          <li key={`restoring:${id}`} className="contents">
+            <div className="group relative" aria-busy={missing ? undefined : true}>
+              <AttachmentTile filename={name} pastedName={name} bytes={size} note={note} title={note} />
+              {onRemoveRestoring && (
+                <AttachmentRemoveButton filename={name} onRemove={() => onRemoveRestoring(id)} />
+              )}
             </div>
           </li>
         );

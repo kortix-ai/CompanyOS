@@ -3159,7 +3159,9 @@ const catalog = {
       "expired": "This upload expired. Remove it and attach the file again.",
       "checkConnection": "Check your connection, then retry.",
       "driveFileUnavailable": "{name} could not be attached from Drive. It may have moved, or you can no longer open it.",
-      "driveFilePending": "Wait for the Drive file to finish attaching, then send."
+      "driveFilePending": "Wait for the Drive file to finish attaching, then send.",
+      "pastedNotLoaded": "Text lost. Paste it again.",
+      "pastedNotShown": "This device no longer has the text to show. The uploaded file is still attached."
     },
     "i18nComplete": {
       "noModelAddProviderKey": "Add provider key",
@@ -13876,6 +13878,16 @@ const catalog = {
         "makeSlides": "Creating a presentation",
         "share": "Sharing the result",
         "change": "Making changes"
+      },
+      "origin": {
+        "task": "Task",
+        "reminder": "Reminder",
+        "trigger": "Trigger",
+        "channel": "Channel",
+        "email": "Email",
+        "phone": "Phone call",
+        "changeRequest": "Change request #{number}",
+        "changeRequestPlain": "Change request"
       }
     },
     "add": {
@@ -14333,7 +14345,7 @@ const catalog = {
       "emptyTitle": "No suggestions yet",
       "emptyDescription": "Ask {bot} to look for work in your connected apps.",
       "noneTitle": "Nothing to suggest right now",
-      "noneDescription": "{bot} says why in the chat.",
+      "noneDescription": "{bot} found no new work in your connected apps.",
       "noAppsTitle": "No app connected",
       "noAppsDescription": "Connect an app so {bot} can find work for you.",
       "connect": "Connect an app",
@@ -14351,6 +14363,7 @@ const catalog = {
       "next": "Next task",
       "more": "Task actions",
       "markDone": "Mark as done",
+      "openSession": "Open session",
       "rename": "Rename",
       "renameLabel": "Task title",
       "reopen": "Reopen",

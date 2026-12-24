@@ -19,6 +19,7 @@ import Hint from '../../../primitives/hint';
 import { Skeleton } from '../../../primitives/skeleton';
 import { SidebarMenuButton, SidebarMenuItem } from '../../../primitives/sidebar';
 import { UiLink as Link, useUiPathname } from '../../../providers/ui-provider';
+import { useAgentLayoutSync } from '../../bots/agent-layout-sync';
 import { pinnedFirst, useBotPins } from '../../bots/bot-pins';
 import { sidebarBotRows } from '../../bots/bot-nav-model';
 import { AgentSectionRows } from '../../bots/agent-section-nav';
@@ -134,6 +135,7 @@ export function ProjectBotsNavItem({
   const hidden = useBotRailHiddenAgents(projectId);
   const view = useBotRailView();
   const pins = useBotPins(projectId);
+  const awaitingLayout = useAgentLayoutSync(projectId);
   const listed = filter
     ? pinnedFirst(
         arrangeAgents(all.filter((bot) => bot.bot_id === openBotId || !hidden.includes(bot.bot_id)), view.sort, view.status, openBotId),
@@ -163,7 +165,7 @@ export function ProjectBotsNavItem({
         openBotId={openBotId}
         base={base}
         pinned={pins.top}
-        pendingRows={flag.isLoading || bots.isLoading ? Math.max(1, held) : 0}
+        pendingRows={flag.isLoading || bots.isLoading || awaitingLayout ? Math.max(1, held) : 0}
         failed={bots.isError}
         onRetry={() => void bots.refetch()}
         empty={rows.length === 0 && all.length > 0}

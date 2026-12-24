@@ -324,7 +324,7 @@ export function BotSidebarRow({
 /**
  * The row's ⋯ menu, on hover or focus: Copy link, Pin to top, Pin to left
  * rail (only with the icon rail, `sidebar_rail`) and Chat settings (the agent editor on General). The
- * pins are this person's, kept in this browser (`bot-pins.ts`). The settings
+ * pins are this person's own (`bot-pins.ts`). The settings
  * rows open the agent editor here, for a viewer who may configure the Agent.
  */
 export function BotRowMenu({

@@ -23,7 +23,7 @@ import { useIsMobile } from '../../internal/hooks';
 import { ModelConnectionLayoutContext } from '../models/model-connection-layout';
 import { ImagesUnsupportedBar, ModelConnectionBar } from '../models/model-connection-gate';
 import { AnimatedComposerPlaceholder } from './animated-placeholder';
-import { AttachmentTiles } from './attachment-tiles';
+import { AttachmentTiles, type RestoringPaste } from './attachment-tiles';
 import { DictationBar } from './dictation/dictation-bar';
 import { DictationControl } from './dictation/dictation-control';
 import { DictationGlow } from './dictation/dictation-glow';
@@ -90,6 +90,8 @@ export interface ComposerCardDerived {
   retryAttachedFile: (id: string) => void;
   pastes: PastedContent[];
   removePaste: (id: string) => void;
+  restoringPastes: RestoringPaste[];
+  removeRestoringPaste: (id: string) => void;
   commandAttachmentPlan: ReturnType<typeof import('./command-attachments').planCommandAttachments>;
   editorDisabled: boolean;
   editorRef: RefObject<ComposerEditorHandle | null>;
@@ -150,6 +152,8 @@ export function ComposerCard({
   retryAttachedFile,
   pastes,
   removePaste,
+  restoringPastes,
+  removeRestoringPaste,
   onOpenPastedContent,
   commandAttachmentPlan,
   editorDisabled,
@@ -331,14 +335,14 @@ export function ComposerCard({
     card.addEventListener('keydown', keepTab, true);
     return () => card.removeEventListener('keydown', keepTab, true);
   }, [recording, cardRef]);
+  const hasTiles = attachedFiles.length > 0 || pastes.length > 0 || restoringPastes.length > 0;
   // Browsing prompt history opens the card too: its "x of y" line needs the two-row layout.
   const collapsed =
     !recording &&
     inline &&
     !wrapped &&
     !historyPosition &&
-    attachedFiles.length === 0 &&
-    pastes.length === 0 &&
+    !hasTiles &&
     commandAttachmentPlan.kind !== 'refuse';
 
   /*
@@ -450,7 +454,7 @@ export function ComposerCard({
         'bg-background relative isolate z-10 w-full rounded-2xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
-        collapsed || (inline && attachedFiles.length === 0 && pastes.length === 0) ? 'pt-0' : 'pt-3',
+        collapsed || (inline && !hasTiles) ? 'pt-0' : 'pt-3',
         // The drag border swaps colour AND gains a ring. Without this it
         // snapped: a hard flash the moment a file crossed the card.
         'duration-normal ease-default transition-[border-color]',
@@ -524,6 +528,8 @@ export function ComposerCard({
           onRetry={retryAttachedFile}
           pastes={pastes}
           onRemovePaste={removePaste}
+          restoring={restoringPastes}
+          onRemoveRestoring={removeRestoringPaste}
           onOpenPaste={
             onOpenPastedContent ? (paste) => onOpenPastedContent(paste.id, paste.text) : undefined
           }
@@ -565,7 +571,7 @@ export function ComposerCard({
                   'flex min-w-0 flex-col p-1.5 [&_[contenteditable]]:max-h-[31vh] sm:[&_[contenteditable]]:max-h-[28vh]'
                 : 'flex min-w-0 flex-col px-1.5 pb-1.5',
             lockForApproval && 'composer-locked-approval',
-            (attachedFiles.length > 0 || pastes.length > 0) && 'pt-3',
+            hasTiles && 'pt-3',
           )}
         >
           {/*

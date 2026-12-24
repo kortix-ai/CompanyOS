@@ -11011,7 +11011,9 @@
       "expired": "このアップロードは期限切れです。削除して、ファイルをもう一度添付してください。",
       "checkConnection": "接続を確認してから、再試行してください。",
       "driveFileUnavailable": "{name} をドライブから添付できませんでした。移動されたか、開く権限がなくなった可能性があります。",
-      "driveFilePending": "ドライブのファイルの添付が終わるまで待ってから送信してください。"
+      "driveFilePending": "ドライブのファイルの添付が終わるまで待ってから送信してください。",
+      "pastedNotLoaded": "再度貼り付けてください",
+      "pastedNotShown": "この端末には表示できるテキストが残っていません。アップロード済みのファイルは添付されたままです。"
     },
     "i18nComplete": {
       "text73c2c404f25d": "チームとの通話を予約",
@@ -31063,6 +31065,16 @@
         "makeSlides": "プレゼンテーションを作成しています",
         "share": "結果を共有しています",
         "change": "変更を加えています"
+      },
+      "origin": {
+        "task": "タスク",
+        "reminder": "リマインダー",
+        "trigger": "トリガー",
+        "channel": "チャンネル",
+        "email": "メール",
+        "phone": "電話",
+        "changeRequest": "変更リクエスト #{number}",
+        "changeRequestPlain": "変更リクエスト"
       }
     },
     "add": {
@@ -31520,7 +31532,7 @@
       "emptyTitle": "提案はまだありません",
       "emptyDescription": "{bot}に、接続済みのアプリで仕事を探すよう頼みます。",
       "noneTitle": "今は提案がありません",
-      "noneDescription": "{bot}がチャットで理由を伝えます。",
+      "noneDescription": "{bot}は接続済みのアプリで新しい作業を見つけられませんでした。",
       "noAppsTitle": "接続済みのアプリはありません",
       "noAppsDescription": "アプリを接続すると、{bot} が作業を見つけます。",
       "connect": "アプリを接続",
@@ -31538,6 +31550,7 @@
       "next": "次のタスク",
       "more": "タスクの操作",
       "markDone": "完了にする",
+      "openSession": "セッションを開く",
       "rename": "名前を変更",
       "renameLabel": "タスクのタイトル",
       "reopen": "再開",

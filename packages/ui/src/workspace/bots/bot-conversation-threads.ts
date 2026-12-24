@@ -201,7 +201,9 @@ function aboutText(message: BotMessage): string {
  *
  * Pure.
  */
-export function chatTimeline({ messages: stored, workers, waitingRoots = [], now, background = [], drafts = [], adopted }: ChatTimelineInput): ConversationItem[] {
+export function chatTimeline({ messages: all, workers, waitingRoots = [], now, background = [], drafts = [], adopted }: ChatTimelineInput): ConversationItem[] {
+  // What the Agent says about its suggestions shows in the Tasks panel, beside them.
+  const stored = all.filter((message) => message.origin?.kind !== 'suggestions');
   const newestSeq = drafts.length > 0 ? stored.reduce((max, message) => Math.max(max, message.seq), 0) : 0;
   const messages = drafts.length > 0 ? [...stored, ...drafts.map((draft, index) => draftMessage(draft, newestSeq + 1 + index, workers ?? []))] : stored;
   const running = runningRoots(workers);

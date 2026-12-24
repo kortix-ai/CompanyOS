@@ -2,9 +2,12 @@
 
 import { useMemo, useSyncExternalStore } from 'react';
 
+import { layoutEdited, readLayoutKey, subscribeLayout, writeLayoutKey } from './agent-layout-local';
+
 /**
- * A person's own sections in the sidebar's Agents list, kept in this
- * browser per workspace (localStorage), as their pins are (`bot-pins.ts`).
+ * A person's own sections in the sidebar's Agents list, per workspace. This
+ * browser keeps them, as their pins (`bot-pins.ts`), and `agent-layout-sync.ts`
+ * brings both to the person's other devices.
  *
  * The list reads top to bottom: the Agents above everything (`TOP_GROUP`), then
  * each heading with the Agents under it, then the Agents in none ("Other
@@ -111,50 +114,31 @@ export function removeSection(groups: readonly AgentGroup[], id: string): AgentG
   return headingsOf(next).length > 0 ? next : [];
 }
 
-// replica-local: this tab's listeners; other tabs arrive through the `storage` event.
-const listeners = new Set<() => void>();
-/** What this tab last wrote, for a browser that refuses storage. */
-const unsaved = new Map<string, string>();
+export const readAgentGroups = (projectId: string) => parseAgentGroups(readLayoutKey(storageKey(projectId)) ?? NONE);
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  window.addEventListener('storage', listener);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener('storage', listener);
-  };
+/** Keep `groups` in this browser. A no-op when it has them already, so nothing draws again. */
+export function writeAgentGroups(projectId: string, groups: readonly AgentGroup[]) {
+  const raw = JSON.stringify(groups);
+  if (raw !== JSON.stringify(readAgentGroups(projectId))) writeLayoutKey(storageKey(projectId), raw);
 }
 
-function read(key: string): string | null {
-  try {
-    return unsaved.get(key) ?? localStorage.getItem(key);
-  } catch {
-    return unsaved.get(key) ?? null;
-  }
-}
+const withoutFolds = (groups: readonly AgentGroup[]) => JSON.stringify(groups.map((group) => ({ ...group, folded: false })));
 
-function write(key: string, raw: string) {
-  try {
-    localStorage.setItem(key, raw);
-    unsaved.delete(key);
-  } catch {
-    unsaved.set(key, raw);
-  }
-  listeners.forEach((listener) => listener());
-}
-
+/** The person's change of their sections. A fold stays on this device; the rest follows them (`agent-layout-sync.ts`). */
 export function updateAgentGroups(projectId: string, change: (groups: AgentGroup[]) => AgentGroup[]) {
-  const key = storageKey(projectId);
-  write(key, JSON.stringify(change(parseAgentGroups(read(key) ?? NONE))));
+  const apply = () => writeAgentGroups(projectId, change(readAgentGroups(projectId)));
+  const before = withoutFolds(readAgentGroups(projectId));
+  apply();
+  if (withoutFolds(readAgentGroups(projectId)) !== before) layoutEdited(projectId, apply);
 }
 
 export function useAgentGroups(projectId: string): AgentGroup[] {
-  const raw = useSyncExternalStore(subscribe, () => read(storageKey(projectId)) ?? NONE, () => NONE);
+  const raw = useSyncExternalStore(subscribeLayout, () => readLayoutKey(storageKey(projectId)) ?? NONE, () => NONE);
   return useMemo(() => parseAgentGroups(raw), [raw]);
 }
 
 /** Whether "Other agents" is folded, and the change of it. */
 export function useRestFolded(projectId: string): [boolean, (folded: boolean) => void] {
-  const folded = useSyncExternalStore(subscribe, () => read(restKey(projectId)) === '1', () => false);
-  return [folded, (next) => write(restKey(projectId), next ? '1' : '0')];
+  const folded = useSyncExternalStore(subscribeLayout, () => readLayoutKey(restKey(projectId)) === '1', () => false);
+  return [folded, (next) => writeLayoutKey(restKey(projectId), next ? '1' : '0')];
 }

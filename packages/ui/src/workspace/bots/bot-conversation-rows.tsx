@@ -27,9 +27,10 @@ import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { messageTime, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
+import { messageTime, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
 import { dmKey } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
+import { MessageOrigin } from './message-origin';
 import { BotMessageActions } from './bot-message-actions';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './tasks/task-status';
 import { BotFileCard } from './bot-result-card';
@@ -199,7 +200,7 @@ function withUnread(item: ConversationItem, index: number, unread: UnreadMarker,
 export function BotGroup({
   sessionId,
   botId,
-  items,
+  items: run,
   enter,
   runtimeSessionId,
   typing,
@@ -212,6 +213,7 @@ export function BotGroup({
   onShowMessage,
   onOpenWork,
 }: GroupProps & { items: ConversationItem[] }) {
+  const items = originsOnce(run);
   const last = items[items.length - 1];
   const shapes = runPartCorners(items, 'start');
   return (
@@ -428,8 +430,14 @@ function PostItem({
   const cards = shapes.slice(parts.length);
   return (
     <PostedBy sessionId={item.workSessionId}>
-      <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', !message && ITEM_SCROLL_MARGIN)}>
-        {item.answers ? <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" /> : null}
+      <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
+        {item.origin ? (
+          <div className={cn('mb-0.5 flex', BUBBLE_WIDTH, entering && ENTER)}>
+            <MessageOrigin origin={item.origin} />
+          </div>
+        ) : item.answers ? (
+          <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" />
+        ) : null}
         {message}
         {!writing && artifacts.length > 0 ? <MessageArtifacts urls={artifacts} shapes={cards} entering={entering} /> : null}
         {!writing && files.length > 0 ? <ResultItems items={files} shapes={cards.slice(artifacts.length)} entering={entering} /> : null}

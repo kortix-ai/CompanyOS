@@ -11,6 +11,7 @@ import {
   statusTone,
   botAnsweredSince,
   newestBotPost,
+  suggestionAnswer,
   SUGGESTION_ANSWER_SETTLE_MS,
   SUGGESTION_QUIET_MS,
   suggestionReason,
@@ -246,4 +247,13 @@ describe('suggestions', () => {
     // History that loaded after the request (the chat had no page yet): old posts are no answer.
     expect(botAnsweredSince({ seq: 2, at: at('2026-12-12T09:00:05.000Z') }, 0, requestedAt)).toBe(false);
   });
+});
+
+test('suggestionAnswer: what the Agent said about this request, never an older look or another message', () => {
+  const said = (text: string, created_at: string, kind?: 'suggestions') => ({ text, created_at, origin: kind ? { kind, id: null, label: null } : null });
+  const messages = [said('An older look.', '2026-12-12T08:00:00.000Z', 'suggestions'), said('Nothing **new** in Mail.', '2026-12-12T09:00:30.000Z', 'suggestions'), said('Done.', '2026-12-12T09:00:40.000Z')];
+  const asked = Date.parse('2026-12-12T09:00:00.000Z');
+  expect(suggestionAnswer(messages, asked)).toBe('Nothing new in Mail.');
+  expect(suggestionAnswer(messages.slice(0, 1), asked)).toBeNull();
+  expect(suggestionAnswer(messages, null)).toBeNull();
 });

@@ -1,4 +1,6 @@
-import type { BotTask, BotTaskStatus } from '@kortix/sdk';
+import type { BotMessage, BotTask, BotTaskStatus } from '@kortix/sdk';
+
+import { plainTextFromMarkdown } from '../../../markdown/inline-code-text';
 
 /**
  * The pure rules of an Agent's tasks (flag `kortix_v2_ux`): the tone of a
@@ -246,4 +248,11 @@ const ANSWER_CLOCK_SLACK_MS = 60_000;
  */
 export function botAnsweredSince(post: BotPostMark | null, baseSeq: number, requestedAt: number): boolean {
   return !!post && post.seq > baseSeq && post.at > requestedAt - ANSWER_CLOCK_SLACK_MS;
+}
+
+/** What the Agent said about the look the person asked for at `requestedAt`, as plain text; null while it said nothing. Pure. */
+export function suggestionAnswer(messages: readonly Pick<BotMessage, 'origin' | 'text' | 'created_at'>[], requestedAt: number | null): string | null {
+  if (requestedAt === null) return null;
+  const answer = messages.findLast((message) => message.origin?.kind === 'suggestions' && Date.parse(message.created_at) > requestedAt - ANSWER_CLOCK_SLACK_MS);
+  return (answer && plainTextFromMarkdown(answer.text).trim()) || null;
 }

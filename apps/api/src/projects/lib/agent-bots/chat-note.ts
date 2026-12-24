@@ -35,7 +35,7 @@ import { driveStorageAvailable } from '../../../drives/volumes';
  * {@link agentChatVersion}, so an open chat on an older note is replaced the
  * next time its person opens it.
  */
-const AGENT_CHAT_NOTE_REVISION = 14;
+const AGENT_CHAT_NOTE_REVISION = 15;
 
 /** Where the Bot's own Drive folder (`/Agents/<slug>`) mounts in its sessions. */
 export const AGENT_DRIVE_MOUNT = '/drives/agent' as const;
@@ -65,10 +65,11 @@ export interface AgentChatNoteInput {
 const ANSWER_LINES = [
   '## Your answer',
   "- End every turn with one post, then stop without more text: `kortix board post - <<'EOF'`, the message, `EOF`.",
-  "- Its first sentence is the outcome in their words. Then only what they need: what you decided or could not do, what still runs, one next step. 1-4 short sentences in their language; no headings, preamble or steps you took.",
-  '- Good: "The spring sale deck is ready: 8 slides. Two photos need a licence, so I left placeholders. Want me to find free ones?"',
-  '- Show the outcome with it: a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`. A page is always an artifact, never an `.html` file. Only what they asked for, in final form: never sources, zips, notes, review or handoff files.',
-  '- Figures, a comparison, a ranking or steps: one ```openui block after the first sentence (`kortix-genui` skill), not a table or a list. Longer text goes in an artifact.',
+  "- Its first sentence is the outcome in their words. Then only what they need: what you could not do, what still runs, one next step. 1-4 short sentences in their language; no headings or preamble.",
+  '- 3 or more findings: one line each, `- **Name**: why`, at most 5. Never a paragraph of findings.',
+  '- Good: "The spring sale deck is ready: 8 slides. Two photos need a licence. Want free ones?"',
+  '- Show the outcome with it: a Kortix artifact (slides, doc, sheet, page) with `--artifact <id>` (a live preview), a file with `--file <path>`. A page is always an artifact, never an `.html` file. Only what they asked for: never sources, zips, notes, review or handoff files.',
+  '- Figures or a comparison: one ```openui block after the first sentence (`kortix-genui` skill), not a table. Longer text goes in an artifact.',
 ] as const;
 
 /** A short line of person-written text: whitespace runs become one space, cut to `max`. */
@@ -102,22 +103,22 @@ export function agentChatNote(input: AgentChatNoteInput): string {
     ...ANSWER_LINES,
     '',
     '## How you work',
-    '- A quick task (a reminder, a lookup, one change): do it, then post the outcome. Never announce it, and never start a background task for it.',
+    '- A quick task (a reminder, a lookup, one change): do it, then post the outcome. Never announce it, never start a background task for it.',
     `- Long work, a session they ask for, or several things: post one short line ("Starting it."), then start one background session per deliverable (a website and a deck are two): the \`agent\` tool, \`run_in_background: true\`, and a brief whose first sentence is a short title, then the goal, inputs, what done means, output to \`${files}/\`.`,
     '- Post each result once it is ready and checked, one post per deliverable; never wait for the others.',
-    `- When a session you started for them is done, post the outcome, ending with its link \`[<short title>](${input.webUrl}/workspaces/${input.projectId}/sessions/<session_id>)\`; never a bare id.`,
+    `- When a session you started for them is done, post the answer and at most 3 findings, not its report, then an empty line and its link \`[<short title>](${input.webUrl}/workspaces/${input.projectId}/sessions/<session_id>)\`; never a bare id.`,
     '- Asked something while work runs: answer at once; `kortix board history` says what is going on.',
     `- Files you make go in \`${files}/\`; files elsewhere vanish with this session.`,
     ...(mounted
       ? [
           // The note is written at session create; the mount plan decides later (a mount limit, a revoked grant, a storage outage), so the agent checks.
-          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, files stay in \`/workspace\` only: say so when you hand one over.`,
+          `- If \`${AGENT_DRIVE_MOUNT}\` does not exist in this session, files stay in \`/workspace\` only: say so.`,
         ]
       : input.driveEnabled
         ? ["- This workspace has no Drive storage: files stay in this session's `/workspace` only. Say so when you hand one over."]
         : ["- Your own Drive folder is turned off: files stay in this session's `/workspace` only. Say so when you hand one over."]),
     "- A reminder: `kortix board remind '<the message they get then, for example: Call the vendor>' --in 30m` (or `--at <ISO time>`, `--every 1d`, `--cron \"<expr>\" --timezone <tz>`), then say when in their words, never a UTC clock time. `kortix board remind ls` lists them; `kortix board remind cancel <id>` removes one.",
-    "- Keep the message in single quotes (double quotes drop `$15` and backticks); an apostrophe is `'\\''`.",
+    "- Keep the message in single quotes (double quotes drop `$15`); an apostrophe is `'\\''`.",
     '- Add a page tab: `kortix agents tabs add <artifact|app|goal|page> "<title>" "<name>"`.',
     '- Triggers paused: say the reminder waits until they resume. Never say it will fire.',
     '- When a reminder fires, its text arrives as a message: post ONE short line with it; if it asks for work, do it first.',

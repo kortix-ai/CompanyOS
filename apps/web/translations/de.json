@@ -11011,7 +11011,9 @@
       "expired": "Dieser Upload ist abgelaufen. Entfernen Sie ihn und hängen Sie die Datei erneut an.",
       "checkConnection": "Prüfen Sie Ihre Verbindung und versuchen Sie es erneut.",
       "driveFileUnavailable": "{name} konnte nicht aus Drive angehängt werden. Die Datei wurde eventuell verschoben, oder du kannst sie nicht mehr öffnen.",
-      "driveFilePending": "Warte, bis die Drive-Datei angehängt ist, und sende dann."
+      "driveFilePending": "Warte, bis die Drive-Datei angehängt ist, und sende dann.",
+      "pastedNotLoaded": "Text fehlt. Neu einfügen.",
+      "pastedNotShown": "Dieses Gerät hat den Text nicht mehr zum Anzeigen. Die hochgeladene Datei ist weiterhin angehängt."
     },
     "i18nComplete": {
       "text73c2c404f25d": "Gespräch mit unserem Team buchen",
@@ -31063,6 +31065,16 @@
         "makeSlides": "Erstellt eine Präsentation",
         "share": "Teilt das Ergebnis",
         "change": "Nimmt Änderungen vor"
+      },
+      "origin": {
+        "task": "Aufgabe",
+        "reminder": "Erinnerung",
+        "trigger": "Trigger",
+        "channel": "Kanal",
+        "email": "E-Mail",
+        "phone": "Anruf",
+        "changeRequest": "Änderungsanfrage #{number}",
+        "changeRequestPlain": "Änderungsanfrage"
       }
     },
     "add": {
@@ -31520,7 +31532,7 @@
       "emptyTitle": "Noch keine Vorschläge",
       "emptyDescription": "Bitte {bot}, in deinen verbundenen Apps nach Arbeit zu suchen.",
       "noneTitle": "Gerade nichts vorzuschlagen",
-      "noneDescription": "{bot} nennt den Grund im Chat.",
+      "noneDescription": "{bot} hat in deinen verbundenen Apps keine neue Arbeit gefunden.",
       "noAppsTitle": "Keine App verbunden",
       "noAppsDescription": "Verbinde eine App, damit {bot} Arbeit für dich findet.",
       "connect": "App verbinden",
@@ -31538,6 +31550,7 @@
       "next": "Nächste Aufgabe",
       "more": "Aufgabenaktionen",
       "markDone": "Als erledigt markieren",
+      "openSession": "Sitzung öffnen",
       "rename": "Umbenennen",
       "renameLabel": "Aufgabentitel",
       "reopen": "Wieder öffnen",

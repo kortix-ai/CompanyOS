@@ -22,6 +22,7 @@ import {
   simpleSettingsHrefForAdminHref,
   simpleSettingsHrefForAdminSection,
 } from './simple-settings';
+import { WORKSPACE_SETTINGS_SECTIONS, workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { SETTINGS_PAGE_OF_SECTION } from '../../lib/routes';
 
 const PID = 'project-test-1';
@@ -154,6 +155,16 @@ describe('settingsHrefForAdminPath: an old /admin address', () => {
       .filter((page) => page.key !== page.tabs[0] && !isSimpleOnlySection(page.tabs[0]))
       .map((page) => [page.tabs[0], page.key]);
     expect(Object.fromEntries(renamed)).toEqual({ ...SETTINGS_PAGE_OF_SECTION });
+  });
+});
+
+describe('the links the API, the CLI and the apps print (workspaceSettingsPath)', () => {
+  test('every section opens the page this panel shows it on, without a second move', () => {
+    expect(workspaceSettingsPath(PID)).toBe(settingsSectionHref(PID));
+    for (const section of WORKSPACE_SETTINGS_SECTIONS) {
+      expect(workspaceSettingsPath(PID, section)).toBe(settingsSectionHref(PID, section));
+      expect(workspaceSettingsPath(PID, section, { q: '1' })).toBe(settingsSectionHref(PID, section, { q: '1' }));
+    }
   });
 });
 

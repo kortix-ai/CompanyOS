@@ -40,6 +40,7 @@ import { isMyKortixBot } from '../../lib/bot-identity';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
 import { agentLinkTarget } from './agent-page-link';
 import { chatTargetTab, openPanelTab, panelKey, usePanelTabs, type PanelTab } from './bot-panel-tabs';
+import { OriginPanelProvider } from './message-origin';
 import type { BotChatSessionRef } from './use-bot-browser';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
 import { MOD_KEY } from './tasks/task-model';
@@ -495,6 +496,21 @@ function BotLayout({
     },
     [panelTab, closeDetails, closeFile, key, setDetailsOpen],
   );
+  /** What a message came from opens beside it (`MessageOrigin`). */
+  const originPanel = useMemo(
+    () =>
+      v2
+        ? {
+            botId: bot.bot_id,
+            openTab: (tab: PanelTab) => {
+              closeFile();
+              openPanelTab(key, tab);
+              setDetailsOpen(true);
+            },
+          }
+        : null,
+    [v2, bot.bot_id, closeFile, key, setDetailsOpen],
+  );
   const toggleDetails = useCallback(() => {
     if (fileOpen) {
       closeFile();
@@ -573,7 +589,7 @@ function BotLayout({
           onTogglePanelTab={togglePanelTab}
         />
         <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col">
-          {children}
+          <OriginPanelProvider value={originPanel}>{children}</OriginPanelProvider>
         </div>
       </ResizablePanel>
       {mode ? (

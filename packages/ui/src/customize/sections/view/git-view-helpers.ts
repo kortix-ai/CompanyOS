@@ -219,6 +219,8 @@ const GIT_SYNC_LEFT_OUT = {
   config_path: 'configPath',
   symlink: 'link',
   submodule: 'link',
+  path_blocked: 'blocked',
+  storage_refused: 'notTaken',
 } as const;
 
 /** Why GitHub sync leaves a file where it is, as a `gitSync.leftOut.<key>`. */

@@ -31526,7 +31526,9 @@
       "workflow": "GitHub Actions 文件只能在 GitHub 中更改。",
       "configPath": "配置中此路径已有文件。",
       "link": "链接和子模块不会被复制。",
-      "name": "文件名或文件夹无法在双方使用。"
+      "name": "文件名或文件夹无法在双方使用。",
+      "blocked": "已有同名的文件或文件夹。",
+      "notTaken": "“文件”不接受此文件。"
     },
     "more": "{count, plural, other {另外 # 个文件}}",
     "oneTree": {

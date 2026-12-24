@@ -31526,7 +31526,9 @@
       "workflow": "GitHub-Actions-Dateien ändern sich nur in GitHub.",
       "configPath": "Die Konfiguration hat schon eine Datei unter diesem Pfad.",
       "link": "Links und Submodule werden nicht kopiert.",
-      "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten."
+      "name": "Ihr Name oder Ordner funktioniert nicht auf beiden Seiten.",
+      "blocked": "Eine Datei oder ein Ordner mit demselben Namen ist im Weg.",
+      "notTaken": "Die Dateiablage nimmt diese Datei nicht an."
     },
     "more": "{count, plural, one {# weitere Datei} other {# weitere Dateien}}",
     "oneTree": {

@@ -134,7 +134,13 @@ export const platinum = {
   stopped: Promise.withResolvers<void>(),
   /** Single-file writes of a volume path answer this refusal instead of landing, `times` times (storage that is busy, or a path it refuses). */
   refusedWrites: new Map<string, { status: number; code: string; times: number }>(),
+  /**
+   * A block volume lands a create (`overwrite=false`) only on the head it read, as Platinum does: a commit
+   * between the read and the landing answers `409 head_moved`. Writes at once then refuse each other.
+   */
+  createsNeedTheirHead: false,
   reset() {
+    this.createsNeedTheirHead = false;
     this.sharedDrives = false;
     this.servableIds = false;
     this.now = null;
@@ -437,6 +443,13 @@ export function installFakePlatinum(): void {
     platinum.requests.push(`${method} ${url.pathname}`);
     const body = init?.body as Uint8Array | string | undefined;
     if (!url.pathname.startsWith('/v1/sandboxes/')) {
+      if (platinum.createsNeedTheirHead && method === 'PUT' && url.pathname.endsWith('/files/content') && url.searchParams.get('overwrite') === 'false') {
+        const name = decodeURIComponent(url.pathname.split('/')[3]!);
+        const vol = platinum.volumes.get(name) ?? [...platinum.volumes.values()].find((v) => v.id === name);
+        const read = vol && !isShared(vol) ? headOf(vol).id : null;
+        await Bun.sleep(1);
+        if (read && headOf(vol!).id !== read) return refuse(409, 'head_moved');
+      }
       const stop = method === 'GET' ? null : (platinum.stopAt?.(platinum.volumeWrites++) ?? null);
       const served = stop === 'before' ? null : serve(method, url, body, new Headers(init?.headers).get('if-match'));
       if (!stop) return served!;

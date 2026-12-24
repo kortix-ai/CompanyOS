@@ -80,7 +80,19 @@ export type HoldReason =
   | 'symlink'
   | 'submodule'
   | 'path_rejected'
+  | 'path_blocked'
+  | 'storage_refused'
   | 'collision';
+
+/**
+ * Whether the record still leaves the file out as it is. A path something is
+ * in the way of (`path_blocked`) can become free with no change to the file,
+ * so every pass decides it again. So is `path_rejected` for a file GitHub
+ * has: the check costs no write, and a pass before 2026-12-22 recorded it for
+ * a storage that was only busy.
+ */
+export const staysOut = (hold: { reason: string; key: string }, item: Pick<SyncItem, 'git' | 'key'>): boolean =>
+  hold.key === item.key && hold.reason !== 'path_blocked' && !(hold.reason === 'path_rejected' && item.git !== null);
 
 export interface Snapshot {
   commit: string;
@@ -92,6 +104,10 @@ export interface Snapshot {
   kortixContents: Set<string>;
   /** The config volume's paths, for a file-or-folder clash. */
   configPaths: Set<string>;
+  /** Every path of the commit, links and submodules included, for the same clash the other way. */
+  gitPaths: Set<string>;
+  /** The folder side's listing. */
+  folder: FolderListing;
   /** Why the commit's config cannot be used as it is (a manifest that does not read, agents that do not compile). */
   tipRefusal: ConfigImportRefusedError | null;
   /** The commit and version the config was equal at last, when the sync has none on record. */
@@ -301,7 +317,7 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
     if (it.kortix) kortixContents.add(it.kortix.oid);
     it.key = `${copyKey(it.git)}|${it.side === 'folder' ? (it.file?.stamp ?? '-') : copyKey(it.kortix)}`;
   }
-  return { commit, head, items: [...items.values()], held, gitContents, kortixContents, configPaths: new Set(config.keys()), tipRefusal: tip?.refusal ?? null, hint, leftovers };
+  return { commit, head, items: [...items.values()], held, gitContents, kortixContents, configPaths: new Set(config.keys()), gitPaths: new Set(tree.keys()), folder, tipRefusal: tip?.refusal ?? null, hint, leftovers };
 }
 
 /** The text of every `.gitignore`: Kortix's copy where it has one, else git's. */
@@ -371,7 +387,7 @@ async function readFolderCopies({ drive, records, alive, agreed }: SnapshotInput
     if (it.side !== 'folder' || !it.file) continue;
     const record = records.get(it.path);
     if (record?.side === 'folder' && record.copy && record.stamp === it.file.stamp) it.kortix = record.copy;
-    else if (record?.hold && record.hold.key === `${copyKey(it.git)}|${it.file.stamp}`) it.kortix = { oid: 'held', mode: '100644' };
+    else if (record?.hold && staysOut(record.hold, { git: it.git, key: `${copyKey(it.git)}|${it.file.stamp}` })) it.kortix = { oid: 'held', mode: '100644' };
     else if (it.file.size > SEND_FILE_MAX_BYTES) {
       held.push({ path: it.path, side: 'folder', reason: 'too_large', key: `${copyKey(it.git)}|${it.file.stamp}` });
       items.delete(it.path);

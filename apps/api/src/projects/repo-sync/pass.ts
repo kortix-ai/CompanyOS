@@ -35,7 +35,7 @@ import { fileStamp, listProjectFolder, removeFolderFiles, writeFolderFiles } fro
 import { Blobs, commitLanding, landingsBetween, mergeLines, type Landing } from './git';
 import { attribution, buildCommits, changesGit, changesKortix, declaresValidator, sendRefusal, type Change } from './outbound';
 import { blobOid, type Copy, decide, digestOf, foldersAbove, largeDelete, quiet, QUIET_MAX_MS, QUIET_MS, repositoryPath, sameCopy, type SyncSide } from './plan';
-import { type HeldPath, type HoldReason, takeSnapshot, type AuthedProject, type Snapshot, type SyncItem } from './snapshot';
+import { type HeldPath, type HoldReason, staysOut, takeSnapshot, type AuthedProject, type Snapshot, type SyncItem } from './snapshot';
 import {
   type ConflictRecord,
   type FileRecord,
@@ -224,12 +224,12 @@ class Pass {
 
   // ─── Deciding ─────────────────────────────────────────────────────────────
 
-  /** The items that differ, with their decision; equal ones are recorded, and files left out before stay out until they move. */
+  /** The items that differ, with their decision; equal ones are recorded, and files left out before stay out while their reason holds. */
   private openItems(): Array<{ item: SyncItem; kind: 'to_git' | 'to_kortix' | 'conflict'; editKept: boolean }> {
     const open = [];
     for (const item of this.snapshot.items) {
       const record = this.records.get(item.path);
-      if (record?.hold && record.hold.key === item.key) {
+      if (record?.hold && staysOut(record.hold, item)) {
         this.held.push({ path: item.path, side: item.side, reason: record.hold.reason as HoldReason, key: record.hold.key });
         continue;
       }
@@ -346,9 +346,16 @@ class Pass {
   // ─── What stays out ───────────────────────────────────────────────────────
 
   private async dropUnsendable(): Promise<void> {
+    if (!this.changes.some(changesGit)) return;
     const kept: Change[] = [];
+    // The branch's paths after the pass, as far as its own removals go.
+    const removed = new Set(this.changes.filter((change) => changesGit(change) && !change.final).map(({ item }) => item.path));
+    const files = new Set([...this.snapshot.gitPaths].filter((path) => !removed.has(path)));
+    const folders = new Set([...files].flatMap(foldersAbove));
     for (const change of this.changes) {
-      const reason = changesGit(change) ? await sendRefusal(this.blobs, change) : null;
+      const adds = changesGit(change) && change.final && !change.item.git;
+      const blocked = adds && inTheWay(change.item.path, files, folders);
+      const reason = blocked ? 'path_blocked' : changesGit(change) ? await sendRefusal(this.blobs, change) : null;
       if (reason) this.hold(change.item, reason);
       else kept.push(change);
     }
@@ -357,19 +364,28 @@ class Pass {
 
   private async dropUnwritable(): Promise<void> {
     const inbound = this.changes.filter((change) => changesKortix(change) && change.final);
+    if (!inbound.length) return;
     const sizes = await this.blobs.load(inbound.flatMap((change) => (change.bytes ? [] : [change.final!.oid])));
     const { fileBytes } = inbound.some(({ item }) => item.side === 'folder') ? await driveLimitsFor(this.project.accountId) : { fileBytes: 0 };
     const removes = new Set(this.changes.filter((change) => !change.final).map(({ item }) => item.path));
     const config = new Set([...this.snapshot.configPaths, ...inbound.filter(({ item }) => item.side === 'config').map(({ item }) => item.path)].filter((path) => !removes.has(path)));
     const folders = new Set([...config].flatMap(foldersAbove));
+    // `/Project` as this pass leaves it. A folder it takes files out of may go with them: storage decides that one.
+    const { folder } = this.snapshot;
+    const driveRemoves = new Set(this.changes.filter((change) => !change.final && changesKortix(change)).flatMap(({ item }) => item.drivePath ?? []));
+    const emptied = new Set([...driveRemoves].flatMap(foldersAbove));
+    const driveFiles = new Set([...folder.files.keys(), ...folder.links].filter((path) => !driveRemoves.has(path)));
+    const driveFolders = new Set([...folder.folders, ...folder.links, ...[...driveFiles].flatMap(foldersAbove)].filter((path) => !emptied.has(path)));
     const refusal = ({ item, final, bytes }: Change): HoldReason | null => {
       const size = bytes?.byteLength ?? sizes.get(final!.oid) ?? Infinity;
       if (item.side === 'config') {
         if (size > CONFIG_FILE_MAX_BYTES) return 'too_large';
-        return storePathOk(item.path) && !folders.has(item.path) && !foldersAbove(item.path).some((path) => config.has(path)) ? null : 'path_rejected';
+        if (!storePathOk(item.path)) return 'path_rejected';
+        return inTheWay(item.path, config, folders) ? 'path_blocked' : null;
       }
       if (size > fileBytes) return 'too_large';
-      return normalizeDrivePath(item.drivePath) === item.drivePath && !drivePathOverLimit(item.drivePath!) ? null : 'path_rejected';
+      if (normalizeDrivePath(item.drivePath) !== item.drivePath || drivePathOverLimit(item.drivePath!)) return 'path_rejected';
+      return !item.file && inTheWay(item.drivePath!, driveFiles, driveFolders) ? 'path_blocked' : null;
     };
     const out = new Set<Change>();
     for (const change of inbound) {
@@ -558,7 +574,8 @@ class Pass {
       const write = landed.get(item.drivePath!);
       const result = final ? write?.result : gone.get(item.drivePath!);
       if (result === 'done') this.agree(item, final, write?.version ? fileStamp(write.version, final?.mode === '100755') : null);
-      else if (result === 'refused') this.hold(item, 'path_rejected');
+      else if (result === 'blocked') this.hold(item, 'path_blocked');
+      else if (result === 'refused') this.hold(item, 'storage_refused');
       else {
         if (result === 'full') full = true;
         this.waiting.set(item.path, result === 'full' ? 'person' : 'later');
@@ -605,6 +622,8 @@ class Pass {
       else if (item?.side === 'config' && record.side === 'config' && record.stamp && this.waiting.has(record.path) && !sameCopy(item.kortix, record.copy)) {
         this.writes.set(record.path, { ...record, stamp: null });
       }
+      // Tried again and it waits now: no longer left out.
+      else if (record.hold && item && !held.has(record.path) && !this.writes.has(record.path)) this.writes.set(record.path, { ...record, hold: null });
     }
     await removeSyncFiles(link.linkId, [...this.removed]);
     await writeSyncFiles(link.linkId, [...this.writes.values()]);
@@ -635,6 +654,10 @@ class Pass {
     logger.info(`[repo-sync] project ${this.project.projectId}: ${code}`, { paths: paths.length });
   }
 }
+
+/** A folder is at `path`, or a file above it. */
+const inTheWay = (path: string, files: ReadonlySet<string>, folders: ReadonlySet<string>): boolean =>
+  folders.has(path) || foldersAbove(path).some((above) => files.has(above));
 
 /** A path the config volume takes as it is. */
 function storePathOk(path: string): boolean {

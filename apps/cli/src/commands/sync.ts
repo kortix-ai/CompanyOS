@@ -61,7 +61,9 @@ const LEFT_OUT_TEXT: Record<string, string> = {
   no_repo_path: 'its name has no path in the repository',
   symlink: 'a symlink',
   submodule: 'a submodule',
-  path_rejected: 'its name is not allowed in Files',
+  path_rejected: 'its name does not work on both sides',
+  path_blocked: 'a file or folder with the same name is in the way',
+  storage_refused: 'Files does not take this file',
   collision: 'two files end up at the same path',
 };
 const REASON_TEXT: Record<GitSyncState['conflicts'][number]['reason'], string> = {

@@ -186,5 +186,7 @@ describe('GitView — GitHub sync of a config volume', () => {
     expect(gitSyncStatus('later' as GitSyncState['status']).key).toBe('syncing');
     expect(gitSyncProblem('later')).toBe('other');
     expect(gitSyncLeftOutReason('later')).toBe('name');
+    expect(gitSyncLeftOutReason('path_blocked')).toBe('blocked');
+    expect(gitSyncLeftOutReason('storage_refused')).toBe('notTaken');
   });
 });

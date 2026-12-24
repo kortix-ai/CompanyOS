@@ -127,7 +127,8 @@ Subcommands:
                            their trigger no longer allows it (session_readers;
                            a run keeps the setting it started with). --apply
                            ends that access. The agents named on a run and its
-                           own sharing stay. It cannot be undone in bulk.
+                           own sharing stay. It cannot be undone in bulk, so
+                           only a person may --apply; an agent may preview.
   info <slug> [--json]     Show one trigger in full.
   events --apps [--json]   List apps that can trigger events: each app's
                            connectors (profiles) and their shared accounts
@@ -758,7 +759,7 @@ async function triggersReconcileReaders(apply: boolean, opts: CtxOpts, json: boo
     return 0;
   }
   if (result.sessions === 0) {
-    process.stdout.write(`${status.ok('Nothing to change')} ${C.dim}— every run members can read belongs to a trigger that allows it.${C.reset}\n`);
+    process.stdout.write(`${status.ok('Nothing to change')} ${C.dim}— every run members can read through a trigger belongs to one that still allows it (session_readers).${C.reset}\n`);
     return 0;
   }
   const runs = `${result.sessions} run${result.sessions === 1 ? '' : 's'}`;

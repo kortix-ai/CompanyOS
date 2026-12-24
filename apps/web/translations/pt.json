@@ -23265,7 +23265,7 @@
     "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função.",
     "triggerReadersMembers": "Todos os membros do espaço de trabalho também têm acesso de leitura através do gatilho.",
     "triggerReadersAgents": "Estes agentes também têm acesso de leitura através do gatilho: {agents}.",
-    "triggerReadersSave": "Salvar uma opção aqui remove esse acesso."
+    "triggerReadersSave": "Salvar uma opção aqui substitui esse acesso."
   },
   "mfaStepUp": {
     "title": "Confirme que é você",

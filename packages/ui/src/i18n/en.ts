@@ -7904,7 +7904,7 @@ const catalog = {
     "roleKept": "People and groups already in the workspace keep their role.",
     "triggerReadersMembers": "Every workspace member also has read access through the trigger.",
     "triggerReadersAgents": "These agents also have read access through the trigger: {agents}.",
-    "triggerReadersSave": "Saving a choice here removes that access."
+    "triggerReadersSave": "Saving a choice here replaces that access."
   },
   "connectorPages": {
     "addMcpMenu": "MCP server",

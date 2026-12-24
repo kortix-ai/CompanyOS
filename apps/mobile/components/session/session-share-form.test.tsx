@@ -128,7 +128,7 @@ describe('SessionShareForm', () => {
 
   test('a trigger run every member can read says so beside the options', () => {
     const { labels } = render({ is_owner: false, trigger_readers: { humans: 'members', agents: [] } });
-    expect(labels).toContain('Its trigger also lets every workspace member read it. Saving here ends that.');
+    expect(labels).toContain('Its trigger also lets every workspace member read it. Saving here replaces that.');
   });
 
   test('a member it was shared with reads who has access, with no options and no Save', () => {

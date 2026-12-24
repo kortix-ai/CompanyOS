@@ -23265,7 +23265,7 @@
     "roleKept": "Le persone e i gruppi già nell’area di lavoro mantengono il loro ruolo.",
     "triggerReadersMembers": "Anche ogni membro del workspace ha accesso in lettura tramite il trigger.",
     "triggerReadersAgents": "Anche questi agenti hanno accesso in lettura tramite il trigger: {agents}.",
-    "triggerReadersSave": "Salvando una scelta qui si rimuove questo accesso."
+    "triggerReadersSave": "Salvando una scelta qui si sostituisce questo accesso."
   },
   "mfaStepUp": {
     "title": "Verifica la tua identità",

@@ -23265,7 +23265,7 @@
     "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。",
     "triggerReadersMembers": "トリガーの設定により、ワークスペースの全メンバーも閲覧できます。",
     "triggerReadersAgents": "トリガーの設定により、次のエージェントも閲覧できます: {agents}。",
-    "triggerReadersSave": "ここで選択を保存すると、このアクセスは解除されます。"
+    "triggerReadersSave": "ここで選択を保存すると、このアクセスは置き換えられます。"
   },
   "mfaStepUp": {
     "title": "本人確認",

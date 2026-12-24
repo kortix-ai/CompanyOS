@@ -23265,7 +23265,7 @@
     "roleKept": "已在工作区中的人员和群组会保留其角色。",
     "triggerReadersMembers": "工作区的所有成员也可通过触发器读取。",
     "triggerReadersAgents": "以下智能体也可通过触发器读取：{agents}。",
-    "triggerReadersSave": "在此保存选择会移除该访问权限。"
+    "triggerReadersSave": "在此保存选择会替换该访问权限。"
   },
   "mfaStepUp": {
     "title": "验证你的身份",

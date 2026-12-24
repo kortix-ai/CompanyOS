@@ -153,7 +153,7 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
             />
           ))}
           {triggerReaders ? (
-            <SettingsRow label={`Its trigger also lets ${triggerReaders} read it. Saving here ends that.`} multiline right={null} />
+            <SettingsRow label={`Its trigger also lets ${triggerReaders} read it. Saving here replaces that.`} multiline right={null} />
           ) : null}
         </SettingsGroup>
       )}

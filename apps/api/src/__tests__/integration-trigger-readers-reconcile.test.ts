@@ -113,6 +113,14 @@ describe('reconcile the reader policy of existing trigger runs', () => {
     expect(await status(member, ids.stale)).toBe(200);
   });
 
+  test('an agent may preview, and only a person applies: it cannot be undone', async () => {
+    expect((await reconcile(observer, { dry_run: true })).status).toBe(200);
+    const refused = await reconcile(observer, { dry_run: false });
+    expect(refused.status).toBe(403);
+    expect((await refused.json()).code).toBe('session_readers_person_only');
+    expect(await readers(ids.stale)).toEqual(stamp);
+  });
+
   test('members lose the stale runs; the named agent, explicit shares and other triggers keep theirs', async () => {
     const applied = await reconcile(owner, { dry_run: false });
     expect(applied.status).toBe(200);

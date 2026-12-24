@@ -174,7 +174,7 @@ export function ShareSessionModal({
           </ModalDescription>
         </ModalHeader>
         <ModalBody className="max-h-[60vh] space-y-5 overflow-y-auto">
-          {view.canEdit ? <TriggerReadersNote readers={session?.trigger_readers} saveRemoves /> : null}
+          {view.canEdit ? <TriggerReadersNote readers={session?.trigger_readers} saveReplaces /> : null}
           {view.canEdit ? (
             <fieldset disabled={save.isPending || unconfirmed} className="min-w-0">
               <SharingPicker

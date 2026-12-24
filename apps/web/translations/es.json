@@ -23265,7 +23265,7 @@
     "roleKept": "Las personas y los grupos que ya están en el espacio de trabajo conservan su rol.",
     "triggerReadersMembers": "Todos los miembros del espacio de trabajo también tienen acceso de lectura a través del disparador.",
     "triggerReadersAgents": "Estos agentes también tienen acceso de lectura a través del disparador: {agents}.",
-    "triggerReadersSave": "Al guardar una opción aquí se elimina ese acceso."
+    "triggerReadersSave": "Al guardar una opción aquí se reemplaza ese acceso."
   },
   "mfaStepUp": {
     "title": "Verifica que eres tú",

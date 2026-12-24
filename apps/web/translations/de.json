@@ -23265,7 +23265,7 @@
     "roleKept": "Personen und Gruppen, die schon im Workspace sind, behalten ihre Rolle.",
     "triggerReadersMembers": "Jedes Workspace-Mitglied hat über den Trigger ebenfalls Lesezugriff.",
     "triggerReadersAgents": "Diese Agenten haben über den Trigger ebenfalls Lesezugriff: {agents}.",
-    "triggerReadersSave": "Wenn du hier eine Auswahl speicherst, entfällt dieser Zugriff."
+    "triggerReadersSave": "Wenn du hier eine Auswahl speicherst, ersetzt sie diesen Zugriff."
   },
   "mfaStepUp": {
     "title": "Bestätige, dass du es bist",

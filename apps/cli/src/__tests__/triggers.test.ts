@@ -289,6 +289,12 @@ describe('kortix triggers info — webhook signing', () => {
     expect(result.stdout).toContain('$SECRET is the signing key you saved for this webhook');
   });
 
+  test('info names who else reads the runs of a trigger', async () => {
+    const readable = { ...WEBHOOK_TRIGGER, session_readers: { humans: 'members', agents: ['observer'] } };
+    const result = await runCli(['triggers', 'info', 'release-hook', '--project', PROJECT], writeConfig(startServer([readable])));
+    expect(result.stdout).toMatch(/also_readable_by\s+every workspace member and the agent observer/);
+  });
+
   test('info on a Kortix-polled trigger prints when the app was checked and is checked next', async () => {
     const polled = {
       ...EVENT_TRIGGER,

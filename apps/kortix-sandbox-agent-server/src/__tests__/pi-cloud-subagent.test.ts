@@ -529,6 +529,25 @@ describe('cloudSpawnSession — guardrails', () => {
     expect(calls.some((c) => c.url.endsWith('/sessions/child-late/stop'))).toBe(false)
   })
 
+  test('a capacity retry after a pending create shares the same wait ceiling', async () => {
+    let tick = 0
+    const { impl, calls } = fakeApi({
+      create: [
+        { status: 202, body: { status: 'pending', session_id: null } },
+        { status: 503, body: {}, headers: { 'retry-after': '2' } },
+        { status: 503, body: {}, headers: { 'retry-after': '2' } },
+      ],
+    })
+    const result = await cloudSpawnSession(
+      api(impl),
+      { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' },
+      { pollIntervalMs: 0, waitCeilingMs: 4000, now: () => tick, sleep: async (ms) => { tick += ms ?? 0 } },
+    )
+    expect(result).toMatchObject({ sessionId: '', status: 'error' })
+    expect(tick).toBeLessThanOrEqual(4000)
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/session-create-commands/cancel'))).toBe(true)
+  })
+
   test('cancelling a pending create that already created its session stops that child', async () => {
     const abort = new AbortController()
     const { impl, calls } = fakeApi({

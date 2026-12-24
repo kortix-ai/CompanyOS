@@ -379,10 +379,11 @@ async function fetchWithCapacityQueue(
   input: Pick<SpawnSessionInput, 'signal' | 'waitMs' | 'beforeCreate'>,
   opts: CloudSubagentOptions,
   request: () => Promise<Response>,
+  sharedDeadline?: number,
 ): Promise<CapacityFetch> {
   const now = opts.now ?? Date.now
   const sleep = opts.sleep ?? delay
-  const deadline = now() + (input.waitMs ?? opts.waitCeilingMs ?? WAIT_CEILING_MS)
+  const deadline = sharedDeadline ?? now() + (input.waitMs ?? opts.waitCeilingMs ?? WAIT_CEILING_MS)
   for (let attempt = 1; ; attempt++) {
     if (input.signal?.aborted) return { kind: 'aborted' }
     if (input.beforeCreate && !(await input.beforeCreate())) return { kind: 'aborted' }
@@ -488,12 +489,16 @@ export async function cloudSpawnSession(
   }
   try {
     for (let pending = 0; ; pending++) {
-      const queued = await fetchWithCapacityQueue(input, opts, () =>
-        http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
-          method: 'POST',
-          headers: { ...http.headers, 'idempotency-key': idempotencyKey },
-          body: JSON.stringify(createBody),
-        }),
+      const queued = await fetchWithCapacityQueue(
+        input,
+        opts,
+        () =>
+          http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
+            method: 'POST',
+            headers: { ...http.headers, 'idempotency-key': idempotencyKey },
+            body: JSON.stringify(createBody),
+          }),
+        createDeadline,
       )
       if (queued.kind === 'aborted') {
         await cancelPending()

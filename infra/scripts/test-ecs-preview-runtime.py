@@ -417,6 +417,11 @@ class PreviewRuntimeIsolation(unittest.TestCase):
             self.assertNotIn("kortix-prod-env", source, path)
             self.assertNotIn("PROD_", source, path)
             self.assertNotIn("STAGING_DATABASE_URL", source, path)
+        # No staging Stripe credential may reach a preview: the preview blob
+        # holds the preview-scoped test keys, never kortix-staging-env.
+        self.assertNotIn("kortix-staging-env", WORKFLOW)
+        self.assertIn("KE2E_STRIPE_SECRET_KEY=kortix-preview-env:STRIPE_SECRET_KEY", WORKFLOW)
+        self.assertIn("KE2E_STRIPE_WEBHOOK_SECRET=kortix-preview-env:STRIPE_WEBHOOK_SECRET", WORKFLOW)
 
 
 class PreviewTeardown(unittest.TestCase):

@@ -499,9 +499,7 @@ export function createKortixAuth(options: KortixAuthOptions): KortixAuth {
   }
 
   async function handleProxy(request: Request, rest: string): Promise<Response> {
-    if (request.method !== 'GET' && request.method !== 'HEAD' && crossSiteRequest(request)) {
-      return crossSiteResponse();
-    }
+    if (crossSiteRequest(request)) return crossSiteResponse();
     const live = await liveSession(request);
     if (!live) return jsonResponse({ error: 'unauthenticated', error_description: 'Sign in with Kortix first.' }, 401);
     const url = new URL(request.url);

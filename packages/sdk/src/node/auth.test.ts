@@ -342,6 +342,7 @@ describe('createKortixAuth — expiry, refresh, sign-out, abuse', () => {
     for (const [method, path] of [
       ['POST', '/api/kortix/auth/proxy/workspaces'],
       ['DELETE', '/api/kortix/auth/proxy/workspaces/p-1'],
+      ['GET', '/api/kortix/auth/proxy/workspaces'],
       ['GET', '/api/kortix/auth/signout?return_to=/bye'],
       ['GET', '/api/kortix/auth/refresh?return_to=/reports'],
     ] as const) {

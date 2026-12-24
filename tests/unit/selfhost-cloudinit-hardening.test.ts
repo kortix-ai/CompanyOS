@@ -54,6 +54,8 @@ let artifact: Buffer;
 let cliPath: string;
 let cliBinary: Buffer;
 let tamperedArtifactPath: string;
+let attackerPublicKeyPath: string;
+let attackerSignaturePath: string;
 
 beforeAll(() => {
   fixtureRoot = mkdtempSync(join(tmpdir(), 'kortix-selfhost-verify-'));
@@ -126,6 +128,54 @@ beforeAll(() => {
   writeFileSync(tamperedArtifactPath, tampered);
   copyFileSync(`${artifactPath}.sig`, `${tamperedArtifactPath}.sig`);
 
+  // A second, unrelated key: a mixed key file must never let its signature
+  // verify against the pinned fingerprint of the first key.
+  const attackerGpgHome = join(fixtureRoot, 'attacker-gnupg');
+  mkdirSync(attackerGpgHome, { mode: 0o700 });
+  const attackerKey = spawnSync(
+    'gpg',
+    [
+      '--batch',
+      '--homedir',
+      attackerGpgHome,
+      '--pinentry-mode',
+      'loopback',
+      '--passphrase',
+      '',
+      '--quick-generate-key',
+      'Kortix Attacker <attacker@example.test>',
+      'ed25519',
+      'sign',
+      '0',
+    ],
+    { encoding: 'utf8' },
+  );
+  expect(attackerKey.status, attackerKey.stderr).toBe(0);
+  const attackerExported = spawnSync(
+    'gpg',
+    ['--batch', '--homedir', attackerGpgHome, '--armor', '--export'],
+    { encoding: 'utf8' },
+  );
+  expect(attackerExported.status, attackerExported.stderr).toBe(0);
+  attackerPublicKeyPath = join(fixtureRoot, 'attacker-public-key.asc');
+  writeFileSync(attackerPublicKeyPath, attackerExported.stdout);
+  attackerSignaturePath = join(fixtureRoot, 'attacker-artifact.deb.sig');
+  const attackerSigned = spawnSync(
+    'gpg',
+    [
+      '--batch',
+      '--homedir',
+      attackerGpgHome,
+      '--yes',
+      '--detach-sign',
+      '--output',
+      attackerSignaturePath,
+      artifactPath,
+    ],
+    { encoding: 'utf8' },
+  );
+  expect(attackerSigned.status, attackerSigned.stderr).toBe(0);
+
   cliBinary = Buffer.from('#!/bin/sh\necho kortix-fixture\n');
   cliPath = join(fixtureRoot, 'kortix-linux-x64');
   writeFileSync(cliPath, cliBinary);
@@ -165,6 +215,29 @@ describe('verify-download.sh', () => {
     );
     expect(refused.status).not.toBe(0);
     expect(refused.out).toContain('GPG signature verification failed');
+    expect(existsSync(dest)).toBe(false);
+  });
+
+  it('refuses a mixed key file or a signature from an attacker key', () => {
+    const mixedDir = join(fixtureRoot, 'mixed');
+    mkdirSync(mixedDir);
+    const mixedKey = join(mixedDir, 'mixed-key.asc');
+    writeFileSync(mixedKey, readFileSync(publicKeyPath, 'utf8') + readFileSync(attackerPublicKeyPath, 'utf8'));
+    const mixedFingerprint = runBash(
+      `. "${HELPERS_PATH}"; verify_gpg_key_fingerprint "${mixedKey}" "${fingerprint}"`,
+    );
+    expect(mixedFingerprint.status).not.toBe(0);
+    expect(mixedFingerprint.out).toContain('primary keys 2');
+
+    const artifactCopy = join(mixedDir, 'artifact.deb');
+    writeFileSync(artifactCopy, artifact);
+    copyFileSync(attackerSignaturePath, `${artifactCopy}.sig`);
+    const dest = join(mixedDir, 'mixed-out.deb');
+    const mixedVerify = runBash(
+      `. "${HELPERS_PATH}"; fetch_gpg_verified "file://${artifactCopy}" "file://${mixedKey}" "${fingerprint}" "${dest}"`,
+    );
+    expect(mixedVerify.status).not.toBe(0);
+    expect(mixedVerify.out).toContain('primary keys 2');
     expect(existsSync(dest)).toBe(false);
   });
 

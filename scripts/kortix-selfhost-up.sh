@@ -74,15 +74,16 @@ sha256_file() {
 
 # Pinned Docker apt signing key. APT verifies every package against it.
 verify_gpg_key_fingerprint() {
-  local key_file="$1" expected="$2" actual homedir
+  local key_file="$1" expected="$2" actual homedir output pub_count
   homedir="$(mktemp -d)"
-  actual="$(gpg --batch --quiet --homedir "$homedir" --with-colons --show-keys "$key_file" 2>/dev/null \
-    | awk -F: '$1 == "fpr" { print $10; exit }')"
+  output="$(gpg --batch --quiet --homedir "$homedir" --with-colons --show-keys "$key_file" 2>/dev/null || true)"
   rm -rf "$homedir"
+  pub_count="$(printf '%s\n' "$output" | awk -F: '$1 == "pub" { n++ } END { print n + 0 }')"
+  actual="$(printf '%s\n' "$output" | awk -F: '$1 == "fpr" { print $10; exit }')"
   expected="$(printf '%s' "$expected" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
   actual="$(printf '%s' "$actual" | tr '[:lower:]' '[:upper:]')"
-  if [ -z "$actual" ] || [ "$actual" != "$expected" ]; then
-    die "Docker GPG key fingerprint mismatch (expected ${expected:-none}, got ${actual:-none})"
+  if [ "$pub_count" != "1" ] || [ -z "$actual" ] || [ "$actual" != "$expected" ]; then
+    die "Docker GPG key fingerprint mismatch (expected ${expected:-none}, got ${actual:-none}, primary keys ${pub_count})"
   fi
 }
 

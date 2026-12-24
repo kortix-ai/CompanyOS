@@ -7,7 +7,7 @@ import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
 import { ArrowUpIcon as ArrowUp, SquareIcon, WaveformIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, m } from 'motion/react';
-import type { MouseEvent } from 'react';
+import { useRef, type MouseEvent } from 'react';
 import { useTranslations } from '../../i18n';
 import { NO_MODEL_AVAILABLE_ACTION_MESSAGE } from '../models/model-availability';
 import type { ComposerCall } from '../voice/composer-call';
@@ -25,13 +25,8 @@ const ICON_SWAP = {
   transition: { type: 'spring', duration: 0.3, bounce: 0 },
 } as const;
 
-/**
- * Send and Cancel swap in one place, so the second click of a double-click on
- * one lands on the other. It is not a press of its own.
- */
-const onFirstClick = (run?: () => void) => (event: MouseEvent) => {
-  if (event.detail < 2) run?.();
-};
+/** The default double-click interval of Windows and macOS. */
+const DOUBLE_CLICK_MS = 500;
 
 /**
  * Does the Send slot offer the host's voice call? Only on an empty composer
@@ -133,6 +128,15 @@ export function SendStopControl({
   const tDesktop = useTranslations('sessionDesktop');
   const tAttachments = useTranslations('hardcodedUi.composerAttachments');
   const tCommon = useTranslations('common');
+  // Send and Cancel swap in one place, so the second click of a double-click on
+  // one lands on the other. Only a repeat of a click that ran here is dropped:
+  // the first of two can also have closed a menu.
+  const ranAt = useRef(-Infinity);
+  const press = (event: MouseEvent, run?: () => void) => {
+    if (event.detail > 1 && event.timeStamp - ranAt.current < DOUBLE_CLICK_MS) return;
+    ranAt.current = event.timeStamp;
+    run?.();
+  };
   // One line, the same one the agent picker's tooltip carries — the two
   // controls are refusing for one reason and must not word it two ways.
   const refusal = agentUnavailable
@@ -173,7 +177,7 @@ export function SendStopControl({
                 ? (!canSubmit && !questionCanAct) || disabled
                 : !canSubmit || submitDisabled
           }
-          onClick={callOffered ? () => call?.onCall() : onFirstClick(onSubmit)}
+          onClick={callOffered ? () => call?.onCall() : (event) => press(event, onSubmit)}
           // The control's NAME stays "Send message" in every send state. The
           // refusal is a `aria-describedby`-style detail, not an identity —
           // swapping the name for it made a screen reader announce the button
@@ -208,7 +212,7 @@ export function SendStopControl({
         <Button
           size="icon"
           aria-label={label}
-          onClick={onFirstClick(onCancelSend)}
+          onClick={(event) => press(event, onCancelSend)}
           disabled={!onCancelSend}
         >
           <AnimatePresence mode="popLayout" initial={false}>

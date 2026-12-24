@@ -182,6 +182,17 @@ async function pressEnter() {
   });
 }
 
+/** Clicks a button by its name; `count` 2 is the second click of a double-click, as the browser numbers it. */
+async function click(name: string, count = 1) {
+  const button = host?.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`);
+  expect(button?.disabled).toBe(false);
+  await act(async () => {
+    button?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: count }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+  await tick();
+}
+
 beforeEach(() => {
   onSend.mockClear();
   settle = null;
@@ -427,32 +438,27 @@ describe('a composer that keeps the sent text on screen', () => {
 
   test('Cancel gives the draft back editable, with the caret in it', async () => {
     await mount([], 'locked');
-    await pressEnter();
+    await click('Send message');
+    expect(editor()?.getAttribute('contenteditable')).toBe('false');
+    // Cancel takes Send's place: the second click of a double-click on Send does not take the send back.
+    await click('Cancel', 2);
     expect(editor()?.getAttribute('contenteditable')).toBe('false');
 
-    const cancel = host?.querySelector<HTMLButtonElement>('[aria-label="Cancel"]');
     // Pressing Cancel takes the focus out of the locked editor.
     editor()?.blur();
     expect(document.activeElement === editor()).toBe(false);
-    // The second click of a double-click on Send lands here: it does not take the send back.
-    act(() => {
-      cancel?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 2 }));
-    });
-    expect(editor()?.getAttribute('contenteditable')).toBe('false');
-    await act(async () => {
-      cancel?.click();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await tick();
+    await click('Cancel');
     expect(editor()?.textContent).toBe(DRAFT);
     expect(editor()?.getAttribute('contenteditable')).toBe('true');
     expect(document.activeElement === editor()).toBe(true);
     // Nor does the second click of a double-click on Cancel send it again.
-    const send = host?.querySelector<HTMLButtonElement>('[aria-label="Send message"]');
-    expect(send?.disabled).toBe(false);
-    act(() => {
-      send?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 2 }));
-    });
+    await click('Send message', 2);
+    expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  test('a second click sends when the first one only closed a menu', async () => {
+    await mount([], 'locked');
+    await click('Send message', 2);
     expect(onSend).toHaveBeenCalledTimes(1);
   });
 

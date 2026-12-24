@@ -23,7 +23,7 @@ export function useUploadWait(): {
     try {
       return await attachments.whenReady({ signal: controller.signal });
     } finally {
-      setWait(null);
+      setWait((current) => (current === controller ? null : current));
     }
   }, []);
   return { whenReady, cancelSend: wait ? () => wait.abort() : undefined };

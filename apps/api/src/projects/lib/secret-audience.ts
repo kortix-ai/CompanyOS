@@ -88,14 +88,6 @@ export function secretAudienceRelation(
     : 'narrowed';
 }
 
-/** Whether a value's existing grants equal the audience a write asks for. */
-export function secretAudienceAllows(
-  grants: readonly AudienceGrant[] | undefined,
-  requesterId: string | null,
-): boolean {
-  return secretAudienceRelation(grants, requesterId) === 'same';
-}
-
 /** {@link secretAudienceRelation} for the stored grants of one value of a project. */
 export async function secretAudienceRelationOf(
   projectId: string,
@@ -106,7 +98,7 @@ export async function secretAudienceRelationOf(
   return secretAudienceRelation((await loadObjectGrants(projectId, 'secret')).get(secretId), requesterId);
 }
 
-/** {@link secretAudienceAllows} for the stored grants of one value of a project. */
+/** Whether a value's stored grants equal the audience a write asks for. */
 export async function secretAudienceIs(
   projectId: string,
   secretId: string,

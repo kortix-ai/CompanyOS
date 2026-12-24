@@ -830,12 +830,13 @@ export async function sessionAccessRequestable(
   if (!isHumanCaller({ credentialKind: loaded.actor?.credential.kind, boundSessionId: boundCredentialSessionId })) return false;
   const row = await loadProjectSessionRow(loaded, sessionId);
   if (!row || sessionIsTombstoned(row)) return false;
-  const [hidden, privateSpace, owners] = await Promise.all([
+  const [hidden, foreignDms, privateSpace, owners] = await Promise.all([
     hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId),
+    foreignDmSpaceIds(loaded.row.projectId, loaded.userId),
     privateSpaceOfSession(loaded.row.projectId, sessionId),
     row.createdBy ? accountMembersAmong(loaded.row.accountId, [row.createdBy]) : [],
   ]);
-  if (!spaceVisibleFor(hidden, row.spaceId) || privateSpace !== null) return false;
+  if (!spaceVisibleFor(hidden, row.spaceId) || !spaceVisibleFor(foreignDms, row.spaceId) || privateSpace !== null) return false;
   return owners.length > 0 || (isTriggerRunSession(row) && (await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)));
 }
 

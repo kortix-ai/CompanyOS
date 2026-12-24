@@ -2222,11 +2222,20 @@ flow(
           .has('$.request_access.resource_type', 'session').has('$.request_access.resource_id', sessionId).has('$.request_access.level', 'read');
         if (refused.text().includes(TITLE) || refused.text().includes(sharer.userId!)) throw new Error(`the refusal leaks the session: ${refused.text()}`);
       });
-      await ctx.step('no request is offered for an unknown or a deleted session, one whose person left, by the id-only lookup, or to a person outside the workspace', async () => {
+      await ctx.step("no request is offered for an unknown or a deleted session, one whose person left, one in another member's direct chat, by the id-only lookup, or to a person outside the workspace", async () => {
         const deleted = await insertSession(world, sharer.userId!, 'private', { metadata: { deletedAt: new Date().toISOString() } });
         const orphaned = await insertSession(world, crypto.randomUUID(), 'private');
-        for (const id of [crypto.randomUUID(), deleted, orphaned]) {
-          noMarker('a session that is gone', (await read(asker, id)).status(404).text());
+        const dm = await world.db.query<{ space_id: string }>(
+          `INSERT INTO kortix.project_spaces (account_id, project_id, kind, name, dm_user_id, dm_agent_name, created_by)
+           VALUES ($1, $2, 'dm', 'kortix', $3, 'kortix', $3) RETURNING space_id`,
+          [team.id, project.id, sharer.userId],
+        );
+        const spaceId = dm.rows[0]?.space_id;
+        const thread = await insertSession(world, sharer.userId!, 'private', { spaceId });
+        const dmRun = await insertSession(world, sharer.userId!, 'private', { spaceId, metadata: { source: 'trigger:nightly', trigger_kind: 'git', trigger_slug: 'nightly' } });
+        await world.db.query('UPDATE kortix.project_sessions SET created_by = NULL WHERE session_id = $1', [dmRun]);
+        for (const id of [crypto.randomUUID(), deleted, orphaned, thread, dmRun]) {
+          noMarker('a session no request opens', (await read(asker, id)).status(404).text());
           (await ask(asker, id)).status(404).body().has('$.code', 'grant_resource_not_found');
         }
         noMarker('the lookup by id', (await as(asker).get('/v1/sessions/:sessionId', { params: { sessionId } })).status(404).text());

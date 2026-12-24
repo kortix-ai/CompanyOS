@@ -3,7 +3,7 @@
  * source, with no read and no access rule (stores.ts reads and filters).
  */
 import type { SessionAsk } from '../session-asks';
-import { grantRequestTitle, type GrantRequestRow } from '../grant-requests';
+import { grantRequestTitle, type GrantRequestNames, type GrantRequestRow } from '../grant-requests';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
 
 /** The paths of a permission ask, when it names more than one (the title names the first). */
@@ -48,11 +48,11 @@ export function openAskItem(ask: SessionAsk, reviewRead = true): SourceItem {
 }
 
 /** An access request no session carries: it opens in Settings › Access. */
-export function sessionlessGrantItem(row: GrantRequestRow): SourceItem {
+export function sessionlessGrantItem(row: GrantRequestRow, names?: GrantRequestNames): SourceItem {
   return {
     id: NEEDS_YOU_ID.ask('grant', row.id),
     kind: 'grant',
-    title: itemTitle(grantRequestTitle(row), 'Access requested'),
+    title: itemTitle(grantRequestTitle(row, names), 'Access requested'),
     detail: itemDetail(row.reason ?? ''),
     session_id: null,
     created_at: isoOf(row.askedAt),

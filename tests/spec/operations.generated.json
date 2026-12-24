@@ -13963,6 +13963,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/triggers/session-readers/reconcile",
+    "typed": true,
+    "operation_id": "triggers.session_readers.reconcile",
+    "action": "project.trigger.update",
+    "exposure": "agent",
+    "summary": "End members' read of existing runs whose trigger no longer grants it",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/turn-permission",
     "typed": true,
     "operation_id": "turn_permission.relay",

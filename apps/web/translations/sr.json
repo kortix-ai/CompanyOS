@@ -10,7 +10,8 @@
     "showDetails": "Прикажи детаље за {title}",
     "hideDetails": "Сакриј детаље за {title}",
     "deletedBy": "од стране корисника {name}",
-    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}"
+    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}",
+    "agentReaders": "Агенти са читањем"
   },
   "agentNavPrototype": {
     "variantRail": "Leva traka (trenutno)",
@@ -2260,6 +2261,13 @@
       "title": "Сесија није пронађена",
       "message": "Ова сесија више није доступна или немате приступ њој."
     },
+    "private": {
+      "title": "Ова сесија је приватна",
+      "message": "Могу да је отворе само људи са којима је подељена. Затражите приступ, а одлучује особа која може да је подели.",
+      "waitingTitle": "Чека се одобрење",
+      "waitingMessage": "Одлучује особа која може да подели ову сесију. Отвориће се овде када је одобри.",
+      "denied": "Ваш захтев није одобрен. Можете поново да затражите приступ."
+    },
     "legacy": {
       "title": "Стара сесија",
       "message": "Овај разговор је увезен из система Suna. Вратите сесију да бисте учитали историју ћаскања — њене датотеке се већ налазе у радном простору у директоријуму legacy/.",
@@ -3933,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} у радном простору {project}",
       "openSession": "Отвори сесију",
+      "openReview": "Отвори Преглед",
       "openReminders": "Отвори петље",
       "openTriggers": "Отвори окидаче",
       "openChannels": "Отвори канале",
@@ -23265,7 +23274,10 @@
     "becomesShared": "Постаје дељени налог. Могу да га уређују и управљачи веза.",
     "onlyYouOpenDescription": "Нико други не може да га отвори.",
     "loadFailed": "Није могуће учитати ко има приступ",
-    "roleKept": "Људи и групе који су већ у радном простору задржавају своју улогу."
+    "roleKept": "Људи и групе који су већ у радном простору задржавају своју улогу.",
+    "triggerReadersMembers": "Сваки члан радног простора такође има приступ за читање преко окидача.",
+    "triggerReadersAgents": "Ови агенти такође имају приступ за читање преко окидача: {agents}.",
+    "triggerReadersSave": "Чување избора овде замењује тај приступ."
   },
   "mfaStepUp": {
     "title": "Potvrdite da ste vi",
@@ -32010,7 +32022,8 @@
       "command": "Komanda",
       "extension": "Ekstenzija",
       "tool": "Alat",
-      "role": "Uloga"
+      "role": "Uloga",
+      "session": "Sesija"
     },
     "levels": {
       "read": "čitanje",

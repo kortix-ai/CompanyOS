@@ -13,6 +13,7 @@ import {
   sharingChangeKeepsEditorAccess,
 } from '../../connectors/share';
 import { PROJECT_ACTIONS } from '../../iam';
+import { requestAccessFields } from '../../iam/request-access';
 import { isProjectSessionPrincipal } from '../../iam/agent-scope';
 import { isAgentPrincipalActor } from '../../iam/actor';
 import { supabaseAuth } from '../../middleware/auth';
@@ -26,7 +27,7 @@ import { HTTPException } from 'hono/http-exception';
 import { projectSessions } from '@kortix/db';
 import { SessionUpdateInputSchema } from '@kortix/api-contract';
 import { and, eq, sql } from 'drizzle-orm';
-import { agentSessionReadRefusal, callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionIsTombstoned, sessionProjectId } from '../lib/access';
+import { agentSessionReadRefusal, callerHasManagerStanding, loadProjectForUser, loadVisibleSession, resolveSessionOwnerIdentities, assertProjectCapability, projectCapabilityAllowed, sessionAccessRequestable, sessionIsTombstoned, sessionProjectId } from '../lib/access';
 import { OkSchema, SessionCreateAcceptedSchema, SessionCreateInputSchema, SessionDeleteResultSchema, SessionSchema, projectsApp, sessionsApp } from '../lib/app';
 import {
   hasOwn,
@@ -98,9 +99,10 @@ function serverManagedSessionMetadataKey(
  * One session read by id: the body and the access check of
  * `GET /v1/projects/:projectId/sessions/:sessionId`. The account-scoped
  * `GET /v1/sessions/:sessionId` answers through it too, so the two routes
- * cannot disagree on who may read a session.
+ * cannot disagree on who may read a session. `offerRequest`: the 404 of a
+ * session the person may ask for carries `request_access`.
  */
-async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessionId: string) {
+async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessionId: string, offerRequest: boolean) {
   const loaded = await loadProjectForUser(c, projectId, 'read');
   if (!loaded) return c.json({ error: 'Not found' }, 404);
   await assertProjectCapability(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_SESSION_READ);
@@ -115,7 +117,9 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
   });
   if (!visible) {
     const refusal = await agentSessionReadRefusal(loaded, sessionId, callerKortixSessionId(c));
-    return refusal ? c.json(refusal, 403) : c.json({ error: 'Not found' }, 404);
+    if (refusal) return c.json(refusal, 403);
+    const requestable = offerRequest && (await sessionAccessRequestable(loaded, sessionId, callerKortixSessionId(c)));
+    return c.json({ error: 'Not found', ...(requestable ? requestAccessFields('session', sessionId, 'read') : {}) }, 404);
   }
   // A soft-deleted session is gone for a read-by-id, exactly as it is for the
   // default list. `deleteSession` only stamps `metadata.deletedAt`
@@ -164,7 +168,7 @@ async function sessionReadResponse(c: Context<AppEnv>, projectId: string, sessio
  * project gate's `403` (no member of the account, no access to the project, no
  * session read) is `404` here. The id alone must not tell a caller that a
  * session exists, so an unknown id, a session the caller may not see and a
- * deleted one are all `404`. A project-scoped token is refused before this
+ * deleted one are all the same `404`, with no `request_access`. A project-scoped token is refused before this
  * handler (`enforceTokenProjectScope`: no project in the path).
  */
 export function registerSessionLookupRoutes(): void {
@@ -194,7 +198,7 @@ export function registerSessionLookupRoutes(): void {
       const projectId = await sessionProjectId(sessionId);
       if (!projectId) return c.json({ error: 'Not found' }, 404);
       try {
-        return await sessionReadResponse(c, projectId, sessionId);
+        return await sessionReadResponse(c, projectId, sessionId, false);
       } catch (error) {
         if (error instanceof HTTPException && error.status === 403) return c.json({ error: 'Not found' }, 404);
         throw error;
@@ -765,6 +769,7 @@ export function registerProjectSessionsRoutes(): void {
       'x-kortix-exposure': 'agent',
       tags: ['sessions'],
       summary: 'Get a session',
+      description: 'A workspace member who may not read the session gets 404 with `request_access`: the body to ask its owner for access (`POST /grant-requests`). A session that is gone, or that no share can open to them, is a plain 404.',
       ...auth,
         request: {
           params: z.object({ workspaceId: z.string(), sessionId: z.string() }),
@@ -777,7 +782,7 @@ export function registerProjectSessionsRoutes(): void {
     async (c) => {
     const sessionId = c.req.param('sessionId');
     if (!isUuid(sessionId)) return c.json({ error: 'Invalid session id' }, 400);
-    return sessionReadResponse(c, workspaceIdParam(c), sessionId);
+    return sessionReadResponse(c, workspaceIdParam(c), sessionId, true);
   },
   );
 

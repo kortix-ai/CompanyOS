@@ -3077,7 +3077,8 @@ problem.
 ### Ask for access
 
 Every person and every agent holds its own access. An admin role holds
-everything. A `403` that a grant fixes carries the request to make:
+everything. A `403` that a grant fixes carries the request to make. So does the
+`404` of a private session, for a member of its workspace:
 
 ```json
 { "code": "agent_scope_insufficient", "request_access": { "resource_type": "permission", "resource_id": "project.secret.read", "level": "use" }, "ask": "kortix access ask permission project.secret.read --reason \"<why>\"" }
@@ -3091,13 +3092,17 @@ another agent) carries neither field.
 | An agent | `app`, `connector`, `secret`, `permission`, `skill`, `command`, `extension`, `tool` | the slug or name; a shared account's connection id for one narrowed account |
 | An agent or a person | `folder` | `<drive id>:<path>`, `level` `read`, `write` or `manage` |
 | A person | `app`, `connector` (a shared account's connection id), `secret`, `agent`, `role` (`manager`) | the slug, id or name |
+| A person | `session`, `level` `read` | the session id |
 
 `POST /v1/workspaces/:id/grant-requests` records the request (`202`). Asking
 again returns the same open request. Only a person who may grant it sees it
 (`GET /grant-requests`, Needs you, Settings › Members) and decides it
 (`POST /grant-requests/:requestId/decide` with `allow` or `deny`; anyone else
 gets `403 grant_decider_not_allowed`). An allow runs the granting route with
-the decider's own credential. An agent's session hears the decision.
+the decider's own credential. An agent's session hears the decision. A session
+request is decided by whoever may change the session's sharing: its owner, or a
+manager when no person owns it. The owner gets a notification, and an allow adds
+the person to the people it is shared with.
 
 ```ts
 import { requestAccess, requestAccessOf } from '@kortix/sdk';
@@ -7208,7 +7213,9 @@ triggers:
 
 `session_readers` replaces the shared default in full. Omit it to inherit; an explicit empty map grants nobody. `humans: members` checks current workspace membership on each request. Removing a member removes this reader standing. `agents` lists exact agent names, never wildcards; no agent, including My Kortix, receives an implicit grant. Declaring an agent does not grant it workspace/API permissions: those gates still apply independently.
 
-Reconcile stores the normalized policy for later session creation. It does not reshare existing sessions, reused sessions or pinned targets. No bulk backfill is implicit or exposed by this feature; a later authorized migration must select and audit its targets explicitly. A session retains the reader policy stamped at creation. A later explicit session-sharing choice clears that stamp, including a choice of private. DMs never receive additive readers; private-channel membership and deleted-session gates still apply.
+Reconcile stores the normalized policy for later session creation. It does not change existing sessions, reused sessions or pinned targets: a session retains the reader policy stamped at creation, so a trigger you narrow to `humans: none` leaves its earlier runs readable by every member. End that access with `kortix triggers reconcile-readers`. It lists the runs still stamped `humans: members` whose trigger no longer grants members, or no longer exists; `--apply` sets them to `humans: none`. It needs `project.trigger.update`, is recorded in the audit log, never grants access, and keeps the agents on each run and its own sharing. It cannot be undone in bulk, so an agent or a service account may only preview it, and a person applies it. The route is `POST /v1/workspaces/:id/triggers/session-readers/reconcile` with a required `dry_run`.
+
+A session reports the policy as `trigger_readers`, next to `sharing`, and the session access dialog names those readers. A later explicit session-sharing choice clears that stamp, including a choice of private. DMs never receive additive readers; private-channel membership and deleted-session gates still apply.
 
 Reader standing permits session inventory, session details, the saved session log and authorized trigger-run history reads only. It does not permit prompts, start/restart/stop/delete, configuration or scope changes, sharing, approval answers or runtime proxy access. Existing independent owner/manager privileges remain unchanged.
 

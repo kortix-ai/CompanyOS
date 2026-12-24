@@ -1231,6 +1231,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'GET /v1/projects/:workspaceId/triggers/:slug/runs/:run_id/outcome': { action: 'trigger.run.outcome.read', title: 'Viewed trigger run outcome' },
   'POST /v1/projects/:workspaceId/triggers/:slug/runs/:run_id/replay': { action: 'trigger.run.replay', title: 'Replayed trigger run' },
   'GET /v1/projects/:workspaceId/trigger-runs': { action: 'trigger.run.list_project', title: 'Listed project trigger runs' },
+  'POST /v1/projects/:workspaceId/triggers/session-readers/reconcile': { action: 'trigger.session_readers.reconcile', title: 'Reconciled the readers of past trigger runs' },
   'PATCH /v1/projects/:workspaceId/triggers/activation': { action: 'trigger.activation.set', title: 'Paused or resumed all triggers' },
   'POST /v1/projects/:workspaceId/turn-permission': { action: 'session.permission.notify', title: 'Relayed session permission request' },
   'POST /v1/projects/:workspaceId/turn-question': { action: 'session.question.create', title: 'Submitted session question' },

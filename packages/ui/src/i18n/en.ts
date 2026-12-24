@@ -11,7 +11,8 @@ const catalog = {
     "showDetails": "Show details for {title}",
     "hideDetails": "Hide details for {title}",
     "deletedBy": "by {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archived"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archived",
+    "agentReaders": "Agent readers"
   },
   "repositoryDisconnected": {
     "title": "GitHub disconnected",
@@ -1675,6 +1676,13 @@ const catalog = {
       "title": "Session not found",
       "message": "This session is no longer available, or you do not have access to it."
     },
+    "private": {
+      "title": "This session is private",
+      "message": "Only people it is shared with can open it. Request access, and the person who can share it decides.",
+      "waitingTitle": "Waiting on approval",
+      "waitingMessage": "The person who can share this session decides. It opens here when they approve.",
+      "denied": "Your request was not approved. You can ask again."
+    },
     "legacy": {
       "title": "Legacy session",
       "message": "This conversation was imported from Suna. Restore the session to load its chat history — its files are already in the workspace under legacy/.",
@@ -2561,6 +2569,7 @@ const catalog = {
     "arrival": {
       "inProject": "{kind} in {project}",
       "openSession": "Open session",
+      "openReview": "Open Review",
       "openReminders": "Open loops",
       "openTriggers": "Open triggers",
       "openChannels": "Open channels",
@@ -7904,7 +7913,10 @@ const catalog = {
     "becomesShared": "It becomes a shared account. Connection managers can manage it too.",
     "onlyYouOpenDescription": "Nobody else can open it.",
     "loadFailed": "Could not load who has access",
-    "roleKept": "People and groups already in the workspace keep their role."
+    "roleKept": "People and groups already in the workspace keep their role.",
+    "triggerReadersMembers": "Every workspace member also has read access through the trigger.",
+    "triggerReadersAgents": "These agents also have read access through the trigger: {agents}.",
+    "triggerReadersSave": "Saving a choice here replaces that access."
   },
   "connectorPages": {
     "addMcpMenu": "MCP server",
@@ -14596,7 +14608,8 @@ const catalog = {
       "command": "Command",
       "extension": "Extension",
       "tool": "Tool",
-      "role": "Role"
+      "role": "Role",
+      "session": "Session"
     },
     "levels": {
       "read": "read",

@@ -72,6 +72,9 @@ export function pushBodyFor(kind: NotificationKindName, detail: string): string 
  */
 export const REMINDER_ID_PREFIX = 'reminder.';
 
+/** The dedupe key of an access request a person decides in Review: the ask id `grant:<request id>`. */
+export const GRANT_DEDUPE_PREFIX = 'grant:';
+
 /** The web path a notification opens. `notification=` lets the page mark it read. */
 export function notificationUrl(input: {
   notificationId: string;
@@ -80,6 +83,7 @@ export function notificationUrl(input: {
   triggerSlug: string | null;
   kind?: string;
   accountId?: string;
+  dedupeKey?: string | null;
 }): string {
   // Still `/projects/…`, not the web's `/workspaces/…` (2026-11-06): mobile
   // builds before then open an artifact push only for a `/projects/` path
@@ -92,8 +96,8 @@ export function notificationUrl(input: {
   if (input.kind?.startsWith('capture_device_') && input.accountId) {
     return `/capture/${encodeURIComponent(input.accountId)}/devices${query}`;
   }
-  // Changes waiting for review open the workspace's Review page (flag `review_automation`).
-  if (input.kind === 'review_waiting' && input.projectId) {
+  // Changes waiting for review (flag `review_automation`) and access requests open the workspace's Review page.
+  if ((input.kind === 'review_waiting' || input.dedupeKey?.startsWith(GRANT_DEDUPE_PREFIX)) && input.projectId) {
     return `/projects/${encodeURIComponent(input.projectId)}/review${query}`;
   }
   // A channel health alert opens the Channels tab of the workspace's connectors.
@@ -120,6 +124,7 @@ export function buildPushContent(input: {
   sessionId: string | null;
   triggerSlug: string | null;
   accountId?: string;
+  dedupeKey?: string | null;
   answerButtons?: PushAnswerButtons | null;
   /** The push body in place of the kind's line (`pushBodyFor`): a report's first line. */
   pushBody?: string | null;

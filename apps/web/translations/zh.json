@@ -10,7 +10,8 @@
     "showDetails": "显示“{title}”的详细信息",
     "hideDetails": "隐藏“{title}”的详细信息",
     "deletedBy": "（操作者：{name}）",
-    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个"
+    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个",
+    "agentReaders": "可读取的智能体"
   },
   "agentNavPrototype": {
     "variantRail": "左侧栏（当前）",
@@ -2260,6 +2261,13 @@
       "title": "未找到会话",
       "message": "此会话已不可用，或你无权访问。"
     },
+    "private": {
+      "title": "此会话是私密的",
+      "message": "只有被共享的人才能打开。请求访问后，由可以共享它的人决定。",
+      "waitingTitle": "等待批准",
+      "waitingMessage": "由可以共享此会话的人决定。批准后会在此处打开。",
+      "denied": "你的请求未获批准。你可以再次请求。"
+    },
     "legacy": {
       "title": "旧版会话",
       "message": "此对话从 Suna 导入。恢复会话以加载其聊天记录 — 文件已位于工作区的 legacy/ 目录下。",
@@ -3933,6 +3941,7 @@
     "arrival": {
       "inProject": "{project} 中的{kind}",
       "openSession": "打开会话",
+      "openReview": "打开审核",
       "openReminders": "打开循环",
       "openTriggers": "打开触发器",
       "openChannels": "打开渠道",
@@ -23265,7 +23274,10 @@
     "becomesShared": "它会变为共享账户。连接管理员也可以管理它。",
     "onlyYouOpenDescription": "其他人无法打开。",
     "loadFailed": "无法加载访问权限",
-    "roleKept": "已在工作区中的人员和群组会保留其角色。"
+    "roleKept": "已在工作区中的人员和群组会保留其角色。",
+    "triggerReadersMembers": "工作区的所有成员也可通过触发器读取。",
+    "triggerReadersAgents": "以下智能体也可通过触发器读取：{agents}。",
+    "triggerReadersSave": "在此保存选择会替换该访问权限。"
   },
   "mfaStepUp": {
     "title": "验证你的身份",
@@ -32010,7 +32022,8 @@
       "command": "命令",
       "extension": "扩展",
       "tool": "工具",
-      "role": "角色"
+      "role": "角色",
+      "session": "会话"
     },
     "levels": {
       "read": "读取",

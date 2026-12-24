@@ -171,6 +171,12 @@ export interface ProjectSession {
   /** The per-session secrets allowlist that was applied (identifiers); null = none. */
   secrets_allowlist?: string[] | null;
   sharing?: ConnectorSharing | null;
+  /**
+   * A trigger's run: who else may read it, on top of `sharing` (the trigger's
+   * `session_readers` when the run started). `humans: 'members'` is every
+   * workspace member. Null when nobody was added; absent on older servers.
+   */
+  trigger_readers?: { humans: 'none' | 'members'; agents: string[] } | null;
   is_owner?: boolean;
   /**
    * May the viewer change WHO CAN OPEN this session? The session owner's call —

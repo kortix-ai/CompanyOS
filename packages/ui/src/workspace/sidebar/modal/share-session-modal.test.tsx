@@ -76,7 +76,7 @@ afterEach(async () => {
   else Reflect.deleteProperty(globalThis, 'window');
 });
 
-async function openDialog() {
+async function openDialog(session: ProjectSession = SESSION) {
   notifyManager.setScheduler(queueMicrotask);
   Object.defineProperty(globalThis, 'window', {
     configurable: true,
@@ -93,7 +93,7 @@ async function openDialog() {
         { client: queryClient },
         createElement(ShareSessionModal, {
           projectId: 'synthetic-project',
-          session: SESSION,
+          session,
           open: true,
           onOpenChange,
         }),
@@ -110,6 +110,24 @@ describe('ShareSessionModal', () => {
     const html = JSON.stringify(dialog.toJSON());
     expect(html).toContain('"data-testid":"sharing-picker"');
     expect(html).not.toContain('"data-testid":"session-embed"');
+  });
+
+  test('the picker discloses who else reads a trigger run', async () => {
+    const run = (trigger_readers: ProjectSession['trigger_readers']): ProjectSession => ({ ...SESSION, is_owner: false, trigger_readers });
+    const shown = async (session: ProjectSession) => {
+      const { dialog } = await openDialog(session);
+      return JSON.stringify(dialog.toJSON());
+    };
+    const everyone = await shown(run({ humans: 'members', agents: ['observer'] }));
+    expect(everyone).toContain('"data-testid":"sharing-picker"');
+    expect(everyone).toContain('triggerReadersMembers');
+    expect(everyone).toContain('triggerReadersAgents');
+    const agents = await shown(run({ humans: 'none', agents: ['observer'] }));
+    expect(agents).not.toContain('triggerReadersMembers');
+    expect(agents).toContain('triggerReadersAgents');
+    for (const nobody of [null, undefined, { humans: 'none' as const, agents: [] }]) {
+      expect(await shown(run(nobody))).not.toContain('triggerReaders');
+    }
   });
 
   test('an unconfirmed save is explained in the dialog and does not lock Cancel', async () => {

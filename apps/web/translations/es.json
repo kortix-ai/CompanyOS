@@ -10,7 +10,8 @@
     "showDetails": "Mostrar los detalles de {title}",
     "hideDetails": "Ocultar los detalles de {title}",
     "deletedBy": "por {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archivadas"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archivadas",
+    "agentReaders": "Agentes con lectura"
   },
   "agentNavPrototype": {
     "variantRail": "Barra izquierda (actual)",
@@ -2260,6 +2261,13 @@
       "title": "Sesión no encontrada",
       "message": "Esta sesión ya no está disponible o no tienes acceso a ella."
     },
+    "private": {
+      "title": "Esta sesión es privada",
+      "message": "Solo pueden abrirla las personas con quienes se comparte. Solicita acceso y decide la persona que puede compartirla.",
+      "waitingTitle": "Esperando aprobación",
+      "waitingMessage": "Decide la persona que puede compartir esta sesión. Se abrirá aquí cuando la apruebe.",
+      "denied": "Tu solicitud no se aprobó. Puedes volver a solicitarlo."
+    },
     "legacy": {
       "title": "Sesión heredada",
       "message": "Esta conversación se importó de Suna. Restaura la sesión para cargar su historial de chat; sus archivos ya están en el espacio de trabajo, en legacy/.",
@@ -3933,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} en {project}",
       "openSession": "Abrir sesión",
+      "openReview": "Abrir Revisar",
       "openReminders": "Abrir bucles",
       "openTriggers": "Abrir triggers",
       "openChannels": "Abrir canales",
@@ -23265,7 +23274,10 @@
     "becomesShared": "Pasa a ser una cuenta compartida. Quienes gestionan las conexiones también pueden gestionarla.",
     "onlyYouOpenDescription": "Nadie más puede abrirlo.",
     "loadFailed": "No se pudo cargar quién tiene acceso",
-    "roleKept": "Las personas y los grupos que ya están en el espacio de trabajo conservan su rol."
+    "roleKept": "Las personas y los grupos que ya están en el espacio de trabajo conservan su rol.",
+    "triggerReadersMembers": "Todos los miembros del espacio de trabajo también tienen acceso de lectura a través del disparador.",
+    "triggerReadersAgents": "Estos agentes también tienen acceso de lectura a través del disparador: {agents}.",
+    "triggerReadersSave": "Al guardar una opción aquí se reemplaza ese acceso."
   },
   "mfaStepUp": {
     "title": "Verifica que eres tú",
@@ -32010,7 +32022,8 @@
       "command": "Comando",
       "extension": "Extensión",
       "tool": "Herramienta",
-      "role": "Rol"
+      "role": "Rol",
+      "session": "Sesión"
     },
     "levels": {
       "read": "lectura",

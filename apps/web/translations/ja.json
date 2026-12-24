@@ -10,7 +10,8 @@
     "showDetails": "{title} の詳細を表示",
     "hideDetails": "{title} の詳細を隠す",
     "deletedBy": "（{name} による）",
-    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み"
+    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み",
+    "agentReaders": "閲覧できるエージェント"
   },
   "agentNavPrototype": {
     "variantRail": "左レール（現行）",
@@ -2260,6 +2261,13 @@
       "title": "セッションが見つかりません",
       "message": "このセッションは利用できなくなったか、アクセス権がありません。"
     },
+    "private": {
+      "title": "このセッションは非公開です",
+      "message": "共有されている人だけが開けます。アクセスをリクエストすると、共有できる人が決定します。",
+      "waitingTitle": "承認待ち",
+      "waitingMessage": "このセッションを共有できる人が決定します。承認されると、ここで開きます。",
+      "denied": "リクエストは承認されませんでした。もう一度リクエストできます。"
+    },
     "legacy": {
       "title": "レガシーセッション",
       "message": "この会話はSunaからインポートされました。チャット履歴を読み込むにはセッションを復元してください。ファイルはすでにワークスペース内のlegacy/にあります。",
@@ -3933,6 +3941,7 @@
     "arrival": {
       "inProject": "{project} の{kind}",
       "openSession": "セッションを開く",
+      "openReview": "レビューを開く",
       "openReminders": "ループを開く",
       "openTriggers": "トリガーを開く",
       "openChannels": "チャネルを開く",
@@ -23265,7 +23274,10 @@
     "becomesShared": "共有アカウントになります。接続管理者も管理できます。",
     "onlyYouOpenDescription": "他の人は開けません。",
     "loadFailed": "アクセス権を読み込めませんでした",
-    "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。"
+    "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。",
+    "triggerReadersMembers": "トリガーの設定により、ワークスペースの全メンバーも閲覧できます。",
+    "triggerReadersAgents": "トリガーの設定により、次のエージェントも閲覧できます: {agents}。",
+    "triggerReadersSave": "ここで選択を保存すると、このアクセスは置き換えられます。"
   },
   "mfaStepUp": {
     "title": "本人確認",
@@ -32010,7 +32022,8 @@
       "command": "コマンド",
       "extension": "拡張機能",
       "tool": "ツール",
-      "role": "ロール"
+      "role": "ロール",
+      "session": "セッション"
     },
     "levels": {
       "read": "読み取り",

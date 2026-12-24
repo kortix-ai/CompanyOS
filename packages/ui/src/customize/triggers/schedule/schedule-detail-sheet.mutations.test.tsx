@@ -552,6 +552,21 @@ describe('options', () => {
     expectPatch({ session_mode: 'fresh', session_id: null, session_key: null });
   });
 
+  test('the access option and the read-only view name who else reads the runs', async () => {
+    const notes = (sheet: Mounted) =>
+      sheet.renderer.root.findAll((n) => n.type === 'p' && n.props['data-testid'] === 'trigger-readers-note').map((n) => textOf(n.props.children));
+    const session_readers = { humans: 'members' as const, agents: ['observer'] };
+    const editable = mountSheet({ session_readers });
+    await editable.openOptions();
+    const readOnly = mountSheet({ session_readers }, false);
+    for (const sheet of [editable, readOnly]) {
+      expect(notes(sheet)).toEqual([
+        'Every workspace member also has read access through the trigger. These agents also have read access through the trigger: Observer.',
+      ]);
+    }
+    expect(notes(mountSheet({}, false))).toEqual([]);
+  });
+
   test('a sharing selection is sent as session_access', async () => {
     const sheet = mountSheet();
     await sheet.openOptions();

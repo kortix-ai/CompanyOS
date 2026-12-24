@@ -5,8 +5,8 @@ import { unwrap } from './shared';
  * What can be asked for. An agent asks for an App, a connector (its slug, or
  * a shared account's connection id), a secret, a workspace permission, a
  * skill, a command, an extension, a tool or a folder. A person asks for an
- * App, a shared account, a shared secret, a folder, an agent to run, or the
- * workspace role `manager`.
+ * App, a shared account, a shared secret, a folder, an agent to run, the
+ * workspace role `manager`, or a session they may not read.
  */
 export type GrantResourceType =
   | 'app'
@@ -19,9 +19,10 @@ export type GrantResourceType =
   | 'command'
   | 'extension'
   | 'tool'
-  | 'role';
+  | 'role'
+  | 'session';
 
-/** `use` for everything but a folder, which takes `read`, `write` or `manage`. */
+/** `use` for everything but a folder (`read`, `write` or `manage`) and a session (`read`). */
 export type GrantLevel = 'use' | 'read' | 'write' | 'manage';
 
 /**
@@ -37,10 +38,14 @@ export interface GrantRequest {
   agent_name: string | null;
   /** The person who asked for themselves, or who prompted the agent (a record only). */
   requester_user_id: string | null;
+  /** The person who asks, by name. Null unless the caller may decide the request; absent from an older server. */
+  requester_name?: string | null;
   session_id: string | null;
   resource_type: GrantResourceType;
-  /** The App slug, connector slug, secret name, workspace action, `<drive id>:<path>`, or agent name. */
+  /** The App slug, connector slug, secret name, workspace action, `<drive id>:<path>`, agent name, or session id. */
   resource_id: string;
+  /** The title of a session asked for. Null unless the caller may decide the request; absent from an older server. */
+  resource_name?: string | null;
   level: GrantLevel;
   reason: string | null;
   title: string;
@@ -58,7 +63,7 @@ export interface RequestAccessInput {
 
 /**
  * The ask a refused call carries (`request_access` on every 403 a grant can
- * fix), or null when no grant fixes it: a people-only action, a ceiling, or
+ * fix, and on the 404 of a session a member may not read), or null when no grant fixes it: a people-only action, a ceiling, or
  * any other error. A host shows "Request access" only when this is not null.
  */
 export function requestAccessOf(error: unknown): RequestAccessInput | null {

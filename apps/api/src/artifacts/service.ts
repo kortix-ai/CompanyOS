@@ -389,15 +389,15 @@ export function publisherReads(): PublisherCheck {
       loading = getDrive(row.driveId).then((d) => (d ? listFolderGrants(d, { people: true }) : null));
       drives.set(row.driveId, loading);
     }
-    const grants = await loading;
-    if (!grants) return false;
     const key = `${row.createdByUserId}|${row.projectId}`;
     let facts = people.get(key);
     if (!facts) {
       facts = publisherFacts(row.createdByUserId, row.accountId, row.projectId);
       people.set(key, facts);
     }
-    const { admin, groupIds, folders } = await facts;
+    // The grants and the person do not depend on each other: both reads run at once.
+    const [grants, { admin, groupIds, folders }] = await Promise.all([loading, facts]);
+    if (!grants) return false;
     const level = pathLevel(
       {
         files: {
@@ -674,9 +674,9 @@ async function driveOf(row: ArtifactRow): Promise<DriveRow> {
  * its path, `share` when its creator shared it with them to edit (`edit_user_ids`, only through the
  * artifact, never a session-bound credential), null otherwise.
  */
-export async function writeAccess(row: ArtifactRow, viewer: Viewer): Promise<'files' | 'share' | null> {
+export async function writeAccess(row: ArtifactRow, viewer: Viewer, drive: Promise<DriveRow> | null = null): Promise<'files' | 'share' | null> {
   if (onConfigVolume(row)) return null;
-  if (await accessAt(await driveOf(row), sharedPath(row), viewer, 'write', keptPath(row, viewer))) return 'files';
+  if (await accessAt(await (drive ?? driveOf(row)), sharedPath(row), viewer, 'write', keptPath(row, viewer))) return 'files';
   return (await sharedToEdit(row, viewer)) ? 'share' : null;
 }
 
@@ -752,9 +752,9 @@ async function fileRevision(volume: DriveVolume, path: string, version: string |
 }
 
 /** The entry file's current version (its ETag): what `base_version` names. Null when the file is gone. */
-export async function entryVersion(row: ArtifactRow, at?: string): Promise<string | null> {
+export async function entryVersion(row: ArtifactRow, at?: string, known: Promise<DriveRow> | null = null): Promise<string | null> {
   if (onConfigVolume(row)) return null;
-  const drive = await driveOf(row);
+  const drive = await (known ?? driveOf(row));
   return readDriveVolume(drive, async (volume) => (await statVolumeFile(volume, entryPath(row), at)).version, () => null)
     .catch((err) => {
       if (err instanceof DriveStorageError && err.status === 404) return null;
@@ -870,18 +870,38 @@ export async function restoreVersion(row: ArtifactRow, commit: string): Promise<
   return publishChanges(row, { files, stored: true });
 }
 
+/** One file of an artifact. `revision`: its storage ETag, or the hash of its bytes. */
+type ArtifactFile = { path: string; size: number; content_type: string; revision?: string };
+
+/** A single-file artifact's one file and its version, from one stat. A drive with no volume holds none. */
+function singleFile(row: ArtifactRow, drive: DriveRow, at?: string): Promise<{ files: ArtifactFile[]; version: string | null }> {
+  return readDriveVolume(drive, async (volume) => {
+    const { size, version } = await statVolumeFile(volume, entryPath(row), at);
+    return { files: [{ path: row.entry, size, content_type: contentTypeFor(row.entry), revision: await fileRevision(volume, entryPath(row), version, at) }], version };
+  }, () => ({ files: [], version: null }));
+}
+
+/** What an artifact's page reads of its files: {@link writeAccess}, {@link entryVersion} and {@link listFiles}, with the drive and a single file read once. */
+export async function artifactFiles(row: ArtifactRow, viewer: Viewer, at?: string) {
+  // On the config volume none of the three reads the Drive.
+  const drive = onConfigVolume(row) ? null : driveOf(row);
+  const files = drive && !row.folder
+    ? drive.then((known) => singleFile(row, known, at))
+    : Promise.all([listFiles(row, at, drive), entryVersion(row, at, drive)]).then(([listed, version]) => ({ files: listed, version }));
+  // A save needs project.artifact.write on top of the artifact's own write access: without it every save answers 403.
+  const [via, read] = await Promise.all([viewer.artifactWrite === false ? null : writeAccess(row, viewer, drive), files]);
+  return { via, ...read };
+}
+
 /** The artifact's files, now or at a commit: a folder's tree, or the single file. */
-export async function listFiles(row: ArtifactRow, at?: string): Promise<Array<{ path: string; size: number; content_type: string; revision?: string }>> {
+export async function listFiles(row: ArtifactRow, at?: string, known: Promise<DriveRow> | null = null): Promise<ArtifactFile[]> {
   if (onConfigVolume(row)) {
     if (at) throw new DriveStorageError(404, 'File not found');
     return (await listMovedFiles(row)).map((file) => ({ ...file, content_type: contentTypeFor(file.path) }));
   }
-  const drive = await driveOf(row);
+  const drive = await (known ?? driveOf(row));
+  if (!row.folder) return (await singleFile(row, drive, at)).files;
   return readDriveVolume(drive, async (volume) => {
-    if (!row.folder) {
-      const stat = await statVolumeFile(volume, entryPath(row), at);
-      return [{ path: row.entry, size: stat.size, content_type: contentTypeFor(row.entry), revision: await fileRevision(volume, entryPath(row), stat.version, at) }];
-    }
     const prefix = row.root === '/' ? '/' : `${row.root}/`;
     const entries = (await listVolumeFiles(volume, row.root, true, undefined, at))
       .filter((e) => e.type === 'file' && !isKortixInternalPath(e.path));

@@ -127,9 +127,12 @@ export async function loadArtifactForCaller(
   artifactId: string,
   mode: 'read' | 'content' | 'pin' | 'write' | 'manage',
 ) {
+  // Read next to the caller's access, used only after it: a refused caller learns nothing of the row.
+  const reading = getArtifact(projectId, artifactId);
+  reading.catch(() => undefined);
   const access = await authorizeArtifactCaller(c, projectId, mode === 'read' || mode === 'content' || mode === 'pin' ? 'read' : 'write');
   if (!access.ok) return access;
-  const stored = await getArtifact(projectId, artifactId);
+  const stored = await reading;
   const row = stored && access.viewer.movedLevel ? movedArtifact(stored, access.viewer.movedLevel) : stored;
   const sight = row ? await artifactSight(row, access.viewer) : 'hidden';
   if (!row || sight === 'hidden' || (sight === 'unpublished' && mode === 'content')) {

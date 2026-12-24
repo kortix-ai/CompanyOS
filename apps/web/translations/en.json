@@ -22137,7 +22137,7 @@
       "denyDescription": "The agents do not run these actions.",
       "denyConfirm": "Deny {count}",
       "dismissTitle": "Dismiss {count, plural, one {# item} other {# items}}?",
-      "dismissDescription": "They move to Done.",
+      "dismissDescription": "Moves to Done.",
       "dismissConfirm": "Dismiss {count}",
       "riskNone": "No risk",
       "riskLow": "Low risk",
@@ -22152,7 +22152,8 @@
       "reasonPreviewUnavailable": "content unavailable",
       "reasonForbidden": "not allowed",
       "reasonNotFound": "not found",
-      "reasonNotBulkActionable": "decide individually"
+      "reasonNotBulkActionable": "decide individually",
+      "merge": "Merge"
     },
     "reviewRisk": {
       "filter": "Risk",
@@ -22546,7 +22547,14 @@
         "comment": "Comment saved.",
         "takeover": "You’re reviewing this version.",
         "escalate": "A person needs to review this version."
-      }
+      },
+      "versionGone": "This version is no longer stored.",
+      "title": "Review",
+      "notFound": "This item is no longer available.",
+      "approveAsk": "Approve this work?",
+      "openNamed": "Open {name}",
+      "notSaved": "Couldn’t confirm your response. Try again.",
+      "approveWork": "Approve"
     },
     "reviewPage": {
       "review": "Review",
@@ -22661,14 +22669,71 @@
           "code": "Code",
           "config": "Config",
           "other": "Other files"
-        }
+        },
+        "agent": "Agent",
+        "session": "Session",
+        "allAgents": "All agents",
+        "allSessions": "All sessions",
+        "group": "Group by",
+        "noGroup": "No grouping"
       },
       "peek": {
         "show": "Show list",
         "hide": "Hide list",
         "title": "Review list",
         "search": "Search changes"
-      }
+      },
+      "noAgent": "No agent",
+      "noSession": "No session",
+      "untitledSession": "Untitled session",
+      "incomplete": {
+        "title": "This list is incomplete",
+        "description": "Some items did not load.",
+        "retry": "Retry"
+      },
+      "menu": {
+        "title": "More actions",
+        "select": "Select items",
+        "mergeLowRisk": "Merge low-risk changes",
+        "nothingLowRisk": "No low-risk change is ready to merge"
+      },
+      "old": {
+        "title": "Dismiss old changes",
+        "olderThan": "Older than",
+        "days": "{count} days",
+        "description": "The work is kept. You can reopen a change from Done.",
+        "filtered": "Only changes that match your filters are listed.",
+        "count": "{count, plural, one {# change} other {# changes}}",
+        "none": "No change is this old.",
+        "confirm": "{count, plural, one {Dismiss # change} other {Dismiss # changes}}",
+        "cancel": "Cancel",
+        "failed": "The older changes did not load. Try again."
+      },
+      "partial": "This covers the {count} items loaded so far. Run it again for the rest.",
+      "run": {
+        "dismissing": "Dismissing {done} of {total}",
+        "dismissed": "{done} dismissed",
+        "dismissedSome": "{done} dismissed · {skipped} not dismissed",
+        "stopped": "Stopped. {done} dismissed, {left} not started.",
+        "notDismissed": "Could not dismiss it. Try again."
+      },
+      "toast": {
+        "updated": "Updated",
+        "approved": "Approved",
+        "denied": "Denied",
+        "sentBack": "Sent back to the agent",
+        "answered": "Answered"
+      },
+      "plain": {
+        "conflicts": "Someone changed the same files. Fix that first?",
+        "conflictsWhy": "The agent can solve it. Then this comes back here.",
+        "nothing": "Your workspace already has this. Close it?",
+        "nothingWhy": "Closing it changes nothing.",
+        "merged": "Merged into your workspace."
+      },
+      "details": "Details",
+      "about": "About",
+      "conflictFiles": "Files changed twice"
     }
   },
   "commandPalette": {
@@ -26879,7 +26944,8 @@
       "all": "All",
       "mine": "Yours",
       "shared": "Shared with you",
-      "pinned": "Pinned"
+      "pinned": "Pinned",
+      "review": "Review"
     },
     "search": "Search artifacts",
     "loadError": "Could not load artifacts.",
@@ -27854,7 +27920,26 @@
         "convert": "Convert",
         "save": "Save to Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "Needs you",
+      "withReviewer": "With a reviewer",
+      "waitingForChanges": "Waiting for changes",
+      "approved": "Approved",
+      "rejected": "Rejected",
+      "done": "Done",
+      "dismissed": "Dismissed"
+    },
+    "reviewNeedYou": "{count, plural, one {# needs you} other {# need you}}",
+    "reviewOutputs": "{count, plural, one {# output} other {# outputs}}",
+    "reviewVersion": "Version {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "No session",
+    "reviewEmpty": "Outputs an agent submits for review show here.",
+    "reviewLoadFailed": "Could not load the outputs for review.",
+    "keepInArtifacts": "Keep in Artifacts",
+    "keptInArtifacts": "Kept in Artifacts",
+    "keepFailed": "Could not keep the artifact"
   },
   "emailConnect": {
     "homeTitle": "Where the inbox lives",
@@ -31100,8 +31185,8 @@
       "addTab": "Add a tab",
       "closeTab": "Close {name}",
       "showMore": "Show more",
-      "noReview": "No change requests yet.",
-      "reviewFailed": "Change requests did not load",
+      "noReview": "Nothing to review yet.",
+      "reviewFailed": "Reviews did not load",
       "noArtifacts": "Nothing published yet.",
       "artifactsFailed": "Artifacts did not load",
       "noTerminal": "The terminal opens once the agent has worked on something.",
@@ -31133,7 +31218,6 @@
       },
       "reviewFilter": {
         "agent": "Agent",
-        "open": "Open first",
         "created": "Date created",
         "updated": "Last updated",
         "files": "Files changed",
@@ -31141,9 +31225,13 @@
         "desc": "Descending"
       },
       "reviewStatus": {
-        "open": "Open",
+        "needs_you": "Needs you",
+        "waiting": "Waiting",
+        "done": "Done",
+        "approved": "Approved or merged",
         "merged": "Merged",
-        "closed": "Closed"
+        "rejected": "Rejected",
+        "dismissed": "Dismissed"
       },
       "noMatch": "Nothing matches.",
       "clearSearch": "Clear search and filter",
@@ -31152,7 +31240,7 @@
       "unpin": "Unpin {name}",
       "searchApps": "Search apps",
       "searchGoals": "Search goals",
-      "searchReview": "Search changes",
+      "searchReview": "Search reviews",
       "noApps": "No apps yet.",
       "appsFailed": "Apps did not load",
       "appGone": "This app is no longer available.",
@@ -31174,7 +31262,16 @@
       "thisSession": "This session",
       "sessionWorking": "Working",
       "driveRoot": "All files",
-      "driveFileMissing": "This file is no longer in the Drive."
+      "driveFileMissing": "This file is no longer in the Drive.",
+      "reviewKind": {
+        "output": "Output",
+        "change": "Change",
+        "approval": "Approval",
+        "question": "Question",
+        "access": "Access",
+        "goal": "Goal",
+        "task": "Task"
+      }
     },
     "tabs": {
       "work": "Tasks",

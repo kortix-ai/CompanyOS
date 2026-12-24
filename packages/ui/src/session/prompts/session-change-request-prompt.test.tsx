@@ -36,7 +36,8 @@ mock.module('../../files/project/hooks/use-change-request-recovery', () => ({
   useChangeRequestRecovery: () => ({ startRecovery: () => {}, startingCrId: null }),
 }));
 
-const { SessionChangeRequestPrompt, UndoMergeHost } = await import('./session-change-request-prompt');
+const { UndoMergeHost } = await import('./session-change-request-prompt');
+const { SessionReviewPrompt } = await import('./session-review-prompt');
 const { changeRequestsAwaitingPerson } = await import('../outcomes/change-requests-awaiting-person');
 
 const request = (over: Partial<ChangeRequest> = {}) =>
@@ -62,7 +63,7 @@ function render(
   probing = over.probing ?? false;
   return renderToStaticMarkup(
     <UndoMergeHost>
-      <SessionChangeRequestPrompt projectId="proj-1" requests={requests} onOpen={() => {}} />
+      <SessionReviewPrompt projectId="proj-1" outputs={[]} requests={requests} onOpenChange={() => {}} />
     </UndoMergeHost>,
   );
 }
@@ -89,7 +90,7 @@ describe('changeRequestsAwaitingPerson', () => {
   });
 });
 
-describe('SessionChangeRequestPrompt', () => {
+describe('the change request that waits', () => {
   test('asks for approval with the title, the agent’s summary and the decisions', () => {
     const markup = render([request({ metadata: { outcome: { summary: 'Adds a notes file for the team.' } } })]);
     expect(markup).toContain('Approve this change?');
@@ -101,7 +102,7 @@ describe('SessionChangeRequestPrompt', () => {
   });
 
   test('several requests step one at a time', () => {
-    expect(render([request(), request({ cr_id: 'cr-2' })])).toContain('1 / 2');
+    expect(render([request(), request({ cr_id: 'cr-2' })])).toContain('1 of 2');
   });
 
   test('conflicts offer to resolve them instead of Merge', () => {
@@ -136,7 +137,7 @@ test('a newer request never takes the place of the one on screen; a settled one 
     act(async () =>
       root.render(
         <UndoMergeHost>
-          <SessionChangeRequestPrompt projectId="proj-1" requests={requests} onOpen={() => {}} />
+          <SessionReviewPrompt projectId="proj-1" outputs={[]} requests={requests} onOpenChange={() => {}} />
         </UndoMergeHost>,
       ),
     );

@@ -23,6 +23,8 @@ globals.navigator = win.navigator;
 globals.location = win.location;
 globals.history = win.history;
 globals.localStorage = win.localStorage;
+// The file list is behind Details; this reader left it open.
+win.localStorage.setItem('kortix:review-details-open', '1');
 globals.customElements = win.customElements;
 globals.getComputedStyle = win.getComputedStyle.bind(win);
 globals.requestAnimationFrame = (cb: () => void) => setTimeout(cb, 0);

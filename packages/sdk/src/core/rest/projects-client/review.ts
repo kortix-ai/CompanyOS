@@ -20,10 +20,24 @@ export type ReviewItemSource = 'web' | 'slack' | 'agent';
 export type ReviewVerdict = 'approve' | 'reject' | 'changes' | 'answer' | 'dismiss';
 export type ReviewSegment = 'needs_you' | 'waiting' | 'done';
 
-/** A workspace-relative file pinned to a full Git commit. */
+/**
+ * One thing to review, pinned to an exact version. Without `artifact_id`: a
+ * workspace-relative file at a full Git commit. With it: an artifact, where
+ * `path` is its folder name and entry (stable across versions) and `ref` the
+ * artifact version id (`getArtifact(..., version)`).
+ */
 export interface ApiReviewFile {
   path: string;
   ref: string;
+  artifact_id?: string;
+  /** The artifact's title when it was submitted. Absent for a repository file. */
+  title?: string;
+}
+
+/** An artifact named in a submission. The server pins its current version when `version` is omitted. */
+export interface ReviewArtifactInput {
+  artifact_id: string;
+  version?: string;
 }
 
 /** A point on this revision. Image coordinates are fractions of the rendered image. */
@@ -68,7 +82,7 @@ export type ReviewWorkSubmission = {
   /** Keep this key on retries. Use a new key for each replacement. */
   key: string;
   next: string;
-  files: ApiReviewFile[];
+  files: (ApiReviewFile | ReviewArtifactInput)[];
   reviewer_id?: string;
 } & (
   | { review_item_id?: never; expected_revision?: never }
@@ -90,6 +104,8 @@ export interface ApiReviewItem {
   account_id: string;
   project_id: string;
   origin_session_id: string | null;
+  /** The origin session's title. Null when the caller may not open that session. Absent on an older server. */
+  origin_session_title?: string | null;
   kind: ReviewItemKind;
   status: ReviewItemStatus;
   risk: ReviewItemRisk;
@@ -129,6 +145,8 @@ export interface ReviewItemsQuery {
   kind?: ReviewItemKind;
   /** Only the items one session raised (`origin_session_id`). */
   sessionId?: string;
+  /** Only the items this agent's sessions raised. */
+  agent?: string;
   /** Page size: the server's default is 50, and above 200 it answers 400. */
   limit?: number;
 }
@@ -163,6 +181,7 @@ export async function listReviewItems(
   if (params?.segment) q.set('segment', params.segment);
   if (params?.kind) q.set('kind', params.kind);
   if (params?.sessionId) q.set('session_id', params.sessionId);
+  if (params?.agent) q.set('agent', params.agent);
   if (params?.limit != null) q.set('limit', String(params.limit));
   if (params?.cursor) q.set('cursor', params.cursor);
   const qs = q.toString();

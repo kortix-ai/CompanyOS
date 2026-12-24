@@ -4,7 +4,7 @@ import * as fs from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { invalidateProjectMirror, refreshMirror, transientGitMirrorCause } from './mirror';
+import { expireProjectMirror, invalidateProjectMirror, refreshMirror, transientGitMirrorCause } from './mirror';
 
 const exec = promisify(execFile);
 const previousCache = process.env.KORTIX_GIT_CACHE_DIR;
@@ -85,4 +85,35 @@ test('continuous invalidation fails a fresh read instead of fetching indefinitel
   } finally {
     touch.mockRestore();
   }
+});
+
+test('sessions reloading their config never fail another read, and their own next read is fresh', async () => {
+  root = await fs.mkdtemp(join(tmpdir(), 'kortix-mirror-reload-'));
+  process.env.KORTIX_GIT_CACHE_DIR = join(root, 'cache');
+  const remote = join(root, 'remote.git');
+  const work = join(root, 'work');
+  const git = async (...args: string[]) => (await exec('git', args)).stdout.trim();
+  const commit = async (message: string) => {
+    await git('-C', work, '-c', 'user.name=Test', '-c', 'user.email=agent@kortix.ai', 'commit', '--allow-empty', '-m', message);
+    await git('-C', work, 'push', remote, 'main');
+  };
+  await git('init', '--bare', '--initial-branch=main', remote);
+  await git('init', '--initial-branch=main', work);
+  await commit('seed');
+  const project = { projectId: crypto.randomUUID(), repoUrl: remote, defaultBranch: 'main', manifestPath: 'kortix.yaml', gitAuthToken: 'synthetic' };
+  const original = fs.utimes;
+  // A merge makes every running session reload, each at its own moment.
+  const touch = spyOn(fs, 'utimes').mockImplementation(async (...args) => {
+    expireProjectMirror(project.projectId);
+    return original(...args);
+  });
+  try {
+    await refreshMirror(project, true);
+  } finally {
+    touch.mockRestore();
+  }
+  await commit('merged');
+  expireProjectMirror(project.projectId);
+  const mirror = await refreshMirror(project, 'tip-proof', { freshRef: 'main' });
+  expect(await git('-C', mirror, 'log', '-1', '--format=%s', 'main')).toBe('merged');
 });

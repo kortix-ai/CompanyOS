@@ -583,8 +583,10 @@
     "./workspace/review/map": "./src/workspace/review/map.ts",
     "./workspace/review/mock-data": "./src/workspace/review/mock-data.ts",
     "./workspace/review/review-center": "./src/workspace/review/review-center.tsx",
+    "./workspace/review/review-file-label": "./src/workspace/review/review-file-label.ts",
     "./workspace/review/review-skeleton": "./src/workspace/review/review-skeleton.tsx",
     "./workspace/review/types": "./src/workspace/review/types.ts",
+    "./workspace/review/work-thumb": "./src/workspace/review/work-thumb.tsx",
     "./workspace/session-spaces/space-detail-page": "./src/workspace/session-spaces/space-detail-page.tsx",
     "./workspace/session-spaces/space-icon": "./src/workspace/session-spaces/space-icon.tsx",
     "./workspace/session-spaces/spaces-page": "./src/workspace/session-spaces/spaces-page.tsx",
@@ -2825,6 +2827,10 @@
         "types": "./dist/workspace/review/review-center.d.ts",
         "import": "./dist/workspace/review/review-center.js"
       },
+      "./workspace/review/review-file-label": {
+        "types": "./dist/workspace/review/review-file-label.d.ts",
+        "import": "./dist/workspace/review/review-file-label.js"
+      },
       "./workspace/review/review-skeleton": {
         "types": "./dist/workspace/review/review-skeleton.d.ts",
         "import": "./dist/workspace/review/review-skeleton.js"
@@ -2832,6 +2838,10 @@
       "./workspace/review/types": {
         "types": "./dist/workspace/review/types.d.ts",
         "import": "./dist/workspace/review/types.js"
+      },
+      "./workspace/review/work-thumb": {
+        "types": "./dist/workspace/review/work-thumb.d.ts",
+        "import": "./dist/workspace/review/work-thumb.js"
       },
       "./workspace/session-spaces/space-detail-page": {
         "types": "./dist/workspace/session-spaces/space-detail-page.d.ts",

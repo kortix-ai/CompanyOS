@@ -441,6 +441,9 @@ export function invalidateTurnChangeRequestReads(qc: QueryClient, projectId: str
  */
 export function invalidateAfterChangeRequestWrite(qc: QueryClient, projectId: string): void {
   invalidateChangeRequestReads(qc, projectId);
+  // The Review lists and what waits on each person name it too.
+  qc.invalidateQueries({ queryKey: qk.project.reviewItemsScope(projectId) });
+  qc.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
   // Branches list shows ahead/behind that may shift after a merge.
   qc.invalidateQueries({ queryKey: branchKeys.list(projectId) });
   // The merge commit lands on the default branch — commit list goes stale.

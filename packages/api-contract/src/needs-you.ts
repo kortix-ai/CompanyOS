@@ -1,5 +1,5 @@
 /**
- * Needs you: `GET /v1/workspaces/:workspaceId/needs-you` (flag `kortix_v2_ux`).
+ * Needs you: `GET /v1/workspaces/:workspaceId/needs-you`.
  *
  * One list of everything that waits on the caller, from the stores that hold
  * it: parked session asks (questions, permission asks, connector approvals,
@@ -11,6 +11,8 @@
  * Every item names the agent whose session asked (`agent_name`) and the Bot it
  * belongs to (`bot_id`): the primary agent of the session itself or of the
  * nearest ancestor session that runs one. `?bot=<slug>` keeps one Bot's items.
+ * `?session=<id>` keeps what that session or a session it spawned raised, and
+ * what it shows for one. `total` and `review_total` count what the filters keep.
  *
  * Only items the caller may decide are listed. `resolved_today` lists the
  * items the caller may decide that were resolved since the start of the
@@ -52,9 +54,17 @@ export const NeedsYouItemSchema = z.object({
   /** The Bot (primary agent) the item belongs to; null when none. */
   bot_id: z.string().nullable(),
   session_id: z.string().nullable(),
+  /** The session a person has open for it: the ask's surface, else the session itself. */
+  surface_session_id: z.string().nullable().optional(),
+  /** What kind of review item it is (`kind: 'review'` only). */
+  review_kind: z.enum(['output', 'decision', 'batch']).optional(),
+  /** The rated risk of a review item, a change request or an approval. */
+  risk: z.enum(['none', 'low', 'medium', 'high']).optional(),
+  /** The person assigned to decide it. Null: anyone who may decide it. */
+  reviewer_id: z.string().nullable().optional(),
   created_at: z.string(),
   resolved_at: z.string().nullable(),
-  /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask the caller's current Bot DM answers; any other ask opens the session that owns it). */
+  /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask the caller's current Bot DM answers, only while the workspace runs the Bots UI (`kortix_v2_ux`); any other ask opens the session that owns it). */
   href: z.string(),
 });
 export type NeedsYouItem = z.infer<typeof NeedsYouItemSchema>;

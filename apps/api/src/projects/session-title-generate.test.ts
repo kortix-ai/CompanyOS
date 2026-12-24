@@ -86,6 +86,10 @@ describe('sanitizeGeneratedTitle', () => {
 });
 
 describe('parseGeneratedTitleAndLabels & mergeAutoLabels', () => {
+  it('a JSON reply cut off before its closing brace is never a title', () => {
+    expect(parseGeneratedTitleAndLabels('{"title":"Tea shop menu')).toEqual({ title: null, labels: [] });
+  });
+
   it('parses JSON title + curated labels and filters unknown/internal tags', () => {
     expect(
       parseGeneratedTitleAndLabels(

@@ -32,6 +32,7 @@ import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/t
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
+import { BotReviewCard } from './bot-review-card';
 import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
@@ -300,6 +301,8 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
   const pick = useCallback((text: string) => setDraft((prev) => ({ id: (prev?.id ?? 0) + 1, text })), []);
   const ask = useBotAsk(session, { onRestoreDraft: pick });
+  // What waits in the Agent's other sessions; this chat draws its own session's asks.
+  const others = useBotAskPlan(session.projectId, bot.bot_id, undefined, canChat ? session.sessionId : null);
   // A new ask brings the end into view once, as on the session page.
   const askKey = ask.questionLive ? ask.question?.id : ask.waiting ? 'decision' : null;
   useEffect(() => {
@@ -313,7 +316,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         ? 'access'
         : working
           ? 'working'
-          : 'idle';
+          : canChat && others.work.length > 0
+            ? 'permission'
+            : 'idle';
   // The chat is on screen once its log is read, and its DM too when the flag is on: what is there
   // then is history (no fade, no "New" line), not messages that just arrived.
   const chatLoaded = thread !== null && !(dmFlag && dm.isLoading);
@@ -489,6 +494,22 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
 
   // The composer floats over the bottom of the conversation: no band behind it, the
   // messages scroll under it, and the column's bottom padding keeps the last one clear.
+  // What the Bot waits on: the last item, where the reply it waits for would land. An empty chat shows it too.
+  const askCards = (
+    <>
+      {canChat ? (
+        <NeedsInputLeadContext.Provider value={askLead}>
+          <BotAsks session={session} ask={ask} />
+        </NeedsInputLeadContext.Provider>
+      ) : null}
+      <BotAskCards projectId={session.projectId} plan={canChat ? others : { ...others, pages: [...others.work, ...others.pages] }} />
+      {canChat ? (
+        <div className="w-full empty:hidden">
+          <BotReviewCard projectId={session.projectId} items={others.work} />
+        </div>
+      ) : null}
+    </>
+  );
   return (
     <div data-composer-chat="" className="relative flex min-h-0 flex-1 flex-col">
         {/* The top fade, the bottom fade mirrored: the page colour at the top, one plain ramp to clear a little
@@ -496,8 +517,9 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
         <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
-            <div className={cn(COLUMN, 'pt-14', DOCK_CLEARANCE)}>
+            <div className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
               <BotConversationEmpty bot={bot} empty ready={confirmed} onStart={canChat ? start : undefined} />
+              {askCards}
             </div>
           ) : (
             <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
@@ -540,13 +562,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
                 </Fragment>
               ))}
               {typingAlone ? <BotGroup {...groupProps} items={[]} typing step={step} retry={undefined} unread={unread} /> : null}
-              {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
-              {canChat ? (
-                <NeedsInputLeadContext.Provider value={askLead}>
-                  <BotAsks session={session} ask={ask} />
-                </NeedsInputLeadContext.Provider>
-              ) : null}
-              <OtherSessionAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
+              {askCards}
             </div>
           )}
         </div>
@@ -619,15 +635,6 @@ export function useMarkReadWhenSeen(
     return () => document.removeEventListener('visibilitychange', mark);
   }, [mark]);
   return mark;
-}
-
-/**
- * The Agent's asks that come from another session than this chat's (a
- * background task, an earlier chat), answered here with the same cards.
- */
-function OtherSessionAsks({ projectId, sessionId, botId }: { projectId: string; sessionId: string | null; botId: string }) {
-  const plan = useBotAskPlan(projectId, botId, undefined, sessionId);
-  return <BotAskCards projectId={projectId} plan={plan} />;
 }
 
 /** The composer slot of a chat the viewer can no longer write to. */

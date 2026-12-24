@@ -2,12 +2,14 @@
 
 import type { ReactNode } from 'react';
 import {
-  ArrowsDownUpIcon, CalendarDotsIcon, CheckCircleIcon, CircleDashedIcon,
+  ArrowsDownUpIcon, CalendarDotsIcon, ChatsIcon, CheckCircleIcon, CircleDashedIcon,
   FileCodeIcon, FileDocIcon, FileIcon, FilePdfIcon, FileTextIcon, FilmStripIcon,
   FunnelSimpleIcon as FunnelSimple, GearIcon, GitMergeIcon, GlobeIcon,
-  ImageIcon, PresentationChartIcon, SquaresFourIcon, TableIcon, WarningIcon, XIcon,
+  ImageIcon, PresentationChartIcon, RobotIcon, RowsIcon, SquaresFourIcon, TableIcon, WarningIcon, XIcon,
 } from '@phosphor-icons/react';
+import { agentDisplayName } from '@kortix/shared';
 import { useTranslations } from '../../i18n';
+import { AgentMark } from '../../internal/components/agent-mark';
 import { cn } from '../../internal/lib/utils';
 import { Button } from '../../primitives/button';
 import { CountBadge } from '../../primitives/count-badge';
@@ -28,7 +30,8 @@ import { Hint } from '../../primitives/hint';
 import { RiskGlyph } from '../../files/project/components/risk-badge';
 import { ReviewCalendar } from './review-calendar';
 import { outputKind } from './output-shape';
-import { ALL_DATES, REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
+import { REVIEW_ORDERS, type ReviewOrder, type ReviewDates } from './review-order';
+import type { ReviewGrouping } from './review-rows';
 import type { ReviewKind, ReviewItem } from './types';
 
 export type ReviewRiskFacet = 'high' | 'medium' | 'low' | 'none';
@@ -131,11 +134,13 @@ export function ReviewFilterMenu({
   items,
   facets,
   onChange,
+  onOpen,
   onClose,
+  onClear,
+  active,
   queue,
 }: {
-  queue?: {
-    questions: boolean;
+  queue: {
     order: ReviewOrder;
     setOrder: (value: ReviewOrder) => void;
     kind: ReviewKind | 'all';
@@ -143,16 +148,32 @@ export function ReviewFilterMenu({
     setKind: (value: ReviewKind | 'all') => void;
     dates: ReviewDates;
     setDates: (dates: ReviewDates) => void;
+    agent: string | 'all';
+    agents: string[];
+    setAgent: (value: string | 'all') => void;
+    session: string | 'all';
+    sessions: { id: string; title: string | null }[];
+    setSession: (value: string | 'all') => void;
+    group: ReviewGrouping;
+    setGroup: (value: ReviewGrouping) => void;
   };
   /** The view's items before this filter. */
   items: ReviewItem[];
   facets: ReviewFacets;
   onChange: (next: ReviewFacets) => void;
+  /** How many filters narrow the list. */
+  active: number;
+  onClear: () => void;
+  /** The menu opened: the page reads more of the list, so the choices are whole. */
+  onOpen?: () => void;
   /** The menu closed: the page may now open the first match. */
   onClose?: () => void;
 }) {
   const t = useTranslations('hardcodedUi.reviewPage.filter');
-  const active = facetCount(facets) + (queue ? Number(queue.kind !== 'all') + Number(!!(queue.dates.from || queue.dates.to)) : 0);
+  const tPage = useTranslations('hardcodedUi.reviewPage');
+  // One agent or one session is no choice; a filter in effect always shows, so it can be undone.
+  const agents = queue.agents.length > 1 || queue.agent !== 'all' ? queue.agents : [];
+  const sessions = queue.sessions.length > 1 || queue.session !== 'all' ? queue.sessions : [];
   const count = (pred: (i: ReviewItem) => boolean) => items.filter(pred).length;
   const toggle = <K extends keyof ReviewFacets>(key: K, value: ReviewFacets[K][number]) => {
     const list = facets[key] as string[];
@@ -181,7 +202,7 @@ export function ReviewFilterMenu({
   );
 
   return (
-    <DropdownMenu onOpenChange={(open) => !open && onClose?.()}>
+    <DropdownMenu onOpenChange={(open) => (open ? onOpen?.() : onClose?.())}>
       <Hint label={t('title')} side="bottom">
         <DropdownMenuTrigger asChild>
           <Button
@@ -199,42 +220,84 @@ export function ReviewFilterMenu({
           </Button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align="end" className="w-52">
-        {queue && (
-          <>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger><ArrowsDownUpIcon />{t('sort')}</DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup value={queue.order} onValueChange={(v) => queue.setOrder(v as ReviewOrder)}>
-                  {REVIEW_ORDERS.filter((key) => !queue.questions || (key !== 'lowest' && key !== 'highest')).map((key) => (
-                    <DropdownMenuRadioItem key={key} value={key}>{t(key)}</DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <SquaresFourIcon />{t('type')}
-                {queue.kind !== 'all' && <CountBadge count={1} />}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent>
-                <DropdownMenuRadioGroup value={queue.kind} onValueChange={(v) => queue.setKind(v as ReviewKind | 'all')}>
-                  {queue.types.map(({ value, label }) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            <DropdownMenuSub>
-              <DropdownMenuSubTrigger>
-                <CalendarDotsIcon />{t('dates')}
-                {(queue.dates.from || queue.dates.to) && <CountBadge count={1} />}
-              </DropdownMenuSubTrigger>
-              <DropdownMenuSubContent className="w-auto p-0">
-                <ReviewCalendar dates={queue.dates} setDates={queue.setDates} />
-              </DropdownMenuSubContent>
-            </DropdownMenuSub>
-            {(risks.length + states.length + outputs.length > 0) && <DropdownMenuSeparator />}
-          </>
+      <DropdownMenuContent align="end">
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger><ArrowsDownUpIcon />{t('sort')}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={queue.order} onValueChange={(v) => queue.setOrder(v as ReviewOrder)}>
+              {REVIEW_ORDERS.map((key) => (
+                <DropdownMenuRadioItem key={key} value={key}>{t(key)}</DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger><RowsIcon />{t('group')}</DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={queue.group} onValueChange={(v) => queue.setGroup(v as ReviewGrouping)}>
+              <DropdownMenuRadioItem value="none">{t('noGroup')}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="agent">{t('agent')}</DropdownMenuRadioItem>
+              <DropdownMenuRadioItem value="session">{t('session')}</DropdownMenuRadioItem>
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSeparator />
+        {agents.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger data-testid="review-filter-agent">
+              <RobotIcon />{t('agent')}
+              {queue.agent !== 'all' && <CountBadge count={1} />}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-80 overflow-y-auto">
+              <DropdownMenuRadioGroup value={queue.agent} onValueChange={queue.setAgent}>
+                <DropdownMenuRadioItem value="all">{t('allAgents')}</DropdownMenuRadioItem>
+                {agents.map((slug) => (
+                  <DropdownMenuRadioItem key={slug} value={slug} data-agent={slug}>
+                    <AgentMark slug={slug} hint={false} />{agentDisplayName(slug)}
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
         )}
+        {sessions.length > 0 && (
+          <DropdownMenuSub>
+            <DropdownMenuSubTrigger data-testid="review-filter-session">
+              <ChatsIcon />{t('session')}
+              {queue.session !== 'all' && <CountBadge count={1} />}
+            </DropdownMenuSubTrigger>
+            <DropdownMenuSubContent className="max-h-80 max-w-72 overflow-y-auto">
+              <DropdownMenuRadioGroup value={queue.session} onValueChange={queue.setSession}>
+                <DropdownMenuRadioItem value="all">{t('allSessions')}</DropdownMenuRadioItem>
+                {sessions.map(({ id, title }) => (
+                  <DropdownMenuRadioItem key={id} value={id} data-session={id}>
+                    <span className="min-w-0 truncate">{title ?? tPage('untitledSession')}</span>
+                  </DropdownMenuRadioItem>
+                ))}
+              </DropdownMenuRadioGroup>
+            </DropdownMenuSubContent>
+          </DropdownMenuSub>
+        )}
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <SquaresFourIcon />{t('type')}
+            {queue.kind !== 'all' && <CountBadge count={1} />}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent>
+            <DropdownMenuRadioGroup value={queue.kind} onValueChange={(v) => queue.setKind(v as ReviewKind | 'all')}>
+              {queue.types.map(({ value, label }) => <DropdownMenuRadioItem key={value} value={value}>{label}</DropdownMenuRadioItem>)}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
+        <DropdownMenuSub>
+          <DropdownMenuSubTrigger>
+            <CalendarDotsIcon />{t('dates')}
+            {(queue.dates.from || queue.dates.to) && <CountBadge count={1} />}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="w-auto p-0">
+            <ReviewCalendar dates={queue.dates} setDates={queue.setDates} />
+          </DropdownMenuSubContent>
+        </DropdownMenuSub>
         {risks.length > 0 && (
           <FilterGroup icon={<RiskGlyph level="medium" className="size-4" />} label={t('risk.title')} count={facets.risk.length}>
             {risks.map((r) => row('risk', r, count((i) => i.risk === r)))}
@@ -253,11 +316,7 @@ export function ReviewFilterMenu({
         {active > 0 ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem data-testid="review-filter-clear" onSelect={() => {
-              onChange(NO_FACETS);
-              queue?.setKind('all');
-              queue?.setDates(ALL_DATES);
-            }}>
+            <DropdownMenuItem data-testid="review-filter-clear" onSelect={onClear}>
               <XIcon />{t('clear')}
             </DropdownMenuItem>
           </>

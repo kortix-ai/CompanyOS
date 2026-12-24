@@ -1131,9 +1131,9 @@ const FLAGS: readonly FeatureFlagDef[] = [
     platformDefault: () => false,
     enforcement: 'routes',
     enforcementNote:
-      'ROUTES: POST /v1/workspaces/:id/review-items with `work`, and a verdict on a review item that holds `work`, answer 403 `feature_disabled` when off (projects/routes/review-items.ts). ' +
+      'ROUTES: POST /v1/workspaces/:id/review/items with `work` answers 403 `feature_disabled` when off (projects/routes/review-items.ts), except a new version of an output that is already in Review. A verdict on such an output works on or off. ' +
       'PATCH of an agent with `review_policy` answers 403 `feature_disabled`, and a Bot read omits `review_policy` (projects/lib/agent-bots/service.ts). ' +
-      'BEHAVIORAL: off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
+      'BEHAVIORAL: on, GET /v1/workspaces/:id/artifacts leaves out the artifacts made for a review (`purpose` `review`), unless `session_id` is given; off, it lists them (routes/artifacts.ts). Off, an agent review policy never holds a merge (routes/change-request-actions.ts, change-request-automerge.ts), and a question option drops its `preview` (routes/turn-questions.ts). ' +
       'UI: off, the agent page hides Review settings and its suggestion, and the Review list stays in the page (no sidebar list). Stored policies and submitted outputs are kept.',
   },
 ];

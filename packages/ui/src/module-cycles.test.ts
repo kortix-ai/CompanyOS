@@ -115,7 +115,6 @@ const KNOWN_UPWARD: string[] = [
   'customize/sections/view/git-view.tsx -> workspace/git/git-destination.ts',
   'customize/sections/view/git-view.tsx -> workspace/git/github-app-repository-fields.tsx',
   'customize/sections/view/git-view.tsx -> workspace/git/migrate-git-dialog.tsx',
-  'customize/sections/view/review-center-connected.tsx -> workspace/review/hooks/use-review-items.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/map.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/review-actions.ts',
   'customize/sections/view/review-center-connected.tsx -> workspace/review/review-center.tsx',

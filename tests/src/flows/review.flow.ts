@@ -1,5 +1,5 @@
 /**
- * Review Center — per-project human-in-the-loop inbox. Maps to spec §11b (RV-1..10).
+ * Review Center — per-project human-in-the-loop inbox. Maps to spec §11b (RV-1..11).
  *
  * Scope: native items (output/decision/batch). We assert the read endpoints, the
  * submit + act + bulk validation surfaces, and the access boundaries — all against
@@ -16,7 +16,7 @@ import { assert } from '../core/expect';
 import { flow } from '../core/flow';
 import { waitFor } from '../core/poll';
 import { assertDenial } from '../fixtures/agent-principals';
-import { createDatabaseSession } from '../fixtures/database-project';
+import { bindDatabaseSessionCredential, createDatabaseSession } from '../fixtures/database-project';
 import { dbSsl } from '../fixtures/db-ssl';
 
 const RANDOM_UUID = '00000000-0000-4000-a000-0000000000d1';
@@ -862,5 +862,170 @@ flow(
       rmSync(work, { recursive: true, force: true });
       await db.end();
     }
+  },
+);
+
+// ── RV-11 — an artifact as a review output ──────────────────────────────────
+
+interface OutputItem {
+  review_item_id: string;
+  status: string;
+  risk: string;
+  created_at: string;
+  origin_session_title: string | null;
+  metadata: { work: { revision: number; reviewer_id: string; files: Array<{ path: string; ref: string; artifact_id?: string }> } };
+}
+
+/**
+ * RV-11 — a session submits an artifact it made. The artifact lives in Review
+ * and not in Artifacts until a person keeps it. The person asks for changes,
+ * the session sends version 2, and the person approves it.
+ */
+flow(
+  'RV-11',
+  {
+    domain: 'review',
+    requires: ['database'],
+    timeoutMs: 180_000,
+    routes: [
+      'PATCH /v1/workspaces/:projectId/features',
+      'POST /v1/workspaces/:projectId/cli-token',
+      'GET /v1/workspaces/:projectId/artifacts',
+      'POST /v1/workspaces/:projectId/artifacts',
+      'GET /v1/workspaces/:projectId/artifacts/:artifactId',
+      'PUT /v1/workspaces/:projectId/artifacts/:artifactId',
+      'PATCH /v1/workspaces/:projectId/artifacts/:artifactId',
+      'GET /v1/workspaces/:projectId/needs-you',
+      'GET /v1/workspaces/:projectId/review/items/:reviewItemId',
+      'POST /v1/workspaces/:projectId/review/items',
+      'POST /v1/workspaces/:projectId/review/items/:reviewItemId/act',
+    ],
+  },
+  async (ctx) => {
+    const ARTIFACTS = '/v1/workspaces/:projectId/artifacts';
+    const ARTIFACT = `${ARTIFACTS}/:artifactId`;
+    const ITEMS = '/v1/workspaces/:projectId/review/items';
+    const ITEM = `${ITEMS}/:reviewItemId`;
+    const NEEDS_YOU = '/v1/workspaces/:projectId/needs-you';
+    const team = await ctx.fixtures.team();
+    const project = await team.project({ managedGit: true });
+    const member = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    const owner = ctx.client.as(ctx.P.OWNER);
+    const ownerId = ctx.P.OWNER.userId!;
+    const params = { projectId: project.id };
+
+    const probe = await owner.post(ARTIFACTS, { files: { 'index.md': { content: '# probe' } } }, { params });
+    if (probe.statusCode === 403 || probe.statusCode === 503) {
+      await ctx.step('no volume storage on this target: the publish is refused → 403 feature_disabled or 503 drive_storage_unavailable', async () => {
+        probe.body().has('$.code', probe.statusCode === 403 ? 'feature_disabled' : 'drive_storage_unavailable');
+      });
+      return;
+    }
+    probe.status(201);
+    (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'review_outcome', enabled: true }, { params })).status(200);
+
+    const sessionId = await createDatabaseSession(ctx.env, { projectId: project.id, accountId: team.id, userId: ownerId, visibility: 'private', metadata: { name: 'Launch page' } });
+    ctx.track('session', sessionId, { projectId: project.id });
+    const minted = (await owner.post('/v1/workspaces/:projectId/cli-token', { name: ctx.fixtures.name('rv11') }, { params })).status(201).json<{ token_id: string; secret_key: string }>();
+    ctx.track('token', minted.token_id);
+    await bindDatabaseSessionCredential(ctx.env, { tokenId: minted.token_id, commandId: crypto.randomUUID(), sessionId, accountId: team.id, projectId: project.id });
+    const agent = ctx.client.withBearer(minted.secret_key, 'PAT_PROJ');
+
+    const page = (text: string) => ({ files: { 'index.html': { content: `<!doctype html><title>Launch page</title><p>${text}</p>` } } });
+    const listed = async (query?: Record<string, string>) =>
+      (await owner.get(ARTIFACTS, { params, query })).status(200).json<{ artifacts: Array<{ artifact_id: string; purpose: string | null }> }>().artifacts;
+    const waiting = async (session: string) =>
+      (await owner.get(NEEDS_YOU, { params, query: { session } })).status(200).json<{ total: number; items: Array<Record<string, unknown>> }>();
+    const read = async (id: string) => (await owner.get(ITEM, { params: { ...params, reviewItemId: id } })).status(200).json<{ review_item: OutputItem }>().review_item;
+    const act = (id: string, body: Record<string, unknown>, as = owner) => as.post(`${ITEM}/act`, body, { params: { ...params, reviewItemId: id } });
+    const submit = (artifactId: string, more: Record<string, unknown> = {}) =>
+      agent.post(
+        ITEMS,
+        { kind: 'output', title: 'Launch page', summary: 'The page for the launch', session_id: sessionId, work: { key: crypto.randomUUID(), next: 'Publish the page', files: [{ artifact_id: artifactId }], ...more } },
+        { params },
+      );
+
+    const queued = async () => {
+      const { Client: PgClient } = await import('pg');
+      const db = new PgClient({ connectionString: ctx.env.databaseUrl!, ssl: dbSsl(ctx.env.databaseUrl) });
+      await db.connect();
+      try {
+        const { rows } = await db.query<{ text: string }>(
+          "SELECT payload ->> 'text' AS text FROM kortix.session_lifecycle_commands WHERE session_id = $1 AND payload ->> 'text' LIKE '[Review]%' ORDER BY created_at",
+          [sessionId],
+        );
+        return rows.map((row) => row.text);
+      } finally {
+        await db.end();
+      }
+    };
+
+    let artifactId = '';
+    let itemId = '';
+    let first: OutputItem;
+    await ctx.step('the session publishes a page and submits it by artifact id → 201 risk high, version 1, the file pinned as <folder>/index.html, reviewer the session owner', async () => {
+      artifactId = (await agent.post(ARTIFACTS, page('First'), { params })).status(201).json<{ artifact_id: string }>().artifact_id;
+      const r = (await submit(artifactId)).status(201);
+      first = r.json<OutputItem>();
+      itemId = first.review_item_id;
+      const [file] = first.metadata.work.files;
+      check('the pinned file', first.risk === 'high' && first.metadata.work.revision === 1 && first.metadata.work.reviewer_id === ownerId && file?.artifact_id === artifactId && /^[^/]+\/index\.html$/.test(file.path) && !!file.ref, { risk: 'high', revision: 1, artifact_id: artifactId }, first);
+    });
+
+    await ctx.step('GET /artifacts leaves it out; ?session_id lists it with purpose review; GET by id reads purpose review', async () => {
+      check('not listed', !(await listed()).some((a) => a.artifact_id === artifactId), 'absent', artifactId);
+      check('listed for its session', (await listed({ session_id: sessionId })).find((a) => a.artifact_id === artifactId)?.purpose === 'review', 'review', await listed({ session_id: sessionId }));
+      (await owner.get(ARTIFACT, { params: { ...params, artifactId } })).status(200).body().has('$.purpose', 'review');
+    });
+
+    await ctx.step('GET /needs-you?session=<the session> lists the output with its kind, risk, reviewer and session; another session → 0; a value that is no id → 400 needs_you_invalid', async () => {
+      const mine = await waiting(sessionId);
+      const item = mine.items.find((i) => i.id === `review:${itemId}`);
+      check('the waiting output', mine.total === 1 && item?.review_kind === 'output' && item.risk === 'high' && item.reviewer_id === ownerId && item.surface_session_id === sessionId, { total: 1, review_kind: 'output', risk: 'high', reviewer_id: ownerId }, mine);
+      check('another session', (await waiting(RANDOM_UUID)).total === 0, 0, await waiting(RANDOM_UUID));
+      (await owner.get(NEEDS_YOU, { params, query: { session: 'mine' } })).status(400).body().has('$.code', 'needs_you_invalid');
+    });
+
+    await ctx.step('a member who may not open the private session reads neither the output nor the artifact, and cannot decide → 404 each; ANON → 401', async () => {
+      const other = ctx.client.as(member);
+      (await other.get(ITEM, { params: { ...params, reviewItemId: itemId } })).status(404);
+      (await other.get(ARTIFACT, { params: { ...params, artifactId } })).status(404);
+      (await act(itemId, { key: 'member', revision: 1, verdict: 'approve' }, other)).status([403, 404]);
+      (await ctx.client.as(ctx.P.ANON).get(ITEM, { params: { ...params, reviewItemId: itemId } })).status(401);
+    });
+
+    await ctx.step('OWNER asks for changes → 200 waiting; the session gets one message that opens with the plain sentence; Needs you → 0', async () => {
+      (await act(itemId, { key: 'changes', revision: 1, verdict: 'changes', feedback: 'Shorter title', anchor: { path: first.metadata.work.files[0]!.path } })).status(200).body().has('$.status', 'waiting');
+      const messages = await queued();
+      check('the message', messages.length === 1 && messages[0]!.startsWith('[Review] Changes requested on Launch page (version 1): Shorter title'), 'one message', messages);
+      check('nothing waits', (await waiting(sessionId)).total === 0, 0, await waiting(sessionId));
+    });
+
+    await ctx.step('the session edits the page and submits version 2 → the same item, the same path at another version, a new age, back in Needs you', async () => {
+      (await agent.put(ARTIFACT, page('Second'), { params: { ...params, artifactId } })).status(200);
+      const second = (await submit(artifactId, { review_item_id: itemId, expected_revision: 1 })).status([200, 201]).json<OutputItem>();
+      const [before] = first.metadata.work.files;
+      const [after] = second.metadata.work.files;
+      check('version 2', second.review_item_id === itemId && second.metadata.work.revision === 2 && after!.path === before!.path && after!.ref !== before!.ref && second.created_at > first.created_at, { revision: 2, path: before!.path }, second);
+      check('back in Needs you', (await waiting(sessionId)).total === 1, 1, await waiting(sessionId));
+    });
+
+    await ctx.step('with review_outcome off OWNER still approves version 2 → 200 approved; a new submission → 403 feature_disabled; the artifact lists again while it is off', async () => {
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'review_outcome', enabled: false }, { params })).status(200);
+      (await act(itemId, { key: 'approve', revision: 2, verdict: 'approve' })).status(200).body().has('$.status', 'approved');
+      check('read back', (await read(itemId)).status === 'approved', 'approved', await read(itemId));
+      (await submit(artifactId)).status(403).body().has('$.code', 'feature_disabled');
+      check('listed with the flag off', (await listed()).some((a) => a.artifact_id === artifactId), 'listed', artifactId);
+      (await owner.patch('/v1/workspaces/:projectId/features', { feature: 'review_outcome', enabled: true }, { params })).status(200);
+      check('hidden with the flag on', !(await listed()).some((a) => a.artifact_id === artifactId), 'absent', artifactId);
+    });
+
+    await ctx.step('PATCH {purpose: "review"} → 400; {purpose: null} keeps it in Artifacts → 200 and it lists again', async () => {
+      const at = { params: { ...params, artifactId } };
+      (await owner.patch(ARTIFACT, { purpose: 'review' }, at)).status(400);
+      (await owner.patch(ARTIFACT, { purpose: null }, at)).status(200).body().has('$.purpose', null);
+      check('listed again', (await listed()).some((a) => a.artifact_id === artifactId && a.purpose === null), 'listed', await listed());
+    });
   },
 );

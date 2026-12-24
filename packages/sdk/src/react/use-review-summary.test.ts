@@ -18,6 +18,15 @@ describe('review query keys (KRTX-2316)', () => {
     );
     expect(qk.project.reviewItemPages('P1')).toEqual(qk.project.reviewItemPages('P1', {}));
   });
+
+  test('each agent is its own page set, and no agent keeps the key it always had', () => {
+    const ops = qk.project.reviewItemPages('P1', { segment: 'done', agent: 'ops' });
+    expect(ops).not.toEqual(qk.project.reviewItemPages('P1', { segment: 'done', agent: 'ledger' }));
+    expect(ops).not.toEqual(qk.project.reviewItemPages('P1', { segment: 'done' }));
+    expect([...qk.project.reviewItemPages('P1', { segment: 'done' })]).toEqual([
+      ...qk.project.reviewItemsScope('P1'), 'pages', 'done', 'all', 'all', 'default',
+    ]);
+  });
 });
 
 describe('review pages', () => {

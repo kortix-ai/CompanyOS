@@ -16,6 +16,7 @@ beforeAll(async () => {
   path = `/v1/projects/${world.project.project_id}/review/items`;
   ref = await world.pushBranch(session.branch, {
     'notes.txt': 'A draft.',
+    'cover.png': 'image',
     'agents/helper.md': 'Instructions.',
     'app.ts': 'export const status = true;',
     'private.txt': FAKE_GITHUB_TOKEN,
@@ -65,6 +66,8 @@ test('the server classifies pinned evidence independently of a reported low risk
   expect((await submit('agents/helper.md')).risk).toBe('high');
   expect((await submit('private.txt')).risk).toBe('high');
   expect((await submit('notes.txt')).risk).toBe('low');
+  // A picture needs a person, and is not a risk.
+  expect((await submit('cover.png')).risk).toBe('none');
 });
 
 test('an authorized reviewer can still ask a question and approve the same revision', async () => {
@@ -132,7 +135,7 @@ test('handoff checks prompt access again and transfers decision rights exactly o
   }
 });
 
-test('with review_outcome off, an output submission and a verdict on a submitted output answer 403 feature_disabled', async () => {
+test('with review_outcome off, a new output answers 403 feature_disabled and an output submitted before can still be decided', async () => {
   const item = await submit('notes.txt');
   await world.setFlag(false, 'review_outcome');
   try {
@@ -149,8 +152,8 @@ test('with review_outcome off, an output submission and a verdict on a submitted
       revision: 1,
       verdict: 'approve',
     });
-    expect(acted.status).toBe(403);
-    expect(await acted.json()).toMatchObject({ code: 'feature_disabled', feature: 'review_outcome' });
+    expect(acted.status).toBe(200);
+    expect(await acted.json()).toMatchObject({ status: 'approved' });
   } finally {
     await world.setFlag(true, 'review_outcome');
   }

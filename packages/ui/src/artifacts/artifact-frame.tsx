@@ -69,8 +69,10 @@ export const ArtifactFrame = forwardRef<
     stage?: { width: number; height: number };
     /** What the page learns of where it is shown: the app's origin by default; `no-referrer` on a public page. */
     referrerPolicy?: ReferrerPolicy;
+    /** The page takes input but leaves the keyboard where it is (a review: its keys and note keep it). */
+    keepFocus?: boolean;
   }
->(function ArtifactFrame({ frameKey, src, title, className, preview, stage, referrerPolicy }, ref) {
+>(function ArtifactFrame({ frameKey, src, title, className, preview, stage, referrerPolicy, keepFocus = false }, ref) {
   const [slot, setSlot] = useState<HTMLDivElement | null>(null);
   const interactive = !preview;
   const [inView, setInView] = useState(
@@ -146,7 +148,7 @@ export const ArtifactFrame = forwardRef<
     const previous = releasedFocus.get(page);
     releasedFocus.delete(page);
     const reload = !!previous && Date.now() - previous.at < RELOAD_MS;
-    if (interactive && (!reload || previous.focused) && !typingElsewhere())
+    if (interactive && !keepFocus && (!reload || previous.focused) && !typingElsewhere())
       claimed?.focus({ preventScroll: true });
     return () => {
       const current = getFrameElement(shownKey);
@@ -157,7 +159,7 @@ export const ArtifactFrame = forwardRef<
       release();
     };
     // The URL is read once per key: a refetch must not reload the page.
-  }, [active, shownKey, slot, interactive, frameClass]);
+  }, [active, shownKey, slot, interactive, frameClass, keepFocus]);
 
   return (
     <div

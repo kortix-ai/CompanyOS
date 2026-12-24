@@ -5,12 +5,14 @@ import { createRoot } from 'react-dom/client';
 import { IntlTestProvider } from '../../test-utils/intl';
 import { TestUiHost } from '../../test-utils/ui-host';
 import type { SessionAsk } from '@kortix/sdk';
+import type { ReviewItem } from './types';
 
 const win = new Window();
 Object.assign(globalThis, {
   window: win,
   document: win.document,
   navigator: win.navigator,
+  localStorage: win.localStorage,
   MutationObserver: win.MutationObserver,
   KeyboardEvent: win.KeyboardEvent,
   MouseEvent: win.MouseEvent,
@@ -51,370 +53,211 @@ const ask: SessionAsk = {
   expires_at: null,
 };
 
-test('Needs you and the Questions filter open the same session question', async () => {
+const change = (id: string, title: string, over: Record<string, unknown> = {}) =>
+  ({
+    id,
+    kind: 'change',
+    title,
+    agent: 'pilot',
+    status: 'needs_you',
+    createdAt: '2026-12-01T00:00:00Z',
+    risk: 'low',
+    detail: { number: 145, whatChanged: [], verification: [], advanced: { headRef: 'h', baseRef: 'main', headSha: '', files: [] } },
+    ...over,
+  }) as unknown as ReviewItem;
+
+type Props = NonNullable<Parameters<typeof ReviewCenter>[0]>;
+
+const askPane: Props['needsYouDeck'] = ({ paused, selectedAskId, onClearSelection }) => (
+  <div data-testid="asks-deck" data-ask={selectedAskId ?? ''}>
+    {paused ? 'paused' : 'shown'}
+    <button type="button" onClick={onClearSelection}>Close the ask</button>
+  </div>
+);
+
+/** The page with a router that moves the URL, as the app does. The in-page list starts open. */
+async function mountPage(props: Props, start = '') {
+  window.localStorage.setItem('kortix:review-list-open', '1');
   const host = document.createElement('div');
   document.body.append(host);
   const root = createRoot(host);
-  const opened: string[] = [];
-  const router = { push: (href: string) => void opened.push(href), replace() {}, prefetch() {}, back() {} };
-  try {
-    await act(async () =>
-      root.render(
-        <IntlTestProvider>
-          <TestUiHost router={router}>
-            <ReviewCenter
-              initialItems={[]}
-              sessionAsks={[ask]}
-              needsYouDeck={() => <div>1 waits on you</div>}
-            />
-          </TestUiHost>
-        </IntlTestProvider>,
-      ),
+  const url = { current: start, go: (_: string) => {} };
+  function Page() {
+    const [search, setSearch] = React.useState(start);
+    const router = React.useMemo(() => {
+      const go = (href: string) => {
+        const next = href.split('?')[1] ?? '';
+        url.current = next;
+        setSearch(next);
+      };
+      url.go = go;
+      return { push: go, replace: go, prefetch() {}, back() {} };
+    }, []);
+    return (
+      <TestUiHost router={router} pathname="/review" searchParams={search}>
+        <ReviewCenter needsYouDeck={askPane} {...props} />
+      </TestUiHost>
     );
-    const inboxRow = host.querySelector<HTMLButtonElement>('[data-testid="review-ask-row"]');
-    expect(inboxRow?.textContent).toContain(ask.title);
-    await act(async () => inboxRow!.click());
-    expect(opened).toEqual([`/?${new URLSearchParams({ id: ask.id })}`]);
-    expect(host.querySelector('[role="tab"][aria-selected="true"]')?.textContent).toContain('Questions');
-    const rows = host.querySelectorAll('[data-testid="review-ask-row"]');
-    expect(rows.length).toBe(1);
-    expect(rows[0]?.textContent).toContain(ask.title);
+  }
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <IntlTestProvider>
+          <Page />
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    ),
+  );
+  return {
+    host,
+    url,
+    row: (title: string) => {
+      const row = [...host.querySelectorAll<HTMLElement>('[data-row-open]')].find((node) => node.textContent?.includes(title));
+      if (!row) throw new Error(`Missing row ${title}`);
+      return row;
+    },
+    titles: () => [...host.querySelectorAll('[data-row-open]')].map((node) => node.textContent ?? ''),
+    deck: () => host.querySelector('[data-testid="asks-deck"]'),
+    unmount: () => {
+      act(() => root.unmount());
+      host.remove();
+      window.localStorage.clear();
+    },
+  };
+}
+
+test('a question is in the same list as the changes, newest first, and opens its card in the pane', async () => {
+  const page = await mountPage({ initialItems: [change('cr:one', 'Make the plan')], sessionAsks: [ask] });
+  try {
+    expect(page.titles()).toHaveLength(2);
+    expect(page.titles()[0]).toContain('Make the plan');
+    expect(page.titles()[1]).toContain(ask.title);
+    expect(page.titles()[1]).toContain('Test session');
+    expect(page.deck()?.textContent).toStartWith('paused');
+    await act(async () => page.row(ask.title).click());
+    expect(new URLSearchParams(page.url.current).get('id')).toBe(ask.id);
+    expect(page.deck()?.getAttribute('data-ask')).toBe(ask.id);
+    expect(page.deck()?.textContent).toStartWith('shown');
+    // Answered: the pane moves on to what is left, and the card stays mounted for its Undo.
+    await act(async () => page.deck()!.querySelector('button')!.click());
+    expect(new URLSearchParams(page.url.current).get('id')).toBe('cr:one');
+    expect(page.deck()?.textContent).toStartWith('paused');
   } finally {
-    act(() => root.unmount());
-    host.remove();
+    page.unmount();
   }
 });
 
 test('open asks do not hide pagination for review items', async () => {
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
   let loaded = false;
+  const page = await mountPage({
+    initialItems: [],
+    sessionAsks: [ask],
+    loadMore: { onLoadMore: () => { loaded = true; }, isLoading: false, isError: false },
+  });
   try {
-    await act(async () =>
-      root.render(
-        <IntlTestProvider>
-          <TestUiHost>
-            <ReviewCenter
-              initialItems={[]}
-              sessionAsks={[ask]}
-              loadMore={{
-                onLoadMore: () => {
-                  loaded = true;
-                },
-                isLoading: false,
-                isError: false,
-              }}
-            />
-          </TestUiHost>
-        </IntlTestProvider>,
-      ),
-    );
-    const loadMore = Array.from(host.querySelectorAll('button')).find((button) =>
-      button.textContent?.includes('Load more'),
-    );
-    expect(!!loadMore).toBe(true);
-    await act(async () => loadMore?.click());
+    const loadMore = [...page.host.querySelectorAll('button')].find((button) => button.textContent?.includes('Load more'));
+    await act(async () => loadMore!.click());
     expect(loaded).toBe(true);
   } finally {
-    act(() => root.unmount());
-    host.remove();
+    page.unmount();
   }
 });
 
-test('the session filter counts questions without review items', async () => {
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
+test('an access request no session carries is a row, and opens in the pane', async () => {
+  const page = await mountPage({
+    initialItems: [],
+    sessionAsks: [],
+    accessRequests: [{ id: 'request:r1', title: 'Avery asks for App sales', agent: null, askedAt: '2026-12-01T00:00:00Z' }],
+    renderAccessRequest: (id) => <div data-testid="access-request">{id}</div>,
+  });
   try {
-    await act(async () =>
-      root.render(
-        <IntlTestProvider>
-          <TestUiHost>
-            <ReviewCenter initialItems={[]} sessionAsks={[ask]} />
-          </TestUiHost>
-        </IntlTestProvider>,
-      ),
-    );
-    await act(async () =>
-      (host.querySelector('button[aria-label="Filter"]') as HTMLButtonElement)?.click(),
-    );
-    const session = Array.from(document.querySelectorAll('[role="menuitem"]')).find(
-      (item) => item.textContent?.trim() === 'Session',
-    );
-    expect(!!session).toBe(true);
-    await act(async () => {
-      session?.dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }),
-      );
-    });
-    const options = Array.from(document.querySelectorAll('[role="menuitemradio"]'));
-    expect(
-      options.find((option) => option.textContent?.includes('All sessions'))?.textContent,
-    ).toContain('1');
-    expect(
-      options.find((option) => option.textContent?.includes('Test session'))?.textContent,
-    ).toContain('1');
+    expect(page.host.querySelector('[data-testid="review-request-row"]')?.textContent).toContain('Avery asks for App sales');
+    expect(page.host.querySelector('[data-testid="access-request"]')?.textContent).toBe('request:r1');
   } finally {
-    act(() => root.unmount());
-    host.remove();
+    page.unmount();
   }
 });
 
-test("a person's access request, which no session carries, shows at the top of Needs you", async () => {
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
+async function openMenu(trigger: HTMLElement) {
+  await act(async () => {
+    trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+    trigger.click();
+  });
+}
+
+test('the one filter menu narrows the list by agent and by session', async () => {
+  const page = await mountPage({
+    initialItems: [
+      change('cr:one', 'Make the plan', { sessionId: 's1' }),
+      change('cr:two', 'Write the report', { agent: 'finance', sessionId: 's2' }),
+    ],
+    sessionAsks: [ask],
+    sessionLabels: { s1: 'Planning', s2: 'Month end' },
+  });
   try {
-    await act(async () =>
-      root.render(
-        <IntlTestProvider>
-          <TestUiHost>
-            <ReviewCenter initialItems={[]} sessionAsks={[]} needsYouRequests={<div data-testid="access-requests">1 access request</div>} />
-          </TestUiHost>
-        </IntlTestProvider>,
-      ),
-    );
-    expect(host.querySelector('[data-testid="access-requests"]')?.textContent).toBe('1 access request');
+    await openMenu(page.host.querySelector<HTMLElement>('[data-testid="review-filter"]')!);
+    expect(document.querySelector('[data-testid="review-filter-session"]')).not.toBeNull();
+    const sub = document.querySelector<HTMLElement>('[data-testid="review-filter-agent"]')!;
+    await act(async () => { sub.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })); });
+    await act(async () => document.querySelector<HTMLElement>('[data-agent="finance"]')!.click());
+    expect(page.titles()).toHaveLength(1);
+    expect(page.titles()[0]).toContain('Write the report');
   } finally {
-    act(() => root.unmount());
-    host.remove();
+    page.unmount();
   }
 });
 
-test('in the swipe view, a link to an ask that is gone opens the questions stack, not a review card', async () => {
-  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
+test('grouped by agent, each agent heads its own rows', async () => {
+  window.localStorage.setItem('kortix.review.group', 'agent');
+  const page = await mountPage({
+    initialItems: [change('cr:one', 'Make the plan'), change('cr:two', 'Write the report', { agent: 'finance' })],
+    sessionAsks: [ask],
+  });
   try {
-    await act(async () =>
-      root.render(
-        <QueryClientProvider client={new QueryClient()}>
-          <IntlTestProvider>
-            <TestUiHost searchParams={new URLSearchParams({ id: 'question:already-answered' }).toString()}>
-              <ReviewCenter
-                initialItems={[approval]}
-                sessionAsks={[]}
-                deckEnabled
-                defaultView="cards"
-                needsYouDeck={({ paused }) => <div data-testid="asks-deck">{paused ? 'paused' : 'shown'}</div>}
-              />
-            </TestUiHost>
-          </IntlTestProvider>
-        </QueryClientProvider>,
-      ),
-    );
-    // The asks deck itself says the linked ask is no longer open (ask-deck.test.tsx).
-    expect(host.querySelector('[data-testid="asks-deck"]')?.textContent).toBe('shown');
+    const groups = [...page.host.querySelectorAll('[data-testid="review-group"]')].map((el) => el.getAttribute('aria-label'));
+    expect(groups).toHaveLength(3);
+    expect(groups).toContain('Finance');
+    expect(groups).toContain('No agent');
   } finally {
-    act(() => root.unmount());
-    host.remove();
+    page.unmount();
   }
 });
 
-test('in the swipe view, a new ask link opens the questions stack over an earlier pick of Reviews, and keeps it once answered', async () => {
-  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  const render = (searchParams: string) =>
-    root.render(
-      <QueryClientProvider client={new QueryClient()}>
-        <IntlTestProvider>
-          <TestUiHost searchParams={searchParams}>
-            <ReviewCenter
-              initialItems={[approval]}
-              sessionAsks={[ask]}
-              deckEnabled
-              defaultView="cards"
-              needsYouDeck={({ paused }) => <div data-testid="asks-deck">{paused ? 'paused' : 'shown'}</div>}
-            />
-          </TestUiHost>
-        </IntlTestProvider>
-      </QueryClientProvider>,
-    );
-  const pick = (label: string) => {
-    const tab = [...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent?.includes(label));
+test('a store that did not answer reads as an incomplete list, never as nothing waiting', async () => {
+  let retried = 0;
+  const page = await mountPage({ initialItems: [], sessionAsks: [], incomplete: true, onRefresh: () => { retried += 1; } });
+  try {
+    expect(page.host.textContent).toContain('This list is incomplete');
+    expect(page.host.textContent).not.toContain('Nothing needs you');
+    const retry = [...page.host.querySelectorAll('button')].find((button) => button.textContent === 'Retry')!;
+    await act(async () => retry.click());
+    expect(retried).toBe(1);
+  } finally {
+    page.unmount();
+  }
+});
+
+test('in the swipe view, Questions holds the asks beside the review cards', async () => {
+  const page = await mountPage({ initialItems: [change('cr:one', 'Make the plan')], sessionAsks: [ask], deckEnabled: true, defaultView: 'cards' });
+  const pick = async (label: string) => {
+    const tab = [...page.host.querySelectorAll('[role="tab"]')].find((node) => node.textContent === label);
     if (!tab) throw new Error(`Missing tab ${label}`);
     // Tabs activate on mousedown.
-    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+    await act(async () => { tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 })); });
   };
-  const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
   try {
-    await act(async () => render(''));
-    await act(async () => pick('Questions'));
-    expect(deck()).toBe('shown');
-    await act(async () => pick('Reviews'));
-    expect(deck()).toBe('paused');
-    await act(async () => render(new URLSearchParams({ id: ask.id }).toString()));
-    expect(deck()).toBe('shown');
-    // The linked question answered: its link clears, the questions stay on show.
-    await act(async () => render(''));
-    expect(deck()).toBe('shown');
-    // The viewer can still switch away.
-    await act(async () => pick('Reviews'));
-    expect(deck()).toBe('paused');
+    expect(page.deck()?.textContent).toStartWith('paused');
+    await pick('Questions');
+    expect(page.deck()?.textContent).toStartWith('shown');
+    await pick('Reviews');
+    expect(page.deck()?.textContent).toStartWith('paused');
+    // A link to a question opens that question over the cards.
+    await act(async () => page.url.go(`/review?${new URLSearchParams({ id: ask.id })}`));
+    expect(page.deck()?.getAttribute('data-ask')).toBe(ask.id);
+    expect(page.deck()?.textContent).toStartWith('shown');
   } finally {
-    act(() => root.unmount());
-    host.remove();
-  }
-});
-
-test('an ask link opened from Waiting or Done opens the Questions view, where its deck is', async () => {
-  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  // The connected page owns the segment (a server filter), as here.
-  function Page({ searchParams }: { searchParams: string }) {
-    const [segment, setSegment] = React.useState<'needs_you' | 'waiting' | 'done'>('needs_you');
-    return (
-      <TestUiHost searchParams={searchParams}>
-        <ReviewCenter
-          initialItems={[approval]}
-          sessionAsks={[ask]}
-          segment={segment}
-          onSegmentChange={setSegment}
-          needsYouDeck={() => <div data-testid="asks-deck">shown</div>}
-        />
-      </TestUiHost>
-    );
-  }
-  const render = (searchParams: string) =>
-    root.render(
-      <QueryClientProvider client={new QueryClient()}>
-        <IntlTestProvider>
-          <Page searchParams={searchParams} />
-        </IntlTestProvider>
-      </QueryClientProvider>,
-    );
-  const pick = (label: string) => {
-    const tab = [...host.querySelectorAll('[role="tab"]')].find((node) => node.textContent?.startsWith(label));
-    if (!tab) throw new Error(`Missing tab ${label}`);
-    // Tabs activate on mousedown.
-    tab.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
-  };
-  const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
-  const view = () => host.querySelector('[role="tab"][aria-selected="true"]')?.textContent;
-  try {
-    await act(async () => render(''));
-    // Needs you holds the review items; the questions have their own view.
-    expect(deck()).toBeUndefined();
-    for (const [away, id] of [['Done', ask.id], ['Waiting', 'question:synthetic-answered']]) {
-      await act(async () => pick(away));
-      expect(deck()).toBeUndefined();
-      // A new ask link, in the same page.
-      await act(async () => render(new URLSearchParams({ id }).toString()));
-      expect(view()).toStartWith('Questions');
-      expect(deck()).toBe('shown');
-    }
-    // The viewer can still leave the questions while the link stays.
-    await act(async () => pick('Done'));
-    expect(view()).toStartWith('Done');
-    expect(deck()).toBeUndefined();
-  } finally {
-    act(() => root.unmount());
-    host.remove();
-  }
-});
-
-test('on the Review page, an ask link opens the questions deck, not the first review item', async () => {
-  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
-  const replaced: string[] = [];
-  const router = { push() {}, replace: (href: string) => void replaced.push(href), prefetch() {}, back() {} };
-  const page = (searchParams: string) => (
-    <QueryClientProvider client={new QueryClient()}>
-      <IntlTestProvider>
-        <TestUiHost router={router} searchParams={searchParams}>
-          <ReviewCenter
-            layout="focus"
-            initialItems={[approval]}
-            sessionAsks={[ask]}
-            needsYouDeck={() => <div data-testid="asks-deck">shown</div>}
-          />
-        </TestUiHost>
-      </IntlTestProvider>
-    </QueryClientProvider>
-  );
-  const link = new URLSearchParams({ id: ask.id }).toString();
-  const host = document.createElement('div');
-  document.body.append(host);
-  const deck = () => host.querySelector('[data-testid="asks-deck"]')?.textContent;
-  for (const opened of [true, false]) {
-    const root = createRoot(host);
-    replaced.length = 0;
-    try {
-      if (opened) {
-        // Opened from a shared link: the deck shows, and no review item takes
-        // the link's place in the URL.
-        await act(async () => root.render(page(link)));
-        expect(deck()).toBe('shown');
-        expect(replaced).toEqual([]);
-      } else {
-        // No link: the page opens its first review item; a new ask link in
-        // the same page then opens the deck.
-        await act(async () => root.render(page('')));
-        expect(deck()).toBeUndefined();
-        expect(replaced).toEqual([`/?${new URLSearchParams({ id: approval.id })}`]);
-        await act(async () => root.render(page(link)));
-        expect(deck()).toBe('shown');
-      }
-    } finally {
-      act(() => root.unmount());
-    }
-  }
-  host.remove();
-});
-
-test('on the Review page, after an ask link the review cards still answer their keys', async () => {
-  window.localStorage.removeItem('kortix.review.view');
-  const approval = MOCK_ITEMS.find((item) => item.kind === 'approval' && item.status === 'needs_you')!;
-  const pushed: string[] = [];
-  const router = { push: (href: string) => void pushed.push(href), replace() {}, prefetch() {}, back() {} };
-  const page = (searchParams: string) => (
-    <QueryClientProvider client={new QueryClient()}>
-      <IntlTestProvider>
-        <TestUiHost router={router} searchParams={searchParams}>
-          <ReviewCenter
-            layout="focus"
-            deckEnabled
-            defaultView="cards"
-            initialItems={[approval]}
-            sessionAsks={[ask]}
-            needsYouDeck={() => <div data-testid="asks-deck">shown</div>}
-          />
-        </TestUiHost>
-      </IntlTestProvider>
-    </QueryClientProvider>
-  );
-  const host = document.createElement('div');
-  document.body.append(host);
-  const root = createRoot(host);
-  try {
-    await act(async () => root.render(page(new URLSearchParams({ id: ask.id }).toString())));
-    expect(host.querySelector('[data-testid="asks-deck"]')?.textContent).toBe('shown');
-    // Back to Needs you through the breadcrumb's view menu: the link clears.
-    const trigger = [...document.querySelectorAll('button')].find((node) => node.textContent?.startsWith('Questions'));
-    if (!trigger) throw new Error('Missing view menu');
-    await act(async () => {
-      trigger.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
-      trigger.click();
-    });
-    const needsYou = document.querySelector<HTMLElement>('[data-view="needs_you"]');
-    if (!needsYou) throw new Error('Missing Needs you in the view menu');
-    await act(async () => needsYou.click());
-    await act(async () => root.render(page('')));
-    expect(host.querySelector('[data-testid="asks-deck"]')).toBeNull();
-    // Enter opens the top review card: the deck is not left paused.
-    const deck = host.querySelector('[role="region"][tabindex="-1"]');
-    if (!deck) throw new Error('Missing review cards');
-    await act(async () => deck.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
-    expect(pushed).toEqual([`/?${new URLSearchParams({ id: approval.id })}`]);
-  } finally {
-    act(() => root.unmount());
-    host.remove();
-    window.localStorage.removeItem('kortix.review.view');
+    page.unmount();
   }
 });
 
@@ -436,7 +279,7 @@ test('a connector approval opened in Review copies its own Review link', async (
         <QueryClientProvider client={new QueryClient()}>
           <IntlTestProvider>
             <TestUiHost pathname="/workspaces/w/review" searchParams={new URLSearchParams({ id: approval.id }).toString()}>
-              <ReviewCenter layout="focus" initialItems={[approval]} sessionAsks={[]} />
+              <ReviewCenter initialItems={[approval]} sessionAsks={[]} />
             </TestUiHost>
           </IntlTestProvider>
         </QueryClientProvider>,

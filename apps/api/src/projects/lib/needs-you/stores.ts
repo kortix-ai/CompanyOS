@@ -34,7 +34,7 @@ import { db } from '../../../shared/db';
 import { hiddenSpaceIds } from '../../../shared/space-access';
 import { qualifiedColumn } from '../../../shared/sql-qualified-column';
 import { changeRequestRowsVisible } from '../../change-requests';
-import { changeRequestToReviewItem } from '../../review-adapters';
+import { callRisk, changeRequestToReviewItem } from '../../review-adapters';
 import { openReviewSummaries, reviewRowsVisible, serializeReviewItem, statusesForSegment } from '../../review-items';
 import { type ApprovalCaller, approvalTargetOf, mayResolveApproval } from '../approval-authority';
 import { type AskVisibilityCaller, visibleAskSessionIds } from '../ask-visibility';
@@ -45,7 +45,7 @@ import { readAskSessions } from '../session-ask-sessions';
 import { type SessionAsk, listOpenAsks, permissionTitle, surfaceSessionIds } from '../session-asks';
 import { grantRequestNames, listOpenGrantRequests } from '../grant-requests';
 import { type AskSessionPair, askListable, inboxItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
-import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
+import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, approvalTitle, isoOf, itemDetail, itemTitle } from './map';
 
 /** Rows read per table for `resolved_today`, before the caller's filter. */
 const RESOLVED_READ_LIMIT = 200;
@@ -295,9 +295,9 @@ export async function readResolvedAsks(caller: NeedsYouCaller, since: Date): Pro
       .orderBy(desc(sessionColleagueAccess.decidedAt))
       .limit(RESOLVED_READ_LIMIT),
   ]);
-  const resolved = (sessionId: string, surface: string | null, item: Omit<SourceItem, 'session_id' | 'href'>): ResolvedAsk => {
+  const resolved = (sessionId: string, surface: string | null, item: Omit<SourceItem, 'session_id' | 'surface_session_id' | 'href'>): ResolvedAsk => {
     const surfaceSessionId = surface ?? sessionId;
-    return { session_id: sessionId, surface_session_id: surfaceSessionId, item: { ...item, session_id: sessionId, href: NEEDS_YOU_HREF.session(surfaceSessionId), answer_session_id: surfaceSessionId } };
+    return { session_id: sessionId, surface_session_id: surfaceSessionId, item: { ...item, session_id: sessionId, surface_session_id: surfaceSessionId, href: NEEDS_YOU_HREF.session(surfaceSessionId), answer_session_id: surfaceSessionId } };
   };
   const rows: ResolvedAsk[] = [
     ...questions.map((q) =>
@@ -418,8 +418,10 @@ export async function readResolvedReview(caller: NeedsYouCaller, since: Date): P
     ...decidableCalls.map((call): SourceItem => ({
       id: NEEDS_YOU_ID.call(call.executionId),
       kind: 'approval',
-      title: itemTitle(`Approve: ${call.actionPath}`, 'Approve a connector call'),
+      title: approvalTitle(call.actionPath),
       detail: null,
+      risk: callRisk(call.risk),
+      reviewer_id: null,
       session_id: call.sessionId ?? null,
       created_at: call.createdAt.toISOString(),
       resolved_at: call.resolvedAt?.toISOString() ?? null,

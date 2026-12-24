@@ -24,7 +24,7 @@ import { resolveApproval, type SessionAsk } from '@kortix/sdk';
 import { qk, useAnswerSessionAsk, useSessionAsks } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { CheckIcon, LinkBreakIcon, ShieldWarningIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { agentDisplayName } from '@kortix/shared';
 import { useLocale, useTranslations } from '../../i18n';
 import { AgentMark } from '../../internal/components/agent-mark';
@@ -32,22 +32,18 @@ import { timeAgo } from '../../internal/lib/relative-time';
 import { reviewItemLink, uiRoutes } from '../../lib/routes';
 import { CopyButton } from '../../markdown/copy-button';
 import { cn } from '../../internal/lib/utils';
-import { getFileCategory } from '../../files/viewer/preview-policy';
 import { Button } from '../../primitives/button';
 import { EmptyState } from '../../primitives/empty-state';
 import { Kbd } from '../../primitives/kbd';
 import { Skeleton } from '../../primitives/skeleton';
 import { errorToast, undoToast } from '../../primitives/toast';
 import type { PermissionRequest, QuestionRequest } from '../../internal/session-types';
+import { askPreview } from './ask-preview';
 import { ASK_DECK_TRAY_CLASS, DECK_KINDS, deckOrder } from './ask-deck-model';
 import { QuestionPrompt } from '../../session/prompts/question-prompt';
 import { SessionPermissionPrompt } from '../../session/prompts/session-permission-prompt';
 import { SessionAccessNotice, SessionGrantNotice } from '../../session/prompts/session-access-prompt';
 export { DECK_KINDS, deckOrder } from './ask-deck-model';
-
-const WorkPreview = lazy(async () => ({
-  default: (await import('../../workspace/review/work-preview')).WorkPreview,
-}));
 
 /** How long a decision waits for Undo before it is sent. */
 const UNDO_MS = 5_000;
@@ -379,15 +375,7 @@ function AskCard({
           <QuestionPrompt
             key={question.id}
             request={question}
-            renderPreview={(file) => {
-              const kind = getFileCategory(file.path);
-              if (kind !== 'image' && kind !== 'video') return null;
-              return (
-                <Suspense fallback={<Skeleton className="aspect-video w-full rounded-lg" />}>
-                  <WorkPreview projectId={projectId} file={file} />
-                </Suspense>
-              );
-            }}
+            renderPreview={(file) => askPreview(projectId, file)}
             onReply={(_id, answers) => onDecide('yes', answers)}
             onReject={() => onDecide('no')}
           />

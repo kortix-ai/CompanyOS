@@ -1,4 +1,5 @@
-import type { ApiReviewWork } from '@kortix/sdk';
+import { createHash } from 'node:crypto';
+import type { ApiReviewWork, ReviewArtifactInput } from '@kortix/sdk';
 import { splitHelp } from '../command-argv.ts';
 import {
   emitJson,
@@ -8,6 +9,7 @@ import {
   surfaceApiError,
   takeFlagBool,
   takeFlagValue,
+  takeFlagValues,
 } from '../command-helpers.ts';
 import { envWorkspaceId } from '../project-link.ts';
 import { ApiError, type ApiClient } from '../api/client.ts';
@@ -82,6 +84,8 @@ Subcommands:
       [--message <text>]            --revision accepts a suggestion at the
       [--revision <r>]              revision you reviewed (cr:<id> approve).
   bulk <verdict> <id> [<id> …]      Decide several NATIVE items in one call.
+  submit --title <t> --artifact <id> --next <text>
+                                    Submit artifacts for a person to approve.
   submit --kind <k> --title <t>     Submit an output, decision, or batch for
          [options]                  review. Needs project.review.submit.
 
@@ -112,6 +116,13 @@ review and a change request needs its diff in view, so both are reported and
 skipped — same rule as the dashboard's multi-select.
 
 Submit options:
+  --artifact <id>    An artifact to review, at its version now (<id>@<version>
+                     pins another). Repeat it to review several together; the
+                     first one shows first. Takes --next. The key, the kind and
+                     the session fill themselves in.
+  --next <text>      What you do once it is approved, in one sentence.
+  --replaces <item>  A new version of that review item, after "changes".
+  --reviewer <user>  Who decides. Default: the person who asked for the work.
   --kind <k>         ${SUBMIT_KINDS.join(' | ')} (required).
   --title <text>     One-line title (required).
   --summary <text>   The body a reviewer reads.
@@ -121,8 +132,8 @@ Submit options:
                      "note":"Final cut"}],"preview":"<text>"}. The inbox
                      plays the first image, video or audio file under
                      /drives and lists the rest.
-  --work <json>      Versioned output. Include key, next and files with workspace
-                     paths and full Git commit hashes. Requires a session.
+  --work <json>      Versioned output of repository files. Include key, next and
+                     files with paths and full Git commit hashes. Needs a session.
                      Set reviewer_id to assign a person. For a replacement, add
                      review_item_id and expected_revision, and use a fresh key.
   --agent <name>     Which agent produced it.
@@ -144,6 +155,8 @@ Examples:
   kortix review show cr:4d5e…
   kortix review act cr:4d5e… changes --message "Rename the flag first"
   kortix review bulk dismiss rv_1 rv_2
+  kortix review submit --title "New pricing page" --artifact <id> --next "Publish it"
+  kortix review submit --title "New pricing page" --artifact <id> --next "Publish it" --replaces rv_1
   kortix review submit --kind output --title "Review the cut" --work '{"key":"cut-v1","next":"Prepare a draft","files":[{"path":"cut.mp4","ref":"<commit>"}]}'
   kortix review act rv_1 changes --revision 1 --key note-1 --message "Hold the price" --anchor '{"path":"cut.mp4","ms":8000}'
   kortix review submit --kind decision --title "Ship v2 pricing" --risk medium
@@ -157,8 +170,13 @@ export async function runReview(argv: string[]): Promise<number> {
   const rest = argv.slice(1);
   const f: Record<string, string | undefined> = {};
   let json = false;
+  let artifacts: string[] = [];
   try {
     json = takeFlagBool(rest, ['--json']);
+    artifacts = takeFlagValues(rest, ['--artifact']);
+    f.next = takeFlagValue(rest, ['--next']);
+    f.replaces = takeFlagValue(rest, ['--replaces']);
+    f.reviewer = takeFlagValue(rest, ['--reviewer']);
     f.project = takeFlagValue(rest, ['--project', '--workspace']);
     f.host = takeFlagValue(rest, ['--host']);
     f.segment = takeFlagValue(rest, ['--segment']);
@@ -178,6 +196,9 @@ export async function runReview(argv: string[]): Promise<number> {
     return fail((err as Error).message);
   }
   if (f.work !== undefined && sub !== 'submit' && sub !== 'new') return fail('--work requires submit.');
+  if ((artifacts.length || f.next || f.replaces || f.reviewer) && sub !== 'submit' && sub !== 'new') {
+    return fail('--artifact, --next, --replaces and --reviewer require submit.');
+  }
   if (sub !== 'act' && (f.key !== undefined || f.anchor !== undefined || f.revision !== undefined)) {
     return fail('--key, --revision and --anchor require act.');
   }
@@ -196,7 +217,7 @@ export async function runReview(argv: string[]): Promise<number> {
       return reviewBulk(positional[0], positional.slice(1), f, json);
     case 'submit':
     case 'new':
-      return reviewSubmit(f, json);
+      return reviewSubmit(f, artifacts, json);
     default:
       process.stderr.write(`${status.err(`unknown subcommand "${sub}"`)}\n\n${HELP}`);
       return 2;
@@ -659,7 +680,49 @@ async function reviewBulk(
   return plan.native.length === 0 ? 1 : 0;
 }
 
-async function reviewSubmit(f: Record<string, string | undefined>, json: boolean): Promise<number> {
+/**
+ * The versioned submission of `--artifact`. The key is a hash of what is sent
+ * and of each artifact's version now: running the same command again returns
+ * the same item, and a changed artifact makes a new submission.
+ */
+async function artifactWork(
+  ctx: { client: ApiClient; projectId: string },
+  refs: string[],
+  f: Record<string, string | undefined>,
+): Promise<Record<string, unknown>> {
+  const files: ReviewArtifactInput[] = refs.map((ref) => {
+    const [artifact_id = '', version] = ref.split('@');
+    return version ? { artifact_id, version } : { artifact_id };
+  });
+  const base = `/workspaces/${ctx.projectId}`;
+  const [versions, replaced] = await Promise.all([
+    Promise.all(
+      files.map((file) =>
+        ctx.client.get<{ updated_at: string; entry_version: string | null }>(`${base}/artifacts/${encodeURIComponent(file.artifact_id)}`),
+      ),
+    ),
+    f.replaces ? ctx.client.get<{ review_item: ReviewItem }>(`${base}/review/items/${encodeURIComponent(f.replaces)}`) : null,
+  ]);
+  const work = {
+    next: f.next,
+    files,
+    ...(f.reviewer ? { reviewer_id: f.reviewer } : {}),
+    ...(replaced ? { review_item_id: replaced.review_item.review_item_id, expected_revision: replaced.review_item.metadata?.work?.revision } : {}),
+  };
+  const seen = versions.map((version) => [version.updated_at, version.entry_version]);
+  const key = createHash('sha256').update(JSON.stringify([f.title, f.summary, work, seen])).digest('hex').slice(0, 32);
+  return { key: `submit-${key}`, ...work };
+}
+
+async function reviewSubmit(f: Record<string, string | undefined>, artifacts: string[], json: boolean): Promise<number> {
+  if (artifacts.length > 0) {
+    f.kind ??= 'output';
+    if (f.kind !== 'output') return fail('--artifact requires --kind output.');
+    if (f.work !== undefined) return fail('Pass --artifact or --work, not both.');
+    if (!f.next) return missing('--next "<what you do once it is approved>"');
+  } else if (f.next || f.replaces || f.reviewer) {
+    return fail('--next, --replaces and --reviewer go with --artifact.');
+  }
   if (!f.kind) return missing(`--kind ${SUBMIT_KINDS.join('|')}`);
   if (!(SUBMIT_KINDS as readonly string[]).includes(f.kind)) {
     return fail(`--kind must be one of ${SUBMIT_KINDS.join(', ')}`);
@@ -711,9 +774,10 @@ async function reviewSubmit(f: Record<string, string | undefined>, json: boolean
       );
   }
 
-  if (work && !sessionId) return missing('--session <id> for versioned work');
+  if ((work || artifacts.length > 0) && !sessionId) return missing('--session <id> for versioned work');
   let item: ReviewItem;
   try {
+    if (artifacts.length > 0) work = await artifactWork(ctx, artifacts, f);
     item = await ctx.client.post<ReviewItem>(`/workspaces/${ctx.projectId}/review/items`, {
       kind: f.kind,
       title: f.title,

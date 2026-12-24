@@ -1,5 +1,5 @@
 /**
- * Needs you (project flag `kortix_v2_ux`): one list of everything that waits on
+ * Needs you: one list of everything that waits on
  * the caller in a workspace. The API reads it from the stores that hold each
  * item: parked session asks (questions, permission asks, connector approvals,
  * colleague access), review items, change requests, connector calls held for
@@ -41,6 +41,14 @@ export interface NeedsYouItem {
   /** The Bot (primary agent) the item belongs to; null when none. */
   bot_id: string | null;
   session_id: string | null;
+  /** The session a person has open for it: the ask's surface, else the session itself. Absent on an older server. */
+  surface_session_id?: string | null;
+  /** What kind of review item it is (`kind: 'review'` only). */
+  review_kind?: 'output' | 'decision' | 'batch';
+  /** The rated risk of a review item, a change request or an approval. */
+  risk?: 'none' | 'low' | 'medium' | 'high';
+  /** The person assigned to decide it. Null: anyone who may decide it. */
+  reviewer_id?: string | null;
   created_at: string;
   resolved_at: string | null;
   /** Where the web app resolves it, relative to the workspace (`/review?id=…`, `/sessions/<id>`, `/bot/<slug>` for an ask the caller's current Bot DM answers). */
@@ -64,9 +72,10 @@ export interface NeedsYouResponse {
   failed_sources?: Array<'asks' | 'review' | 'goals' | 'tasks'>;
 }
 
-/** `bot`: keep one Bot's items (its slug). `tz`: the caller's IANA time zone, where "today" starts for `resolved_today`. */
+/** `bot`: keep one Bot's items (its slug). `session`: keep what one session (or a child of it) waits on. `tz`: the caller's IANA time zone, where "today" starts for `resolved_today`. */
 export interface NeedsYouOptions {
   bot?: string;
+  session?: string;
   tz?: string;
   cursor?: string;
 }
@@ -78,6 +87,7 @@ export async function getNeedsYou(projectId: string, options?: NeedsYouOptions):
   }
   const params = [
     ...(options?.bot ? [`bot=${encodeURIComponent(options.bot)}`] : []),
+    ...(options?.session ? [`session=${encodeURIComponent(options.session)}`] : []),
     ...(options?.tz ? [`tz=${encodeURIComponent(options.tz)}`] : []),
     ...(options?.cursor ? [`cursor=${encodeURIComponent(options.cursor)}`] : []),
   ];

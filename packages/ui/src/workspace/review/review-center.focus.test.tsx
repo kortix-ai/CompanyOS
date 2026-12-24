@@ -60,7 +60,7 @@ const changeItem = (id: string, number: number, title: string) => ({
 async function mount(
   searchParams = '',
   deck?: { deckEnabled: boolean; defaultView: 'cards' | 'list' },
-  merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listLowRiskReady' | 'lowRiskReadyTotal' | 'loadMore'>,
+  merge?: Pick<NonNullable<Parameters<typeof ReviewCenter>[0]>, 'onMergeLowRisk' | 'listAllItems' | 'lowRiskReadyTotal' | 'loadMore'>,
   rail?: { pagePanel: HTMLDivElement; pageTools: HTMLDivElement },
   extraItems: unknown[] = [],
   asks: NonNullable<Parameters<typeof ReviewCenter>[0]>['sessionAsks'] = [],
@@ -79,7 +79,7 @@ async function mount(
           <TestUiHost router={router} pathname="/review" searchParams={searchParams}>
             <ProjectFilesProvider value={{ projectId: 'p1', ref: '', defaultBranch: 'main' }}>
               <SidebarContext.Provider value={rail ? { ...rail, open: true } as React.ContextType<typeof SidebarContext> : null}>
-                <ReviewCenter layout="focus" {...deck} {...merge} onAct={merge ? () => undefined : undefined} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={asks} />
+                <ReviewCenter {...deck} {...merge} onAct={merge ? () => undefined : undefined} initialItems={items as never} needsYouDeck={() => <div>Questions deck</div>} sessionAsks={asks} />
               </SidebarContext.Provider>
             </ProjectFilesProvider>
           </TestUiHost>
@@ -167,7 +167,7 @@ test('Merge all stays available above Cards and the closed list, with one confir
     const merged: string[] = [];
     const { host, root } = await mount('', { deckEnabled: true, defaultView }, {
       onMergeLowRisk: async (id) => { merged.push(id); },
-      listLowRiskReady: async () => ['cr:one', 'cr:three', 'cr:three'],
+      listAllItems: async () => ({ items: [changeItem('cr:one', 145, 'Make the onboarding plan'), changeItem('cr:three', 141, 'Write the welcome mail')] as never, complete: true }),
       lowRiskReadyTotal: 3,
     });
     try {
@@ -186,13 +186,11 @@ test('Merge all stays available above Cards and the closed list, with one confir
 });
 
 test('Merge all in search only confirms and merges matching changes', async () => {
-  let walked = false;
   const merged: string[] = [];
   const { host, root } = await mount('', undefined, {
     onMergeLowRisk: async (id) => { merged.push(id); },
-    listLowRiskReady: async () => {
-      walked = true;
-      return ['cr:one', 'cr:two', 'cr:other'];
+    listAllItems: async () => {
+      return { items: [changeItem('cr:one', 145, 'Make the onboarding plan'), changeItem('cr:two', 143, 'Make the risk register')] as never, complete: true };
     },
     lowRiskReadyTotal: 3,
   });
@@ -209,7 +207,6 @@ test('Merge all in search only confirms and merges matching changes', async () =
     const confirm = [...document.querySelectorAll('button')].find((b) => b.textContent === 'Merge 1 change');
     expect(confirm).toBeDefined();
     await act(async () => confirm!.click());
-    expect(walked).toBe(false);
     expect(merged).toEqual(['cr:one']);
   } finally {
     act(() => root.unmount());
@@ -220,7 +217,7 @@ test('Merge all closes without merging if no eligible changes remain', async () 
   const merged: string[] = [];
   const { host, root } = await mount('', undefined, {
     onMergeLowRisk: async (id) => { merged.push(id); },
-    listLowRiskReady: async () => [],
+    listAllItems: async () => ({ items: [], complete: true }),
   });
   try {
     await act(async () => host.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')!.click());
@@ -231,7 +228,7 @@ test('Merge all closes without merging if no eligible changes remain', async () 
   }
 });
 
-test('the active Review sidebar owns one full list, High risk on top, with search, filter and Merge all in its header', async () => {
+test('the active Review sidebar owns one full list, questions included, newest first, with search, filter and Merge all in its header', async () => {
   const pagePanel = document.createElement('div');
   const pageTools = document.createElement('div');
   document.body.append(pagePanel, pageTools);
@@ -249,12 +246,12 @@ test('the active Review sidebar owns one full list, High risk on top, with searc
     expect(pagePanel.querySelector('input')?.placeholder).toBe('Search reviews');
     expect(pageTools.querySelector('[data-testid="review-filter"]')).toBeTruthy();
     expect(pageTools.querySelector('[data-testid="review-view-menu"]')?.textContent).toBe('Needs you');
-    // One full list, High risk first; no Low risk or Questions groups in it.
-    expect(rows().length).toBe(3);
-    expect(rows()[0]).toContain('Rotate the billing keys');
+    // One full list: the changes and the older question under them.
+    expect(rows().length).toBe(4);
+    expect(rows()[0]).toContain('Make the onboarding plan');
     expect(pageTools.querySelector('[data-testid="review-merge-all"]')).toBeTruthy();
     expect(pagePanel.querySelector('[data-slot="collapsible-trigger"]')).toBeNull();
-    expect(pagePanel.textContent).not.toContain('Which format?');
+    expect(rows()[3]).toContain('Which format?');
     expect(host.querySelector('[data-testid="review-filter"]')).toBeNull();
   } finally {
     act(() => root.unmount());
@@ -263,27 +260,7 @@ test('the active Review sidebar owns one full list, High risk on top, with searc
   }
 });
 
-test('in the page list, a search filters the loaded rows only and reads no later page', async () => {
-  let reads = 0;
-  const { host, root } = await mount('', undefined, {
-    onMergeLowRisk: async () => {},
-    loadMore: { onLoadMore: () => { reads++; }, isLoading: false, isError: false },
-  });
-  try {
-    const toggle = host.querySelector<HTMLButtonElement>('[data-testid="review-peek-open"]')!;
-    if (toggle.getAttribute('aria-pressed') === 'false') await act(async () => toggle.click());
-    const search = host.querySelector<HTMLInputElement>('[data-testid="review-peek"] input')!;
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, 'onboarding');
-      search.dispatchEvent(new window.Event('input', { bubbles: true }));
-    });
-    expect(reads).toBe(0);
-  } finally {
-    act(() => root.unmount());
-  }
-});
-
-test('in the Review sidebar, a search reads later pages and prevents a partial filtered merge', async () => {
+test('in the Review sidebar, a search reads the later pages', async () => {
   let reads = 0;
   const pagePanel = document.createElement('div');
   const pageTools = document.createElement('div');
@@ -299,7 +276,6 @@ test('in the Review sidebar, a search reads later pages and prevents a partial f
       search.dispatchEvent(new window.Event('input', { bubbles: true }));
     });
     expect(reads).toBeGreaterThan(0);
-    expect(pageTools.querySelector<HTMLButtonElement>('[data-testid="review-merge-all"]')?.disabled).toBe(true);
   } finally {
     act(() => root.unmount());
     pagePanel.remove();

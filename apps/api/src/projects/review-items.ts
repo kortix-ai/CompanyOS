@@ -9,7 +9,7 @@
  */
 
 import { changeRequests, connectorCalls, connectorHeldCalls, connectors, projectSessions, reviewItems } from '@kortix/db';
-import { type AnyColumn, type SQL, and, desc, eq, getTableColumns, inArray, isNotNull, or, sql } from 'drizzle-orm';
+import { type AnyColumn, type SQL, and, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import { enrichPendingCallOnce } from '../connectors/approval-enrich-pending';
 import { approvalNotExpired, isApprovalExpired } from '../connectors/approval-expiry';
 import { captureException } from '../lib/sentry';
@@ -19,6 +19,7 @@ import { type StatusRule, transitionStatus, transitionStatusAll } from '../share
 import { isUuid } from '../shared/validate';
 import { humanReviewer } from './review-work';
 import { changeRequestRowsVisible } from './change-requests';
+import { raisedBySessionOf } from './review-item-origin';
 import type { ProjectReadView } from './lib/project-read-view';
 import {
   type ApprovalDecision,
@@ -29,6 +30,8 @@ import {
   CALL_ID_PREFIX,
   CR_REVIEW_STATUS,
   adapterSourceForId,
+  crOutcomeDetail,
+  changeRequestRisk,
   changeRequestToReviewItem,
   connectorCallToReviewItem,
   decidedCallState,
@@ -120,7 +123,7 @@ export function serializeReviewItem(row: ReviewItemRow) {
  * bulk endpoints). Answer like a miss instead, the same contract `getInboxItem`
  * keeps for an id that is not a uuid.
  */
-export async function getReviewItemById(reviewItemId: string, projectId: string, view?: ReadView) {
+export async function getReviewItemById(reviewItemId: string, projectId: string, view?: ReadView, closing?: { userId: string }) {
   if (!isUuid(reviewItemId)) return null;
   const [row] = await db
     .select()
@@ -128,7 +131,7 @@ export async function getReviewItemById(reviewItemId: string, projectId: string,
     .where(and(
       eq(reviewItems.reviewItemId, reviewItemId),
       eq(reviewItems.projectId, projectId),
-      view ? reviewRowsVisible(view) : sql`${reviewItems.metadata} -> 'work' is null`,
+      view ? reviewRowsVisible(view, closing) : sql`${reviewItems.metadata} -> 'work' is null`,
     ))
     .limit(1);
   return row ?? null;
@@ -244,6 +247,8 @@ export interface InboxQuery {
   kind?: ReviewItemRow['kind'];
   /** Only the items that one session raised (`origin_session_id`). */
   sessionId?: string;
+  /** Only the items whose session runs one of these agents, as stored (`storedAgentNames`). */
+  agents?: readonly string[];
   /** Default `REVIEW_PAGE_DEFAULT_LIMIT`. The route enforces the ceiling. */
   limit?: number;
   after?: InboxCursor | null;
@@ -333,6 +338,7 @@ export function changeRequestInboxItem(
 
 // `can_resolve` + `resolvers` are set on connector calls only.
 type InboxItem = ReturnType<typeof serializeReviewItem> & {
+  origin_session_title?: string | null;
   can_resolve?: boolean;
   resolvers?: ApprovalResolvers | null;
 };
@@ -426,6 +432,7 @@ async function pendingConnectorCalls(
   sessionId?: string,
   /** One call by id, expired or decided too: the by-id read reports either. */
   executionId?: string,
+  agents?: readonly string[],
 ): Promise<PendingConnectorCall[]> {
   const rows = await db
     .select({
@@ -461,6 +468,7 @@ async function pendingConnectorCalls(
             )
           : and(eq(connectorCalls.status, 'pending_approval'), approvalNotExpired),
         sessionId ? sql`${connectorCalls.sessionId}::text = ${sessionId}` : undefined,
+        agents ? inArray(projectSessions.agentName, [...agents]) : undefined,
         view.where(sql`${connectorCalls.sessionId}::text`, connectorCalls.actingUserId),
       ),
     );
@@ -507,9 +515,17 @@ async function connectorCallVerdicts(
  */
 type ReadView = Pick<ProjectReadView, 'where' | 'allows' | 'refsWhere' | 'refsVisible'> & { workWhere?: SQL };
 
-// Output discussions belong to the session, including when its creator has left a private channel.
-export function reviewRowsVisible(view: ReadView) {
-  const session = view.where(reviewItems.originSessionId);
+/**
+ * Output discussions belong to the session, including when its creator has left a private channel.
+ * `closing` (the act route, with the person who acts): an open output whose session was deleted is
+ * hidden from every list, but it can still be decided. With no session left, its reviewer reads it.
+ */
+export function reviewRowsVisible(view: ReadView, closing?: { userId: string }) {
+  const readsSession = view.where(reviewItems.originSessionId);
+  const session =
+    closing && readsSession
+      ? or(readsSession, and(isNull(reviewItems.originSessionId), sql`${reviewItems.metadata} #>> '{work,reviewer_id}' = ${closing.userId}`))
+      : readsSession;
   // Pending feedback requires a live destination. Keep completed history intact.
   // Outer columns render qualified: a bare `"project_id"` binds to `origin` (INC-2026-09-15).
   const destination = sql`(${qualifiedColumn(reviewItems.status)} not in ('needs_you', 'waiting') or exists (
@@ -519,7 +535,7 @@ export function reviewRowsVisible(view: ReadView) {
       and jsonb_typeof(origin.metadata -> 'deletedAt') is distinct from 'string'
   ))`;
   return or(
-    and(sql`${reviewItems.metadata} -> 'work' is not null`, destination, session, view.workWhere),
+    and(sql`${reviewItems.metadata} -> 'work' is not null`, closing ? undefined : destination, session, view.workWhere),
     and(sql`${reviewItems.metadata} -> 'work' is null`, view.where(reviewItems.originSessionId, reviewItems.createdBy)),
   );
 }
@@ -563,6 +579,9 @@ export async function openReviewSummaries(
       origin_session_id: reviewItems.originSessionId,
       title: reviewItems.title,
       summary: sql<string>`left(${reviewItems.summary}, 300)`,
+      kind: reviewItems.kind,
+      risk: reviewItems.risk,
+      reviewer_id: sql<string | null>`${reviewItems.metadata} #>> '{work,reviewer_id}'`,
       created: reviewItems.createdAt,
     }).from(reviewItems).where(and(
       eq(reviewItems.projectId, projectId),
@@ -574,6 +593,13 @@ export async function openReviewSummaries(
       origin_session_id: changeRequests.originSessionId,
       title: changeRequests.title,
       description: sql<string | null>`left(${changeRequests.description}, 300)`,
+      status: changeRequests.status,
+      headCommitSha: changeRequests.headCommitSha,
+      // The rating and the agent's summary, without the replies and the notes next to them.
+      metadata: sql<Record<string, unknown>>`jsonb_build_object(
+        'risk', ${changeRequests.metadata} -> 'risk',
+        'risk_override', ${changeRequests.metadata} -> 'risk_override',
+        'outcome', jsonb_build_object('summary', left(${changeRequests.metadata} #>> '{outcome,summary}', 300)))`,
       created: changeRequests.createdAt,
     }).from(changeRequests).where(and(
       eq(changeRequests.projectId, projectId),
@@ -587,8 +613,9 @@ export async function openReviewSummaries(
     ...native.map(({ created, ...row }) => ({
       ...row, detail: null, created_at: created.toISOString(), acted_at: null,
     })),
-    ...changes.map(({ id, description, created, ...row }) => ({
-      ...row, review_item_id: `cr:${id}`, summary: '', detail: { description },
+    ...changes.map(({ id, description, created, status, headCommitSha, metadata, ...row }) => ({
+      ...row, review_item_id: `cr:${id}`, summary: '', detail: { description, ...crOutcomeDetail(metadata) },
+      risk: changeRequestRisk({ status, headCommitSha, metadata }),
       created_at: created.toISOString(), acted_at: null,
     })),
     ...calls.filter(call => verdict(call)?.canResolve).map(call => connectorCallToReviewItem(call, verdict(call))),
@@ -603,7 +630,7 @@ export async function listInboxItems(
   view: ReadView,
 ) {
   const calls = await safeSource('connector_calls', () =>
-    pendingConnectorCalls(projectId, view, query.sessionId),
+    pendingConnectorCalls(projectId, view, query.sessionId, undefined, query.agents),
   );
   const caller = await resolveCaller();
   const status = statusForReviewer(caller);
@@ -621,6 +648,10 @@ export async function listInboxItems(
               q.segment ? reviewerStatusIn(status, statusesForSegment(q.segment)) : undefined,
               q.kind ? eq(reviewItems.kind, q.kind) : undefined,
               q.sessionId ? eq(reviewItems.originSessionId, q.sessionId) : undefined,
+              // An item with no session keeps the name it was submitted with.
+              q.agents
+                ? or(raisedBySessionOf(reviewItems.originSessionId, q.agents), and(isNull(reviewItems.originSessionId), inArray(reviewItems.agent, [...q.agents])))
+                : undefined,
               reviewRowsVisible(view),
               afterCursorSql(
                 q.after,
@@ -645,6 +676,7 @@ export async function listInboxItems(
               eq(changeRequests.projectId, projectId),
               statuses ? inArray(changeRequests.status, statuses) : undefined,
               q.sessionId ? eq(changeRequests.originSessionId, q.sessionId) : undefined,
+              q.agents ? raisedBySessionOf(changeRequests.originSessionId, q.agents) : undefined,
               changeRequestRowsVisible(view),
               afterCursorSql(
                 q.after,
@@ -749,12 +781,15 @@ export async function getInboxItem(
  * SQL, so the cost does not grow with the inbox history. Pending connector
  * calls take the list's verdict, so a call the caller may not resolve counts
  * nowhere (it is Waiting). An item with no session counts in the total only.
+ * `mayAct` false (no `project.review.act`): native items and change requests
+ * wait on someone else, as Needs you has it, and count in neither.
  * Same fault isolation as the list.
  */
 export async function reviewSummary(
   projectId: string,
   resolveCaller: () => Promise<ApprovalCaller>,
   view: ReadView,
+  mayAct = true,
 ): Promise<{
   needs_you_total: number;
   needs_you_by_session: Record<string, number>;
@@ -763,8 +798,8 @@ export async function reviewSummary(
   const caller = await resolveCaller();
   const status = statusForReviewer(caller);
   const [nativeCounts, crCounts, calls, waiting, done] = await Promise.all([
-    safeSource('native', () =>
-      db
+    safeSource('native', async () =>
+      !mayAct ? [] : db
         .select({ sessionId: reviewItems.originSessionId, count: sql<number>`count(*)::int` })
         .from(reviewItems)
         .where(
@@ -776,8 +811,8 @@ export async function reviewSummary(
         )
         .groupBy(reviewItems.originSessionId),
     ),
-    safeSource('change_requests', () =>
-      db
+    safeSource('change_requests', async () =>
+      !mayAct ? [] : db
         .select({ sessionId: changeRequests.originSessionId, count: sql<number>`count(*)::int` })
         .from(changeRequests)
         .where(

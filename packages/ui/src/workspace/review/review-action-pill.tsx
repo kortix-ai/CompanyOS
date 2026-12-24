@@ -46,9 +46,12 @@ export function ReviewActionPill({
   onPrev,
   onNext,
   tray,
+  outcome,
   docked = false,
 }: {
   docked?: boolean;
+  /** What was decided, where the verbs were: "Version approved." Shown when no verb is left. */
+  outcome?: React.ReactNode;
   /** Docked above the pill while it is closed: the agent's choices. */
   tray?: React.ReactNode;
   /** The item before and after this one. Absent: that arrow is disabled. Both absent: no arrows. */
@@ -67,7 +70,7 @@ export function ReviewActionPill({
 }) {
   const t = useTranslations('hardcodedUi.reviewPage');
   const open = replying && composer;
-  if (!open && !primary && !onReply && !dismiss && !extra && !onPrev && !onNext) return null;
+  if (!open && !primary && !onReply && !dismiss && !extra && !outcome && !onPrev && !onNext) return null;
   const arrows = Boolean(onPrev || onNext);
   const arrow = (side: 'prev' | 'next') => {
     const onClick = side === 'prev' ? onPrev : onNext;
@@ -163,6 +166,13 @@ export function ReviewActionPill({
                   </Hint>
                 ) : null}
                 {dismiss}
+              </div>
+            ) : outcome ? (
+              <div
+                data-testid="pill-outcome"
+                className="bg-popover pointer-events-auto flex h-[37px] items-center gap-2 rounded-xl border px-3 text-sm shadow-lg"
+              >
+                {outcome}
               </div>
             ) : null}
             {arrows ? arrow('next') : null}

@@ -1,4 +1,4 @@
-import { reviewItems } from '@kortix/db';
+import { projectSessions, reviewItems } from '@kortix/db';
 import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
@@ -23,7 +23,12 @@ import { assertConfigRead, type loadProjectForUser } from './lib/http-project-ac
 import { projectReadView, type ProjectReadView } from './lib/project-read-view';
 import { resourceDeniersAtRefs, resourceScopeApplies } from './lib/project-resources';
 import { loadVisibleSession, sessionIsTombstoned } from './lib/session-visibility';
-import { WorkError, type ReviewWork } from './review-work';
+import { resolveFeatureFlag } from '../feature-flags/registry';
+import { movedArtifact } from '../artifacts/moved';
+import { artifactVersionOpens, pinArtifactVersion, reviewArtifactPath, reviewerSight } from '../artifacts/review';
+import { ArtifactError, getArtifact, personViewer, type Viewer } from '../artifacts/service';
+import { artifactReaderOf, loadArtifactForCaller } from './lib/artifact-access';
+import { reviewPath, WorkError, type ReviewWork, type ReviewWorkFile, type Submission } from './review-work';
 
 type Project = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
@@ -32,8 +37,17 @@ type Project = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 const MAX_REVIEW_REFS = 100;
 type Files = ReviewWork['files'];
 type DenyAt = (ref: string) => { isDenied(path: string): boolean } | null;
-const readable = (files: Files, at: DenyAt) =>
-  files.length > 0 && files.every(({ path, ref }) => !at(ref)?.isDenied(path));
+/** The files a repository path rule applies to. An artifact keeps its own sharing: opening it checks that. */
+const repositoryFiles = (files: Files) => files.filter((file) => !file.artifact_id);
+const artifactIdsOf = (files: Files) => [...new Set(files.flatMap((file) => file.artifact_id ?? []))];
+export const readable = (files: Files, at: DenyAt) =>
+  files.length > 0 && repositoryFiles(files).every(({ path, ref }) => !at(ref)?.isDenied(path));
+
+/** Outputs that never named a repository file: they need no file read. */
+const artifactsOnly = sql`(
+  not jsonb_path_exists(${reviewItems.metadata}, '$.work.files[*] ? (!exists(@.artifact_id))')
+  and not jsonb_path_exists(${reviewItems.metadata}, '$.work.events[*].files[*] ? (!exists(@.artifact_id))')
+)`;
 
 export function evidenceOf(work: ReviewWork): Files {
   return [...work.files, ...work.events.flatMap((event) => event.files ?? [])];
@@ -72,7 +86,7 @@ export async function scopedWorkWhere(
     // this window: hidden, never shown unchecked.
     .limit(itemId ? 1 : SCOPED_WORK_ROWS);
   if (!rows.length) return sql`false`;
-  const refs = [...new Set(rows.flatMap((row) => row.files.map((file) => file.ref)))];
+  const refs = [...new Set(rows.flatMap((row) => repositoryFiles(row.files).map((file) => file.ref)))];
   const at = await deniers(refs);
   const approved = Object.fromEntries(
     rows.filter((row) => readable(row.files, at)).map((row) => [row.id, row.revision]),
@@ -90,12 +104,12 @@ export async function reviewReadView(
   const { row, actor, userId } = loaded;
   const projectId = row.projectId;
   const ctx = { actor, row, projectId };
-  // Outputs are workspace files: a reader needs the whole file read, not a path level.
+  // A repository file needs the whole file read, not a path level. An artifact does not.
   const fileRead = await assertConfigRead(c, row.accountId, projectId, { row, paths: [''], under: true }).then(
     (verdict) => verdict.fileRead,
     () => false,
   );
-  if (!fileRead) return { ...view, workWhere: sql`false` };
+  if (!fileRead) return { ...view, workWhere: artifactsOnly };
   if (!(await resourceScopeApplies(ctx))) return view;
   const workWhere = await scopedWorkWhere(
     projectId,
@@ -104,6 +118,17 @@ export async function reviewReadView(
     id,
   );
   return { ...view, workWhere };
+}
+
+/** Whether the session that submitted an output still exists. A deleted one takes no answer. */
+export async function workSessionLive(projectId: string, sessionId: string): Promise<boolean> {
+  if (!sessionId) return false;
+  const [origin] = await db
+    .select({ status: projectSessions.status, metadata: projectSessions.metadata })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
+    .limit(1);
+  return !!origin && !sessionIsTombstoned(origin);
 }
 
 export async function promptableWorkSessions(
@@ -115,6 +140,14 @@ export async function promptableWorkSessions(
   const openable = await view.openableSessionIds(ids);
   return mayPromptSessions(loaded.userId, loaded.row.accountId, [...openable]);
 }
+
+/**
+ * `low`: text the automated reviewer may decide. `none`: something to look at,
+ * so a person decides, with nothing to warn about. `high`: a file that changes
+ * how the workspace runs, or that failed a check.
+ */
+export type WorkRisk = 'none' | 'low' | 'high';
+const LOOKED_AT = /\.(png|jpe?g|gif|webp|avif|svg|mp4|webm|mov|mp3|wav|m4a|ogg|pdf|pptx?|docx?|xlsx?|html?)$/i;
 
 // Only bounded, passive text at the submitted commit can go to an automated reviewer.
 // Missing mode, unreadable text and incomplete checks all require a person.
@@ -143,8 +176,69 @@ async function lowRiskDocument(
   }
 }
 
-export async function verifyReviewFiles(c: Context<AppEnv>, loaded: Project, files: ReviewWork['files']) {
-  const { row, actor, userId } = loaded;
+/** An artifact error as the review route answers it. */
+function workErrorOf(error: unknown): never {
+  if (error instanceof ArtifactError) {
+    throw new WorkError(error.status === 403 || error.status === 404 ? error.status : 409, error.message);
+  }
+  if (error instanceof HTTPException && error.status === 403) throw new WorkError(403, 'You cannot open artifacts in this workspace.');
+  throw error;
+}
+
+/** The artifact, when the caller may open its files. */
+async function openArtifact(c: Context<AppEnv>, projectId: string, artifactId: string) {
+  const access = await loadArtifactForCaller(c, projectId, artifactId, 'content').catch(workErrorOf);
+  if (!access.ok) throw new WorkError(404, 'Artifact not found.');
+  return access.row;
+}
+
+/** The submission's files, each at an exact version: an artifact id becomes its name and the version it has now. */
+export async function resolveReviewFiles(c: Context<AppEnv>, loaded: Project, files: Submission['files']): Promise<ReviewWorkFile[]> {
+  const pinned: ReviewWorkFile[] = [];
+  // One at a time: each pin can take a commit of the same volume.
+  for (const file of files) {
+    if (!('artifact_id' in file)) {
+      pinned.push({ path: file.path, ref: file.ref });
+      continue;
+    }
+    const row = await openArtifact(c, loaded.row.projectId, file.artifact_id);
+    const path = reviewPath.safeParse(reviewArtifactPath(row));
+    if (!path.success) throw new WorkError(400, 'Rename this artifact in Files: its name cannot be shown in a review.');
+    const ref = await pinArtifactVersion(row, file.version).catch(workErrorOf);
+    pinned.push({ path: path.data, ref, artifact_id: row.artifactId, title: row.title });
+  }
+  if (new Set(pinned.map((file) => file.path)).size !== pinned.length) {
+    throw new WorkError(400, 'Two of these files have the same name. Rename one, or submit them in separate reviews.');
+  }
+  return pinned;
+}
+
+/**
+ * Check that the caller can open every file at its pinned version, and rate
+ * them. `opens: 'version'` skips the artifact's sharing: the caller takes the
+ * review over and gets the share with it (`artifactShares`).
+ */
+export async function verifyReviewFiles(
+  c: Context<AppEnv>,
+  loaded: Project,
+  files: Files,
+  opens: 'content' | 'version' = 'content',
+): Promise<WorkRisk> {
+  for (const file of files) {
+    if (!file.artifact_id) continue;
+    const row = opens === 'content' ? await openArtifact(c, loaded.row.projectId, file.artifact_id) : await getArtifact(loaded.row.projectId, file.artifact_id);
+    if (!row || !(await artifactVersionOpens(row, file.ref))) {
+      throw new WorkError(409, 'Could not open the submitted version. The artifact or this version of it is gone.');
+    }
+  }
+  const repository = repositoryFiles(files);
+  const rated = repository.length ? await verifyRepositoryFiles(c, loaded, repository) : 'none';
+  // The automated reviewer reads repository documents only: an artifact needs a person.
+  return rated === 'high' || repository.length === files.length ? rated : 'none';
+}
+
+async function verifyRepositoryFiles(c: Context<AppEnv>, loaded: Project, files: Files) {
+  const { row, actor } = loaded;
   const { fileRead } = await assertConfigRead(c, row.accountId, row.projectId, { row, paths: files.map((f) => f.path) });
   if (!fileRead) throw new WorkError(404, 'Review file not found.');
   const at = await resourceDeniersAtRefs(
@@ -154,19 +248,20 @@ export async function verifyReviewFiles(c: Context<AppEnv>, loaded: Project, fil
   );
   if (!readable(files, at)) throw new WorkError(404, 'Review file not found.');
   const project = await withProjectGitAuth(row);
-  let lowRisk = files.length > 0;
+  let risk: WorkRisk = 'low';
   // Read sequentially so the file reader's size limit also bounds peak memory.
   for (const { ref, path } of files) {
     try {
       if ((await resolveServedCommit(project, ref, { freshOnMiss: true, path })) !== ref)
         throw new WorkError(404, 'Commit not found.');
       const bytes = Buffer.from(await configSourceFor(row).readFileBytes(path, { at: ref }));
-      lowRisk &&= await lowRiskDocument(project, row.manifestPath ?? 'kortix.yaml', path, ref, bytes);
+      if (LOOKED_AT.test(path)) risk = risk === 'high' ? risk : 'none';
+      else if (!(await lowRiskDocument(project, row.manifestPath ?? 'kortix.yaml', path, ref, bytes))) risk = 'high';
     } catch {
       throw new WorkError(409, 'Could not open the submitted version. Check the file and commit.');
     }
   }
-  return lowRisk ? ('low' as const) : ('high' as const);
+  return risk;
 }
 
 export async function reviewOrigin(
@@ -192,16 +287,59 @@ export async function reviewOrigin(
   const reviewerId = named ?? requester;
   if (!reviewerId) throw new WorkError(400, 'Choose a reviewer.');
   await checkReviewerAccess(loaded, sessionId, files, reviewerId);
-  return { reviewerId, agent: row.agentName };
+  const sharer = artifactIdsOf(files).length ? await artifactReaderOf(c, loaded.row.projectId) : null;
+  return { reviewerId, agent: row.agentName, shareArtifactIds: await artifactShares(loaded, files, reviewerId, sharer) };
+}
+
+/** A person who is not the caller, with the workspace's access flags. */
+async function viewerOf(project: Project['row'], userId: string): Promise<Viewer | null> {
+  const viewer = await personViewer(project, userId, { peopleGrants: resolveFeatureFlag(project.metadata, 'path_access') });
+  if (!viewer) return null;
+  // With one tree the workspace's own folders follow the repository: never shared from here.
+  return resolveFeatureFlag(project.metadata, 'config_one_tree') ? { ...viewer, movedLevel: async () => 'none' } : viewer;
+}
+
+/**
+ * The artifacts the reviewer cannot open yet and gets a view share on. Changes
+ * nothing: the submit or the handoff writes it. Throws 403 when one cannot be
+ * shared. An artifact that no longer exists (an older version's) is skipped.
+ * `sharer` is who submitted the output: they sent it to be reviewed.
+ */
+async function artifactShares(loaded: Pick<Project, 'row'>, files: Files, reviewerId: string, sharer: Viewer | null): Promise<string[]> {
+  const ids = artifactIdsOf(files);
+  if (!ids.length) return [];
+  const { accountId, projectId } = loaded.row;
+  const [grant, reviewer] = await Promise.all([
+    authorize(actorForUser(reviewerId, accountId), PROJECT_ACTIONS.PROJECT_ARTIFACT_READ, { type: 'project', id: projectId }),
+    viewerOf(loaded.row, reviewerId),
+  ]);
+  if (!grant.allowed || !reviewer) throw new WorkError(403, 'Choose a reviewer who can open artifacts in this workspace.');
+  const shares: string[] = [];
+  for (const id of ids) {
+    const stored = await getArtifact(projectId, id);
+    if (!stored) continue;
+    const row = reviewer.movedLevel ? movedArtifact(stored, reviewer.movedLevel) : stored;
+    // Without the submitter no share can be made: the reviewer must see it already.
+    if ((await reviewerSight(row, reviewer, sharer ?? reviewer).catch(workErrorOf)) === 'share') shares.push(id);
+  }
+  return shares;
+}
+
+/** The view shares a person needs who takes the review over or receives it. The submitter shares: the output was theirs to send. */
+export async function handoffShares(loaded: Pick<Project, 'row'>, work: ReviewWork, submittedBy: string, reviewerId: string): Promise<string[]> {
+  const files = evidenceOf(work);
+  return artifactIdsOf(files).length ? artifactShares(loaded, files, reviewerId, await viewerOf(loaded.row, submittedBy)) : [];
 }
 
 async function checkReviewerAccess(loaded: Project, sessionId: string, files: Files, reviewerId: string) {
   const row = loaded.row;
   const actor = actorForUser(reviewerId, row.accountId);
   const grants = await Promise.all(
-    [PROJECT_ACTIONS.PROJECT_REVIEW_ACT, PROJECT_ACTIONS.PROJECT_REVIEW_READ, PROJECT_ACTIONS.PROJECT_FILE_READ].map(
-      (action) => authorize(actor, action, { type: 'project', id: row.projectId }),
-    ),
+    [
+      PROJECT_ACTIONS.PROJECT_REVIEW_ACT,
+      PROJECT_ACTIONS.PROJECT_REVIEW_READ,
+      ...(repositoryFiles(files).length ? [PROJECT_ACTIONS.PROJECT_FILE_READ] : []),
+    ].map((action) => authorize(actor, action, { type: 'project', id: row.projectId })),
   );
   const session = await loadVisibleSession({ row, userId: reviewerId, actor }, sessionId, null, null);
   if (grants.some((g) => !g.allowed) || !session || sessionIsTombstoned(session.row)) {
@@ -209,15 +347,15 @@ async function checkReviewerAccess(loaded: Project, sessionId: string, files: Fi
   }
   const at = await resourceDeniersAtRefs(
     { actor, projectId: row.projectId, row: loaded.row },
-    files.map((f) => f.ref),
+    repositoryFiles(files).map((f) => f.ref),
     MAX_REVIEW_REFS,
   );
   if (!readable(files, at)) throw new WorkError(403, 'The reviewer cannot open these files.');
   return { actor, session: session.row };
 }
 
-// A handoff never grants access. Check the entire history and the agent the next response will run.
-export async function eligibleReviewers(loaded: Project, sessionId: string, work: ReviewWork, ids: string[]) {
+// A handoff grants a view share on the output's own artifacts and nothing else (`handoffShares`). Check the entire history and the agent the next response will run.
+export async function eligibleReviewers(loaded: Project, sessionId: string, work: ReviewWork, ids: string[], submittedBy: string) {
   const { row, userId } = loaded;
   if (
     !ids.length ||
@@ -233,6 +371,7 @@ export async function eligibleReviewers(loaded: Project, sessionId: string, work
     if (candidate === userId) continue;
     try {
       const { actor, session } = await checkReviewerAccess(loaded, sessionId, files, candidate);
+      await handoffShares(loaded, work, submittedBy, candidate);
       if (!(await mayPromptSessions(candidate, row.accountId, [sessionId])).has(sessionId)) continue;
       await resolveAndAuthorizeAgentAs(
         actor,

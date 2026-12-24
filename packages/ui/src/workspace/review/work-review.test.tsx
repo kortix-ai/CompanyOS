@@ -186,6 +186,10 @@ test('the current preview gates approval, timestamps feedback, and keeps a repla
     await act(async () => button('Approve v2')!.click());
     expect(actions[1]).toMatchObject({ revision: 2, verdict: 'approve' });
     expect(actions[1].key).not.toBe(actions[0].key);
+    // The bar says what was decided, and still leads to the next review.
+    expect(host.querySelector('[data-testid="pill-outcome"]')?.textContent).toBe('Version approved.');
+    step('next').click();
+    expect(navigation).toBe(1);
   } finally {
     act(() => root.unmount());
     qc.clear();

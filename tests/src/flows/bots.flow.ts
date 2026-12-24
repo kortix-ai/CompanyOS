@@ -613,8 +613,12 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
   const { project, world } = await openWorld(ctx);
   const params = { projectId: project.id };
   try {
-    await ctx.step('with kortix_v2_ux off, GET /needs-you → 403 feature_disabled; an anonymous caller → 401', async () => {
-      (await world.owner.get(NEEDS_YOU, { params })).status(403).body().has('$.code', 'feature_disabled').has('$.feature', 'kortix_v2_ux');
+    await ctx.step('with kortix_v2_ux off, GET /needs-you → 200 in the contract shape and no link opens a Bot page; an anonymous caller → 401', async () => {
+      const off = (await world.owner.get(NEEDS_YOU, { params })).status(200);
+      off.body().schema(NeedsYouResponseSchema);
+      const { items, resolved_today } = off.json<NeedsYouResponse>();
+      const bot = [...items, ...resolved_today].find((item) => item.href.startsWith('/bot/'));
+      if (bot) throw new Error(`a Bot link with the flag off: ${JSON.stringify(bot)}`);
       (await ctx.client.as(ctx.P.ANON).get(NEEDS_YOU, { params })).status(401);
     });
 
@@ -629,10 +633,11 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
       }
     });
 
-    await ctx.step('?bot=ledger narrows to one Bot → 200; an unknown tz or a bot longer than a slug → 400 needs_you_invalid', async () => {
+    await ctx.step('?bot=ledger narrows to one Bot → 200; an unknown tz, a bot longer than a slug or a session that is no id → 400 needs_you_invalid', async () => {
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'ledger' } })).status(200).body().schema(NeedsYouResponseSchema);
       (await world.owner.get(NEEDS_YOU, { params, query: { tz: 'Not/AZone' } })).status(400).body().has('$.code', 'needs_you_invalid');
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'x'.repeat(65) } })).status(400).body().has('$.code', 'needs_you_invalid');
+      (await world.owner.get(NEEDS_YOU, { params, query: { session: 'mine' } })).status(400).body().has('$.code', 'needs_you_invalid');
     });
   } finally {
     await world.close();

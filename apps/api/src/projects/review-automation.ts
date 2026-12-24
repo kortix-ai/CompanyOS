@@ -156,6 +156,9 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
         verdict: 'escalate',
         feedback: 'Three rounds of corrections are complete. Please check the latest version.',
       };
+    } else if (work.files.some((file) => file.artifact_id)) {
+      // An artifact is shown, not read as text: only a person can judge it.
+      result = { verdict: 'escalate', feedback: 'This version includes an artifact, so a person needs to look at it and decide.' };
     } else {
       const project = await loadProjectRow(row.projectId);
       if (!project || config.userId !== work.reviewer_id || row.risk !== 'low') throw Error('Human required');
@@ -171,7 +174,7 @@ export async function runWorkReview(row: ReviewWorkRow): Promise<void> {
         config.userId,
         config.author,
         config.rule,
-        evidenceOf(work),
+        evidenceOf(work).filter((file) => !file.artifact_id),
         async () => {
           const documents = [];
           for (const file of work.files) {

@@ -70,6 +70,7 @@ import { type AgentFace, LineAvatar, RowView, UnreadLine } from './bot-conversat
 import { anyThreadWaits, chatTimeline, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
+import { BotReviewCard } from './bot-review-card';
 import { type BotAskPlan, workWaitsOnAsk } from './bot-ask-plan';
 import type { ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { BotEarlierSessions } from './bot-earlier-sessions';
@@ -476,7 +477,7 @@ export function BotThreadedChat({
       composer: (props) => (
         // The Agent's model sits inside the card, before the voice button.
         <>
-          <ReviewSettings suggest projectId={projectId} bot={bot} />
+          <ReviewSettings suggest waiting={asks.work.length > 0} projectId={projectId} bot={bot} />
         <AgentMessageComposer
           projectId={projectId}
           agentName={bot.bot_id}
@@ -487,7 +488,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, waitingRoots, chat.member_count, t, history, projectId, agentFolder, background],
+    [bot, chat.workers, waitingRoots, chat.member_count, t, history, projectId, agentFolder, background, asks.work.length],
   );
 
   const main = (
@@ -713,6 +714,19 @@ function ThreadedConversation({
   }
 
   const empty = shown.length === 0 && history.length === 0;
+  // A viewer who cannot answer here gets the way to the finished work instead of its card.
+  const askCards = (
+    <div data-worker-ask="" className="contents">
+      <NeedsInputLeadContext.Provider value={askLead}>
+        <BotAskCards projectId={projectId} plan={canChat ? asks : { ...asks, pages: [...asks.work, ...asks.pages] }} />
+      </NeedsInputLeadContext.Provider>
+      {canChat ? (
+        <div className="w-full empty:hidden">
+          <BotReviewCard projectId={projectId} items={asks.work} />
+        </div>
+      ) : null}
+    </div>
+  );
   // One card at a time: the next question follows the answer.
   const ask = asks.sessions[0] ?? null;
   const access = asks.access[0] ?? null;
@@ -720,7 +734,7 @@ function ThreadedConversation({
   const questions = asks.sessions.filter((entry) => askKindOf(entry.item) === 'question').length;
   // What waits on the person comes first, then what the Agent does now.
   const scrollStatus: ScrollToLatestStatus =
-    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : 'idle';
+    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : canChat && asks.work.length > 0 ? 'permission' : 'idle';
   return (
     <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       {/* The top fade, as on dev's Bot chat: the bottom fade mirrored, the page colour at the top. */}
@@ -731,7 +745,10 @@ function ThreadedConversation({
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {empty ? (
-          <div className={cn(COLUMN, 'pt-24', DOCK_CLEARANCE)}>{source.intro({ empty: true, ready: confirmed, onStart: canChat ? start : undefined })}</div>
+          <div className={cn(COLUMN, 'flex flex-col gap-4 pt-24', DOCK_CLEARANCE)}>
+            {source.intro({ empty: true, ready: confirmed, onStart: canChat ? start : undefined })}
+            {askCards}
+          </div>
         ) : (
           <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-24', DOCK_CLEARANCE)}>
             <>
@@ -756,11 +773,7 @@ function ThreadedConversation({
                   <RowView row={row} {...groupProps} typing={false} unread={unread} resend={resendIfAllowed} />
                 </Fragment>
               ))}
-              <div data-worker-ask="" className="contents">
-                <NeedsInputLeadContext.Provider value={askLead}>
-                  <BotAskCards projectId={projectId} plan={asks} />
-                </NeedsInputLeadContext.Provider>
-              </div>
+              {askCards}
             </>
           </div>
         )}

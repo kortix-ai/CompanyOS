@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import { useTranslations } from '../../i18n';
 import { ProjectScope } from '../../internal/project-scope';
 import { InlineMeta } from '../../primitives/inline-meta';
+import { uiRoutes } from '../../lib/routes';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import type { NeedsInputAsk } from '../../session/prompts/needs-input-status';
@@ -107,10 +108,12 @@ function SessionAskCard({ projectId, ask }: { projectId: string; ask: BotSession
   return <BotAsks session={session} ask={state} />;
 }
 
-/** One quiet line for what needs its own page: how many, and the first one's page. */
+/** One quiet line for what needs its own page: how many, and the way to it. Several open the Review list, on this page. */
 function AsksOnPages({ projectId, items }: { projectId: string; items: readonly NeedsYouItem[] }) {
   const t = useTranslations('botPage');
-  const href = items[0] && !items[0].href.startsWith('/bot/') ? needsYouHref(projectId, items[0]) : null;
+  const first = items[0];
+  const href =
+    items.length > 1 ? uiRoutes().review?.(projectId) : first && !first.href.startsWith('/bot/') ? needsYouHref(projectId, first) : null;
   if (!href) return null;
   return (
     <InlineMeta>

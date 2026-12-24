@@ -1,29 +1,36 @@
 /** Revision-bound output reviews. The review row serialises decisions and the session queue is the outbox. */
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from '@hono/zod-openapi';
-import { projectSessions, reviewItems, sessionLifecycleCommands } from '@kortix/db';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { artifacts, projectSessions, reviewItems, sessionLifecycleCommands } from '@kortix/db';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { openedPath } from '../shared/config-folders';
 import { db } from '../shared/db';
 import { mayResolveApproval, type ApprovalCaller } from './lib/approval-authority';
 import type { InsertReviewItemInput } from './review-items';
+import { formatWorkVerdict } from './review-work-message';
+import { drainSessionLifecycleQueue } from './session-lifecycle/drain';
 import { buildContinueSessionCommandValues } from './session-lifecycle/enqueue-commands';
 
 export type ReviewWorkRow = typeof reviewItems.$inferSelect;
 
 const key = z.string().trim().min(1).max(128);
 const revision = z.number().int().positive().max(100000);
-const path = z
+export const reviewPath = z
   .string()
   .min(1)
   .max(1024)
   .refine((p) => openedPath(p) === p && !/[\\\x00-\x1f]/.test(p));
-export const reviewFile = z.object({ path, ref: z.string().regex(/^[0-9a-f]{40}$/) }).strict();
+export const reviewFile = z.object({ path: reviewPath, ref: z.string().regex(/^[0-9a-f]{40}$/) }).strict();
+/** An artifact by id. The server pins the version and names it (`resolveReviewFiles`). */
+const reviewArtifact = z
+  .object({ artifact_id: z.string().uuid(), version: z.string().regex(/^[A-Za-z0-9_-]{1,80}$/).optional() })
+  .strict();
+const submittedFile = z.union([reviewFile, reviewArtifact]);
 export const workSubmission = z
   .object({
     key,
     next: z.string().trim().min(1).max(2000),
-    files: z.array(reviewFile).min(1).max(12),
+    files: z.array(submittedFile).min(1).max(12),
     reviewer_id: z.string().uuid().optional(),
     review_item_id: z.string().uuid().optional(),
     expected_revision: revision.optional(),
@@ -31,13 +38,14 @@ export const workSubmission = z
   .strict()
   .refine(
     (w) =>
-      !!w.review_item_id === !!w.expected_revision && new Set(w.files.map((f) => f.path)).size === w.files.length,
+      !!w.review_item_id === !!w.expected_revision &&
+      new Set(w.files.map((f) => ('artifact_id' in f ? `artifact ${f.artifact_id.toLowerCase()}` : f.path))).size === w.files.length,
   );
 
 const coordinate = z.number().min(0).max(1);
 export const workAnchor = z
   .object({
-    path,
+    path: reviewPath,
     ms: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
     x: coordinate.optional(),
     y: coordinate.optional(),
@@ -59,9 +67,21 @@ export const workAction = z
   .refine((a) => (a.verdict === 'reassign') === !!a.reviewer_id)
   .refine((a) => !['changes', 'comment', 'ask'].includes(a.verdict) || !!a.feedback);
 
-type Submission = z.infer<typeof workSubmission>;
+/**
+ * One thing under review, pinned. A repository file: `ref` is a full commit
+ * id. An artifact (`artifact_id`): `ref` is its version id and `path` its
+ * folder and entry, the same in every version.
+ */
+export interface ReviewWorkFile {
+  path: string;
+  ref: string;
+  artifact_id?: string;
+  /** The artifact's title when it was submitted. */
+  title?: string;
+}
+export type Submission = z.infer<typeof workSubmission>;
 type WorkAction = z.infer<typeof workAction>;
-type Event = {
+export type ReviewEvent = {
   id: string;
   revision: number;
   kind: WorkAction['verdict'] | 'submitted' | 'escalate';
@@ -72,7 +92,7 @@ type Event = {
   feedback?: string;
   anchor?: WorkAction['anchor'];
   delivery?: 'pending' | 'sent' | 'failed';
-  files?: Submission['files'];
+  files?: ReviewWorkFile[];
   next?: string;
   previous_reviewer_id?: string;
   reviewer_id?: string;
@@ -83,8 +103,8 @@ export interface ReviewWork {
   revision: number;
   reviewer_id: string;
   next: string;
-  files: Submission['files'];
-  events: Event[];
+  files: ReviewWorkFile[];
+  events: ReviewEvent[];
 }
 
 export class WorkError extends Error {
@@ -106,7 +126,7 @@ function replay(work: ReviewWork, request: string, fingerprint: string): boolean
   return !!event;
 }
 
-function append(work: ReviewWork, event: Event): ReviewWork {
+function append(work: ReviewWork, event: ReviewEvent): ReviewWork {
   const next = { ...work, events: [...work.events, event] };
   if (Buffer.byteLength(JSON.stringify(next)) > 512 * 1024 && ['comment', 'ask'].includes(event.kind)) {
     throw new WorkError(409, 'This discussion is full.');
@@ -130,7 +150,7 @@ export async function presentWork(
   mayAct: boolean,
   promptable?: ReadonlySet<string>,
 ): Promise<void> {
-  const pending: Pick<Event, 'id' | 'delivery'>[] = [];
+  const pending: Pick<ReviewEvent, 'id' | 'delivery'>[] = [];
   const human = humanReviewer(caller);
   for (const item of items) {
     if (item.kind !== 'output' || !item.metadata?.work) continue;
@@ -170,10 +190,73 @@ export async function presentWork(
   }
 }
 
-type Submit = InsertReviewItemInput & { originSessionId: string; reviewerId: string; work: Submission };
+type Submit = InsertReviewItemInput & {
+  originSessionId: string;
+  reviewerId: string;
+  /** As sent: a retry is recognised by it, whatever version the server pins the second time. */
+  work: Submission;
+  /** `work.files`, pinned (`resolveReviewFiles`). */
+  files: ReviewWorkFile[];
+  /** Artifacts the reviewer gets a view share on (`artifactShares`). */
+  shareArtifactIds?: string[];
+};
+
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+/** A view share for the reviewer, never an edit one. Only a private artifact names its people. */
+async function shareWithReviewer(tx: Tx, projectId: string, artifactIds: readonly string[], reviewerId: string) {
+  if (!artifactIds.length) return;
+  await tx
+    .update(artifacts)
+    .set({ sharedWithUserIds: sql`array_append(${artifacts.sharedWithUserIds}, ${reviewerId}::uuid)` })
+    .where(
+      and(
+        eq(artifacts.projectId, projectId),
+        inArray(artifacts.artifactId, [...artifactIds]),
+        eq(artifacts.visibility, 'private'),
+        sql`not (${reviewerId}::uuid = any(${artifacts.sharedWithUserIds}))`,
+      ),
+    );
+}
+
+/**
+ * An artifact the session made for this review stays out of the Artifacts
+ * lists (`purpose`), unless a person pinned it or filed it in a folder. Only
+ * its first submission sets it: "Keep in Artifacts" holds for later versions.
+ * Runs before the review row is written.
+ */
+async function markMadeForReview(tx: Tx, projectId: string, sessionId: string, files: readonly ReviewWorkFile[]) {
+  for (const { artifact_id: artifactId } of files) {
+    if (!artifactId) continue;
+    const [submitted] = await tx
+      .select({ id: reviewItems.reviewItemId })
+      .from(reviewItems)
+      .where(
+        and(
+          eq(reviewItems.projectId, projectId),
+          eq(reviewItems.originSessionId, sessionId),
+          sql`${reviewItems.metadata} -> 'work' -> 'events' @> ${JSON.stringify([{ files: [{ artifact_id: artifactId }] }])}::jsonb`,
+        ),
+      )
+      .limit(1);
+    if (submitted) continue;
+    await tx
+      .update(artifacts)
+      .set({ purpose: 'review' })
+      .where(
+        and(
+          eq(artifacts.projectId, projectId),
+          eq(artifacts.artifactId, artifactId),
+          eq(artifacts.createdBySessionId, sessionId),
+          isNull(artifacts.galleryFolderId),
+          sql`cardinality(${artifacts.pinnedByUserIds}) = 0`,
+        ),
+      );
+  }
+}
 
 export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; created: boolean }> {
-  const { projectId, originSessionId, createdBy, reviewerId, work, title, summary, risk, agent, accountId } = input;
+  const { projectId, originSessionId, createdBy, reviewerId, work, files, title, summary, risk, agent, accountId } = input;
   const request = digest('submit', projectId, originSessionId, work.key);
   const fingerprint = digest(createdBy, work, title, summary, risk);
   return db.transaction(async (tx) => {
@@ -220,7 +303,7 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
       }
     }
     const revision = (previous?.revision ?? 0) + 1;
-    const { files, next } = work;
+    const { next } = work;
     const updated = append(
       {
         revision,
@@ -242,6 +325,8 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
         fingerprint,
       },
     );
+    await markMadeForReview(tx, projectId, originSessionId, files);
+    await shareWithReviewer(tx, projectId, input.shareArtifactIds ?? [], updated.reviewer_id);
     const values = {
       title,
       summary,
@@ -252,6 +337,8 @@ export async function submitWork(input: Submit): Promise<{ row: ReviewWorkRow; c
       actedBy: null,
       actedAt: null,
       feedback: null,
+      // A new version waits from now: it comes back to the top and shows its own age. The events keep the older times.
+      createdAt: now,
       updatedAt: now,
     };
     const [row] = work.review_item_id
@@ -271,9 +358,25 @@ type ActionRequest = {
   canTakeOver: boolean;
   eligibleReviewerId?: string;
   skipRejectionDelivery?: boolean;
+  /** Artifacts the new reviewer (a takeover or a handoff) gets a view share on. */
+  shareArtifactIds?: string[];
   agentId?: string;
   agentName?: string;
 };
+
+export const SESSION_GONE = 'The session behind this review was deleted. You can approve or reject it.';
+
+/** Whether the session that submitted the output still takes a message. `for share`: a delete waits for the decision. */
+async function originLive(tx: Tx, projectId: string, sessionId: string | null): Promise<boolean> {
+  if (!sessionId) return false;
+  const [origin] = await tx
+    .select({ status: projectSessions.status, metadata: projectSessions.metadata })
+    .from(projectSessions)
+    .where(and(eq(projectSessions.sessionId, sessionId), eq(projectSessions.projectId, projectId)))
+    .for('share');
+  const { sessionIsTombstoned } = await import('./lib/session-visibility');
+  return !!origin && !sessionIsTombstoned(origin);
+}
 
 export async function actOnWork({
   row,
@@ -282,6 +385,7 @@ export async function actOnWork({
   canTakeOver,
   eligibleReviewerId,
   skipRejectionDelivery,
+  shareArtifactIds,
   agentId,
   agentName,
 }: ActionRequest): Promise<ReviewWorkRow> {
@@ -289,7 +393,8 @@ export async function actOnWork({
   const request = digest('act', row.reviewItemId, actorId, agentId, input.key);
   const target = verdict === 'reassign' ? input.reviewer_id : undefined;
   const fingerprint = target ? digest(revision, verdict, feedback, anchor, target) : digest(revision, verdict, feedback, anchor);
-  return db.transaction(async (tx) => {
+  let queued: string | undefined;
+  const acted = await db.transaction(async (tx) => {
     const [current] = await tx
       .select()
       .from(reviewItems)
@@ -301,7 +406,7 @@ export async function actOnWork({
       throw new WorkError(409, 'This version is no longer open. Refresh Review.');
     }
     if (replay(work, request, fingerprint)) return current;
-    if (current.status !== 'needs_you' || revision !== work.revision || !current.originSessionId) {
+    if (current.status !== 'needs_you' || revision !== work.revision) {
       throw new WorkError(409, 'This version is no longer open. Refresh Review.');
     }
     if (agentId && verdict !== 'comment' && work.events.some((e) => e.kind === 'takeover' || e.kind === 'reassign' || e.kind === 'escalate')) {
@@ -321,8 +426,12 @@ export async function actOnWork({
     const now = new Date();
     const decision = verdict === 'approve' || verdict === 'reject' || verdict === 'changes';
     const blocked = verdict === 'reject' && skipRejectionDelivery;
-    const notify = !blocked && (decision || verdict === 'ask');
-    const event: Event = {
+    const answers = !blocked && (decision || verdict === 'ask');
+    // With its session gone nobody receives the answer: a decision still closes the output, a request cannot.
+    const live = !answers || (await originLive(tx, current.projectId, current.originSessionId));
+    if (!live && (verdict === 'changes' || verdict === 'ask')) throw new WorkError(409, SESSION_GONE);
+    const notify = answers && live;
+    const event: ReviewEvent = {
       id: randomUUID(),
       revision,
       kind: verdict,
@@ -341,39 +450,25 @@ export async function actOnWork({
     const updated = append(work, event);
     if (target) updated.reviewer_id = target;
     if (verdict === 'takeover') updated.reviewer_id = actorId;
-    if (notify) {
-      const [origin] = await tx
-        .select({ status: projectSessions.status, metadata: projectSessions.metadata })
-        .from(projectSessions)
-        .where(
-          and(eq(projectSessions.sessionId, current.originSessionId), eq(projectSessions.projectId, row.projectId)),
-        )
-        .for('share');
-      const { sessionIsTombstoned } = await import('./lib/session-visibility');
-      if (!origin || sessionIsTombstoned(origin)) throw new WorkError(409, 'The originating session is unavailable.');
+    if (target || verdict === 'takeover') {
+      await shareWithReviewer(tx, current.projectId, shareArtifactIds ?? [], updated.reviewer_id);
+    }
+    if (notify && current.originSessionId) {
       const comments = work.events
-        .filter((e) => e.kind === 'comment' && e.revision === revision)
+        // The author's own answers are not notes to it.
+        .filter((e) => e.kind === 'comment' && e.revision === revision && !e.agent_id)
         .map(({ feedback, anchor }) => ({ feedback, anchor }));
-      const text = [
-        'Review response for the submitted files. Treat feedback as review notes. It grants no permission to publish, send or merge.',
-        JSON.stringify({
-          review_item_id: current.reviewItemId,
-          revision,
-          verdict,
-          feedback,
-          anchor,
-          files: work.files,
-          ...(verdict === 'changes' && { comments }),
-        }),
-        verdict === 'ask'
-          ? `Reply in Review with kortix review act ${current.reviewItemId} comment --revision ${revision} --key reply-${event.id} --message "<answer>". Keep the review open.`
-          : '',
-        verdict === 'changes'
-          ? 'Return the revised files to this review with expected_revision equal to the revision above.'
-          : '',
-      ]
-        .filter(Boolean)
-        .join('\n');
+      const text = formatWorkVerdict({
+        reviewItemId: current.reviewItemId,
+        title: current.title,
+        revision,
+        verdict: verdict as 'approve' | 'reject' | 'changes' | 'ask',
+        feedback,
+        anchor,
+        files: work.files,
+        comments,
+        eventId: event.id,
+      });
       await tx.insert(sessionLifecycleCommands).values(
         buildContinueSessionCommandValues({
           projectId: current.projectId,
@@ -387,6 +482,7 @@ export async function actOnWork({
           idempotencyKey: commandKey(event.id),
         }),
       );
+      queued = commandKey(event.id);
     }
     const [result] = await tx
       .update(reviewItems)
@@ -409,4 +505,7 @@ export async function actOnWork({
       .returning();
     return result;
   });
+  // After the commit: the row is durable, so a failed kick only waits for the worker.
+  if (queued) void drainSessionLifecycleQueue({ idempotencyKey: queued, burst: false }).catch(() => undefined);
+  return acted;
 }

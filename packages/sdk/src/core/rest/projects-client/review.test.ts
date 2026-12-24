@@ -1,5 +1,6 @@
 import { beforeEach, expect, mock, test } from 'bun:test';
 import { configureKortix } from '../../http/config';
+import { getNeedsYou } from './needs-you';
 import { bulkActReviewItems, getReviewSummary, listReviewItems } from './review';
 
 let urls: string[] = [];
@@ -45,6 +46,16 @@ test('listReviewItems sends the page query and returns next_cursor', async () =>
     'http://test.local/workspaces/P1/review/items?segment=done&kind=change&session_id=s1&limit=200&cursor=c1',
   ]);
   expect(page.next_cursor).toBe('c2');
+});
+
+test('the review list and the needs-you list narrow to one agent or one session', async () => {
+  nextBody = { review_items: [], items: [], resolved_today: [], by_bot: {} };
+  await listReviewItems('P1', { kind: 'output', agent: 'product designer' });
+  await getNeedsYou('P1', { session: 's1' });
+  expect(urls).toEqual([
+    'http://test.local/workspaces/P1/review/items?kind=output&agent=product+designer',
+    'http://test.local/workspaces/P1/needs-you?session=s1',
+  ]);
 });
 
 test('listReviewItems with no params stays a bare GET', async () => {

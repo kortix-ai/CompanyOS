@@ -1,6 +1,6 @@
 'use client';
 
-import { MagnifyingGlassIcon as Search, DotsThreeVerticalIcon as PanelIcon } from '@phosphor-icons/react';
+import { MagnifyingGlassIcon as Search, ListIcon as PanelIcon } from '@phosphor-icons/react';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { Hint } from '../../primitives/hint';
@@ -27,7 +27,7 @@ export function ReviewListToggle({ open, onToggle }: { open: boolean; onToggle: 
         onClick={onToggle}
         className="text-muted-foreground hover:text-foreground hit-area-2 shrink-0"
       >
-        <PanelIcon weight="bold" className="size-4" />
+        <PanelIcon className="size-4" />
       </Button>
     </Hint>
   );
@@ -39,13 +39,11 @@ export function ReviewListToggle({ open, onToggle }: { open: boolean; onToggle: 
  */
 export function ReviewListPane({
   rail,
-  actions,
   query,
   onQueryChange,
   children,
 }: {
   rail?: boolean;
-  actions?: React.ReactNode;
   query: string;
   onQueryChange: (query: string) => void;
   children: React.ReactNode;
@@ -70,14 +68,13 @@ export function ReviewListPane({
               if (query) onQueryChange('');
               else e.currentTarget.blur();
             }}
-            placeholder={rail ? searchLabel : t('search')}
-            aria-label={rail ? searchLabel : t('search')}
+            placeholder={searchLabel}
+            aria-label={searchLabel}
             variant="popover"
             size="md"
           />
         </InputGroupSearch>
       </div>
-      {actions && <div className={rail ? 'shrink-0 px-4 pb-2' : 'shrink-0 px-2 pb-2'}>{actions}</div>}
       <div className={rail ? 'min-h-0 flex-1 overflow-y-auto px-2' : 'min-h-0 flex-1 overflow-y-auto px-1.5 pt-1'}>{children}</div>
     </section>
   );

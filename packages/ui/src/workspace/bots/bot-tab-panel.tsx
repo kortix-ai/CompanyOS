@@ -1,7 +1,7 @@
 'use client';
 
 import { getWorkspaceSession, type Bot } from '@kortix/sdk';
-import { qk, useArtifact, useProjectApps, useWorkspaceGoal } from '@kortix/sdk/react';
+import { qk, useArtifact, useNeedsYou, useProjectApps, useWorkspaceGoal } from '@kortix/sdk/react';
 import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
 import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -17,6 +17,7 @@ import { UNTITLED_SESSION_LABEL, getSessionDisplayTitle } from '../../internal/l
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
+import { CountBadge } from '../../primitives/count-badge';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import Hint from '../../primitives/hint';
 import { Skeleton } from '../../primitives/skeleton';
@@ -78,6 +79,9 @@ export function BotTabPanel({
   const { tabs, active } = usePanelTabs(key);
   const shown = tabs.find((tab) => tab.key === active) ?? tabs[0]!;
   const list = useRef<HTMLDivElement>(null);
+  // What waits on the person from this Agent: the number its sidebar rows and the top of the Review list show.
+  const feed = useNeedsYou(projectId, { bot: bot.bot_id }).data;
+  const waiting = feed?.total ?? feed?.items.length ?? 0;
   const open = useCallback((tab: PanelTab) => openPanelTab(key, tab), [key]);
   const panel = useMemo<AgentPanel>(
     () => ({ projectId, bot, agentName: bot.agent_name ?? bot.bot_id, folder, sessions, open, pins, openSettings: onOpenSettings }),
@@ -194,6 +198,7 @@ export function BotTabPanel({
                       <span className="truncate">
                         <TabLabel projectId={projectId} tab={tab} />
                       </span>
+                      {tab.key === 'review' && waiting > 0 ? <CountBadge count={waiting} tone="waiting" /> : null}
                     </button>
                     {/* Over the glyph's slot, as in the header: the tab keeps its width. */}
                     {closable ? (

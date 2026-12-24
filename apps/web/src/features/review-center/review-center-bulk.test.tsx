@@ -57,6 +57,10 @@ mock.module('@kortix/ui/providers/ui-provider', () => ({
   useUiRouter: () => ({ push() {}, replace() {}, prefetch() {}, back() {} }),
 }));
 
+// The rows are in the page's list, closed at first.
+Object.assign(globalThis, { localStorage: window.localStorage });
+window.localStorage.setItem('kortix:review-list-open', '1');
+
 const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { NextIntlClientProvider } = await import('@/i18n/use-translations');
 const { PROJECT_ACTIONS, reviewVerdictAllowed } = await import('@kortix/sdk');
@@ -219,7 +223,7 @@ describe('selecting rows', () => {
     expect(option('Send report 9').getAttribute('aria-selected')).toBe('false');
   });
 
-  test('a change request shows no checkbox', () => {
+  test('a change request shows no checkbox where the host cannot close or merge it', () => {
     const cr = { ...mockItem('rv-change-1'), id: 'cr:9' } as ReviewItem;
     mount([cr]);
     expect(document.querySelector('button[role="checkbox"]')).toBeNull();
@@ -264,7 +268,8 @@ describe('bulk Approve', () => {
     expect(dialog.textContent).toContain('team · Weekly 2');
     expect(dialog.textContent).not.toContain('[redacted]');
     expect(dialog.textContent).toContain('High risk');
-    expect(dialog.textContent).toContain('Low risk');
+    // Low risk is not worth a word.
+    expect(dialog.textContent).not.toContain('Low risk');
     expect(bulkCalls).toEqual([]);
     const confirm = [...dialog.querySelectorAll('button')].find(
       (b) => b.textContent === 'Approve 3',

@@ -20,9 +20,20 @@ import { inferAuditSource } from '../../shared/audit';
 import { markApprovalCardDecided } from '../../channels/approval-card-relay';
 import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { projectCapabilityAllowed } from '../lib/http-project-access';
-import { actOnWork, humanReviewer, presentWork, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
+import { actOnWork, type ReviewWorkRow as ReviewItemRow, humanReviewer, presentWork, SESSION_GONE, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
 import { mayPromptSession } from '../lib/change-request-prompt';
-import { eligibleReviewers, promptableWorkSessions, reviewReadView, reviewOrigin, verifyReviewFiles, evidenceOf } from '../review-work-access';
+import {
+  eligibleReviewers,
+  evidenceOf,
+  handoffShares,
+  promptableWorkSessions,
+  resolveReviewFiles,
+  reviewOrigin,
+  reviewReadView,
+  verifyReviewFiles,
+  workSessionLive,
+} from '../review-work-access';
+import { agentFilterNames, labelReviewItems } from '../review-item-origin';
 import { isAdaptedId } from '../review-adapters';
 import { requireFeatureFlag } from '../../feature-flags/gate';
 import { logger } from '../../lib/logger';
@@ -54,6 +65,17 @@ const SEGMENTS = ['needs_you', 'waiting', 'done'] as const;
 /** Every verdict the act route takes: the first five for any item, the rest for an output (`metadata.work`). */
 const ACT_VERDICTS = ['approve', 'reject', 'changes', 'answer', 'dismiss', 'comment', 'ask', 'takeover', 'reassign'] as const;
 
+const AGENT_NAME_MAX = 64;
+
+/** The fields of a chat card (`relayReviewCard`). */
+const cardOf = (row: ReviewItemRow) => ({
+  review_item_id: row.reviewItemId,
+  kind: row.kind,
+  risk: row.risk,
+  title: row.title,
+  summary: row.summary,
+});
+
 export function registerReviewItemsRoutes(): void {
   // GET /v1/projects/:projectId/review/summary
   projectsApp.openapi(
@@ -66,7 +88,7 @@ export function registerReviewItemsRoutes(): void {
       tags: ['review'],
       summary: 'Count the review items that need you',
       description:
-        'How many review items wait on the caller (the Needs you segment of `GET /review/items`), in total and by originating session. Counts only: the always-mounted badges poll this, not the list.',
+        'How many review items wait on the caller (the Needs you segment of `GET /review/items` that the caller may decide), in total and by originating session. Counts only: the always-mounted badges poll this, not the list.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -99,6 +121,8 @@ export function registerReviewItemsRoutes(): void {
           projectId,
           () => approvalCallerOf(c, loaded, projectId),
           await reviewReadView(c, loaded),
+          // Who may not decide is not waited on: the same count Needs you gives.
+          await projectCapabilityAllowed(c, loaded.userId, loaded.row.accountId, projectId, PROJECT_ACTIONS.PROJECT_REVIEW_ACT),
         ),
         200,
       );
@@ -125,6 +149,7 @@ export function registerReviewItemsRoutes(): void {
             segment: queryText('`needs_you`, `waiting` or `done`. Default: all three. Anything else is a 400.'),
             kind: queryText('`change`, `approval`, `output`, `decision` or `batch`. Default: every kind. Anything else is a 400.'),
             session_id: queryText('Only the items raised from this session (a UUID).'),
+            agent: queryText('Only the items raised by sessions of this agent (its slug, at most 64 characters).'),
             limit: queryText(
               `Items per page, an integer from 1 to ${REVIEW_PAGE_MAX_LIMIT}. Default ${REVIEW_PAGE_DEFAULT_LIMIT}. Anything else is a 400.`,
             ),
@@ -162,6 +187,8 @@ export function registerReviewItemsRoutes(): void {
       }
       const sessionId = normalizeString(c.req.query('session_id'));
       if (sessionId && !isUuid(sessionId)) return c.json({ error: 'Invalid session_id' }, 400);
+      const agent = normalizeString(c.req.query('agent'));
+      if (agent && agent.length > AGENT_NAME_MAX) return c.json({ error: 'Invalid agent' }, 400);
       // normalizeString answers null for an absent param: test nullish, or
       // Number(null) is 0 and every plain list is refused.
       const rawLimit = normalizeString(c.req.query('limit'));
@@ -173,7 +200,11 @@ export function registerReviewItemsRoutes(): void {
       const after = rawCursor ? decodeInboxCursor(rawCursor) : null;
       if (rawCursor && !after) return c.json({ error: 'Invalid cursor' }, 400);
 
-      const [view, caller] = await Promise.all([reviewReadView(c, loaded), approvalCallerOf(c, loaded, projectId)]);
+      const [view, caller, agents] = await Promise.all([
+        reviewReadView(c, loaded),
+        approvalCallerOf(c, loaded, projectId),
+        agent ? agentFilterNames(loaded.row, agent) : undefined,
+      ]);
       const [page, lowRiskReady] = await Promise.all([
         listInboxItems(
           projectId,
@@ -181,6 +212,7 @@ export function registerReviewItemsRoutes(): void {
             segment: segment as ReviewSegment | undefined,
             kind: kind as (typeof KINDS)[number] | undefined,
             sessionId: sessionId ?? undefined,
+            agents,
             limit,
             after,
           },
@@ -190,6 +222,7 @@ export function registerReviewItemsRoutes(): void {
         // Every page, not only this one: "Low risk N" and Merge all count from it.
         lowRiskReadyTotal(projectId, view).catch(() => null),
       ]);
+      await labelReviewItems(loaded.row, view, page.items);
       if (page.items.some((item) => item.metadata?.work)) {
         await presentWork(
           page.items,
@@ -255,6 +288,7 @@ export function registerReviewItemsRoutes(): void {
         view,
       );
       if (!item) return c.json({ error: 'Review item not found' }, 404);
+      await labelReviewItems(loaded.row, view, [item]);
       if (item.metadata?.work) {
         const promptable = await promptableWorkSessions(loaded, view, [item]);
         await presentWork(
@@ -274,7 +308,7 @@ export function registerReviewItemsRoutes(): void {
         if (candidates !== undefined && work.can_act && item.origin_session_id && promptable.has(item.origin_session_id)) {
           const ids = candidates.split(',');
           if (ids.length > 20 || !ids.every((id) => isUuid(id))) return c.json({ error: 'Invalid reviewers' }, 400);
-          work.eligible_reviewer_ids = await eligibleReviewers(loaded, item.origin_session_id, work, ids);
+          work.eligible_reviewer_ids = await eligibleReviewers(loaded, item.origin_session_id, work, ids, item.created_by);
         }
       }
       return c.json({ review_item: item });
@@ -345,12 +379,13 @@ export function registerReviewItemsRoutes(): void {
       // against another member's private session would surface there.
       const originSessionId: string | null = normalizeString(body.session_id ?? body.sessionId);
       if (body.work !== undefined) {
-        const off = requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
-        if (off) return off;
         const parsed = workSubmission.safeParse(body.work);
+        // Off, nothing new enters Review. A new version still answers a request for changes on an output that is in it.
+        const off = parsed.success && parsed.data.review_item_id ? null : requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
+        if (off) return off;
         const origin = originSessionId ?? callerKortixSessionId(c);
         if (!parsed.success || !origin || kind !== 'output' || title.length > 500) {
-          return c.json({ error: 'Provide an output, session and files pinned to full commit IDs.' }, 400);
+          return c.json({ error: 'Provide an output, its session, and each file as an artifact ID or as a path with a full commit ID.' }, 400);
         }
         try {
           const work = parsed.data;
@@ -364,15 +399,16 @@ export function registerReviewItemsRoutes(): void {
             throw new WorkError(404, 'Review not found.');
           }
           const prior = previous?.metadata?.work as ReviewWork | undefined;
-          const { reviewerId, agent } = await reviewOrigin(
+          const files = await resolveReviewFiles(c, loaded, work.files);
+          const { reviewerId, agent, shareArtifactIds } = await reviewOrigin(
             c,
             loaded,
             origin,
-            prior ? [...evidenceOf(prior), ...work.files] : work.files,
+            prior ? [...evidenceOf(prior), ...files] : files,
             prior?.reviewer_id ?? work.reviewer_id,
             !!prior,
           );
-          const measuredRisk = await verifyReviewFiles(c, loaded, work.files);
+          const measuredRisk = await verifyReviewFiles(c, loaded, files);
           const { row, created } = await submitWork({
             accountId: loaded.row.accountId,
             projectId,
@@ -386,13 +422,21 @@ export function registerReviewItemsRoutes(): void {
             createdBy: loaded.userId,
             reviewerId,
             work,
+            files,
+            shareArtifactIds,
           });
           // The idempotency key may replay an item that has since acquired new evidence.
-          if (!created && !await getReviewItemById(row.reviewItemId, projectId, await reviewReadView(c, loaded, row.reviewItemId))) {
+          const view = await reviewReadView(c, loaded, row.reviewItemId);
+          if (!created && !await getReviewItemById(row.reviewItemId, projectId, view)) {
             throw new WorkError(404, 'Review not found.');
           }
-          if (created) void import('../review-automation').then((m) => m.runWorkReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
+          if (created) {
+            void import('../review-automation').then((m) => m.runWorkReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
+            // A person who works in Slack or Teams sees it there, with a link: an output is decided in Kortix, next to its files.
+            void relayReviewCard(origin, { ...cardOf(row), review_path: `/workspaces/${projectId}/review?id=${row.reviewItemId}` }).catch(() => {});
+          }
           const item = serializeReviewItem(row);
+          await labelReviewItems(loaded.row, view, [item]);
           await presentWork(
             [item],
             await approvalCallerOf(c, loaded, projectId),
@@ -434,13 +478,7 @@ export function registerReviewItemsRoutes(): void {
       // a no-op for web sessions (postReviewCard returns early when there's no live
       // Slack turn). Fire-and-forget so a slow Slack API never delays the 201.
       if (row.originSessionId) {
-        void relayReviewCard(row.originSessionId, {
-          review_item_id: row.reviewItemId,
-          kind: row.kind,
-          risk: row.risk,
-          title: row.title,
-          summary: row.summary,
-        }).catch(() => {});
+        void relayReviewCard(row.originSessionId, cardOf(row)).catch(() => {});
       }
       return c.json(serializeReviewItem(row), 201);
     },
@@ -498,10 +536,14 @@ export function registerReviewItemsRoutes(): void {
         return c.json({ error: 'Act on this item from its source view' }, 409);
       }
       const view = await reviewReadView(c, loaded, reviewItemId);
-      const existing = await getReviewItemById(reviewItemId, projectId, view);
+      const closing = verdict === 'approve' || verdict === 'reject' ? { userId: loaded.userId } : undefined;
+      const existing = await getReviewItemById(reviewItemId, projectId, view, closing);
       if (!existing) return c.json({ error: 'Review item not found' }, 404);
 
+      // An output with no session left passed its own check in the read above.
+      const orphan = !!existing.metadata?.work && !existing.originSessionId;
       if (
+        !orphan &&
         !(await view.allows({
           sessionId: existing.originSessionId,
           createdBy: existing.metadata?.work ? null : existing.createdBy,
@@ -510,8 +552,6 @@ export function registerReviewItemsRoutes(): void {
         return c.json({ error: 'Review item not found' }, 404);
       }
       if (existing.metadata?.work) {
-        const off = requireFeatureFlag(c, loaded.row.metadata, 'review_outcome');
-        if (off) return off;
         const caller = await approvalCallerOf(c, loaded, projectId);
         const reply =
           verdict === 'comment' && !!caller.callerSessionId && caller.callerSessionId === existing.originSessionId;
@@ -524,27 +564,30 @@ export function registerReviewItemsRoutes(): void {
             400,
           );
         try {
-          const origin = existing.originSessionId;
-          if (!origin) return c.json({ error: 'Review session unavailable' }, 409);
+          const origin = existing.originSessionId ?? '';
+          const live = await workSessionLive(projectId, origin);
+          if (!live && !closing) return c.json({ error: SESSION_GONE }, 409);
+          const work = existing.metadata.work as ReviewWork;
           const canPrompt =
-            !reply && (await view.openableSessionIds([origin])).has(origin) && (await mayPromptSession(c, loaded, origin));
+            !reply && live && (await view.openableSessionIds([origin])).has(origin) && (await mayPromptSession(c, loaded, origin));
           // Comments can also reach the agent in a later request for changes.
-          if (!reply && parsed.data.verdict !== 'reject' && !canPrompt) {
+          if (!reply && live && parsed.data.verdict !== 'reject' && !canPrompt) {
             return c.json({ error: 'You cannot send a response to this session.' }, 403);
           }
-          if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') {
-            await verifyReviewFiles(c, loaded, (existing.metadata.work as ReviewWork).files);
-          }
-          if (['approve', 'changes', 'ask'].includes(parsed.data.verdict)) {
+          if (parsed.data.verdict === 'approve') await verifyReviewFiles(c, loaded, work.files);
+          if (parsed.data.verdict === 'takeover') await verifyReviewFiles(c, loaded, work.files, 'version');
+          if (live && ['approve', 'changes', 'ask'].includes(parsed.data.verdict)) {
             await assertMayRunSessionAgent(c, loaded, projectId, origin);
           }
           const skipRejectionDelivery =
-            parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
+            live && parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
           const [eligibleReviewerId] = parsed.data.reviewer_id
-            ? await eligibleReviewers(loaded, origin, existing.metadata.work as ReviewWork, [parsed.data.reviewer_id])
+            ? await eligibleReviewers(loaded, origin, work, [parsed.data.reviewer_id], existing.createdBy)
             : [];
+          const next = parsed.data.verdict === 'takeover' ? actorId : eligibleReviewerId;
           const row = await actOnWork({
             eligibleReviewerId,
+            shareArtifactIds: next ? await handoffShares(loaded, work, existing.createdBy, next) : [],
             row: existing,
             actorId,
             input: parsed.data,
@@ -553,6 +596,7 @@ export function registerReviewItemsRoutes(): void {
             ...(reply && { agentId: existing.agent || 'author', agentName: existing.agent || 'Author' }),
           });
           const item = serializeReviewItem(row);
+          await labelReviewItems(loaded.row, view, [item]);
           await presentWork([item], caller, true);
           return c.json(item);
         } catch (error) {
@@ -575,7 +619,9 @@ export function registerReviewItemsRoutes(): void {
       });
       // Null after the read above: another reviewer decided it first.
       if (!row) return c.json({ error: 'Review item is already decided' }, 409);
-      return c.json(serializeReviewItem(row));
+      const item = serializeReviewItem(row);
+      await labelReviewItems(loaded.row, view, [item]);
+      return c.json(item);
     },
   );
 

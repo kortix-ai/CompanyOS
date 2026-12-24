@@ -49,7 +49,7 @@ mock.module('../../session/composer/session-chat-input', () => ({ SessionChatInp
 mock.module('./bot-model-switcher', () => ({ BotModelSwitcher: nothing }));
 mock.module('./review-settings', () => ({ ReviewSettings: nothing }));
 let asked: { sessionId: string; root: string | null; item: { kind: string; created_at?: string } }[] = [];
-mock.module('./bot-ask-cards', () => ({ BotAskCards: nothing, askKindOf: (item: { kind: string }) => item.kind, useBotAskPlan: () => ({ sessions: asked, access: [] }) }));
+mock.module('./bot-ask-cards', () => ({ BotAskCards: nothing, askKindOf: (item: { kind: string }) => item.kind, useBotAskPlan: () => ({ sessions: asked, access: [], work: [], pages: [] }) }));
 
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');

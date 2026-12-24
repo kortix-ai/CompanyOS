@@ -7,7 +7,10 @@ import { uiRoutes } from '../../lib/routes';
 import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
-import { SessionChangeRequestPrompt, UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { UndoMergeHost } from '../prompts/session-change-request-prompt';
+import { SessionReviewPrompt } from '../prompts/session-review-prompt';
+import { useWaitingOutputs } from '../prompts/use-waiting-outputs';
+import { askPreview } from '../prompts/ask-preview';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -432,6 +435,8 @@ function classifySessionError(err: unknown): KortixSendError {
  *  pressed the button for, and a stalled request must never hold it hostage
  *  with the agent still running. One round-trip's worth, no more. */
 const STOP_HOLD_DEADLINE_MS = 1500;
+/** One empty list, so a chat with no waiting change request keeps its card. */
+const NO_REQUESTS: ChangeRequest[] = [];
 
 
 // ============================================================================
@@ -2456,6 +2461,12 @@ export function SessionChat({
   // end comes into view once when one arrives.
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
+  // The change requests that wait on a person, in the review card at the
+  // transcript's end. The read lives in `SessionOutcomesProvider`; a session switch clears it.
+  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
+    { sessionId: undefined, requests: [] },
+  );
+  const waitingCrs = !readOnly && awaitingCrs.sessionId === projectSessionId ? awaitingCrs.requests : NO_REQUESTS;
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2489,7 +2500,7 @@ export function SessionChat({
       }
     };
   }, []);
-  // The composer locks into answer mode exactly while the docked question can
+  // The composer locks into answer mode exactly while the open question can
   // still be answered: a LIVE question (the runtime holds the turn on it) or a
   // PARKED ask (decided here through the asks API). The old gate was
   // `renderedQuestion && isBusy`, and it dropped the lock exactly when it
@@ -2977,6 +2988,8 @@ export function SessionChat({
   /** Any of the four asks holds the turn: its card stands where the busy line was. */
   const waitsOnPerson = awaitingUserInput || heldByAsk !== null;
   // What the scroll-to-latest button says while the reader is scrolled up.
+  // The outputs it submitted for review wait in the same card, before them.
+  const waitingOutputs = useWaitingOutputs(projectId, projectSessionId, { enabled: !readOnly, busy: isBusy });
   // A live ask (the run is blocked on it) outranks the work streaming below;
   // a parked question only shows once nothing else is going on.
   const scrollToLatestQuestion = liveQuestions[0] ?? (lastTurnWorking ? null : activePendingQuestion);
@@ -2992,7 +3005,7 @@ export function SessionChat({
           ? 'working'
           : scrollToLatestQuestion
             ? 'question'
-            : pendingPermissions.length || approvalShown
+            : pendingPermissions.length || approvalShown || waitingOutputs.length + waitingCrs.length > 0
               ? 'permission'
               : accessShown
                 ? 'access'
@@ -5365,11 +5378,6 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
-  // The change requests that wait on a person, docked on the chat input. The
-  // read lives in `SessionOutcomesProvider`; a session switch clears it.
-  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
-    { sessionId: undefined, requests: [] },
-  );
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5377,17 +5385,18 @@ export function SessionChat({
       ),
     [projectSessionId],
   );
-  const changeRequestDock = useMemo(
+  const reviewCard = useMemo(
     () =>
-      projectId && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
-        <SessionChangeRequestPrompt
+      projectId && waitingOutputs.length + waitingCrs.length > 0 ? (
+        <SessionReviewPrompt
           key={projectSessionId}
           projectId={projectId}
-          requests={awaitingCrs.requests}
-          onOpen={setOpenCrId}
+          outputs={waitingOutputs}
+          requests={waitingCrs}
+          onOpenChange={setOpenCrId}
         />
       ) : undefined,
-    [projectId, projectSessionId, awaitingCrs, setOpenCrId],
+    [projectId, projectSessionId, waitingOutputs, waitingCrs, setOpenCrId],
   );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
@@ -5976,6 +5985,7 @@ export function SessionChat({
                               onDiscuss={(text) => handleSend(text, undefined, undefined, undefined, { delivery: 'steer' })}
                               onReject={handleQuestionReject}
                               onActionChange={handleQuestionActionChange}
+                              renderPreview={(file) => askPreview(projectId, file)}
                             />
                           </div>
                         ) : null}
@@ -6004,6 +6014,10 @@ export function SessionChat({
                             permissions={pendingPermissions}
                             onReply={handlePermissionReply}
                           />
+                        </div>
+                        {/* The host stays mounted: the Undo of a merge opens its confirm after the card left. */}
+                        <div className="mt-6 w-full empty:hidden">
+                          <UndoMergeHost>{reviewCard}</UndoMergeHost>
                         </div>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
@@ -6138,7 +6152,7 @@ export function SessionChat({
 
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
-            <UndoMergeHost>
+            <>
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
@@ -6220,7 +6234,7 @@ export function SessionChat({
                 onCompactClick={runtimeCanCompact ? handleCompactClick : undefined}
                 quoteRequests={quoteRequests}
                 onQuoteRequestsApplied={handleQuoteRequestsApplied}
-                // Locks while the docked question is answerable — a live
+                // Locks while the open question is answerable — a live
                 // question or a parked ask — see `questionLock` above.
                 lockForQuestion={questionLock}
                 // Same dead-prompt guard as questions: only lock while the agent is
@@ -6229,14 +6243,12 @@ export function SessionChat({
                 lockForApproval={runtimePermissionLocksComposer(livePermissions.length, isBusy)}
                 onCustomAnswer={handleCustomAnswer}
                 questionButtonLabel={renderedQuestion ? questionAction.label : null}
-                // A docked question's answers are given in its card; the
+                // An open question's answers are given in its card; the
                 // composer asks the agent about it (`QuestionPrompt` `onDiscuss`).
                 questionPlaceholder={questionLock ? tQuestionPrompt('clarifyPlaceholder') : null}
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
-                inputSlot={changeRequestDock}
-                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
@@ -6265,7 +6277,7 @@ export function SessionChat({
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
-            </UndoMergeHost>
+            </>
           )}
         </SessionBodyRow>
       </ComposerDropZone>

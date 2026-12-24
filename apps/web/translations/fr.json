@@ -22105,7 +22105,8 @@
       "reasonPreviewUnavailable": "contenu indisponible",
       "reasonForbidden": "non autorisé",
       "reasonNotFound": "introuvable",
-      "reasonNotBulkActionable": "à décider une par une"
+      "reasonNotBulkActionable": "à décider une par une",
+      "merge": "Fusionner"
     },
     "reviewRisk": {
       "filter": "Risque",
@@ -22499,7 +22500,14 @@
         "comment": "Commentaire enregistré.",
         "takeover": "Vous examinez cette version.",
         "escalate": "Une personne doit examiner cette version."
-      }
+      },
+      "versionGone": "Cette version n’est plus enregistrée.",
+      "title": "Revue",
+      "notFound": "Cet élément n’est plus disponible.",
+      "approveAsk": "Approuver ce travail ?",
+      "openNamed": "Ouvrir {name}",
+      "notSaved": "Impossible de confirmer votre réponse. Réessayez.",
+      "approveWork": "Approuver"
     },
     "reviewPage": {
       "review": "Examiner",
@@ -22614,14 +22622,71 @@
           "code": "Code",
           "config": "Configuration",
           "other": "Autres fichiers"
-        }
+        },
+        "agent": "Agent",
+        "session": "Session",
+        "allAgents": "Tous les agents",
+        "allSessions": "Toutes les sessions",
+        "group": "Grouper par",
+        "noGroup": "Sans groupes"
       },
       "peek": {
         "show": "Afficher la liste",
         "hide": "Masquer la liste",
         "title": "Liste de revue",
         "search": "Rechercher des modifications"
-      }
+      },
+      "noAgent": "Aucun agent",
+      "noSession": "Aucune session",
+      "untitledSession": "Session sans titre",
+      "incomplete": {
+        "title": "Cette liste est incomplète",
+        "description": "Certains éléments ne se sont pas chargés.",
+        "retry": "Réessayer"
+      },
+      "menu": {
+        "title": "Autres actions",
+        "select": "Sélectionner des éléments",
+        "mergeLowRisk": "Fusionner les modifications à faible risque",
+        "nothingLowRisk": "Aucune modification à faible risque n’est prête"
+      },
+      "old": {
+        "title": "Rejeter les anciennes modifications",
+        "olderThan": "Antérieures à",
+        "days": "{count} jours",
+        "description": "Le travail est conservé. Vous pouvez rouvrir une modification depuis Terminé.",
+        "filtered": "Seules les modifications correspondant à vos filtres sont listées.",
+        "count": "{count, plural, one {# modification} other {# modifications}}",
+        "none": "Aucune modification n’est aussi ancienne.",
+        "confirm": "{count, plural, one {Rejeter # modification} other {Rejeter # modifications}}",
+        "cancel": "Annuler",
+        "failed": "Les anciennes modifications ne se sont pas chargées. Réessayez."
+      },
+      "partial": "Cela couvre les {count} éléments chargés jusqu’ici. Relancez pour le reste.",
+      "run": {
+        "dismissing": "{done} sur {total} rejetées",
+        "dismissed": "{done} rejetées",
+        "dismissedSome": "{done} rejetées · {skipped} non rejetées",
+        "stopped": "Arrêté. {done} rejetées, {left} non commencées.",
+        "notDismissed": "Impossible de la rejeter. Réessayez."
+      },
+      "toast": {
+        "updated": "Mis à jour",
+        "approved": "Approuvé",
+        "denied": "Refusé",
+        "sentBack": "Renvoyé à l’agent",
+        "answered": "Réponse envoyée"
+      },
+      "plain": {
+        "conflicts": "Quelqu’un a modifié les mêmes fichiers. Corriger d’abord ?",
+        "conflictsWhy": "L’agent peut le résoudre. Ensuite, cela revient ici.",
+        "nothing": "Votre espace de travail contient déjà ceci. Fermer ?",
+        "nothingWhy": "La fermeture ne change rien.",
+        "merged": "Fusionné dans votre espace de travail."
+      },
+      "details": "Détails",
+      "about": "À propos",
+      "conflictFiles": "Fichiers modifiés deux fois"
     }
   },
   "commandPalette": {
@@ -26879,7 +26944,8 @@
       "all": "Tous",
       "mine": "Les vôtres",
       "shared": "Partagés avec vous",
-      "pinned": "Épinglés"
+      "pinned": "Épinglés",
+      "review": "Révision"
     },
     "search": "Rechercher des artefacts",
     "loadError": "Impossible de charger les artefacts.",
@@ -27854,7 +27920,26 @@
         "convert": "Convertir",
         "save": "Enregistrer dans Kortix"
       }
-    }
+    },
+    "reviewState": {
+      "needsYou": "À vous de décider",
+      "withReviewer": "Chez un relecteur",
+      "waitingForChanges": "En attente de modifications",
+      "approved": "Approuvé",
+      "rejected": "Rejeté",
+      "done": "Terminé",
+      "dismissed": "Ignoré"
+    },
+    "reviewNeedYou": "{count, plural, one {# vous attend} other {# vous attendent}}",
+    "reviewOutputs": "{count, plural, one {# résultat} other {# résultats}}",
+    "reviewVersion": "Version {number}",
+    "reviewFolderName": "{agent}, {date}",
+    "reviewNoSession": "Sans session",
+    "reviewEmpty": "Les résultats qu’un agent soumet à révision apparaissent ici.",
+    "reviewLoadFailed": "Impossible de charger les résultats à réviser.",
+    "keepInArtifacts": "Conserver dans Artefacts",
+    "keptInArtifacts": "Conservé dans Artefacts",
+    "keepFailed": "Impossible de conserver l’artefact"
   },
   "emailConnect": {
     "homeTitle": "Où se trouve la boîte",
@@ -31100,8 +31185,8 @@
       "addTab": "Ajouter un onglet",
       "closeTab": "Fermer {name}",
       "showMore": "Afficher plus",
-      "noReview": "Aucune demande de modification pour le moment.",
-      "reviewFailed": "Les demandes de modification n’ont pas été chargées",
+      "noReview": "Rien à examiner pour le moment.",
+      "reviewFailed": "Les revues n’ont pas été chargées",
       "noArtifacts": "Rien de publié pour le moment.",
       "artifactsFailed": "Les artefacts n’ont pas été chargés",
       "noTerminal": "Le terminal s’ouvre une fois que l’agent a travaillé.",
@@ -31133,7 +31218,6 @@
       },
       "reviewFilter": {
         "agent": "Agent",
-        "open": "Ouvertes en premier",
         "created": "Date de création",
         "updated": "Dernière mise à jour",
         "files": "Fichiers modifiés",
@@ -31141,9 +31225,13 @@
         "desc": "Décroissant"
       },
       "reviewStatus": {
-        "open": "Ouvertes",
-        "merged": "Fusionnées",
-        "closed": "Fermées"
+        "needs_you": "Nécessite votre intervention",
+        "waiting": "En attente",
+        "done": "Terminé",
+        "approved": "Approuvées ou fusionnées",
+        "merged": "Fusionnée",
+        "rejected": "Refusées",
+        "dismissed": "Ignorées"
       },
       "noMatch": "Aucun résultat.",
       "clearSearch": "Effacer la recherche et le filtre",
@@ -31152,7 +31240,7 @@
       "unpin": "Détacher {name}",
       "searchApps": "Rechercher des applications",
       "searchGoals": "Rechercher des objectifs",
-      "searchReview": "Rechercher des modifications",
+      "searchReview": "Rechercher des revues",
       "noApps": "Aucune application pour le moment.",
       "appsFailed": "Les applications n’ont pas été chargées",
       "appGone": "Cette application n’est plus disponible.",
@@ -31174,7 +31262,16 @@
       "thisSession": "Cette session",
       "sessionWorking": "En cours",
       "driveRoot": "Tous les fichiers",
-      "driveFileMissing": "Ce fichier n’est plus dans le Drive."
+      "driveFileMissing": "Ce fichier n’est plus dans le Drive.",
+      "reviewKind": {
+        "output": "Résultat",
+        "change": "Modification",
+        "approval": "Approbation",
+        "question": "Question",
+        "access": "Accès",
+        "goal": "Objectif",
+        "task": "Tâche"
+      }
     },
     "tabs": {
       "work": "Tâches",

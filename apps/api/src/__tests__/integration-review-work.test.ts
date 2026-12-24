@@ -17,7 +17,7 @@ import {
 import {
   actOnWork,
   presentWork,
-  submitWork,
+  submitWork as submitPinned,
   workAction,
   workSubmission,
   type ReviewWork,
@@ -25,6 +25,10 @@ import {
 import { scopedWorkWhere } from '../projects/review-work-access';
 import { readOpenReview, readResolvedReview, type NeedsYouCaller } from '../projects/lib/needs-you/stores';
 import type { ApprovalCaller } from '../projects/lib/approval-authority';
+
+/** Repository files are their own pin. */
+const submitWork = (input: Omit<Parameters<typeof submitPinned>[0], 'files'>) =>
+  submitPinned({ ...input, files: input.work.files.flatMap((file) => ('path' in file ? [file] : [])) });
 
 const accountId = crypto.randomUUID();
 const projectId = crypto.randomUUID();
@@ -97,6 +101,26 @@ describe('revision-bound review', () => {
     }
   });
 
+  test('an answer starts its own delivery, without waiting for the worker', async () => {
+    const { row } = await submitWork({ ...submission, work: { ...submission.work, key: 'delivery' } });
+    const input = { revision: 1, verdict: 'approve' as const, key: 'delivery-ok' };
+    const acted = await actOnWork({ row, actorId: reviewerId, canTakeOver: false, input });
+    const event = (acted.metadata!.work as ReviewWork).events.at(-1)!;
+    const command = () =>
+      db
+        .select({ attempts: sessionLifecycleCommands.attempts, id: sessionLifecycleCommands.commandId })
+        .from(sessionLifecycleCommands)
+        .where(eq(sessionLifecycleCommands.idempotencyKey, `review-work:${event.id}`));
+    let [found] = await command();
+    for (let i = 0; i < 50 && found.attempts === 0; i++) {
+      await Bun.sleep(20);
+      [found] = await command();
+    }
+    expect(found.attempts).toBeGreaterThan(0);
+    await db.delete(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.commandId, found.id));
+    await db.delete(reviewItems).where(eq(reviewItems.reviewItemId, row.reviewItemId));
+  });
+
   test('one revision, one receipt under retries, contested decisions and legacy clients', async () => {
     const [first, retry] = await Promise.all([submitWork(submission), submitWork(submission)]);
     const { row } = first;
@@ -138,7 +162,8 @@ describe('revision-bound review', () => {
       .from(sessionLifecycleCommands)
       .where(eq(sessionLifecycleCommands.sessionId, originSessionId));
     expect(messages).toHaveLength(1);
-    expect(messages[0].payload.text).toContain('8000');
+    expect(messages[0].payload.text).toStartWith('[Review] Changes requested on Is this ready? (version 1): Extend the cut');
+    expect(messages[0].payload.text).toContain('"ms":8000');
     await db
       .update(sessionLifecycleCommands)
       .set({ status: 'succeeded' })
@@ -377,4 +402,13 @@ test('a deleted session leaves no pending output in Review or its count', async 
   expect((await reviewSummary(projectId, caller, full)).needs_you_total).toBe(before.needs_you_total);
   expect(await getInboxItem(projectId, row.reviewItemId, caller, full)).toBeNull();
   expect((await listInboxItems(projectId, {}, caller, full)).items.some(item => item.review_item_id === row.reviewItemId)).toBe(false);
+  // It can still be closed by its reviewer, and nothing is sent. A request for changes has nobody to answer it.
+  const closing = { userId: reviewerId };
+  expect((await getReviewItemById(row.reviewItemId, projectId, full, closing))?.reviewItemId).toBe(row.reviewItemId);
+  const action = { row, actorId: reviewerId, canTakeOver: false };
+  await expect(actOnWork({ ...action, input: { revision: 1, key: 'late-changes', verdict: 'changes', feedback: 'Again' } })).rejects.toMatchObject({ status: 409 });
+  const closed = await actOnWork({ ...action, input: { revision: 1, key: 'close', verdict: 'reject' } });
+  expect(closed.status).toBe('rejected');
+  expect((closed.metadata!.work as ReviewWork).events.at(-1)).not.toHaveProperty('delivery');
+  expect(await db.select().from(sessionLifecycleCommands).where(eq(sessionLifecycleCommands.sessionId, id))).toHaveLength(0);
 });

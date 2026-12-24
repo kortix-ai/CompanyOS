@@ -80,6 +80,9 @@ const invalidations = new Map<string, number>();
 // replica-local: `invalidateProjectMirror` sets it, and the base-move
 // broadcast runs that in every process.
 const invalidatedAt = new Map<string, number>();
+/** Per project: how often a caller asked for its next read to fetch ({@link expireProjectMirror}). */
+// replica-local: it only orders this process's own fetches.
+const expiries = new Map<string, number>();
 /** Bumped by every session-branch push: a whole-mirror fetch in flight across one does not mark the mirror fresh. */
 // replica-local: a push reaches only the process that proxied it.
 const sessionPushes = new Map<string, number>();
@@ -1200,7 +1203,10 @@ async function doRefreshMirror(
   branchOnly = false,
 ) {
   const epoch = invalidations.get(project.projectId) ?? 0;
-  const unmoved = () => (invalidations.get(project.projectId) ?? 0) === epoch;
+  const expiry = expiries.get(project.projectId) ?? 0;
+  // A fetch that began before a base move, or before a caller asked for a fresh read, proves nothing.
+  const unmoved = () =>
+    (invalidations.get(project.projectId) ?? 0) === epoch && (expiries.get(project.projectId) ?? 0) === expiry;
   const pushes = sessionPushes.get(project.projectId) ?? 0;
   const noSessionPush = () => (sessionPushes.get(project.projectId) ?? 0) === pushes;
   const repoPath = repoCachePath(project);
@@ -1656,10 +1662,22 @@ export async function reapGitCacheOverBudget(
  * upstream change.
  */
 export function invalidateProjectMirror(projectId: string): void {
+  expireProjectMirror(projectId);
+  invalidations.set(projectId, (invalidations.get(projectId) ?? 0) + 1);
+}
+
+/**
+ * The next read of this project fetches, and a fetch already running proves
+ * nothing. No base moved, so no read in flight starts over. For a caller that
+ * needs its own reads fresh: a session reload. A merge makes every running
+ * session reload; when each one counted as a base move, about 50 of them in
+ * 20 s failed the next merge with `busy`, every time (2026-12-25).
+ */
+export function expireProjectMirror(projectId: string): void {
   lastRefreshAt.delete(projectId);
   baseRefsProvenAt.delete(projectId);
   tipProvenAt.delete(projectId);
-  invalidations.set(projectId, (invalidations.get(projectId) ?? 0) + 1);
+  expiries.set(projectId, (expiries.get(projectId) ?? 0) + 1);
   invalidatedAt.set(projectId, Date.now());
   missingBranches.delete(projectId);
   invalidateBranchList(projectId);

@@ -8,6 +8,7 @@ import {
 import { useEffect, useState } from 'react';
 import { useLocale, useTranslations } from '../../i18n';
 import { useAccountMembers } from '../../internal/account-hub/use-account-members';
+import { agentDisplayName } from '@kortix/shared';
 import { AgentMark } from '../../internal/components/agent-mark';
 import { getFileIcon } from '../../files/project/components/file-icon';
 import { useBillingAccountId } from '../../internal/stores/billing-account-context';
@@ -16,17 +17,23 @@ import { Button } from '../../primitives/button';
 import { Hint } from '../../primitives/hint';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import { useUiViewerId } from '../../providers/ui-provider';
+import { reviewFileLabel } from './review-file-label';
 
-export function ReviewFile({ path }: { path: string }) {
+/** `label`: the output's own name (`reviewFileLabel`); without it the path shows. */
+export function ReviewFile({ path, label }: { path: string; label?: string }) {
   const dot = path.lastIndexOf('.');
   const split = dot > path.lastIndexOf('/') + 1 && path.length - dot <= 10;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5" title={path}>
       {getFileIcon(path)}
-      <span className="flex min-w-0">
-        <span className="truncate">{split ? path.slice(0, dot) : path}</span>
-        {split && <span className="shrink-0">{path.slice(dot)}</span>}
-      </span>
+      {label ? (
+        <span className="truncate">{label}</span>
+      ) : (
+        <span className="flex min-w-0">
+          <span className="truncate">{split ? path.slice(0, dot) : path}</span>
+          {split && <span className="shrink-0">{path.slice(dot)}</span>}
+        </span>
+      )}
     </span>
   );
 }
@@ -42,6 +49,13 @@ const icons = {
   reassign: UsersIcon,
   escalate: UsersIcon,
 };
+
+/** The name of the output a note is on, as its version called it. */
+function labelOf(work: ApiReviewWork, event: ApiReviewWorkEvent) {
+  const version = work.events.find((e) => e.revision === event.revision && e.files);
+  const file = version?.files?.find((f) => f.path === event.anchor?.path);
+  return file && reviewFileLabel(file);
+}
 
 function Timeline({ work, agent, onOpen, describe }: {
   work: ApiReviewWork;
@@ -64,8 +78,8 @@ function Timeline({ work, agent, onOpen, describe }: {
     <ol>
       {work.events.slice().reverse().map((event) => {
         const bot = event.agent_name || (event.kind === 'submitted' ? agent : undefined);
-        const actor = bot || name(event.actor_id);
-        const identity = bot || emailByUserId.get(event.actor_id) || actor;
+        const actor = bot ? agentDisplayName(bot) : name(event.actor_id);
+        const identity = bot ? actor : emailByUserId.get(event.actor_id) || actor;
         const avatar = !bot && avatarByUserId.get(event.actor_id);
         const action = t(`event.${event.kind}`);
         const Icon = icons[event.kind];
@@ -106,7 +120,7 @@ function Timeline({ work, agent, onOpen, describe }: {
               {event.feedback && <p className="whitespace-pre-wrap">{event.feedback}</p>}
               {event.anchor && (
                 <Button variant="secondary" size="sm" className="max-w-full text-xs" onClick={() => onOpen(event)}>
-                  <ReviewFile path={event.anchor.path} />
+                  <ReviewFile path={event.anchor.path} label={labelOf(work, event)} />
                   {place && <span className="max-w-1/2 truncate">{place}</span>}
                 </Button>
               )}

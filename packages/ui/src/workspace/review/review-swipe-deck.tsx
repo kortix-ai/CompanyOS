@@ -12,13 +12,13 @@
  * A verdict waits `UNDO_MS` behind an Undo toast before `onDecide` sends it.
  * Unmounting the deck sends what waits.
  *
- * A change card shows the files and lines of the diff read with the revision
- * a merge names (the record first). Merge captures that revision at the swipe
+ * A change card reads the diff with the revision a merge names. Merge captures that revision at the swipe
  * and sends it with the verdict: a read during the Undo window does not move
  * it (Drive-style Access Plan A6.9).
  */
 
 import type { ReviewVerdict } from '@kortix/sdk';
+import { agentDisplayName } from '@kortix/shared';
 import {
   ArrowBendUpLeftIcon,
   ArrowCounterClockwiseIcon,
@@ -39,6 +39,7 @@ import {
 } from 'react';
 import { useChangeRequestDiff, useReviewedRevision } from '../../files/project/hooks/use-change-requests';
 import { useLocale, useTranslations } from '../../i18n';
+import { AgentMark } from '../../internal/components/agent-mark';
 import { cn } from '../../internal/lib/utils';
 import { approvalIdentity } from '../../markdown/setup-links/approval-decision';
 import { ConnectorAppMark } from '../../markdown/setup-links/connector-handshake';
@@ -46,10 +47,12 @@ import { Button } from '../../primitives/button';
 import { EmptyState } from '../../primitives/empty-state';
 import { undoToast } from '../../primitives/toast';
 import { reviewApprovalDetails } from './approval-modal';
-import { OutputBody } from './review-detail';
+import { useProjectContext } from '../../files/project/context';
+import { OutputHero, isPreviewableOutput } from './change-output-tiles';
+import { outputKind, outputShape } from './output-shape';
+import { OutputBody, parseOutcomeLine } from './review-detail';
 import { compactAge } from '../sessions/board-grouping';
 import { crChangeRequestId } from './review-actions';
-import { ROW_TILE, reviewKindLabel } from './review-meta';
 import { reviewSwipeVerdicts } from './review-swipe';
 import { isUnrated, mergeNeedsConfirm } from './review-v2';
 import { RiskBadge } from '../../files/project/components/risk-badge';
@@ -82,6 +85,8 @@ interface Staged {
 export interface ReviewSwipeDeckProps {
   /** The Needs you items, in list order. */
   items: ReviewItem[];
+  /** A session's name by its id. */
+  sessionLabels?: Record<string, string>;
   /** Whether this viewer may give `verdict` on `item` (KRTX-1720). */
   allows: (item: ReviewItem, verdict: ReviewVerdict) => boolean;
   /**
@@ -95,7 +100,7 @@ export interface ReviewSwipeDeckProps {
   paused?: boolean;
 }
 
-export function ReviewSwipeDeck({ items, allows, onDecide, onOpen, paused }: ReviewSwipeDeckProps) {
+export function ReviewSwipeDeck({ items, sessionLabels, allows, onDecide, onOpen, paused }: ReviewSwipeDeckProps) {
   const t = useTranslations('hardcodedUi.reviewDeck');
   const [skipped, setSkipped] = useState<string[]>([]);
   const [staged, setStaged] = useState<ReadonlyMap<string, Staged>>(() => new Map());
@@ -307,6 +312,7 @@ export function ReviewSwipeDeck({ items, allows, onDecide, onOpen, paused }: Rev
         <SwipeCard
           key={top.id}
           item={top}
+          sessionTitle={top.sessionId ? sessionLabels?.[top.sessionId] : undefined}
           leaving={leaving?.id === top.id ? leaving.dir : null}
           canRight={!!yes}
           canLeft={!!no}
@@ -439,6 +445,7 @@ function DeckButton({
 
 function SwipeCard({
   item,
+  sessionTitle,
   leaving,
   canRight,
   canLeft,
@@ -447,6 +454,7 @@ function SwipeCard({
   onOpen,
 }: {
   item: ReviewItem;
+  sessionTitle?: string;
   leaving: Direction | null;
   canRight: boolean;
   canLeft: boolean;
@@ -521,7 +529,7 @@ function SwipeCard({
     >
       {/* The whole review scrolls inside the card, clear of the actions. */}
       <div className="min-h-0 flex-1 overflow-y-auto pb-24">
-        <CardBody item={item} />
+        <CardBody item={item} sessionTitle={sessionTitle} />
       </div>
       {/* The content fades out under the floating actions. */}
       <div aria-hidden className="from-card pointer-events-none absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t to-transparent" />
@@ -544,17 +552,17 @@ function SwipeCard({
   );
 }
 
-function CardBody({ item }: { item: ReviewItem }) {
-  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+function CardBody({ item, sessionTitle }: { item: ReviewItem; sessionTitle?: string }) {
   const t = useTranslations('hardcodedUi.reviewDeck');
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const [age, setAge] = useState('');
+  // A change's own summary line is git refs: say what the agent says it did.
+  const summary = item.kind === 'change' ? item.detail.outcomeSummary || item.detail.impact : item.summary;
   const locale = useLocale();
   // Relative time is client-only: it differs between server and hydration.
   useEffect(() => setAge(compactAge(item.createdAt, Date.now(), locale)), [item.createdAt, locale]);
   const connector = item.kind === 'approval' ? reviewApprovalDetails(item) : null;
   const who = connector ? approvalIdentity(connector) : null;
-  const tile = ROW_TILE[item.kind];
 
   return (
     <div className="flex flex-col gap-5 p-6">
@@ -562,16 +570,10 @@ function CardBody({ item }: { item: ReviewItem }) {
         {who ? (
           <ConnectorAppMark name={who.connector ?? item.title} slug={who.slug} iconUrl={who.iconUrl} size="md" />
         ) : (
-          <span className={cn('flex size-8 shrink-0 items-center justify-center rounded-lg', tile.tint)}>
-            <tile.icon className="size-4" />
-          </span>
+          <AgentMark slug={item.agent} hint={false} />
         )}
         <div className="text-muted-foreground min-w-0 flex-1 truncate text-xs">
-          {reviewKindLabel(item.kind, tI18nComplete)}
-          {item.kind === 'change' && item.detail.number != null ? ` #${item.detail.number}` : ''}
-          {' · '}
-          {item.agent}
-          {age ? ` · ${age}` : ''}
+          {[agentDisplayName(item.agent), sessionTitle, age].filter(Boolean).join(' • ')}
         </div>
         {item.risk === 'high' ? (
           <WarningIcon weight="fill" aria-label={t('highRisk')} className="text-kortix-orange size-4 shrink-0" />
@@ -580,8 +582,8 @@ function CardBody({ item }: { item: ReviewItem }) {
 
       <div className="flex flex-col gap-1.5">
         <h3 className="text-foreground text-2xl leading-tight font-medium tracking-tight text-pretty">{item.title}</h3>
-        {item.summary ? (
-          <p className="text-muted-foreground text-base text-pretty">{item.summary}</p>
+        {summary && summary !== item.title ? (
+          <p className="text-muted-foreground text-base text-pretty">{summary}</p>
         ) : null}
         {/* Why a change is not low risk, before a swipe merges it. */}
         {item.kind === 'change' && (item.risk === 'medium' || item.risk === 'high') && !isUnrated(item) ? (
@@ -598,45 +600,57 @@ function CardBody({ item }: { item: ReviewItem }) {
 }
 
 /**
- * A change's facts: what changed, then its files and lines. The numbers come
- * from the diff read with the revision a Merge names, so the card shows what
- * a swipe accepts. Before that read (or with no project), the item's own
- * numbers, if any.
+ * What a change does, in the agent's own words: up to three lines. File names,
+ * branches and line counts are in the open item, behind Details. The diff is
+ * read here for its revision: a swipe merges what the card describes.
  */
 function ChangeDetail({ item }: { item: Extract<ReviewItem, { kind: 'change' }> }) {
-  const t = useTranslations('hardcodedUi.reviewDeck');
-  const { advanced } = item.detail;
-  const diff = useChangeRequestDiff(crChangeRequestId(item.id), advanced.headRef).data;
-  const files = diff ? diff.files_changed : advanced.files.length;
-  const additions = diff ? diff.additions : advanced.additions;
-  const deletions = diff ? diff.deletions : advanced.deletions;
-  const conflicts = item.detail.conflicts?.length ?? 0;
+  const t = useTranslations('hardcodedUi.reviewPage');
+  const { advanced, number } = item.detail;
+  const { data: diff } = useChangeRequestDiff(crChangeRequestId(item.id), advanced.headRef);
+  const refs = `#${number} · ${advanced.headRef} → ${advanced.baseRef}`;
+  const lines = item.detail.whatChanged
+    .filter((line) => line !== refs && line !== item.detail.outcomeSummary && line !== item.detail.impact && !parseOutcomeLine(line))
+    .slice(0, 3);
+  const conflicted = (item.detail.conflicts?.length ?? 0) > 0;
+  const output = mainOutput(diff?.files ?? []);
+  if (lines.length === 0 && !conflicted && !output) return null;
   return (
-    <div className="flex flex-col gap-3">
-      {item.detail.whatChanged.length > 0 ? (
-        <ul className="text-foreground flex flex-col gap-1 text-sm">
-          {item.detail.whatChanged.slice(0, 3).map((line) => (
-            <li key={line} className="flex gap-2">
-              <span aria-hidden className="text-muted-foreground">·</span>
-              <span>{line}</span>
+    <div className="text-foreground flex flex-col gap-4 text-sm">
+      {output ? <ChangeOutput path={output} headRef={diff?.head_sha || advanced.headRef} /> : null}
+      {lines.length > 0 ? (
+        <ul className="flex flex-col gap-1">
+          {lines.map((line) => (
+            <li key={line} className="text-pretty">
+              {line}
             </li>
           ))}
         </ul>
       ) : null}
-      {/* No diff read and no numbers on the item: no stats beat "0 files +0 −0". */}
-      {files > 0 || additions > 0 || deletions > 0 || conflicts > 0 ? (
-        <div className="border-border flex items-center gap-3 border-t pt-3 text-xs tabular-nums">
-          <span className="text-muted-foreground">{t('files', { count: files })}</span>
-          <span className="text-kortix-green">+{additions}</span>
-          <span className="text-kortix-red">−{deletions}</span>
-          {conflicts > 0 ? (
-            <span className="text-muted-foreground ml-auto flex items-center gap-1">
-              <WarningIcon weight="fill" className="text-kortix-orange size-3.5" />
-              {t('conflicts', { count: conflicts })}
-            </span>
-          ) : null}
-        </div>
+      {conflicted ? (
+        <p className="flex items-center gap-1.5">
+          <WarningIcon weight="fill" aria-hidden className="text-kortix-orange size-4 shrink-0" />
+          {t('plain.conflicts')}
+        </p>
       ) : null}
+    </div>
+  );
+}
+
+/** The one file a change is judged by: its document, page, image or video. Code has none. */
+function mainOutput(files: readonly { path: string; status: string }[]): string | null {
+  const shape = outputShape(files.filter((file) => file.status !== 'deleted'));
+  const main = 'main' in shape ? shape.main : shape.kind === 'images' ? shape.paths[0] : null;
+  return main && (outputKind(main) === 'video' || isPreviewableOutput(main)) ? main : null;
+}
+
+/** That file, drawn as in the open item. Only a player takes the pointer: elsewhere a drag swipes and a click opens. */
+function ChangeOutput({ path, headRef }: { path: string; headRef: string }) {
+  const projectId = useProjectContext()?.projectId ?? '';
+  const playable = outputKind(path) === 'video';
+  return (
+    <div inert={!playable}>
+      <OutputHero file={{ path, target: path }} projectId={projectId} headRef={headRef} onOpen={() => undefined} playable={playable} />
     </div>
   );
 }
@@ -653,7 +667,7 @@ function KindDetail({ item }: { item: ReviewItem }) {
       <div className="flex flex-col gap-3">
         {call.consequence ? <p className="text-foreground text-sm">{call.consequence}</p> : null}
         {args.length > 0 ? (
-          <dl className="bg-muted/50 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-xl p-3 font-mono text-xs">
+          <dl className="bg-muted/50 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 rounded-xl p-3 text-xs">
             {args.map((arg) => (
               <div key={arg.key} className="contents">
                 <dt className="text-muted-foreground">{arg.key}</dt>

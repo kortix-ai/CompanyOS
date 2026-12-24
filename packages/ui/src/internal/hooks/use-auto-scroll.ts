@@ -130,6 +130,21 @@ function seenTop(el: HTMLElement, row: HTMLElement): number {
   return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
 }
 
+/** THE HELD ROW: the page from its top down is at least `below` px long. `seen` is where it stays
+ *  on screen, null once the reader scrolled, and `top` the `scrollTop` that puts it there. */
+interface HeldRow {
+  row: HTMLElement;
+  below: number;
+  seen: number | null;
+  top: number;
+}
+
+/** `row`, to hold where the reader sees it now. */
+function placeOf(el: HTMLElement, row: HTMLElement) {
+  const seen = seenTop(el, row);
+  return { row, seen, below: el.clientHeight - seen, top: el.scrollTop };
+}
+
 /** Is `row` laid out? Not once it left the chat, nor inside work that is folded away. */
 function hasBox(row: HTMLElement): boolean {
   return row.getClientRects().length > 0;
@@ -156,9 +171,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
 
   /** THE RULE's one bit. Starts true: a session opens at its end. */
   const followRef = useRef(true);
-  /** THE HELD ROW: the page from its top down is at least `below` px long. `seen` is where it
-   *  stays on screen, null once the reader scrolled, and `top` the `scrollTop` that puts it there. */
-  const heldRef = useRef<{ row: HTMLElement; below: number; seen: number | null; top: number } | null>(null);
+  const heldRef = useRef<HeldRow | null>(null);
   /** A row the reader opened took follow away: closing it gives follow back at the end. */
   const openedRef = useRef<'open' | 'closing' | null>(null);
   /** The message sent from here: the room under the content keeps it at the top. Found by its
@@ -202,14 +215,10 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   }, []);
 
   /** Hold a row where the reader sees it (`placeOf`), or (null) nothing. */
-  const hold = useCallback((held: typeof heldRef.current) => {
+  const hold = useCallback((held: HeldRow | null) => {
     heldRef.current = held;
     placeFloor(held?.seen == null ? 1 : held.top + held.seen + held.below);
   }, [placeFloor]);
-  const placeOf = useCallback((el: HTMLElement, row: HTMLElement) => {
-    const seen = seenTop(el, row);
-    return { row, seen, below: el.clientHeight - seen, top: el.scrollTop };
-  }, []);
   const isRowHeld = useCallback(() => {
     const held = heldRef.current;
     return !followRef.current && held !== null && held.seen !== null && hasBox(held.row);
@@ -262,7 +271,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const el = scrollRef.current;
     const sent = sentElement();
     if (el && sent) hold(placeOf(el, sent));
-  }, [setFollow, sentElement, hold, placeOf]);
+  }, [setFollow, sentElement, hold]);
 
   /** Glide to the end over `GLIDE_MS`, re-aiming every frame; reduced motion goes at once. A
    *  send's glide (`pin`) leaves the sent message where it lands: the view stops following. */
@@ -611,7 +620,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       document.removeEventListener('keydown', onKeyDown, { capture: true });
       el.removeEventListener('scroll', onScroll);
     };
-  }, [goToEnd, hasContent, setFollow, setShowScrollButton, stopGlide, hold, placeOf, placeFloor]);
+  }, [goToEnd, hasContent, setFollow, setShowScrollButton, stopGlide, hold, placeFloor]);
 
   return {
     scrollRef,

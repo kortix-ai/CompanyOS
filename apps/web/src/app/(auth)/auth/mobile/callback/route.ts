@@ -61,11 +61,13 @@ export async function POST(request: NextRequest) {
 async function completeMobileCallback(request: NextRequest, searchParams: URLSearchParams) {
   const state = searchParams.get('state');
   const code = searchParams.get('code');
-  // The signup confirmation links here with a token hash instead of a PKCE
-  // code: GoTrue expires a signup code 5 minutes after the signup started,
-  // the token hash lives as long as the email's OTP.
-  const signupTokenHash =
-    searchParams.get('type') === 'signup' ? searchParams.get('token_hash') : null;
+  const tokenHash = searchParams.get('token_hash');
+  // Email links arrive with a token hash instead of a PKCE code: a signup
+  // confirmation uses `type=signup` and an existing account's sign-in email
+  // uses `type=magiclink`. Both arrive here when the mobile web page started
+  // the email, so both verify the posted type.
+  const type = searchParams.get('type');
+  const tokenHashType = type === 'signup' || type === 'magiclink' ? type : null;
 
   if (searchParams.get('mobile_callback') !== '1' || !state || !parseMobileHandoffState(state)) {
     return authError(request, 'invalid_mobile_callback');
@@ -73,7 +75,7 @@ async function completeMobileCallback(request: NextRequest, searchParams: URLSea
 
   // The emailed hash is a bearer credential. A scanner holding only the URL
   // must not exchange it for the session rendered into the native handoff.
-  if (signupTokenHash) {
+  if (tokenHash) {
     const binder = request.cookies.get(`${KORTIX_SUPABASE_AUTH_COOKIE}-mobile-signup`)?.value;
     const digest = searchParams.get('browser_binding');
     if (!binder || !digest || createHash('sha256').update(binder).digest('hex') !== digest) {
@@ -82,8 +84,8 @@ async function completeMobileCallback(request: NextRequest, searchParams: URLSea
   }
 
   const supabase = await createClient();
-  const exchange = signupTokenHash
-    ? supabase.auth.verifyOtp({ token_hash: signupTokenHash, type: 'signup' })
+  const exchange = tokenHash && tokenHashType
+    ? supabase.auth.verifyOtp({ token_hash: tokenHash, type: tokenHashType })
     : code
       ? supabase.auth.exchangeCodeForSession(code)
       : null;

@@ -126,10 +126,32 @@ for (const cookie of [null, 'different-browser-secret']) {
     expect(await response.text()).not.toContain('synthetic-access');
   });
 }
-test('a signup link without its binding digest is rejected', async () => {
-  const response = await POST(post('token_hash=synthetic-hash&type=signup', binder, 'mobile_callback=1&state=${STATE}&'));
-  expect(errorOf(response)).toBe('invalid_mobile_callback');
-  expect(verifyOtp).not.toHaveBeenCalled();
+test('a token hash of type magiclink verifies and hands back only a one-time code', async () => {
+  const response = await POST(post('token_hash=synthetic-hash&type=magiclink'));
+  expect(verifyOtp).toHaveBeenCalledWith({ token_hash: 'synthetic-hash', type: 'magiclink' });
+  expect(exchangeCodeForSession).not.toHaveBeenCalled();
+  const html = await response.text();
+  expect(html).toContain('handoff_code=synthetic-handoff-code');
+  expect(html).not.toContain('access_token');
+  expect(html).not.toContain('refresh_token');
+});
+
+for (const cookie of [null, 'different-browser-secret']) {
+  test(`a magiclink without its originating browser is rejected (${cookie === null ? 'absent' : 'mismatch'})`, async () => {
+    const response = await POST(post('token_hash=synthetic-hash&type=magiclink', cookie));
+    expect(errorOf(response)).toBe('invalid_mobile_callback');
+    expect(verifyOtp).not.toHaveBeenCalled();
+    expect(await response.text()).not.toContain('synthetic-access');
+  });
+}
+
+test('a signup or magiclink link without its binding digest is rejected', async () => {
+  for (const type of ['signup', 'magiclink']) {
+    verifyOtp.mockClear();
+    const response = await POST(post(`token_hash=synthetic-hash&type=${type}`, binder, `mobile_callback=1&state=${STATE}&`));
+    expect(errorOf(response)).toBe('invalid_mobile_callback');
+    expect(verifyOtp).not.toHaveBeenCalled();
+  }
 });
 
 test('a cross-site POST verifies nothing', async () => {

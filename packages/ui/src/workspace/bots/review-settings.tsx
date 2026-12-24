@@ -4,7 +4,7 @@ import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
 import { ShieldCheckIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
-import { SettingRow } from '../../customize/sections/view/agent-editor-primitives';
+import { EditorSection, SettingRow } from '../../customize/sections/view/agent-editor-primitives';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { NEEDS_INPUT_PRIMARY_BUTTON } from '../../session/prompts/needs-input-status';
@@ -74,11 +74,13 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
           </ItemActions>
         </Item>
       ) : (
-        <SettingRow label={t('title')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
-          <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-            {t('edit')}
-          </Button>
-        </SettingRow>
+        <EditorSection title={t('title')}>
+          <SettingRow label={t('mode')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
+            <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+              {t('edit')}
+            </Button>
+          </SettingRow>
+        </EditorSection>
       )}
       <Dialog open={open} onOpenChange={setOpen}>
         {open && <ReviewForm projectId={projectId} bot={bot} close={() => setOpen(false)} />}

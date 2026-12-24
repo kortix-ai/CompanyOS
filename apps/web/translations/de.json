@@ -2256,6 +2256,13 @@
       "title": "Sitzung nicht gefunden",
       "message": "Diese Sitzung ist nicht mehr verfügbar oder du hast keinen Zugriff darauf."
     },
+    "private": {
+      "title": "Diese Sitzung ist privat",
+      "message": "Nur Personen, mit denen sie geteilt ist, können sie öffnen. Frage Zugriff an. Wer die Sitzung teilen darf, entscheidet.",
+      "waitingTitle": "Wartet auf Genehmigung",
+      "waitingMessage": "Wer diese Sitzung teilen darf, entscheidet. Nach der Genehmigung öffnet sie sich hier.",
+      "denied": "Deine Anfrage wurde nicht genehmigt. Du kannst erneut anfragen."
+    },
     "legacy": {
       "title": "Legacy-Sitzung",
       "message": "Diese Unterhaltung wurde aus Suna importiert. Stelle die Sitzung wieder her, um den Chatverlauf zu laden — die Dateien befinden sich bereits unter legacy/ im Workspace.",
@@ -32004,7 +32011,8 @@
       "command": "Befehl",
       "extension": "Erweiterung",
       "tool": "Tool",
-      "role": "Rolle"
+      "role": "Rolle",
+      "session": "Sitzung"
     },
     "levels": {
       "read": "lesen",

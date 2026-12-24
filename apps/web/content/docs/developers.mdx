@@ -3077,7 +3077,8 @@ problem.
 ### Ask for access
 
 Every person and every agent holds its own access. An admin role holds
-everything. A `403` that a grant fixes carries the request to make:
+everything. A `403` that a grant fixes carries the request to make. So does the
+`404` of a private session, for a member of its workspace:
 
 ```json
 { "code": "agent_scope_insufficient", "request_access": { "resource_type": "permission", "resource_id": "project.secret.read", "level": "use" }, "ask": "kortix access ask permission project.secret.read --reason \"<why>\"" }
@@ -3091,13 +3092,17 @@ another agent) carries neither field.
 | An agent | `app`, `connector`, `secret`, `permission`, `skill`, `command`, `extension`, `tool` | the slug or name; a shared account's connection id for one narrowed account |
 | An agent or a person | `folder` | `<drive id>:<path>`, `level` `read`, `write` or `manage` |
 | A person | `app`, `connector` (a shared account's connection id), `secret`, `agent`, `role` (`manager`) | the slug, id or name |
+| A person | `session`, `level` `read` | the session id |
 
 `POST /v1/workspaces/:id/grant-requests` records the request (`202`). Asking
 again returns the same open request. Only a person who may grant it sees it
 (`GET /grant-requests`, Needs you, Settings › Members) and decides it
 (`POST /grant-requests/:requestId/decide` with `allow` or `deny`; anyone else
 gets `403 grant_decider_not_allowed`). An allow runs the granting route with
-the decider's own credential. An agent's session hears the decision.
+the decider's own credential. An agent's session hears the decision. A session
+request is decided by whoever may change the session's sharing: its owner, or a
+manager when no person owns it. The owner gets a notification, and an allow adds
+the person to the people it is shared with.
 
 ```ts
 import { requestAccess, requestAccessOf } from '@kortix/sdk';

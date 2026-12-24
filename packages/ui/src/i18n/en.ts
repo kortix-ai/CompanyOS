@@ -1671,6 +1671,13 @@ const catalog = {
       "title": "Session not found",
       "message": "This session is no longer available, or you do not have access to it."
     },
+    "private": {
+      "title": "This session is private",
+      "message": "Only people it is shared with can open it. Request access, and the person who can share it decides.",
+      "waitingTitle": "Waiting on approval",
+      "waitingMessage": "The person who can share this session decides. It opens here when they approve.",
+      "denied": "Your request was not approved. You can ask again."
+    },
     "legacy": {
       "title": "Legacy session",
       "message": "This conversation was imported from Suna. Restore the session to load its chat history — its files are already in the workspace under legacy/.",
@@ -14590,7 +14597,8 @@ const catalog = {
       "command": "Command",
       "extension": "Extension",
       "tool": "Tool",
-      "role": "Role"
+      "role": "Role",
+      "session": "Session"
     },
     "levels": {
       "read": "read",

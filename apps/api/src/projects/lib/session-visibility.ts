@@ -2,6 +2,7 @@ import { mayReadTriggerSession, triggerReaderPrincipal, triggerReaderSpaceKinds 
 import type { TriggerReaderPrincipal } from '../trigger-reader-policy';
 import {
   agentSessionStanding,
+  isHumanCaller,
   isSessionTargetVisibleToCaller,
   isProjectSessionVisibleTo,
   isTriggerRunSession,
@@ -30,6 +31,7 @@ import { ttlMemo } from '../../shared/ttl-memo';
 import { foreignDmSpaceIds, myKortixPersonId } from './my-kortix-person';
 import type { ProjectRow, ProjectSessionRow } from './serializers';
 import { hiddenSpaceIds, spaceVisibleFor } from '../../shared/space-access';
+import { privateSpaceOfSession } from './session-group-viewer';
 
 async function loadProjectSessionRow(
   loaded: { row: ProjectRow },
@@ -808,6 +810,28 @@ export async function readableSession(
 ): Promise<VisibleSessionAccess | null> {
   const session = await loadVisibleSession(loaded, sessionId, binding, binding);
   return session && !sessionIsTombstoned(session.row) ? session : null;
+}
+
+/**
+ * Whether a person whose read of `sessionId` was refused may ask for it
+ * (`request_access`, ./grant-requests.ts). Never a grant. False for a machine
+ * caller, for an unknown or deleted session, and for one no share can open to
+ * them: another member's private channel or direct chat, or a private Space.
+ * Those stay a plain 404, so the answer tells nothing about them.
+ */
+export async function sessionAccessRequestable(
+  loaded: VisibleSessionRequest,
+  sessionId: string,
+  boundCredentialSessionId: string | null,
+): Promise<boolean> {
+  if (!isHumanCaller({ credentialKind: loaded.actor?.credential.kind, boundSessionId: boundCredentialSessionId })) return false;
+  const row = await loadProjectSessionRow(loaded, sessionId);
+  if (!row || sessionIsTombstoned(row)) return false;
+  const [hidden, privateSpace] = await Promise.all([
+    hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId),
+    privateSpaceOfSession(loaded.row.projectId, sessionId),
+  ]);
+  return spaceVisibleFor(hidden, row.spaceId) && privateSpace === null;
 }
 
 /**

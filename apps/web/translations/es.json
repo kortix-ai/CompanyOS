@@ -2256,6 +2256,13 @@
       "title": "Sesión no encontrada",
       "message": "Esta sesión ya no está disponible o no tienes acceso a ella."
     },
+    "private": {
+      "title": "Esta sesión es privada",
+      "message": "Solo pueden abrirla las personas con quienes se comparte. Solicita acceso y decide la persona que puede compartirla.",
+      "waitingTitle": "Esperando aprobación",
+      "waitingMessage": "Decide la persona que puede compartir esta sesión. Se abrirá aquí cuando la apruebe.",
+      "denied": "Tu solicitud no se aprobó. Puedes volver a solicitarlo."
+    },
     "legacy": {
       "title": "Sesión heredada",
       "message": "Esta conversación se importó de Suna. Restaura la sesión para cargar su historial de chat; sus archivos ya están en el espacio de trabajo, en legacy/.",
@@ -32004,7 +32011,8 @@
       "command": "Comando",
       "extension": "Extensión",
       "tool": "Herramienta",
-      "role": "Rol"
+      "role": "Rol",
+      "session": "Sesión"
     },
     "levels": {
       "read": "lectura",

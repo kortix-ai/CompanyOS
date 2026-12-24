@@ -31,6 +31,7 @@ import { useOpenSessionRead } from '@/features/notifications/use-open-session-re
 import { useAuth } from '@/features/providers/auth-provider';
 import { markScreenReady } from '@/lib/analytics/screen-timing';
 import { MissingSessionBoundary } from '@/features/session/missing-session-boundary';
+import { UnreadableSession } from '@/features/session/unreadable-session';
 import {
   SessionImageBanner,
   SessionImageStatus,
@@ -182,7 +183,6 @@ export const ProjectSessionRoute = memo(function ProjectSessionRoute({
   projectId: string;
   sessionId: string;
 }) {
-  const tSessionPage = useTranslations('sessionPage');
   return (
     <MissingSessionBoundary
       key={`${projectId}/${sessionId}`}
@@ -191,17 +191,9 @@ export const ProjectSessionRoute = memo(function ProjectSessionRoute({
       // The bare frame: the skeleton's header mounts its own session readers.
       pending={<HeaderlessSessionSurface>{null}</HeaderlessSessionSurface>}
       fallback={
-        <InlineSessionError
-          title={tSessionPage('missing.title')}
-          message={tSessionPage('missing.message')}
-          action={
-            <Button asChild variant="outline">
-              <Link href={`/workspaces/${projectId}`} prefetch>
-                {tSessionPage('backToProject')}
-              </Link>
-            </Button>
-          }
-        />
+        <HeaderlessSessionSurface>
+          <UnreadableSession projectId={projectId} sessionId={sessionId} />
+        </HeaderlessSessionSurface>
       }
     >
       <ProjectSessionView projectId={projectId} sessionId={sessionId} />

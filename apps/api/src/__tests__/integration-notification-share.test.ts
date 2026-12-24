@@ -22,7 +22,7 @@ import {
 import { and, eq, sql } from 'drizzle-orm';
 import { loadSessionGrants, setSessionSharing, type SharingIntent } from '../connectors/share';
 import { deliver, liveNotifierDeps } from '../notifications/notifier';
-import { notifySessionShared } from '../projects/lib/notification-recipients';
+import { notifySessionAccessRequested, notifySessionShared } from '../projects/lib/notification-recipients';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
@@ -225,5 +225,33 @@ describe('shared with you', () => {
     const [row] = await db.select({ visibility: projectSessions.visibility }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId));
     expect(row!.visibility).toBe('restricted');
     expect((await loadSessionGrants([sessionId])).get(sessionId)).toHaveLength(2);
+  });
+});
+
+describe('asks for access', () => {
+  const request = (resourceId: string, id = crypto.randomUUID()) =>
+    ({ id, accountId: project.account_id, projectId: project.project_id, resourceId, requesterUserId: SHARER });
+
+  test("the session's person is told once per request; no manager who may not share it", async () => {
+    const sessionId = await seedSession([], EARLIER_MEMBER);
+    const asked = request(sessionId);
+    expect(await notifySessionAccessRequested(asked, send)).toEqual([EARLIER_MEMBER]);
+    await notifySessionAccessRequested(asked, send);
+    const rows = await sharedRows(sessionId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      userId: EARLIER_MEMBER,
+      title: 'Quarterly report',
+      body: 'Avery Example asks for access to this session. Approve or deny it in Review.',
+      actorUserId: SHARER,
+    });
+  });
+
+  test('a trigger run no person owns tells the managers who may open it', async () => {
+    const sessionId = await seedSession([], crypto.randomUUID());
+    await db.update(projectSessions).set({ initiatorType: 'trigger', metadata: { name: 'Nightly run', trigger_slug: 'nightly', trigger_kind: 'git' } }).where(eq(projectSessions.sessionId, sessionId));
+    const told = await notifySessionAccessRequested(request(sessionId), send);
+    expect(told).toContain(MANAGER);
+    expect(told).not.toContain(NEW_MEMBER);
   });
 });

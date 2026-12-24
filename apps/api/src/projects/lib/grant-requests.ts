@@ -28,15 +28,17 @@
  *   folder        a Drive grant at the level           a Drive grant at the level
  *   agent         - (calling one is a rule)            may run that agent
  *   role          -                                    the workspace role `manager`
+ *   session       -                                    read: joins the session's sharing
  *
  * Who may decide a request is who may grant it (`grantDecisionCheck`): a deny
  * needs the same right as an allow, and a person sees only their own requests
  * and the ones they may decide.
  */
-import { accessGrantRequests, apps, connectorConnections, projectSecrets } from '@kortix/db';
+import { accessGrantRequests, apps, connectorConnections, projectSecrets, projectSessions } from '@kortix/db';
 import { and, desc, eq, inArray, isNull, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import { loadObjectGrants } from '../../iam/authorize';
 import { AGENT_FILE_WRITE_OPERATION_ACTION } from '../../iam/path-access';
+import type { SharingIntent } from '../../connectors/share';
 import { canonicalConnectorAlias } from '../../shared/connector-alias';
 import { extractAgents } from '../agents';
 import { widenAgentGrantV2 } from './agent-config-v2';
@@ -45,6 +47,8 @@ import { db } from '../../shared/db';
 import { errorSqlstate } from '../../shared/error-cause';
 import { isUuid } from '../../shared/validate';
 import { requestInProcess } from '../../shared/in-process-caller';
+import { sessionTitleOf } from '../../notifications/session-push';
+import { resolveUserIdentities } from './user-identity';
 import {
   REQUESTABLE_RESOURCE_TYPES,
   REQUEST_LEVELS,
@@ -85,6 +89,7 @@ const ALLOWED: Record<'agent' | 'user', Partial<Record<GrantResourceType, readon
     folder: ['read', 'write', 'manage'],
     agent: ['use'],
     role: ['use'],
+    session: ['read'],
   },
 };
 
@@ -123,6 +128,7 @@ export function grantRequestShapeError(requesterType: 'agent' | 'user', resource
   if (resourceType === 'role' && !(REQUESTABLE_ROLES as readonly string[]).includes(resourceId)) {
     return `A person may ask for the role ${REQUESTABLE_ROLES.join(', ')}; an owner or admin role is given by an owner.`;
   }
+  if (resourceType === 'session' && !isUuid(resourceId)) return 'A session is its session id';
   if (requesterType === 'user' && resourceType === 'connector' && !isUuid(resourceId)) {
     return "A person asks for one shared account: its connection id (`kortix connectors accounts`). A connector itself needs no grant: connect your own account.";
   }
@@ -248,10 +254,32 @@ export async function recordGrantDecision(id: string, decision: 'allow' | 'deny'
   return rows.length > 0;
 }
 
-/** One line for a list row: who wants what. */
-export function grantRequestTitle(row: Pick<GrantRequestRow, 'requesterType' | 'agentName' | 'resourceType' | 'resourceId' | 'level'>): string {
-  const who = row.requesterType === 'agent' ? `Agent ${row.agentName ?? ''}`.trim() : 'A person';
-  const what = row.resourceType === 'folder' ? `${row.level} on ${parseFolderResource(row.resourceId)?.path ?? row.resourceId}` : `${row.resourceType} ${row.resourceId}`;
+/** What a decider reads in place of two ids: who asks, and the title of the session asked for. */
+export type GrantRequestNames = { requester: string | null; resource: string | null };
+
+/**
+ * The names of `rows`, by request id. Only for a person who may decide them:
+ * a session's title is content its requester may not read.
+ */
+export async function grantRequestNames(rows: readonly GrantRequestRow[]): Promise<Map<string, GrantRequestNames>> {
+  const sessionIds = rows.flatMap((row) => (row.resourceType === 'session' ? [row.resourceId] : []));
+  const [people, sessions] = await Promise.all([
+    resolveUserIdentities(rows.flatMap((row) => (row.requesterType === 'user' && row.requesterUserId ? [row.requesterUserId] : []))),
+    sessionIds.length > 0
+      ? db.select({ id: projectSessions.sessionId, metadata: projectSessions.metadata }).from(projectSessions).where(inArray(projectSessions.sessionId, sessionIds))
+      : [],
+  ]);
+  const titles = new Map(sessions.map((session) => [session.id, sessionTitleOf(session.metadata)]));
+  return new Map(rows.map((row) => {
+    const person = people.get(row.requesterType === 'user' ? (row.requesterUserId ?? '') : '');
+    return [row.id, { requester: person?.displayName?.trim() || person?.email || null, resource: titles.get(row.resourceId) ?? null }];
+  }));
+}
+
+/** One line for a list row: who wants what. `names` only for a person who may decide it. */
+export function grantRequestTitle(row: Pick<GrantRequestRow, 'requesterType' | 'agentName' | 'resourceType' | 'resourceId' | 'level'>, names?: GrantRequestNames): string {
+  const who = row.requesterType === 'agent' ? `Agent ${row.agentName ?? ''}`.trim() : (names?.requester ?? 'A person');
+  const what = row.resourceType === 'folder' ? `${row.level} on ${parseFolderResource(row.resourceId)?.path ?? row.resourceId}` : `${row.resourceType} ${names?.resource ?? row.resourceId}`;
   return `${who} asks for ${what}`.slice(0, 200);
 }
 
@@ -266,10 +294,12 @@ type AudienceTarget = { objectType: 'connection' | 'secret'; objectId: string; n
 /**
  * What an allow needs, read before any call: the App's id, a shared account
  * or a shared value and whether its audience is narrowed. `readAppAccess`
- * reads the App's access list as the decider, so it is extended, never replaced.
+ * and `readSessionSharing` read the access list as the decider, so it is
+ * extended, never replaced.
  */
 export interface GrantLookups {
   readAppAccess: (appId: string) => Promise<{ mode: string; member_ids: string[]; group_ids: string[] } | null>;
+  readSessionSharing: (sessionId: string) => Promise<SharingIntent | null>;
   audienceOf: (row: GrantRequestRow) => Promise<AudienceTarget | null>;
 }
 
@@ -309,6 +339,17 @@ export async function grantCallFor(row: GrantRequestRow, lookups: GrantLookups):
       return [{ method: 'POST', path: `${base}/resource-grants`, body: { resource_type: 'agent', resource_id: row.resourceId, principal_type: 'member', principal_id: person } }];
     case 'role':
       return [{ method: 'PUT', path: `${base}/access/${encodeURIComponent(person)}`, body: { role: row.resourceId } }];
+    case 'session': {
+      const sharing = await lookups.readSessionSharing(row.resourceId);
+      if (!sharing) return { error: 'This session is gone, or you may not open it', code: 'grant_resource_not_found' };
+      if (sharing.mode === 'project') return { error: 'Everyone in the workspace may already open it', code: 'grant_already_held' };
+      const shared = sharing.mode === 'members' ? sharing : null;
+      return [{
+        method: 'PUT',
+        path: `${base}/sessions/${row.resourceId}/sharing`,
+        body: { mode: 'members', memberIds: [...new Set([...(shared?.memberIds ?? []), person])], groupIds: shared?.groupIds ?? [] },
+      }];
+    }
     case 'connector':
     case 'secret': {
       const target = await lookups.audienceOf(row);
@@ -366,11 +407,15 @@ async function appIdOf(row: GrantRequestRow): Promise<string | null> {
 /**
  * The right a decider must hold to decide `row`, allow or deny: the right the
  * granting route checks. A folder is decided by whoever manages it (the
- * Drive's `grantable`); everything else by one workspace action.
+ * Drive's `grantable`), a session by whoever may change its sharing;
+ * everything else by one workspace action.
  */
-export function grantDecisionCheck(row: Pick<GrantRequestRow, 'requesterType' | 'resourceType' | 'resourceId'>): { kind: 'folder'; driveId: string; path: string } | { kind: 'action'; actions: string[] } {
+export function grantDecisionCheck(
+  row: Pick<GrantRequestRow, 'requesterType' | 'resourceType' | 'resourceId'>,
+): { kind: 'folder'; driveId: string; path: string } | { kind: 'session'; sessionId: string } | { kind: 'action'; actions: string[] } {
   const folder = row.resourceType === 'folder' ? parseFolderResource(row.resourceId) : null;
   if (folder) return { kind: 'folder', ...folder };
+  if (row.resourceType === 'session') return { kind: 'session', sessionId: row.resourceId };
   if (row.requesterType === 'agent') {
     if (row.resourceType === 'secret') return { kind: 'action', actions: [AGENT_FILE_WRITE_OPERATION_ACTION, 'project.secret.read'] };
     if (row.resourceType === 'connector' && isUuid(row.resourceId)) return { kind: 'action', actions: ['project.connector.connections.manage'] };
@@ -426,6 +471,10 @@ export async function decideGrantRequest(input: {
       readAppAccess: async (appId) => {
         const read = await routeCall({ method: 'GET', path: `/v1/workspaces/${row.projectId}/apps/${appId}/access` }, input.credentialHeaders);
         return read.status === 200 ? (read.body as { mode: string; member_ids: string[]; group_ids: string[] }) : null;
+      },
+      readSessionSharing: async (sessionId) => {
+        const read = await routeCall({ method: 'GET', path: `/v1/workspaces/${row.projectId}/sessions/${sessionId}` }, input.credentialHeaders);
+        return read.status === 200 ? (read.body as { sharing: SharingIntent }).sharing : null;
       },
       audienceOf,
     });

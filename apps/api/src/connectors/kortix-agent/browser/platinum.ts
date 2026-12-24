@@ -920,9 +920,9 @@ export async function mintLiveLink(browserId: string, mode: LiveMode, ttlSeconds
  * Start a handoff: the browser's CDP connections (the agent's) are held back
  * (`block: input` refuses input, navigation and tab changes; `all` refuses
  * nearly everything) until it is completed or times out. Live links still act.
- * The person's link is a `drive` link: an address bar, tabs to open and close. It shows no tab on a
- * private address, which these browsers cannot open anyway. A Platinum older than `mode` refuses the
- * field: the same handoff without it, on a `control` link.
+ * The person's link is a `drive` link: an address bar, tabs to open and close; it shows nothing of a tab
+ * a page sent to a private address. A Platinum older than `mode` refuses the field: the same handoff
+ * without it, on a `control` link.
  */
 export async function startHandoff(
   browserId: string,

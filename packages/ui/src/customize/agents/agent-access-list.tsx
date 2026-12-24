@@ -21,7 +21,7 @@ import { useProjectCan } from '../../internal/lib/use-project-can';
 import { Button } from '../../primitives/button';
 import { EntityAvatar } from '../../primitives/entity-avatar';
 import { SettingsEmpty, SettingsRowGroup } from '../../primitives/settings-row';
-import { Skeleton } from '../../primitives/skeleton';
+import { SettingsListSkeleton, SkeletonBar, SkeletonButton } from '../shared/settings-list-skeleton';
 import { UserAvatar } from '../../primitives/user-avatar';
 import { useAgentGrants } from '../../access/access/use-agent-grants';
 
@@ -54,7 +54,7 @@ export function AgentAccessList({
     setOpen(true);
   };
   const manageButton = accountId ? (
-    <Button variant="secondary" onClick={() => openModal(null)}>
+    <Button variant="secondary" aria-haspopup="dialog" onClick={() => openModal(null)}>
       {tPeople('manage')}
     </Button>
   ) : null;
@@ -90,6 +90,8 @@ export function AgentAccessList({
         </span>
         <Button
           variant="ghost"
+          // It opens the access dialog.
+          aria-haspopup="dialog"
           aria-label={`${tI18nComplete.raw('text464c4ffd019e')} ${name}`}
           onClick={() => openModal(g)}
           disabled={!accountId}
@@ -106,19 +108,10 @@ export function AgentAccessList({
       <section className="flex flex-col gap-3">
         <div className="flex items-center justify-between gap-3">
           <h3 className="text-foreground text-sm font-medium">{tPeople('accessTitle')}</h3>
-          {assigned.length > 0 ? manageButton : null}
+          {assigned.length > 0 || grantsQuery.isLoading ? manageButton : null}
         </div>
         {grantsQuery.isLoading ? (
-          <SettingsRowGroup>
-            <ul className="divide-border divide-y px-4">
-              {[0, 1].map((i) => (
-                <li key={i} className="flex items-center gap-3 py-2.5">
-                  <Skeleton className="size-8 rounded-lg" />
-                  <Skeleton className="h-4 w-40 rounded-md" />
-                </li>
-              ))}
-            </ul>
-          </SettingsRowGroup>
+          <SettingsListSkeleton rows={2} leading={<SkeletonBar className="size-8" />} line control={<SkeletonButton />} />
         ) : assigned.length === 0 ? (
           <SettingsEmpty action={manageButton}>
             <span className="mx-auto block max-w-sm text-balance">{tPeople('emptyHint', { name: agentLabel })}</span>

@@ -122,7 +122,7 @@ export function SessionDesktop({
     // narrow, so the header never wraps; the button alone still says it.
     <div className="bg-background @container/desktop flex h-full min-h-0 min-w-0 flex-col">
       <div className={cn(SESSION_BAR_CLASS, 'gap-1 px-2')}>
-        <DetailSidebarToggle />
+        <DetailSidebarToggle className="ml-1.5" />
         <MonitorIcon className="text-muted-foreground ml-1 size-3.5 shrink-0" />
         <span className="truncate text-sm font-medium">{t('title')}</span>
         <div className="flex-1" />

@@ -1491,21 +1491,20 @@ describe('UserMessage pasted-text tiles', () => {
   const sent = (typed: string, pastes = [{ id: 'abcd1234', text: PASTE }]) =>
     serializePromptWithPastes(typed, pastes);
 
-  test('a paste is a PASTED tile above the bubble; no raw XML reaches the markup', () => {
+  test('a paste is a card above the bubble; no raw XML reaches the markup', () => {
     const markup = renderText(sent('summarize this'));
     expect(markup).toContain('summarize this');
-    expect(markup).toContain('line one of the paste');
-    expect(markup).toContain('pasted');
+    expect(markup).toContain('pasted-abcd1234.txt');
     expect(markup).not.toContain('&lt;pasted_content');
     expect(markup).not.toContain('pasted_content');
     // The tile leads the bubble, like the composer row.
-    expect(markup.indexOf('line one of the paste')).toBeLessThan(markup.indexOf('summarize this'));
+    expect(markup.indexOf('pasted-abcd1234.txt')).toBeLessThan(markup.indexOf('summarize this'));
   });
 
   test('a paste with blank-line runs (an email copy) still draws the tile', () => {
     const email = '\nSkip to content\n\n\n\nSubject line\n\n\n\nBody text\n\n\n';
     const markup = renderText(sent('what does this say?', [{ id: 'abcd1234', text: email }]));
-    expect(markup).toContain('Skip to content');
+    expect(markup).toContain('pasted-abcd1234.txt');
     expect(markup).not.toContain('pasted_content');
   });
 
@@ -1516,7 +1515,7 @@ describe('UserMessage pasted-text tiles', () => {
 
   test('a paste-only message draws the tile, no bubble, and no notification card', () => {
     const markup = renderText(sent(''));
-    expect(markup).toContain('line one of the paste');
+    expect(markup).toContain('pasted-abcd1234.txt');
     expect(markup).not.toContain('Pasted content');
     expect(markup).not.toContain('id="message-1-text"');
   });
@@ -1540,7 +1539,7 @@ describe('UserMessage pasted-text tiles', () => {
       },
     });
     expect(markup).not.toContain('pasted_content');
-    expect(markup).toContain('line one of the paste');
+    expect(markup).toContain('pasted-abcd1234.txt');
     // One tile per paste id, though the template, the args and `before` all carry it.
     expect((markup.match(/title="Pasted text"/g) ?? []).length).toBe(1);
   });
@@ -1552,7 +1551,7 @@ describe('UserMessage pasted-text tiles', () => {
       onEditSend: () => {},
     });
     expect(markup).toContain('aria-label="Remove pasted text"');
-    expect(markup).toContain('line one of the paste');
+    expect(markup).toContain('pasted-abcd1234.txt');
     expect(markup).not.toContain('pasted_content');
   });
 

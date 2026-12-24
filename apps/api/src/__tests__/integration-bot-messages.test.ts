@@ -477,6 +477,23 @@ describe('sidebar', () => {
     expect(await ledger()).toMatchObject({ last_message: { text: 'Thanks.', from: 'person' } });
     expect(await db.select().from(agentChatMessages).where(and(eq(agentChatMessages.chatId, chatId), eq(agentChatMessages.text, 'Thanks.')))).toHaveLength(1);
   });
+
+  test('what the Agent posts for "Suggest tasks" is no last message and marks nothing unread, until the person writes', async () => {
+    const ledger = async () => (await req('GET', '/bots', keys[A]!)).body.bots.find((bot: { bot_id: string }) => bot.bot_id === 'ledger');
+    const say = async (text: string) => expect((await req('POST', `/sessions/${chatSession}/chat-messages`, keys.chat!, { text })).status).toBe(201);
+    await say('The May sheet is ready.');
+    await db.update(agentChats).set({ lastReadAt: sql`now()` }).where(eq(agentChats.chatId, chatId));
+    await db.insert(sessionLifecycleCommands).values({
+      commandType: 'continue_session', source: 'bot', projectId: PROJECT, accountId: ACCOUNT, actorUserId: A, sessionId: chatSession,
+      idempotencyKey: `agent-suggest:${chatSession}:1`, payload: { text: 'Look for work.' }, createdAt: sql`now()` as never,
+    });
+    await say('I looked through Mail: nothing is open.');
+    expect(await ledger()).toMatchObject({ unread: false, last_message: { text: 'The May sheet is ready.', from: 'bot' } });
+    // The person writes while it looks: the next post may answer them, so it counts.
+    expect((await prompt(chatSession, 'Also check June.')).status).toBe(202);
+    await say('June is fine.');
+    expect(await ledger()).toMatchObject({ unread: true, last_message: { text: 'June is fine.', from: 'bot' } });
+  });
 });
 
 describe('person messages from other clients', () => {

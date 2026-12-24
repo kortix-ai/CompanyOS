@@ -42,8 +42,8 @@ const SESSION_PATH = new RegExp(
 );
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1']);
 
-/** The hosts `isArtifactLink` enriches. A relative link must start at the root. */
-function onKortix(href: string, url: URL): boolean {
+/** The hosts `isArtifactLink` and `isChangeRequestLink` enrich. A relative link must start at the root. */
+export function onKortix(href: string, url: URL): boolean {
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return false;
   if (href.startsWith('/')) return url.origin === 'https://kortix.com';
   if (!/^https?:\/\//i.test(href)) return false;

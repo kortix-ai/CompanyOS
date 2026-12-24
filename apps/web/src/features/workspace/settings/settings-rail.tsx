@@ -453,10 +453,10 @@ function RailNav({
                         close would send the route back to the last workspace. */}
                     {account.workspace_id ? (
                       <Link
-                        href={`/workspaces/${account.workspace_id}/admin`}
+                        href={`/workspaces/${account.workspace_id}/settings`}
                         className={ROW_CLASS}
                         onClick={() =>
-                          useSettingsPanelStore.getState().closeTo(`/workspaces/${account.workspace_id}/admin`)
+                          useSettingsPanelStore.getState().closeTo(`/workspaces/${account.workspace_id}/settings`)
                         }
                       >
                         {body}

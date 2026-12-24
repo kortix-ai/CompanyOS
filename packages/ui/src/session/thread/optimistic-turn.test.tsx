@@ -31,11 +31,11 @@ const render = (el: React.ReactElement) =>
   );
 
 describe('OptimisticTurn', () => {
-  test('a paste is a PASTED tile, never raw XML, and Copy carries its body', () => {
+  test('a paste is its document card, never raw XML', () => {
     const block = '<pasted_content id="abcd1234" chars="11">\npasted body\n</pasted_content>';
     const markup = render(<OptimisticTurn text={`${block}\n\nsummarize`} />);
     expect(markup).toContain('summarize');
-    expect(markup).toContain('pasted body');
+    expect(markup).toContain('pasted-abcd1234.txt');
     expect(markup).toContain('title="Pasted text"');
     expect(markup).not.toContain('pasted_content');
   });

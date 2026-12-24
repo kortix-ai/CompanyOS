@@ -14,8 +14,8 @@ import { db } from '../../../shared/db';
 import { removeSeeded, seedProject, seedSession, type SeededProject } from '../../../__tests__/helpers/integration-fixtures';
 import { ATTRIBUTION_MAX_DEPTH, attributeChains, loadSessionChains, rosterOf } from './attribution';
 import type { NeedsYouCaller } from './stores';
-import { openAskSessionsPage, readOpenGoals, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview, surfaceSessionIds } from './stores';
-import { surfaceSessionIdOf } from '../session-asks';
+import { openAskSessionsPage, readOpenGoals, readOpenReview, readResolvedAsks, readResolvedGoals, readResolvedReview } from './stores';
+import { surfaceSessionIdOf, surfaceSessionIds } from '../session-asks';
 import type { ProjectReadView } from '../project-read-view';
 
 const { agentChatRuns, agentChats } = schema;

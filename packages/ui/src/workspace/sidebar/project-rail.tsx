@@ -27,6 +27,7 @@ import { isRailPanelPage, type RailPanelPage } from './rail-page-panel';
 import { PinnedRailItem, useRailPins, type PinnablePage } from './rail-pins';
 import { AgentIcon } from '../../icons';
 import { BotMarkTile } from '../../internal/components/bot-mark';
+import { useAgentLayoutSync } from '../bots/agent-layout-sync';
 import { useBotPins } from '../bots/bot-pins';
 import { RailPinIcon } from '../bots/rail-pin-icon';
 import { settingsSectionHref } from '../admin/simple-settings';
@@ -200,6 +201,7 @@ export function ProjectRail({
 function PinnedRailBots({ projectId }: { projectId: string }) {
   const tRail = useTranslations('sidebar.iconRail');
   const pins = useBotPins(projectId);
+  useAgentLayoutSync(projectId);
   const bots = useBots(pins.rail.length > 0 ? projectId : null, { archived: true });
   const pathname = useUiPathname();
   const byId = new Map((bots.data ?? []).filter((bot) => !bot.archived_at).map((bot) => [bot.bot_id, bot]));

@@ -764,7 +764,7 @@ function SpaceHeader({
       className="kx-titlebar-row kx-capability-titlebar relative flex shrink-0 items-center gap-2 px-2"
       data-sidebar-collapsed={sidebar?.state === 'collapsed' || undefined}
     >
-      <SidebarToggle />
+      <SidebarToggle className="ml-1.5" />
       <div className="kx-titlebar-tabs flex h-12 min-w-0 flex-1 items-center gap-2">
         {/* Slack's channel name: the space's tile, its name and a caret; it opens the details panel on the right. */}
         <h1 className="flex min-w-0 shrink-0">

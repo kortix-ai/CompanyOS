@@ -90,6 +90,8 @@ test("a boot that dies while it takes another session's files away: the next one
   };
   const target = { dir, workspaceId: 'w1', sessionId: 's1' };
   await expect(dropForeignSessionTree(target)).rejects.toThrow('the box stopped');
+  // Here the box did not stop: let the removal that was under way end before the next boot.
+  while (existsSync(join(dir, 'a')) && existsSync(join(dir, 'b'))) await Bun.sleep(1);
   onUnlink = null;
   expect(await dropForeignSessionTree(target)).toBe(true);
   const state = (await readSessionTreeState(dir))!;

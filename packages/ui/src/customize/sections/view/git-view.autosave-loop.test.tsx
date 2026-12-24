@@ -60,7 +60,7 @@ mock.module('../../../primitives/toast', uiToastMock);
 // reads `canManage`, which this stub answers directly. `Hint` (a
 // tooltip, reached through `CopyButton`) needs a real DOM for its portal — a
 // passthrough keeps the harness DOM-free.
-const uiHintMock = () => ({ default: Passthrough });
+const uiHintMock = () => ({ default: Passthrough, Hint: Passthrough });
 mock.module('../../../primitives/hint', uiHintMock);
 mock.module('../../../primitives/hint', uiHintMock);
 mock.module('../../../internal/lib/use-deployment-cli-install-command', () => ({

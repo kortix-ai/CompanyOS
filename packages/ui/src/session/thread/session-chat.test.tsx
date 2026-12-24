@@ -123,6 +123,7 @@ mock.module('../prompts/session-permission-prompt', () => ({
 }));
 mock.module('../composer/composer', () => ({
   COMPOSER_SHELL_CLASS: '',
+  COMPOSER_RAISED_CARD_CLASS: '',
   Composer: (props: {
     aboveSlot?: React.ReactNode;
     inputSlot?: React.ReactNode;
@@ -370,6 +371,50 @@ describe('SessionChat transcript rows', () => {
       auditPending = false;
       busy = false;
     }
+  });
+
+  describe('a running turn beside a request that waits on the person', () => {
+    const { qk } = realSdk;
+    /** The prompt was sent at 1 ms; the reply has no words yet, so only the busy row can say it works. */
+    const busyMarkup = (request: { call?: object; ask?: object }) => {
+      const client = new QueryClient();
+      client.setQueryData(sessionAuditKey('project-fixture', 'project-session-fixture'), { actions: request.call ? [request.call] : [] });
+      client.setQueryData(qk.project.asks('project-fixture'), { asks: request.ask ? [request.ask] : [], total: request.ask ? 1 : 0 });
+      busy = true;
+      fixtureMessages = [baseFixtureMessages[0], { ...baseFixtureMessages[1], parts: [] }];
+      try {
+        return renderChat(client);
+      } finally {
+        busy = false;
+        fixtureMessages = baseFixtureMessages;
+      }
+    };
+    const at = new Date(5).toISOString();
+    const call = { execution_id: 'synthetic-execution', action: 'mail.send', status: 'pending_approval', at, resolved_at: null };
+    const access = {
+      id: 'access:1', kind: 'access', session_id: 'project-session-fixture', surface_session_id: 'project-session-fixture',
+      session_title: null, request_id: '1', title: 'Access', asked_at: at, expires_at: null,
+      access: { colleague: 'synthetic task', connectors: [], secrets: ['SYNTHETIC_KEY'] },
+    };
+    const grant = { ...access, id: 'grant:1', kind: 'grant', access: undefined, grant: { requester_type: 'agent', agent_name: null, resource_type: 'connector', resource_id: 'mail', level: 'use', reason: null } };
+    const BUSY = 'data-testid="session-busy-indicator"';
+
+    test.each([['connector approval', { call }], ['colleague access', { ask: access }], ['standing access', { ask: grant }]] as const)(
+      'a pending %s replaces the busy row',
+      (_name, request) => {
+        expect(busyMarkup(request)).not.toContain(BUSY);
+      },
+    );
+
+    test.each([
+      ['no request', {}],
+      ['an answered approval', { call: { ...call, status: 'ok', resolved_at: at } }],
+      ['an expired approval', { call: { ...call, status: 'expired' } }],
+      ['an approval from before this turn', { call: { ...call, at: new Date(0).toISOString() } }],
+      ["another session's access request", { ask: { ...access, session_id: 'worker-session' } }],
+    ] as const)('%s keeps the busy row', (_name, request) => {
+      expect(busyMarkup(request)).toContain(BUSY);
+    });
   });
 
   test.each(['queued', 'failed', 'missing', 'delivered'] as const)('a lost queue ACK waits for the inbox verdict: %s', async (state) => {

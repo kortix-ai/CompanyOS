@@ -6,6 +6,7 @@ import { useLocale, useTranslations } from '../../i18n';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { uiRoutes } from '../../lib/routes';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useBotOpenIntent } from './bot-sidebar-list';
 import { BotRowState } from './bot-status';
@@ -43,7 +44,13 @@ export function BotHomeCard({ projectId, bot, tasks = 0 }: { projectId: string; 
         >
           {bot.name}
         </Link>
-        {facts.length > 0 ? <p className="text-muted-foreground truncate text-xs tabular-nums">{facts.join(' · ')}</p> : null}
+        {facts.length > 0 ? <InlineMeta className="flex-nowrap overflow-hidden tabular-nums [&>*:last-child]:truncate">
+            {facts.map((fact, i) => (
+              <span key={i} className={i < facts.length - 1 ? 'shrink-0 whitespace-nowrap' : 'truncate'}>
+                {fact}
+              </span>
+            ))}
+          </InlineMeta> : null}
       </div>
     </article>
   );

@@ -11,6 +11,7 @@ import {
   resolveSettingsOverlayHref,
   type SettingsTab,
 } from '@kortix/ui/customize/settings/settings-tabs';
+import { isSimpleSettingsPath } from '@kortix/ui/workspace/admin/simple-settings';
 import { STANDALONE_DEFAULT_SETTINGS_TAB } from '@/features/workspace/settings/standalone-settings-route';
 import { getItemsForSurface } from '@/lib/menu-registry';
 import { firstChatMatchesPaletteQuery, sessionMatchesPaletteQuery } from './command-palette';
@@ -324,14 +325,16 @@ describe('search terms carried across from the removed registry entries', () => 
  * had to go, or every tab would list twice.
  */
 describe('the registry no longer carries palette settings destinations', () => {
-  test('only two commandPalette hrefs still resolve to a settings tab, both deliberate', () => {
+  test('no commandPalette href opens the settings overlay', () => {
     const resolved = paletteItems
+      // The palette always navigates to a workspace's settings page.
+      .filter((item) => !isSimpleSettingsPath(item.href))
       .map((item) => ({ id: item.id, match: resolveSettingsOverlayHref(item.href ?? '') }))
       .filter((entry) => entry.match.opensOverlay);
 
     // Nothing does any more. `nav-accounts` left this list when the account
     // surfaces moved to `/accounts/[id]`; `proj-customize` left it when
-    // project configuration moved to `/workspaces/[id]/admin/general`. Every settings
+    // project configuration moved to `/workspaces/[id]/settings/general`. Every settings
     // destination in the palette is either a derived row (which opens the
     // overlay by tab id, not by href) or a plain navigation.
     expect(resolved.map((entry) => entry.id).sort()).toEqual([]);
@@ -356,7 +359,7 @@ describe('the registry no longer carries palette settings destinations', () => {
     // rail.
     //
     // `proj-config-feature-flags` outlived the other two by a day. It was
-    // still shipping on 2026-09-03 with `href: '/workspaces/{projectId}/admin/general
+    // still shipping on 2026-09-03 with `href: '/workspaces/{projectId}/settings/general
     // ?section=feature-flags'`, so typing "feature flag" offered it under
     // Navigation — above the derived row that works — and selecting it
     // navigated to a deleted route. `menu-registry-destinations.test.ts` now
@@ -413,7 +416,7 @@ describe('the registry no longer carries palette settings destinations', () => {
     // because it is no longer a settings destination.
     // `resolveSettingsOverlayHref` must not claim its href — that is what
     // would re-open the retired overlay tabs.
-    const href = '/workspaces/{projectId}/admin/triggers';
+    const href = '/workspaces/{projectId}/settings/triggers';
     const item = paletteItems.find((entry) => entry.id === 'proj-triggers');
     expect(item?.href).toBe(href);
     expect(item?.kind).toBe('navigate');

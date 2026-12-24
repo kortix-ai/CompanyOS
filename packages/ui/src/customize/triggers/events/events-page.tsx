@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * Events — the page at `/workspaces/<id>/admin/events`: the workspace event
+ * Events — the page at `/workspaces/<id>/settings/events`: the workspace event
  * log, what happened in the workspace and what reacted to it. It sits beside
  * Triggers in Workspace settings; a trigger is what reacts, so the header
  * links there ("Set up a trigger").

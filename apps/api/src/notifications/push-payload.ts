@@ -2,6 +2,7 @@
 // One payload shape for Expo `data` and the Web Push JSON body, so a tap
 // routes the same way on both.
 import { pushTypeOf, type NotificationKindName } from '@kortix/shared/notification-kinds';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import type { PushDeviceTokenRow } from './device-tokens';
 import type { ExpoPushMessage } from './expo-push';
 
@@ -75,6 +76,11 @@ export const REMINDER_ID_PREFIX = 'reminder.';
 /** The dedupe key of an access request a person decides in Review: the ask id `grant:<request id>`. */
 export const GRANT_DEDUPE_PREFIX = 'grant:';
 
+/** A `/workspaces/…` path under the old `/projects/…` prefix (why: `notificationUrl`). */
+function legacyPrefix(path: string): string {
+  return path.replace(/^\/workspaces/, '/projects');
+}
+
 /** The web path a notification opens. `notification=` lets the page mark it read. */
 export function notificationUrl(input: {
   notificationId: string;
@@ -90,7 +96,9 @@ export function notificationUrl(input: {
   // (apps/mobile/lib/notifications/push.ts). The web redirects the old path,
   // `public/sw.js` and the notification center rewrite it, and emails name the
   // canonical page (notification-email.ts `absoluteAppUrl`). Switch once no
-  // supported mobile build predates the change.
+  // supported mobile build predates the change. The part after the project id
+  // may move: no mobile build reads it for a settings page (a tap opens
+  // `data.projectId`).
   const query = `?notification=${encodeURIComponent(input.notificationId)}`;
   // A Capture fleet-health alert opens the account's Devices page.
   if (input.kind?.startsWith('capture_device_') && input.accountId) {
@@ -102,14 +110,14 @@ export function notificationUrl(input: {
   }
   // A channel health alert opens the Channels tab of the workspace's connectors.
   if (input.kind?.startsWith('channel_') && input.projectId) {
-    return `/projects/${encodeURIComponent(input.projectId)}/admin/connectors?scope=channels&notification=${encodeURIComponent(input.notificationId)}`;
+    return legacyPrefix(workspaceSettingsPath(input.projectId, 'connectors', { scope: 'channels', notification: input.notificationId }));
   }
   if (input.projectId && input.sessionId) {
     return `/projects/${encodeURIComponent(input.projectId)}/sessions/${encodeURIComponent(input.sessionId)}${query}`;
   }
   if (input.projectId && input.triggerSlug) {
     // One Triggers page lists kortix.yaml and runtime triggers (loops included).
-    return `/projects/${encodeURIComponent(input.projectId)}/admin/triggers${query}`;
+    return legacyPrefix(workspaceSettingsPath(input.projectId, 'triggers', { notification: input.notificationId }));
   }
   if (input.projectId) return `/projects/${encodeURIComponent(input.projectId)}${query}`;
   return `/projects${query}`;

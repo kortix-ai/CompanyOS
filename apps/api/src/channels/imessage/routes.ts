@@ -9,7 +9,8 @@ import { enqueueJob } from '../../shared/job-queue';
 // and the turn-answer listener register at import.
 import { IMESSAGE_INBOUND_QUEUE } from './inbound';
 import './outbound';
-import { imessageProvider, imessageSenderTrusted } from './provider';
+import { imessageSenderTrusted } from './provider';
+import { imessageProvider } from './provider-config';
 
 export const imessageWebhookApp = makeOpenApiApp();
 

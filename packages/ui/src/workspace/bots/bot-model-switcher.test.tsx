@@ -35,9 +35,11 @@ mock.module('@kortix/sdk/react', () => ({
   ...sdk,
   useRuntimeProviders: () => ({ data: PROVIDERS, isLoading: false }),
 }));
+/** Every toast shown: the control's own, and the app's for a failed request the control did not claim. */
 const toasts: string[] = [];
 const toast = await import('../../primitives/toast');
-mock.module('../../primitives/toast', () => ({ ...toast, errorToast: (message: string) => void toasts.push(message) }));
+const record = (message: string) => void toasts.push(message);
+mock.module('../../primitives/toast', () => ({ ...toast, errorToast: record, successToast: record }));
 
 const { createRoot } = await import('react-dom/client');
 const { TestUiHost } = await import('../../test-utils/ui-host');
@@ -63,6 +65,7 @@ beforeEach(() => {
   configureKortix({
     backendUrl: 'http://backend.test/v1',
     getToken: async () => 'synthetic-token',
+    onError: (error) => record(error instanceof Error ? error.message : String(error)),
     fetch: async (input, init) => {
       const path = new URL(String(input)).pathname;
       if (init?.method && init.method !== 'GET') {
@@ -153,6 +156,21 @@ test('a refused Thinking save says why', async () => {
   await pick('High');
   expect(writes).toEqual(['PUT /v1/workspaces/p1/agents/ledger/config {"behavior":{"variant":"high"}}']);
   expect(toasts).toEqual([REFUSAL]);
+});
+
+test('a Thinking save the server holds for a person is a suggestion, not a failure', async () => {
+  answer = () =>
+    Response.json(
+      {
+        status: 'held', held: true, change_request: { cr_id: 'cr-3', number: 3, url: 'https://kortix.example.test/review?id=cr:cr-3' },
+        reason: { code: 'config_level_insufficient', text: 'Saving this change needs manage.' }, message: 'Nothing was saved yet.',
+      },
+      { status: 202 },
+    );
+  await draw(AGENT);
+  await open();
+  await pick('High');
+  expect(toasts).toEqual(['Sent as a suggestion']);
 });
 
 test('a save the server never answered shows the general message', async () => {

@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
 import { agentConfigQueryKey, saveErrorText, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
-import { errorToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { ModelSelector } from '../../session/models/model-selector';
 
 /**
@@ -44,7 +44,8 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       globalDefault: defaults.accountDefault,
     }).model ?? null;
   const config = useAgentConfig(projectId, bot.bot_id);
-  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id);
+  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id, { showErrors: false });
+  const heldToast = useHeldWriteToast();
   const block = config.data?.block ? behaviorBlock(config.data.block) : undefined;
   const picked = selected ? models.find((m) => m.providerID === selected.providerID && m.modelID === selected.modelID) : undefined;
   const variants = picked?.variants ? Object.keys(picked.variants) : undefined;
@@ -53,7 +54,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
     !!block && canEdit && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
   // Only a server answer has a reason: a dropped connection or a timeout names the request.
   const onSaveError = (error: unknown) =>
-    errorToast(saveErrorText(error instanceof ApiError && error.data ? error : null, t('chat.modelSaveFailed')));
+    void heldToast.toastWriteFailure(error, saveErrorText(error instanceof ApiError && error.data ? error : null, t('chat.modelSaveFailed')));
 
   return (
     <ModelSelector

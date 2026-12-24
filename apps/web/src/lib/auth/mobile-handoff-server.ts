@@ -47,4 +47,3 @@ export async function createMobileHandoffUrl(input: {
   if (!code) return null;
   return buildMobileSessionHandoffUrl({ origin: input.origin, state: input.state, code });
 }
-

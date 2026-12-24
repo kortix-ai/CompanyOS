@@ -3780,6 +3780,8 @@
       "jsonItems": "{count, plural, other {JSON · # 项}}",
       "failedSentence": "该工作流在完成前停止了。",
       "runningCount": "{count} 个运行中",
+      "workingCount": "{count} 项进行中",
+      "waitingCount": "{count} 项等待中",
       "spent": "已花费 {credits} 积分",
       "spentHint": "Kortix 目前为此次运行收取的费用：此次运行及其智能体的模型调用和计算时间。",
       "waitingForYou": "等待你确认 · 未开始",

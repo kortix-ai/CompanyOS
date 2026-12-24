@@ -38,7 +38,7 @@ export interface BrowserRequest {
   reason: string;
   requested_at: string;
   expires_at: string;
-  /** The handoff's own control link, sealed with the project's key: the only link that may act during the handoff. Never returned as stored. */
+  /** The handoff's own link, sealed with the project's key: the only link that may act during the handoff. Never returned as stored. */
   link?: string;
 }
 
@@ -210,9 +210,9 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     const resumed = await platinum.wakeForUse(current.browserId, browser?.status ?? null, () => requireSessionFunded(input.sessionId));
     if (asked && pending?.link && !resumed) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
-      // A request saved before its link was kept: a control link that names the handoff.
+      // A request saved before its link was kept: a drive link that names the handoff.
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);
-      const link = await platinum.mintLiveLink(current.browserId, 'control', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
+      const link = await platinum.mintLiveLink(current.browserId, 'drive', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
       return { live_url: link.url, expires_at: link.expires_at, handoff_id: asked.id };
     }
     const handoff = await platinum.startHandoff(current.browserId, {
@@ -321,7 +321,7 @@ export async function requestHumanHandoff(input: { projectId: string; sessionId:
     if (browser.handoff?.status === 'active') {
       throw new SessionBrowserError(409, 'session_browser_takeover_active', 'The person has control of the browser now. Wait until they give it back, then continue.');
     }
-    // The handoff's own control link is kept sealed: the person's Take control in the panel opens it.
+    // The handoff's own link is kept sealed: the person's Take control in the panel opens it.
     const started = await platinum.startHandoff(browserId, { instructions: reason, timeoutSeconds: REQUEST_SECONDS, block: 'input' });
     if (!started.handoff_id) throw new SessionBrowserError(502, 'session_browser_platform_error', 'The browser platform started no handoff.');
     const request: BrowserRequest = {

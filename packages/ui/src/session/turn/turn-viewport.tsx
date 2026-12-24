@@ -1,7 +1,7 @@
 'use client';
 
 import { cn } from '../../lib/utils';
-import { DisclosureInPlaceContext } from '../../primitives/disclosure';
+import { DisclosureInPlaceContext } from '../../internal/disclosure-in-place';
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 
 /**

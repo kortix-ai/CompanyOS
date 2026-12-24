@@ -1,9 +1,10 @@
 'use client';
 
+import { DisclosureInPlaceContext } from '../internal/disclosure-in-place';
 import { cn } from '../lib/utils';
 import { AnimatePresence, m, MotionConfig, Transition, Variant, Variants } from 'motion/react';
 import * as React from 'react';
-import { createContext, memo, useCallback, useContext, useId, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useId, useMemo, useRef, useState } from 'react';
 
 export const DISCLOSURE_TRANSITION = { duration: 0.15, ease: 'easeOut' } as const;
 
@@ -285,28 +286,10 @@ type DisclosureContentProps = {
 };
 
 /**
- * True inside a transcript turn (`TurnViewport`): content opens in place, with no height
- * animation. A transcript is one long scroll area. Each frame of an animated height laid the
- * whole thing out again and moved every line under the row, and Motion's measurement of
- * `height: auto` made the browser clamp the scroll position for a frame (KRTX-6049).
- */
-export const DisclosureInPlaceContext = createContext(false);
-
-/**
- * A body as it was when it closed: a closed row does not render with the stream around it. Opening
- * it renders it with the latest children.
- */
-const KeptBody = memo(
-  function KeptBody({ children }: { open: boolean; children: React.ReactNode }) {
-    return children;
-  },
-  (_, next) => !next.open,
-);
-
-/**
  * Content that takes its whole height in one layout and fades in. Once opened it stays mounted
  * and `hidden` while closed: opening it again highlights nothing anew, and a row inside it keeps
- * its own open state and scroll position.
+ * its own open state and scroll position. It still renders with its parent, so a body closed while
+ * its work runs settles when the work does (its rows are memoized: an unchanged one is skipped).
  */
 function InPlaceContent({ children, className, contentClassName, variant }: DisclosureContentProps) {
   const { open, contentId } = useDisclosure();
@@ -323,7 +306,7 @@ function InPlaceContent({ children, className, contentClassName, variant }: Disc
           hidden={!open}
           className={cn(fades && 'animate-in fade-in-0 duration-normal ease-out', contentClassName)}
         >
-          <KeptBody open={open}>{children}</KeptBody>
+          {children}
         </div>
       )}
     </div>

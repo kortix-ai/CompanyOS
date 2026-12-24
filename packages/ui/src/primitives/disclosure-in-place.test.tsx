@@ -7,7 +7,7 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Window } from 'happy-dom';
-import { act, useState } from 'react';
+import { act, useEffect, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 
 Object.defineProperty(globalThis, 'IS_REACT_ACT_ENVIRONMENT', { value: true, configurable: true });
@@ -86,32 +86,33 @@ describe('a disclosure inside a transcript turn', () => {
     expect(mounts).toBe(1);
   });
 
-  test('a closed body does not render with the stream around it, and opens on the latest', () => {
-    let renders = 0;
-    function Output({ text }: { text: string }) {
-      renders++;
-      return <p>{text}</p>;
+  test('a body closed while its work runs settles with it: its clock stops', () => {
+    let clocks = 0;
+    function Work({ running }: { running: boolean }) {
+      useEffect(() => {
+        if (!running) return;
+        clocks++;
+        return () => void clocks--;
+      }, [running]);
+      return null;
     }
-    const streamed = (text: string) => (
+    const step = (running: boolean) => (
       <TurnViewport turnId="t1">
         <Disclosure defaultOpen>
           <DisclosureTrigger>
-            <div data-testid="row">Ran a command</div>
+            <div data-testid="row">Thinking</div>
           </DisclosureTrigger>
-          <DisclosureContent contentClassName="content">
-            <Output text={text} />
+          <DisclosureContent>
+            <Work running={running} />
           </DisclosureContent>
         </Disclosure>
       </TurnViewport>
     );
-    mount(streamed('one'));
+    mount(step(true));
     press('row');
-    renders = 0;
-    act(() => root?.render(streamed('one two')));
-    act(() => root?.render(streamed('one two three')));
-    expect(renders).toBe(0);
-    press('row');
-    expect(find('.content')?.textContent).toBe('one two three');
+    expect(clocks).toBe(1);
+    act(() => root?.render(step(false)));
+    expect(clocks).toBe(0);
   });
 
   test('an accordion takes its height in one layout too, and animates it elsewhere', () => {

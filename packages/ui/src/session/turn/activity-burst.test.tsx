@@ -1,5 +1,6 @@
 import '../tool/tools/register';
 import { ChainOfThoughtStep } from '../../primitives/chain-of-thought';
+import { ToolListRow } from '../tool/shared/file-list';
 import { ToolPartRenderer } from '../tool/tool-renderers';
 import type { Part, ToolPart } from '../../internal/session-types';
 import {
@@ -1447,5 +1448,42 @@ describe('answered question step', () => {
       ),
     ).toBe(false);
     expect(isAnsweredQuestionCall(toolCallBlock(answered('q')))).toBe(true);
+  });
+});
+
+// The transcript holds the row the reader presses still, and finds it by `aria-expanded`
+// (`TOGGLE_SELECTOR`, use-auto-scroll.ts). A row without it jumps when it opens (KRTX-6049).
+describe('every row that opens in place says so', () => {
+  test('an apply_patch file row with a diff', () => {
+    const file = (relativePath: string) => ({ relativePath, type: 'update', before: 'a', after: 'b' });
+    const markup = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <IntlTestProvider locale="en" onError={() => {}}>
+          <ToolPartRenderer
+            call={toolCallBlock(
+              tool('1', 'apply_patch', {
+                status: 'completed',
+                output: 'ok',
+                input: {},
+                metadata: { files: [file('src/one.ts'), file('src/two.ts')] },
+                time: { start: 1, end: 2 },
+              }),
+            )}
+            sessionId="session-1"
+            defaultOpen
+            disableNavigation
+          />
+        </IntlTestProvider>
+      </QueryClientProvider>,
+    );
+    expect(markup.match(/<button[^>]*aria-expanded="false"/g)).toHaveLength(2);
+  });
+
+  test('a search result row, and only a row that opens', () => {
+    const row = (props: Partial<React.ComponentProps<typeof ToolListRow>>) =>
+      renderToStaticMarkup(<ToolListRow icon={null} name="queue.ts" onClick={() => {}} {...props} />);
+    expect(row({ chevron: 'collapsed' })).toContain('aria-expanded="false"');
+    expect(row({ chevron: 'expanded' })).toContain('aria-expanded="true"');
+    expect(row({})).not.toContain('aria-expanded');
   });
 });

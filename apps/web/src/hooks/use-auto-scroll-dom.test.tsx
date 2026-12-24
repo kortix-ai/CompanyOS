@@ -475,4 +475,46 @@ describe('a reader disclosure keeps the viewport still (KRTX-6049)', () => {
     expect(page.seenAt('u1')).toBe(beforeSeen);
     expect(page.el.dataset.follow).toBe('false');
   });
+
+  test('a history hold that was following resumes follow even when content grew mid-hold', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 200 },
+    ]);
+    page.settle();
+    expect(page.el.dataset.follow).toBe('true');
+    let hold: { apply: () => void; release: () => void } | null = null;
+    act(() => {
+      hold = autoRef!.holdHistoryAnchor();
+    });
+    expect(page.el.dataset.follow).toBe('false');
+    // A streamed reply grows while the history pull owns the viewport.
+    page.resize('u1', 260);
+    act(() => {
+      hold!.release();
+    });
+    expect(page.el.dataset.follow).toBe('true');
+  });
+
+  test('a disclosure click during a send glide stops the glide instead of scrolling the row away', () => {
+    const page = live(
+      [
+        { id: 'u0', height: 500 },
+        { id: 'u1', height: 400 },
+      ],
+      600,
+    );
+    act(() => autoRef?.anchorTurn('u0'));
+    runFrames(0);
+    runFrames(100);
+    const beforeTop = page.el.scrollTop;
+    const beforeSeen = page.seenAt('u0');
+    expect(beforeTop).toBeGreaterThan(0);
+    page.toggle('u0');
+    page.resize('u0', 620);
+    runFrames(1016);
+    runFrames(1032);
+    expect(page.el.scrollTop).toBe(beforeTop);
+    expect(page.seenAt('u0')).toBe(beforeSeen);
+  });
 });

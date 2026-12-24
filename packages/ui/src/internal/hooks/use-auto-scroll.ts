@@ -220,6 +220,13 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     readerAnchorRef.current = captureReaderAnchor(el);
   }, [captureReaderAnchor]);
 
+  const stopGlide = useCallback(() => {
+    glideRef.current = null;
+    sendWaitRef.current = null;
+    if (glideFrameRef.current) cancelAnimationFrame(glideFrameRef.current);
+    glideFrameRef.current = 0;
+  }, []);
+
   const finishInteraction = useCallback(() => {
     const current = interactionRef.current;
     if (!current) return;
@@ -259,6 +266,9 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   }, [pumpInteraction]);
 
   const beginInteraction = useCallback((trigger?: HTMLElement | null) => {
+    // A reader click owns the viewport now: a send glide still writing scrollTop would move
+    // the row away from the pointer (KRTX-6049).
+    stopGlide();
     const existing = interactionRef.current;
     const el = scrollRef.current;
     if (existing) {
@@ -278,7 +288,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const current = { wasFollowing, dirty: true, quiet: 0, frame: 0, trigger: trigger ?? null };
     interactionRef.current = current;
     current.frame = requestAnimationFrame(pumpInteraction);
-  }, [pumpInteraction, setFollow, captureReaderAnchor]);
+  }, [pumpInteraction, setFollow, captureReaderAnchor, stopGlide]);
 
   /** The sent message's element, or null when none is on screen. */
   const sentElement = useCallback((): HTMLElement | null => {
@@ -312,13 +322,6 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       plan.spacer.style.height = `${plan.room}px`;
       spacerHeightRef.current = plan.room;
     }
-  }, []);
-
-  const stopGlide = useCallback(() => {
-    glideRef.current = null;
-    sendWaitRef.current = null;
-    if (glideFrameRef.current) cancelAnimationFrame(glideFrameRef.current);
-    glideFrameRef.current = 0;
   }, []);
 
   /** Glide to the end over `GLIDE_MS`, re-aiming every frame; reduced motion goes at once. A
@@ -476,14 +479,14 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
         readerAnchorRef.current = null;
         const node = scrollRef.current;
         if (!node) return;
-        if (wasFollowing && isAtEnd(distanceFromEnd(node))) {
+        if (wasFollowing) {
+          // The reader was following when the pull started; keep following even if content grew
+          // mid-hold (the next settle puts the view back at the end), as before this hold.
           setFollow(true, 'history-end');
           setShowScrollButton(false);
         } else {
           ensureReaderAnchor(node);
-          if (!followRef.current) {
-            setShowScrollButton(chevronVisible(distanceFromEnd(node) - spacerHeightRef.current));
-          }
+          setShowScrollButton(chevronVisible(distanceFromEnd(node) - spacerHeightRef.current));
         }
       },
     };

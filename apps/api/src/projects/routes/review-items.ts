@@ -20,12 +20,14 @@ import { inferAuditSource } from '../../shared/audit';
 import { markApprovalCardDecided } from '../../channels/approval-card-relay';
 import { assertMayRunSessionAgent, mayRunSessionAgent } from '../lib/http-session-agent-gate';
 import { projectCapabilityAllowed } from '../lib/http-project-access';
-import { actOnWork, type ReviewWorkRow as ReviewItemRow, humanReviewer, presentWork, SESSION_GONE, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
+import { actOnWork, type ReviewWorkRow as ReviewItemRow, humanReviewer, SESSION_GONE, WorkError, workAction, workAnchor, workSubmission, submitWork, type ReviewWork } from '../review-work';
 import { mayPromptSession } from '../lib/change-request-prompt';
 import {
+  assertTakeoverSight,
   eligibleReviewers,
   evidenceOf,
   handoffShares,
+  presentWorkTo,
   promptableWorkSessions,
   resolveReviewFiles,
   reviewOrigin,
@@ -36,6 +38,7 @@ import {
 import { agentFilterNames, labelReviewItems } from '../review-item-origin';
 import { isAdaptedId } from '../review-adapters';
 import { requireFeatureFlag } from '../../feature-flags/gate';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { logger } from '../../lib/logger';
 import {
   REVIEW_PAGE_DEFAULT_LIMIT,
@@ -224,7 +227,9 @@ export function registerReviewItemsRoutes(): void {
       ]);
       await labelReviewItems(loaded.row, view, page.items);
       if (page.items.some((item) => item.metadata?.work)) {
-        await presentWork(
+        await presentWorkTo(
+          c,
+          loaded,
           page.items,
           caller,
           await projectCapabilityAllowed(
@@ -291,7 +296,9 @@ export function registerReviewItemsRoutes(): void {
       await labelReviewItems(loaded.row, view, [item]);
       if (item.metadata?.work) {
         const promptable = await promptableWorkSessions(loaded, view, [item]);
-        await presentWork(
+        await presentWorkTo(
+          c,
+          loaded,
           [item],
           await approvalCallerOf(c, loaded, projectId),
           await projectCapabilityAllowed(
@@ -308,7 +315,7 @@ export function registerReviewItemsRoutes(): void {
         if (candidates !== undefined && work.can_act && item.origin_session_id && promptable.has(item.origin_session_id)) {
           const ids = candidates.split(',');
           if (ids.length > 20 || !ids.every((id) => isUuid(id))) return c.json({ error: 'Invalid reviewers' }, 400);
-          work.eligible_reviewer_ids = await eligibleReviewers(loaded, item.origin_session_id, work, ids, item.created_by);
+          work.eligible_reviewer_ids = await eligibleReviewers(c, loaded, item.origin_session_id, work, ids);
         }
       }
       return c.json({ review_item: item });
@@ -430,14 +437,19 @@ export function registerReviewItemsRoutes(): void {
           if (!created && !await getReviewItemById(row.reviewItemId, projectId, view)) {
             throw new WorkError(404, 'Review not found.');
           }
-          if (created) {
+          // With the flag off a new version still arrives, and only a person decides it.
+          if (created && resolveFeatureFlag(loaded.row.metadata, 'review_outcome')) {
             void import('../review-automation').then((m) => m.runWorkReview(row)).catch((error) => logger.error('[review-items] agent review failed', { error: String(error) }));
+          }
+          if (created) {
             // A person who works in Slack or Teams sees it there, with a link: an output is decided in Kortix, next to its files.
             void relayReviewCard(origin, { ...cardOf(row), review_path: `/workspaces/${projectId}/review?id=${row.reviewItemId}` }).catch(() => {});
           }
           const item = serializeReviewItem(row);
           await labelReviewItems(loaded.row, view, [item]);
-          await presentWork(
+          await presentWorkTo(
+          c,
+          loaded,
             [item],
             await approvalCallerOf(c, loaded, projectId),
             await projectCapabilityAllowed(
@@ -480,7 +492,9 @@ export function registerReviewItemsRoutes(): void {
       if (row.originSessionId) {
         void relayReviewCard(row.originSessionId, cardOf(row)).catch(() => {});
       }
-      return c.json(serializeReviewItem(row), 201);
+      const item = serializeReviewItem(row);
+      await labelReviewItems(loaded.row, await reviewReadView(c, loaded, row.reviewItemId), [item]);
+      return c.json(item, 201);
     },
   );
 
@@ -574,20 +588,19 @@ export function registerReviewItemsRoutes(): void {
           if (!reply && live && parsed.data.verdict !== 'reject' && !canPrompt) {
             return c.json({ error: 'You cannot send a response to this session.' }, 403);
           }
-          if (parsed.data.verdict === 'approve') await verifyReviewFiles(c, loaded, work.files);
-          if (parsed.data.verdict === 'takeover') await verifyReviewFiles(c, loaded, work.files, 'version');
+          if (parsed.data.verdict === 'takeover') await assertTakeoverSight(loaded, work, actorId);
+          if (parsed.data.verdict === 'approve' || parsed.data.verdict === 'takeover') await verifyReviewFiles(c, loaded, work.files);
           if (live && ['approve', 'changes', 'ask'].includes(parsed.data.verdict)) {
             await assertMayRunSessionAgent(c, loaded, projectId, origin);
           }
           const skipRejectionDelivery =
             live && parsed.data.verdict === 'reject' && (!canPrompt || !(await mayRunSessionAgent(c, loaded, projectId, origin)));
           const [eligibleReviewerId] = parsed.data.reviewer_id
-            ? await eligibleReviewers(loaded, origin, work, [parsed.data.reviewer_id], existing.createdBy)
+            ? await eligibleReviewers(c, loaded, origin, work, [parsed.data.reviewer_id])
             : [];
-          const next = parsed.data.verdict === 'takeover' ? actorId : eligibleReviewerId;
           const row = await actOnWork({
             eligibleReviewerId,
-            shareArtifactIds: next ? await handoffShares(loaded, work, existing.createdBy, next) : [],
+            shareArtifactIds: eligibleReviewerId ? await handoffShares(c, loaded, work, eligibleReviewerId) : [],
             row: existing,
             actorId,
             input: parsed.data,
@@ -597,7 +610,7 @@ export function registerReviewItemsRoutes(): void {
           });
           const item = serializeReviewItem(row);
           await labelReviewItems(loaded.row, view, [item]);
-          await presentWork([item], caller, true);
+          await presentWorkTo(c, loaded, [item], caller, true);
           return c.json(item);
         } catch (error) {
           if (error instanceof WorkError) return c.json({ error: error.message }, error.status);
@@ -693,8 +706,9 @@ export function registerReviewItemsRoutes(): void {
         );
       }
 
+      const view = await reviewReadView(c, loaded);
       const { rows, results } = await bulkActReview(ids, projectId, {
-        view: await reviewReadView(c, loaded),
+        view,
         verdict,
         accountId: loaded.row.accountId,
         caller: await approvalCallerOf(c, loaded, projectId),
@@ -702,7 +716,9 @@ export function registerReviewItemsRoutes(): void {
         updateStaleCard: (row, decision) =>
           markApprovalCardDecided({ projectId, row, decision, note: '', actorUserId: loaded.userId }),
       });
-      return c.json({ updated: rows.length, review_items: rows.map(serializeReviewItem), results });
+      const items = rows.map(serializeReviewItem);
+      await labelReviewItems(loaded.row, view, items);
+      return c.json({ updated: rows.length, review_items: items, results });
     },
   );
 }

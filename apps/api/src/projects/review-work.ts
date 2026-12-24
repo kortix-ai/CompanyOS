@@ -358,7 +358,7 @@ type ActionRequest = {
   canTakeOver: boolean;
   eligibleReviewerId?: string;
   skipRejectionDelivery?: boolean;
-  /** Artifacts the new reviewer (a takeover or a handoff) gets a view share on. */
+  /** Artifacts the person a handoff names gets a view share on. */
   shareArtifactIds?: string[];
   agentId?: string;
   agentName?: string;
@@ -450,7 +450,7 @@ export async function actOnWork({
     const updated = append(work, event);
     if (target) updated.reviewer_id = target;
     if (verdict === 'takeover') updated.reviewer_id = actorId;
-    if (target || verdict === 'takeover') {
+    if (target) {
       await shareWithReviewer(tx, current.projectId, shareArtifactIds ?? [], updated.reviewer_id);
     }
     if (notify && current.originSessionId) {

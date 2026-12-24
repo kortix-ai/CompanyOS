@@ -54,7 +54,7 @@ const DEFAULT_OBJECT_FETCH_MAX_BYTES = 64 * 1024 * 1024;
 /** How many missing objects one git command may fault in before it fails. */
 const MAX_FAULTS_PER_COMMAND = 32;
 
-const refreshLocks = new Map<string, { promise: Promise<string>; forced: boolean; epoch: number }>();
+const refreshLocks = new Map<string, { promise: Promise<string>; forced: boolean; epoch: number; expiry: number }>();
 /** When the last whole-mirror fetch landed. Unforced reads fetch again once it is an interval old. */
 const lastRefreshAt = new Map<string, number>();
 /**
@@ -1512,7 +1512,9 @@ async function provenWithoutFetch(project: GitBackedProject, ref: string): Promi
   if (!looksLikeBareMirror(repoPath) || existsSync(join(repoPath, 'shallow'))) return null;
   if (tipProven(project.projectId, ref)) return repoPath;
   const epoch = invalidations.get(project.projectId) ?? 0;
-  const unmoved = () => epoch === (invalidations.get(project.projectId) ?? 0);
+  const expiry = expiries.get(project.projectId) ?? 0;
+  const unmoved = () =>
+    epoch === (invalidations.get(project.projectId) ?? 0) && expiry === (expiries.get(project.projectId) ?? 0);
   return (await adoptSharedTipProof(project, repoPath, ref, unmoved)) ? repoPath : null;
 }
 
@@ -1521,6 +1523,8 @@ async function lockedRefreshMirror(
   force: MirrorRefresh,
   opts?: { freshRef?: string; branchOnly?: boolean },
   epochRetries = 0,
+  // Fixed when the caller arrives: later expiries belong to later callers.
+  wanted = expiries.get(project.projectId) ?? 0,
 ): Promise<string> {
   // A ref-scoped refresh may skip the fetch, so it must not satisfy a caller
   // that forced a full one: it registers as unforced, and such a caller waits
@@ -1535,6 +1539,12 @@ async function lockedRefreshMirror(
   if (current && force === 'tip-proof' && opts?.freshRef) {
     const proven = await provenWithoutFetch(project, opts.freshRef);
     if (proven) return proven;
+  }
+  // The fetch in flight began before this caller, or one ahead of it, asked for
+  // a fresh read. Let it settle, then share or run a newer one.
+  if (current && current.expiry < wanted) {
+    await timeStage('git_wait', () => timeStage('git', () => current.promise)).catch(() => {});
+    return lockedRefreshMirror(project, force, opts, epochRetries, wanted);
   }
   if (current) {
     if (!force || current.forced) {
@@ -1553,6 +1563,7 @@ async function lockedRefreshMirror(
     return refreshMirror(project, force, opts, epochRetries);
   }
   const epoch = invalidations.get(project.projectId) ?? 0;
+  const expiry = expiries.get(project.projectId) ?? 0;
   const next = timeStage('git_refresh', () => doRefreshMirror(project, force, opts?.freshRef, opts?.branchOnly))
     .then(async (repoPath) => {
       // Bump the mirror dir's mtime on EVERY access (warm hits included) — the
@@ -1567,7 +1578,7 @@ async function lockedRefreshMirror(
         refreshLocks.delete(project.projectId);
       }
     });
-  refreshLocks.set(project.projectId, { promise: next, forced: lockForced, epoch });
+  refreshLocks.set(project.projectId, { promise: next, forced: lockForced, epoch, expiry });
   return next;
 }
 

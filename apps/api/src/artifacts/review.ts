@@ -91,7 +91,8 @@ export async function artifactVersionOpens(row: ArtifactRow, version: string): P
  * Does the reviewer see the artifact: `shown`, or `share` when a view share by
  * `sharer` is all that is missing. Changes nothing. Throws 403 when no such
  * share may be made: the artifact is in a private channel the reviewer is not
- * in, its access follows the repository, or `sharer` may not share it.
+ * in, its access follows the repository, or `sharer` may not share it (the
+ * rule of the share dialog: its creator or a manager, with artifact write).
  */
 export async function reviewerSight(row: ArtifactRow, reviewer: Viewer, sharer: Viewer): Promise<'shown' | 'share'> {
   const channel = privateChannelFolderOf(row.root, reviewer.allPrivateFolders);
@@ -102,6 +103,7 @@ export async function reviewerSight(row: ArtifactRow, reviewer: Viewer, sharer: 
   const mayShare =
     row.visibility === 'private' &&
     !row.sharedWithUserIds.includes(reviewer.userId) &&
+    sharer.artifactWrite !== false &&
     canManage(row, sharer) &&
     !(await followsRepository(row.projectId, sharedPath(row), sharer)) &&
     (!sharer.peopleGrants || (await filesWrite(row, sharer)));

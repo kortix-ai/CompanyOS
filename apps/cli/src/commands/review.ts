@@ -682,8 +682,9 @@ async function reviewBulk(
 
 /**
  * The versioned submission of `--artifact`. The key is a hash of what is sent
- * and of each artifact's version now: running the same command again returns
- * the same item, and a changed artifact makes a new submission.
+ * and of each artifact's files now: running the same command again returns the
+ * same item, and a changed file makes a new submission. With `--replaces` the
+ * second run is refused: the first one already raised the version it answers.
  */
 async function artifactWork(
   ctx: { client: ApiClient; projectId: string },
@@ -698,7 +699,7 @@ async function artifactWork(
   const [versions, replaced] = await Promise.all([
     Promise.all(
       files.map((file) =>
-        ctx.client.get<{ updated_at: string; entry_version: string | null }>(`${base}/artifacts/${encodeURIComponent(file.artifact_id)}`),
+        ctx.client.get<{ updated_at: string; entry_version: string | null; files?: { path: string; revision?: string }[] }>(`${base}/artifacts/${encodeURIComponent(file.artifact_id)}`),
       ),
     ),
     f.replaces ? ctx.client.get<{ review_item: ReviewItem }>(`${base}/review/items/${encodeURIComponent(f.replaces)}`) : null,
@@ -709,7 +710,7 @@ async function artifactWork(
     ...(f.reviewer ? { reviewer_id: f.reviewer } : {}),
     ...(replaced ? { review_item_id: replaced.review_item.review_item_id, expected_revision: replaced.review_item.metadata?.work?.revision } : {}),
   };
-  const seen = versions.map((version) => [version.updated_at, version.entry_version]);
+  const seen = versions.map((version) => [version.updated_at, version.entry_version, version.files?.map((file) => [file.path, file.revision])]);
   const key = createHash('sha256').update(JSON.stringify([f.title, f.summary, work, seen])).digest('hex').slice(0, 32);
   return { key: `submit-${key}`, ...work };
 }

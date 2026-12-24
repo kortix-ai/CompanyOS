@@ -1,5 +1,5 @@
-import { projectSessions, reviewItems } from '@kortix/db';
-import { and, desc, eq, sql, type SQL } from 'drizzle-orm';
+import { artifacts, projectSessions, reviewItems } from '@kortix/db';
+import { and, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { accountMembersAmong } from '../iam/membership-read';
@@ -26,9 +26,9 @@ import { loadVisibleSession, sessionIsTombstoned } from './lib/session-visibilit
 import { resolveFeatureFlag } from '../feature-flags/registry';
 import { movedArtifact } from '../artifacts/moved';
 import { artifactVersionOpens, pinArtifactVersion, reviewArtifactPath, reviewerSight } from '../artifacts/review';
-import { ArtifactError, getArtifact, personViewer, type Viewer } from '../artifacts/service';
+import { ArtifactError, getArtifact, mayView, personViewer, publisherReads, type Viewer } from '../artifacts/service';
 import { artifactReaderOf, loadArtifactForCaller } from './lib/artifact-access';
-import { reviewPath, WorkError, type ReviewWork, type ReviewWorkFile, type Submission } from './review-work';
+import { presentWork, reviewPath, WorkError, type ReviewWork, type ReviewWorkFile, type Submission } from './review-work';
 
 type Project = NonNullable<Awaited<ReturnType<typeof loadProjectForUser>>>;
 
@@ -213,21 +213,16 @@ export async function resolveReviewFiles(c: Context<AppEnv>, loaded: Project, fi
   return pinned;
 }
 
-/**
- * Check that the caller can open every file at its pinned version, and rate
- * them. `opens: 'version'` skips the artifact's sharing: the caller takes the
- * review over and gets the share with it (`artifactShares`).
- */
+/** Check that the caller can open every file at its pinned version, and rate them. */
 export async function verifyReviewFiles(
   c: Context<AppEnv>,
   loaded: Project,
   files: Files,
-  opens: 'content' | 'version' = 'content',
 ): Promise<WorkRisk> {
   for (const file of files) {
     if (!file.artifact_id) continue;
-    const row = opens === 'content' ? await openArtifact(c, loaded.row.projectId, file.artifact_id) : await getArtifact(loaded.row.projectId, file.artifact_id);
-    if (!row || !(await artifactVersionOpens(row, file.ref))) {
+    const row = await openArtifact(c, loaded.row.projectId, file.artifact_id);
+    if (!(await artifactVersionOpens(row, file.ref))) {
       throw new WorkError(409, 'Could not open the submitted version. The artifact or this version of it is gone.');
     }
   }
@@ -291,7 +286,7 @@ export async function reviewOrigin(
   return { reviewerId, agent: row.agentName, shareArtifactIds: await artifactShares(loaded, files, reviewerId, sharer) };
 }
 
-/** A person who is not the caller, with the workspace's access flags. */
+/** The new reviewer, with the workspace's access flags. */
 async function viewerOf(project: Project['row'], userId: string): Promise<Viewer | null> {
   const viewer = await personViewer(project, userId, { peopleGrants: resolveFeatureFlag(project.metadata, 'path_access') });
   if (!viewer) return null;
@@ -303,7 +298,7 @@ async function viewerOf(project: Project['row'], userId: string): Promise<Viewer
  * The artifacts the reviewer cannot open yet and gets a view share on. Changes
  * nothing: the submit or the handoff writes it. Throws 403 when one cannot be
  * shared. An artifact that no longer exists (an older version's) is skipped.
- * `sharer` is who submitted the output: they sent it to be reviewed.
+ * `sharer` is the caller: a review never shares more than they could themselves.
  */
 async function artifactShares(loaded: Pick<Project, 'row'>, files: Files, reviewerId: string, sharer: Viewer | null): Promise<string[]> {
   const ids = artifactIdsOf(files);
@@ -319,16 +314,87 @@ async function artifactShares(loaded: Pick<Project, 'row'>, files: Files, review
     const stored = await getArtifact(projectId, id);
     if (!stored) continue;
     const row = reviewer.movedLevel ? movedArtifact(stored, reviewer.movedLevel) : stored;
-    // Without the submitter no share can be made: the reviewer must see it already.
+    // With no sharer none can be made: the reviewer must see it already.
     if ((await reviewerSight(row, reviewer, sharer ?? reviewer).catch(workErrorOf)) === 'share') shares.push(id);
   }
   return shares;
 }
 
-/** The view shares a person needs who takes the review over or receives it. The submitter shares: the output was theirs to send. */
-export async function handoffShares(loaded: Pick<Project, 'row'>, work: ReviewWork, submittedBy: string, reviewerId: string): Promise<string[]> {
+/** The view shares the person needs whom the caller hands the review to. The caller makes them, so only on what they may share. */
+export async function handoffShares(c: Context<AppEnv>, loaded: Project, work: ReviewWork, reviewerId: string): Promise<string[]> {
   const files = evidenceOf(work);
-  return artifactIdsOf(files).length ? artifactShares(loaded, files, reviewerId, await viewerOf(loaded.row, submittedBy)) : [];
+  return artifactIdsOf(files).length ? artifactShares(loaded, files, reviewerId, await artifactReaderOf(c, loaded.row.projectId)) : [];
+}
+
+/** Taking a review over shares nothing: the caller must see every artifact in it already. */
+export async function assertTakeoverSight(loaded: Project, work: ReviewWork, userId: string): Promise<void> {
+  await artifactShares(loaded, evidenceOf(work), userId, null).catch((error) => {
+    if (error instanceof WorkError && error.status === 403)
+      throw new WorkError(403, 'You cannot open every artifact in this review. Ask its creator to share it with you first.');
+    throw error;
+  });
+}
+
+type PresentedItem = Parameters<typeof presentWork>[0][number] & { created_by?: string | null };
+
+/** The work with the name and place of each hidden artifact replaced: a review never tells more than Artifacts would. */
+export function maskArtifacts(work: ReviewWork, hidden: ReadonlySet<string>): ReviewWork {
+  const names = new Map<string, string>();
+  for (const file of evidenceOf(work)) {
+    if (!file.artifact_id || !hidden.has(file.artifact_id) || names.has(file.path)) continue;
+    names.set(file.path, `Private artifact${names.size ? ` ${names.size + 1}` : ''}`);
+  }
+  if (!names.size) return work;
+  const mask = (files: Files): Files =>
+    files.map((file) => {
+      const name = file.artifact_id && hidden.has(file.artifact_id) ? names.get(file.path) : undefined;
+      return name ? { ...file, path: name, title: name } : file;
+    });
+  return {
+    ...work,
+    files: mask(work.files),
+    events: work.events.map((event) => ({
+      ...event,
+      ...(event.files && { files: mask(event.files) }),
+      ...(event.anchor && names.has(event.anchor.path) && { anchor: { path: names.get(event.anchor.path)! } }),
+    })),
+  };
+}
+
+/** `presentWork`, with the artifacts the caller cannot find in Artifacts unnamed. */
+export async function presentWorkTo(
+  c: Context<AppEnv>,
+  loaded: Project,
+  items: PresentedItem[],
+  ...present: Parameters<typeof presentWork> extends [unknown, ...infer Rest] ? Rest : never
+): Promise<void> {
+  const { projectId } = loaded.row;
+  const withArtifacts = items.flatMap((item) => {
+    const work = item.metadata?.work as ReviewWork | undefined;
+    const ids = work ? artifactIdsOf(evidenceOf(work)) : [];
+    return work && ids.length ? [{ item, work, ids }] : [];
+  });
+  if (withArtifacts.length) {
+    const ids = [...new Set(withArtifacts.flatMap((entry) => entry.ids))];
+    const [viewer, rows] = await Promise.all([
+      artifactReaderOf(c, projectId),
+      db.select().from(artifacts).where(and(eq(artifacts.projectId, projectId), inArray(artifacts.artifactId, ids))),
+    ]);
+    const publishers = publisherReads();
+    const seen = new Set<string>();
+    for (const stored of viewer ? rows : []) {
+      const row = viewer!.movedLevel ? movedArtifact(stored, viewer!.movedLevel) : stored;
+      if (await mayView(row, viewer!, publishers)) seen.add(row.artifactId);
+    }
+    const stored = new Set(rows.map((row) => row.artifactId));
+    for (const { item, work, ids: own } of withArtifacts) {
+      // Who sent it or decides it was shown the names. A deleted artifact keeps its name for them only.
+      const party = loaded.userId === work.reviewer_id || loaded.userId === item.created_by;
+      const hidden = new Set(own.filter((id) => !seen.has(id) && !(party && !stored.has(id))));
+      item.metadata = { ...item.metadata, work: maskArtifacts(work, hidden) };
+    }
+  }
+  await presentWork(items, ...present);
 }
 
 async function checkReviewerAccess(loaded: Project, sessionId: string, files: Files, reviewerId: string) {
@@ -354,8 +420,8 @@ async function checkReviewerAccess(loaded: Project, sessionId: string, files: Fi
   return { actor, session: session.row };
 }
 
-// A handoff grants a view share on the output's own artifacts and nothing else (`handoffShares`). Check the entire history and the agent the next response will run.
-export async function eligibleReviewers(loaded: Project, sessionId: string, work: ReviewWork, ids: string[], submittedBy: string) {
+// A handoff grants at most a view share the caller could make (`handoffShares`). Check the entire history and the agent the next response will run.
+export async function eligibleReviewers(c: Context<AppEnv>, loaded: Project, sessionId: string, work: ReviewWork, ids: string[]) {
   const { row, userId } = loaded;
   if (
     !ids.length ||
@@ -371,7 +437,7 @@ export async function eligibleReviewers(loaded: Project, sessionId: string, work
     if (candidate === userId) continue;
     try {
       const { actor, session } = await checkReviewerAccess(loaded, sessionId, files, candidate);
-      await handoffShares(loaded, work, submittedBy, candidate);
+      await handoffShares(c, loaded, work, candidate);
       if (!(await mayPromptSessions(candidate, row.accountId, [sessionId])).has(sessionId)) continue;
       await resolveAndAuthorizeAgentAs(
         actor,

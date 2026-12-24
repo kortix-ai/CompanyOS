@@ -111,11 +111,12 @@ export type NewProjectSessionOpts = {
 
 /**
  * Each project's last create that got no answer: the server may hold its session
- * and first prompt. The same create sent again takes its id; an edited one is
- * another message and mints its own.
+ * and first prompt. The same create sent again soon takes its id. An edited one,
+ * or the same words later, is another message and mints its own.
  */
 // replica-local: one browser tab's memory, never shared.
-const unansweredCreates = new Map<string, { create: string; sessionId: string }>();
+const unansweredCreates = new Map<string, { create: string; sessionId: string; at: number }>();
+const CREATE_RETRY_WINDOW_MS = 10 * 60_000;
 
 function makeCreateSession(
   projectId: string,
@@ -126,7 +127,8 @@ function makeCreateSession(
   const createKey = JSON.stringify(opts.create ?? {});
   return async function createSessionRow(): Promise<string> {
     const unanswered = unansweredCreates.get(projectId);
-    const retried = unanswered?.create === createKey;
+    const retried =
+      unanswered?.create === createKey && Date.now() - unanswered.at < CREATE_RETRY_WINDOW_MS;
     const sessionId = retried ? unanswered.sessionId : randomUUID();
     const isCommitted = (attempts?: number) =>
       confirmCommitted(
@@ -137,7 +139,7 @@ function makeCreateSession(
     opts.onCreating?.(sessionId);
     if (!opts.create?.space_id) router.prefetch(uiRoutes().session(projectId, sessionId));
     if (retried && (await isCommitted(1))) return sessionId;
-    unansweredCreates.set(projectId, { create: createKey, sessionId });
+    unansweredCreates.set(projectId, { create: createKey, sessionId, at: Date.now() });
     let created: ProjectSession | undefined;
     try {
       created = await createProjectSession(projectId, {
@@ -163,7 +165,8 @@ function makeCreateSession(
       // user on the page they sent from, composer unlocked with a prompt the
       // agent was already answering. The id is ours, so ask for it.
       if (!isAmbiguousCreateFailure(code) || !(await isCommitted())) {
-        if (isRefusedCreate(error)) unansweredCreates.delete(projectId);
+        // A refused retry says nothing about the create before it.
+        if (!retried && isRefusedCreate(error)) unansweredCreates.delete(projectId);
         throw error;
       }
     }

@@ -196,7 +196,13 @@ export function SendStopControl({
     const label = onCancelSend ? tCommon('cancel') : t('sending');
     return (
       <Hint side="top" label={label}>
-        <Button size="icon" aria-label={label} onClick={onCancelSend} disabled={!onCancelSend}>
+        <Button
+          size="icon"
+          aria-label={label}
+          // Send was in this place a moment ago: the second click of a double-click is not a Cancel.
+          onClick={(event) => event.detail < 2 && onCancelSend?.()}
+          disabled={!onCancelSend}
+        >
           <AnimatePresence mode="popLayout" initial={false}>
             <m.span key={onCancelSend ? 'cancel' : 'pending'} className="flex items-center" {...ICON_SWAP}>
               {onCancelSend ? <XIcon className="size-4" /> : <Loading className="size-4" />}

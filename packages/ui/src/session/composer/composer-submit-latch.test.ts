@@ -496,7 +496,7 @@ describe('the composer submits through the latch', () => {
     expect(normalized).toContain('submitDisabled || attachmentFailed ||');
     expect(normalized).toContain('attachmentFailed={attachmentFailed}');
     expect(normalized).toContain(
-      'stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments, undefined, clearOnSend === false)',
+      'stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments, undefined, resetOnSend === false)',
     );
     expect(source).toContain('if (!attachmentSubmission) return;');
     expect(source).toContain('const filesNow = stash ? stash.files : attachedFilesRef.current;');

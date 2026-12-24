@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, mock, setSystemTime, test } from 'bun:test';
 import { Window } from 'happy-dom';
 import { act } from 'react';
 import { create, type ReactTestRenderer } from 'react-test-renderer';
@@ -109,6 +109,7 @@ afterEach(() => {
   act(() => renderer?.unmount());
   renderer = undefined;
   useNewSessionGuardStore.setState({ pending: {} });
+  setSystemTime();
 });
 
 function mount() {
@@ -195,6 +196,28 @@ test('a 409 whose session cannot be read is not taken for a deleted one: no seco
   // The id is still known, so the next Send opens the session.
   expect(await send(TEXT)).toBe('sent');
   expect(live()).toEqual([TEXT]);
+});
+
+test('a refused retry says nothing about the first create: its session is still found', async () => {
+  const send = mount();
+  nextAnswer = 'drop';
+  await send(TEXT);
+  // The first create is not visible yet, and the retry meets a billing or agent refusal.
+  nextReads = [404];
+  nextAnswer = 'refuse';
+  expect(await send(TEXT)).toBe('refused');
+
+  expect(await send(TEXT)).toBe('sent');
+  expect(live()).toEqual([TEXT]);
+});
+
+test('the same words much later are a new message, not a retry', async () => {
+  const send = mount();
+  nextAnswer = 'drop';
+  await send(TEXT);
+  setSystemTime(new Date(Date.now() + 24 * 60 * 60 * 1000));
+  expect(await send(TEXT)).toBe('sent');
+  expect(live()).toEqual([TEXT, TEXT]);
 });
 
 test('an edited prompt is another message: it gets its own session', async () => {

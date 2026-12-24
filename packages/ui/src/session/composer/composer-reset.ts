@@ -6,7 +6,8 @@ import type { AttachedFile } from './session-chat-input';
  *  - `true` — every in-thread composer. It stays mounted, so it resets in
  *    place and revokes the local object URLs nobody references any more.
  *  - `'text-only'` — a space composer (`space-view.tsx`). It clears like any
- *    other composer, so the message visibly LEAVES the box, but it revokes
+ *    other composer, so the message visibly LEAVES the box (with an upload
+ *    still running: once the host took the send), but it revokes
  *    nothing: the same local URLs are what the new thread draws its
  *    attachment previews from a moment later.
  *  - `false` — a composer that must keep the submitted draft on screen

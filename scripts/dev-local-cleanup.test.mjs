@@ -19,7 +19,10 @@ for (const signal of [null, 'SIGTERM', 'SIGINT', 'build failure']) {
     const script = join(root, 'scripts', `.dev-cleanup-${process.pid}.sh`);
     const pidsFile = join(dir, 'pids');
     const stub = (name, body) => { const p = join(bin, name); writeFileSync(p, `#!/bin/bash\n${body}\n`); chmodSync(p, 0o755); };
-    const record = 'echo "$BASHPID" >> "$STATE/pids"';
+    // Each stub is a separate script. macOS Bash 3.2 does not set BASHPID.
+    const record = 'echo "$$" >> "$STATE/pids"';
+    const recordedPids = () => readFileSync(pidsFile, 'utf8').split('\n').map(Number)
+      .filter(pid => Number.isSafeInteger(pid) && pid > 1);
     stub('docker', 'exit 0'); stub('lsof', 'exit 1'); stub('bun', 'exit 0');
     // An exited tunnel bypasses the production DNS grace period without sleeps.
     stub('pkill', 'exit 0'); stub('pgrep', 'exit 1');
@@ -76,14 +79,14 @@ esac`);
       const result = await Promise.race([exited, delay(10000).then(() => null)]);
       assert.ok(result, 'shutdown finishes within ten seconds');
       assert.equal(result.code, signal === 'SIGINT' ? 130 : signal === 'SIGTERM' ? 143 : signal === 'build failure' ? 7 : 0);
-      const pids = readFileSync(pidsFile, 'utf8').trim().split('\n').map(Number);
+      const pids = recordedPids();
       assert.ok(pids.length >= (signal === 'build failure' ? 4 : 5), 'initial tunnel, rotated tunnel, Stripe and gateway descendants started');
       for (let i = 0; i < 100 && pids.some(alive); i++) await delay(10);
       assert.deepEqual(pids.filter(alive), [], 'no owned daemon survives');
       assert.ok(alive(unrelated.pid), 'unrelated process survives');
     } finally {
       child.kill('SIGKILL'); unrelated.kill('SIGKILL');
-      if (existsSync(pidsFile)) for (const pid of readFileSync(pidsFile, 'utf8').trim().split('\n').map(Number)) { try { process.kill(pid, 'SIGKILL'); } catch {} }
+      if (existsSync(pidsFile)) for (const pid of recordedPids()) { try { process.kill(pid, 'SIGKILL'); } catch {} }
       rmSync(script, { force: true }); rmSync(dir, { recursive: true, force: true });
     }
   });

@@ -16,7 +16,7 @@ export const SHARED_SUPABASE_PORTS = {
 export function rewriteConfigToml(toml: string, projectId: string, ports: Ports): string {
   const sectionPort: Record<string, number> = {
     '[api]': ports.sbApi, '[db]': ports.sbDb, '[db.pooler]': ports.sbPooler,
-    '[studio]': ports.sbStudio, '[inbucket]': ports.sbInbucket, '[analytics]': ports.sbAnalytics,
+    '[studio]': ports.sbStudio, '[local_smtp]': ports.sbInbucket, '[analytics]': ports.sbAnalytics,
   };
   const lines = toml.split('\n');
   let section = '';

@@ -1,19 +1,20 @@
 {
-  "$schema": "https://biomejs.dev/schemas/1.9.4/schema.json",
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
   "files": {
-    "ignore": [
-      "**/node_modules/**",
-      "**/dist/**",
-      "**/.next/**",
-      "**/build/**",
-      "**/coverage/**",
-      "**/test-results/**",
-      "**/.expo/**",
-      "**/*.generated.*",
-      "**/routes.generated.json",
-      "**/pnpm-lock.yaml",
-      "**/bun.lock"
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/.next",
+      "!**/build",
+      "!**/coverage",
+      "!**/test-results",
+      "!**/.expo",
+      "!**/*.generated.*",
+      "!**/routes.generated.json",
+      "!**/pnpm-lock.yaml",
+      "!**/bun.lock"
     ]
   },
   "formatter": {
@@ -23,26 +24,30 @@
     "lineWidth": 100,
     "lineEnding": "lf"
   },
-  "organizeImports": { "enabled": true },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } },
   "linter": {
     "enabled": true,
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "suspicious": {
         "noFocusedTests": "error",
         "noSkippedTests": "warn",
-        "noConsoleLog": "off"
+        "noConsole": { "level": "off", "options": { "allow": ["log"] } }
       },
       "complexity": { "noForEach": "off" },
       "style": { "useNodejsImportProtocol": "off" }
     }
   },
   "javascript": {
-    "formatter": { "quoteStyle": "single", "semicolons": "always", "trailingCommas": "all" }
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
   },
   "overrides": [
     {
-      "include": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.test.mts"],
+      "includes": ["**/*.test.ts", "**/*.test.tsx", "**/*.spec.ts", "**/*.test.mts"],
       "linter": {
         "rules": {
           "suspicious": { "noFocusedTests": "error" },

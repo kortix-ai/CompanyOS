@@ -33,7 +33,7 @@
     "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
     "node-pg-migrate": "^8",
-    "pg": "^8",
+    "pg": "^8.23.1",
     "postgres": "^3.4.0"
   },
   "devDependencies": {

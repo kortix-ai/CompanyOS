@@ -42,7 +42,7 @@ import { describeColleagueAccess } from '../colleague-access';
 import type { ProjectReadView } from '../project-read-view';
 import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
-import { type SessionAsk, listOpenAsks, permissionTitle } from '../session-asks';
+import { type SessionAsk, listOpenAsks, permissionTitle, surfaceSessionIds } from '../session-asks';
 import { grantRequestNames, listOpenGrantRequests } from '../grant-requests';
 import { type AskSessionPair, askListable, inboxItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
@@ -59,9 +59,6 @@ const OPEN_ASK_SESSIONS_LIMIT = 2_000;
 /** Sessions with an open ask read per page before the caller's filter, and the most pages read. */
 const OPEN_ASK_SESSIONS_PAGE = 2_000;
 const OPEN_ASK_SESSIONS_PAGES = 5;
-
-/** How far a connector call's surface walks up `parent_session_id`: `surfaceSessionIdOf`'s bound. */
-const SURFACE_MAX_DEPTH = 8;
 
 type VisibleSessionRequest = Parameters<typeof visibleAskSessionIds>[0];
 
@@ -123,37 +120,6 @@ async function grantDecisions(caller: NeedsYouCaller, rows: readonly AskLike[], 
       return caller.mayDecideGrant({ requesterType: grant.requester_type, resourceType: grant.resource_type, resourceId: grant.resource_id });
     }),
   );
-}
-
-/**
- * The surface of each session in `sessionIds`, as `surfaceSessionIdOf` walks
- * it (`parent_session_id` up to {@link SURFACE_MAX_DEPTH} steps, a cycle
- * stops, a parent with no row is the surface), in one recursive read.
- */
-export async function surfaceSessionIds(sessionIds: readonly string[]): Promise<Map<string, string>> {
-  const ids = [...new Set(sessionIds)];
-  const out = new Map<string, string>(ids.map((id) => [id, id]));
-  if (ids.length === 0) return out;
-  const rows = await db.execute<{ start_id: string; surface: string }>(sql`
-    with recursive up as (
-      select s.session_id as start_id, s.session_id, s.parent_session_id, 0 as depth, array[s.session_id] as seen
-        from ${projectSessions} s
-       where s.session_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
-      union all
-      select up.start_id, p.session_id, p.parent_session_id, up.depth + 1, up.seen || p.session_id
-        from up
-        join ${projectSessions} p on p.session_id = up.parent_session_id
-       where up.depth < ${SURFACE_MAX_DEPTH}
-         and not p.session_id = any(up.seen)
-    )
-    select distinct on (start_id) start_id,
-           case when parent_session_id is not null and depth < ${SURFACE_MAX_DEPTH} and not parent_session_id = any(seen)
-                then parent_session_id else session_id end as surface
-      from up
-     order by start_id, depth desc
-  `);
-  for (const row of rows) out.set(row.start_id, row.surface);
-  return out;
 }
 
 /**

@@ -55,5 +55,17 @@ test('no session answers no_session; a session redirects to the one-time-code ha
     state: STATE,
     accessToken: 'synthetic-access',
     refreshToken: 'synthetic-refresh',
+    forwardedFor: null,
   });
+});
+
+test('the visitor IP headers are forwarded to the issue call', async () => {
+  const res = await GET(request(`?state=${encodeURIComponent(STATE)}`, {
+    'sec-fetch-dest': 'document',
+    'x-forwarded-for': '203.0.113.7, 10.0.0.1',
+  }));
+  expect(res.status).toBe(303);
+  expect(createMobileHandoffUrl).toHaveBeenCalledWith(expect.objectContaining({
+    forwardedFor: '203.0.113.7, 10.0.0.1',
+  }));
 });

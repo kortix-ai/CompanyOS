@@ -636,12 +636,15 @@ export async function signInWithPassword(prevState: any, formData: FormData) {
   redirectUrl.searchParams.set('auth_event', authEvent);
   redirectUrl.searchParams.set('auth_method', 'email');
 
+  const requestHeaders = await headers();
+  const forwardedFor = requestHeaders.get('x-forwarded-for') || requestHeaders.get('x-real-ip');
   const mobileHandoffUrl = mobileState && data.session
     ? await createMobileHandoffUrl({
         origin: trustedWebOrigin(origin),
         state: mobileState,
         accessToken: data.session.access_token,
         refreshToken: data.session.refresh_token,
+        forwardedFor,
       })
     : null;
   if (mobileState && data.session && !mobileHandoffUrl) {
@@ -812,12 +815,15 @@ export async function signUpWithPassword(prevState: any, formData: FormData) {
     : requestedReturnUrl;
   await clearAuthBounceCookie();
 
+  const requestHeaders = await headers();
+  const forwardedFor = requestHeaders.get('x-forwarded-for') || requestHeaders.get('x-real-ip');
   const mobileHandoffUrl = mobileState && signInData.session
     ? await createMobileHandoffUrl({
         origin: trustedWebOrigin(origin),
         state: mobileState,
         accessToken: signInData.session.access_token,
         refreshToken: signInData.session.refresh_token,
+        forwardedFor,
       })
     : null;
   if (mobileState && signInData.session && !mobileHandoffUrl) {

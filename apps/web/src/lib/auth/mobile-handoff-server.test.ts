@@ -40,6 +40,25 @@ test('issue sends the refresh token server-to-server and returns the API code', 
   });
 });
 
+test('the visitor IP is forwarded to the API issue call when known', async () => {
+  await issueMobileHandoffCode({
+    state: STATE,
+    accessToken: 'synthetic-access',
+    refreshToken: 'synthetic-refresh',
+    forwardedFor: '203.0.113.7, 10.0.0.1',
+  });
+  expect(calls[0].init?.headers).toMatchObject({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' });
+});
+
+test('no x-forwarded-for header is sent when the caller has no visitor IP', async () => {
+  await issueMobileHandoffCode({
+    state: STATE,
+    accessToken: 'synthetic-access',
+    refreshToken: 'synthetic-refresh',
+  });
+  expect(calls[0].init?.headers).not.toHaveProperty('x-forwarded-for');
+});
+
 test('the public handoff URL carries only the one-time code and state, never session tokens', async () => {
   const url = await createMobileHandoffUrl({
     origin: 'https://kortix.com',

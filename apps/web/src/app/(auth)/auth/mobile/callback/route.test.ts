@@ -83,6 +83,7 @@ test('the page POST verifies a signup token hash and the session bounces to the 
     state: STATE,
     accessToken: 'synthetic-access',
     refreshToken: 'synthetic-refresh',
+    forwardedFor: null,
   });
 });
 

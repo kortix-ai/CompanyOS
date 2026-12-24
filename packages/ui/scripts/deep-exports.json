@@ -144,6 +144,7 @@
     "./internal/icons/cursor",
     "./internal/icons/discord",
     "./internal/icons/download",
+    "./internal/icons/chrome",
     "./internal/icons/edge",
     "./internal/icons/github",
     "./internal/icons/home",

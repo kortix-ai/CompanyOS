@@ -592,14 +592,7 @@
       "redirecting": "Redirecionando para a página de Conectores..."
     },
     "rail": {
-      "settings": "Preferências",
-      "backToApp": "Voltar ao aplicativo",
-      "hideSidebar": "Ocultar barra lateral",
-      "showSidebar": "Mostrar barra lateral",
-      "close": "Fechar",
       "docs": "Documentação",
-      "search": "Pesquisar preferências",
-      "searchNoResults": "Nenhum resultado",
       "groups": {
         "workspace": "Espaço de trabalho",
         "personal": "Pessoal",
@@ -721,15 +714,6 @@
       "nameDescription": "Seu nome de exibição em Kortix.",
       "namePlaceholder": "Seu nome",
       "save": "Salvar",
-      "organizations": {
-        "title": "Espaços de trabalho",
-        "description": "Membros, faturamento, funções e auditoria ficam nas configurações de cada espaço de trabalho.",
-        "fallbackAccountName": "Espaço de trabalho",
-        "owner": "Proprietário",
-        "admin": "Administrador",
-        "member": "Membro",
-        "manage": "Gerenciar"
-      },
       "dangerZone": "Zona de perigo",
       "deleteAccount": "Excluir conta",
       "deletionUnavailable": "A exclusão da conta não está disponível nesta implantação. Entre em contato com o suporte para encerrar sua conta.",
@@ -23968,10 +23952,6 @@
     "promoLabel": "Kortix no Chrome",
     "dismissPromo": "Dispensar",
     "steps": {
-      "open": {
-        "title": "Abrir no Chrome",
-        "description": "Use Chrome, Edge, Brave ou Arc. Copie o link e abra-o lá."
-      },
       "install": {
         "title": "Adicione a extensão",
         "description": "Pela Chrome Web Store.",
@@ -23987,8 +23967,19 @@
         "description": "Seu navegador aparece aqui."
       }
     },
+    "next": {
+      "install": {
+        "title": "Adicionar o Kortix ao Chrome",
+        "description": "Os agentes trabalham no seu próprio navegador, com seus logins.",
+        "otherBrowsers": "Edge, Brave e Arc também funcionam."
+      },
+      "connect": {
+        "title": "Entre no Kortix",
+        "description": "Isso conecta o navegador à sua conta."
+      }
+    },
     "addToChrome": "Adicionar ao Chrome",
-    "finishInChrome": "O Chrome abriu uma aba do Kortix. Clique em Conectar nela.",
+    "finishInChrome": "Adicione o Kortix na loja. Depois clique em Conectar na aba do Kortix que abrir.",
     "connect": "Conectar",
     "connecting": "Conectando…",
     "done": "Pronto",
@@ -26695,8 +26686,8 @@
       "changeAvatar": "Alterar avatar"
     },
     "memory": {
-      "shared": "O que {name} aprendeu. Todos que usam {name} compartilham estas páginas.",
-      "personal": "O que {name} lembra sobre você. Cada pessoa tem suas próprias páginas."
+      "shared": "Compartilhada com todos que o usam.",
+      "personal": "Cada pessoa tem a sua."
     },
     "people": {
       "manage": "Gerenciar acesso",
@@ -28182,8 +28173,9 @@
         "explainChannel": "Memória do Kortix: o que os agentes sabem sobre {place}. Eles a leem antes de cada resposta.",
         "explainDm": "Memória do Kortix: o que os agentes sabem sobre você e {place}. Eles a leem antes de cada resposta."
       },
+      "back": "Memória",
       "allPages": "Todas as páginas",
-      "noMatches": "Nenhuma página corresponde a “{query}”.",
+      "noMatches": "Nada corresponde a “{query}”.",
       "loadError": "Não foi possível carregar esta memória.",
       "pageLoadError": "Não foi possível carregar esta página.",
       "retry": "Tentar novamente",
@@ -28197,6 +28189,10 @@
       "delete": "Excluir",
       "deleteTitle": "Excluir “{title}”?",
       "deleteDescription": "Não é possível desfazer.",
+      "noteDeleted": "Nota excluída",
+      "noteDeleteFailed": "Não foi possível excluir a nota. Tente novamente.",
+      "undo": "Desfazer",
+      "actions": "Mais ações",
       "deleted": "Página excluída",
       "deleteFailed": "Não foi possível excluir a página. Tente novamente.",
       "relatedPages": "Páginas relacionadas",
@@ -28239,6 +28235,8 @@
       },
       "remember": {
         "label": "Algo que {place} deve lembrar",
+        "title": "Adicionar uma nota",
+        "saving": "Salvando na memória…",
         "placeholder": "Diga a {place} algo para lembrar…",
         "hint": "Salvo como nota com o seu nome",
         "send": "Salvar na memória",
@@ -28253,7 +28251,7 @@
         "titleDm": "Ainda não há memória com {place}",
         "titleAgent": "{place} ainda não tem memória",
         "description": "Os agentes salvam aqui o que aprendem e leem isso antes de cada resposta.",
-        "descriptionAgent": "O que ele aprende ao trabalhar é salvo aqui, e ele lê antes de cada resposta.",
+        "descriptionAgent": "O que ele aprende ao trabalhar aparece aqui.",
         "titleCompany": "Ainda não há memória do espaço de trabalho",
         "openCompany": "Abrir memória do espaço de trabalho · {count, plural, one {# página} other {# páginas}}"
       },
@@ -28992,15 +28990,12 @@
     "subtitle": "Use o Kortix no seu navegador, no seu computador, no seu celular e nas suas ferramentas.",
     "allDownloads": "Todos os downloads",
     "mock": {
-      "working": "O Kortix está trabalhando",
-      "takeOver": "Assumir",
-      "stop": "Parar",
+      "working": "Trabalhando no Chrome",
       "ask": "Baixe minha última fatura",
       "invoices": "Faturas",
       "download": "Baixar",
-      "stepOpened": "Abriu sua página de cobrança",
-      "stepFound": "Encontrou a última fatura",
-      "stepNow": "Baixando",
+      "saved": "Salva",
+      "file": "Fatura {month}.pdf",
       "composer": "Pergunte ao Kortix…"
     },
     "chrome": {

@@ -445,14 +445,7 @@
       "envManager": "Енв Манагер"
     },
     "rail": {
-      "settings": "Подешавања",
-      "backToApp": "Назад у апликацију",
-      "hideSidebar": "Сакриј бочну траку",
-      "showSidebar": "Прикажи бочну траку",
-      "close": "Затвори",
       "docs": "Документација",
-      "search": "Претражи подешавања",
-      "searchNoResults": "Нема резултата",
       "groups": {
         "workspace": "Радни простор",
         "personal": "Лично",
@@ -721,15 +714,6 @@
       "nameDescription": "Ваше име за приказ у апликацији Kortix.",
       "namePlaceholder": "Ваше име",
       "save": "Сачувај",
-      "organizations": {
-        "title": "Радни простори",
-        "description": "Чланови, наплата, улоге и евиденција налазе се у подешавањима сваког радног простора.",
-        "fallbackAccountName": "Радни простор",
-        "owner": "Власник",
-        "admin": "Админ",
-        "member": "Члан",
-        "manage": "Управљај"
-      },
       "dangerZone": "Опасна зона",
       "deleteAccount": "Избриши налог",
       "deletionUnavailable": "Брисање налога није доступно у овом окружењу. Обратите се подршци да затворите налог.",
@@ -23968,10 +23952,6 @@
     "promoLabel": "Kortix у Chrome-у",
     "dismissPromo": "Одбаци",
     "steps": {
-      "open": {
-        "title": "Otvori u Chrome-u",
-        "description": "Koristi Chrome, Edge, Brave ili Arc. Kopiraj link i otvori ga tamo."
-      },
       "install": {
         "title": "Додај проширење",
         "description": "Из Chrome Web Store-а.",
@@ -23987,8 +23967,19 @@
         "description": "Твој прегледач се појављује овде."
       }
     },
+    "next": {
+      "install": {
+        "title": "Додај Kortix у Chrome",
+        "description": "Агенти раде у твом прегледачу, са твојим пријавама.",
+        "otherBrowsers": "Раде и Edge, Brave и Arc."
+      },
+      "connect": {
+        "title": "Пријави се на Kortix",
+        "description": "Ово повезује прегледач са твојим налогом."
+      }
+    },
     "addToChrome": "Додај у Chrome",
-    "finishInChrome": "Chrome је отворио Kortix картицу. Тамо кликни Повежи.",
+    "finishInChrome": "Додај га у продавници. Затим кликни Повежи у Kortix картици која се отвори.",
     "connect": "Повежи",
     "connecting": "Повезивање…",
     "done": "Готово",
@@ -26695,8 +26686,8 @@
       "changeAvatar": "Промени аватар"
     },
     "memory": {
-      "shared": "Šta je {name} naučio. Svi koji koriste {name} dele ove stranice.",
-      "personal": "Šta {name} pamti o tebi. Svaka osoba ima svoje stranice."
+      "shared": "Dele je svi koji ga koriste.",
+      "personal": "Svaka osoba ima svoju."
     },
     "people": {
       "manage": "Управљај приступом",
@@ -28182,8 +28173,9 @@
         "explainChannel": "Kortix меморија: шта агенти знају о {place}. Читају је пре сваког одговора.",
         "explainDm": "Kortix меморија: шта агенти знају о теби и {place}. Читају је пре сваког одговора."
       },
+      "back": "Memorija",
       "allPages": "Све странице",
-      "noMatches": "Ниједна страница не одговара упиту „{query}“.",
+      "noMatches": "Ништа не одговара упиту „{query}“.",
       "loadError": "Ова меморија није учитана.",
       "pageLoadError": "Ова страница није учитана.",
       "retry": "Покушај поново",
@@ -28197,6 +28189,10 @@
       "delete": "Обриши",
       "deleteTitle": "Обрисати „{title}“?",
       "deleteDescription": "Ово се не може опозвати.",
+      "noteDeleted": "Белешка је обрисана",
+      "noteDeleteFailed": "Белешка није обрисана. Покушај поново.",
+      "undo": "Опозови",
+      "actions": "Још радњи",
       "deleted": "Страница је обрисана",
       "deleteFailed": "Страница није обрисана. Покушај поново.",
       "relatedPages": "Повезане странице",
@@ -28239,6 +28235,8 @@
       },
       "remember": {
         "label": "Нешто што {place} треба да запамти",
+        "title": "Додај белешку",
+        "saving": "Чување у меморију…",
         "placeholder": "Реци {place} нешто да запамти…",
         "hint": "Чува се као белешка са твојим именом",
         "send": "Сачувај у меморију",
@@ -28253,7 +28251,7 @@
         "titleDm": "Још нема меморије са {place}",
         "titleAgent": "{place} još nema memoriju",
         "description": "Агенти овде чувају оно што науче и читају то пре сваког одговора.",
-        "descriptionAgent": "Ono što nauči tokom rada čuva se ovde i čita pre svakog odgovora.",
+        "descriptionAgent": "Ono što nauči tokom rada pojavljuje se ovde.",
         "titleCompany": "Још нема меморије радног простора",
         "openCompany": "Отвори меморију радног простора · {count, plural, one {# страница} few {# странице} other {# страница}}"
       },
@@ -28992,16 +28990,13 @@
     "subtitle": "Користи Kortix у свом прегледачу, на свом рачунару, на свом телефону и из својих алата.",
     "allDownloads": "Сва преузимања",
     "mock": {
-      "working": "Kortix ради",
-      "takeOver": "Преузми контролу",
-      "stop": "Заустави",
-      "ask": "Preuzmi moju poslednju fakturu",
-      "invoices": "Fakture",
-      "download": "Preuzmi",
-      "stepOpened": "Otvorena stranica za naplatu",
-      "stepFound": "Pronađena poslednja faktura",
-      "stepNow": "Preuzimanje",
-      "composer": "Pitaj Kortix…"
+      "working": "Ради у Chrome-у",
+      "ask": "Преузми моју последњу фактуру",
+      "invoices": "Фактуре",
+      "download": "Преузми",
+      "saved": "Сачувано",
+      "file": "Фактура {month}.pdf",
+      "composer": "Питај Kortix…"
     },
     "chrome": {
       "name": "Kortix у Chrome-у",

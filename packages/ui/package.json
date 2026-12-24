@@ -290,6 +290,7 @@
     "./internal/hooks/use-debounced-value": "./src/internal/hooks/use-debounced-value.ts",
     "./internal/hooks/use-reduced-motion": "./src/internal/hooks/use-reduced-motion.ts",
     "./internal/hooks/use-review-session-summary": "./src/internal/hooks/use-review-session-summary.ts",
+    "./internal/icons/chrome": "./src/internal/icons/chrome.tsx",
     "./internal/icons/claude": "./src/internal/icons/claude.tsx",
     "./internal/icons/codex": "./src/internal/icons/codex.tsx",
     "./internal/icons/cursor": "./src/internal/icons/cursor.tsx",
@@ -1672,6 +1673,10 @@
       "./internal/hooks/use-review-session-summary": {
         "types": "./dist/internal/hooks/use-review-session-summary.d.ts",
         "import": "./dist/internal/hooks/use-review-session-summary.js"
+      },
+      "./internal/icons/chrome": {
+        "types": "./dist/internal/icons/chrome.d.ts",
+        "import": "./dist/internal/icons/chrome.js"
       },
       "./internal/icons/claude": {
         "types": "./dist/internal/icons/claude.d.ts",

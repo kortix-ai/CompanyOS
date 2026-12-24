@@ -71,7 +71,7 @@ export function ChromePromoSlide({
     marks: (
       <>
         <PromoMark>
-          <BrowserIcon brand="chrome" tone="current" className="size-5" />
+          <BrowserIcon brand="chrome" className="size-5" />
         </PromoMark>
         <PromoMark>
           <KeyIcon className="size-5" />

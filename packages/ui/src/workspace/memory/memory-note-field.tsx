@@ -2,14 +2,12 @@
 
 import { ApiError } from '@kortix/sdk';
 import { useAddProjectMemoryNote } from '@kortix/sdk/react';
-import { SunDimIcon } from '@phosphor-icons/react';
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
 import { InputGroup, InputGroupAddon, InputGroupButton } from '../../primitives/input-group';
-import Loading from '../../primitives/loading';
-import { successToast } from '../../primitives/toast';
+import { errorToast, loadingToast } from '../../primitives/toast';
 
 /** The API's cap on a note (`MEMORY_LIMITS.note_chars`). */
 const NOTE_MAX = 1000;
@@ -21,10 +19,11 @@ const FAILURE_BY_CODE: Record<string, Failure> = {
 };
 
 /**
- * One line at the top of a memory, always there for a writer: type what to
- * remember, Enter saves it as a page with the person as its source, and the
- * field is ready for the next one. Shift+Enter starts a new line. It stands in
- * the same place with no page and with many, so the first note moves nothing.
+ * The box at the top of a memory, always there for a writer: the words,
+ * then Save. Enter saves, Shift+Enter starts a new line.
+ * A save runs on its own: the box is empty and ready at once, a toast carries
+ * the save, and the list takes the note when it lands. A save that fails gives
+ * the words back.
  */
 export function MemoryNoteField({
   projectId,
@@ -46,26 +45,44 @@ export function MemoryNoteField({
 }) {
   const t = useTranslations('spaces.memory');
   const failureId = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
   const add = useAddProjectMemoryNote(projectId, layerKey);
   const [text, setText] = useState('');
   const [failure, setFailure] = useState<Failure | null>(null);
-  const note = text.trim();
-  const hasDraft = note.length > 0;
+  const hasDraft = text.trim().length > 0;
   useEffect(() => {
     onDraftChange?.(hasDraft);
   }, [hasDraft, onDraftChange]);
   useEffect(() => () => onDraftChange?.(false), [onDraftChange]);
 
+  // Notes go out one after the other, in the order they were written.
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const send = (note: string) => {
+    const saving = queue.current.then(() => add.mutateAsync({ text: note }));
+    queue.current = saving.catch(() => undefined);
+    void loadingToast(t('remember.saving'), saving, { success: t('rememberThis.saved') }).catch((error: unknown) => {
+      const reason = (error instanceof ApiError && error.code && FAILURE_BY_CODE[error.code]) || 'failed';
+      // The memory was closed meanwhile: the toast keeps the words.
+      if (!field.current) {
+        errorToast(t(`remember.status.${reason}`), {
+          description: note,
+          duration: 10_000,
+          actions: reason === 'failed' ? [{ label: t('retry'), onClick: () => send(note) }] : undefined,
+        });
+        return;
+      }
+      // Before the words typed since, if any.
+      setText((now) => (now.trim() ? `${note}\n${now}` : note));
+      setFailure(reason);
+    });
+  };
   const save = () => {
-    if (!note || add.isPending) return;
-    add.mutateAsync({ text: note }).then(
-      () => {
-        // Words typed while it saved stay.
-        setText((now) => (now.trim() === note ? '' : now));
-        successToast(t('rememberThis.saved'));
-      },
-      (err) => setFailure((err instanceof ApiError && err.code && FAILURE_BY_CODE[err.code]) || 'failed'),
-    );
+    field.current?.focus({ preventScroll: true });
+    const note = text.trim();
+    if (!note) return;
+    setText('');
+    setFailure(null);
+    send(note);
   };
 
   return (
@@ -77,22 +94,19 @@ export function MemoryNoteField({
         save();
       }}
     >
-      <InputGroup className="items-end">
-        <InputGroupAddon className="h-8 self-start py-0">
-          <SunDimIcon aria-hidden />
-        </InputGroupAddon>
-        {/* One line that grows with its words, from the same height empty and filled. */}
+      <InputGroup>
         <textarea
+          ref={field}
           data-slot="input-group-control"
           value={text}
           maxLength={NOTE_MAX}
-          rows={1}
+          rows={2}
           autoFocus={autoFocus}
-          aria-label={t('remember.label', { place })}
+          aria-label={t('remember.title')}
           placeholder={t('remember.placeholder', { place })}
           aria-invalid={failure ? true : undefined}
           aria-describedby={failure ? failureId : undefined}
-          className="placeholder:text-muted-foreground field-sizing-content max-h-40 min-w-0 flex-1 resize-none bg-transparent px-2 py-1.5 text-base leading-5 outline-none md:text-sm"
+          className="placeholder:text-muted-foreground field-sizing-content max-h-40 min-h-13 w-full min-w-0 resize-none bg-transparent px-[calc(--spacing(2.5)-1px)] pt-2.5 pb-1.5 text-base leading-5 outline-none md:text-sm"
           onChange={(event) => {
             setText(event.target.value);
             setFailure(null);
@@ -104,17 +118,10 @@ export function MemoryNoteField({
             }
           }}
         />
-        <InputGroupAddon align="inline-end" className="h-8 py-0">
-          {/* Its place is held while the field is empty, so the first letter moves nothing. */}
-          <InputGroupButton
-            type="submit"
-            variant="default"
-            className={cn('transition-opacity', !hasDraft && 'invisible opacity-0')}
-            disabled={!hasDraft || add.isPending}
-            aria-busy={add.isPending || undefined}
-          >
-            {add.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
-            {t('remember.send')}
+        {/* `px-2.5` counts the box's 1px border, so the words and Save line up with a row's. Save stands as far from the bottom. */}
+        <InputGroupAddon align="block-end" className="justify-end px-[calc(--spacing(2.5)-1px)] pt-0 pb-[calc(--spacing(2.5)-1px)]">
+          <InputGroupButton type="submit" size="sm" variant="default">
+            {t('editor.save')}
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>

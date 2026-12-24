@@ -2034,9 +2034,8 @@ export function CommandPalette({
     }
   }, [open, page, hasQuery, filteredNavItems, rootSuggestionItems, router]);
 
-  // Root — Settings rows. With a project open `openSettingsTab` opens the
-  // overlay in place and never routes, so only the project-less branch needs
-  // warming.
+  // Root — Settings rows. Only the project-less branch routes through
+  // `/settings/<tab>`, so only it needs warming.
   useEffect(() => {
     if (!open || page !== 'root' || projectId) return;
     for (const group of filteredSettingsGroups) {
@@ -2308,19 +2307,11 @@ export function CommandPalette({
   /**
    * The ONE door every settings destination goes through.
    *
-   * **The rule: open the overlay only where it is mounted, otherwise
-   * navigate.** `SettingsPanel` has exactly two mounts — `ProjectShell`
-   * (`project-layout/project-shell.tsx`, every `/workspaces/*` route) and
-   * `StandaloneSettingsRoute` (`/settings`, which mounts no palette). This
-   * palette also mounts under `AppHeader`, whose only route group is
-   * `/accounts/**`, and that layout renders no panel. `projectId` is non-null
-   * exactly on `/workspaces/*` (see its definition above), so it is precisely
-   * the "is the panel mounted?" signal.
-   *
-   * Calling `openSettings()` where no panel is mounted did two things, both
-   * bad: the click did nothing, AND `open: true` stuck in the module-level
-   * store (`packages/ui/src/internal/stores/settings-panel-store.ts`), so the overlay sprang open
-   * unrequested on the next client-side navigation into a project.
+   * With a workspace open, `SettingsPanel` (mounted by `ProjectShell`) answers
+   * the request and goes to that workspace's settings page. This palette also
+   * mounts under `AppHeader`, where nothing answers and the request would stay
+   * pending until the next workspace opens, so there it follows `/settings/<tab>`,
+   * which picks the workspace.
    */
   const openSettingsTab = useCallback(
     (tab: SettingsTab) => {

@@ -30,7 +30,7 @@ import {
   ChromeButtonMark,
   ChromeConnectModal,
   ChromeOnlineDot,
-  ChromeSetupRows,
+  ChromeNextStep,
   useChromeConnect,
 } from '../../../internal/chrome/chrome-connect';
 import { BrowserLogoTile } from '../../../internal/chrome/browser-icon';
@@ -46,8 +46,8 @@ const LAST_SEEN_AFTER_MS = 10 * 60_000;
 
 /**
  * Settings → Kortix in Chrome: the browsers this person connected with the
- * Kortix extension. With none, a picture of it at work and the steps to
- * connect one.
+ * Kortix extension. With none, a short scene of it at work and the
+ * next step to connect one.
  */
 export function ChromeConnectionsTab() {
   const t = useTranslations('chrome');
@@ -112,14 +112,14 @@ export function ChromeConnectionsTab() {
   );
 }
 
-/** No browser yet: what it looks like, then the steps, with the next button on its own step. */
+/** No browser yet: what it does, then the step that is next. */
 function ChromeEmptyTab() {
   const state = useChromeConnect();
   return (
     <div className="mx-auto w-full max-w-2xl space-y-5">
       <SettingsTabHeader tab="chrome" hideDescription actionInTabs />
-      <ChromeMock className="sm:-mx-4" />
-      <ChromeSetupRows state={state} />
+      <ChromeMock />
+      <ChromeNextStep state={state} />
     </div>
   );
 }

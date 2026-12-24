@@ -1,61 +1,96 @@
 'use client';
 
-import {
-  ArrowClockwiseIcon,
-  ArrowLeftIcon,
-  ArrowRightIcon,
-  ArrowUpIcon,
-  DotsThreeIcon,
-  DotsThreeVerticalIcon,
-  DownloadSimpleIcon,
-  FileTextIcon,
-  PlusIcon,
-  PuzzlePieceIcon,
-  SlidersHorizontalIcon,
-  StarIcon,
-  XIcon,
-} from '@phosphor-icons/react';
+import { ArrowUpIcon, CheckIcon, DownloadSimpleIcon, FilePdfIcon } from '@phosphor-icons/react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
+import { useReducedMotion } from '../hooks/use-reduced-motion';
 import { Kortix } from '../icons/kortix';
-import { SolidCheckIcon } from '../icons/solid-check-icon';
 import { cn } from '../lib/utils';
 
 /**
- * A session at work in the person's own Chrome: it was asked for the latest
- * invoice, opened the billing page and is about to press Download.
+ * A session in the person's own Chrome: asked for the latest invoice, it
+ * presses Download on the billing page and the file lands in the chat.
  *
- * One browser window, drawn from tokens so it follows the theme. Words stand
- * where the story is (the request, the row, the button, the control bar);
- * everything else is a quiet bar. The parts that are Kortix's own copy the
- * extension (`apps/chrome-extension/src/overlay.ts`, `pages/`): the blue tab
- * group, the glow around the page, the arrow with its name, the bar with Take
- * over and Stop, and the side panel. Blue marks Kortix and nothing else.
- *
- * The window's foot fades out, so the picture reads as a view of something
- * larger. Narrow, it keeps the page and drops the side panel, then the page's
- * own menu.
+ * It plays once and rests on the result. Words stand only where the story is;
+ * everything else is a quiet bar, and the window's foot fades out. Drawn from
+ * tokens, so it follows the theme. The arrow with its name copies the
+ * extension's own (`apps/chrome-extension/src/overlay.ts`). Blue marks Kortix
+ * and nothing else.
  */
-const MOCK_URL = 'billing.example.com/invoices';
+const MOCK_URL = 'billing.example.com';
+const INVOICE = { month: Date.UTC(2026, 10, 1), amount: 240 };
 
-/** The invoices on the page, newest first: the month (1-12 of 2026) and the amount. */
-const INVOICES = [
-  { month: 11, amount: 240 },
-  { month: 10, amount: 240 },
-  { month: 9, amount: 215 },
-  { month: 8, amount: 180 },
-] as const;
+/** When each beat starts, in ms: the arrow leaves, it presses, the file is there. */
+const BEATS = [700, 1700, 1850] as const;
+const PRESS = 2;
+const DONE = BEATS.length;
 
-/** A line of placeholder text. */
-function Bar({ className }: { className?: string }) {
-  return <span className={cn('bg-foreground/8 block h-1.5 rounded-full', className)} />;
+/** The beat on screen. With reduced motion the scene is its result from the start. */
+function useBeat(): number {
+  const reduceMotion = useReducedMotion();
+  const [beat, setBeat] = useState(0);
+  useEffect(() => {
+    const timers = BEATS.map((ms, index) => setTimeout(() => setBeat(index + 1), ms));
+    return () => timers.forEach(clearTimeout);
+  }, []);
+  return reduceMotion ? DONE : beat;
+}
+
+/** Two states in one place, so the box keeps its size when one replaces the other. */
+function Swap({
+  done,
+  before,
+  after,
+  className,
+}: {
+  done: boolean;
+  before: ReactNode;
+  after: ReactNode;
+  className?: string;
+}) {
+  const layer = cn(
+    'col-start-1 row-start-1 flex min-w-0 items-center gap-1.5 transition-opacity duration-normal ease-out',
+    className,
+  );
+  return (
+    <span className="grid min-w-0">
+      <span className={cn(layer, done && 'opacity-0')}>{before}</span>
+      <span className={cn(layer, !done && 'opacity-0')}>{after}</span>
+    </span>
+  );
+}
+
+/** A row of the page that is not the story. */
+function FillerRow({ name, value }: { name: string; value: string }) {
+  return (
+    <div className="flex h-12 items-center justify-between border-t">
+      <span className={cn('bg-foreground/8 h-1.5 rounded-full', name)} />
+      <span className={cn('bg-foreground/8 h-1.5 rounded-full', value)} />
+    </div>
+  );
 }
 
 /** The extension's own arrow, tip at the top left, with the name it carries. */
-function KortixCursor({ className }: { className?: string }) {
+function KortixCursor({ beat }: { beat: number }) {
   return (
-    <span className={cn('absolute z-10', className)}>
-      <svg width="20" height="20" viewBox="0 0 20 20" className="block drop-shadow-sm">
+    <span
+      className={cn(
+        'absolute top-[62%] right-12 z-10 transition-transform ease-in-out motion-reduce:transition-none',
+        // Slower than the product's 300ms: it crosses half the window, and the eye has to follow it.
+        beat < PRESS ? 'duration-[900ms]' : 'duration-slow',
+        beat === 0 && '-translate-x-24 translate-y-32',
+        // Off the button, so the result is not under it.
+        beat === DONE && 'translate-x-2 translate-y-4',
+      )}
+    >
+      <svg
+        viewBox="0 0 20 20"
+        className={cn(
+          'block size-5.5 origin-top-left transition-transform duration-fast ease-out motion-reduce:transition-none',
+          beat === PRESS && 'scale-85',
+        )}
+      >
         <path
           d="M2 1.5 17 9l-6.5 1.8L8 17.5z"
           className="fill-kortix-base stroke-white"
@@ -70,174 +105,82 @@ function KortixCursor({ className }: { className?: string }) {
   );
 }
 
-function BrowserTabs({ title }: { title: string }) {
-  return (
-    <div className="bg-muted flex h-10 items-end gap-1.5 pr-3 pl-3.5">
-      <span className="mr-2 flex shrink-0 items-center gap-2 self-center">
-        <span className="bg-foreground/15 size-2.5 rounded-full" />
-        <span className="bg-foreground/15 size-2.5 rounded-full" />
-        <span className="bg-foreground/15 size-2.5 rounded-full" />
-      </span>
-      {/* The session's tab group: its name, and the line that ties its tab to it. */}
-      <span className="border-kortix-base flex min-w-0 items-end gap-1.5 border-b-2">
-        <span className="bg-kortix-base mb-1.5 flex h-5 shrink-0 items-center rounded-md px-2 text-xs font-medium text-white">
-          Kortix
-        </span>
-        <span className="bg-background flex h-8 w-44 min-w-0 items-center gap-2 rounded-t-lg px-3 text-xs">
-          <FileTextIcon weight="fill" className="text-muted-foreground size-3.5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{title}</span>
-          <XIcon className="text-muted-foreground size-3 shrink-0" />
-        </span>
-      </span>
-      <span className="hidden h-8 w-36 min-w-0 items-center gap-2 px-3 @md:flex">
-        <span className="bg-foreground/12 size-3.5 shrink-0 rounded-sm" />
-        <Bar className="w-16" />
-      </span>
-      <PlusIcon className="text-muted-foreground mb-2.5 size-3.5 shrink-0" />
-    </div>
-  );
-}
-
-function Toolbar() {
-  return (
-    <div className="bg-background flex h-10 items-center gap-3 border-b px-3.5">
-      <ArrowLeftIcon className="text-muted-foreground size-4 shrink-0" />
-      <ArrowRightIcon className="text-muted-foreground/40 size-4 shrink-0" />
-      <ArrowClockwiseIcon className="text-muted-foreground size-4 shrink-0" />
-      <span className="bg-muted text-muted-foreground flex h-7 min-w-0 flex-1 items-center gap-2 rounded-full px-3 text-xs">
-        <SlidersHorizontalIcon className="size-3.5 shrink-0" />
-        <span className="min-w-0 flex-1 truncate">{MOCK_URL}</span>
-        <StarIcon className="hidden size-3.5 shrink-0 @md:block" />
-      </span>
-      <span className="bg-kortix-base/15 flex size-7 shrink-0 items-center justify-center rounded-full">
-        <Kortix className="size-3.5" />
-      </span>
-      <PuzzlePieceIcon className="text-muted-foreground hidden size-4 shrink-0 @md:block" />
-      <span className="bg-foreground/12 size-5 shrink-0 rounded-full" />
-      <DotsThreeVerticalIcon weight="bold" className="text-muted-foreground size-4 shrink-0" />
-    </div>
-  );
-}
-
-function InvoiceRow({ date, amount, download, active }: { date: string; amount: string; download: string; active: boolean }) {
-  return (
-    <div
-      className={cn(
-        'relative grid h-11 grid-cols-[minmax(0,1fr)_auto_6.75rem] items-center gap-4 rounded-lg px-3 text-xs',
-        active ? 'bg-kortix-base/8' : null,
-      )}
-    >
-      <span className={cn('truncate', active ? 'font-medium' : 'text-muted-foreground')}>{date}</span>
-      <span className={cn('text-right tabular-nums', active ? 'font-medium' : 'text-muted-foreground')}>{amount}</span>
-      {active ? (
-        <span className="bg-background border-kortix-base ring-kortix-base/20 relative flex h-7 items-center justify-center gap-1.5 rounded-md border px-2 font-medium ring-3">
-          <DownloadSimpleIcon className="size-3.5 shrink-0" />
-          <span className="truncate">{download}</span>
-          <KortixCursor className="top-[72%] left-[26%]" />
-        </span>
-      ) : (
-        <DownloadSimpleIcon className="text-muted-foreground size-3.5 justify-self-end" />
-      )}
-    </div>
-  );
-}
-
-function ControlBar({ working, takeOver, stop }: { working: string; takeOver: string; stop: string }) {
-  return (
-    <span className="bg-popover absolute right-4 bottom-16 z-20 flex max-w-[calc(100%-2rem)] items-center gap-1.5 rounded-xl border p-1.5 pl-3 text-xs shadow-lg">
-      <span className="bg-kortix-base size-2 shrink-0 rounded-full" />
-      <span className="mr-1.5 truncate">{working}</span>
-      <span className="flex h-7 shrink-0 items-center rounded-md border px-2.5">{takeOver}</span>
-      <span className="bg-primary text-primary-foreground flex h-7 shrink-0 items-center rounded-md px-2.5">{stop}</span>
-    </span>
-  );
-}
-
-function SidePanel({ ask, steps, now, composer }: { ask: string; steps: readonly string[]; now: string; composer: string }) {
-  return (
-    <div className="bg-background hidden w-56 shrink-0 flex-col border-l @xl:flex">
-      <div className="flex h-10 items-center gap-2.5 px-3">
-        <Kortix className="size-4 shrink-0" />
-        <span className="flex-1 text-xs font-medium">Kortix</span>
-        <PlusIcon className="text-muted-foreground size-3.5 shrink-0" />
-        <DotsThreeIcon weight="bold" className="text-muted-foreground size-4 shrink-0" />
-      </div>
-      <div className="flex flex-1 flex-col gap-3.5 px-3 pt-2 text-xs">
-        <span className="bg-muted max-w-[90%] self-end rounded-xl rounded-br-sm px-2.5 py-1.5 text-pretty">{ask}</span>
-        <span className="flex flex-col gap-2.5">
-          {steps.map((step) => (
-            <span key={step} className="text-muted-foreground flex items-start gap-2">
-              <SolidCheckIcon className="text-kortix-green size-4" />
-              <span className="min-w-0 text-pretty">{step}</span>
-            </span>
-          ))}
-          <span className="flex items-start gap-2 font-medium">
-            <span className="flex size-4 shrink-0 items-center justify-center">
-              <span className="bg-kortix-base ring-kortix-base/20 size-2 rounded-full ring-3" />
-            </span>
-            <span className="min-w-0 text-pretty">{now}</span>
-          </span>
-        </span>
-      </div>
-      <div className="px-3 pb-16">
-        <span className="text-muted-foreground flex items-center gap-2 rounded-xl border py-1.5 pr-1.5 pl-3 text-xs">
-          <span className="min-w-0 flex-1 truncate">{composer}</span>
-          <span className="bg-muted flex size-6 shrink-0 items-center justify-center rounded-full">
-            <ArrowUpIcon className="size-3.5" />
-          </span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
 export function ChromeMock({ className }: { className?: string }) {
   const t = useTranslations('appsModal.mock');
   const locale = useLocale();
-  const date = new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' });
-  const money = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD' });
+  const beat = useBeat();
+  const done = beat === DONE;
+  const month = new Intl.DateTimeFormat(locale, { month: 'long', timeZone: 'UTC' }).format(INVOICE.month);
+  const amount = new Intl.NumberFormat(locale, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' }).format(INVOICE.amount);
 
   return (
-    <div
-      aria-hidden="true"
-      className={cn(
-        '@container overflow-hidden rounded-t-xl border border-b-0 select-none mask-b-from-88% mask-b-to-100%',
-        className,
-      )}
-    >
-      <BrowserTabs title={t('invoices')} />
-      <Toolbar />
-      <div className="bg-background flex h-84">
-        <div className="relative flex min-w-0 flex-1">
-          {/* The page's own menu. */}
-          <div className="hidden w-32 shrink-0 flex-col gap-5 border-r px-4 pt-5 @2xl:flex">
-            <span className="bg-foreground/12 size-5 rounded-md" />
-            <span className="flex flex-col gap-4">
-              <Bar className="w-12" />
-              <Bar className="bg-foreground/25 w-16" />
-              <Bar className="w-10" />
-              <Bar className="w-14" />
+    <div aria-hidden="true" className={cn('@container relative h-80 select-none', className)}>
+      <div className="bg-background absolute inset-0 rounded-t-xl border border-b-0 mask-b-from-60% @lg:left-10">
+        <div className="flex h-10 items-center gap-3 border-b px-3.5">
+          <span className="flex gap-1.5">
+            <span className="bg-foreground/12 size-2.5 rounded-full" />
+            <span className="bg-foreground/12 size-2.5 rounded-full" />
+            <span className="bg-foreground/12 size-2.5 rounded-full" />
+          </span>
+          <span className="bg-muted text-muted-foreground mx-auto flex h-6 w-1/2 items-center justify-center rounded-full text-xs">
+            {MOCK_URL}
+          </span>
+          <Kortix className="size-3.5" />
+        </div>
+        <div className="px-4 pt-6 @lg:pr-5 @lg:pl-48">
+          <p className="pb-3 text-sm font-medium">{t('invoices')}</p>
+          <div className="flex h-12 items-center gap-2.5 border-t text-sm @lg:gap-4">
+            <span className="min-w-0 flex-1 truncate first-letter:uppercase">{month}</span>
+            <span className="tabular-nums">{amount}</span>
+            <span className="bg-secondary relative shrink-0 rounded-lg px-2.5 py-1 text-xs font-medium">
+              <Swap
+                done={done}
+                className="justify-center"
+                before={
+                  <>
+                    <DownloadSimpleIcon className="size-3.5 shrink-0" />
+                    {t('download')}
+                  </>
+                }
+                after={
+                  <>
+                    <CheckIcon weight="bold" className="size-3.5 shrink-0" />
+                    {t('saved')}
+                  </>
+                }
+              />
+              <KortixCursor beat={beat} />
             </span>
           </div>
-          <div className="min-w-0 flex-1 px-4 pt-4 @md:px-5">
-            <p className="px-3 text-base font-medium">{t('invoices')}</p>
-            <div className="mt-2.5">
-              {INVOICES.map(({ month, amount }, index) => (
-                <InvoiceRow
-                  key={month}
-                  date={date.format(Date.UTC(2026, month - 1, 1))}
-                  amount={money.format(amount)}
-                  download={t('download')}
-                  active={index === 0}
-                />
-              ))}
-            </div>
-          </div>
-          {/* The extension's glow: this tab is in Kortix's hands. */}
-          <span className="pointer-events-none absolute inset-0 shadow-[inset_0_0_0_2px_color-mix(in_oklab,var(--kortix-base)_70%,transparent),inset_0_0_40px_color-mix(in_oklab,var(--kortix-base)_22%,transparent)]" />
-          <ControlBar working={t('working')} takeOver={t('takeOver')} stop={t('stop')} />
+          <FillerRow name="w-16" value="w-24" />
+          <FillerRow name="w-20" value="w-20" />
+          <FillerRow name="w-14" value="w-24" />
         </div>
-        <SidePanel ask={t('ask')} steps={[t('stepOpened'), t('stepFound')]} now={t('stepNow')} composer={t('composer')} />
+      </div>
+      {/* The chat that asked for it: over the page's margin, or its filler on a phone. */}
+      <div className="bg-popover smooth-shadow-ring-sm absolute bottom-6 left-2 flex w-52 flex-col gap-3 rounded-xl p-3 text-xs @lg:top-24 @lg:bottom-auto @lg:left-px">
+        <span className="bg-muted self-end rounded-lg px-2.5 py-1.5 text-pretty">{t('ask')}</span>
+        <Swap
+          done={done}
+          before={
+            <>
+              <span className="bg-kortix-base mx-1 size-2 shrink-0 rounded-full" />
+              <span className="text-muted-foreground truncate">{t('working')}</span>
+            </>
+          }
+          after={
+            <>
+              <FilePdfIcon weight="fill" className="text-muted-foreground size-4 shrink-0" />
+              <span className="truncate">{t('file', { month })}</span>
+            </>
+          }
+        />
+        <span className="text-muted-foreground flex items-center justify-between gap-2 rounded-lg border py-1 pr-1 pl-2.5">
+          <span className="truncate">{t('composer')}</span>
+          <span className="bg-muted flex size-5 shrink-0 items-center justify-center rounded-md">
+            <ArrowUpIcon className="size-3" />
+          </span>
+        </span>
       </div>
     </div>
   );

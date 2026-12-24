@@ -862,7 +862,7 @@ export function SnapshotsTabView({
 /** Container: owns every hook (project + snapshots queries, sandbox
  *  recovery mutations) and renders `SnapshotsTabView` with real data. Only
  *  ever mounted while this tab is active (`SettingsTabPane` in
- *  `settings-panel.tsx` returns `null` otherwise), so nothing here fetches
+ *  `settings-tab-pane.tsx` returns `null` otherwise), so nothing here fetches
  *  on panel open. */
 export function SnapshotsTab({ projectId }: { projectId: string }) {
   const t = useTranslations('settings.snapshots');

@@ -592,14 +592,7 @@
       "redirecting": "コネクターページにリダイレクト中..."
     },
     "rail": {
-      "settings": "環境設定",
-      "backToApp": "アプリに戻る",
-      "hideSidebar": "サイドバーを隠す",
-      "showSidebar": "サイドバーを表示",
-      "close": "閉じる",
       "docs": "ドキュメント",
-      "search": "設定を検索",
-      "searchNoResults": "一致する項目はありません",
       "groups": {
         "workspace": "ワークスペース",
         "personal": "個人",
@@ -721,15 +714,6 @@
       "nameDescription": "Kortix での表示名。",
       "namePlaceholder": "あなたの名前",
       "save": "保存",
-      "organizations": {
-        "title": "ワークスペース",
-        "description": "メンバー、請求、ロール、監査は、各ワークスペースの設定で管理します。",
-        "fallbackAccountName": "ワークスペース",
-        "owner": "オーナー",
-        "admin": "管理者",
-        "member": "メンバー",
-        "manage": "管理する"
-      },
       "dangerZone": "危険地帯",
       "deleteAccount": "アカウントを削除する",
       "deletionUnavailable": "この展開ではアカウントの削除は利用できません。アカウントを閉鎖するにはサポートにお問い合わせください。",
@@ -23968,10 +23952,6 @@
     "promoLabel": "Chrome の Kortix",
     "dismissPromo": "閉じる",
     "steps": {
-      "open": {
-        "title": "Chrome で開く",
-        "description": "Chrome、Edge、Brave、Arc のいずれかを使います。リンクをコピーして、そこで開いてください。"
-      },
       "install": {
         "title": "拡張機能を追加",
         "description": "Chrome Web Store から追加します。",
@@ -23987,8 +23967,19 @@
         "description": "ブラウザーがここに表示されます。"
       }
     },
+    "next": {
+      "install": {
+        "title": "Kortix を Chrome に追加",
+        "description": "エージェントは、あなたのブラウザーをログイン状態のまま使います。",
+        "otherBrowsers": "Edge、Brave、Arc でも使えます。"
+      },
+      "connect": {
+        "title": "Kortix にサインイン",
+        "description": "ブラウザーがあなたのアカウントに接続されます。"
+      }
+    },
     "addToChrome": "Chrome に追加",
-    "finishInChrome": "ChromeでKortixのタブが開きました。そのタブで「接続」をクリックしてください。",
+    "finishInChrome": "ストアで追加してください。次に開く Kortix のタブで「接続」をクリックします。",
     "connect": "接続",
     "connecting": "接続中…",
     "done": "完了",
@@ -26695,8 +26686,8 @@
       "changeAvatar": "アバターを変更"
     },
     "memory": {
-      "shared": "{name} が学んだことです。{name} を使う全員がこれらのページを共有します。",
-      "personal": "{name} があなたについて覚えていることです。ページは人ごとに分かれています。"
+      "shared": "使う全員で共有されます。",
+      "personal": "人ごとに分かれています。"
     },
     "people": {
       "manage": "アクセスを管理",
@@ -28182,8 +28173,9 @@
         "explainChannel": "Kortix メモリ: エージェントが {place} について知っていること。毎回の返信の前に読みます。",
         "explainDm": "Kortix メモリ: エージェントがあなたと {place} について知っていること。毎回の返信の前に読みます。"
       },
+      "back": "メモリ",
       "allPages": "すべてのページ",
-      "noMatches": "「{query}」に一致するページはありません。",
+      "noMatches": "「{query}」に一致するものはありません。",
       "loadError": "このメモリを読み込めませんでした。",
       "pageLoadError": "このページを読み込めませんでした。",
       "retry": "再試行",
@@ -28197,6 +28189,10 @@
       "delete": "削除",
       "deleteTitle": "「{title}」を削除しますか？",
       "deleteDescription": "元に戻せません。",
+      "noteDeleted": "メモを削除しました",
+      "noteDeleteFailed": "メモを削除できませんでした。もう一度お試しください。",
+      "undo": "元に戻す",
+      "actions": "その他の操作",
       "deleted": "ページを削除しました",
       "deleteFailed": "ページを削除できませんでした。もう一度お試しください。",
       "relatedPages": "関連ページ",
@@ -28239,6 +28235,8 @@
       },
       "remember": {
         "label": "{place} に覚えてほしいこと",
+        "title": "メモを追加",
+        "saving": "メモリに保存しています…",
         "placeholder": "{place} に覚えてほしいことを入力…",
         "hint": "あなたの名前でメモとして保存されます",
         "send": "メモリに保存",
@@ -28253,7 +28251,7 @@
         "titleDm": "{place} とのメモリはまだありません",
         "titleAgent": "{place} のメモリはまだありません",
         "description": "エージェントは学んだことをここに保存し、毎回の返信の前に読みます。",
-        "descriptionAgent": "作業中に学んだことがここに保存され、返信のたびに読み込まれます。",
+        "descriptionAgent": "作業中に学んだことがここに表示されます。",
         "titleCompany": "ワークスペースのメモリはまだありません",
         "openCompany": "ワークスペースのメモリを開く · {count, plural, other {# ページ}}"
       },
@@ -28992,15 +28990,12 @@
     "subtitle": "ブラウザー、コンピューター、スマートフォン、ツールから Kortix を使えます。",
     "allDownloads": "すべてのダウンロード",
     "mock": {
-      "working": "Kortix が作業中",
-      "takeOver": "引き継ぐ",
-      "stop": "停止",
-      "ask": "最新の請求書をダウンロードして",
+      "working": "Chrome で作業中",
+      "ask": "最新の請求書を取得",
       "invoices": "請求書",
       "download": "保存",
-      "stepOpened": "請求ページを開きました",
-      "stepFound": "最新の請求書を見つけました",
-      "stepNow": "ダウンロード中",
+      "saved": "保存済み",
+      "file": "{month}の請求書.pdf",
       "composer": "Kortix に質問…"
     },
     "chrome": {

@@ -109,7 +109,7 @@ const KNOWN_UPWARD: string[] = [
   // The agent editor embeds the agent's review settings (#14721, flag `review_outcome`).
   'customize/agents/agent-editor.tsx -> workspace/bots/review-settings.tsx',
   // An agent's settings show its memory with the workspace memory page's own view.
-  'customize/agents/agent-memory.tsx -> workspace/memory/memory-view.tsx',
+  'customize/agents/agent-memory.tsx -> workspace/memory/memory-split-view.tsx',
   // My Kortix › General links to the settings section it explains (#14744).
   'customize/agents/my-kortix-general-info.tsx -> workspace/admin/simple-settings.ts',
   'customize/connectors/connectors-page.tsx -> workspace/projects/policies-panel.tsx',

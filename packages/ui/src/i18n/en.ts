@@ -384,14 +384,7 @@ const catalog = {
   },
   "settings": {
     "rail": {
-      "settings": "Preferences",
-      "backToApp": "Back to app",
-      "hideSidebar": "Hide sidebar",
-      "showSidebar": "Show sidebar",
-      "close": "Close",
       "docs": "Docs",
-      "search": "Search preferences",
-      "searchNoResults": "No matches",
       "groups": {
         "workspace": "Workspace",
         "personal": "Personal",
@@ -8576,10 +8569,6 @@ const catalog = {
     "promoLabel": "Kortix in Chrome",
     "dismissPromo": "Dismiss",
     "steps": {
-      "open": {
-        "title": "Open in Chrome",
-        "description": "Use Chrome, Edge, Brave or Arc. Copy the link and open it there."
-      },
       "install": {
         "title": "Add the extension",
         "description": "From the Chrome Web Store.",
@@ -8595,8 +8584,19 @@ const catalog = {
         "description": "Your browser appears here."
       }
     },
+    "next": {
+      "install": {
+        "title": "Add Kortix to Chrome",
+        "description": "Agents work in your own browser, with your logins.",
+        "otherBrowsers": "Edge, Brave and Arc work too."
+      },
+      "connect": {
+        "title": "Sign in to Kortix",
+        "description": "This connects the browser to your account."
+      }
+    },
     "addToChrome": "Add to Chrome",
-    "finishInChrome": "Chrome opened a Kortix tab. Click Connect there.",
+    "finishInChrome": "Add it in the store. Then click Connect in the Kortix tab that opens.",
     "connect": "Connect",
     "connecting": "Connecting…",
     "done": "Done",
@@ -9851,8 +9851,8 @@ const catalog = {
       "changeAvatar": "Change avatar"
     },
     "memory": {
-      "shared": "What {name} has learned. Everyone who uses {name} shares these pages.",
-      "personal": "What {name} remembers about you. Each person has their own pages."
+      "shared": "Shared with everyone who uses it.",
+      "personal": "Each person has their own."
     },
     "people": {
       "manage": "Manage access",
@@ -11231,8 +11231,9 @@ const catalog = {
         "explainChannel": "Kortix memory: what agents know about {place}. They read it before every reply.",
         "explainDm": "Kortix memory: what agents know about you and {place}. They read it before every reply."
       },
+      "back": "Memory",
       "allPages": "All pages",
-      "noMatches": "No page matches “{query}”.",
+      "noMatches": "Nothing matches “{query}”.",
       "loadError": "Could not load this memory.",
       "pageLoadError": "Could not load this page.",
       "retry": "Try again",
@@ -11246,6 +11247,10 @@ const catalog = {
       "delete": "Delete",
       "deleteTitle": "Delete “{title}”?",
       "deleteDescription": "This can't be undone.",
+      "noteDeleted": "Note deleted",
+      "noteDeleteFailed": "Could not delete the note. Try again.",
+      "undo": "Undo",
+      "actions": "More actions",
       "deleted": "Page deleted",
       "deleteFailed": "Could not delete the page. Try again.",
       "relatedPages": "Related pages",
@@ -11288,6 +11293,8 @@ const catalog = {
       },
       "remember": {
         "label": "Something for {place} to remember",
+        "title": "Add a note",
+        "saving": "Saving to memory…",
         "placeholder": "Tell {place} something to remember…",
         "hint": "Saved as a note with your name",
         "send": "Save to memory",
@@ -11302,7 +11309,7 @@ const catalog = {
         "titleDm": "No memory with {place} yet",
         "titleAgent": "{place} has no memory yet",
         "description": "Agents save what they learn here, and read it before every reply.",
-        "descriptionAgent": "What it learns as it works is saved here, and it reads it before every reply.",
+        "descriptionAgent": "What it learns as it works shows up here.",
         "titleCompany": "No Workspace memory yet",
         "openCompany": "Open Workspace memory · {count, plural, one {# page} other {# pages}}"
       },
@@ -12038,15 +12045,12 @@ const catalog = {
   },
   "appsModal": {
     "mock": {
-      "working": "Kortix is working",
-      "takeOver": "Take over",
-      "stop": "Stop",
-      "ask": "Download my latest invoice",
+      "working": "Working in Chrome",
+      "ask": "Get my latest invoice",
       "invoices": "Invoices",
       "download": "Download",
-      "stepOpened": "Opened your billing page",
-      "stepFound": "Found the latest invoice",
-      "stepNow": "Downloading it",
+      "saved": "Saved",
+      "file": "{month} invoice.pdf",
       "composer": "Ask Kortix…"
     }
   },

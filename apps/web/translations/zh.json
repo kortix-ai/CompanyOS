@@ -592,14 +592,7 @@
       "redirecting": "正在重定向到连接器页面..."
     },
     "rail": {
-      "settings": "偏好设置",
-      "backToApp": "返回应用",
-      "hideSidebar": "隐藏侧边栏",
-      "showSidebar": "显示侧边栏",
-      "close": "关闭",
       "docs": "文档",
-      "search": "搜索偏好设置",
-      "searchNoResults": "无匹配项",
       "groups": {
         "workspace": "工作区",
         "personal": "个人",
@@ -721,15 +714,6 @@
       "nameDescription": "您在 Kortix 上的显示名称。",
       "namePlaceholder": "你的名字",
       "save": "保存",
-      "organizations": {
-        "title": "工作区",
-        "description": "成员、计费、角色和审核都在每个工作区自己的设置中管理。",
-        "fallbackAccountName": "工作区",
-        "owner": "业主",
-        "admin": "管理员",
-        "member": "会员",
-        "manage": "管理"
-      },
       "dangerZone": "危险区域",
       "deleteAccount": "删除帐户",
       "deletionUnavailable": "帐户删除在此部署中不可用。联系支持人员以关闭您的帐户。",
@@ -23968,10 +23952,6 @@
     "promoLabel": "Chrome 中的 Kortix",
     "dismissPromo": "关闭",
     "steps": {
-      "open": {
-        "title": "在 Chrome 中打开",
-        "description": "使用 Chrome、Edge、Brave 或 Arc。复制链接并在其中打开。"
-      },
       "install": {
         "title": "添加扩展程序",
         "description": "来自 Chrome Web Store。",
@@ -23987,8 +23967,19 @@
         "description": "你的浏览器会显示在这里。"
       }
     },
+    "next": {
+      "install": {
+        "title": "将 Kortix 添加到 Chrome",
+        "description": "智能体在你自己的浏览器中工作，并沿用你的登录状态。",
+        "otherBrowsers": "Edge、Brave 和 Arc 也可以。"
+      },
+      "connect": {
+        "title": "登录 Kortix",
+        "description": "这会将浏览器连接到你的账户。"
+      }
+    },
     "addToChrome": "添加到 Chrome",
-    "finishInChrome": "Chrome 已打开一个 Kortix 标签页。请在该标签页中点击“连接”。",
+    "finishInChrome": "请在商店中添加，然后在打开的 Kortix 标签页中点击“连接”。",
     "connect": "连接",
     "connecting": "正在连接…",
     "done": "完成",
@@ -26695,8 +26686,8 @@
       "changeAvatar": "更换头像"
     },
     "memory": {
-      "shared": "{name} 学到的内容。使用 {name} 的所有人共享这些页面。",
-      "personal": "{name} 记住的关于你的内容。每个人都有自己的页面。"
+      "shared": "与所有使用者共享。",
+      "personal": "每个人各有一份。"
     },
     "people": {
       "manage": "管理访问",
@@ -28182,8 +28173,9 @@
         "explainChannel": "Kortix 记忆：智能体对 {place} 的了解。它们会在每次回复前阅读。",
         "explainDm": "Kortix 记忆：智能体对你和 {place} 的了解。它们会在每次回复前阅读。"
       },
+      "back": "记忆",
       "allPages": "所有页面",
-      "noMatches": "没有与“{query}”匹配的页面。",
+      "noMatches": "没有与“{query}”匹配的内容。",
       "loadError": "无法加载此记忆。",
       "pageLoadError": "无法加载此页面。",
       "retry": "重试",
@@ -28197,6 +28189,10 @@
       "delete": "删除",
       "deleteTitle": "删除“{title}”？",
       "deleteDescription": "此操作无法撤销。",
+      "noteDeleted": "笔记已删除",
+      "noteDeleteFailed": "无法删除笔记，请重试。",
+      "undo": "撤销",
+      "actions": "更多操作",
       "deleted": "页面已删除",
       "deleteFailed": "无法删除页面，请重试。",
       "relatedPages": "相关页面",
@@ -28239,6 +28235,8 @@
       },
       "remember": {
         "label": "{place} 需要记住的事",
+        "title": "添加笔记",
+        "saving": "正在保存到记忆…",
         "placeholder": "告诉 {place} 需要记住的事…",
         "hint": "以你的名字保存为笔记",
         "send": "保存到记忆",
@@ -28253,7 +28251,7 @@
         "titleDm": "与 {place} 还没有记忆",
         "titleAgent": "{place} 还没有记忆",
         "description": "智能体会把学到的内容保存在这里，并在每次回复前阅读。",
-        "descriptionAgent": "它在工作中学到的内容会保存在这里，并在每次回复前读取。",
+        "descriptionAgent": "它在工作中学到的内容会显示在这里。",
         "titleCompany": "还没有工作区记忆",
         "openCompany": "打开工作区记忆 · {count, plural, other {# 个页面}}"
       },
@@ -28992,15 +28990,12 @@
     "subtitle": "在浏览器、电脑、手机和你的工具中使用 Kortix。",
     "allDownloads": "全部下载",
     "mock": {
-      "working": "Kortix 正在工作",
-      "takeOver": "接管",
-      "stop": "停止",
+      "working": "正在 Chrome 中工作",
       "ask": "下载我最新的发票",
       "invoices": "发票",
       "download": "下载",
-      "stepOpened": "已打开账单页面",
-      "stepFound": "已找到最新发票",
-      "stepNow": "正在下载",
+      "saved": "已保存",
+      "file": "{month}发票.pdf",
       "composer": "问 Kortix…"
     },
     "chrome": {

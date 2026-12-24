@@ -234,6 +234,20 @@ describe('full self-host Docker distribution', () => {
     }
   });
 
+  test('kortix-api and kortix-migrate run as the image user, never root', () => {
+    const document = parse(renderFullDockerCompose('kortix-default')) as {
+      services: Record<string, { user?: string; volumes?: string[] }>;
+    };
+    for (const name of ['kortix-api', 'kortix-migrate']) {
+      const service = document.services[name];
+      // No `user:` override: the API image's `USER bun` applies. A `0:0`
+      // override would give the internet-facing API process root in the container.
+      expect(service?.user, name).toBeUndefined();
+      // Neither service mounts a volume that would need non-root ownership.
+      expect(service?.volumes, name).toBeUndefined();
+    }
+  });
+
   test('supavisor carries an explicit nofile ulimits override (100000/100000)', () => {
     // supavisor's entrypoint (limits.sh) unconditionally runs `ulimit -n
     // 100000` before starting. Without an explicit `ulimits:` override, the

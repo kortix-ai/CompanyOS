@@ -1179,7 +1179,7 @@ jobs:
       - name: Invalidate the changelog cache tag on kortix.com
         run: |
           set -euo pipefail
-          npx --yes vercel@latest cache invalidate --tag changelog --yes \
+          npx --yes vercel@65.14.0 cache invalidate --tag changelog --yes \
             --project prj_SoUUSNJPvOTDneE0E7faWHFuWMAY --scope "$VERCEL_ORG_ID" --token "$VERCEL_TOKEN"
 
   attach-desktop:
@@ -1492,7 +1492,7 @@ jobs:
             exit 1
           fi
           started="$(date -u +%s)"
-          npx --yes wrangler@4 deploy --env prod
+          npx --yes wrangler@4.34.0 deploy --env prod
           # Prove the LIVE script changed in this run. A 200 from the upload
           # is not proof: the API answered 200 for a script it later refused.
           modified="$(curl -fsS \
@@ -1717,7 +1717,7 @@ jobs:
         run: |
           set -euo pipefail
           test -n "${VERCEL_TOKEN:-}" || { echo "::error::VERCEL_TOKEN is not configured."; exit 1; }
-          npx --yes vercel@latest pull --yes --environment=production --token="$VERCEL_TOKEN"
+          npx --yes vercel@65.14.0 pull --yes --environment=production --token="$VERCEL_TOKEN"
           linked="$(jq -r '.projectId' .vercel/project.json)"
           if [ "$linked" != "prj_SoUUSNJPvOTDneE0E7faWHFuWMAY" ]; then
             echo "::error::VERCEL_PROJECT_ID resolves to '$linked', not the suna project — refusing to deploy the wrong project."

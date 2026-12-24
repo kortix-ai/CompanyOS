@@ -43,7 +43,7 @@ import { SESSION_CREATE_ERROR_STATUSES, sendSessionCreateError } from '../lib/se
 import { sessionHasPersonalConnectorBinding } from '../lib/session-connector-bindings';
 import { personalSecretRefusal, sessionHoldingPersonOnlySecretsIn } from '../lib/secret-audience';
 import { notifySessionShared } from '../lib/notification-recipients';
-import { createSession, deleteSession, restoreSession } from '../session-lifecycle';
+import { cancelCreateSessionCommand, createSession, deleteSession, restoreSession } from '../session-lifecycle';
 import { sessionRestoreUntil } from '../session-log-purge';
 import { readSessionConversationModels } from '../session-log-read';
 import { validateProviderSecretPool } from './provider-secret-pools';
@@ -484,6 +484,42 @@ export function registerProjectSessionsRoutes(): void {
       400,
     );
   },
+  );
+
+  // POST /v1/projects/:projectId/session-create-commands/cancel
+  // Cancel a keyed create that is still queued or running (the sandbox child
+  // launch calls this when its parent aborts or passes the wait ceiling).
+  projectsApp.openapi(
+    createRoute({
+      method: 'post',
+      path: '/{workspaceId}/session-create-commands/cancel',
+      operationId: 'sessions.cancelCreate',
+      'x-kortix-action': PROJECT_ACTIONS.PROJECT_SESSION_START,
+      'x-kortix-exposure': 'agent',
+      tags: ['sessions'],
+      summary: 'Cancel a pending keyed session create',
+      ...auth,
+      request: { params: z.object({ workspaceId: z.string() }) },
+      responses: {
+        200: json(z.object({ cancelled: z.boolean(), session_id: z.string().nullable() }), 'The keyed create is cancelled, or its session id if it already exists'),
+        ...errors(400, 403, 404),
+      },
+    }),
+    async (c) => {
+      const projectId = workspaceIdParam(c);
+      const loaded = await loadProjectForUser(c, projectId, 'session');
+      if (!loaded) return c.json({ error: 'Not found' }, 404);
+      const idempotencyKey = c.req.header('idempotency-key') ?? null;
+      if (idempotencyKey === null || !/^[\w.:+/=-]{1,255}$/.test(idempotencyKey)) {
+        return c.json({ error: 'idempotency-key header is required', code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
+      }
+      const result = await cancelCreateSessionCommand({
+        accountId: loaded.row.accountId,
+        projectId,
+        idempotencyKey,
+      });
+      return c.json({ cancelled: result.cancelled, session_id: result.sessionId });
+    },
   );
 
   // GET /v1/projects/:projectId/sessions

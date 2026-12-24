@@ -13237,6 +13237,18 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/session-create-commands/cancel",
+    "typed": true,
+    "operation_id": "sessions.cancelCreate",
+    "action": "project.session.start",
+    "exposure": "agent",
+    "summary": "Cancel a pending keyed session create",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/session-groups",
     "typed": true,
     "operation_id": "session_groups.create",

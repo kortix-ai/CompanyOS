@@ -28,10 +28,13 @@ import { compareInboxSendOrder } from './inbox-order';
 import type { QueuedCreateSessionPayload } from './types';
 import { executeQueuedContinue } from './queued-continue';
 import {
+  createCommandCancelled,
   executeQueuedCreate,
   finalizeCreatedSession,
   isRetryableCreateError,
 } from './create-session';
+import { deleteSession } from './actions';
+import { resolveProjectAutomationActor } from './actor';
 
 /** How far out a released foreign command is re-queued; the owner's drain ticks every 1s. */
 const INSTANCE_RELEASE_DELAY_MS = 2_000;
@@ -210,6 +213,24 @@ async function drainSessionLifecycleQueueTick(
       return;
     }
     if (result.status === 'created' && result.sessionId) {
+      if (await createCommandCancelled(row.commandId)) {
+        const userId = row.actorUserId ?? (await resolveProjectAutomationActor(row.accountId).catch(() => null));
+        if (userId) {
+          await deleteSession({
+            projectId: row.projectId,
+            sessionId: result.sessionId,
+            accountId: row.accountId,
+            userId,
+          }).catch((err) =>
+            logger.warn('[session-lifecycle] failed to delete a cancelled queued create session', {
+              commandId: row.commandId,
+              sessionId: result.sessionId,
+              error: err instanceof Error ? err.message : String(err),
+            }));
+        }
+        out.failed += 1;
+        return;
+      }
       const payload = row.payload as unknown as QueuedCreateSessionPayload;
       const postCreate = await finalizeCreatedSession({
         row,

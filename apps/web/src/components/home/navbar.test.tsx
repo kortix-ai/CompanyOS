@@ -173,7 +173,8 @@ for (const path of ['/working-session', '/en/working-session', '/de/working-sess
     pathname = path;
     const drawer = await openDrawer();
     for (const surface of [header(), drawer]) {
-      const buttons = [...surface!.querySelectorAll('a[data-variant]')].map((a) => a.getAttribute('href'));
+      const links = surface?.querySelectorAll('a[data-variant]') ?? [];
+      const buttons = [...links].map((a) => a.getAttribute('href'));
       expect(buttons).toContain('/signup');
       expect(buttons.filter((href) => href?.endsWith('/working-session'))).toEqual([]);
     }

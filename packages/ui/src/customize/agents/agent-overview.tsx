@@ -345,6 +345,7 @@ export function OverviewSettings({
   identityElsewhere = false,
   environment,
   onDelete,
+  deleteBlocked,
   identityRows,
   simple = false,
 }: {
@@ -366,6 +367,8 @@ export function OverviewSettings({
   environment?: ReactNode;
   /** Ask for the agent to be deleted: the last row of the page. Absent: no such row. */
   onDelete?: () => void;
+  /** Why the agent cannot be deleted now: the button is off and the row says it. */
+  deleteBlocked?: string;
   /** Rows at the top of Properties (the General page's Description and Color). */
   identityRows?: ReactNode;
   /** The editor with `kortix_v2_ux` on: where the agent is saved is not shown. The stored values stay as they are. */
@@ -390,10 +393,10 @@ export function OverviewSettings({
   const value = (text: string) => <p className="text-foreground text-sm sm:text-right">{text}</p>;
   const tWorkspace = useI18nTranslations('settings.workspace');
   const deleteRow = onDelete ? (
-    <SettingRow label={t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })}>
+    <SettingRow label={t('deleteAgent', { name: agentDisplayName(agent.name, agent.title) })} help={deleteBlocked}>
       {simple ? (
         // Workspace General's own delete row: red text, no fill.
-        <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={onDelete}>
+        <Button variant="ghost" className="text-destructive hover:bg-destructive/10 hover:text-destructive" disabled={!!deleteBlocked} onClick={onDelete}>
           {tCommon('delete')}
         </Button>
       ) : (

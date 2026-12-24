@@ -479,6 +479,8 @@ describe('project(id).bots', () => {
     await bots.create({ name: 'Ops' });
     await bots.get('b1');
     await bots.update('b1', { description: 'x' });
+    routes['DELETE /workspaces/P1/bots/b1'] = { status: 200, body: { bot_id: 'b1', removed_triggers: ['daily'] } };
+    expect(await bots.delete('b1')).toEqual({ bot_id: 'b1', removed_triggers: ['daily'] });
     await bots.archive('b1');
     await bots.unarchive('b1');
     expect((await bots.chat('b1')).session_id).toBe('s1');
@@ -503,6 +505,7 @@ describe('project(id).bots', () => {
       'POST /workspaces/P1/bots',
       'GET /workspaces/P1/bots/b1',
       'PATCH /workspaces/P1/bots/b1',
+      'DELETE /workspaces/P1/bots/b1',
       'POST /workspaces/P1/bots/b1/archive',
       'POST /workspaces/P1/bots/b1/unarchive',
       'POST /workspaces/P1/bots/b1/chat',

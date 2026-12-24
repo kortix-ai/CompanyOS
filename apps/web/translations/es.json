@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# advertencia} other {# advertencias}}",
       "errorsOff": "Los agentes y triggers con un error están desactivados hasta que se corrija.",
       "warningsOnly": "Todo sigue funcionando.",
+      "line": "Línea {line}",
       "error": "Error",
       "warning": "Advertencia",
       "fix": "Corregir con My Kortix",
@@ -26745,7 +26746,16 @@
       "discard": "Descartar",
       "loadError": "No se pudieron cargar los ajustes de {name}",
       "retry": "Intentar de nuevo",
-      "saving": "Guardando los cambios…"
+      "saving": "Guardando los cambios…",
+      "deleteTitle": "¿Eliminar {name}?",
+      "deleteDescription": "El agente se elimina del espacio de trabajo. Sus chats y archivos anteriores se conservan.",
+      "deleteWithTriggers": "El agente y {count, plural, one {su # activador} other {sus # activadores}} se eliminan del espacio de trabajo. Sus chats y archivos anteriores se conservan.",
+      "deleteDefault": "My Kortix pasa a ser el agente predeterminado.",
+      "deleting": "Eliminando {name}…",
+      "deleted": "{name} eliminado",
+      "deleteFailed": "No se pudo eliminar {name}",
+      "deleteIsDefault": "Este es el agente predeterminado. Elige antes otro agente predeterminado.",
+      "deleteTriggersForbidden": "Necesitas permiso para eliminar los activadores de {name}"
     },
     "inherits": {
       "missing": "Este conector ya no está en el espacio de trabajo.",
@@ -31110,6 +31120,15 @@
         "status": "Estado",
         "allStatuses": "Todos los estados"
       },
+      "reviewFilter": {
+        "agent": "Agente",
+        "open": "Abiertas primero",
+        "created": "Fecha de creación",
+        "updated": "Última actualización",
+        "files": "Archivos modificados",
+        "asc": "Ascendente",
+        "desc": "Descendente"
+      },
       "reviewStatus": {
         "open": "Abiertas",
         "merged": "Fusionadas",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "Arrastra un agente aquí",
       "sectionOptions": "Opciones de {name}",
       "topOfList": "Al principio de la lista",
-      "belowDivider": "Debajo del separador",
-      "removeDivider": "Quitar separador",
-      "divider": "Separador",
       "noMessages": "Aún no hay mensajes",
       "stateReply": "Nueva respuesta",
       "stateWaiting": "{count, plural, one {Te está esperando} other {# cosas te esperan}}",

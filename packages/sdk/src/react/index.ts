@@ -222,6 +222,7 @@ export {
   useBots,
   useCreateBot,
   useCreateBotImessagePairing,
+  useDeleteBot,
   useMarkBotRead,
   useNeedsYou,
   usePrefetchBot,

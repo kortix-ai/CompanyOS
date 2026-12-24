@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# avertissement} other {# avertissements}}",
       "errorsOff": "Les agents et triggers en erreur restent désactivés jusqu’à sa correction.",
       "warningsOnly": "Tout continue de fonctionner.",
+      "line": "Ligne {line}",
       "error": "Erreur",
       "warning": "Avertissement",
       "fix": "Corriger avec My Kortix",
@@ -26745,7 +26746,16 @@
       "discard": "Annuler",
       "loadError": "Impossible de charger les paramètres de {name}",
       "retry": "Réessayer",
-      "saving": "Enregistrement des modifications…"
+      "saving": "Enregistrement des modifications…",
+      "deleteTitle": "Supprimer {name} ?",
+      "deleteDescription": "L’agent est retiré de l’espace de travail. Ses discussions et fichiers passés sont conservés.",
+      "deleteWithTriggers": "L’agent et {count, plural, one {son # déclencheur} other {ses # déclencheurs}} sont retirés de l’espace de travail. Ses discussions et fichiers passés sont conservés.",
+      "deleteDefault": "My Kortix devient l’agent par défaut.",
+      "deleting": "Suppression de {name}…",
+      "deleted": "{name} supprimé",
+      "deleteFailed": "Impossible de supprimer {name}",
+      "deleteIsDefault": "C’est l’agent par défaut. Choisissez d’abord un autre agent par défaut.",
+      "deleteTriggersForbidden": "Vous devez avoir le droit de supprimer les déclencheurs de {name}"
     },
     "inherits": {
       "missing": "Ce connecteur n'est plus dans l'espace de travail.",
@@ -31110,6 +31120,15 @@
         "status": "Statut",
         "allStatuses": "Tous les statuts"
       },
+      "reviewFilter": {
+        "agent": "Agent",
+        "open": "Ouvertes en premier",
+        "created": "Date de création",
+        "updated": "Dernière mise à jour",
+        "files": "Fichiers modifiés",
+        "asc": "Croissant",
+        "desc": "Décroissant"
+      },
       "reviewStatus": {
         "open": "Ouvertes",
         "merged": "Fusionnées",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "Glissez un agent ici",
       "sectionOptions": "Options de {name}",
       "topOfList": "En haut de la liste",
-      "belowDivider": "Sous le séparateur",
-      "removeDivider": "Supprimer le séparateur",
-      "divider": "Séparateur",
       "noMessages": "Aucun message",
       "stateReply": "Nouvelle réponse",
       "stateWaiting": "{count, plural, one {Vous attend} other {# éléments vous attendent}}",

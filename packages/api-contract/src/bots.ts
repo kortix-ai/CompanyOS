@@ -36,7 +36,9 @@
  * Errors: `404 bot_not_found` (no such primary agent, or the caller may not
  * use it), `403 bot_forbidden` (visible, but the action needs a right the
  * caller lacks), `400 bot_invalid`, `409 bot_exists` (create: the slug is
- * taken), `410 bot_route_retired`. With the flag off every route answers like
+ * taken), `409 bot_is_default` (delete: the workspace default, with My Kortix
+ * off), `403 bot_triggers_need_delete` (delete: it has triggers the caller may
+ * not delete), `410 bot_route_retired`. With the flag off every route answers like
  * any flag-gated route (`requireFeatureFlag`).
  */
 import { z } from 'zod';
@@ -237,6 +239,14 @@ export const BotTabsInputSchema = z
   })
   .strict();
 export type BotTabsInput = z.infer<typeof BotTabsInputSchema>;
+
+/** `DELETE /workspaces/:id/bots/:botId`. */
+export const BotDeleteResponseSchema = z.object({
+  bot_id: z.string(),
+  /** The slugs of the kortix.yaml triggers that started the agent and went with it. */
+  removed_triggers: z.array(z.string()),
+});
+export type BotDeleteResponse = z.infer<typeof BotDeleteResponseSchema>;
 
 /** `GET` and `PUT /workspaces/:id/bots/:botId/tabs`. */
 export const BotTabsResponseSchema = z.object({

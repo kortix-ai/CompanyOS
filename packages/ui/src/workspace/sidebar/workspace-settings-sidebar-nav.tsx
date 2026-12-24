@@ -127,7 +127,7 @@ export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSideba
           <SettingsSearchWithActive projectId={projectId} rail={rail} shown={shown} onNavigate={onNavigate} />
         ) : (
           <>
-            {/* Keep the search field's h-8 slot occupied during the 150ms slide-out so rows do not jump upward. */}
+            {/* Keep the search field's h-8 slot occupied during the 150ms fade-out so rows do not jump upward. */}
             <div aria-hidden className="h-8 shrink-0 px-2" />
             <RailGroupsList rail={rail} active={rail.active} shown={false} onNavigate={onNavigate} />
           </>

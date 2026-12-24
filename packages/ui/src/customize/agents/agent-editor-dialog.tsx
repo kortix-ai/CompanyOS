@@ -135,6 +135,10 @@ export function AgentEditorDialog({
               onDirtyChange={(next) => {
                 dirty.current = next;
               }}
+              onDelete={() => {
+                dirty.current = false;
+                close();
+              }}
               confirmLeave={confirmLeave}
             />
           ) : null}
@@ -217,6 +221,7 @@ function DialogBody({
   location,
   onLocationChange,
   onDirtyChange,
+  onDelete,
   confirmLeave,
 }: {
   projectId: string;
@@ -224,6 +229,7 @@ function DialogBody({
   location: AgentEditorLocation;
   onLocationChange: (next: AgentEditorLocation) => void;
   onDirtyChange: (dirty: boolean) => void;
+  onDelete: () => void;
   confirmLeave: (leave: () => void) => void;
 }) {
   const t = useTranslations('agentSettings.dialog');
@@ -276,6 +282,7 @@ function DialogBody({
       location={location}
       onLocationChange={onLocationChange}
       onDirtyChange={onDirtyChange}
+      onDelete={onDelete}
       confirmLeave={confirmLeave}
     />
   );

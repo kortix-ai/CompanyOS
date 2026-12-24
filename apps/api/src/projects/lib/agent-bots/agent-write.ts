@@ -57,7 +57,7 @@ type Table = Record<string, unknown>;
 const isTable = (value: unknown): value is Table => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** Read the manifest for edit; a refusal answers as the config routes answer it. */
-async function manifestForEdit(project: ProjectRow): Promise<ParsedManifest> {
+export async function manifestForEdit(project: ProjectRow): Promise<ParsedManifest> {
   try {
     return await loadManifestForEdit(project);
   } catch (error) {
@@ -173,13 +173,31 @@ async function writeBotBlockOnce(input: BotBlockWrite): Promise<void> {
     if (error instanceof ManifestWriteRefusedError) throw botInvalid(error.message);
     throw error;
   }
-  const files = [...writes.files.filter((file) => file.path !== extraWrite?.path), ...(extraWrite ? [extraWrite] : [])];
-  const message = `chore: ${input.create ? 'create' : 'update'} agent ${slug}`;
+  await saveBotFiles(project, manifest, manifestPath, {
+    files: [...writes.files.filter((file) => file.path !== extraWrite?.path), ...(extraWrite ? [extraWrite] : [])],
+    deletes: writes.deletes,
+    alsoExpect: writes.alsoExpect,
+    message: `chore: ${input.create ? 'create' : 'update'} agent ${slug}`,
+  });
+}
+
+/**
+ * Save one change of the Bot service in the store `manifest` was read from, on
+ * the version read. Throws `GitFileRevisionConflictError` when the file changed
+ * since, {@link AgentBotPassthroughError} for any other store refusal.
+ */
+export async function saveBotFiles(
+  project: ProjectRow,
+  manifest: ParsedManifest,
+  manifestPath: string,
+  change: ReturnType<typeof manifestWrites> & { message: string },
+): Promise<void> {
+  const { files, deletes, alsoExpect, message } = change;
   if (isVolumeVersion(manifest.commit)) {
     const saved = await saveConfigChange(
       systemConfigWriter(project.accountId),
       project,
-      { files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null },
+      { files, removes: deletes, base: manifest.commit, message, heldRead: manifest.held ?? null },
       manifestPath,
     );
     if (!saved.ok && saved.conflict) throw new GitFileRevisionConflictError(manifestPath);
@@ -189,8 +207,8 @@ async function writeBotBlockOnce(input: BotBlockWrite): Promise<void> {
   try {
     await commitMultipleFilesToBranch(await withProjectGitAuth(project), {
       files,
-      deletes: writes.deletes,
-      alsoExpect: writes.alsoExpect,
+      deletes,
+      alsoExpect,
       message: configCommitMessage(message),
       branch: project.defaultBranch,
       expectedFileRevision:

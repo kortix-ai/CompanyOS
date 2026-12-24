@@ -229,6 +229,13 @@ export interface BotTab {
   ref: string;
 }
 
+/** The answer of `deleteBot`. */
+export interface BotDeleteResponse {
+  bot_id: string;
+  /** The slugs of the kortix.yaml triggers that started the agent and went with it. */
+  removed_triggers: string[];
+}
+
 /** The tabs of one Agent page (`setBotTabs`). */
 export interface BotTabsResponse {
   bot_id: string;
@@ -456,6 +463,17 @@ export async function getBot(projectId: string, botId: string): Promise<Bot> {
 /** Change a Bot (`access.configure`; `visibility` needs `access.share`). */
 export async function updateBot(projectId: string, botId: string, input: BotUpdateInput): Promise<Bot> {
   return unwrap(await backendApi.patch<Bot>(botPath(projectId, botId), input, { showErrors: false }), 'Bot update failed');
+}
+
+/**
+ * Delete a Bot (`access.configure`): the agent and the triggers that start it
+ * leave the workspace in one save. Its chats, sessions and files stay. Deletes
+ * sent at the same time never refuse each other: the API saves them together.
+ * A refusal rejects with an `ApiError`: 409 `bot_is_default` (the default agent
+ * while My Kortix is off), 403 `bot_triggers_need_delete`, 403 `bot_forbidden`.
+ */
+export async function deleteBot(projectId: string, botId: string): Promise<BotDeleteResponse> {
+  return unwrap(await backendApi.delete<BotDeleteResponse>(botPath(projectId, botId), { showErrors: false }), 'Bot delete failed');
 }
 
 /**

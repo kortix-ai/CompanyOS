@@ -20,7 +20,13 @@ const { createRoot } = await import('react-dom/client');
 const { SidebarProvider } = await import('../../../primitives/sidebar');
 const { IntlTestProvider: NextIntlClientProvider } = await import('../../../test-utils/intl');
 const { default: messages } = await import('../../../../../../apps/web/translations/en.json');
-const { ProjectManifestIssuesAlertView, manifestFixPrompt } = await import('./project-manifest-issues-alert');
+const { useManifestIssuesView, manifestFixPrompt } = await import('./project-manifest-issues-alert');
+const { FooterAlertsButton } = await import('./footer-alert-button');
+
+function View({ defaultOpen = false, ...props }: Parameters<typeof useManifestIssuesView>[0] & { defaultOpen?: boolean }) {
+  const alert = useManifestIssuesView(props);
+  return <FooterAlertsButton alerts={alert ? [alert] : []} open={defaultOpen} onOpenChange={() => {}} />;
+}
 
 let root: Root | undefined;
 afterEach(() => {
@@ -51,7 +57,7 @@ function render(props: {
   act(() => root?.render(
     <NextIntlClientProvider locale="en" messages={{ sidebar: messages.sidebar }} timeZone="UTC" onError={() => {}}>
       <SidebarProvider defaultOpen>
-        <ProjectManifestIssuesAlertView
+        <View
           health={props.health}
           myKortix={props.myKortix ?? true}
           pending={props.pending ?? false}
@@ -65,7 +71,7 @@ function render(props: {
   return document.body.innerHTML;
 }
 
-describe('ProjectManifestIssuesAlertView', () => {
+describe('the kortix.yaml alert', () => {
   test('renders nothing unless the server reports issues', () => {
     for (const state of ['ok', 'missing', 'unreadable', 'restricted', 'repository_disconnected'] as const) {
       const html = render({ health: { path: null, state, errors: 0, warnings: 0, issues: [] } });
@@ -81,28 +87,32 @@ describe('ProjectManifestIssuesAlertView', () => {
     );
   });
 
-  test('it is the Kortix mark with the issues as its name, orange with warnings only and red with an error', () => {
+  test('it is named after the issues, orange with warnings only and red with an error', () => {
     const warnings = render({ health: { ...ISSUES, errors: 0 } });
     expect(warnings).toContain('aria-label="kortix.yaml has 1 warning"');
-    expect(warnings).toContain('text-kortix-orange');
-    expect(render({ health: ISSUES })).toContain('text-kortix-red');
+    expect(warnings).toContain('bg-kortix-orange');
+    expect(render({ health: ISSUES })).toContain('bg-kortix-red');
   });
 
   test('expanded, it says what is off, lists every issue, and offers the fix', () => {
     const html = render({ health: ISSUES, defaultOpen: true });
     expect(html).toContain('Agents and triggers with an error are off until it is fixed.');
-    expect(html).toContain('kortix.yaml:4:5');
-    expect(html).toContain('kortix.yaml:1:1');
+    expect(html).toContain('Line 4');
+    expect(html).toContain('Line 1');
     expect(html).toContain('agents.helper.modle');
-    expect(html).toContain('Unknown key. Did you mean "model"?');
+    // What is wrong, then what to do about it.
+    expect(html).toContain('>Unknown key.<');
+    expect(html).toContain('>Did you mean "model"?<');
     expect(html).toContain('Error');
     expect(html).toContain('Warning');
     expect(html).toContain('Fix with My Kortix');
   });
 
-  test('warnings only: everything still runs', () => {
+  test('one warning reads as a sentence with its line, and nothing is said to be off', () => {
     const html = render({ health: { ...ISSUES, errors: 0, issues: [ISSUES.issues[1]!] }, defaultOpen: true });
-    expect(html).toContain('Everything still runs.');
+    expect(html).toContain(ISSUES.issues[1]!.message.split('. ')[0]!);
+    expect(html).toContain(`Line ${ISSUES.issues[1]!.line}`);
+    expect(html).not.toContain('<li');
     expect(html).not.toContain('are off until it is fixed');
   });
 

@@ -759,6 +759,18 @@
   },
   {
     "method": "DELETE",
+    "path": "/v1/workspaces/:workspaceId/bots/:botId",
+    "typed": true,
+    "operation_id": "bots.delete",
+    "action": "project.read",
+    "exposure": "human",
+    "summary": "Delete a Bot",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "DELETE",
     "path": "/v1/workspaces/:workspaceId/bots/:botId/channels/:spaceId",
     "typed": true,
     "operation_id": "bots.channels.remove",

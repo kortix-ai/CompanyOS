@@ -64,6 +64,7 @@ export function AgentGeneral({
   builtin,
   onAvatarSave,
   onDelete,
+  deleteBlocked,
   showSpace,
   sourcePath,
   simple = false,
@@ -87,6 +88,8 @@ export function AgentGeneral({
   onAvatarSave?: (avatar: BotAvatar | undefined, color: string | undefined) => void;
   /** Ask for the agent to be deleted (a kortix.yaml writer, never a built-in agent). */
   onDelete?: () => void;
+  /** Why the agent cannot be deleted now. */
+  deleteBlocked?: string;
   /** Kept for callers; the General page no longer shows it. */
   meta?: string;
   showSpace: boolean;
@@ -164,6 +167,7 @@ export function AgentGeneral({
             simple={simple}
             environment={environment}
             onDelete={onDelete}
+            deleteBlocked={deleteBlocked}
             identityRows={
               <>
                 <SettingRow label={t('description')}>

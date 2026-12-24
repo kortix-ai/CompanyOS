@@ -65,6 +65,7 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/bots': { action: 'bot.create', title: 'Created agent' },
   'GET /v1/projects/:workspaceId/bots/:botId': { action: 'bot.read', title: 'Viewed agent' },
   'PATCH /v1/projects/:workspaceId/bots/:botId': { action: 'bot.update', title: 'Updated agent' },
+  'DELETE /v1/projects/:workspaceId/bots/:botId': { action: 'bot.delete', title: 'Deleted agent' },
   'POST /v1/projects/:workspaceId/bots/:botId/archive': { action: 'bot.archive', title: 'Archived agent' },
   'POST /v1/projects/:workspaceId/bots/:botId/unarchive': { action: 'bot.unarchive', title: 'Unarchived agent' },
   'POST /v1/projects/:workspaceId/bots/:botId/chat': { action: 'bot.chat', title: 'Started agent chat' },

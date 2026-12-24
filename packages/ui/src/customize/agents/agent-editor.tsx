@@ -51,7 +51,7 @@ import {
   type ProjectConfigSummary,
   readProjectFile,
 } from '@kortix/sdk';
-import { contract, qk, useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
+import { contract, qk, useBots, useFeatureFlag, useUpdateBot } from '@kortix/sdk/react';
 import { isMyKortixAgentName } from '@kortix/shared';
 import {
   AppWindowIcon,
@@ -99,6 +99,7 @@ import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-
 import { cn } from '../../internal/lib/utils';
 import { Alert, AlertActions, AlertDescription, AlertMedia, AlertTitle } from '../../primitives/alert';
 import { Button } from '../../primitives/button';
+import { uiRoutes } from '../../lib/routes';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 import { SettingsRow, SettingsRowGroup } from '../../primitives/settings-row';
@@ -129,6 +130,7 @@ import { ExtensionsPage, SkillsPage, ToolsPage } from '../skills/skills-page';
 import { useTriggerControls } from '../triggers/schedule/trigger-controls';
 import { TriggersPage } from '../triggers/triggers-page';
 import { editConfigPrompt, useConfigureThread } from '../use-configure-thread';
+import { useDeleteAgent } from './use-delete-agent';
 import { AgentApprovalRules } from './agent-approval-rules';
 import { AgentChannels, useAgentChannelRows } from './agent-channels';
 import { AgentModel } from './agent-detail-aside';
@@ -363,6 +365,8 @@ export interface AgentEditorProps {
   onLocationChange?: (next: AgentEditorLocation) => void;
   /** Dialog: whether a close would lose an edit. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Dialog: the person deleted this agent. It closes at once, unsaved edits and all. */
+  onDelete?: () => void;
   /** Dialog: asks before an embedded screen navigates away from unsaved edits. */
   confirmLeave?: (leave: () => void) => void;
   /**
@@ -388,6 +392,7 @@ export function AgentEditor({
   location: dialogLocation,
   onLocationChange,
   onDirtyChange,
+  onDelete,
   confirmLeave,
   only,
   rowHref,
@@ -395,6 +400,7 @@ export function AgentEditor({
   const t = useTranslations('agentSettings');
   const tMeta = useTranslations('agentSettings.meta');
   const tTabs = useTranslations('agentEditor.tabs');
+  const tCommon = useTranslations('common');
   const tCapabilities = useTranslations('agentCapabilities');
   const heldToast = useHeldWriteToast();
   const locale = useLocale();
@@ -408,11 +414,15 @@ export function AgentEditor({
   const updateConfig = useUpdateAgentConfig(projectId, agent.name);
   const updateBot = useUpdateBot(projectId);
   const configure = useConfigureThread(projectId);
+  const deleteAgent = useDeleteAgent(projectId);
+  const [deleting, setDeleting] = useState(false);
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const spacesOn = useSpacesEnabled(projectId);
   const programAgentsOn = useFeatureFlag(projectId, 'program_agents').enabled;
   // Agents (`kortix_v2_ux`): the simple nav and panes. Off: the five-group editor, unchanged.
   const simple = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  // My Kortix, when the workspace has it, takes over from a deleted default agent.
+  const roster = useBots(simple ? projectId : null);
   const editor = useAgentDraft(configError && bot ? blockWithBotFallback(initial, bot) : initial, { clearsLastBehaviorKey: simple });
   const capabilities = useAvailableCapabilities(projectId);
   const canManageMembers = useCanManageMembers(projectId);
@@ -794,6 +804,38 @@ export function AgentEditor({
     );
   };
 
+  // An Agent is deleted here, by whoever may configure it. An agent that is no Agent of the sidebar, or a
+  // workspace without `kortix_v2_ux`, asks My Kortix for a change request, as before.
+  const deletesDirectly = simple && !!bot && !builtin && bot.access.configure;
+  const askDelete = deletesDirectly
+    ? () => setDeleting(true)
+    : mode === 'config' && !builtin
+      ? () => configure.compose(tTabs('deletePrompt', { name: agent.name, path: agent.path }))
+      : undefined;
+  const isDefaultAgent = config.default_agent === agent.name;
+  const myKortixOn = (roster.data ?? []).some((entry) => entry.builtin);
+  const deleteDialog = deletesDirectly ? (
+    <ConfirmDialog
+      open={deleting}
+      onOpenChange={setDeleting}
+      title={t('dialog.deleteTitle', { name })}
+      description={[
+        counts.ownTriggerCount ? t('dialog.deleteWithTriggers', { count: counts.ownTriggerCount }) : t('dialog.deleteDescription'),
+        ...(isDefaultAgent ? [t('dialog.deleteDefault')] : []),
+      ].join(' ')}
+      confirmLabel={tCommon('delete')}
+      confirmVariant="destructive"
+      onConfirm={() => {
+        setDeleting(false);
+        if (avatarTimer.current) clearTimeout(avatarTimer.current);
+        avatarPending.current = null;
+        if (host === 'dialog') onDelete?.();
+        else router.push(uiRoutes().bots?.(projectId) ?? uiRoutes().project(projectId));
+        void deleteAgent({ slug: agent.name, name });
+      }}
+    />
+  ) : null;
+
   const pane = (): ReactNode => {
     switch (location.row) {
       case 'general':
@@ -810,7 +852,8 @@ export function AgentEditor({
             canEditSettings={mode === 'config'}
             builtin={builtin}
             onAvatarSave={writes ? saveAvatarNow : undefined}
-            onDelete={mode === 'config' && !builtin ? () => configure.compose(tTabs('deletePrompt', { name: agent.name, path: agent.path })) : undefined}
+            onDelete={askDelete}
+            deleteBlocked={deletesDirectly && isDefaultAgent && !myKortixOn ? t('dialog.deleteIsDefault') : undefined}
             meta={metaLine}
             showSpace={spacesOn}
             sourcePath={sourcePath}
@@ -1098,8 +1141,9 @@ export function AgentEditor({
     </CapabilityShellEmbedProvider>
   ) : (
     <div ref={paneRef} className="min-h-0 flex-1 overflow-y-auto" data-testid={`agent-editor-pane-${location.row}`}>
-      {/* Bottom room for the floating Save bar while it shows, so it never covers the last row. */}
-      <div className={cn('w-full px-4 md:px-8', simple && !dirty ? (location.row === 'general' ? 'pb-2' : 'pb-8') : 'pb-28', host === 'page' ? 'pt-8 lg:pt-12' : 'pt-2')}>
+      {/* Bottom room for the floating Save bar while it shows, so it never covers the last row. In the dialog General keeps
+          room for a toast: its last row is Delete, and the delete before it is still reporting there. */}
+      <div className={cn('w-full px-4 md:px-8', simple && !dirty ? (location.row === 'general' ? (host === 'dialog' ? 'pb-16' : 'pb-2') : 'pb-8') : 'pb-28', host === 'page' ? 'pt-8 lg:pt-12' : 'pt-2')}>
         {readBanner}
         {configBanner}
         {pane()}
@@ -1160,6 +1204,7 @@ export function AgentEditor({
           </div>
         </div>
         {discardDialog}
+        {deleteDialog}
         {configure.composer}
       </LeaveGuardProvider>
     );
@@ -1177,6 +1222,7 @@ export function AgentEditor({
         </div>
         {saveBar}
         {discardDialog}
+        {deleteDialog}
         <LeaveDialog
           open={leaveGuard.asking}
           changed={changed}

@@ -1,16 +1,15 @@
 'use client';
 
 /**
- * ProjectManifestIssuesAlert — the icon button in the sidebar's bottom bar that
- * tells a person who may write the project that `kortix.yaml` has issues, and
- * offers one fix in its popover.
+ * `kortix.yaml` has issues: one of the sidebar footer's alerts
+ * (`WorkspaceAlerts`), for a person who may write the project, with one fix.
  *
  * The server validates the manifest (`manifest_health` on the project detail).
  * A running project never stops on it: it applies the valid rest, and an agent
- * or trigger with an error is off. The Kortix mark is orange with warnings
- * only and red with an error.
+ * or trigger with an error is off. The alert is orange with warnings only and
+ * red with an error.
  *
- * The popover lists each issue (`file:line:col`, severity, key, message) and
+ * The card lists each issue (message, key, line) and
  * offers "Fix with My Kortix": a new session, seeded with `manifestFixPrompt`,
  * that fixes the file, runs `kortix validate` and opens a change request it
  * does not merge. In a project that does not run My Kortix (no `builtin_agents.my_kortix: true`)
@@ -23,7 +22,7 @@
 import { type ProjectManifestHealth } from '@kortix/sdk';
 import { useProjectConfig } from '@kortix/sdk/react';
 import { MY_KORTIX_AGENT_NAME } from '@kortix/shared';
-import { useState } from 'react';
+import type { ReactNode } from 'react';
 
 import { useTranslations } from '../../../i18n';
 import { useConfigureThread } from '../../../customize/use-configure-thread';
@@ -33,89 +32,88 @@ import { useProjectPageCans } from '../../../internal/lib/use-project-can';
 import { Button } from '../../../primitives/button';
 import { KortixLogo } from '../../../primitives/kortix-logo';
 import Loading from '../../../primitives/loading';
-import { ManifestIssueList, manifestFixPrompt } from '../../../customize/sections/view/manifest-issue-list';
-import { FooterAlertButton } from './footer-alert-button';
-import { SidebarAlertText } from './sidebar-alert';
+import { briefIssueMessage, ManifestIssueList, manifestFixPrompt } from '../../../customize/sections/view/manifest-issue-list';
+import { FooterAlertCard, FooterAlertText, type FooterAlert } from './footer-alert-button';
 
 // The fix prompt and the issue list are shared with the Git tab
 // (`customize/sections/view/manifest-issues-row.tsx`).
 export { attentionHealth, ManifestIssueList, manifestFixPrompt };
 
-/** Presentational shell: no data fetching, so every state renders under
- *  renderToStaticMarkup. The reads and the permission gate live in the wrapper. */
-export function ProjectManifestIssuesAlertView({
-  health,
+/** The issues as a footer alert, or nothing. No data fetching: the reads and the permission gate live in `useManifestIssuesAlert`. */
+export function useManifestIssuesView({
+  health: read,
   myKortix,
   pending,
+  primary = true,
   onFix,
-  defaultOpen = false,
 }: {
   health: ProjectManifestHealth | undefined;
   /** False when the project turned My Kortix off: the action names no agent. */
   myKortix: boolean;
   pending: boolean;
+  /** The fix is the card's filled button. */
+  primary?: boolean;
   onFix: () => void;
-  /** Seed the popover open, for tests. */
-  defaultOpen?: boolean;
-}) {
+}): FooterAlert | null {
   const t = useTranslations('sidebar.manifestIssues');
-  const [isOpen, setIsOpen] = useState(defaultOpen);
-  health = attentionHealth(health);
+  const health = attentionHealth(read);
   if (health?.state !== 'issues') return null;
-  const file = health.path ?? 'kortix.yaml';
+  const { errors, warnings } = health;
   const syntaxError = health.issues.some((issue) => issue.path === '<yaml>');
-
-  const label = t(health.warnings === 0 ? 'titleErrors' : health.errors === 0 ? 'titleWarnings' : 'title', { file, errors: health.errors, warnings: health.warnings });
-
-  return (
-    <FooterAlertButton
-      tone={health.errors > 0 ? 'critical' : 'warning'}
-      icon={<KortixLogo variant="icon" size={14} />}
-      label={label}
-      open={isOpen}
-      onOpenChange={setIsOpen}
-    >
-      {/* A syntax error's own message says what runs until it is fixed (the last version that parses, or only My Kortix). */}
-      {syntaxError ? null : <SidebarAlertText>{health.errors > 0 ? t('errorsOff') : t('warningsOnly')}</SidebarAlertText>}
-      <ManifestIssueList health={health} />
-      <Button
-        className="mt-4 w-full"
-        disabled={pending}
-        onClick={() => {
-          setIsOpen(false);
-          onFix();
-        }}
+  const label = t(warnings === 0 ? 'titleErrors' : errors === 0 ? 'titleWarnings' : 'title', {
+    file: health.path ?? 'kortix.yaml',
+    errors,
+    warnings,
+  });
+  // One issue in the file itself reads as the card's own text; more are a list.
+  const only = health.issues.length === 1 && (!health.issues[0]?.file || health.issues[0].file === health.path) ? health.issues[0] : undefined;
+  const tone = errors > 0 ? 'critical' : 'warning';
+  return {
+    key: 'manifest',
+    tone,
+    label,
+    card: (
+      <FooterAlertCard
+        tone={tone}
+        icon={<KortixLogo variant="icon" size={14} />}
+        label={label}
+        aside={only?.line ? t('line', { line: only.line }) : undefined}
+        actions={
+          <Button variant={primary ? 'default' : 'outline'} disabled={pending} onClick={onFix}>
+            {pending ? <Loading className="size-3.5 shrink-0" /> : null}
+            {myKortix ? t('fix') : t('fixInSession')}
+          </Button>
+        }
       >
-        {pending ? <Loading className="size-3.5 shrink-0" /> : null}
-        <span className="truncate">{myKortix ? t('fix') : t('fixInSession')}</span>
-      </Button>
-    </FooterAlertButton>
-  );
+        {/* A syntax error's own message says what runs until it is fixed (the last version that parses, or only My Kortix). */}
+        {errors > 0 && !syntaxError ? <FooterAlertText>{t('errorsOff')}</FooterAlertText> : null}
+        {only ? <FooterAlertText>{briefIssueMessage(only.message).join(' ')}</FooterAlertText> : <ManifestIssueList health={health} />}
+      </FooterAlertCard>
+    ),
+  };
 }
 
-export function ProjectManifestIssuesAlert({ projectId }: { projectId: string }) {
+/** The alert, and the dialog its fix may open (`composer`), which must outlive the card. */
+export function useManifestIssuesAlert(projectId: string, close: () => void, primary: boolean): { alert: FooterAlert | null; composer: ReactNode } {
   const health = useProjectManifestHealth(projectId);
   const myKortix = useProjectConfig(projectId)?.builtin_agents?.my_kortix === true;
   const canWrite = useProjectPageCans(projectId)[PROJECT_ACTIONS.PROJECT_WRITE]?.allowed === true;
   const configure = useConfigureThread(projectId, { resetOnNavigate: true });
-  if (!canWrite || !health) return null;
-
-  return (
-    <>
-      <ProjectManifestIssuesAlertView
-        health={health}
-        myKortix={myKortix}
-        pending={configure.pending}
-        onFix={() =>
-          configure.compose({
-            text: manifestFixPrompt(health),
-            agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
-            model: null,
-            variant: null,
-          })
-        }
-      />
-      {configure.composer}
-    </>
-  );
+  const alert = useManifestIssuesView({
+    health: canWrite ? health : undefined,
+    myKortix,
+    pending: configure.pending,
+    primary,
+    onFix: () => {
+      close();
+      if (!health) return;
+      configure.compose({
+        text: manifestFixPrompt(health),
+        agent: myKortix ? MY_KORTIX_AGENT_NAME : null,
+        model: null,
+        variant: null,
+      });
+    },
+  });
+  return { alert, composer: configure.composer };
 }

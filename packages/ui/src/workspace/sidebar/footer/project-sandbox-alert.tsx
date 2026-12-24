@@ -4,8 +4,7 @@ import { uiRoutes } from '../../../lib/routes';
 import {
   CATEGORY_CAUSE,
   CATEGORY_CAUSE_FALLBACK,
-  CATEGORY_LABEL,
-  CATEGORY_TEXT,
+  CATEGORY_NEXT,
   MEMBER_LABEL,
   MEMBER_TEXT,
   MEMBER_TONE,
@@ -17,10 +16,7 @@ import {
 import { useSandboxHealth, useSandboxRecovery } from './sandbox-health';
 
 import { useLocale, useTranslations } from '../../../i18n';
-import { ArrowClockwiseIcon as RefreshCw } from '@phosphor-icons/react';
 import { UiLink as Link } from '../../../providers/ui-provider';
-
-import { useState } from 'react';
 
 import { Button } from '../../../primitives/button';
 import Loading from '../../../primitives/loading';
@@ -30,31 +26,43 @@ import {
   selectCurrentSandboxFailure,
   selectSandboxStatus,
 } from './sandbox-alert-state';
-import { FooterAlertButton } from './footer-alert-button';
-import { SidebarAlertText } from './sidebar-alert';
+import { FooterAlertCard, FooterAlertText, type FooterAlert } from './footer-alert-button';
 import { PROJECT_ACTIONS } from '../../../internal/lib/project-actions';
 import { timeAgo } from '../../../internal/lib/relative-time';
 import { useProjectPageCans } from '../../../internal/lib/use-project-can';
-import { cn } from '../../../internal/lib/utils';
 import { type ProjectSandboxHealth } from '@kortix/sdk';
-import { CubeIcon, SparkleIcon as SparklesSolid } from '@phosphor-icons/react';
+import { CubeIcon } from '@phosphor-icons/react';
 
-const ACTION_BUTTON = 'min-w-0 flex-1';
+/** What it stops, then why it failed and, when the buttons do not say it, what to change first. */
+function SandboxAlertFacts({ health, severity, canRecover }: { health: ProjectSandboxHealth; severity: SandboxAlertSeverity; canRecover: boolean }) {
+  const failure = selectCurrentSandboxFailure(health);
+  const category = failure?.error_category ?? 'unknown';
+  return (
+    <FooterAlertText>
+      {describeSandboxSeverity(severity, selectSandboxStatus(health))}
+      {/* The reader-facing cause. `failure.error` itself never reaches this card: it is a
+          build-machine path nobody here can act on, and it lives in Details beside the full log. */}
+      {failure && ` ${CATEGORY_CAUSE[category] ?? CATEGORY_CAUSE_FALLBACK}`}
+      {canRecover && failure && CATEGORY_NEXT[category] ? ` ${CATEGORY_NEXT[category]}` : null}
+    </FooterAlertText>
+  );
+}
 
 function SandboxAlertContent({
   projectId,
   health,
   severity,
+  since,
   onDone,
 }: {
   projectId: string;
   health: ProjectSandboxHealth;
   severity: SandboxAlertSeverity;
+  since: string;
   /** The person moved on to the page that fixes it: the popover closes. */
   onDone: () => void;
 }) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
-  const locale = useLocale();
   // Sandbox templates is a section of the Customize bar's Settings tab now, so
   // "Details" is a route, not an overlay open — and every "Details" below is an
   // anchor rather than a handler. `router.push` would run the RSC fetch cold at
@@ -77,7 +85,6 @@ function SandboxAlertContent({
   const canRecover = caps[PROJECT_ACTIONS.PROJECT_SANDBOX_WRITE]?.allowed !== false;
   const status = selectSandboxStatus(health);
   const failure = selectCurrentSandboxFailure(health);
-  const failedAt = failure ? timeAgo(failure.finished_at ?? failure.started_at, locale) : '';
   // Server-derived, and deliberately not re-derived here: the agent only helps
   // with repo-editable failures, and its fix session itself needs a bootable
   // sandbox — the very thing the failure may have denied. The API gates on
@@ -87,7 +94,7 @@ function SandboxAlertContent({
   // The single Details control. An outline Button, not text: it is the one
   // escape hatch on this card and it has to look like something you can press.
   const detailsButton = canOpenDetails && sandboxSectionHref ? (
-    <Button asChild variant="outline" className={ACTION_BUTTON}>
+    <Button asChild variant="outline">
       <Link href={sandboxSectionHref} prefetch onClick={onDone}>
         {tI18nHardcoded.raw('i18nComplete.text45989de49fb7')}
       </Link>
@@ -108,76 +115,51 @@ function SandboxAlertContent({
       : null;
 
   const hasTray = Boolean(recovery) || Boolean(detailsButton);
-  const tone = severity === 'critical' ? 'critical' : 'warning';
 
   return (
-    <>
-      <SidebarAlertText>{describeSandboxSeverity(severity, status)}</SidebarAlertText>
-
-      {failure && (
-        <div className="mt-3 space-y-0.5">
-          <p className="text-xs leading-5">
-            <span className={cn('font-medium', CATEGORY_TEXT[tone])}>
-              {CATEGORY_LABEL[failure.error_category ?? 'unknown'] ?? failure.error_category}
-            </span>
-            {/* When it failed, always: an undated error reads as a live one. */}
-            {failedAt ? <span className="text-muted-foreground tabular-nums"> • {failedAt}</span> : null}
-          </p>
-          {/* The reader-facing cause. `failure.error` itself never reaches this card: it is a
-              build-machine path nobody here can act on, and it lives in Details beside the full log. */}
-          <SidebarAlertText>
-            {CATEGORY_CAUSE[failure.error_category ?? 'unknown'] ?? CATEGORY_CAUSE_FALLBACK}
-          </SidebarAlertText>
-        </div>
-      )}
-
-      {/* Both gates shut: no buttons, so a member sees a clean informational card. */}
-      {hasTray ? (
-        <div className="mt-4 flex flex-col gap-2">
+    <FooterAlertCard
+      tone={SEVERITY_TONE[severity]}
+      icon={severity === 'building' ? <Loading variant="spokes" /> : <CubeIcon />}
+      label={SEVERITY_LABEL[severity]}
+      aside={since}
+      // Both gates shut: no buttons, so a member sees a clean informational card.
+      actions={hasTray ? (
+        <>
           {recovery?.fix && (
             <Button
               disabled={fixWithAgent.isPending}
               onClick={() => fixWithAgent.mutate(undefined, { onSuccess: onDone })}
             >
-              {fixWithAgent.isPending ? <Loading className="size-3.5 shrink-0" /> : <SparklesSolid weight="fill" />}
-              <span className="truncate">
-                {tI18nHardcoded.raw(
-                  'autoFeaturesCoWorkerProjectSidebarFooterProjectSandboxAlertJsxe7d8ac75',
-                )}
-              </span>
+              {fixWithAgent.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
+              {tI18nHardcoded.raw('autoFeaturesCoWorkerProjectSidebarFooterProjectSandboxAlertJsxe7d8ac75')}
             </Button>
           )}
-          <div className="flex gap-2">
-            {detailsButton}
-            {recovery ? (
-              <Button
-                variant={recovery.retryVariant}
-                className={ACTION_BUTTON}
-                disabled={retry.isPending}
-                onClick={() => retry.mutate(failure?.template_slug)}
-              >
-                {retry.isPending ? <Loading className="size-3.5 shrink-0" /> : <RefreshCw />}
-                <span className="truncate">
-                  {tI18nHardcoded.raw(
-                    'autoFeaturesCoWorkerProjectSidebarFooterProjectSandboxAlertJsx8794c0a3',
-                  )}
-                </span>
-              </Button>
-            ) : null}
-          </div>
-        </div>
+          {recovery ? (
+            <Button
+              variant={recovery.retryVariant}
+              disabled={retry.isPending}
+              onClick={() => retry.mutate(failure?.template_slug)}
+            >
+              {retry.isPending ? <Loading className="size-3.5 shrink-0" /> : null}
+              {tI18nHardcoded.raw('autoFeaturesCoWorkerProjectSidebarFooterProjectSandboxAlertJsx8794c0a3')}
+            </Button>
+          ) : null}
+          {detailsButton}
+        </>
       ) : null}
-    </>
+    >
+      <SandboxAlertFacts health={health} severity={severity} canRecover={canRecover} />
+    </FooterAlertCard>
   );
 }
 
 /**
- * The sandbox image's state in the sidebar's bottom bar: the sandbox icon, red
- * while the build fails, orange while part of it is down, a spinner while it
- * builds. Nothing while it is healthy.
+ * The sandbox image's state as a footer alert: red while the build fails,
+ * orange while part of it is down, neutral while it builds. Null while it is
+ * healthy.
  */
-export function ProjectSandboxAlert({ projectId }: { projectId: string }) {
-  const [isOpen, setIsOpen] = useState(false);
+export function useSandboxAlert(projectId: string, close: () => void): FooterAlert | null {
+  const locale = useLocale();
   const { data } = useSandboxHealth(projectId);
   const caps = useProjectPageCans(projectId);
   const severity = resolveSandboxAlertSeverity(data);
@@ -190,29 +172,30 @@ export function ProjectSandboxAlert({ projectId }: { projectId: string }) {
   if (details?.isLoading || write?.isLoading) return null;
   const isOperator = details?.allowed !== false || write?.allowed !== false;
 
-  const icon = severity === 'building' ? <Loading variant="spokes" /> : <CubeIcon />;
-
   if (!isOperator) {
     const label = MEMBER_LABEL[severity];
     const text = MEMBER_TEXT[severity];
     const tone = MEMBER_TONE[severity];
     if (!label || !text || !tone) return null;
-    return (
-      <FooterAlertButton tone={tone} icon={icon} label={label} open={isOpen} onOpenChange={setIsOpen}>
-        <SidebarAlertText>{text}</SidebarAlertText>
-      </FooterAlertButton>
-    );
+    return {
+      key: 'sandbox',
+      tone,
+      label,
+      card: (
+        <FooterAlertCard tone={tone} icon={severity === 'building' ? <Loading variant="spokes" /> : <CubeIcon />} label={label}>
+          <FooterAlertText>{text}</FooterAlertText>
+        </FooterAlertCard>
+      ),
+    };
   }
 
-  return (
-    <FooterAlertButton
-      tone={SEVERITY_TONE[severity]}
-      icon={icon}
-      label={SEVERITY_LABEL[severity]}
-      open={isOpen}
-      onOpenChange={setIsOpen}
-    >
-      <SandboxAlertContent projectId={projectId} health={data} severity={severity} onDone={() => setIsOpen(false)} />
-    </FooterAlertButton>
-  );
+  // Always dated: an undated error reads as a live one.
+  const failure = selectCurrentSandboxFailure(data);
+  const since = failure ? timeAgo(failure.finished_at ?? failure.started_at, locale) : '';
+  return {
+    key: 'sandbox',
+    tone: SEVERITY_TONE[severity],
+    label: SEVERITY_LABEL[severity],
+    card: <SandboxAlertContent projectId={projectId} health={data} severity={severity} since={since} onDone={close} />,
+  };
 }

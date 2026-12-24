@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, other {# 个警告}}",
       "errorsOff": "有错误的智能体和触发器会保持关闭，直到错误被修复。",
       "warningsOnly": "一切仍正常运行。",
+      "line": "第 {line} 行",
       "error": "错误",
       "warning": "警告",
       "fix": "使用 My Kortix 修复",
@@ -26745,7 +26746,16 @@
       "discard": "放弃",
       "loadError": "无法加载 {name} 的设置",
       "retry": "重试",
-      "saving": "正在保存更改…"
+      "saving": "正在保存更改…",
+      "deleteTitle": "删除 {name}？",
+      "deleteDescription": "该智能体将从工作区中移除。过去的聊天和文件会保留。",
+      "deleteWithTriggers": "该智能体及其 {count, plural, other {# 个触发器}}将从工作区中移除。过去的聊天和文件会保留。",
+      "deleteDefault": "My Kortix 将成为默认智能体。",
+      "deleting": "正在删除 {name}…",
+      "deleted": "已删除 {name}",
+      "deleteFailed": "无法删除 {name}",
+      "deleteIsDefault": "这是默认智能体。请先选择其他默认智能体。",
+      "deleteTriggersForbidden": "你需要有权限才能删除 {name} 的触发器"
     },
     "inherits": {
       "missing": "此连接器已不在工作区中。",
@@ -31110,6 +31120,15 @@
         "status": "状态",
         "allStatuses": "所有状态"
       },
+      "reviewFilter": {
+        "agent": "智能体",
+        "open": "未关闭优先",
+        "created": "创建日期",
+        "updated": "最近更新",
+        "files": "更改的文件数",
+        "asc": "升序",
+        "desc": "降序"
+      },
       "reviewStatus": {
         "open": "待处理",
         "merged": "已合并",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "将智能体拖到此处",
       "sectionOptions": "{name} 的选项",
       "topOfList": "列表顶部",
-      "belowDivider": "分隔线下方",
-      "removeDivider": "移除分隔线",
-      "divider": "分隔线",
       "noMessages": "暂无消息",
       "stateReply": "新回复",
       "stateWaiting": "{count, plural, other {# 项等你处理}}",

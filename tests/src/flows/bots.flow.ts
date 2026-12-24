@@ -31,6 +31,7 @@ import {
   BotMessagesResponseSchema,
   BotRunListResponseSchema,
   BotRunSchema,
+  BotDeleteResponseSchema,
   BotSchema,
   BotSuggestionCreateResponseSchema,
   BotTabsResponseSchema,
@@ -56,6 +57,7 @@ const ROUTES = [
   'POST /v1/projects/:projectId/bots',
   'GET /v1/projects/:projectId/bots/:botId',
   'PATCH /v1/projects/:projectId/bots/:botId',
+  'DELETE /v1/projects/:projectId/bots/:botId',
   'POST /v1/projects/:projectId/bots/:botId/chat',
   'POST /v1/projects/:projectId/bots/:botId/read',
   'GET /v1/projects/:projectId/bots/:botId/runs',
@@ -542,6 +544,19 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
         .status(409).body().has('$.code', 'message_id_conflict');
       const { rows } = await world.db.query<{ n: string }>('SELECT count(*) AS n FROM kortix.agent_chat_messages WHERE message_id = $1', [messageId]);
       if (Number(rows[0]?.n) !== 1) throw new Error(`message rows ${rows[0]?.n}`);
+    });
+
+    await ctx.step('DELETE /bots/:botId: a member on a Team Bot → 403 bot_forbidden and it stays; its owner and the workspace owner delete two at once → 200 each, both gone from the list; a repeat → 404 bot_not_found', async () => {
+      const own = { ...params, botId: personal.bot_id };
+      const team = { ...params, botId: 'team-desk' };
+      (await asMember.del(BOT, { params: team })).status(403).body().has('$.code', 'bot_forbidden');
+      (await world.owner.get(BOT, { params: team })).status(200);
+      const [mine, theirs] = await Promise.all([asMember.del(BOT, { params: own }), world.owner.del(BOT, { params: team })]);
+      mine.status(200).body().schema(BotDeleteResponseSchema).has('$.bot_id', personal.bot_id).has('$.removed_triggers', []);
+      theirs.status(200).body().schema(BotDeleteResponseSchema).has('$.bot_id', 'team-desk');
+      const left = (await world.owner.get(BOTS, { params })).status(200).json<{ bots: Bot[] }>().bots.map((bot) => bot.bot_id);
+      if (left.includes('team-desk') || left.includes(personal.bot_id) || !left.includes('ledger')) throw new Error(`bots left: ${left.join(', ')}`);
+      (await world.owner.del(BOT, { params: team })).status(404).body().has('$.code', 'bot_not_found');
     });
   } finally {
     // Cascades to agent_chat_runs.

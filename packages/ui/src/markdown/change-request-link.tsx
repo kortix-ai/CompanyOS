@@ -9,12 +9,12 @@ import {
 } from '@kortix/sdk';
 import { useFeatureFlag } from '@kortix/sdk/react';
 import { normalizeChangeRequestRef } from '@kortix/shared/change-request-links';
-import { GitMergeIcon, GitPullRequestIcon } from '@phosphor-icons/react';
+import { GitPullRequestIcon } from '@phosphor-icons/react';
 import { QueryClientContext, useQuery } from '@tanstack/react-query';
 import { useContext, type ReactElement, type ReactNode } from 'react';
 
 import { changeRequestKeys } from '../files/project/change-request-keys';
-import { changeRequestOutcome, type ChangeRequestOutcome } from '../files/project/change-request-outcome';
+import { ChangeRequestGlyph, useChangeRequestState } from '../files/project/components/change-request-glyph';
 import { useNearViewport } from '../hooks/use-near-viewport';
 import { useLocale, useTranslations } from '../i18n';
 import { relativeTime } from '../internal/lib/relative-time';
@@ -104,16 +104,6 @@ function ResolvedChangeRequestLink({ href, raw, children }: ChangeRequestLinkPro
   );
 }
 
-/** A held request is open: it waits for a person. */
-const STATE_LABEL: Record<ChangeRequestOutcome['kind'], 'open' | 'checking' | 'merged' | 'reverted' | 'closed'> = {
-  open: 'open',
-  held: 'open',
-  checking: 'checking',
-  merged: 'merged',
-  reverted: 'reverted',
-  closed: 'closed',
-};
-
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -121,21 +111,19 @@ function text(value: unknown): string | null {
 function ChangeRequestCard({ projectId, cr }: { projectId: string; cr: ChangeRequest }) {
   const t = useTranslations('markdownChangeRequestLinks');
   const locale = useLocale();
-  const state = changeRequestOutcome(cr).kind;
+  const state = useChangeRequestState(cr);
   const outcome = (cr.metadata?.outcome ?? {}) as Record<string, unknown>;
   const summary = text(outcome.summary) ?? text(cr.description);
   const at = cr.merged_at ?? cr.closed_at ?? cr.created_at;
-  const Glyph = state === 'merged' ? GitMergeIcon : GitPullRequestIcon;
-  const tint = state === 'merged' ? 'text-kortix-green' : state === 'open' || state === 'held' || state === 'checking' ? 'text-kortix-blue' : 'text-muted-foreground';
   return (
     <div className="flex flex-col gap-3">
       <div className="flex min-w-0 items-start gap-2">
-        <Glyph aria-hidden="true" className={`mt-0.5 size-4 shrink-0 ${tint}`} />
+        <ChangeRequestGlyph cr={cr} className="mt-0.5" />
         <div className="min-w-0">
           <p className="text-foreground text-sm font-medium text-pretty break-words">{cr.title}</p>
           <InlineMeta className="mt-0.5 tabular-nums">
             <span>#{cr.number}</span>
-            <span>{t(STATE_LABEL[state])}</span>
+            <span>{state}</span>
             <time dateTime={at}>{relativeTime(at, locale, undefined, { style: 'long' })}</time>
           </InlineMeta>
           {summary ? <p className="text-muted-foreground mt-2 line-clamp-3 text-pretty break-words">{summary}</p> : null}

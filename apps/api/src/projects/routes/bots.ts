@@ -35,6 +35,7 @@ import {
   BotMessagesQuerySchema,
   BotMessagesResponseSchema,
   BotCreateInputSchema,
+  BotDeleteResponseSchema,
   BotListResponseSchema,
   BotRunListResponseSchema,
   BotRunPlanBodySchema,
@@ -387,6 +388,28 @@ function registerBotWriteRoutes(): void {
       }
       return c.json(await bots.updateAgentBot(scope.project, scope.actor, param(c, 'botId'), body), 200);
     }),
+  );
+
+  projectsApp.openapi(
+    createRoute({
+      method: 'delete',
+      path: '/{workspaceId}/bots/{botId}',
+      operationId: 'bots.delete',
+      // The Personal Bot's owner deletes it without project.agent.write (the service checks).
+      'x-kortix-action': 'project.read',
+      'x-kortix-exposure': 'human',
+      tags: ['bots'],
+      summary: 'Delete a Bot',
+      description:
+        "Needs `configure` (the Personal Bot owner, or `project.agent.write`). Removes the agent and the triggers that start it from kortix.yaml in one " +
+        "save (`removed_triggers`: needs `project.trigger.delete` when it has any, `403 bot_triggers_need_delete`) and pauses its reminders. Its chats, " +
+        "sessions and files stay. Deletes sent at the same time are saved together, so none refuses another. Deleting the default agent makes My Kortix " +
+        "the default; `409 bot_is_default` when My Kortix is off. Flag `kortix_v2_ux`.",
+      ...auth,
+      request: { params: botParams },
+      responses: { 200: json(BotDeleteResponseSchema, 'What was deleted'), ...BOT_ERRORS, ...errors(409) },
+    }),
+    handler(async (c, scope) => c.json(await bots.deleteAgentBot(scope.project, scope.actor, param(c, 'botId')), 200)),
   );
 
   projectsApp.openapi(

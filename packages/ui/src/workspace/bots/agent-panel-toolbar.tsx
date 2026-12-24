@@ -19,11 +19,20 @@ import type { PanelSection } from './bot-panel-tabs';
 export const PANEL_TOOLBAR = 'flex shrink-0 items-center gap-2 px-3 py-2.5';
 
 /** Whose things a section lists: this Agent's, or every Agent's. */
-export function ScopeToggle({ section }: { section: PanelSection }) {
+export function ScopeToggle({
+  section,
+  value,
+  onChange,
+}: {
+  section: PanelSection;
+  /** A section that also picks single Agents: `some` marks neither choice. */
+  value?: PanelScope | 'some';
+  onChange?: (scope: PanelScope) => void;
+}) {
   const t = useTranslations('botPage.panel');
   const view = usePanelView(section);
   return (
-    <Tabs value={view.scope} onValueChange={(next) => view.set({ scope: next as PanelScope })}>
+    <Tabs value={value ?? view.scope} onValueChange={(next) => (onChange ? onChange(next as PanelScope) : view.set({ scope: next as PanelScope }))}>
       <TabsList type="secondary" size="sm" aria-label={t('scope.label')}>
         <TabsTrigger value="agent">{t('scope.agent')}</TabsTrigger>
         <TabsTrigger value="all">{t('scope.all')}</TabsTrigger>
@@ -46,7 +55,8 @@ export function PanelToolbar({
   section: PanelSection;
   /** The search field's words, or the section's own field. */
   search?: ReactNode;
-  scope?: boolean;
+  /** `false`: none. A node: the section's own toggle. */
+  scope?: ReactNode;
   /** `options` without the "everything" one, which `all` names. */
   filter?: { label: string; all: string; options: readonly { id: string; label: string }[] };
   /** The section's own action, last. */
@@ -79,9 +89,7 @@ export function PanelToolbar({
           {view.query ? <InputGroupSearchClear onClick={() => view.set({ query: '' })} /> : null}
         </InputGroupSearch>
       ) : null}
-      {scope ? (
-        <ScopeToggle section={section} />
-      ) : null}
+      {scope === true ? <ScopeToggle section={section} /> : scope}
       {filter || children ? (
         <div className={cn('flex items-center gap-1', !search && 'ml-auto')}>
           {filter ? (
@@ -112,14 +120,33 @@ export function PanelToolbar({
 }
 
 /** A list with nothing in it: one line, and the way out when a search, a filter or the scope hides things. */
-export function PanelListEmpty({ section, children }: { section: PanelSection; /** What to say when nothing is hidden. */ children: ReactNode }) {
+export function PanelListEmpty({
+  section,
+  narrowed,
+  onClear,
+  children,
+}: {
+  section: PanelSection;
+  /** A filter of the section's own hides something; `onClear` takes it off. */
+  narrowed?: boolean;
+  onClear?: () => void;
+  /** What to say when nothing is hidden. */
+  children: ReactNode;
+}) {
   const t = useTranslations('botPage.panel');
   const view = usePanelView(section);
+  const hides = view.narrowed || !!narrowed;
   return (
     <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-      <p className="text-muted-foreground text-sm text-pretty">{view.narrowed ? t('noMatch') : children}</p>
-      {view.narrowed ? (
-        <Button variant="outline" onClick={view.clear}>
+      <p className="text-muted-foreground text-sm text-pretty">{hides ? t('noMatch') : children}</p>
+      {hides ? (
+        <Button
+          variant="outline"
+          onClick={() => {
+            view.clear();
+            onClear?.();
+          }}
+        >
           {t('clearSearch')}
         </Button>
       ) : view.scope === 'agent' ? (

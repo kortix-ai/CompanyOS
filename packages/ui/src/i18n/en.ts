@@ -1385,6 +1385,7 @@ const catalog = {
       "countWarnings": "{warnings, plural, one {# warning} other {# warnings}}",
       "errorsOff": "Agents and triggers with an error are off until it is fixed.",
       "warningsOnly": "Everything still runs.",
+      "line": "Line {line}",
       "error": "Error",
       "warning": "Warning",
       "fix": "Fix with My Kortix",
@@ -9906,7 +9907,16 @@ const catalog = {
       "discard": "Discard",
       "loadError": "Could not load the settings of {name}",
       "retry": "Try again",
-      "saving": "Saving changes…"
+      "saving": "Saving changes…",
+      "deleteTitle": "Delete {name}?",
+      "deleteDescription": "This removes the agent from the workspace. Its past chats and files stay.",
+      "deleteWithTriggers": "This removes the agent and its {count, plural, one {# trigger} other {# triggers}} from the workspace. Its past chats and files stay.",
+      "deleteDefault": "My Kortix becomes the default agent.",
+      "deleting": "Deleting {name}…",
+      "deleted": "{name} deleted",
+      "deleteFailed": "Couldn't delete {name}",
+      "deleteIsDefault": "This is the default agent. Choose another default agent first.",
+      "deleteTriggersForbidden": "You need permission to delete the triggers of {name}"
     },
     "inherits": {
       "missing": "This connector is no longer in the workspace.",
@@ -13923,6 +13933,15 @@ const catalog = {
         "status": "Status",
         "allStatuses": "All statuses"
       },
+      "reviewFilter": {
+        "agent": "Agent",
+        "open": "Open first",
+        "created": "Date created",
+        "updated": "Last updated",
+        "files": "Files changed",
+        "asc": "Ascending",
+        "desc": "Descending"
+      },
       "reviewStatus": {
         "open": "Open",
         "merged": "Merged",
@@ -14096,9 +14115,6 @@ const catalog = {
       "sectionEmpty": "Drag an agent here",
       "sectionOptions": "{name} options",
       "topOfList": "Top of the list",
-      "belowDivider": "Below divider",
-      "removeDivider": "Remove divider",
-      "divider": "Divider",
       "noMessages": "No messages yet",
       "stateReply": "New reply",
       "stateWaiting": "{count, plural, one {Waiting for you} other {# things wait for you}}",

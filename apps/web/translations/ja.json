@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, other {# 件の警告}}",
       "errorsOff": "エラーのあるエージェントとトリガーは、修正されるまでオフになります。",
       "warningsOnly": "すべて引き続き動作します。",
+      "line": "{line}行目",
       "error": "エラー",
       "warning": "警告",
       "fix": "My Kortix で修正",
@@ -26745,7 +26746,16 @@
       "discard": "破棄",
       "loadError": "{name} の設定を読み込めませんでした",
       "retry": "再試行",
-      "saving": "変更を保存しています…"
+      "saving": "変更を保存しています…",
+      "deleteTitle": "{name} を削除しますか？",
+      "deleteDescription": "エージェントをワークスペースから削除します。これまでのチャットとファイルは残ります。",
+      "deleteWithTriggers": "エージェントと {count, plural, other {# 件のトリガー}}をワークスペースから削除します。これまでのチャットとファイルは残ります。",
+      "deleteDefault": "My Kortix がデフォルトのエージェントになります。",
+      "deleting": "{name} を削除しています…",
+      "deleted": "{name} を削除しました",
+      "deleteFailed": "{name} を削除できませんでした",
+      "deleteIsDefault": "これはデフォルトのエージェントです。先に別のデフォルトエージェントを選んでください。",
+      "deleteTriggersForbidden": "{name} のトリガーを削除する権限が必要です"
     },
     "inherits": {
       "missing": "このコネクタはワークスペースにありません。",
@@ -31110,6 +31120,15 @@
         "status": "ステータス",
         "allStatuses": "すべてのステータス"
       },
+      "reviewFilter": {
+        "agent": "エージェント",
+        "open": "オープンを先頭に",
+        "created": "作成日",
+        "updated": "最終更新",
+        "files": "変更ファイル数",
+        "asc": "昇順",
+        "desc": "降順"
+      },
       "reviewStatus": {
         "open": "オープン",
         "merged": "マージ済み",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "ここにエージェントをドラッグ",
       "sectionOptions": "{name}のオプション",
       "topOfList": "リストの一番上",
-      "belowDivider": "区切り線の下",
-      "removeDivider": "区切り線を削除",
-      "divider": "区切り線",
       "noMessages": "まだメッセージはありません",
       "stateReply": "新しい返信",
       "stateWaiting": "{count, plural, one {あなたの対応待ち} other {#件があなたの対応待ち}}",

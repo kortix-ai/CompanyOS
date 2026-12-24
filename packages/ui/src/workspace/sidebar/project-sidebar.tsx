@@ -20,8 +20,7 @@ import {
   useSidebar,
 } from '../../primitives/sidebar';
 import { ProjectPromoCards } from './footer/project-promo-cards';
-import { ProjectManifestIssuesAlert } from './footer/project-manifest-issues-alert';
-import { ProjectSandboxAlert } from './footer/project-sandbox-alert';
+import { WorkspaceAlerts } from './footer/workspace-alerts';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
@@ -185,16 +184,6 @@ const ProjectSidebarFooter = memo(function ProjectSidebarFooter({
     </SidebarGroup>
   );
 });
-
-/** What needs a fix in this workspace, as icon buttons: the sandbox image, then kortix.yaml. */
-function WorkspaceAlerts({ projectId }: { projectId: string }) {
-  return (
-    <>
-      <ProjectSandboxAlert projectId={projectId} />
-      <ProjectManifestIssuesAlert projectId={projectId} />
-    </>
-  );
-}
 
 /** What waits on the viewer, under the Agents: the open Agent's items, or every Agent's with none open. */
 function AgentsNeedYou({ projectId }: { projectId: string }) {
@@ -373,7 +362,7 @@ function StandardProjectSidebar({
   // the Customize row is gone.
   const gear = <SidebarSettingsButton projectId={projectId} onNavigate={handleDrilledNavigate} />;
 
-  // What needs a fix: the icons before the gear.
+  // What needs a fix: one icon before the gear.
   const alerts = <WorkspaceAlerts projectId={projectId} />;
 
   const newSession = useNewProjectSession(projectId);
@@ -494,7 +483,7 @@ function StandardProjectSidebar({
                 <div className="min-w-0">{menu}</div>
               ) : null}
             </SidebarHeaderStart>
-            <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            <div className="relative ml-auto flex shrink-0 items-center gap-0.5">
               <HiddenInSettings>
                 {onOpenSearch && !spaces && (
                   <Hint
@@ -713,7 +702,6 @@ function StandardProjectSidebar({
       ) : help || gear ? (
         <SidebarFooter className="flex-row gap-0.5 pt-0 pl-2.5">
           {help}
-          {/* The gear stands in the column of the header's last icon and the Agents row's +. */}
           <div className="mr-1 ml-auto flex gap-0.5">
             {alerts}
             {gear}

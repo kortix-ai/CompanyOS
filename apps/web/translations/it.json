@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# avviso} other {# avvisi}}",
       "errorsOff": "Gli agenti e i trigger con un errore restano disattivati finché non viene corretto.",
       "warningsOnly": "Tutto continua a funzionare.",
+      "line": "Riga {line}",
       "error": "Errore",
       "warning": "Avviso",
       "fix": "Correggi con My Kortix",
@@ -26745,7 +26746,16 @@
       "discard": "Scarta",
       "loadError": "Impossibile caricare le impostazioni di {name}",
       "retry": "Riprova",
-      "saving": "Salvataggio delle modifiche…"
+      "saving": "Salvataggio delle modifiche…",
+      "deleteTitle": "Eliminare {name}?",
+      "deleteDescription": "L’agente viene rimosso dal workspace. Le chat e i file precedenti restano.",
+      "deleteWithTriggers": "L’agente e {count, plural, one {il suo # trigger} other {i suoi # trigger}} vengono rimossi dal workspace. Le chat e i file precedenti restano.",
+      "deleteDefault": "My Kortix diventa l’agente predefinito.",
+      "deleting": "Eliminazione di {name}…",
+      "deleted": "{name} eliminato",
+      "deleteFailed": "Impossibile eliminare {name}",
+      "deleteIsDefault": "Questo è l’agente predefinito. Scegli prima un altro agente predefinito.",
+      "deleteTriggersForbidden": "Ti serve l’autorizzazione per eliminare i trigger di {name}"
     },
     "inherits": {
       "missing": "Questo connettore non è più nello spazio di lavoro.",
@@ -31110,6 +31120,15 @@
         "status": "Stato",
         "allStatuses": "Tutti gli stati"
       },
+      "reviewFilter": {
+        "agent": "Agente",
+        "open": "Aperte per prime",
+        "created": "Data di creazione",
+        "updated": "Ultimo aggiornamento",
+        "files": "File modificati",
+        "asc": "Crescente",
+        "desc": "Decrescente"
+      },
       "reviewStatus": {
         "open": "Aperte",
         "merged": "Unite",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "Trascina qui un agente",
       "sectionOptions": "Opzioni di {name}",
       "topOfList": "In cima all'elenco",
-      "belowDivider": "Sotto il separatore",
-      "removeDivider": "Rimuovi separatore",
-      "divider": "Separatore",
       "noMessages": "Ancora nessun messaggio",
       "stateReply": "Nuova risposta",
       "stateWaiting": "{count, plural, one {Ti sta aspettando} other {# cose ti aspettano}}",

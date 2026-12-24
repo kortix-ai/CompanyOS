@@ -125,6 +125,7 @@ import type {
   BotRun,
   BotUpdateInput,
   BotCapability,
+  BotDeleteResponse,
   BotLastMessage,
   BotSuggestionsRequestResponse,
   BotTab,
@@ -261,6 +262,10 @@ export function contractDrift(): void {
   // The Agent page's tabs: the record and the response both ways.
   fits<BotTab>(wire<C.BotTab>());
   fits<C.BotTab>(wire<BotTab>());
+  fits<BotDeleteResponse>(wire<C.BotDeleteResponse>());
+  fits<C.BotDeleteResponse>(wire<BotDeleteResponse>());
+  noPhantom<NoPhantom<BotDeleteResponse, C.BotDeleteResponse>>();
+  noPhantom<NoPhantom<C.BotDeleteResponse, BotDeleteResponse>>();
   fits<BotTabsResponse>(wire<C.BotTabsResponse>());
   fits<C.BotTabsResponse>(wire<BotTabsResponse>());
   noPhantom<NoPhantom<BotTabsResponse, C.BotTabsResponse>>();

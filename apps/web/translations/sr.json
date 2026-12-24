@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# упозорење} few {# упозорења} other {# упозорења}}",
       "errorsOff": "Агенти и окидачи са грешком су искључени док се она не исправи.",
       "warningsOnly": "Све и даље ради.",
+      "line": "Ред {line}",
       "error": "Грешка",
       "warning": "Упозорење",
       "fix": "Исправи помоћу My Kortix",
@@ -26745,7 +26746,16 @@
       "discard": "Одбаци",
       "loadError": "Није могуће учитати подешавања за {name}",
       "retry": "Покушајте поново",
-      "saving": "Čuvanje izmena…"
+      "saving": "Čuvanje izmena…",
+      "deleteTitle": "Obrisati {name}?",
+      "deleteDescription": "Agent se uklanja iz radnog prostora. Dosadašnji razgovori i datoteke ostaju.",
+      "deleteWithTriggers": "Agent i {count, plural, one {# okidač} few {# okidača} other {# okidača}} uklanjaju se iz radnog prostora. Dosadašnji razgovori i datoteke ostaju.",
+      "deleteDefault": "My Kortix postaje podrazumevani agent.",
+      "deleting": "Brisanje: {name}…",
+      "deleted": "{name} je obrisan",
+      "deleteFailed": "Brisanje nije uspelo: {name}",
+      "deleteIsDefault": "Ovo je podrazumevani agent. Prvo izaberite drugog podrazumevanog agenta.",
+      "deleteTriggersForbidden": "Potrebna vam je dozvola za brisanje okidača agenta {name}"
     },
     "inherits": {
       "missing": "Овај конектор више није у радном простору.",
@@ -31110,6 +31120,15 @@
         "status": "Status",
         "allStatuses": "Svi statusi"
       },
+      "reviewFilter": {
+        "agent": "Agent",
+        "open": "Prvo otvoreni",
+        "created": "Datum kreiranja",
+        "updated": "Poslednja izmena",
+        "files": "Izmenjene datoteke",
+        "asc": "Rastuće",
+        "desc": "Opadajuće"
+      },
       "reviewStatus": {
         "open": "Otvoreno",
         "merged": "Spojeno",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "Prevuci agenta ovde",
       "sectionOptions": "Opcije za {name}",
       "topOfList": "Vrh liste",
-      "belowDivider": "Ispod razdelnika",
-      "removeDivider": "Ukloni razdelnik",
-      "divider": "Razdelnik",
       "noMessages": "Još nema poruka",
       "stateReply": "Novi odgovor",
       "stateWaiting": "{count, plural, one {Čeka na tebe} other {Čeka na tebe: #}}",

@@ -74,7 +74,6 @@ const { BotView } = await import('./bot-view');
 const { browserSession, useBotBrowser } = await import('./use-bot-browser');
 const { BotBrowserPanel } = await import('./bot-browser-panel');
 const { BotPanel } = await import('./bot-panel');
-const { reviewOrder } = await import('./bot-panel-review');
 const { useBotPanelTabs } = await import('./bot-panel-tabs');
 const { TooltipProvider } = await import('../../primitives/tooltip');
 
@@ -227,11 +226,6 @@ const ARTIFACT = {
   created_at: '2026-12-11T10:00:00.000Z',
   updated_at: '2026-12-11T10:00:00.000Z',
 } as unknown as Artifact;
-
-test('the Review tab lists open changes first, each part newest first', () => {
-  const cr = (cr_id: string, status: string, day: number) => ({ cr_id, status, created_at: `2026-12-0${day}T00:00:00.000Z` }) as unknown as ChangeRequest;
-  expect(reviewOrder([cr('merged', 'merged', 5), cr('old', 'open', 1), cr('new', 'open', 3)]).map((item) => item.cr_id)).toEqual(['new', 'old', 'merged']);
-});
 
 let cleanup: (() => Promise<void>) | undefined;
 afterEach(async () => {

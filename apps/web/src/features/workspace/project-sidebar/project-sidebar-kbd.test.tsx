@@ -137,11 +137,8 @@ mock.module('@kortix/ui/internal/layout/connect-mcp-modal', () => ({
 mock.module('@kortix/ui/workspace/sidebar/footer/project-promo-cards', () => ({
   ProjectPromoCards: () => null,
 }));
-mock.module('@kortix/ui/workspace/sidebar/footer/project-manifest-issues-alert', () => ({
-  ProjectManifestIssuesAlert: () => null,
-}));
-mock.module('@kortix/ui/workspace/sidebar/footer/project-sandbox-alert', () => ({
-  ProjectSandboxAlert: () => null,
+mock.module('@kortix/ui/workspace/sidebar/footer/workspace-alerts', () => ({
+  WorkspaceAlerts: () => null,
 }));
 mock.module('@kortix/ui/workspace/sidebar/footer/project-balance-warning', () => ({
   SidebarBalanceWarning: () => null,

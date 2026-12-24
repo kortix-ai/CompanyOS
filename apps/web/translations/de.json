@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# Warnung} other {# Warnungen}}",
       "errorsOff": "Agenten und Trigger mit einem Fehler sind deaktiviert, bis er behoben ist.",
       "warningsOnly": "Alles läuft weiter.",
+      "line": "Zeile {line}",
       "error": "Fehler",
       "warning": "Warnung",
       "fix": "Mit My Kortix beheben",
@@ -26745,7 +26746,16 @@
       "discard": "Verwerfen",
       "loadError": "Die Einstellungen von {name} konnten nicht geladen werden",
       "retry": "Erneut versuchen",
-      "saving": "Änderungen werden gespeichert…"
+      "saving": "Änderungen werden gespeichert…",
+      "deleteTitle": "{name} löschen?",
+      "deleteDescription": "Der Agent wird aus dem Workspace entfernt. Bisherige Chats und Dateien bleiben erhalten.",
+      "deleteWithTriggers": "Der Agent und {count, plural, one {# Trigger} other {# Trigger}} werden aus dem Workspace entfernt. Bisherige Chats und Dateien bleiben erhalten.",
+      "deleteDefault": "My Kortix wird zum Standard-Agenten.",
+      "deleting": "{name} wird gelöscht…",
+      "deleted": "{name} gelöscht",
+      "deleteFailed": "{name} konnte nicht gelöscht werden",
+      "deleteIsDefault": "Das ist der Standard-Agent. Wählen Sie zuerst einen anderen Standard-Agenten.",
+      "deleteTriggersForbidden": "Sie benötigen die Berechtigung, die Trigger von {name} zu löschen"
     },
     "inherits": {
       "missing": "Dieser Connector ist nicht mehr im Workspace.",
@@ -31110,6 +31120,15 @@
         "status": "Status",
         "allStatuses": "Alle Status"
       },
+      "reviewFilter": {
+        "agent": "Agent",
+        "open": "Offene zuerst",
+        "created": "Erstellungsdatum",
+        "updated": "Zuletzt aktualisiert",
+        "files": "Geänderte Dateien",
+        "asc": "Aufsteigend",
+        "desc": "Absteigend"
+      },
       "reviewStatus": {
         "open": "Offen",
         "merged": "Zusammengeführt",
@@ -31283,9 +31302,6 @@
       "sectionEmpty": "Agenten hierher ziehen",
       "sectionOptions": "Optionen für {name}",
       "topOfList": "Ganz oben",
-      "belowDivider": "Unter der Trennlinie",
-      "removeDivider": "Trennlinie entfernen",
-      "divider": "Trennlinie",
       "noMessages": "Noch keine Nachrichten",
       "stateReply": "Neue Antwort",
       "stateWaiting": "{count, plural, one {Wartet auf dich} other {# Dinge warten auf dich}}",

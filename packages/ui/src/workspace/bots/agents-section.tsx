@@ -42,22 +42,16 @@ import { StatusDot } from '../../primitives/status';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { AgentSectionRows } from './agent-section-nav';
 import {
-  entryAbove,
   fileAgent,
   headingsOf,
-  lineStep,
   moveGroupOnto,
-  moveLine,
   placeAgents,
-  removeLine,
   removeSection,
-  REST_ROW,
   TOP_GROUP,
   updateAgentGroups,
   useAgentGroups,
   useRestFolded,
   type AgentGroup,
-  type PlacedAgents,
 } from './agent-groups';
 import { botRowSignal, type BotRowSignal } from './bot-nav-model';
 import { BotRailAgentFilter } from './bot-rail-panel';
@@ -73,7 +67,6 @@ const QuickAgentDialog = lazy(() =>
 /** What a dragged row or section heading carries. The type is all `dragover` may read. */
 const AGENT_DRAG = 'application/x-kortix-agent';
 const GROUP_DRAG = 'application/x-kortix-agent-group';
-const LINE_DRAG = 'application/x-kortix-agent-line';
 const NAME_MAX = 40;
 /** The radio value of "in no section": no section has it as its id. */
 const NO_GROUP = '';
@@ -91,13 +84,10 @@ function signalWords(t: ReturnType<typeof useTranslations>, signal: BotRowSignal
 
 /** Every place in the list an Agent can go, top to bottom. */
 function placesOf(t: ReturnType<typeof useTranslations>, groups: readonly AgentGroup[]): { value: string; label: string }[] {
-  const lines = groups.filter((group) => group.name === '');
-  const below = (id: string) => (lines.length > 1 ? `${t('belowDivider')} ${lines.findIndex((line) => line.id === id) + 1}` : t('belowDivider'));
   return [
     { value: TOP_GROUP, label: t('topOfList') },
-    ...groups.map((group) => ({ value: group.id, label: group.name || below(group.id) })),
-    // Under a last line stand the Agents in none: one place, not two.
-    ...(groups[groups.length - 1]?.name ? [{ value: NO_GROUP, label: t('otherAgents') }] : []),
+    ...groups.map((group) => ({ value: group.id, label: group.name })),
+    { value: NO_GROUP, label: t('otherAgents') },
   ];
 }
 
@@ -292,24 +282,17 @@ function GroupNameField({ name, onDone }: { name: string; onDone: (name: string 
   );
 }
 
-/** Where a drop would land: in an entry, on a section's place, or, for a line, above or below a row. */
-type DropPlace = { kind: 'agent' | 'section'; entry: string } | { kind: 'line'; row: string; below: boolean };
+/** Where a drop would land: an Agent in an entry, a section on another's place. */
+type DropPlace = { kind: 'agent' | 'section'; entry: string };
 
-const samePlace = (a: DropPlace | null, b: DropPlace | null) => JSON.stringify(a) === JSON.stringify(b);
-
-const LINE_MARK = 'before:bg-foreground/40 before:pointer-events-none before:absolute before:inset-x-2 before:z-10 before:h-0.5 before:rounded-full';
-/** The mark of a line about to land on this row's edge. */
-const lineMark = (over: DropPlace | null, row: string) =>
-  over?.kind === 'line' && over.row === row ? cn(LINE_MARK, over.below ? 'before:-bottom-0.5' : 'before:-top-0.5') : null;
+const LINE_MARK = 'before:bg-foreground/40 before:pointer-events-none before:absolute before:inset-x-2 before:top-0 before:z-10 before:h-0.5 before:rounded-full';
 
 /**
  * One stretch of the list: a heading and the Agents under it, or the Agents at
- * the top. It takes a dropped Agent, a section and a line. The upper half of a
- * line belongs to the stretch above it, so a drop there lands above the line.
+ * the top. It takes a dropped Agent and a dropped section.
  */
 function DropBlock({
   entry,
-  above,
   over,
   onOver,
   onDropped,
@@ -318,8 +301,6 @@ function DropBlock({
   children,
 }: {
   entry: string;
-  /** The stretch above, when this one starts with a line. */
-  above?: string;
   over: DropPlace | null;
   onOver: (place: DropPlace | null) => void;
   onDropped: (place: DropPlace, id: string) => void;
@@ -330,17 +311,9 @@ function DropBlock({
 }) {
   const placeOf = (event: DragEvent<HTMLElement>): { place: DropPlace; type: string } | null => {
     const { types } = event.dataTransfer;
-    const row = (event.target as HTMLElement).closest<HTMLElement>('[data-list-row]');
-    const box = row?.getBoundingClientRect();
-    const below = !!box && event.clientY > box.top + box.height / 2;
-    const key = row?.dataset.listRow;
-    if (types.includes(AGENT_DRAG))
-      return { type: AGENT_DRAG, place: { kind: 'agent', entry: above !== undefined && key === entry && !below ? above : entry } };
+    if (types.includes(AGENT_DRAG)) return { type: AGENT_DRAG, place: { kind: 'agent', entry } };
     if (types.includes(GROUP_DRAG) && entry !== TOP_GROUP && entry !== NO_GROUP) return { type: GROUP_DRAG, place: { kind: 'section', entry } };
-    if (!types.includes(LINE_DRAG)) return null;
-    // Nothing divides "Other agents": a line stops at its heading.
-    if (entry === NO_GROUP) return { type: LINE_DRAG, place: { kind: 'line', row: REST_ROW, below: false } };
-    return key ? { type: LINE_DRAG, place: { kind: 'line', row: key, below } } : null;
+    return null;
   };
   const filled = over?.kind === 'agent' && over.entry === entry;
   return (
@@ -350,7 +323,7 @@ function DropBlock({
         if (!hit) return;
         event.preventDefault();
         event.dataTransfer.dropEffect = 'move';
-        if (!samePlace(over, hit.place)) onOver(hit.place);
+        if (over?.kind !== hit.place.kind || over.entry !== entry) onOver(hit.place);
       }}
       onDragLeave={(event) => {
         if (!event.currentTarget.contains(event.relatedTarget as Node | null)) onOver(null);
@@ -365,8 +338,8 @@ function DropBlock({
       className={cn(
         'relative rounded-lg',
         entry !== TOP_GROUP && 'mt-1',
-        filled && (empty ? cn(LINE_MARK, 'before:top-0') : 'bg-sidebar-accent'),
-        over?.kind === 'section' && over.entry === entry && cn(LINE_MARK, 'before:top-0'),
+        filled && (empty ? LINE_MARK : 'bg-sidebar-accent'),
+        over?.kind === 'section' && over.entry === entry && LINE_MARK,
       )}
     >
       <ul aria-label={label} className="flex flex-col gap-0.5">
@@ -423,7 +396,7 @@ function FoldButton({
   );
 }
 
-/** A section's heading: its name folds it, or a plain line with no name. Dragging it moves it, ⋯ holds the rest. */
+/** A section's heading: its name folds it. Dragging it moves it, ⋯ holds the rest. */
 function GroupHeading({
   projectId,
   group,
@@ -431,11 +404,9 @@ function GroupHeading({
   openBotId,
   index,
   groups,
-  placed,
-  mark,
   naming,
-  fresh,
-  onNaming,
+  onNamed,
+  onRename,
 }: {
   projectId: string;
   group: AgentGroup;
@@ -444,68 +415,43 @@ function GroupHeading({
   index: number;
   /** The headings, in order. */
   groups: readonly AgentGroup[];
-  placed: PlacedAgents<Bot>;
-  /** The mark of a line about to land here. */
-  mark: string | null;
   naming: boolean;
-  /** Its first name is being typed: it did not exist before. */
-  fresh: boolean;
-  onNaming: (id: string | null) => void;
+  /** Its name was typed, or left as it was (`null`). */
+  onNamed: (name: string | null) => void;
+  onRename: () => void;
 }) {
   const t = useTranslations('botPage.sidebar');
-  const name = group.name || t('divider');
-  const all = useAgentGroups(projectId);
   const patch = (change: Partial<AgentGroup>) =>
     updateAgentGroups(projectId, (now) => now.map((entry) => (entry.id === group.id ? { ...entry, ...change } : entry)));
-  // A section moves with its Agents, past a whole stretch. A line moves alone, past one row, and the Agents stay.
-  const isLine = !group.name;
-  const stepOf = (down: boolean) =>
-    isLine ? lineStep(all, placed, group.id, down) : (groups[index + (down ? 1 : -1)]?.id ?? null);
-  const up = stepOf(false);
-  const down = stepOf(true);
-  const move = (onto: string | null, below: boolean) =>
-    onto && updateAgentGroups(projectId, (now) => (isLine ? moveLine(now, placed, group.id, onto, below) : moveGroupOnto(now, group.id, onto)));
+  const up = groups[index - 1]?.id ?? null;
+  const down = groups[index + 1]?.id ?? null;
+  const move = (onto: string | null) => onto && updateAgentGroups(projectId, (now) => moveGroupOnto(now, group.id, onto));
   // Rename opens a field where the menu's button was: the menu must not take the focus back.
   const renaming = useRef(false);
 
   return (
     <SidebarMenuItem
-      data-list-row={group.id}
       // Not while its name is typed: the drag would take the pointer from the text.
       draggable={!naming}
       onDragStart={(event) => {
-        event.dataTransfer.setData(isLine ? LINE_DRAG : GROUP_DRAG, group.id);
+        event.dataTransfer.setData(GROUP_DRAG, group.id);
         event.dataTransfer.effectAllowed = 'move';
       }}
-      className={cn(
-        'group/heading relative flex items-center select-none [&[draggable=true]]:cursor-grab [&[draggable=true]]:active:cursor-grabbing',
-        group.name || naming ? 'h-8' : 'h-6',
-        mark,
-      )}
+      className="group/heading relative flex h-8 items-center select-none [&[draggable=true]]:cursor-grab [&[draggable=true]]:active:cursor-grabbing"
     >
       {/* Only the name swaps. The menu stays mounted: Rename is chosen in it, and a menu removed while it closes keeps the page's focus. */}
       {naming ? (
         <span className="flex h-full min-w-0 flex-1 items-center px-2">
-          <GroupNameField
-            name={group.name}
-            onDone={(value) => {
-              if (value !== null) patch({ name: value });
-              // Escape on a section made a moment ago takes it back.
-              else if (fresh) updateAgentGroups(projectId, (now) => removeSection(now, group.id));
-              onNaming(null);
-            }}
-          />
+          <GroupNameField name={group.name} onDone={onNamed} />
         </span>
-      ) : group.name ? (
+      ) : (
         <FoldButton
-          name={name}
+          name={group.name}
           folded={group.folded}
           hidden={members}
           openBotId={openBotId}
           onFold={(folded) => patch({ folded })}
         />
-      ) : (
-        <span role="separator" className="bg-border mx-2 h-px flex-1 max-md:mr-9" />
       )}
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -513,7 +459,7 @@ function GroupHeading({
             type="button"
             variant="ghost"
             size="icon-xs"
-            aria-label={t('sectionOptions', { name })}
+            aria-label={t('sectionOptions', { name: group.name || t('sectionName') })}
             className="text-muted-foreground hover:text-foreground bg-sidebar absolute right-1 md:opacity-0 md:group-hover/heading:opacity-100 md:focus-visible:opacity-100 md:aria-expanded:opacity-100"
           >
             <DotsThreeIcon weight="bold" />
@@ -530,17 +476,17 @@ function GroupHeading({
           <DropdownMenuItem
             onSelect={() => {
               renaming.current = true;
-              onNaming(group.id);
+              onRename();
             }}
           >
             <PencilSimpleIcon />
             {t('renameSection')}
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={up === null} onSelect={() => afterMenuCloses(() => move(up, false))}>
+          <DropdownMenuItem disabled={up === null} onSelect={() => afterMenuCloses(() => move(up))}>
             <ArrowUpIcon />
             {t('moveUp')}
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={down === null} onSelect={() => afterMenuCloses(() => move(down, true))}>
+          <DropdownMenuItem disabled={down === null} onSelect={() => afterMenuCloses(() => move(down))}>
             <ArrowDownIcon />
             {t('moveDown')}
           </DropdownMenuItem>
@@ -548,13 +494,11 @@ function GroupHeading({
           {/* No question first: its Agents stay in the list. */}
           <DropdownMenuItem
             onSelect={() =>
-              afterMenuCloses(() =>
-                updateAgentGroups(projectId, (now) => (isLine ? removeLine(now, placed, group.id) : removeSection(now, group.id))),
-              )
+              afterMenuCloses(() => updateAgentGroups(projectId, (now) => removeSection(now, group.id)))
             }
           >
             <TrashIcon />
-            {t(isLine ? 'removeDivider' : 'removeSection')}
+            {t('removeSection')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -583,7 +527,7 @@ function PendingRows({ count, compact }: { count: number; compact: boolean }) {
 /**
  * The Agents, where they are the whole sidebar (`kortix_v2_ux` without the icon
  * rail): New agent and the view options, then My Kortix and the pinned Agents,
- * the person's own sections and lines (`agent-groups.ts`), and the Agents in none. Inside
+ * the person's own sections (`agent-groups.ts`), and the Agents in none. Inside
  * a section the order is still the chosen Sort.
  */
 export function AgentsSection({
@@ -613,36 +557,44 @@ export function AgentsSection({
 }) {
   const t = useTranslations('botPage');
   const { compact, status } = useBotRailView();
-  const groups = useAgentGroups(projectId);
+  const saved = useAgentGroups(projectId);
   const [restFolded, setRestFolded] = useRestFolded(projectId);
   const [creating, setCreating] = useState(false);
   const createMounted = useMountAfterOpen(creating);
-  /** The section whose name is being typed. */
-  const [naming, setNaming] = useState<{ id: string; fresh: boolean } | null>(null);
+  /** The section being renamed. */
+  const [renaming, setRenaming] = useState<string | null>(null);
+  /** A new section while its name is typed, with the Agent it was made for. It is saved once it has a name. */
+  const [draft, setDraft] = useState<{ id: string; botId?: string } | null>(null);
+  const withDraft = (all: readonly AgentGroup[], made: { id: string; botId?: string }, name: string) => {
+    const next = [{ id: made.id, name, folded: false, agents: [] }, ...all];
+    return made.botId ? fileAgent(next, made.botId, made.id) : next;
+  };
+  const groups = draft ? withDraft(saved, draft, '') : saved;
   const headings = headingsOf(groups);
-  const placed = placeAgents(bots, groups, pinned, naming?.id);
+  const placed = placeAgents(bots, groups, pinned);
   /** Where the thing being dragged would land. */
   const [over, setOver] = useState<DropPlace | null>(null);
 
   // A new section goes first, in view, with its name field open.
-  const addGroup = (botId?: string) => {
-    const id = crypto.randomUUID();
-    updateAgentGroups(projectId, (all) => {
-      const next = [{ id, name: '', folded: false, agents: [] }, ...all];
-      return botId ? fileAgent(next, botId, id) : next;
-    });
-    setNaming({ id, fresh: true });
+  const addGroup = (botId?: string) => setDraft({ id: crypto.randomUUID(), botId });
+  const named = (id: string, name: string | null) => {
+    if (name)
+      updateAgentGroups(projectId, (all) =>
+        draft?.id === id ? withDraft(all, draft, name) : all.map((entry) => (entry.id === id ? { ...entry, name } : entry)),
+      );
+    if (draft?.id === id) setDraft(null);
+    else setRenaming(null);
   };
   const rowsOf = (list: Bot[], entry: string) =>
     list.map((bot) => (
-      <li key={bot.bot_id} data-list-row={bot.bot_id} className={cn('relative', lineMark(over, bot.bot_id))}>
+      <li key={bot.bot_id}>
         <ul className="flex flex-col gap-0.5">
           <AgentRow
             projectId={projectId}
             bot={bot}
             open={bot.bot_id === openBotId}
             entry={entry}
-            groups={headings}
+            groups={headingsOf(saved)}
             onNewGroup={addGroup}
           />
           {bot.bot_id === openBotId ? <AgentSectionRows projectId={projectId} bot={bot} /> : null}
@@ -651,7 +603,6 @@ export function AgentsSection({
     ));
   const dropped = (place: DropPlace, id: string) =>
     updateAgentGroups(projectId, (all) => {
-      if (place.kind === 'line') return moveLine(all, placed, id, place.row, place.below);
       if (place.kind === 'agent') return fileAgent(all, id, place.entry === NO_GROUP ? null : place.entry);
       return moveGroupOnto(all, id, place.entry);
     });
@@ -683,8 +634,7 @@ export function AgentsSection({
               key={group.id}
               {...drop}
               entry={group.id}
-              above={group.name ? undefined : entryAbove(groups, group.id)}
-              label={group.name || t('sidebar.divider')}
+              label={group.name || t('sidebar.sectionName')}
             >
               <GroupHeading
                 projectId={projectId}
@@ -693,23 +643,20 @@ export function AgentsSection({
                 openBotId={openBotId}
                 index={index}
                 groups={headings}
-                placed={placed}
-                mark={lineMark(over, group.id)}
-                naming={naming?.id === group.id}
-                fresh={naming?.fresh === true}
-                onNaming={(id) => setNaming(id ? { id, fresh: false } : null)}
+                naming={draft?.id === group.id || renaming === group.id}
+                onNamed={(name) => named(group.id, name)}
+                onRename={() => setRenaming(group.id)}
               />
               {group.folded ? null : rowsOf(members, group.id)}
-              {members.length === 0 && group.name && !group.folded ? (
+              {members.length === 0 && !group.folded ? (
                 <li className="text-muted-foreground flex h-8 items-center px-2 text-xs">{t('sidebar.sectionEmpty')}</li>
               ) : null}
             </DropBlock>
           ),
         )}
-        {placed.restHeading ? (
           <DropBlock {...drop} entry={NO_GROUP} label={t('sidebar.otherAgents')}>
             {placed.rest.length > 0 || status === 'all' ? (
-              <li data-list-row={REST_ROW} className={cn('group/heading relative flex h-8 items-center select-none', lineMark(over, REST_ROW))}>
+              <li className="group/heading relative flex h-8 items-center select-none">
                 {placed.rest.length > 0 ? (
                   <FoldButton
                     name={t('sidebar.otherAgents')}
@@ -725,7 +672,6 @@ export function AgentsSection({
             ) : null}
             {restFolded ? null : rowsOf(placed.rest, NO_GROUP)}
           </DropBlock>
-        ) : null}
       </>
     );
 

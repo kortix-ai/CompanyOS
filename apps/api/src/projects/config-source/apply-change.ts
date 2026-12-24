@@ -194,6 +194,7 @@
  * does (503 or 409 with that code). The caller learns the outcome from the
  * head: the next read of the versions (or the next write, which reconciles).
  */
+import { failureNames } from '../../shared/error-cause';
 import {
   CONFIG_CHANGE_MAX_BYTES,
   CONFIG_CHANGE_MAX_MESSAGE_BYTES,
@@ -2694,7 +2695,7 @@ export async function afterSave(
   const version = result.version;
   const log = (step: string) => (err: unknown) =>
     logger.warn(`[config-change] ${step} after saving config version ${version.id} of project ${projectId} failed`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
   await storeCompiledVersion(cv, version.id, record, { manifestPath, ...(opts.now ? { now: opts.now } : {}) }).catch(log('storing the compile record'));
@@ -2773,7 +2774,7 @@ export async function keepGrantsAfterSave(
     if (access.reconcile) await (await import('../path-access-seed')).reconcileConfigGrants(project, { version, root, agents: new Set(grantsAfter.keys()) });
   } catch (err) {
     logger.warn(`[config-change] keeping the config grants in line after saving config version ${version} of project ${project.projectId} failed`, {
-      error: err instanceof Error ? err.name : typeof err,
+      error: failureNames(err),
       code: (err as { code?: unknown } | null)?.code ?? null,
     });
     // A durable mark: the next save prunes what this one left (T16). A mark that fails to write is logged; the next switch still prunes.
@@ -2781,7 +2782,7 @@ export async function keepGrantsAfterSave(
       await (await import('../path-access-seed')).markConfigGrantsToReconcile(project.projectId);
     } catch (markErr) {
       logger.warn(`[config-change] marking project ${project.projectId} to reconcile its config grants failed`, {
-        error: markErr instanceof Error ? markErr.name : typeof markErr,
+        error: failureNames(markErr),
       });
     }
   }

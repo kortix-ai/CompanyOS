@@ -31,6 +31,7 @@
  * or referenced folder or as a root file, is read as that file's bytes and
  * mode.
  */
+import { failureText } from '../../shared/error-cause';
 import { posix } from 'node:path';
 import {
   legacyOpencodeConfigDir,
@@ -587,7 +588,7 @@ export function gitConfigImportReader(project: ConfigStoreProject, opts: GitConf
             limit_bytes: treeMax,
           });
         }
-        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: err instanceof Error ? err.message : String(err) });
+        logger.warn(`[config-import] fetching ${oids.length} config blobs of project ${authed.projectId} at ${sha} failed`, { error: failureText(err) });
         throw new ConfigImportRefusedError('config_import_fetch_failed', 502, `The git store could not fetch the ${oids.length} config files at ${sha}; run the import again.`, { git_sha: sha });
       }
       const sizes = await blobSizes(repoPath, oids);

@@ -3,6 +3,7 @@
 // A folder the caller may not see answers 404, so a path is never an oracle
 // for someone's private folder.
 
+import { failureText } from '../shared/error-cause';
 import { SESSION_GROUPS_DIR } from '@kortix/shared';
 import { logger } from '../lib/logger';
 import { createRoute, z } from '@hono/zod-openapi';
@@ -336,6 +337,8 @@ function fail(
   if (retryAfterSeconds !== undefined) headers['retry-after'] = String(retryAfterSeconds);
   throw new HTTPException(status, {
     message,
+    // The log line of a refusal names its code (http-errors.ts).
+    ...(code ? { cause: { code } } : {}),
     // A limit refusal names its limit and numbers beside `code` (drives/limits.ts).
     res: new Response(JSON.stringify({ error: true, message, status, ...(code ? { code } : {}), ...(detail ?? {}) }), {
       status,
@@ -769,7 +772,7 @@ async function projectAgentNames(projectId: string): Promise<string[]> {
     const { listProjectAgents } = await import('../channels/slack/selection');
     return (await listProjectAgents(projectId)).map((a) => a.name);
   } catch (err) {
-    logger.warn('[drives] reading the project agents failed:', { error: err instanceof Error ? err.message : String(err) });
+    logger.warn('[drives] reading the project agents failed:', { error: failureText(err) });
     return [];
   }
 }

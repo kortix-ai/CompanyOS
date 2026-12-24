@@ -68,6 +68,7 @@
  * (from then on Kortix owns the folder: sessions mount it, nobody shares it)
  * and one audit event.
  */
+import { failureText } from '../../shared/error-cause';
 import { createHash } from 'node:crypto';
 import { PROJECT_FOLDER_APPS_DIR, PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
 import { drivePathOverLimit, normalizeDrivePath } from '../../drives/access';
@@ -592,7 +593,7 @@ export async function importProjectFolderFromGit(
     if (isObjectFetchTooLarge(err)) {
       throw refused(limits.code, 413, `The files at ${tip.sha} for the project folder are over the ${limits.bytes} bytes one run copies.`, { git_sha: tip.sha, limit_bytes: limits.bytes });
     }
-    logger.warn(`[project-folder-import] fetching ${oids.length} blobs of project ${projectId} at ${tip.sha} failed`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[project-folder-import] fetching ${oids.length} blobs of project ${projectId} at ${tip.sha} failed`, { error: failureText(err) });
     throw refused('project_folder_fetch_failed', 502, `The git store could not fetch the ${oids.length} files at ${tip.sha}; run the import again.`, { git_sha: tip.sha });
   }
   const sizes = await blobSizes(repoPath, oids);
@@ -776,7 +777,7 @@ async function recordRun(
     metadata: { via: actor.via },
   }).catch((err) => {
     // Audit is best effort, as on the other admin writes; the files are written.
-    logger.warn(`[project-folder-import] the audit event of project ${row.projectId} was not recorded`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[project-folder-import] the audit event of project ${row.projectId} was not recorded`, { error: failureText(err) });
   });
 }
 

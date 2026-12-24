@@ -1,6 +1,7 @@
 // The storage behind a drive: one Platinum volume in drive sync mode. Every
 // call here speaks the Platinum volumes API; nothing above this file does.
 
+import { failureText } from '../shared/error-cause';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { drives } from '@kortix/db';
@@ -381,7 +382,7 @@ async function call(volume: DriveVolume | null, path: string, init: RequestInit 
     // throttles dead-credential refusals: the first failure of a route shape
     // per window logs, the rest count toward its next line's `suppressed`.
     const { log, suppressed } = logWindowDecision(callLogKey(init.method ?? 'GET', path), Date.now());
-    if (log) logger.warn(`[drives] ${init.method ?? 'GET'} ${path} failed:`, { error: err instanceof Error ? err.message : String(err), suppressed });
+    if (log) logger.warn(`[drives] ${init.method ?? 'GET'} ${path} failed:`, { error: failureText(err), suppressed });
     throw new DriveStorageError(503, 'Drive storage is unavailable, try again shortly', 'drive_storage_unavailable');
   }
   // A mutation may have changed the folder tree (even a refusal can have
@@ -1080,7 +1081,7 @@ async function commitSharedUpload(volume: DriveVolume, uploadId: string): Promis
     });
   }
   await removeVolumeFile(volume, dir, true).catch((err: unknown) => {
-    logger.warn(`[drives] removing the staging folder of upload ${uploadId} failed`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] removing the staging folder of upload ${uploadId} failed`, { error: failureText(err) });
   });
   return { outcome: 'written', commit_id: null, files: plan.files.length };
 }
@@ -1114,7 +1115,7 @@ async function sweepSharedUploads(volume: DriveVolume, now: number): Promise<voi
     }
   } catch (err) {
     if (err instanceof DriveStorageError && err.status === 404) return;
-    logger.warn(`[drives] sweeping abandoned uploads of ${volume.name} failed`, { error: err instanceof Error ? err.message : String(err) });
+    logger.warn(`[drives] sweeping abandoned uploads of ${volume.name} failed`, { error: failureText(err) });
   }
 }
 
@@ -1477,7 +1478,7 @@ export async function platinumVolumeLimits(): Promise<PlatinumMountLimits> {
       // limits read is the designed outage signal, one line per window, not
       // one per retry.
       const { log, suppressed } = logWindowDecision('platinum volume limits', Date.now());
-      if (log) logger.warn('[drives] reading the Platinum volume limits failed:', { error: err instanceof Error ? err.message : String(err), suppressed });
+      if (log) logger.warn('[drives] reading the Platinum volume limits failed:', { error: failureText(err), suppressed });
       platinumLimitsCache = { value: {}, at: Date.now() + PLATINUM_LIMITS_RETRY_MS };
       return {} as PlatinumMountLimits;
     })

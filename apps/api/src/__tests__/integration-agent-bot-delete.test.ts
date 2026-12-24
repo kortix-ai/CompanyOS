@@ -10,10 +10,11 @@
  * - A refused delete (the default agent, triggers the caller may not delete)
  *   changes nothing and stops no other delete.
  * - A member deletes their own Personal Bot and nobody else's.
+ * - A person who may edit agents deletes only the agents their scope shows.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { accountMembers, accounts, projectMembers, projectTriggerRuntime, projects } from '@kortix/db';
+import { accountMembers, accounts, iamRoleActions, iamRoles, projectMembers, projectTriggerRuntime, projects } from '@kortix/db';
 import { agentChats } from '@kortix/db/schema';
 import { and, eq, sql } from 'drizzle-orm';
 import { app } from '../index';
@@ -67,7 +68,9 @@ const ACCOUNT = crypto.randomUUID();
 const PROJECT = crypto.randomUUID();
 const OWNER = crypto.randomUUID();
 const MEMBER = crypto.randomUUID();
-const USERS = [OWNER, MEMBER];
+/** Holds `project.agent.write` through a custom role, and runs only the agents granted to them. */
+const EDITOR = crypto.randomUUID();
+const USERS = [OWNER, MEMBER, EDITOR];
 const keys: Record<string, string> = {};
 let upstream: LocalGitUpstream;
 
@@ -98,11 +101,18 @@ beforeAll(async () => {
   await insertIntoView(db, accountMembers, [
     { userId: OWNER, accountId: ACCOUNT, accountRole: 'owner' as const, isSuperAdmin: false },
     { userId: MEMBER, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false },
+    { userId: EDITOR, accountId: ACCOUNT, accountRole: 'member' as const, isSuperAdmin: false },
   ]);
   await insertIntoView(db, projectMembers, [
     { accountId: ACCOUNT, projectId: PROJECT, userId: OWNER, projectRole: 'manager' as const },
     { accountId: ACCOUNT, projectId: PROJECT, userId: MEMBER, projectRole: 'member' as const },
   ]);
+  const roleId = crypto.randomUUID();
+  await db.insert(iamRoles).values({ roleId, accountId: ACCOUNT, key: `editor-${roleId.slice(0, 8)}`, name: 'Agent editor', scopeType: 'project' });
+  await db.insert(iamRoleActions).values(['project.read', 'project.session.start', 'project.agent.write'].map((action) => ({ roleId, action })));
+  await db.execute(sql`
+    insert into kortix.role_assignments (account_id, principal_type, principal_id, role_id, scope_type, scope_id)
+    values (${ACCOUNT}, 'user', ${EDITOR}, ${roleId}, 'project', ${PROJECT})`);
   for (const id of USERS) keys[id] = (await createAccountToken({ accountId: ACCOUNT, userId: id, name: 'agent-bot-delete-test', agentGrant: null as any })).secretKey;
 });
 
@@ -198,6 +208,19 @@ describe('refusals', () => {
     expect((await req('DELETE', '/bots/mine', MEMBER)).status).toBe(200);
     expect((await req('DELETE', '/bots/nobody', OWNER)).status).toBe(404);
     expect((await req('DELETE', '/bots/mykortix', OWNER)).status).toBe(404);
+  });
+
+  test('a person who may edit agents never deletes one their scope hides, and deletes one granted to them', async () => {
+    expect((await req('POST', '/bots', OWNER, { name: 'Closed' })).body.bot_id).toBe('closed');
+    // Granted to one person: closed to everyone else.
+    await db.execute(sql`delete from kortix.role_assignments where scope_id = ${PROJECT} and object_type = 'agent' and object_id = 'closed'`);
+    await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'closed', userId: MEMBER, grantedBy: OWNER });
+    const before = commits();
+    expect(await req('DELETE', '/bots/closed', EDITOR)).toMatchObject({ status: 404, body: { code: 'bot_not_found' } });
+    expect(commits()).toBe(before);
+    expect(committed()).toContain('closed:');
+    await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'closed', userId: EDITOR, grantedBy: OWNER });
+    expect((await req('DELETE', '/bots/closed', EDITOR)).status).toBe(200);
   });
 
   test('with My Kortix on, deleting the default agent makes My Kortix the default', async () => {

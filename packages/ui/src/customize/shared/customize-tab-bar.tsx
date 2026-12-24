@@ -122,6 +122,7 @@ function useSettingsCrumb(): { group: string; groupHref: string; page: string } 
  */
 export function SettingsFrame({ children, projectId, agentPage = false }: { children: ReactNode; projectId: string; agentPage?: boolean }) {
   const tSettings = useTranslations('workspaces.settings');
+  const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const sidebar = useOptionalSidebar();
   const agentRail = useFeatureFlag(projectId, 'agent_rail').enabled;
   const isMobile = useIsMobile();
@@ -137,7 +138,8 @@ export function SettingsFrame({ children, projectId, agentPage = false }: { chil
         {/* Where the page sits, not a heading: each section's page header is the page's h1. */}
         {crumb ? (
           // The session header's breadcrumb: a ghost crumb, a slash, then the page.
-          <nav aria-label={tSettings('title')} className="flex min-w-0 items-center gap-1">
+          // Its own name: "Workspace settings" is the sidebar's settings nav.
+          <nav aria-label={tI18nComplete.raw('text2bd873d6c734')} className="flex min-w-0 items-center gap-1">
             <Button
               asChild
               variant="ghost"

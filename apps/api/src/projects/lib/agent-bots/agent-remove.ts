@@ -29,12 +29,13 @@ import { ManifestWriteRefusedError, addedManifestErrors } from '../../manifest-i
 import { MANIFEST_FILENAME, extractTriggers, manifestWrites } from '../../triggers';
 import type { ParsedManifest } from '../../trigger-types';
 import { projectBuiltinAgents } from '../my-kortix-agent';
+import { hiddenResourcesForWrite } from '../project-resources';
 import { retryRevisionConflict } from '../revision-retry';
 import type { ProjectRow } from '../serializers';
 import { removeTriggerFromManifest } from '../trigger-manifest';
 import { manifestForEdit, saveBotFiles } from './agent-write';
 import { botPromptScope } from './roster';
-import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, loggedError } from './types';
+import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botNotFound, loggedError } from './types';
 
 export interface BotRemoval {
   project: ProjectRow;
@@ -42,6 +43,8 @@ export interface BotRemoval {
   slug: string;
   /** The caller holds `project.agent.write`: may hand the workspace default to My Kortix. */
   mayWriteAgents: boolean;
+  /** The caller owns this Personal Bot: they delete it whatever they may edit. */
+  owner: boolean;
   /** The caller holds `project.trigger.delete`. Without it an agent with triggers is refused. */
   mayRemoveTriggers: boolean;
 }
@@ -141,6 +144,9 @@ async function removeBatchOnce(batch: readonly BotRemoval[]): Promise<Outcome[]>
   const prompts = new Set<string>();
   for (const input of batch) {
     try {
+      // The agent scope of every write by name (`PUT /agents/:name/config`), on the manifest this save edits.
+      const hidden = input.owner ? null : await hiddenResourcesForWrite({ actor: input.actor, projectId: project.projectId, row: project }, read);
+      if (hidden?.agent(input.slug)) throw botNotFound();
       const next = await removeOne(input, manifest);
       outcomes.push({ ok: true, removed: next?.removed ?? GONE });
       if (!next) continue;

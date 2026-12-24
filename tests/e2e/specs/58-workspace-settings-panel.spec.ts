@@ -41,30 +41,37 @@ test.describe('58 — Workspace settings is one panel', () => {
       await page.goto(`/workspaces/${project.id}`, { waitUntil: 'domcontentloaded' });
       await dismissOnboarding(page);
 
-      await test.step('/admin opens General inside one rail, with no tab bar above it', async () => {
+      await test.step('/settings opens General inside one rail, with no tab bar above it', async () => {
         await page.goto(`/workspaces/${project.id}/settings`, { waitUntil: 'domcontentloaded' });
         await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/settings/general`), { timeout: 60_000 });
         const rail = page.getByRole('navigation', { name: 'Workspace settings' });
-        await expect(rail.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
+        await expect(rail.getByRole('link', { name: 'General', exact: true })).toHaveAttribute('aria-current', 'page', { timeout: 60_000 });
+        await expect(rail.locator('[aria-current="page"]')).toHaveCount(1);
         // The rail is the only navigation: no Customize tab bar over the panel.
         await expect(page.getByRole('tab', { name: 'Agents', exact: true })).toHaveCount(0);
       });
 
       await test.step('the rail groups and their first rows follow the registry', async () => {
         const rail = page.getByRole('navigation', { name: 'Workspace settings' });
-        const groups = await rail.getByRole('tablist').evaluateAll((lists) =>
-          lists.map((list) => list.getAttribute('aria-label')),
+        const groups = await rail.locator('[data-sidebar="group"]').evaluateAll((elements) =>
+          elements
+            .map((element) => ({
+              label: element.querySelector('[data-sidebar="group-label"]')?.textContent?.trim(),
+              rows: [...element.querySelectorAll('a')].map((row) => row.textContent?.trim()),
+            }))
+            .filter((group) => group.label),
         );
-        expect(groups.slice(0, 3)).toEqual(['Workspace', 'Library', 'People']);
-        expect(groups.at(-1)).toBe('Support');
-        const workspaceRows = await rail.getByRole('tablist', { name: 'Workspace' }).getByRole('tab').allInnerTexts();
-        expect(workspaceRows.slice(0, 2).map((row) => row.trim())).toEqual(['General', 'Security']);
-        const peopleRows = (await rail.getByRole('tablist', { name: 'People' }).getByRole('tab').allInnerTexts()).map(
-          (row) => row.trim(),
-        );
-        expect(peopleRows[0]).toBe('Members');
-        // Access merged into Members.
-        expect(peopleRows).not.toContain('Access');
+        expect(groups.map((group) => group.label)).toEqual(['Personal', 'Agents', 'Workspace']);
+        // Support is no rail group: Help is a control in the sidebar footer.
+        await expect(page.locator('[data-sidebar="footer"]').getByRole('button', { name: 'Help', exact: true })).toBeVisible();
+        const [personal, agents, workspace] = groups;
+        expect(personal!.rows).toEqual(['Account', 'Appearance', 'Notifications', 'Connect', 'API keys']);
+        expect(agents!.rows).toEqual(['Agents', 'Skills', 'Connectors', 'Triggers', 'Events']);
+        expect(workspace!.rows.slice(0, 2)).toEqual(['General', 'Models']);
+        expect(workspace!.rows).toContain('People');
+        // Access and Members merged into People.
+        expect(workspace!.rows).not.toContain('Access');
+        expect(workspace!.rows).not.toContain('Members');
       });
 
       await test.step('General holds the workspace ID and the Danger zone; Security holds MFA', async () => {
@@ -77,9 +84,10 @@ test.describe('58 — Workspace settings is one panel', () => {
 
       await test.step('old links land on the section that owns them now', async () => {
         const cases: Array<[string, string]> = [
+          [`/workspaces/${project.id}/admin`, `/workspaces/${project.id}/settings/general`],
           [`/workspaces/${project.id}/admin/access`, `/workspaces/${project.id}/settings/people`],
           [`/workspaces/${project.id}/members`, `/workspaces/${project.id}/settings/people`],
-          [`/workspaces/${project.id}?accountId=${account}&accountTab=settings`, `/workspaces/${project.id}/settings/security`],
+          [`/workspaces/${project.id}?accountId=${account}&accountTab=settings`, `/workspaces/${project.id}/settings/general`],
           [`/workspaces/${project.id}/admin/loops`, `/workspaces/${project.id}/settings/triggers`],
         ];
         for (const [from, to] of cases) {

@@ -456,6 +456,12 @@ export interface SessionChatInputProps {
    */
   hideUpload?: boolean;
   /**
+   * The longest message, in bytes, a pasted text may make before it goes out
+   * as a `.txt` file. A host with a shorter message limit than a session (an
+   * Agent chat) sets it. Default `PASTED_INLINE_MAX_BYTES`.
+   */
+  pasteInlineMaxBytes?: number;
+  /**
    * The host owns the model (a Bot): the `/` menu drops its Switch model and
    * Set reasoning effort rows. Pass no `onModelChange` either, so the toolbar
    * draws no picker. Default false.
@@ -849,6 +855,7 @@ function ComposerImpl(props: SessionChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   // The host takes no device files (`hideUpload`): every way in but the `@` Drive pick is off.
   const hideUpload = props.hideUpload ?? false;
+  const { pasteInlineMaxBytes } = props;
   const { takeFiles, modelPickerEnabled, contextMeterEnabled, runtimeSlashEnabled, useSlashActions, agentLabels } =
     useUiHostConfig();
   // The host's own `/` rows. The config is fixed for the app's life, so the hook is the same one every render.
@@ -1440,7 +1447,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       // A long paste becomes a tile instead of flooding the editor; one too
       // large to send inline goes out as a `.txt` attachment (`classifyPaste`).
       const text = e.clipboardData?.getData('text/plain') ?? '';
-      const kind = classifyPaste(text, editorRef.current?.getContent().text ?? '', pastesRef.current);
+      const kind = classifyPaste(text, editorRef.current?.getContent().text ?? '', pastesRef.current, pasteInlineMaxBytes);
       if (kind === 'inline') return;
       e.preventDefault();
       if (kind === 'tile' || hideUpload) {
@@ -1470,7 +1477,7 @@ function ComposerImpl(props: SessionChatInputProps) {
       editorElement.removeEventListener('paste', onPasteCapture, true);
       editorElement.removeEventListener('keydown', onKeyDownCapture, true);
     };
-  }, [editorElement, disabled, lockForQuestion, hideUpload, appendAttachedFiles, setPasteList]);
+  }, [editorElement, disabled, lockForQuestion, hideUpload, pasteInlineMaxBytes, appendAttachedFiles, setPasteList]);
 
   /**
    * Whether the draft carries a `/` command chip — the other half of the

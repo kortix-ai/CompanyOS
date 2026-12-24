@@ -44,11 +44,13 @@ import { enqueueJob, JobDeferred, registerJobHandler, runQueueNow, type Job } fr
 import { captureProductEvent } from '../../../shared/product-analytics';
 import { projectsView } from '../../../workspaces/rows';
 import { createSession, drainSessionLifecycleQueue, enqueueContinueSessionCommand } from '../../session-lifecycle';
+import type { PromptPartWire } from '../../session-lifecycle/prompt-payload';
 import { BOT_SESSION_SOURCE } from '../bots/keys';
 import type { ProjectRow } from '../serializers';
 import { onDevTunnel, staleDevTunnelReason } from '../../../platform/dev-tunnel-stamp';
 import { sessionContinues, upsertAgentChat } from './chat';
 import { finishAgentChatRun, reopenAgentChatRun, type ReadyAgentChatTask } from './runs';
+import { attachPersonFiles, ownFolderFiles, promptFileName, promptWithFiles } from './message-files';
 import { fileKindOf, postedFilePath, postStoppedNotice, postThreadNotice, serializeChatMessage } from './messages';
 import { routeThread, threadRouterConfigured, type RouterDecision } from './thread-router';
 import { botKindOf } from './task-events';
@@ -513,13 +515,13 @@ function quoted(row: Pick<MessageRow, 'author' | 'text' | 'files' | 'threadRootI
   const where = !inThread && row.threadRootId ? ' (in a thread)' : '';
   const text = neutralizeChatTags(genuiToMarkdown(row.text));
   const body = text.length > CONTEXT_MESSAGE_CHARS ? `${text.slice(0, CONTEXT_MESSAGE_CHARS)}…` : text;
-  const files = Array.isArray(row.files) && row.files.length > 0 ? ` [files: ${row.files.map((file) => file.path).join(', ')}]` : '';
+  const files = Array.isArray(row.files) && row.files.length > 0 ? ` [files: ${row.files.map((file) => promptFileName(file.path)).join(', ')}]` : '';
   return `${who}${where}: ${body}${files}`;
 }
 
 /** The files a message carries, as a line the worker reads. Pure. */
 function filesLine(row: Pick<MessageRow, 'files'>): string | null {
-  return Array.isArray(row.files) && row.files.length > 0 ? `Attached: ${row.files.map((file) => file.path).join(', ')}` : null;
+  return Array.isArray(row.files) && row.files.length > 0 ? `Attached: ${row.files.map((file) => promptFileName(file.path)).join(', ')}` : null;
 }
 
 /**
@@ -560,12 +562,14 @@ async function recentThreadReplies(chatId: string, beforeSeq: number, exceptRoot
  * threads, and the threads still running. What the person wrote comes
  * first; the rest is one `session-context` block (`hiddenContext`), which the
  * model reads and the transcript never draws. `quotedSeq`: the highest seq quoted.
+ * `ownFiles`: the files from the person's own folder the prompt names
+ * (message-files.ts), the message's first.
  */
 async function newWorkerPrompt(
   chatId: string,
   message: MessageRow,
   agentName: string,
-): Promise<{ prompt: string; quotedSeq: number }> {
+): Promise<{ prompt: string; quotedSeq: number; ownFiles: string[] }> {
   const root = threadRootOf(message);
   const threadRows = await db
     .select()
@@ -640,7 +644,8 @@ async function newWorkerPrompt(
     `Read more of the chat with \`kortix board history\` (\`--search <words>\`; \`--thread ${root}\` for this thread only).`,
   );
   parts.push('', hiddenContext(note.join('\n')));
-  return { prompt: parts.join('\n'), quotedSeq: Math.max(message.seq, ...later.map((row) => row.seq)) };
+  const sent = [message, ...[...later].reverse(), ...[...thread].reverse()].filter((row) => row.author === 'person');
+  return { prompt: parts.join('\n'), quotedSeq: Math.max(message.seq, ...later.map((row) => row.seq)), ownFiles: ownFolderFiles(sent) };
 }
 
 /**
@@ -915,7 +920,7 @@ async function routeMessage(
   }
   // A thread's first worker waits its turn; a thread that had one before keeps its place.
   if (!worker && !(await threadHasPlace(chat.chatId, root, message.seq))) throw new JobDeferred(THREAD_PLACE_RETRY_MS);
-  const { prompt, quotedSeq } = await newWorkerPrompt(chat.chatId, message, agentName);
+  const { prompt, quotedSeq, ownFiles } = await newWorkerPrompt(chat.chatId, message, agentName);
   const result = await createThreadWorker({
     project,
     chat,
@@ -924,7 +929,7 @@ async function routeMessage(
     agentSlug,
     userId,
     title: await rootText(chat.chatId, root, message),
-    prompt,
+    prompt: promptWithFiles(prompt, await attachPersonFiles(project, userId, ownFiles)),
     quotedSeq,
     idempotencyKey: create.key,
   });
@@ -962,7 +967,7 @@ export async function createThreadWorker(input: {
   /** The person the worker runs as: the chat's person. */
   userId: string;
   title: string;
-  prompt: string;
+  prompt: { text: string; parts?: PromptPartWire[] };
   quotedSeq: number;
   idempotencyKey: string;
 }): ReturnType<typeof createSession> {
@@ -988,7 +993,7 @@ export async function createThreadWorker(input: {
     inSession: false,
     callerSessionId: null,
     idempotencyKey: input.idempotencyKey,
-    postCreate: [{ type: 'deliver_prompt', source: BOT_SESSION_SOURCE, text: input.prompt, userId: input.userId }],
+    postCreate: [{ type: 'deliver_prompt', source: BOT_SESSION_SOURCE, ...input.prompt, userId: input.userId }],
   });
 }
 
@@ -1023,7 +1028,7 @@ async function deliverToWorker(
     sessionId: worker.sessionId,
     actorUserId,
     bindTurnIdentity: true,
-    text: followUpPrompt(message),
+    ...promptWithFiles(followUpPrompt(message), await attachPersonFiles(project, actorUserId, ownFolderFiles([message]))),
     idempotencyKey,
     delivery: 'steer',
   });

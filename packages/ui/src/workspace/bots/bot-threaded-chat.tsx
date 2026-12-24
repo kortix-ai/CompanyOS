@@ -805,6 +805,11 @@ function newestAgentKey(messages: readonly BotMessage[]): string | null {
   return null;
 }
 
+/**
+ * A chat message holds 20,000 characters (`BOT_LIMITS.message_text_max`), so a
+ * longer paste goes out as a file, with room left for what is typed around it.
+ */
+const PASTE_INLINE_MAX_BYTES = 15_000;
 /** Older pages read to find a linked thread, at most. */
 const LINK_PAGES_MAX = 10;
 
@@ -913,6 +918,7 @@ function AgentMessageComposer({
       hideContextMeter
       toolbarSlot={modelSwitcher}
       hideUpload={!drivesOn}
+      pasteInlineMaxBytes={PASTE_INLINE_MAX_BYTES}
       disabled={disabled}
       promptHistory={history}
       underbarPlacement="inline"

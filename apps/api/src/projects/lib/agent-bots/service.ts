@@ -540,7 +540,7 @@ export async function deleteAgentBot(project: ProjectRow, actor: BotActor, botId
   if (!accessOf(bot, actor, facts).configure) throw botForbidden('Only the agent owner or a person who may edit agents deletes it.');
   if (bot.builtin) throw botForbidden('My Kortix is built in and cannot be deleted.');
   const mayRemoveTriggers = (await authorize(actor.iam, PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE, { type: 'project', id: project.projectId })).allowed;
-  const removed = await removeBotBlock({ project, actor: actor.iam, slug: bot.slug, mayWriteAgents: actor.mayWriteAgents, mayRemoveTriggers });
+  const removed = await removeBotBlock({ project, actor: actor.iam, slug: bot.slug, mayWriteAgents: actor.mayWriteAgents, owner: profileOf(facts.profiles, bot.slug).ownerUserId === actor.userId, mayRemoveTriggers });
   if (removed.wasDefault) {
     await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({ default_agent: MY_KORTIX_AGENT_NAME }), updatedAt: new Date() });
   }

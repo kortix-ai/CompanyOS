@@ -122,6 +122,37 @@ export async function surfaceSessionIdOf(sessionId: string, first?: AskSessionFa
   return current;
 }
 
+/**
+ * The surface of each session in `sessionIds`, as `surfaceSessionIdOf` walks
+ * it (`parent_session_id` up to {@link MAX_SURFACE_DEPTH} steps, a cycle
+ * stops, a parent with no row is the surface), in one recursive read.
+ */
+export async function surfaceSessionIds(sessionIds: readonly string[]): Promise<Map<string, string>> {
+  const ids = [...new Set(sessionIds)];
+  const out = new Map<string, string>(ids.map((id) => [id, id]));
+  if (ids.length === 0) return out;
+  const rows = await db.execute<{ start_id: string; surface: string }>(sql`
+    with recursive up as (
+      select s.session_id as start_id, s.session_id, s.parent_session_id, 0 as depth, array[s.session_id] as seen
+        from ${projectSessions} s
+       where s.session_id in (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})
+      union all
+      select up.start_id, p.session_id, p.parent_session_id, up.depth + 1, up.seen || p.session_id
+        from up
+        join ${projectSessions} p on p.session_id = up.parent_session_id
+       where up.depth < ${MAX_SURFACE_DEPTH}
+         and not p.session_id = any(up.seen)
+    )
+    select distinct on (start_id) start_id,
+           case when parent_session_id is not null and depth < ${MAX_SURFACE_DEPTH} and not parent_session_id = any(seen)
+                then parent_session_id else session_id end as surface
+      from up
+     order by start_id, depth desc
+  `);
+  for (const row of rows) out.set(row.start_id, row.surface);
+  return out;
+}
+
 export const pendingAskNotExpired = (
   column:
     | typeof sessionPendingQuestions.expiresAt
@@ -242,11 +273,8 @@ export async function listOpenAsks(input: {
     listOpenGrantRequests({ projectId: input.projectId, sessionIds: input.sessionIds, withSession: true, limit, sessionFilter: (column) => open(column) }),
   ]);
 
-  // A connector call records only its own session: resolve the surface here.
-  const approvalSurfaces = new Map<string, string>();
-  for (const sessionId of new Set(approvals.map((a) => a.sessionId).filter((s): s is string => !!s))) {
-    approvalSurfaces.set(sessionId, await surfaceSessionIdOf(sessionId));
-  }
+  // A connector call records only its own session: resolve every surface here, in one read.
+  const approvalSurfaces = await surfaceSessionIds(approvals.map((a) => a.sessionId).filter((s): s is string => !!s));
 
   const asks: SessionAsk[] = [
     ...questions.map((q): Extract<SessionAsk, { kind: 'question' }> => ({

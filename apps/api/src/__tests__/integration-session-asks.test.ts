@@ -14,6 +14,8 @@ import type { SessionAsk } from '../projects/lib/session-asks';
 import { beforeAll, describe, expect, test } from 'bun:test';
 import { connectorCalls, projectSessions, sessionColleagueAccess, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { eq } from 'drizzle-orm';
+import { runWithContext } from '../lib/request-context';
+import { stageSnapshot } from '../lib/server-timing';
 
 const { db } = await import('../shared/db');
 const { clearOpenQuestions, recordPendingQuestion } = await import('../projects/lib/pending-questions');
@@ -127,6 +129,26 @@ describe('permission asks', () => {
       .set({ askedAt: new Date(Date.now() - ASK_LIVE_WAIT_MS - 1_000).toISOString() })
       .where(eq(sessionPendingPermissions.id, ask.id));
     expect(await sessionHasLiveAsk(worker)).toBe(false);
+  });
+
+  test('connector approvals of any number of workers find their root sessions in one read', async () => {
+    const read = async (workers: number) => {
+      const pairs: string[][] = [];
+      for (let i = 0; i < workers; i++) {
+        const root = await seedSession();
+        const worker = await seedSession(await seedSession(root));
+        await db.insert(connectorCalls).values({ accountId: project.account_id, projectId: project.project_id, sessionId: worker, actionPath: 'calendar.list', status: 'pending_approval', expiresAt: null });
+        pairs.push([worker, root]);
+      }
+      return runWithContext('GET', '/asks', async () => {
+        const asks = await listOpenAsks({ projectId: project.project_id, sessionIds: pairs.map(([worker]) => worker!) });
+        expect(asks.map((a) => [a.session_id, a.surface_session_id]).sort()).toEqual(pairs.sort());
+        return stageSnapshot().db?.count;
+      });
+    };
+    const one = await read(1);
+    expect(one).toBeGreaterThan(0);
+    expect(await read(4)).toBe(one);
   });
 });
 

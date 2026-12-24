@@ -318,7 +318,6 @@ import {
   serverHoldsOpenTurn,
   sessionComposerReadiness,
 } from '../composer/session-composer-readiness';
-import { captureTurnScrollAnchor, holdTurnScrollAnchor } from './session-history-scroll';
 import { resolveSessionContentState } from '../status/session-load-state';
 import {
   nextOlderAutoloadArm,
@@ -2161,6 +2160,7 @@ export function SessionChat({
     smoothScrollToAbsoluteBottom,
     anchorTurn,
     startAtTop,
+    holdHistoryAnchor,
   } = useAutoScroll({ hasContent: messageCount > 0 });
   // Cmd/Ctrl+P prints the WHOLE conversation. The shortcut is intercepted
   // because neither half of what printing needs can be done in CSS: the
@@ -2178,7 +2178,7 @@ export function SessionChat({
   // first turn pulls the previous page as it nears the top of the viewport.
   // A pull always prepends content above the reader, so every one is wrapped
   // in the turn anchor — capture where the topmost visible turn sits and hold
-  // it there until the pull's last change has rendered (session-history-scroll.ts),
+  // it there until the pull's last change has rendered (scroll-anchor.ts),
   // and the viewport never jumps.
   const [olderPullFailed, setOlderPullFailed] = useState(false);
   // The row the reader actually sees while a page is in flight — the live flag
@@ -2206,7 +2206,7 @@ export function SessionChat({
   // resolved), and the row's fall is the last change a pull makes above the
   // reader. The release runs in that commit's layout effect, before paint. A
   // new pull, a session switch and unmount end the hold too.
-  const olderAnchorRef = useRef<ReturnType<typeof holdTurnScrollAnchor> | null>(null);
+  const olderAnchorRef = useRef<{ apply: () => void; release: () => void } | null>(null);
   const releaseOlderAnchor = useCallback(() => {
     olderAnchorRef.current?.release();
     olderAnchorRef.current = null;
@@ -2216,11 +2216,8 @@ export function SessionChat({
   }, [showOlderLoading, releaseOlderAnchor]);
   useEffect(() => releaseOlderAnchor, [sessionId, releaseOlderAnchor]);
   const handleLoadOlder = useCallback(async () => {
-    const node = scrollRef.current;
-    const content = contentRef.current;
     releaseOlderAnchor();
-    const hold =
-      node && content ? holdTurnScrollAnchor(node, content, captureTurnScrollAnchor(node)) : null;
+    const hold = holdHistoryAnchor();
     olderAnchorRef.current = hold;
     try {
       await loadOlder();
@@ -2234,7 +2231,7 @@ export function SessionChat({
     window.setTimeout(() => {
       if (olderAnchorRef.current === hold) releaseOlderAnchor();
     }, 2 * OLDER_LOADING_MIN_MS);
-  }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor]);
+  }, [loadOlder, holdHistoryAnchor, releaseOlderAnchor]);
   // The side panel loads the rest of the session's history through this same anchored pull
   // (`older-history-registry.ts`), so the transcript never jumps while it fills.
   // Only the chat that owns the session (its root thread) pulls for the panel, never a
@@ -5687,7 +5684,7 @@ export function SessionChat({
                   // overflow-anchor:none — this scroll area does ALL of its own
                   // anchoring (useAutoScroll's follow at the end, and the
                   // history-prepend content-space restore in
-                  // session-history-scroll.ts). The browser's native scroll
+                  // scroll-anchor.ts). The browser's native scroll
                   // anchoring (default `overflow-anchor: auto`) tries to
                   // compensate for the SAME prepends independently, and the two
                   // corrections stacking is the other half of the scroll-up

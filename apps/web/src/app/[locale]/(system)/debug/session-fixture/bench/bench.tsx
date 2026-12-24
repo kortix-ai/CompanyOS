@@ -81,7 +81,53 @@ function assistant(id: string, parentID: string, created: number, completed: boo
   };
 }
 
-function seed(messageCount: number): { messageId: string; partId: string; userId: string } {
+function toolParts(messageId: string, turn: number) {
+  const start = turn * 10 + 2;
+  return [
+    {
+      id: `prt_${messageId}_reason`,
+      sessionID: SESSION_ID,
+      messageID: messageId,
+      type: 'reasoning',
+      text: `I will inspect the workspace for step ${turn}, then run the command and read its output before answering.`,
+      time: { start, end: start + 3 },
+    },
+    {
+      id: `prt_${messageId}_bash`,
+      sessionID: SESSION_ID,
+      messageID: messageId,
+      type: 'tool',
+      callID: `call_bench_${turn}_bash`,
+      tool: 'bash',
+      state: {
+        status: 'completed',
+        input: { command: `echo step ${turn} && ls -la packages/ui/src` },
+        output: Array.from({ length: 12 }, (_, i) => `line ${i + 1} of step ${turn} output`).join('\n'),
+        title: `echo step ${turn}`,
+        metadata: {},
+        time: { start: start + 4, end: start + 6 },
+      },
+    },
+    {
+      id: `prt_${messageId}_read`,
+      sessionID: SESSION_ID,
+      messageID: messageId,
+      type: 'tool',
+      callID: `call_bench_${turn}_read`,
+      tool: 'read',
+      state: {
+        status: 'completed',
+        input: { filePath: `/workspace/src/step-${turn}.ts` },
+        output: `<path>/workspace/src/step-${turn}.ts</path>\n<content>\nexport const step = ${turn};\n</content>`,
+        title: `step-${turn}.ts`,
+        metadata: {},
+        time: { start: start + 7, end: start + 8 },
+      },
+    },
+  ];
+}
+
+function seed(messageCount: number, withTools: boolean, liveLast: boolean): { messageId: string; partId: string; userId: string } {
   const turns = Math.max(1, Math.floor(messageCount / 2));
   const rows: Parameters<ReturnType<typeof useSessionStateStore.getState>['hydrate']>[1] = [];
   let last = { messageId: '', partId: '', userId: '' };
@@ -89,14 +135,17 @@ function seed(messageCount: number): { messageId: string; partId: string; userId
     const n = String(t).padStart(5, '0');
     const userId = `msg_bench_${n}_0`;
     const assistantId = `msg_bench_${n}_1`;
-    const streaming = t === turns - 1;
+    const streaming = liveLast && t === turns - 1;
     rows.push({
       info: user(userId, t * 10),
       parts: [{ id: `prt_${userId}`, sessionID: SESSION_ID, messageID: userId, type: 'text', text: `Question ${t}: do the next step.` }],
     } as never);
     rows.push({
       info: assistant(assistantId, userId, t * 10 + 1, !streaming),
-      parts: [{ id: `prt_${assistantId}`, sessionID: SESSION_ID, messageID: assistantId, type: 'text', text: streaming ? '' : answerText(t) }],
+      parts: [
+        ...(withTools ? toolParts(assistantId, t) : []),
+        { id: `prt_${assistantId}`, sessionID: SESSION_ID, messageID: assistantId, type: 'text', text: streaming ? '' : answerText(t) },
+      ],
     } as never);
     last = { messageId: assistantId, partId: `prt_${assistantId}`, userId };
   }
@@ -228,6 +277,8 @@ export function SessionFixtureBench() {
   const deltaCount = Number(params.get('deltas') ?? 200);
   const autorun = params.get('autorun') === '1';
   const memoRows = params.get('rows') === 'row';
+  const withTools = params.get('tools') === '1';
+  const liveLast = params.get('live') !== '0';
   // `?chat=1` renders the real `SessionChat` (read-only, no `useSession`)
   // over the seeded store instead of the fixture composition. `?chat=session`
   // hands it a `useSession` result (`enabled: false`: no network) — the
@@ -245,7 +296,7 @@ export function SessionFixtureBench() {
   const stopReplay = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    setTarget(seed(messageCount));
+    setTarget(seed(messageCount, withTools, liveLast));
     setPhase('settling');
     const timer = setTimeout(() => setPhase('ready'), SETTLE_MS);
     return () => {
@@ -253,7 +304,7 @@ export function SessionFixtureBench() {
       stopReplay.current?.();
       useSessionStateStore.getState().clearSession(SESSION_ID);
     };
-  }, [messageCount]);
+  }, [messageCount, withTools, liveLast]);
 
   const onRender = useCallback((_id: string, _phase: string, actualDuration: number) => {
     if (!profile.current.active) return;
@@ -374,11 +425,20 @@ export function SessionFixtureBench() {
     if (autorun && phase === 'ready') run();
   }, [autorun, phase, run]);
 
+  const chatFrame = withSession || realChat;
   return (
     <QueryClientProvider client={queryClient}>
-      <div className="bg-background min-h-dvh">
-        <div className="border-border mx-auto flex min-h-dvh w-full max-w-[720px] flex-col border-x">
-          <header className="border-border bg-background sticky top-0 z-10 flex flex-col gap-2 border-b px-4 py-3">
+      <div className={`bg-background ${chatFrame ? 'h-dvh overflow-hidden' : 'min-h-dvh'}`}>
+        <div
+          className={`border-border mx-auto flex w-full max-w-[720px] flex-col border-x ${
+            chatFrame ? 'h-full' : 'min-h-dvh'
+          }`}
+        >
+          <header
+            className={`border-border bg-background z-10 flex flex-col gap-2 border-b px-4 py-3 ${
+              chatFrame ? 'shrink-0' : 'sticky top-0'
+            }`}
+          >
             <p className="text-sm font-medium">Session render bench</p>
             <button
               type="button"
@@ -393,7 +453,9 @@ export function SessionFixtureBench() {
               {result ? JSON.stringify(result, null, 2) : ''}
             </pre>
           </header>
-          <div className="min-w-0 flex-1 pb-12">
+          <div
+            className={`min-h-0 min-w-0 flex-1 ${chatFrame ? 'overflow-hidden' : 'overflow-auto pb-12'}`}
+          >
             <Profiler id="transcript" onRender={onRender}>
               {withSession ? (
                 <SessionBackedChat />

@@ -181,7 +181,7 @@ describe('TurnViewport', () => {
   });
 
   test('keeps the scroll anchor every scroll consumer measures through', () => {
-    // `useAutoScroll` (spacer + measureTarget) and `session-history-scroll`
+    // `useAutoScroll` (spacer + measureTarget) and `scroll-anchor`
     // both find turns by this attribute. Losing it silently breaks both.
     expect(render()).toContain('data-turn-id="turn-1"');
   });

@@ -11,6 +11,12 @@ import {
   roomUnderSent,
   shouldReleaseFollow,
 } from './use-auto-scroll-physics';
+import {
+  captureTurnScrollAnchor,
+  contentSpaceTop,
+  holdTurnScrollAnchor,
+  type TurnScrollAnchor,
+} from './scroll-anchor';
 
 export {
   AT_END_PX,
@@ -75,6 +81,8 @@ export type { ScrollKeyIntent } from './use-auto-scroll-physics';
 const GLIDE_MS = 450;
 /** A sent message that never renders (a failed paint) does not hold its glide longer than this. */
 const SENT_WAIT_MS = 1000;
+/** Frames without a layout change after a reader toggle before follow may resume. */
+const INTERACTION_QUIET_FRAMES = 2;
 
 interface UseAutoScrollOptions {
   /** True once the scroll area is mounted with content — the refs are null until then (the
@@ -98,10 +106,28 @@ interface UseAutoScrollReturn {
   /** Open at the TOP and stay there (a sub-session viewed from its start): follow is off until
    *  the reader comes to the end themselves. */
   startAtTop: () => void;
+  /** Hold the reader's current position while older history lands (scroll-anchor.ts). */
+  holdHistoryAnchor: () => { apply: () => void; release: () => void };
 }
 
 function distanceFromEnd(el: HTMLElement): number {
   return el.scrollHeight - el.scrollTop - el.clientHeight;
+}
+
+/** The element laid out at the upper part of the scroll viewport, when the browser can hit-test
+ *  it. Content below a change above this element moves with it, so keeping its content-space top
+ *  fixed keeps the reader's visible content fixed even for changes inside one long turn. */
+function visibleContentAt(el: HTMLElement): HTMLElement | null {
+  const box = el.getBoundingClientRect();
+  if (box.height <= 0 || box.width <= 0) return null;
+  const hitTest = el.ownerDocument?.elementFromPoint?.bind(el.ownerDocument);
+  if (!hitTest) return null;
+  const x = box.left + box.width / 2;
+  for (const fraction of [0.25, 0.5]) {
+    const hit = hitTest(x, box.top + box.height * fraction);
+    if (hit instanceof HTMLElement && hit !== el && el.contains(hit)) return hit;
+  }
+  return null;
 }
 
 export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {}): UseAutoScrollReturn {
@@ -135,16 +161,124 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   /** The last `scrollTop` the scroll listener saw: a session view hidden in an `<Activity>` loses its
    *  scroll offset to `display: none`, and gets it back from here when it is shown again. */
   const lastTopRef = useRef(0);
+  /** While the reader is not following, the visible content whose position stays fixed through
+   *  layout changes above it. Content-space, so the reader's own scrolling cancels out. */
+  const readerAnchorRef = useRef<TurnScrollAnchor | null>(null);
+  /** A reader-opened disclosure holds the viewport still while its height settles (even at the
+   *  end), instead of letting follow pin the viewport to the new end every frame. */
+  const interactionRef = useRef<{
+    wasFollowing: boolean;
+    dirty: boolean;
+    quiet: number;
+    frame: number;
+    trigger: HTMLElement | null;
+  } | null>(null);
+  /** An older-history pull owns the scroll position through its own hold. */
+  const historyHoldRef = useRef(false);
+  /** The reader was following before a disclosure hold; resume once the layout settles at the end. */
+  const followResumeRef = useRef(false);
   /** The one bit, with its reason, mirrored onto the scroll element as `data-follow` /
    *  `data-follow-why`, so "why did it stop following?" is never a guess. */
   const setFollow = useCallback((next: boolean, why: string) => {
     followRef.current = next;
+    if (next) {
+      followResumeRef.current = false;
+      readerAnchorRef.current = null;
+      const interaction = interactionRef.current;
+      if (interaction) {
+        if (interaction.frame) cancelAnimationFrame(interaction.frame);
+        interactionRef.current = null;
+      }
+    }
     const el = scrollRef.current;
     if (el) {
       el.dataset.follow = String(next);
       el.dataset.followWhy = why;
     }
   }, []);
+
+  /** Capture the element the reader is looking at: a clicked trigger when there is one, else
+   *  the content under the top of the viewport, else the first visible turn. */
+  const captureReaderAnchor = useCallback((el: HTMLElement, preferred?: HTMLElement | null): TurnScrollAnchor | null => {
+    const element = preferred && preferred.isConnected && el.contains(preferred) ? preferred : visibleContentAt(el);
+    if (element) return { element, contentTop: contentSpaceTop(el, element) };
+    return captureTurnScrollAnchor(el);
+  }, []);
+
+  /** Keep the reader's visible content as the anchor while they are not following. */
+  const ensureReaderAnchor = useCallback((el: HTMLElement | null) => {
+    if (!el || followRef.current) {
+      readerAnchorRef.current = null;
+      return;
+    }
+    const current = readerAnchorRef.current;
+    if (current?.element.isConnected && el.contains(current.element)) {
+      const rect = current.element.getBoundingClientRect();
+      const box = el.getBoundingClientRect();
+      if (rect.bottom > box.top && rect.top < box.bottom) return;
+    }
+    readerAnchorRef.current = captureReaderAnchor(el);
+  }, [captureReaderAnchor]);
+
+  const finishInteraction = useCallback(() => {
+    const current = interactionRef.current;
+    if (!current) return;
+    if (current.frame) cancelAnimationFrame(current.frame);
+    interactionRef.current = null;
+    const el = scrollRef.current;
+    if (!el) return;
+    if (current.wasFollowing && isAtEnd(distanceFromEnd(el))) {
+      setFollow(true, 'interaction-end');
+      setShowScrollButton(false);
+    } else if (!followRef.current) {
+      setShowScrollButton(chevronVisible(distanceFromEnd(el) - spacerHeightRef.current));
+    }
+  }, [setFollow]);
+
+  const pumpInteraction = useCallback(() => {
+    const current = interactionRef.current;
+    if (!current) return;
+    if (current.dirty) {
+      current.dirty = false;
+      current.quiet = 0;
+    } else {
+      current.quiet += 1;
+    }
+    if (current.quiet >= INTERACTION_QUIET_FRAMES) {
+      finishInteraction();
+      return;
+    }
+    current.frame = requestAnimationFrame(pumpInteraction);
+  }, [finishInteraction]);
+
+  const noteInteractionLayout = useCallback(() => {
+    const current = interactionRef.current;
+    if (!current) return;
+    current.dirty = true;
+    if (!current.frame) current.frame = requestAnimationFrame(pumpInteraction);
+  }, [pumpInteraction]);
+
+  const beginInteraction = useCallback((trigger?: HTMLElement | null) => {
+    const existing = interactionRef.current;
+    const el = scrollRef.current;
+    if (existing) {
+      existing.dirty = true;
+      if (existing.frame) cancelAnimationFrame(existing.frame);
+      existing.frame = requestAnimationFrame(pumpInteraction);
+      if (!existing.trigger && trigger && el && el.contains(trigger)) {
+        existing.trigger = trigger;
+        readerAnchorRef.current = captureReaderAnchor(el, trigger);
+      }
+      return;
+    }
+    const wasFollowing = followRef.current || followResumeRef.current;
+    if (followRef.current) followResumeRef.current = true;
+    if (followRef.current) setFollow(false, 'interaction');
+    if (el) readerAnchorRef.current = captureReaderAnchor(el, trigger);
+    const current = { wasFollowing, dirty: true, quiet: 0, frame: 0, trigger: trigger ?? null };
+    interactionRef.current = current;
+    current.frame = requestAnimationFrame(pumpInteraction);
+  }, [pumpInteraction, setFollow, captureReaderAnchor]);
 
   /** The sent message's element, or null when none is on screen. */
   const sentElement = useCallback((): HTMLElement | null => {
@@ -221,12 +355,14 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   /** Size the room, then put a following viewport at the end (strict Read -> Write phase separation). */
   const settle = useCallback(() => {
     const el = scrollRef.current;
+    if (historyHoldRef.current) return;
     // ── READ PHASE ────────────────────────────────────────────────────────
     const plan = readSpacerPlan(el);
     if (!el) {
       applySpacerPlan(plan);
       return;
     }
+    if (!followRef.current) ensureReaderAnchor(el);
     const clientHeight = el.clientHeight;
     const scrollHeight = el.scrollHeight;
     const scrollTop = el.scrollTop;
@@ -234,12 +370,27 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const roomDelta = plan ? plan.room - plan.prevRoom : 0;
     const expectedScrollHeight = scrollHeight + roomDelta;
     const hasSentEl = sendWaitRef.current !== null ? Boolean(sentElement()) : false;
+    const anchor = !followRef.current ? readerAnchorRef.current : null;
+    const anchorTop = anchor ? contentSpaceTop(el, anchor.element) : null;
 
     // ── WRITE PHASE (zero layout reads below) ─────────────────────────────
     applySpacerPlan(plan);
     if (!followRef.current) {
-      // A view that does not follow (a pinned send, a reader above the end) is offered the end.
-      setShowScrollButton(chevronVisible(expectedScrollHeight - scrollTop - clientHeight - room));
+      // A view that does not follow (a pinned send, a reader above the end, a reader who opened
+      // or closed a row) keeps its visible turn fixed while layout above it changes.
+      if (anchor && anchorTop !== null) {
+        const inserted = anchorTop - anchor.contentTop;
+        if (inserted !== 0) {
+          markOwnScroll(OWN_SCROLL_MS);
+          el.scrollTop = scrollTop + inserted;
+          const moved = el.scrollTop - scrollTop;
+          anchor.contentTop = Math.abs(inserted - moved) < 1 ? anchor.contentTop + moved : anchorTop;
+        } else {
+          anchor.contentTop = anchorTop;
+        }
+      }
+      const currentTop = el.scrollTop;
+      setShowScrollButton(chevronVisible(expectedScrollHeight - currentTop - clientHeight - room));
       return;
     }
     // A send glides once its message renders, and then stays where it lands.
@@ -254,7 +405,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (Math.abs(scrollTop - end) <= 0.5) return;
     markOwnScroll(OWN_SCROLL_MS);
     el.scrollTop = end;
-  }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll]);
+  }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll, ensureReaderAnchor]);
 
   const goToEnd = useCallback(
     (behavior: ScrollBehavior, why: string) => {
@@ -296,15 +447,57 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   );
   const startAtTop = useCallback(() => {
     const el = scrollRef.current;
+    followResumeRef.current = false;
     setFollow(false, 'start-at-top');
+    readerAnchorRef.current = null;
     if (el) {
       stopGlide();
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = 0;
     }
   }, [setFollow, markOwnScroll, stopGlide]);
+  const holdHistoryAnchor = useCallback(() => {
+    const el = scrollRef.current;
+    const content = contentRef.current;
+    if (!el || !content) return { apply() {}, release() {} };
+    const wasFollowing = followRef.current;
+    if (wasFollowing) setFollow(false, 'history-anchor');
+    historyHoldRef.current = true;
+    readerAnchorRef.current = null;
+    const hold = holdTurnScrollAnchor(el, content, captureTurnScrollAnchor(el));
+    let released = false;
+    return {
+      apply: hold.apply,
+      release: () => {
+        if (released) return;
+        released = true;
+        hold.release();
+        historyHoldRef.current = false;
+        readerAnchorRef.current = null;
+        const node = scrollRef.current;
+        if (!node) return;
+        if (wasFollowing && isAtEnd(distanceFromEnd(node))) {
+          setFollow(true, 'history-end');
+          setShowScrollButton(false);
+        } else {
+          ensureReaderAnchor(node);
+          if (!followRef.current) {
+            setShowScrollButton(chevronVisible(distanceFromEnd(node) - spacerHeightRef.current));
+          }
+        }
+      },
+    };
+  }, [setFollow, ensureReaderAnchor]);
 
-  useEffect(() => stopGlide, [stopGlide]);
+  useEffect(
+    () => () => {
+      stopGlide();
+      const interaction = interactionRef.current;
+      if (interaction?.frame) cancelAnimationFrame(interaction.frame);
+      interactionRef.current = null;
+    },
+    [stopGlide],
+  );
 
   // ── Layout observers: content + viewport → settle (rAF-coalesced) ─────
   useLayoutEffect(() => {
@@ -313,6 +506,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (!el || !content) return;
     let settleRaf = 0;
     const scheduleSettle = () => {
+      noteInteractionLayout();
       if (settleRaf) return;
       settleRaf = requestAnimationFrame(() => {
         settleRaf = 0;
@@ -329,6 +523,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     // back where they were; a following view settles at the end below.
     if (!followRef.current && el.scrollTop === 0 && lastTopRef.current > 0) {
       markOwnScroll(OWN_SCROLL_MS);
+      readerAnchorRef.current = null;
       el.scrollTop = lastTopRef.current;
     }
     settle();
@@ -336,7 +531,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       if (settleRaf) cancelAnimationFrame(settleRaf);
       ro.disconnect();
     };
-  }, [settle, hasContent, markOwnScroll]);
+  }, [settle, hasContent, markOwnScroll, noteInteractionLayout]);
 
   // ── Reader intent ─────────────────────────────────────────────────────
   useEffect(() => {
@@ -344,6 +539,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (!el) return;
 
     const leaveEnd = (why: string) => {
+      followResumeRef.current = false;
       if (!followRef.current) return;
       stopGlide();
       setFollow(false, why);
@@ -436,6 +632,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
           distanceFromEnd: dist,
         })
       ) {
+        followResumeRef.current = false;
         setFollow(false, 'scroll-away');
       }
       // Re-arm only when the viewport ARRIVED at the end moving toward it: the first frame of a
@@ -443,17 +640,34 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       if (!followRef.current && movedTowardEnd && isAtEnd(dist)) {
         setFollow(true, 'scroll-to-end');
       }
+      if (followRef.current) readerAnchorRef.current = null;
+      else ensureReaderAnchor(el);
       updateChevron(dist);
     };
     const onScroll = () => {
       if (scrollRaf) return;
       scrollRaf = requestAnimationFrame(flushScroll);
     };
+    // A reader toggling a disclosure (tool/thought row, plan card, expandable output) owns the
+    // viewport for the short layout settle: the rows must not pin to the end under their pointer.
+    const onDisclosureToggle = (event: Event) => {
+      if (event.type === 'keydown') {
+        const key = (event as KeyboardEvent).key;
+        if (key !== 'Enter' && key !== ' ') return;
+      }
+      const target = event.target as Element | null;
+      if (!target || typeof target.closest !== 'function') return;
+      const trigger = target.closest('[aria-expanded], summary') as HTMLElement | null;
+      if (!trigger || !el.contains(trigger)) return;
+      beginInteraction(trigger);
+    };
     el.dataset.follow = String(followRef.current);
 
     el.addEventListener('wheel', onWheel, { passive: true });
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: true });
+    el.addEventListener('click', onDisclosureToggle, { capture: true });
+    el.addEventListener('keydown', onDisclosureToggle, { capture: true });
     document.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => {
@@ -461,10 +675,12 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('click', onDisclosureToggle, { capture: true });
+      el.removeEventListener('keydown', onDisclosureToggle, { capture: true });
       document.removeEventListener('keydown', onKeyDown, { capture: true });
       el.removeEventListener('scroll', onScroll);
     };
-  }, [goToEnd, hasContent, setFollow, stopGlide]);
+  }, [goToEnd, hasContent, setFollow, stopGlide, beginInteraction, ensureReaderAnchor]);
 
   return {
     scrollRef,
@@ -475,5 +691,6 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     smoothScrollToAbsoluteBottom,
     anchorTurn,
     startAtTop,
+    holdHistoryAnchor,
   };
 }

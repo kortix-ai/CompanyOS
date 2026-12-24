@@ -107,7 +107,11 @@ function Harness({ rows }: { rows: Row[] }) {
             key={row.id}
             data-turn-id={row.id}
             data-turn-continues={row.continues ? '' : undefined}
-          />
+          >
+            <button type="button" aria-expanded="false">
+              row {row.id}
+            </button>
+          </div>
         ))}
         <div ref={auto.spacerElRef} data-test="spacer" />
       </div>
@@ -188,6 +192,19 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
         el.dispatchEvent(new win.Event('scroll') as unknown as Event);
       });
     },
+    /** A reader click on a row's disclosure trigger (captured before its toggle lands). */
+    toggle: (id: string) => {
+      const i = rows.findIndex((row) => row.id === id);
+      const trigger = rowEls[i]?.querySelector('[aria-expanded]');
+      if (!trigger) throw new Error(`no disclosure trigger in row ${id}`);
+      act(() => {
+        trigger.dispatchEvent(new win.Event('click', { bubbles: true }) as unknown as Event);
+      });
+    },
+    /** Where the reader sees a turn: its viewport top (`docTop - scrollTop`). */
+    seenAt: (id: string) => docTop(id) - top,
+    /** A layout pass with no height change, for the interaction settle. */
+    frame: (t = 1000) => runFrames(t),
   };
 }
 
@@ -382,5 +399,80 @@ describe('a session view shown again after its <Activity> hid it (KRTX-5860)', (
     view.show();
     expect(view.el.scrollTop).toBe(view.end());
     expect(view.el.dataset.follow).toBe('true');
+  });
+});
+
+
+describe('a reader disclosure keeps the viewport still (KRTX-6049)', () => {
+  test('expanding a row while following leaves the scroll offset and the clicked row fixed', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 400 },
+      { id: 'u2', height: 200 },
+    ]);
+    page.settle();
+    const beforeTop = page.el.scrollTop;
+    const beforeSeen = page.seenAt('u2');
+    expect(page.el.dataset.follow).toBe('true');
+    page.toggle('u2');
+    // The disclosure body grows 120 px. Before the fix, follow pinned the view to the new
+    // end and moved the clicked row up by 120 px under the pointer.
+    page.resize('u2', 320);
+    expect(page.el.scrollTop).toBe(beforeTop);
+    expect(page.seenAt('u2')).toBe(beforeSeen);
+    expect(page.el.dataset.follow).toBe('false');
+  });
+
+  test('collapsing the row it opened returns to the original spot and resumes following', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 400 },
+      { id: 'u2', height: 200 },
+    ]);
+    page.settle();
+    const beforeTop = page.el.scrollTop;
+    const beforeSeen = page.seenAt('u2');
+    page.toggle('u2');
+    page.resize('u2', 320);
+    expect(page.el.scrollTop).toBe(beforeTop);
+    expect(page.seenAt('u2')).toBe(beforeSeen);
+    page.frame(1016);
+    page.frame(1032);
+    page.toggle('u2');
+    page.resize('u2', 200);
+    expect(page.el.scrollTop).toBe(beforeTop);
+    expect(page.seenAt('u2')).toBe(beforeSeen);
+    page.frame(1016);
+    page.frame(1032);
+    expect(page.el.dataset.follow).toBe('true');
+  });
+
+  test('streaming growth at the end still follows when no disclosure is open', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 200 },
+    ]);
+    page.settle();
+    page.resize('u1', 260);
+    expect(page.el.dataset.follow).toBe('true');
+    expect(page.el.scrollHeight - page.el.scrollTop - page.el.clientHeight).toBe(0);
+  });
+
+  test('a reader scrolled up keeps their visible turn fixed when content above changes', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 400 },
+      { id: 'u2', height: 400 },
+    ]);
+    page.settle();
+    // Reader scrolls to the middle, looking at u1 (u0 is entirely above the viewport).
+    page.scrollTo(600);
+    page.frame();
+    const beforeSeen = page.seenAt('u1');
+    // A row above the viewport shrinks by 80 px (a settled burst folding, an older turn
+    // re-measuring): without an anchor the visible turn moved up 80 px.
+    page.resize('u0', 420);
+    expect(page.seenAt('u1')).toBe(beforeSeen);
+    expect(page.el.dataset.follow).toBe('false');
   });
 });

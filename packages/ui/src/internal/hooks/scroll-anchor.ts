@@ -37,13 +37,13 @@
  * whenever the content lands.
  */
 
-interface TurnScrollAnchor {
+export interface TurnScrollAnchor {
   element: HTMLElement;
   /** The anchor's position in content space at capture time. */
   contentTop: number;
 }
 
-function contentSpaceTop(container: HTMLElement, element: HTMLElement): number {
+export function contentSpaceTop(container: HTMLElement, element: HTMLElement): number {
   const containerRect = container.getBoundingClientRect();
   const elementRect = element.getBoundingClientRect();
   return elementRect.top - containerRect.top + container.scrollTop;

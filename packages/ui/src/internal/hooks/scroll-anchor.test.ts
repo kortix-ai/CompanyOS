@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { captureTurnScrollAnchor, holdTurnScrollAnchor } from './session-history-scroll';
+import { captureTurnScrollAnchor, holdTurnScrollAnchor } from './scroll-anchor';
 
 function rect(top: number, bottom = top + 100): DOMRect {
   return { top, bottom } as DOMRect;

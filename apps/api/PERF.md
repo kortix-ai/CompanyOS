@@ -125,6 +125,16 @@ A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at
 
 **The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads and the three cost reads: the answer for the owner, a stranger, no credential and a wrong one, the fields the answer must have, and the statements it may run, also with four times the rows. All 34 resource-relative reads reject an absent id; `/me`, `/notifications` and the cost reads describe the caller and have no resource id. The 14 child-resource reads also reject an absent child inside an accessible workspace. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
 
+**Artifact page and list** (`artifacts/service.ts`, `projects/lib/artifact-access.ts`). The page read, one after another: the caller's access, the artifact row, its publisher's grants, its publisher's groups, the people, then its files in storage. The row is now read next to the access and used only after it, grants and groups at once, and people and files at once. A one-file artifact asks storage for its file once, not twice; the drive row is read once. 21 to 19 statements. Prod, 24 h to 2026-12-22: 16,700 pages, p50 213 ms. Base `60fe1760`, storage answers in 50 ms, half folders and half single files, 3 people, 20/s, 4 alternating rounds a version on the same cores, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| page | 4.2 ms away | 239-242 to 189-195 | 309-319 to 247-264 | 15% |
+| | same machine | 114-115 to 112 | 135-141 to 131-136 | not claimed |
+| list | 4.2 ms away | 127-129 to 108-112 | 183-192 to 158-167 | 9% |
+
+The list gains because it asks the same publisher check. Predicted for the page: p50 at least 10% lower; measured 20%.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

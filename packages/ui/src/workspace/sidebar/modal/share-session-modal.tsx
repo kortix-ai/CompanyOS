@@ -21,6 +21,7 @@ import {
   type SharingCopy,
   type SharingSelection,
 } from '../../../access/sharing-picker';
+import { TriggerReadersNote } from '../../../access/trigger-readers-note';
 import type { UiTranslator } from '../../../i18n';
 import { useTranslations } from '../../../i18n';
 import { useUiHostConfig } from '../../../providers/ui-provider';
@@ -173,6 +174,7 @@ export function ShareSessionModal({
           </ModalDescription>
         </ModalHeader>
         <ModalBody className="max-h-[60vh] space-y-5 overflow-y-auto">
+          {view.canEdit ? <TriggerReadersNote readers={session?.trigger_readers} saveReplaces /> : null}
           {view.canEdit ? (
             <fieldset disabled={save.isPending || unconfirmed} className="min-w-0">
               <SharingPicker

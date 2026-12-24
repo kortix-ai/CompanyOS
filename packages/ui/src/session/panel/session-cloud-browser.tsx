@@ -20,7 +20,7 @@
  * holds the agent: the panel names the reason, Take control drives within it,
  * and the button reads Done, which tells the agent to continue. The take-over
  * card in the transcript opens the panel and takes control in one click
- * (`requestCloudBrowserTakeover`). The subtitle shows CAPTCHA solving: `auto`
+ * (`requestCloudBrowserTakeover`), only while the handoff it names is open. The subtitle shows CAPTCHA solving: `auto`
  * with the session's solves, or that the person is asked.
  *
  * One line above the live view says what the browser does now (the view's
@@ -43,6 +43,7 @@ import { Button } from '../../primitives/button';
 import { ButtonGroup } from '../../primitives/button-group';
 import Loading from '../../primitives/loading';
 import { useIsMobile } from '../../internal/hooks';
+import { focusWithoutScroll, keepFrameFocus } from '../../internal/lib/utils/focus-without-scroll';
 import { useSessionBrowserStore } from '../../internal/stores/session-browser-store';
 import { PanelWidthButton } from '../../files/viewer/viewer-actions';
 import { CloseButton, DetailSidebarToggle } from '../../files/viewer/viewer-chrome';
@@ -148,24 +149,30 @@ export function SessionCloudBrowser({
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  const onTakeOver = async () => {
+  const onTakeOver = async (handoffId?: string) => {
     try {
-      const held = await takeOver.mutateAsync();
+      const held = await takeOver.mutateAsync(handoffId);
       setFrame({ url: held.live_url, mode: 'drive', handoffId: held.handoff_id, at: Date.now() });
       setError(null);
-      frameRef.current?.focus();
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
   };
 
-  // Take over from the transcript's card: once per click, as soon as the browser runs.
-  const takeoverAsked = useSessionBrowserStore((s) => !!s.takeoverRequestBySession[projectSessionId]);
+  // Taking control mounts a new frame (keyed by its link): focus it once React has put it in the page, so typing and
+  // native shortcuts reach the browser. A view link never takes focus.
   useEffect(() => {
-    if (!takeoverAsked || !live || control || takeOver.isPending) return;
-    if (useSessionBrowserStore.getState().consumeCloudBrowserTakeover(projectSessionId)) void onTakeOver();
+    if (frame?.mode === 'drive') focusWithoutScroll(frameRef.current);
+  }, [frame]);
+
+  // Take over from the transcript's card: once per click, as soon as the browser runs and reports that handoff open.
+  // The API refuses one that ended since that read. A click for the handoff this viewer already drives asks for nothing.
+  const takeoverAsked = useSessionBrowserStore((s) => !!request && s.takeoverRequestBySession[projectSessionId] === request.id);
+  useEffect(() => {
+    if (!takeoverAsked || !live || takeOver.isPending) return;
+    if (useSessionBrowserStore.getState().consumeCloudBrowserTakeover(projectSessionId) && frame?.handoffId !== request?.id) void onTakeOver(request?.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- onTakeOver reads the latest mutations
-  }, [takeoverAsked, live, control, projectSessionId]);
+  }, [takeoverAsked, live, control, takeOver.isPending, projectSessionId]);
 
   // Released: the frame goes, and the effect above mints a view link. A failed release still holds the browser, so
   // Return control stays, unless the live page itself said the handoff ended.
@@ -176,7 +183,8 @@ export function SessionCloudBrowser({
       setError(err instanceof Error ? err.message : String(err));
       if (!ended) return;
     }
-    setFrame(null);
+    // A handoff taken while this release was on its way keeps its frame.
+    setFrame((current) => (current?.handoffId === frame?.handoffId ? null : current));
   };
   useEffect(() => {
     handoffEndedRef.current = () => void (control && frame?.handoffId ? onRelease(true) : setFrame(null));
@@ -255,7 +263,7 @@ export function SessionCloudBrowser({
           <Button
             aria-pressed={control}
             disabled={takeOver.isPending || release.isPending || heldElsewhere}
-            onClick={control ? () => void onRelease() : onTakeOver}
+            onClick={() => void (control ? onRelease() : onTakeOver())}
           >
             {control ? (request ? t('done') : t('returnControl')) : t('takeOver')}
           </Button>
@@ -281,6 +289,7 @@ export function SessionCloudBrowser({
           <iframe
             key={frame.url}
             ref={frameRef}
+            onLoad={keepFrameFocus}
             src={frame.url}
             title={t('title')}
             className="h-full w-full border-0"

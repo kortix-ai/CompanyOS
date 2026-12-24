@@ -183,7 +183,7 @@ const DEFAULT_API_KEY_META_COPY: ApiKeyMetaCopy = {
   lastUsed: (time) => `Last used ${time}`,
   expired: (time) => `Expired ${time}`,
   expires: (time) => `Expires ${time}`,
-  relativeTime,
+  relativeTime: (input) => relativeTime(input, 'en'),
 };
 
 export function apiKeyMetaParts(

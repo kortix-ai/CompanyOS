@@ -48,9 +48,10 @@ import type { SessionLogTurn } from '@kortix/sdk';
 import { recordTimeMs } from '@/lib/session/turn-meta';
 import { formatTurnTimestamp } from '@/lib/session/turn-timestamps';
 import { type ChannelPlatform, channelPromptTail, isChannelFileLabel, parseChannelMessage } from '@kortix/shared';
-import { parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
+import { parseApprovalNotice, parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent, type ChannelMessageInfo } from '@kortix/shared';
 import { agentNoticeOf } from '@/lib/session/agent-notice';
 import { AgentNotice } from './agent-notice';
+import { ApprovalNotice } from './approval-notice';
 import { PeerMessage } from './peer-message';
 import { KortixLogo } from '@/components/kortix/KortixLogo';
 import { SourcePill } from './source-pill';
@@ -546,6 +547,8 @@ function UserMessageImpl({
   const triggerEventInfo = useMemo(() => parseTriggerEvent(rawText), [rawText]);
   // A reminder fire: platform-written `[REMINDER …]` header + the reminder text.
   const reminderInfo = useMemo(() => parseReminderPrompt(rawText), [rawText]);
+  // How a person decided a held connector call, or what the approved call did.
+  const approvalInfo = useMemo(() => parseApprovalNotice(rawText), [rawText]);
   // A background sub-agent's or a workflow run's end, delivered as a prompt: nobody typed it.
   // The API delivers it as harness context (`synthetic`), which `rawText` leaves out, so it is
   // read from every text block, as `peerInfo` below and web `useTurnUserContent` do.
@@ -654,6 +657,7 @@ function UserMessageImpl({
   // An agent's finish: a quiet line and its report, not a bubble (web `SubagentNoticeRow`).
   if (agentNotice) return <AgentNotice prompt={agentNotice} onOpenSession={onSessionMention} />;
   if (peerInfo) return <PeerMessage info={peerInfo} />;
+  if (approvalInfo) return <ApprovalNotice notice={approvalInfo} />;
 
   // A prompt a person did not type here (Slack / Teams / Telegram, a reminder,
   // a trigger): the source pill over the files a channel sender sent and the

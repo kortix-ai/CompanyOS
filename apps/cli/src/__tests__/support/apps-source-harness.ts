@@ -40,6 +40,8 @@ export const MANIFEST = [
 export const api = {
   /** The workspace's flag `config_volume`. */
   flag: true,
+  /** The workspace's flag `config_one_tree`: the session's folder holds the repository's files, and no project folder is used. */
+  oneTree: false,
   /** The import made the project folder: the project metadata has `project_folder.made_at`. */
   imported: true,
   /** `metadata.project_folder.git_sha`: the commit the import copied. */
@@ -78,7 +80,7 @@ export function setUp(): void {
   box.home = join(box.tmp, 'home');
   for (const dir of [box.repo, join(box.mount, 'Apps'), box.home]) mkdirSync(dir, { recursive: true });
   Object.assign(api, {
-    flag: true, imported: true, importSha: 'a'.repeat(40), drives: [projectFolder()], skipped: [],
+    flag: true, oneTree: false, imported: true, importSha: 'a'.repeat(40), drives: [projectFolder()], skipped: [],
     drivesStatus: 200, projectStatus: 200, liveDeployment: null, calls: [], uploaded: null, onRequest: null, respond: null,
   });
   writeFileSync(join(box.repo, 'kortix.yaml'), MANIFEST);
@@ -170,7 +172,7 @@ function startServer(): string {
           project_id: path.endsWith(OTHER) ? OTHER : PROJECT, account_id: 'account_1', name: 'Atlas', repo_url: 'https://example.test/r.git', default_branch: 'main',
           manifest_path: 'kortix.yaml', status: 'active',
           metadata: api.imported ? { project_folder: { made_at: '2026-12-01T00:00:00.000Z', git_sha: api.importSha } } : {},
-          experimental: { apps: true, config_volume: api.flag },
+          experimental: { apps: true, config_volume: api.flag, ...(api.oneTree ? { config_one_tree: true } : {}) },
           created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
         });
       }

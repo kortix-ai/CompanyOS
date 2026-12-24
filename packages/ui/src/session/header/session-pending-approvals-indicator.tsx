@@ -1,6 +1,7 @@
 'use client';
 
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
+import { timeAgo } from '../../internal/lib/relative-time';
 /**
  * Header nudge for PER-SESSION pending approvals.
  *
@@ -17,7 +18,6 @@ import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popove
 import { openSessionQuickView } from '../panel/open-session-quick-view';
 import {
   isPendingAction,
-  relativeTime,
   riskTone,
   useSessionAudit,
 } from '../panel/session-audit-shared';
@@ -27,6 +27,7 @@ import { useState } from 'react';
 
 export function SessionPendingApprovalsIndicator({ sessionId }: { sessionId: string }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   // useSessionIds: `projectId`, `sessionId` = the Kortix (route) session id
   // the audit endpoint keys on — distinct from the OpenCode `sessionId` prop we
   // use to drive the panel's tab store.
@@ -95,7 +96,7 @@ export function SessionPendingApprovalsIndicator({ sessionId }: { sessionId: str
                   ) : null}
                 </div>
                 <p className="text-muted-foreground mt-0.5 text-xs">
-                  {a.acted_by_email ?? 'agent'} · {relativeTime(a.at)}
+                  {a.acted_by_email ?? 'agent'} · {timeAgo(a.at, locale)}
                 </p>
                 <div className="mt-2 flex items-center gap-1.5">
                   {a.approval_url ? (

@@ -1970,6 +1970,8 @@ export interface MemoryThreadLoadLayer {
   version: number;
   /** File page ids. */
   page_ids: string[];
+  /** Present only for v2 reads. A personal layer belongs to this user. */
+  store?: { kind: 'workspace' | 'agent' | 'me'; agent: string | null; owner: string | null };
 }
 
 /** The memory layers a thread loaded at its first turn. */
@@ -2489,6 +2491,15 @@ export const projectLlmRoutingPolicies = kortixSchema.table(
      * opt-out list unable to express the default at all.
      */
     modelOverrides: jsonb('model_overrides').default({}).$type<Record<string, boolean>>().notNull(),
+    /**
+     * Fallback chains of single agents, as `agentName -> chain`. An agent with
+     * no entry inherits the project's chain and rules; an entry replaces both
+     * for that agent's sessions, and an empty `models` means no fallback.
+     */
+    agentFallbacks: jsonb('agent_fallbacks')
+      .default({})
+      .$type<Record<string, Omit<ProjectLlmRoutingRule, 'model' | 'fallbackModels'> & { models: string[] }>>()
+      .notNull(),
     /**
      * @deprecated Superseded by `modelOverrides`. Retained un-read for one
      * release so a mixed-version rollout can't hit a missing column on the
@@ -10564,6 +10575,48 @@ export const configVolumes = kortixSchema.table('config_volumes', {
    */
   lastValidVersionId: text('last_valid_version_id'),
 }).enableRLS();
+
+/**
+ * A switch of a workspace to one tree (flag `config_one_tree`,
+ * apps/api/src/projects/one-tree/intent.ts) that has not finished: written
+ * before its first write to storage, gone when the switch is done or undone.
+ * - `phase`: `switching` until it is decided, then `settling` (the flag is
+ *   stored: the same transaction changes both; only finished from here) or
+ *   `undoing` (it will not be; only undone from here). Each change names the
+ *   phase it leaves. The job `one-tree-switch` goes on from a stopped one.
+ * - `base_version_id`: the config volume head the switch lands on.
+ * - `files`: what it read, and every write to storage before it is made, by
+ *   path (stamps and blob ids, never content). `json`: no query reads inside it.
+ * - `lease_*`: the process that works on it; past `lease_until` another may.
+ * The workspace twin is SQL-managed: one_tree_switches_project_id_workspaces_fk
+ * is NO ACTION, DEFERRABLE INITIALLY DEFERRED (not expressible in Drizzle).
+ */
+export const oneTreeSwitches = kortixSchema.table('one_tree_switches', {
+  projectId: uuid('project_id').primaryKey().references(() => projects.projectId, { onDelete: 'cascade' }),
+  phase: text('phase').default('switching').notNull(),
+  baseVersionId: text('base_version_id').notNull(),
+  files: json('files').$type<OneTreeSwitchFiles>().notNull(),
+  leaseId: uuid('lease_id').notNull(),
+  leaseUntil: timestamp('lease_until', { withTimezone: true }).notNull(),
+  attempts: integer('attempts').default(0).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+}, (table) => [
+  check('one_tree_switches_phase_check', sql`${table.phase} IN ('switching', 'undoing', 'settling')`),
+]).enableRLS();
+
+/** `one_tree_switches.files`. */
+export interface OneTreeSwitchFiles {
+  /** Each file of `/Project` when the switch read it: its stamp, by its path in Files. */
+  seen: Record<string, string>;
+  /** The files the switch put on the config volume: their blob ids, by repository path. */
+  added: Record<string, string>;
+  /** The files the switch put in `/Memory`: their blob ids, by path in Files. */
+  memory: Record<string, string>;
+  /** Late edits on their way: the blob id each place of `added` or `memory` gets next. Until that is known to be done, either id is the switch's. */
+  writing: Record<string, string>;
+  /** The version that takes the switch back: what it removes, and the version it lands on. */
+  undo?: { base: string; removes: string[] };
+}
 
 /**
  * The compile record of one config volume version (Config Volume Plan P3.3,

@@ -10,7 +10,8 @@
     "showDetails": "Mostrar os detalhes de {title}",
     "hideDetails": "Ocultar os detalhes de {title}",
     "deletedBy": "por {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} arquivadas"
+    "conversationCountWithArchived": "{count, number} · {archived, number} arquivadas",
+    "agentReaders": "Agentes com leitura"
   },
   "agentNavPrototype": {
     "variantRail": "Barra esquerda (atual)",
@@ -1415,6 +1416,10 @@
           "name": "Volume de configuração",
           "description": "A configuração deste espaço de trabalho (kortix.yaml, agents/, skills/) fica em um volume Platinum versionado em vez de no git. A Kortix ativa, um espaço de trabalho por vez."
         },
+        "memory_v2": {
+          "name": "Memória v2",
+          "description": "A memória tem três áreas: a wiki, uma memória por agente e Só eu. Os agentes veem cada índice a cada turno e abrem as páginas de que precisam. Requer o volume de configuração. A Kortix ativa, um workspace por vez."
+        },
         "change_request_automerge": {
           "name": "Mesclagem automática de solicitações de alteração",
           "description": "Uma solicitação de alteração de um agente com a permissão `project.config.automerge` é mesclada sozinha em vez de esperar uma revisão. A Kortix ativa, um espaço de trabalho por vez."
@@ -2256,6 +2261,13 @@
       "title": "Sessão não encontrada",
       "message": "Esta sessão não está mais disponível ou você não tem acesso a ela."
     },
+    "private": {
+      "title": "Esta sessão é privada",
+      "message": "Só as pessoas com quem ela é compartilhada podem abri-la. Peça acesso, e a pessoa que pode compartilhá-la decide.",
+      "waitingTitle": "Aguardando aprovação",
+      "waitingMessage": "A pessoa que pode compartilhar esta sessão decide. Ela abre aqui quando for aprovada.",
+      "denied": "Seu pedido não foi aprovado. Você pode pedir de novo."
+    },
     "legacy": {
       "title": "Sessão legada",
       "message": "Esta conversa foi importada do Suna. Restaure a sessão para carregar o histórico do chat — os arquivos dela já estão no espaço de trabalho, em legacy/.",
@@ -2529,7 +2541,9 @@
       "revertFailed": "Não foi possível reverter a solicitação de alteração.",
       "suggestionChanged": "Esta sugestão mudou: revise-a de novo antes de aceitá-la.",
       "autoDismissed": "Descartada automaticamente após {days, plural, one {# dia} other {# dias}}",
-      "reopenFailed": "Não foi possível restaurar a solicitação de alteração."
+      "reopenFailed": "Não foi possível restaurar a solicitação de alteração.",
+      "approveAsk": "Aprovar esta alteração?",
+      "waitingOnOthers": "Aguardando alguém que possa mesclar neste espaço de trabalho."
     }
   },
   "agents": {
@@ -3927,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} em {project}",
       "openSession": "Abrir sessão",
+      "openReview": "Abrir Revisar",
       "openReminders": "Abrir ciclos",
       "openTriggers": "Abrir triggers",
       "openChannels": "Abrir canais",
@@ -22039,7 +22054,7 @@
       "approved": "Aprovado",
       "denied": "Negado",
       "failed": "A decisão não foi aplicada",
-      "askedAgo": "Perguntado há {time}",
+      "askedAgo": "Perguntado {time}",
       "fromWorker": "de uma sessão de trabalho",
       "inSession": "Em {title}",
       "permissionTitle": "Executar {tool}?",
@@ -23259,7 +23274,10 @@
     "becomesShared": "Ela passa a ser uma conta compartilhada. Quem gerencia as conexões também pode gerenciá-la.",
     "onlyYouOpenDescription": "Ninguém mais pode abrir.",
     "loadFailed": "Não foi possível carregar quem tem acesso",
-    "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função."
+    "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função.",
+    "triggerReadersMembers": "Todos os membros do espaço de trabalho também têm acesso de leitura através do gatilho.",
+    "triggerReadersAgents": "Estes agentes também têm acesso de leitura através do gatilho: {agents}.",
+    "triggerReadersSave": "Salvar uma opção aqui substitui esse acesso."
   },
   "mfaStepUp": {
     "title": "Confirme que é você",
@@ -23893,6 +23911,27 @@
     "calendarUpcomingSr": "Próximo",
     "onEvent": "Em um evento"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Aprovada, ainda não executada",
+      "denied": "Recusada",
+      "succeeded": "Concluída",
+      "failed": "Falhou",
+      "unknown": "Pode ter sido executada",
+      "not_run": "Aprovada, mas não executada"
+    },
+    "reason": {
+      "permission": "A conta conectada não tem permissão para fazer isso.",
+      "sign_in": "O aplicativo não aceitou o login da conta conectada.",
+      "rate_limited": "O aplicativo limita a frequência de uso. Tente novamente mais tarde.",
+      "timeout": "O aplicativo não respondeu a tempo. Verifique-o antes de executar a ação de novo.",
+      "unavailable": "O aplicativo não está disponível no momento. Tente novamente mais tarde.",
+      "app_error": "O aplicativo retornou um erro.",
+      "content_changed": "O conteúdo mudou após a aprovação, então é preciso uma nova.",
+      "expired": "A aprovação expirou antes do início da ação."
+    },
+    "checkFirst": "O Kortix perdeu o rastro desta ação. Verifique o aplicativo antes de executá-la de novo."
+  },
   "chrome": {
     "pill": "Kortix no Chrome",
     "connectTitle": "Adicionar o Kortix ao Chrome",
@@ -24498,6 +24537,14 @@
     "manageFolderAccess": "Gerenciar acesso",
     "viewFolderAccess": "Ver acesso",
     "myDrive": "My drive",
+    "workspaceFolder": "Espaço de trabalho",
+    "namedFolder": "{name} (pasta)",
+    "memory": {
+      "title": "Memória",
+      "wiki": "Wiki",
+      "agents": "Agentes",
+      "onlyMe": "Só eu"
+    },
     "allFiles": "All files",
     "users": "Usuários",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24592,8 +24639,8 @@
       "key_scope_insufficient": "Sua chave de acesso não permite mudar quem tem acesso aqui.",
       "grantee_not_in_workspace": "Essa pessoa não está neste espaço de trabalho. Adicione-a ao espaço de trabalho primeiro e depois compartilhe.",
       "config_path_follows_agent": "O acesso a este arquivo segue a definição do agente. Compartilhe o arquivo do agente em /Config/agents.",
-      "project_folder_not_shareable": "/Project segue o acesso ao repositório e não pode ser compartilhado aqui.",
-      "project_folder_follows_repository": "/Project segue o acesso ao repositório. Compartilhe com um agente ou mude o acesso da pessoa ao repositório.",
+      "project_folder_not_shareable": "Espaço de trabalho segue o acesso ao repositório e não pode ser compartilhado aqui.",
+      "project_folder_follows_repository": "Espaço de trabalho segue o acesso ao repositório. Compartilhe com um agente ou mude o acesso da pessoa ao repositório.",
       "agent_view_follows_release": "A visão deste agente segue a versão publicada. Altere o agente.",
       "files_reserved_name_taken": "Uma pasta de nível superior já usa um nome reservado: {folders}. Renomeie-a e tente de novo.",
       "files_move_crosses_config": "Nada se move entre Arquivos e a configuração do espaço de trabalho.",
@@ -28186,12 +28233,6 @@
       "palette": {
         "heading": "Memória"
       },
-      "company": {
-        "subtitle": "O que todo agente deste espaço de trabalho sabe.",
-        "title": "Memória do espaço de trabalho",
-        "place": "Espaço de trabalho",
-        "unavailable": "Ainda não está disponível neste espaço de trabalho."
-      },
       "rememberThis": {
         "label": "Lembrar isto",
         "saved": "Salvo na memória",
@@ -29000,10 +29041,9 @@
     "finished": "Concluído: de volta ao Kortix",
     "fallbackReason": "Uma etapa que só você pode fazer",
     "subtitleWaiting": "Assuma o controle, faça esta etapa e pressione Concluído.",
-    "subtitleHolding": "Você está no controle. Pressione Concluído no painel Navegador do agente ao terminar.",
     "subtitleDone": "O Kortix continua na mesma página.",
     "takeOver": "Assumir o controle",
-    "preparing": "Preparando…"
+    "open": "Abrir"
   },
   "browserDefaults": {
     "title": "Navegador do agente",
@@ -29565,7 +29605,11 @@
     "onlyOnHeader": "Somente em",
     "projectDefault": "Padrão do espaço de trabalho · toda solicitação",
     "kortixPicks": "O Kortix escolhe",
-    "useMyOwn": "Usar os meus"
+    "useMyOwn": "Usar os meus",
+    "agentTitle": "Se o modelo falhar",
+    "agentInherits": "Segue o roteamento do espaço de trabalho.",
+    "agentOwn": "Definido para este agente.",
+    "agentReset": "Usar o do espaço de trabalho"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessão do agente · {id}",
@@ -31358,7 +31402,8 @@
     "connectRowTitle": "Conectar um repositório existente",
     "connectRowDescription": "Aponte este workspace para um repositório do GitHub que você já tem. Ele precisa de um arquivo de manifesto na raiz.",
     "connectAction": "Conectar",
-    "managedByKortix": "Gerenciado pela Kortix."
+    "managedByKortix": "Gerenciado pela Kortix.",
+    "configVolumeDescription": "O repositório vinculado a este espaço de trabalho. A configuração fica no Kortix."
   },
   "configExport": {
     "title": "Exportação para Git",
@@ -31483,7 +31528,13 @@
       "link": "Links e submódulos não são copiados.",
       "name": "O nome ou a pasta não funciona nos dois lados."
     },
-    "more": "{count, plural, one {Mais # arquivo} other {Mais # arquivos}}"
+    "more": "{count, plural, one {Mais # arquivo} other {Mais # arquivos}}",
+    "oneTree": {
+      "warning": "Enquanto estiver ativada, qualquer pessoa que possa fazer push no repositório pode alterar os agentes, os prompts e as permissões deles, mesmo sem acesso no Kortix. Qualquer pessoa que possa editar os arquivos do espaço de trabalho altera o repositório.",
+      "onDescription": "As alterações no Kortix viram commits em <code>{branch}</code>. Os pushes para <code>{branch}</code> alteram os arquivos do espaço de trabalho e a memória dele. Quando os dois lados alteram as mesmas linhas, a alteração mais recente fica e a outra é guardada no histórico.",
+      "folderTaken": "Arquivos já tem uma pasta chamada Memory. Mova os arquivos dela e sincronize de novo.",
+      "tooManyFiles": "O espaço de trabalho tem mais arquivos do que a sincronização aceita. Exclua alguns e sincronize de novo."
+    }
   },
   "configVersions": {
     "title": "Versões",
@@ -31971,7 +32022,8 @@
       "command": "Comando",
       "extension": "Extensão",
       "tool": "Ferramenta",
-      "role": "Função"
+      "role": "Função",
+      "session": "Sessão"
     },
     "levels": {
       "read": "leitura",

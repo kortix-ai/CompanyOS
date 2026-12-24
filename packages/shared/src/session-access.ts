@@ -32,6 +32,12 @@ export interface SessionAccessView {
   ownerLabel: string;
 }
 
+/** Who else may read a trigger's runs, on top of their sharing (`session_readers` in kortix.yaml). */
+export interface TriggerReaders {
+  humans: string;
+  agents: readonly string[];
+}
+
 /** The `ProjectSession` fields the rule reads (`@kortix/sdk`). */
 export interface SessionOwnership {
   is_owner?: boolean;
@@ -40,6 +46,15 @@ export interface SessionOwnership {
   owner_email?: string | null;
   visibility?: string | null;
   sharing?: { mode: string; memberIds?: string[]; groupIds?: string[] } | null;
+  trigger_readers?: TriggerReaders | null;
+}
+
+/** "every workspace member and the agent observer", or null when the policy adds nobody. */
+export function triggerReadersPhrase(readers: TriggerReaders | null | undefined): string | null {
+  const parts: string[] = [];
+  if (readers?.humans === 'members') parts.push('every workspace member');
+  if (readers?.agents.length) parts.push(`the ${readers.agents.length === 1 ? 'agent' : 'agents'} ${readers.agents.join(', ')}`);
+  return parts.length > 0 ? parts.join(' and ') : null;
 }
 
 /** The owner's name for display. "You" when the viewer owns it. */
@@ -72,6 +87,10 @@ function countPhrase(count: number, singular: string): string | null {
 export function sessionAccessSummary(session: SessionOwnership): string {
   const owner = sessionOwnerName(session);
   if (session.visibility === 'project') return 'Every member of this workspace can open it.';
+  // "Only X" is false while the trigger of the run lets somebody else read it.
+  const readers = triggerReadersPhrase(session.trigger_readers);
+  const also = readers ? ` Its trigger also lets ${readers} read it.` : '';
+  const alone = readers ? `${owner} can open it.` : `Only ${owner === 'You' ? 'you' : owner} can open it.`;
   if (session.visibility === 'restricted') {
     const sharing = session.sharing;
     const memberIds = sharing && sharing.mode === 'members' ? (sharing.memberIds ?? []) : [];
@@ -79,9 +98,7 @@ export function sessionAccessSummary(session: SessionOwnership): string {
     const parts = [countPhrase(memberIds.length, 'member'), countPhrase(groupIds.length, 'group')]
       .filter((part): part is string => part !== null)
       .join(' and ');
-    const holder = owner === 'You' ? 'you' : owner;
-    if (!parts) return `Only ${holder} can open it.`;
-    return `${holder === 'you' ? 'You' : holder} and ${parts} can open it.`;
+    return parts ? `${owner} and ${parts} can open it.${also}` : `${alone}${also}`;
   }
-  return owner === 'You' ? 'Only you can open it.' : `Only ${owner} can open it.`;
+  return `${alone}${also}`;
 }

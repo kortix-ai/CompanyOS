@@ -33,12 +33,9 @@ const useSafeReducedMotion: () => boolean = (() => {
 interface SandboxHealthPillProps {
   /** Optional — opens a detailed health sheet. Hidden when omitted. */
   onHealth?: () => void;
-  /** Rendered in this slot while the faulted health pill is hidden: the thread's
-   *  "Live updates paused" pill (COR-144), so the two never stack. */
-  whenReachable?: React.ReactNode;
 }
 
-export function SandboxHealthPill({ onHealth, whenReachable }: SandboxHealthPillProps) {
+export function SandboxHealthPill({ onHealth }: SandboxHealthPillProps) {
   const { t } = useTranslation();
   const { sandboxUrl } = useSandboxContext();
   const { reachable, downSince, checked, connection } = useSandboxReachability(sandboxUrl);
@@ -66,10 +63,7 @@ export function SandboxHealthPill({ onHealth, whenReachable }: SandboxHealthPill
     return () => loop.stop();
   }, [show, reduceMotion, pingAnim]);
 
-  // Decoupled from `reachable`: when the live stream drops and reachability is
-  // non-faulted (waking/connecting/unknown), `whenReachable` (LiveUpdatesPausedPill)
-  // must still render rather than letting both pills suppress each other.
-  if (!show) return whenReachable ? <>{whenReachable}</> : null;
+  if (!show) return null;
 
   const pingScale = pingAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 2.2] });
   const pingOpacity = pingAnim.interpolate({ inputRange: [0, 1], outputRange: [0.6, 0] });

@@ -47,6 +47,7 @@ mock.module('react-native-safe-area-context', () => ({
 mock.module('@/components/kortix/back-button', () => ({ BackButton: noop }));
 mock.module('@/components/kortix/header-button', () => ({
   HEADER_BUTTON_PT: 44,
+  MENU_ICON_SIZE: 22,
   HEADER_BUTTON_SIZE: 'icon-lg',
   HEADER_ICON_SIZE: 22,
 }));

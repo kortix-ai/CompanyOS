@@ -4,9 +4,10 @@ import { registerChatOlderLoader } from './older-history-registry';
 import { withWorkspaceSkills } from '../composer/workspace-skills';
 import { parseModelSwitches, placeModelSwitches } from './model-switches';
 import { uiRoutes } from '../../lib/routes';
-import { isQuestionTool } from '@kortix/sdk';
+import { isQuestionTool, type ChangeRequest } from '@kortix/sdk';
 import { SessionAccessPrompt } from '../prompts/session-access-prompt';
 import { SessionApprovalPrompt } from '../prompts/session-approval-prompt';
+import { SessionChangeRequestPrompt, UndoMergeHost } from '../prompts/session-change-request-prompt';
 import { SessionConnectRequestsProvider } from '../prompts/session-connect-card';
 import { childSessionHref } from '../tool/tools/session-spawn-urls';
 import { SessionPermissionPrompt } from '../prompts/session-permission-prompt';
@@ -38,6 +39,7 @@ import {
   sessionLogWithFullTexts,
 } from '@kortix/sdk';
 import {
+  qk,
   useProjectSession,
   useSessionLogOlder,
   useSessionLogRecord,
@@ -50,6 +52,7 @@ import {
   ArrowBendUpLeftIcon,
   StackIcon as Layers,
 } from '@phosphor-icons/react';
+import { useQueryClient } from '@tanstack/react-query';
 import { m } from 'motion/react';
 import { jumpToOutcome } from '../outcomes/jump-to-outcome';
 import { useIsMobile, useIsPhone } from '../../hooks/use-mobile';
@@ -113,6 +116,7 @@ import {
   turnRendersQueued,
   workingTurnDrawsBusyRow,
   type WorkingTurnResolution,
+  type ProjectSession,
   type SessionMessageAuthor,
   type SessionTurnOutcome,
 } from '@kortix/sdk';
@@ -1442,9 +1446,9 @@ export function SessionChat({
   const [commandError, setCommandError] = useState<KortixSendError | null>(null);
   const [modelErrorReset, setModelErrorReset] = useState<{ sessionId: string; atMs: number } | null>(null);
   const clearCommandError = useCallback((pickedAtMs: number) => {
-    setCommandError((current) => current === commandError ? null : current);
+    setCommandError(null);
     setModelErrorReset({ sessionId, atMs: pickedAtMs });
-  }, [sessionId, commandError]);
+  }, [sessionId]);
   const lastPromptModel = useMemo(() => latestPromptModel(messages), [messages]);
   const local = useSessionModelSelection({
     onModelChanged: clearCommandError,
@@ -1467,9 +1471,12 @@ export function SessionChat({
    * `undefined` on an empty one, which rendered no agent in the picker while
    * the send still went out under the server's manifest default.
    */
+  // The agent the session row saves outranks the host's: any client's switch
+  // moves it (KRTX-5912), and it may be outside this person's roster.
+  const rowAgent = projectSessionRow?.agent_name?.trim();
   const composerAgent = resolveComposerAgent({
     agents,
-    boundAgent: boundAgentName,
+    boundAgent: rowAgent && rowAgent !== 'default' ? rowAgent : boundAgentName,
     defaultAgent: projectConfig?.default_agent,
     selectedAgent: local.agent.current?.name ?? null,
   });
@@ -1487,7 +1494,6 @@ export function SessionChat({
   // The slash menu lists only the commands the composer's agent may run. The
   // transcript keeps the full list: a past turn may have run any of them.
   const { data: agentCommands } = useRuntimeCommands({ agent: composerAgentName ?? undefined });
-  const localAgentSet = local.agent.set;
   const localModelCurrentKey = local.model.currentKey;
   // Wire model to SEND: `auto` when on the default (gateway resolves it), else
   // the explicit pick. Always send this — not currentKey, which is for display.
@@ -1504,31 +1510,6 @@ export function SessionChat({
   const localModelSet = local.model.set;
   const localModelVisible = local.model.visible;
   const localVariantSet = local.model.variant.set;
-
-  // Default the agent picker to whichever agent owns the latest assistant
-  // turn in this session. Catches PM onboarding sessions (first turn was PM),
-  // "Ask PM" sessions, team-agent ticket sessions, etc. — without relying on
-  // title patterns. Falls through if there's no assistant msg yet.
-  const defaultedAgentRef = useRef(false);
-  useEffect(() => {
-    if (defaultedAgentRef.current) return;
-    if (!messages || messages.length === 0) return;
-    let lastAgent: string | null = null;
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const message = messages[i];
-      if (message?.role === 'assistant' && message.agent) {
-        lastAgent = message.agent;
-        break;
-      }
-    }
-    if (!lastAgent) return;
-    const agentEntry = local.agent.list.find((a: any) => a?.name === lastAgent);
-    if (!agentEntry) return;
-    if (local.agent.current?.name !== lastAgent) {
-      local.agent.set(lastAgent);
-    }
-    defaultedAgentRef.current = true;
-  }, [messages, local.agent]);
 
   const pendingPromptHandled = useRef(false);
 
@@ -1642,7 +1623,9 @@ export function SessionChat({
     [receiptSessionId],
   );
 
-  // ---- Start-stash PICKS seeding (model/agent/variant) ----
+  // ---- Start-stash PICKS seeding (model/variant) ----
+  // The stash's agent is not seeded: the session was created with it, and the
+  // composer shows the agent the session row saves.
   //
   // The stash no longer carries the first prompt for this host: the prompt is
   // a durable inbox row before this component ever mounts (created server-side
@@ -1661,7 +1644,6 @@ export function SessionChat({
     if (!stash) return;
     pendingPromptHandled.current = true;
     clearStartStash(sessionId);
-    if (stash.agent) localAgentSet(stash.agent);
     // The seed and the legacy replay share ONE validity check. A stash that
     // names a model this session's catalog does not list must neither seed
     // the store nor ride the legacy prompt.
@@ -1694,7 +1676,8 @@ export function SessionChat({
 
   const agentNames = useMemo(() => local.agent.list.map((a) => a.name), [local.agent.list]);
 
-  // ---- Restore the agent from the last user message ----
+  // Neither the agent nor the model is restored from the transcript. The agent
+  // is the one the session row saves (`useSessionModelSelection`, KRTX-5912).
   // The model needs no seed: `lastPromptModel` above feeds the resolution
   // directly. Seeding it into the picker slots leaked one session's model into
   // every other session of the same agent, and was skipped whenever the
@@ -1709,15 +1692,6 @@ export function SessionChat({
     void promptInbox.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [newestUserBubbleId]);
-  const lastUserMsgIdRef = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!lastUserMessage) return;
-    if (lastUserMsgIdRef.current === lastUserMessage.message_id) return;
-    lastUserMsgIdRef.current = lastUserMessage.message_id;
-    const msg = lastUserMessage;
-    if (msg.agent) local.agent.set(msg.agent);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lastUserMessage?.message_id]);
 
   // ---- Session status ----
   // Use sync store as primary (matches OpenCode), fall back to status store
@@ -3597,7 +3571,42 @@ export function SessionChat({
   >({});
   // A mounted session holds the sent pictures; the last one to unmount revokes them.
   useEffect(() => retainSentAttachmentPreviews(), []);
-  const handleSend = useCallback(
+  // A pick that is still switching the session comes first, whatever sends
+  // (KRTX-5912). Resolves once the session runs the picked agent; throws when
+  // the switch was refused, which says why in its own toast.
+  const pendingAgentSwitch = local.agent.pendingSwitch;
+  const [awaitsAgentSwitch, setAwaitsAgentSwitch] = useState(false);
+  const agentPickSettled = useCallback(async () => {
+    const picked = pendingAgentSwitch();
+    if (!picked) return;
+    setAwaitsAgentSwitch(true);
+    const ran = await picked.finally(() => setAwaitsAgentSwitch(false));
+    if (!ran) throw new Error('Not sent, because the agent switch was refused');
+  }, [pendingAgentSwitch]);
+
+  // The newest render's model, for a send that waited. A thread that left the
+  // screen renders no newer one: its send names only the session's own model,
+  // never a default of the agent it had.
+  const selectionRef = useRef<{ model?: ModelKey; variant?: string; fromSession?: boolean }>({});
+  selectionRef.current = { model: local.model.sendKey, variant: local.model.variant.current, fromSession: local.model.fromSession };
+  const mountedRef = useRef(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  const selectionNow = (): typeof selectionRef.current =>
+    mountedRef.current || selectionRef.current.fromSession ? selectionRef.current : {};
+  const queryClient = useQueryClient();
+  /** The agent the session row names; undefined: no row yet, or the workspace default. */
+  const savedAgent = () => {
+    if (!projectId || !projectSessionId) return undefined;
+    const name = queryClient.getQueryData<ProjectSession>(qk.project.session(projectId, projectSessionId))?.agent_name;
+    return name && name !== 'default' ? name : undefined;
+  };
+
+  const sendNow = useCallback(
     async (
       rawText: string,
       files?: AttachedFile[],
@@ -3779,26 +3788,23 @@ export function SessionChat({
       const receiptTurnId = willQueue ? workingTurnIdRef.current : messageID;
 
       const options: Record<string, unknown> = {};
-      const overrideAgent = overrides?.agent;
       const overrideModel = overrides?.model;
       const overrideVariant = overrides?.variant;
-      if (overrideAgent !== undefined) {
-        if (overrideAgent) options.agent = overrideAgent;
-      } else if (composerAgentName) {
-        // The name the picker is SHOWING, not `local.agent.current`: an
-        // inaccessible project default resolves to the first agent this user
-        // holds a grant on, and the send must carry that same one.
-        options.agent = composerAgentName;
-      }
+      // The send names no agent of its own: it runs the agent the session row
+      // saves, which a pick switches first (`useSessionModelSelection`,
+      // KRTX-5912). A stale picker can never move the session back.
+      if (overrides?.agent) options.agent = overrides.agent;
+      const agentAtSend = savedAgent() ?? composerAgentName;
+      const selected = selectionNow();
       if (overrideModel !== undefined) {
         if (overrideModel) options.model = overrideModel;
-      } else if (local.model.sendKey) {
-        options.model = local.model.sendKey;
+      } else if (selected.model) {
+        options.model = selected.model;
       }
       if (overrideVariant !== undefined) {
         if (overrideVariant) options.variant = overrideVariant;
-      } else if (local.model.variant.current) {
-        options.variant = local.model.variant.current;
+      } else if (selected.variant) {
+        options.variant = selected.variant;
       }
 
       // Parts: the text first, then each attachment as a handle-only file part
@@ -3857,6 +3863,16 @@ export function SessionChat({
             markHeldSendFailed(err);
             return messageID;
           }
+        }
+        // A pick made while this send waited (uploads, an earlier send) switches
+        // the session first, so the message runs that agent: with its model, not
+        // the one the old agent had at Send. A refused pick leaves the send as it was.
+        await pendingAgentSwitch();
+        const agentNow = savedAgent();
+        if (agentNow && agentNow !== agentAtSend) {
+          const now = selectionNow();
+          if (overrideModel === undefined) options.model = now.model;
+          if (overrideVariant === undefined) options.variant = now.variant;
         }
         const parts: SessionPromptPart[] = [textPrompt];
         try {
@@ -4147,6 +4163,7 @@ export function SessionChat({
       noteSendReceipt,
       acceptSendReceipt,
       clearSendReceipt,
+      pendingAgentSwitch,
       composerAgentName,
       local.model.currentKey,
       local.model.sendKey,
@@ -4157,6 +4174,16 @@ export function SessionChat({
       sessionState,
       tComposerAttachments,
     ],
+  );
+  // The newest render's send: after a pick settled it carries the picked agent's model.
+  const sendNowRef = useRef(sendNow);
+  sendNowRef.current = sendNow;
+  const handleSend = useCallback(
+    async (...message: Parameters<typeof sendNow>) => {
+      await agentPickSettled();
+      return sendNowRef.current(...message);
+    },
+    [agentPickSettled],
   );
 
   /**
@@ -4218,6 +4245,11 @@ export function SessionChat({
     async (messageId: string, text: string, kept: NormalizedAttachment[] = []) => {
       if (!sessionState) return;
       setEditSendPending(true);
+      // Before the rewind: a refused switch leaves the editor open and nothing staged.
+      if (!(await agentPickSettled().then(() => true, () => false))) {
+        setEditSendPending(false);
+        return;
+      }
       try {
         await sessionState.rewind(messageId);
         // THE QUEUED ROWS GO, and this is not a preference.
@@ -4265,7 +4297,8 @@ export function SessionChat({
         // The kept attachments go again: a saved copy as a URL part, a path-only upload as its ref.
         const { files, text: sendText } = editResendAttachments(kept, text);
         const resend = files.length ? files : undefined;
-        await handleSend(sendText, resend, undefined, undefined, editSend).catch(() => {
+        // Not `handleSend`: the rewind is staged, so a pick refused by now must not drop the edited text.
+        await sendNowRef.current(sendText, resend, undefined, undefined, editSend).catch(() => {
           sendOk = false;
         });
         // Mirror the SDK's own send path (`use-session.ts` `sendParts`, which
@@ -4293,7 +4326,7 @@ export function SessionChat({
         setEditSendPending(false);
       }
     },
-    [sessionState, promptInbox.prompts, promptInbox.remove, handleSend, tHardcodedUi],
+    [sessionState, promptInbox.prompts, promptInbox.remove, agentPickSettled, tHardcodedUi],
   );
 
   // One Stop = one inbox hold + one abort. `runStopSequence` (stop-sequence.ts)
@@ -4539,6 +4572,11 @@ export function SessionChat({
       // success clears the draft, so the command is lost with nothing on screen
       // to say so.
       if (commandInFlightRef.current) return false;
+      // Kept in the composer (or the held list) until the pick settled: it runs the picked agent.
+      if (pendingAgentSwitch()) {
+        void agentPickSettled().catch(() => {});
+        return false;
+      }
       setCommandError(null);
 
       playSound('send');
@@ -4642,6 +4680,8 @@ export function SessionChat({
       sessionId,
       scrollToBottom,
       sessionState,
+      pendingAgentSwitch,
+      agentPickSettled,
       executeCommand,
       composerAgentName,
       local.model.currentKey,
@@ -4661,7 +4701,7 @@ export function SessionChat({
   // again before the next one is considered.
   useEffect(() => {
     const next = heldCommands[0];
-    if (!next) return;
+    if (!next || awaitsAgentSwitch) return;
     if (
       !canReleaseHeldCommand({
         sessionWorking: effectiveBusy,
@@ -4675,7 +4715,7 @@ export function SessionChat({
     if (handleCommand(next.command, next.args, next.split)) {
       setHeldCommands((held) => held.filter((entry) => entry.id !== next.id));
     }
-  }, [heldCommands, effectiveBusy, runtimeReady, awaitingUserInput, queueRows.rows, handleCommand]);
+  }, [heldCommands, awaitsAgentSwitch, effectiveBusy, runtimeReady, awaitingUserInput, queueRows.rows, handleCommand]);
 
   const pathname = useUiPathname();
   const router = useUiRouter();
@@ -5303,6 +5343,30 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
+  // The change requests that wait on a person, docked on the chat input. The
+  // read lives in `SessionOutcomesProvider`; a session switch clears it.
+  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
+    { sessionId: undefined, requests: [] },
+  );
+  const handleAwaitingCrs = useCallback(
+    (requests: ChangeRequest[]) =>
+      setAwaitingCrs((prev) =>
+        prev.requests.length === 0 && requests.length === 0 ? prev : { sessionId: projectSessionId, requests },
+      ),
+    [projectSessionId],
+  );
+  const changeRequestDock = useMemo(
+    () =>
+      projectId && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
+        <SessionChangeRequestPrompt
+          key={projectSessionId}
+          projectId={projectId}
+          requests={awaitingCrs.requests}
+          onOpen={setOpenCrId}
+        />
+      ) : undefined,
+    [projectId, projectSessionId, awaitingCrs, setOpenCrId],
+  );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
   const crParam = readOnly ? null : (searchParams?.get('cr') ?? null);
@@ -5709,6 +5773,7 @@ export function SessionChat({
                       onOpen={handleOpenOutcome}
                       onJump={handleJumpToOutcome}
                       jumping={jumpingToOutcome}
+                      onAwaitingPersonChange={readOnly ? undefined : handleAwaitingCrs}
                     >
                       <ToolActivateContext.Provider value={toolActivate}>
                         {/* The first prompt's producer copy (`useFirstPromptPreviewStore`),
@@ -6051,7 +6116,7 @@ export function SessionChat({
 
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
-            <>
+            <UndoMergeHost>
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
@@ -6084,6 +6149,7 @@ export function SessionChat({
                 draftActive={!deferComposerFocus}
                 attachRequestId={attachRequestId}
                 isBusy={isBusy}
+                isSending={awaitsAgentSwitch}
                 // The ONE projection, not the 300 ms busy fade: it is what
                 // decides whether a `/` command may be dispatched, and a fade
                 // timer that has already lapsed would let one abort a live turn.
@@ -6146,6 +6212,8 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
+                inputSlot={changeRequestDock}
+                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
@@ -6174,7 +6242,7 @@ export function SessionChat({
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
-            </>
+            </UndoMergeHost>
           )}
         </SessionBodyRow>
       </ComposerDropZone>

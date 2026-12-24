@@ -21,9 +21,21 @@ Local, synthetic, **not** a production claim. Base `e30f245d`; Bun 1.4.4, Postgr
 | `gateway/breakdown` | 6/s | 91/101/121, 87/92/112 | 50/58/70, 50/55/68 | 37% |
 | `usage/cost-summary` | 1/s | 209/222/228, 205/210/216 | 118/126/133, 117/130/137 | 37% |
 | `usage/session-costs` | 1/s | 129/149/157, 128/157/185 | 68/87/96, 65/86/101 | 35% |
-| `usage/cost-by-project` | 1/s | 63/71/90, 63/71/96 | 56/70/78, 54/64/80 | 12% |
+| `usage/cost-by-project` | 1/s | 63/71/90, 63/71/96 | 56/70/78, 54/64/80 | not confirmed, see below |
 
 The last two were measured later, on base `8f452f75`, with 241 requests a round.
+
+**Repeated on the same cores**, 2026-12-23, 4 alternating rounds a version. The table above, and the first session search table, come from runs with each version on its own cores, which can move p99 by itself. The other ten rows were not repeated; their gains are 37% and more. Ranges of the rounds in ms:
+
+| Read | Database | p50 | p99 | Verdict |
+|---|---|---|---|---|
+| session search, sidebar, 1/s | same machine | 1259-1269 to 610-623 | 1326-1372 to 651-686 | 48%, confirmed |
+| `usage/session-costs`, 8/s, 15 people | same machine | 137-438 to 64-66 | 321-591 to 88-95 | faster; the base was saturated, no percentage |
+| | 4.2 ms away | 501-517 to 89-91 | 591-615 to 131-138 | faster; the base refused 10 to 13% with 429 |
+| `usage/cost-by-project`, 8/s, 15 people | same machine | 63 to 54-56 | 84-96 to 78-83 | not confirmed: 1.4% |
+| | 4.2 ms away | 78-79 to 69-70 | 104-163 to 93-151 | not confirmed |
+
+The first base round of the search read a cold disk (p99 23 s) and is left out. `cost-by-project` would not have been kept on this result: its median is 12% lower, its p99 gain is not proven, and nothing is slower.
 
 `gateway/usage` and `gateway/sources` share the same change. Their medians fell (84 to 48 ms, 20 to 16 ms); their p99 gains were inside the noise, so they are not claimed.
 
@@ -111,9 +123,21 @@ The first two rows and the third are of the merged version `8c36d91`. It reserve
 
 A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at p99 on the same machine, and no verdict 4.2 ms away.
 
-**The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads: the answer for the owner, a stranger, no credential and a wrong one, the fields the answer must have, and the statements it may run, also with four times the rows. All 34 resource-relative reads reject an absent id; `/me` and `/notifications` describe the caller and have no resource id. The 14 child-resource reads also reject an absent child inside an accessible workspace. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
+**The gate for signed-in reads** (`src/__tests__/integration-read-gate.test.ts`). For 36 of the busiest reads and the three cost reads: the answer for the owner, a stranger, no credential and a wrong one, the fields the answer must have, and the statements it may run, also with four times the rows. All 34 resource-relative reads reject an absent id; `/me`, `/notifications` and the cost reads describe the caller and have no resource id. The 14 child-resource reads also reject an absent child inside an accessible workspace. It runs in the database lanes: nightly on `dev`, in the release suite, and on a pull request with the `test` label. Statements, not milliseconds: they are the same on every machine. On `6b839516`, before the changes above, it fails on both change request reads and both Drive reads. The review inbox has no budget: it starts background work that its count includes.
+
+**Artifact page and list** (`artifacts/service.ts`, `projects/lib/artifact-access.ts`). The page read, one after another: the caller's access, the artifact row, its publisher's grants, its publisher's groups, the people, then its files in storage. The row is now read next to the access and used only after it, grants and groups at once, and people and files at once. A one-file artifact asks storage for its file once, not twice; the drive row is read once. 21 to 19 statements. Prod, 24 h to 2026-12-22: 16,700 pages, p50 213 ms. Base `60fe1760`, storage answers in 50 ms, half folders and half single files, 3 people, 20/s, 4 alternating rounds a version on the same cores, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| page | 4.2 ms away | 239-242 to 189-195 | 309-319 to 247-264 | 15% |
+| | same machine | 114-115 to 112 | 135-141 to 131-136 | not claimed |
+| list | 4.2 ms away | 127-129 to 108-112 | 183-192 to 158-167 | 9% |
+
+The list gains because it asks the same publisher check. Predicted for the page: p50 at least 10% lower; measured 20%.
 
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
+
+**Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.
 
 **Rejected: session list.** Passing on the project row's flags and reading the models next to the working state saves 2 of 27 statements and three waits. With the database 4.2 ms away the median went from 176-196 to 151-174 ms, but p99 had no verdict in 4 and then in 8 rounds a version: 207-340 to 205-256. Session detail already reads in parallel up to the pool size: nothing safe to gain.
 

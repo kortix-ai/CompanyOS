@@ -92,10 +92,11 @@ import {
 import { parseChannelMessage, slackConversationName, type ChannelMessageInfo } from './channel-message';
 import { SourceCard, SourcePill } from './source-pill';
 import { parseVoiceTurn, type VoiceTurnInfo } from './voice-turn';
+import { ApprovalNoticeRow } from './approval-notice-row';
 import { PeerMessageRow } from './peer-message-row';
 import { NoticeBatchGroup } from './notice-batch-group';
 import { parseNoticeBatch } from './subagent-notice';
-import { parsePeerMessagePrompt } from '@kortix/shared';
+import { parseApprovalNotice, parsePeerMessagePrompt } from '@kortix/shared';
 import { useChannelBindings } from '../../internal/hooks/use-channel-bindings';
 import { useSessionIds } from '../../providers/session-ids';
 import { CHANNEL_BRAND_COLOR, ChannelBrandMark, channelPlatformLabel } from './channel-brand';
@@ -1772,6 +1773,8 @@ export function UserMessage({
 
   // A reminder fire: platform-written `[REMINDER …]` header + the reminder text.
   const reminderInfo = useMemo(() => parseReminderPrompt(rawText), [rawText]);
+  // How a person decided a held connector call, or what the approved call did.
+  const approvalInfo = useMemo(() => parseApprovalNotice(rawText), [rawText]);
 
   // A voice call's turn the voice answered itself (its note in the session: voice-turn.ts).
   const voiceTurnInfo = useMemo(() => (message.origin === 'automation' || message.origin === 'steer' || message.origin === 'prompt' || !message.origin ? parseVoiceTurn(rawText) : null), [message.origin, rawText]);
@@ -2031,6 +2034,10 @@ export function UserMessage({
 
   if (reminderInfo) {
     return <ReminderMessage info={reminderInfo} actions={actions} />;
+  }
+
+  if (approvalInfo) {
+    return <ApprovalNoticeRow notice={approvalInfo} />;
   }
 
   if (noticeBatch) {

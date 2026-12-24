@@ -5,6 +5,51 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (upload progress while a send holds the files)
+- `submit(ids, { keepListed: true })` on the prompt attachment controller and `usePromptAttachments`: the
+  handed-off entries stay in `attachments`, marked `submitted`, so a composer that keeps its draft on screen
+  still draws their progress. Without the option nothing changes.
+- A `409 session_already_exists` answer to a session create no longer reaches `onError`; the call still
+  rejects with the `ApiError`. A caller that sends a create again under the id it minted opens that session.
+
+### Added (ask for a session you may not read)
+- `GrantResourceType` takes `'session'` (level `read`). `getWorkspaceSession` of a session a workspace member may not
+  read still answers 404; `requestAccessOf(error)` now returns the ask for it. An allow adds the person to the session's sharing.
+- `GrantRequest.requester_name` and `resource_name`: who asks, and the session's title, for a caller who may decide the request.
+- `useGrantRequests(id, { refetchInterval })` polls while the caller waits for a decision.
+
+### Changed (an agent pick switches the session for every client)
+- `useSessionModelSelection` with `projectSessionId`: `agent.set` calls `PUT /workspaces/:id/sessions/:sid/agent`,
+  and `agent.current` is the agent the session saves. A refused switch changes nothing and goes to `onToast`.
+  `agent.pendingSwitch()` is a promise while a switch runs; await it before a send. `useSessionAgentSwitch` is
+  the same switch without the model state.
+- `model.fromSession`: `model.currentKey` is the session's own model, which an agent switch keeps, not a
+  default of the agent.
+- `session.send(…, { agent })` switches the session. Without `agent` the session's saved agent runs.
+
+### Changed (a model pick is instant and applies to the next prompt)
+- `useSessionModelSelection`: `model.set` changes `model.currentKey` and `model.sendKey` at once and
+  makes no request. The next prompt carries the pick. Before, a pick waited for
+  `PUT /workspaces/:id/sessions/:sid/model`, which also reconfigured the running session. To change
+  the session's saved model, call `setWorkspaceSessionModel` or `session.changeModel`.
+- `onModelChanged` runs in the same tick as `model.set(model, { recent: true })`.
+- `useRuntimeLocal` takes `projectSessionId`: a pick is kept under the durable session id, so one made
+  while the session boots stands in the live thread. An automatic seed no longer replaces a pick, and
+  a gateway fallback outranks a pick only after a prompt carried it.
+- `useModelStore`: `isSessionModelUnsent(sessionId)` and `settleSessionModel(sessionId, pick, atMs, sent)`.
+
+### Changed (the age of a message follows `locale`; no type changes)
+- `formatMessageDay` writes the age in the `locale` it is given ("vor 3 Stunden"), as it already did
+  the date. Without a `locale`, with an English one, or on a runtime without
+  `Intl.RelativeTimeFormat` (Hermes), the text is the same English as before.
+
+### Added (one agent's own model fallback chain)
+- `setGatewayAgentFallback(workspaceId, agentName, chain)` and `resetGatewayAgentFallback(workspaceId, agentName)`,
+  on the client as `workspace(id).gateway.routing.setAgent` and `.resetAgent`, and on React
+  `useGatewayRoutingPolicy` as `setAgent` and `resetAgent`. The chain replaces the workspace's fallback chain
+  and per-model rules for that agent's sessions. `GatewayRoutingPolicyDocument.agents` lists the agents that
+  have one; every other agent inherits.
+
 ### Added (GitHub sync: the repository, the config and `/Project` in step, both ways)
 - `getGitSync`, `setGitSyncEnabled`, `runGitSync` and `confirmGitSyncDeletes`, on the client as
   `workspace(id).gitSync` (`get`, `setEnabled`, `run`, `confirmDeletes`), and React

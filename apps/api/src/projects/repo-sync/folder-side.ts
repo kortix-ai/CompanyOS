@@ -1,6 +1,7 @@
 /**
- * The `/Project` half of GitHub sync: its listing, and writes that never
- * replace a file somebody changed after the sync read it.
+ * The `/Project` half of GitHub sync (with one tree, `/Memory`): its listing,
+ * and writes that never replace a file somebody changed after the sync read
+ * it. The switch to one tree copies memory with the same reads and writes.
  *
  * `/Project` lives on the workspace's Drive. On a shared volume there are no
  * commits: a listing is live, and each file has a version. On a block volume
@@ -8,7 +9,7 @@
  */
 import { FOLDER_MARKER, pathWithinFolder } from '../../drives/folders';
 import { bareVersion } from '../../drives/same-bytes-write';
-import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_STRUCTURE } from '../../drives/project-folder';
+import { PROJECT_FOLDER_DIR, workspaceFolderOf } from '../../drives/project-folder';
 import { DrivePathBusyError, withDrivePathLease } from '../../drives/path-leases';
 import { type DriveRow, driveVolume, enforceProjectMounts, listFolderGrants, listFolderListRows, openVolumeFor, removeFolderGrant } from '../../drives/service';
 import {
@@ -75,8 +76,8 @@ export async function folderToken(drive: DriveRow | null): Promise<string | null
   return drive?.platinumVolumeId ? (await driveVolumeHead(driveVolume(drive))).token : null;
 }
 
-/** Every file of `/Project`. A Drive whose volume is gone throws: it is never read as an empty folder. */
-export async function listProjectFolder(drive: DriveRow | null): Promise<FolderListing> {
+/** Every file of `/Project`, or of the Files folder `dir`. A Drive whose volume is gone throws: it is never read as an empty folder. */
+export async function listProjectFolder(drive: DriveRow | null, dir: string = PROJECT_FOLDER_DIR): Promise<FolderListing> {
   if (!drive?.platinumVolumeId) return EMPTY;
   const volume = driveVolume(drive);
   const head = await driveVolumeHead(volume);
@@ -87,21 +88,21 @@ export async function listProjectFolder(drive: DriveRow | null): Promise<FolderL
     let page: Awaited<ReturnType<typeof listVolumeFilesPage>>;
     try {
       page = await whileIndexPending(() =>
-        listVolumeFilesPage(volume, PROJECT_FOLDER_DIR, { recursive: true, cursor, signal: AbortSignal.timeout(60_000), ...(head.commit ? { at: head.commit } : {}) }),
+        listVolumeFilesPage(volume, dir, { recursive: true, cursor, signal: AbortSignal.timeout(60_000), ...(head.commit ? { at: head.commit } : {}) }),
       );
     } catch (err) {
-      // No `/Project` yet. A missing volume is an error.
+      // No such folder yet. A missing volume is an error.
       if (err instanceof DriveStorageError && err.status === 404 && err.code !== 'volume_not_found') return out;
       throw err;
     }
     for (const entry of page.entries) {
-      if (entry.path === PROJECT_FOLDER_DIR || !pathWithinFolder(entry.path, PROJECT_FOLDER_DIR)) continue;
+      if (entry.path === dir || !pathWithinFolder(entry.path, dir)) continue;
       if (entry.type === 'dir') out.folders.add(entry.path);
       else if (entry.type === 'symlink') out.links.push(entry.path);
       // The marker that keeps an empty folder is Kortix's, not a person's file.
       else if (!entry.path.endsWith(`/${FOLDER_MARKER}`)) out.files.set(entry.path, folderFile(entry));
     }
-    if (out.files.size > FOLDER_MAX_FILES) throw new RepoSyncError('too_many_files', `/Project holds more than ${FOLDER_MAX_FILES} files, more than GitHub sync keeps in step.`);
+    if (out.files.size > FOLDER_MAX_FILES) throw new RepoSyncError('too_many_files', `${dir} holds more than ${FOLDER_MAX_FILES} files, more than GitHub sync keeps in step.`);
     cursor = page.next_cursor ?? undefined;
   } while (cursor);
   return out;
@@ -185,7 +186,8 @@ async function removeFolderFile(drive: DriveRow, file: FolderFile): Promise<Fold
   }
 }
 
-async function stillThere(drive: DriveRow, drivePath: string): Promise<boolean> {
+/** Whether storage still holds the path, asked now. */
+export async function stillThere(drive: DriveRow, drivePath: string): Promise<boolean> {
   try {
     await statVolumeFile(driveVolume(drive), drivePath);
     return true;
@@ -221,8 +223,8 @@ export async function removeFolderFiles(drive: DriveRow, files: readonly FolderF
     });
   } catch (err) {
     if (!(err instanceof DrivePathBusyError)) throw err;
-    // A person moves or deletes the same paths now: the next pass reads what that left.
-    for (const path of paths) if (!results.has(path)) results.set(path, 'changed');
+    // Somebody moves or deletes the same paths now, or a process that did stopped a moment ago: tried again later.
+    for (const path of paths) if (!results.has(path)) results.set(path, 'busy');
   }
   return results;
 }
@@ -235,6 +237,9 @@ export function chunksOf<T>(items: readonly T[], size = WRITE_CHUNK): T[][] {
   return Array.from({ length: Math.ceil(items.length / size) }, (_, i) => items.slice(i * size, (i + 1) * size));
 }
 
+/** The folders Kortix made: `/Project` and its parts, and `/Memory`. */
+const KEPT_FOLDERS: ReadonlySet<string> = new Set([false, true].flatMap((oneTree) => workspaceFolderOf({ oneTree }).structure));
+
 /**
  * A folder with anything in it stays, and so does one that is shared, or one
  * Kortix made. Best effort: an empty folder left behind holds nothing.
@@ -242,10 +247,10 @@ export function chunksOf<T>(items: readonly T[], size = WRITE_CHUNK): T[][] {
 async function removeEmptyFolders(drive: DriveRow, removed: readonly string[], shared: readonly string[]): Promise<void> {
   const done = new Set<string>();
   for (const path of removed) {
-    for (let at = path.lastIndexOf('/'); at > PROJECT_FOLDER_DIR.length; at = path.lastIndexOf('/', at - 1)) {
+    for (let at = path.lastIndexOf('/'); at > 0; at = path.lastIndexOf('/', at - 1)) {
       const folder = path.slice(0, at);
       if (done.has(folder)) continue;
-      if (PROJECT_FOLDER_STRUCTURE.includes(folder) || shared.some((grant) => pathWithinFolder(grant, folder))) break;
+      if (KEPT_FOLDERS.has(folder) || shared.some((grant) => pathWithinFolder(grant, folder))) break;
       const gone = await removeVolumeFile(driveVolume(drive), folder, false).then(() => true, () => false);
       if (!gone) break;
       done.add(folder);
@@ -280,6 +285,6 @@ export async function writeFolderFiles(
   }
   const busy: Record<string, number> = {};
   for (const { result, code } of results.values()) if (result === 'busy') busy[code ?? 'none'] = (busy[code ?? 'none'] ?? 0) + 1;
-  if (Object.keys(busy).length) logger.warn(`[repo-sync] drive ${drive.driveId}: storage turned /Project writes away; they wait for the next pass`, { codes: busy });
+  if (Object.keys(busy).length) logger.warn(`[repo-sync] drive ${drive.driveId}: storage turned folder writes away; they wait for the next pass`, { codes: busy });
   return results;
 }

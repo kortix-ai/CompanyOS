@@ -6,6 +6,14 @@ import { upsertResourceGrant } from '../iam/resource-grants';
 import { createLocalGitUpstream } from './helpers/local-git-upstream';
 // eslint-disable-next-line kortix-api/projects-surface -- The stopped session has no remote box; approval wake-up never delivers.
 mock.module('../projects/session-lifecycle/drain', () => ({ drainSessionLifecycleQueue: async () => ({ claimed: 0, succeeded: 0, failed: 0, queued: 0, released: 0 }) }));
+// A session's own token needs a running box, and a box that does not answer refuses the switch: theirs is idle and loads the agent.
+let live = false;
+// eslint-disable-next-line kortix-api/projects-surface -- The remote box is the one part this local matrix has not.
+const reload = await import('../projects/lib/session-reload');
+// eslint-disable-next-line kortix-api/projects-surface -- Same seam.
+mock.module('../projects/lib/session-reload', () => ({ ...reload,
+  readSandboxConfigState: async () => ({ reachable: live, turnInFlight: live ? false : null }),
+  reloadSessionConfig: async () => ({ applied: true, agent_files: 'updated', runtime_reload: null }) }));
 const { registerAuthorizationMatrix } = await import('./helpers/authorization-http-matrix');
 
 const upstream = createLocalGitUpstream('matrix-session-agent-switch', { 'kortix.yaml': `kortix_version: 3
@@ -21,6 +29,7 @@ registerAuthorizationMatrix('sessions-agent-switch', {
   'sessions.agent.set': async cell => {
     const operation = 'sessions.agent.set';
     const sessionId = cell.sessionId ?? crypto.randomUUID();
+    live = !!cell.sessionId;
     let actor = cell.userId;
     if (cell.caller === 'service-account') {
       const [service] = await db.select().from(serviceAccounts).where(and(eq(serviceAccounts.accountId, cell.accountId), eq(serviceAccounts.name, 'fixture-service')));
@@ -54,14 +63,14 @@ registerAuthorizationMatrix('sessions-agent-switch', {
         const held = await cell.held(id);
         expect(structuredClone(held)).toMatchObject(allowed ? { state: 'ok' } : { state: 'cancelled' });
         if (allowed) expect(JSON.parse(String(held?.outcome?.output_preview))).toMatchObject({ status: 200,
-          data: { agent_name: 'fixture-agent', previous_agent: 'previous-agent', applied_live: false } });
+          data: { agent_name: 'fixture-agent', previous_agent: 'previous-agent', applied_live: true } });
       }
     } else {
       allowed = cell.role !== 'none' || cell.caller === 'service-account';
       expect(response.status, await response.clone().text()).toBe(allowed ? 200 : 403);
       const output = await response.json();
-      if (allowed) expect(output).toEqual({ agent_name: 'fixture-agent', previous_agent: 'previous-agent', applied_live: false,
-        detail: 'The session starts with this agent next time.' });
+      if (allowed) expect(output).toEqual({ agent_name: 'fixture-agent', previous_agent: 'previous-agent', applied_live: live,
+        detail: live ? 'Reloaded. The next prompt runs the new config.' : 'The session starts with this agent next time.' });
       else expect(output.message ?? output.error).toBe('You do not have access to this workspace');
     }
     expect(await row()).toEqual(allowed

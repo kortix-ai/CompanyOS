@@ -239,7 +239,8 @@ session (or starts one with --new).
   --json                  One-shot only: print the reply as JSON (for scripts /
                           synchronous subagent calls).
   --new                   Start a fresh session and chat with it.
-  --agent <name>          Agent to run for this turn (defaults to the session's).
+  --agent <name>          Switch the session to this agent first: this and every
+                          later prompt run it. Refused while the session works.
   --workspace <id>        Operate on this workspace id (default: linked).
   --host <name>           Operate against a non-default Kortix host.
   -h, --help              Show this help.
@@ -317,7 +318,7 @@ export async function runSessionsChat(argv: string[]): Promise<number> {
   // whole point of the durable inbox is that it accepts a prompt for a session
   // whose sandbox is asleep or mid-turn, and loadSessionForChat would wake it.
   if (inbox) {
-    return queuePrompt(sessionId, opts, promptText!, json, steer ? 'steer' : undefined);
+    return queuePrompt(sessionId, opts, promptText!, json, steer ? 'steer' : undefined, agent);
   }
 
   const resolved = await loadSessionForChat(sessionId, opts, 'sessions chat');
@@ -373,6 +374,7 @@ async function queuePrompt(
   text: string,
   json: boolean,
   delivery?: 'steer',
+  agent?: string,
 ): Promise<number> {
   const flag = delivery ? '--steer' : '--queue';
   const located = await locateSessionAnywhere(
@@ -385,7 +387,7 @@ async function queuePrompt(
   let result: CreateSessionPromptResult;
   try {
     await requireConnectedModel(client, projectId, session.agent_name);
-    result = await queueSessionPrompt(client, projectId, session, text, delivery);
+    result = await queueSessionPrompt(client, projectId, session, text, delivery, agent);
   } catch (err) {
     return surfaceApiError(err);
   }

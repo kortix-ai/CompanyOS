@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { describeSharing } from '../commands/sessions-share.ts';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
@@ -782,8 +783,17 @@ describe('kortix sessions share', () => {
     expect(JSON.parse(r.stdout)).toEqual({
       session_id: SESSION,
       sharing: { mode: 'private', ownerId: 'user-1' },
+      trigger_readers: null,
     });
     expect(calls('PUT', `/v1/workspaces/${PROJECT}`)).toEqual([]);
+  });
+
+  test('a private trigger run that every member can read is never shown as owner only', () => {
+    const readers = { humans: 'members', agents: ['observer'] };
+    expect(describeSharing({ mode: 'private', ownerId: '' })).toBe('private (owner only)');
+    expect(describeSharing({ mode: 'private', ownerId: '' }, readers)).toBe(
+      'private (owner), and its trigger lets every workspace member and the agent observer read it',
+    );
   });
 
   test('--mode project PUTs the project intent', async () => {
@@ -967,12 +977,21 @@ describe('kortix sessions chat --queue', () => {
     expect(body.message_id).toMatch(/^msg_[0-9a-f]{12}[A-Za-z0-9]{14}$/);
     expect(body.client_message_id).toMatch(/^[0-9a-f-]{36}$/);
     expect(body.parts).toEqual([{ type: 'text', text: 'ship the thing' }]);
+    // The saved agent runs without being named: a named agent is a switch (KRTX-5912).
     expect(body.overrides).toEqual({
-      agent: 'kortix',
       model: { providerID: 'kortix', modelID: 'glm-5.3-flash' },
     });
     expect(typeof body.client_sent_at_ms).toBe('number');
     expect(JSON.parse(r.stdout).prompt_id).toBe(PROMPT_ROW);
+  });
+
+  test('--agent rides the queued prompt, so the server switches the session first (KRTX-5912)', async () => {
+    const r = await runCli(['sessions', 'chat', SESSION, '-p', 'review it', '--queue', '--agent', 'reviewer', '--json', ...P], config);
+    expect(r.code).toBe(0);
+    const post = calls('POST', `/v1/workspaces/${PROJECT}/sessions/${SESSION}/prompts`)[0];
+    expect(post?.body).toMatchObject({
+      overrides: { model: { providerID: 'kortix', modelID: 'glm-5.3-flash' }, agent: 'reviewer' },
+    });
   });
 
   test('--queue never touches the runtime (no /start, no daemon call)', async () => {

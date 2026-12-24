@@ -24,7 +24,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
 } from 'react';
 
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { AgentIcon } from '../../icons';
 import { AgentInlineMark, agentDisplayName } from '../../internal/components/agent-mark';
 import { useDebounce } from '../../internal/hooks/use-debounced-value';
@@ -85,7 +85,7 @@ const STATES: readonly SessionBoardState[] = [
 
 /** Aligned grid across board rows: State · Title · Agent · Latest message · Age · Hover actions. */
 const BOARD_ROW_GRID =
-  'grid grid-cols-[1.25rem_minmax(0,1fr)_3rem_auto] items-center gap-2 @2xl/sessions:grid-cols-[1.25rem_minmax(0,15rem)_9.5rem_minmax(0,1fr)_3rem_4rem]';
+  'grid grid-cols-[1.25rem_minmax(0,1fr)_minmax(3rem,max-content)_auto] items-center gap-2 @2xl/sessions:grid-cols-[1.25rem_minmax(0,15rem)_9.5rem_minmax(0,1fr)_minmax(3rem,max-content)_4rem]';
 
 function useMinuteClock(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -612,6 +612,7 @@ function BoardRow({
   onStop: (sessionId: string) => void;
 }) {
   const t = useTranslations('multiAgent.board');
+  const locale = useLocale();
   const state = boardStateOf(session, needsYouCount);
   const title = boardSessionTitle(session);
   const agentSlug = boardAgentOf(session);
@@ -665,7 +666,7 @@ function BoardRow({
         dateTime={activity}
         className="text-muted-foreground text-right text-xs tabular-nums"
       >
-        {compactAge(activity, now)}
+        {compactAge(activity, now, locale)}
       </time>
 
       <div className="flex justify-end">

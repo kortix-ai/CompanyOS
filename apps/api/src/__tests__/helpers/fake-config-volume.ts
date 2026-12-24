@@ -185,7 +185,9 @@ export interface FakePlatinum {
   emptyFolders: string[];
   /**
    * True: a Drive's single write (`PUT …/files/content?path&overwrite`, no
-   * `at`) lands the body at version `''`, the Drive's head; `overwrite=false`
+   * `at`) lands the body at version `''`, the Drive's head, and names the
+   * write's new `version`, which a stat and a read's ETag answer too (an
+   * `If-Match` is not checked); `overwrite=false`
    * on a file that is there answers `409 already_exists`. A delete
    * (`DELETE …/files?path`) takes the file, or every file below the folder,
    * off the head (`404 not_found`: none). A move (`POST …/files/move`,
@@ -390,7 +392,7 @@ export function fakePlatinum(): FakePlatinum {
     if (!versions) return null;
     const route = rest.join('/');
     const head = headOf(versions);
-    const json = (raw: unknown) => JSON.parse(typeof raw === 'string' ? raw : '{}') as Record<string, unknown>;
+    const json = (raw: unknown) => JSON.parse(typeof raw === 'string' && raw ? raw : '{}') as Record<string, unknown>;
     if (method === 'GET' && rest.length === 0) return Response.json({ id: volumeId, type: 'block', head_commit_id: head, retention: retentions.get(volumeId) ?? null });
     if (method === 'POST' && route === 'files/upload') {
       const plan = json(body) as { files: Array<{ path: string; blocks: string[] }>; removes?: string[]; base_id?: string; on_behalf_of?: { kind: string; id: string; label: string }; message?: string };
@@ -566,13 +568,19 @@ export function fakePlatinum(): FakePlatinum {
     return new Response(null, { status: 204 });
   }
 
+  /** The version of each file a Drive write landed; a move keeps it. */
+  const driveVersions = new WeakMap<Uint8Array, string>();
+  const driveVersionOf = (body: string | Uint8Array) => (typeof body === 'string' ? null : (driveVersions.get(body) ?? null));
+
   /** A Drive's single write ({@link FakePlatinum.storesDriveWrites}): the body lands at `path` of the head `files`. */
   function driveWrite(files: Map<string, string | Uint8Array>, path: string, overwrite: boolean, body: unknown): Response {
     const name = path.replace(/^\/+/, '');
     if (!overwrite && files.has(name)) return refuse(409, 'already_exists');
     const bytes = body instanceof Uint8Array ? new Uint8Array(body) : body instanceof ArrayBuffer ? new Uint8Array(body) : new TextEncoder().encode(typeof body === 'string' ? body : '');
+    const version = crypto.randomUUID();
     files.set(name, bytes);
-    return Response.json({ path: `/${name}`, size: bytes.byteLength });
+    driveVersions.set(bytes, version);
+    return Response.json({ path: `/${name}`, size: bytes.byteLength, version });
   }
 
   /** A Drive's single delete ({@link FakePlatinum.storesDriveWrites}): the file at `path`, or every file below it, leaves the head `files`. */
@@ -628,7 +636,8 @@ export function fakePlatinum(): FakePlatinum {
     if (written) return await written;
     if (rest[0] === 'commits' && method === 'GET') return commitsAnswer([...versions.keys()], rest[1], url.searchParams, onBehalfOf, messages, knobs.dropAttribution, knobs.dropParentIds);
     if (rest[0] === 'diff' && rest.length === 1 && method === 'GET') return diff(volumeId!, url.searchParams);
-    const at = url.searchParams.get('at') ?? '';
+    // A Drive's read and write name no version: they are about its head, which an upload moves.
+    const at = url.searchParams.get('at') ?? (knobs.storesDriveWrites ? headOf(versions) : '');
     const files = versions.get(at);
     if (!files) return refuse(404, 'commit_not_found');
     if (knobs.storesDriveWrites && method === 'PUT' && route === 'content' && !url.searchParams.has('at')) return driveWrite(files, path, url.searchParams.get('overwrite') !== 'false', body);
@@ -646,12 +655,15 @@ export function fakePlatinum(): FakePlatinum {
         return Response.json({ path: `/${name}`, type: 'dir', size: 0, mtime: LISTED_MTIME, mode: 0o40755, uid: 0, gid: 0, symlink_target: null, version: null, commit_id: at });
       }
       const bits = modesAt.get(at)?.get(name) ?? modes.get(name) ?? 0o644;
-      return Response.json({ path: `/${name}`, type: 'file', size: size(body), mtime: LISTED_MTIME, mode: 0o100000 | bits, uid: 0, gid: 0, symlink_target: null, version: null, commit_id: at });
+      return Response.json({ path: `/${name}`, type: 'file', size: size(body), mtime: LISTED_MTIME, mode: 0o100000 | bits, uid: 0, gid: 0, symlink_target: null, version: driveVersionOf(body), commit_id: at });
     }
     if (route === 'content') {
       const name = path.replace(/^\//, '');
       const body = files.get(name);
-      if (body !== undefined) return new Response(body as BodyInit);
+      if (body !== undefined) {
+        const version = driveVersionOf(body);
+        return new Response(body as BodyInit, version ? { headers: { etag: `"${version}"` } } : {});
+      }
       // Platinum looks the whole path up in the version's file index: a folder is an entry that is not a file; any other path is no entry.
       return [...files.keys()].some((p) => p.startsWith(`${name}/`)) ? refuse(409, 'not_a_file') : refuse(404, 'path_not_found');
     }

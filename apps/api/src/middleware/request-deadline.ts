@@ -133,6 +133,11 @@ const EXEMPT_METHOD_PATH_PATTERNS: Array<{ method: string; path: RegExp }> = [
   // substring. The `/v1/workspaces` alias exempts identically
   // (`asLegacyWorkspaceRoute`).
   { method: 'POST', path: /\/sessions\/[^/]+\/config-release$/ },
+  // The bytes of a session's tree. With the object store down it packs them
+  // from the config volume, up to 150 MB. The daemon is the one caller and
+  // bounds its own wait. (The question before it, POST …/config-tree, answers
+  // within 15 s.)
+  { method: 'GET', path: /\/sessions\/[^/]+\/config-tree\/archive$/ },
   // The ws UPGRADE needs no entry — `isExempt` returns true for any request
   // carrying `Upgrade: websocket` before it reaches these lists.
 ];

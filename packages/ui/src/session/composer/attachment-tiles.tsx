@@ -305,8 +305,8 @@ export function AttachmentTiles({
         const name = attachmentName(af);
         const uploadId = af.kind === 'remote' ? undefined : af.uploadId;
         const upload = uploadId ? uploads.find((item) => item.id === uploadId) : undefined;
-        // `submit` unlists an id: a send holds it now, so this tray cannot remove it.
-        const held = uploadId !== undefined && !upload;
+        // A send holds it (`submit` unlists it, or marks it `submitted`): this tray cannot remove it.
+        const held = uploadId !== undefined && (!upload || upload.submitted === true);
         const failed = upload?.status === 'error' || upload?.status === 'aborted';
         const running =
           upload?.status === 'pending' ||

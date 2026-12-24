@@ -14,6 +14,7 @@
 import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import { HeldMessages } from './HeldMessages';
 import { SessionPendingApprovals } from './SessionPendingApprovals';
+import { SessionPendingChangeRequests } from './SessionPendingChangeRequests';
 import React, { useMemo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import {
   View,
@@ -134,6 +135,7 @@ import {
   useSessionMessages,
   useSessionSync,
   useSessionWorkingStore,
+  useSessionAgentSwitch,
 } from '@kortix/sdk/react';
 import {
   createSessionPrompt,
@@ -227,7 +229,7 @@ import { useSandboxContext } from '@/contexts/SandboxContext';
 import { useAuthContext } from '@/contexts/AuthContext';
 import { useTranslation } from 'react-i18next';
 import type { Command } from '@/lib/session/runtime-data';
-import { useResolvedConfig } from '@/lib/session/local-config';
+import { useResolvedConfig, type ResolvedConfig } from '@/lib/session/local-config';
 import { log } from '@/lib/logger';
 
 import {
@@ -240,8 +242,6 @@ import { SandboxHealthPill } from './SandboxHealthPill';
 import { SessionIssueCard } from './SessionIssueCard';
 import { TranscriptPlaceholder } from './TranscriptPlaceholder';
 import { plainMessage, type SessionIssue } from '@/lib/session/session-issue';
-import { LiveUpdatesPausedPill } from './LiveUpdatesPausedPill';
-import { useLiveUpdates } from '@/hooks/useLiveUpdates';
 import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
 import type { UserMessageUploadStatus } from './turn/user-message';
@@ -900,6 +900,36 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const threadRef = useRef(thread);
   threadRef.current = thread;
 
+  const { switchAgent, pendingSwitch } = useSessionAgentSwitch(projectId, projectSessionId, (error) =>
+    toast.error(extractSendErrorMessage(error) || 'Could not switch the agent.'),
+  );
+  // What a send names. A pick that is still switching the session settles
+  // first (KRTX-5912): the message runs the picked agent, with its model, or
+  // is not sent. The row names the agent, so the send names none.
+  const shownSessionRef = useRef(sessionId);
+  shownSessionRef.current = sessionId;
+  useEffect(() => {
+    shownSessionRef.current = sessionId;
+    return () => { shownSessionRef.current = ''; };
+  }, [sessionId]);
+  // By thread id, also once its page closed or shows another thread: the agent
+  // it runs, the last one picked here, and the session's own models.
+  const threadConfigs = useRef<Record<string, { agent?: string; picked?: string; models?: ResolvedConfig['sessionModels'] }>>({});
+  const promptOverrides = useCallback(async (options: PromptOptions) => {
+    const picked = pendingSwitch();
+    if (picked && !(await picked)) throw new Error('The agent switch was refused');
+    const named = (model?: PromptOptions['model'] | null, variant?: string | null) => ({ agent: null, model: model ?? null, variant: variant ?? null });
+    const shown = shownSessionRef.current === sessionId;
+    const config = threadConfigs.current[sessionId];
+    // Also a pick that settled while this send's uploads ran.
+    const switched = picked || (options.agent && options.agent !== config?.agent);
+    if (!switched) return named(options.model, options.variant);
+    if (shown) return named(resolvedRef.current.modelKey, resolvedRef.current.variant);
+    // Nothing here resolved the new agent's default: only the session's own model is still right.
+    const keeps = config?.models?.some((own) => own.providerID === options.model?.providerID && own.modelID === options.model.modelID);
+    return keeps ? named(options.model, options.variant) : named();
+  }, [pendingSwitch, sessionId]);
+
   // The composer calls this while a turn runs: the running turn reads the
   // message at its next step (`steer`, D9.1). A prompt request from another
   // screen waits for the turn (`queue`).
@@ -908,6 +938,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     options: PromptOptions,
     mentions?: TrackedMention[],
     delivery: SessionPromptDelivery = 'steer',
+    // False: the caller holds no draft, so a message that was not queued stays
+    // in the thread with "Not sent · Try again".
+    draftKept = true,
   ) => {
     if (!projectId || !projectSessionId) {
       toast.error('No session to queue a prompt');
@@ -923,20 +956,27 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const finalText = sessionMentions?.length
       ? `${text}\n\n${buildSessionRefsBlock(sessionMentions.map((m) => ({ id: m.value ?? '', title: m.label })))}`
       : text;
+    const keep = () => {
+      if (draftKept) return;
+      useFailedSendStore.getState().markFailed(sessionId, messageId, { text, options, mentions, clientMessageId, messageId, failedAtMs: nowMs });
+    };
+    // Outside the `try`: a refused pick says why in its own toast.
+    const overrides = await promptOverrides(options).catch((error) => { keep(); throw error; });
     try {
       const result = await createSessionPrompt(projectId, projectSessionId, {
         clientMessageId, messageId, parts: [{ type: 'text', text: finalText }],
         delivery, clientSentAtMs: nowMs,
-        overrides: { agent: options.agent ?? null, model: options.model ?? null, variant: options.variant ?? null },
+        overrides,
       });
       if (result.state === 'failed') throw new Error('Prompt delivery was refused');
       void refreshQueue();
     } catch (error) {
       log.error('[SessionPage] Could not queue prompt:', error);
       toast.error('Could not queue the message. Try again.');
+      keep();
       throw error;
     }
-  }, [projectId, projectSessionId, sessionId, refreshQueue, toast]);
+  }, [projectId, projectSessionId, sessionId, refreshQueue, toast, promptOverrides]);
 
   // The draft a question set aside, with the thread it belongs to: an in-place
   // thread swap must not hand it to another thread's composer.
@@ -1117,11 +1157,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           clientMessageId,
           messageId,
           parts: promptParts(finalText, attachments?.fileParts ?? []),
-          overrides: {
-            agent: options.agent ?? null,
-            model: options.model ?? null,
-            variant: options.variant ?? null,
-          },
+          overrides: await promptOverrides(options),
           clientSentAtMs: sentAtMs,
         });
         if (result.state === 'failed') throw new Error('Prompt delivery was refused');
@@ -1171,7 +1207,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         markFailed();
       }
     },
-    [sessionId, projectId, projectSessionId, isSubThread, toast],
+    [sessionId, projectId, projectSessionId, isSubThread, toast, promptOverrides],
   );
 
   // "Try again" on a failed send: the failed copy leaves the thread and the
@@ -1356,7 +1392,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   const resolved = useResolvedConfig({
     agents: rawAgents,
-    boundAgent: boundAgentName,
+    // A root thread runs its project session's saved agent, else the workspace
+    // default: never this phone's older pick (KRTX-5912).
+    boundAgent: boundAgentName ?? (projectSessionId && !isSubThread ? projectConfig?.default_agent : null),
     latestAgent,
     defaultAgent: projectConfig?.default_agent,
     models,
@@ -1378,6 +1416,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // through a ref that always calls the latest resolved config.
   const resolvedRef = useRef(resolved);
   resolvedRef.current = resolved;
+  Object.assign((threadConfigs.current[sessionId] ??= {}), { agent: resolved.agent?.name, models: resolved.sessionModels });
 
   // A prompt the session actions sheet asks this thread to send (Open change
   // request): sent as the composer sends it — at once when idle, with the
@@ -1397,7 +1436,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const request = store.take(sessionId) ?? (projectSessionId ? store.take(projectSessionId) : null);
     if (!request) return;
     if (isBusy || hasQuestion) {
-      void handleEnqueue(request.text, {}, undefined, 'steer').catch(() => {});
+      void handleEnqueue(request.text, {}, undefined, 'steer', false).catch(() => {});
       return;
     }
     const { agent, modelKey, variant } = resolvedRef.current;
@@ -1419,7 +1458,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         : null,
     [resolvedProviderID, resolvedModelID],
   );
-  const handleAgentChange = useCallback((name: string) => resolvedRef.current.setAgent(name), []);
+  // A root thread's agent is its project session's: a pick switches the
+  // session through the server's one contract (KRTX-5912), which every client
+  // reads back. A refusal says why and keeps the agent. A sub-agent thread keeps a local pick.
+  const handleAgentChange = useCallback((name: string) => {
+    if (!projectId || !projectSessionId || isSubThread) {
+      resolvedRef.current.setAgent(name);
+      return;
+    }
+    switchAgent(name);
+    const config = (threadConfigs.current[sessionId] ??= {});
+    config.picked = name;
+    // Of two quick picks the last one decides, whichever hears of it first.
+    void pendingSwitch()?.then((ran) => { if (ran) config.agent = config.picked; });
+  }, [projectId, projectSessionId, sessionId, isSubThread, switchAgent, pendingSwitch]);
   const handleModelChange = useCallback(
     (providerID: string, modelID: string) => resolvedRef.current.setModel(providerID, modelID),
     [],
@@ -1472,6 +1524,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       if (!current || !runtimeReady || editPendingRef.current) return;
       editPendingRef.current = true;
       setEditPending(true);
+      // Before the rewind: a refused switch leaves the editor open and nothing staged.
+      const picked = pendingSwitch();
+      if (picked && !(await picked)) {
+        editPendingRef.current = false;
+        setEditPending(false);
+        return;
+      }
       try {
         await current.rewind(messageId);
       } catch (err: any) {
@@ -1500,7 +1559,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       const { fileParts, text: sendText } = editResendAttachments(kept, text);
       await handleSend(sendText, options, undefined, { fileParts, files: [] });
     },
-    [runtimeReady, sessionId, handleSend, toast],
+    [runtimeReady, sessionId, handleSend, pendingSwitch, toast],
   );
 
   // The thread's turns (`sessionLogTurns`): `live` marks the working turn
@@ -2406,6 +2465,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         options,
         undefined,
         'steer',
+        false,
       )
         .then(() => void refetchAsks())
         .catch(() => setHeldQuestion(null));
@@ -2440,6 +2500,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       }
     },
     [runtimeReady, sessionId, stickToEnd, toast],
+  );
+
+  // A pick that is still switching the session keeps a command in the composer.
+  const handleComposerCommand = useCallback(
+    (cmd: Command, args?: string) => {
+      if (pendingSwitch()) {
+        toast.info('The agent is switching. Send the command again in a moment.');
+        return false;
+      }
+      void handleCommand(cmd, args);
+    },
+    [handleCommand, pendingSwitch, toast],
   );
 
   // Only the working turn (`SessionLogTurn.live`) receives the status;
@@ -2813,7 +2885,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           finding ? <FindInChatBar turns={turns} commands={commands} foldsStartedWork={foldsStartedWork} /> : undefined
         }
         title={
-          <LiveSessionThreadTitle
+          <SessionThreadTitle
             title={title}
             leading={sessionTitleLeading}
             onPress={onRenamePress}
@@ -2846,6 +2918,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
       {/* Messages + Fresh Session Hero — flat continuation of the page surface. */}
       <View style={{ flex: 1 }} className="bg-background">
+        {/* Around the list and the composer: the turns' rows and the ask above
+            the chat input read the same change requests. */}
+        <SessionChangeRequestsProvider
+          projectId={projectId}
+          sessionId={projectSessionId}
+          busy={isBusy}
+          changeCount={sessionChanges.length}
+        >
         {/* iOS: the list's drag-to-dismiss starts at the top of the composer.
             Only the list sits inside: below Android 11 this renders its
             children alone, so the absolute siblings keep the View above. */}
@@ -2855,12 +2935,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           textInputNativeID={composerInputNativeID}>
         <ConnectorHandoffContext.Provider value={connectorHandoffApi}>
         <MarkdownActionsProvider value={markdownActions}>
-        <SessionChangeRequestsProvider
-          projectId={projectId}
-          sessionId={projectSessionId}
-          busy={isBusy}
-          changeCount={sessionChanges.length}
-        >
         <FindScroll
           listRef={flatListRef}
           turnsRef={turnsRef}
@@ -2917,7 +2991,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           onScrollToIndexFailed={handleScrollToIndexFailed}
         />
         </FindScroll>
-        </SessionChangeRequestsProvider>
         </MarkdownActionsProvider>
         </ConnectorHandoffContext.Provider>
         </ComposerGestureArea>
@@ -3014,12 +3087,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       {/* Sandbox health pill — full-width row immediately above the chat
           input. Self-hides (returns null) when the sandbox is reachable,
           so it takes no layout space the rest of the time. */}
-      {!hasQuestion && !midSessionIssue && (
-        <SandboxHealthPill
-          onHealth={handleHealthPress}
-          whenReachable={<LiveUpdatesPausedSlot />}
-        />
-      )}
+      {!hasQuestion && !midSessionIssue && <SandboxHealthPill onHealth={handleHealthPress} />}
 
       {/* Bottom area — question prompt OR chat input, above the safe area. */}
         <View onLayout={handleBottomAreaLayout}>
@@ -3030,6 +3098,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               sessionId={projectSessionId}
               isBusy={isBusy}
               streamConnected={streamConnected}
+            />
+          ) : null}
+          {!hasQuestion && !isSubThread ? (
+            <SessionPendingChangeRequests
+              key={`changes-${projectSessionId}`}
+              items={sessionChanges}
+              onOpen={openChangeRequest}
             />
           ) : null}
           {/* Hidden, not unmounted, under the card: the draft and its files stay. */}
@@ -3082,7 +3157,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             }
             onEnqueue={hasQuestion ? undefined : handleEnqueue}
             commands={hasQuestion ? undefined : composerCommands}
-            onCommand={hasQuestion ? undefined : handleCommand}
+            onCommand={hasQuestion ? undefined : handleComposerCommand}
             inputSlot={inputSlot}
           />
           </View>
@@ -3091,6 +3166,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       </View>
       </Reanimated.View>
         </View>
+        </SessionChangeRequestsProvider>
       </View>
 
       <ConnectProviderSheet
@@ -3130,33 +3206,6 @@ export const SessionPage = React.memo(function SessionPage(props: SessionPagePro
 });
 
 const FILL = { flex: 1 } as const;
-
-/** Leaf wrapper so 30s `useLiveUpdates` ticks re-render only the title, never `SessionPageImpl`. */
-const LiveSessionThreadTitle = React.memo(function LiveSessionThreadTitle({
-  title,
-  leading,
-  onPress,
-}: {
-  title: string;
-  leading?: React.ReactNode;
-  onPress?: () => void;
-}) {
-  const liveUpdates = useLiveUpdates();
-  return (
-    <SessionThreadTitle
-      title={title}
-      leading={leading}
-      onPress={onPress}
-      status={liveUpdates.paused ? liveUpdates.statusLabel : null}
-    />
-  );
-});
-
-/** Leaf wrapper so `useLiveUpdates` ticks re-render only the paused pill slot, never `SessionPageImpl`. */
-const LiveUpdatesPausedSlot = React.memo(function LiveUpdatesPausedSlot() {
-  const liveUpdates = useLiveUpdates();
-  return liveUpdates.paused ? <LiveUpdatesPausedPill onReconnect={liveUpdates.reconnect} /> : null;
-});
 
 /** The question card starts under the floating header row: its 8pt offset, the button, and an 8pt gap. */
 const QUESTION_TOP_GAP = 8 + HEADER_BUTTON_PT + 8;

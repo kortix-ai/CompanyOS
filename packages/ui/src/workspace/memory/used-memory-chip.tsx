@@ -1,17 +1,18 @@
 'use client';
 
-import type { SessionMemoryUsage } from '@kortix/sdk';
+import type { ProjectMemoryPageType, SessionMemoryUsage } from '@kortix/sdk';
 import { useProjectMemoryPages, useSessionMemoryUsage } from '@kortix/sdk/react';
-import { CaretRightIcon, SunDimIcon } from '@phosphor-icons/react';
+import { CaretRightIcon, FileTextIcon, SunDimIcon } from '@phosphor-icons/react';
 import { useEffect, useState } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
+import { driveFileHref } from '../../files/drives/drive-path-param';
 import { cn } from '../../lib/utils';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { agentLabel } from '../spaces/space-timeline';
 import { MEMORY_TYPE_ICON } from './memory-labels';
-import { useMemoryPageHref } from '../../internal/lib/memory-href';
+import { useMemoryPageHref } from './memory-href';
 
 type UsageLayer = SessionMemoryUsage['layers'][number];
 
@@ -27,18 +28,17 @@ function getConjunctionListFormat(locale: string): Intl.ListFormat {
   return formatter;
 }
 
-/** A layer's name in the chip: "Company", "#marketing", or the DM's agent. */
+/** A layer's name in the chip: a Memory v2 store's own name, "Company", "#marketing", or the DM's agent. */
 function useLayerName(): (layer: UsageLayer) => string {
   const t = useTranslations('spaces.memory.used');
-  return (layer) => (layer.scope === 'company' ? t('company') : layer.scope === 'dm' ? agentLabel(layer.name) : layer.name);
+  return (layer) =>
+    layer.store ? layer.name : layer.scope === 'company' ? t('company') : layer.scope === 'dm' ? agentLabel(layer.name) : layer.name;
 }
 
 /**
- * "Used #marketing memory · 3 pages ›" under a thread's first prompt: the
- * pages its agent was given at the first turn. It reads the record only once
- * `ready` (a turn has finished): before that the record is empty, and nothing
- * polls it. A turn that ends while the record is still empty reads it again.
- * Hidden when the thread loaded no page.
+ * "Used #marketing memory · 3 pages ›" under a thread's first prompt. On
+ * completed turns it reads the v2 page opens or the v1 first-turn snapshot.
+ * Nothing polls during a turn. Hidden when there are no visible pages.
  */
 export function UsedMemoryChip({
   projectId,
@@ -88,7 +88,8 @@ export function UsedMemoryChip({
 /**
  * One layer's pages. A page deleted since the thread started is shown as
  * removed, read from the layer's live list (the one the Memory tab shares).
- * No page request per row: a deleted page never reaches a 404.
+ * No page request per row: a deleted page never reaches a 404. A Memory v2
+ * store layer reads no list: each entry already carries its file path.
  */
 function UsedLayer({
   projectId,
@@ -104,21 +105,26 @@ function UsedLayer({
   onOpen: () => void;
 }) {
   const t = useTranslations('spaces.memory.used');
-  const live = useProjectMemoryPages(projectId, layer.layer_key, { enabled: open });
+  const store = layer.store;
+  const live = useProjectMemoryPages(projectId, layer.layer_key, { enabled: open && !store });
   // Mounted when the popover opens: read the live list again, so a page
   // deleted since the last read shows as removed, not as a link.
   const { refetch } = live;
   useEffect(() => {
-    void refetch();
-  }, [refetch]);
+    if (!store) void refetch();
+  }, [refetch, store]);
   const href = useMemoryPageHref(projectId, open);
   return (
     <section className="flex flex-col pt-1.5">
       <p className="px-2 pb-0.5 text-xs font-medium">{name}</p>
       {layer.pages.map((page) => {
-        const Glyph = MEMORY_TYPE_ICON[page.type];
-        const removed = !!live.data && !live.data.some((candidate) => candidate.page_id === page.page_id);
-        const target = removed ? null : href({ scope: layer.scope, key: layer.layer_key }, page.page_id);
+        // A v2 page type (decision, gotcha, …) has no v1 glyph.
+        const Glyph = MEMORY_TYPE_ICON[page.type as ProjectMemoryPageType] ?? FileTextIcon;
+        const legacy = store ? undefined : live.data?.find((candidate) => candidate.page_id === page.page_id);
+        const removed = !store && !!live.data && !legacy;
+        const file = store ? page.path : layer.scope === 'company' ? legacy?.path : undefined;
+        const target = file ? driveFileHref(projectId, file)
+          : store || removed ? null : href({ scope: layer.scope, key: layer.layer_key }, page.page_id);
         const body = (
           <>
             <Glyph aria-hidden className="text-muted-foreground size-3.5 shrink-0" />

@@ -1,8 +1,9 @@
 /**
  * THE TWO WRITERS of `project_sessions.agent_name` after create, and the IAM
  * question that gates them: `repointSessionAgentToDeclaredDefault` (the
- * manifest dropped the session's agent) and `switchSessionAgent` (a person
- * picked another agent for their running session, `PUT …/sessions/:id/agent`).
+ * manifest dropped the session's agent) and `moveAgent` in
+ * `projects/lib/session-agent-lock.ts` (a person picked another agent for their
+ * running session, `PUT …/sessions/:id/agent`).
  *
  * Nothing else in the API has ever updated that column. Two modules assert it
  * in prose — `projects/lib/secret-grant.ts` ("a column nothing ever updates")
@@ -121,29 +122,10 @@ export async function repointSessionAgentToDeclaredDefault(
 }
 
 /**
- * A person moves their session onto another agent: the conversation stays, and
- * the next turns run `to` with `to`'s grants. The route has already asked IAM
- * (the caller and the session's owner may run `to`; `to` is declared and on).
- *
- * Returns false when the column no longer says `from`: a concurrent switch won.
+ * After `session-agent-switch.ts` moved the session from `from` to `to` (or put
+ * it back): the box's network follows the agent, and one audit row says who asked.
  */
-export async function switchSessionAgent(
-  subject: RepointSubject,
-  from: string | null,
-  to: string,
-  actorUserId: string,
-): Promise<boolean> {
-  const updated = await db
-    .update(projectSessions)
-    .set({ agentName: to })
-    .where(
-      and(
-        eq(projectSessions.sessionId, subject.sessionId),
-        from === null ? isNull(projectSessions.agentName) : eq(projectSessions.agentName, from),
-      ),
-    )
-    .returning({ sessionId: projectSessions.sessionId });
-  if (updated.length === 0) return false;
+export async function noteAgentSwitched(subject: RepointSubject, from: string | null, to: string, actorUserId: string): Promise<void> {
   void import('../projects/surface').then(({ applySessionNetworkPolicy }) => applySessionNetworkPolicy(subject.sessionId, 'agent-switch'));
 
   await recordAuditEvent({
@@ -163,7 +145,6 @@ export async function switchSessionAgent(
   }).catch((error: Error) =>
     logger.warn('[sessions] agent switch audit failed', { session_id: subject.sessionId, error: error.message }),
   );
-  return true;
 }
 
 /**
@@ -182,13 +163,15 @@ export async function switchSessionAgent(
 export async function agentForNewBox(
   project: { projectId: string; accountId: string; repoUrl: string; defaultBranch: string; manifestPath: string | null; metadata?: unknown },
   session: { sessionId: string; agentName: string | null; baseRef: string | null; createdBy?: string | null },
-  deps = { commitAt: newBoxCommit, loadRoster: loadAgentRosterAtCommit, ownerMayUseAgent, repoint: repointSessionAgentToDeclaredDefault },
+  deps = { savedAgent, commitAt: newBoxCommit, loadRoster: loadAgentRosterAtCommit, ownerMayUseAgent, repoint: repointSessionAgentToDeclaredDefault },
 ): Promise<string | null> {
-  const stored = session.agentName;
-  if (!stored || viewModeOn(project)) return stored;
+  let stored = session.agentName;
   const subject: RepointSubject = { projectId: project.projectId, accountId: project.accountId, sessionId: session.sessionId, ownerUserId: session.createdBy ?? null };
   const gitProject = { projectId: project.projectId, repoUrl: project.repoUrl, defaultBranch: project.defaultBranch, manifestPath: project.manifestPath ?? 'kortix.yaml', gitAuthToken: null, metadata: project.metadata };
   try {
+    // The caller read `session` before it marked it as starting: a switch may have moved the agent in between, none can now.
+    stored = await deps.savedAgent(session.sessionId);
+    if (!stored || viewModeOn(project)) return stored;
     const roster = await deps.loadRoster(gitProject, await deps.commitAt(gitProject, session.baseRef ?? project.defaultBranch));
     const decision = resolveSessionReleaseAgent(stored, roster);
     if (decision.kind !== 'repoint' || !(await deps.ownerMayUseAgent(subject, decision.agent))) return stored;
@@ -200,6 +183,11 @@ export async function agentForNewBox(
     });
     return stored;
   }
+}
+
+async function savedAgent(sessionId: string): Promise<string | null> {
+  const [row] = await db.select({ agentName: projectSessions.agentName }).from(projectSessions).where(eq(projectSessions.sessionId, sessionId)).limit(1);
+  return row?.agentName ?? null;
 }
 
 /** The commit the env build compiles at: the served config volume head, else the base ref's tip. */

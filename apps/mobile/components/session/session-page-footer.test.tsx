@@ -7,7 +7,7 @@
  * no spacer below the newest turn, so a short chat stays at the top and a
  * long one rests with its last answer right above the composer.
  */
-import { afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, jest, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { mockGraph } from '@/lib/testing/mock-graph';
@@ -77,13 +77,30 @@ let busy = false;
 /** Overrides the busy/idle status the session store reports. */
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
+type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
+let composer: ComposerProps | undefined;
+const posted: unknown[] = [];
+const picks: string[] = [];
+const errors: string[] = [];
+let pendingQuestions: unknown[] = [];
+let pendingSwitch: Promise<boolean> | null = null;
+let resolvedModel: { providerID: string; modelID: string } | null = null;
+let resolvedAgent: { name: string } | null = null;
+let sessionModels: { providerID: string; modelID: string }[] = [];
+// The live stream as `SandboxProvider` hears it, and what the app reports back to the SDK.
+let streamSignal: (signal: { type: string }) => void = noop;
+let appState: (next: string) => void = noop;
+let onlineStatus: (online: boolean) => void = noop;
+const hostSignals: string[] = [];
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
-  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }) },
+  'expo-crypto': { randomUUID: () => crypto.randomUUID() },
+  '@/lib/session/wire-message-id': { mintWireMessageId: () => 'msg_test' },
+  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), notifyHostSignal: (signal: string) => { hostSignals.push(signal); }, createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { posted.push(input.overrides); return { state: 'queued' }; } },
   '@/components/ui/button': { Button: host('queue-button') },
   '@/components/ui/text': { Text: host('text') },
-  '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot }: { inputSlot?: React.ReactNode }) => React.createElement('composer', null, inputSlot) },
+  '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot, ...props }: ComposerProps & { inputSlot?: React.ReactNode }) => { composer = props; return React.createElement('composer', null, inputSlot); } },
   'react-native': {
     View: host('view'),
     ScrollView: host('scroll-view'),
@@ -91,6 +108,13 @@ const fakes: Record<string, Record<string, unknown>> = {
     FlatList,
     Platform: { OS: 'ios' },
     Animated: { Value: class {}, timing: () => ({ start: noop }) },
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_type: string, listener: typeof appState) => {
+        appState = listener;
+        return { remove: noop };
+      },
+    },
   },
   'react-native-reanimated': {
     default: { View: host('reanimated-view') },
@@ -104,6 +128,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     // The pre-fix page subscribed to keyboard motion; kept so this file runs against it.
     KeyboardEvents: { addListener: () => ({ remove: noop }) },
     KeyboardGestureArea: Pass,
+    KeyboardController: { isVisible: () => false, dismiss: noop },
     useKeyboardHandler: noop,
     useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 }, height: { value: 0 } }),
   },
@@ -111,16 +136,27 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSafeAreaInsets: () => ({ top: 47, bottom: BOTTOM_INSET, left: 0, right: 0 }),
   },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
-  '@/lib/utils/theme': { THEME: { light: {}, dark: {} }, MOTION: { duration: { normal: 150, fast: 100 } }, withAlpha: (color: string) => color },
+  '@/lib/utils/tone': { useTone: () => 'light' },
+  '@/lib/network/use-online-status': {
+    useOnlineStatus: () => true,
+    subscribeOnlineStatus: (listener: typeof onlineStatus) => {
+      onlineStatus = listener;
+      return noop;
+    },
+  },
+  '@/lib/utils/theme': { THEME: { light: {}, dark: {}, accent: { light: {} } }, MOTION: { duration: { normal: 150, fast: 100 } }, withAlpha: (color: string) => color },
   'expo-router': { useRouter: () => ({}) },
   'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
   '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
-  '@/components/kortix/toast-provider': { useToast: () => ({ error: noop, info: noop }) },
-  '@/hooks/useLiveUpdates': { useLiveUpdates: () => ({ paused: false, statusLabel: null }) },
+  '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
   '@/lib/session/first-prompt-seed': { useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
-  '@/lib/session/failed-sends': { useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored },
+  '@/lib/session/failed-sends': {
+    useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored,
+    sendIdsFor: () => ({ clientMessageId: 'client_test', messageId: 'msg_test' }),
+    useFailedSendStore: { getState: () => ({ markFailed: (_session: string, id: string) => { calls.push(`failed ${id}`); } }) },
+  },
   '@/lib/projects/hooks': {
     useProjectDetail: () => query(),
     useComposerModels: () => ({ providers: [], models: [], modelDefaults: undefined, isLoading: false, refetchModelCount: noop }),
@@ -132,13 +168,18 @@ const fakes: Record<string, Record<string, unknown>> = {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
   '@/lib/session/local-config': {
-    useResolvedConfig: () => ({ agent: null, agents: [], model: null, modelKey: null, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
+    useResolvedConfig: () => ({ agent: resolvedAgent, agents: [], model: null, modelKey: resolvedModel, sessionModels, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
   },
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
   '@/components/markdown/inline-code': { MarkdownActionsProvider: Pass },
   '@/components/session/find-in-chat': { FindScroll: Pass, FindUnit: Pass, FindInChatBar: () => null },
-  '@/components/session/FloatingMenuButton': { FLOATING_MENU_CLEARANCE: 72 },
+  '@/components/session/FloatingMenuButton': {
+    FLOATING_MENU_CLEARANCE: 72,
+    FloatingMenuButton: ({ title }: { title?: React.ReactNode }) => <>{title}</>,
+  },
+  '@/components/kortix/pressable-surface': { PressableSurface: host('pressable') },
+  '@/components/kortix/composer-card': { ComposerCard: host('composer-card') },
   '@/components/session/SessionTurn': { SessionTurn: host('session-turn') },
   // A wrapper around the list: the generated empty stub renders nothing, so the transcript needs a pass-through.
   '@/components/session/SessionChangeRequestsProvider': { SessionChangeRequestsProvider: Pass },
@@ -150,7 +191,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/session/session-store': {
     useSessionStatus: () => statusOverride ?? (busy ? BUSY : IDLE),
     isOptimisticMessage: () => optimistic,
-    usePendingQuestions: () => [],
+    usePendingQuestions: () => pendingQuestions,
     usePendingPermissions: () => [],
   },
   '@kortix/sdk/react': {
@@ -158,6 +199,10 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionLogThread: (_source: unknown, _thread: unknown, options?: LogOptions) => {
       logOptions = options;
       return options?.prompts ? sessionLogThreadWithPrompts('ses_test', thread as SessionLogThread, options.prompts.prompts, options.prompts.sent) : thread;
+    },
+    subscribeRuntimeStream: (listener: typeof streamSignal) => {
+      streamSignal = listener;
+      return noop;
     },
     useSessionLogRecord: () => null,
     useSessionStreamConnected: () => true,
@@ -175,9 +220,11 @@ const fakes: Record<string, Record<string, unknown>> = {
       retry: async (id: string) => { calls.push(`retry ${id}`); },
       remove: async (id: string) => { calls.push(`remove ${id}`); return { prompt_id: id, client_message_id: `client_${id}`, message_id: `msg_${id}`, parts: [], overrides: null }; },
     }),
+    useSessionAgentSwitch: () => ({ switchAgent: (name: string) => { picks.push(name); }, pendingSwitch: () => pendingSwitch }),
+    useSessionWorkingStore: { getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }) },
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
-      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useSessionWorkingStore'].map((name) => [name, noop]),
+      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
     ),
   },
 };
@@ -185,10 +232,11 @@ const fakes: Record<string, Record<string, unknown>> = {
 // Everything the page imports is stubbed but the scroll rules, the turns and
 // the pure transcript helpers they read.
 await mockGraph(
-  ['components/session/SessionPage.tsx'],
+  ['components/session/SessionPage.tsx', 'hooks/useRuntimeStream.ts'],
   [
     '@kortix/sdk',
     '@kortix/shared',
+    'zustand',
     'lib/session/auto-scroll',
     'lib/session/stable-turns',
     'lib/session/turn-meta',
@@ -208,14 +256,29 @@ await mockGraph(
     'lib/session/queue-undo',
     'components/session/QueuePanel',
     'components/session/SessionFileScope',
+    // What the page draws around a lost stream.
+    'components/session/SandboxHealthPill',
+    'components/session/ComposerStatusPill',
+    'components/session/SessionThreadTitle',
+    'hooks/useSandboxReachability',
+    'hooks/useRuntimeStream',
+    'lib/session/runtime-stream',
+    'lib/session/resume-signal',
+    'lib/session/event-cues',
+    // The deleted paused status: real wherever it still exists, so this file fails there on what it draws.
+    'hooks/useLiveUpdates',
+    'lib/session/live-updates',
+    'components/session/LiveUpdatesPausedPill',
   ],
   fakes,
 );
 
 let SessionPage: typeof import('./SessionPage').SessionPage;
+let useRuntimeStream: typeof import('@/hooks/useRuntimeStream').useRuntimeStream;
 let tree: ReactTestRenderer | undefined;
 beforeAll(async () => {
   ({ SessionPage } = await import('./SessionPage'));
+  ({ useRuntimeStream } = await import('@/hooks/useRuntimeStream'));
 });
 afterEach(async () => {
   if (tree) await act(async () => tree?.unmount());
@@ -337,6 +400,44 @@ test('a status change reaches the working turn without a new renderItem', async 
   expect(turns.slice(0, -1).map((turn) => turn.props.sessionStatus)).toEqual([undefined, undefined]);
 });
 
+/** Every text the page draws outside the turns and the composer. */
+const drawnText = () => allOf('text').map((node) => node.children.filter((child) => typeof child === 'string').join(''));
+
+test('a lost stream shows nothing: the page looks the same connected, reconnecting and parked, and the app still asks the SDK to reconnect (KRTX-5997)', async () => {
+  jest.useFakeTimers();
+  try {
+    busy = false;
+    thread = threadOf(rowsOf(1, false));
+    function Mounted() {
+      useRuntimeStream();
+      return <SessionPage sessionId="ses_test" onBack={noop} onOpenDrawer={noop} />;
+    }
+    await act(async () => { tree = create(<Mounted />); });
+    const after = async (type: string, ms: number) => {
+      await act(async () => { streamSignal({ type }); });
+      await act(async () => { jest.advanceTimersByTime(ms); });
+      return { text: drawnText(), cards: allOf('composer-card').length };
+    };
+    await after('connecting', 0);
+    const connected = await after('open', 0);
+    expect(connected.cards).toBe(0);
+    expect(connected.text.length).toBeGreaterThan(0);
+    expect(await after('lost', 10 * 60_000)).toEqual(connected);
+    expect(await after('parked', 10 * 60_000)).toEqual(connected);
+
+    // Recovery stays implicit: the network back, and the app back after a while in the background.
+    hostSignals.length = 0;
+    onlineStatus(true);
+    appState('background');
+    jest.advanceTimersByTime(60_000);
+    appState('active');
+    expect(hostSignals).toEqual(['online', 'visible', 'retry']);
+    expect(await after('open', 0)).toEqual(connected);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
 const queued = (id: string, extra: Partial<SessionPrompt> = {}): SessionPrompt => ({
   prompt_id: id, client_message_id: `client_${id}`, message_id: `msg_${id}`,
   state: 'waiting', reason: 'turn_active', text: 'question 0', attempts: 0, last_error: null,
@@ -431,4 +532,129 @@ test('a queue row naming a real message id never hides that message', async () =
   expect(await renderQueue(rowsOf(1, false))).toEqual([]);
   const [turn] = allOf('session-turn');
   expect(turn.props.turn.assistant.map((message: { message_id: string }) => message.message_id)).toEqual(['msg_a0']);
+});
+
+test("a message sent right after an agent pick waits for the switch: it carries the picked agent's model, and a refusal sends nothing (KRTX-5912)", async () => {
+  busy = false;
+  thread = threadOf(rowsOf(1, false));
+  const page = () => <SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={() => {}} onOpenDrawer={noop} />;
+  resolvedModel = { providerID: 'kortix', modelID: 'model-a' };
+  await act(async () => { tree = create(page()); });
+  const settled = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+
+  const pick = Promise.withResolvers<boolean>();
+  pendingSwitch = pick.promise;
+  await act(async () => {
+    composer?.onAgentChange('reviewer');
+    void composer?.onSend('for the picked agent', { model: resolvedModel });
+    await settled();
+  });
+  expect(picks).toEqual(['reviewer']);
+  expect(posted).toEqual([]);
+  resolvedModel = { providerID: 'kortix', modelID: 'model-b' };
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { pick.resolve(true); await settled(); });
+  expect(posted).toEqual([{ agent: null, model: { providerID: 'kortix', modelID: 'model-b' }, variant: null }]);
+
+  // A pick that settled after Send (its uploads ran): the message carries the picked agent's model too.
+  pendingSwitch = null;
+  resolvedAgent = { name: 'reviewer' };
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { void composer?.onSend('sent before the pick', { agent: 'generic', model: { providerID: 'kortix', modelID: 'model-a' } }); await settled(); });
+  expect(posted.at(-1)).toEqual({ agent: null, model: { providerID: 'kortix', modelID: 'model-b' }, variant: null });
+  resolvedAgent = null;
+
+  pendingSwitch = Promise.resolve(false);
+  await act(async () => { void composer?.onSend('not for the old agent', { model: resolvedModel }); await settled(); });
+  expect(posted).toHaveLength(2);
+  // Kept in the thread as "Not sent · Try again".
+  expect(calls).toEqual(['failed msg_test']);
+  // Into a running turn: the composer keeps the draft, and the refusal's own toast is the only one.
+  let refusal = '';
+  await act(async () => { await composer?.onEnqueue?.('not for the old agent either', { model: resolvedModel }).catch((error: Error) => { refusal = error.message; }); });
+  expect(refusal).toContain('switch was refused');
+  expect(errors).toEqual([]);
+  // A clarification of an open question has no draft to go back to: it stays in the thread as "Not sent · Try again".
+  calls.length = 0;
+  pendingQuestions = [{ id: 'question_test', sessionID: 'ses_test', questions: [{ question: 'Which one?', header: 'Pick', options: [] }] }];
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { void composer?.onSend('what do you mean?', { model: resolvedModel }); await settled(); });
+  expect(calls).toEqual(['failed msg_test']);
+  expect(posted).toHaveLength(2);
+  pendingQuestions = [];
+  await act(async () => { tree?.update(page()); });
+  // A `/` command stays in the composer while a pick switches the session.
+  expect(composer?.onCommand?.({ name: 'review' })).toBe(false);
+
+  // The person opens another thread while the switch runs: its model is never sent to this session.
+  const moved = Promise.withResolvers<boolean>();
+  pendingSwitch = moved.promise;
+  await act(async () => { void composer?.onSend('still for this session', { model: resolvedModel }); await settled(); });
+  resolvedModel = { providerID: 'kortix', modelID: 'model-of-the-other-thread' };
+  await act(async () => { tree?.update(<SessionPage sessionId="ses_other" projectId="project" projectSessionId="other-session" onBack={noop} onOpenDrawer={noop} />); });
+  await act(async () => { moved.resolve(true); await settled(); });
+  expect(posted.at(-1)).toEqual({ agent: null, model: null, variant: null });
+  tree = undefined;
+  pendingSwitch = null;
+  resolvedModel = null;
+});
+
+test("a message whose thread is left before it is posted names no default of an agent the session left, and keeps every other model (KRTX-5912)", async () => {
+  busy = false;
+  thread = threadOf(rowsOf(1, false));
+  const chosen = { providerID: 'kortix', modelID: 'model-c' };
+  const options = { agent: 'generic', model: chosen, variant: 'high' };
+  const none = { agent: null, model: null, variant: null };
+  const kept = { agent: null, model: chosen, variant: 'high' };
+  resolvedAgent = { name: 'generic' };
+  const settled = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+  /** Send on a new page and leave it: before the switch settles, or before the upload ends. */
+  // A new `onBack` renders the memoized page again.
+  const page = () => <SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={() => {}} onOpenDrawer={noop} />;
+  const sendAndLeave = async (waitsFor: 'switch' | 'upload', ...pick: string[]) => {
+    posted.length = 0;
+    const switching = Promise.withResolvers<boolean>();
+    pendingSwitch = pick.length ? switching.promise : null;
+    await act(async () => { tree = create(page()); });
+    const send = composer?.onSend;
+    // The first of two quick picks hears of the switch last.
+    for (const [i, name] of pick.entries()) {
+      if (i < pick.length - 1) pendingSwitch = switching.promise.then(async (ran) => { await settled(); return ran; });
+      composer?.onAgentChange(name);
+      pendingSwitch = switching.promise;
+    }
+    if (waitsFor === 'switch') void send?.('sent before leaving', options);
+    await act(async () => { tree?.unmount(); });
+    switching.resolve(true);
+    await settled();
+    await settled();
+    if (waitsFor === 'upload') { pendingSwitch = null; await send?.('with a file', options); }
+    return posted;
+  };
+  expect(await sendAndLeave('switch', 'reviewer')).toEqual([none]);
+  expect(await sendAndLeave('upload', 'reviewer')).toEqual([none]);
+  // No switch: nothing to drop.
+  expect(await sendAndLeave('upload')).toEqual([kept]);
+  expect(await sendAndLeave('upload', 'reviewer', 'generic')).toEqual([kept]);
+  // Another client switched the session back after a pick here.
+  posted.length = 0;
+  pendingSwitch = Promise.resolve(true);
+  await act(async () => { tree = create(page()); });
+  await act(async () => { composer?.onAgentChange('reviewer'); await settled(); });
+  resolvedAgent = { name: 'reviewer' };
+  await act(async () => { tree?.update(page()); });
+  resolvedAgent = { name: 'generic' };
+  await act(async () => { tree?.update(page()); });
+  const send = composer?.onSend;
+  await act(async () => { tree?.unmount(); });
+  pendingSwitch = null;
+  await send?.('with a file', options);
+  expect(posted).toEqual([kept]);
+  // The session's own model (picked for it, or the one it runs on) stays across a switch.
+  sessionModels = [{ ...chosen }];
+  expect(await sendAndLeave('switch', 'reviewer')).toEqual([kept]);
+  sessionModels = [];
+  tree = undefined;
+  pendingSwitch = null;
+  resolvedAgent = null;
 });

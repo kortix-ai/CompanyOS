@@ -63,7 +63,7 @@ import {
   platformConfig,
   stripTrailingSlashes,
 } from '@kortix/sdk';
-import { contract, qk, useConfigExport, useGitSync } from '@kortix/sdk/react';
+import { contract, qk, useConfigExport, useFeatureFlag, useGitSync } from '@kortix/sdk/react';
 import {
   CaretDownIcon,
   CheckIcon,
@@ -809,10 +809,11 @@ function ConfigExportSection({
  */
 function RepositorySync({ projectId, canRun, canPause }: { projectId: string; canRun: boolean; canPause: boolean }) {
   const sync = useGitSync(projectId);
+  const { enabled: oneTree } = useFeatureFlag(projectId, 'config_one_tree');
   if (sync.isPending) return null;
   return (
     <>
-      {sync.data ? <GitSyncSection sync={sync} state={sync.data} canRun={canRun} /> : null}
+      {sync.data ? <GitSyncSection sync={sync} state={sync.data} canRun={canRun} oneTree={oneTree} /> : null}
       {sync.data?.enabled ? null : <ConfigExportSection projectId={projectId} canRun={canRun} canPause={canPause} />}
     </>
   );

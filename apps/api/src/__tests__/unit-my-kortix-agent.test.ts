@@ -97,6 +97,23 @@ describe('My Kortix agent', () => {
     for (const text of [prompt, MY_KORTIX_GUIDE]) expect(text).not.toMatch(/when in doubt, do it yourself/i);
   });
 
+  // KRTX-5952: asked to fix a named file, My Kortix looked for it, cloned the code to "work on it yourself", and by then
+  // sometimes finished the change alone, with a patch it could not deliver.
+  test('the hand-off is the first call: My Kortix neither looks for nor clones the code first, and reports how far the change got', () => {
+    const { agent } = JSON.parse(buildMyKortixConfig()) as { agent: { mykortix: { prompt: string } } };
+    const { prompt } = agent.mykortix;
+    const rule = prompt.slice(prompt.indexOf('## Who does the work'), prompt.indexOf('## Rules that always hold'));
+    for (const text of [rule, MY_KORTIX_GUIDE]) {
+      expect(text).toContain('the first tool call of your turn');
+      expect(text).toContain('Finding, opening or cloning the code or files is already the work');
+      expect(text).toContain('open for review is not merged');
+      // An engineer's report said "change request open" when it had opened none, and My Kortix repeated it.
+      expect(text).toContain('`kortix cr ls --status all`');
+    }
+    // Neither text may tell it the workspace's code is its own to work on, whoever else is there.
+    for (const text of [prompt, MY_KORTIX_GUIDE]) expect(text).not.toMatch(/you work on (them|the workspace files) yourself/i);
+  });
+
   test('the prompt reuses the same colleague for a follow-up, starts teams only with team: true, and merges a change request with kortix cr', () => {
     expect(MY_KORTIX_GUIDE).toContain('A follow-up on the same work goes to the same colleague.');
     expect(MY_KORTIX_GUIDE).toContain('Start a new colleague only for separate work that runs at the same time.');

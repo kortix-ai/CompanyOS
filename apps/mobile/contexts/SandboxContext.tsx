@@ -117,7 +117,7 @@ export function SandboxProvider({ children }: { children: React.ReactNode }) {
     [],
   );
 
-  // Cues, the "Live updates paused" state and the foreground/online signals
+  // Cues, whether the computer answers and the foreground/online signals
   // of the live stream the SDK runs for the bound session (below).
   useRuntimeStream();
   // The local reminder for a question left unanswered for 60 s (KRTX-2138).

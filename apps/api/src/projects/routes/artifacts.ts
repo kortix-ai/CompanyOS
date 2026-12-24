@@ -27,6 +27,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { auth, errors, json } from '../../openapi';
 import { requireFeatureFlag } from '../../feature-flags/http-gate';
 import { config } from '../../config';
+import { movedArtifact } from '../../artifacts/moved';
 import { PROJECT_ACTIONS } from '../../iam';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { projectCapabilityAllowed, resolveUserIdentities } from '../lib/access';
@@ -45,13 +46,12 @@ import {
   artifactViewUrl,
   canManage,
   contentTypeFor,
+  artifactFiles,
   entryVersion,
   isTextType,
   lapsedEditUserIds,
   listArtifacts,
-  listFiles,
   listVersions,
-  writeAccess,
   normalizeArtifactPath,
   publishChanges,
   publishNew,
@@ -194,7 +194,8 @@ async function serialize(rows: ArtifactRow[], viewer: Viewer) {
     const who = people.get(userId);
     return { user_id: userId, name: who?.displayName ?? null, email: who?.email ?? null, avatar_url: who?.avatarUrl ?? null };
   };
-  return rows.map((row) => {
+  return rows.map((stored) => {
+    const row = viewer.movedLevel ? movedArtifact(stored, viewer.movedLevel) : stored;
     const isPublic = row.visibility === 'public';
     return {
       artifact_id: row.artifactId,
@@ -273,13 +274,10 @@ async function participants(c: Context, access: { loaded: { userId: string | nul
  * its metadata only, no file, no version, not editable; its URLs answer 404.
  */
 async function detail(row: ArtifactRow, viewer: Viewer, at?: string, unpublished = false) {
-  const [base] = await serialize([row], viewer);
-  if (unpublished) return { ...base!, can_edit: false, can_edit_files: false, entry_version: null, lapsed_edit_user_ids: [], version: { id: at ?? null, files: [], view_url: artifactViewUrl(row.artifactId, at ?? null) } };
-  // A save needs project.artifact.write on top of the artifact's own write access: without it every save answers 403.
-  const [via, version, files, lapsed] = await Promise.all([
-    viewer.artifactWrite === false ? Promise.resolve(null) : writeAccess(row, viewer),
-    entryVersion(row, at),
-    listFiles(row, at),
+  if (unpublished) return { ...(await serialize([row], viewer))[0]!, can_edit: false, can_edit_files: false, entry_version: null, lapsed_edit_user_ids: [], version: { id: at ?? null, files: [], view_url: artifactViewUrl(row.artifactId, at ?? null) } };
+  const [[base], { via, version, files }, lapsed] = await Promise.all([
+    serialize([row], viewer),
+    artifactFiles(row, viewer, at),
     lapsedEditUserIds(row, viewer),
   ]);
   return {

@@ -9,7 +9,10 @@ const errors: string[] = [];
 mock.module('@/components/kortix/toast-provider', () => ({ useToast: () => ({ error: (text: string) => errors.push(text) }) }));
 mock.module('@/lib/notifications/registration', () => ({ requestPushPermissionOnce: async () => {} }));
 mock.module('@/lib/logger', () => ({ log: { error() {} } }));
-mock.module('expo-crypto', () => ({ randomUUID: () => '11111111-1111-4111-8111-111111111111' }));
+const FIRST_ID = '11111111-1111-4111-8111-111111111111';
+const SECOND_ID = '22222222-2222-4222-8222-222222222222';
+let mintedIds: string[] = [];
+mock.module('expo-crypto', () => ({ randomUUID: () => mintedIds.shift() ?? FIRST_ID }));
 const { useProjectHomeSend: useSend } = await import('./use-project-home-send');
 
 type Connection = Parameters<typeof useProjectHomeSend>[1];
@@ -50,6 +53,7 @@ beforeEach(async () => {
   moves.length = 0;
   errors.length = 0;
   refuse = false;
+  mintedIds = [];
   connect.firstPromptRef.current = {};
   connect.freshSessionIdRef.current = null;
   client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -107,4 +111,64 @@ test('whitespace with no attachments creates no conversation or navigation', asy
   expect(await submit({ ...prompt, text: '   ' })).toBe(false);
   expect(requests).toEqual([]);
   expect(moves).toEqual([]);
+});
+
+/**
+ * A server that keeps what it created: a repeated id answers 409, a deleted
+ * session reads as 404 and keeps its id. `dropAnswers` creates still commit,
+ * then the connection drops before the answer arrives.
+ */
+function serveSessions({ dropAnswers }: { dropAnswers: number }) {
+  const sessions = new Map<string, { prompt: unknown; deleted: boolean }>();
+  globalThis.fetch = Object.assign(async (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+    const url = input instanceof Request ? input.url : String(input);
+    const method = init?.method ?? 'GET';
+    if (method !== 'POST') {
+      const id = url.split('/').at(-1) ?? '';
+      const row = sessions.get(id);
+      if (!row || row.deleted) return Response.json({ error: 'Session not found' }, { status: 404 });
+      return Response.json({ session_id: id, project_id: 'project-synthetic', status: 'pending' });
+    }
+    const body = JSON.parse(String(init?.body));
+    if (sessions.has(body.session_id)) {
+      return Response.json({ error: 'A session with this id already exists', code: 'session_already_exists' }, { status: 409 });
+    }
+    sessions.set(body.session_id, { prompt: body.initial_prompt, deleted: false });
+    if (dropAnswers > 0) {
+      dropAnswers -= 1;
+      throw new TypeError('Network request failed');
+    }
+    return Response.json({ session_id: body.session_id, project_id: 'project-synthetic', status: 'pending' });
+  }, { preconnect: originalFetch.preconnect });
+  return sessions;
+}
+
+test('a create whose answer is lost, then sent again, leaves one session and opens it', async () => {
+  const sessions = serveSessions({ dropAnswers: 1 });
+  mintedIds = [FIRST_ID, SECOND_ID];
+  const lost = { ...prompt, text: 'Lost answer' };
+  expect(await submit(lost)).toBe(false);
+  expect(moves).toEqual([]);
+  expect(await submit(lost)).toBe(true);
+  expect([...sessions]).toEqual([[FIRST_ID, { prompt: 'Lost answer', deleted: false }]]);
+  expect(moves).toEqual([FIRST_ID, null]);
+});
+
+test('an edited prompt after a lost answer gets its own session', async () => {
+  const sessions = serveSessions({ dropAnswers: 1 });
+  mintedIds = [FIRST_ID, SECOND_ID];
+  expect(await submit({ ...prompt, text: 'Before the edit' })).toBe(false);
+  expect(await submit({ ...prompt, text: 'After the edit' })).toBe(true);
+  expect([...sessions.values()].map((row) => row.prompt)).toEqual(['Before the edit', 'After the edit']);
+  expect(moves).toEqual([SECOND_ID, null]);
+});
+
+test('a lost session the person deleted is not reopened: the prompt gets a new session', async () => {
+  const sessions = serveSessions({ dropAnswers: 1 });
+  mintedIds = [FIRST_ID, SECOND_ID];
+  const lost = { ...prompt, text: 'Deleted before the retry' };
+  expect(await submit(lost)).toBe(false);
+  sessions.set(FIRST_ID, { prompt: lost.text, deleted: true });
+  expect(await submit(lost)).toBe(true);
+  expect(moves).toEqual([SECOND_ID, null]);
 });

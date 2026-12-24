@@ -11,6 +11,7 @@
 import type { ReviewVerdict } from '@kortix/sdk';
 import { uiRoutes } from '../../lib/routes';
 import { approvalReviewable } from '../../session/prompts/session-approval-review';
+import { compactAge } from '../sessions/board-grouping';
 import { type ReviewItem, type ReviewRisk, segmentForStatus } from './types';
 
 export const CR_ID_PREFIX = 'cr:';
@@ -216,41 +217,19 @@ export function bulkResultMessage(
   return parts.join(' · ');
 }
 
-/** Relative age like "7m", "3h", "2d" — the compact inbox-row idiom (see
- *  `TimeAgo` in review-center.tsx, which renders this client-only to avoid
- *  an SSR/hydration mismatch on `Date.now()`). */
-export function formatItemAge(iso: string, now = Date.now()): string {
-  const mins = Math.max(1, Math.round((now - new Date(iso).getTime()) / 60_000));
-  if (mins < 60) return `${mins}m`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
-  return `${Math.round(hrs / 24)}d`;
-}
-
-/** Time left on a pending approval, in the row's compact idiom ("3h"), and
- *  whether it is under one hour. Null when it has no expiry or already passed. */
+/** Time left on a pending approval, in the row's compact idiom ("3h", "3 Std."),
+ *  and whether it is under one hour. Null when it has no expiry or already passed. */
 export function formatExpiresIn(
   iso: string | undefined,
+  locale: string,
   now = Date.now(),
 ): { time: string; soon: boolean } | null {
   const left = iso ? new Date(iso).getTime() - now : Number.NaN;
   if (!(left > 0)) return null;
-  // Floored at every step: time left never reads longer than it is, so the
-  // under-one-hour glyph never sits beside "1h".
-  const mins = Math.max(1, Math.floor(left / 60_000));
-  const hrs = Math.floor(mins / 60);
-  const time = mins < 60 ? `${mins}m` : hrs < 24 ? `${hrs}h` : `${Math.floor(hrs / 24)}d`;
+  // The age of `now` at the expiry. Floored: time left never reads longer than it
+  // is, so the under-one-hour glyph never sits beside "1h". The last minute is "1m".
+  const time = compactAge(new Date(now).toISOString(), now + Math.max(left, 60_000), locale);
   return { time, soon: left < 3_600_000 };
 }
 
 export { isApprovalExpiredError } from '../../internal/lib/approval-expired';
-
-/** Longer relative age with a trailing "ago" — the detail-modal idiom (see
- *  `rel` in review-detail.tsx). */
-export function formatItemAgeLong(iso: string, now = Date.now()): string {
-  const mins = Math.max(1, Math.round((now - new Date(iso).getTime()) / 60_000));
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.round(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.round(hrs / 24)}d ago`;
-}

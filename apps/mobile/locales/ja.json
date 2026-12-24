@@ -1316,6 +1316,7 @@
     "backToWorkspaces": "ワークスペースに戻る"
   },
   "approvals": {
+    "changeRequestAsk": "この変更を承認しますか？",
     "waitingManagers": "このワークスペースを管理する人が、この呼び出しを承認または拒否できます。",
     "waitingTitle": "承認待ち",
     "waitingWho": "このセッションを開始した人、またはこのワークスペースを管理する人が、この呼び出しを承認または拒否できます。"

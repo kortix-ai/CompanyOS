@@ -15,7 +15,7 @@ import {
   connectionOAuthApplications,
   connectionOAuthSessions,
 } from '@kortix/db';
-import { and, eq, gt, isNotNull, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, gte, isNotNull, isNull, ne, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
 import { connectionRowIsReachable } from '../projects/lib/connection-access';
 import { decryptNamedProjectSecret, decryptProjectSecret, encryptProjectSecret } from '../projects/secrets';
@@ -34,7 +34,7 @@ import {
   nativeOAuth2ClientUrls,
   type SignInConnector,
 } from './oauth2-callback-url';
-import { takeRequestingSession } from './db-deps-connect';
+import { readRequestingSessionId } from './connect-request';
 import {
   createStoredDelegatedCredential,
   parseDelegatedCredential,
@@ -523,7 +523,7 @@ async function signInConnector(connectionId: string): Promise<
   return {
     projectId: row.projectId,
     slug: row.slug,
-    // The same app name the finalize poll tells the agent, so its prompt reads alike.
+    // The app name the agent is told.
     app: catalogApp?.slug ?? (typeof cfg.app === 'string' && cfg.app ? cfg.app : row.slug),
     name: row.name || catalogApp?.name || row.slug,
     iconSlug: catalogApp?.icon ? catalogApp.slug : null,
@@ -531,20 +531,21 @@ async function signInConnector(connectionId: string): Promise<
 }
 
 /**
- * Tell the agent that asked for this sign-in that it landed. The callback is
- * the only step an MCP sign-in is sure to reach: a raw link the agent handed
- * out opens no Kortix page, so no finalize poll ever runs for it.
+ * Tell the agent that asked for this sign-in that it landed. Storing the
+ * credential is the only step an MCP sign-in is sure to reach: a raw link the
+ * agent handed out opens no Kortix page, so no finalize poll ever runs for it.
  */
 async function notifyWaitingSession(
-  connector: { projectId: string; slug: string; app: string },
+  waiting: string | null,
   connectionId: string,
-  initiatedBy: string,
+  { initiatedBy, sessionId: signInId }: { initiatedBy: string; sessionId: string },
 ): Promise<void> {
+  if (!waiting) return;
   try {
-    const waiting = await takeRequestingSession(connectionId);
-    if (!waiting) return;
+    const connector = await signInConnector(connectionId);
+    if (!connector) return;
     const { notifyConnectorSession } = await import('./notify-session');
-    await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app);
+    await notifyConnectorSession(waiting, connector.projectId, initiatedBy, connector.slug, connector.app, { signInId });
   } catch (error) {
     logger.warn('[connector] OAuth sign-in could not notify the waiting session', {
       connectionId,
@@ -746,7 +747,7 @@ async function finishAuthorizationCodeSession(
         pkceVerifier: unboundVerifier(decryptProjectSecret(claimed.projectId, claimed.pkceVerifierEnc)),
       },
     );
-    await upsertConnectionCredential({
+    const waiting = await upsertConnectionCredential({
       projectId: loaded.projectId,
       connectorId: loaded.connectorId,
       connectionId: loaded.connectionId,
@@ -756,13 +757,14 @@ async function finishAuthorizationCodeSession(
       // A revoke that landed after this sign-in started wins.
       startedAt: claimed.createdAt,
     });
+    // Told now, not after the lookups below: the request is already spent.
+    await notifyWaitingSession(waiting, loaded.connectionId, claimed);
     // Connected: a repeated callback reports it now, not after the refresh below.
     await recordAuthorizationCodeOutcome(claimed.sessionId, { ok: true });
     await recordSignedInIdentity(loaded.connectionId, loaded.application, token.access_token);
     // The catalog was last fetched WITHOUT this credential, so the connector is
     // very likely sitting on a 401. Refetch before the user sees the result.
     await rematerializeAfterOAuthCompletion(loaded.connectionId);
-    if (connector) await notifyWaitingSession(connector, loaded.connectionId, claimed.initiatedBy);
     return { connector: shown, redirectUri: claimed.successRedirectUri, ok: true };
   } catch (error) {
     // The redirect only carries `token_exchange_failed`; the cause lives here.
@@ -890,7 +892,7 @@ export async function pollDeviceAuthorizationSession(input: {
       return { status: 'error' as const, error_code: result.status };
     }
     try {
-      await upsertConnectionCredential({
+      const waiting = await upsertConnectionCredential({
         projectId: loaded.projectId,
         connectorId: loaded.connectorId,
         connectionId: loaded.connectionId,
@@ -900,6 +902,7 @@ export async function pollDeviceAuthorizationSession(input: {
         // A revoke that landed after this sign-in started wins.
         startedAt: session.createdAt,
       });
+      await notifyWaitingSession(waiting, loaded.connectionId, session);
     } catch (error) {
       if (!(error instanceof ConnectionRevokedError)) throw error;
       await tx
@@ -919,6 +922,42 @@ export async function pollDeviceAuthorizationSession(input: {
       scopes: result.token.scopes,
     };
   });
+}
+
+/**
+ * The first sign-in begun at or after `since` that stored a token on the
+ * account. A connect link asks with its mint time: a token's age does not answer
+ * for the link, because a refresh and an older sign-in that lands late both
+ * rewrite the token.
+ */
+export async function landedSignInId(connectionId: string, since: Date): Promise<string | null> {
+  const [row] = await db
+    .select({ sessionId: connectionOAuthSessions.sessionId })
+    .from(connectionOAuthSessions)
+    .where(
+      and(
+        eq(connectionOAuthSessions.connectionId, connectionId),
+        eq(connectionOAuthSessions.status, 'active'),
+        gte(connectionOAuthSessions.createdAt, since),
+      ),
+    )
+    .orderBy(asc(connectionOAuthSessions.createdAt))
+    .limit(1);
+  return row?.sessionId ?? null;
+}
+
+/**
+ * Whether the account's MCP sign-in is done. A token alone does not say it: a
+ * session can ask to sign in again on an account that still holds an older one,
+ * and that request stays open until its own sign-in stores a new credential.
+ */
+export async function connectionSignInFinished(connectionId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ metadata: connectorConnections.metadata })
+    .from(connectorConnections)
+    .where(eq(connectorConnections.connectionId, connectionId))
+    .limit(1);
+  return !readRequestingSessionId(row?.metadata) && (await oauth2ConnectionStatus(connectionId)).status === 'active';
 }
 
 export async function oauth2ConnectionStatus(connectionId: string) {

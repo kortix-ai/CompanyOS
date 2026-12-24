@@ -190,6 +190,14 @@ export function bindProjectOperationsReview(projectId: string) {
 
     /** Memory: the Markdown files of the project's Drive (`drives` flag). A layer key is `company` or a channel's or DM's space id. */
     memory: {
+      stores: {
+        list: (...a: DropFirst<Parameters<typeof P.listMemoryStore>>) => P.listMemoryStore(projectId, ...a),
+        get: (...a: DropFirst<Parameters<typeof P.getMemoryStorePage>>) => P.getMemoryStorePage(projectId, ...a),
+        save: (...a: DropFirst<Parameters<typeof P.saveMemoryStorePage>>) => P.saveMemoryStorePage(projectId, ...a),
+        delete: (...a: DropFirst<Parameters<typeof P.deleteMemoryStorePage>>) => P.deleteMemoryStorePage(projectId, ...a),
+        history: (...a: DropFirst<Parameters<typeof P.listMemoryStorePageHistory>>) => P.listMemoryStorePageHistory(projectId, ...a),
+        search: (...a: DropFirst<Parameters<typeof P.searchMemoryStore>>) => P.searchMemoryStore(projectId, ...a),
+      },
       /** One layer: its Drive folder and page counts. */
       layer: (layerKey: string) => P.getWorkspaceMemoryLayer(projectId, layerKey),
       pages: {

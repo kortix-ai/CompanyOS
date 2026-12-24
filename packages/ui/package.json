@@ -2924,7 +2924,7 @@
   "scripts": {
     "typecheck": "tsgo --noEmit",
     "lint": "eslint src",
-    "test": "node ../../scripts/test-guard.mjs \"bun test --isolate\"",
+    "test": "node ../../scripts/test-guard.mjs \"bun test --isolate --parallel=4\"",
     "gen-exports": "node scripts/gen-exports.mjs",
     "gen-i18n-catalog": "node scripts/gen-i18n-catalog.mjs",
     "build:styles": "node scripts/build-styles.mjs",

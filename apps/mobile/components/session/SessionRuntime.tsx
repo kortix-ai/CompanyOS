@@ -18,13 +18,10 @@ import type { SessionLogThread } from '@kortix/sdk';
 import {
   useSession,
   useSessionLogThread,
-  useSessionStreamConnected,
   useSessionStreamEnded,
   type SessionStreamEnd,
   type UseSessionResult,
 } from '@kortix/sdk/react';
-import { useStreamHealthStore } from '@/lib/session/live-updates';
-import { dispatchStreamEndToHealth } from '@/lib/session/runtime-stream';
 
 export interface BoundSession {
   projectId: string;
@@ -153,29 +150,6 @@ const SessionRuntimeInner = React.memo(function SessionRuntimeInner({
     // The project home hands its first prompt to the server at create.
     replayStartStash: false,
   });
-
-  // Forward SDK stream connection + terminal end into stream health so
-  // `LiveUpdatesPausedPill` reflects live SSE state instead of staying stuck in
-  // `'connecting'` and falsely firing after STREAM_STALLED_MS.
-  const streamConnected = useSessionStreamConnected(projectId, sessionId);
-  const streamEnded = useSessionStreamEnded(projectId, sessionId);
-  const wasConnectedRef = useRef(false);
-  useEffect(() => {
-    const store = useStreamHealthStore.getState();
-    if (streamConnected) {
-      wasConnectedRef.current = true;
-      store.dispatch({ type: 'open', at: Date.now() });
-      return;
-    }
-    if (wasConnectedRef.current && !streamEnded) {
-      store.dispatch({ type: 'lost', at: Date.now(), lastEventAt: store.health.lastEventAt });
-    }
-  }, [streamConnected, streamEnded]);
-  useEffect(() => {
-    if (!streamEnded) return;
-    const store = useStreamHealthStore.getState();
-    dispatchStreamEndToHealth(streamEnded, store.dispatch, store.health.lastEventAt);
-  }, [streamEnded]);
 
   const latestRef = useRef(runtime);
   latestRef.current = runtime;

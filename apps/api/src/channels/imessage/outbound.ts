@@ -19,7 +19,7 @@ import { hashHandleForLog } from '../../shared/imessage-pairing';
 import { enqueueJob, registerJobHandler, type Job } from '../../shared/job-queue';
 import { registerTurnAnswerListener, type TurnAnswer } from '../core/turn-answer';
 import { IMESSAGE_COPY } from './copy';
-import { imessageProvider } from './provider';
+import { imessageProvider } from './provider-config';
 import { imessagePlainText, splitForImessage } from './render';
 import {
   botById,

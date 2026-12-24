@@ -131,21 +131,6 @@ export function createLinqImessageProvider(opts: {
       return post('/messages', { from: opts.lineHandle, to: [to], parts: [{ type: 'text', value: text }] });
     },
 
-    sendAttachment(to, file) {
-      return post('/messages', {
-        from: opts.lineHandle,
-        to: [to],
-        parts: [
-          {
-            type: 'media',
-            filename: file.filename,
-            mime_type: file.mime,
-            data: Buffer.from(file.bytes).toString('base64'),
-          },
-        ],
-      });
-    },
-
     async startTyping(to) {
       await typing(to, true).catch(() => undefined);
     },

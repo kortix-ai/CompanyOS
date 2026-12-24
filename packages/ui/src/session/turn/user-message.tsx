@@ -34,6 +34,7 @@ import {
   sanitizePromptUploadFilename,
   serializePromptWithPastes,
   splitPastedContent,
+  utf8Bytes,
   type PastedContent,
 } from '@kortix/shared';
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -71,10 +72,10 @@ import type { Command } from '../../internal/session-types';
 import {
   AttachmentRemoveButton,
   AttachmentTile,
-  PASTE_PREVIEW_CHARS,
   TILE_INTERACTIVE,
   TILE_SURFACE,
   isPreviewableImage,
+  pastedTextName,
 } from '../composer/attachment-tile';
 import { MentionChip } from '../thread/mention-chip';
 import {
@@ -914,7 +915,8 @@ export function MessageAttachments({
                 <li key={file.key} className="contents">
                   <AttachmentTile
                     filename={file.filename}
-                    preview={pasted.text.slice(0, PASTE_PREVIEW_CHARS)}
+                    pastedName={pastedTextName(pasted.id)}
+                    bytes={utf8Bytes(pasted.text)}
                     onOpen={
                       onOpenPastedContent
                         ? () => onOpenPastedContent(pasted.id, pasted.text)
@@ -1463,7 +1465,8 @@ export function UserMessageEditor({
                 {file.pasted ? (
                   <AttachmentTile
                     filename={file.filename}
-                    preview={file.pasted.text.slice(0, PASTE_PREVIEW_CHARS)}
+                    pastedName={pastedTextName(file.pasted.id)}
+                    bytes={utf8Bytes(file.pasted.text)}
                   />
                 ) : isImageAttachment(file) ? (
                   <AttachmentImage file={file} />

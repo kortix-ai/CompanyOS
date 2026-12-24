@@ -1,21 +1,19 @@
 'use client';
 
-import { type ChangeRequest, getProject } from '@kortix/sdk';
-import { contract, qk } from '@kortix/sdk/react';
+import type { ChangeRequest } from '@kortix/sdk';
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 
 import { fetchChangeRequests } from '../../files/project/api/change-requests';
 import { changeRequestOutcome } from '../../files/project/change-request-outcome';
-import { ChangeRequestDetailDialog } from '../../files/project/components/change-request-detail-dialog';
 import { ChangeRequestStatusBadge } from '../../files/project/components/change-request-status-badge';
-import { ProjectFilesProvider } from '../../files/project/context';
 import { changeRequestKeys } from '../../files/project/hooks/use-change-requests';
 import { useLocale, useTranslations } from '../../i18n';
 import { relativeTime } from '../../internal/lib/relative-time';
 import { InlineMeta, InlineMetaTime } from '../../primitives/inline-meta';
 import { useLoadReveal } from '../../customize/shared/capability-skeleton';
 import { cn } from '../../lib/utils';
+import { ChangeRequestOverPage } from '../workspace-change-request';
 import { useAgentPanel, usePanelView } from './agent-panel-context';
 import { PanelListEmpty, PanelListFailed, PanelToolbar } from './agent-panel-toolbar';
 import { TaskRowsSkeleton } from './tasks/task-row';
@@ -33,7 +31,6 @@ export function BotPanelReview() {
   const view = usePanelView('review');
   const agent = view.scope === 'agent' ? agentName : undefined;
   const [openId, setOpenId] = useState<string | null>(null);
-  const project = useQuery({ queryKey: qk.project.summary(projectId), queryFn: () => getProject(projectId), ...contract('config') });
   const read = useQuery({
     // Under the list scope, so opening, merging or closing one reads this again.
     queryKey: [...changeRequestKeys.listScope(projectId), 'agent', agent ?? null],
@@ -86,9 +83,7 @@ export function BotPanelReview() {
           ))}
         </ul>
       )}
-      <ProjectFilesProvider value={{ projectId, ref: project.data?.default_branch ?? 'main', defaultBranch: project.data?.default_branch }}>
-        <ChangeRequestDetailDialog crId={openId} onClose={() => setOpenId(null)} onOpenChangeRequest={setOpenId} />
-      </ProjectFilesProvider>
+      <ChangeRequestOverPage projectId={projectId} crId={openId} onChange={setOpenId} />
     </>
   );
 }

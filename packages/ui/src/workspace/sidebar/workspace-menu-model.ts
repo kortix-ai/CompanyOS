@@ -12,9 +12,10 @@
  *  3. Log out.
  *
  * With `agentsOnly`, a first group holds what the sidebar no longer lists:
- * Review (with its count), and Browse (Sessions, Drive, Apps, Artifacts, Goals).
+ * Review (with its count), and Sessions. Drive, Apps, Artifacts and Goals open
+ * from an Agent's detail panel and from search.
  *
- * Flat: one hover deep at most (Browse, Switch workspace), never two. Help (docs,
+ * Flat: one hover deep at most (Switch workspace), never two. Help (docs,
  * support, legal) is not here: it is the help button at the foot of the
  * sidebar (`apps/web/src/features/layout/help-menu`). No
  * header: the trigger directly above already shows the workspace. Rows that
@@ -28,7 +29,7 @@
  */
 export type WorkspaceMenuRow =
   | 'review'
-  | 'browse'
+  | 'sessions'
   | 'switch'
   | 'settings'
   | 'invite'
@@ -52,7 +53,7 @@ export interface WorkspaceMenuGates {
 /** The menu's groups, top to bottom; a separator sits between two groups. */
 export function workspaceMenuGroups(gates: WorkspaceMenuGates): WorkspaceMenuRow[][] {
   return [
-    ...(gates.agentsOnly ? [['review', 'browse'] satisfies WorkspaceMenuRow[]] : []),
+    ...(gates.agentsOnly ? [['review', 'sessions'] satisfies WorkspaceMenuRow[]] : []),
     [
       'switch',
       ...(gates.canOpenSettings ? (['settings'] as const) : []),

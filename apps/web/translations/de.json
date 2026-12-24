@@ -29544,6 +29544,14 @@
     "cardGithubUser": "GitHub-Konto",
     "cardGithubRepo": "Repository"
   },
+  "markdownChangeRequestLinks": {
+    "open": "Offen",
+    "checking": "Wird geprüft",
+    "merged": "Zusammengeführt",
+    "reverted": "Rückgängig gemacht",
+    "closed": "Verworfen",
+    "files": "{count, plural, one {# Datei} other {# Dateien}}"
+  },
   "markdownSessionLinks": {
     "working": "Arbeitet",
     "untitled": "Neue Sitzung"
@@ -29846,8 +29854,7 @@
     "menu": {
       "invite": "Personen zu {name} einladen",
       "leave": "{name} verlassen",
-      "invitePeople": "Personen einladen",
-      "browse": "Durchsuchen"
+      "invitePeople": "Personen einladen"
     },
     "roles": {
       "count": "{count, plural, one {# Rolle} other {# Rollen}}",
@@ -31265,6 +31272,24 @@
       "hideBots": "Agenten ausblenden",
       "showArchived": "Archivierte anzeigen",
       "compactView": "Kompakte Ansicht",
+      "newSection": "Neuer Abschnitt",
+      "sectionName": "Name, oder leer für eine Linie",
+      "moveToSection": "In Abschnitt verschieben",
+      "renameSection": "Umbenennen",
+      "moveUp": "Nach oben",
+      "moveDown": "Nach unten",
+      "removeSection": "Abschnitt entfernen",
+      "otherAgents": "Weitere Agenten",
+      "sectionEmpty": "Agenten hierher ziehen",
+      "sectionOptions": "Optionen für {name}",
+      "topOfList": "Ganz oben",
+      "belowDivider": "Unter der Trennlinie",
+      "removeDivider": "Trennlinie entfernen",
+      "divider": "Trennlinie",
+      "noMessages": "Noch keine Nachrichten",
+      "stateReply": "Neue Antwort",
+      "stateWaiting": "{count, plural, one {Wartet auf dich} other {# Dinge warten auf dich}}",
+      "stateWorking": "{count, plural, one {Arbeitet gerade} other {Arbeitet an # Aufgaben}}",
       "copyLink": "Link kopieren",
       "linkCopied": "Link kopiert",
       "pinTop": "Oben anheften",

@@ -72,7 +72,7 @@ import {
   type SettingsSectionKey,
   WORKSPACES_SECTION,
 } from './simple-settings';
-import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS, v2AgentsLinkRow } from './v2-admin-sections';
+import { foldV2AgentsGroup, isV2HiddenAdminSection, V2_HIDDEN_ADMIN_SECTIONS } from './v2-admin-sections';
 
 // The host's admin layout reads these through this module's export.
 export {
@@ -333,9 +333,9 @@ export function useWorkspaceSettingsRailGroups(projectId: string, host: Workspac
     const sectionGroups: RailGroupRows[] = WORKSPACE_SETTINGS_GROUPS.map((group) => ({
       id: group.id,
       rows: group.sections
-        // Agents stays as a link to the Agents page; the other agent-level rows live on each Agent.
-        .filter((key) => !(v2On && isV2HiddenAdminSection(key)) || key === 'agents')
-        .map((key) => (v2On && key === 'agents' ? v2AgentsLinkRow(projectId, rowFor(key)) : rowFor(key)))
+        // The Agents are the sidebar's own list, and the agent-level rows live on each Agent.
+        .filter((key) => !(v2On && isV2HiddenAdminSection(key)))
+        .map(rowFor)
         .filter((row): row is RailRow => row !== null),
     }));
     const workspaceGroups = v2On ? foldV2AgentsGroup(sectionGroups) : sectionGroups;
@@ -524,7 +524,8 @@ export function buildRailPages(
 ): RailPageGroup[] {
   const byKey = new Map(rows.map((row) => [row.key, row]));
   const groups: RailPageGroup[] = [];
-  let agentsInWorkspace = false;
+  // Skills alone is no Agents group: it joins Workspace.
+  const onlySkills = !SETTINGS_PAGES.some((page) => page.group === 'agents' && page.key !== 'skills' && page.tabs.some((key) => byKey.has(key)));
   for (const page of SETTINGS_PAGES) {
     const tabs = (page.tabs as readonly SettingsSectionKey[])
       .map((key) => byKey.get(key))
@@ -539,9 +540,7 @@ export function buildRailPages(
       ...(link ? { href: link } : {}),
       tabs,
     };
-    // The Agents link (`v2AgentsLinkRow`) leads the Workspace group, with Skills under it: neither makes a group of its own.
-    if (link && page.key === 'agents') agentsInWorkspace = true;
-    const groupId = agentsInWorkspace && page.group === 'agents' ? 'workspace' : page.group;
+    const groupId = onlySkills && page.group === 'agents' ? 'workspace' : page.group;
     const group = groups.find((g) => g.id === groupId);
     if (group) group.pages.push(entry);
     else groups.push({ id: groupId, pages: [entry] });

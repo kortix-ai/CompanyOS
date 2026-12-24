@@ -1,8 +1,9 @@
 'use client';
 
-import type { Bot } from '@kortix/sdk';
-import { useArtifact } from '@kortix/sdk/react';
-import { ChatCircleIcon, FileTextIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
+import { getWorkspaceSession, type Bot } from '@kortix/sdk';
+import { qk, useArtifact, useProjectApps, useWorkspaceGoal } from '@kortix/sdk/react';
+import { ArrowUpRightIcon, ChatCircleIcon, FileTextIcon, PlusIcon, TargetIcon } from '@phosphor-icons/react';
+import { useQuery } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { ArtifactPanelPreview } from '../../artifacts/artifact-session';
@@ -12,6 +13,7 @@ import { PanelWidthButton } from '../../files/viewer/viewer-actions';
 import { DetailSidebarToggle } from '../../files/viewer/viewer-chrome';
 import { useTranslations } from '../../i18n';
 import { Close } from '../../icons/close';
+import { UNTITLED_SESSION_LABEL, getSessionDisplayTitle } from '../../internal/lib/session-summary';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
@@ -26,7 +28,7 @@ import { GoalsPanel } from './agent-panel-goals';
 import { SECTION_ICON } from './agent-panel-icons';
 import { NewTabPage } from './agent-panel-new-tab';
 import { PANEL_TOOLBAR, PinButton } from './agent-panel-toolbar';
-import { AppTabGlyph, ArtifactTabGlyph, BotAppFrame, pinOf, type AgentPins } from './agent-pins';
+import { AppTabGlyph, ArtifactTabGlyph, appOf, BotAppFrame, pinOf, type AgentPins } from './agent-pins';
 import { BotBrowserPanel } from './bot-browser-panel';
 import { PanelEmpty } from './bot-panel-empty';
 import { BotPanelArtifacts } from './bot-panel-artifacts';
@@ -245,9 +247,33 @@ const labelOf = (tab: PanelTab, t: (key: string) => string) => tab.item?.title ?
 
 function TabLabel({ projectId, tab }: { projectId: string; tab: PanelTab }) {
   const t = useTranslations('botPage.panel');
-  // An artifact's own title: it can be renamed while its tab is open.
-  const artifact = useArtifact(projectId, tab.item?.kind === 'artifact' && !tab.item.url ? tab.item.id : null);
-  return <>{artifact.data?.title ?? labelOf(tab, t)}</>;
+  const { item } = tab;
+  // Its own name: a link in the chat opened it by other words, and it can be renamed while its tab is open.
+  const artifact = useArtifact(projectId, item?.kind === 'artifact' && !item.url ? item.id : null);
+  const goal = useWorkspaceGoal(projectId, item?.kind === 'goal' ? item.id : null);
+  const apps = useProjectApps(item?.kind === 'app' ? projectId : null);
+  const session = useLinkedSession(projectId, item);
+  const name =
+    item?.kind === 'artifact'
+      ? artifact.data?.title
+      : item?.kind === 'goal'
+        ? goal.data?.record.title
+        : item?.kind === 'app'
+          ? appOf(apps.data, item.id)?.name
+          : session.data && getSessionDisplayTitle(session.data);
+  return <>{(name !== UNTITLED_SESSION_LABEL && name) || labelOf(tab, t)}</>;
+}
+
+/** The session a link in the chat opened: the entry the link's own card read. A session the Agent started keeps the name of its work. */
+function useLinkedSession(projectId: string, item: PanelItem | undefined) {
+  const id = item?.kind === 'session' && item.page ? item.id : '';
+  return useQuery({
+    queryKey: qk.project.session(projectId, id),
+    queryFn: () => getWorkspaceSession(projectId, id, { showErrors: false }),
+    enabled: !!id,
+    staleTime: 60_000,
+    retry: false,
+  });
 }
 
 function TabGlyph({ projectId, tab }: { projectId: string; tab: PanelTab }) {
@@ -313,7 +339,7 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
   if (item.kind === 'app') body = <BotAppFrame projectId={projectId} appId={item.id} />;
   else if (item.kind === 'artifact') body = <ArtifactPanelPreview url={item.url ?? `/workspaces/${projectId}/artifacts/${item.id}`} onClose={onClose} besideChat />;
   else if (item.kind === 'goal') body = GoalViewer ? <GoalViewer projectId={projectId} goalId={item.id} onClose={onClose} /> : <GoalLink projectId={projectId} item={item} />;
-  else if (item.kind === 'session') body = <WorkSessionTranscript sessionId={item.id} />;
+  else if (item.kind === 'session') body = item.page ? <LinkedSession projectId={projectId} sessionId={item.id} /> : <WorkSessionTranscript sessionId={item.id} />;
   else if (item.owner) body = <FilePreview path={item.path} name={item.title} owner={item.owner} onClose={onClose} />;
   // A file of the Drive, opened from the Drive section or by a link in the chat.
   else body = <DriveFileTab projectId={projectId} path={item.path} title={item.title} onClose={onClose} />;
@@ -321,6 +347,26 @@ function ItemBody({ projectId, item, onClose }: { projectId: string; item: Panel
     <InPanelTabProvider>
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden [&>*]:min-h-0 [&>*]:flex-1">{body}</div>
     </InPanelTabProvider>
+  );
+}
+
+/** A session a link opened: what was said in it, and the way to its own page, where it goes on. */
+function LinkedSession({ projectId, sessionId }: { projectId: string; sessionId: string }) {
+  const t = useTranslations('artifacts');
+  return (
+    <div className="flex flex-col">
+      <div className={cn(PANEL_TOOLBAR, 'justify-end')}>
+        <Button asChild variant="outline">
+          <UiLink href={uiRoutes().session(projectId, sessionId)}>
+            <ArrowUpRightIcon />
+            {t('openSession')}
+          </UiLink>
+        </Button>
+      </div>
+      <div className="min-h-0 flex-1">
+        <WorkSessionTranscript key={sessionId} sessionId={sessionId} />
+      </div>
+    </div>
   );
 }
 

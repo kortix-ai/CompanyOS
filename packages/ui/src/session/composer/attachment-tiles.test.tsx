@@ -12,6 +12,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 
 import { TILE_SURFACE } from './attachment-tile';
 import { AttachmentTiles, attachmentTileCopy, subscribeWhenDue } from './attachment-tiles';
+import { textBlocks } from './pasted-text';
 import type { AttachedFile } from './types';
 
 /**
@@ -476,12 +477,12 @@ describe('AttachmentTiles', () => {
 describe('pasted-text tiles in the tray', () => {
   const paste = { id: 'a1b2c3d4', text: 'first line\nsecond line' };
 
-  test('a paste alone draws the tray: its preview, the pasted badge, and a remove control', () => {
+  test('a paste alone draws the tray: its name, its size, and a remove control', () => {
     const markup = renderToStaticMarkup(
       <AttachmentTiles files={[]} onRemove={() => {}} pastes={[paste]} onRemovePaste={() => {}} />,
     );
-    expect(markup).toContain('first line\nsecond line');
-    expect(markup).toMatch(/uppercase[^>]*>pasted<\/span>/);
+    expect(markup).toContain('>pasted-a1b2c3d4.txt<');
+    expect(markup).toContain('22 B');
     expect(markup).toContain('aria-label="Remove pasted text"');
   });
 
@@ -494,7 +495,7 @@ describe('pasted-text tiles in the tray', () => {
         onRemovePaste={() => {}}
       />,
     );
-    expect(markup.indexOf('first line')).toBeLessThan(markup.indexOf('report.pdf'));
+    expect(markup.indexOf('pasted-a1b2c3d4.txt')).toBeLessThan(markup.indexOf('report.pdf'));
   });
 
   test('without onOpenPaste (project home) the tile is still a button: it opens PastedTextModal', () => {
@@ -506,7 +507,7 @@ describe('pasted-text tiles in the tray', () => {
     expect(markup).not.toContain('role="dialog"');
   });
 
-  test('with onOpenPaste the tile is a button named "Pasted text", not its preview', () => {
+  test('with onOpenPaste the tile is a button named "Pasted text"', () => {
     const markup = renderToStaticMarkup(
       <AttachmentTiles files={[]} onRemove={() => {}} pastes={[paste]} onOpenPaste={() => {}} />,
     );
@@ -521,5 +522,22 @@ describe('pasted-text tiles in the tray', () => {
     for (const cls of ['overflow-x-auto', 'scrollbar-hide', 'pt-1.5'])
       expect(ul.split(' ')).toContain(cls);
     expect(ul).not.toContain('flex-wrap');
+  });
+});
+
+describe('a paste too large to send inline', () => {
+  const fileTile = (name: string) => renderToStaticMarkup(<AttachmentTiles files={[{ ...localDoc(name) }]} onRemove={() => {}} />);
+  test('its card opens as every pasted text does; a picked file stays inert', () => {
+    expect(fileTile('pasted-text-1.txt')).toContain('<button type="button" title="pasted-text-1.txt"');
+    expect(fileTile('notes.txt')).not.toContain('<button type="button" title="notes.txt"');
+  });
+
+  test('its text is cut in blocks at line breaks, and nothing is lost', () => {
+    const text = Array.from({ length: 5_000 }, (_, index) => `line ${index}`).join('\n');
+    const blocks = textBlocks(text);
+    expect(blocks.length).toBeGreaterThan(3);
+    expect(blocks.join('\n')).toBe(text);
+    expect(textBlocks('short\n')).toEqual(['short\n']);
+    expect(textBlocks('x'.repeat(50_000))).toHaveLength(1);
   });
 });

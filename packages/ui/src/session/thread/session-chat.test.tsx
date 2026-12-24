@@ -123,6 +123,7 @@ mock.module('../prompts/session-permission-prompt', () => ({
 }));
 mock.module('../composer/composer', () => ({
   COMPOSER_SHELL_CLASS: '',
+  COMPOSER_RAISED_CARD_CLASS: '',
   Composer: (props: {
     aboveSlot?: React.ReactNode;
     inputSlot?: React.ReactNode;

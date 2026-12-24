@@ -3,6 +3,7 @@
 import { appLink } from './app-links';
 import { AppLinkHoverCard } from './app-link-hover-card';
 import { ArtifactLink, isArtifactLink } from './artifact-link';
+import { ChangeRequestLink, isChangeRequestLink } from './change-request-link';
 import { SESSION_LINK_CLASS, SessionLink, isSessionLink } from './session-link';
 import { Github } from '../internal/icons/github';
 import { SlackLogoIcon } from '@phosphor-icons/react';
@@ -189,6 +190,16 @@ export function MarkdownLink({ href, children }: { href?: string; children?: Rea
         </PlainMarkdownLink>
       )}
     </ArtifactLink>;
+  }
+  // Before the session link: a change request's link is its session's address with the request on it.
+  if (variant !== 'document' && href && isChangeRequestLink(href)) {
+    return <ChangeRequestLink href={href} raw={bareLinkText(children) === href}>
+      {(label, lead) => (
+        <PlainMarkdownLink href={href} lead={lead}>
+          {label ?? children}
+        </PlainMarkdownLink>
+      )}
+    </ChangeRequestLink>;
   }
   if (variant !== 'document' && href && isSessionLink(href)) {
     return <SessionLink href={href} raw={bareLinkText(children) === href}>

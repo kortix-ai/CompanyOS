@@ -7,7 +7,6 @@ import {
   v2AdminRedirectHref,
   v2AgentIsBot,
   v2AgentPageMoves,
-  v2AgentsLinkRow,
 } from './v2-admin-sections';
 import { buildRailPages } from './workspace-settings-rail';
 
@@ -21,8 +20,8 @@ describe('the Drill Rail groups', () => {
   const groupsOf = (rows: never[]) =>
     buildRailPages(rows, (key) => key).map((group) => [group.id, group.pages.map((page) => page.key)] as [string, string[]]);
 
-  test('on: Skills sits under the Agents link, in the Workspace group', () => {
-    expect(groupsOf([row('agents', '/agent'), row('skills'), row('general')])).toEqual([['workspace', ['agents', 'skills', 'general']]]);
+  test('on: with no Agents row, Skills joins the Workspace group', () => {
+    expect(groupsOf([row('skills'), row('general')])).toEqual([['workspace', ['skills', 'general']]]);
   });
 
   test('off: Agents and Skills keep the Agents group', () => {
@@ -43,13 +42,6 @@ describe('Workspace settings with kortix_v2_ux', () => {
   test('off: every row as before', () => {
     const off = listed(false);
     for (const key of ['agents', 'skills', 'triggers', 'events', 'connectors', 'models']) expect(off).toContain(key);
-  });
-});
-
-describe('v2AgentsLinkRow', () => {
-  test('Agents stays in Workspace settings as a link to the Agents page, for who may open it', () => {
-    expect(v2AgentsLinkRow(PID, { key: 'agents' } as { key: string; href?: string })).toEqual({ key: 'agents', href: `/workspaces/${PID}/agent` });
-    expect(v2AgentsLinkRow(PID, null)).toBeNull();
   });
 });
 

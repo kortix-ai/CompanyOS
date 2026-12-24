@@ -209,7 +209,7 @@ export function ArtifactTabGlyph({ projectId, id }: { projectId: string; id: str
 }
 
 /** The App a tab keeps: by its id, or by its slug (the agent may store either). */
-const appOf = (apps: readonly App[] | undefined, ref: string) => apps?.find((candidate) => candidate.app_id === ref) ?? apps?.find((candidate) => candidate.slug === ref);
+export const appOf = (apps: readonly App[] | undefined, ref: string) => apps?.find((candidate) => candidate.app_id === ref) ?? apps?.find((candidate) => candidate.slug === ref);
 
 /** A kept App's own icon. A globe until the Apps load, or for an App that is gone. */
 export function AppTabGlyph({ projectId, id }: { projectId: string; id: string }) {

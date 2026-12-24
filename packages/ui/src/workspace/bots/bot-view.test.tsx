@@ -110,9 +110,8 @@ describe('the Agent page header', () => {
       const html = render(<BotView projectId={PROJECT} botId="ledger" />, search);
       const labels = buttonLabels(html);
       expect(labels.indexOf('Tasks')).toBeGreaterThan(-1);
-      // The browser is always offered, before Tasks, also while none runs and with its flag off.
-      expect(labels.indexOf('Agent browser')).toBeGreaterThan(-1);
-      expect(labels.indexOf('Agent browser')).toBeLessThan(labels.indexOf('Tasks'));
+      // The browser is a tab of the panel, not a button here.
+      expect(labels).not.toContain('Agent browser');
       expect(labels.indexOf('Tasks')).toBeLessThan(labels.lastIndexOf('Settings'));
       expect(html).not.toContain('data-bot-panel');
     }

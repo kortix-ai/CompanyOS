@@ -93,7 +93,6 @@ import {
   GearSixIcon as CogOne,
   DoorOpenIcon,
   SignOutIcon as LogOut,
-  SquaresFourIcon,
   PlusIcon,
   PuzzlePieceIcon,
   SlidersHorizontalIcon,
@@ -201,10 +200,6 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
   const pages = useNavRowMeta(projectId);
   const reviewCount = useReviewNeedsYouCount(projectId);
   const sessionsHref = uiRoutes().sessions(projectId);
-  const browse = [
-    ...(sessionsHref ? [{ id: 'sessions', label: t('sessions'), icon: <ChatsIcon />, href: sessionsHref }] : []),
-    ...(['files', 'apps', 'artifacts', 'goals'] as const).flatMap((id) => (pages[id] ? [{ id, ...pages[id] }] : [])),
-  ];
 
   const menuGroups = workspaceMenuGroups({
     agentsOnly,
@@ -224,26 +219,14 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
             </Link>
           </DropdownMenuItem>
         ) : null;
-      case 'browse':
-        return browse.length > 0 ? (
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <SquaresFourIcon />
-              <span className="min-w-0 flex-1 truncate">{tWorkspaceMenu('browse')}</span>
-            </DropdownMenuSubTrigger>
-            <DropdownMenuPortal>
-              <DropdownMenuSubContent sideOffset={6}>
-                {browse.map((page) => (
-                  <DropdownMenuItem key={page.id} asChild onSelect={() => setMenuOpen(false)} size="sm">
-                    <Link href={page.href} prefetch>
-                      {page.icon}
-                      <span className="min-w-0 flex-1 truncate">{page.label}</span>
-                    </Link>
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuSubContent>
-            </DropdownMenuPortal>
-          </DropdownMenuSub>
+      case 'sessions':
+        return sessionsHref ? (
+          <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
+            <Link href={sessionsHref} prefetch>
+              <ChatsIcon />
+              <span className="min-w-0 flex-1 truncate">{t('sessions')}</span>
+            </Link>
+          </DropdownMenuItem>
         ) : null;
       case 'invite':
         return (

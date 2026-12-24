@@ -292,6 +292,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const waitingCount = outgoing.filter((send) => !drawn(send)).length;
   const working = session.isBusy || waitingCount > 0;
 
+  const dockRef = useComposerDock();
   const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   // An example the person picked from the empty chat, or a clarification that failed to send:
   // it fills the composer, it does not send.
@@ -478,17 +479,17 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // The composer floats over the bottom of the conversation: no band behind it, the
   // messages scroll under it, and the column's bottom padding keeps the last one clear.
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    <div data-composer-chat="" className="relative flex min-h-0 flex-1 flex-col">
         {/* The top fade, the bottom fade mirrored: the page colour at the top, one plain ramp to clear a little
             below the Bot's centred mark and name, so messages dissolve as they scroll under them. */}
         <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
         <div ref={scrollRef} onScroll={onScrollAndSee} className="min-h-0 flex-1 overflow-y-auto">
           {shown.length === 0 && !working && !history ? (
-            <div className={cn(COLUMN, 'pt-14 pb-40')}>
+            <div className={cn(COLUMN, 'pt-14', DOCK_CLEARANCE)}>
               <BotConversationEmpty bot={bot} empty ready={confirmed} onStart={canChat ? start : undefined} />
             </div>
           ) : (
-            <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14 pb-40')}>
+            <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-14', DOCK_CLEARANCE)}>
               {/* The DM's older pages first; once all are in, the history from before the DM: the older
                   sessions sit above this one's own older pages, and load once those are all in. */}
               {dmMode && dm.hasOlder ? (
@@ -541,7 +542,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           aria-hidden
           className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent"
         />
-        <div className={cn(COLUMN, 'relative pb-4')}>
+        <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
           {canChat ? (
             <BotComposer
@@ -622,6 +623,24 @@ export function ClosedComposer() {
       <span className="text-pretty">{t('chat.noAccessLine')}</span>
     </div>
   );
+}
+
+/** The bottom padding that keeps the last message clear of the composer floating over it, whatever its height. */
+export const DOCK_CLEARANCE = 'pb-[calc(var(--composer-dock,5rem)+--spacing(16))]';
+
+/**
+ * The ref of the slot the composer floats in: its height goes to the chat
+ * around it as `--composer-dock`, so attachments, a quote or many lines of
+ * text never cover the last message.
+ */
+export function useComposerDock() {
+  return useCallback((node: HTMLDivElement | null) => {
+    const chat = node?.closest<HTMLElement>('[data-composer-chat]');
+    if (!node || !chat) return undefined;
+    const observer = new ResizeObserver(() => chat.style.setProperty('--composer-dock', `${node.offsetHeight}px`));
+    observer.observe(node, { box: 'border-box' });
+    return () => observer.disconnect();
+  }, []);
 }
 
 /** "New messages" after one arrived while the reader was away from the end; "Jump to latest" a screen or more up. */
@@ -721,7 +740,8 @@ export function useConversationScroll(items: ConversationItem[], working: boolea
     const observer = new ResizeObserver(() => {
       if (atEnd.current) toEnd();
     });
-    observer.observe(content);
+    // Its padding too: the composer below it grew (`useComposerDock`).
+    observer.observe(content, { box: 'border-box' });
     return () => observer.disconnect();
   }, [content, toEnd]);
 

@@ -445,7 +445,8 @@ export function ComposerCard({
       onDrop={handleDropFiles}
       className={cn(
         // The global border (`border`: 0.8px `border-border`), like every other
-        // surface. No shadow: it sits in the page, flat.
+        // surface. Flat by default; the main chat inputs raise it through
+        // `cardClassName` (`COMPOSER_RAISED_CARD_CLASS`).
         'bg-background relative isolate z-10 w-full rounded-2xl border',
         // `inline` draws its own even inset (below); the full composer keeps its top band,
         // and so does `inline` while tiles sit above the text.
@@ -466,8 +467,9 @@ export function ComposerCard({
         // A host tab on the top edge (`cardTab`, `data-composer-tab`) sits on this corner.
         '[[data-composer-tab]+&]:rounded-tl-none',
         // Docked ask: the card sits inset on the muted tray
-        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it.
-        questionActive && 'rounded-xl',
+        // (`COMPOSER_DOCK_TRAY_CLASS`), fully rounded, concentric with it. The page
+        // fill, since a raised card's fill equals the tray's in dark.
+        questionActive && 'bg-background rounded-xl',
       )}
     >
       {/* What the dimmed card is asking for. Without it the drag state said

@@ -1,20 +1,20 @@
 'use client';
 
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type MouseEvent, type ReactNode } from 'react';
 
 import { isWorkspaceSettingsPath } from '../admin/simple-settings';
 import { useWorkspaceSettingsRailStore } from '../../internal/stores/workspace-settings-rail-store';
 import { cn } from '../../internal/lib/utils';
 import { useUiPathname, useUiSearchParams } from '../../providers/ui-provider';
-import { WorkspaceSettingsSidebarNav } from './workspace-settings-sidebar-nav';
+import { SettingsBackRow, WorkspaceSettingsSidebarNav } from './workspace-settings-sidebar-nav';
 
 /**
  * Workspace settings drills the project sidebar: the main nav (`children`)
  * slides out to the left and the settings nav slides in from the right, with
- * Back in the slot of New session. The route is the state, so a reload or a
+ * Back in the header (`SidebarHeaderStart`) or, with `hideBack` off, on top of it. The route is the state, so a reload or a
  * shared link opens the panel already drilled, with no slide.
  *
- * This is the only part of the sidebar that reads the route. `children` is
+ * The parts here are the only ones of the sidebar that read the route. `children` is
  * created by the parent, so a navigation re-renders these two layers and not
  * the sidebar's nav, switcher or session list.
  *
@@ -48,6 +48,57 @@ export function SettingsReturnTracker({ projectId }: { projectId: string }) {
   return null;
 }
 
+/**
+ * Whether the sidebar shows settings, for its two layers and its header. The
+ * swap starts on the click, not when the route commits. The route can take a
+ * few hundred milliseconds to load, and a swap that waits for it reads as
+ * unrelated to the click, then runs while the settings page mounts and drops
+ * frames. The click's answer is held until the path changes; a click that
+ * opens a new tab (modifier keys, middle button) is not a drill.
+ */
+function useSettingsDrill() {
+  const pathname = useUiPathname();
+  const intent = useWorkspaceSettingsRailStore((s) => s.drillIntent);
+  const setIntent = useWorkspaceSettingsRailStore((s) => s.setDrillIntent);
+  const drilled = intent && intent.at === pathname ? intent.drilled : isWorkspaceSettingsPath(pathname);
+  const drillOnClick = (to: boolean) => (event: MouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = (event.target as HTMLElement).closest('a[href]');
+    if (!link || (link as HTMLAnchorElement).target === '_blank') return;
+    if (isWorkspaceSettingsPath(link.getAttribute('href') ?? '') !== to) return;
+    setIntent({ at: pathname, drilled: to });
+  };
+  return { drilled, drillOnClick };
+}
+
+/**
+ * The start of the sidebar's header: the workspace switcher (`children`), or
+ * Back while settings is open, where the header holds only Back and the
+ * sidebar toggle.
+ */
+export function SidebarHeaderStart({
+  projectId,
+  onNavigate,
+  children,
+}: {
+  projectId: string;
+  onNavigate: () => void;
+  children: ReactNode;
+}) {
+  const { drilled, drillOnClick } = useSettingsDrill();
+  if (!drilled) return children;
+  return (
+    <div className="min-w-0 flex-1" onClickCapture={drillOnClick(false)}>
+      <SettingsBackRow projectId={projectId} shown onNavigate={onNavigate} />
+    </div>
+  );
+}
+
+/** A header control that settings does without (search). */
+export function HiddenInSettings({ children }: { children: ReactNode }) {
+  return useSettingsDrill().drilled ? null : children;
+}
+
 export function SidebarDrill({
   projectId,
   onNavigate,
@@ -61,34 +112,21 @@ export function SidebarDrill({
   projectId: string;
   /** Set: show this layer whatever the route says (the icon rail's hover, `sidebar_rail`). */
   drilledOverride?: boolean;
-  /** The settings layer has no Back row (the icon rail is the way out). */
+  /** The settings layer has no Back row (it is in the header, or the icon rail is the way out). */
   hideBack?: boolean;
   /** Called after a click in the settings nav (mobile closes the sheet). */
   onNavigate: () => void;
   children: ReactNode;
 }) {
   const pathname = useUiPathname();
-  // The swap starts on the click, not when the route commits. The route can
-  // take a few hundred milliseconds to load, and a swap that waits for it
-  // reads as unrelated to the click, then runs while the settings page
-  // mounts and drops frames. `intent` is the click's answer, held until the
-  // path changes; a click that opens a new tab (modifier keys, middle
-  // button) is not a drill.
-  const [intent, setIntent] = useState<{ at: string; drilled: boolean } | null>(null);
+  const { drilled: routeDrilled, drillOnClick } = useSettingsDrill();
+  const drilled = drilledOverride ?? routeDrilled;
   // The path changed: the click is answered, so drop it. A kept intent matched
   // again when the window came back to the page it was made on without a click
   // in this sidebar (a desktop tab switch, a closed tab, browser Back), and
   // the settings nav stayed over a page outside settings.
-  if (intent && intent.at !== pathname) setIntent(null);
-  const drilled = drilledOverride ?? (intent && intent.at === pathname ? intent.drilled : isWorkspaceSettingsPath(pathname));
-  const drillOnClick = (to: boolean) => (event: MouseEvent<HTMLDivElement>) => {
-    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    const link = (event.target as HTMLElement).closest('a[href]');
-    if (!link || (link as HTMLAnchorElement).target === '_blank') return;
-    const href = link.getAttribute('href') ?? '';
-    if (isWorkspaceSettingsPath(href) !== to) return;
-    setIntent({ at: pathname, drilled: to });
-  };
+  const setIntent = useWorkspaceSettingsRailStore((s) => s.setDrillIntent);
+  useEffect(() => () => setIntent(null), [pathname, setIntent]);
 
   // A keyboard-driven swap is instant (motion.md: never animate a keyboard
   // action). The last input decides, written to the DOM so no render waits

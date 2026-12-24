@@ -2,7 +2,7 @@
 
 import { ApiError, parseArtifactUrl, type Bot, type BotChat as BotChatState } from '@kortix/sdk';
 import { qk, useBot, useBotChat, useFeatureFlag, useSession } from '@kortix/sdk/react';
-import { BrowserIcon, CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
+import { CaretLeftIcon, CaretRightIcon, GearSixIcon, InfoIcon, ListChecksIcon } from '@phosphor-icons/react';
 import { SidebarGlyph } from '../../icons/sidebar-toggle';
 import { useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react';
@@ -38,6 +38,7 @@ import type { AgentEditorFocus } from '../../customize/agents/agent-tabs';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { isMyKortixBot } from '../../lib/bot-identity';
 import { MyKortixHoverCard } from './my-kortix-hover-card';
+import { agentLinkTarget } from './agent-page-link';
 import { chatTargetTab, openPanelTab, panelKey, usePanelTabs, type PanelTab } from './bot-panel-tabs';
 import type { BotChatSessionRef } from './use-bot-browser';
 import { useChatSidePanel, usePanelFullScreen } from './use-chat-side-panel';
@@ -466,6 +467,24 @@ function BotLayout({
     if (inPanel && beforePanel.current?.isConnected) beforePanel.current.focus({ preventScroll: true });
     setDetailsOpen(false);
   }, [setDetailsOpen]);
+  // A link in the chat, or a waiting row in the sidebar, opens here when this page can show what it names: it never
+  // takes the person to another page. A change request opens over any page (`WorkspaceChangeRequest`). A modified click still opens the link's own page in a new tab.
+  useEffect(() => {
+    if (!v2) return;
+    const onClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest('a') : null;
+      const target = link && agentLinkTarget(link, projectId);
+      if (!target) return;
+      event.preventDefault();
+      closeFile();
+      openPanelTab(key, target);
+      setDetailsOpen(true);
+    };
+    // Capture: before the link's own handler, which navigates.
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [v2, projectId, closeFile, key, setDetailsOpen]);
   /** The header's way to one tab of the panel; on the tab already shown it closes the panel. */
   const togglePanelTab = useCallback(
     (tab: PanelTab) => {
@@ -553,7 +572,9 @@ function BotLayout({
           panelTab={panelTab}
           onTogglePanelTab={togglePanelTab}
         />
-        <div className="flex min-h-0 flex-1 flex-col">{children}</div>
+        <div data-agent-links="chat" className="flex min-h-0 flex-1 flex-col">
+          {children}
+        </div>
       </ResizablePanel>
       {mode ? (
         <>
@@ -618,8 +639,8 @@ function BotLayout({
 /**
  * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order: the browser and the
- * tasks (both flag `kortix_v2_ux`), the gear and the details panel button
+ * Share. At the right, in this order: the
+ * tasks (flag `kortix_v2_ux`), the gear and the details panel button
  * (⌘I, only when the Bot has a details panel). What waits on the viewer is in
  * the Agents panel's Needs you list, not here.
  */
@@ -648,7 +669,6 @@ function BotHeader({
 }) {
   const t = useTranslations('botPage');
   const tTasks = useTranslations('botTasks');
-  const tBrowser = useTranslations('sessionCloudBrowser');
   const botsHref = uiRoutes().bots?.(projectId);
   const sidebar = useOptionalSidebar();
   // The v2 Agent page: the name at the leading edge, then what is pinned. Without the flag the bar is as it was.
@@ -742,20 +762,6 @@ function BotHeader({
         </>
       )}
       <div className="flex shrink-0 items-center gap-px">
-        {v2 ? (
-          <Hint side="bottom" label={tBrowser('title')}>
-            <Button
-              variant="ghost"
-              size="icon"
-              aria-label={tBrowser('title')}
-              aria-pressed={panelTab === 'browser'}
-              className={cn(panelTab === 'browser' && 'bg-active')}
-              onClick={() => onTogglePanelTab({ key: 'browser' })}
-            >
-              <BrowserIcon />
-            </Button>
-          </Hint>
-        ) : null}
         {v2 ? (
           <Hint side="bottom" label={tTasks('title')}>
             <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn(panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>

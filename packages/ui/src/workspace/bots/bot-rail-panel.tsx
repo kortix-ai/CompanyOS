@@ -47,6 +47,8 @@ import {
   type BotRailSort,
   type BotRailStatus,
 } from './bot-rail-state';
+import { StatusDot } from '../../primitives/status';
+import { BOT_SIGNAL_TONE } from './bot-status';
 import { BotMarkTile } from '../../internal/components/bot-mark';
 import { BotSidebarRow, botIdFromPath } from './bot-sidebar-list';
 
@@ -88,6 +90,7 @@ export function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: B
   const kept = bots.filter((bot) => {
     // The open Agent's row marks where the person is: it stays.
     if (status === 'all' || bot.bot_id === openBotId) return true;
+    if (status === 'unread') return bot.unread === true;
     if (status === 'needs_you') return (bot.needs_you_count ?? 0) > 0 || bot.status === 'waiting';
     return (bot.working_count ?? 0) > 0 || bot.status === 'working';
   });
@@ -102,10 +105,11 @@ export function arrangeAgents(bots: readonly Bot[], sort: BotRailSort, status: B
  * The Agents panel's view options, in the title row before +. Sort: last
  * updated or name. Filter: which Agents the list keeps (one checkbox each) and
  * their state (all, working, needs you). Compact view: one line per Agent.
- * The button reads active while a filter is on. `inRow`: at the end of the
- * sidebar's Agents row, whose list is always one line per Agent (no Compact choice).
+ * The button reads active while a filter is on. The state choices carry the
+ * marks the rows draw, so the filter is also their key. `extra`: a host's own
+ * rows after the view options (the sidebar's New section, All agents).
  */
-export function BotRailAgentFilter({ projectId, inRow = false }: { projectId: string; inRow?: boolean }) {
+export function BotRailAgentFilter({ projectId, extra }: { projectId: string; extra?: ReactNode }) {
   const t = useTranslations('hardcodedUi.i18nComplete');
   const tRail = useTranslations('sidebar.iconRail');
   const tFilter = useTranslations('sidebar.filter');
@@ -123,8 +127,9 @@ export function BotRailAgentFilter({ projectId, inRow = false }: { projectId: st
   const byName = view.sort === 'name';
   const statusLabels: Record<BotRailStatus, string> = {
     all: tFilter('section.all'),
-    working: tBot('status.working'),
-    needs_you: tBot('status.waiting'),
+    needs_you: tBot('sidebar.stateWaiting', { count: 1 }),
+    unread: tBot('sidebar.stateReply'),
+    working: tBot('sidebar.stateWorking', { count: 1 }),
   };
   // A choice keeps the menu open: the list behind it shows the change.
   const stay = (event: Event) => event.preventDefault();
@@ -181,15 +186,15 @@ export function BotRailAgentFilter({ projectId, inRow = false }: { projectId: st
           </MenuFacet>
           <MenuFacet icon={<CheckCircleIcon />} name={t.raw('text920e413c7d41') as string} value={statusLabels[view.status]}>
             <DropdownMenuRadioGroup value={view.status} onValueChange={(value) => setBotRailView({ status: value as BotRailStatus })}>
-              {(['all', 'working', 'needs_you'] as const).map((choice) => (
+              {(['all', 'needs_you', 'unread', 'working'] as const).map((choice) => (
                 <DropdownMenuRadioItem key={choice} value={choice} onSelect={stay}>
-                  {statusLabels[choice]}
+                  <span className="min-w-0 flex-1 truncate">{statusLabels[choice]}</span>
+                  {choice === 'all' ? null : <StatusDot tone={BOT_SIGNAL_TONE[choice]} className="size-2" />}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
           </MenuFacet>
         </MenuFacet>
-        {inRow ? null : (
         <DropdownMenuItem
           role="menuitemcheckbox"
           aria-checked={view.compact}
@@ -203,7 +208,7 @@ export function BotRailAgentFilter({ projectId, inRow = false }: { projectId: st
           {/* The row is the control: the switch only shows its state. */}
           <Switch checked={view.compact} tabIndex={-1} aria-hidden className="pointer-events-none" />
         </DropdownMenuItem>
-        )}
+        {extra}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -373,7 +378,7 @@ export function NeedsYouSection({ projectId, botId }: { projectId: string; botId
       <SectionHeading count={items.length} open={open} onToggle={() => setOpen((value) => !value)}>
         {tText.raw('text74b6abdf5969')}
       </SectionHeading>
-      <SidebarMenu className={cn('gap-px', !open && 'hidden')}>
+      <SidebarMenu data-agent-links="waits" className={cn('gap-px', !open && 'hidden')}>
         {shown.map((item) => {
           const href = needsYouHref(projectId, item);
           const body = (

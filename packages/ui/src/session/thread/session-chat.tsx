@@ -129,6 +129,7 @@ import {
   useOptionalSessionPanelSlashFiles,
 } from '../panel/session-panel-provider';
 import {
+  COMPOSER_RAISED_CARD_CLASS,
   COMPOSER_SHELL_CLASS,
   Composer as SessionChatInput,
 } from '../composer/composer';
@@ -6127,6 +6128,7 @@ export function SessionChat({
                 </div>
               )}
               <SessionChatInput
+                cardClassName={COMPOSER_RAISED_CARD_CLASS}
                 // `undefined`, not `true`, once released: the composer's own
                 // viewport rule (>= 640px) still decides, so this never forces
                 // focus onto a phone keyboard.

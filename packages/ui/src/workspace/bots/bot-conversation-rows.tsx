@@ -71,7 +71,7 @@ const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration
 /** A bubble's width: four fifths of the column, so the hover actions always fit beside it. */
 const BUBBLE_WIDTH = 'max-w-[80%] min-w-0';
 /** Where a message stops when scrolled into view (an opened thread's root): clear of the header's fade and the composer. */
-const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-40';
+const ITEM_SCROLL_MARGIN = 'scroll-mt-28 scroll-mb-[calc(var(--composer-dock,5rem)+--spacing(16))]';
 /** A chip of the chat: an outline control as wide as its text, never wider than the bubble column. */
 const CHIP = 'max-w-full min-w-0 shrink justify-start gap-2 font-normal';
 /** The same chip with nothing to open. */

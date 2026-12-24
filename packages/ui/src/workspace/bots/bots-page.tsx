@@ -19,6 +19,7 @@ import { CountBadge } from '../../primitives/count-badge';
 import { EmptyState } from '../../primitives/empty-state';
 import { ErrorState } from '../../primitives/error-state';
 import { ExpandableSearch } from '../../primitives/expandable-search';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { useLoadReveal } from '../../primitives/load-reveal';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '../../primitives/resizable';
 import { useOptionalSidebar } from '../../primitives/sidebar';
@@ -339,9 +340,10 @@ function BotsNeedsYou({ projectId, bots }: { projectId: string; bots: Bot[] }) {
                 <SessionStatusMark status="needs-you" waitingOn={/^(review|cr):/.test(item.id) ? 'review' : 'answer'} />
               </span>
               <span className="text-foreground min-w-0 flex-1 truncate">{item.title}</span>
-              <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                {[from, relativeTime(item.created_at, locale)].filter(Boolean).join(' · ')}
-              </span>
+              <InlineMeta className="shrink-0 flex-nowrap tabular-nums">
+                {from ? <span>{from}</span> : null}
+                <span>{relativeTime(item.created_at, locale)}</span>
+              </InlineMeta>
             </>
           );
           const row = 'flex h-9 items-center gap-2 rounded-lg px-2 text-sm';

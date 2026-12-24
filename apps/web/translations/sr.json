@@ -29544,6 +29544,14 @@
     "cardGithubUser": "GitHub nalog",
     "cardGithubRepo": "Repozitorijum"
   },
+  "markdownChangeRequestLinks": {
+    "open": "Отворен",
+    "checking": "Провера у току",
+    "merged": "Спојен",
+    "reverted": "Поништен",
+    "closed": "Одбачен",
+    "files": "{count, plural, one {# датотека} few {# датотеке} other {# датотека}}"
+  },
   "markdownSessionLinks": {
     "working": "Ради",
     "untitled": "Нова сесија"
@@ -29846,8 +29854,7 @@
     "menu": {
       "invite": "Позови људе у {name}",
       "leave": "Напусти {name}",
-      "invitePeople": "Позови људе",
-      "browse": "Pregledaj"
+      "invitePeople": "Позови људе"
     },
     "roles": {
       "count": "{count, plural, one {# uloga} few {# uloge} other {# uloga}}",
@@ -31265,6 +31272,24 @@
       "hideBots": "Сакриј агенте",
       "showArchived": "Prikaži arhivirane",
       "compactView": "Kompaktan prikaz",
+      "newSection": "Novi odeljak",
+      "sectionName": "Naziv, ili prazno za liniju",
+      "moveToSection": "Premesti u odeljak",
+      "renameSection": "Preimenuj",
+      "moveUp": "Pomeri nagore",
+      "moveDown": "Pomeri nadole",
+      "removeSection": "Ukloni odeljak",
+      "otherAgents": "Ostali agenti",
+      "sectionEmpty": "Prevuci agenta ovde",
+      "sectionOptions": "Opcije za {name}",
+      "topOfList": "Vrh liste",
+      "belowDivider": "Ispod razdelnika",
+      "removeDivider": "Ukloni razdelnik",
+      "divider": "Razdelnik",
+      "noMessages": "Još nema poruka",
+      "stateReply": "Novi odgovor",
+      "stateWaiting": "{count, plural, one {Čeka na tebe} other {Čeka na tebe: #}}",
+      "stateWorking": "{count, plural, one {Trenutno radi} other {Radi na zadacima: #}}",
       "copyLink": "Копирај везу",
       "linkCopied": "Веза је копирана",
       "pinTop": "Закачи на врх",

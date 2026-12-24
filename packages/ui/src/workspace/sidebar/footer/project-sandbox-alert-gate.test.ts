@@ -51,7 +51,7 @@ describe('sandbox alert — controls are IAM-gated, the message is not', () => {
     // It used to render up to three times in one card — under the message, in
     // the failure row, and again in the tray — so a failing card showed the
     // same word twice pointing at the same route. There is now ONE link site.
-    expect((code.match(/<Link href=\{sandboxSectionHref\} prefetch>/g) ?? []).length).toBe(1);
+    expect((code.match(/<Link href=\{sandboxSectionHref\} prefetch/g) ?? []).length).toBe(1);
     // And it is a Button, not body-coloured text. Styled `text-muted-foreground
     // text-xs p-0` it was character-for-character the copy beside it, and sat
     // above the title row reading as a stranded caption.
@@ -107,7 +107,7 @@ describe('sandbox alert — a viewer with neither leaf gets the member view', ()
 
   test('the member view carries no build internals', () => {
     const start = code.indexOf('if (!isOperator) {');
-    const end = code.indexOf('return (', code.indexOf('</SidebarAlert>', start));
+    const end = code.indexOf('return (', code.indexOf('</FooterAlertButton>', start));
     const member = code.slice(start, end);
     expect(member).not.toContain('CATEGORY_LABEL');
     expect(member).not.toContain('CATEGORY_CAUSE');

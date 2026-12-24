@@ -1,11 +1,32 @@
-import { describe, expect, test } from 'bun:test';
 import type { ProjectManifestHealth } from '@kortix/sdk';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { Window } from 'happy-dom';
+import { act } from 'react';
+import type { Root } from 'react-dom/client';
 
-import { SidebarProvider } from '../../../primitives/sidebar';
-import { IntlTestProvider as NextIntlClientProvider } from '../../../test-utils/intl';
-import messages from '../../../../../../apps/web/translations/en.json';
-import { ProjectManifestIssuesAlertView, manifestFixPrompt } from './project-manifest-issues-alert';
+const win = new Window({ url: 'http://localhost' });
+win.matchMedia = ((media: string) => ({ matches: false, media, addEventListener() {}, removeEventListener() {} })) as never;
+Object.assign(globalThis, {
+  window: win, document: win.document, navigator: win.navigator, localStorage: win.localStorage, sessionStorage: win.sessionStorage,
+  HTMLElement: win.HTMLElement, HTMLInputElement: win.HTMLInputElement, SVGElement: win.SVGElement, Element: win.Element, Node: win.Node,
+  Event: win.Event, KeyboardEvent: win.KeyboardEvent, MutationObserver: win.MutationObserver, DOMRect: win.DOMRect,
+  ResizeObserver: class { observe() {} unobserve() {} disconnect() {} },
+  getComputedStyle: win.getComputedStyle.bind(win), matchMedia: win.matchMedia,
+  requestAnimationFrame: (run: () => void) => setTimeout(run, 0), cancelAnimationFrame: clearTimeout,
+  IS_REACT_ACT_ENVIRONMENT: true,
+});
+
+const { createRoot } = await import('react-dom/client');
+const { SidebarProvider } = await import('../../../primitives/sidebar');
+const { IntlTestProvider: NextIntlClientProvider } = await import('../../../test-utils/intl');
+const { default: messages } = await import('../../../../../../apps/web/translations/en.json');
+const { ProjectManifestIssuesAlertView, manifestFixPrompt } = await import('./project-manifest-issues-alert');
+
+let root: Root | undefined;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+});
 
 const ISSUES: ProjectManifestHealth = {
   path: 'kortix.yaml',
@@ -23,9 +44,11 @@ function render(props: {
   myKortix?: boolean;
   pending?: boolean;
   defaultOpen?: boolean;
-  popover?: boolean;
 }) {
-  return renderToStaticMarkup(
+  act(() => root?.unmount());
+  document.body.replaceChildren();
+  root = createRoot(document.body.appendChild(document.createElement('div')));
+  act(() => root?.render(
     <NextIntlClientProvider locale="en" messages={{ sidebar: messages.sidebar }} timeZone="UTC" onError={() => {}}>
       <SidebarProvider defaultOpen>
         <ProjectManifestIssuesAlertView
@@ -34,34 +57,35 @@ function render(props: {
           pending={props.pending ?? false}
           onFix={() => {}}
           defaultOpen={props.defaultOpen}
-          popover={props.popover}
         />
       </SidebarProvider>
     </NextIntlClientProvider>,
-  );
+  ));
+  // The popover draws outside the button, at the end of the body.
+  return document.body.innerHTML;
 }
 
 describe('ProjectManifestIssuesAlertView', () => {
   test('renders nothing unless the server reports issues', () => {
     for (const state of ['ok', 'missing', 'unreadable', 'restricted', 'repository_disconnected'] as const) {
       const html = render({ health: { path: null, state, errors: 0, warnings: 0, issues: [] } });
-      expect(html).not.toContain('sidebar-menu-item');
+      expect(html).not.toContain('<button');
     }
-    expect(render({ health: undefined })).not.toContain('sidebar-menu-item');
+    expect(render({ health: undefined })).not.toContain('<button');
   });
 
-  test('the row counts errors and warnings in the file the server read', () => {
+  test('its name counts errors and warnings in the file the server read', () => {
     expect(render({ health: ISSUES })).toContain('kortix.yaml has 1 error and 1 warning');
     expect(render({ health: { ...ISSUES, path: 'kortix.yml', errors: 2, warnings: 0 } })).toContain(
-      'kortix.yml has 2 errors<',
+      'aria-label="kortix.yml has 2 errors"',
     );
   });
 
-  test('as an icon button it names the issues, orange with warnings only and red with an error', () => {
-    const warnings = render({ health: { ...ISSUES, errors: 0 }, popover: true });
+  test('it is the Kortix mark with the issues as its name, orange with warnings only and red with an error', () => {
+    const warnings = render({ health: { ...ISSUES, errors: 0 } });
     expect(warnings).toContain('aria-label="kortix.yaml has 1 warning"');
     expect(warnings).toContain('text-kortix-orange');
-    expect(render({ health: ISSUES, popover: true })).toContain('text-kortix-red');
+    expect(render({ health: ISSUES })).toContain('text-kortix-red');
   });
 
   test('expanded, it says what is off, lists every issue, and offers the fix', () => {
@@ -70,7 +94,7 @@ describe('ProjectManifestIssuesAlertView', () => {
     expect(html).toContain('kortix.yaml:4:5');
     expect(html).toContain('kortix.yaml:1:1');
     expect(html).toContain('agents.helper.modle');
-    expect(html).toContain('Unknown key. Did you mean &quot;model&quot;?');
+    expect(html).toContain('Unknown key. Did you mean "model"?');
     expect(html).toContain('Error');
     expect(html).toContain('Warning');
     expect(html).toContain('Fix with My Kortix');
@@ -84,7 +108,7 @@ describe('ProjectManifestIssuesAlertView', () => {
 
   test('a warning that heals itself (it has a fix) asks for nothing: no row alone, not listed beside an error', () => {
     const healing = { path: 'kortix_version', message: 'an older format; it still works.', severity: 'warning' as const, fix: 'legacy-format', line: 1, column: 1 };
-    expect(render({ health: { ...ISSUES, errors: 0, warnings: 1, issues: [healing] } })).not.toContain('sidebar-menu-item');
+    expect(render({ health: { ...ISSUES, errors: 0, warnings: 1, issues: [healing] } })).not.toContain('<button');
     const html = render({ health: { ...ISSUES, warnings: 2, issues: [...ISSUES.issues, healing] }, defaultOpen: true });
     expect(html).toContain('kortix.yaml has 1 error and 1 warning');
     expect(html).not.toContain('an older format');

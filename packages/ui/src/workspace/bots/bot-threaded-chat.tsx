@@ -51,8 +51,10 @@ import { useLoadReveal } from '../../primitives/load-reveal';
 import {
   COLUMN,
   ClosedComposer,
+  DOCK_CLEARANCE,
   EarlierButton,
   ScrollButton,
+  useComposerDock,
   useConversationScroll,
   useEnteringKeys,
   useMarkReadWhenSeen,
@@ -589,6 +591,7 @@ function ThreadedConversation({
 
   const messages = dm.messages;
   const mainRef = useRef<HTMLDivElement>(null);
+  const dockRef = useComposerDock();
   // Scroll to a message of the chat, and mark where the eye lands.
   const showMessage = useCallback(
     (messageId: string) => {
@@ -709,7 +712,7 @@ function ThreadedConversation({
   const askedAbout = ask?.root ? messages.find((message) => message.message_id === ask.root) : undefined;
   const askAbout = askedAbout ? firstLine(askedAbout.text) : (ask?.item.title ?? access?.title ?? '');
   return (
-    <div ref={mainRef} className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
+    <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       {/* The top fade, as on dev's Bot chat: the bottom fade mirrored, the page colour at the top. */}
       <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
       <div
@@ -718,9 +721,9 @@ function ThreadedConversation({
         className="min-h-0 flex-1 overflow-y-auto"
       >
         {empty ? (
-          <div className={cn(COLUMN, 'pt-24 pb-40')}>{source.intro({ empty: true, ready: confirmed, onStart: canChat ? start : undefined })}</div>
+          <div className={cn(COLUMN, 'pt-24', DOCK_CLEARANCE)}>{source.intro({ empty: true, ready: confirmed, onStart: canChat ? start : undefined })}</div>
         ) : (
-          <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-24 pb-40')}>
+          <div ref={contentRef} className={cn(COLUMN, 'flex flex-col gap-4 pt-24', DOCK_CLEARANCE)}>
             <>
               {/* The intro opens the chat, above any history: an older chat whose log reads empty still has a top. */}
               {!dm.hasOlder ? source.intro({}) : null}
@@ -753,7 +756,7 @@ function ThreadedConversation({
       <div className="absolute inset-x-0 bottom-0">
         {/* The fade, as on dev's Bot chat: the page colour at the bottom, clear a little above the composer. */}
         <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent" />
-        <div className={cn(COLUMN, 'relative pb-4')}>
+        <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} onClick={jump} />
           {(ask || access) && away ? (
             <AskBar kind={ask ? askKindOf(ask.item) : 'access'} count={asks.sessions.length + asks.access.length} about={askAbout} onOpen={openAsk} />
@@ -791,7 +794,7 @@ function AskBar({ kind, count, about, onOpen }: { kind: NeedsInputAsk; count: nu
       </span>
       <span className="min-w-0 flex-1 truncate">
         <span className="font-medium">{count > 1 ? t('chat.threadNeedsInput', { count }) : label}</span>
-        {about ? <span className="text-muted-foreground"> · {about}</span> : null}
+        {about ? <span className="text-muted-foreground"> <span aria-hidden>•</span> {about}</span> : null}
       </span>
       <Button variant="outline" size="sm" onClick={onOpen}>
         {t('chat.answerInThread')}

@@ -29544,6 +29544,14 @@
     "cardGithubUser": "Conta do GitHub",
     "cardGithubRepo": "Repositório"
   },
+  "markdownChangeRequestLinks": {
+    "open": "Aberta",
+    "checking": "Verificando",
+    "merged": "Mesclada",
+    "reverted": "Revertida",
+    "closed": "Descartada",
+    "files": "{count, plural, one {# arquivo} other {# arquivos}}"
+  },
   "markdownSessionLinks": {
     "working": "Trabalhando",
     "untitled": "Nova sessão"
@@ -29846,8 +29854,7 @@
     "menu": {
       "invite": "Convidar pessoas para {name}",
       "leave": "Sair de {name}",
-      "invitePeople": "Convidar pessoas",
-      "browse": "Explorar"
+      "invitePeople": "Convidar pessoas"
     },
     "roles": {
       "count": "{count, plural, one {# função} other {# funções}}",
@@ -31265,6 +31272,24 @@
       "hideBots": "Ocultar agentes",
       "showArchived": "Mostrar arquivados",
       "compactView": "Vista compacta",
+      "newSection": "Nova seção",
+      "sectionName": "Nome, ou vazio para uma linha",
+      "moveToSection": "Mover para seção",
+      "renameSection": "Renomear",
+      "moveUp": "Mover para cima",
+      "moveDown": "Mover para baixo",
+      "removeSection": "Remover seção",
+      "otherAgents": "Outros agentes",
+      "sectionEmpty": "Arraste um agente para cá",
+      "sectionOptions": "Opções de {name}",
+      "topOfList": "Topo da lista",
+      "belowDivider": "Abaixo do divisor",
+      "removeDivider": "Remover divisor",
+      "divider": "Divisor",
+      "noMessages": "Ainda não há mensagens",
+      "stateReply": "Nova resposta",
+      "stateWaiting": "{count, plural, one {Esperando por você} other {# itens esperam por você}}",
+      "stateWorking": "{count, plural, one {Trabalhando agora} other {Trabalhando em # tarefas}}",
       "copyLink": "Copiar link",
       "linkCopied": "Link copiado",
       "pinTop": "Fixar no topo",

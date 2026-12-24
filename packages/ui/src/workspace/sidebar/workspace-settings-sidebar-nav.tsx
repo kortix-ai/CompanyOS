@@ -52,15 +52,8 @@ import {
   type SettingsSearchSection,
 } from '../admin/settings-search';
 
-/**
- * The project sidebar, drilled into Workspace settings. Back takes the slot of
- * New session and returns to the page the person came from. Under it, a
- * search field over every section and the tabs, cards and rows inside them
- * (`settings-search.ts`), then the settings groups that
- * `ProjectAdminDashboard` publishes. The page decides who sees which row;
- * this view draws them, and the search only finds what the rows offer.
- */
-const SettingsBackRow = memo(function SettingsBackRow({
+/** Back to the page the person came from. In the sidebar's header, or on top of this nav. */
+export const SettingsBackRow = memo(function SettingsBackRow({
   projectId,
   shown,
   onNavigate,
@@ -73,23 +66,29 @@ const SettingsBackRow = memo(function SettingsBackRow({
   const returnTo = useWorkspaceSettingsRailStore((s) => (shown ? s.returnTo[projectId] : undefined));
   const backHref = returnTo ?? uiRoutes().project(projectId);
   return (
-    <SidebarGroup className="py-0">
-      <SidebarMenu>
-        <SidebarMenuItem>
-          <SidebarMenuButton asChild className="text-sidebar-foreground">
-            <Link href={backHref} prefetch={shown} onClick={onNavigate}>
-              <span className="shrink-0">
-                <ArrowLeftIcon className="cn-rtl-flip" />
-              </span>
-              <span>{tCommon('back')}</span>
-            </Link>
-          </SidebarMenuButton>
-        </SidebarMenuItem>
-      </SidebarMenu>
-    </SidebarGroup>
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild className="text-sidebar-foreground pr-2 pl-2">
+          <Link href={backHref} prefetch={shown} onClick={onNavigate}>
+            <span className="shrink-0">
+              <ArrowLeftIcon className="cn-rtl-flip" />
+            </span>
+            <span>{tCommon('back')}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 });
 
+/**
+ * The project sidebar, drilled into Workspace settings. Back takes the slot of
+ * New session and returns to the page the person came from. Under it, a
+ * search field over every section and the tabs, cards and rows inside them
+ * (`settings-search.ts`), then the settings groups that
+ * `ProjectAdminDashboard` publishes. The page decides who sees which row;
+ * this view draws them, and the search only finds what the rows offer.
+ */
 export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSidebarNav({
   projectId,
   shown,
@@ -118,7 +117,9 @@ export const WorkspaceSettingsSidebarNav = memo(function WorkspaceSettingsSideba
   return (
     <nav aria-label={tSettings('title')} className="flex h-full min-h-0 flex-col space-y-2">
       {hideBack ? null : (
-        <SettingsBackRow projectId={projectId} shown={shown} onNavigate={onNavigate} />
+        <SidebarGroup className="py-0">
+          <SettingsBackRow projectId={projectId} shown={shown} onNavigate={onNavigate} />
+        </SidebarGroup>
       )}
 
       {!shown && !everShown ? null : rail ? (

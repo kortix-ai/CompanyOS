@@ -17,7 +17,7 @@
  */
 
 import type { PromptAttachmentItem } from '@kortix/sdk';
-import type { PastedContent } from '@kortix/shared';
+import { utf8Bytes, type PastedContent } from '@kortix/shared';
 import { useCallback, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { Button } from '../../primitives/button';
@@ -33,8 +33,9 @@ import { holdConvertedPreview } from './sent-attachment-previews';
 import {
   AttachmentRemoveButton,
   AttachmentTile,
-  PASTE_PREVIEW_CHARS,
   isPreviewableImage,
+  PASTED_FILE,
+  pastedTextName,
 } from './attachment-tile';
 import {
   attachmentFailureReason,
@@ -292,7 +293,8 @@ export function AttachmentTiles({
           <div className="group relative">
             <AttachmentTile
               filename="Pasted text"
-              preview={paste.text.slice(0, PASTE_PREVIEW_CHARS)}
+              pastedName={pastedTextName(paste.id)}
+              bytes={utf8Bytes(paste.text)}
               onOpen={() => (onOpenPaste ? onOpenPaste(paste) : setModalText(paste.text))}
             />
             {onRemovePaste && (
@@ -343,6 +345,9 @@ export function AttachmentTiles({
               </span>
             </Hint>
           ) : undefined;
+        // A paste too large to send inline opens as every other paste does. After a reload the
+        // server holds its bytes and this tab has none, so that tile only names it.
+        const pasted = af.kind === 'local' && !overlay && PASTED_FILE.test(name) ? af : null;
         // Refused for its type: the bytes are not the picture the name promises.
         const tile =
           af.isImage && reason !== 'fileType' && isPreviewableImage(name, attachmentMime(af)) ? (
@@ -351,8 +356,17 @@ export function AttachmentTiles({
             <AttachmentTile
               filename={name}
               mime={attachmentMime(af)}
+              bytes={af.kind === 'local' ? af.file.size : undefined}
               corner={corner}
               overlay={overlay}
+              onOpen={
+                pasted
+                  ? () =>
+                      void pasted.file.text().then((text) =>
+                        onOpenPaste ? onOpenPaste({ id: pasted.uploadId ?? name, text }) : setModalText(text),
+                      )
+                  : undefined
+              }
             />
           );
         return (

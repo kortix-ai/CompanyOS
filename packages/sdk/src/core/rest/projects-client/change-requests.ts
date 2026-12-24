@@ -230,18 +230,20 @@ export async function listChangeRequests(
   );
 }
 
-export async function getChangeRequest(projectId: string, crId: string) {
+export async function getChangeRequest(projectId: string, crId: string, options?: { showErrors?: boolean }) {
   return unwrap(
     await backendApi.get<ChangeRequestDetailResponse>(
       `/workspaces/${projectId}/change-requests/${crId}`,
+      { showErrors: options?.showErrors },
     ),
   );
 }
 
-export async function getChangeRequestDiff(projectId: string, crId: string) {
+export async function getChangeRequestDiff(projectId: string, crId: string, options?: { showErrors?: boolean }) {
   return unwrap(
     await backendApi.get<ChangeRequestDiffResponse>(
       `/workspaces/${projectId}/change-requests/${crId}/diff`,
+      { showErrors: options?.showErrors },
     ),
   );
 }
@@ -770,6 +772,7 @@ export interface ChangeRequestDiffWithRevision {
  *   record. A git change request (no `held:` prefix) has no revision: only
  *   the diff is read. An empty `head_ref` is unknown: the record is read.
  * - Neither: the change request is read, then the diff.
+ * - `showErrors: false`: a refused read does not reach the host's `onError`.
  */
 export async function getChangeRequestDiffWithRevision(
   projectId: string,
@@ -777,12 +780,14 @@ export async function getChangeRequestDiffWithRevision(
   options?: {
     change_request?: Pick<ChangeRequest, 'head_ref' | 'origin_session_id' | 'metadata'>;
     head_ref?: string;
+    showErrors?: boolean;
   },
 ): Promise<ChangeRequestDiffWithRevision> {
   const known = options?.change_request;
   const git = !known && !!options?.head_ref && !options.head_ref.startsWith(HELD_HEAD_REF_PREFIX);
-  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId)).change_request);
-  const diff = await getChangeRequestDiff(projectId, crId);
+  const quiet = { showErrors: options?.showErrors };
+  const record = known ?? (git ? null : (await getChangeRequest(projectId, crId, quiet)).change_request);
+  const diff = await getChangeRequestDiff(projectId, crId, quiet);
   const revision = record ? heldConfigChangeOf(record)?.revision : undefined;
   return revision === undefined ? { diff } : { diff, revision };
 }

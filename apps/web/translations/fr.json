@@ -29544,6 +29544,14 @@
     "cardGithubUser": "Compte GitHub",
     "cardGithubRepo": "Dépôt"
   },
+  "markdownChangeRequestLinks": {
+    "open": "Ouverte",
+    "checking": "Vérification",
+    "merged": "Fusionnée",
+    "reverted": "Annulée",
+    "closed": "Rejetée",
+    "files": "{count, plural, one {# fichier} other {# fichiers}}"
+  },
   "markdownSessionLinks": {
     "working": "Au travail",
     "untitled": "Nouvelle session"
@@ -29846,8 +29854,7 @@
     "menu": {
       "invite": "Inviter des personnes dans {name}",
       "leave": "Quitter {name}",
-      "invitePeople": "Inviter des personnes",
-      "browse": "Parcourir"
+      "invitePeople": "Inviter des personnes"
     },
     "roles": {
       "count": "{count, plural, one {# rôle} other {# rôles}}",
@@ -31265,6 +31272,24 @@
       "hideBots": "Masquer les agents",
       "showArchived": "Afficher les archivés",
       "compactView": "Vue compacte",
+      "newSection": "Nouvelle section",
+      "sectionName": "Nom, ou vide pour une ligne",
+      "moveToSection": "Déplacer vers une section",
+      "renameSection": "Renommer",
+      "moveUp": "Monter",
+      "moveDown": "Descendre",
+      "removeSection": "Retirer la section",
+      "otherAgents": "Autres agents",
+      "sectionEmpty": "Glissez un agent ici",
+      "sectionOptions": "Options de {name}",
+      "topOfList": "En haut de la liste",
+      "belowDivider": "Sous le séparateur",
+      "removeDivider": "Supprimer le séparateur",
+      "divider": "Séparateur",
+      "noMessages": "Aucun message",
+      "stateReply": "Nouvelle réponse",
+      "stateWaiting": "{count, plural, one {Vous attend} other {# éléments vous attendent}}",
+      "stateWorking": "{count, plural, one {Travaille en ce moment} other {Travaille sur # tâches}}",
       "copyLink": "Copier le lien",
       "linkCopied": "Lien copié",
       "pinTop": "Épingler en haut",

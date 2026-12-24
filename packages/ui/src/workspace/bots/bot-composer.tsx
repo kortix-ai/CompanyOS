@@ -10,6 +10,7 @@ import { Button } from '../../primitives/button';
 import { errorToast } from '../../primitives/toast';
 import { useSteerSession } from '../../session/agents/steer-session';
 import type { AttachmentSubmission } from '../../session/composer/attachment-submission';
+import { COMPOSER_RAISED_CARD_CLASS } from '../../session/composer/composer';
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
 import { COMPOSER_EDITOR_SELECTOR } from '../../session/composer/esc-to-stop';
 import { promptFileParts } from '../../session/composer/uploaded-file-refs';
@@ -259,13 +260,10 @@ function isEmptyField(target: EventTarget): boolean {
  * the text wraps (`data-composer-collapsed` is the shared card's one-row
  * state). The attach button takes the round shape of the mic and send
  * buttons beside it: three `size-8` circles with `size-4` glyphs on one line.
- * The card stands off the page the same way in both themes: the popover fill, one
- * step off the page, a 1px ring in place of the border, and a small shadow even on
- * all sides (the window's bottom edge would cut off a downward one). Dark only
- * strengthens the ring and the shadow, which the near-black page would hide.
+ * The raised look is the one every main chat input shares.
  */
 export const BOT_CARD_CLASS =
-  'bg-popover border-transparent ring-1 ring-border/60 shadow-xs dark:ring-foreground/15 dark:shadow-[0_0_4px_rgb(0_0_0/0.4)] data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full';
+  `${COMPOSER_RAISED_CARD_CLASS} data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full`;
 
 /**
  * A composer with the message its next send answers over it (`ReplyChip`), for

@@ -214,13 +214,13 @@ function LoadedDetail({ projectId, task, onBack, close, onDone, onArchive, onSta
   );
 }
 
-/** "Scheduled · 4:06 PM": the absolute time, so a wrong time is caught at a glance. */
+/** "Scheduled • 4:06 PM": the absolute time, so a wrong time is caught at a glance. */
 function ScheduledWord({ task }: { task: Pick<BotTask, 'next_at' | 'status'> }) {
   const statusWord = useTaskStatusWord();
   const when = useTaskWhen();
   return (
     <span className="tabular-nums">
-      {statusWord(task.status)} · {when(task.next_at)}
+      {statusWord(task.status)} <span aria-hidden>•</span> {when(task.next_at)}
     </span>
   );
 }

@@ -29544,6 +29544,14 @@
     "cardGithubUser": "GitHub account",
     "cardGithubRepo": "Repository"
   },
+  "markdownChangeRequestLinks": {
+    "open": "Open",
+    "checking": "Checking",
+    "merged": "Merged",
+    "reverted": "Reverted",
+    "closed": "Dismissed",
+    "files": "{count, plural, one {# file} other {# files}}"
+  },
   "markdownSessionLinks": {
     "working": "Working",
     "untitled": "New session"
@@ -29846,8 +29854,7 @@
     "menu": {
       "invite": "Invite people to {name}",
       "leave": "Leave {name}",
-      "invitePeople": "Invite people",
-      "browse": "Browse"
+      "invitePeople": "Invite people"
     },
     "roles": {
       "count": "{count, plural, one {# role} other {# roles}}",
@@ -31265,6 +31272,24 @@
       "hideBots": "Hide agents",
       "showArchived": "Show archived",
       "compactView": "Compact view",
+      "newSection": "New section",
+      "sectionName": "Name, or leave empty for a line",
+      "moveToSection": "Move to section",
+      "renameSection": "Rename",
+      "moveUp": "Move up",
+      "moveDown": "Move down",
+      "removeSection": "Remove section",
+      "otherAgents": "Other agents",
+      "sectionEmpty": "Drag an agent here",
+      "sectionOptions": "{name} options",
+      "topOfList": "Top of the list",
+      "belowDivider": "Below divider",
+      "removeDivider": "Remove divider",
+      "divider": "Divider",
+      "noMessages": "No messages yet",
+      "stateReply": "New reply",
+      "stateWaiting": "{count, plural, one {Waiting for you} other {# things wait for you}}",
+      "stateWorking": "{count, plural, one {Working now} other {Working on # tasks}}",
       "copyLink": "Copy link",
       "linkCopied": "Link copied",
       "pinTop": "Pin to top",

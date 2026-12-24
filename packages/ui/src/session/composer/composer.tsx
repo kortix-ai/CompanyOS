@@ -612,6 +612,17 @@ export const COMPOSER_DOCK_TRAY_CLASS = 'bg-card flex w-full flex-col rounded-2x
 export const COMPOSER_DOCK_TRAY_BOTTOM_CLASS =
   'bg-card w-full rounded-b-2xl border border-t-0 px-1 pb-1';
 
+/**
+ * The raised card of the main chat inputs (an agent's chat, a session, the
+ * project home): the popover fill, one step off the page, a 1px ring in place of
+ * the border, and a small shadow even on all sides (the window's bottom edge
+ * would cut off a downward one). Dark only strengthens the ring and the shadow,
+ * which the near-black page would hide. Under a visible layer (a notice, the
+ * strip) the ring gives way to the global border, so the stack keeps one edge.
+ */
+export const COMPOSER_RAISED_CARD_CLASS =
+  'bg-popover border-transparent ring-1 ring-border/60 shadow-xs dark:ring-foreground/15 dark:shadow-[0_0_4px_rgb(0_0_0/0.4)] [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:border-border [[data-smooth-height]:has([data-composer-stack]>:not(:empty))~*>&]:ring-0';
+
 /** Stable empty defaults so a fresh `[]` per render never breaks memoization. */
 export const EMPTY_AGENTS: Agent[] = [];
 export const EMPTY_COMMANDS: Command[] = [];

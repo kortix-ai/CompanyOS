@@ -19,7 +19,7 @@ import { botIdForAgentChat } from '../bots/bot-nav-model';
  * The Workspace settings sections an Agent's pages own with `kortix_v2_ux` on.
  * Connectors is one: an Agent's Connections pane connects a new account and
  * opens the full catalog (`agent-connections.tsx`, Add connection). Skills
- * stay: the workspace's library is a page of its own beside the Agents row.
+ * stay: the workspace's library is a page of its own.
  */
 export const V2_HIDDEN_ADMIN_SECTIONS = [
   'agents',
@@ -33,16 +33,6 @@ const HIDDEN: ReadonlySet<string> = new Set(V2_HIDDEN_ADMIN_SECTIONS);
 /** True when `kortix_v2_ux` on removes this section from Workspace settings. */
 export function isV2HiddenAdminSection(key: ProjectAdminSectionKey): boolean {
   return HIDDEN.has(key);
-}
-
-/**
- * The Agents row Workspace settings keeps with `kortix_v2_ux` on: a link to
- * the Agents page, where the agents and their settings live. Null when the
- * viewer may not open Agents (`row` null) or the host maps no Agents page. Pure.
- */
-export function v2AgentsLinkRow<R extends { href?: string }>(projectId: string, row: R | null): R | null {
-  const href = uiRoutes().bots?.(projectId);
-  return row && href ? { ...row, href } : null;
 }
 
 /** The query words the old agent page used to name its row. The new page names it by path. */

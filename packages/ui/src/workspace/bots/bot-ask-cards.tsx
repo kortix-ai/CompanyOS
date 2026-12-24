@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { ProjectScope } from '../../internal/project-scope';
+import { InlineMeta } from '../../primitives/inline-meta';
 import { UiLink as Link } from '../../providers/ui-provider';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
 import type { NeedsInputAsk } from '../../session/prompts/needs-input-status';
@@ -103,12 +104,11 @@ function AsksOnPages({ projectId, items }: { projectId: string; items: readonly 
   const href = items[0] && !items[0].href.startsWith('/bot/') ? needsYouHref(projectId, items[0]) : null;
   if (!href) return null;
   return (
-    <p className="text-muted-foreground flex items-center gap-1.5 text-xs">
+    <InlineMeta>
       <span className="text-pretty">{t('chat.waitsElsewhere', { count: items.length })}</span>
-      <span aria-hidden>·</span>
-      <Link href={href} className="text-foreground hover:underline">
+      <Link data-agent-links="waits" href={href} className="text-foreground hover:underline">
         {t('chat.openAsk')}
       </Link>
-    </p>
+    </InlineMeta>
   );
 }

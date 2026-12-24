@@ -18,7 +18,7 @@ export type PanelItem =
   | { kind: 'app'; id: string; title: string }
   | { kind: 'goal'; id: string; title: string }
   | { kind: 'file'; path: string; title: string; /** The session whose computer holds it. Absent: a Drive file. */ owner?: FileOwner }
-  | { kind: 'session'; id: string; title: string };
+  | { kind: 'session'; id: string; title: string; /** Opened by a link to its page: the tab names it and links the page. */ page?: boolean };
 
 /** A tab of the panel: the new-tab page, a section, or one open thing. */
 export type PanelTab = { key: string; item?: PanelItem };

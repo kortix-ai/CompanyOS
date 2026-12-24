@@ -158,6 +158,7 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
   const contentEnd = () => [...heights.values()].reduce((sum, h) => sum + h, 0);
   const room = () => parseFloat(spacer.style.height || '0');
   const max = () => Math.max(0, contentEnd() + room() - viewport);
+  stubLive(el, () => 0, () => viewport);
   Object.defineProperty(el, 'clientHeight', { value: viewport, configurable: true });
   Object.defineProperty(el, 'scrollHeight', { get: () => contentEnd() + room(), configurable: true });
   Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = Math.min(Math.max(0, v), max())), configurable: true });
@@ -170,7 +171,12 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
     }
     return y;
   };
-  rows.forEach((row, i) => stubLive(rowEls[i]!, () => docTop(row.id) - top, () => heights.get(row.id)!));
+  rows.forEach((row, i) => {
+    const rowEl = rowEls[i]!;
+    stubLive(rowEl, () => docTop(row.id) - top, () => heights.get(row.id)!);
+    const trigger = rowEl.querySelector('[aria-expanded]');
+    if (trigger) stubLive(trigger, () => docTop(row.id) - top, () => 20);
+  });
   stubLive(spacer, () => contentEnd() - top, room);
   return {
     el,
@@ -516,5 +522,50 @@ describe('a reader disclosure keeps the viewport still (KRTX-6049)', () => {
     runFrames(1032);
     expect(page.el.scrollTop).toBe(beforeTop);
     expect(page.seenAt('u0')).toBe(beforeSeen);
+  });
+
+  test('collapsing an open row at the end keeps the clicked row in place instead of clamping', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 400 },
+      { id: 'u2', height: 320 },
+    ]);
+    page.settle();
+    expect(page.el.scrollTop).toBe(644);
+    const beforeTop = page.el.scrollTop;
+    const beforeSeen = page.seenAt('u2');
+    expect(beforeSeen).toBe(256);
+    page.toggle('u2');
+    page.resize('u2', 200);
+    // The browser clamped scrollTop to 524 before settle; the held room restores 644 instead,
+    // keeping the clicked row at the same screen position.
+    expect(page.el.scrollTop).toBe(beforeTop);
+    expect(page.seenAt('u2')).toBe(beforeSeen);
+    page.frame(1016);
+    page.frame(1032);
+    expect(page.el.dataset.follow).toBe('true');
+  });
+
+  test('streamed growth fills the held room before follow moves the row again', () => {
+    const page = live([
+      { id: 'u0', height: 500 },
+      { id: 'u1', height: 400 },
+      { id: 'u2', height: 320 },
+    ]);
+    page.settle();
+    page.toggle('u2');
+    page.resize('u2', 200);
+    page.frame(1016);
+    page.frame(1032);
+    expect(page.el.scrollTop).toBe(644);
+    expect(page.seenAt('u2')).toBe(256);
+    // 20 px of new content consumes 20 px of the 120 px held room: the row still does not move.
+    page.resize('u2', 220);
+    expect(page.el.scrollTop).toBe(644);
+    expect(page.seenAt('u2')).toBe(256);
+    // Growth past the held room resumes ordinary follow.
+    page.resize('u2', 360);
+    expect(page.el.scrollTop).toBe(684);
+    expect(page.seenAt('u2')).toBe(216);
   });
 });

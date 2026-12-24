@@ -114,6 +114,11 @@ function distanceFromEnd(el: HTMLElement): number {
   return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
+interface ReaderAnchor extends TurnScrollAnchor {
+  /** The anchor's viewport top relative to the scroll container when captured. */
+  seenTop: number;
+}
+
 /** The element laid out at the upper part of the scroll viewport, when the browser can hit-test
  *  it. Content below a change above this element moves with it, so keeping its content-space top
  *  fixed keeps the reader's visible content fixed even for changes inside one long turn. */
@@ -163,7 +168,13 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   const lastTopRef = useRef(0);
   /** While the reader is not following, the visible content whose position stays fixed through
    *  layout changes above it. Content-space, so the reader's own scrolling cancels out. */
-  const readerAnchorRef = useRef<TurnScrollAnchor | null>(null);
+  const readerAnchorRef = useRef<ReaderAnchor | null>(null);
+  /** Extra room under the content that keeps a reader's anchor fixed when a layout change would
+   *  otherwise clamp `scrollTop` (e.g. collapsing a row at the end). It is consumed by content
+   *  growth, so a live turn fills the blank space before follow moves the row again. */
+  const slackRoomRef = useRef(0);
+  /** The transcript's content height (excluding our spacer) at the last settle. */
+  const contentHeightRef = useRef<number | null>(null);
   /** A reader-opened disclosure holds the viewport still while its height settles (even at the
    *  end), instead of letting follow pin the viewport to the new end every frame. */
   const interactionRef = useRef<{
@@ -199,14 +210,17 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
 
   /** Capture the element the reader is looking at: a clicked trigger when there is one, else
    *  the content under the top of the viewport, else the first visible turn. */
-  const captureReaderAnchor = useCallback((el: HTMLElement, preferred?: HTMLElement | null): TurnScrollAnchor | null => {
+  const captureReaderAnchor = useCallback((el: HTMLElement, preferred?: HTMLElement | null): ReaderAnchor | null => {
     const element = preferred && preferred.isConnected && el.contains(preferred) ? preferred : visibleContentAt(el);
-    if (element) return { element, contentTop: contentSpaceTop(el, element) };
-    return captureTurnScrollAnchor(el);
+    const anchor = element
+      ? { element, contentTop: contentSpaceTop(el, element) }
+      : captureTurnScrollAnchor(el);
+    if (!anchor) return null;
+    return { ...anchor, seenTop: anchor.contentTop - el.scrollTop };
   }, []);
 
   /** Keep the reader's visible content as the anchor while they are not following. */
-  const ensureReaderAnchor = useCallback((el: HTMLElement | null) => {
+  const ensureReaderAnchor = useCallback((el: HTMLElement | null, refresh = false) => {
     if (!el || followRef.current) {
       readerAnchorRef.current = null;
       return;
@@ -215,7 +229,13 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (current?.element.isConnected && el.contains(current.element)) {
       const rect = current.element.getBoundingClientRect();
       const box = el.getBoundingClientRect();
-      if (rect.bottom > box.top && rect.top < box.bottom) return;
+      if (rect.bottom > box.top && rect.top < box.bottom) {
+        if (refresh) {
+          current.contentTop = contentSpaceTop(el, current.element);
+          current.seenTop = current.contentTop - el.scrollTop;
+        }
+        return;
+      }
     }
     readerAnchorRef.current = captureReaderAnchor(el);
   }, [captureReaderAnchor]);
@@ -360,37 +380,57 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const el = scrollRef.current;
     if (historyHoldRef.current) return;
     // ── READ PHASE ────────────────────────────────────────────────────────
-    const plan = readSpacerPlan(el);
+    const basePlan = readSpacerPlan(el);
     if (!el) {
-      applySpacerPlan(plan);
+      applySpacerPlan(basePlan);
       return;
     }
     if (!followRef.current) ensureReaderAnchor(el);
     const clientHeight = el.clientHeight;
     const scrollHeight = el.scrollHeight;
-    const scrollTop = el.scrollTop;
-    const room = plan ? plan.room : spacerHeightRef.current;
+    const contentHeight = scrollHeight - spacerHeightRef.current;
+    let slack = slackRoomRef.current;
+    const lastContentHeight = contentHeightRef.current;
+    if (slack > 0 && lastContentHeight !== null && contentHeight > lastContentHeight) {
+      // Streamed growth fills held room first, so the reader's row stays put until the gap closes.
+      slack = Math.max(0, slack - (contentHeight - lastContentHeight));
+      slackRoomRef.current = slack;
+    }
+    contentHeightRef.current = contentHeight;
+    // `room` is the effective room: the normal spacer plus any held slack that prevents a clamp.
+    const plan = basePlan ? { ...basePlan, room: basePlan.room + slack } : null;
+    let room = plan ? plan.room : spacerHeightRef.current;
     const roomDelta = plan ? plan.room - plan.prevRoom : 0;
-    const expectedScrollHeight = scrollHeight + roomDelta;
+    let expectedScrollHeight = scrollHeight + roomDelta;
     const hasSentEl = sendWaitRef.current !== null ? Boolean(sentElement()) : false;
     const anchor = !followRef.current ? readerAnchorRef.current : null;
     const anchorTop = anchor ? contentSpaceTop(el, anchor.element) : null;
+    const targetTop = anchor && anchorTop !== null ? anchorTop - anchor.seenTop : null;
+    if (targetTop !== null && plan) {
+      // A collapse at the end would clamp scrollTop before we could restore the anchor. Grow the
+      // room by exactly what the clamp would take so the row stays under the pointer; streamed
+      // growth later consumes this slack before follow moves again.
+      const extra = targetTop - (expectedScrollHeight - clientHeight);
+      if (extra > 0) {
+        slackRoomRef.current = slack + extra;
+        plan.room += extra;
+        room += extra;
+        expectedScrollHeight += extra;
+      }
+    }
 
     // ── WRITE PHASE (zero layout reads below) ─────────────────────────────
     applySpacerPlan(plan);
     if (!followRef.current) {
       // A view that does not follow (a pinned send, a reader above the end, a reader who opened
-      // or closed a row) keeps its visible turn fixed while layout above it changes.
-      if (anchor && anchorTop !== null) {
-        const inserted = anchorTop - anchor.contentTop;
-        if (inserted !== 0) {
+      // or closed a row) keeps its visible content fixed while layout above it changes.
+      if (anchor && anchorTop !== null && targetTop !== null) {
+        if (Math.abs(el.scrollTop - targetTop) > 0.5) {
           markOwnScroll(OWN_SCROLL_MS);
-          el.scrollTop = scrollTop + inserted;
-          const moved = el.scrollTop - scrollTop;
-          anchor.contentTop = Math.abs(inserted - moved) < 1 ? anchor.contentTop + moved : anchorTop;
-        } else {
-          anchor.contentTop = anchorTop;
+          el.scrollTop = targetTop;
         }
+        anchor.contentTop = anchorTop;
+        anchor.seenTop = anchorTop - el.scrollTop;
       }
       const currentTop = el.scrollTop;
       setShowScrollButton(chevronVisible(expectedScrollHeight - currentTop - clientHeight - room));
@@ -405,7 +445,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     // A glide in flight re-aims at the end on its next frame.
     if (glideRef.current) return;
     const end = expectedScrollHeight - clientHeight;
-    if (Math.abs(scrollTop - end) <= 0.5) return;
+    if (Math.abs(el.scrollTop - end) <= 0.5) return;
     markOwnScroll(OWN_SCROLL_MS);
     el.scrollTop = end;
   }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll, ensureReaderAnchor]);
@@ -413,6 +453,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   const goToEnd = useCallback(
     (behavior: ScrollBehavior, why: string) => {
       const el = scrollRef.current;
+      slackRoomRef.current = 0;
+      contentHeightRef.current = null;
       setFollow(true, why);
       setShowScrollButton(false);
       if (!el) return;
@@ -439,6 +481,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     (turnId: string) => {
       sentIdRef.current = turnId;
       sentElRef.current = null;
+      slackRoomRef.current = 0;
+      contentHeightRef.current = null;
       stopGlide();
       setFollow(true, 'send');
       setShowScrollButton(false);
@@ -451,6 +495,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   const startAtTop = useCallback(() => {
     const el = scrollRef.current;
     followResumeRef.current = false;
+    slackRoomRef.current = 0;
+    contentHeightRef.current = null;
     setFollow(false, 'start-at-top');
     readerAnchorRef.current = null;
     if (el) {
@@ -643,8 +689,12 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       if (!followRef.current && movedTowardEnd && isAtEnd(dist)) {
         setFollow(true, 'scroll-to-end');
       }
+      const ours =
+        performance.now() < ownScrollUntilRef.current || glideRef.current !== null || sendWaitRef.current !== null;
       if (followRef.current) readerAnchorRef.current = null;
-      else ensureReaderAnchor(el);
+      // A reader scroll moves the anchor's viewport slot; a layout clamp does not (keep the
+      // captured slot so settle can restore it).
+      else ensureReaderAnchor(el, !geometryChanged && !ours);
       updateChevron(dist);
     };
     const onScroll = () => {

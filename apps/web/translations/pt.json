@@ -10,7 +10,8 @@
     "showDetails": "Mostrar os detalhes de {title}",
     "hideDetails": "Ocultar os detalhes de {title}",
     "deletedBy": "por {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} arquivadas"
+    "conversationCountWithArchived": "{count, number} · {archived, number} arquivadas",
+    "agentReaders": "Agentes com leitura"
   },
   "agentNavPrototype": {
     "variantRail": "Barra esquerda (atual)",
@@ -2260,6 +2261,13 @@
       "title": "Sessão não encontrada",
       "message": "Esta sessão não está mais disponível ou você não tem acesso a ela."
     },
+    "private": {
+      "title": "Esta sessão é privada",
+      "message": "Só as pessoas com quem ela é compartilhada podem abri-la. Peça acesso, e a pessoa que pode compartilhá-la decide.",
+      "waitingTitle": "Aguardando aprovação",
+      "waitingMessage": "A pessoa que pode compartilhar esta sessão decide. Ela abre aqui quando for aprovada.",
+      "denied": "Seu pedido não foi aprovado. Você pode pedir de novo."
+    },
     "legacy": {
       "title": "Sessão legada",
       "message": "Esta conversa foi importada do Suna. Restaure a sessão para carregar o histórico do chat — os arquivos dela já estão no espaço de trabalho, em legacy/.",
@@ -3933,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} em {project}",
       "openSession": "Abrir sessão",
+      "openReview": "Abrir Revisar",
       "openReminders": "Abrir ciclos",
       "openTriggers": "Abrir triggers",
       "openChannels": "Abrir canais",
@@ -23265,7 +23274,10 @@
     "becomesShared": "Ela passa a ser uma conta compartilhada. Quem gerencia as conexões também pode gerenciá-la.",
     "onlyYouOpenDescription": "Ninguém mais pode abrir.",
     "loadFailed": "Não foi possível carregar quem tem acesso",
-    "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função."
+    "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função.",
+    "triggerReadersMembers": "Todos os membros do espaço de trabalho também têm acesso de leitura através do gatilho.",
+    "triggerReadersAgents": "Estes agentes também têm acesso de leitura através do gatilho: {agents}.",
+    "triggerReadersSave": "Salvar uma opção aqui substitui esse acesso."
   },
   "mfaStepUp": {
     "title": "Confirme que é você",
@@ -32010,7 +32022,8 @@
       "command": "Comando",
       "extension": "Extensão",
       "tool": "Ferramenta",
-      "role": "Função"
+      "role": "Função",
+      "session": "Sessão"
     },
     "levels": {
       "read": "leitura",

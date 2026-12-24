@@ -5,6 +5,12 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (ask for a session you may not read)
+- `GrantResourceType` takes `'session'` (level `read`). `getWorkspaceSession` of a session a workspace member may not
+  read still answers 404; `requestAccessOf(error)` now returns the ask for it. An allow adds the person to the session's sharing.
+- `GrantRequest.requester_name` and `resource_name`: who asks, and the session's title, for a caller who may decide the request.
+- `useGrantRequests(id, { refetchInterval })` polls while the caller waits for a decision.
+
 ### Changed (an agent pick switches the session for every client)
 - `useSessionModelSelection` with `projectSessionId`: `agent.set` calls `PUT /workspaces/:id/sessions/:sid/agent`,
   and `agent.current` is the agent the session saves. A refused switch changes nothing and goes to `onToast`.

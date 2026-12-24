@@ -767,6 +767,7 @@ function SheetForm({
           <section data-sheet-block data-block="options">
             <TriggerOptions
               edit
+              sessionReaders={trigger.session_readers}
               projectId={projectId}
               draft={draft}
               patch={patch}

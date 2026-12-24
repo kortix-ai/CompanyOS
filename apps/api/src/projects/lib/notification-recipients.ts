@@ -10,9 +10,11 @@ import { and, desc, eq } from 'drizzle-orm';
 import type { SecretGrant, SharingIntent } from '../../connectors/share';
 import { groupMemberRows, groupRows } from '../../iam/group-read';
 import { accountMembersAmong } from '../../iam/membership-read';
+import { projectManagerUserIds } from '../../iam/project-managers';
 import { logger } from '../../lib/logger';
 import { filterSessionRecipients, loadSessionAccessRows, personsAmong } from '../../notifications/access';
 import { deliver, type DeliverInput } from '../../notifications/notifier';
+import { GRANT_DEDUPE_PREFIX } from '../../notifications/push-payload';
 import { sessionTitleOf, type SessionEventContext, type SessionOriginClass } from '../../notifications/session-push';
 import { db } from '../../shared/db';
 import { isUuid } from '../../shared/validate';
@@ -289,6 +291,46 @@ export async function notifySessionShared(
       sessionId: change.sessionId,
       error: errorMessage(err),
     });
+    return [];
+  }
+}
+
+/**
+ * "Asks for access" for whoever may share the session: the person who created
+ * it, or, for a session no person owns, the workspace managers who may open
+ * it (`mayManageSessionSharing`). It opens Review, where they decide. One row
+ * per request. Returns the users told.
+ */
+export async function notifySessionAccessRequested(
+  request: { id: string; accountId: string; projectId: string; resourceId: string; requesterUserId: string | null },
+  send: (input: DeliverInput) => Promise<unknown> = deliver,
+): Promise<string[]> {
+  try {
+    const session = (await loadSessionAccessRows([request.resourceId])).get(request.resourceId);
+    if (!session || !request.requesterUserId) return [];
+    const owner = session.createdBy ? await accountMembersAmong(request.accountId, [session.createdBy]) : [];
+    const recipients = await filterSessionRecipients(
+      session,
+      owner.length > 0 ? owner.map((row) => row.userId) : await projectManagerUserIds(request.accountId, request.projectId),
+    );
+    if (recipients.length === 0) return [];
+    const who = (await resolveUserIdentities([request.requesterUserId])).get(request.requesterUserId);
+    const body = `${who?.displayName?.trim() || who?.email || 'A teammate'} asks for access to this session`;
+    await send({
+      kind: 'permission',
+      accountId: request.accountId,
+      projectId: request.projectId,
+      sessionId: request.resourceId,
+      title: sessionTitleOf(session.metadata) ?? '',
+      body,
+      pushBody: body,
+      actorUserId: request.requesterUserId,
+      dedupeKey: `${GRANT_DEDUPE_PREFIX}${request.id}`,
+      recipients,
+    });
+    return recipients;
+  } catch (err) {
+    logger.warn('[notify] session access request failed', { sessionId: request.resourceId, error: errorMessage(err) });
     return [];
   }
 }

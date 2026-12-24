@@ -10,9 +10,11 @@
 // without a key falls back to the digest's session rule: resolved when the
 // session asked questions and none is open now. An ask with no stored row
 // (nothing to read) stays open: a person may still have to answer it.
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
-import { sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
+// An access request (`grant:<request id>`) reads its own row.
+import { and, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { accessGrantRequests, sessionPendingPermissions, sessionPendingQuestions } from '@kortix/db';
 import { db } from '../shared/db';
+import { GRANT_DEDUPE_PREFIX } from './push-payload';
 
 export interface AskRow {
   notificationId: string;
@@ -133,8 +135,22 @@ async function loadAskStates(rows: readonly AskRow[]): Promise<AskStates> {
   };
 }
 
-/** The ids of `rows` whose question or permission ask is closed. */
+/** The dedupe keys of `rows` that name an access request a person decided, or that expired. */
+async function closedGrantIds(rows: readonly AskRow[]): Promise<Set<string>> {
+  const ids = rows.flatMap((row) => (row.dedupeKey?.startsWith(GRANT_DEDUPE_PREFIX) ? [row.dedupeKey.slice(GRANT_DEDUPE_PREFIX.length)] : []));
+  if (ids.length === 0) return new Set();
+  const closed = await db
+    .select({ id: accessGrantRequests.id })
+    .from(accessGrantRequests)
+    .where(and(inArray(accessGrantRequests.id, ids), or(isNotNull(accessGrantRequests.decidedAt), lte(accessGrantRequests.expiresAt, sql`now()`))));
+  return new Set(closed.map((row) => `${GRANT_DEDUPE_PREFIX}${row.id}`));
+}
+
+/** The ids of `rows` whose question, permission ask or access request is closed. */
 export async function resolvedAskNotifications(rows: readonly AskRow[]): Promise<Set<string>> {
   if (!rows.some((row) => (row.kind === 'question' || row.kind === 'permission') && row.sessionId)) return new Set();
-  return resolvedAskIds(rows, await loadAskStates(rows));
+  const [states, closedGrants] = await Promise.all([loadAskStates(rows), closedGrantIds(rows)]);
+  const resolved = resolvedAskIds(rows, states);
+  for (const row of rows) if (row.dedupeKey && closedGrants.has(row.dedupeKey)) resolved.add(row.notificationId);
+  return resolved;
 }

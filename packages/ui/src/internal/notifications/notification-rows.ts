@@ -98,14 +98,15 @@ export function notificationTag(row: InboxNotification): string {
 }
 
 /**
- * Where a row's open action goes, named by the page its `url` opens: its
- * session, the workspace's channels (a channel health alert), the Reminders
+ * Where a row's open action goes, named by the page its `url` opens: Review
+ * (an access request, changes that wait), its session, the workspace's channels (a channel health alert), the Reminders
  * page (a reminder alert), or the Triggers page.
  */
-export function rowDestination(row: InboxNotification): 'session' | 'channels' | 'reminders' | 'triggers' {
+export function rowDestination(row: InboxNotification): 'review' | 'session' | 'channels' | 'reminders' | 'triggers' {
+  const path = new URL(row.url, 'http://kortix.invalid').pathname;
+  if (path.endsWith('/review')) return 'review';
   if (row.session_id) return 'session';
   if (row.kind === 'channel_failed' || row.kind === 'channel_recovered') return 'channels';
-  const path = new URL(row.url, 'http://kortix.invalid').pathname;
   // `/admin/loops` since 2026-10-28; a row stored before carries `/reminders`.
   return path.endsWith('/admin/loops') || path.endsWith('/reminders') ? 'reminders' : 'triggers';
 }

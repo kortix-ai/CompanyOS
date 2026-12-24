@@ -15,6 +15,7 @@ import { projectSecretRowNotMoved } from '../../secrets/llm-credential-ledger';
 import { sessionRestoreUntil } from '../session-log-purge';
 import { type SandboxProviderName, config } from '../../config';
 import { mayManageSessionSharing, type SecretGrant, visibilityToIntent } from '../../connectors/share';
+import { triggerSessionReaders } from '../trigger-reader-policy';
 import { buildFeatureFlagCatalog, resolveFeatureFlag, resolveFeatureFlags } from '../../feature-flags/registry';
 // The request reader `requestAuditContext` lives in `middleware/request-audit.ts`.
 // Re-exported here so every importer and mock keeps working.
@@ -261,6 +262,8 @@ export function serializeSession(
       row.visibility as 'private' | 'project' | 'restricted',
       ctx?.grants ?? [],
     ),
+    // Who else reads a trigger's run, on top of `sharing` (trigger-reader-policy.ts).
+    trigger_readers: canAccess ? triggerSessionReaders(row.metadata) : null,
     is_owner: isOwner,
     // Two different questions, deliberately not one flag: changing WHO CAN OPEN
     // a session is the owner's call, while stopping/restarting/deleting it

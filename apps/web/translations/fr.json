@@ -10,7 +10,8 @@
     "showDetails": "Afficher les détails de {title}",
     "hideDetails": "Masquer les détails de {title}",
     "deletedBy": "par {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archivées"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archivées",
+    "agentReaders": "Agents lecteurs"
   },
   "agentNavPrototype": {
     "variantRail": "Barre latérale gauche (actuelle)",
@@ -2260,6 +2261,13 @@
       "title": "Session introuvable",
       "message": "Cette session n’est plus disponible ou vous n’y avez pas accès."
     },
+    "private": {
+      "title": "Cette session est privée",
+      "message": "Seules les personnes avec qui elle est partagée peuvent l’ouvrir. Demandez l’accès : la personne qui peut la partager décide.",
+      "waitingTitle": "En attente d’approbation",
+      "waitingMessage": "La personne qui peut partager cette session décide. Elle s’ouvre ici dès son accord.",
+      "denied": "Votre demande n’a pas été approuvée. Vous pouvez demander à nouveau."
+    },
     "legacy": {
       "title": "Session héritée",
       "message": "Cette conversation a été importée depuis Suna. Restaurez la session pour charger son historique de discussion — ses fichiers se trouvent déjà dans l’espace de travail, sous legacy/.",
@@ -3933,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} dans {project}",
       "openSession": "Ouvrir la session",
+      "openReview": "Ouvrir Vérifier",
       "openReminders": "Ouvrir les boucles",
       "openTriggers": "Ouvrir les déclencheurs",
       "openChannels": "Ouvrir les canaux",
@@ -23265,7 +23274,10 @@
     "becomesShared": "Il devient un compte partagé. Les gestionnaires des connexions peuvent aussi le gérer.",
     "onlyYouOpenDescription": "Personne d’autre ne peut l’ouvrir.",
     "loadFailed": "Impossible de charger les accès",
-    "roleKept": "Les personnes et les groupes déjà dans l’espace de travail gardent leur rôle."
+    "roleKept": "Les personnes et les groupes déjà dans l’espace de travail gardent leur rôle.",
+    "triggerReadersMembers": "Chaque membre de l’espace de travail a aussi un accès en lecture via le déclencheur.",
+    "triggerReadersAgents": "Ces agents ont aussi un accès en lecture via le déclencheur : {agents}.",
+    "triggerReadersSave": "Enregistrer un choix ici remplace cet accès."
   },
   "mfaStepUp": {
     "title": "Confirmez votre identité",
@@ -32010,7 +32022,8 @@
       "command": "Commande",
       "extension": "Extension",
       "tool": "Outil",
-      "role": "Rôle"
+      "role": "Rôle",
+      "session": "Session"
     },
     "levels": {
       "read": "lecture",

@@ -84,6 +84,13 @@ const detail = (session: Partial<ProjectSession> = {}, deleted: string | null = 
 const terms = (markup: string) => [...markup.matchAll(/<dt[^>]*>([^<]*)<\/dt>/g)].map((m) => m[1]);
 
 describe('session list labels in German', () => {
+  test('the detail names the agents a trigger lets read its run, and no row without them', () => {
+    const readers = detail({ trigger_readers: { humans: 'none', agents: ['observer'] } });
+    expect(terms(readers)).toContain('Agenten mit Lesezugriff');
+    expect(readers).toContain('Observer');
+    expect(terms(detail({ trigger_readers: null }))).not.toContain('Agenten mit Lesezugriff');
+  });
+
   test('the header names its columns and its select-all checkbox', () => {
     const columns = [...head(false).matchAll(/role="columnheader"[^>]*>([^<]*)</g)].map((m) => m[1]);
     expect(columns).toEqual(['Sitzung', 'Agent', 'Quelle', 'Eigentümer', 'Aktualisiert']);

@@ -13,6 +13,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } fr
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { describeSharing } from '../commands/sessions-share.ts';
 
 const CLI_ROOT = resolve(import.meta.dir, '..', '..');
 const CLI_ENTRY = join(CLI_ROOT, 'src', 'index.ts');
@@ -782,8 +783,17 @@ describe('kortix sessions share', () => {
     expect(JSON.parse(r.stdout)).toEqual({
       session_id: SESSION,
       sharing: { mode: 'private', ownerId: 'user-1' },
+      trigger_readers: null,
     });
     expect(calls('PUT', `/v1/workspaces/${PROJECT}`)).toEqual([]);
+  });
+
+  test('a private trigger run that every member can read is never shown as owner only', () => {
+    const readers = { humans: 'members', agents: ['observer'] };
+    expect(describeSharing({ mode: 'private', ownerId: '' })).toBe('private (owner only)');
+    expect(describeSharing({ mode: 'private', ownerId: '' }, readers)).toBe(
+      'private (owner), and its trigger lets every workspace member and the agent observer read it',
+    );
   });
 
   test('--mode project PUTs the project intent', async () => {

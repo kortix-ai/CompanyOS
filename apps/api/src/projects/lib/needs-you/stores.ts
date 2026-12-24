@@ -43,7 +43,7 @@ import type { ProjectReadView } from '../project-read-view';
 import { mayDecideAsk } from '../question-answer';
 import { readAskSessions } from '../session-ask-sessions';
 import { type SessionAsk, listOpenAsks, permissionTitle } from '../session-asks';
-import { listOpenGrantRequests } from '../grant-requests';
+import { grantRequestNames, listOpenGrantRequests } from '../grant-requests';
 import { type AskSessionPair, askListable, inboxItem, openAskItem, patternsText, questionHeadline, sessionlessGrantItem } from './items';
 import { NEEDS_YOU_HREF, NEEDS_YOU_ID, type SourceItem, isoOf, itemDetail, itemTitle } from './map';
 
@@ -246,12 +246,13 @@ export async function readOpenSessionlessGrants(caller: NeedsYouCaller): Promise
   if (caller.boundSessionId) return [];
   const rows = (await listOpenGrantRequests({ projectId: caller.projectId, limit: OPEN_ASKS_READ_LIMIT })).filter((row) => !row.sessionId);
   const approval = rows.length > 0 ? await caller.approvalCaller() : null;
-  const out: SourceItem[] = [];
+  const decidable: typeof rows = [];
   for (const row of rows) {
     const may = caller.mayDecideGrant ? await caller.mayDecideGrant(row) : !!approval?.isManager;
-    if (may) out.push(sessionlessGrantItem(row));
+    if (may) decidable.push(row);
   }
-  return out;
+  const names = await grantRequestNames(decidable);
+  return decidable.map((row) => sessionlessGrantItem(row, names.get(row.id)));
 }
 
 type ResolvedAsk = AskLike & { item: SourceItem };

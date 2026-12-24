@@ -104,4 +104,27 @@ describe('sessionAccessSummary', () => {
       ),
     ).toBe('Ada and 2 members can open it.');
   });
+
+  test('a trigger run every member can read never says "Only"', () => {
+    const run = session({ is_owner: false, owner_name: 'reporter', trigger_readers: { humans: 'members', agents: [] } });
+    expect(sessionAccessSummary(run)).toBe('reporter can open it. Its trigger also lets every workspace member read it.');
+  });
+
+  test('a trigger run names the agents that can read it', () => {
+    const readers = { humans: 'none', agents: ['observer', 'reviewer'] };
+    expect(sessionAccessSummary(session({ is_owner: false, owner_name: 'reporter', trigger_readers: readers }))).toBe(
+      'reporter can open it. Its trigger also lets the agents observer, reviewer read it.',
+    );
+    expect(
+      sessionAccessSummary(
+        session({ visibility: 'restricted', sharing: { mode: 'members', memberIds: ['a'], groupIds: [] }, trigger_readers: { humans: 'members', agents: ['observer'] } }),
+      ),
+    ).toBe('You and 1 member can open it. Its trigger also lets every workspace member and the agent observer read it.');
+  });
+
+  test('a reader policy that grants nobody changes nothing', () => {
+    for (const trigger_readers of [null, { humans: 'none', agents: [] }]) {
+      expect(sessionAccessSummary(session({ is_owner: false, owner_name: 'reporter', trigger_readers }))).toBe('Only reporter can open it.');
+    }
+  });
 });

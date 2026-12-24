@@ -452,7 +452,7 @@ test('a connector approval opened in Review copies its own Review link', async (
   }
 });
 
-function renderRequests(viewerId: string) {
+function renderRequests(viewerId: string, request: Record<string, unknown> = {}) {
   const client = new QueryClient();
   client.setQueryData(qk.project.grantRequests('workspace'), {
     requests: [{
@@ -464,6 +464,7 @@ function renderRequests(viewerId: string) {
       status: 'open',
       asked_at: new Date().toISOString(),
       session_id: null,
+      ...request,
     }],
   });
   return renderToStaticMarkup(
@@ -485,4 +486,12 @@ test('Review shows the requester a waiting status and a different reviewer the d
   const other = renderRequests('bob');
   expect(other).toContain('Approve');
   expect(other).toContain('Deny');
+});
+
+test('a session request names who asks and the session, not their ids', () => {
+  const session = { resource_type: 'session', resource_id: '0b7c', requester_name: 'Avery Example', resource_name: 'Quarterly plan' };
+  const shown = renderRequests('bob', session);
+  expect(shown).toContain('Avery Example asks for Session Quarterly plan');
+  // An older server sends no names.
+  expect(renderRequests('bob', { ...session, requester_name: undefined, resource_name: undefined })).toContain('A member asks for Session 0b7c');
 });

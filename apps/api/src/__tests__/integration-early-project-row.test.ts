@@ -4,7 +4,7 @@
  * `loadProjectForUser` judges it. These tests hold what that must not change:
  * one read a request, fresh rows after a write, and every refusal.
  */
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
 import { accountMembers } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { app } from '../index';
@@ -51,10 +51,27 @@ test('the read a request began is used once, and only for its own project', asyn
 
 test('a read that failed is made again, and one nobody takes rejects nothing', async () => {
   const request = {};
-  // Not a uuid: PostgreSQL refuses the statement.
+  // The early read fails once; the retry reads the row from the database.
+  // `db` is the request-context Proxy; spyOn cannot install a spy through it,
+  // so spy on the pooled database outside a request.
+  const pooled = (globalThis as { __kortixApiDb?: typeof db }).__kortixApiDb!;
+  const early = spyOn(pooled, 'select').mockImplementationOnce(() => {
+    throw new Error('early read failed');
+  });
+  try {
+    startProjectRow(request, mine.project_id);
+    expect((await projectRowOf(mine.project_id, request))?.projectId).toBe(mine.project_id);
+    // One failed early read and the retry that returned the row.
+    expect(early).toHaveBeenCalledTimes(2);
+  } finally {
+    early.mockRestore();
+  }
+
+  // Not a uuid: PostgreSQL refuses the statement, and a reader sees that failure.
   startProjectRow(request, 'not-a-uuid');
   await Bun.sleep(50);
   await expect(projectRowOf('not-a-uuid', request)).rejects.toThrow();
+  // Nobody takes the failed read, so it rejects nothing.
   startProjectRow({}, 'not-a-uuid');
   await Bun.sleep(50);
 });

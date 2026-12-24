@@ -163,16 +163,28 @@ variable "kortix_version" {
   default     = ""
 }
 
-variable "kortix_cli_install_url" {
-  description = "URL for the one-click kortix CLI installer."
+variable "kortix_cli_version" {
+  description = "Exact kortix CLI release version to install (without the leading v)."
   type        = string
-  default     = "https://kortix.com/install"
+  default     = "0.18.27"
 }
 
-variable "kortix_cli_channel" {
-  description = "Which CLI build the installer fetches: `prod` (default) or `dev` (tracks main — use this if the published prod CLI hasn't caught up yet to flags/behavior this deployment relies on)."
+variable "kortix_cli_sha256_amd64" {
+  description = "Pinned SHA-256 of the `kortix-linux-x64` asset of var.kortix_cli_version."
   type        = string
-  default     = "prod"
+  default     = "7ec6de5429510166122239a1fdf7884eea45e2d1f45c288053bfa2d3eb3c1cd2"
+}
+
+variable "kortix_cli_sha256_arm64" {
+  description = "Pinned SHA-256 of the `kortix-linux-arm64` asset of var.kortix_cli_version."
+  type        = string
+  default     = "d5da1d64762577fd5c15e3d8b15a386181181669cfb456d07ad248d714be0982"
+}
+
+variable "cloudwatch_agent_version" {
+  description = "Pinned Amazon CloudWatch agent package version installed when alarms are enabled."
+  type        = string
+  default     = "1.300075.0b2061"
 }
 
 variable "auto_update" {

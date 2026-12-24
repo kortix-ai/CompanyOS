@@ -215,20 +215,23 @@ resource "aws_instance" "this" {
   }
 
   user_data = templatefile("${path.module}/templates/user-data.sh.tftpl", {
-    domain                  = var.domain
-    api_domain              = local.api_domain
-    instance_name           = var.instance_name
-    kortix_channel          = var.kortix_channel
-    kortix_version          = var.kortix_version
-    kortix_cli_install_url  = var.kortix_cli_install_url
-    kortix_cli_channel      = var.kortix_cli_channel
-    auto_update             = var.auto_update
-    admin_email             = var.admin_email
-    acme_email              = var.acme_email
-    data_volume_device_name = local.data_volume_device_name
-    data_mount_path         = local.data_mount_path
-    enable_alarms           = var.enable_alarms
-    cloudwatch_namespace    = local.cloudwatch_namespace
+    domain                   = var.domain
+    api_domain               = local.api_domain
+    instance_name            = var.instance_name
+    kortix_channel           = var.kortix_channel
+    kortix_version           = var.kortix_version
+    kortix_cli_version       = var.kortix_cli_version
+    kortix_cli_sha256_amd64  = var.kortix_cli_sha256_amd64
+    kortix_cli_sha256_arm64  = var.kortix_cli_sha256_arm64
+    auto_update              = var.auto_update
+    admin_email              = var.admin_email
+    acme_email               = var.acme_email
+    data_volume_device_name  = local.data_volume_device_name
+    data_mount_path          = local.data_mount_path
+    enable_alarms            = var.enable_alarms
+    cloudwatch_namespace     = local.cloudwatch_namespace
+    cloudwatch_agent_version = var.cloudwatch_agent_version
+    verify_helpers           = file("${path.module}/scripts/verify-download.sh")
   })
   user_data_replace_on_change = false
 

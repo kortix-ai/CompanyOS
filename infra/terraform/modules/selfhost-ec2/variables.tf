@@ -199,20 +199,47 @@ variable "kortix_version" {
   default     = ""
 }
 
-variable "kortix_cli_install_url" {
-  description = "URL for the one-click kortix CLI installer (the canonical published path)."
+variable "kortix_cli_version" {
+  description = "Exact kortix CLI release version to install (for example `0.18.27`; the release tag is `v<version>`). The binary is downloaded from that immutable release and must match the pinned SHA-256 below."
   type        = string
-  default     = "https://kortix.com/install"
-}
-
-variable "kortix_cli_channel" {
-  description = "Which CLI build the installer fetches: `prod` (default — latest tagged vX.Y.Z GitHub Release) or `dev` (the continuously-rebuilt `dev-latest` prerelease, tracking `main`). The published `prod` CLI can lag newly merged self-host flags/behavior (e.g. right after a feature merges to main but before the next version is cut) — set this to `dev` if `var.kortix_version`/other flags this module passes to `kortix self-host init` aren't recognized by the current prod CLI yet. Passed as `KORTIX_CHANNEL` to the installer, not to the app itself."
-  type        = string
-  default     = "prod"
+  default     = "0.18.27"
 
   validation {
-    condition     = contains(["prod", "dev"], var.kortix_cli_channel)
-    error_message = "kortix_cli_channel must be \"prod\" or \"dev\"."
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+(-[0-9A-Za-z.-]+)?$", var.kortix_cli_version))
+    error_message = "kortix_cli_version must be a release version without the leading v (for example 0.18.27)."
+  }
+}
+
+variable "kortix_cli_sha256_amd64" {
+  description = "Pinned SHA-256 of the `kortix-linux-x64` asset of var.kortix_cli_version."
+  type        = string
+  default     = "7ec6de5429510166122239a1fdf7884eea45e2d1f45c288053bfa2d3eb3c1cd2"
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{64}$", var.kortix_cli_sha256_amd64))
+    error_message = "kortix_cli_sha256_amd64 must be a lowercase 64-character SHA-256 hex digest."
+  }
+}
+
+variable "kortix_cli_sha256_arm64" {
+  description = "Pinned SHA-256 of the `kortix-linux-arm64` asset of var.kortix_cli_version."
+  type        = string
+  default     = "d5da1d64762577fd5c15e3d8b15a386181181669cfb456d07ad248d714be0982"
+
+  validation {
+    condition     = can(regex("^[0-9a-f]{64}$", var.kortix_cli_sha256_arm64))
+    error_message = "kortix_cli_sha256_arm64 must be a lowercase 64-character SHA-256 hex digest."
+  }
+}
+
+variable "cloudwatch_agent_version" {
+  description = "Pinned Amazon CloudWatch agent package version installed when enable_alarms is true (the S3 path `ubuntu/<arch>/<version>/`). The .deb must verify against the pinned AWS CloudWatch agent GPG key."
+  type        = string
+  default     = "1.300075.0b2061"
+
+  validation {
+    condition     = can(regex("^[0-9]+\\.[0-9]+\\.[0-9]+[0-9a-z.-]*$", var.cloudwatch_agent_version))
+    error_message = "cloudwatch_agent_version must be a package version such as 1.300075.0b2061."
   }
 }
 

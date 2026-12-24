@@ -517,6 +517,8 @@ export function registerProjectSessionsRoutes(): void {
         accountId: loaded.row.accountId,
         projectId,
         idempotencyKey,
+        userId: loaded.userId,
+        allowForeign: await callerHasManagerStanding(loaded, callerKortixSessionId(c)),
       });
       return c.json({ cancelled: result.cancelled, session_id: result.sessionId });
     },

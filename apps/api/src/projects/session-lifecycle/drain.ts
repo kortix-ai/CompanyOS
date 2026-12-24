@@ -161,6 +161,25 @@ async function drainSessionLifecycleQueueTick(
   const runRow = (row: SessionLifecycleCommandRow): Promise<void> =>
     withCommandLeaseHeartbeat(row, () => runClaimedRow(row)).finally(() => forgetClaim(row));
 
+  async function discardCancelledQueuedCreate(
+    row: SessionLifecycleCommandRow,
+    sessionId: string,
+  ): Promise<void> {
+    const userId = row.actorUserId ?? (await resolveProjectAutomationActor(row.accountId).catch(() => null));
+    if (!userId) return;
+    await deleteSession({
+      projectId: row.projectId,
+      sessionId,
+      accountId: row.accountId,
+      userId,
+    }).catch((err) =>
+      logger.warn('[session-lifecycle] failed to delete a cancelled queued create session', {
+        commandId: row.commandId,
+        sessionId,
+        error: err instanceof Error ? err.message : String(err),
+      }));
+  }
+
   async function runClaimedRow(row: SessionLifecycleCommandRow): Promise<void> {
     if (row.commandType === 'continue_session') {
       // Contained per row. Every row in this batch is CLAIMED (`running`), and
@@ -214,20 +233,7 @@ async function drainSessionLifecycleQueueTick(
     }
     if (result.status === 'created' && result.sessionId) {
       if (await createCommandCancelled(row.commandId)) {
-        const userId = row.actorUserId ?? (await resolveProjectAutomationActor(row.accountId).catch(() => null));
-        if (userId) {
-          await deleteSession({
-            projectId: row.projectId,
-            sessionId: result.sessionId,
-            accountId: row.accountId,
-            userId,
-          }).catch((err) =>
-            logger.warn('[session-lifecycle] failed to delete a cancelled queued create session', {
-              commandId: row.commandId,
-              sessionId: result.sessionId,
-              error: err instanceof Error ? err.message : String(err),
-            }));
-        }
+        await discardCancelledQueuedCreate(row, result.sessionId);
         out.failed += 1;
         return;
       }
@@ -242,6 +248,14 @@ async function drainSessionLifecycleQueueTick(
       });
       if (!postCreate.ok) {
         out.queued += 1;
+        return;
+      }
+      // A cancel that landed during post-create actions clears the row's lease,
+      // so markCommandSucceeded no-ops (`applied: false`): delete the session
+      // it committed rather than counting a cancelled create as succeeded.
+      if (!postCreate.applied && (await createCommandCancelled(row.commandId))) {
+        await discardCancelledQueuedCreate(row, result.sessionId);
+        out.failed += 1;
         return;
       }
       // A queued trigger create reached its session: that ends a fire failure

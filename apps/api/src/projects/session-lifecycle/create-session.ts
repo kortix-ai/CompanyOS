@@ -93,6 +93,10 @@ export async function cancelCreateSessionCommand(input: {
   accountId: string;
   projectId: string;
   idempotencyKey: string;
+  /** The requesting principal: only the command's actor may cancel it. */
+  userId: string;
+  /** Project managers (`callerHasManagerStanding`) may cancel another actor's create. */
+  allowForeign?: boolean;
 }): Promise<{ cancelled: boolean; sessionId: string | null }> {
   const [row] = await db
     .select()
@@ -107,6 +111,9 @@ export async function cancelCreateSessionCommand(input: {
     )
     .limit(1);
   if (!row) return { cancelled: false, sessionId: null };
+  if (row.actorUserId !== input.userId && !input.allowForeign) {
+    return { cancelled: false, sessionId: null };
+  }
   if (row.sessionId) return { cancelled: false, sessionId: row.sessionId };
   if (row.status === 'queued' || row.status === 'running') {
     const [updated] = await db
@@ -405,24 +412,26 @@ async function createThenFinalize(
     throw err;
   }
   if (result.status === 'created' && result.sessionId) {
-    if (row && (await createCommandCancelled(row.commandId))) {
+    const sessionId = result.sessionId;
+    const discardCancelled = async (activeRow: SessionLifecycleCommandRow) => {
       await deleteSession({
         projectId: command.project.projectId,
-        sessionId: result.sessionId,
+        sessionId,
         accountId: command.project.accountId,
         userId: command.userId,
       }).catch((err) =>
         logger.warn('[session-lifecycle] failed to delete a cancelled create session', {
-          commandId: row.commandId,
-          sessionId: result.sessionId,
+          commandId: activeRow.commandId,
+          sessionId,
           error: err instanceof Error ? err.message : String(err),
         }));
       return failedCreate({
-        commandId: row.commandId,
+        commandId: activeRow.commandId,
         retryable: false,
         error: { status: 409, body: { error: 'Session create was cancelled', code: 'CREATE_CANCELLED' } },
       });
-    }
+    };
+    if (row && (await createCommandCancelled(row.commandId))) return discardCancelled(row);
     const postCreate = await finalizeCreatedSession({
       row,
       projectId: command.project.projectId,
@@ -440,6 +449,13 @@ async function createThenFinalize(
         ...(row ? { requeued: postCreate.requeued } : {}),
         error: { status: 500, body: { error: postCreate.error } },
       });
+    }
+    // A cancel that landed during the post-create actions dead-letters the row
+    // and clears its lease, so markCommandSucceeded no-ops (`applied: false`):
+    // delete the session it already committed instead of leaving it live
+    // behind a cancelled key.
+    if (row && !postCreate.applied && (await createCommandCancelled(row.commandId))) {
+      return discardCancelled(row);
     }
     return row ? { ...result, commandId: row.commandId } : result;
   }

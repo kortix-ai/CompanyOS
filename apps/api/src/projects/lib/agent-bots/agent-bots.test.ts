@@ -279,7 +279,7 @@ describe('agentChatPointerNote', () => {
 
 describe('agentBotAccess', () => {
   const person = { userId: 'u1', mayWriteAgents: false, sessionBound: false };
-  const facts = { mayRun: true, enabled: true, builtin: false, ownerUserId: null as string | null };
+  const facts = { mayRun: true, hidden: false, enabled: true, builtin: false, ownerUserId: null as string | null };
 
   test('use follows the agent gate and the enabled switch', () => {
     expect(agentBotAccess(facts, person).use).toBe(true);
@@ -292,6 +292,10 @@ describe('agentBotAccess', () => {
     expect(agentBotAccess({ ...facts, ownerUserId: 'u1' }, person)).toEqual({ use: true, configure: true, share: true });
     expect(agentBotAccess({ ...facts, ownerUserId: 'u2' }, person).configure).toBe(false);
     expect(agentBotAccess(facts, { ...person, mayWriteAgents: true }).configure).toBe(true);
+    // Their agent scope hides it: they change it no more than they see it. Its owner still does.
+    const hidden = { ...facts, mayRun: false, hidden: true };
+    expect(agentBotAccess(hidden, { ...person, mayWriteAgents: true })).toEqual({ use: false, configure: false, share: false });
+    expect(agentBotAccess({ ...hidden, ownerUserId: 'u1' }, person).configure).toBe(true);
   });
 
   test('a session-bound credential never configures', () => {

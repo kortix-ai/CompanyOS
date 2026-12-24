@@ -27,7 +27,7 @@ import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
-import { messageTime, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
+import { bubbleCorners, messageTime, originIsButton, originsOnce, parseReply, postParts, runPartCorners, sendFailureIsTransient, orbOf, taskTitle, workStepOf, type AnswersMessage, type ConversationItem, type ConversationRow, type PostPart, type WorkStep } from './bot-conversation-items';
 import { dmKey } from './bot-conversation-dm';
 import { shownResultGlyph, shownResults, type BotMediaItem } from './bot-media';
 import { MessageOrigin } from './message-origin';
@@ -432,8 +432,9 @@ function PostItem({
     <PostedBy sessionId={item.workSessionId}>
       <div data-item-key={message ? undefined : target} className={cn('flex w-full flex-col items-start gap-0.5', item.origin && 'not-first:mt-3', !message && ITEM_SCROLL_MARGIN)}>
         {item.origin ? (
-          <div className={cn('mb-0.5 flex', BUBBLE_WIDTH, entering && ENTER)}>
-            <MessageOrigin origin={item.origin} />
+          <div className={cn('flex', BUBBLE_WIDTH, entering && ENTER)}>
+            {/* The first part of the stack: tight where the bubble under it joins (`runPartCorners`). */}
+            <MessageOrigin origin={item.origin} corners={shapes[0] && originIsButton(item.origin) ? bubbleCorners(0, 2, 'start') : undefined} />
           </div>
         ) : item.answers ? (
           <AnswersLine answers={item.answers} onShow={onShowMessage} align="start" />

@@ -18,7 +18,15 @@ test('messages in a row from one origin name it once; another origin, or an answ
   expect(shown(originsOnce([post('1', task('a')), post('2', task('a')), post('3', task('b')), post('4'), post('5', task('b'))]))).toEqual(['a', null, 'b', null, 'b']);
 });
 
-test('a bubble under an origin starts a new stack', () => {
-  const [first, second] = runPartCorners([post('1'), post('2', task('a'))], 'start');
-  expect(second).toEqual(first!);
+test('a bubble joins the button of its origin above it, and starts a new stack under it', () => {
+  const [before, single] = runPartCorners([post('1'), post('2', task('a'))], 'start');
+  expect(before).toEqual(['rounded-2xl']);
+  // The button is the first part of the stack, so the only bubble is its last.
+  expect(single).toEqual(['rounded-2xl rounded-tl-md']);
+  expect(runPartCorners([post('1', task('a')), post('2')], 'start')).toEqual([['rounded-2xl rounded-l-md'], ['rounded-2xl rounded-tl-md']]);
+});
+
+test('an origin that opens nothing is a plain line: the bubble under it stays round', () => {
+  const plain = [{ kind: 'reminder' as const, id: null, label: null }, { kind: 'channel' as const, id: 'slack', label: null }, { kind: 'task' as const, id: null, label: 'Task' }];
+  for (const origin of plain) expect(runPartCorners([post('1', origin)], 'start')).toEqual([['rounded-2xl']]);
 });

@@ -857,11 +857,17 @@ function stackedParts(item: ConversationItem): boolean[] {
   return [...postParts(item.text).map((part) => part.kind === 'words'), ...Array.from({ length: cards }, () => true)];
 }
 
+/** The origin opens something, so it is drawn as a button: a reminder and a channel are a plain line. Pure. */
+export function originIsButton(origin: { kind: string; id: string | null }): boolean {
+  return origin.kind === 'trigger' || ((origin.kind === 'task' || origin.kind === 'change_request') && !!origin.id);
+}
+
 /**
  * The corners of every part of one run (`bubbleCorners` on
  * `edge`): the text bubbles and the cards under them join as one stack. An
  * item that names what it answers or came from (a line above its bubble) starts a new
- * stack, and so does what follows a chip, a caption or a drawn block (which
+ * stack, whose first part is the origin's button where it has one
+ * (`originIsButton`). A new stack also starts at what follows a chip, a caption or a drawn block (which
  * has no corners: ''). One list per item. Pure.
  */
 export function runPartCorners(items: readonly ConversationItem[], edge: 'start' | 'end'): string[][] {
@@ -870,12 +876,13 @@ export function runPartCorners(items: readonly ConversationItem[], edge: 'start'
   const places = items.map((item) => {
     const parts = stackedParts(item);
     if (parts.length === 0 || ((item.kind === 'bot' || item.kind === 'person') && item.answers) || (item.kind === 'bot' && item.origin)) open = false;
-    const place = parts.map((joins) => {
+    const place = parts.map((joins, index) => {
       if (!joins) {
         open = false;
         return null;
       }
-      if (!open) stacks.push(0);
+      // The origin's button is the stack's first part: the bubble under it joins it.
+      if (!open) stacks.push(index === 0 && item.kind === 'bot' && item.origin && originIsButton(item.origin) ? 1 : 0);
       open = true;
       const stack = stacks.length - 1;
       return { stack, at: stacks[stack]!++ };

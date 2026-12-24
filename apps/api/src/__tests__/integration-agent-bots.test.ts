@@ -295,11 +295,12 @@ describe('create', () => {
     expect((await req('GET', '/bots/notes-keeper', B)).status).toBe(404);
   });
 
-  test('a Bot the caller may configure but not use is not listed; its settings still read', async () => {
+  // The agent config route refuses the same caller: the right to edit agents never opens one their scope hides.
+  test('a Bot the scope of an agent writer hides is not listed and does not read', async () => {
     const project = await projectRow();
     const writer = { userId: B, iam: actorForUser(B, ACCOUNT), mayWriteAgents: true, sessionId: null, sessionBound: false };
     expect((await listAgentBots(project, writer, { archived: true })).map((entry) => entry.bot_id)).not.toContain('notes-keeper');
-    expect((await getAgentBot(project, writer, 'notes-keeper')).access).toEqual({ use: false, configure: true, share: true });
+    await expect(getAgentBot(project, writer, 'notes-keeper')).rejects.toMatchObject({ status: 404, code: 'bot_not_found' });
   });
 
   test('a create that stopped after its config write resumes on retry: the same slug, its grant, its owner', async () => {

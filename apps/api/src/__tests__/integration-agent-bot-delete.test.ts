@@ -10,7 +10,7 @@
  * - A refused delete (the default agent, triggers the caller may not delete)
  *   changes nothing and stops no other delete.
  * - A member deletes their own Personal Bot and nobody else's.
- * - A person who may edit agents deletes only the agents their scope shows.
+ * - A person who may edit agents changes and deletes only the agents their scope shows.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
@@ -210,16 +210,24 @@ describe('refusals', () => {
     expect((await req('DELETE', '/bots/mykortix', OWNER)).status).toBe(404);
   });
 
-  test('a person who may edit agents never deletes one their scope hides, and deletes one granted to them', async () => {
+  test('a person who may edit agents never reads, changes or deletes one their scope hides, and does for one granted to them', async () => {
     expect((await req('POST', '/bots', OWNER, { name: 'Closed' })).body.bot_id).toBe('closed');
     // Granted to one person: closed to everyone else.
     await db.execute(sql`delete from kortix.role_assignments where scope_id = ${PROJECT} and object_type = 'agent' and object_id = 'closed'`);
     await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'closed', userId: MEMBER, grantedBy: OWNER });
     const before = commits();
     expect(await req('DELETE', '/bots/closed', EDITOR)).toMatchObject({ status: 404, body: { code: 'bot_not_found' } });
+    for (const change of [{ description: 'Taken over.' }, { visibility: 'workspace' }, { drive_enabled: false }]) {
+      expect(await req('PATCH', '/bots/closed', EDITOR, change)).toMatchObject({ status: 404, body: { code: 'bot_not_found' } });
+    }
+    expect((await req('PUT', '/bots/closed/tabs', EDITOR, { tabs: [] })).status).toBe(404);
+    expect((await req('GET', '/bots/closed', EDITOR)).status).toBe(404);
     expect(commits()).toBe(before);
     expect(committed()).toContain('closed:');
+    // The workspace owner still manages it.
+    expect((await req('PATCH', '/bots/closed', OWNER, { description: 'Kept.' })).status).toBe(200);
     await grantBotToPerson({ accountId: ACCOUNT, projectId: PROJECT, slug: 'closed', userId: EDITOR, grantedBy: OWNER });
+    expect((await req('PATCH', '/bots/closed', EDITOR, { description: 'Mine to edit.' })).status).toBe(200);
     expect((await req('DELETE', '/bots/closed', EDITOR)).status).toBe(200);
   });
 

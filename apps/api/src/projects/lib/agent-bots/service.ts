@@ -43,6 +43,7 @@ import { db } from '../../../shared/db';
 import { metadataMerge, projectsView, updateProjectRows } from '../../../workspaces/rows';
 import { personalFolderOf } from '../bots/context';
 import type { ProjectRow } from '../serializers';
+import { hiddenResourcesForWrite } from '../project-resources';
 import { listOpenAsks } from '../session-asks';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
 import { removeBotBlock } from './agent-remove';
@@ -92,6 +93,8 @@ interface BotAccessFactSet {
   profiles: Map<string, AgentProfile>;
   grants: Map<string, ObjectGrantPrincipal[]>;
   mayRun: Set<string>;
+  /** The agents the caller's scope hides from their writes; read only for a caller who may write agents. */
+  hidden: Set<string>;
 }
 
 /** What serializing a set of Bots needs, read once for the set: the access facts and the display facts. */
@@ -196,7 +199,10 @@ async function loadBotAccessFacts(project: ProjectRow, actor: BotActor, roster: 
     // The request's own actor: a scoped token or a session credential runs only the agents its credential allows.
     filterAccessibleObjects(actor.iam, project.projectId, 'agent', slugs),
   ]);
-  return { roster, profiles, grants, mayRun: new Set(mayRun) };
+  const usable = new Set(mayRun);
+  const closed = actor.mayWriteAgents ? slugs.filter((slug) => !usable.has(slug)) : [];
+  const scope = closed.length > 0 ? await hiddenResourcesForWrite({ actor: actor.iam, projectId: project.projectId, row: project }, roster.manifest) : null;
+  return { roster, profiles, grants, mayRun: usable, hidden: new Set(scope ? closed.filter((slug) => scope.agent(slug)) : []) };
 }
 
 async function loadBotDisplayFacts(project: ProjectRow, actor: BotActor, access: BotAccessFactSet): Promise<BotFacts> {
@@ -233,7 +239,7 @@ async function loadBotFacts(project: ProjectRow, actor: BotActor, roster: BotRos
 
 function accessOf(bot: BotAgent, actor: BotActor, facts: BotAccessFactSet) {
   return agentBotAccess(
-    { mayRun: facts.mayRun.has(bot.slug), enabled: bot.enabled, builtin: bot.builtin, ownerUserId: profileOf(facts.profiles, bot.slug).ownerUserId },
+    { mayRun: facts.mayRun.has(bot.slug), hidden: facts.hidden.has(bot.slug), enabled: bot.enabled, builtin: bot.builtin, ownerUserId: profileOf(facts.profiles, bot.slug).ownerUserId },
     actor,
   );
 }

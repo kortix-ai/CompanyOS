@@ -7,6 +7,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { uiRoutes } from '../../lib/routes';
+import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { useSessionIds } from '../../providers/session-ids';
 import { UiLink as Link } from '../../providers/ui-provider';
@@ -25,7 +26,7 @@ const CHANNEL_NAMES: Readonly<Record<string, string>> = { slack: 'Slack', teams:
  * reports on, or what woke the Agent. A press
  * opens it in the panel beside the chat.
  */
-export function MessageOrigin({ origin }: { origin: BotMessageOrigin }) {
+export function MessageOrigin({ origin, corners }: { origin: BotMessageOrigin; /** The button's corners where a bubble joins it. */ corners?: string }) {
   const t = useTranslations('botPage.chat.origin');
   const { projectId } = useSessionIds();
   const panel = useContext(OriginPanelContext);
@@ -41,7 +42,7 @@ export function MessageOrigin({ origin }: { origin: BotMessageOrigin }) {
   switch (origin.kind) {
     case 'task':
       return (
-        <OriginButton icon={<TaskGlyph taskId={origin.id} />} hint={t('task')} onClick={origin.id ? inTasks({ tab: 'all', taskId: origin.id }) : undefined}>
+        <OriginButton corners={corners} icon={<TaskGlyph taskId={origin.id} />} hint={t('task')} onClick={origin.id ? inTasks({ tab: 'all', taskId: origin.id }) : undefined}>
           {origin.label ?? t('task')}
         </OriginButton>
       );
@@ -52,7 +53,7 @@ export function MessageOrigin({ origin }: { origin: BotMessageOrigin }) {
       return <OriginButton icon={<BellSimpleIcon />}>{t('reminder')}</OriginButton>;
     case 'trigger':
       return (
-        <OriginButton icon={<TimerIcon />} hint={t('trigger')} onClick={open({ key: 'triggers' })}>
+        <OriginButton corners={corners} icon={<TimerIcon />} hint={t('trigger')} onClick={open({ key: 'triggers' })}>
           {origin.label ?? t('trigger')}
         </OriginButton>
       );
@@ -61,7 +62,7 @@ export function MessageOrigin({ origin }: { origin: BotMessageOrigin }) {
     case 'change_request': {
       const review = projectId ? uiRoutes().review?.(projectId) : null;
       return (
-        <OriginButton icon={<GitPullRequestIcon />} href={review && origin.id ? `${review}?${new URLSearchParams({ id: `cr:${origin.id}` })}` : undefined}>
+        <OriginButton corners={corners} icon={<GitPullRequestIcon />} href={review && origin.id ? `${review}?${new URLSearchParams({ id: `cr:${origin.id}` })}` : undefined}>
           {origin.label ? t('changeRequest', { number: origin.label }) : t('changeRequestPlain')}
         </OriginButton>
       );
@@ -69,7 +70,7 @@ export function MessageOrigin({ origin }: { origin: BotMessageOrigin }) {
   }
 }
 
-function OriginButton({ icon, hint, href, onClick, children }: { icon: ReactNode; /** What the name is, for a screen reader. */ hint?: string; href?: string; onClick?: () => void; children: ReactNode }) {
+function OriginButton({ icon, corners, hint, href, onClick, children }: { icon: ReactNode; corners?: string; /** What the name is, for a screen reader. */ hint?: string; href?: string; onClick?: () => void; children: ReactNode }) {
   const body = (
     <>
       {icon}
@@ -77,7 +78,7 @@ function OriginButton({ icon, hint, href, onClick, children }: { icon: ReactNode
       <span className="min-w-0 truncate">{children}</span>
     </>
   );
-  const look = 'text-muted-foreground max-w-full min-w-0 shrink justify-start font-normal';
+  const look = cn('text-muted-foreground max-w-full min-w-0 shrink justify-start font-normal', corners);
   if (href)
     return (
       <Button asChild variant="outline" className={look}>

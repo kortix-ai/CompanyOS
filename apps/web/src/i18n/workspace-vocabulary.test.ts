@@ -61,6 +61,7 @@ const ALLOWED: Readonly<Record<string, string>> = {
   'gitSync.onDescription': 'the folder named `Project` in Files',
   'gitSync.problem.folderTaken': 'the folder named `Project` in Files',
   'gitSync.problem.tooManyFiles': 'the folder named `Project` in Files',
+  'settings.featureFlags.flags.config_one_tree.description': 'the folder named `Project` in Files',
   'hardcodedUi.i18nComplete.text544792b85010':
     'hidden search keywords: "project" finds the workspace switcher for people who learned the old word',
 };

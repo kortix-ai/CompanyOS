@@ -20,6 +20,7 @@ import type { ReactNode } from 'react';
 import { useTranslations as useI18nTranslations } from '../../i18n';
 import { cn } from '../../internal/lib/utils';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
+import { SETTINGS_ROW_GROUP_CLASS } from '../../primitives/settings-row';
 import { Switch } from '../../primitives/switch';
 import { EditorList } from '../sections/view/agent-editor-primitives';
 import { useCapabilityShellEmbed } from './capability-page-shell';
@@ -77,12 +78,13 @@ function AccessText({ item, quiet }: { item: AccessItem; quiet: boolean }) {
 
 /**
  * The agent page's rail layout: one filled, bordered card, a divider between rows; a row that is
- * switched off reads muted; the row's rule sits left of its switch.
+ * switched off reads muted; the row's rule sits left of its switch. The card hangs so its names
+ * start under the page title, as on every settings page.
  */
 function CardAccessList({ items }: { items: AccessItem[] }) {
   const t = useI18nTranslations('agentCapabilities');
   return (
-    <ul className="bg-popover divide-border divide-y overflow-hidden rounded-xl border">
+    <ul className={SETTINGS_ROW_GROUP_CLASS}>
       {items.map((item) => {
         const off = item.onCheckedChange !== undefined && !item.checked;
         return (

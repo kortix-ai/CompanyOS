@@ -408,7 +408,11 @@ function UndoToastCard({
     <ToastCard
       message={message}
       icon={
-        icon ? <span className="text-muted-foreground flex">{icon}</span> : null
+        icon ? (
+          <span className="text-muted-foreground flex">{icon}</span>
+        ) : (
+          toastIcon("success")
+        )
       }
       options={{ actions: [{ label: undoLabel, onClick: onUndo }] }}
       onDismiss={onDismiss}
@@ -540,7 +544,7 @@ export const warningToast = (message: string, options?: ToastOptions) => {
 
 /**
  * One-line toast with an Undo key. `undoLabel` is the caller's translated
- * "Undo"; `icon` is an optional muted glyph naming what happened.
+ * "Undo"; `icon` is a muted glyph naming what happened, the success disc by default.
  */
 export const undoToast = (
   message: string,

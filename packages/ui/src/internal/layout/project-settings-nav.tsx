@@ -175,7 +175,7 @@ export const TAB_PREFERENCE: readonly {
     action: PROJECT_ACTIONS.PROJECT_REVIEW_READ,
     manage: [PROJECT_ACTIONS.PROJECT_REVIEW_ACT],
   },
-  // Settings (`/workspaces/<id>/admin/general`) is configuration by
+  // Settings (`/workspaces/<id>/settings/general`) is configuration by
   // definition: its read leaf is already a write leaf.
   { key: 'config', action: PROJECT_ACTIONS.PROJECT_SETTINGS_WRITE },
 ];

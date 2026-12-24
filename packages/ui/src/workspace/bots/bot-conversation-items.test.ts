@@ -1,9 +1,9 @@
-import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, type SessionLogBlock, type SessionLogMessage } from '@kortix/sdk';
+import { SESSION_LOG_MINOR, SESSION_LOG_SCHEMA, sessionLogActivityText, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { BOT_HANDOFF_CLOSE, BOT_HANDOFF_OPEN, reminderPromptText, stampBotSender } from '@kortix/shared';
 
-import { bubbleCorners, conversationItems, reminderMessage, reminderSet, runPartCorners, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, postParts, postWords, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, type ConversationItem } from './bot-conversation-items';
+import { bubbleCorners, conversationItems, reminderMessage, reminderSet, runPartCorners, conversationRows, failedTurnPrompt, failureIsTransient, learnSendIds, GROUP_GAP_MS, lastPersonText, messageTime, parseReply, personText, postParts, postWords, REPLY_EXCERPT_MAX, replyExcerpt, sendFailureIsTransient, showSender, sideOf, taskReports, taskTitle, withReply, withTasks, workStepOf, type ConversationItem } from './bot-conversation-items';
 
 function message(
   id: string,
@@ -1009,5 +1009,22 @@ describe('a reminder that fired into the chat', () => {
     const failed = items.find((item) => item.kind === 'failed');
     expect(failed).toBeDefined();
     expect(failedTurnPrompt(items, failed!.key, { projectId: 'p', sessionId: 's' })).toBeNull();
+  });
+});
+
+describe('workStepOf', () => {
+  const read = (name: string) => workStepOf(sessionLogActivityText({ blocks: [{ type: 'tool_call', id: 't', name, status: 'running', input: {} } as unknown as ToolCallBlock] }));
+  test('names the real step the SDK reads from the log', () => {
+    expect(['read', 'grep', 'webfetch', 'websearch', 'write', 'todowrite', 'show', 'task_update'].map(read)).toEqual([
+      'readFiles', 'searchFiles', 'readPage', 'searchWeb', 'change', 'planning', 'share', 'progress',
+    ]);
+    expect(workStepOf('Thinking about the budget...')).toBe('thinking');
+  });
+  test('filler is no step', () => {
+    expect(read('some_new_tool')).toBeNull();
+    // Any shell command: "Working on the computer" says nothing about the work.
+    expect(read('bash')).toBeNull();
+    expect(workStepOf(sessionLogActivityText({ blocks: [] }))).toBeNull();
+    expect(workStepOf('')).toBeNull();
   });
 });

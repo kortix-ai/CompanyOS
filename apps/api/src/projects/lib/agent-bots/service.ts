@@ -31,17 +31,23 @@ import type {
   PostPersonMessageBody,
 } from '@kortix/api-contract';
 import { agentChatRuns, agentChats, agentProfiles, projectSessions } from '@kortix/db/schema';
-import { canonicalAgentName } from '@kortix/shared';
+import { MY_KORTIX_AGENT_NAME, canonicalAgentName } from '@kortix/shared';
 import { normalizeBotAvatar } from '@kortix/shared/pixel-bot-avatar';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import { resolveAgentCapabilities } from '../../../connectors/kortix-agent/agent-capabilities';
 import { agentFolderNamesOnDrive, onAgentDriveSwitch } from '../../../drives/agent-folder';
-import { filterAccessibleObjects } from '../../../iam/authorize';
+import { PROJECT_ACTIONS } from '../../../iam/actions';
+import { authorize, filterAccessibleObjects } from '../../../iam/authorize';
+import { logger } from '../../../lib/logger';
 import { db } from '../../../shared/db';
+import { metadataMerge, projectsView, updateProjectRows } from '../../../workspaces/rows';
 import { personalFolderOf } from '../bots/context';
 import type { ProjectRow } from '../serializers';
+import { hiddenResourcesForWrite } from '../project-resources';
 import { listOpenAsks } from '../session-asks';
 import { agentBotAccess, botVisible, builtinBotRefusedKey } from './access';
+import { removeBotBlock } from './agent-remove';
+import { retireAgentTriggers } from './agent-trigger-retire';
 import { writeBotBlock } from './agent-write';
 import { ensureAgentChat, openThreadedAgentChat, type AgentChatDeps } from './chat';
 import { agentChatStamp } from './session-hooks';
@@ -65,7 +71,7 @@ import {
 import { botPromptScope, botPrompts, loadBotRoster, type BotAgent, type BotRoster } from './roster';
 import { loadChildRunCounts, loadChildRuns, serializeAgentChatRun, setAgentChatRunPlan } from './runs';
 import { botSlugFor } from './slug';
-import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botNotFound, type BotActor } from './types';
+import { AgentBotError, AgentBotPassthroughError, botForbidden, botInvalid, botNotFound, loggedError, type BotActor } from './types';
 
 /** The instructions of a Bot created with none. */
 const DEFAULT_INSTRUCTIONS = 'You are a helpful colleague. Do the work you are asked to do, and keep the person informed in short messages.';
@@ -87,6 +93,8 @@ interface BotAccessFactSet {
   profiles: Map<string, AgentProfile>;
   grants: Map<string, ObjectGrantPrincipal[]>;
   mayRun: Set<string>;
+  /** The agents the caller's scope hides from their writes; read only for a caller who may write agents. */
+  hidden: Set<string>;
 }
 
 /** What serializing a set of Bots needs, read once for the set: the access facts and the display facts. */
@@ -191,7 +199,10 @@ async function loadBotAccessFacts(project: ProjectRow, actor: BotActor, roster: 
     // The request's own actor: a scoped token or a session credential runs only the agents its credential allows.
     filterAccessibleObjects(actor.iam, project.projectId, 'agent', slugs),
   ]);
-  return { roster, profiles, grants, mayRun: new Set(mayRun) };
+  const usable = new Set(mayRun);
+  const closed = actor.mayWriteAgents ? slugs.filter((slug) => !usable.has(slug)) : [];
+  const scope = closed.length > 0 ? await hiddenResourcesForWrite({ actor: actor.iam, projectId: project.projectId, row: project }, roster.manifest) : null;
+  return { roster, profiles, grants, mayRun: usable, hidden: new Set(scope ? closed.filter((slug) => scope.agent(slug)) : []) };
 }
 
 async function loadBotDisplayFacts(project: ProjectRow, actor: BotActor, access: BotAccessFactSet): Promise<BotFacts> {
@@ -228,7 +239,7 @@ async function loadBotFacts(project: ProjectRow, actor: BotActor, roster: BotRos
 
 function accessOf(bot: BotAgent, actor: BotActor, facts: BotAccessFactSet) {
   return agentBotAccess(
-    { mayRun: facts.mayRun.has(bot.slug), enabled: bot.enabled, builtin: bot.builtin, ownerUserId: profileOf(facts.profiles, bot.slug).ownerUserId },
+    { mayRun: facts.mayRun.has(bot.slug), hidden: facts.hidden.has(bot.slug), enabled: bot.enabled, builtin: bot.builtin, ownerUserId: profileOf(facts.profiles, bot.slug).ownerUserId },
     actor,
   );
 }
@@ -521,6 +532,28 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     await onAgentDriveSwitch(project.projectId, bot.slug).catch(() => 0);
   }
   return getAgentBot(project, actor, bot.slug);
+}
+
+/**
+ * Delete a Bot. Needs `configure`. Its block, its triggers and its prompt file
+ * leave kortix.yaml in one save (agent-remove.ts); its reminders pause. Its
+ * chats, sessions and Drive folder stay, and so do its profile and grants: they
+ * keep the slug taken, so a new Bot never inherits them (`agentSlugState`).
+ * Answers the slugs of the triggers that went with it.
+ */
+export async function deleteAgentBot(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot_id: string; removed_triggers: string[] }> {
+  const { bot, facts } = await visibleAgentBot(project, actor, botId);
+  if (!accessOf(bot, actor, facts).configure) throw botForbidden('Only the agent owner or a person who may edit agents deletes it.');
+  if (bot.builtin) throw botForbidden('My Kortix is built in and cannot be deleted.');
+  const mayRemoveTriggers = (await authorize(actor.iam, PROJECT_ACTIONS.PROJECT_TRIGGER_DELETE, { type: 'project', id: project.projectId })).allowed;
+  const removed = await removeBotBlock({ project, actor: actor.iam, slug: bot.slug, mayWriteAgents: actor.mayWriteAgents, owner: profileOf(facts.profiles, bot.slug).ownerUserId === actor.userId, mayRemoveTriggers });
+  if (removed.wasDefault) {
+    await updateProjectRows(eq(projectsView.projectId, project.projectId), { metadata: metadataMerge({ default_agent: MY_KORTIX_AGENT_NAME }), updatedAt: new Date() });
+  }
+  // The agent is gone from the config: a failed cleanup never answers the delete as failed.
+  await retireAgentTriggers(project, bot.slug, removed.triggers).catch((error: unknown) =>
+    logger.warn('[agent-bots] triggers of a deleted agent not cleaned', { project_id: project.projectId, agent: bot.slug, error: loggedError(error) }));
+  return { bot_id: bot.slug, removed_triggers: removed.triggers };
 }
 
 /**

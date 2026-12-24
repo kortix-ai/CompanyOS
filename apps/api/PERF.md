@@ -135,6 +135,32 @@ A first form kept the page but not its compressed copy. At 0.7 MB it gave 16% at
 
 The list gains because it asks the same publisher check. Predicted for the page: p50 at least 10% lower; measured 20%.
 
+**Diff of a merged change request** (`projects/git/merge.ts`, `mirror.ts` `mirrorHoldingRange`). The commands that make the diff take 14 ms; every view first fetched from the Git host, or waited behind another reader's fetch. A merged request's diff is between two recorded commits, which never change, so it now skips the fetch when the store holds both and their merge base. When it does not, it fetches as before. An open request still asks for its branch tips each time. Base `851fcca0d4`, Git host stand-in that waits 400 ms, 13 merged and 14 open requests, 20/s, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+
+| Request | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| merged | 4.2 ms away | 424-441 to 86-89 | 688-734 to 121-124 | 82% |
+| | same machine | 351-385 to 25-29 | 604-666 to 47-55 | 91% |
+| open (unchanged path) | 4.2 ms away | 425-455 to 426-434 | 693-742 to 697-709 | none, as predicted |
+
+The size of the gain is the wait for the Git host, 400 ms here. The first view of a request still downloads its file content. Predicted: a merged request's p50 falls by the whole fetch.
+
+**Needs-input, asks, session drives** (`routes/approvals.ts`, `lib/session-asks.ts`, `routes/session-drives.ts`, `drives/service.ts`). Prod, 24 h: 16,746, 17,738 and 10,308 reads, p50 59, 50 and 61 ms, nearly all of it waiting for the database.
+- `needs-input` read four stores and the caller's role one after another, then the sessions, then the private channels. Now two steps. Still 9 statements.
+- `asks` walked up from each waiting connector call's session to its root, one row at a time. It now uses the one-read walk that Needs you already had: 26 to 16 statements with 11 such sessions, and the same number for any count.
+- Session drives read the sandbox row twice, and the project row again for a flag. 12 to 10 statements, and the personal check runs next to the mounts.
+
+Base `851fcca0d4`, 20/s, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+
+| Read | Database | p50 | p99 | p99 gain |
+|---|---|---|---|---:|
+| `needs-input` | 4.2 ms away | 91-93 to 64-65 | 116-118 to 87-90 | 23% |
+| `asks` | 4.2 ms away | 218-223 to 85-86 | 258-273 to 112-116 | 55% |
+| session drives | 4.2 ms away | 94-96 to 68-69 | 109-120 to 85-88 | 19% |
+| all three | same machine | 12-23 to 12-18 | 29-42 to 28-39 | not claimed |
+
+On one machine `needs-input` p99 went from 32.4-32.9 to 32.6-35.8: the rounds overlap, no verdict. The gain on `asks` depends on how many connector calls wait: with none, nothing changes.
+
 **Two rules for the next measurement.** Run both versions on the same cores: on different ones an unchanged control moved by up to 56% at p99. And put the database a few milliseconds away: on one machine a statement costs almost nothing, in prod about 5 ms, so a change that saves round trips shows only there.
 
 **Looked at, not changed: bots list.** 19 to 22 statements, 39 to 48 when it renews the per-Bot counts it keeps for 15 s. Every read is already one query for all Bots.

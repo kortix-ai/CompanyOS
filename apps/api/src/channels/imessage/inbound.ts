@@ -26,7 +26,8 @@ import { chatUser, linkChatIdentity, revokeChatIdentity } from '../core/identity
 import { parseImessageCommand } from './commands';
 import { IMESSAGE_COPY } from './copy';
 import { enqueueImessageSend } from './outbound';
-import { IMESSAGE_FILES_MAX_BYTES, imessageProvider, imessageSenderTrusted, type InboundImessage } from './provider';
+import { IMESSAGE_FILES_MAX_BYTES, imessageSenderTrusted, type InboundImessage } from './provider';
+import { imessageProvider } from './provider-config';
 import {
   botById,
   claimPairingCode,

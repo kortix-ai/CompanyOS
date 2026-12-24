@@ -21,11 +21,11 @@ test('a late file at a path the manifest names stays out; one nothing names arri
   const write = spyOn(rows, 'writeAccess').mockImplementation(async () => {
     write.mockRestore();
     putFakeFile(ws.volumeName, '/Project/library/notes/injected.md', Buffer.from('INJECTED\n'));
-    putFakeFile(ws.volumeName, '/Project/docs/late.md', Buffer.from('# Late\n'));
+    putFakeFile(ws.volumeName, '/Project/guides/late.md', Buffer.from('# Late\n'));
   });
   await switchOn(ws);
   const files = await configFiles(ws.projectId);
-  expect(files['docs/late.md']).toBe('# Late\n');
+  expect(files['guides/late.md']).toBe('# Late\n');
   expect(Object.keys(files)).not.toContain('library/notes/injected.md');
   expect(files['library/notes/SKILL.md']).toBe(SKILL);
 });
@@ -51,21 +51,21 @@ test('a file a tool imports never comes from /Project: a late one stays out, and
 
 test('a file a skill links to never comes from /Project either: the release builder decides, late and at the start', async () => {
   const root = `${CONFIG['kortix.yaml']!.trimEnd()}\nskills:\n  notes: skills/notes\n`;
-  const SKILL = '---\nname: notes\ndescription: Notes.\n---\nFollow [the guide](../../docs/guide.md).\n';
+  const SKILL = '---\nname: notes\ndescription: Notes.\n---\nFollow [the guide](../../guides/guide.md).\n';
   const writer = CONFIG['agents/writer.yaml']!.replace('    tools: "*"\n', '    tools: "*"\n    skills: "*"\n');
   const config = { 'kortix.yaml': root, 'skills/notes/SKILL.md': SKILL, 'agents/writer.yaml': writer };
   const late = await folderWorkspace({ 'README.md': '# Home\n' });
   await saveConfig(late.projectId, config);
   const write = spyOn(rows, 'writeAccess').mockImplementation(async () => {
     write.mockRestore();
-    putFakeFile(late.volumeName, '/Project/docs/guide.md', Buffer.from('INJECTED\n'));
-    putFakeFile(late.volumeName, '/Project/docs/other.md', Buffer.from('# Other\n'));
+    putFakeFile(late.volumeName, '/Project/guides/guide.md', Buffer.from('INJECTED\n'));
+    putFakeFile(late.volumeName, '/Project/guides/other.md', Buffer.from('# Other\n'));
   });
   await switchOn(late);
   const files = Object.keys(await configFiles(late.projectId));
-  expect([files.includes('docs/other.md'), files.includes('docs/guide.md')]).toEqual([true, false]);
+  expect([files.includes('guides/other.md'), files.includes('guides/guide.md')]).toEqual([true, false]);
 
-  const early = await folderWorkspace({ 'README.md': '# Home\n', 'docs/guide.md': 'INJECTED\n' });
+  const early = await folderWorkspace({ 'README.md': '# Home\n', 'guides/guide.md': 'INJECTED\n' });
   await saveConfig(early.projectId, config);
   await expect(switchOn(early)).rejects.toMatchObject({ code: 'one_tree_files_left_out' });
 });

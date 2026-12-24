@@ -118,12 +118,14 @@
     "./customize/settings/tabs/tokens-tab": "./src/customize/settings/tabs/tokens-tab.tsx",
     "./customize/settings/tabs/workspace-keys": "./src/customize/settings/tabs/workspace-keys.tsx",
     "./customize/settings/type": "./src/customize/settings/type.ts",
+    "./customize/shared/access-list": "./src/customize/shared/access-list.tsx",
     "./customize/shared/agent-resource-scope": "./src/customize/shared/agent-resource-scope.tsx",
     "./customize/shared/capability-access-gate": "./src/customize/shared/capability-access-gate.tsx",
     "./customize/shared/capability-page-shell": "./src/customize/shared/capability-page-shell.tsx",
     "./customize/shared/capability-skeleton": "./src/customize/shared/capability-skeleton.tsx",
     "./customize/shared/customize-tab-bar": "./src/customize/shared/customize-tab-bar.tsx",
     "./customize/shared/feature-gate-screen": "./src/customize/shared/feature-gate-screen.tsx",
+    "./customize/shared/settings-list-skeleton": "./src/customize/shared/settings-list-skeleton.tsx",
     "./customize/shared/use-customize-prefetch": "./src/customize/shared/use-customize-prefetch.ts",
     "./customize/shared/with-search": "./src/customize/shared/with-search.ts",
     "./customize/triggers/schedule-view": "./src/customize/triggers/schedule-view.tsx",
@@ -595,6 +597,7 @@
     "./workspace/sidebar/footer/project-sandbox-alert": "./src/workspace/sidebar/footer/project-sandbox-alert.tsx",
     "./workspace/sidebar/footer/project-upgrade-button": "./src/workspace/sidebar/footer/project-upgrade-button.tsx",
     "./workspace/sidebar/modal/share-session-modal": "./src/workspace/sidebar/modal/share-session-modal.tsx",
+    "./workspace/sidebar/nav-row-meta": "./src/workspace/sidebar/nav-row-meta.tsx",
     "./workspace/sidebar/project-session-list": "./src/workspace/sidebar/project-session-list.tsx",
     "./workspace/sidebar/project-sidebar": "./src/workspace/sidebar/project-sidebar.tsx",
     "./workspace/sidebar/session-brief-hover-card": "./src/workspace/sidebar/session-brief-hover-card.tsx",
@@ -986,6 +989,10 @@
         "types": "./dist/customize/settings/type.d.ts",
         "import": "./dist/customize/settings/type.js"
       },
+      "./customize/shared/access-list": {
+        "types": "./dist/customize/shared/access-list.d.ts",
+        "import": "./dist/customize/shared/access-list.js"
+      },
       "./customize/shared/agent-resource-scope": {
         "types": "./dist/customize/shared/agent-resource-scope.d.ts",
         "import": "./dist/customize/shared/agent-resource-scope.js"
@@ -1009,6 +1016,10 @@
       "./customize/shared/feature-gate-screen": {
         "types": "./dist/customize/shared/feature-gate-screen.d.ts",
         "import": "./dist/customize/shared/feature-gate-screen.js"
+      },
+      "./customize/shared/settings-list-skeleton": {
+        "types": "./dist/customize/shared/settings-list-skeleton.d.ts",
+        "import": "./dist/customize/shared/settings-list-skeleton.js"
       },
       "./customize/shared/use-customize-prefetch": {
         "types": "./dist/customize/shared/use-customize-prefetch.d.ts",
@@ -2870,6 +2881,10 @@
         "types": "./dist/workspace/sidebar/modal/share-session-modal.d.ts",
         "import": "./dist/workspace/sidebar/modal/share-session-modal.js"
       },
+      "./workspace/sidebar/nav-row-meta": {
+        "types": "./dist/workspace/sidebar/nav-row-meta.d.ts",
+        "import": "./dist/workspace/sidebar/nav-row-meta.js"
+      },
       "./workspace/sidebar/project-session-list": {
         "types": "./dist/workspace/sidebar/project-session-list.d.ts",
         "import": "./dist/workspace/sidebar/project-session-list.js"
@@ -3022,6 +3037,7 @@
     "sql.js": "^1.14.1",
     "streamdown": "^1.6.11",
     "tailwind-merge": "^3.6.0",
+    "thinking-orbs": "^0.3.2",
     "turndown": "^7.2.1",
     "turndown-plugin-gfm": "^1.0.2",
     "unified": "^11.0.5",

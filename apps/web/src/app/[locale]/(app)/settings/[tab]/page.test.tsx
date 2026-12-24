@@ -150,9 +150,9 @@ test('a segment that needs a project opens in the last project, never Profile', 
   pending = false;
   failed = false;
   for (const [raw, remembered, expected] of [
-    ['computers', 'p1', '/workspaces/p1/admin/connectors'],
+    ['computers', 'p1', '/workspaces/p1/settings/connectors'],
     ['computer', 'p1', '/workspaces/p1/settings/computer'],
-    ['secrets', 'p1', '/workspaces/p1/admin/secrets'],
+    ['secrets', 'p1', '/workspaces/p1/settings/secrets'],
     ['computers', null, '/workspaces'],
   ] as const) {
     segment = raw;
@@ -192,7 +192,7 @@ test('a project segment waits for the signed-in user before it reads the last pr
   await act(async () => {
     root?.update(createElement(SettingsTabPage));
   });
-  expect(replacements).toEqual(['/workspaces/p1/admin/connectors']);
+  expect(replacements).toEqual(['/workspaces/p1/settings/connectors']);
   await act(async () => {
     root?.unmount();
   });

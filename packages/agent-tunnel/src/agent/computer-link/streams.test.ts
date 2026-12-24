@@ -241,7 +241,7 @@ function config(overrides: Partial<TunnelConfig> = {}): TunnelConfig {
   };
 }
 
-function setup(extra: { config?: TunnelConfig; refuseWith?: () => number | null; limits?: Record<string, number> } = {}) {
+function setup(extra: { config?: TunnelConfig; refuseWith?: () => number | null; limits?: Record<string, number>; linkWaitMs?: number } = {}) {
   const daemon = fakeDaemon(extra.refuseWith ? { refuseWith: extra.refuseWith } : {});
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'computer-streams-')));
   mkdirSync(join(home, 'computer'));
@@ -270,7 +270,7 @@ function setup(extra: { config?: TunnelConfig; refuseWith?: () => number | null;
     log: (line) => lines.push(line),
     limits: { pingMs: 50, ...(extra.limits ?? {}) },
     portLimits: { dropAfterMs: 100, batchMs: 50, probeTries: 0 },
-    streamLimits: { linkWaitMs: 400 },
+    streamLimits: { linkWaitMs: extra.linkWaitMs ?? 400 },
   });
   cleanups.push(() => links.closeAll('test over'));
   const open = () =>
@@ -419,7 +419,8 @@ describe('sandbox ports on this computer', () => {
 
 describe('when the link drops', () => {
   test('listeners stay bound; a connection in the gap waits for the redial and goes through; FORWARDED is sent again', async () => {
-    const s = setup();
+    // The first redial is 300 ms after the drop: a loaded machine needs more than 400 ms.
+    const s = setup({ linkWaitMs: 5_000 });
     const port = await freePort();
     const local = await forwarded(s, port);
     const first = s.daemon.last();

@@ -1922,6 +1922,7 @@
       "countWarnings": "{warnings, plural, one {# avertissement} other {# avertissements}}",
       "errorsOff": "Les agents et triggers en erreur restent désactivés jusqu’à sa correction.",
       "warningsOnly": "Tout continue de fonctionner.",
+      "line": "Ligne {line}",
       "error": "Erreur",
       "warning": "Avertissement",
       "fix": "Corriger avec My Kortix",
@@ -2426,6 +2427,7 @@
       "privateDescription": "{count, plural, one {{connectors} autorise un compte à la fois. Il doit donc être connecté par le compte sous lequel cette session s’exécute.} other {{connectors} autorisent un compte à la fois. Ils doivent donc être connectés par le compte sous lequel cette session s’exécute.}}"
     },
     "composerMenus": {
+      "thisAgent": "Cet agent",
       "noMatches": "Aucun résultat",
       "mentionSuggestions": "Suggestions de mentions",
       "searching": "Recherche…",
@@ -11009,7 +11011,9 @@
       "expired": "Ce téléversement a expiré. Supprimez-le, puis joignez de nouveau le fichier.",
       "checkConnection": "Vérifiez votre connexion, puis réessayez.",
       "driveFileUnavailable": "Impossible de joindre {name} depuis Drive. Le fichier a peut-être été déplacé, ou vous ne pouvez plus l’ouvrir.",
-      "driveFilePending": "Attendez que le fichier Drive soit joint, puis envoyez."
+      "driveFilePending": "Attendez que le fichier Drive soit joint, puis envoyez.",
+      "pastedNotLoaded": "Texte perdu. Recollez-le.",
+      "pastedNotShown": "Cet appareil n’a plus le texte à afficher. Le fichier téléversé reste joint."
     },
     "i18nComplete": {
       "text73c2c404f25d": "Réservez un appel avec notre équipe",
@@ -23157,14 +23161,11 @@
     "manageApps": "Toutes les Apps",
     "allLabel": "Toutes les Apps de cet espace de travail, y compris celles ajoutées plus tard.",
     "needsGrant": "L'autorisation décide",
-    "openWithoutGrant": "Aucune autorisation requise",
     "grantNote": "L'agent a aussi besoin de <code>project.app.read</code> dans ses permissions Kortix.",
     "emptyTitle": "Pas encore d'Apps",
     "emptyDescription": "Les Apps déployées dans cet espace de travail apparaissent ici pour que l'agent les choisisse.",
-    "viewLabel": "Quelles Apps",
-    "viewAll": "Toutes les apps",
-    "mineEmptyTitle": "Cet agent n'a pas encore créé d'App",
-    "mineEmptyDescription": "Les Apps déployées par cet agent apparaissent ici. Ouvrez Toutes les apps pour lui en donner une autre."
+    "madeByAgent": "Créée par cet agent",
+    "everyAgent": "Ouverte à tous les agents"
   },
   "agentScope": {
     "modeAll": "Tous",
@@ -26498,7 +26499,10 @@
       "suggestChanges": "Suggérer les modifications",
       "suggestNote": "{changed}. Une personne qui gère cet agent les accepte.",
       "accessSuggestNote": "Les modifications d’accès sont des suggestions. Une personne qui gère cet agent les accepte.",
-      "suggestionOpen": "Suggestion n° {number} ouverte"
+      "suggestionOpen": "Suggestion n° {number} ouverte",
+      "colorReset": "Réinitialiser la couleur",
+      "colorSample": "Votre message",
+      "messageColor": "Couleur des messages"
     },
     "myKortix": {
       "allowed": "Autorisé",
@@ -26701,7 +26705,7 @@
       "manageItem": "Gérer {name}",
       "copied": "Copié",
       "copyFailed": "Impossible de copier",
-      "copyAddress": "Copier l’adresse",
+      "copyAddress": "Copier l’e-mail",
       "copyNumber": "Copier le numéro",
       "remove": "Supprimer",
       "removeTitle": "Supprimer {name} ?",
@@ -26713,7 +26717,9 @@
       "emailSendersMe": "Vous seul pouvez écrire. Vous pourrez changer cela plus tard.",
       "emailSendersAnyone": "Tout le monde peut écrire. Vous pourrez changer cela plus tard.",
       "cancel": "Annuler",
-      "save": "Enregistrer"
+      "save": "Enregistrer",
+      "allAddresses": "Toutes les adresses e-mail",
+      "allNumbers": "Tous les numéros de téléphone"
     },
     "folder": {
       "title": "Dossier personnel",
@@ -26736,13 +26742,23 @@
       "title": "Paramètres de {name}",
       "close": "Fermer",
       "openFullPage": "Ouvrir la page complète",
-      "saved": "{name} enregistré",
-      "saveFailed": "Impossible d’enregistrer {name}",
+      "saved": "Modifications enregistrées",
+      "saveFailed": "Impossible d’enregistrer les modifications",
       "discardTitle": "Abandonner vos modifications ?",
       "discardDescription": "Vos modifications de {name} ne sont pas enregistrées.",
       "discard": "Annuler",
       "loadError": "Impossible de charger les paramètres de {name}",
-      "retry": "Réessayer"
+      "retry": "Réessayer",
+      "saving": "Enregistrement des modifications…",
+      "deleteTitle": "Supprimer {name} ?",
+      "deleteDescription": "L’agent est retiré de l’espace de travail. Ses discussions et fichiers passés sont conservés.",
+      "deleteWithTriggers": "L’agent et {count, plural, one {son # déclencheur} other {ses # déclencheurs}} sont retirés de l’espace de travail. Ses discussions et fichiers passés sont conservés.",
+      "deleteDefault": "My Kortix devient l’agent par défaut.",
+      "deleting": "Suppression de {name}…",
+      "deleted": "{name} supprimé",
+      "deleteFailed": "Impossible de supprimer {name}",
+      "deleteIsDefault": "C’est l’agent par défaut. Choisissez d’abord un autre agent par défaut.",
+      "deleteTriggersForbidden": "Vous devez avoir le droit de supprimer les déclencheurs de {name}"
     },
     "inherits": {
       "missing": "Ce connecteur n'est plus dans l'espace de travail.",
@@ -29024,7 +29040,10 @@
     "captchaSolving": "Résolution d’un captcha…",
     "captchaSolved": "Captcha résolu",
     "captchaFailed": "Le captcha a besoin de vous",
-    "onPage": "Sur {host}"
+    "onPage": "Sur {host}",
+    "off": "Le navigateur de l’agent est désactivé dans cet espace de travail.",
+    "offHint": "Activez-le pour voir l’agent naviguer et prendre le contrôle.",
+    "turnOn": "Activer pour cet espace de travail"
   },
   "browserLive": {
     "title": "En direct",
@@ -29537,6 +29556,14 @@
     "cardLinearIssue": "Ticket Linear",
     "cardGithubUser": "Compte GitHub",
     "cardGithubRepo": "Dépôt"
+  },
+  "markdownChangeRequestLinks": {
+    "open": "Ouverte",
+    "checking": "Vérification",
+    "merged": "Fusionnée",
+    "reverted": "Annulée",
+    "closed": "Rejetée",
+    "files": "{count, plural, one {# fichier} other {# fichiers}}"
   },
   "markdownSessionLinks": {
     "working": "Au travail",
@@ -30877,7 +30904,13 @@
         "ask": "Sur quoi dois-je travailler en premier ?",
         "putToWork": "Mettre {name} au travail",
         "ownTitle": "Écrire la vôtre",
-        "ownHint": "Écrivez ce que vous voulez dans la zone de message"
+        "ownHint": "Écrivez ce que vous voulez dans la zone de message",
+        "can": "Je peux {list}.",
+        "canGoals": "fixer des objectifs et les suivre",
+        "canDocuments": "rédiger des documents",
+        "canApps": "créer de petites applications",
+        "canChecks": "faire des vérifications régulières",
+        "canBrowse": "utiliser un navigateur web"
       },
       "examples": {
         "first": "Que peux-tu faire pour moi ?",
@@ -30903,8 +30936,6 @@
       "earlierFailed": "Impossible de charger les messages précédents.",
       "dismissFailed": "Impossible d’ignorer la question. Réessaie.",
       "waitsElsewhere": "{count, plural, one {# demande attend hors de cette discussion} other {# demandes attendent hors de cette discussion}}",
-      "threadNeedsInput": "{count, plural, one {Attend ta réponse} other {# demandes attendent ta réponse}}",
-      "answerInThread": "Répondre",
       "openAsk": "Ouvrir",
       "votedWaiting": "{count, plural, one {Vote sur # question · en attente des autres} other {Vote sur # questions · en attente des autres}}",
       "reminder": "Rappel",
@@ -30929,37 +30960,221 @@
       "threadLimit": "{name} travaille déjà sur 25 tâches. Réessayez quand l’une se termine.",
       "driveFilesOnly": "Ce fichier ne peut pas être envoyé ici. Envoyez un fichier depuis votre appareil, votre dossier ou le dossier de l'Agent.",
       "uploadFailed": "Le fichier n'a pas été envoyé. Réessayez.",
-      "workingOn": "Travaille sur <b>{title}</b>"
+      "workingOn": "Travaille sur <b>{title}</b>",
+      "starters": {
+        "goal": {
+          "title": "Fixer un objectif",
+          "line": "Dites quoi atteindre, je suis les étapes",
+          "message": "Aide-moi à créer un objectif. Demande-moi ce que je veux atteindre et pour quand, propose les étapes, puis crée-le quand je suis d’accord."
+        },
+        "document": {
+          "title": "Rédiger un document",
+          "line": "Une note, un plan ou un rapport à partager",
+          "message": "Rédige un document pour moi. Demande-moi le sujet et qui va le lire, puis montre-moi une première version."
+        },
+        "app": {
+          "title": "Créer une application",
+          "line": "Un petit outil pour vous ou votre équipe",
+          "message": "Crée une petite application pour mon équipe. Demande-moi ce qu’elle doit faire et qui va l’utiliser, puis fais une première version."
+        },
+        "check": {
+          "title": "Programmer une vérification",
+          "line": "Je regarde régulièrement et je vous dis",
+          "message": "Mets en place une vérification régulière pour moi. Demande-moi quoi regarder et à quelle fréquence, puis préviens-moi ici quand je dois agir."
+        },
+        "ideas": {
+          "title": "Proposer une idée",
+          "line": "Des idées adaptées à votre travail",
+          "message": "Regarde à quoi tu as accès dans cet espace de travail et propose-moi trois choses utiles que tu pourrais faire pour moi. N’en commence aucune pour le moment."
+        },
+        "roleMessage": "{title}. Si tu as d’abord besoin de quelque chose, demande-moi ici.",
+        "role": {
+          "software-factory": {
+            "title": "Examiner les pull requests ouvertes",
+            "line": "Ce qui attend et ce qui peut avancer"
+          },
+          "product-engineer": {
+            "title": "Planifier une petite fonctionnalité",
+            "line": "D’une idée à de premières étapes claires"
+          },
+          "qa-engineer": {
+            "title": "Tester un parcours clé",
+            "line": "Étape par étape, avec la liste des problèmes"
+          },
+          "code-health": {
+            "title": "Trouver les paquets obsolètes",
+            "line": "Une liste courte, le plus urgent d’abord"
+          },
+          "release-notes": {
+            "title": "Rédiger les notes de version de la semaine",
+            "line": "Ce qui a changé, en mots simples"
+          },
+          "product-designer": {
+            "title": "Examiner un écran",
+            "line": "Ce qui gêne et comment le corriger"
+          },
+          "technical-writer": {
+            "title": "Rédiger un guide de démarrage",
+            "line": "Les premiers pas d’une nouvelle personne"
+          },
+          "data-analyst": {
+            "title": "Répondre à une question avec des données",
+            "line": "Un chiffre clair et son origine"
+          },
+          "research-analyst": {
+            "title": "Faire une recherche sur un sujet",
+            "line": "Un court résumé avec les sources"
+          },
+          "marketing-writer": {
+            "title": "Rédiger une annonce de lancement",
+            "line": "Une première version à modifier"
+          },
+          "sales-outbound": {
+            "title": "Trouver des entreprises à contacter",
+            "line": "Une liste courte proche de vos meilleurs clients"
+          },
+          "customer-support": {
+            "title": "Trier les demandes d’assistance ouvertes",
+            "line": "Ce qui est urgent et quoi répondre"
+          },
+          "chief-of-staff": {
+            "title": "Planifier ma journée",
+            "line": "Ce qui passe en premier et ce qui peut attendre"
+          },
+          "recruiter": {
+            "title": "Rédiger une offre d’emploi",
+            "line": "Une première version claire pour un poste ouvert"
+          }
+        }
+      },
+      "step": {
+        "thinking": "Réfléchit",
+        "handoff": "Passe la main à un autre agent",
+        "checkIn": "Échange avec un autre agent",
+        "newTask": "Démarre une tâche",
+        "progress": "Met à jour l’avancement",
+        "taskList": "Parcourt la liste des tâches",
+        "planning": "Planifie",
+        "readFiles": "Lit des fichiers",
+        "searchFiles": "Cherche dans les fichiers",
+        "readPage": "Lit une page web",
+        "searchWeb": "Cherche sur le web",
+        "searchImages": "Cherche des images",
+        "makeImage": "Crée une image",
+        "makeVideo": "Crée une vidéo",
+        "makeSlides": "Crée une présentation",
+        "share": "Partage le résultat",
+        "change": "Fait des modifications"
+      },
+      "origin": {
+        "task": "Tâche",
+        "reminder": "Rappel",
+        "trigger": "Déclencheur",
+        "channel": "Canal",
+        "email": "E-mail",
+        "phone": "Appel",
+        "changeRequest": "Demande de modification #{number}",
+        "changeRequestPlain": "Demande de modification"
+      }
     },
     "add": {
-      "label": "Ajouter",
-      "tabsLabel": "Onglets de l’agent",
-      "chat": "Chat",
+      "tabsLabel": "Épinglé",
       "new": "Nouveau : {kind}",
-      "newGoal": "Nouvel objectif",
       "import": "Importer",
-      "all": "Tout afficher",
-      "drive": "Drive",
-      "review": "Revue",
-      "skills": "Compétences",
-      "triggers": "Déclencheurs",
-      "connectors": "Connecteurs",
-      "saveFailed": "Les onglets n’ont pas été enregistrés. Réessaie.",
+      "saveFailed": "Les épingles n’ont pas été enregistrées. Réessaie.",
       "options": "Options de {name}",
-      "removeTab": "Retirer l’onglet",
-      "removed": "{name} retiré",
-      "undo": "Annuler"
+      "undo": "Annuler",
+      "unpin": "Détacher",
+      "unpinned": "{name} n’est plus épinglé",
+      "morePins": "{count} autres épinglés",
+      "full": "L’en-tête contient {count} éléments au maximum. Détaches-en un d’abord."
     },
     "panel": {
       "label": "Détails de {name}",
       "close": "Fermer",
-      "unsaved": "Modifications non enregistrées",
-      "discard": "Annuler",
-      "save": "Enregistrer",
       "browser": "Navigateur",
       "files": "Fichiers",
       "terminal": "Terminal",
-      "more": "Outils et dossier"
+      "more": "Outils et dossier",
+      "tabsLabel": "Onglets du panneau",
+      "addTab": "Ajouter un onglet",
+      "closeTab": "Fermer {name}",
+      "showMore": "Afficher plus",
+      "noReview": "Aucune demande de modification pour le moment.",
+      "reviewFailed": "Les demandes de modification n’ont pas été chargées",
+      "noArtifacts": "Rien de publié pour le moment.",
+      "artifactsFailed": "Les artefacts n’ont pas été chargés",
+      "noTerminal": "Le terminal s’ouvre une fois que l’agent a travaillé.",
+      "tab": {
+        "review": "Revue",
+        "artifacts": "Artefacts",
+        "tasks": "Tâches",
+        "browser": "Navigateur",
+        "terminal": "Terminal",
+        "apps": "Applications",
+        "drive": "Drive",
+        "goals": "Objectifs",
+        "triggers": "Déclencheurs",
+        "skills": "Compétences",
+        "connectors": "Connecteurs",
+        "new": "Nouvel onglet"
+      },
+      "artifact": "Artefact",
+      "scope": {
+        "label": "À qui afficher",
+        "agent": "Cet agent",
+        "all": "Tous les agents"
+      },
+      "filter": {
+        "kind": "Type",
+        "allKinds": "Tous les types",
+        "status": "Statut",
+        "allStatuses": "Tous les statuts"
+      },
+      "reviewFilter": {
+        "agent": "Agent",
+        "open": "Ouvertes en premier",
+        "created": "Date de création",
+        "updated": "Dernière mise à jour",
+        "files": "Fichiers modifiés",
+        "asc": "Croissant",
+        "desc": "Décroissant"
+      },
+      "reviewStatus": {
+        "open": "Ouvertes",
+        "merged": "Fusionnées",
+        "closed": "Fermées"
+      },
+      "noMatch": "Aucun résultat.",
+      "clearSearch": "Effacer la recherche et le filtre",
+      "showAll": "Afficher tous les agents",
+      "pin": "Épingler {name} en haut",
+      "unpin": "Détacher {name}",
+      "searchApps": "Rechercher des applications",
+      "searchGoals": "Rechercher des objectifs",
+      "searchReview": "Rechercher des modifications",
+      "noApps": "Aucune application pour le moment.",
+      "appsFailed": "Les applications n’ont pas été chargées",
+      "appGone": "Cette application n’est plus disponible.",
+      "noGoals": "Aucun objectif pour le moment.",
+      "goalsFailed": "Les objectifs n’ont pas été chargés",
+      "newTab": {
+        "search": "Rechercher ou ouvrir…",
+        "sections": "Sections",
+        "recent": "Récents",
+        "matches": "Résultats"
+      },
+      "editSkills": "Modifier les skills",
+      "noSkills": "Aucun skill pour l’instant.",
+      "editConnectors": "Modifier les connecteurs",
+      "noConnectors": "Aucun connecteur pour l’instant.",
+      "connectorsFailed": "Impossible de charger les connecteurs",
+      "terminalSession": "Session",
+      "sessionFrom": "Session · {time}",
+      "thisSession": "Cette session",
+      "sessionWorking": "En cours",
+      "driveRoot": "Tous les fichiers",
+      "driveFileMissing": "Ce fichier n’est plus dans le Drive."
     },
     "tabs": {
       "work": "Tâches",
@@ -31087,6 +31302,21 @@
       "hideBots": "Masquer les agents",
       "showArchived": "Afficher les archivés",
       "compactView": "Vue compacte",
+      "newSection": "Nouvelle section",
+      "sectionName": "Nom, ou vide pour une ligne",
+      "moveToSection": "Déplacer vers une section",
+      "renameSection": "Renommer",
+      "moveUp": "Monter",
+      "moveDown": "Descendre",
+      "removeSection": "Retirer la section",
+      "otherAgents": "Autres agents",
+      "sectionEmpty": "Glissez un agent ici",
+      "sectionOptions": "Options de {name}",
+      "topOfList": "En haut de la liste",
+      "noMessages": "Aucun message",
+      "stateReply": "Nouvelle réponse",
+      "stateWaiting": "{count, plural, one {Vous attend} other {# éléments vous attendent}}",
+      "stateWorking": "{count, plural, one {Travaille en ce moment} other {Travaille sur # tâches}}",
       "copyLink": "Copier le lien",
       "linkCopied": "Lien copié",
       "pinTop": "Épingler en haut",
@@ -31236,7 +31466,8 @@
     "tabs": {
       "all": "Toutes",
       "suggested": "Suggérées",
-      "scheduled": "Planifiées"
+      "scheduled": "Planifiées",
+      "suggestions": "Suggestions"
     },
     "groups": {
       "needs_you": "Vous attend",
@@ -31272,7 +31503,7 @@
     },
     "add": {
       "label": "Ajouter une tâche",
-      "placeholder": "Ajoutez une tâche et {bot} s’y met",
+      "placeholder": "Que doit faire {bot} ?",
       "yourBot": "votre agent",
       "botPicker": "Choisir l’agent",
       "botPicked": "Agent : {bot}. En choisir un autre",
@@ -31286,7 +31517,8 @@
       "title": "Aucune tâche pour l’instant",
       "description": "Ajoutez une tâche ci-dessus ou partez d’une suggestion.",
       "viewSuggestions": "Voir les suggestions",
-      "nothingOpen": "Nothing open."
+      "nothingOpen": "Nothing open.",
+      "done": "Aucune tâche terminée pour l’instant"
     },
     "emptyScheduled": {
       "title": "Rien de planifié",
@@ -31296,11 +31528,11 @@
       "ask": "Suggérer des tâches",
       "askBot": "Suggérer d’autres tâches",
       "looking": "{bot} cherche des tâches…",
-      "lookingIn": "{bot} parcourt {apps}…",
+      "lookingIn": "{bot} parcourt {count, plural, one {# application} other {# applications}}…",
       "emptyTitle": "Aucune suggestion pour l’instant",
       "emptyDescription": "Demandez à {bot} de chercher du travail dans vos apps connectées.",
       "noneTitle": "Rien à suggérer pour l’instant",
-      "noneDescription": "{bot} dit pourquoi dans le chat.",
+      "noneDescription": "{bot} n’a trouvé aucun nouveau travail dans vos applications connectées.",
       "noAppsTitle": "Aucune app connectée",
       "noAppsDescription": "Connectez une app pour que {bot} trouve du travail pour vous.",
       "connect": "Connecter une app",
@@ -31318,6 +31550,7 @@
       "next": "Tâche suivante",
       "more": "Actions de la tâche",
       "markDone": "Marquer comme terminée",
+      "openSession": "Ouvrir la session",
       "rename": "Renommer",
       "renameLabel": "Titre de la tâche",
       "reopen": "Rouvrir",
@@ -31836,10 +32069,10 @@
     "accessLabel": "Accès de {agent}",
     "accessHelp": "Vous pouvez le modifier, ou régler Autoriser, Demander ou Bloquer par outil, sur la page Connecteurs de l'agent.",
     "connectDescription": "Ajoute un compte de l'app à l'espace de travail et le donne à {agent}.",
-    "levelDefaultHelp": "Les règles du connecteur, les mêmes pour chaque agent.",
-    "levelReadHelp": "Les lectures s'exécutent. Tout le reste demande d'abord à une personne.",
-    "levelFullHelp": "Chaque outil s'exécute.",
-    "levelCustomHelp": "Autoriser, Demander ou Bloquer par outil, pour cet agent et ce compte seulement.",
+    "levelDefaultHelp": "Suit les règles de cette connexion.",
+    "levelReadHelp": "Consulte. Demande avant tout changement.",
+    "levelFullHelp": "Utilise tous les outils sans demander.",
+    "levelCustomHelp": "Autoriser, demander ou bloquer chaque outil.",
     "giveAccess": "Donner l'accès",
     "connectorAccessDescription": "Qui peut utiliser chaque compte {connector}, et ce que chaque agent peut en faire.",
     "accountNoAgents": "Aucun agent n'utilise encore ce compte",

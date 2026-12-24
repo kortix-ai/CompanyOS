@@ -4,7 +4,7 @@ import type { ChangeRequest } from '@kortix/sdk';
 
 import { useTranslations } from '../../../i18n';
 import { Alert, AlertDescription, AlertTitle } from '../../../primitives/alert';
-import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../change-request-outcome';
+import { changeRequestOutcome, heldMessageKey, shortCommitSha } from '../../../internal/lib/change-request-outcome';
 
 /**
  * The one line auto-merge and revert add to a change request's detail:

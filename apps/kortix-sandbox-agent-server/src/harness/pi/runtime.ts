@@ -44,6 +44,7 @@ import type { ExtensionStatus, InlineExtension, PiSession, RunnerRef } from './e
 import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
+import { CHAT_DRAFT_EVENT, ChatDrafts } from './chat-draft'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -701,6 +702,10 @@ export class PiRuntime {
   private codemodeMode: CodemodeMode = 'on'
   private policy: PermissionPolicy = {}
   private adapter: PiTurnEvents | null = null
+  /** The chat message being written, live on the event stream (`chat-draft.ts`). Only a chat session's own agent posts to it. */
+  private readonly chatDrafts = new ChatDrafts((draft) => {
+    kortixEventBus().publishDaemon(CHAT_DRAFT_EVENT, { runtime_session_id: this.rootId, ...draft }, this.rootId)
+  })
   private queue: Promise<unknown> = Promise.resolve()
   private reconfigurePending = false
   private active: Turn | null = null
@@ -2012,6 +2017,7 @@ export class PiRuntime {
     if (event.type === 'tool_execution_end') this.runningTools = Math.max(0, this.runningTools - 1)
     if (event.type === 'tool_execution_start' || event.type === 'tool_execution_end' || event.type === 'message_update') this.resetProgressWatchdog?.()
     this.translateAndPublish(event)
+    if (this.subagentContext.chatNote && this.subagentContext.depth === 0) this.chatDrafts.handle(event)
   }
 
   /** The root agent's rule for a call: its tool access, then the permission policy. */

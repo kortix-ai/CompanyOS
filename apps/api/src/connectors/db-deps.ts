@@ -7,6 +7,7 @@
 import { connectorConnections, connectors, projectSessions } from '@kortix/db';
 import { and, asc, desc, eq, isNull, sql } from 'drizzle-orm';
 import { HTTPException } from 'hono/http-exception';
+import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { config } from '../config';
 import { discordConfigured } from '../channels/discord/api';
 import { bindIntegrationPrincipal } from '../shared/audit-scope';
@@ -746,7 +747,7 @@ export const dbConnectorRouterDeps: ConnectorRouterDeps = {
     for (const key of ['provider', 'url', 'transport', 'endpoint', 'spec', 'baseUrl', 'name'] as const) {
       if (typeof draft[key] === 'string' && draft[key]) query.set(key === 'baseUrl' ? 'base_url' : key, draft[key] as string);
     }
-    return `${(config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')}/workspaces/${projectId}/admin/connectors?${query}`;
+    return `${(config.FRONTEND_URL || 'http://localhost:3000').replace(/\/+$/, '')}${workspaceSettingsPath(projectId, 'connectors', query)}`;
   },
   listConnectorIdentities: async (projectId) =>
     (

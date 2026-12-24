@@ -58,6 +58,7 @@ import {
   dialogOverlayZ,
   hasOpenFloatingLayer,
   isFloatingLayerTarget,
+  isToastTarget,
   useDialogDepth,
 } from '../lib/z-stack';
 import { Button } from './button';
@@ -187,7 +188,7 @@ interface ModalContentProps extends DialogContentBaseProps, VariantProps<typeof 
 /**
  * Should an "outside" interaction actually dismiss the modal?
  *
- * Two cases both look like backdrop clicks to the dialog and must NOT dismiss:
+ * Three cases look like backdrop clicks to the dialog and must NOT dismiss:
  *
  * 1. The click lands on a portaled Select / DropdownMenu / tooltip panel.
  *    Those portal to `document.body`, outside the modal's DOM subtree, so
@@ -200,6 +201,8 @@ interface ModalContentProps extends DialogContentBaseProps, VariantProps<typeof 
  *    target alone fails; Escape already uses `hasOpenFloatingLayer()` for the
  *    same reason. The gesture owns the floating layer: dismiss that first, and
  *    require a second click to close the modal.
+ *
+ * 3. The click lands on a toast, which sits over the modal's corner.
  */
 export function modalDismissesOnOutsideInteraction(
   target: EventTarget | null,
@@ -207,7 +210,7 @@ export function modalDismissesOnOutsideInteraction(
 ): boolean {
   if (!closeOnOutsideClick) return false;
   if (hasOpenFloatingLayer()) return false;
-  return !isFloatingLayerTarget(target);
+  return !isFloatingLayerTarget(target) && !isToastTarget(target);
 }
 
 const ModalContentInner = React.forwardRef<HTMLDivElement, ModalContentProps>(

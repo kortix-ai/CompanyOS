@@ -106,6 +106,7 @@ test('a pick in a durable session switches it through PUT …/agent; the compose
   const client = await mount();
   expect(selection?.agent.current?.name).toBe('kortix');
   await act(async () => { selection?.agent.set('reviewer'); });
+  await until(() => selection?.agent.current?.name === 'reviewer');
   expect(writes).toEqual([{ path: `${SESSION_PATH}/agent`, body: { agent_name: 'reviewer' } }]);
   expect(selection?.agent.current?.name).toBe('reviewer');
   expect(client.getQueryData<ProjectSession>(qk.project.session('synthetic-project', 'synthetic-project-session'))?.agent_name).toBe('reviewer');

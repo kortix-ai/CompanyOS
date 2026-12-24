@@ -128,6 +128,21 @@ function ArtifactThumb({ artifact, frameKey }: { artifact: ShownArtifact | null;
   );
 }
 
+/** An artifact's live first page for a gallery card: its own frame, dropped when the card leaves. Its kind's glyph when it cannot be drawn. */
+export function ArtifactGalleryThumb({ url }: { url: string }) {
+  const { artifact, failed } = useShownArtifact(url);
+  const id = useId();
+  const frameKey = artifact ? `${artifact.frameKey}:gallery:${id}` : '';
+  useEffect(() => () => pruneFrames(new Set(), (key) => key === frameKey), [frameKey]);
+  const page = useFrameStatus(frameKey);
+  const framed = !!artifact && !(artifact.type === 'file' && artifact.entry);
+  if (failed || (framed && page === 'failed')) {
+    const Glyph = KIND_GLYPH[artifact ? artifactKindOf(artifact) : 'doc'];
+    return <Glyph aria-hidden className="text-muted-foreground absolute inset-0 m-auto size-8" />;
+  }
+  return <ArtifactThumb artifact={artifact} frameKey={frameKey} />;
+}
+
 /**
  * An artifact a chat message hands over or links to, under its text: a small
  * card on the bubble's surface (`ChatOutcomeCard`), with the kind glyph and

@@ -104,7 +104,7 @@ import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
 import { useAdminRole } from '@kortix/ui/internal/hooks/admin/use-admin-role';
-import { isSimpleSettingsPath, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
+import { isSimpleSettingsPath, settingsPageHref, simpleSettingsHrefForAdminHref } from '@kortix/ui/workspace/admin/simple-settings';
 import {
   canCreateWorkspace,
 } from '@kortix/ui/workspace/project-selector/project-selector-model';
@@ -119,7 +119,6 @@ import { openCustomizeSidebar } from '@kortix/ui/internal/stores/sidebar-nav-sto
 import { cn, uiRoutes } from '@kortix/ui';
 import { DEFAULT_WALLPAPER_ID, getSelectableWallpaper } from '@kortix/ui/theme';
 import { hubTarget, openAccountPanel } from '@kortix/ui/internal/stores/account-panel-store';
-import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { useChatSendStore } from '@kortix/ui/internal/stores/chat-send-store';
 import { firstChatHref, useFirstChatPending } from '@kortix/ui/internal/stores/first-chat-store';
 import { useCurrentAccountStore } from '@kortix/ui/internal/stores/current-account-store';
@@ -2060,14 +2059,14 @@ export function CommandPalette({
     if (page === 'files' && projectId) router.prefetch(`/workspaces/${projectId}/files`);
     if (page === 'workspaces') {
       router.prefetch('/workspaces/new');
-      if (projectId) router.prefetch(`/workspaces/${projectId}/admin`);
+      if (projectId) router.prefetch(`/workspaces/${projectId}/settings`);
     }
   }, [open, page, projectId, router]);
 
   // "Invite people" and "Workspace members" open Members: warm its route.
   useEffect(() => {
     if (!open || !projectId) return;
-    router.prefetch(workspaceSettingsPath(projectId, 'members'));
+    router.prefetch(settingsPageHref(projectId, 'people'));
   }, [open, projectId, router]);
 
   /**
@@ -2407,7 +2406,7 @@ export function CommandPalette({
   /** The one Members row: the Members section, which holds the Invite button. */
   const handleOpenProjectMembers = useCallback(() => {
     if (!projectId) return;
-    router.push(workspaceSettingsPath(projectId, 'members'));
+    router.push(settingsPageHref(projectId, 'people'));
     close();
   }, [close, projectId, router]);
 
@@ -3674,7 +3673,7 @@ export function CommandPalette({
                       value={sanitizeCmdkValue(`workspace settings ${tWorkspaces('settings')}`)}
                       onSelect={() => {
                         // nav-contract: prefetch-only — a cmdk row activated by keyboard; the 'workspaces' page effect warms it.
-                        router.push(`/workspaces/${projectId}/admin`);
+                        router.push(`/workspaces/${projectId}/settings`);
                         close();
                       }}
                     >

@@ -27,10 +27,13 @@
 import { createHmac } from 'node:crypto';
 import {
   BotChatSchema,
+  BotLayoutResponseSchema,
+  BotLayoutSchema,
   BotListResponseSchema,
   BotMessagesResponseSchema,
   BotRunListResponseSchema,
   BotRunSchema,
+  BotDeleteResponseSchema,
   BotSchema,
   BotSuggestionCreateResponseSchema,
   BotTabsResponseSchema,
@@ -40,6 +43,7 @@ import {
   PostChatMessageResponseSchema,
   NeedsYouResponseSchema,
   type Bot,
+  type BotLayoutResponse,
   type BotListResponse,
   type BotMessagesResponse,
   type BotRunListResponse,
@@ -56,6 +60,7 @@ const ROUTES = [
   'POST /v1/projects/:projectId/bots',
   'GET /v1/projects/:projectId/bots/:botId',
   'PATCH /v1/projects/:projectId/bots/:botId',
+  'DELETE /v1/projects/:projectId/bots/:botId',
   'POST /v1/projects/:projectId/bots/:botId/chat',
   'POST /v1/projects/:projectId/bots/:botId/read',
   'GET /v1/projects/:projectId/bots/:botId/runs',
@@ -543,6 +548,19 @@ flow('BOT-1', flowMeta('spaces', ROUTES, { timeoutMs: 180_000 }), async (ctx) =>
       const { rows } = await world.db.query<{ n: string }>('SELECT count(*) AS n FROM kortix.agent_chat_messages WHERE message_id = $1', [messageId]);
       if (Number(rows[0]?.n) !== 1) throw new Error(`message rows ${rows[0]?.n}`);
     });
+
+    await ctx.step('DELETE /bots/:botId: a member on a Team Bot → 403 bot_forbidden and it stays; its owner and the workspace owner delete two at once → 200 each, both gone from the list; a repeat → 404 bot_not_found', async () => {
+      const own = { ...params, botId: personal.bot_id };
+      const team = { ...params, botId: 'team-desk' };
+      (await asMember.del(BOT, { params: team })).status(403).body().has('$.code', 'bot_forbidden');
+      (await world.owner.get(BOT, { params: team })).status(200);
+      const [mine, theirs] = await Promise.all([asMember.del(BOT, { params: own }), world.owner.del(BOT, { params: team })]);
+      mine.status(200).body().schema(BotDeleteResponseSchema).has('$.bot_id', personal.bot_id).has('$.removed_triggers', []);
+      theirs.status(200).body().schema(BotDeleteResponseSchema).has('$.bot_id', 'team-desk');
+      const left = (await world.owner.get(BOTS, { params })).status(200).json<{ bots: Bot[] }>().bots.map((bot) => bot.bot_id);
+      if (left.includes('team-desk') || left.includes(personal.bot_id) || !left.includes('ledger')) throw new Error(`bots left: ${left.join(', ')}`);
+      (await world.owner.del(BOT, { params: team })).status(404).body().has('$.code', 'bot_not_found');
+    });
   } finally {
     // Cascades to agent_chat_runs.
     if (chatIds.length > 0) await world.db.query('DELETE FROM kortix.agent_chats WHERE chat_id = ANY($1::uuid[])', [chatIds]).catch(() => {});
@@ -615,6 +633,53 @@ flow('BOT-3', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/needs-you', '
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'ledger' } })).status(200).body().schema(NeedsYouResponseSchema);
       (await world.owner.get(NEEDS_YOU, { params, query: { tz: 'Not/AZone' } })).status(400).body().has('$.code', 'needs_you_invalid');
       (await world.owner.get(NEEDS_YOU, { params, query: { bot: 'x'.repeat(65) } })).status(400).body().has('$.code', 'needs_you_invalid');
+    });
+  } finally {
+    await world.close();
+  }
+});
+
+const LAYOUT = '/v1/workspaces/:projectId/bot-layout';
+
+flow('BOT-5', flowMeta('spaces', ['GET /v1/workspaces/:workspaceId/bot-layout', 'PUT /v1/workspaces/:workspaceId/bot-layout', 'PATCH /v1/projects/:projectId/features'], { timeoutMs: 60_000 }), async (ctx) => {
+  const { team, project, world } = await openWorld(ctx);
+  const params = { projectId: project.id };
+  const layout = {
+    sections: [{ id: 'top', name: '', agents: ['ledger'] }, { id: 'work', name: 'Work', agents: ['helper', 'gone'] }],
+    pins: { top: ['ledger'], rail: [] },
+  };
+  try {
+    await ctx.step('with kortix_v2_ux off, GET and PUT /bot-layout → 403 feature_disabled; an anonymous caller → 401', async () => {
+      (await world.owner.get(LAYOUT, { params })).status(403).body().has('$.code', 'feature_disabled');
+      (await world.owner.put(LAYOUT, layout, { params })).status(403).body().has('$.code', 'feature_disabled');
+      (await ctx.client.as(ctx.P.ANON).get(LAYOUT, { params })).status(401);
+    });
+
+    await world.setFeature('kortix_v2_ux', true);
+    const member = await team.addMember('member');
+    await team.grantProjectRole(project.id, member.userId!, 'member');
+    const asMember = ctx.client.as(member);
+
+    await ctx.step('the owner has none → nulls; saves sections and pins → 200, and reads the same back', async () => {
+      (await world.owner.get(LAYOUT, { params })).status(200).body().has('$.layout', null).has('$.updated_at', null);
+      const saved = (await world.owner.put(LAYOUT, layout, { params })).status(200);
+      saved.body().schema(BotLayoutResponseSchema);
+      const read = (await world.owner.get(LAYOUT, { params })).status(200).json<BotLayoutResponse>();
+      const expected = JSON.stringify(BotLayoutSchema.parse(layout));
+      if (JSON.stringify(BotLayoutSchema.parse(read.layout)) !== expected) throw new Error(`read back: ${JSON.stringify(read)}`);
+      if (read.updated_at !== saved.json<BotLayoutResponse>().updated_at) throw new Error('updated_at differs from the save');
+    });
+
+    await ctx.step("another member never sees the owner's: they read none, and saving theirs leaves the owner's", async () => {
+      (await asMember.get(LAYOUT, { params })).status(200).body().has('$.layout', null);
+      (await asMember.put(LAYOUT, { sections: [], pins: { top: ['helper'], rail: [] } }, { params })).status(200);
+      (await world.owner.get(LAYOUT, { params })).status(200).body().has('$.layout.sections[1].name', 'Work');
+    });
+
+    await ctx.step('a non-member → 403 for read and write; a body with another key → 400 bot_invalid', async () => {
+      (await ctx.client.as(ctx.P.NONMEMBER).get(LAYOUT, { params })).status(403);
+      (await ctx.client.as(ctx.P.NONMEMBER).put(LAYOUT, layout, { params })).status(403);
+      (await world.owner.put(LAYOUT, { ...layout, owner: 'x' }, { params })).status(400).body().has('$.code', 'bot_invalid');
     });
   } finally {
     await world.close();

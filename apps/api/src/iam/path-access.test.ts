@@ -1,13 +1,12 @@
 import { KORTIX_TOOL_NAMES } from '@kortix/manifest-schema';
 import { describe, expect, test } from 'bun:test';
-import type { FolderGrant, FolderSubject } from '../drives/folders';
+import type { FolderGrant, FolderLevel, FolderSubject } from '../drives/folders';
 import type { Verdict } from './authorize';
 import type { Credential } from './actor';
 import type { AgentGrant } from '@kortix/db';
 import {
   listedTreePath,
   pathAccessListOf,
-  AD20_COMPARES_PATH_GRANTS,
   AGENT_CONTENT_KEYS,
   AGENT_WRITE_KEYS,
   treeReadLevel,
@@ -1413,7 +1412,8 @@ describe('PR4 agentHoldsAgent (AD20 + AD28)', () => {
   });
 
   test('AD28: the writer needs at least the target\'s level on each config path the target has a grant on', async () => {
-    expect(AD20_COMPARES_PATH_GRANTS).toBe(true);
+    // An agent holds another agent only when its path level covers every config grant the target holds (AD20).
+    expect(await run({}, [{ path: '/Config/skills', level: 'read' }], () => 'read')).toBe(true);
     const narrow = {};
     expect(await run(narrow, [{ path: '/Config/skills', level: 'write' }], () => 'read')).toBe(false);
     expect(
@@ -1547,4 +1547,103 @@ describe('listedTreePath (AD82)', () => {
     expect(pathAccessListOf({ path_access_seed: { version: 'v', at: 'x', general: true } })).toBe(false);
     expect(pathAccessListOf(null)).toBe(false);
   });
+});
+
+// Characterization for the shared rule chain: seeded agent, stored general
+// access, hidden and closed combinations answer the same through all four
+// level entry points before and after `ruleLevel` is shared.
+describe('rule chain table: seeded agent, general row, hidden and closed across the four level entry points', () => {
+  const tree = '/Config/skills/triage/SKILL.md';
+  const path = 'skills/triage/SKILL.md';
+  const actions = new Set([AGENT, SKILL, FILE, 'project.file.read']);
+  const may = (action: string) => actions.has(action);
+  const skillGrant = (level: FolderLevel): FolderGrant => ({ path: '/Config/skills', level, principalType: 'agent', principalId: 'sa' });
+  const general: ConfigAccessFacts['general'] = { ownerOrAdmin: false, rows: [{ path: '/Config/skills', level: 'write' }] };
+  const hidden = () => true;
+
+  type Row = {
+    name: string;
+    kind: ConfigAccessFacts['kind'];
+    grants?: FolderGrant[];
+    seeded?: boolean;
+    general?: ConfigAccessFacts['general'];
+    hidden?: ConfigPathFacts['hidden'];
+    closed?: boolean;
+    expected: [ConfigAccessLevel, ConfigAccessLevel, ConfigAccessLevel, ConfigAccessLevel];
+  };
+  type ConfigAccessLevel = 'none' | 'read' | 'write' | 'manage';
+
+  const rows: Row[] = [
+    {
+      name: 'seeded agent with no grants: none through all four entry points',
+      kind: 'agent',
+      seeded: true,
+      expected: ['none', 'none', 'none', 'none'],
+    },
+    {
+      name: 'seeded agent with a read grant: the grant raises every entry point to read',
+      kind: 'agent',
+      seeded: true,
+      grants: [skillGrant('read')],
+      expected: ['read', 'read', 'read', 'read'],
+    },
+    {
+      name: 'person with a stored general row: write through all four entry points without any IAM action',
+      kind: 'person',
+      general,
+      expected: ['write', 'write', 'write', 'write'],
+    },
+    {
+      name: 'hidden person: configAccessLevel hides it, the other three keep the rule level',
+      kind: 'person',
+      hidden,
+      expected: ['none', 'write', 'write', 'write'],
+    },
+    {
+      name: 'hidden person with a read grant: the grant opens the hidden path only through configAccessLevel',
+      kind: 'person',
+      hidden,
+      grants: [skillGrant('read')],
+      expected: ['read', 'write', 'write', 'write'],
+    },
+    {
+      name: 'closed share scope: configShareLevel drops the rule, a read grant opens it, the other three stay write',
+      kind: 'person',
+      closed: true,
+      expected: ['write', 'none', 'write', 'write'],
+    },
+    {
+      name: 'closed share scope with a read grant: only the grant remains on configShareLevel',
+      kind: 'person',
+      closed: true,
+      grants: [skillGrant('read')],
+      expected: ['write', 'read', 'write', 'write'],
+    },
+  ];
+
+  for (const row of rows) {
+    test(row.name, () => {
+      const grants = row.grants ?? [];
+      const facts: ConfigAccessFacts = {
+        kind: row.kind,
+        root: 'kortix.yaml',
+        grants,
+        ...(row.seeded === undefined ? {} : { seeded: row.seeded }),
+        ...(row.general ? { general: row.general } : {}),
+      };
+      const access = configAccessLevel(path, { writes: actions, hidden: row.hidden ?? null }, facts);
+      const share = configShareLevel(tree, 'kortix.yaml', may, facts, { closed: row.closed === true, holdsClosed: false });
+      const top = configTreeTopLevel('/Config/skills', actions, facts);
+      const level = treeLevel(tree, {
+        kind: row.kind,
+        root: 'kortix.yaml',
+        grants,
+        may,
+        automerge: true,
+        ...(row.seeded === undefined ? {} : { seeded: row.seeded }),
+        ...(row.general ? { general: row.general } : {}),
+      });
+      expect([access, share, top, level]).toEqual(row.expected);
+    });
+  }
 });

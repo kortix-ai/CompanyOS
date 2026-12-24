@@ -1,8 +1,8 @@
-import type { BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk';
+import type { BotChatDraft, BotChatWorker, BotMessage, BotRun, BotRunStep } from '@kortix/sdk';
 import { describe, expect, test } from 'bun:test';
 
 import { conversationRows, runPartCorners, type ConversationItem } from './bot-conversation-items';
-import { anyThreadWaits, chatTimeline, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, liveSessions, PENDING_WORK_MS, START_GRACE_MS, WORK_LINE_AFTER_MS, threadedItems, withSending } from './bot-conversation-threads';
 
 const T0 = Date.parse('2026-12-14T10:00:00Z');
 const at = (seconds: number) => new Date(T0 + seconds * 1000).toISOString();
@@ -273,6 +273,23 @@ describe('chatTimeline', () => {
   });
 });
 
+describe('a send and its answer', () => {
+  test('a send stays while a read answers without it, and the stored row replaces it', () => {
+    const sent = msg('new', 0, 'person');
+    const before = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(withSending(before, [sent]).map((m) => [m.message_id, m.seq])).toEqual([['a', 1], ['a1', 2], ['new', 3]]);
+    const stored = [...before, msg('new', 3, 'person', { thread_root_id: 'a' })];
+    expect(withSending(stored, [sent])).toBe(stored);
+  });
+
+  test("the server's waiting line, one read old, brings no dots back under an answer or a notice", () => {
+    const answered = [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' })];
+    expect(chatTimeline({ messages: answered, waitingRoots: ['a'], now: T0 + 3_000 }).map((item) => item.kind)).toEqual(['person', 'bot']);
+    const failed = [msg('a', 1, 'person'), msg('n', 2, 'agent', { source: 'notice', thread_root_id: 'a' })];
+    expect(chatTimeline({ messages: failed, waitingRoots: ['a'], now: T0 + 3_000 }).map((item) => item.kind)).toEqual(['person', 'notice']);
+  });
+});
+
 describe('runPartCorners', () => {
   const post = (key: string, extra: Partial<Extract<ConversationItem, { kind: 'bot' }>> = {}): ConversationItem => ({ kind: 'bot', key, text: key, at: at(1), streaming: false, post: 'stored', ...extra });
 
@@ -293,4 +310,47 @@ describe('runPartCorners', () => {
     const person = (key: string, unsent?: null): ConversationItem => ({ kind: 'person', key, text: key, at: at(1), sender: null, ...(unsent === null ? { unsent } : {}) });
     expect(runPartCorners([person('a'), person('b', null), person('c')], 'end')).toEqual([['rounded-2xl rounded-br-md'], ['rounded-2xl rounded-tr-md'], ['rounded-2xl']]);
   });
+});
+
+describe('a post while it is written', () => {
+  const draft = (text: string, extra: Partial<BotChatDraft> = {}): BotChatDraft => ({ draftId: 'call-1', sessionId: 'w-a', state: 'writing', text, startedAt: at(20), before: [], ...extra });
+  const base = { messages: [msg('a', 1, 'person')], workers: [worker('a', 'running')], now: T0 + 30_000 };
+  const post = msg('a1', 2, 'agent', { thread_root_id: 'a', session_id: 'w-a', text: 'Hello there', created_at: at(21) });
+
+  test('it stands in place of the working line, and its message keeps the row', () => {
+    const writing = chatTimeline({ ...base, drafts: [draft('Hello')] });
+    expect(writing.map((item) => [item.kind, item.key])).toEqual([['person', 'dm:a'], ['bot', 'live:call-1']]);
+    expect(writing[1]).toMatchObject({ text: 'Hello', streaming: true, workSessionId: 'w-a' });
+
+    const stored = chatTimeline({ ...base, messages: [...base.messages, post], now: T0 + 22_000, adopted: new Map([['a1', 'call-1']]) });
+    expect(stored.map((item) => [item.kind, item.key])).toEqual([['person', 'dm:a'], ['bot', 'live:call-1']]);
+    expect(stored[1]).toMatchObject({ text: 'Hello there', streaming: false, messageId: 'a1' });
+  });
+
+  test('a link that may be half written draws no card, and a long draft gets no second working line', () => {
+    const url = '/workspaces/22222222-2222-4222-8222-222222222222/artifacts/11111111-1111-4111-8111-111111111111';
+    const items = chatTimeline({ ...base, now: T0 + 60_000, drafts: [draft(`The plan: [open](${url})`)] });
+    expect(items.map((item) => item.kind)).toEqual(['person', 'bot']);
+    expect(items[1]).toMatchObject({ artifacts: undefined });
+  });
+
+  test('without drafts the timeline is what it was', () => {
+    expect(chatTimeline({ ...base, drafts: [], adopted: new Map() })).toEqual(chatTimeline(base));
+  });
+});
+
+test('liveSessions: the newest while a message waits, then the running ones, at most two', () => {
+  const since = (root: string, status: BotChatWorker['status'], seconds: number) => ({ ...worker(root, status), created_at: at(seconds) });
+  // The server lists the running ones first.
+  const workers = [since('a', 'running', 1), since('b', 'running', 2), since('c', 'done', 3)];
+  expect(liveSessions(workers, false)).toEqual(['w-b', 'w-a']);
+  expect(liveSessions(workers, true)).toEqual(['w-c', 'w-b']);
+  expect(liveSessions([...workers, since('d', 'running', 4)], true)).toEqual(['w-d', 'w-b']);
+  expect(liveSessions([since('a', 'done', 1)], false)).toEqual([]);
+});
+
+test('what the Agent says about its suggestions stays out of the chat; an answer to the person does not', () => {
+  const suggestions = { kind: 'suggestions' as const, id: null, label: null };
+  const items = chatTimeline({ messages: [msg('a', 1, 'person'), msg('a1', 2, 'agent', { thread_root_id: 'a' }), msg('s', 3, 'agent', { origin: suggestions })], now: T0 + 60_000 });
+  expect(items.map((item) => ('text' in item ? item.text : item.kind))).toEqual(['a text', 'a1 text']);
 });

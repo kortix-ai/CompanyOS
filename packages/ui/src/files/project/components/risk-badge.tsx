@@ -152,7 +152,7 @@ export function RiskBadge({
       </span>
       {reason ? (
         <>
-          <span aria-hidden>·</span>
+          <span aria-hidden>•</span>
           <span className="truncate">{reason}</span>
         </>
       ) : null}

@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, mock, setSystemTime, test } from 'bun:test';
-import { connectorConnections, connectors, projectSessions, projects } from '@kortix/db';
+import { accountSecretResources, connectorConnections, connectors, projectSecrets, projectSessions, projects } from '@kortix/db';
 import { mockConfigModule } from '../projects/reaping/test-support/mock-config';
 
 const realConfig = await import('../config');
@@ -34,24 +34,48 @@ let sessionRows: Array<Record<string, unknown>> = [];
 let projectRows: Array<Record<string, unknown>> = [];
 let connectorRows: Array<Record<string, unknown>> = [];
 let connectionRows: Array<Record<string, unknown>> = [];
+let secretRows: Array<Record<string, unknown>> = [];
+let namedSecretRows: Array<Record<string, unknown>> = [];
+let workspaceAccount: string | null = null;
+const providerKeyWrites: Array<Record<string, unknown>> = [];
 mock.module('../shared/db', () => ({
   withDbTransaction: async <T>(action: () => Promise<T>) => action(),
   db: {
-    select: () => ({
+    select: (fields?: Record<string, unknown>) => ({
       from: (table: unknown) => ({
         // Awaited directly: the env budget read (secret-env-budget.ts); no other secret is stored.
         where: () => Object.assign(Promise.resolve([]), {
           limit: () => {
-            const rows =
-            table === projectSessions
-              ? sessionRows
-              : table === projects
-                ? projectRows
-                : table === connectors
-                  ? connectorRows
-                  : table === connectorConnections
-                    ? connectionRows
-                    : [];
+            let rows =
+              table === projectSessions
+                ? sessionRows
+                : table === projects
+                  ? projectRows
+                  : table === connectors
+                    ? connectorRows
+                    : table === connectorConnections
+                      ? connectionRows
+                      : table === projectSecrets
+                        ? secretRows
+                        : table === accountSecretResources
+                          ? namedSecretRows
+                          : [];
+            const rowUpdatedMs = (row: Record<string, unknown>) =>
+              row.updatedAt instanceof Date
+                ? row.updatedAt.getTime()
+                : new Date(String(row.updatedAt)).getTime();
+            // The single-use lookup selects only an id and filters updatedAt > mintedAt.
+            if (fields && Object.keys(fields).length === 1 && 'id' in fields
+              && (table === projectSecrets || table === accountSecretResources)) {
+              rows = rows.filter((row) => rowUpdatedMs(row) > Date.now());
+            }
+            // The deduped lookup asks Postgres for updatedAt > mintedAt as `spent`.
+            if (fields && 'spent' in fields && table === projectSecrets) {
+              rows = rows.map((row) => ({
+                ...row,
+                spent: rowUpdatedMs(row) > Date.now(),
+              }));
+            }
             return Object.assign(Promise.resolve(rows), { for: async () => rows });
           },
         }),
@@ -74,6 +98,20 @@ mock.module('../projects/lib/sandbox-env-sync', () => ({
   ...realSync,
   propagateProjectSecretsToActiveSandboxes: async (projectId: string) => {
     propagated.push(projectId);
+  },
+}));
+
+const realWorkspacesRows = await import('../workspaces/rows');
+mock.module('../workspaces/rows', () => ({
+  ...realWorkspacesRows,
+  accountKeyOfWorkspace: async () => workspaceAccount,
+}));
+const realLlmCredentialMove = await import('../secrets/llm-credential-move');
+mock.module('../secrets/llm-credential-move', () => ({
+  ...realLlmCredentialMove,
+  writeWorkspaceProviderKey: async (input: Record<string, unknown>) => {
+    providerKeyWrites.push(input);
+    return 'named-resource';
   },
 }));
 
@@ -161,7 +199,7 @@ const T0 = new Date('2026-08-07T12:00:00.000Z');
 function mintToken(opts?: {
   expiresInMinutes?: number;
   sid?: string | null;
-  scope?: 'runtime' | 'connector';
+  scope?: 'runtime' | 'connector' | 'provider';
 }) {
   return mintSetupLink(
     PROJECT_ID,
@@ -216,6 +254,10 @@ beforeEach(() => {
     { connectorId: CONNECTOR_ID, providerType: 'composio', authorizationStrategy: 'project' },
   ];
   connectionRows = [];
+  secretRows = [];
+  namedSecretRows = [];
+  workspaceAccount = null;
+  providerKeyWrites.length = 0;
   setComposio(false);
   credentialLandedSince = false;
   landedLookups.length = 0;
@@ -535,6 +577,81 @@ describe('POST /secret/:token', () => {
     const res = await submit(token);
     expect(res.status).toBe(410);
     expect(writes).toHaveLength(0);
+  });
+});
+
+describe('POST /secret/:token shared-secret checks', () => {
+  function submit(token: string, values: Record<string, string> = { DRATA_API_KEY: 'v-1' }) {
+    return setupLinksPublicApp.request(`/secret/${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ values }),
+    });
+  }
+
+  test('refuses to replace a website login (409) and saves nothing', async () => {
+    secretRows = [{ consumer: 'browser', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is a website login. Ask the agent for a login link instead.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('refuses to replace an App-only credential (409) and saves nothing', async () => {
+    secretRows = [{ consumer: 'connector', strategy: 'runtime', strategyLocked: true, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: 'DRATA_API_KEY is an App-only credential and cannot be replaced through this link.',
+    });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a key written after minting is spent, including one millisecond after', async () => {
+    secretRows = [{ consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: new Date(T0.getTime() + 1) }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ error: 'This link was already used — ask the agent for a fresh one' });
+    expect(writes).toHaveLength(0);
+  });
+
+  test('a key updated at the exact mint time is not spent', async () => {
+    secretRows = [{ consumer: 'runtime', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(1);
+  });
+
+  test('an existing provider key is saved as a named provider key, not a shared secret', async () => {
+    workspaceAccount = 'acct-1';
+    secretRows = [{ consumer: 'llm_gateway', strategy: null, strategyLocked: false, updatedAt: T0 }];
+    const res = await submit(mintToken());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, saved: ['DRATA_API_KEY'] });
+    expect(writes).toHaveLength(0);
+    expect(providerKeyWrites).toEqual([{
+      accountId: 'acct-1',
+      projectId: PROJECT_ID,
+      userId: 'user-1',
+      name: 'DRATA_API_KEY',
+      value: 'v-1',
+    }]);
+  });
+
+  test('a provider link saves as a named provider key and its named-resource write is single use', async () => {
+    workspaceAccount = 'acct-1';
+    const token = mintToken({ scope: 'provider' });
+    const first = await submit(token);
+    expect(first.status).toBe(200);
+    expect(providerKeyWrites).toHaveLength(1);
+    namedSecretRows = [{ secretId: 'named-1', updatedAt: new Date(T0.getTime() + 1) }];
+    const second = await submit(token);
+    expect(second.status).toBe(409);
+    expect(second ? await second.json() : null).toEqual({ error: 'This link was already used — ask the agent for a fresh one' });
+    expect(providerKeyWrites).toHaveLength(1);
   });
 });
 

@@ -43,12 +43,13 @@ import {
 import { useOptionalSidebar } from '../../primitives/sidebar';
 import { Skeleton } from '../../primitives/skeleton';
 import { StatusDot, type StatusTone } from '../../primitives/status';
-import { UiLink as Link, useUiShallowNavigate } from '../../providers/ui-provider';
+import { UiLink as Link, useUiSearchParams, useUiShallowNavigate } from '../../providers/ui-provider';
 
 import { FadedScrollArea } from '../../primitives/faded-scroll-area';
 
 import { SECTION_ICON } from './agent-overview';
-import type { AgentRailKey } from './agent-tabs';
+import { AgentPaneSkeleton } from './agent-editor-skeleton';
+import { AGENT_EDITOR_ROWS, type AgentRailKey } from './agent-tabs';
 
 /** One fact on the header's meta line. A `tone` draws the status dot first. */
 export interface HeaderFact {
@@ -321,12 +322,12 @@ export function AgentTabBody({ children, className }: { children: ReactNode; cla
 
 /**
  * The page before its reads land: the breadcrumb header, the rail, and the
- * Overview's centered column as grouped blocks (title, description,
- * instructions). Grouped on purpose: a line per field reads as noise.
+ * open row in its own loading shape.
  */
 export function AgentPageSkeleton() {
   const sidebar = useOptionalSidebar();
   const framed = useInCustomizeFrame();
+  const tab = useUiSearchParams().get('tab');
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col" aria-busy>
       <header
@@ -346,11 +347,7 @@ export function AgentPageSkeleton() {
           ))}
         </div>
         <div className="min-h-0 flex-1 overflow-hidden px-4 pt-8 md:px-8 lg:pt-12">
-          <div className="mx-auto w-full max-w-3xl space-y-6">
-            <Skeleton className="h-6 w-32 rounded-md py-0" />
-            <Skeleton className="h-20 w-full rounded-lg py-0" />
-            <Skeleton className="h-80 w-full rounded-xl py-0" />
-          </div>
+          <AgentPaneSkeleton row={AGENT_EDITOR_ROWS.find((row) => row === tab) ?? 'general'} />
         </div>
       </div>
     </div>

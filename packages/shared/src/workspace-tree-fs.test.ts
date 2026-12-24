@@ -242,14 +242,15 @@ describe('the mode of a file', () => {
     const files = { run: 'same', edited: 'same', plain: '1' };
     const api = new Api([files]);
     await sync(api);
-    put('edited', 'mine');
+    // Another size: an edit of the same size in the same clock tick as the sync reads as unchanged.
+    put('edited', 'my edit');
     api.versions.push(files);
     api.modes[1] = { run: '100755', edited: '100755' };
     await sync(api);
-    expect([x('run'), x('edited'), get('edited'), await edits()]).toEqual([true, true, 'mine', { ...none, changed: ['edited'] }]);
+    expect([x('run'), x('edited'), get('edited'), await edits()]).toEqual([true, true, 'my edit', { ...none, changed: ['edited'] }]);
     api.versions.push(files);
     await sync(api);
-    expect([x('run'), x('edited'), get('edited')]).toEqual([false, false, 'mine']);
+    expect([x('run'), x('edited'), get('edited')]).toEqual([false, false, 'my edit']);
     expect(api.downloads).toBe(1);
   });
 

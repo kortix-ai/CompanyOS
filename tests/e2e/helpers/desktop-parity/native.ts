@@ -43,7 +43,7 @@ nativeBrowserTest?.(
       await installBrowserSessionDirect(
         main,
         session,
-        `${baseURL}/workspaces/${project.id}/customize/agents`,
+        `${baseURL}/workspaces/${project.id}/settings/agents`,
         authOptions,
       );
       await selectAccountForUi(main, accounts[0].account_id);
@@ -207,7 +207,7 @@ nativeBrowserTest?.(
       // Electron answers the native unload prompt. Prevent Playwright from
       // dismissing a Chromium dialog that Electron already consumed.
       main.on("dialog", () => {});
-      const agentUrl = `${baseURL}/workspaces/${project.id}/customize/agents/kortix`;
+      const agentUrl = `${baseURL}/workspaces/${project.id}/settings/agents/kortix`;
       await installBrowserSessionDirect(main, session, agentUrl, authOptions);
       await selectAccountForUi(main, accounts[0].account_id);
       await dismissOnboarding(main);

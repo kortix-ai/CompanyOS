@@ -30,6 +30,7 @@ import { findGrantEscalation } from '../../../iam/grant-escalation';
 import { extractAgents, grantsByAgent } from '../../agents';
 import { rethrowConfigVolumeUnavailable } from '../../config-source';
 import { GitFileRevisionConflictError, commitMultipleFilesToBranch } from '../../git/branches';
+import { retryRevisionConflict } from '../revision-retry';
 import { isRemotePushPolicyRejection } from '../../git/mirror';
 import { ManifestWriteRefusedError } from '../../manifest-io';
 import { MANIFEST_FILENAME, manifestWrites } from '../../triggers';
@@ -56,7 +57,7 @@ type Table = Record<string, unknown>;
 const isTable = (value: unknown): value is Table => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 
 /** Read the manifest for edit; a refusal answers as the config routes answer it. */
-async function manifestForEdit(project: ProjectRow): Promise<ParsedManifest> {
+export async function manifestForEdit(project: ProjectRow): Promise<ParsedManifest> {
   try {
     return await loadManifestForEdit(project);
   } catch (error) {
@@ -114,13 +115,25 @@ function personWriterGrant(userId: string): AgentGrant {
  * {@link AgentBotPassthroughError} for a store refusal (a read-only config,
  * a conflict, a push rejection).
  */
-export async function writeBotBlock(input: {
+export async function writeBotBlock(input: BotBlockWrite): Promise<void> {
+  try {
+    await retryRevisionConflict(() => writeBotBlockOnce(input));
+  } catch (error) {
+    if (error instanceof GitFileRevisionConflictError) throw new AgentBotPassthroughError(409, { error: error.message });
+    throw error;
+  }
+}
+
+interface BotBlockWrite {
   project: ProjectRow;
   actor: Actor;
   slug: string;
   create: boolean;
   block: BotBlockInput;
-}): Promise<void> {
+}
+
+/** One read, edit and save of kortix.yaml. Throws `GitFileRevisionConflictError` when the file changed in between. */
+async function writeBotBlockOnce(input: BotBlockWrite): Promise<void> {
   const { project, slug } = input;
   const manifest = await manifestForEdit(project);
   const before = grantsByAgent(extractAgents(manifest));
@@ -160,30 +173,48 @@ export async function writeBotBlock(input: {
     if (error instanceof ManifestWriteRefusedError) throw botInvalid(error.message);
     throw error;
   }
-  const files = [...writes.files.filter((file) => file.path !== extraWrite?.path), ...(extraWrite ? [extraWrite] : [])];
-  const message = `chore: ${input.create ? 'create' : 'update'} agent ${slug}`;
+  await saveBotFiles(project, manifest, manifestPath, {
+    files: [...writes.files.filter((file) => file.path !== extraWrite?.path), ...(extraWrite ? [extraWrite] : [])],
+    deletes: writes.deletes,
+    alsoExpect: writes.alsoExpect,
+    message: `chore: ${input.create ? 'create' : 'update'} agent ${slug}`,
+  });
+}
+
+/**
+ * Save one change of the Bot service in the store `manifest` was read from, on
+ * the version read. Throws `GitFileRevisionConflictError` when the file changed
+ * since, {@link AgentBotPassthroughError} for any other store refusal.
+ */
+export async function saveBotFiles(
+  project: ProjectRow,
+  manifest: ParsedManifest,
+  manifestPath: string,
+  change: ReturnType<typeof manifestWrites> & { message: string },
+): Promise<void> {
+  const { files, deletes, alsoExpect, message } = change;
   if (isVolumeVersion(manifest.commit)) {
     const saved = await saveConfigChange(
       systemConfigWriter(project.accountId),
       project,
-      { files, removes: writes.deletes, base: manifest.commit, message, heldRead: manifest.held ?? null },
+      { files, removes: deletes, base: manifest.commit, message, heldRead: manifest.held ?? null },
       manifestPath,
     );
+    if (!saved.ok && saved.conflict) throw new GitFileRevisionConflictError(manifestPath);
     if (!saved.ok) throw new AgentBotPassthroughError(saved.status, saved.body as Record<string, unknown>);
     return;
   }
   try {
     await commitMultipleFilesToBranch(await withProjectGitAuth(project), {
       files,
-      deletes: writes.deletes,
-      alsoExpect: writes.alsoExpect,
+      deletes,
+      alsoExpect,
       message: configCommitMessage(message),
       branch: project.defaultBranch,
       expectedFileRevision:
         manifest.revision === undefined ? undefined : { path: manifestPath, sha: manifest.revision, candidatePaths: manifest.candidatePaths },
     });
   } catch (error) {
-    if (error instanceof GitFileRevisionConflictError) throw new AgentBotPassthroughError(409, { error: error.message });
     if (isRemotePushPolicyRejection(error)) {
       throw new AgentBotPassthroughError(409, {
         error: `The repository rejected the push to "${project.defaultBranch}". Allow the Kortix GitHub App to push to it, then try again.`,

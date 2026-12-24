@@ -211,31 +211,31 @@ test('plain Markdown is listed and indexed on the next turn', async () => {
   expect(await rendered(run.sessionId, A, 'writer')).toContain('manual-checklist');
 });
 
-/** Storage as it answers in production: a listing takes longer than a turn may wait. */
-async function withSlowListing(ms: number, run: (listings: () => number) => Promise<void>) {
-  const list = volume.list.bind(volume);
-  let listings = 0;
-  volume.list = async (...args) => { listings++; await Bun.sleep(ms); return list(...args); };
-  try { await run(() => listings); } finally { volume.list = list; }
-}
-
 test('a listing started with the prompt is in the turn when storage is slower than the turn may wait', async () => {
   const run = await box('writer', A);
   volume.put('/Project/Memory/slow-storage.md', page('note', 'written before the prompt'));
   await rendered(run.sessionId, A, 'writer');
-  await withSlowListing(200, async (listings) => {
+  const list = volume.list.bind(volume);
+  const storage = Promise.withResolvers<void>();
+  let listings = 0;
+  volume.list = async (...args) => { listings++; await storage.promise; return list(...args); };
+  try {
     const late = (await memoryStoreTurn(project, run.sessionId, A, 'writer', undefined, 80)).join('\n');
     expect(late).not.toContain('slow-storage');
     expect(late).toContain('kortix memory ls --store workspace');
-    const before = listings();
+    while (listings < 3) await Bun.sleep(1); // the late turn still asks for its three folders
     const started = prewarmMemoryTurn(project, 'writer', A);
-    await Bun.sleep(300); // the env sync the turn waits for anyway
-    const text = (await memoryStoreTurn(project, run.sessionId, A, 'writer', started, 80)).join('\n');
+    await started;
+    storage.resolve(); // storage answers during the env sync the turn waits for anyway
+    const text = (await memoryStoreTurn(project, run.sessionId, A, 'writer', started, 5_000)).join('\n');
     expect(text).toContain('slow-storage');
     expect(text).toContain('writer-only');
     expect(text).toContain('a-private');
-    expect(listings() - before).toBe(3);
-  });
+    expect(listings).toBe(6); // the turn lists nothing itself
+  } finally {
+    storage.resolve();
+    volume.list = list;
+  }
 });
 
 test('access is resolved after admission: a listing started for a private session never reaches one that became shared', async () => {
@@ -256,6 +256,16 @@ test('access is resolved after admission: a listing started for a private sessio
   expect(theirs).toContain('reader-only');
   expect(theirs).not.toContain('a-private');
   expect(theirs).not.toContain('writer-only');
+});
+
+test('after a session switches its agent, its turn has the new agent’s pages, also while its token names the old one', async () => {
+  const run = await box('writer', A);
+  await db.update(projectSessions).set({ agentName: 'reader' }).where(eq(projectSessions.sessionId, run.sessionId));
+  expect((await memoryTurnCaller(project, run.sessionId))?.agent).toBe('reader');
+  const text = await rendered(run.sessionId, A, 'reader');
+  expect(text).toContain('Your memory as reader');
+  expect(text).toContain('reader-only');
+  expect(text).not.toContain('writer-only');
 });
 
 test('shared turns hide reclassified personal pages after same-size unversioned edits, warm and cold', async () => {

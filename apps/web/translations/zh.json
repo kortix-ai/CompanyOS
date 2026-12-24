@@ -30850,13 +30850,6 @@
     "trigger": "触发器"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "搜索此聊天",
-      "placeholder": "搜索与 {name} 的消息",
-      "you": "你",
-      "empty": "未找到消息",
-      "failed": "搜索失败，请重试。"
-    },
     "reviewSettings": {
       "title": "审查",
       "edit": "审查设置",

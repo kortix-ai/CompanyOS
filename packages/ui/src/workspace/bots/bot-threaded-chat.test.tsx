@@ -60,7 +60,7 @@ const { TooltipProvider } = await import('../../primitives/tooltip');
 const { BotThreadedChat } = await import('./bot-threaded-chat');
 
 let root: Root;
-const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean; found?: string; onFound?: () => void } = {}) =>
+const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean } = {}) =>
   act(async () =>
     root.render(
       createElement(IntlTestProvider, { messages } as never,
@@ -69,7 +69,7 @@ const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean; fou
             createElement(TooltipProvider, null,
               createElement(BotThreadedChat, {
                 projectId: 'p1', bot: props.bot ?? BOT, chat: props.chat ?? CHAT, confirmed: props.confirmed ?? true, refetchChat: refetch,
-                linkedThreadId: null, onThreadShown: () => {}, foundMessageId: props.found ?? null, onFoundShown: props.onFound ?? (() => {}), layout: (main) => main,
+                linkedThreadId: null, onThreadShown: () => {}, layout: (main) => main,
               }))))),
     ),
   );
@@ -190,21 +190,6 @@ describe('the time over the introduction', () => {
     stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date(Date.now() + 86_400_000).toISOString() })];
     await draw();
     expect(lines()).toBe(2);
-  });
-});
-
-describe('a message the search found', () => {
-  test('older pages are read until it is here, then it is done once', async () => {
-    const found = mock(() => {});
-    stored = [message({ message_id: 'new', text: 'Newest', seq: 9 })];
-    older = [[message({ message_id: 'old', text: 'An old one' })]];
-    await draw({ found: 'old', onFound: found });
-    expect(loadOlder).toHaveBeenCalledTimes(1);
-    expect(found).not.toHaveBeenCalled();
-    stored = [...older.pop()!, ...stored];
-    await draw({ found: 'old', onFound: found });
-    expect(loadOlder).toHaveBeenCalledTimes(1);
-    expect(found).toHaveBeenCalledTimes(1);
   });
 });
 

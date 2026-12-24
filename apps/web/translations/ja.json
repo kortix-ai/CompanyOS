@@ -30850,13 +30850,6 @@
     "trigger": "トリガー"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "このチャットを検索",
-      "placeholder": "{name} とのメッセージを検索",
-      "you": "あなた",
-      "empty": "メッセージが見つかりません",
-      "failed": "検索できませんでした。もう一度お試しください。"
-    },
     "reviewSettings": {
       "title": "レビュー",
       "edit": "レビュー設定",

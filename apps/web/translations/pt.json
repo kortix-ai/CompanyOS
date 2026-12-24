@@ -30850,13 +30850,6 @@
     "trigger": "Gatilho"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "Pesquisar neste chat",
-      "placeholder": "Pesquisar mensagens com {name}",
-      "you": "Você",
-      "empty": "Nenhuma mensagem encontrada",
-      "failed": "A pesquisa não funcionou. Tente novamente."
-    },
     "reviewSettings": {
       "title": "Revisão",
       "edit": "Configurações de revisão",

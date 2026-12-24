@@ -30850,13 +30850,6 @@
     "trigger": "Окидач"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "Pretraži ovaj razgovor",
-      "placeholder": "Pretraži poruke sa {name}",
-      "you": "Ti",
-      "empty": "Nema pronađenih poruka",
-      "failed": "Pretraga nije uspela. Pokušaj ponovo."
-    },
     "reviewSettings": {
       "title": "Преглед",
       "edit": "Подешавања прегледа",

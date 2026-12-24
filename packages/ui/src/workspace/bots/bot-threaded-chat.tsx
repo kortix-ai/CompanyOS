@@ -402,8 +402,6 @@ export function BotThreadedChat({
   refetchChat,
   linkedThreadId,
   onThreadShown,
-  foundMessageId,
-  onFoundShown,
   layout,
 }: {
   projectId: string;
@@ -416,10 +414,6 @@ export function BotThreadedChat({
   linkedThreadId: string | null;
   /** The linked thread is on screen (or is not in this chat): the link is done. */
   onThreadShown: () => void;
-  /** The message the chat's search picked: the chat scrolls to it once. */
-  foundMessageId: string | null;
-  /** The found message is on screen: called with null. */
-  onFoundShown: (messageId: null) => void;
   /** The page around the chat. */
   layout: (main: ReactNode) => ReactNode;
 }) {
@@ -543,8 +537,6 @@ export function BotThreadedChat({
       confirmed={confirmed}
       linkedThreadId={linkedThreadId}
       onThreadShown={onThreadShown}
-      foundMessageId={foundMessageId}
-      onFoundShown={onFoundShown}
       now={now}
       asks={asks}
     />
@@ -581,8 +573,6 @@ function ThreadedConversation({
   confirmed,
   linkedThreadId,
   onThreadShown,
-  foundMessageId,
-  onFoundShown,
   now,
   asks,
 }: {
@@ -595,10 +585,6 @@ function ThreadedConversation({
   confirmed: boolean;
   linkedThreadId: string | null;
   onThreadShown: () => void;
-  /** The message the chat's search picked: the chat scrolls to it once. */
-  foundMessageId: string | null;
-  /** The found message is on screen: called with null. */
-  onFoundShown: (messageId: null) => void;
   /** The chat's clock (`useNow`): it moves while something works or waits. */
   now: number;
   /** What waits on the person (`useBotAskPlan`). */
@@ -723,22 +709,6 @@ function ThreadedConversation({
     if (newest && !showMessage(newest.message_id)) showMessage(linkedThreadId);
     onThreadShown();
   }, [linkedThreadId, loaded, messages, hasOlder, isLoadingOlder, loadOlder, showMessage, onThreadShown]);
-
-  // The search found it in the whole chat, so it can stand on any older page: those are read until it is here.
-  const findReads = useRef({ message: '', pages: 0 });
-  useEffect(() => {
-    if (!foundMessageId || !loaded) return;
-    if (findReads.current.message !== foundMessageId) findReads.current = { message: foundMessageId, pages: 0 };
-    if (!messages.some((message) => message.message_id === foundMessageId) && hasOlder && findReads.current.pages < FIND_PAGES_MAX) {
-      if (!isLoadingOlder) {
-        findReads.current.pages += 1;
-        void loadOlder();
-      }
-      return;
-    }
-    showMessage(foundMessageId);
-    onFoundShown(null);
-  }, [foundMessageId, loaded, messages, hasOlder, isLoadingOlder, loadOlder, showMessage, onFoundShown]);
 
   // The button that names an ask goes to its card, and takes the keyboard there.
   const openAsk = useCallback(() => {
@@ -892,8 +862,6 @@ function newestAgentKey(messages: readonly BotMessage[]): string | null {
 const PASTE_INLINE_MAX_BYTES = 15_000;
 /** Older pages read to find a linked thread, at most. */
 const LINK_PAGES_MAX = 10;
-/** Older pages read to reach a message the search found, at most: the message exists, so this only ends a read that keeps failing. */
-const FIND_PAGES_MAX = 200;
 
 /**
  * The composer of a threaded chat: the session composer's card (editor,

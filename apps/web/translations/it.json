@@ -30850,13 +30850,6 @@
     "trigger": "Trigger"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "Cerca in questa chat",
-      "placeholder": "Cerca messaggi con {name}",
-      "you": "Tu",
-      "empty": "Nessun messaggio trovato",
-      "failed": "La ricerca non è riuscita. Riprova."
-    },
     "reviewSettings": {
       "title": "Revisione",
       "edit": "Impostazioni di revisione",

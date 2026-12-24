@@ -30850,13 +30850,6 @@
     "trigger": "Disparador"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "Buscar en este chat",
-      "placeholder": "Buscar mensajes con {name}",
-      "you": "Tú",
-      "empty": "No se encontraron mensajes",
-      "failed": "La búsqueda no funcionó. Inténtalo de nuevo."
-    },
     "reviewSettings": {
       "title": "Revisión",
       "edit": "Ajustes de revisión",

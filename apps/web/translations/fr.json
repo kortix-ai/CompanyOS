@@ -30850,13 +30850,6 @@
     "trigger": "Déclencheur"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "Rechercher dans ce chat",
-      "placeholder": "Rechercher des messages avec {name}",
-      "you": "Vous",
-      "empty": "Aucun message trouvé",
-      "failed": "La recherche a échoué. Réessayez."
-    },
     "reviewSettings": {
       "title": "Examen",
       "edit": "Paramètres d’examen",

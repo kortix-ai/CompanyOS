@@ -13658,13 +13658,6 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
-    "chatSearch": {
-      "open": "Search this chat",
-      "placeholder": "Search messages with {name}",
-      "you": "You",
-      "empty": "No messages found",
-      "failed": "The search did not work. Try again."
-    },
     "reviewSettings": {
       "title": "Review",
       "edit": "Review settings",

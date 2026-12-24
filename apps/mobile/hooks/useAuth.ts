@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { supabase, SUPABASE_AUTH_STORAGE_KEY } from '@/api/supabase';
+import { clearStoredSession, sessionStorage } from '@/lib/auth/session-storage';
 import * as WebBrowser from 'expo-web-browser';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import * as Linking from 'expo-linking';
@@ -108,7 +109,7 @@ const AUTH_RESTORE_TIMED_OUT = Symbol('auth-restore-timed-out');
 async function readStoredSessionRaw(): Promise<string | null> {
   if (!SUPABASE_AUTH_STORAGE_KEY) return null;
   try {
-    return await AsyncStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
+    return await sessionStorage.getItem(SUPABASE_AUTH_STORAGE_KEY);
   } catch (error) {
     log.warn('⚠️ Could not read the persisted session:', error);
     return null;
@@ -968,6 +969,7 @@ export function useAuth() {
     }
 
     const clearUserStorage = async () => {
+      await clearStoredSession(SUPABASE_AUTH_STORAGE_KEY);
       try {
         const keys = keysToClear(await AsyncStorage.getAllKeys());
         if (keys.length > 0) {

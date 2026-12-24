@@ -25,6 +25,7 @@ import {
   projectSessionPublicShares,
   projectSessions,
   projects,
+  sessionSandboxes,
 } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import {
@@ -288,6 +289,14 @@ beforeAll(async () => {
       visibility: 'private',
     },
   ]);
+  // A session-bound PAT is valid only while its session has a live sandbox lease.
+  await db.insert(sessionSandboxes).values({
+    sandboxId: SESSION,
+    sessionId: SESSION,
+    accountId: ACCOUNT,
+    projectId: PROJECT,
+    status: 'active',
+  });
   await db.insert(projectSessionConnectorBindings).values({
     sessionId: SESSION,
     accountId: ACCOUNT,
@@ -315,6 +324,7 @@ afterAll(async () => {
   for (const tokenId of minted) {
     await db.execute(sql`delete from kortix.account_tokens where token_id = ${tokenId}`);
   }
+  await db.delete(sessionSandboxes).where(eq(sessionSandboxes.sessionId, SESSION));
   await db.delete(projectSessions).where(eq(projectSessions.projectId, PROJECT));
   await db.delete(connectorConnections).where(eq(connectorConnections.projectId, PROJECT));
   await db.delete(projects).where(eq(projects.projectId, PROJECT));
@@ -452,6 +462,20 @@ describe('connection owner authorization over HTTP', () => {
       await mint(ALICE),
     );
     expect(response.status).toBe(403);
+  });
+
+  test('a session-bound credential cannot enumerate the roster (/all) — 403, even as a manager', async () => {
+    const token = await createAccountToken({
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      userId: MANAGER,
+      sessionId: SESSION,
+      name: 'connection-roster-session',
+    });
+    minted.push(token.tokenId);
+    const response = await request('GET', `/v1/projects/${PROJECT}/connections/all`, token.secretKey);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'session_bound_caller' });
   });
 
   test('member reconciliation forces ownership to the bearer-token user', async () => {

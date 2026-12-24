@@ -215,16 +215,16 @@ describe('create', () => {
     expect(error).toMatchObject({ status: 409, code: 'bot_task_exists' });
   });
 
-  test('the chat cap answers 409 bot_task_limit with retry_at, and keeps no task', async () => {
+  test('a session create refusal passes through its own status and body, and keeps no task', async () => {
     const id = crypto.randomUUID();
-    const capped: BotTaskDeps = {
+    const refused: BotTaskDeps = {
       chat: chatDeps,
-      createSession: (async () => ({ error: { status: 429, body: { error: 'cap', code: 'CHILD_SESSION_LIMIT' } } })) as never,
+      createSession: (async () => ({ error: { status: 429, body: { error: 'slow down', code: 'RATE_LIMITED' } } })) as never,
     };
-    const error = await createAgentChatTask(await projectRow(), actorOf(A), 'ledger', { task_id: id, title: 'One more' }, capped).catch((e: unknown) => e);
+    const error = await createAgentChatTask(await projectRow(), actorOf(A), 'ledger', { task_id: id, title: 'One more' }, refused).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AgentBotPassthroughError);
-    expect((error as AgentBotPassthroughError).status).toBe(409);
-    expect((error as AgentBotPassthroughError).body).toMatchObject({ code: 'bot_task_limit', retry_at: expect.any(String) });
+    expect((error as AgentBotPassthroughError).status).toBe(429);
+    expect((error as AgentBotPassthroughError).body).toEqual({ error: 'slow down', code: 'RATE_LIMITED' });
     expect(await db.select().from(agentChatTasks).where(eq(agentChatTasks.taskId, id))).toHaveLength(0);
   });
 

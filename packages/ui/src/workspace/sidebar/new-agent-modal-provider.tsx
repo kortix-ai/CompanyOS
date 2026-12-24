@@ -3,7 +3,10 @@
 import { type ReactNode, useCallback, useState } from 'react';
 
 import { NewAgentContext } from '../../internal/layout/project-capability-nav';
-import { NewAgentDialog } from '../../customize/agents/new-agent-dialog';
+import { lazyClient } from '../../lib/lazy-client';
+
+/** Behind an import: it brings the icon registry and the manifest schema, which no page needs before the click. */
+const NewAgentDialog = lazyClient(() => import('../../customize/agents/new-agent-dialog').then((m) => m.NewAgentDialog));
 
 /**
  * The sidebar's New agent opens the create dialog in place, with no

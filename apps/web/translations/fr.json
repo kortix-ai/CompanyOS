@@ -3782,6 +3782,8 @@
       "jsonItems": "{count, plural, one {JSON · # élément} other {JSON · # éléments}}",
       "failedSentence": "Le workflow s’est arrêté avant d’avoir fini.",
       "runningCount": "{count} en cours",
+      "workingCount": "{count} en cours",
+      "waitingCount": "{count} en attente",
       "spent": "{credits} crédits dépensés",
       "spentHint": "Ce que Kortix a facturé jusqu’ici pour cette exécution : appels au modèle et temps de calcul de l’exécution et de ses agents.",
       "waitingForYou": "En attente de vous · pas démarré",

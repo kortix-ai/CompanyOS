@@ -2,7 +2,6 @@
 
 import { uiRoutes } from '../../lib/routes';
 import { capabilityTabHref, reviewHref } from '../../internal/lib/capability-tab-routes';
-import { useWorkspaceMemory } from '../../internal/lib/workspace-memory';
 import { useAppsRowVisible, useArtifactsRowVisible } from './footer/project-apps-nav';
 import { useGoalsRowVisible } from './footer/project-goals-nav';
 import { filesRow } from '../../internal/layout/files-nav-label';
@@ -19,7 +18,6 @@ import {
   GitPullRequestIcon,
   GlobeSimpleIcon,
   HardDrivesIcon,
-  SunDimIcon,
   TargetIcon,
 } from '@phosphor-icons/react';
 import { useMemo, type ReactNode } from 'react';
@@ -38,7 +36,6 @@ export interface NavRowMeta {
  */
 export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemId, NavRowMeta>> {
   const t = useTranslations('sidebar');
-  const tMemory = useTranslations('spaces.memory.company');
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const access = useCapabilityAccess(projectId);
   const { customize: customizeTab, files: filesTarget } = useProjectNavRows(projectId);
@@ -46,7 +43,6 @@ export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemI
   const artifactsVisible = useArtifactsRowVisible(projectId);
   const tArtifacts = useTranslations('artifacts');
   const goalsVisible = useGoalsRowVisible(projectId);
-  const memoryVisible = useWorkspaceMemory(projectId).row;
   const reviewVisible = access.settled && access.tabs.includes('review');
 
   // Memoized on the gates: the modal memoizes its rows on this object.
@@ -54,7 +50,6 @@ export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemI
     const review = reviewVisible ? reviewHref(projectId) : null;
     const appsHref = uiRoutes().apps(projectId);
     const goalsHref = uiRoutes().goals(projectId);
-    const memoryHref = uiRoutes().memory(projectId);
     const files = filesTarget ? filesRow(projectId, filesTarget) : null;
     const out: Partial<Record<SidebarNavItemId, NavRowMeta>> = {};
     if (review) out.review = { label: t('spaces.review'), icon: <GitPullRequestIcon />, href: review };
@@ -76,7 +71,6 @@ export function useNavRowMeta(projectId: string): Partial<Record<SidebarNavItemI
       out.artifacts = { label: tArtifacts('title'), icon: <CardsThreeIcon />, href: artifactsHref };
     }
     if (goalsVisible && goalsHref) out.goals = { label: t('goals'), icon: <TargetIcon />, href: goalsHref };
-    if (memoryVisible && memoryHref) out.memory = { label: tMemory('title'), icon: <SunDimIcon />, href: memoryHref };
     return out;
-  }, [t, tMemory, tI18nComplete, projectId, reviewVisible, customizeTab, filesTarget, appsVisible, artifactsVisible, tArtifacts, goalsVisible, memoryVisible]);
+  }, [t, tI18nComplete, projectId, reviewVisible, customizeTab, filesTarget, appsVisible, artifactsVisible, tArtifacts, goalsVisible]);
 }

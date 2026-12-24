@@ -50,6 +50,7 @@ import { ownClicks } from './own-clicks';
 
 interface DriveGridItemProps {
   node: FileNode;
+  displayName?: string;
   // Take the node, so one stable handler serves every card and `memo` holds.
   onClick: (node: FileNode) => void;
   onDoubleClick?: (node: FileNode) => void;
@@ -331,6 +332,7 @@ function selectFileRenameInput(el: HTMLInputElement) {
 
 const FolderCard = memo(function FolderCard({
   node,
+  displayName,
   onClick,
   onDownload,
   onShare,
@@ -459,7 +461,7 @@ const FolderCard = memo(function FolderCard({
               />
             ) : (
               <>
-                <span className="text-foreground truncate text-sm font-medium">{node.name}</span>
+                <span className="text-foreground truncate text-sm font-medium">{displayName ?? node.name}</span>
                 <ListedMark node={node} />
               </>
             )}
@@ -671,6 +673,7 @@ export function DriveGridView(props: DriveListingProps) {
     onShare,
     canShare,
     onRequestAccess,
+    pathLabel,
   } = props;
   const { onRename, onDelete, onCopy, onCut, onDropMove, onDropUpload } = listingWriteHandlers(props);
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
@@ -688,6 +691,7 @@ export function DriveGridView(props: DriveListingProps) {
               <FolderCard
                 key={node.path}
                 node={node}
+                displayName={pathLabel?.(node.path)}
                 drive={isDrive?.(node.path)}
                 onClick={onNavigateToDir}
                 {...itemHandlers(node, {

@@ -1,3 +1,5 @@
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
+
 /**
  * The host's URL for every page the components link to or navigate to.
  * Module-level, like `setUiHostEnv`: plain functions (review deep links, the
@@ -51,7 +53,7 @@ export interface UiRoutes {
   channel: (projectId: string, slug: string) => string;
   /** The caller's direct messages with one agent, by agent name (`chat` flag). */
   dm: (projectId: string, agentName: string) => string;
-  /** The project's Company memory (`chat` flag); a page is `?page=<page_id>`. */
+  /** @deprecated Use the Files route. Kept until the next major version. */
   memory: (projectId: string) => string | null;
   /**
    * Review: the workspace's Review queue, beside the app sidebar. Since
@@ -110,7 +112,7 @@ const DEFAULT_ROUTES = {
   admin: (p: string, path?: string) => `/workspaces/${p}/admin${path ? `/${path}` : ''}`,
   channel: (p: string, slug: string) => `/workspaces/${p}/c/${slug}`,
   dm: (p: string, agentName: string) => `/workspaces/${p}/dm/${encodeURIComponent(agentName)}`,
-  memory: (p: string) => `/workspaces/${p}/memory`,
+  memory: (p: string) => `/workspaces/${p}/drive?path=${PROJECT_FOLDER_DIR.slice(1)}/${PROJECT_FOLDER_MEMORY_DIR}`,
   // The workspace Review queue has its own page.
   review: (p: string) => `/workspaces/${p}/review`,
   inbox: () => '/inbox',

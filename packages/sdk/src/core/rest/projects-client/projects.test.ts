@@ -1075,6 +1075,7 @@ test('FEATURE_FLAG_KEYS lists every flag key exactly once', () => {
     'kortix_bot',
     'agent_rail',
     'config_volume',
+    'memory_v2',
     'change_request_automerge',
     'change_request_lifecycle',
     'path_access',

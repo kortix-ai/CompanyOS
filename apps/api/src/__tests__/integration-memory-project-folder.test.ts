@@ -19,6 +19,8 @@ import { PROJECT_ACTIONS } from '../iam/actions';
 import { createPage, layerView, listPages, pageIdOf } from '../memory/files';
 import { resolveLayer, type Viewer } from '../memory/layers';
 import { searchMemory } from '../memory/search';
+import { sharedLayer } from '../memory/store-access';
+import { deleteStorePage, saveStorePage } from '../memory/stores';
 import { recordThreadLoad, threadUsage } from '../memory/thread-loads';
 import { memoryTurnContext, personalTurnMemory } from '../memory/turn-context';
 import { setVolumeOpsForTests } from '../memory/volume-ops';
@@ -192,6 +194,20 @@ describe('a flagged project the import made', () => {
     expect(turn.system).not.toContain('MEMORY.md');
     expect(turn.system).not.toContain('README');
     expect(turn.loaded.map((layer) => [layer.layer_id, layer.scope])).toEqual([['company', 'company']]);
+  });
+
+  test('a wiki page deleted with Memory v2 is not listed after the flag goes off', async () => {
+    const wiki = sharedLayer(flagged, await ensureProjectDrive(flagged.accountId, FLAGGED), null, true);
+    await saveStorePage(wiki, 'retired-rule', 'Writer', { type: 'note', description: 'An old rule', body: 'Old.' });
+    try {
+      expect((await memoryTurnContext(FLAGGED, MOUNTED_THREAD, WRITER))!.system).toContain('retired-rule.md');
+      await deleteStorePage(wiki, 'retired-rule');
+      const { system } = (await memoryTurnContext(FLAGGED, MOUNTED_THREAD, WRITER))!;
+      expect(system).toContain('- conventions (conventions.md)');
+      expect(system).not.toContain('retired-rule');
+    } finally {
+      volume.files.delete('/Project/Memory/retired-rule.md');
+    }
   });
 
   test('a turn of a session that does not mount it lists no file and says where workspace memory is; nothing is recorded as "Used memory"', async () => {

@@ -2426,3 +2426,11 @@ mark what it is. `doc` goes only with type `doc`; the other kinds only with
 type `html`. A mismatch rejects with `400` `kind_mismatch`. Unset, the server
 derives it: `doc` for a doc, `pdf` for a `.pdf` entry, else `page`. Older
 servers omit `kind`; read `artifact.kind ?? artifact.type`.
+
+### Workspace memory stores
+
+On workspaces with `memory_v2` enabled, `kortix.project(workspaceId).memory.stores`
+provides `list`, `get`, `save`, `delete`, `search` and `history`. Choose
+`workspace` for the wiki, `agent` for an agent's notes, or `me` for your own pages.
+Pages use slug names. Pass the ETag returned by `get` when you save an edit to
+reject concurrent changes. `search('all', query)` only searches readable stores.

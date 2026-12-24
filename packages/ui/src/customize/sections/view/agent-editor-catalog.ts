@@ -227,6 +227,7 @@ export const KORTIX_PERMISSIONS_CATALOG: { group: string; actions: string[]; fea
       'project.gitops.ref.delete',
     ],
   },
+  { group: 'Memory', actions: ['project.memory.read', 'project.memory.write'], featureFlag: 'memory_v2' },
   { group: 'Secrets', actions: ['project.secret.read', 'project.secret.write'] },
   {
     group: 'Connectors',

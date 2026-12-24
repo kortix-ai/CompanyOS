@@ -1415,6 +1415,10 @@
           "name": "設定ボリューム",
           "description": "このワークスペースの設定（kortix.yaml、agents/、skills/）は、git ではなくバージョン管理された 1 つの Platinum ボリュームに置かれます。Kortix がワークスペースごとにオンにします。"
         },
+        "memory_v2": {
+          "name": "メモリ v2",
+          "description": "メモリは Wiki、エージェントごとのメモリ、自分のみの 3 つに分かれます。エージェントは毎ターン各インデックスを見て、必要なページを開きます。設定ボリュームが必要です。Kortix がワークスペースごとにオンにします。"
+        },
         "change_request_automerge": {
           "name": "変更リクエストの自動マージ",
           "description": "権限 `project.config.automerge` を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。Kortix がワークスペースごとにオンにします。"
@@ -24529,6 +24533,14 @@
     "manageFolderAccess": "アクセスを管理",
     "viewFolderAccess": "アクセスを表示",
     "myDrive": "My drive",
+    "workspaceFolder": "ワークスペース",
+    "namedFolder": "{name} (フォルダー)",
+    "memory": {
+      "title": "メモリ",
+      "wiki": "Wiki",
+      "agents": "エージェント",
+      "onlyMe": "自分のみ"
+    },
     "allFiles": "All files",
     "users": "ユーザー",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24623,8 +24635,8 @@
       "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
       "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
       "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Config/agents のエージェントのファイルを共有してください。",
-      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
-      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "project_folder_not_shareable": "ワークスペース はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "ワークスペース はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
       "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
       "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
       "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
@@ -28216,12 +28228,6 @@
       "searchResults": "検索結果",
       "palette": {
         "heading": "メモリ"
-      },
-      "company": {
-        "subtitle": "このワークスペースのすべてのエージェントが知っていること。",
-        "title": "ワークスペースのメモリ",
-        "place": "ワークスペース",
-        "unavailable": "このワークスペースではまだ利用できません。"
       },
       "rememberThis": {
         "label": "これを覚える",

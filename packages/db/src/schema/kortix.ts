@@ -1970,6 +1970,8 @@ export interface MemoryThreadLoadLayer {
   version: number;
   /** File page ids. */
   page_ids: string[];
+  /** Present only for v2 reads. A personal layer belongs to this user. */
+  store?: { kind: 'workspace' | 'agent' | 'me'; agent: string | null; owner: string | null };
 }
 
 /** The memory layers a thread loaded at its first turn. */

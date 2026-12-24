@@ -104,7 +104,7 @@ function defineSessionParity(desktop: boolean): void {
         );
         // Workspaces: the account hub is no longer a modal. An old
         // `?accountId=` link opens the workspace's settings page in the shell.
-        await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/admin`), {
+        await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/settings`), {
           timeout: 30_000,
         });
         await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -168,7 +168,7 @@ function defineSessionParity(desktop: boolean): void {
         name: "Desktop settings layout",
       });
       try {
-        const general = `${baseURL}/workspaces/${project.id}/admin/general`;
+        const general = `${baseURL}/workspaces/${project.id}/settings/general`;
         await installBrowserSessionDirect(page, session, general, authOptions);
         await selectAccountForUi(page, accounts[0].account_id);
         await page.goto(general);

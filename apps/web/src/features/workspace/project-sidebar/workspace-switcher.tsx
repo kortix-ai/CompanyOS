@@ -15,7 +15,7 @@ import { useTranslations as useI18nTranslations } from '@/i18n/use-translations'
  *
  * The menu, top to bottom (`workspaceMenuGroups`): "Switch workspace" (the
  * list, with the pending-invitation count, and "Create workspace" at its
- * foot) → "Workspace settings" (`/workspaces/<id>/admin`) → "Invite people"
+ * foot) → "Workspace settings" (`/workspaces/<id>/settings`) → "Invite people"
  * (`project.members.manage`) → Inbox → "Preferences" (the person's own
  * settings overlay; it keeps Mod+,) → "Apps and extensions" → Log out,
  * as a plain row. Rename lives in Workspace settings ›
@@ -70,7 +70,6 @@ import { useLeaveWorkspace } from '@kortix/ui/workspace/settings/use-leave-works
 import { useCapabilityAccess } from '@kortix/ui/internal/layout/project-settings-nav';
 import { useMyInvites } from '@kortix/ui/internal/hooks/account/use-my-invites';
 import { CountBadge } from '@kortix/ui/count-badge';
-import { workspaceSettingsPath } from '@kortix/shared/workspace-settings';
 import { canCreateWorkspace } from '@kortix/ui/workspace/project-selector/project-selector-model';
 import { settingsShortcutLabel } from '@/features/workspace/settings/settings-shortcut';
 import { type SettingsTab } from '@kortix/ui/customize/settings/settings-tabs';
@@ -231,7 +230,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
       case 'invite':
         return (
           <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
-            <Link href={`${workspaceSettingsPath(projectId, 'members')}?invite=1`} prefetch>
+            <Link href={settingsPageHref(projectId, 'people', undefined, { invite: '1' })} prefetch>
               <UserPlusIcon />
               {/* The trigger above already names the workspace. */}
               <span className="min-w-0 flex-1 truncate">{tWorkspaceMenu('invitePeople')}</span>
@@ -241,7 +240,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
       case 'settings':
         return (
           <DropdownMenuItem asChild onSelect={() => setMenuOpen(false)} size="sm">
-            <Link href={workspaceSettingsPath(projectId)} prefetch>
+            <Link href={`/workspaces/${projectId}/settings`} prefetch>
               <CogOne />
               {tWorkspaces('settings')}
             </Link>

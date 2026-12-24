@@ -14,7 +14,6 @@ import {
   type KortixSendError,
   type UseSessionResult,
 } from '@kortix/sdk/react';
-import { CaretDownIcon } from '@phosphor-icons/react';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
@@ -29,9 +28,11 @@ import { randomUUID } from '../../internal/lib/utils/random-uuid';
 import { UiLink as Link, useUiViewerId } from '../../providers/ui-provider';
 import { SessionPanelFallback } from '../../session/panel/panel-fallback';
 import { useSessionAudit } from '../../session/panel/session-audit-shared';
+import { ScrollToLatestButton, type ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { approvalNoticeRows } from '../../session/prompts/session-approval-review';
 import { markdownToPlainText } from '../spaces/space-timeline';
 import { BotAskCards, useBotAskPlan } from './bot-ask-cards';
+import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { BotComposer, focusBotComposer, type BotOutgoing, type BotReplyTarget } from './bot-composer';
 import {
@@ -52,7 +53,7 @@ import {
 } from './bot-conversation-items';
 import { dmConversation, dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty } from './bot-conversation-empty';
-import { BotGroup, RowView, UnreadLine } from './bot-conversation-rows';
+import { BotGroup, LineAvatar, RowView, UnreadLine } from './bot-conversation-rows';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { needsYouHref } from './bot-needs-you-section';
 
@@ -293,7 +294,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   const working = session.isBusy || waitingCount > 0;
 
   const dockRef = useComposerDock();
-  const { scrollRef, contentRef, onScroll, unseen, far, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
+  const { scrollRef, contentRef, onScroll, unseen, far, away, atEnd, follow, jump, keepPlace } = useConversationScroll(shown, working);
   // An example the person picked from the empty chat, or a clarification that failed to send:
   // it fills the composer, it does not send.
   const [draft, setDraft] = useState<{ id: number; text: string } | null>(null);
@@ -304,6 +305,15 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   useEffect(() => {
     if (askKey) jump();
   }, [askKey, jump]);
+  const scrollStatus: ScrollToLatestStatus = ask.questionLive
+    ? 'question'
+    : ask.approvalShown || ask.permissions.length > 0
+      ? 'permission'
+      : ask.accessShown
+        ? 'access'
+        : working
+          ? 'working'
+          : 'idle';
   // The chat is on screen once its log is read, and its DM too when the flag is on: what is there
   // then is history (no fade, no "New" line), not messages that just arrived.
   const chatLoaded = thread !== null && !(dmFlag && dm.isLoading);
@@ -441,6 +451,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
   // A chat with older sessions draws them at once: a session just switched has no log yet
   // (its box is booting), and a blank page there read as a brand-new Bot.
   // The DM's first page holds the chat too: the session log alone would draw, then jump to the DM.
+  const askLead = useMemo(() => <LineAvatar agent={bot} />, [bot]);
   const loading = (dmFlag && dm.isLoading) || (shown.length === 0 && !thread && !session.conversationEmpty && !session.isError && previousSessionIds.length === 0);
   if (loading) {
     return (
@@ -530,7 +541,11 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
               ))}
               {typingAlone ? <BotGroup {...groupProps} items={[]} typing step={step} retry={undefined} unread={unread} /> : null}
               {/* What the Bot waits on: the last item, where the reply it waits for would land. */}
-              {canChat ? <BotAsks session={session} ask={ask} /> : null}
+              {canChat ? (
+                <NeedsInputLeadContext.Provider value={askLead}>
+                  <BotAsks session={session} ask={ask} />
+                </NeedsInputLeadContext.Provider>
+              ) : null}
               <OtherSessionAsks projectId={session.projectId} sessionId={canChat ? session.sessionId : null} botId={bot.bot_id} />
             </div>
           )}
@@ -543,7 +558,7 @@ function ConversationBody({ bot, session, previousSessionIds, memberCount, confi
           className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent"
         />
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
-          <ScrollButton unseen={unseen} far={far} onClick={jump} />
+          <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={ask.question?.questions.length} onClick={jump} />
           {canChat ? (
             <BotComposer
               session={session}
@@ -643,23 +658,39 @@ export function useComposerDock() {
   }, []);
 }
 
-/** "New messages" after one arrived while the reader was away from the end; "Jump to latest" a screen or more up. */
-export function ScrollButton({ unseen, far, onClick }: { unseen: boolean; far: boolean; onClick: () => void }) {
+/**
+ * The way back to the end of the chat: the session page's button, with its
+ * statuses. It shows once a message arrived while the reader was away, or a
+ * screen or more up; while the Agent works or waits on the person, as soon as
+ * the reader left the end. `status`: the blue ring while it works, the amber
+ * pill that names what it waits for.
+ */
+export function ScrollButton({
+  unseen,
+  far,
+  away,
+  status,
+  questionCount,
+  onClick,
+}: {
+  unseen: boolean;
+  far: boolean;
+  away: boolean;
+  status: ScrollToLatestStatus;
+  questionCount?: number;
+  onClick: () => void;
+}) {
   const t = useTranslations('botPage');
-  if (!unseen && !far) return null;
   return (
     // 12px above the composer card, whatever its height: the button hangs off the composer slot's top edge.
     <div className="pointer-events-none absolute inset-x-0 bottom-full flex justify-center pb-3">
-      {/* The session page's scroll button: an icon-only round outline button. */}
-      <Button
-        variant="outline"
-        size="icon"
-        aria-label={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
-        className="hit-area-2 bg-background hover:bg-muted pointer-events-auto rounded-full active:scale-[0.96] motion-reduce:scale-100"
+      <ScrollToLatestButton
+        visible={unseen || far || (away && status !== 'idle')}
+        status={status}
+        questionCount={questionCount}
+        idleLabel={unseen ? t('chat.newMessages') : t('chat.jumpToLatest')}
         onClick={onClick}
-      >
-        <CaretDownIcon />
-      </Button>
+      />
     </div>
   );
 }

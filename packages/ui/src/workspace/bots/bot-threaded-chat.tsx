@@ -64,12 +64,12 @@ import {
 import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
-import { type AgentFace, RowView, UnreadLine } from './bot-conversation-rows';
+import { type AgentFace, LineAvatar, RowView, UnreadLine } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
-import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
+import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
-import type { BotAskPlan } from './bot-ask-plan';
-import { useNeedsInputLabel, type NeedsInputAsk } from '../../session/prompts/needs-input-status';
+import { type BotAskPlan, workWaitsOnAsk } from './bot-ask-plan';
+import type { ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
 import { BotEarlierSessions } from './bot-earlier-sessions';
 import { AGENT_MOUNT, boxPathOf, ME_MOUNT, uploadFolderOf } from './bot-file-paths';
 
@@ -185,11 +185,6 @@ function useThreadedSend(projectId: string, bot: Bot, stored: readonly BotMessag
 /** The message a send answers, and the thread it belongs to: the send goes to the worker of that thread. */
 interface ThreadReplyTarget extends BotReplyTarget {
   rootId: string;
-}
-
-/** A message's first line, to name what the Agent waits on. */
-function firstLine(text: string): string {
-  return parseReply(text).text.trim().split('\n')[0]?.trim() ?? '';
 }
 
 /** A failed send as a person row. */
@@ -571,9 +566,12 @@ function ThreadedConversation({
   const shown = useMemo<ConversationItem[]>(() => {
     const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background, drafts: live.drafts, adopted: live.adopted });
     const working = (item: ConversationItem) => item.kind === 'working';
+    // What asks the person says that the Agent waits: no working line beside it.
+    const sentAt = dm.messages.findLast((message) => message.author === 'person')?.created_at ?? null;
+    const works = items.filter((item) => item.kind === 'working' && !workWaitsOnAsk(item, asks, sentAt));
     // What works now stays last, under a message that did not send.
-    return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...items.filter(working)];
-  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots]);
+    return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...works];
+  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, asks]);
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
   const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);
@@ -599,7 +597,7 @@ function ThreadedConversation({
     (messageId: string) => {
       const node = mainRef.current?.querySelector<HTMLElement>(`[data-item-key="${CSS.escape(dmKey(messageId))}"]`);
       if (!node) return undefined;
-      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) node.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 300, easing: 'ease-out' });
+      ringMessage(node);
       return reveal(node);
     },
     [reveal],
@@ -642,6 +640,8 @@ function ThreadedConversation({
   const resendIfAllowed = canChat && confirmed ? resend : undefined;
 
   const history = source.history;
+  // The Agent stays beside what it asks, where its avatar stood while it worked.
+  const askLead = useMemo(() => (source.agent ? <LineAvatar agent={source.agent} /> : null), [source.agent]);
 
   // A link to a thread (a notification): its newest message, read from the older pages when it is not here yet.
   const { hasOlder, isLoadingOlder, loadOlder } = dm;
@@ -663,7 +663,7 @@ function ThreadedConversation({
     onThreadShown();
   }, [linkedThreadId, loaded, messages, hasOlder, isLoadingOlder, loadOlder, showMessage, onThreadShown]);
 
-  // The bar leaves once the card is on screen: the keyboard goes to the card with it.
+  // The button that names an ask goes to its card, and takes the keyboard there.
   const openAsk = useCallback(() => {
     jump();
     requestAnimationFrame(() => mainRef.current?.querySelector<HTMLElement>('[data-worker-ask] :is(button, input, textarea, [tabindex])')?.focus({ preventScroll: true }));
@@ -711,8 +711,11 @@ function ThreadedConversation({
   // One card at a time: the next question follows the answer.
   const ask = asks.sessions[0] ?? null;
   const access = asks.access[0] ?? null;
-  const askedAbout = ask?.root ? messages.find((message) => message.message_id === ask.root) : undefined;
-  const askAbout = askedAbout ? firstLine(askedAbout.text) : (ask?.item.title ?? access?.title ?? '');
+  const askKind = ask ? askKindOf(ask.item) : null;
+  const questions = asks.sessions.filter((entry) => askKindOf(entry.item) === 'question').length;
+  // What waits on the person comes first, then what the Agent does now.
+  const scrollStatus: ScrollToLatestStatus =
+    askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : 'idle';
   return (
     <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
       {/* The top fade, as on dev's Bot chat: the bottom fade mirrored, the page colour at the top. */}
@@ -749,7 +752,9 @@ function ThreadedConversation({
                 </Fragment>
               ))}
               <div data-worker-ask="" className="contents">
-                <BotAskCards projectId={projectId} plan={asks} />
+                <NeedsInputLeadContext.Provider value={askLead}>
+                  <BotAskCards projectId={projectId} plan={asks} />
+                </NeedsInputLeadContext.Provider>
               </div>
             </>
           </div>
@@ -759,10 +764,7 @@ function ThreadedConversation({
         {/* The fade, as on dev's Bot chat: the page colour at the bottom, clear a little above the composer. */}
         <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent" />
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
-          <ScrollButton unseen={unseen} far={far} onClick={jump} />
-          {(ask || access) && away ? (
-            <AskBar kind={ask ? askKindOf(ask.item) : 'access'} count={asks.sessions.length + asks.access.length} about={askAbout} onOpen={openAsk} />
-          ) : null}
+          <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={questions} onClick={ask || access ? openAsk : jump} />
           {canChat ? (
             <ReplyComposer replyTo={replyTo} onReplyChange={setReplyTo}>
               {source.composer({ scope: source.scope, placeholder: source.placeholder, disabled: !confirmed, history: promptHistory, onSend })}
@@ -776,33 +778,26 @@ function ThreadedConversation({
   );
 }
 
+/** How long the ring around a message the chat jumped to stays, its fade included (ms). */
+const RING_MS = 1_200;
+
+/** The focus ring around a message's bubble for a moment: where the eye lands after a jump. It moves nothing, so reduced motion keeps it. */
+function ringMessage(node: HTMLElement) {
+  const target = node.querySelector<HTMLElement>('[data-slot=bubble]') ?? node;
+  const ring = '0 0 0 2px var(--background), 0 0 0 4px var(--ring)';
+  // A second jump to the same message starts its ring again.
+  for (const running of target.getAnimations?.() ?? []) if (running.id === 'message-ring') running.cancel();
+  target.animate?.([{ boxShadow: ring }, { boxShadow: ring, offset: 0.75 }, { boxShadow: '0 0 0 2px transparent, 0 0 0 4px transparent' }], {
+    id: 'message-ring',
+    duration: RING_MS,
+    easing: 'ease-out',
+  });
+}
+
 /** The row key of the newest Agent message in any thread; null while there is none. */
 function newestAgentKey(messages: readonly BotMessage[]): string | null {
   for (let i = messages.length - 1; i >= 0; i -= 1) if (messages[i]!.author === 'agent') return dmKey(messages[i]!.message_id);
   return null;
-}
-
-/**
- * The status bar above the composer while the Agent waits on the person and
- * its card is not on screen: what it is about, and Answer, which scrolls there.
- */
-function AskBar({ kind, count, about, onOpen }: { kind: NeedsInputAsk; count: number; about: string; onOpen: () => void }) {
-  const t = useTranslations('botPage');
-  const label = useNeedsInputLabel(kind);
-  return (
-    <div role="status" className="bg-muted mb-2 flex min-w-0 items-center gap-2 rounded-lg px-3 py-2 text-sm">
-      <span aria-hidden className="text-kortix-orange inline-flex shrink-0">
-        <SessionDotMatrix size={12} />
-      </span>
-      <span className="min-w-0 flex-1 truncate">
-        <span className="font-medium">{count > 1 ? t('chat.threadNeedsInput', { count }) : label}</span>
-        {about ? <span className="text-muted-foreground"> <span aria-hidden>•</span> {about}</span> : null}
-      </span>
-      <Button variant="outline" size="sm" onClick={onOpen}>
-        {t('chat.answerInThread')}
-      </Button>
-    </div>
-  );
 }
 
 /** Older pages read to find a linked thread, at most. */

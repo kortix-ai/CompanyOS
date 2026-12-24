@@ -1,5 +1,7 @@
 'use client';
 
+import { createContext, useContext, type ReactNode } from 'react';
+
 import { useTranslations } from '../../i18n';
 import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import { StatusBadge } from '../../primitives/status';
@@ -28,10 +30,15 @@ export function useNeedsInputLabel(ask: NeedsInputAsk): string {
       : t('needsInput');
 }
 
+/** What stands before the status line: an agent's chat puts the agent's avatar here. Absent on the session page. */
+export const NeedsInputLeadContext = createContext<ReactNode>(null);
+
 export function NeedsInputStatus({ ask = 'question' }: { ask?: NeedsInputAsk } = {}) {
   const label = useNeedsInputLabel(ask);
+  const lead = useContext(NeedsInputLeadContext);
   return (
-    <div role="status" className="mb-2 flex items-center gap-1.5">
+    <div role="status" className="relative mb-2 flex items-center gap-1.5">
+      {lead}
       <span aria-hidden="true" className="text-kortix-orange inline-flex shrink-0">
         <SessionDotMatrix size={12} />
       </span>

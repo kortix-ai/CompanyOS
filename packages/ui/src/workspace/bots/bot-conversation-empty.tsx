@@ -2,7 +2,7 @@
 
 import type { Bot } from '@kortix/sdk';
 import { useFeatureFlag } from '@kortix/sdk/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { useLocale, useTranslations } from '../../i18n';
 import { BotMarkTile } from '../../internal/components/bot-mark';
@@ -15,11 +15,10 @@ import { MessageClock, WorkingLine } from './bot-conversation-rows';
 import { BotMessageActions } from './bot-message-actions';
 import { BotStarterCards } from './bot-starter-cards';
 import { botTemplateOf } from './bot-templates';
+import { useWrittenText } from './use-written-text';
 
 /** The screen fades in once, as one piece (no stagger); reduced motion shows it at once. */
 const ENTER = 'motion-safe:animate-in motion-safe:fade-in-0 duration-(--duration-normal) ease-out';
-/** One message of the introduction arrives. */
-const ARRIVE = 'motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 duration-(--duration-normal) ease-out';
 /** Bots whose empty chat already faded in on this page: a switch back shows it at once. */
 const ENTERED = new Set<string>();
 
@@ -64,8 +63,10 @@ function Hello({ bot }: { bot: Bot }) {
   );
 }
 
-/** The typing dots stand this long before each message of the introduction (ms). */
-const BEAT_MS = 650;
+/** The orb stands this long before the first message (ms). */
+const FIRST_BEAT_MS = 650;
+/** The pause between two messages, once the one before is written out (ms). */
+const NEXT_BEAT_MS = 220;
 
 /** Where this browser keeps when a chat's introduction first arrived: later visits show it at once, with that time. */
 const greetedKey = (bot: Bot) => `kortix:agent-hello:${bot.project_id}:${bot.bot_id}`;
@@ -83,9 +84,10 @@ function readGreeted(bot: Bot): string | null {
  * The agent's first messages: its name and the time (left out where this
  * browser never saw the chat empty: nothing says when it was), then who it is,
  * what it does and a question, one bubble each. The first time a new chat
- * opens they are sent one by one, the typing dots before each; any click, key
- * or scroll shows the rest. Every bubble holds its place from the start, so
- * nothing moves. The starter card follows while the chat is empty.
+ * opens the orb stands first, then the messages are written out one after the
+ * other, as a reply is (`useWrittenText`); any click, key or scroll shows the
+ * rest. Every message holds its place from the start, so nothing below it
+ * moves. The starter card follows while the chat is empty.
  */
 function Introduction({ bot, empty = false, onStart, ready = false }: BotConversationEmptyProps) {
   const lines = useIntroduction(bot);
@@ -103,9 +105,8 @@ function Introduction({ bot, empty = false, onStart, ready = false }: BotConvers
   }, [greeted, bot]);
 
   const arrival = useArrival(greeted.first, lines.length);
-  // A message sent meanwhile ends it: the dots are then the reply's.
+  // A message sent meanwhile ends it: the orb is then the reply's.
   const sent = empty ? arrival.sent : Infinity;
-  const live = arrival.live;
   const arriving = sent < lines.length;
 
   return (
@@ -118,18 +119,18 @@ function Introduction({ bot, empty = false, onStart, ready = false }: BotConvers
           {greeted.at ? <MessageClock at={greeted.at} className="shrink-0 tabular-nums" /> : null}
         </div>
         {lines.map((line, index) => (
-          <div key={index} data-sent={index < sent} className="group/message relative flex w-full items-end gap-1">
-            {/* A wide chat has a margin: the mark stands there, beside the newest message. */}
-            {index === Math.min(sent, lines.length - 1) ? <BotMarkTile bot={bot} size={21} className="absolute right-full bottom-0 mr-2.5 hidden @4xl/botchat:inline-flex" /> : null}
-            <Bubble
-              variant="secondary"
-              className={cn('mr-0 max-w-[80%] min-w-0', bubbleCorners(index, lines.length, 'start'), index >= sent && 'invisible', live && index < sent && ARRIVE)}
-            >
-              <p className={cn(MESSAGE_TEXT_CLASS, 'wrap-break-word whitespace-pre-wrap')}>{line}</p>
-            </Bubble>
-            {index < sent ? <BotMessageActions text={line} side="start" /> : null}
-            {index === sent ? <WorkingLine quiet name={bot.name} className="absolute top-0 left-0" /> : null}
-          </div>
+          <IntroductionLine
+            key={index}
+            id={`${greetedKey(bot)}:${index}`}
+            bot={bot}
+            line={line}
+            corners={bubbleCorners(index, lines.length, 'start')}
+            state={index < sent ? 'sent' : index === 0 ? 'orb' : 'waiting'}
+            newest={index === Math.min(sent, lines.length) - 1}
+            fresh={arrival.live}
+            index={index}
+            onWritten={arrival.written}
+          />
         ))}
       </div>
       {empty && onStart ? (
@@ -143,29 +144,122 @@ function Introduction({ bot, empty = false, onStart, ready = false }: BotConvers
 }
 
 /**
- * How many of the introduction's messages are sent: all, or one more each beat
- * from mount until the person does anything. Never under reduced motion.
- * `live`: they arrived while the person watched.
+ * One message of the introduction. Its full text stands invisible under it and
+ * holds its place; the bubble over it grows as the words are written. The mark
+ * stands beside the newest message, or beside the orb before the first one.
  */
-function useArrival(first: boolean, count: number): { sent: number; live: boolean } {
-  const [live] = useState(() => first && !prefersReducedMotion());
+function IntroductionLine({
+  id,
+  bot,
+  line,
+  corners,
+  state,
+  newest,
+  fresh,
+  index,
+  onWritten,
+}: {
+  id: string;
+  bot: Bot;
+  line: string;
+  corners: string;
+  /** `orb`: the agent is about to write it. `waiting`: a message before it comes first. */
+  state: 'sent' | 'orb' | 'waiting';
+  newest: boolean;
+  /** It arrives while the person watches: its words are written out. */
+  fresh: boolean;
+  index: number;
+  /** All its words stand. */
+  onWritten: (index: number) => void;
+}) {
+  const bubble = cn('col-start-1 row-start-1 mr-0 min-w-0', corners);
+  const words = cn(MESSAGE_TEXT_CLASS, 'wrap-break-word whitespace-pre-wrap');
+  return (
+    <div data-sent={state === 'sent'} className="group/message relative flex w-full items-end gap-1">
+      <div className="relative grid max-w-[80%] min-w-0 justify-items-start items-start">
+        <Bubble aria-hidden variant="secondary" className={cn(bubble, 'invisible max-w-full')}>
+          <p className={words}>{line}</p>
+        </Bubble>
+        {state === 'sent' ? <WrittenBubble id={id} line={line} fresh={fresh} bubbleClass={bubble} wordsClass={words} index={index} onWritten={onWritten} mark={newest ? bot : null} /> : null}
+      </div>
+      {state === 'sent' ? <BotMessageActions text={line} side="start" /> : null}
+      {state === 'orb' ? (
+        <div className="absolute inset-y-0 left-0 flex items-center">
+          <BotMarkTile bot={bot} size={21} className="absolute right-full mr-2.5 hidden @4xl/botchat:inline-flex" />
+          <WorkingLine quiet name={bot.name} />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** The bubble of a sent message, with the words written so far. */
+function WrittenBubble({
+  id,
+  line,
+  fresh,
+  bubbleClass,
+  wordsClass,
+  index,
+  onWritten,
+  mark,
+}: {
+  id: string;
+  line: string;
+  fresh: boolean;
+  bubbleClass: string;
+  wordsClass: string;
+  index: number;
+  onWritten: (index: number) => void;
+  mark: Bot | null;
+}) {
+  const written = useWrittenText(id, line, { live: false, fresh });
+  const done = written === null;
+  useEffect(() => {
+    if (done) onWritten(index);
+  }, [done, onWritten, index]);
+  return (
+    <Bubble variant="secondary" className={cn(bubbleClass, 'max-w-full', fresh && ENTER)}>
+      <p className={wordsClass}>{written ?? line}</p>
+      {/* A wide chat has a margin: the mark stands there, level with the newest line. */}
+      {mark ? <BotMarkTile bot={mark} size={21} className="absolute right-full bottom-2 mr-2.5 hidden @4xl/botchat:inline-flex" /> : null}
+    </Bubble>
+  );
+}
+
+/**
+ * How many of the introduction's messages are sent: all, or one after the
+ * other from mount until the person does anything. The next one comes a short
+ * pause after the one before is written out (`written`). Never under reduced
+ * motion. `live`: they arrive while the person watches; false once the person
+ * did something, so what is left stands at once.
+ */
+function useArrival(first: boolean, count: number): { sent: number; live: boolean; written: (index: number) => void } {
+  const [live, setLive] = useState(() => first && !prefersReducedMotion());
   const [sent, setSent] = useState(() => (live ? 0 : Infinity));
+  // The messages whose words all stand.
+  const [stand, setStand] = useState(0);
   const arriving = sent < count;
+  const due = arriving && (sent === 0 || stand >= sent);
   useEffect(() => {
-    if (!arriving) return;
-    const timer = setTimeout(() => setSent((now) => now + 1), BEAT_MS);
+    if (!due) return;
+    const timer = setTimeout(() => setSent((now) => now + 1), sent === 0 ? FIRST_BEAT_MS : NEXT_BEAT_MS);
     return () => clearTimeout(timer);
-  }, [arriving, sent]);
+  }, [due, sent]);
   useEffect(() => {
     if (!arriving) return;
-    const end = () => setSent(Infinity);
+    const end = () => {
+      setLive(false);
+      setSent(Infinity);
+    };
     const inputs = ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const;
     for (const input of inputs) window.addEventListener(input, end, { passive: true });
     return () => {
       for (const input of inputs) window.removeEventListener(input, end);
     };
   }, [arriving]);
-  return { sent, live };
+  const written = useCallback((index: number) => setStand((now) => Math.max(now, index + 1)), []);
+  return { sent, live, written };
 }
 
 /**

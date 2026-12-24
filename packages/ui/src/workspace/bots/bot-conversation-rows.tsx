@@ -523,8 +523,7 @@ export function WorkingLine({ agent, name = 'Kortix', step, slow = false, quiet 
   const detail = step ? t(`step.${step}`) : slow ? t('slowStart') : t('step.thinking');
   return (
     <div className={cn('relative flex min-h-7 max-w-full min-w-0 items-center gap-2', className)}>
-      {/* In the margin, as beside the introduction, so the orb starts on the bubbles' edge. A narrow chat has no margin: in the row. */}
-      {agent ? <BotMarkTile bot={agent} size={21} className="@4xl/botchat:absolute @4xl/botchat:right-full @4xl/botchat:mr-2.5" /> : null}
+      {agent ? <LineAvatar agent={agent} /> : null}
       <TypingIndicator name={name} state={slow && !step ? 'connecting' : orbOf(step)} />
       {quiet ? null : (
         // A new step fades in at the same place. No live region: a reader hears "typing", not every step.
@@ -534,6 +533,15 @@ export function WorkingLine({ agent, name = 'Kortix', step, slow = false, quiet 
       )}
     </div>
   );
+}
+
+/**
+ * The Agent beside its line at the end of the chat: what it does now, or what
+ * it waits on the person for. In the margin, as beside the introduction, so
+ * the line starts on the bubbles' edge. A narrow chat has no margin: in the row.
+ */
+export function LineAvatar({ agent }: { agent: AgentFace }) {
+  return <BotMarkTile bot={agent} size={21} className="@4xl/botchat:absolute @4xl/botchat:right-full @4xl/botchat:mr-2.5" />;
 }
 
 /**

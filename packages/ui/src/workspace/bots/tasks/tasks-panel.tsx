@@ -1,6 +1,6 @@
 'use client';
 
-import { ApiError, type Bot, type BotTask } from '@kortix/sdk';
+import { ApiError, type Bot, type BotSuggestionsRequestResponse, type BotTask } from '@kortix/sdk';
 import {
   qk,
   useBotMessages,
@@ -11,7 +11,7 @@ import {
   useUpdateBotTask,
 } from '@kortix/sdk/react';
 import { ArrowsClockwiseIcon } from '@phosphor-icons/react';
-import { useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import { useTranslations } from '../../../i18n';
@@ -21,10 +21,10 @@ import { ErrorState } from '../../../primitives/error-state';
 import Hint from '../../../primitives/hint';
 import Loading from '../../../primitives/loading';
 import { Tabs, TabsList, TabsTrigger } from '../../../primitives/tabs';
-import { TextShimmer } from '../../../primitives/text-shimmer';
 import { errorToast, infoToast } from '../../../primitives/toast';
+import { SuggestionSearch } from './suggestion-search';
 import { TaskDetail } from './task-detail';
-import { groupTasks, newestBotPost, suggestionAppList } from './task-model';
+import { groupTasks, newestBotPost } from './task-model';
 import { retryAtOf, TaskQuickAdd } from './task-quick-add';
 import { TaskRow, TaskRowsSkeleton } from './task-row';
 import { useTaskWhen } from './task-status';
@@ -122,10 +122,8 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
         <ul className="px-1.5 pb-6">{suggestions.map(row)}</ul>
       ) : ask.waiting ? (
         <>
-          <p className="px-4.5 pb-2 text-sm">
-            <TextShimmer>{ask.looking}</TextShimmer>
-          </p>
-          <TaskRowsSkeleton />
+          <SuggestionSearch projectId={projectId} apps={ask.apps} text={ask.looking} />
+          <TaskRowsSkeleton action />
         </>
       ) : (
         <Empty
@@ -183,7 +181,7 @@ export function TasksPanel({ projectId, bot, onConnectApps }: { projectId: strin
             ) : null}
           </div>
           {tab === 'all' && bot.access.use ? (
-            <div className="shrink-0 px-3 pb-2">
+            <div className="shrink-0 px-3 pb-3">
               <TaskQuickAdd projectId={projectId} botId={botId} botName={bot.name} />
             </div>
           ) : null}
@@ -266,23 +264,26 @@ function useSuggestionRequest(projectId: string, bot: Bot, count: number, post: 
   const { mutate } = useRequestBotSuggestions(projectId, bot.bot_id);
   // The SDK keeps when this page asked and re-reads the list from then; a refusal takes the time back.
   const wait = useSuggestionWait(useBotSuggestionsRequestedAt(projectId, bot.bot_id).data ?? null, count, post);
-  // What the server said: the apps the Agent looks through, or that it has none.
-  const [answer, setAnswer] = useState<{ requested: boolean; apps: string[] } | null>(null);
+  // What the server said: the apps the Agent looks through, or that it has none. In the cache, so it outlives this tab like the wait does.
+  const queryClient = useQueryClient();
+  const answerKey = useMemo(() => ['bot-suggestions-answer', projectId, bot.bot_id], [projectId, bot.bot_id]);
+  const { data: answer } = useQuery<BotSuggestionsRequestResponse>({ queryKey: answerKey, queryFn: skipToken });
   const request = useCallback(() => {
     mutate(undefined, {
-      onSuccess: setAnswer,
+      onSuccess: (said) => queryClient.setQueryData(answerKey, said),
       onError: (error) => {
         // The chat already holds the most suggestions it keeps: the person clears one first.
         if (error instanceof ApiError && error.code === 'bot_suggestion_limit') errorToast(t('toast.suggestLimit'));
         else errorToast(t('toast.suggestFailed', { bot: bot.name }));
       },
     });
-  }, [mutate, t, bot.name]);
+  }, [mutate, t, bot.name, queryClient, answerKey]);
   const apps = answer?.requested ? answer.apps : [];
   return {
     ...wait,
     request,
     noApps: answer?.requested === false,
-    looking: apps.length > 0 ? t('suggested.lookingIn', { bot: bot.name, apps: suggestionAppList(apps) }) : t('suggested.looking', { bot: bot.name }),
+    apps,
+    looking: apps.length > 0 ? t('suggested.lookingIn', { bot: bot.name, count: apps.length }) : t('suggested.looking', { bot: bot.name }),
   };
 }

@@ -99,7 +99,7 @@ export function SuggestionRow({
         <span className="text-foreground truncate text-sm leading-5">{task.title}</span>
         <span className="text-muted-foreground min-h-4 truncate text-xs leading-4">{plainTextFromMarkdown(suggestionReason(task) ?? '')}</span>
       </button>
-      <span className="relative z-10 flex shrink-0 items-center gap-1">
+      <span className="relative z-10 flex shrink-0 items-center gap-1 self-center">
         <Button
           variant="ghost"
           size="icon-xs"

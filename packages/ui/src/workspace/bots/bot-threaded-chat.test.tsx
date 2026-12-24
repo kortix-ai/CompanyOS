@@ -48,7 +48,8 @@ const nothing = () => null;
 mock.module('../../session/composer/session-chat-input', () => ({ SessionChatInput: nothing }));
 mock.module('./bot-model-switcher', () => ({ BotModelSwitcher: nothing }));
 mock.module('./review-settings', () => ({ ReviewSettings: nothing }));
-mock.module('./bot-ask-cards', () => ({ BotAskCards: nothing, askKindOf: () => 'answer', useBotAskPlan: () => ({ sessions: [], access: [] }) }));
+let asked: { sessionId: string; root: string | null; item: { kind: string; created_at?: string } }[] = [];
+mock.module('./bot-ask-cards', () => ({ BotAskCards: nothing, askKindOf: (item: { kind: string }) => item.kind, useBotAskPlan: () => ({ sessions: asked, access: [] }) }));
 
 const { IntlTestProvider } = await import('../../test-utils/intl');
 const { TestUiHost } = await import('../../test-utils/ui-host');
@@ -81,6 +82,7 @@ const message = (over: Partial<BotMessage>): BotMessage => ({
 beforeEach(() => {
   v2 = true;
   stored = [];
+  asked = [];
   activity = '';
   live = { drafts: [], adopted: new Map() };
   localStorage.clear();
@@ -109,6 +111,21 @@ describe('a new chat', () => {
     await act(async () => root.render(null));
     await draw();
     expect(sent()).toBe(3);
+  });
+
+  test('the orb stands once, before the first message; then the words are written out, one message after the other', async () => {
+    await draw({ bot: { ...BOT, bot_id: 'writer' } });
+    const shown = () => [...document.querySelectorAll('[data-testid="agent-introduction"] [data-sent="true"] [data-slot="bubble"]:not([aria-hidden])')].map((node) => node.textContent);
+    expect(dots()).toBe(1);
+    await act(async () => void (await Bun.sleep(700)));
+    expect(dots()).toBe(0);
+    expect(shown()).toHaveLength(1);
+    expect("Hi, I'm Ledger.".startsWith(shown()[0]!)).toBe(true);
+    for (let i = 0; i < 40 && shown().length < 3; i += 1) {
+      await act(async () => void (await Bun.sleep(50)));
+      expect(dots()).toBe(0);
+    }
+    expect(shown().slice(0, 2)).toEqual(["Hi, I'm Ledger.", 'Keeps the books tidy.']);
   });
 
   test('an agent with no description says what it can do', async () => {
@@ -207,5 +224,69 @@ describe('the working state', () => {
     for (let step = 0; step < 20 && bubble!.querySelectorAll('button').length === 0; step += 1) await act(async () => new Promise((done) => setTimeout(done, 10)));
     expect(bubble!.textContent).toContain('The month is closed.');
     expect(bubble!.querySelectorAll('button').length).toBeGreaterThan(0);
+  });
+});
+
+describe('the Agent waits on the person', () => {
+  const waitsOn = { ...CHAT, waiting_thread_root_ids: ['m'] };
+  const ask = (over: object) => [{ sessionId: 's1', root: null, item: { kind: 'question', created_at: '2026-12-24T10:01:00.000Z' }, ...over }] as typeof asked;
+
+  test.each(['question', 'permission', 'approval'])('a %s takes the place of the working line', async (kind) => {
+    stored = [message({ text: 'Do it', created_at: '2026-12-24T10:00:00.000Z' })];
+    await draw({ chat: waitsOn });
+    expect(dots()).toBe(1);
+    asked = ask({ root: 'm', item: { kind, created_at: '2026-12-24T10:01:00.000Z' } });
+    await draw({ chat: { ...waitsOn } });
+    expect(dots()).toBe(0);
+    expect(text()).not.toContain('Thinking');
+  });
+
+  test('an ask of another session does too, but not once the person wrote again', async () => {
+    asked = ask({});
+    stored = [message({ text: 'Do it', created_at: '2026-12-24T10:00:00.000Z' })];
+    await draw({ chat: waitsOn });
+    expect(dots()).toBe(0);
+    stored = [message({ text: 'And this', created_at: '2026-12-24T10:02:00.000Z' })];
+    await draw({ chat: { ...waitsOn } });
+    expect(dots()).toBe(1);
+  });
+});
+
+describe('the button back to the end of the chat', () => {
+  const button = () => document.querySelector<HTMLButtonElement>('button[data-status]')!;
+  const scrollUp = async () => {
+    const list = document.querySelector<HTMLElement>('[data-composer-chat] > .overflow-y-auto')!;
+    Object.defineProperties(list, { scrollHeight: { value: 1000 }, clientHeight: { value: 400 } });
+    await act(async () => {
+      list.scrollTop = 600;
+      list.dispatchEvent(new Event('scroll'));
+      list.scrollTop = 450;
+      list.dispatchEvent(new Event('scroll'));
+    });
+  };
+
+  test('it says that the agent works, as soon as the reader leaves the end', async () => {
+    stored = [message({ text: 'Do it' })];
+    await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['m'] } });
+    expect(button().getAttribute('aria-hidden')).toBe('true');
+    await scrollUp();
+    expect(button().getAttribute('aria-hidden')).toBe('false');
+    expect(button().dataset.status).toBe('working');
+  });
+
+  test.each([['question', 'question', 'Answer 2 questions'], ['permission', 'permission', 'Approve action'], ['approval', 'permission', 'Approve action']])('a waiting %s is named, before the work', async (kind, status, label) => {
+    stored = [message({ text: 'Do it' })];
+    asked = ['s1', 's2'].map((sessionId) => ({ sessionId, root: 'm', item: { kind } }));
+    await draw({ chat: { ...CHAT, waiting_thread_root_ids: ['m'] } });
+    await scrollUp();
+    expect(button().dataset.status).toBe(status);
+    expect(button().getAttribute('aria-label')).toBe(label);
+  });
+
+  test('with nothing going on it stays away near the end', async () => {
+    stored = [message({ text: 'Done', author: 'agent' })];
+    await draw();
+    await scrollUp();
+    expect(button().getAttribute('aria-hidden')).toBe('true');
   });
 });

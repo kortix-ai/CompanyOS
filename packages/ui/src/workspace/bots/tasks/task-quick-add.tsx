@@ -3,7 +3,7 @@
 import { ApiError, generateSessionId } from '@kortix/sdk';
 import { useCreateBotTask } from '@kortix/sdk/react';
 import { PlusIcon } from '@phosphor-icons/react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 
 import { useTranslations } from '../../../i18n';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '../../../primitives/input-group';
@@ -12,7 +12,7 @@ import { quickAddTitle, TASK_TITLE_MAX } from './task-model';
 import { useTaskWhen } from './task-status';
 
 /**
- * "Add a task and <Agent> starts on it": Enter starts the task at once
+ * "Add a task": a labelled box, Enter starts the task at once
  * (optimistic, `useCreateBotTask`), the row is the feedback, and the field
  * clears for the next one. A refusal takes the row back out and says why, with
  * a Retry that sends the same task (the same `task_id`, so a create that did
@@ -21,6 +21,7 @@ import { useTaskWhen } from './task-status';
 export function TaskQuickAdd({ projectId, botId, botName }: { projectId: string; botId: string; botName: string }) {
   const t = useTranslations('botTasks');
   const when = useTaskWhen();
+  const inputId = useId();
   const [text, setText] = useState('');
   const create = useCreateBotTask(projectId, botId);
 
@@ -37,14 +38,15 @@ export function TaskQuickAdd({ projectId, botId, botName }: { projectId: string;
 
   return (
     <InputGroup>
-      <InputGroupAddon>
+      <InputGroupAddon align="block-start">
         <PlusIcon aria-hidden />
+        <label htmlFor={inputId}>{t('add.label')}</label>
       </InputGroupAddon>
       <InputGroupInput
+        id={inputId}
         value={text}
         maxLength={TASK_TITLE_MAX}
         placeholder={t('add.placeholder', { bot: botName })}
-        aria-label={t('add.label')}
         enterKeyHint="send"
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {

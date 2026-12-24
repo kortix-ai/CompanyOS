@@ -247,12 +247,3 @@ const ANSWER_CLOCK_SLACK_MS = 60_000;
 export function botAnsweredSince(post: BotPostMark | null, baseSeq: number, requestedAt: number): boolean {
   return !!post && post.seq > baseSeq && post.at > requestedAt - ANSWER_CLOCK_SLACK_MS;
 }
-
-/** How many connected apps the "looking" line names. */
-const LOOKING_APPS_MAX = 3;
-
-/** The connected apps a Bot looks through, for one line: the first three names, then how many more. */
-export function suggestionAppList(apps: readonly string[]): string {
-  const named = apps.slice(0, LOOKING_APPS_MAX).join(', ');
-  return apps.length > LOOKING_APPS_MAX ? `${named} +${apps.length - LOOKING_APPS_MAX}` : named;
-}

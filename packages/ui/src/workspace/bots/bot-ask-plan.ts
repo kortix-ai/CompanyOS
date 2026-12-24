@@ -1,5 +1,7 @@
 import type { NeedsYouItem, SessionAsk } from '@kortix/sdk';
 
+import type { ConversationItem } from './bot-conversation-items';
+
 /** One session whose question, tool permission or connector approval is answered at the end of the Agent's chat. */
 export interface BotSessionAsk {
   sessionId: string;
@@ -49,4 +51,24 @@ export function botAskPlan(input: {
   const all = [...sessions.values()];
   plan.sessions = [...all.filter((ask) => ask.root), ...all.filter((ask) => !ask.root)];
   return plan;
+}
+
+/**
+ * Whether the chat's working line gives way to the card that asks the person:
+ * the Agent waits, it does not work. True for the line of the work that asked,
+ * and for a line with nothing newer than the ask behind it. A message the
+ * person sent after the ask is new work, so its line stays. `sentAt`: when the
+ * person last wrote (ISO). Pure.
+ */
+export function workWaitsOnAsk(work: Extract<ConversationItem, { kind: 'working' }>, plan: Pick<BotAskPlan, 'sessions' | 'access'>, sentAt: string | null): boolean {
+  const asks = [
+    ...plan.sessions.map((ask) => ({ sessions: [ask.sessionId], root: ask.root, at: ask.item.created_at })),
+    ...plan.access.map((ask) => ({ sessions: [ask.session_id, ask.surface_session_id], root: null, at: ask.asked_at })),
+  ];
+  return asks.some((ask) => {
+    if (ask.root !== null && ask.root === work.rootId) return true;
+    if ([work.sessionId, work.workSessionId].some((id) => id && ask.sessions.includes(id))) return true;
+    // A named line is other work, by its title: it goes on beside the ask.
+    return !work.about && (sentAt === null || Date.parse(sentAt) <= Date.parse(ask.at));
+  });
 }

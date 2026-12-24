@@ -148,7 +148,8 @@ export function workStepOf(activity: string | null | undefined): WorkStep | null
 
 /** The orb beside each step: it scans what the Agent reads, writes what it makes, links what it hands off. */
 const STEP_ORB: Record<WorkStep, OrbState> = {
-  thinking: 'working',
+  // Not `working`: its first second is a lopsided scatter of dots that reads as broken.
+  thinking: 'solving',
   handoff: 'connecting',
   checkIn: 'connecting',
   newTask: 'connecting',
@@ -166,7 +167,7 @@ const STEP_ORB: Record<WorkStep, OrbState> = {
   share: 'composing',
   change: 'composing',
 };
-export const orbOf = (step: WorkStep | null | undefined): OrbState => (step ? STEP_ORB[step] : 'working');
+export const orbOf = (step: WorkStep | null | undefined): OrbState => STEP_ORB[step ?? 'thinking'];
 
 /** The message another one answers: its thread, and one plain line of its text. */
 export interface AnswersMessage {

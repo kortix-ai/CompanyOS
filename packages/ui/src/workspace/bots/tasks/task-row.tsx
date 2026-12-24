@@ -8,15 +8,15 @@ import { cn } from '../../../lib/utils';
 import { plainTextFromMarkdown } from '../../../markdown/inline-code-text';
 import { Checkbox } from '../../../primitives/checkbox';
 import { InlineMetaTime } from '../../../primitives/inline-meta';
-import { Skeleton } from '../../../primitives/skeleton';
+import { Skeleton, SkeletonText } from '../../../primitives/skeleton';
 import { TextShimmer } from '../../../primitives/text-shimmer';
 import { shortAge } from './task-model';
 import { TaskStatusGlyph, useTaskWhen } from './task-status';
 
-/** The one leading slot of every row: all text starts on one x. */
-export const LEAD = 'flex w-5 shrink-0 items-center justify-center self-start pt-2';
-/** One row of the panel: two lines, the lead slot and one trailing slot. */
-export const ROW = 'group/row relative flex h-13 items-center gap-3 rounded-lg px-3 transition-colors duration-fast';
+/** The one leading slot of every row: all text starts on one x. As tall as the title's line, so the glyph and the checkbox stand level with it. */
+export const LEAD = 'flex h-5 w-5 shrink-0 items-center justify-center';
+/** One row of the panel: two lines, the lead slot and one trailing slot, all from the title's line down. As tall as the panel's other rows (`h-13`). */
+export const ROW = 'group/row relative flex items-start gap-3 rounded-lg px-3 py-1.75 transition-colors duration-fast';
 /** The button that opens a row: its hit area is the whole row. */
 export const ROW_OPEN =
   'focus-visible:after:ring-ring flex min-w-0 flex-1 flex-col justify-center gap-0.5 text-left outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset';
@@ -103,7 +103,7 @@ export const TaskRow = memo(function TaskRow({
       )}
       {/* A reminder's second line is its time: an age beside it would read as when it runs. */}
       {isTask ? (
-        <span className="text-muted-foreground shrink-0 self-start pt-2 text-xs whitespace-nowrap tabular-nums">
+        <span className="text-muted-foreground flex h-5 shrink-0 items-center text-xs whitespace-nowrap tabular-nums">
           <InlineMetaTime date={at}>{shortAge(at, now, locale)}</InlineMetaTime>
         </span>
       ) : null}
@@ -128,20 +128,23 @@ function rowDetail(
   return { text: task.summary ?? task.current_step ?? '' };
 }
 
-/** Loading rows in the loaded layout. */
-export function TaskRowsSkeleton({ label, rows = 3 }: { label?: string; rows?: number }) {
-  const widths = ['w-3/5', 'w-4/5', 'w-2/5'];
+const SKELETON_TITLES = ['w-3/5', 'w-4/5', 'w-2/5'];
+const SKELETON_LINES = ['w-4/5', 'w-3/5', 'w-11/12'];
+
+/** Loading rows in the loaded layout. `action`: each row ends in a button, as a suggestion's does. */
+export function TaskRowsSkeleton({ label, rows = 3, action = false }: { label?: string; rows?: number; action?: boolean }) {
   return (
     <ul aria-busy={label ? true : undefined} aria-label={label} aria-hidden={label ? undefined : true} className="px-1.5">
       {Array.from({ length: rows }, (_, index) => (
-        <li key={index} aria-hidden className="flex h-13 items-center gap-3 px-3">
+        <li key={index} aria-hidden className={ROW}>
           <span className={LEAD}>
-            <Skeleton className="size-4 rounded-full py-0" />
+            <Skeleton className="size-4 rounded-full py-0 motion-reduce:animate-none" />
           </span>
-          <span className="flex min-w-0 flex-1 flex-col gap-2">
-            <Skeleton className={cn('h-3 rounded-full py-0', widths[index % widths.length])} />
-            <Skeleton className="h-2.5 w-1/3 rounded-full py-0" />
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <SkeletonText className="h-5 text-sm" barClassName={SKELETON_TITLES[index % SKELETON_TITLES.length]} />
+            <SkeletonText className="h-4 text-xs" barClassName={SKELETON_LINES[index % SKELETON_LINES.length]} />
           </span>
+          {action ? <Skeleton className="h-6 w-12 self-center rounded-lg py-0 motion-reduce:animate-none" /> : null}
         </li>
       ))}
     </ul>

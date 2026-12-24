@@ -7,7 +7,7 @@
  * right. Prod's layout (Jay, 2026-10-29): one row of tabs, no second column
  * beside the sidebar.
  *
- * Workspace settings (`/workspaces/<id>/admin/<section>`) draws no tab bar:
+ * Workspace settings (`/workspaces/<id>/settings/<section>`) draws no tab bar:
  * its one rail is the navigation (design.md §3.2 C7). `SettingsFrame` gives it
  * the same title-bar row (the sidebar opener and the window's drag region)
  * with the panel's name only.
@@ -103,7 +103,7 @@ function useSettingsCrumb(): { group: string; groupHref: string; page: string } 
       ? { ...settings, page: tSettings(`sections.${sectionLabelKey(unlisted)}` as never) }
       : null;
   }
-  const fromUrl = parseProjectAdminSection(pathname?.match(/\/admin\/([^/?#]+)/)?.[1]);
+  const fromUrl = parseProjectAdminSection(pathname?.match(/\/(?:settings|admin)\/([^/?#]+)/)?.[1]);
   const active = fromUrl ?? rail.active;
   for (const group of rail.groups) {
     const row = group.rows.find((r) => r.key === active && !r.linkOut);
@@ -167,11 +167,11 @@ const TAB_CLASS = 'w-fit flex-none px-1 py-3';
 const SETTINGS_LINK_CLASS =
   'text-muted-foreground hover:text-foreground flex w-fit flex-none items-center gap-1 px-1 py-3 text-sm font-medium whitespace-nowrap transition-colors';
 
-/** The active tab: `/admin/<library>` that library, Review, or any settings section Settings. */
+/** The active tab: `/settings/<library>` that library, Review, or any settings section Settings. */
 function activeTab(pathname: string): string {
   if (/\/customize\/agents(\/|$)/.test(pathname)) return 'agents';
   if (/\/customize\/review(\/|$)/.test(pathname)) return 'review';
-  const section = pathname.match(/\/admin\/([^/?#]+)/)?.[1];
+  const section = pathname.match(/\/(?:settings|admin)\/([^/?#]+)/)?.[1];
   const key = parseProjectAdminSection(section);
   if (!key) return '';
   return isProjectAdminResource(key) ? key : 'settings';
@@ -180,7 +180,7 @@ function activeTab(pathname: string): string {
 /**
  * The one way from Customize into Workspace settings. A caller who may not
  * open General (a member who reads Members only) lands on the first section
- * they may open: `/admin` picks it.
+ * they may open: `/settings` picks it.
  */
 function WorkspaceSettingsLink({ projectId, config }: { projectId: string; config: boolean }) {
   const tSettings = useTranslations('workspaces.settings');

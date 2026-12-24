@@ -13,7 +13,6 @@ import {
   newestBotPost,
   SUGGESTION_ANSWER_SETTLE_MS,
   SUGGESTION_QUIET_MS,
-  suggestionAppList,
   suggestionReason,
   suggestionWaitOver,
   taskThread,
@@ -246,12 +245,5 @@ describe('suggestions', () => {
     expect(botAnsweredSince({ seq: 4, at: at('2026-12-12T09:10:10.000Z') }, 2, requestedAt)).toBe(true);
     // History that loaded after the request (the chat had no page yet): old posts are no answer.
     expect(botAnsweredSince({ seq: 2, at: at('2026-12-12T09:00:05.000Z') }, 0, requestedAt)).toBe(false);
-  });
-
-  test('the looking line names three connected apps, then counts the rest', () => {
-    expect(suggestionAppList([])).toBe('');
-    expect(suggestionAppList(['Tracker'])).toBe('Tracker');
-    expect(suggestionAppList(['Tracker', 'Mail', 'Calendar'])).toBe('Tracker, Mail, Calendar');
-    expect(suggestionAppList(['Tracker', 'Mail', 'Calendar', 'CRM', 'Chat'])).toBe('Tracker, Mail, Calendar +2');
   });
 });

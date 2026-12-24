@@ -31,7 +31,7 @@ export type { OrbState };
  */
 export function TypingIndicator({
   name,
-  state = 'working',
+  state = 'solving',
   className,
   detail,
   detailDelayMs = 0,

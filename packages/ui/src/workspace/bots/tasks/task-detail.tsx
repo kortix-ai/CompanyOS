@@ -2,18 +2,19 @@
 
 import { ApiError, type BotTask, type BotTaskDetail, type BotTaskOutput } from '@kortix/sdk';
 import { useBotTask, useBotTaskReply, useUpdateBotTask } from '@kortix/sdk/react';
-import { ArrowCounterClockwiseIcon, CaretLeftIcon, CheckIcon, DotsThreeIcon } from '@phosphor-icons/react';
+import { ArchiveIcon, ArrowCounterClockwiseIcon, CaretLeftIcon, CheckIcon, DotsThreeIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { useLocale, useTranslations } from '../../../i18n';
 import { useFilePreviewStore } from '../../../internal/stores/file-preview-store';
 import { cn } from '../../../lib/utils';
+import { appendMentionRefs } from '../../../internal/lib/project-preamble';
 import { Button } from '../../../primitives/button';
+import { ButtonGroup } from '../../../primitives/button-group';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
-  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '../../../primitives/dropdown-menu';
 import { ErrorState } from '../../../primitives/error-state';
@@ -24,10 +25,12 @@ import { Skeleton } from '../../../primitives/skeleton';
 import { errorToast } from '../../../primitives/toast';
 import { useSteerSession } from '../../../session/agents/steer-session';
 import type { AttachmentSubmission } from '../../../session/composer/attachment-submission';
-import { SessionChatInput, type AttachedFile } from '../../../session/composer/session-chat-input';
+import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../../session/composer/session-chat-input';
 import { promptFileParts } from '../../../session/composer/uploaded-file-refs';
 import { showFileTypeIcon } from '../../../session/tool/shared/show-helpers';
+import { BOT_CARD_CLASS } from '../bot-composer';
 import { BotTaskSteps, shownSteps } from '../bot-task-steps';
+import { useAgentMentions } from '../use-agent-mentions';
 import { HIT_STOP_MS } from './task-row';
 import { differentFrom, TASK_TITLE_MAX } from './task-model';
 import { TaskStatusGlyph, useTaskStatusWord, useTaskWhen } from './task-status';
@@ -48,8 +51,8 @@ export interface TaskDetailProps {
 }
 
 /**
- * One task in the list's place: the header (back, ⋯, then Mark as done or
- * Reopen in one slot, close), the title, a one-line summary while there is no
+ * One task in the list's place: the header (back, then Mark as done or
+ * Reopen grouped with ⋯, close), the title, a one-line summary while there is no
  * result yet, its status, what it waits on the person for, its files, its
  * steps, its result and replies, and "Reply to task" at the bottom. Paints at
  * once from the list row (`useBotTask` placeholder), then the full read fills
@@ -134,36 +137,39 @@ function LoadedDetail({ projectId, task, onBack, close, onDone, onArchive, onSta
 
   const header = (
     <DetailHeader onBack={onBack}>
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button variant="ghost" size="icon" aria-label={t('detail.more')}>
-            <DotsThreeIcon weight="bold" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end">
-          <DropdownMenuItem onSelect={() => setRenaming(true)}>{t('detail.rename')}</DropdownMenuItem>
-          {task.state !== 'archived' ? (
-            <>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => onArchive(task)}>{t('detail.archive')}</DropdownMenuItem>
-            </>
-          ) : null}
-        </DropdownMenuContent>
-      </DropdownMenu>
-      {/* One slot: Mark as done while the task is open, Re-open once it is closed. A suggestion has neither. */}
-      {suggestion ? null : closed ? (
-        <Hint side="bottom" label={t('detail.reopen')}>
-          <Button variant="ghost" size="icon" aria-label={t('detail.reopen')} onClick={reopen}>
+      {/* Mark as done while the task is open, Re-open once it is closed; a suggestion has neither. */}
+      <ButtonGroup>
+        {suggestion ? null : closed ? (
+          <Button variant="outline" onClick={reopen}>
             <ArrowCounterClockwiseIcon />
+            {t('detail.reopen')}
           </Button>
-        </Hint>
-      ) : (
-        <Hint side="bottom" label={t('detail.markDone')}>
-          <Button variant="ghost" size="icon" aria-label={t('detail.markDone')} onClick={markDone}>
+        ) : (
+          <Button variant="outline" onClick={markDone}>
             <CheckIcon weight={checking ? 'bold' : 'regular'} className={cn(checking && 'text-kortix-green')} />
+            {t('detail.markDone')}
           </Button>
-        </Hint>
-      )}
+        )}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="icon" aria-label={t('detail.more')}>
+              <DotsThreeIcon weight="bold" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => setRenaming(true)}>
+              <PencilSimpleIcon />
+              {t('detail.rename')}
+            </DropdownMenuItem>
+            {task.state !== 'archived' ? (
+              <DropdownMenuItem onSelect={() => onArchive(task)}>
+                <ArchiveIcon />
+                {t('detail.archive')}
+              </DropdownMenuItem>
+            ) : null}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </ButtonGroup>
       {close}
     </DetailHeader>
   );
@@ -293,9 +299,10 @@ function TaskReply({ projectId, task }: { projectId: string; task: BotTaskDetail
   const reply = useBotTaskReply(projectId, task.task_id);
   const steer = useSteerSession(projectId);
   const sessionId = task.session_id;
+  const mentionSources = useAgentMentions(projectId, task.bot_id);
   const draftScope = useMemo(() => (sessionId ? { kind: 'session' as const, sessionId } : null), [sessionId]);
-  const send = async (text: string, files?: AttachedFile[], _mentions?: unknown, attachments?: AttachmentSubmission) => {
-    const message = text.trim();
+  const send = async (text: string, files?: AttachedFile[], mentions?: TrackedMention[], attachments?: AttachmentSubmission) => {
+    const message = appendMentionRefs(text.trim(), mentions);
     if (!sessionId || (!message && !files?.length)) return;
     try {
       if (files?.length) {
@@ -314,7 +321,8 @@ function TaskReply({ projectId, task }: { projectId: string; task: BotTaskDetail
   return (
     <SessionChatInput
       inline
-      cardClassName="data-[composer-collapsed]:rounded-full [&_.kortix-composer-underbar_button]:rounded-full"
+      cardClassName={BOT_CARD_CLASS}
+      {...mentionSources}
       projectId={projectId}
       sessionId={sessionId ?? undefined}
       draftScope={draftScope}
@@ -323,6 +331,7 @@ function TaskReply({ projectId, task }: { projectId: string; task: BotTaskDetail
       hideContextMeter
       disabled={!sessionId}
       underbarPlacement="inline"
+      slashMenuPlacement="above"
       parentClassName="max-w-none px-0"
       placeholder={sessionId ? t('detail.reply') : t('detail.starting')}
       hint={sessionId ? t('detail.reply') : t('detail.starting')}

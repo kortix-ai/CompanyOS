@@ -42,8 +42,8 @@ test.describe('58 — Workspace settings is one panel', () => {
       await dismissOnboarding(page);
 
       await test.step('/admin opens General inside one rail, with no tab bar above it', async () => {
-        await page.goto(`/workspaces/${project.id}/admin`, { waitUntil: 'domcontentloaded' });
-        await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/admin/general`), { timeout: 60_000 });
+        await page.goto(`/workspaces/${project.id}/settings`, { waitUntil: 'domcontentloaded' });
+        await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/settings/general`), { timeout: 60_000 });
         const rail = page.getByRole('navigation', { name: 'Workspace settings' });
         await expect(rail.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
         // The rail is the only navigation: no Customize tab bar over the panel.
@@ -71,16 +71,16 @@ test.describe('58 — Workspace settings is one panel', () => {
         await expect(page.getByText('Workspace ID', { exact: true })).toBeVisible();
         await expect(page.getByText(project.id)).toBeVisible();
         await expect(page.getByRole('button', { name: 'Delete workspace' })).toBeVisible();
-        await page.goto(`/workspaces/${project.id}/admin/security`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`/workspaces/${project.id}/settings/security`, { waitUntil: 'domcontentloaded' });
         await expect(page.getByRole('switch', { name: 'Require two-factor authentication' })).toBeVisible({ timeout: 60_000 });
       });
 
       await test.step('old links land on the section that owns them now', async () => {
         const cases: Array<[string, string]> = [
-          [`/workspaces/${project.id}/admin/access`, `/workspaces/${project.id}/admin/members`],
-          [`/workspaces/${project.id}/members`, `/workspaces/${project.id}/admin/members`],
-          [`/workspaces/${project.id}?accountId=${account}&accountTab=settings`, `/workspaces/${project.id}/admin/security`],
-          [`/workspaces/${project.id}/admin/loops`, `/workspaces/${project.id}/admin/triggers`],
+          [`/workspaces/${project.id}/admin/access`, `/workspaces/${project.id}/settings/people`],
+          [`/workspaces/${project.id}/members`, `/workspaces/${project.id}/settings/people`],
+          [`/workspaces/${project.id}?accountId=${account}&accountTab=settings`, `/workspaces/${project.id}/settings/security`],
+          [`/workspaces/${project.id}/admin/loops`, `/workspaces/${project.id}/settings/triggers`],
         ];
         for (const [from, to] of cases) {
           await page.goto(from, { waitUntil: 'domcontentloaded' });
@@ -92,7 +92,7 @@ test.describe('58 — Workspace settings is one panel', () => {
         await page.goto(`/workspaces/${project.id}`, { waitUntil: 'domcontentloaded' });
         await page.getByRole('button', { name: 'Switch workspace' }).click();
         await page.getByRole('menuitem', { name: 'Invite people', exact: true }).click();
-        await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/admin/members\\?invite=1`), { timeout: 60_000 });
+        await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/settings/people\\?invite=1`), { timeout: 60_000 });
         await expect(page.getByText(`Invite people to Panel ${runId}`).first()).toBeVisible({ timeout: 60_000 });
         await expect(page.getByRole('combobox', { name: 'Role' }).last()).toContainText('Member');
       });
@@ -124,14 +124,14 @@ test.describe('58 — Workspace settings is one panel', () => {
 
       // A settings page (General, Feature flags), a library page (Agents), an
       // account page (Roles), and Customize, which opens Agents.
-      const pages = ['admin/general', 'admin/feature-flags', 'admin/agents', 'admin/roles', 'customize'];
+      const pages = ['settings/general', 'settings/feature-flags', 'settings/agents', 'settings/people?tab=roles', 'customize'];
       // `navs`: the settings navs on screen. The column has as much space
       // on its left as on its right.
       const expectLayout = async (state: string, navs: number) => {
         for (const path of pages) {
           await page.goto(`/workspaces/${project.id}/${path}`, { waitUntil: 'domcontentloaded' });
           if (path === 'customize') {
-            await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/admin/agents`), { timeout: 60_000 });
+            await expect(page).toHaveURL(new RegExp(`/workspaces/${project.id}/settings/agents`), { timeout: 60_000 });
           }
           await expect(page.locator('main h1')).toBeVisible({ timeout: 60_000 });
           // Off the sidebar's edge, so a closed sidebar does not peek open.
@@ -141,7 +141,7 @@ test.describe('58 — Workspace settings is one panel', () => {
       };
 
       await test.step('sidebar open: its settings nav is the only one, every column is centered', async () => {
-        await page.goto(`/workspaces/${project.id}/admin/general`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`/workspaces/${project.id}/settings/general`, { waitUntil: 'domcontentloaded' });
         const open = page.getByRole('button', { name: 'Open sidebar' });
         if (await open.isVisible()) await open.click();
         await expect(page.getByRole('button', { name: 'Collapse sidebar' })).toBeVisible({ timeout: 60_000 });
@@ -184,7 +184,7 @@ test.describe('58 — Workspace settings is one panel', () => {
       });
 
       await test.step('Code: the toolbar names the page, no second heading or opener', async () => {
-        await page.goto(`/workspaces/${project.id}/admin/repo`, { waitUntil: 'domcontentloaded' });
+        await page.goto(`/workspaces/${project.id}/settings/code`, { waitUntil: 'domcontentloaded' });
         const toolbarTitle = page.locator('main .kx-titlebar-row h1');
         await expect(toolbarTitle).toHaveText('Code', { timeout: 60_000 });
         await expect(page.locator('main h1')).toHaveCount(1);

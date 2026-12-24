@@ -1,7 +1,7 @@
 'use client';
 
 /**
- * /workspaces/[id]/admin/<section> — Workspace settings, the one settings
+ * /workspaces/[id]/settings/<section> — Workspace settings, the one settings
  * surface per workspace (Workspaces ux.md section 4).
  *
  * One page, one rail in four groups (`WORKSPACE_SETTINGS_GROUPS`):
@@ -517,7 +517,7 @@ export function ProjectAdminDashboard({
   // them under the title (`SettingsPageTabsProvider`). One tab draws none.
   const tabsNode = useMemo(
     () =>
-      pageMode && activePage && active && activePage.tabs.length > 1 ? (
+      pageMode && !content && activePage && active && activePage.tabs.length > 1 ? (
         <SettingsPageTabStrip
           projectId={projectId}
           page={activePage}
@@ -525,7 +525,7 @@ export function ProjectAdminDashboard({
           onWarm={(key) => prefetchAdminSection(queryClient, projectId, key)}
         />
       ) : null,
-    [pageMode, activePage, active, projectId, queryClient],
+    [pageMode, content, activePage, active, projectId, queryClient],
   );
   const pageTabs = useSettingsPageTabsValue(tabsNode);
 

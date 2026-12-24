@@ -115,13 +115,33 @@ describe('the same create sent again', () => {
     expect(calls.create).toHaveLength(1);
   });
 
-  test('a read that gets no answer creates nothing and keeps the id for the next send', async () => {
+  test('a retry that also gets no answer keeps the id for the next send', async () => {
     await failOnce('offline', dropped());
-    const offline = fakeDeps({ create: async () => ({}), read: async () => { throw new ApiError('Request timed out', { code: 'TIMEOUT' }); } });
-    await expect(retry('offline', offline.deps)).rejects.toThrow('Request timed out');
-    expect(offline.calls).toEqual({ create: [], read: ['ses_1'] });
+    const offline = fakeDeps({ create: async () => { throw dropped(); }, read: async () => { throw dropped(); } });
+    await expect(retry('offline', offline.deps)).rejects.toThrow('Network request failed');
     const online = fakeDeps({ create: async () => ({}), read: async () => ({ session_id: 'ses_1' }) });
     await expect(retry('offline', online.deps)).resolves.toBe('ses_1');
+  });
+
+  test('a refused retry says nothing about the first create: its session is still found', async () => {
+    await failOnce('refused-retry', dropped());
+    const refusal = new ApiError('Subscription required', { status: 402 });
+    const early = fakeDeps({ create: async () => { throw refusal; }, read: async () => { throw notFound(); } });
+    await expect(retry('refused-retry', early.deps)).rejects.toBe(refusal);
+    const { deps, calls } = fakeDeps({ create: async () => ({}), read: async () => ({ session_id: 'ses_1' }) });
+    await expect(retry('refused-retry', deps)).resolves.toBe('ses_1');
+    expect(calls.create).toHaveLength(0);
+  });
+
+  test('a taken id whose session cannot be read is not taken for a deleted one', async () => {
+    await failOnce('unreadable', dropped());
+    const forbidden = new ApiError('Forbidden', { status: 403 });
+    const { deps, calls } = fakeDeps({
+      create: async () => { throw new ApiError('exists', { status: 409, code: 'session_already_exists' }); },
+      read: async () => { throw forbidden; },
+    });
+    await expect(retry('unreadable', deps)).rejects.toBe(forbidden);
+    expect(calls.create).toEqual([INPUT]);
   });
 
   test('another project, a refused create and a create older than 10 minutes get a new id', async () => {

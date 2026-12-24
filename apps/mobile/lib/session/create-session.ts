@@ -26,24 +26,10 @@ export interface CreateSessionDeps {
 }
 
 /** How long the same create sent again is a retry. After it, the same words are a new session. */
-const UNANSWERED_CREATE_MS = 10 * 60_000;
+const CREATE_RETRY_WINDOW_MS = 10 * 60_000;
 
-/** The id of each create the server has not answered, by project and request body. */
-const unansweredCreates = new Map<string, { id: string; at: number }>();
-
-/** No response, or a gateway/server failure: the create may still have committed. */
-function gotNoAnswer(error: unknown): boolean {
-  return !(error instanceof ApiError) || error.status === undefined || error.status >= 500;
-}
-
-async function sessionExists(deps: CreateSessionDeps, id: string): Promise<boolean> {
-  try {
-    return Boolean(await deps.read(id));
-  } catch (error) {
-    if (gotNoAnswer(error)) throw error;
-    return false;
-  }
-}
+/** Each project's last create that got no answer: the server may hold its session and first prompt. */
+const unansweredCreates = new Map<string, { create: string; id: string; at: number }>();
 
 /**
  * Resolves the created session id, or rethrows the create's error. The id is
@@ -56,36 +42,40 @@ export async function createSessionCommitted(
   input: CreateProjectSessionInput & { session_id: string },
 ): Promise<string> {
   const { session_id: mintedId, ...body } = input;
-  const key = JSON.stringify([projectId, body]);
-  const earlier = unansweredCreates.get(key);
-  const isRetry = earlier !== undefined && Date.now() - earlier.at < UNANSWERED_CREATE_MS;
-  const id = isRetry ? earlier.id : mintedId;
-  unansweredCreates.set(key, { id, at: Date.now() });
-  if (isRetry && (await sessionExists(deps, id))) {
-    unansweredCreates.delete(key);
-    return id;
-  }
-  try {
-    await deps.create({ ...body, session_id: id });
-  } catch (error) {
-    // The id is this create's own, so a taken id means an earlier request of it
-    // committed: the phone's HTTP client replayed the POST after a cut
-    // connection, or the first send landed after the read above.
-    const isTaken = errorCode(error) === 'session_already_exists';
-    const committed = isTaken
-      ? await sessionExists(deps, id)
-      : isAmbiguousCreateFailure(errorCode(error)) &&
-        (await confirmCommitted(
-          async () => Boolean(await deps.read(id)),
-          deps.sleep ? { sleep: deps.sleep } : {},
-        ));
-    if (!committed) {
-      if (!gotNoAnswer(error)) unansweredCreates.delete(key);
-      // The person deleted that session. It keeps its id, so the prompt needs a new one.
-      if (isTaken && isRetry) return createSessionCommitted(projectId, deps, input);
-      throw error;
+  const create = JSON.stringify(body);
+  const unanswered = unansweredCreates.get(projectId);
+  const isRetry = unanswered?.create === create && Date.now() - unanswered.at < CREATE_RETRY_WINDOW_MS;
+  const id = isRetry ? unanswered.id : mintedId;
+  const isCommitted = (attempts?: number) =>
+    confirmCommitted(async () => Boolean(await deps.read(id)), { attempts, sleep: deps.sleep });
+
+  if (!isRetry || !(await isCommitted(1))) {
+    unansweredCreates.set(projectId, { create, id, at: Date.now() });
+    try {
+      await deps.create({ ...body, session_id: id });
+    } catch (error) {
+      const code = errorCode(error);
+      if (code === 'session_already_exists') {
+        // The id is this create's own, so an earlier request of it committed:
+        // the phone's HTTP client replayed the POST after a cut connection, or
+        // the first send landed after the read above. Only a 404 says the
+        // person deleted that session since: the prompt then needs a new id.
+        try {
+          await deps.read(id);
+        } catch (readError) {
+          if (!isRetry || !(readError instanceof ApiError && readError.status === 404)) throw readError;
+          unansweredCreates.delete(projectId);
+          return createSessionCommitted(projectId, deps, input);
+        }
+      } else if (!isAmbiguousCreateFailure(code) || !(await isCommitted())) {
+        // The server answered no, so it holds no session for this create. A
+        // refused retry says nothing about the create before it.
+        const isRefused = error instanceof ApiError && error.status !== undefined && error.status < 500;
+        if (isRefused && !isRetry) unansweredCreates.delete(projectId);
+        throw error;
+      }
     }
   }
-  unansweredCreates.delete(key);
+  unansweredCreates.delete(projectId);
   return id;
 }

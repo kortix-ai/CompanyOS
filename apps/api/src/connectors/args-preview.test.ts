@@ -260,6 +260,10 @@ describe('outputForAgent', () => {
     expect(text.length).toBeLessThan(17_000);
   });
 
+  test('a long id inside JSON text keeps every digit', () => {
+    expect(JSON.parse(outputForAgent('{"id":1234567890123456789,"n":5,"ratio":0.25}'))).toEqual({ id: '1234567890123456789', n: 5, ratio: 0.25 });
+  });
+
   test('a result that is JSON in a text field stays readable, and its credentials do not', () => {
     const rows = Array.from({ length: 40 }, (_, n) => n);
     const text = JSON.stringify({ rows, access_token: 'synthetic-value' });

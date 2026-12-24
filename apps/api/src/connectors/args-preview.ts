@@ -330,6 +330,12 @@ export function outputForAgent(output: unknown): string {
 
 export const capped = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… [truncated]` : text);
 
+/** A `JSON.parse` reviver: an integer too long for a number (an id) stays as its digits. */
+function exactIntegers(this: unknown, _key: string, value: unknown, context?: { source?: string }): unknown {
+  if (typeof value !== 'number' || !Number.isInteger(value) || Number.isSafeInteger(value)) return value;
+  return context?.source ?? value;
+}
+
 /**
  * `value` with every text that is JSON parsed. An MCP tool answers with JSON in
  * a text field: as a string it looks like a blob, and hides its credential keys.
@@ -339,7 +345,7 @@ function withParsedText(value: unknown): unknown {
   if (isPlainRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withParsedText(item)]));
   if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) return value;
   try {
-    return withParsedText(JSON.parse(value));
+    return withParsedText(JSON.parse(value, exactIntegers));
   } catch {
     return value;
   }

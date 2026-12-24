@@ -49,7 +49,9 @@ export function isChatReply(line: string): boolean {
     }
     const takesValue = OPTIONS.get(word.split('=', 1)[0]!)
     if (takesValue === undefined) return false
-    if (takesValue && !word.includes('=')) i++
+    if (!takesValue || word.includes('=')) continue
+    const value = list[++i]
+    if (value === undefined || (value.startsWith('-') && value !== '-')) return false
   }
   return plain <= (head[1] === 'history' ? 0 : 1)
 }

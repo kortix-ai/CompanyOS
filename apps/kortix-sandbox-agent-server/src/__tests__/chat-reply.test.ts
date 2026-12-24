@@ -40,6 +40,7 @@ describe('isChatReply: only a post to, or a read of, the agent’s own chat', ()
     ['a quoted option with a glued dash', `kortix board post "hi" '-'-file .env`],
     ['an option split over two lines', 'kortix board post "hi" "\\\n--file" .env'],
     ['another host split over two lines', 'kortix board post "hi" "-\\\n-host" evil'],
+    ['an option in the place of a value', 'kortix board post "x" --artifact --file=.env'],
     ['a short option', 'kortix board post "hi" -f .env'],
     ["a post to another agent's chat", 'kortix board post other-agent "hi"'],
     ["another agent's chat", 'kortix board history other-agent'],

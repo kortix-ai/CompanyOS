@@ -835,10 +835,11 @@ jobs:
         env:
           npm_config_engine_strict: "false"
 
-      # Signing material lives in kortix-ci-env, read on every OS. Every key is
-      # optional: a build never hard-fails on missing certs. Windows signs through
-      # Microsoft Artifact Signing (the AZURE_SIGNING_* keys, same as Kortix
-      # Capture); see the kortix-capture skill, release-runbook "Windows signing setup".
+      # Signing material lives in kortix-ci-env, read on every OS. Production
+      # signing is fail-closed: a missing credential fails the job before the
+      # build. Windows signs through Microsoft Artifact Signing (the
+      # AZURE_SIGNING_* keys, same as Kortix Capture); see the kortix-capture
+      # skill, release-runbook "Windows signing setup".
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -847,7 +848,6 @@ jobs:
           sparse-checkout: .github/actions
           persist-credentials: false
       - name: Read signing credentials from AWS Secrets Manager
-        continue-on-error: true
         uses: ./.aws-env/.github/actions/aws-env
         with:
           keys: |
@@ -867,32 +867,31 @@ jobs:
             AZURE_SIGNING_PROFILE?
             KORTIX_DESKTOP_SENTRY_DSN?
 
-      # Never hard-fail on missing certs — a release should always ship an
-      # installer. Sign (+ notarize on macOS) when the platform's secrets are
-      # present; otherwise build UNSIGNED (Gatekeeper/SmartScreen warning).
-      - name: Decide signing
-        id: sign
+      # Production signing fails closed: electron-builder never runs without
+      # the platform's signing and (on macOS) notarization credentials.
+      - name: Verify signing configuration
         shell: bash
         env:
           APPLE_CERTIFICATE: ${{ env.APPLE_CERTIFICATE || secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ env.APPLE_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
-          WINDOWS_CERTIFICATE: ${{ env.WINDOWS_CERTIFICATE }}
-          WINDOWS_CERTIFICATE_PASSWORD: ${{ env.WINDOWS_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ env.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ env.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ env.APPLE_API_ISSUER }}
+          APPLE_ID: ${{ env.APPLE_ID || secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.APPLE_APP_SPECIFIC_PASSWORD || secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ env.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
+          AZURE_SIGNING_TENANT_ID: ${{ env.AZURE_SIGNING_TENANT_ID }}
+          AZURE_SIGNING_CLIENT_ID: ${{ env.AZURE_SIGNING_CLIENT_ID }}
           AZURE_SIGNING_CLIENT_SECRET: ${{ env.AZURE_SIGNING_CLIENT_SECRET }}
+          AZURE_SIGNING_ENDPOINT: ${{ env.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ env.AZURE_SIGNING_ACCOUNT }}
           AZURE_SIGNING_PROFILE: ${{ env.AZURE_SIGNING_PROFILE }}
-        run: |
-          enabled=false
-          case "${{ runner.os }}" in
-            macOS)   [ -n "$APPLE_CERTIFICATE" ] && [ -n "$APPLE_CERTIFICATE_PASSWORD" ] && enabled=true ;;
-            Windows) { [ -n "$AZURE_SIGNING_CLIENT_SECRET" ] && [ -n "$AZURE_SIGNING_PROFILE" ]; } || { [ -n "$WINDOWS_CERTIFICATE" ] && [ -n "$WINDOWS_CERTIFICATE_PASSWORD" ]; } && enabled=true ;;
-            *)       enabled=true ;;
-          esac
-          echo "enabled=$enabled" >> "$GITHUB_OUTPUT"
-          [ "$enabled" = true ] && echo "::notice::${{ runner.os }} signing ENABLED." \
-                                || echo "::warning::${{ runner.os }} signing secrets absent — building UNSIGNED."
+          WINDOWS_CERTIFICATE: ${{ env.WINDOWS_CERTIFICATE || secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ env.WINDOWS_CERTIFICATE_PASSWORD || secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: node scripts/ci/prod-signing-config.js "${{ runner.os }}"
 
       - name: Prepare macOS notarization key
-        if: runner.os == 'macOS' && steps.sign.outputs.enabled == 'true'
+        if: runner.os == 'macOS'
         shell: bash
         env:
           APPLE_API_KEY_P8: ${{ env.APPLE_API_KEY_P8 }}
@@ -906,8 +905,8 @@ jobs:
       - name: Ensure Electron runtime
         run: pnpm --filter @kortix/desktop-electron exec node scripts/ensure-runtime.js
 
-      # electron-builder signs (+ notarizes on macOS) when CSC_*/APPLE_API_*
-      # are present; empty → unsigned. Version + prod URL are baked in here.
+      # electron-builder signs (+ notarizes on macOS) with the verified
+      # credentials. Version + prod URL are baked in here.
       - name: Build desktop installer (Electron)
         shell: bash
         run: |
@@ -916,7 +915,7 @@ jobs:
           # azure/trusted-signing-action uses): electron-builder 25's azureSignOptions uses the
           # retired TrustedSigning module, whose NuGet v2 downloads fail. The script signs SHA-256 only.
           azure=()
-          if [ "${{ runner.os }}" = Windows ] && [ "${{ steps.sign.outputs.enabled }}" = true ] && [ -n "${AZURE_CLIENT_SECRET:-}" ]; then
+          if [ "${{ runner.os }}" = Windows ] && [ -n "${AZURE_CLIENT_SECRET:-}" ]; then
             azure=(--config.win.signtoolOptions.sign="$(cd apps/desktop-electron && pwd -W)/scripts/sign-windows-azure.js")
           fi
           pnpm --filter @kortix/desktop-electron exec electron-builder ${{ matrix.eb_flag }} \
@@ -928,38 +927,90 @@ jobs:
             --config.extraMetadata.kortixUpdateChannel="stable"
         env:
           KORTIX_DESKTOP_SENTRY_DSN: ${{ env.KORTIX_DESKTOP_SENTRY_DSN || secrets.KORTIX_DESKTOP_SENTRY_DSN }}
-          CSC_LINK: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_CERTIFICATE || secrets.APPLE_CERTIFICATE) || '' }}
-          CSC_KEY_PASSWORD: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD) || '' }}
-          APPLE_API_KEY_ID: ${{ steps.sign.outputs.enabled == 'true' && env.APPLE_API_KEY_ID || '' }}
-          APPLE_API_ISSUER: ${{ steps.sign.outputs.enabled == 'true' && env.APPLE_API_ISSUER || '' }}
+          CSC_LINK: ${{ env.APPLE_CERTIFICATE || secrets.APPLE_CERTIFICATE }}
+          CSC_KEY_PASSWORD: ${{ env.APPLE_CERTIFICATE_PASSWORD || secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ env.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ env.APPLE_API_ISSUER }}
           # Apple-ID notarization fallback — electron-builder uses whichever set
           # is populated (API key above OR Apple-ID here).
-          APPLE_ID: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_ID || secrets.APPLE_ID) || '' }}
-          APPLE_APP_SPECIFIC_PASSWORD: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_APP_SPECIFIC_PASSWORD || secrets.APPLE_APP_SPECIFIC_PASSWORD) || '' }}
-          APPLE_TEAM_ID: ${{ steps.sign.outputs.enabled == 'true' && (env.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID) || '' }}
-          WIN_CSC_LINK: ${{ steps.sign.outputs.enabled == 'true' && env.WINDOWS_CERTIFICATE || '' }}
-          WIN_CSC_KEY_PASSWORD: ${{ steps.sign.outputs.enabled == 'true' && env.WINDOWS_CERTIFICATE_PASSWORD || '' }}
+          APPLE_ID: ${{ env.APPLE_ID || secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ env.APPLE_APP_SPECIFIC_PASSWORD || secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ env.APPLE_TEAM_ID || secrets.APPLE_TEAM_ID }}
+          WIN_CSC_LINK: ${{ env.WINDOWS_CERTIFICATE || secrets.WINDOWS_CERTIFICATE }}
+          WIN_CSC_KEY_PASSWORD: ${{ env.WINDOWS_CERTIFICATE_PASSWORD || secrets.WINDOWS_CERTIFICATE_PASSWORD }}
           # Windows Artifact Signing (electron-builder `win.azureSignOptions` reads these).
-          AZURE_TENANT_ID: ${{ steps.sign.outputs.enabled == 'true' && env.AZURE_SIGNING_TENANT_ID || '' }}
-          AZURE_CLIENT_ID: ${{ steps.sign.outputs.enabled == 'true' && env.AZURE_SIGNING_CLIENT_ID || '' }}
-          AZURE_CLIENT_SECRET: ${{ steps.sign.outputs.enabled == 'true' && env.AZURE_SIGNING_CLIENT_SECRET || '' }}
-          CSC_IDENTITY_AUTO_DISCOVERY: ${{ steps.sign.outputs.enabled }}
+          AZURE_TENANT_ID: ${{ env.AZURE_SIGNING_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ env.AZURE_SIGNING_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ env.AZURE_SIGNING_CLIENT_SECRET }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'true'
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Verify the macOS installers are signed and notarized
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="$(find apps/desktop-electron/dist -maxdepth 2 -type d -name 'Kortix.app' | head -n 1)"
+          [ -n "$app" ] || { echo "::error::No Kortix.app was built."; exit 1; }
+          verify_app() {
+            codesign --verify --deep --strict --verbose=2 "$1"
+            codesign -dvv "$1" 2>&1 | tee "$RUNNER_TEMP/codesign.txt"
+            grep -q '^Authority=Developer ID Application' "$RUNNER_TEMP/codesign.txt"
+            spctl --assess --type execute --verbose=4 "$1" 2>&1
+            xcrun stapler validate "$1"
+          }
+          verify_app "$app"
+          # The zip is what the updater installs; the dmg is the download. Both
+          # must carry the same signed, notarized app.
+          for zip in apps/desktop-electron/dist/*.zip; do
+            dir="$(mktemp -d)"
+            unzip -q "$zip" -d "$dir"
+            verify_app "$dir/Kortix.app"
+            rm -rf "$dir"
+          done
+          for dmg in apps/desktop-electron/dist/*.dmg; do
+            mount="$(mktemp -d)"
+            hdiutil attach "$dmg" -nobrowse -readonly -mountpoint "$mount" >/dev/null
+            verify_app "$mount/Kortix.app"
+            hdiutil detach "$mount" >/dev/null
+            rm -rf "$mount"
+          done
+
+      - name: The Windows installer is signed by Kortix AI Corp
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $files = @(Get-ChildItem apps/desktop-electron/dist/*.exe)
+          if ($files.Count -eq 0) { throw "No Windows .exe installer was built." }
+          foreach ($f in $files) {
+            $sig = Get-AuthenticodeSignature $f.FullName
+            "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { throw "$($f.Name) is not validly signed: $($sig.Status)" }
+            if ($sig.SignerCertificate.Subject -notmatch 'Kortix AI Corp') { throw "$($f.Name) is signed by an unexpected publisher: $($sig.SignerCertificate.Subject)" }
+          }
+
+      - name: Verify the Linux AppImage and update metadata
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          appimages=(apps/desktop-electron/dist/*.AppImage)
+          [ "${#appimages[@]}" -eq 1 ] || { echo "::error::Expected one AppImage, found ${#appimages[@]}."; exit 1; }
+          appimage="${appimages[0]}"
+          [ -s "$appimage" ] || { echo "::error::$appimage is empty."; exit 1; }
+          meta=apps/desktop-electron/dist/latest-linux.yml
+          [ -s "$meta" ] || { echo "::error::$meta is missing."; exit 1; }
+          expected="$(sed -n 's/^sha512: *//p' "$meta" | head -n 1)"
+          actual="$(openssl dgst -sha512 -binary "$appimage" | base64 -w0)"
+          [ -n "$expected" ] && [ "$expected" = "$actual" ] || { echo "::error::latest-linux.yml sha512 does not match $appimage."; exit 1; }
+          echo "AppImage sha512 matches latest-linux.yml."
 
       - name: The Windows installer is built with NSIS 3.12 or newer
         if: runner.os == 'Windows'
         shell: bash
         run: node apps/desktop-electron/scripts/check-installer-nsis.js apps/desktop-electron/dist/*.exe
 
-      - name: The Windows installer is signed by Kortix AI Corp
-        if: runner.os == 'Windows' && steps.sign.outputs.enabled == 'true'
-        shell: pwsh
-        run: |
-          foreach ($f in Get-ChildItem apps/desktop-electron/dist/*.exe) {
-            $sig = Get-AuthenticodeSignature $f.FullName
-            "$($f.Name): $($sig.Status) $($sig.SignerCertificate.Subject)"
-            if ($sig.Status -ne 'Valid') { throw "$($f.Name) is not validly signed: $($sig.Status)" }
-          }
       - name: Upload installer artifact
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
@@ -1141,10 +1192,10 @@ jobs:
             release/*
 
   # ── Attach desktop installers to the release (best-effort, non-blocking) ─────
-  # Runs after the release is already cut. A new build: uploads whatever desktop
-  # installers built; if desktop failed entirely it's a no-op and the release
-  # simply ships without installers (re-run desktop + this job later to add
-  # them). An unchanged desktop (desktop-plan): copies the latest release's
+  # Runs after the release is already cut. A new build attaches only after
+  # every build-desktop leg passed its signature/notarization verification; a
+  # failed desktop build attaches nothing and the release ships without
+  # installers. An unchanged desktop (desktop-plan): copies the latest release's
   # installers, latest*.yml and checksums byte for byte. Both write
   # DESKTOP-FINGERPRINT, which the next release's desktop-plan compares.
   # /changelog and /changelog/releases cache GitHub's release list for an hour
@@ -1185,7 +1236,7 @@ jobs:
   attach-desktop:
     name: Attach desktop installers
     needs: [version, github-release, desktop-plan, build-desktop]
-    if: always() && needs.github-release.result == 'success' && needs.desktop-plan.result == 'success'
+    if: always() && needs.github-release.result == 'success' && needs.desktop-plan.result == 'success' && (needs.desktop-plan.outputs.build == 'false' || needs.build-desktop.result == 'success')
     # GitHub-hosted: this job pulls hundreds of MB of build artifacts from
     # GitHub's storage, which a sandbox runner pulled at ~0.4 MB/s.
     runs-on: ubuntu-latest
@@ -1210,8 +1261,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -d desktop-artifacts ] || [ -z "$(ls -A desktop-artifacts 2>/dev/null)" ]; then
-            echo "::warning::No desktop installers built — release ships CLI + images only."
-            exit 0
+            echo "::error::No desktop installers built despite a successful build-desktop run."
+            exit 1
           fi
           cd desktop-artifacts
           sha256sum ./* > DESKTOP-SHA256SUMS

@@ -90,8 +90,9 @@ interface Row {
   height: number;
   /** Carries `data-turn-continues` (a compaction or the work after it). */
   continues?: boolean;
-  /** The trigger sits under the text it opens ("Show more"). */
-  below?: boolean;
+  /** What `aria-controls` names: the text over the trigger ("Show more"), or a panel under it that
+   *  has no box until the row opens. */
+  controls?: 'above' | 'hidden';
 }
 
 let autoRef: ReturnType<typeof useAutoScroll> | null = null;
@@ -103,7 +104,17 @@ function HarnessTurn({ row }: { row: Row }) {
   return (
     <div data-turn-id={row.id} data-turn-continues={row.continues ? '' : undefined}>
       <div id={`text-${row.id}`} />
-      <button type="button" aria-expanded={open} aria-controls={row.below ? `text-${row.id}` : undefined} onClick={() => setOpen(!open)}>
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-controls={row.controls ? `text-${row.id}` : undefined}
+        onClick={() => setOpen(!open)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Enter') return;
+          e.preventDefault();
+          setOpen(!open);
+        }}
+      >
         <span data-test="name" onClick={(e) => e.stopPropagation()} />
       </button>
     </div>
@@ -160,9 +171,10 @@ function mount(rows: Row[], viewport = 600, scrollHeight = viewport) {
  * A live layout: each row's rect and the spacer's follow `scrollTop`, `scrollHeight` is the
  * content plus the room, or the floor when that is lower down, and a shorter page clamps
  * `scrollTop` the way a browser does. Every change of `scrollTop` sends a scroll event on the next
- * frame, whoever made it. A turn's trigger is at its top, or (`below`) under the text it opens.
+ * frame, whoever made it. A turn's trigger is at its top, or under the text it opens (`controls`).
  */
-function live(rows: { id: string; height: number; below?: boolean }[], viewport = 600) {
+function live(rows: Omit<Row, 'top'>[], opened = 600) {
+  let viewport = opened;
   const heights = new Map(rows.map((row) => [row.id, row.height] as const));
   act(() => {
     root.render(<Harness rows={rows.map((row) => ({ ...row, top: 0 }))} />);
@@ -177,12 +189,13 @@ function live(rows: { id: string; height: number; below?: boolean }[], viewport 
   const pageEnd = () => Math.max(contentEnd() + room(), parseFloat(floor.style.top || '0') + 1);
   const max = () => Math.max(0, pageEnd() - viewport);
   const moveTo = (y: number) => {
+    if (viewport === 0) return; // Hidden: no layout, no scroll.
     const next = Math.min(Math.max(0, y), max());
     if (next === top) return;
     top = next;
     frames.unshift(() => el.dispatchEvent(new win.Event('scroll') as unknown as Event));
   };
-  Object.defineProperty(el, 'clientHeight', { value: viewport, configurable: true });
+  Object.defineProperty(el, 'clientHeight', { get: () => viewport, configurable: true });
   Object.defineProperty(el, 'scrollHeight', { get: pageEnd, configurable: true });
   // A read after a layout change sees the clamp, as a forced layout does.
   Object.defineProperty(el, 'scrollTop', { get: () => (moveTo(top), top), set: moveTo, configurable: true });
@@ -199,8 +212,11 @@ function live(rows: { id: string; height: number; below?: boolean }[], viewport 
     const height = () => heights.get(row.id)!;
     stubLive(rowEls[i]!, () => docTop(row.id) - el.scrollTop, height);
     const trigger = rowEls[i]!.querySelector('button')!;
-    stubLive(rowEls[i]!.querySelector('div')!, () => docTop(row.id) - el.scrollTop, height);
-    stubLive(trigger, () => docTop(row.id) + (row.below ? height() - 20 : 0) - el.scrollTop, () => 20);
+    const above = row.controls === 'above';
+    const noBox = () => row.controls === 'hidden' && trigger.getAttribute('aria-expanded') === 'false';
+    stubLive(rowEls[i]!.querySelector('div')!, () => (noBox() ? 0 : docTop(row.id) - el.scrollTop), () => (noBox() ? 0 : height()));
+    const triggerTop = () => docTop(row.id) + (above ? height() - 20 : 0) - el.scrollTop;
+    stubLive(trigger, () => (viewport === 0 ? 0 : triggerTop()), () => 20);
   });
   const triggerOf = (id: string) => rowEls[rows.findIndex((row) => row.id === id)]!.querySelector<HTMLElement>('button')!;
   stubLive(spacer, () => contentEnd() - el.scrollTop, room);
@@ -212,6 +228,12 @@ function live(rows: { id: string; height: number; below?: boolean }[], viewport 
     /** A row changes height: the browser clamps, then the observer settles. What follows is painted. */
     resize: (id: string, height: number) => {
       heights.set(id, height);
+      moveTo(top);
+      act(() => observers.forEach((observer) => observer.fire()));
+    },
+    /** The viewport gets another height: a tall draft, or 0 while the chat is hidden. */
+    view: (height: number) => {
+      viewport = height;
       moveTo(top);
       act(() => observers.forEach((observer) => observer.fire()));
     },
@@ -510,7 +532,7 @@ describe('a row the reader opens or closes stays where it is on screen (KRTX-604
   });
 
   test('a "Show less" under the text it closes stays under the pointer', () => {
-    const page = live([{ id: 'u0', height: 900 }, { id: 'u1', height: 60, below: true }, { id: 'u2', height: 900 }]);
+    const page = live([{ id: 'u0', height: 900 }, { id: 'u1', height: 60, controls: 'above' }, { id: 'u2', height: 900 }]);
     page.scrollTo(600);
     page.toggle('u1');
     animate(page, 'u1', [500, 1000], () => expect(page.el.scrollTop).toBe(600));
@@ -527,10 +549,20 @@ describe('a row the reader opens or closes stays where it is on screen (KRTX-604
     act(() => autoRef?.anchorTurn('u2'));
     runFrames(0, 100);
     const at = page.seen('u1');
-    page.toggle('u1');
+    act(() => page.triggerOf('u1').click());
+    for (const time of [116, 200, 300, 500]) {
+      runFrames(time);
+      expect(page.seen('u1')).toBe(at);
+    }
     animate(page, 'u1', [360, 420], () => expect(page.seen('u1')).toBe(at));
-    runFrames(1000, 1500);
-    expect(page.seen('u1')).toBe(at);
+  });
+
+  test('a panel that has no box until its row opens is not what stays in place', () => {
+    const page = live([{ id: 'u0', height: 900 }, { id: 'u1', height: 60, controls: 'hidden' }, { id: 'u2', height: 900 }]);
+    page.scrollTo(600);
+    runFrames(1000, 1016);
+    page.toggle('u1');
+    animate(page, 'u1', [160, 300], () => expect(page.el.scrollTop).toBe(600));
   });
 
   test('a click that opens something else than the row leaves the view following', () => {
@@ -540,16 +572,43 @@ describe('a row the reader opens or closes stays where it is on screen (KRTX-604
     expect(page.el.dataset.follow).toBe('true');
     page.resize('u2', 300);
     expect(page.el.scrollTop).toBe(624);
+    // It holds no page either: text that goes away leaves no blank under the end.
+    page.resize('u2', 100);
+    expect(page.el.scrollHeight).toBe(1024);
+  });
+
+  test('a closed row that leaves the chat leaves no blank page behind', () => {
+    const page = threeTurns();
+    page.toggle('u2');
+    animate(page, 'u2', [320], () => {});
+    page.settle();
+    page.toggle('u2');
+    animate(page, 'u2', [200], () => {});
+    expect(page.el.scrollHeight).toBe(1244);
+    page.triggerOf('u2').remove();
+    page.resize('u2', 100);
+    expect(page.el.scrollHeight).toBe(1024);
+  });
+
+  test('a layout pass while the chat is hidden does not lose the page under a closed row', () => {
+    const page = threeTurns();
+    page.toggle('u2');
+    animate(page, 'u2', [320], () => {});
+    page.settle();
+    page.toggle('u2');
+    animate(page, 'u2', [200], () => {});
+    page.view(0);
+    page.view(600);
+    expect(page.el.scrollHeight).toBe(1244);
+    expect(page.el.scrollTop).toBe(644);
   });
 
   test('Enter on a row holds it like a click', () => {
     const page = threeTurns();
-    const trigger = page.triggerOf('u2');
-    act(() => {
-      trigger.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }) as unknown as Event);
-      trigger.click();
-    });
+    // A row that is no native button handles the key itself, and no click follows.
+    act(() => page.triggerOf('u2').dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }) as unknown as Event));
     runFrames(1000);
+    expect(page.triggerOf('u2').getAttribute('aria-expanded')).toBe('true');
     page.resize('u2', 320);
     expect(page.el.scrollTop).toBe(524);
   });
@@ -561,8 +620,22 @@ describe('a row the reader opens or closes stays where it is on screen (KRTX-604
     page.scrollTo(500);
     runFrames(1000, 1016);
     page.toggle('u2');
-    animate(page, 'u2', [200], () => expect(page.el.scrollTop).toBe(500));
+    // It gets shorter than it was, so the end comes up to where the reader is.
+    animate(page, 'u2', [200, 150], () => expect(page.el.scrollTop).toBe(500));
     expect(page.el.dataset.follow).toBe('false');
+  });
+
+  test('the smallest scroll up is the reader\'s: the next text does not undo it', () => {
+    const page = threeTurns();
+    page.toggle('u2');
+    animate(page, 'u2', [320], () => {});
+    page.settle();
+    page.toggle('u2');
+    animate(page, 'u2', [200], () => {});
+    page.scrollTo(641);
+    runFrames(1000, 1016);
+    page.resize('u2', 230);
+    expect(page.el.scrollTop).toBe(641);
   });
 
   test('the button to the end shows without a render of the chat', () => {
@@ -593,6 +666,20 @@ describe('a layout change is settled before it is painted (KRTX-6049)', () => {
     expect(page.el.dataset.follow).toBe('false');
   });
 
+  test('a send after a closed row lands at the top, also when the viewport got shorter', () => {
+    const page = threeTurns();
+    page.toggle('u2');
+    animate(page, 'u2', [320], () => {});
+    page.settle();
+    page.toggle('u2');
+    animate(page, 'u2', [200], () => {});
+    // A tall draft takes 300 px of the viewport.
+    page.view(300);
+    act(() => autoRef?.anchorTurn('u2'));
+    runFrames(2000, 2225, 2450, 2466);
+    expect(page.seen('u2')).toBe(16);
+  });
+
   test('a jump away from the sent message is not pulled back by the reply', () => {
     const page = live([{ id: 'u0', height: 900 }, { id: 'u1', height: 40 }]);
     act(() => autoRef?.anchorTurn('u1'));
@@ -607,7 +694,7 @@ describe('a layout change is settled before it is painted (KRTX-6049)', () => {
 describe('a history pull holds its own anchor (KRTX-6049)', () => {
   const pull = (page: ReturnType<typeof live>) => {
     const content = autoRef!.contentRef.current!;
-    return holdTurnScrollAnchor(page.el, content, captureTurnScrollAnchor(page.el));
+    return holdTurnScrollAnchor(page.el, content, captureTurnScrollAnchor(page.el), autoRef!.isRowHeld);
   };
 
   test('a view at the end keeps following when the reply grows during the pull', () => {
@@ -634,12 +721,39 @@ describe('a history pull holds its own anchor (KRTX-6049)', () => {
     const page = live([{ id: 'older', height: 0 }, { id: 'u0', height: 400 }, { id: 'u1', height: 40 }]);
     act(() => autoRef?.anchorTurn('u1'));
     runFrames(0, 225, 450, 466);
+    // The reply runs far past the page: a second correction would have room to move the view.
+    page.resize('u1', 2000);
     const hold = pull(page);
     page.resize('older', 500);
     expect(page.el.scrollTop).toBe(884);
     expect(page.seen('u1')).toBe(16);
     act(() => hold.release());
-    page.resize('u1', 140);
+    page.resize('u1', 2100);
     expect(page.seen('u1')).toBe(16);
+  });
+
+  test('a row closed during the pull stays in place, then and after it', () => {
+    const page = live([{ id: 'older', height: 0 }, { id: 'u0', height: 900 }, { id: 'u1', height: 1000, controls: 'above' }, { id: 'u2', height: 900 }]);
+    page.scrollTo(1500);
+    runFrames(1000, 1016);
+    act(() => page.triggerOf('u1').click()); // Open: its text is on screen.
+    const hold = pull(page);
+    const at = page.seen('u1');
+    page.toggle('u1');
+    animate(page, 'u1', [700, 300, 60], () => expect(page.seen('u1')).toBe(at));
+    page.resize('older', 400);
+    expect(page.seen('u1')).toBe(at);
+    act(() => hold.release());
+    page.resize('u2', 950);
+    expect(page.seen('u1')).toBe(at);
+  });
+
+  test('the browser anchors nothing during the pull, and the turns again after it', () => {
+    const page = threeTurns();
+    const hold = pull(page);
+    expect(autoRef?.contentRef.current?.style.overflowAnchor).toBe('none');
+    act(() => hold.release());
+    expect(autoRef?.contentRef.current?.style.overflowAnchor).toBe('');
+    expect(page.el.scrollTop).toBe(524);
   });
 });

@@ -117,6 +117,8 @@ interface UseAutoScrollReturn {
   /** Open at the TOP and stay there (a sub-session viewed from its start): follow is off until
    *  the reader comes to the end themselves. */
   startAtTop: () => void;
+  /** Does `settle` keep a row in place now (THE HELD ROW)? A history pull then leaves the view to it. */
+  isRowHeld: () => boolean;
 }
 
 function distanceFromEnd(el: HTMLElement): number {
@@ -126,6 +128,13 @@ function distanceFromEnd(el: HTMLElement): number {
 /** Where the reader sees `row`: its top, from the top of the viewport. */
 function seenTop(el: HTMLElement, row: HTMLElement): number {
   return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+}
+
+/** What opening a row leaves in place. A "Show more" sits under the text it opens and goes down with
+ *  its end: that text, when it is on screen already. Else the trigger. */
+function opensUnder(trigger: HTMLElement): HTMLElement {
+  const text = document.getElementById(trigger.getAttribute('aria-controls') ?? '');
+  return text && text.getBoundingClientRect().height > 0 ? text : trigger;
 }
 
 function isRowOpen(trigger: Element): boolean {
@@ -187,14 +196,16 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (floorElRef.current) floorElRef.current.style.top = `${bottom - 1}px`;
   }, []);
 
-  /** Hold `row` where the reader sees it now, or (null) nothing. */
-  const hold = useCallback((row: HTMLElement | null) => {
-    const el = scrollRef.current;
-    if (!el) return;
-    const seen = row ? seenTop(el, row) : 0;
-    heldRef.current = row && { row, seen, below: el.clientHeight - seen, top: el.scrollTop };
-    placeFloor(row ? el.scrollTop + el.clientHeight : 1);
+  /** Hold a row where the reader sees it (`placeOf`), or (null) nothing. */
+  const hold = useCallback((held: typeof heldRef.current) => {
+    heldRef.current = held;
+    placeFloor(held?.seen == null ? 1 : held.top + held.seen + held.below);
   }, [placeFloor]);
+  const placeOf = useCallback((el: HTMLElement, row: HTMLElement) => {
+    const seen = seenTop(el, row);
+    return { row, seen, below: el.clientHeight - seen, top: el.scrollTop };
+  }, []);
+  const isRowHeld = useCallback(() => !followRef.current && heldRef.current?.seen != null, []);
 
   /** The sent message's element, or null when none is on screen. */
   const sentElement = useCallback((): HTMLElement | null => {
@@ -240,9 +251,10 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
   /** A send's glide landed: the view stops following, and the message stays where it is. */
   const land = useCallback(() => {
     setFollow(false, 'sent');
+    const el = scrollRef.current;
     const sent = sentElement();
-    if (sent) hold(sent);
-  }, [setFollow, sentElement, hold]);
+    if (el && sent) hold(placeOf(el, sent));
+  }, [setFollow, sentElement, hold, placeOf]);
 
   /** Glide to the end over `GLIDE_MS`, re-aiming every frame; reduced motion goes at once. A
    *  send's glide (`pin`) leaves the sent message where it lands: the view stops following. */
@@ -292,22 +304,20 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const expectedScrollHeight = scrollHeight + roomDelta;
     const hasSentEl = sendWaitRef.current !== null ? Boolean(sentElement()) : false;
     if (heldRef.current && !heldRef.current.row.isConnected) hold(null);
-    // Hidden (`display: none`): every box reads 0 and says nothing about the row.
-    const held = clientHeight > 0 ? heldRef.current : null;
+    const held = heldRef.current;
     const seen = held ? seenTop(el, held.row) : 0;
 
     // ── WRITE PHASE (the offset last: both heights bound it) ──────────────
     applySpacerPlan(plan);
     if (held) placeFloor(scrollTop + seen + held.below);
     if (!followRef.current) {
-      // During a history pull its own anchor moves the held row back (`holdTurnScrollAnchor`).
-      const pulling = contentRef.current?.style.overflowAnchor === 'none';
-      const moved = held && held.seen !== null && !pulling ? seen - held.seen : 0;
-      if (Math.abs(moved) >= 1) {
+      const moved = held && held.seen !== null ? seen - held.seen : 0;
+      if (held) held.top = scrollTop;
+      if (held && Math.abs(moved) >= 1) {
         markOwnScroll(OWN_SCROLL_MS);
         el.scrollTop = scrollTop + moved;
+        held.top = el.scrollTop;
       }
-      if (held) held.top = el.scrollTop;
       if (openedRef.current === 'closing' && isAtEnd(distanceFromEnd(el))) {
         setFollow(true, 'row-closed');
         setShowScrollButton(false);
@@ -320,7 +330,11 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     // A send glides once its message renders, and then stays where it lands.
     const waitedSince = sendWaitRef.current;
     if (waitedSince !== null) {
-      if (hasSentEl || performance.now() - waitedSince > SENT_WAIT_MS) glide(true);
+      if (hasSentEl || performance.now() - waitedSince > SENT_WAIT_MS) {
+        // The room under the new message is the page now, not the one an earlier row left.
+        hold(null);
+        glide(true);
+      }
       return;
     }
     // A glide in flight re-aims at the end on its next frame.
@@ -438,7 +452,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
 
     // Wheel: up = intent to leave; down = intent, and resumes at the end.
     const onWheel = (e: WheelEvent) => {
-      letGo();
+      if (e.deltaY !== 0) letGo();
       if (e.deltaY < 0) leaveEnd('wheel-up');
       requestAnimationFrame(() => {
         if (e.deltaY > 0) maybeResume('wheel-down');
@@ -491,15 +505,15 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       }
       if (isRowOpen(trigger)) {
         if (openedRef.current) openedRef.current = 'closing';
-        hold(trigger);
+        hold(placeOf(el, trigger));
         return;
       }
-      // A "Show more" sits under the text it opens and goes down with its end: hold that text.
-      hold(document.getElementById(trigger.getAttribute('aria-controls') ?? '') ?? trigger);
+      const place = placeOf(el, opensUnder(trigger));
       // Before the next layout, and only when the row did open: a click on a file name inside a
       // closed row opens the file instead.
       requestAnimationFrame(() => {
         if (trigger.isConnected && !isRowOpen(trigger)) return;
+        hold(place);
         const givesBack = followRef.current || openedRef.current !== null;
         setFollow(false, 'row-opened');
         openedRef.current = givesBack ? 'open' : null;
@@ -588,7 +602,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       document.removeEventListener('keydown', onKeyDown, { capture: true });
       el.removeEventListener('scroll', onScroll);
     };
-  }, [goToEnd, hasContent, setFollow, setShowScrollButton, stopGlide, hold, placeFloor]);
+  }, [goToEnd, hasContent, setFollow, setShowScrollButton, stopGlide, hold, placeOf, placeFloor]);
 
   return {
     scrollRef,
@@ -600,5 +614,6 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     smoothScrollToAbsoluteBottom,
     anchorTurn,
     startAtTop,
+    isRowHeld,
   };
 }

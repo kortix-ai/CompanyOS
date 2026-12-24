@@ -1008,6 +1008,7 @@ export function MessageAttachments({
                       e.stopPropagation();
                       setExpanded(true);
                     }}
+                    aria-expanded={false}
                     aria-label={tI18nComplete('textf9c98eec768a', {
                       value0: hidden,
                       value1: hidden === 1 ? '' : 's',

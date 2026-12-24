@@ -73,12 +73,14 @@ export function captureTurnScrollAnchor(container: HTMLElement): TurnScrollAncho
  * idempotent. An anchor that left the DOM is never written. The browser's own scroll anchoring
  * skips `content` for as long as the hold lasts: both would correct the same insertion. The style
  * goes on `content`, never on `container`: a container that turns anchoring off and on again keeps
- * the offset Chrome saved before, and the view jumps to it.
+ * the offset Chrome saved before, and the view jumps to it. While `isRowHeld` says that the
+ * auto-scroll keeps a row in place, it makes the correction and the hold only follows along.
  */
 export function holdTurnScrollAnchor(
   container: HTMLElement,
   content: HTMLElement,
   anchor: TurnScrollAnchor | null,
+  isRowHeld: () => boolean = () => false,
 ) {
   if (!anchor) return { apply() {}, release() {} };
   let heldTop: number | null = anchor.contentTop;
@@ -88,6 +90,10 @@ export function holdTurnScrollAnchor(
     const top = contentSpaceTop(container, anchor.element);
     const inserted = top - heldTop;
     if (inserted === 0) return;
+    if (isRowHeld()) {
+      heldTop = top;
+      return;
+    }
     const before = container.scrollTop;
     container.scrollTop = before + inserted;
     // Browsers round scrollTop. Carry subpixel error across successive layout

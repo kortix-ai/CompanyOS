@@ -2177,6 +2177,7 @@ export function SessionChat({
     smoothScrollToAbsoluteBottom,
     anchorTurn,
     startAtTop,
+    isRowHeld,
   } = useAutoScroll({ hasContent: messageCount > 0 });
   // Cmd/Ctrl+P prints the WHOLE conversation. The shortcut is intercepted
   // because neither half of what printing needs can be done in CSS: the
@@ -2236,7 +2237,7 @@ export function SessionChat({
     const content = contentRef.current;
     releaseOlderAnchor();
     const hold =
-      node && content ? holdTurnScrollAnchor(node, content, captureTurnScrollAnchor(node)) : null;
+      node && content ? holdTurnScrollAnchor(node, content, captureTurnScrollAnchor(node), isRowHeld) : null;
     olderAnchorRef.current = hold;
     try {
       await loadOlder();
@@ -2250,7 +2251,7 @@ export function SessionChat({
     window.setTimeout(() => {
       if (olderAnchorRef.current === hold) releaseOlderAnchor();
     }, 2 * OLDER_LOADING_MIN_MS);
-  }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor]);
+  }, [loadOlder, scrollRef, contentRef, releaseOlderAnchor, isRowHeld]);
   // The side panel loads the rest of the session's history through this same anchored pull
   // (`older-history-registry.ts`), so the transcript never jumps while it fills.
   // Only the chat that owns the session (its root thread) pulls for the panel, never a

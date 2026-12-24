@@ -3802,6 +3802,8 @@
       "jsonItems": "{count, plural, one {JSON · # ставка} few {JSON · # ставке} other {JSON · # ставки}}",
       "failedSentence": "Tok rada je stao pre nego što je završio.",
       "runningCount": "{count} radi",
+      "workingCount": "{count} у току",
+      "waitingCount": "{count} на чекању",
       "spent": "Потрошено {credits} кредита",
       "spentHint": "Колико је Kortix до сада наплатио за ово покретање: позиви модела и рачунарско време покретања и његових агената.",
       "waitingForYou": "Чека тебе · није покренуто",

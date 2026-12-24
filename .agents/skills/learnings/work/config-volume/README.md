@@ -150,6 +150,7 @@ with `--one-tree` an access list of more than 5,000 rows.
 - **Running sessions.** Nothing in a box is deleted: `/workspace` keeps its clone and all unsaved work. The session can
   no longer fetch or push it (403 `git_needs_manage`). The refusal names `kortix config push` and Files, which save
   the work. For a large workspace, choose a time with few `running_sessions`.
+  With one tree, a session whose `/workspace` is a clone keeps the clone and gets no tree: start a new session.
 - **Open change requests** of git branches cannot be merged as they are. Each one says so in its description, with what
   to do: ask an agent to make the change again, then close it. None is closed, and no branch is deleted.
 - **Pushes to the repository.** GitHub sync is off after the switch. A push to the default branch through Kortix, a merge
@@ -167,13 +168,15 @@ with `--one-tree` an access list of more than 5,000 rows.
 
 1. `$S --off --out off.jsonl <project id>`. The repository first gets every change made while the flag was on, config
    and `/Project` files alike. Then git serves the workspace, and change requests merge again.
-2. `config_off_not_in_git`: the repository did not take a change (its rules, a secret in a file, a conflict, `.gitignore`).
-   The answer names the paths. The flag stays on. Fix them and run it again, or use `--leave-behind`: the changes stay
+2. `config_off_not_in_git`: the repository did not take a change (its rules, a secret in a file, a conflict, a paused
+   export). The answer names the paths. The flag stays on. Fix them and run it again, or use `--leave-behind`: the changes stay
    in the config volume and in `/Project`, and the record names them.
+   Files that the repository's `.gitignore` names do not stop it: they stay in `/Project`, and the record lists them
+   as `ignored`.
 3. On again later is a new `--switch`. Git is then the truth.
 
 A workspace on one tree cannot go back. `KORTIX_CONFIG_VOLUMES=off` is for an emergency: every workspace runs from git
-at once, and nothing made since is sent to it.
+at once, as git is: what the export or the sync did not send yet is missing until the switch is back.
 
 ## Rollout watch
 

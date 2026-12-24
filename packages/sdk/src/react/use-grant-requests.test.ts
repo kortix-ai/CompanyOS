@@ -44,8 +44,8 @@ describe('useGrantRequests', () => {
   });
 
   test('refetchInterval polls the list while the caller waits for a decision; without it the shared contract decides', () => {
-    expect((useGrantRequests('w1', { refetchInterval: 15_000 }) as any).refetchInterval).toBe(15_000);
-    expect((useGrantRequests('w1') as any).refetchInterval).toBe(contract('inventory').refetchInterval);
+    expect(useGrantRequests('w1', { refetchInterval: 15_000 })).toMatchObject({ refetchInterval: 15_000 });
+    expect(useGrantRequests('w1')).toMatchObject({ refetchInterval: contract('inventory').refetchInterval });
   });
 
   test('the list is GET /workspaces/:id/grant-requests', async () => {

@@ -13,7 +13,7 @@ import { projects } from '@kortix/db';
 import { listFolderGrants, findProjectDrive, setFolderGrant } from '../drives/service';
 import { writeProjectFeatureFlag } from '../feature-flags/write';
 import { listConfigRows } from '../iam/path-access';
-import { findConfigVolume } from '../projects/config-volume';
+import * as configVolume from '../projects/config-volume';
 import { listVersionsOfPath } from '../projects/config-volume/paths';
 import { dryRunOneTree } from '../projects/one-tree/move';
 import * as rows from '../projects/one-tree/audiences';
@@ -57,7 +57,7 @@ async function refusesAndChangesNothing(ws: OneTreeWorkspace, expected: Record<s
 describe('the switch', () => {
   test('moves every file to its repository path and memory to /Memory, in one version; /Project stays as it was', async () => {
     const ws = await folderWorkspace(FOLDER);
-    const before = await findConfigVolume(ws.projectId);
+    const before = await configVolume.findConfigVolume(ws.projectId);
     const project = driveFiles(ws, '/Project');
     await switchOn(ws);
     expect((await flagsOf(ws.projectId)).config_one_tree).toBe(true);
@@ -65,7 +65,7 @@ describe('the switch', () => {
     expect(driveFiles(ws, '/Memory')).toEqual({ '/Memory/notes.md': '# Notes\n', '/Memory/deals/open.md': '# Open\n' });
     expect(driveFiles(ws, '/Project')).toEqual(project);
     const [version] = await listVersionsOfPath(ws.projectId, 'scripts/sync.py', { limit: 1 });
-    expect(version).toMatchObject({ versionId: (await findConfigVolume(ws.projectId))!.head!, author: { label: 'Kortix' } });
+    expect(version).toMatchObject({ versionId: (await configVolume.findConfigVolume(ws.projectId))!.head!, author: { label: 'Kortix' } });
     expect(version!.versionId).not.toBe(before!.head!);
   });
 
@@ -197,6 +197,18 @@ describe('nothing is lost on the way', () => {
     };
     await switchOn(ws);
     await Promise.all(saves);
+    expect(await configFiles(ws.projectId)).toEqual({ ...CONFIG, ...MOVED, 'workflows/daily.md': '# Daily, changed\n' } as Record<string, string>);
+  });
+
+  test('a config save that lands just before the upload is planned is kept: the switch reads again', async () => {
+    const ws = await folderWorkspace(FOLDER);
+    const stage = configVolume.stageConfigVersionBytes;
+    const staged = spyOn(configVolume, 'stageConfigVersionBytes').mockImplementation(async (...args) => {
+      staged.mockRestore();
+      await saveConfig(ws.projectId, { 'workflows/daily.md': '# Daily, changed\n' });
+      return stage(...args);
+    });
+    await switchOn(ws);
     expect(await configFiles(ws.projectId)).toEqual({ ...CONFIG, ...MOVED, 'workflows/daily.md': '# Daily, changed\n' } as Record<string, string>);
   });
 });

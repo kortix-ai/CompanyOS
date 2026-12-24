@@ -39,20 +39,6 @@ export function resolveCreateFailure(
   return reportedBySdk ? 'silent' : 'toast';
 }
 
-export {
-  COMMIT_CONFIRM_ATTEMPTS,
-  COMMIT_CONFIRM_DELAY_MS,
-  confirmCommitted,
-  errorCode,
-  isAmbiguousCreateFailure,
-} from '@kortix/shared';
-
-/** The server answered no (a 4xx): it holds no session for this create. Any other failure leaves that open. */
-export function isRefusedCreate(error: unknown): boolean {
-  const status = isRecord(error) ? error.status : undefined;
-  return typeof status === 'number' && status >= 400 && status < 500;
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }

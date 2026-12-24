@@ -4,6 +4,9 @@ import { NextRequest } from 'next/server';
 import en from '../../../translations/en.json';
 import de from '../../../translations/de.json';
 
+// server-only is a Next bundler guard; unit tests exercise the handlers directly.
+mock.module('server-only', () => ({}));
+
 let locale: 'en' | 'de' = 'en';
 const readSession = mock(async (_options: { minTtlSeconds: number; forceRefresh: boolean }) =>
   ({ status: 'ok', session: null, refreshed: false }));

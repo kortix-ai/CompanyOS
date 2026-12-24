@@ -303,6 +303,8 @@ const AUDIT_HTTP_ROUTE_KEYS = [
   "DELETE|v1|auth|mfa|factors|:factorId",
   "POST|v1|auth|mfa|factors|:factorId|challenge",
   "POST|v1|auth|mfa|factors|:factorId|verify",
+  "POST|v1|auth|mobile-handoff|exchange",
+  "POST|v1|auth|mobile-handoff|issue",
   "POST|v1|auth|oauth|exchange",
   "POST|v1|auth|password|reset",
   "POST|v1|auth|password|update",

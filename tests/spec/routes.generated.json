@@ -1375,6 +1375,14 @@
     },
     {
       "method": "POST",
+      "path": "/v1/auth/mobile-handoff/exchange"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/auth/mobile-handoff/issue"
+    },
+    {
+      "method": "POST",
       "path": "/v1/auth/oauth/exchange"
     },
     {

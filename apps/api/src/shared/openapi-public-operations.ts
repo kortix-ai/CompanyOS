@@ -32,6 +32,8 @@ export const PUBLIC_OPERATIONS: ReadonlySet<string> = new Set([
   'post /v1/auth/sign-in/oauth',
   'post /v1/auth/oauth/exchange',
   'post /v1/auth/refresh',
+  'post /v1/auth/mobile-handoff/issue', // Verifies the session bearer itself; returns a sealed one-time code.
+  'post /v1/auth/mobile-handoff/exchange', // Redeems the one-time PKCE-bound code; no bearer exists yet.
   'post /v1/auth/sign-in/sso',
   'post /v1/auth/password/reset',
   'get /v1/router/health',

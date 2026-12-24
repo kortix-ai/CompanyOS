@@ -165,7 +165,7 @@ On one machine `needs-input` p99 went from 32.4-32.9 to 32.6-35.8: the rounds ov
 - The connectors list read its rows after the check for the caller's own computers, then five batches in a row inside the account lookup, the ownership and the icons. The rows are now read next to the computer check, and again when that check wrote something. Only the audience still waits, for whether the caller is a service account. Still 18 statements.
 - Peer messages marked expired messages first, then listed. Both now start at once; the list is read again when a message expired.
 
-Base `066d917558`, 20/s, 40 connectors, sessions with 5 to 100 listed messages, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
+Base `066d917558`, 20/s, 27 connectors with 769 tools, lists of 15 to 100 messages, 4 alternating rounds a version on the same cores, 1,220 requests a round, no errors, ranges in ms:
 
 | Read | Database | p50 | p99 | p99 gain |
 |---|---|---|---|---:|
@@ -173,7 +173,7 @@ Base `066d917558`, 20/s, 40 connectors, sessions with 5 to 100 listed messages, 
 | peer messages | 4.2 ms away | 69-70 to 60-62 | 91-94 to 77-83 | 8% |
 | both | same machine | 11-18 to 11-15 | 29-38 to 28-37 | not claimed |
 
-Not changed: about 100 connector lists a day take over a second in prod. They run 57 to 81 statements and Git commands: they create or sync a connector on that read.
+Not changed: 104 of 27,158 connector lists took over a second in prod in 24 h. 31 of them ran Git commands, once per workspace, which fits the first list making the built-in connector. The other 73 are not explained.
 
 **Looked at, not changed: triggers and review summary.** Triggers (1,010 reads a day, p50 238 ms) waits for a Git fetch that keeps the list true to the manifest. Review summary already makes its counts at once.
 

@@ -229,6 +229,12 @@ jobs:
         # Only package quality runs that code: the core lanes skip the install.
         if: matrix.mode == 'packages'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ripgrep
+      - name: Install scanner workspace dependencies
+        # scripts/independent-glob-security.test.mjs imports the patched scanner
+        # tree, which lives in the separate .deepsec pnpm workspace.
+        if: matrix.lane == 'packages-rest'
+        working-directory: .deepsec
+        run: npx --yes pnpm@9.15.4 install --frozen-lockfile
       - name: Restore Chromium
         # packages-rest runs apps/web's layout test and core-db the runner unit
         # tests (tests/unit/evals-artifact-roles.test.ts): both launch Chromium.

@@ -212,6 +212,7 @@ if (repoChecks) {
     run(['node', '--test', 'scripts/refresh-staged-web-artifacts.test.mjs']),
     run(['node', '--test', 'scripts/gitleaks-allowlist.test.mjs']),
     run(['node', '--test', 'scripts/ci/slack-release-announce.test.mjs']),
+    run(['node', '--test', 'scripts/dependency-consumers.test.mjs']),
     // No package owns these: `./infra` discovers every edge-worker and deploy-script
     // test, and the two lockfile checks need Bun (Bun.YAML, Bun.semver), not vitest.
     run([
@@ -219,9 +220,16 @@ if (repoChecks) {
       'test',
       './infra',
       './scripts/eslint-policy.test.mjs',
+      './scripts/glob-security.test.mjs',
+      './.agents/skills/genui/scripts/score.test.ts',
       './tests/unit/dependency-advisories.test.js',
       './tests/unit/undici-advisory.test.js',
     ]),
+    // Imports the patched scanner tree from the separate .deepsec pnpm workspace,
+    // which the packages-rest lane installs before running this file.
+    run(['bun', 'test', './scripts/independent-glob-security.test.mjs']),
+    // Runs the workflow's git bootstrap in ubuntu:24.04; needs Docker and ~27 s.
+    run(['bun', 'test', './tests/shell/git-bootstrap.test.ts']),
   ]);
   await rejectFocusedTests(root);
 }

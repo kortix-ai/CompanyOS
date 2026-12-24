@@ -97,7 +97,8 @@
  * status (408, 429, 502, 503, 504, with `Retry-After` honoured) or a create
  * that is still pending (202 with no session id), the call waits and retries
  * the same idempotency key until the child exists, its signal aborts, or the
- * wait ceiling passes. A child at depth `maxDepth` cannot start another
+ * wait ceiling passes; an abort or ceiling cancels a still-pending keyed create
+ * and stops its child if it already exists. A child at depth `maxDepth` cannot start another
  * separate child (depth rides in `runtime_context` as `kortix.subagent.depth`):
  * the depth cap is the one refusal, and it names `session: "same"` as the way
  * out. An aborted parent call stops its child.
@@ -476,30 +477,30 @@ export async function cloudSpawnSession(
   const idempotencyKey = crypto.randomUUID()
   const now = opts.now ?? Date.now
   const sleep = opts.sleep ?? delay
-  // Once the API has accepted the create (a 202 pending with no session id),
-  // the child may exist under this key even if the parent aborts or its wait
-  // ceiling passes. Keep polling that key until the API resolves it, so an
-  // aborted parent can stop the child instead of leaving it unmanaged.
-  const pendingDeadline = now() + Math.max(input.waitMs ?? 0, opts.waitCeilingMs ?? 0, WAIT_CEILING_MS)
+  const createDeadline = now() + (input.waitMs ?? opts.waitCeilingMs ?? WAIT_CEILING_MS)
   let pendingSeen = false
   let created: Response | undefined
   let createdJson: { session_id?: string; sessionId?: string; status?: string } | null = null
+  const cancelPending = async (): Promise<void> => {
+    if (!pendingSeen) return
+    const childId = await cancelPendingCreate(http, idempotencyKey)
+    if (childId) await stopChild(http, childId)
+  }
   try {
     for (let pending = 0; ; pending++) {
-      const queued = await fetchWithCapacityQueue(
-        pendingSeen
-          ? { ...input, signal: undefined, beforeCreate: undefined, waitMs: undefined }
-          : input,
-        pendingSeen ? { ...opts, waitCeilingMs: Number.MAX_SAFE_INTEGER / 2 } : opts,
-        () =>
-          http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
-            method: 'POST',
-            headers: { ...http.headers, 'idempotency-key': idempotencyKey },
-            body: JSON.stringify(createBody),
-          }),
+      const queued = await fetchWithCapacityQueue(input, opts, () =>
+        http.fetchImpl(`${http.origin}/v1/workspaces/${encodeURIComponent(api.projectId)}/sessions`, {
+          method: 'POST',
+          headers: { ...http.headers, 'idempotency-key': idempotencyKey },
+          body: JSON.stringify(createBody),
+        }),
       )
-      if (queued.kind === 'aborted') return { sessionId: '', status: 'aborted', text: '', model }
+      if (queued.kind === 'aborted') {
+        await cancelPending()
+        return { sessionId: '', status: 'aborted', text: '', model }
+      }
       if (queued.kind === 'exhausted') {
+        await cancelPending()
         return { sessionId: '', status: 'error', text: '', error: `child session create answered ${queued.status}: ${queued.body.slice(0, 500)}`, model }
       }
       created = queued.response
@@ -513,12 +514,14 @@ export async function cloudSpawnSession(
       }
       pendingSeen = true
       const wait = Math.min(CAPACITY_RETRY_BASE_MS * 2 ** pending, CAPACITY_RETRY_MAX_MS)
-      if (now() + wait > pendingDeadline) {
+      if (now() + wait > createDeadline) {
+        await cancelPending()
         return { sessionId: '', status: 'error', text: '', error: `child session create is still ${body?.status ?? 'queued'} after waiting`, model }
       }
-      await sleep(wait, input.signal?.aborted ? undefined : input.signal)
+      await sleep(wait, input.signal)
     }
   } catch (err) {
+    await cancelPending()
     if (input.signal?.aborted) return { sessionId: '', status: 'aborted', text: '', model }
     return { sessionId: '', status: 'error', text: '', error: `child session create failed: ${errorText(err)}`, model }
   }
@@ -1085,6 +1088,22 @@ async function readLastTurnEnd(http: Http, childId: string): Promise<ChildReport
 }
 
 /** Best effort: `POST …/sessions/:childId/stop`. The parent box token owns the child, so it may stop it. */
+/** Cancel a keyed create that is still pending under this key; returns a child id if it already exists. */
+async function cancelPendingCreate(http: Http, idempotencyKey: string): Promise<string | null> {
+  try {
+    const res = await http.fetchImpl(
+      `${http.origin}/v1/workspaces/${encodeURIComponent(http.projectId)}/session-create-commands/cancel`,
+      { method: 'POST', headers: { ...http.headers, 'idempotency-key': idempotencyKey }, body: '{}' },
+    )
+    if (!res.ok) return null
+    const body = (await res.json().catch(() => null)) as { session_id?: string | null } | null
+    return typeof body?.session_id === 'string' && body.session_id ? body.session_id : null
+  } catch (err) {
+    logger.warn('[pi] cloud subagent cancel of pending create failed', { err: errorText(err) })
+    return null
+  }
+}
+
 async function stopChild(http: Http, childId: string): Promise<void> {
   try {
     await http.fetchImpl(sessionUrl(http, childId, '/stop'), { method: 'POST', headers: http.headers, body: '{}' })

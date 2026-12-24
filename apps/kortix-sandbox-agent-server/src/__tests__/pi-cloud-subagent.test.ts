@@ -495,41 +495,60 @@ describe('cloudSpawnSession — guardrails', () => {
     expect(new Set(creates.map((c) => c.headers['idempotency-key'])).size).toBe(1)
   })
 
-  test('a pending create keeps polling the same key past the wait ceiling until it has a session', async () => {
+  test('a pending create polls the same key and cancels at the wait ceiling', async () => {
     const { impl, calls } = fakeApi({
-      create: [
-        { status: 202, body: { status: 'pending', session_id: null } },
-        { status: 201, body: { session_id: 'child-1' } },
-      ],
-      rows: [IDLE],
-      log: report('done past ceiling'),
+      create: { status: 202, body: { status: 'pending', session_id: null } },
     })
     const result = await cloudSpawnSession(api(impl), { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go' }, { ...fast, waitCeilingMs: 0 })
-    expect(result).toMatchObject({ sessionId: 'child-1', status: 'completed', text: 'done past ceiling' })
+    expect(result).toMatchObject({ sessionId: '', status: 'error' })
+    expect(result.error).toContain('still pending')
     const creates = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))
-    expect(creates).toHaveLength(2)
-    expect(new Set(creates.map((c) => c.headers['idempotency-key'])).size).toBe(1)
+    expect(creates).toHaveLength(1)
+    const cancel = calls.find((c) => c.method === 'POST' && c.url.endsWith('/session-create-commands/cancel'))
+    expect(cancel?.headers['idempotency-key']).toBe(creates[0]!.headers['idempotency-key'])
   })
 
-  test('an abort while a create is pending keeps polling the same key, then stops the child', async () => {
+  test('an abort while a create is pending cancels the keyed create and stops polling', async () => {
     const abort = new AbortController()
     const { impl, calls } = fakeApi({
       create: [
         { status: 202, body: { status: 'pending', session_id: null } },
-        { status: 201, body: { session_id: 'child-1' } },
+        { status: 503, body: {}, headers: { 'retry-after': '1' } },
+        { status: 201, body: { session_id: 'child-late' } },
       ],
-      rows: [WORKING],
     })
     const result = await cloudSpawnSession(
       api(impl),
       { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go', signal: abort.signal },
+      { ...fast, waitCeilingMs: 5000, sleep: async () => { abort.abort() } },
+    )
+    expect(result).toMatchObject({ sessionId: '', status: 'aborted' })
+    expect(calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))).toHaveLength(1)
+    const cancel = calls.find((c) => c.method === 'POST' && c.url.endsWith('/session-create-commands/cancel'))
+    expect(cancel?.headers['idempotency-key']).toBe(calls.find((c) => c.url.endsWith('/sessions'))!.headers['idempotency-key'])
+    expect(calls.some((c) => c.url.endsWith('/sessions/child-late/stop'))).toBe(false)
+  })
+
+  test('cancelling a pending create that already created its session stops that child', async () => {
+    const abort = new AbortController()
+    const { impl, calls } = fakeApi({
+      create: { status: 202, body: { status: 'pending', session_id: null } },
+    })
+    const baseImpl = impl
+    const wrapped = (async (url: string, init?: RequestInit) => {
+      if ((init?.method ?? 'GET').toUpperCase() === 'POST' && url.endsWith('/session-create-commands/cancel')) {
+        calls.push({ url, method: 'POST', headers: { ...((init?.headers ?? {}) as Record<string, string>) } })
+        return new Response(JSON.stringify({ cancelled: false, session_id: 'child-later' }), { status: 200 })
+      }
+      return baseImpl(url, init)
+    }) as unknown as typeof fetch
+    const result = await cloudSpawnSession(
+      api(wrapped),
+      { title: 'x', agent: 'general', systemPrompt: '', prompt: 'go', signal: abort.signal },
       { ...fast, sleep: async () => { abort.abort() } },
     )
-    expect(result).toMatchObject({ sessionId: 'child-1', status: 'aborted' })
-    const creates = calls.filter((c) => c.method === 'POST' && c.url.endsWith('/sessions'))
-    expect(creates).toHaveLength(2)
-    expect(new Set(creates.map((c) => c.headers['idempotency-key'])).size).toBe(1)
-    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sessions/child-1/stop'))).toBe(true)
+    expect(result).toMatchObject({ sessionId: '', status: 'aborted' })
+    expect(calls.some((c) => c.method === 'POST' && c.url.endsWith('/sessions/child-later/stop'))).toBe(true)
   })
 
   test('a queued launch aborted by the parent creates no child and stops waiting', async () => {

@@ -1,6 +1,6 @@
 'use client';
 
-import { type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
+import { ApiError, type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders, useUpdateBot } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
@@ -8,7 +8,7 @@ import { useMemo } from 'react';
 import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
 import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
-import { errorToast } from '../../primitives/toast';
+import { useHeldWriteToast } from '../../internal/lib/held-write-toast';
 import { ModelSelector } from '../../session/models/model-selector';
 
 /**
@@ -44,7 +44,8 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       globalDefault: defaults.accountDefault,
     }).model ?? null;
   const config = useAgentConfig(projectId, bot.bot_id);
-  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id);
+  const saveConfig = useUpdateAgentConfig(projectId, bot.bot_id, { showErrors: false });
+  const heldToast = useHeldWriteToast();
   const block = config.data?.block ? behaviorBlock(config.data.block) : undefined;
   const picked = selected ? models.find((m) => m.providerID === selected.providerID && m.modelID === selected.modelID) : undefined;
   const variants = picked?.variants ? Object.keys(picked.variants) : undefined;
@@ -52,10 +53,10 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
   // The save writes the whole block back: only from a block read after the last model change, or it would undo it.
   const canSetThinking =
     !readOnly && !!block && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
-  // The server's reason is actionable (a platform-owned agent, a permission); the
-  // generic line stays only for an error that carries none.
+  // Only a server answer has a reason to show: a dropped connection's message is the browser's own.
+  // Caught on the promise, not in a `mutate` callback: those do not run once the person left the chat.
   const saveFailed = (error: unknown) =>
-    errorToast(error instanceof Error && error.message ? error.message : t('chat.modelSaveFailed'));
+    heldToast.toastWriteFailure(error, error instanceof ApiError && error.data && error.message ? error.message : t('chat.modelSaveFailed'));
 
   return (
     <ModelSelector
@@ -76,9 +77,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
           ? (variant) => {
               if ((variant ?? null) === (block.behavior?.variant ?? null)) return;
               const savedHadBehavior = block.behavior !== undefined;
-              saveConfig.mutate(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior), {
-                onError: saveFailed,
-              });
+              void saveConfig.mutateAsync(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior)).catch(saveFailed);
             }
           : undefined,
       }}
@@ -87,13 +86,10 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
         if (readOnly) return;
         const next = model ? modelKeyToWire(model) : null;
         if (next === (bot.model ?? null)) return;
-        update.mutate(
-          { botId: bot.bot_id, input: { model: next } },
-          {
-            onError: saveFailed,
-            onSettled: () => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }),
-          },
-        );
+        void update
+          .mutateAsync({ botId: bot.bot_id, input: { model: next } })
+          .catch(saveFailed)
+          .finally(() => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }));
       }}
     />
   );

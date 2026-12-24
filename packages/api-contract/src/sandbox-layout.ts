@@ -58,6 +58,7 @@ export const KORTIXD_SHARED_SOURCES = [
   'packages/shared/src/workspace-tree.ts',
   'packages/shared/src/workspace-tree-client.ts',
   'packages/shared/src/workspace-tree-fs.ts',
+  'packages/shared/src/utils/string.ts',
   'packages/api-contract/src/browser-intent.ts',
   'packages/api-contract/src/claude-agent.ts',
   'packages/api-contract/src/compiled-agent-config-env.ts',

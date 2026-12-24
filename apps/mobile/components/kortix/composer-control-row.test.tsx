@@ -52,6 +52,10 @@ mock.module('react-native-reanimated', () => ({
   FadeIn: entering,
   FadeOut: entering,
   LayoutAnimationConfig: ({ children }: HostProps) => children,
+  interpolate: (v: number, [a, b]: number[], [from, to]: number[]) => from + ((v - a) / (b - a)) * (to - from),
+  useAnimatedStyle: (f: () => unknown) => f(),
+  useSharedValue: (value: unknown) => React.useRef({ value }).current,
+  withSpring: (to: number) => to,
 }));
 mock.module('@/lib/icons', () => ({
   ArrowUpIcon: host('icon-arrow-up'),
@@ -245,5 +249,57 @@ describe('composer control row', () => {
     expect(tree!.root.findAll((n) => (n.type as string) === 'custom-attach-menu')).toHaveLength(1);
     expect(buttons.some((b) => b.accessibilityLabel === 'Add photos or files')).toBe(false);
     expect(buttons.some((b) => b.accessibilityLabel === 'Send')).toBe(true);
+  });
+});
+
+describe('pill and card', () => {
+  const AttachMenu = host('attach-menu') as React.FC<Record<string, unknown>>;
+  const props = {
+    collapsible: true,
+    value: '',
+    onChangeText: () => {},
+    onSubmit: () => {},
+    attachControl: React.createElement(AttachMenu),
+    chip: { label: 'Agent', variant: 'ghost' as const },
+  };
+  const field = () => tree!.root.findByType('text-input' as never);
+  const menu = () => tree!.root.findByType('attach-menu' as never);
+  const chipHidden = () =>
+    tree!.root.findAll((n) => (n.type as string) === 'animated-view' && n.props.accessibilityElementsHidden === true).length > 0;
+
+  test('one text field stays mounted while the pill opens and folds', () => {
+    render(props);
+    const before = field();
+    expect(before.props.placeholder).toBe('Ask anything');
+    expect(chipHidden()).toBe(true);
+    act(() => before.props.onFocus());
+    expect(field()).toBe(before);
+    expect(chipHidden()).toBe(false);
+    act(() => before.props.onBlur());
+    expect(field()).toBe(before);
+    expect(chipHidden()).toBe(true);
+  });
+
+  test('the attach menu knows how far the add button is from the corner of the input', () => {
+    render(props);
+    expect(menu().props.menuInset).toBe(4);
+    act(() => field().props.onFocus());
+    expect(menu().props.menuInset).toBe(8);
+  });
+
+  test('an open menu holds the card open through a blur, and lets it fold when it closes', () => {
+    render(props);
+    act(() => field().props.onFocus());
+    act(() => menu().props.onMenuOpenChange(true));
+    act(() => field().props.onBlur());
+    expect(chipHidden()).toBe(false);
+    act(() => menu().props.onMenuOpenChange(false));
+    expect(chipHidden()).toBe(true);
+  });
+
+  test('a menu opened from the pill leaves the pill folded', () => {
+    render(props);
+    act(() => menu().props.onMenuOpenChange(true));
+    expect(chipHidden()).toBe(true);
   });
 });

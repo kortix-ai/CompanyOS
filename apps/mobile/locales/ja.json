@@ -1324,7 +1324,6 @@
     "backToWorkspaces": "ワークスペースに戻る"
   },
   "approvals": {
-    "changeRequestAsk": "この変更を承認しますか？",
     "waitingManagers": "このワークスペースを管理する人が、この呼び出しを承認または拒否できます。",
     "waitingTitle": "承認待ち",
     "waitingWho": "このセッションを開始した人、またはこのワークスペースを管理する人が、この呼び出しを承認または拒否できます。"
@@ -1531,6 +1530,17 @@
     "options": "ライブラリのオプション"
   },
   "review": {
+    "session": {
+      "title": "変更リクエスト",
+      "button": {
+        "needs_you": "変更リクエスト、{{count}}件が対応待ち",
+        "checking": "変更リクエスト、確認中",
+        "open": "変更リクエスト、レビュー待ち",
+        "changes_requested": "変更リクエスト、修正依頼済み",
+        "applied": "変更リクエスト、適用済み",
+        "closed": "変更リクエスト、クローズ済み"
+      }
+    },
     "risk": {
       "level": {
         "none": "リスクなし",

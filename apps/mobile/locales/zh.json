@@ -1324,7 +1324,6 @@
     "backToWorkspaces": "返回工作区"
   },
   "approvals": {
-    "changeRequestAsk": "批准此更改？",
     "waitingManagers": "管理此工作区的人可以批准或拒绝此次调用。",
     "waitingTitle": "等待批准",
     "waitingWho": "启动此会话的人或管理此工作区的人可以批准或拒绝此次调用。"
@@ -1531,6 +1530,17 @@
     "options": "资料库选项"
   },
   "review": {
+    "session": {
+      "title": "更改请求",
+      "button": {
+        "needs_you": "更改请求，{{count}} 个等待你处理",
+        "checking": "更改请求，正在检查",
+        "open": "更改请求，等待审核",
+        "changes_requested": "更改请求，已要求修改",
+        "applied": "更改请求，已应用",
+        "closed": "更改请求，已关闭"
+      }
+    },
     "risk": {
       "level": {
         "none": "无风险",

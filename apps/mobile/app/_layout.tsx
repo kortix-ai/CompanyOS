@@ -348,6 +348,21 @@ export default function RootLayout() {
     };
   }, [activeColorScheme, useSystemStatusBarIOS]);
 
+  // iOS: apps built with the iOS 27 SDK ignore the app-level status bar calls
+  // above. UIKit asks the top native screen instead, and a screen with no style
+  // follows the phone's Light/Dark, not the app's (black clock on a black page).
+  // Needs `UIViewControllerBasedStatusBarAppearance: true` in app.json.
+  const rootScreenOptions = React.useMemo(
+    () =>
+      Platform.OS === 'ios'
+        ? {
+            ...ROOT_STACK_SCREEN_OPTIONS,
+            statusBarStyle: activeColorScheme === 'dark' ? ('light' as const) : ('dark' as const),
+          }
+        : ROOT_STACK_SCREEN_OPTIONS,
+    [activeColorScheme]
+  );
+
   const fontsReady = fontsLoaded || Boolean(fontError);
 
   return (
@@ -384,7 +399,7 @@ export default function RootLayout() {
                               stores keep updating, and it renders the latest state when it
                               shows again. The stream, its cues and push run above the
                               stack (`SandboxProvider`, this layout), so they never freeze. */}
-                          <Stack screenOptions={ROOT_STACK_SCREEN_OPTIONS}>
+                          <Stack screenOptions={rootScreenOptions}>
                             <Stack.Screen name="index" options={{ animation: 'none' }} />
                             {/* First run (COR-161): the upgrade screen, then
                                 the first project. Both open with replace from

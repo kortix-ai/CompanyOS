@@ -2,8 +2,9 @@
  * ProjectHome — the project screen when no chat is open (COR-34).
  *
  * The Kortix symbol sits dead centre, alone (Jay, 2026-09-21: no sentence, no
- * project name), and the chat input is pinned to the bottom. Nothing else: no
- * starter chips, cards, or lists. The floating header (hamburger · agent pill ·
+ * project name), and the chat input is pinned to the bottom. A workspace with
+ * connected connectors shows their suggestion rows (`HomeSuggestions`) in the
+ * symbol's place while the composer is empty; never default prompts. The floating header (hamburger · agent pill ·
  * `···`, which opens the project sheet) is the project screen's chrome, shared
  * with the thread, not part of this content.
  *
@@ -105,7 +106,7 @@ import {
 } from '@/lib/session/model-picker';
 import type { Agent, Command } from '@/lib/session/runtime-data';
 import { SlashCommandSuggestions } from '@/components/session/SlashCommandSuggestions';
-import { HomeSuggestions } from '@/components/session/HomeSuggestions';
+import { HomeSuggestions, useHomeSuggestions } from '@/components/session/HomeSuggestions';
 import { attachedArtifactState, type ArtifactChatContext, type AttachedArtifactState } from '@/lib/artifacts/artifact-chat';
 import { BrowserIcon, FileTextIcon, WarningCircleIcon, XIcon } from '@/lib/icons';
 import { useArtifactChatStore } from '@/stores/artifact-chat-store';
@@ -616,7 +617,6 @@ export function ProjectHome({
             onSubmit={submitNow}
             autoFocus
             inputRef={composerInputRef}
-            onAttachClipboardImage={() => openAttachSource('paste')}
             heroOpacity={heroOpacity}
             heroChannelRef={heroChannelRef}
             disabled={isSending}
@@ -703,7 +703,6 @@ function HomeComposer({
   commands,
   onSubmit,
   onPasteFile,
-  onAttachClipboardImage,
   heroOpacity,
   heroChannelRef,
   ...composer
@@ -713,7 +712,6 @@ function HomeComposer({
   commands: Command[];
   onSubmit: (draft: string, pastes: PastedContent[]) => Promise<void>;
   onPasteFile: (files: AttachedFile[]) => void;
-  onAttachClipboardImage: () => void;
   heroOpacity: SharedValue<number>;
   heroChannelRef: React.MutableRefObject<HeroVisibilityChannel>;
   autoFocus: boolean;
@@ -800,15 +798,18 @@ function HomeComposer({
     },
     [inputRef],
   );
-  const showSuggestions =
+  const suggestions = useHomeSuggestions(projectId);
+  const emptyComposer =
     draft.length === 0 &&
     pasted.pastes.length === 0 &&
     composer.attachments.length === 0 &&
     !composer.header &&
     !composer.sending;
+  const showSuggestions = emptyComposer && !!suggestions?.length;
   // A tall draft would sit over the symbol: the hero gives way to it too.
   const tallDraft = draft.includes('\n') || draft.length > 140;
-  const hideHero = showSuggestions || tallDraft;
+  // While the connectors load, neither shows: no logo that flashes before the rows.
+  const hideHero = showSuggestions || tallDraft || (emptyComposer && suggestions === null);
   React.useEffect(() => {
     if (!hideHero) {
       heroChannelRef.current.hidden = false;
@@ -827,11 +828,10 @@ function HomeComposer({
 
   return (
     <View>
-      {showSuggestions ? (
+      {showSuggestions && suggestions ? (
         <HomeSuggestions
-          projectId={projectId}
+          rows={suggestions}
           onPickPrompt={pickPrompt}
-          onAttachClipboardImage={onAttachClipboardImage}
         />
       ) : null}
       {slashMatches.length > 0 && (

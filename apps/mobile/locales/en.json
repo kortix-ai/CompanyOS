@@ -1325,7 +1325,6 @@
     "backToWorkspaces": "Back to workspaces"
   },
   "approvals": {
-    "changeRequestAsk": "Approve this change?",
     "waitingManagers": "Anyone who manages this workspace can approve or deny it.",
     "waitingTitle": "Waiting on approval",
     "waitingWho": "The person who started this session or anyone who manages this workspace can approve or deny it."
@@ -1537,6 +1536,17 @@
     "options": "Library options"
   },
   "review": {
+    "session": {
+      "title": "Change requests",
+      "button": {
+        "needs_you": "Change requests, {{count}} waiting for you",
+        "checking": "Change requests, checking",
+        "open": "Change requests, waiting for review",
+        "changes_requested": "Change requests, changes requested",
+        "applied": "Change requests, applied",
+        "closed": "Change requests, closed"
+      }
+    },
     "risk": {
       "level": {
         "none": "No risk",

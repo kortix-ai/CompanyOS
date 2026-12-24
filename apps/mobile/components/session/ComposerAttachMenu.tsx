@@ -1,13 +1,12 @@
 /**
  * ComposerAttachMenu — the composer's `+` pull-down menu (iOS 26 native style).
  *
- * - iOS (`AttachedIosMenu`): the system Liquid Glass menu (`UIButton.menu`
- *   in `modules/kortix-context-menu`), attached above the `+` so it opens
- *   upward and never covers the `+` or the message field.
- * - iOS binaries built before that view (`IosAttachMenu`): the SwiftUI
- *   `Menu`, which grows out of the `+` and covers the composer.
- * The composer holds its full card open while a menu is up
- * (`holdForAttach` in `composer.tsx`), so the input never folds away.
+ * - iOS (`IosAttachMenu`): the system Liquid Glass menu (SwiftUI `Menu`). It
+ *   grows out of the `+`, over the corner of the input, and the rest of the
+ *   input stays in place. Two things keep it so: the composer draws its glass
+ *   behind the `+`, not around it, and nothing extends the keyboard's area up
+ *   to the input (a `KeyboardGestureArea` offset does: the menu then floats
+ *   above the input).
  *   Each action dismisses the keyboard and defers into `requestAnimationFrame`
  *   so `UIMenu` dismissal never races with native pickers or sheets.
  * - Android / fallback (no `ExpoUI`): renders an origin-aware floating dropdown
@@ -52,12 +51,8 @@ import {
 } from '@/lib/icons';
 import type { AttachSourceId } from '@/lib/session/attach-sources';
 import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
-import { NativeMenuButtonView, type NativeContextMenuAction } from '@/modules/kortix-context-menu';
 import { THEME, toHexColor, withAlpha } from '@/lib/utils/theme';
 import { cn } from '@/lib/utils/utils';
-
-/** iOS uses the system menu. `true` forces the RN dropdown everywhere. */
-const USE_GLASS_DROPDOWN = false;
 
 const CONTROL_SIZE = 40;
 const CONTROL_ICON_SIZE = 21;
@@ -87,8 +82,10 @@ export interface ComposerAttachMenuProps {
   accessibilityLabel?: string;
   /** Override Liquid Glass styling (defaults to reactive `useLiquidGlassAvailable()`). */
   glassy?: boolean;
-  /** Fires when the Android/fallback popover opens or closes so the composer can release `attachHold`. */
+  /** Fires when the menu opens or closes: the composer keeps its card open under it. */
   onMenuOpenChange?: (open: boolean) => void;
+  /** Points between the `+` and the edges of the input: the dropdown lines up with the input's corner. */
+  menuInset?: number;
 }
 
 export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
@@ -98,26 +95,14 @@ export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
   accessibilityLabel = 'Add photos or files',
   glassy,
   onMenuOpenChange,
+  menuInset = 0,
 }: ComposerAttachMenuProps) {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const liquidGlass = useLiquidGlassAvailable();
   const isGlass = glassy ?? liquidGlass;
 
-  if (NativeMenuButtonView && !USE_GLASS_DROPDOWN) {
-    return (
-      <AttachedIosMenu
-        isDark={isDark}
-        isGlass={isGlass}
-        disabled={disabled}
-        accessibilityLabel={accessibilityLabel}
-        onPickSource={onPickSource}
-        onRecentFiles={onRecentFiles}
-      />
-    );
-  }
-
-  if (NATIVE_MENU_AVAILABLE && !USE_GLASS_DROPDOWN) {
+  if (NATIVE_MENU_AVAILABLE) {
     return (
       <IosAttachMenu
         isDark={isDark}
@@ -132,6 +117,7 @@ export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
 
   return (
     <FallbackAttachMenu
+      menuInset={menuInset}
       isDark={isDark}
       isGlass={isGlass}
       disabled={disabled}
@@ -142,79 +128,6 @@ export const ComposerAttachMenu = React.memo(function ComposerAttachMenu({
     />
   );
 });
-
-const ATTACH_ACTIONS: NativeContextMenuAction[] = [
-  { id: 'camera', title: 'Camera', systemImage: 'camera' },
-  { id: 'photos', title: 'Photos', systemImage: 'photo.on.rectangle' },
-  { id: 'files', title: 'Files', systemImage: 'doc' },
-];
-const RECENT_ACTION: NativeContextMenuAction = {
-  id: 'recent',
-  title: 'Recent files',
-  systemImage: 'square.stack',
-  section: 1,
-};
-
-/**
- * The system menu (`UIButton.menu`, Liquid Glass) attached ABOVE the `+`
- * (`NativeMenuButtonView`): it opens upward and leaves the `+` and the
- * message field visible. React Native draws the `+` face.
- */
-function AttachedIosMenu({
-  isDark,
-  isGlass,
-  disabled,
-  accessibilityLabel,
-  onPickSource,
-  onRecentFiles,
-}: {
-  isDark: boolean;
-  isGlass: boolean;
-  disabled: boolean;
-  accessibilityLabel: string;
-  onPickSource: (source: AttachSourceId) => void;
-  onRecentFiles?: () => void;
-}) {
-  const MenuView = NativeMenuButtonView!;
-  const colors = THEME[isDark ? 'dark' : 'light'];
-  const fill = isGlass
-    ? toHexColor(colors.foreground, isDark ? 0.13 : 0.08)
-    : toHexColor(colors.secondary);
-  const actions = React.useMemo(
-    () => (onRecentFiles ? [...ATTACH_ACTIONS, RECENT_ACTION] : ATTACH_ACTIONS),
-    [onRecentFiles],
-  );
-  const handleAction = React.useCallback(
-    (event: { nativeEvent: { id: string } }) => {
-      const id = event.nativeEvent.id;
-      if (id === 'recent') {
-        if (onRecentFiles) deferAfterMenuDismiss(onRecentFiles);
-        return;
-      }
-      deferAfterMenuDismiss(() => onPickSource(id as AttachSourceId));
-    },
-    [onPickSource, onRecentFiles],
-  );
-
-  return (
-    <MenuView
-      actions={actions}
-      enabled={!disabled}
-      onPressAction={handleAction}
-      accessible
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel}
-      accessibilityState={{ disabled }}
-      style={{ width: CONTROL_SIZE, height: CONTROL_SIZE, opacity: disabled ? 0.5 : 1 }}>
-      <View
-        pointerEvents="none"
-        className="flex-1 items-center justify-center rounded-full"
-        style={{ backgroundColor: fill }}>
-        <Icon as={PlusIcon} size={CONTROL_ICON_SIZE} className="text-foreground" />
-      </View>
-    </MenuView>
-  );
-}
 
 function IosAttachMenu({
   isDark,
@@ -293,6 +206,7 @@ interface FallbackMenuRow {
 }
 
 function FallbackAttachMenu({
+  menuInset,
   isDark,
   isGlass,
   disabled,
@@ -301,6 +215,7 @@ function FallbackAttachMenu({
   onRecentFiles,
   onMenuOpenChange,
 }: {
+  menuInset: number;
   isDark: boolean;
   isGlass: boolean;
   disabled: boolean;
@@ -314,6 +229,7 @@ function FallbackAttachMenu({
   return (
     <PopoverPrimitive.Root onOpenChange={onMenuOpenChange}>
       <FallbackAttachPopoverInner
+        menuInset={menuInset}
         isDark={isDark}
         isGlass={isGlass}
         disabled={disabled}
@@ -328,6 +244,7 @@ function FallbackAttachMenu({
 }
 
 function FallbackAttachPopoverInner({
+  menuInset,
   isDark,
   isGlass,
   disabled,
@@ -337,6 +254,7 @@ function FallbackAttachPopoverInner({
   onPickSource,
   onRecentFiles,
 }: {
+  menuInset: number;
   isDark: boolean;
   isGlass: boolean;
   disabled: boolean;
@@ -360,6 +278,14 @@ function FallbackAttachPopoverInner({
   React.useEffect(() => {
     if (disabled && open) closeMenu();
   }, [disabled, open, closeMenu]);
+
+  // Android's Back hides an open keyboard before it reaches this menu. The
+  // input then drops, so a menu that stayed would hang where the input was.
+  React.useEffect(() => {
+    if (!open || Platform.OS !== 'android') return;
+    const subscription = Keyboard.addListener('keyboardDidHide', closeMenu);
+    return () => subscription.remove();
+  }, [open, closeMenu]);
 
   const toggleMenu = React.useCallback(() => {
     if (disabled) return;
@@ -439,7 +365,8 @@ function FallbackAttachPopoverInner({
             <PopoverPrimitive.Content
               side={side}
               align="start"
-              sideOffset={POPOVER_SIDE_OFFSET}
+              alignOffset={-menuInset}
+              sideOffset={side === 'top' ? -(CONTROL_SIZE + menuInset) : POPOVER_SIDE_OFFSET}
               avoidCollisions
               insets={{ top: insets.top + 8, bottom: insets.bottom + 12, left: 16, right: 16 }}>
               <AnimatedPopoverCard

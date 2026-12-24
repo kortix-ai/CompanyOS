@@ -12,11 +12,16 @@
  * 2026-10-20): the system glass (`LiquidGlass`, interactive) wraps the card
  * and draws the surface and its rim, so the hairline border, blur and tint
  * go. Android and older iOS keep the frosted card.
- * No animation, a plain placeholder. Every control is a design-system
+ * Every control is a design-system
  * `Button`: secondary `rounded-full` for add, a `sm` chip with the agent name
  * (ghost; secondary for "Connect model", KRTX-247), and a round send button that fills with the active accent tint once
  * there is text, a paste or a file to send. The control row is 40pt: `icon-md` icon buttons with 20–21pt glyphs.
  * Text is 16.5pt Roobert Regular (23pt line height, capped at 1.35x Dynamic Type).
+ *
+ * Pill and card (`collapsible`): one shared value, `open`, runs 0 (one row:
+ * add · field · mic · send) to 1 (the field above the row). It moves the one
+ * real `TextInput` between the two places, so nothing is swapped and the
+ * switch can turn around half-way. The spring is the iOS keyboard's own.
  *
  * Dictation: a ghost mic button before Send, shown when the server serves
  * dictation for `projectId`. While recording the control row crossfades into
@@ -38,7 +43,16 @@ import {
 import { requireOptionalNativeModule } from 'expo';
 import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { useColorScheme } from 'nativewind';
-import Animated, { Easing, FadeIn, FadeOut, LayoutAnimationConfig } from 'react-native-reanimated';
+import Animated, {
+  Easing,
+  FadeIn,
+  FadeOut,
+  LayoutAnimationConfig,
+  interpolate,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import {
   ArrowUpIcon as ArrowUp,
   ArrowsInSimpleIcon as ArrowsIn,
@@ -93,16 +107,19 @@ function ControlButton({ className, ...props }: React.ComponentProps<typeof Butt
 // floating composer, under a page-colour tint that keeps the text legible.
 // iOS blurs natively (`UIVisualEffectView`). Android never loads `expo-blur`
 // and draws the tint only.
-const FROSTED_CARD_CLASS = 'overflow-hidden border border-border p-2';
-// The Liquid Glass card: same continuous 28pt capsule corners and inset, no
-// border (the glass draws its own rim).
-const GLASS_CARD_CLASS = 'p-2';
+const FROSTED_CARD_CLASS = 'overflow-hidden border border-border';
 const CARD_RADIUS = 28;
 const CARD_CORNER_STYLE = { borderRadius: CARD_RADIUS, borderCurve: 'continuous' as const } as const;
 const CONTROL_ROW_HEIGHT = 40;
-/** The pill's field is clipped to nothing; it stays mounted so focus and the ref keep working. */
-const COLLAPSED_FIELD_STYLE = { height: 0, overflow: 'hidden' } as const;
-const PLACEHOLDER_IN = FadeIn.duration(160).easing(Easing.out(Easing.cubic));
+/** The card's inset around its content, folded and open. */
+const PILL_PADDING = 4;
+const CARD_PADDING = 8;
+/**
+ * The iOS keyboard's spring, critically damped: the card opens and folds in
+ * step with the keyboard, and keeps its speed when it is turned around.
+ * Reduce Motion jumps to the end (Reanimated's default).
+ */
+const FOLD_SPRING = { mass: 3, stiffness: 1000, damping: 110 } as const;
 const INPUT_LINE_HEIGHT = 23;
 const INPUT_MAX_FONT_SCALE = 1.35;
 
@@ -146,6 +163,27 @@ const ROW_OUT = FadeOut.duration(120).easing(Easing.out(Easing.quad));
 const ROW_LAYER = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } as const;
 
 const NO_PASTES: PastedContent[] = [];
+/**
+ * Android hides the keyboard on Back without blurring the field. The
+ * controller's `keyboardWillHide` comes as the keyboard starts to leave, so the
+ * card folds with it; React Native only reports the end (`keyboardDidHide`).
+ */
+function onAndroidKeyboardHide(callback: () => void): () => void {
+  try {
+    const { KeyboardEvents } = require('react-native-keyboard-controller') as Partial<
+      typeof import('react-native-keyboard-controller')
+    >;
+    if (KeyboardEvents) {
+      const sub = KeyboardEvents.addListener('keyboardWillHide', callback);
+      return () => sub.remove();
+    }
+  } catch {
+    // Native keyboard controller unavailable; fall back to RN Keyboard events.
+  }
+  const sub = Keyboard.addListener('keyboardDidHide', callback);
+  return () => sub.remove();
+}
+
 const EMPTY_ATTACHMENTS: AttachedFile[] = [];
 
 /** About seven lines at default size, then the field scrolls. */
@@ -200,11 +238,14 @@ function getLiveKeyboardHeight(): number {
   }
   return Keyboard.metrics()?.height ?? 0;
 }
-/** Blur to collapse, in ms: a tap on a control in the card lands first. */
-const COLLAPSE_DELAY_MS = 140;
 /** Right padding that keeps text clear of the clear and expand controls (2 × 32 pt + 8). */
 const TOP_CONTROLS_INSET = 72;
 const INPUT_PADDING_TOP = 6;
+const INPUT_PADDING_LEFT = 10;
+/** The folded field starts here: past the add button, the row's gap and 4pt. */
+const PILL_TEXT_LEFT = CONTROL_ROW_HEIGHT + 8 + 4;
+/** Kept clear at the folded field's right for mic and send. */
+const PILL_CONTROLS_INSET = CONTROL_ROW_HEIGHT * 2 + 16;
 /** The hidden copy that measures the field: same box, never seen or touched. */
 const styles = StyleSheet.create({
   sizer: { position: 'absolute', left: 0, right: 0, top: 0, opacity: 0 },
@@ -229,8 +270,6 @@ interface ComposerProps {
   /** Omit while the viewer may not stop the running turn: the row then shows no Stop, and Send queues. */
   onStop?: () => void;
   autoFocus?: boolean;
-  /** `nativeID` of the text field. The thread's `KeyboardGestureArea` names it. */
-  inputNativeID?: string;
   maxLength?: number;
   inputRef?: React.Ref<TextInputInstance>;
   onSelectionChange?: (e: TextInputSelectionChangeEvent) => void;
@@ -265,8 +304,8 @@ interface ComposerProps {
   sending?: boolean;
   /**
    * Unfocused and empty, the card folds into one pill row: add · field · mic ·
-   * send. Focus or content opens the full card. The
-   * thread composer folds; the project home stays open.
+   * send. Focus or content opens the full card. The project home and the
+   * thread both fold.
    */
   collapsible?: boolean;
 }
@@ -282,7 +321,6 @@ export const Composer = React.memo(function Composer({
   busy,
   onStop,
   autoFocus,
-  inputNativeID,
   maxLength,
   inputRef,
   onSelectionChange,
@@ -337,51 +375,29 @@ export const Composer = React.memo(function Composer({
   // A recording whose words never arrived waits here, oldest first, until Retry lands them or Discard drops it.
   const keptClip = dictation.active ? undefined : dictation.pending[0];
   const { confirm, dialog: discardDialog } = useConfirmDialog();
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, fontScale } = useWindowDimensions();
   const insets = useSafeComposerInsets();
 
   // Fold state: focused, or holding anything, keeps the full card open.
   const [focused, setFocused] = React.useState(!!autoFocus);
-  const collapseTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const pendingFocusRef = React.useRef(false);
-  const pendingFocusFrameRef = React.useRef<number | null>(null);
-  React.useEffect(() => () => {
-    if (collapseTimer.current) clearTimeout(collapseTimer.current);
-    if (pendingFocusFrameRef.current !== null) cancelAnimationFrame(pendingFocusFrameRef.current);
-  }, []);
-  // A touch on the attach control holds the card open: the native `+` menu
-  // takes focus from the field, and the card must not fold into the pill
-  // under the menu. On Android, `onMenuOpenChange(false)` clears the hold as
-  // soon as the popover closes so it never sticks open.
+  // The attach menu is up over an open card: the card stays open under it,
+  // whatever happens to the field's focus, until the menu closes. A menu
+  // opened from the pill leaves the pill as it is.
   const [attachHold, setAttachHold] = React.useState(false);
-  const holdForAttach = React.useCallback(() => {
-    if (collapseTimer.current) clearTimeout(collapseTimer.current);
-    collapseTimer.current = null;
-    setAttachHold(true);
+  const compactRef = React.useRef(false);
+  const handleAttachMenuOpenChange = React.useCallback((menuOpen: boolean) => {
+    setAttachHold(menuOpen && !compactRef.current);
   }, []);
-  const handleAttachMenuOpenChange = React.useCallback(
-    (open: boolean) => {
-      if (open) {
-        holdForAttach();
-      } else {
-        setAttachHold(false);
-      }
-    },
-    [holdForAttach],
-  );
-  const handleFocus = React.useCallback(() => {
-    if (collapseTimer.current) clearTimeout(collapseTimer.current);
-    collapseTimer.current = null;
-    setAttachHold(false);
-    setFocused(true);
-  }, []);
-  const handleBlur = React.useCallback(() => {
-    if (collapseTimer.current) clearTimeout(collapseTimer.current);
-    collapseTimer.current = setTimeout(() => setFocused(false), COLLAPSE_DELAY_MS);
-  }, []);
+  const handleFocus = React.useCallback(() => setFocused(true), []);
+  const handleBlur = React.useCallback(() => setFocused(false), []);
   const hasContent =
     value.length > 0 || attachments.length > 0 || pastes.length > 0 || !!header || !!keptClip;
   const compact = collapsible && !focused && !attachHold && !hasContent && !dictation.active;
+  compactRef.current = compact;
+  const open = useSharedValue(compact ? 0 : 1);
+  React.useEffect(() => {
+    open.value = withSpring(compact ? 0 : 1, FOLD_SPRING);
+  }, [compact, open]);
   // The field's height comes from a hidden copy of the text, laid out in the
   // same box. `onContentSizeChange` misses a value set in code (a picked
   // suggestion, a restored draft), and the field then kept its old height.
@@ -410,21 +426,12 @@ export const Composer = React.memo(function Composer({
   // blur explicitly so an empty collapsible composer re-collapses cleanly.
   React.useEffect(() => {
     if (Platform.OS !== 'android' || !collapsible || !focused) return;
-    const sub = Keyboard.addListener('keyboardDidHide', () => {
-      if (collapsible && focused) fieldRef.current?.blur?.();
-    });
-    return () => sub.remove();
+    return onAndroidKeyboardHide(() => fieldRef.current?.blur?.());
   }, [collapsible, focused]);
   // Empty again: the expanded field returns to its normal height.
   React.useEffect(() => {
     if (!canExpand && expanded) setExpanded(false);
   }, [canExpand, expanded]);
-  // The card's frame (and the glass around it) eases between pill, card and expanded.
-  const shape = compact ? 'pill' : expanded ? 'expanded' : 'card';
-  // No LayoutAnimation here: it is global, and it eased the keyboard's own
-  // layout too (the janky close). The pill and the card share one control
-  // row, so the switch is the field opening above it, in step with the keyboard.
-  void shape;
   const fieldRef = React.useRef<TextInputInstance | null>(null);
   const setFieldRef = React.useCallback(
     (node: TextInputInstance | null) => {
@@ -433,23 +440,6 @@ export const Composer = React.memo(function Composer({
       else if (inputRef) (inputRef as React.MutableRefObject<TextInputInstance | null>).current = node;
     },
     [inputRef],
-  );
-  const flushPendingFocus = React.useCallback(() => {
-    if (!pendingFocusRef.current) return;
-    pendingFocusRef.current = false;
-    if (pendingFocusFrameRef.current !== null) {
-      cancelAnimationFrame(pendingFocusFrameRef.current);
-      pendingFocusFrameRef.current = null;
-    }
-    fieldRef.current?.focus();
-  }, []);
-  const handleFieldWrapperLayout = React.useCallback(
-    (e: { nativeEvent: { layout: { height: number } } }) => {
-      if (pendingFocusRef.current && e.nativeEvent.layout.height > 0) {
-        flushPendingFocus();
-      }
-    },
-    [flushPendingFocus],
   );
   const expandedHeight = Math.max(
     EXPANDED_MIN_HEIGHT,
@@ -464,24 +454,48 @@ export const Composer = React.memo(function Composer({
     ? expandedHeight
     : Math.min(MAX_INPUT_HEIGHT, Math.max(restingHeight, Math.ceil(contentHeight)));
 
+  // Folded, the field lies over the control row (the negative margin takes its
+  // height away) with its text beside the add button. Open, both are zero and
+  // the field sizes the card by itself.
+  const lineHeight = INPUT_LINE_HEIGHT * Math.min(fontScale || 1, INPUT_MAX_FONT_SCALE);
+  const pillShiftX = (attachControl !== undefined || onAttach ? PILL_TEXT_LEFT : 4) - INPUT_PADDING_LEFT;
+  const pillShiftY = (CONTROL_ROW_HEIGHT - lineHeight) / 2 - INPUT_PADDING_TOP;
+  const cardStyle = useAnimatedStyle(() => ({
+    padding: interpolate(open.value, [0, 1], [PILL_PADDING, CARD_PADDING]),
+  }));
+  const fieldSlotStyle = useAnimatedStyle(() => ({
+    minHeight: fieldHeight,
+    marginBottom: -fieldHeight * (1 - open.value),
+  }));
+  const fieldShiftStyle = useAnimatedStyle(() => ({
+    transform: [
+      // Up first, then left: the text goes round the add button, not over it.
+      { translateX: pillShiftX * (1 - open.value * open.value) },
+      { translateY: pillShiftY * (1 - open.value) },
+    ],
+  }));
+  // The chip stands where the folded text was: it fades in once the text has
+  // left, and out before the text is back.
+  const chipStyle = useAnimatedStyle(() => ({ opacity: interpolate(open.value, [0.6, 1], [0, 1], 'clamp') }));
+
   const wiredAttachControl = React.useMemo(() => {
-    if (!React.isValidElement<{ onMenuOpenChange?: (open: boolean) => void }>(attachControl)) {
+    if (!React.isValidElement<{ onMenuOpenChange?: (open: boolean) => void; menuInset?: number }>(attachControl)) {
       return attachControl;
     }
     if (typeof attachControl.type === 'string') return attachControl;
     const existing = attachControl.props.onMenuOpenChange;
     return React.cloneElement(attachControl, {
+      menuInset: compact ? PILL_PADDING : CARD_PADDING,
       onMenuOpenChange: (open: boolean) => {
         handleAttachMenuOpenChange(open);
         existing?.(open);
       },
     });
-  }, [attachControl, handleAttachMenuOpenChange]);
+  }, [attachControl, handleAttachMenuOpenChange, compact]);
 
   const attachSlot =
     wiredAttachControl !== undefined ? (
-      // Only an open card holds: from the pill, + opens its menu over the pill.
-      <View onTouchStart={compact ? undefined : holdForAttach}>{wiredAttachControl}</View>
+      <View>{wiredAttachControl}</View>
     ) : onAttach ? (
       <ControlButton
         variant={glass ? 'ghost' : 'secondary'}
@@ -548,11 +562,17 @@ export const Composer = React.memo(function Composer({
   };
 
   return (
-    // iOS 26+: the system glass wraps the card with `interactive={false}` so
-    // tapping inside the text input to place the cursor does not bounce the
-    // whole card. Elsewhere `LiquidGlass` is a no-op.
-    <LiquidGlass radius={CARD_RADIUS} interactive={false}>
-      <View className={cn(glass ? GLASS_CARD_CLASS : FROSTED_CARD_CLASS, compact && 'p-1')} style={CARD_CORNER_STYLE}>
+    // iOS 26+: the system glass lies BEHIND the card's content, never around
+    // it. A system menu grows out of the glass its button sits in: with the
+    // `+` inside this glass, the whole input turned into the menu.
+    // `interactive={false}`: a tap in the text does not bounce the card.
+    <View>
+      {glass ? (
+        <LiquidGlass radius={CARD_RADIUS} interactive={false} style={StyleSheet.absoluteFill}>
+          {null}
+        </LiquidGlass>
+      ) : null}
+      <Animated.View className={glass ? undefined : FROSTED_CARD_CLASS} style={[CARD_CORNER_STYLE, cardStyle]}>
         {Platform.OS === 'ios' && !glass && BLUR_AVAILABLE && BlurView ? (
           <BlurView
             intensity={FROSTED[isDark ? 'dark' : 'light'].intensity}
@@ -621,10 +641,15 @@ export const Composer = React.memo(function Composer({
           </View>
         ) : null}
 
-        <View style={compact ? COLLAPSED_FIELD_STYLE : undefined} onLayout={handleFieldWrapperLayout}>
+
+        <Animated.View style={fieldSlotStyle}>
+        {compact && !disabled ? (
+          // The rest of the pill opens the card too, not only the line of text.
+          <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={() => fieldRef.current?.focus()} />
+        ) : null}
+        <Animated.View style={fieldShiftStyle}>
         <TextInput
           ref={setFieldRef}
-          nativeID={inputNativeID}
           value={value}
           onChangeText={onChangeText}
           onSelectionChange={onSelectionChange}
@@ -647,17 +672,19 @@ export const Composer = React.memo(function Composer({
           fontSize: mobileType.conversation.fontSize,
           lineHeight: INPUT_LINE_HEIGHT,
           // Measured by the hidden copy below; capped, then the field scrolls.
-          height: fieldHeight,
+          // Folded it is one line, so a long placeholder is cut and not wrapped over the row.
+          height: compact ? INPUT_PADDING_TOP + lineHeight : fieldHeight,
           maxHeight: fieldMaxHeight,
-          paddingLeft: 10,
-          // Room for the clear and expand controls at the top right.
-          paddingRight: canExpand ? TOP_CONTROLS_INSET : 10,
+          paddingLeft: INPUT_PADDING_LEFT,
+          // Room for the clear and expand controls at the top right, or for mic and send in the pill.
+          paddingRight: compact ? pillShiftX + PILL_CONTROLS_INSET : canExpand ? TOP_CONTROLS_INSET : 10,
           paddingTop: INPUT_PADDING_TOP,
-          paddingBottom: INPUT_PADDING_BOTTOM,
+          paddingBottom: compact ? 0 : INPUT_PADDING_BOTTOM,
           textAlignVertical: 'top',
           ...(Platform.OS === 'android' ? { includeFontPadding: false } : null),
           }}
         />
+        </Animated.View>
         {compact ? null : (
           <Text
             aria-hidden
@@ -675,7 +702,7 @@ export const Composer = React.memo(function Composer({
                 fontFamily: INPUT_FONT_FAMILY,
                 fontSize: mobileType.conversation.fontSize,
                 lineHeight: INPUT_LINE_HEIGHT,
-                paddingLeft: 10,
+                paddingLeft: INPUT_PADDING_LEFT,
                 paddingRight: canExpand ? TOP_CONTROLS_INSET : 10,
                 paddingTop: INPUT_PADDING_TOP,
                 paddingBottom: INPUT_PADDING_BOTTOM,
@@ -707,11 +734,11 @@ export const Composer = React.memo(function Composer({
             </Button>
           </View>
         ) : null}
-        </View>
+        </Animated.View>
 
         {/* skipEntering: the row fades only when it swaps, not when the composer mounts. */}
         <LayoutAnimationConfig skipEntering>
-          <View style={{ height: CONTROL_ROW_HEIGHT }}>
+          <View pointerEvents="box-none" style={{ height: CONTROL_ROW_HEIGHT }}>
             {dictation.active ? (
               <Animated.View
                 key="listening"
@@ -746,72 +773,39 @@ export const Composer = React.memo(function Composer({
             ) : (
               <Animated.View
                 key="controls"
+                pointerEvents="box-none"
                 entering={ROW_IN}
                 exiting={ROW_OUT}
                 style={ROW_LAYER}
                 className="flex-row items-center gap-2">
                 {attachSlot}
-                {compact ? (
-                  // The pill: the whole field is one target that opens the card.
-                  <Pressable
-                    className="h-full flex-1 justify-center"
-                    onPress={() => {
-                      // Open the card first: neither iOS nor Android Fabric focuses a 0-height field reliably.
-                      pendingFocusRef.current = true;
-                      handleFocus();
-                      if (pendingFocusFrameRef.current !== null) cancelAnimationFrame(pendingFocusFrameRef.current);
-                      pendingFocusFrameRef.current = requestAnimationFrame(() => {
-                        pendingFocusFrameRef.current = null;
-                        if (Platform.OS !== 'android') {
-                          flushPendingFocus();
-                        } else {
-                          pendingFocusFrameRef.current = requestAnimationFrame(() => {
-                            pendingFocusFrameRef.current = null;
-                            flushPendingFocus();
-                          });
-                        }
-                      });
-                    }}
-                    disabled={disabled}
-                    accessibilityRole="button"
-                    accessibilityLabel={placeholder ?? 'Message'}>
-                    <Animated.View entering={PLACEHOLDER_IN}>
+                <Animated.View
+                  pointerEvents={compact ? 'none' : 'box-none'}
+                  accessibilityElementsHidden={compact}
+                  importantForAccessibility={compact ? 'no-hide-descendants' : 'auto'}
+                  style={chipStyle}
+                  className="flex-1 flex-row items-center gap-2">
+                  {chip ? (
+                    <Button
+                      variant={glass && chip.variant === 'secondary' ? 'ghost' : chip.variant}
+                      size="sm"
+                      className={cn('shrink rounded-full', glass && chip.variant === 'secondary' && 'shadow-none')}
+                      style={glass && chip.variant === 'secondary' ? glassSecondaryStyle : undefined}
+                      hitSlop={COMPOSER_CONTROL_HIT_SLOP}
+                      onPress={onChipPress}
+                      disabled={disabled}
+                      accessibilityLabel={`Agent and model, ${chip.label}`}>
                       <Text
                         numberOfLines={1}
-                        maxFontSizeMultiplier={INPUT_MAX_FONT_SCALE}
-                        style={{
-                          fontFamily: INPUT_FONT_FAMILY,
-                          fontSize: mobileType.conversation.fontSize,
-                          lineHeight: INPUT_LINE_HEIGHT,
-                          color: colors.mutedForeground,
-                          paddingHorizontal: 4,
-                        }}>
-                        {placeholder}
+                        maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}
+                        className="shrink">
+                        {chip.label}
                       </Text>
-                    </Animated.View>
-                  </Pressable>
-                ) : null}
-                {!compact && chip ? (
-                  <Button
-                    variant={glass && chip.variant === 'secondary' ? 'ghost' : chip.variant}
-                    size="sm"
-                    className={cn('shrink rounded-full', glass && chip.variant === 'secondary' && 'shadow-none')}
-                    style={glass && chip.variant === 'secondary' ? glassSecondaryStyle : undefined}
-                    hitSlop={COMPOSER_CONTROL_HIT_SLOP}
-                    onPress={onChipPress}
-                    disabled={disabled}
-                    accessibilityLabel={`Agent and model, ${chip.label}`}>
-                    <Text
-                      numberOfLines={1}
-                      maxFontSizeMultiplier={BUTTON_LABEL_MAX_FONT_SCALE.sm}
-                      className="shrink">
-                      {chip.label}
-                    </Text>
-                    <Icon as={CaretDown} size={15} className="text-muted-foreground" />
-                  </Button>
-                ) : null}
-                {compact ? null : accessory}
-                {compact ? null : <View className="flex-1" />}
+                      <Icon as={CaretDown} size={15} className="text-muted-foreground" />
+                    </Button>
+                  ) : null}
+                  {accessory}
+                </Animated.View>
                 {micButton}
                 {stopButton}
                 {sendButton}
@@ -820,7 +814,7 @@ export const Composer = React.memo(function Composer({
           </View>
         </LayoutAnimationConfig>
         {discardDialog}
-      </View>
-    </LiquidGlass>
+      </Animated.View>
+    </View>
   );
 });

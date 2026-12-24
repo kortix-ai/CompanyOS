@@ -1324,7 +1324,6 @@
     "backToWorkspaces": "Volver a los espacios de trabajo"
   },
   "approvals": {
-    "changeRequestAsk": "¿Aprobar este cambio?",
     "waitingManagers": "Alguien que gestione este espacio de trabajo puede aprobar o rechazar la llamada.",
     "waitingTitle": "Esperando aprobación",
     "waitingWho": "La persona que inició esta sesión o alguien que gestione este espacio de trabajo puede aprobar o rechazar la llamada."
@@ -1536,6 +1535,17 @@
     "options": "Opciones de biblioteca"
   },
   "review": {
+    "session": {
+      "title": "Solicitudes de cambio",
+      "button": {
+        "needs_you": "Solicitudes de cambio, {{count}} esperan tu decisión",
+        "checking": "Solicitudes de cambio, comprobando",
+        "open": "Solicitudes de cambio, pendientes de revisión",
+        "changes_requested": "Solicitudes de cambio, cambios solicitados",
+        "applied": "Solicitudes de cambio, aplicadas",
+        "closed": "Solicitudes de cambio, cerradas"
+      }
+    },
     "risk": {
       "level": {
         "none": "Sin riesgo",

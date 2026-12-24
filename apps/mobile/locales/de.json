@@ -1324,7 +1324,6 @@
     "backToWorkspaces": "Zurück zu den Workspaces"
   },
   "approvals": {
-    "changeRequestAsk": "Diese Änderung genehmigen?",
     "waitingManagers": "Eine Person, die diesen Workspace verwaltet, kann den Aufruf genehmigen oder ablehnen.",
     "waitingTitle": "Wartet auf Genehmigung",
     "waitingWho": "Die Person, die diese Sitzung gestartet hat, oder eine Person, die diesen Workspace verwaltet, kann den Aufruf genehmigen oder ablehnen."
@@ -1536,6 +1535,17 @@
     "options": "Bibliotheksoptionen"
   },
   "review": {
+    "session": {
+      "title": "Änderungsanfragen",
+      "button": {
+        "needs_you": "Änderungsanfragen, {{count}} warten auf dich",
+        "checking": "Änderungsanfragen, wird geprüft",
+        "open": "Änderungsanfragen, wartet auf Prüfung",
+        "changes_requested": "Änderungsanfragen, Änderungen angefordert",
+        "applied": "Änderungsanfragen, übernommen",
+        "closed": "Änderungsanfragen, geschlossen"
+      }
+    },
     "risk": {
       "level": {
         "none": "Kein Risiko",

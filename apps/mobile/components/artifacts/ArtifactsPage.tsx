@@ -1507,9 +1507,9 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
   const menuActions = useArtifactContextMenuActions(artifact, hasFolders);
 
   const handlePress = React.useCallback(() => {
-    const snapshot = getCachedLibrarySnapshot(previewKeyStr);
+    const snapshot = getCachedLibrarySnapshot(previewKeyStr, tone);
     measureTransition(cardRef, 24, snapshot, (transition) => onOpen(artifact, transition));
-  }, [artifact, onOpen, previewKeyStr]);
+  }, [artifact, onOpen, previewKeyStr, tone]);
 
   const handleLongPress = React.useCallback(() => {
     onActions(artifact);
@@ -1519,7 +1519,7 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
     (event: { nativeEvent: { id: string } }) => {
       const actionId = event.nativeEvent.id;
       if (actionId === 'open') {
-        const snapshot = getCachedLibrarySnapshot(previewKeyStr);
+        const snapshot = getCachedLibrarySnapshot(previewKeyStr, tone);
         measureTransition(cardRef, 24, snapshot, (transition) =>
           onContextAction(artifact, actionId, transition)
         );
@@ -1527,7 +1527,7 @@ const LibraryArtifactCard = React.memo(function LibraryArtifactCard({
       }
       onContextAction(artifact, actionId);
     },
-    [artifact, onContextAction, previewKeyStr]
+    [artifact, onContextAction, previewKeyStr, tone]
   );
 
   const relative = formatRelativeTime(timestamp);
@@ -1797,9 +1797,9 @@ const LibraryArtifactListRow = React.memo(function LibraryArtifactListRow({
   const menuActions = useArtifactContextMenuActions(artifact, hasFolders);
 
   const handlePress = React.useCallback(() => {
-    const snapshot = getCachedLibrarySnapshot(previewKeyStr);
+    const snapshot = getCachedLibrarySnapshot(previewKeyStr, tone);
     measureTransition(rowRef, 14, snapshot, (transition) => onOpen(artifact, transition));
-  }, [artifact, onOpen, previewKeyStr]);
+  }, [artifact, onOpen, previewKeyStr, tone]);
 
   const handleLongPress = React.useCallback(() => {
     onActions(artifact);
@@ -1809,7 +1809,7 @@ const LibraryArtifactListRow = React.memo(function LibraryArtifactListRow({
     (event: { nativeEvent: { id: string } }) => {
       const actionId = event.nativeEvent.id;
       if (actionId === 'open') {
-        const snapshot = getCachedLibrarySnapshot(previewKeyStr);
+        const snapshot = getCachedLibrarySnapshot(previewKeyStr, tone);
         measureTransition(rowRef, 14, snapshot, (transition) =>
           onContextAction(artifact, actionId, transition)
         );
@@ -1817,7 +1817,7 @@ const LibraryArtifactListRow = React.memo(function LibraryArtifactListRow({
       }
       onContextAction(artifact, actionId);
     },
-    [artifact, onContextAction, previewKeyStr]
+    [artifact, onContextAction, previewKeyStr, tone]
   );
 
   const first = index === 0;

@@ -235,7 +235,9 @@ export function NativeMenuButton({
           ? { width: hitSize, height: hitSize, margin: -hitOverflow }
           : { width: hitSize, height: hitSize }
       }>
-      <Host style={{ width: hitSize, height: hitSize }} colorScheme={scheme}>
+      {/* SwiftUI moves its content away from the keyboard: beside an open keyboard
+          the glyph left its box and the menu opened from the wrong place. */}
+      <Host style={{ width: hitSize, height: hitSize }} colorScheme={scheme} ignoreSafeArea="keyboard">
         <Menu
           modifiers={menuModifiers}
           label={<Image systemName={systemImage} size={iconSize} modifiers={labelModifiers} />}>

@@ -51,6 +51,11 @@ let screenFocused = true;
 const NO_PICKS: Record<string, { providerID: string; modelID: string }> = {};
 const store = { selectedAgent: null, setAgent() {}, globalDefault: null, agentModels: NO_PICKS, setModelForAgent() {}, modelVariants: {}, setVariant() {} };
 
+const CONNECTOR_ROWS = [{ id: 'connector:gmail', title: 'Summarize my unread emails', prompt: 'p', name: 'Gmail', iconUrl: null }];
+/** What `useHomeSuggestions` answers (null: still loading), and the rows drawn. */
+let suggestions: unknown[] | null = CONNECTOR_ROWS;
+let suggestionRows: unknown[] | null = null;
+
 const moduleMocks: Record<string, Record<string, any>> = {
   'react-native': { View: Pass, Pressable: Empty, Keyboard: { dismiss() {} }, Linking: { openSettings() {} } },
   'react-native-keyboard-controller': { KeyboardAvoidingView: Pass, useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 } }) },
@@ -60,7 +65,10 @@ const moduleMocks: Record<string, Record<string, any>> = {
     useSharedValue: (value: unknown) => ({ value }),
     withTiming: (value: unknown) => value,
   },
-  '@/components/session/HomeSuggestions': { HomeSuggestions: () => null },
+  '@/components/session/HomeSuggestions': {
+    HomeSuggestions: ({ rows }: { rows: unknown[] }) => (suggestionRows = rows, null),
+    useHomeSuggestions: () => suggestions,
+  },
   'expo-router': { useIsFocused: () => screenFocused },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) },
   '@/components/kortix/composer': {
@@ -138,6 +146,8 @@ beforeEach(() => {
   for (const key of Object.keys(renders)) delete renders[key];
   composerRenders = 0;
   submitted.length = 0;
+  suggestions = CONNECTOR_ROWS;
+  suggestionRows = null;
   acceptSubmission = true;
   models.models = DEFAULT_MODELS;
   store.agentModels = NO_PICKS;
@@ -169,10 +179,28 @@ async function mount(initialDraft?: { text: string; files: any[] }) {
   });
 }
 
+test('no connector suggestion shows the logo; while they load, neither', async () => {
+  suggestions = null;
+  await mount();
+  expect(renders.ProjectHero).toBeUndefined();
+  expect(suggestionRows).toBeNull();
+
+  suggestions = [];
+  await act(async () => tree?.update(home()));
+  expect(renders.ProjectHero).toBe(1);
+  expect(suggestionRows).toBeNull();
+});
+
+test('connector suggestions show in the logo’s place', async () => {
+  await mount();
+  expect(suggestionRows).toEqual(suggestions);
+  expect(renders.ProjectHero).toBeUndefined();
+});
+
 test('a keystroke re-renders the composer only: not the hero, the sheets, the attach menu or the menu button', async () => {
   await mount();
   const mounted = { ...renders };
-  // Empty draft shows HomeSuggestions, so ProjectHero (Skia + 25Hz IMU) is not mounted on boot.
+  // Empty draft with connector suggestions shows those rows, so ProjectHero (Skia + 25Hz IMU) is not mounted on boot.
   expect(Object.keys(mounted).sort()).toEqual(['ComposerAttachMenu', 'ConnectProviderSheet', 'FloatingMenuButton', 'ModelPickerSheet']);
   const composerBefore = composerRenders;
 

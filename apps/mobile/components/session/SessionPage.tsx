@@ -14,7 +14,8 @@
 import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import { HeldMessages } from './HeldMessages';
 import { SessionPendingApprovals } from './SessionPendingApprovals';
-import { SessionPendingChangeRequests } from './SessionPendingChangeRequests';
+import { SessionChangeRequestsButton } from './SessionChangeRequestsButton';
+import { SessionChangeRequestSheets, type SessionChangeRequestSheetsRef } from './SessionChangeRequestSheets';
 import React, { useMemo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import {
   AppState,
@@ -30,7 +31,6 @@ import {
 import { AppRefreshControl } from '@/components/kortix/refresh-control';
 import {
   KeyboardController,
-  KeyboardGestureArea,
   useKeyboardHandler,
   useReanimatedKeyboardAnimation,
 } from 'react-native-keyboard-controller';
@@ -89,7 +89,6 @@ import { useUpgradeSheetStore } from '@/stores/upgrade-sheet-store';
 import { haptics } from '@/lib/haptics';
 import { subscribeOnlineStatus } from '@/lib/network/use-online-status';
 import { playSound } from '@/lib/sounds';
-import { ReviewDetailSheet, type ReviewDetailSheetRef } from '@/components/review/ReviewDetailSheet';
 import { requestPushPermissionOnce } from '@/lib/notifications/registration';
 import { Icon } from '@/components/ui/icon';
 import { MOTION, THEME } from '@/lib/utils/theme';
@@ -172,6 +171,7 @@ import {
   chevronVisible,
   distanceFromEnd,
   extentShortfall,
+  followsAgainWhenCovered,
   isAtEnd,
   movedTowardEnd,
   nextFollow,
@@ -472,10 +472,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       settleRef.current();
     });
   }, []);
+  const followIfCoveredRef = useRef<(previousCover: number, nextCover: number) => void>(() => {});
   const handleKeyboardSettled = useCallback(
     (height: number) => {
       const next = Math.max(0, Math.round(height));
       if (settledKeyboardRef.current === next) return;
+      followIfCoveredRef.current(settledKeyboardRef.current, next);
       settledKeyboardRef.current = next;
       setSettledKeyboardHeight(next);
       scheduleSettle();
@@ -521,21 +523,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const shift = Math.max(0, keyboardInset.value - bottomInset * keyboardProgress.value);
     return { transform: [{ translateY: -shift }] };
   });
-  // Height of the composer (or the question card), without the inset above.
-  // It is the offset of the list's drag-to-dismiss: the keyboard starts to
-  // follow the finger at the top of the composer, as in Messages, not at the
-  // top of the keyboard. It changes on every line wrap of the draft, so it is
-  // not this page's state: only `ComposerGestureArea` renders again.
-  const bottomAreaHeightRef = useRef(0);
-  const setGestureOffsetRef = useRef<((height: number) => void) | null>(null);
-  // Per session: two threads can be mounted in the stack at once, and the
-  // offset is registered under this id.
-  const composerInputNativeID = `composer-input-${sessionId}`;
-  const handleBottomAreaLayout = useCallback((e: LayoutChangeEvent) => {
-    const height = Math.round(e.nativeEvent.layout.height);
-    bottomAreaHeightRef.current = height;
-    setGestureOffsetRef.current?.(height);
-  }, []);
   // Static end padding below the last turn: updated only when the composer
   // resizes or when the keyboard settles — never per keyboard frame.
   const endPaddingStyle = useMemo(
@@ -1630,19 +1617,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     });
     return anchorChangeRequests(sessionChanges, starts);
   }, [sessionChanges, prompts]);
-  const changeSheetRef = useRef<ReviewDetailSheetRef>(null);
-  const [selectedChangeId, setSelectedChangeId] = useState<string | null>(null);
-  // Read from the live list, so a merge made elsewhere updates the open sheet.
-  const selectedChange = useMemo(
-    () => sessionChanges.find((item) => item.id === selectedChangeId) ?? null,
-    [sessionChanges, selectedChangeId],
-  );
+  const changeSheetsRef = useRef<SessionChangeRequestSheetsRef>(null);
   // A run's anchor draws its members' change requests too (KRTX-4732).
   const changeRequestsOf = useCallback((turnId: string) => changesByTurn.get(turnId), [changesByTurn]);
-  const openChangeRequest = useCallback((id: string) => {
-    setSelectedChangeId(id);
-    changeSheetRef.current?.open();
-  }, []);
+  const openChangeRequest = useCallback((id: string) => changeSheetsRef.current?.openRequest(id), []);
+  const openChangeRequests = useCallback(() => changeSheetsRef.current?.open(), []);
   // Who can open this session, and who wrote each prompt. A new prompt with
   // no recorded author yet makes the authors hook ask once more.
   const participants = useSessionParticipants(projectId, projectSessionId).data;
@@ -1940,6 +1919,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     [setScrollButton],
   );
 
+  followIfCoveredRef.current = (previousCover, nextCover) => {
+    if (followRef.current) return;
+    const follows = followsAgainWhenCovered({
+      dragging: draggingRef.current,
+      laidOut: contentHeightRef.current > 0 && viewportHeightRef.current > 0,
+      previousCover,
+      nextCover,
+      distanceFromEnd: settledEnd() - currentOffsetRef.current,
+    });
+    if (follows) setFollow(true);
+  };
+
   /** Compare the native extent of a scroll event with the layout (iOS). */
   const checkExtent = useCallback((nativeHeight: number) => {
     if (Platform.OS !== 'ios') return;
@@ -1954,11 +1945,29 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   }, [extentInset, scheduleSettle]);
 
   // A taller or shorter composer moves the end padding: settle once, like any layout change.
+  // The composer opens and folds over many frames, with a layout event for
+  // each. The thread takes the height once it rests, not on every frame: a new
+  // height renders this whole page. The first height applies at once.
+  const composerRestTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const composerMeasuredRef = useRef(false);
+  const composerRestHeightRef = useRef(0);
   const handleComposerAreaLayout = useCallback(
     (e: LayoutChangeEvent) => {
       const height = Math.round(e.nativeEvent.layout.height);
-      setComposerHeight((prev) => (prev === height ? prev : height));
-      scheduleSettle();
+      const apply = () => {
+        composerRestTimerRef.current = null;
+        followIfCoveredRef.current(composerRestHeightRef.current, height);
+        composerRestHeightRef.current = height;
+        setComposerHeight((prev) => (prev === height ? prev : height));
+        scheduleSettle();
+      };
+      if (composerRestTimerRef.current) clearTimeout(composerRestTimerRef.current);
+      if (composerMeasuredRef.current) {
+        composerRestTimerRef.current = setTimeout(apply, COMPOSER_REST_MS);
+      } else {
+        composerMeasuredRef.current = true;
+        apply();
+      }
     },
     [scheduleSettle],
   );
@@ -2027,6 +2036,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   useEffect(
     () => () => {
       if (settleFrameRef.current !== null) cancelAnimationFrame(settleFrameRef.current);
+      if (composerRestTimerRef.current) clearTimeout(composerRestTimerRef.current);
       cancelGlide();
     },
     [cancelGlide],
@@ -2879,7 +2889,20 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     }
   }, [headerRelation, onOpenProjectSession, onOpenSubAgents]);
 
+  // Before the `···`, once the session opened a change request. Not in a sub-agent's thread.
+  const changeRequestsButton =
+    sessionChanges.length > 0 && !isSubThread ? (
+      <SessionChangeRequestsButton items={sessionChanges} onPress={openChangeRequests} />
+    ) : undefined;
+
   return (
+    // Around the header too: its button, the sheets and the turns' rows read the same change requests.
+    <SessionChangeRequestsProvider
+      projectId={projectId}
+      sessionId={projectSessionId}
+      busy={isBusy}
+      changeCount={sessionChanges.length}
+    >
     <View style={FILL} className="bg-background">
       {/* Floating menu button — opens the project drawer (every project page
           shows it, Jay 2026-09-16). `fade`: turns scroll under the button and
@@ -2912,12 +2935,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             the sub-agent count is its Subagents item (KRTX-5564): the chip
             keeps only the link up to the parent. */}
         {onOpenRightDrawer ? (
-          <ProjectHeaderActions onOpenMore={onOpenRightDrawer}>
+          <ProjectHeaderActions onOpenMore={onOpenRightDrawer} changeRequests={changeRequestsButton}>
             <SessionParticipantStack participants={participants} onPress={openParticipantsSheet} />
             <SubAgentHeaderChip relation={headerRelation} countInMenu onPress={handleSubAgentRelationPress} />
           </ProjectHeaderActions>
         ) : (
-          <SubAgentHeaderChip relation={headerRelation} onPress={handleSubAgentRelationPress} />
+          <ProjectHeaderActions changeRequests={changeRequestsButton}>
+            <SubAgentHeaderChip relation={headerRelation} onPress={handleSubAgentRelationPress} />
+          </ProjectHeaderActions>
         )}
       </FloatingMenuButton>
       <SessionParticipantsSheet
@@ -2926,25 +2951,16 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         link={participantsLink}
         onAddPeople={onAddPeople}
       />
-      {projectId ? <ReviewDetailSheet ref={changeSheetRef} projectId={projectId} item={selectedChange} /> : null}
+      {projectId ? (
+        <SessionChangeRequestSheets ref={changeSheetsRef} projectId={projectId} items={sessionChanges} />
+      ) : null}
 
       {/* Messages + Fresh Session Hero — flat continuation of the page surface. */}
       <View style={{ flex: 1 }} className="bg-background">
-        {/* Around the list and the composer: the turns' rows and the ask above
-            the chat input read the same change requests. */}
-        <SessionChangeRequestsProvider
-          projectId={projectId}
-          sessionId={projectSessionId}
-          busy={isBusy}
-          changeCount={sessionChanges.length}
-        >
-        {/* iOS: the list's drag-to-dismiss starts at the top of the composer.
-            Only the list sits inside: below Android 11 this renders its
-            children alone, so the absolute siblings keep the View above. */}
-        <ComposerGestureArea
-          heightRef={bottomAreaHeightRef}
-          setHeightRef={setGestureOffsetRef}
-          textInputNativeID={composerInputNativeID}>
+        {/* No `KeyboardGestureArea` offset here: it extends the keyboard's
+            area over the composer, and the system then floats the `+` menu
+            above the whole input. */}
+        <View style={FILL}>
         <ConnectorHandoffContext.Provider value={connectorHandoffApi}>
         <MarkdownActionsProvider value={markdownActions}>
         <FindScroll
@@ -3005,7 +3021,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         </FindScroll>
         </MarkdownActionsProvider>
         </ConnectorHandoffContext.Provider>
-        </ComposerGestureArea>
+        </View>
 
         {/* The composer floats over the list at the bottom of this view:
             GPU-composited `translateY` lifts it with the keyboard without
@@ -3088,7 +3104,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       {!hasQuestion && !midSessionIssue && <SandboxHealthPill onHealth={handleHealthPress} />}
 
       {/* Bottom area — question prompt OR chat input, above the safe area. */}
-        <View onLayout={handleBottomAreaLayout}>
+        <View>
           {projectId && projectSessionId ? (
             <SessionPendingApprovals
               key={`approvals-${projectId}-${projectSessionId}`}
@@ -3096,13 +3112,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               sessionId={projectSessionId}
               isBusy={isBusy}
               streamConnected={streamConnected}
-            />
-          ) : null}
-          {!hasQuestion && !isSubThread ? (
-            <SessionPendingChangeRequests
-              key={`changes-${projectSessionId}`}
-              items={sessionChanges}
-              onOpen={openChangeRequest}
             />
           ) : null}
           {/* The session stopped mid-way: the card takes the composer's place. */}
@@ -3131,7 +3140,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             // key). The old text is already scheduled under its own key.
             key={activeQuestion ? `clarify-${activeQuestion.id}` : `composer-${sessionId}`}
             autoFocus={bottomSwap.keepKeyboard}
-            inputNativeID={composerInputNativeID}
             onSend={hasQuestion ? handleQuestionClarify : handleSend}
             onStop={hasQuestion ? undefined : canStop ? handleStop : undefined}
             isBusy={hasQuestion ? false : isBusy}
@@ -3179,7 +3187,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       </View>
       </Reanimated.View>
         </View>
-        </SessionChangeRequestsProvider>
       </View>
 
       <ConnectProviderSheet
@@ -3202,6 +3209,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           activity sheet before the auth sheet opens (never two overlays). */}
       <ActivitySheetHost sessionId={sessionId} markdownActions={markdownActions} connectorHandoff={connectorHandoffApi} />
     </View>
+    </SessionChangeRequestsProvider>
   );
 }
 
@@ -3219,45 +3227,13 @@ export const SessionPage = React.memo(function SessionPage(props: SessionPagePro
 });
 
 const FILL = { flex: 1 } as const;
+/** No layout event for this long: the composer has stopped growing or folding. */
+const COMPOSER_REST_MS = 50;
 
 /** The question card starts under the floating header row: its 8pt offset, the button, and an 8pt gap. */
 const QUESTION_TOP_GAP = 8 + HEADER_BUTTON_PT + 8;
 /** Fills its parent: the overlay over the message area. */
 const COMPOSER_OVERLAY = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 } as const;
-
-/**
- * The list's `KeyboardGestureArea`, offset by the composer's height. The height
- * is this component's own state, set through `setHeightRef` from the composer's
- * layout: a new height renders only this component, and `children` (the list,
- * built by the page) is the same element, so React skips it.
- */
-function ComposerGestureArea({
-  heightRef,
-  setHeightRef,
-  textInputNativeID,
-  children,
-}: {
-  heightRef: React.RefObject<number>;
-  setHeightRef: React.RefObject<((height: number) => void) | null>;
-  textInputNativeID: string;
-  children: React.ReactNode;
-}) {
-  const [offset, setOffset] = useState(() => heightRef.current);
-  setHeightRef.current = setOffset;
-  if (Platform.OS === 'android') {
-    return <View style={FILL}>{children}</View>;
-  }
-  return (
-    <KeyboardGestureArea
-      style={FILL}
-      offset={offset}
-      textInputNativeID={textInputNativeID}
-      // Android keeps `keyboardDismissMode="on-drag"` below.
-      enableSwipeToDismiss={false}>
-      {children}
-    </KeyboardGestureArea>
-  );
-}
 
 /**
  * Animates the QuestionPrompt overlay's bottom clearance on the UI thread in

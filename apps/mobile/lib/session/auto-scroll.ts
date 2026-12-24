@@ -156,6 +156,33 @@ export function nextFollow(following: boolean, event: FollowEvent): boolean {
   }
 }
 
+/**
+ * Does a list that is not following follow its end again as the keyboard or a
+ * taller composer covers more of it?
+ *
+ * Follow can be off while the end is on screen: a tap on an idle thread
+ * releases it (so a card it expands opens in place), and a thread reopened at
+ * its saved position starts without it. A list resting at its end keeps its
+ * last message in view.
+ */
+export function followsAgainWhenCovered(input: {
+  dragging: boolean;
+  /** Content and viewport are measured. */
+  laidOut: boolean;
+  /** Height that covers the end of the list, before and after. */
+  previousCover: number;
+  nextCover: number;
+  /** Measured before the end padding grows by the difference. */
+  distanceFromEnd: number;
+}): boolean {
+  return (
+    !input.dragging &&
+    input.laidOut &&
+    input.nextCover > input.previousCover &&
+    isAtEnd(input.distanceFromEnd)
+  );
+}
+
 /** Sub-pixel noise threshold for strict scroll direction detection. */
 const SCROLL_DIRECTION_EPSILON = 0.5;
 

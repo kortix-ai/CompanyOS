@@ -1324,7 +1324,6 @@
     "backToWorkspaces": "Retour aux espaces de travail"
   },
   "approvals": {
-    "changeRequestAsk": "Approuver cette modification ?",
     "waitingManagers": "Une personne qui gère cet espace de travail peut approuver ou refuser l'appel.",
     "waitingTitle": "En attente d'approbation",
     "waitingWho": "La personne qui a démarré cette session ou une personne qui gère cet espace de travail peut approuver ou refuser l'appel."
@@ -1536,6 +1535,17 @@
     "options": "Options de la bibliothèque"
   },
   "review": {
+    "session": {
+      "title": "Demandes de modification",
+      "button": {
+        "needs_you": "Demandes de modification, {{count}} en attente de votre décision",
+        "checking": "Demandes de modification, vérification en cours",
+        "open": "Demandes de modification, en attente de révision",
+        "changes_requested": "Demandes de modification, modifications demandées",
+        "applied": "Demandes de modification, appliquées",
+        "closed": "Demandes de modification, fermées"
+      }
+    },
     "risk": {
       "level": {
         "none": "Aucun risque",

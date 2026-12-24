@@ -22,7 +22,7 @@
         "webcredentials:kortix.com"
       ],
       "infoPlist": {
-        "UIViewControllerBasedStatusBarAppearance": false,
+        "UIViewControllerBasedStatusBarAppearance": true,
         "NSCameraUsageDescription": "Kortix needs camera access so you can attach photos to a session.",
         "NSPhotoLibraryUsageDescription": "Kortix needs access to your photo library so you can attach images to a session.",
         "NSMicrophoneUsageDescription": "Kortix uses the microphone when you dictate a message and when you record a video to attach to a session.",

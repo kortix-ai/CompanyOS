@@ -288,7 +288,8 @@ mock.module('@/lib/utils/theme', () => ({
   },
   withAlpha: (c: string, a: number) => `${c}/${a}`,
 }));
-mock.module('@/lib/utils/tone', () => ({ useTone: () => 'light' }));
+let tone: 'light' | 'dark' = 'light';
+mock.module('@/lib/utils/tone', () => ({ useTone: () => tone }));
 mock.module('@/lib/utils/resolve-local-url', () => ({ resolveLocalUrl: (url: string) => url }));
 mock.module('@/stores/artifact-chat-store', () => ({
   useArtifactChatStore: { getState: () => ({ attach: noop }) },
@@ -304,6 +305,7 @@ beforeAll(async () => {
   ({ ArtifactsPage } = await import('./ArtifactsPage'));
 });
 beforeEach(() => {
+  tone = 'light';
   platform.OS = 'ios';
   folders = [];
   artifacts = [
@@ -520,6 +522,33 @@ test('a drawn page is captured once as JPEG: the tile shows the picture, drops i
     await onScreen('snap-1');
     expect(frame('snap.md')).toBeUndefined();
     expect(!!snapshot('snap.md')).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('a picture belongs to its theme: after a Light/Dark switch the page is captured again', async () => {
+  jest.useFakeTimers();
+  try {
+    artifacts = [view('themed-1', 'themed.md')];
+    await mount();
+    await onScreen('themed-1');
+    await post('themed.md', 'content');
+    await capture();
+    expect(!!snapshot('themed.md')).toBe(true);
+    await act(async () => tree.unmount());
+
+    tone = 'dark';
+    await mount();
+    await onScreen('themed-1');
+    expect(snapshot('themed.md')).toBeUndefined();
+    expect(!!frame('themed.md')).toBe(true);
+    await act(async () => tree.unmount());
+
+    // The light picture is still there for a switch back.
+    tone = 'light';
+    await mount();
+    expect(!!snapshot('themed.md')).toBe(true);
   } finally {
     jest.useRealTimers();
   }

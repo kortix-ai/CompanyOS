@@ -110,8 +110,6 @@ interface SessionChatInputProps {
   disabled?: boolean;
   /** Focus the field at mount: it replaces a field that had the keyboard up. */
   autoFocus?: boolean;
-  /** `nativeID` of the text field, for the thread's drag-to-dismiss area. */
-  inputNativeID?: string;
   placeholder?: string;
   /** The agent a send runs on, and all agents for @mentions and the model sheet's Agent tab. */
   agent?: Agent | null;
@@ -183,7 +181,6 @@ function SessionChatInputImpl({
   isBusy = false,
   disabled = false,
   autoFocus,
-  inputNativeID,
   placeholder = 'Ask anything',
   agent,
   agents = EMPTY_AGENTS,
@@ -779,7 +776,6 @@ function SessionChatInputImpl({
             projectId={projectId}
             inputRef={inputRef}
             autoFocus={autoFocus}
-            inputNativeID={inputNativeID}
             value={text}
             onChangeText={handleTextChange}
             onSelectionChange={handleSelectionChange}

@@ -17,8 +17,8 @@
  * (`makeImageFromView`, Skia) and draws that picture in place of the frame,
  * which then unmounts. A row that comes back, or a list that regains focus,
  * shows the picture at once and loads nothing. The pictures live in memory
- * for the app session (sign-out clears them), one per preview key (an edit or a new release
- * captures again). A capture that fails or comes back blank
+ * for the app session (sign-out clears them), one per preview key and theme (an edit, a new
+ * release or a Light/Dark switch captures again). A capture that fails or comes back blank
  * (`isBlankSnapshot`) keeps the live frame, as before.
  *
  * An artifact page loads from its signed `view_url` as the viewer does
@@ -102,18 +102,26 @@ export type LibraryThumbnailVariant = 'row' | 'card';
 export const artifactPreviewKey = (artifact: Pick<Artifact, 'artifact_id' | 'updated_at'>) =>
   `${artifact.artifact_id}:${artifact.updated_at}`;
 
+/** A page follows Light/Dark, so its picture is kept once per theme. */
+const themedKey = (key: string, tone: ReturnType<typeof useTone>) => `${key}:${tone}`;
+
 /** Returns the best already-decoded snapshot for `key` (preferring high-res card capture). */
-export function getCachedLibrarySnapshot(key: string): ImageRef | undefined {
+export function getCachedLibrarySnapshot(
+  previewKeyStr: string,
+  tone: ReturnType<typeof useTone>
+): ImageRef | undefined {
+  const key = themedKey(previewKeyStr, tone);
   return librarySnapshot(key) ?? librarySnapshot(`${key}:row`);
 }
 
 /**
- * The captured picture of `key`, and a setter that stores one and redraws the tile.
+ * The captured picture of `key` in this theme, and a setter that stores one and redraws the tile.
  * Card snapshots live under `key`; row snapshots live under `${key}:row` and reuse
  * `key` whenever a crisp card capture already exists so switching list → grid never
  * stretches a tiny 56pt bitmap.
  */
-function useSnapshot(key: string, variant: LibraryThumbnailVariant) {
+function useSnapshot(previewKeyStr: string, variant: LibraryThumbnailVariant) {
+  const key = themedKey(previewKeyStr, useTone());
   const [, redraw] = React.useReducer((n: number) => n + 1, 0);
   const storeKey = variant === 'card' ? key : `${key}:row`;
   const save = React.useCallback(

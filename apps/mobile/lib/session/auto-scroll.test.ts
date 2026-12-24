@@ -9,6 +9,7 @@ import {
   chevronVisible,
   distanceFromEnd,
   extentShortfall,
+  followsAgainWhenCovered,
   isAtEnd,
   momentumFollows,
   movedTowardEnd,
@@ -353,4 +354,31 @@ test('short and long transcripts settle with only the composer clearance across 
       }
     }
   }
+});
+
+describe('followsAgainWhenCovered: the keyboard opens on a list that is not following', () => {
+  const resting = {
+    dragging: false,
+    laidOut: true,
+    previousCover: 0,
+    nextCover: 336,
+    distanceFromEnd: 0,
+  };
+
+  test('a list resting at its end follows again', () => {
+    expect(followsAgainWhenCovered(resting)).toBe(true);
+  });
+
+  test('a reader above the end, or a card a tap expanded, stays in place', () => {
+    expect(followsAgainWhenCovered({ ...resting, distanceFromEnd: 240 })).toBe(false);
+  });
+
+  test('a finger on the list keeps control', () => {
+    expect(followsAgainWhenCovered({ ...resting, dragging: true })).toBe(false);
+  });
+
+  test('a cover that shrinks, or a list not laid out yet, changes nothing', () => {
+    expect(followsAgainWhenCovered({ ...resting, previousCover: 336, nextCover: 0 })).toBe(false);
+    expect(followsAgainWhenCovered({ ...resting, laidOut: false })).toBe(false);
+  });
 });

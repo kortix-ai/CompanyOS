@@ -151,6 +151,8 @@ function isExpectedResponse(status: number, data: any, message: string): boolean
       (data?.code === MODEL_NOT_SERVABLE_CODE ||
         data?.code === PROVISION_IN_FLIGHT_CODE ||
         data?.code === SANDBOX_STATE_CHANGE_IN_PROGRESS_CODE ||
+        // A create sent again under the id it minted: the caller opens the session it already made.
+        data?.code === 'session_already_exists' ||
         // A stale save: the editor that sent it shows the conflict.
         data?.code === 'version_conflict' ||
         // A goal write on a stale revision: the goal page refreshes and says what changed.

@@ -112,19 +112,19 @@ const AUTOCONTINUE_ALGORITHMS: AutoContinueAlgorithm[] = [
 
 const DEFAULT_AUTOCONTINUE_MODE: AutoContinueMode = 'autowork';
 
-export function useAutoContinue(commands: Command[], onCommand?: (command: Command, args?: string) => void) {
+export function useAutoContinue(commands: Command[], onCommand?: (command: Command, args?: string) => boolean | void) {
   const [mode, setMode] = useState<AutoContinueMode | null>(null);
   const algorithms = useMemo(() => AUTOCONTINUE_ALGORITHMS.filter((alg) =>
     Array.isArray(commands) && commands.some((c) => c.name === alg.commandName)), [commands]);
   const current = useMemo(() => algorithms.find((alg) => alg.id === mode) || null, [algorithms, mode]);
   useEffect(() => { if (mode && !current) setMode(null); }, [mode, current]);
-  const dispatch = (text: string) => {
+  /** `kept`: the host did not take the command. */
+  const dispatch = (text: string): boolean | 'kept' => {
     if (!mode || !onCommand) return false;
     const alg = AUTOCONTINUE_ALGORITHMS.find((a) => a.id === mode);
     const command = alg && commands.find((c) => c.name === alg.commandName);
     if (!command) return false;
-    onCommand(command, text || undefined);
-    return true;
+    return onCommand(command, text || undefined) === false ? 'kept' : true;
   };
   return { mode, setMode, algorithms, current, dispatch };
 }

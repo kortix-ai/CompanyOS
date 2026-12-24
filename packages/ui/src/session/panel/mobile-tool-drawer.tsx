@@ -25,6 +25,7 @@ import { parseArtifactUrl } from '../../artifacts/frame-policy';
 import { SessionAuditPanel } from './session-audit-panel';
 import { SessionRemindersPanel } from './session-reminders-panel';
 import { SessionDesktop } from './session-desktop';
+import { SessionCloudBrowser } from './session-cloud-browser';
 import { SessionFilesExplorer } from './session-files-explorer';
 import { SessionTerminalPanel } from '../../terminal/session-terminal-panel';
 import { SessionBootStatus } from '../status/session-starting-loader';
@@ -80,8 +81,8 @@ export function MobileToolDrawer({
       onClose={closeMobileTool}
       title={meta?.label}
       icon={meta && <meta.Icon />}
-      // An Artifact draws its own header with its name and close: a second "Browser" row above it is noise.
-      hideHeader={!!artifactUrl}
+      // An Artifact and the Agent browser draw their own header with their name and close: a second row above it is noise.
+      hideHeader={!!artifactUrl || view === 'cloud-browser'}
     >
         <div className="min-h-0 flex-1 overflow-hidden">
           {booting && <SessionBootStatus projectId={projectId} sessionId={projectSessionId} />}
@@ -114,6 +115,9 @@ export function MobileToolDrawer({
               projectSessionId={projectSessionId}
               onClose={closeMobileTool}
             />
+          )}
+          {view === 'cloud-browser' && projectId && projectSessionId && (
+            <SessionCloudBrowser projectId={projectId} projectSessionId={projectSessionId} onClose={closeMobileTool} />
           )}
           {view === 'audit' && (
             <SessionAuditPanel projectId={projectId} projectSessionId={projectSessionId} />

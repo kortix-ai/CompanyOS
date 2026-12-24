@@ -10,7 +10,8 @@
     "showDetails": "显示“{title}”的详细信息",
     "hideDetails": "隐藏“{title}”的详细信息",
     "deletedBy": "（操作者：{name}）",
-    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个"
+    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个",
+    "agentReaders": "可读取的智能体"
   },
   "agentNavPrototype": {
     "variantRail": "左侧栏（当前）",
@@ -1415,6 +1416,10 @@
           "name": "配置卷",
           "description": "本工作区的配置（kortix.yaml、agents/、skills/）保存在一个带版本的 Platinum 卷上，而不是 git 中。由 Kortix 按工作区逐个开启。"
         },
+        "memory_v2": {
+          "name": "记忆 v2",
+          "description": "记忆分为三个存储区：Wiki、每个智能体的记忆和仅自己。智能体每一轮都会看到各个索引，并打开所需的页面。需要配置卷。Kortix 会逐个工作区开启。"
+        },
         "change_request_automerge": {
           "name": "变更请求自动合并",
           "description": "拥有 `project.config.automerge` 权限的智能体提交的变更请求会自动合并，无需等待审核。由 Kortix 按工作区逐个开启。"
@@ -2255,6 +2260,13 @@
     "missing": {
       "title": "未找到会话",
       "message": "此会话已不可用，或你无权访问。"
+    },
+    "private": {
+      "title": "此会话是私密的",
+      "message": "只有被共享的人才能打开。请求访问后，由可以共享它的人决定。",
+      "waitingTitle": "等待批准",
+      "waitingMessage": "由可以共享此会话的人决定。批准后会在此处打开。",
+      "denied": "你的请求未获批准。你可以再次请求。"
     },
     "legacy": {
       "title": "旧版会话",
@@ -3929,6 +3941,7 @@
     "arrival": {
       "inProject": "{project} 中的{kind}",
       "openSession": "打开会话",
+      "openReview": "打开审核",
       "openReminders": "打开循环",
       "openTriggers": "打开触发器",
       "openChannels": "打开渠道",
@@ -22041,7 +22054,7 @@
       "approved": "已批准",
       "denied": "已拒绝",
       "failed": "决定未能生效",
-      "askedAgo": "{time} 前提问",
+      "askedAgo": "提问于 {time}",
       "fromWorker": "来自工作会话",
       "inSession": "在 {title} 中",
       "permissionTitle": "运行 {tool}？",
@@ -23258,7 +23271,10 @@
     "becomesShared": "它会变为共享账户。连接管理员也可以管理它。",
     "onlyYouOpenDescription": "其他人无法打开。",
     "loadFailed": "无法加载访问权限",
-    "roleKept": "已在工作区中的人员和群组会保留其角色。"
+    "roleKept": "已在工作区中的人员和群组会保留其角色。",
+    "triggerReadersMembers": "工作区的所有成员也可通过触发器读取。",
+    "triggerReadersAgents": "以下智能体也可通过触发器读取：{agents}。",
+    "triggerReadersSave": "在此保存选择会替换该访问权限。"
   },
   "mfaStepUp": {
     "title": "验证你的身份",
@@ -23892,6 +23908,27 @@
     "calendarUpcomingSr": "即将触发",
     "onEvent": "事件触发"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "已批准，尚未执行",
+      "denied": "已拒绝",
+      "succeeded": "成功",
+      "failed": "失败",
+      "unknown": "可能已执行",
+      "not_run": "已批准，但未执行"
+    },
+    "reason": {
+      "permission": "已连接的账户没有执行此操作的权限。",
+      "sign_in": "应用未接受已连接账户的登录。",
+      "rate_limited": "应用限制了使用频率。请稍后再试。",
+      "timeout": "应用未及时响应。再次执行前请先检查应用。",
+      "unavailable": "应用当前不可用。请稍后再试。",
+      "app_error": "应用返回了错误。",
+      "content_changed": "内容在批准后发生了变化，需要重新批准。",
+      "expired": "批准在操作开始前已过期。"
+    },
+    "checkFirst": "Kortix 无法确认此操作的结果。再次执行前请先检查应用。"
+  },
   "chrome": {
     "pill": "Chrome 中的 Kortix",
     "connectTitle": "将 Kortix 添加到 Chrome",
@@ -24497,6 +24534,14 @@
     "manageFolderAccess": "管理访问权限",
     "viewFolderAccess": "查看访问权限",
     "myDrive": "My drive",
+    "workspaceFolder": "工作区",
+    "namedFolder": "{name} (文件夹)",
+    "memory": {
+      "title": "记忆",
+      "wiki": "维基",
+      "agents": "智能体",
+      "onlyMe": "仅自己"
+    },
     "allFiles": "All files",
     "users": "用户",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24591,8 +24636,8 @@
       "key_scope_insufficient": "你的访问密钥不允许更改此处的访问权限。",
       "grantee_not_in_workspace": "此人不在该工作区中。请先将其添加到工作区，然后再共享。",
       "config_path_follows_agent": "此文件的访问权限跟随其智能体的定义。请改为共享 /Config/agents 中该智能体的文件。",
-      "project_folder_not_shareable": "/Project 跟随仓库访问权限，无法在此共享。",
-      "project_folder_follows_repository": "/Project 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
+      "project_folder_not_shareable": "工作区 跟随仓库访问权限，无法在此共享。",
+      "project_folder_follows_repository": "工作区 跟随仓库访问权限。请与智能体共享，或更改此人的仓库访问权限。",
       "agent_view_follows_release": "此智能体的视图跟随其已发布版本。请改为修改智能体。",
       "files_reserved_name_taken": "已有顶层文件夹使用了保留名称：{folders}。请重命名后重试。",
       "files_move_crosses_config": "文件与工作区设置之间不能移动内容。",
@@ -28191,12 +28236,6 @@
       "palette": {
         "heading": "记忆"
       },
-      "company": {
-        "subtitle": "此工作区中每个智能体都知道的内容。",
-        "title": "工作区记忆",
-        "place": "工作区",
-        "unavailable": "此工作区中尚不可用。"
-      },
       "rememberThis": {
         "label": "记住这个",
         "saved": "已保存到记忆",
@@ -29008,10 +29047,9 @@
     "finished": "完成：已交回 Kortix",
     "fallbackReason": "只有你能完成的一步",
     "subtitleWaiting": "接管浏览器，完成这一步，然后点“完成”。",
-    "subtitleHolding": "你正在控制。完成后在智能体浏览器面板中点“完成”。",
     "subtitleDone": "Kortix 会在同一页面继续。",
     "takeOver": "接管控制",
-    "preparing": "准备中…"
+    "open": "打开"
   },
   "browserDefaults": {
     "title": "智能体浏览器",
@@ -29573,7 +29611,11 @@
     "onlyOnHeader": "仅在",
     "projectDefault": "工作区默认 · 所有请求",
     "kortixPicks": "Kortix 选择",
-    "useMyOwn": "使用我的"
+    "useMyOwn": "使用我的",
+    "agentTitle": "模型失败时",
+    "agentInherits": "沿用工作区的路由。",
+    "agentOwn": "已为此智能体单独设置。",
+    "agentReset": "使用工作区路由"
   },
   "sessionModelSwitch": {
     "agentSession": "智能体会话 · {id}",
@@ -31497,7 +31539,8 @@
     "connectRowTitle": "连接现有仓库",
     "connectRowDescription": "将此工作区指向你已有的 GitHub 仓库。仓库根目录需要一个清单文件。",
     "connectAction": "连接",
-    "managedByKortix": "由 Kortix 管理。"
+    "managedByKortix": "由 Kortix 管理。",
+    "configVolumeDescription": "与此工作区关联的仓库。配置本身保存在 Kortix 中。"
   },
   "configExport": {
     "title": "Git 导出",
@@ -31622,7 +31665,13 @@
       "link": "链接和子模块不会被复制。",
       "name": "文件名或文件夹无法在双方使用。"
     },
-    "more": "{count, plural, other {另外 # 个文件}}"
+    "more": "{count, plural, other {另外 # 个文件}}",
+    "oneTree": {
+      "warning": "开启期间，任何能向该仓库推送的人都可以更改智能体及其提示词和权限，即使没有 Kortix 访问权限。任何能编辑工作区文件的人都会更改该仓库。",
+      "onDescription": "在 Kortix 中的更改会成为 <code>{branch}</code> 上的提交。推送到 <code>{branch}</code> 会更改工作区的文件及其记忆。双方更改相同的行时，保留较新的更改，另一份保存在历史记录中。",
+      "folderTaken": "“文件”中已有名为 Memory 的文件夹。将其中的文件移到别处，然后重新同步。",
+      "tooManyFiles": "工作区的文件数超过同步上限。删除一些文件，然后重新同步。"
+    }
   },
   "configVersions": {
     "title": "版本",
@@ -32110,7 +32159,8 @@
       "command": "命令",
       "extension": "扩展",
       "tool": "工具",
-      "role": "角色"
+      "role": "角色",
+      "session": "会话"
     },
     "levels": {
       "read": "读取",

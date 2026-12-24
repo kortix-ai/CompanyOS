@@ -21,6 +21,7 @@ import { isClaudeAgentModelRef } from '@kortix/api-contract/claude-agent';
 import { buildContinueSessionCommandValues } from './store';
 import type { UploadRejectionCode } from '../../shared/upload-type-policy';
 import { flattenPromptText, sanitizeInboxPromptParts } from './prompt-parts';
+import { inboxPromptPersonId } from '../lib/prompt-author';
 import { mintWireMessageId } from '../wire-message-id';
 import type { SessionInvocationSource } from './types';
 
@@ -33,6 +34,8 @@ import type { SessionInvocationSource } from './types';
 export function pendingFirstPromptIdempotencyKey(sessionId: string): string {
   return `prompt:${sessionId}:pending-first`;
 }
+
+const pendingFirstPromptClientId = (sessionId: string) => `pending:${sessionId}`;
 
 export interface PendingPromptConversion {
   /** Insert values for `session_lifecycle_commands`, or null when the prompt
@@ -93,7 +96,7 @@ export function convertPendingPromptToInboxRow(input: {
     text: flattenPromptText(sanitized.parts),
     // One first prompt per session, and a create-retry dedupes into it.
     idempotencyKey: pendingFirstPromptIdempotencyKey(input.sessionId),
-    clientMessageId: `pending:${input.sessionId}`,
+    clientMessageId: pendingFirstPromptClientId(input.sessionId),
     // Minted with no transcript to place against — the drain re-mints it
     // against the live root before delivering, same as the localStorage
     // migration's rows.
@@ -106,6 +109,19 @@ export function convertPendingPromptToInboxRow(input: {
     ...(input.bootClaimUntil ? { bootClaimUntil: input.bootClaimUntil } : {}),
   });
   return { rowValues, metadataPicks, error: null };
+}
+
+/**
+ * The person who composed `row` as the first prompt of the session they
+ * created, else null. It carries no turn bind, so its sender is read here. An
+ * agent's prompt to its own session has none either: only the create writes
+ * this key together with this client id.
+ */
+export function firstPromptPersonId(row: { sessionId: string | null; idempotencyKey: string | null; actorUserId: string | null; payload: unknown }): string | null {
+  const { sessionId, idempotencyKey } = row;
+  const payload = (row.payload ?? {}) as { clientMessageId?: unknown };
+  if (!sessionId || idempotencyKey !== pendingFirstPromptIdempotencyKey(sessionId) || payload.clientMessageId !== pendingFirstPromptClientId(sessionId)) return null;
+  return inboxPromptPersonId(row);
 }
 
 /**

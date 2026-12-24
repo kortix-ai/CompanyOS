@@ -1,7 +1,7 @@
 import type { OrbState } from 'thinking-orbs';
 import { extractGatewayErrorDetails, parseNoticeBatch, parseSubagentNotice, toolKind, unwrapError, type BotRun, type BotRunStep, type GatewayErrorDetails, type SessionLogBlock, type SessionLogMessage, type ToolCallBlock } from '@kortix/sdk';
 import type { KortixSendError } from '@kortix/sdk/react';
-import { fileTagBlocks, isBotHandoff, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks } from '@kortix/shared';
+import { fileTagBlocks, isBotHandoff, parseApprovalNotice, parseBotSender, parsePeerMessagePrompt, parseReminderPrompt, parseSessionAttachmentRef, removeSpans, reportFiles, stripReferenceBlocks, type ApprovalNotice } from '@kortix/shared';
 
 import { stripKortixSystemTags } from '../../internal/lib/utils/kortix-system-tags';
 import { separateGenuiClosers, splitGenui } from '../../markdown/code/genui-fence';
@@ -23,6 +23,8 @@ import { parseReplyContexts, serializeReplyContext, stripReplyContexts } from '.
  *           its goal, its status and how long it has run (`withTasks`)
  *   reminder a reminder that fired into the chat: its text, never drawn as
  *           something the person typed (`reminderMessage`)
+ *   approval a decided connector approval: approved, denied, or what the
+ *           approved call did (`parseApprovalNotice`)
  */
 export type ConversationItem =
   | {
@@ -74,6 +76,7 @@ export type ConversationItem =
     }
   | { kind: 'task'; key: string; at: string; run: BotRun; report?: TaskReport; subagents?: number }
   | { kind: 'reminder'; key: string; at: string; text: string; recurring: boolean }
+  | { kind: 'approval'; key: string; at: string; notice: ApprovalNotice }
   /** A reminder the Bot set on this chat (`kortix board remind`): what it says then, and its id in the Scheduled list. */
   | { kind: 'remind'; key: string; at: string; text: string; reminderId: string }
   /**
@@ -409,6 +412,13 @@ export function conversationItems(messages: readonly SessionLogMessage[]): Conve
         items.push({ kind: 'reminder', key: message.message_id, at: messageTime(message.created_at), text: reminder.text, recurring: reminder.recurring });
         continue;
       }
+      const notice = parseApprovalNotice(personRaw(message));
+      if (notice) {
+        unanswered = true;
+        failedSince = null;
+        items.push({ kind: 'approval', key: message.message_id, at: messageTime(message.created_at), notice });
+        continue;
+      }
       const person = personMessage(message);
       if (person) {
         unanswered = true;
@@ -562,9 +572,9 @@ export function conversationRows(items: readonly ConversationItem[], viewerId?: 
     const side = sideOf(item, viewerId, shared);
     const last = rows[rows.length - 1];
     const lastItem = last?.type === 'group' ? last.items[last.items.length - 1] : undefined;
-    // A reminder that fired starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
+    // A reminder that fired, or an approval's outcome, starts a run: the Bot's answer to it joins it, so the caption sits tight above that line.
     // A notice stands alone: nothing joins it, and it joins nothing.
-    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && item.kind !== 'notice' && lastItem?.kind !== 'notice';
+    const joins = last?.type === 'group' && last.side === side && item.kind !== 'reminder' && item.kind !== 'approval' && item.kind !== 'notice' && lastItem?.kind !== 'notice';
     if (joins && senderId(lastItem) === senderId(item)) last.items.push(item);
     else rows.push({ type: 'group', key: item.key, side, items: [item] });
     prev = item;
@@ -639,8 +649,8 @@ export function failedTurnPrompt(items: readonly ConversationItem[], failedKey: 
   if (items.slice(at + 1).some((item) => item.kind === 'person' || item.kind === 'failed')) return null;
   let prompt: ConversationItem | undefined;
   if (failed.prompt) prompt = items.slice(0, at).find((item) => item.kind === 'person' && item.key === failed.prompt);
-  // The nearest prompt above: a failed answer to a reminder retries nothing the person sent.
-  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person' || item.kind === 'reminder');
+  // The nearest prompt above: a failed answer to a reminder or an approval's outcome retries nothing the person sent.
+  else prompt = items.slice(0, at).findLast((item) => item.kind === 'person' || item.kind === 'reminder' || item.kind === 'approval');
   if (!prompt || prompt.kind !== 'person' || sideOf(prompt, viewerId, shared) !== 'person' || prompt.unsent !== undefined) return null;
   return retryParts(prompt, target);
 }
@@ -831,7 +841,7 @@ export function bubbleCorners(index: number, count: number, edge: 'start' | 'end
 }
 
 /** The kinds a Bot run draws as chips and captions, not bubbles or cards: they end a run of joined corners. */
-const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'remind', 'notice', 'working']);
+const UNJOINED_KINDS: ReadonlySet<ConversationItem['kind']> = new Set(['task', 'reminder', 'approval', 'remind', 'notice', 'working']);
 
 /**
  * The parts an item stacks in a run, in order: a post's bubbles, each card

@@ -38,7 +38,7 @@ export interface BrowserRequest {
   reason: string;
   requested_at: string;
   expires_at: string;
-  /** The handoff's own control link, sealed with the project's key: the only link that may act during the handoff. Never returned as stored. */
+  /** The handoff's own link, sealed with the project's key: the only link that may act during the handoff. Never returned as stored. */
   link?: string;
 }
 
@@ -188,9 +188,10 @@ export async function sessionBrowserLiveLink(input: { projectId: string; session
  * still read the page), and the person gets the handoff's own link on the page
  * the agent left. During a handoff only that link takes input; its page says
  * the person has control and offers Done. Ends with {@link releaseSessionBrowser},
- * Done on that page, or after 30 minutes.
+ * Done on that page, or after 30 minutes. `handoffId`: only within that request
+ * of the agent (its card in the transcript), refused once it no longer waits.
  */
-export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; mayUseAccount: AccountGate }): Promise<{
+export async function takeOverSessionBrowser(input: { projectId: string; sessionId: string; mayUseAccount: AccountGate; handoffId?: string | null }): Promise<{
   live_url: string;
   expires_at: string;
   handoff_id: string | null;
@@ -200,15 +201,18 @@ export async function takeOverSessionBrowser(input: { projectId: string; session
     // The agent asked for a person (request_human): its handoff already holds the agent's input; the person drives within it.
     const [browser, pending] = await Promise.all([platinum.getBrowser(current.browserId), readBrowserRequest(input.sessionId)]);
     const asked = openRequest(pending, browser?.handoff ?? null);
+    if (input.handoffId && asked?.id !== input.handoffId) {
+      throw new SessionBrowserError(409, 'session_browser_request_ended', 'This step no longer waits for you.');
+    }
     // A browser that idle-paused while it waited for the person: its own resume wakes it, and that resume
     // revokes every earlier URL (the request's saved link too), so the person gets a fresh link for the handoff.
     // A resume runs the browser again, so it passes the billing admission on this same read.
     const resumed = await platinum.wakeForUse(current.browserId, browser?.status ?? null, () => requireSessionFunded(input.sessionId));
     if (asked && pending?.link && !resumed) return { live_url: decryptProjectSecret(input.projectId, pending.link), expires_at: asked.expires_at, handoff_id: asked.id };
     if (asked) {
-      // A request saved before its link was kept: a control link that names the handoff.
+      // A request saved before its link was kept: a drive link that names the handoff.
       const seconds = Math.max(60, Math.floor((Date.parse(asked.expires_at) - Date.now()) / 1000) || TAKEOVER_SECONDS);
-      const link = await platinum.mintLiveLink(current.browserId, 'control', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
+      const link = await platinum.mintLiveLink(current.browserId, 'drive', Math.min(seconds, TAKEOVER_SECONDS), { handoffId: asked.id });
       return { live_url: link.url, expires_at: link.expires_at, handoff_id: asked.id };
     }
     const handoff = await platinum.startHandoff(current.browserId, {
@@ -317,7 +321,7 @@ export async function requestHumanHandoff(input: { projectId: string; sessionId:
     if (browser.handoff?.status === 'active') {
       throw new SessionBrowserError(409, 'session_browser_takeover_active', 'The person has control of the browser now. Wait until they give it back, then continue.');
     }
-    // The handoff's own control link is kept sealed: the person's Take control in the panel opens it.
+    // The handoff's own link is kept sealed: the person's Take control in the panel opens it.
     const started = await platinum.startHandoff(browserId, { instructions: reason, timeoutSeconds: REQUEST_SECONDS, block: 'input' });
     if (!started.handoff_id) throw new SessionBrowserError(502, 'session_browser_platform_error', 'The browser platform started no handoff.');
     const request: BrowserRequest = {

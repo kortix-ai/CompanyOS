@@ -283,6 +283,12 @@ describe('AttachmentTiles', () => {
     controller.dispose();
   });
 
+  test('KRTX-5754: a handed-off upload the composer keeps listed draws its progress, and still no remove', () => {
+    const markup = trayAt(400, [uploadingImage], [uploadOf('uploading', { submitted: true })]);
+    expect(markup).toContain('role="progressbar"');
+    expect(markup).not.toContain('aria-label="Remove a.png"');
+  });
+
   test('a failed connection upload keeps Retry; no native title sits under the scrim', () => {
     const markup = trayAt(
       5_000,

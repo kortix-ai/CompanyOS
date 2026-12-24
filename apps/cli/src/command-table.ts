@@ -305,6 +305,7 @@ export const TIERS: readonly CommandTier[] = [
             blurb: 'Run agents on Harbor-format tasks and score them: init, suites, tasks, run, jobs, show, compare, rerun, cancel',
             featureFlag: 'evals',
           },
+          { name: 'memory', args: '<subcommand>', blurb: 'Read, search and save workspace, agent and personal memory', featureFlag: 'memory_v2' },
           {
             name: 'artifacts',
             args: '<subcommand>',

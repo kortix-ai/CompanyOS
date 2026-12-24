@@ -4,7 +4,7 @@ import { useFeatureFlag } from '@kortix/sdk/react';
 import { reviewArtifactUrl, ReviewArtifact } from './review-artifact';
 import { createPortal } from 'react-dom';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 /**
  * Review Center — one item, in the inbox's detail pane (`ReviewDetail`): a
  * toolbar with the kind, state and verdicts, then the title, the facts, the
@@ -84,7 +84,7 @@ import { readMergeError } from '../../files/project/merge-failure';
 import { commentAnchors, useOutputComments } from './output-comments';
 import { outputKind, outputShape } from './output-shape';
 import { ReviewActionPill, type PillPrimary } from './review-action-pill';
-import { formatItemAgeLong } from './review-actions';
+import { timeAgo } from '../../internal/lib/relative-time';
 import { ReviewChoices } from './review-choices';
 import { KeyCap, ReviewComposer } from './review-composer';
 import { APPROVAL_ACTION_ICON, reviewStatusLabel, ROW_STATUS_GLYPH, ROW_TILE } from './review-meta';
@@ -253,6 +253,7 @@ function ChangeBody({
   const tRisk = useTranslations('hardcodedUi.reviewRisk');
   const tPage = useTranslations('hardcodedUi.reviewPage');
   const tAsked = useTranslations('hardcodedUi.reviewV2');
+  const locale = useLocale();
   const d = item.detail;
   const warnings = (d.verification ?? []).filter((v) => v.tone === 'warning');
   const translate = (key: string, values?: Record<string, string | number>) =>
@@ -408,7 +409,7 @@ function ChangeBody({
               />
               <span className="text-foreground font-medium">{tPage('youAsked')}</span>
               {round.at ? (
-                <span className="text-muted-foreground"> · {formatItemAgeLong(round.at)}</span>
+                <span className="text-muted-foreground"> · {timeAgo(round.at, locale)}</span>
               ) : null}
               <p className="text-muted-foreground mt-0.5 text-pretty">
                 “<span data-testid="asked-text">{round.text}</span>”
@@ -442,12 +443,12 @@ function ChangeBody({
                 tabIndex={0}
                 className="text-muted-foreground focus-visible:ring-ring rounded-sm focus-visible:ring-2 focus-visible:outline-none"
               >
-                {formatItemAgeLong(item.createdAt)}
+                {timeAgo(item.createdAt, locale)}
               </time>
             </Hint>
           ) : (
             <span data-testid="change-time" className="text-muted-foreground">
-              {formatItemAgeLong(item.createdAt)}
+              {timeAgo(item.createdAt, locale)}
             </span>
           )}
           {rounds.length > 0 ? (
@@ -1112,11 +1113,12 @@ function ActionBar({
   revert?: React.ReactNode;
 }) {
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
+  const locale = useLocale();
   // Decisions and native approvals decide inside their body, with their own session link.
   if (item.kind === 'decision' || item.kind === 'approval') {
     return item.status === 'needs_you' ? null : (
       <span className="text-muted-foreground text-xs">
-        {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
+        {reviewStatusLabel(item.status, tI18nComplete)} · {timeAgo(item.createdAt, locale)}
       </span>
     );
   }
@@ -1138,7 +1140,7 @@ function ActionBar({
       <div className="flex flex-wrap items-center justify-end gap-2">
         {item.kind === 'change' ? null : (
           <span className="text-muted-foreground text-xs">
-            {reviewStatusLabel(item.status, tI18nComplete)} · {formatItemAgeLong(item.createdAt)}
+            {reviewStatusLabel(item.status, tI18nComplete)} · {timeAgo(item.createdAt, locale)}
           </span>
         )}
         {openSession}
@@ -1750,6 +1752,7 @@ export function ReviewDetail({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tChange = useTranslations('sessionUi.changeRequest');
   const tV2 = useTranslations('hardcodedUi.reviewV2');
+  const locale = useLocale();
   const crId = item.kind === 'change' ? (item.detail.crId ?? null) : null;
   // A settled change has nothing left to preview: its merge state is final.
   const mergePreview = useChangeRequestMergePreview(crId, Boolean(crId) && item.status === 'needs_you');
@@ -2097,7 +2100,7 @@ export function ReviewDetail({
                 <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
                   <AgentMark slug={item.agent} hint={false} />
                   <span className="text-foreground font-medium">{item.agent}</span>
-                  <span>{formatItemAgeLong(item.createdAt)}</span>
+                  <span>{timeAgo(item.createdAt, locale)}</span>
                 </div>
               )}
             </div>

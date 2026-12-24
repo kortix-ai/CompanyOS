@@ -78,6 +78,13 @@ blank, error, or external page it is disabled.
 A dev build shows **Frontend URL** (the preset switcher) in place of Change
 Kortix Instance….
 
+**File ▸ Close Tab** (⌘/Ctrl+W) closes tabs in browser order. The right
+neighbour takes focus, or the left one at the end of the strip; a tab opened
+from a link, or an unused New Tab, first returns to its related tabs, as in
+Chrome, until you switch to an unrelated tab. The last tab closes the window,
+unless the unsaved-work prompt is answered Stay. A focused popup closes itself,
+not a tab behind it.
+
 Title bar:
 
 - **macOS.** `titleBarStyle: 'hidden'`; the traffic lights share the 40 px band

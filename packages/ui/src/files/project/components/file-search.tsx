@@ -33,7 +33,7 @@ const useNoContentSearch: NonNullable<FileExplorerSource['useFileContentSearch']
   error: null,
 });
 
-export function FileSearch() {
+export function FileSearch({ pathLabel }: { pathLabel?: (path: string) => string | undefined } = {}) {
   const tI18nHardcoded = useTranslations('hardcodedUi');
   const tHardcodedUi = useTranslations('hardcodedUi');
   const [query, setQuery] = useState('');
@@ -247,7 +247,8 @@ export function FileSearch() {
             const cut = path.lastIndexOf('/');
             const name = path.slice(cut + 1);
             // The folder it sits in: the name is already on the row.
-            const where = path.slice(0, cut).replace(/^\//, '');
+            const where = path.slice(0, cut).split('/').filter(Boolean)
+              .map((part, i, parts) => pathLabel?.(`/${parts.slice(0, i + 1).join('/')}`) ?? part).join('/');
             const selected = index === selectedIndex;
             return (
               <button
@@ -272,7 +273,7 @@ export function FileSearch() {
                     getFileIcon(name, { className: 'text-muted-foreground size-4 shrink-0' })
                   )}
                   {/* The name keeps at least half the row; its folder takes what is left. */}
-                  <span className="text-foreground min-w-1/2 truncate">{name}</span>
+                  <span className="text-foreground min-w-1/2 truncate">{pathLabel?.(path) ?? name}</span>
                   {where ? (
                     <span className="text-muted-foreground min-w-0 flex-1 truncate ps-2 text-end text-xs">{where}</span>
                   ) : null}

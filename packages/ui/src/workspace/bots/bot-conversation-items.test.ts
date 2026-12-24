@@ -940,6 +940,30 @@ describe('what a finished task delivered', () => {
   });
 });
 
+describe('an approval outcome in the chat', () => {
+  const outcome = 'Your approved call gmail.create_filter ran, but failed: upstream_403: {"error":"synthetic"}. Check its effect before you repeat it.';
+  const ada = { id: 'user-a', name: 'Synthetic Ada' };
+
+  test("is a status, never the approver's bubble, though it carries their sender line", () => {
+    const items = conversationItems([message('n', 'user', [text('t', stampBotSender(outcome, ada))])]);
+    expect(items).toEqual([
+      { kind: 'approval', key: 'n', at: '2026-01-01T00:00:00Z', notice: { state: 'failed', action: 'gmail.create_filter', reason: 'permission', message: null, note: null } },
+    ]);
+  });
+
+  test('starts its own run, and a failed reply to it offers no Retry of an older message', () => {
+    const items = conversationItems([
+      message('p', 'user', [text('t', 'Set up the synthetic filter')]),
+      message('b', 'assistant', [text('t', 'I asked for approval.')], { completed_at: '2026-01-01T00:00:31Z' }),
+      message('n', 'user', [text('t', outcome)], { created_at: '2026-01-01T00:01:00Z' }),
+      message('f', 'assistant', [], { status: 'error', created_at: '2026-01-01T00:01:01Z', completed_at: '2026-01-01T00:01:02Z' }),
+    ]);
+    const failed = items.find((item) => item.kind === 'failed')!;
+    expect(conversationRows(items).flatMap((row) => (row.type === 'time' ? [] : [row.items.map((item) => item.key)]))).toEqual([['p'], [items[1]!.key], ['n', failed.key]]);
+    expect(failedTurnPrompt(items, failed.key, { projectId: 'project', sessionId: 'session' })).toBeNull();
+  });
+});
+
 describe('a reminder that fired into the chat', () => {
   const ada = { id: 'user-a', name: 'Synthetic Ada' };
   const fired = (prompt: string, recurring = false) => reminderPromptText({ id: 'reminder.0123456789ab', recurring, prompt });

@@ -10,7 +10,8 @@
     "showDetails": "Прикажи детаље за {title}",
     "hideDetails": "Сакриј детаље за {title}",
     "deletedBy": "од стране корисника {name}",
-    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}"
+    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}",
+    "agentReaders": "Агенти са читањем"
   },
   "agentNavPrototype": {
     "variantRail": "Leva traka (trenutno)",
@@ -1415,6 +1416,10 @@
           "name": "Volumen konfiguracije",
           "description": "Konfiguracija ovog radnog prostora (kortix.yaml, agents/, skills/) nalazi se na jednom Platinum volumenu sa verzijama umesto u gitu. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "memory_v2": {
+          "name": "Memorija v2",
+          "description": "Memorija ima tri dela: viki, memoriju svakog agenta i Samo ja. Agenti vide svaki indeks u svakom koraku i otvaraju stranice koje su im potrebne. Potreban je konfiguracioni volumen. Kortix ga uključuje, jedan radni prostor po jedan."
+        },
         "change_request_automerge": {
           "name": "Automatsko spajanje zahteva za izmenu",
           "description": "Zahtev za izmenu agenta koji ima dozvolu `project.config.automerge` spaja se sam umesto da čeka pregled. Kortix ga uključuje, jedan radni prostor po jedan."
@@ -2255,6 +2260,13 @@
     "missing": {
       "title": "Сесија није пронађена",
       "message": "Ова сесија више није доступна или немате приступ њој."
+    },
+    "private": {
+      "title": "Ова сесија је приватна",
+      "message": "Могу да је отворе само људи са којима је подељена. Затражите приступ, а одлучује особа која може да је подели.",
+      "waitingTitle": "Чека се одобрење",
+      "waitingMessage": "Одлучује особа која може да подели ову сесију. Отвориће се овде када је одобри.",
+      "denied": "Ваш захтев није одобрен. Можете поново да затражите приступ."
     },
     "legacy": {
       "title": "Стара сесија",
@@ -3929,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} у радном простору {project}",
       "openSession": "Отвори сесију",
+      "openReview": "Отвори Преглед",
       "openReminders": "Отвори петље",
       "openTriggers": "Отвори окидаче",
       "openChannels": "Отвори канале",
@@ -22041,7 +22054,7 @@
       "approved": "Odobreno",
       "denied": "Odbijeno",
       "failed": "Odluka nije sprovedena",
-      "askedAgo": "Pitano pre {time}",
+      "askedAgo": "Pitano {time}",
       "fromWorker": "iz radne sesije",
       "inSession": "U {title}",
       "permissionTitle": "Pokrenuti {tool}?",
@@ -23258,7 +23271,10 @@
     "becomesShared": "Постаје дељени налог. Могу да га уређују и управљачи веза.",
     "onlyYouOpenDescription": "Нико други не може да га отвори.",
     "loadFailed": "Није могуће учитати ко има приступ",
-    "roleKept": "Људи и групе који су већ у радном простору задржавају своју улогу."
+    "roleKept": "Људи и групе који су већ у радном простору задржавају своју улогу.",
+    "triggerReadersMembers": "Сваки члан радног простора такође има приступ за читање преко окидача.",
+    "triggerReadersAgents": "Ови агенти такође имају приступ за читање преко окидача: {agents}.",
+    "triggerReadersSave": "Чување избора овде замењује тај приступ."
   },
   "mfaStepUp": {
     "title": "Potvrdite da ste vi",
@@ -23892,6 +23908,27 @@
     "calendarUpcomingSr": "Предстојеће",
     "onEvent": "На догађај"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Одобрено, још није извршено",
+      "denied": "Одбијено",
+      "succeeded": "Успело",
+      "failed": "Није успело",
+      "unknown": "Можда је извршено",
+      "not_run": "Одобрено, али није извршено"
+    },
+    "reason": {
+      "permission": "Повезани налог нема дозволу за ово.",
+      "sign_in": "Апликација није прихватила пријаву повезаног налога.",
+      "rate_limited": "Апликација ограничава колико често може да се користи. Покушајте поново касније.",
+      "timeout": "Апликација није одговорила на време. Проверите је пре него што поново покренете радњу.",
+      "unavailable": "Апликација тренутно није доступна. Покушајте поново касније.",
+      "app_error": "Апликација је вратила грешку.",
+      "content_changed": "Садржај се променио после одобрења, па је потребно ново.",
+      "expired": "Одобрење је истекло пре него што је радња почела."
+    },
+    "checkFirst": "Kortix је изгубио траг ове радње. Проверите апликацију пре него што је поново покренете."
+  },
   "chrome": {
     "pill": "Kortix у Chrome-у",
     "connectTitle": "Додај Kortix у Chrome",
@@ -24497,6 +24534,14 @@
     "manageFolderAccess": "Управљај приступом",
     "viewFolderAccess": "Прикажи приступ",
     "myDrive": "My drive",
+    "workspaceFolder": "Radni prostor",
+    "namedFolder": "{name} (fascikla)",
+    "memory": {
+      "title": "Memorija",
+      "wiki": "Viki",
+      "agents": "Agenti",
+      "onlyMe": "Samo ja"
+    },
     "allFiles": "All files",
     "users": "Корисници",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24591,8 +24636,8 @@
       "key_scope_insufficient": "Ваш приступни кључ не дозвољава да се овде мења ко има приступ.",
       "grantee_not_in_workspace": "Та особа није у овом радном простору. Прво је додајте у радни простор, па поделите.",
       "config_path_follows_agent": "Приступ овој датотеци прати дефиницију њеног агента. Уместо тога поделите датотеку агента у /Config/agents.",
-      "project_folder_not_shareable": "/Project прати приступ репозиторијуму и овде не може да се дели.",
-      "project_folder_follows_repository": "/Project прати приступ репозиторијуму. Поделите га са агентом или промените приступ особе репозиторијуму.",
+      "project_folder_not_shareable": "Radni prostor прати приступ репозиторијуму и овде не може да се дели.",
+      "project_folder_follows_repository": "Radni prostor прати приступ репозиторијуму. Поделите га са агентом или промените приступ особе репозиторијуму.",
       "agent_view_follows_release": "Приказ овог агента прати његову објављену верзију. Уместо тога промените агента.",
       "files_reserved_name_taken": "Фасцикла на врху већ користи резервисано име: {folders}. Преименујте је, па покушајте поново.",
       "files_move_crosses_config": "Ништа се не премешта између Датотека и подешавања радног простора.",
@@ -28191,12 +28236,6 @@
       "palette": {
         "heading": "Меморија"
       },
-      "company": {
-        "subtitle": "Оно што зна сваки агент у овом радном простору.",
-        "title": "Меморија радног простора",
-        "place": "Радни простор",
-        "unavailable": "Још није доступна у овом радном простору."
-      },
       "rememberThis": {
         "label": "Запамти ово",
         "saved": "Сачувано у меморију",
@@ -29008,10 +29047,9 @@
     "finished": "Gotovo: nazad Kortixu",
     "fallbackReason": "Korak koji samo ti možeš da uradiš",
     "subtitleWaiting": "Preuzmi kontrolu, uradi ovaj korak, pa pritisni Gotovo.",
-    "subtitleHolding": "Ti imaš kontrolu. Pritisni Gotovo u panelu Pregledač agenta kada završiš.",
     "subtitleDone": "Kortix nastavlja na istoj stranici.",
     "takeOver": "Preuzmi kontrolu",
-    "preparing": "Priprema…"
+    "open": "Otvori"
   },
   "browserDefaults": {
     "title": "Pregledač agenta",
@@ -29573,7 +29611,11 @@
     "onlyOnHeader": "Samo kod",
     "projectDefault": "Подразумевано за радни простор · сваки захтев",
     "kortixPicks": "Kortix bira",
-    "useMyOwn": "Koristi svoje"
+    "useMyOwn": "Koristi svoje",
+    "agentTitle": "Ако модел откаже",
+    "agentInherits": "Прати усмеравање радног простора.",
+    "agentOwn": "Подешено за овог агента.",
+    "agentReset": "Користи усмеравање радног простора"
   },
   "sessionModelSwitch": {
     "agentSession": "Сесија агента · {id}",
@@ -31497,7 +31539,8 @@
     "connectRowTitle": "Poveži postojeći repozitorijum",
     "connectRowDescription": "Usmeri ovaj radni prostor na GitHub repozitorijum koji već imaš. Potrebna mu je datoteka manifesta u korenu.",
     "connectAction": "Poveži",
-    "managedByKortix": "Управља Kortix."
+    "managedByKortix": "Управља Kortix.",
+    "configVolumeDescription": "Репозиторијум повезан са овим радним простором. Сама конфигурација је у Kortix-у."
   },
   "configExport": {
     "title": "Git извоз",
@@ -31622,7 +31665,13 @@
       "link": "Линкови и подмодули се не копирају.",
       "name": "Њен назив или фасцикла не раде на обе стране."
     },
-    "more": "{count, plural, one {Још # датотека} few {Још # датотеке} other {Још # датотека}}"
+    "more": "{count, plural, one {Још # датотека} few {Још # датотеке} other {Још # датотека}}",
+    "oneTree": {
+      "warning": "Док је укључено, свако ко може да уради push у репозиторијум може да мења агенте, њихове промптове и дозволе, чак и без приступа у Kortix-у. Свако ко може да мења датотеке радног простора мења и репозиторијум.",
+      "onDescription": "Измене у Kortix-у постају commit-и на <code>{branch}</code>. Push на <code>{branch}</code> мења датотеке радног простора и његову меморију. Када обе стране измене исте редове, остаје новија измена, а друга се чува у историји.",
+      "folderTaken": "У Датотекама већ постоји фасцикла Memory. Премести њене датотеке, па поново синхронизуј.",
+      "tooManyFiles": "Радни простор има више датотека него што синхронизација подржава. Обриши неке, па поново синхронизуј."
+    }
   },
   "configVersions": {
     "title": "Верзије",
@@ -32110,7 +32159,8 @@
       "command": "Komanda",
       "extension": "Ekstenzija",
       "tool": "Alat",
-      "role": "Uloga"
+      "role": "Uloga",
+      "session": "Sesija"
     },
     "levels": {
       "read": "čitanje",

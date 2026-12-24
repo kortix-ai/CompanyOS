@@ -167,6 +167,8 @@ export type FeatureFlagKey =
   | 'agent_rail'
   /** Config volume: the workspace's config (kortix.yaml, agents/, skills/) lives on one versioned Platinum volume instead of git. Operator-only, off by default. On: the API imports the config into the volume, serves files and history from it once it holds a version (`source: 'config_volume'`), and new sessions read their config from it. */
   | 'config_volume'
+  /** Separate workspace, agent, and personal memory stores. Operator-only. */
+  | 'memory_v2'
   /** Change-request auto-merge: an agent that holds `project.config.automerge` has its change merged by itself. Operator-only, off by default. On: a request an agent session opens from its own branch merges at create and after each push through the Git proxy, or stays open with `auto_merge.reason`. */
   | 'change_request_automerge'
   /** Change-request rules for agent sessions. Operator-only, off by default. On: a request an agent session opens with an invalid kortix.yaml (`422 MANIFEST_INVALID`) or a conflict with its base (`409 MERGE_CONFLICT`) is refused at create; opening again while its request is open updates that request (`200`, `updated: true`); and its request closes after 7 days without activity. */
@@ -277,6 +279,7 @@ export const FEATURE_FLAG_KEYS: readonly FeatureFlagKey[] = [
   'kortix_bot',
   'agent_rail',
   'config_volume',
+  'memory_v2',
   'change_request_automerge',
   'change_request_lifecycle',
   'path_access',

@@ -197,7 +197,8 @@ const failed = (query: { isError: boolean; error: unknown }) =>
  * their folders and a tab per kind.
  *
  * At the root, All shows the folders and what is filed in none of them. A kind tab, a search or a
- * scope searches every folder. Inside a folder, everything narrows that folder.
+ * scope searches every folder. Inside a folder, everything narrows that folder. Artifacts opens on
+ * Yours, and a folder link on All.
  */
 export function LibraryView({
   projectId,
@@ -259,9 +260,23 @@ export function LibraryView({
   const folderId = artifactsOn ? searchParams.get('folder') : null;
   const setFolderId = (id: string | null) => {
     const params = new URLSearchParams(searchParams.toString());
+    params.set('scope', scope);
     if (id) params.set('folder', id);
     else params.delete('folder');
-    router.push(`${pathname}${params.size ? `?${params}` : ''}`, { scroll: false });
+    router.push(`${pathname}?${params}`, { scroll: false });
+  };
+  // The picked tab is `?scope=<tab>`, for the same reason. With none picked, the page opens on
+  // Yours, and a folder link shows the whole folder.
+  // Without artifacts there is no scope menu, so no scope may hide every App.
+  const scope: ArtifactListScope = artifactsOn
+    ? (SCOPES.find((value) => value === searchParams.get('scope')) ?? (folderId ? 'all' : 'mine'))
+    : 'all';
+  const setScope = (next: ArtifactListScope) => {
+    if (next === scope) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.set('scope', next);
+    // Next syncs `useSearchParams` from this without a request.
+    window.history.replaceState(null, '', `?${params}`);
   };
   const folders = useArtifactFolders(artifactsOn ? projectId : null);
   const allFolders = folders.data ?? EMPTY_FOLDERS;
@@ -283,7 +298,6 @@ export function LibraryView({
   const [fileOver, setFileOver] = useState(false);
 
   const [pickedTab, setTab] = useState<LibraryTab>('all');
-  const [pickedScope, setScope] = useState<ArtifactListScope>('all');
   const [q, setQ] = useState('');
   const deferredQ = useDeferredValue(q);
   const [debouncedQ, setDebouncedQ] = useState('');
@@ -317,8 +331,6 @@ export function LibraryView({
   );
   // A project without artifacts has no kind tab to stay on.
   const tab: LibraryTab = tabs.includes(pickedTab) ? pickedTab : 'all';
-  // Nor a scope: the scope menu is gone, so a scope picked earlier must not hide every App.
-  const scope: ArtifactListScope = artifactsOn ? pickedScope : 'all';
   const query = deferredQ.trim().toLowerCase();
   const serverQuery = debouncedQ.toLowerCase();
   const filtered = !!query || scope !== 'all';
@@ -527,6 +539,8 @@ export function LibraryView({
   const reveal = useLoadReveal(loading);
   const folderMissing = !!folderId && (folders.isError || (folders.isSuccess && !currentFolder));
   const empty = !items.length && !shownFolders.length && !background.length && !create.isPending;
+  // Yours is where the page opens, not a filter the reader set: empty, it reads as a first visit.
+  const landing = scope === 'mine' && !query && !folderId;
 
   // The toolbar sticks under the scrolled-away title; its hairline shows only once it sticks.
   // Cache the title's height via ResizeObserver so scroll never triggers forced synchronous layout.
@@ -625,7 +639,13 @@ export function LibraryView({
     onCanvas,
     onDeck,
     onImport,
-    onFolder: canFile ? () => setCreatingFolder(true) : undefined,
+    onFolder: canFile
+      ? () => {
+          // Only All shows folders: the new one shows where it lands.
+          setScope('all');
+          setCreatingFolder(true);
+        }
+      : undefined,
     sessionHref,
     sessionKinds,
   };
@@ -988,7 +1008,7 @@ export function LibraryView({
                 />
               ) : null}
               {empty && !appsFailed && !artifactsFailed ? (
-                filtered || tab !== 'all' ? (
+                (filtered && !landing) || tab !== 'all' ? (
                   <EmptyState
                     size="sm"
                     icon={MagnifyingGlassIcon}
@@ -1020,7 +1040,18 @@ export function LibraryView({
                 ) : folderId ? (
                   <EmptyState size="sm" title={t('emptyFolder')} />
                 ) : artifactsOn || mode === 'artifacts' ? (
-                  <EmptyState size="sm" title={t('empty')} description={t('emptyHint')} />
+                  <EmptyState
+                    size="sm"
+                    title={t('empty')}
+                    description={t('emptyHint')}
+                    action={
+                      landing && anything ? (
+                        <Button variant="outline" onClick={() => setScope('all')}>
+                          {t('showAll')}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
                 ) : (
                   // Apps only: no doc to start, so the Apps copy.
                   <EmptyState
@@ -1146,6 +1177,7 @@ export function LibraryView({
 
 /** Whose items show: the toolbar's tabs. Pinned is a filter in the filter menu. */
 const SCOPE_TABS: ArtifactListScope[] = ['all', 'mine', 'shared'];
+const SCOPES: ArtifactListScope[] = [...SCOPE_TABS, 'pinned'];
 
 /**
  * Create: a blank doc, sheet or deck (Slides) where you are, an App (it starts a session on

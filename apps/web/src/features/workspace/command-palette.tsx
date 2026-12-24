@@ -67,7 +67,7 @@ import {
 } from '@kortix/ui/workspace';
 import { paletteRowPermitted } from '@/features/workspace/command-palette-visibility';
 import { useAppsRowVisible } from '@kortix/ui/workspace/sidebar/footer/project-apps-nav';
-import { ChannelGlyph, useMemoryPageHref, useWorkspaceMemory } from '@kortix/ui/workspace';
+import { ChannelGlyph, useMemoryPageHref } from '@kortix/ui/workspace';
 import { ModelCapabilityIcons } from '@kortix/ui/customize/sections/llm-provider/model-capability-icons';
 import { modelIdAddsInformation } from '@/features/workspace/model-id-display';
 import {
@@ -97,8 +97,9 @@ import { useAccountsList } from '@kortix/ui/internal/hooks/account/use-accounts-
 import { useDebounce } from '@kortix/ui';
 import { useNewProjectSession } from '@kortix/ui/internal/hooks/projects/use-new-project-session';
 import { useLocalizedUiCatalog } from '@kortix/ui/i18n';
-import { useTranslations } from '@/i18n/use-translations';
+import { useLocale, useTranslations } from '@/i18n/use-translations';
 import { copyToClipboard } from '@kortix/ui/internal/lib/utils/clipboard';
+import { timeAgo } from '@kortix/ui/internal/lib/relative-time';
 import { isDesktop } from '@kortix/ui/internal/lib/desktop';
 import { performSignOut } from '@/lib/auth/perform-sign-out';
 import { isAccountCreationRestricted, isBillingEnabled } from '@/lib/config';
@@ -162,7 +163,7 @@ import {
   useVisibleAgents,
   useFeatureFlags,
 } from '@kortix/sdk/react';
-import { agentDisplayName, capitalizeWords, formatRelativeTime } from '@kortix/shared';
+import { agentDisplayName, capitalizeWords } from '@kortix/shared';
 import { InlineCodeText } from '@kortix/ui/markdown';
 import {
   ArrowDownIcon as ArrowDown,
@@ -1025,6 +1026,7 @@ export function CommandPalette({
   const tI18nComplete = useTranslations('hardcodedUi.i18nComplete');
   const tPalette = useTranslations('commandPalette');
   const tWorkspaces = useTranslations('workspaces.switcher');
+  const locale = useLocale();
   const { user } = useAuth();
   const tSettingsRail = useTranslations('settings.rail');
   const densityPageOptions = useLocalizedUiCatalog(DENSITY_PAGE_OPTIONS);
@@ -1198,12 +1200,11 @@ export function CommandPalette({
   // per-project feature flags this gates on.
   const { flags: projectFlags } = useFeatureFlags(open ? projectId : null);
 
-  // Memory pages (`chat` or `config_volume`): the server's search, at 2 characters
-  // or more. Hits of an older query stay in the hook while the next loads, so
-  // a query cut below 2 characters shows none.
+  // Legacy memory search: chat layers or the Wiki on a config volume.
+  // Hits of an older query stay in the hook while the next loads.
   const tMemory = useTranslations('spaces.memory');
-  const workspaceMemory = useWorkspaceMemory(open ? projectId : null).search;
-  const memoryOn = open && !!projectId && workspaceMemory && page === 'root';
+  const searchWiki = projectFlags.config_volume && !projectFlags.memory_v2;
+  const memoryOn = open && !!projectId && (projectFlags.chat || searchWiki) && page === 'root';
   const memorySearch = useProjectMemorySearch(
     projectId ?? '',
     { q: debouncedQuery, limit: 5 },
@@ -1215,17 +1216,16 @@ export function CommandPalette({
     () =>
       memoryOn && memoryQueryLongEnough
         ? (memorySearch.data?.hits ?? []).flatMap((hit) => {
-          const href = memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
-          const place =
-            hit.scope === 'company'
-              ? tMemory('used.company')
-              : hit.scope === 'dm'
-                ? capitalizeWords(hit.layer_name)
-                : hit.layer_name;
+          const workspace = hit.scope === 'company';
+          if (workspace && !searchWiki) return [];
+          const href = workspace
+            ? `/workspaces/${projectId}/memory?${new URLSearchParams({ page: hit.page_id })}`
+            : memoryHref({ scope: hit.scope, key: hit.layer_key }, hit.page_id);
+          const place = workspace ? tMemory('used.company') : hit.scope === 'dm' ? capitalizeWords(hit.layer_name) : hit.layer_name;
           return href ? [{ hit, href, place }] : [];
         })
         : [],
-    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, tMemory],
+    [memoryOn, memoryQueryLongEnough, memorySearch.data, memoryHref, projectId, searchWiki, tMemory],
   );
 
   const allModels = useMemo(
@@ -3185,11 +3185,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3293,11 +3289,7 @@ export function CommandPalette({
                             trailing={
                               (row.workspace.last_opened_at || row.workspace.updated_at) && (
                                 <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                                  {formatRelativeTime(
-                                    new Date(
-                                      row.workspace.last_opened_at || row.workspace.updated_at,
-                                    ).getTime(),
-                                  )}
+                                  {timeAgo(row.workspace.last_opened_at || row.workspace.updated_at, locale)}
                                 </span>
                               )
                             }
@@ -3373,9 +3365,7 @@ export function CommandPalette({
                               <Check className="text-primary h-3.5 w-3.5 shrink-0" />
                             )}
                             <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                              {formatRelativeTime(
-                                new Date(sessionLastActivityAt(session)).getTime(),
-                              )}
+                              {timeAgo(sessionLastActivityAt(session), locale)}
                             </span>
                           </CommandItem>
                         ))}
@@ -3742,7 +3732,7 @@ export function CommandPalette({
                       <span className="flex-1 truncate">{getSessionDisplayTitle(session)}</span>
                       <SessionSharedIcon session={session} />
                       <span className="text-muted-foreground shrink-0 text-xs tabular-nums">
-                        {formatRelativeTime(new Date(sessionLastActivityAt(session)).getTime())}
+                        {timeAgo(sessionLastActivityAt(session), locale)}
                       </span>
                       {session.session_id === params?.sessionId && (
                         <Check className="text-primary h-3.5 w-3.5 shrink-0" />

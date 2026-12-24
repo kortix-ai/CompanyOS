@@ -23,6 +23,7 @@ import { ShowGroupRenderer } from '../../session/tool/show-group-renderer';
 import { ToolPartRenderer } from '../../session/tool/tool-part-renderer';
 import '../../session/tool/tools/register';
 import { parseFileReferences } from '../../session/thread/message-parsing';
+import { ApprovalNoticeRow } from '../../session/turn/approval-notice-row';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { ThrottledMarkdown } from '../../session/turn/throttled-markdown';
 import { MessageAttachments, normalizeAttachments } from '../../session/turn/user-message';
@@ -318,6 +319,7 @@ function BotItem({
   }
   if (item.kind === 'task') return <TaskChip item={item} entering={entering} onOpenWork={onOpenWork} />;
   if (item.kind === 'reminder') return <ReminderRow item={item} entering={entering} />;
+  if (item.kind === 'approval') return <ApprovalNoticeRow notice={item.notice} className={cn('px-1 py-1', entering && ENTER)} />;
   if (item.kind === 'remind') return <ReminderChip item={item} botId={botId} entering={entering} />;
   if (item.kind === 'notice')
     return item.failure ? (

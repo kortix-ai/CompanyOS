@@ -29,7 +29,7 @@ const running = (over: Partial<SessionBrowser> = {}): SessionBrowser => ({
 });
 let status: SessionBrowserStatus = { enabled: true, browser: running() };
 const mintLink = mock(async (_mode: string) => ({ url: 'https://live.example.test/view', expires_at: '2026-12-31T00:00:00.000Z' }));
-const takeOver = mock(async () => ({ live_url: 'https://live.example.test/drive', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: 'hnd_synthetic' }));
+const takeOver = mock(async (handoffId?: string) => ({ live_url: 'https://live.example.test/drive', expires_at: '2026-12-31T00:00:00.000Z', handoff_id: handoffId ?? 'hnd_synthetic' }));
 const release = mock(async (_handoffId: string | null): Promise<{ released: boolean }> => ({ released: true }));
 
 const sdkReact = await import('@kortix/sdk/react');
@@ -55,6 +55,11 @@ async function render(width: number) {
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
+  await paint();
+}
+
+/** Renders the panel with the current `status`, as its next poll does. */
+async function paint() {
   await act(async () => {
     root.render(
       <IntlTestProvider locale="en" messages={defaultUiMessages} onError={() => {}}>
@@ -89,6 +94,7 @@ beforeEach(() => {
   takeOver.mockClear();
   release.mockClear();
   release.mockImplementation(async () => ({ released: true }));
+  useSessionBrowserStore.setState({ takeoverRequestBySession: {} });
 });
 
 afterEach(async () => {
@@ -118,7 +124,7 @@ for (const [label, width] of [['desktop', 1440], ['phone', 390]] as const) {
 test('Take control calls the takeover path once; the line and the action then say this viewer has control', async () => {
   await render(1440);
   await click(action());
-  expect(takeOver).toHaveBeenCalledTimes(1);
+  expect(takeOver.mock.calls).toEqual([[undefined]]);
   expect(strip().textContent).toContain('You have control');
   const button = action();
   expect(button.textContent).toBe('Return control');
@@ -183,8 +189,9 @@ test('someone else holds the browser: the line says so and Take control stays vi
   expect(action().disabled).toBe(true);
 });
 
+const request = { id: 'hnd_request', reason: 'Sign in to the example site', requested_at: '2026-12-13T00:00:00.000Z', expires_at: '2026-12-13T00:30:00.000Z' };
+
 test('the agent asks for the person: Take control on the asking line, then Done', async () => {
-  const request = { id: 'hnd_request', reason: 'Sign in to the example site', requested_at: '2026-12-13T00:00:00.000Z', expires_at: '2026-12-13T00:30:00.000Z' };
   takeOver.mockImplementationOnce(async () => ({ live_url: 'https://live.example.test/handoff', expires_at: request.expires_at, handoff_id: request.id }));
   status = { enabled: true, browser: running({ request, takeover: { active: true, instructions: request.reason, expires_at: request.expires_at }, activity: { kind: 'waiting', text: '', detail: request.reason, at: request.requested_at } }) };
   await render(1440);
@@ -228,12 +235,82 @@ test('Take control moves focus to the drive frame that replaces the view frame',
   expect(await loadFrame()).toBe(1);
 });
 
-test('Take control asked from the transcript focuses the drive frame', async () => {
-  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic');
+for (const width of [1440, 390]) {
+  test(`${width}px: Take over asked from the transcript drives its handoff at once and focuses the frame`, async () => {
+    takeOver.mockImplementationOnce(async () => ({ live_url: 'https://live.example.test/handoff', expires_at: request.expires_at, handoff_id: request.id }));
+    status = { enabled: true, browser: running({ request }) };
+    useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+    await render(width);
+    expect(takeOver).toHaveBeenCalledTimes(1);
+    expect(liveFrame()?.src).toBe('https://live.example.test/handoff');
+    expect(focused()).toBe('live frame');
+    expect(action().textContent).toBe('Done');
+  });
+}
+
+for (const [label, open] of [['no open handoff', null], ['another open handoff', { ...request, id: 'hnd_other' }]] as const) {
+  test(`Take over asked from the transcript with ${label}: the panel only watches`, async () => {
+    status = { enabled: true, browser: running({ request: open }) };
+    useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+    await render(1440);
+    expect(takeOver).not.toHaveBeenCalled();
+    expect(liveFrame()?.src).toBe('https://live.example.test/view');
+    expect(action().textContent).toBe('Take control');
+  });
+}
+
+test('the asked handoff ended before the takeover landed: the API refuses, the panel says so and only watches', async () => {
+  takeOver.mockImplementationOnce(async () => {
+    throw new Error('This step no longer waits for you.');
+  });
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
   await render(1440);
+  expect(takeOver.mock.calls).toEqual([[request.id]]);
+  expect(release).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toBe('This step no longer waits for you.');
+  expect(liveFrame()?.src).toBe('https://live.example.test/view');
+  expect(action().textContent).toBe('Take control');
+});
+
+test('Take over pressed again while the person drives does not take control back after Done', async () => {
+  status = { enabled: true, browser: running({ request }) };
+  const ask = () => useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  ask();
+  await render(1440);
+  expect(action().textContent).toBe('Done');
+  await act(async () => ask());
+  await click(action());
   expect(takeOver).toHaveBeenCalledTimes(1);
-  expect(liveFrame()?.src).toBe('https://live.example.test/drive');
-  expect(focused()).toBe('live frame');
+  expect(action().textContent).toBe('Take control');
+});
+
+test('the agent asks again while the panel still drives an earlier handoff: Take over on the new card takes the new one', async () => {
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  await render(1440);
+  status = { enabled: true, browser: running({ request: { ...request, id: 'hnd_second' } }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', 'hnd_second');
+  await paint();
+  expect(takeOver.mock.calls).toEqual([[request.id], ['hnd_second']]);
+  await click(action());
+  expect(release).toHaveBeenLastCalledWith('hnd_second');
+});
+
+test('a slow Done of the earlier handoff does not end control of the one taken meanwhile', async () => {
+  let land = () => {};
+  release.mockImplementationOnce(() => new Promise((resolve) => (land = () => resolve({ released: true }))));
+  status = { enabled: true, browser: running({ request }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', request.id);
+  await render(1440);
+  await click(action());
+  status = { enabled: true, browser: running({ request: { ...request, id: 'hnd_second' } }) };
+  useSessionBrowserStore.getState().requestCloudBrowserTakeover('s-synthetic', 'hnd_second');
+  await paint();
+  await act(async () => land());
+  expect(action().textContent).toBe('Done');
+  await click(action());
+  expect(release).toHaveBeenLastCalledWith('hnd_second');
 });
 
 test('a passive viewer keeps focus where it is: first view link, and the one after a release', async () => {

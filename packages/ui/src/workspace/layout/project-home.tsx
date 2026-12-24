@@ -496,6 +496,7 @@ function ProjectHomeView({
       // with the spinner in the send slot. The session page then draws it as
       // the first turn. A refused send unlocks the same text for a retry.
       isSending={creating}
+      onCancelSend={onSend ? undefined : defaultSend.cancelSend}
       disabled={creating}
       clearOnSend={false}
       autoFocus

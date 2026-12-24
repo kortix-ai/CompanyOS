@@ -83,9 +83,8 @@ async function storedPromptAgent(args: Args, project: () => Promise<ProjectRow |
 }
 
 /**
- * The agent a prompt is delivered as: its overrides as delivery completes
- * them (`continuationOverrides`: a prompt with no model takes the newest
- * model pick's, its agent included), else the session's agent.
+ * The agent a prompt is delivered as: its own `overrides.agent`, else the
+ * session's agent (`continuationOverrides` completes only the model).
  */
 async function deliveredAgent(sessionId: unknown, own: Args | null, project: () => Promise<ProjectRow | null>): Promise<string[]> {
   if (typeof sessionId !== 'string') return ['*'];
@@ -252,8 +251,17 @@ export interface ConfigPathChange {
  *   declares at the head (its import origin) and in its new text; every agent
  *   when the new text is unknown or does not parse, or when the file holds a
  *   top-level key besides `triggers:`;
- * - any other path (the root manifest, a connector, an App, a prompt, a tool,
- *   `AGENTS.md`, `skills/` itself or a file directly in it): every agent (`*`).
+ * - with `config_one_tree`, an app's source (`apps/<slug>`, `apps/<slug>/…`): no
+ *   agent, while nothing in the config runs or reads it. Every agent when the
+ *   config or a sandbox template sets any command a box runs
+ *   (`BOX_COMMAND_KEYS`: its text does not say which files it opens, and every
+ *   agent's box may hold the app's files); when a manifest entry or a sandbox
+ *   template names the path, a path in it or a folder over it; when a file the
+ *   config names reads it in turn (`nestedReadsOf`: a Postman index, an eval
+ *   job, a module's import); or when one of these cannot be read;
+ * - any other path (the root manifest, a connector, a prompt, a tool, a
+ *   script, `AGENTS.md`, `skills/` itself or a file directly in it): every
+ *   agent (`*`).
  * Each path is first normalized as the change plan saves it (`normalizeTreePath`):
  * a path it refuses configures every agent. Every agent when the manifest
  * cannot be read. An empty list configures none.
@@ -262,7 +270,7 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
   if (changes.length === 0) return [];
   const manifest = await servedManifest(project);
   if (manifest === UNREADABLE || !manifest) return ['*'];
-  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }, { manifestReferences }] = await Promise.all([
+  const [{ treePath, agentOfTree, skillsFolderOf, CONFIG_TREE }, { parseManifestText }, { extractTriggers }, { normalizeTreePath }, { boxCommandKeys, isWorkspaceContent, manifestReferences }] = await Promise.all([
     import('../../iam/path-access'),
     import('@kortix/manifest-schema'),
     import('../triggers'),
@@ -295,6 +303,24 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
     } catch {
       return null;
     }
+  };
+  const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  let appRules: AppSourceRules | undefined;
+  let nested: ((path: string) => boolean) | undefined;
+  const namesNoAgent = async (path: string): Promise<boolean> => {
+    // App source: content without the flag (`apps/<slug>/`), a tree file with it.
+    if (!isWorkspaceContent(path) || isWorkspaceContent(path, { oneTree: true })) return false;
+    const [row, raw, refs] = [await project(), manifest.raw, referencesOf()];
+    if (!row || !raw || !refs) return false;
+    appRules ??= await appSourceRules(row);
+    if (!appRules.oneTree || appRules.runsCommand || boxCommandKeys(raw).length) return false;
+    if ([...refs.map((ref) => ref.path), ...appRules.dockerfiles].some((named) => overlaps(path, named))) return false;
+    try {
+      nested ??= await nestedReadsAt(row, raw);
+    } catch {
+      return false;
+    }
+    return !nested(path);
   };
   const targets = new Set<string>();
   for (const change of changes) {
@@ -332,7 +358,6 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
       // skill's. Every agent when the references cannot be read.
       const folder = path.split('/').slice(0, -(skill.length - 1)).join('/');
       const refs = referencesOf();
-      const overlaps = (a: string, b: string) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
       if (!refs || refs.some((ref) => !(ref.key === `skills.${skill[0]}` && ref.path === folder) && overlaps(path, ref.path))) return ['*'];
       for (const holder of await skillHolders(skill[0], project)) targets.add(holder);
       continue;
@@ -356,9 +381,37 @@ export async function configPathTargets(changes: readonly ConfigPathChange[], pr
       }
       continue;
     }
+    if (await namesNoAgent(path)) continue;
     return ['*'];
   }
   return [...targets];
+}
+
+interface AppSourceRules {
+  oneTree: boolean;
+  /** The Dockerfiles the workspace's own sandbox templates name. */
+  dockerfiles: string[];
+  /** One of those templates starts its box with a command of its own. */
+  runsCommand: boolean;
+}
+
+/** Whether `row` keeps its whole repository on the config volume, and then what its sandbox templates name and run. */
+async function appSourceRules(row: ProjectRow): Promise<AppSourceRules> {
+  const { resolveFeatureFlag } = await import('../../feature-flags/registry');
+  if (!resolveFeatureFlag(row.metadata, 'config_one_tree')) return { oneTree: false, dockerfiles: [], runsCommand: false };
+  const [{ templateDockerfilePaths, templatesRunCommand }, { openedPath }] = await Promise.all([import('../../snapshots/templates'), import('../config-source/config-paths')]);
+  const [paths, runsCommand] = await Promise.all([templateDockerfilePaths(row.projectId), templatesRunCommand(row.projectId)]);
+  return { oneTree: true, dockerfiles: paths.map((path) => openedPath(path) ?? path), runsCommand };
+}
+
+/** The paths the files the served config names read in turn (nested-references.ts `nestedReadsOf`), at the head. */
+export async function nestedReadsAt(row: ProjectRow, raw: Record<string, unknown>): Promise<(path: string) => boolean> {
+  const [{ configReaderAt }, { boundedRefFiles }, { nestedReadsOf }] = await Promise.all([
+    import('../config-source'),
+    import('../config-source/bounded-ref-files'),
+    import('../config-source/nested-references'),
+  ]);
+  return nestedReadsOf(raw, boundedRefFiles(await configReaderAt(row, row.defaultBranch, { gitAuth: 'none' })));
 }
 
 /** The paths of a `config.changes.create` body, each with its new text; null when the body names none in the shape it takes. */
@@ -368,8 +421,11 @@ function changeOfBody(args: Args): ConfigPathChange[] | null {
   if (!Array.isArray(files) || !Array.isArray(removes)) return null;
   const changes: ConfigPathChange[] = [];
   for (const file of files) {
-    if (!file || typeof file !== 'object' || typeof (file as Args).path !== 'string' || typeof (file as Args).content !== 'string') return null;
-    changes.push({ path: (file as Args).path as string, content: (file as Args).content as string });
+    if (!file || typeof file !== 'object' || typeof (file as Args).path !== 'string') return null;
+    const { path, content, content_base64: base64 } = file as Args;
+    // Exactly one of the two, as the route takes it (`ConfigChangeFileInputSchema`).
+    if ((typeof content === 'string') === (typeof base64 === 'string')) return null;
+    changes.push({ path: path as string, content: typeof content === 'string' ? content : Buffer.from(base64 as string, 'base64').toString('utf8') });
   }
   for (const path of removes) {
     if (typeof path !== 'string') return null;
@@ -591,6 +647,8 @@ const RESOLVERS: Record<string, Resolver> = {
   // The default agent runs every unnamed session and `agent: default` trigger; pausing triggers stops every agent's.
   'default_agent.set': async () => ['*'],
   'triggers.activation.set': pauseOrEveryAgent,
+  // The same rule: a preview only reads, and the handler refuses an agent that applies it (`session_readers_person_only`).
+  'triggers.session_readers.reconcile': async (args) => (typeof args.dry_run === 'boolean' ? [] : ['*']),
 };
 
 /**

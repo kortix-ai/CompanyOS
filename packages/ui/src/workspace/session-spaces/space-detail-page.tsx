@@ -24,9 +24,10 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
 
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { useDebounce } from '../../internal/hooks/use-debounced-value';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
+import { agoLocale } from '../../internal/lib/relative-time';
 import { ProjectScope } from '../../internal/project-scope';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
@@ -601,7 +602,7 @@ function SpaceRecentFiles({ projectId, space, onOpenFiles }: { projectId: string
  */
 function SpaceComposer({ projectId, space }: { projectId: string; space: ProjectSessionGroup }) {
   const t = useTranslations('sessionSpaces');
-  const { send, sending, draftHandoffScope } = useProjectHomeSend(projectId, { groupId: space.group_id });
+  const { send, sending, cancelSend, draftHandoffScope } = useProjectHomeSend(projectId, { groupId: space.group_id });
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const metaSelected = isMyKortixAgentName(selectedAgent);
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'space', spaceId: space.group_id }), [space.group_id]);
@@ -617,6 +618,7 @@ function SpaceComposer({ projectId, space }: { projectId: string; space: Project
       draftScope={draftScope}
       draftHandoffScope={draftHandoffScope}
       isSending={sending}
+      onCancelSend={cancelSend}
       disabled={sending}
       clearOnSend={false}
       autoFocus
@@ -775,13 +777,14 @@ function byDay(sessions: readonly ProjectSession[]): Array<{ key: 'today' | 'yes
 
 /** One session of the history: its status, its title, who started it (an avatar, named on hover), when it last moved. */
 function SessionHistoryRow({ projectId, session }: { projectId: string; session: ProjectSession }) {
+  const locale = useLocale();
   const when = useMemo(() => {
     try {
-      return formatDistanceToNowStrict(new Date(sessionLastActivityAt(session)), { addSuffix: true });
+      return formatDistanceToNowStrict(new Date(sessionLastActivityAt(session)), { addSuffix: true, locale: agoLocale(locale) });
     } catch {
       return '';
     }
-  }, [session]);
+  }, [session, locale]);
   const starter = session.owner_name?.trim() || session.initiator?.label || session.owner_email || null;
   return (
     <Link

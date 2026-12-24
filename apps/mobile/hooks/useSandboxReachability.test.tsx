@@ -2,19 +2,13 @@ import { afterEach, beforeAll, beforeEach, describe, expect, jest, mock, test } 
 import React from 'react';
 import { act, create } from 'react-test-renderer';
 import { configureKortix } from '@kortix/sdk';
-import {
-  liveUpdatesView,
-  STREAM_STALLED_MS,
-  useStreamHealthStore,
-} from '@/lib/session/live-updates';
-import { createStreamSignalBridge } from '@/lib/session/runtime-stream';
+import { createStreamSignalBridge, useRuntimeAnsweringStore } from '@/lib/session/runtime-stream';
 
 /**
- * The two readers of the live stream's health, together (KRTX-5796): the
- * thread's "Live updates paused" pill reads whether the API connection is up,
- * and the computer status reads whether the computer answers. On the session
- * stream the API's heartbeats open the connection whatever the computer does,
- * so an open connection must not stand in for a computer that answers.
+ * The computer status reads whether the computer answers (KRTX-5796). On the
+ * session stream the API's heartbeats open the connection whatever the
+ * computer does, so an open connection must not stand in for a computer that
+ * answers.
  */
 
 mock.module('react-native', () => ({
@@ -35,7 +29,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  useStreamHealthStore.getState().dispatch({ type: 'stopped' });
+  useRuntimeAnsweringStore.setState(false);
   healthStatus = 502;
   globalThis.fetch = Object.assign(
     async (input: RequestInfo | URL) => {
@@ -56,7 +50,7 @@ afterEach(() => {
 
 /** The SDK's stream signals, through the app's real bridge into the real store. */
 const signal = createStreamSignalBridge({
-  dispatch: (event) => useStreamHealthStore.getState().dispatch(event),
+  setRuntimeAnswering: (answering) => useRuntimeAnsweringStore.setState(answering),
   playCue: () => {},
   isForeground: () => true,
 });
@@ -94,28 +88,24 @@ async function mount() {
   return () => act(() => tree?.unmount());
 }
 
-const pill = () => liveUpdatesView(useStreamHealthStore.getState().health, Date.now()).paused;
-
 describe('useSandboxReachability with the live stream', () => {
-  test('heartbeats keep the pill away but do not hide a computer that stopped answering', async () => {
+  test('heartbeats do not hide a computer that stopped answering', async () => {
     signal({ type: 'connecting' });
     signal({ type: 'open' }); // The API's first heartbeat: no runtime event.
     const unmount = await mount();
     await elapse(3_000 + 30_000);
     expect(latest?.connection).toBe('unreachable');
     expect(latest?.reachable).toBe(false);
-    expect(pill()).toBe(false);
     unmount();
   });
 
-  test('a healthy idle session reads live with no pill, however long it stays idle', async () => {
+  test('a healthy idle session reads live, however long it stays idle', async () => {
     healthStatus = 200;
     signal({ type: 'connecting' });
     signal({ type: 'open' });
     const unmount = await mount();
-    await elapse(STREAM_STALLED_MS + 15_000);
+    await elapse(135_000);
     expect(latest?.connection).toBe('live');
-    expect(pill()).toBe(false);
     unmount();
   });
 
@@ -127,7 +117,7 @@ describe('useSandboxReachability with the live stream', () => {
     await elapse(3_000 + 30_000);
     expect(latest?.connection).toBe('live');
 
-    // Reconnect, or the app back from the background: the SDK closes the
+    // The app back from the background: the SDK closes the
     // stream and opens a fresh one. What the old one heard no longer counts.
     await act(async () => {
       signal({ type: 'closed' });
@@ -136,7 +126,6 @@ describe('useSandboxReachability with the live stream', () => {
     });
     await elapse(30_000);
     expect(latest?.connection).toBe('unreachable');
-    expect(pill()).toBe(false);
 
     // The computer answers on the new connection: live at once.
     await act(async () => signal(runtimeEvent));

@@ -209,7 +209,9 @@ when one fails, is aborted or removed, or `signal` aborts. A rejected wait does
 not stop the upload.
 
 Ownership: `submit(ids)` hands entries to one send. They leave `attachments` and
-stop counting toward the limits. `dispose()` aborts and deletes only listed
+stop counting toward the limits. A composer that keeps the draft on screen until
+its send is accepted passes `submit(ids, { keepListed: true })`: the entries stay
+in `attachments`, marked `submitted`, with their progress. `dispose()` aborts and deletes only listed
 work, so a composer that unmounts after Send (a navigation, a remount) does not
 cancel its held uploads. The controller object lives as long as the send's `whenReady`
 promise references it. Call `forget(ids)` after the prompt POST succeeds, or
@@ -545,11 +547,14 @@ A refusal is an `ApiError` with `code` `app_domain_invalid`, `app_domain_reserve
 
 `@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, `useAppVolumeSnapshots`, and `useAppDomains`.
 
-`send()` reads the persisted session model and
-agent before the first prompt on a handle. This prevents a snapshot-inherited
-runtime session from reusing stale snapshot defaults. A per-call choice
-overrides a `setModel()` or `setAgent()` choice. A handle choice overrides the
-persisted session default.
+`send()` reads the persisted session model before the first prompt on a
+handle. This prevents a snapshot-inherited
+runtime session from reusing stale snapshot defaults. A per-call model
+overrides a `setModel()` choice. A handle choice overrides the persisted
+session default. An agent other than the session's, from `send()` or
+`setAgent()`, switches the session to it, as `switchAgent()` does: the session
+saves it for every later prompt, and a refused switch (`409 SESSION_BUSY`)
+sends nothing.
 
 ### Saved session attachments
 
@@ -2425,3 +2430,11 @@ mark what it is. `doc` goes only with type `doc`; the other kinds only with
 type `html`. A mismatch rejects with `400` `kind_mismatch`. Unset, the server
 derives it: `doc` for a doc, `pdf` for a `.pdf` entry, else `page`. Older
 servers omit `kind`; read `artifact.kind ?? artifact.type`.
+
+### Workspace memory stores
+
+On workspaces with `memory_v2` enabled, `kortix.project(workspaceId).memory.stores`
+provides `list`, `get`, `save`, `delete`, `search` and `history`. Choose
+`workspace` for the wiki, `agent` for an agent's notes, or `me` for your own pages.
+Pages use slug names. Pass the ETag returned by `get` when you save an edit to
+reject concurrent changes. `search('all', query)` only searches readable stores.

@@ -196,4 +196,10 @@ describe('compactAge', () => {
     // A clock a little ahead of the server is not a negative age.
     expect(compactAge('2026-10-30T12:01:00.000Z', now)).toBe('now');
   });
+  test('the same age in German; days never turn into months', () => {
+    const ages = ['2026-10-30T11:59:40.000Z', '2026-10-30T11:57:00.000Z', '2026-10-30T10:00:00.000Z', '2026-09-15T12:00:00.000Z'];
+    expect(ages.map((at) => compactAge(at, now, 'de'))).toEqual(['jetzt', '3 Min.', '2 Std.', '45 Tg.']);
+    expect(ages.map((at) => compactAge(at, now))).toEqual(['now', '3m', '2h', '45d']);
+    expect(compactAge('not a date', now, 'de')).toBe('');
+  });
 });

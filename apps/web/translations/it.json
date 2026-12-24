@@ -10,7 +10,8 @@
     "showDetails": "Mostra i dettagli di {title}",
     "hideDetails": "Nascondi i dettagli di {title}",
     "deletedBy": "da {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archiviate"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archiviate",
+    "agentReaders": "Agenti lettori"
   },
   "agentNavPrototype": {
     "variantRail": "Barra sinistra (attuale)",
@@ -1415,6 +1416,10 @@
           "name": "Volume di configurazione",
           "description": "La configurazione di questo spazio di lavoro (kortix.yaml, agents/, skills/) risiede su un volume Platinum versionato invece che in git. Kortix la attiva, uno spazio di lavoro alla volta."
         },
+        "memory_v2": {
+          "name": "Memoria v2",
+          "description": "La memoria è divisa in tre archivi: la wiki, una memoria per agente e Solo io. Gli agenti vedono ogni indice a ogni turno e aprono le pagine che servono. Richiede il volume di configurazione. Kortix lo attiva, un workspace alla volta."
+        },
         "change_request_automerge": {
           "name": "Unione automatica delle richieste di modifica",
           "description": "Una richiesta di modifica di un agente con il permesso `project.config.automerge` viene unita da sola invece di aspettare una revisione. Kortix la attiva, uno spazio di lavoro alla volta."
@@ -2255,6 +2260,13 @@
     "missing": {
       "title": "Sessione non trovata",
       "message": "Questa sessione non è più disponibile oppure non hai accesso ad essa."
+    },
+    "private": {
+      "title": "Questa sessione è privata",
+      "message": "Possono aprirla solo le persone con cui è condivisa. Richiedi l’accesso: decide la persona che può condividerla.",
+      "waitingTitle": "In attesa di approvazione",
+      "waitingMessage": "Decide la persona che può condividere questa sessione. Si apre qui dopo l’approvazione.",
+      "denied": "La tua richiesta non è stata approvata. Puoi richiederlo di nuovo."
     },
     "legacy": {
       "title": "Sessione legacy",
@@ -3929,6 +3941,7 @@
     "arrival": {
       "inProject": "{kind} in {project}",
       "openSession": "Apri sessione",
+      "openReview": "Apri Revisione",
       "openReminders": "Apri cicli",
       "openTriggers": "Apri trigger",
       "openChannels": "Apri canali",
@@ -22041,7 +22054,7 @@
       "approved": "Approvato",
       "denied": "Negato",
       "failed": "La decisione non è andata a buon fine",
-      "askedAgo": "Chiesto {time} fa",
+      "askedAgo": "Chiesto {time}",
       "fromWorker": "da una sessione worker",
       "inSession": "In {title}",
       "permissionTitle": "Eseguire {tool}?",
@@ -23258,7 +23271,10 @@
     "becomesShared": "Diventa un account condiviso. Possono gestirlo anche i gestori delle connessioni.",
     "onlyYouOpenDescription": "Nessun altro può aprirlo.",
     "loadFailed": "Impossibile caricare gli accessi",
-    "roleKept": "Le persone e i gruppi già nell’area di lavoro mantengono il loro ruolo."
+    "roleKept": "Le persone e i gruppi già nell’area di lavoro mantengono il loro ruolo.",
+    "triggerReadersMembers": "Anche ogni membro del workspace ha accesso in lettura tramite il trigger.",
+    "triggerReadersAgents": "Anche questi agenti hanno accesso in lettura tramite il trigger: {agents}.",
+    "triggerReadersSave": "Salvando una scelta qui si sostituisce questo accesso."
   },
   "mfaStepUp": {
     "title": "Verifica la tua identità",
@@ -23892,6 +23908,27 @@
     "calendarUpcomingSr": "In arrivo",
     "onEvent": "A un evento"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "Approvata, non ancora eseguita",
+      "denied": "Rifiutata",
+      "succeeded": "Riuscita",
+      "failed": "Non riuscita",
+      "unknown": "Forse eseguita",
+      "not_run": "Approvata, ma non eseguita"
+    },
+    "reason": {
+      "permission": "L'account collegato non ha l'autorizzazione per farlo.",
+      "sign_in": "L'app non ha accettato l'accesso dell'account collegato.",
+      "rate_limited": "L'app limita la frequenza di utilizzo. Riprova più tardi.",
+      "timeout": "L'app non ha risposto in tempo. Controllala prima di eseguire di nuovo l'azione.",
+      "unavailable": "L'app non è disponibile al momento. Riprova più tardi.",
+      "app_error": "L'app ha restituito un errore.",
+      "content_changed": "Il contenuto è cambiato dopo l'approvazione, quindi ne serve una nuova.",
+      "expired": "L'approvazione è scaduta prima dell'inizio dell'azione."
+    },
+    "checkFirst": "Kortix ha perso traccia di questa azione. Controlla l'app prima di eseguirla di nuovo."
+  },
   "chrome": {
     "pill": "Kortix in Chrome",
     "connectTitle": "Aggiungi Kortix a Chrome",
@@ -24497,6 +24534,14 @@
     "manageFolderAccess": "Gestisci accesso",
     "viewFolderAccess": "Vedi accesso",
     "myDrive": "My drive",
+    "workspaceFolder": "Area di lavoro",
+    "namedFolder": "{name} (cartella)",
+    "memory": {
+      "title": "Memoria",
+      "wiki": "Wiki",
+      "agents": "Agenti",
+      "onlyMe": "Solo io"
+    },
     "allFiles": "All files",
     "users": "Utenti",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24591,8 +24636,8 @@
       "key_scope_insufficient": "La tua chiave di accesso non consente di cambiare chi ha accesso qui.",
       "grantee_not_in_workspace": "Questa persona non è in questo workspace. Aggiungila prima al workspace, poi condividi.",
       "config_path_follows_agent": "L’accesso a questo file segue la definizione del suo agente. Condividi invece il file dell’agente in /Config/agents.",
-      "project_folder_not_shareable": "/Project segue l’accesso al repository e qui non si può condividere.",
-      "project_folder_follows_repository": "/Project segue l’accesso al repository. Condividilo con un agente o cambia l’accesso al repository della persona.",
+      "project_folder_not_shareable": "Area di lavoro segue l’accesso al repository e qui non si può condividere.",
+      "project_folder_follows_repository": "Area di lavoro segue l’accesso al repository. Condividilo con un agente o cambia l’accesso al repository della persona.",
       "agent_view_follows_release": "La vista di questo agente segue la sua versione pubblicata. Modifica invece l’agente.",
       "files_reserved_name_taken": "Una cartella principale usa già un nome riservato: {folders}. Rinominala, poi riprova.",
       "files_move_crosses_config": "Nulla si sposta tra File e la configurazione del workspace.",
@@ -28191,12 +28236,6 @@
       "palette": {
         "heading": "Memoria"
       },
-      "company": {
-        "subtitle": "Ciò che sa ogni agente di questo workspace.",
-        "title": "Memoria del workspace",
-        "place": "Workspace",
-        "unavailable": "Non ancora disponibile in questo workspace."
-      },
       "rememberThis": {
         "label": "Ricorda questo",
         "saved": "Salvato nella memoria",
@@ -29008,10 +29047,9 @@
     "finished": "Fatto: di nuovo a Kortix",
     "fallbackReason": "Un passaggio che solo tu puoi fare",
     "subtitleWaiting": "Prendi il controllo, fai questo passaggio, poi premi Fatto.",
-    "subtitleHolding": "Hai il controllo. Premi Fatto nel pannello Browser dell’agente quando hai finito.",
     "subtitleDone": "Kortix continua sulla stessa pagina.",
     "takeOver": "Prendi il controllo",
-    "preparing": "Preparazione…"
+    "open": "Apri"
   },
   "browserDefaults": {
     "title": "Browser dell’agente",
@@ -29573,7 +29611,11 @@
     "onlyOnHeader": "Solo con",
     "projectDefault": "Predefinito del workspace · ogni richiesta",
     "kortixPicks": "Kortix sceglie",
-    "useMyOwn": "Usa i miei"
+    "useMyOwn": "Usa i miei",
+    "agentTitle": "Se il modello non risponde",
+    "agentInherits": "Segue il routing del workspace.",
+    "agentOwn": "Impostato per questo agente.",
+    "agentReset": "Usa il routing del workspace"
   },
   "sessionModelSwitch": {
     "agentSession": "Sessione agente · {id}",
@@ -31497,7 +31539,8 @@
     "connectRowTitle": "Collega un repository esistente",
     "connectRowDescription": "Collega questo workspace a un repository GitHub che hai già. Serve un file manifest nella radice.",
     "connectAction": "Collega",
-    "managedByKortix": "Gestito da Kortix."
+    "managedByKortix": "Gestito da Kortix.",
+    "configVolumeDescription": "Il repository collegato a questo spazio di lavoro. La configurazione si trova in Kortix."
   },
   "configExport": {
     "title": "Esportazione Git",
@@ -31622,7 +31665,13 @@
       "link": "Link e sottomoduli non vengono copiati.",
       "name": "Il suo nome o la sua cartella non funziona su entrambi i lati."
     },
-    "more": "{count, plural, one {# altro file} other {# altri file}}"
+    "more": "{count, plural, one {# altro file} other {# altri file}}",
+    "oneTree": {
+      "warning": "Finché è attiva, chiunque possa fare push sul repository può modificare gli agenti, i loro prompt e i loro permessi, anche senza accesso in Kortix. Chiunque possa modificare i file dello spazio di lavoro modifica il repository.",
+      "onDescription": "Le modifiche in Kortix diventano commit su <code>{branch}</code>. I push su <code>{branch}</code> modificano i file dello spazio di lavoro e la sua memoria. Se entrambi i lati modificano le stesse righe, resta la modifica più recente e l’altra viene conservata nella cronologia.",
+      "folderTaken": "File ha già una cartella chiamata Memory. Sposta i suoi file altrove, poi sincronizza di nuovo.",
+      "tooManyFiles": "Lo spazio di lavoro contiene più file di quanti la sincronizzazione ne supporti. Eliminane alcuni, poi sincronizza di nuovo."
+    }
   },
   "configVersions": {
     "title": "Versioni",
@@ -32110,7 +32159,8 @@
       "command": "Comando",
       "extension": "Estensione",
       "tool": "Strumento",
-      "role": "Ruolo"
+      "role": "Ruolo",
+      "session": "Sessione"
     },
     "levels": {
       "read": "lettura",

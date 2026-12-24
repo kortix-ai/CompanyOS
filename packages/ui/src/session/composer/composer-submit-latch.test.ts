@@ -477,8 +477,7 @@ describe('the composer submits through the latch', () => {
     expect(failed).toContain('disownSentAttachmentPreviews(sentFiles);');
     // The host releases a send's uploads after its POST: the composer never
     // forgets one. Its single release is on unmount, for the tray's finished
-    // uploads a draft keeps by handle. Those are listed, never handed off to a
-    // send, so the release cannot reach a send's uploads.
+    // uploads a draft keeps by handle, minus the ones a send still holds.
     expect(code().split('.forget(').length - 1).toBe(1);
     // The true-unmount handoff is exercised by composer-kept-draft.test.tsx.
   });
@@ -496,8 +495,8 @@ describe('the composer submits through the latch', () => {
     expect(normalized).toContain('const attachmentFailed = attachmentsBlockSend(promptAttachmentItems);');
     expect(normalized).toContain('submitDisabled || attachmentFailed ||');
     expect(normalized).toContain('attachmentFailed={attachmentFailed}');
-    expect(source).toContain(
-      'stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments)',
+    expect(normalized).toContain(
+      'stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments, undefined, clearOnSend === false)',
     );
     expect(source).toContain('if (!attachmentSubmission) return;');
     expect(source).toContain('const filesNow = stash ? stash.files : attachedFilesRef.current;');

@@ -363,5 +363,5 @@ test('internal infrastructure names are not shown to App owners', () => {
   // something the reader neither chose nor can change. It was
   // printed on every version row where the age should have been.
   expect(view).not.toContain('deployment.hosting_provider');
-  expect(view).toContain('relativeTime(deployment.created_at)');
+  expect(view).toContain('timeAgo(deployment.created_at, locale)');
 });

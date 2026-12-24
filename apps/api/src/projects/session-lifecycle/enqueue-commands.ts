@@ -2,6 +2,7 @@ import { projectSessions, sessionLifecycleCommands } from '@kortix/db';
 import { eq, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { db } from '../../shared/db';
+import { SessionAgentMoved, SWITCH_IN_PROGRESS, withSessionAgent, type SessionAgentTx } from '../lib/session-agent-lock';
 import { LIFECYCLE_CLAIM_LOCK_MS } from './command-lease';
 import type { CreateSessionCommand, QueuedCreateSessionPayload, SessionInvocationSource, SessionLifecycleResult } from './types';
 import type { PromptOverridesWire, PromptPartWire, QueuedContinueSessionPayload } from './prompt-payload';
@@ -75,6 +76,12 @@ export interface EnqueueContinueSessionCommandInput {
   resumesTurn?: string;
   /** See `QueuedContinueSessionPayload.bootClaimUntil`. The row is due then too. */
   bootClaimUntil?: Date;
+  /**
+   * The saved agent the sender was checked for. The prompt is accepted only
+   * while the session names it and no switch is running, else this throws
+   * `SessionAgentMoved` and queues nothing. Never written to the row.
+   */
+  runsAgent?: string;
 }
 
 /** Build one durable callback row. Exported for transaction-bound outbox writes. */
@@ -129,49 +136,55 @@ export interface EnqueuedContinueSessionCommand {
   deduped: boolean;
 }
 
+const hasAttachments = (input: EnqueueContinueSessionCommandInput) => input.parts?.some((part) => part.attachment_id) ?? false;
+
+/** The row this idempotency key already names, if any. */
+async function continueCommandByKey(writer: Pick<typeof db, 'select'>, key: string | null | undefined): Promise<SessionLifecycleCommandRow | undefined> {
+  if (!key) return undefined;
+  const [existing] = await writer.select().from(sessionLifecycleCommands)
+    .where(eq(sessionLifecycleCommands.idempotencyKey, key)).limit(1);
+  return existing;
+}
+
+async function insertContinueCommand(input: EnqueueContinueSessionCommandInput, tx?: SessionAgentTx): Promise<EnqueuedContinueSessionCommand> {
+  const writer = tx ?? db;
+  const attached = hasAttachments(input);
+  const [row] = await writer.insert(sessionLifecycleCommands).values(buildContinueSessionCommandValues(input))
+    .onConflictDoNothing({ target: sessionLifecycleCommands.idempotencyKey }).returning();
+  if (row) {
+    if (tx && attached) {
+      const { bindPromptAttachments } = await import('../prompt-attachments');
+      await bindPromptAttachments(tx, row);
+    }
+    return { row, deduped: false };
+  }
+  const existing = await continueCommandByKey(writer, input.idempotencyKey);
+  if (!existing) throw new Error(`continue_session ${input.idempotencyKey} conflicted but could not be loaded`);
+  if (attached && (existing.projectId !== input.projectId || existing.accountId !== input.accountId || existing.actorUserId !== input.actorUserId)) {
+    throw new Error('Prompt idempotency conflict');
+  }
+  return { row: existing, deduped: true };
+}
+
 export async function enqueueContinueSessionCommand(
   input: EnqueueContinueSessionCommandInput,
 ): Promise<EnqueuedContinueSessionCommand> {
-  const values = buildContinueSessionCommandValues(input);
-  // Legacy callers retain their existing write path. Handle-bearing prompts
-  // atomically commit both the queue row and the storage references.
-  if (input.parts?.some((part) => part.attachment_id)) {
-    return db.transaction(async (tx) => {
-      const [row] = await tx.insert(sessionLifecycleCommands).values(values)
-        .onConflictDoNothing({ target: sessionLifecycleCommands.idempotencyKey }).returning();
-      if (row) {
-        const { bindPromptAttachments } = await import('../prompt-attachments');
-        await bindPromptAttachments(tx, row);
-        return { row, deduped: false };
+  const { runsAgent } = input;
+  if (runsAgent !== undefined) {
+    return withSessionAgent(input.sessionId, 'key share', async (tx, session) => {
+      if (session.switching || session.agentName !== runsAgent) {
+        // A retry gets the acceptance it already has, whatever the session runs now.
+        const row = await continueCommandByKey(tx, input.idempotencyKey);
+        if (row) return { row, deduped: true };
+        if (session.switching) return SWITCH_IN_PROGRESS;
+        throw new SessionAgentMoved(session.agentName);
       }
-      const [existing] = await tx.select().from(sessionLifecycleCommands)
-        .where(eq(sessionLifecycleCommands.idempotencyKey, input.idempotencyKey!)).limit(1);
-      if (!existing || existing.projectId !== input.projectId || existing.accountId !== input.accountId || existing.actorUserId !== input.actorUserId) throw new Error('Prompt idempotency conflict');
-      return { row: existing, deduped: true };
+      return insertContinueCommand(input, tx);
     });
   }
-  if (!input.idempotencyKey) {
-    const [row] = await db.insert(sessionLifecycleCommands).values(values).returning();
-    return { row, deduped: false };
-  }
-  const inserted = await db
-    .insert(sessionLifecycleCommands)
-    .values(values)
-    .onConflictDoNothing({ target: sessionLifecycleCommands.idempotencyKey })
-    .returning();
-  if (inserted[0]) return { row: inserted[0], deduped: false };
-
-  const [existing] = await db
-    .select()
-    .from(sessionLifecycleCommands)
-    .where(eq(sessionLifecycleCommands.idempotencyKey, input.idempotencyKey))
-    .limit(1);
-  if (!existing) {
-    throw new Error(
-      `continue_session ${input.idempotencyKey} conflicted but could not be loaded`,
-    );
-  }
-  return { row: existing, deduped: true };
+  // Handle-bearing prompts atomically commit both the queue row and the storage references.
+  if (hasAttachments(input)) return db.transaction((tx) => insertContinueCommand(input, tx));
+  return insertContinueCommand(input);
 }
 
 /**

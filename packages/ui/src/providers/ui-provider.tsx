@@ -52,6 +52,10 @@ export interface UiStrings {
   commandPaletteTitle: string;
   /** CommandDialog screen-reader description. */
   commandPaletteDescription: string;
+  /** Image preview, while the picture loads. */
+  imageLoading: string;
+  /** Image preview, when the picture cannot load. */
+  imageUnavailable: string;
 }
 
 export const defaultUiStrings: UiStrings = {
@@ -62,6 +66,8 @@ export const defaultUiStrings: UiStrings = {
   clear: 'Clear',
   commandPaletteTitle: 'Command Palette',
   commandPaletteDescription: 'Search for a command to run...',
+  imageLoading: 'Loading image',
+  imageUnavailable: 'Image unavailable',
 };
 
 /** What a host passes as `strings`: any subset. */

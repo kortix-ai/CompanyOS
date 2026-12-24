@@ -79,12 +79,12 @@ export function GrantRequestsSection({
 
   const who = (request: GrantRequest) => {
     if (request.requester_type === 'agent') return agentDisplayName(request.agent_name ?? '');
-    return (request.requester_user_id && personEmail?.(request.requester_user_id)) || t('member');
+    return (request.requester_user_id && personEmail?.(request.requester_user_id)) || request.requester_name || t('member');
   };
 
   const resource = (request: GrantRequest) => {
     const type = t(`types.${request.resource_type}`);
-    if (request.resource_type !== 'folder') return t('resource', { type, id: request.resource_id });
+    if (request.resource_type !== 'folder') return t('resource', { type, id: request.resource_name || request.resource_id });
     // A folder is `<drive id>:<path>`: the path is what a person recognises.
     const path = request.resource_id.includes(':') ? request.resource_id.slice(request.resource_id.indexOf(':') + 1) : request.resource_id;
     return t('resourceLevel', { type, id: path || '/', level: t(`levels.${request.level}`) });

@@ -248,7 +248,7 @@ export function __clearVolumeTreesForTests(): void {
 }
 
 /** The git mode of a listed file: `100755` when any execute bit is set. */
-const fileMode = (mode: number | undefined) => (mode !== undefined && (mode & 0o111) !== 0 ? '100755' : '100644');
+export const fileMode = (mode: number | undefined) => (mode !== undefined && (mode & 0o111) !== 0 ? '100755' : '100644');
 
 type ListedFile = Awaited<ReturnType<typeof readConfigTree>>[number];
 type ConfigVolumeOf = NonNullable<Awaited<ReturnType<typeof findConfigVolume>>>;
@@ -259,7 +259,7 @@ type ConfigVolumeOf = NonNullable<Awaited<ReturnType<typeof findConfigVolume>>>;
  * `503 config_volume_unavailable` with `Retry-After`, as every config read does,
  * never a 500. An unknown version stays `ConfigVersionInvalidError` (a 404).
  */
-async function classified<T>(projectId: string, read: Promise<T>): Promise<T> {
+export async function classified<T>(projectId: string, read: Promise<T>): Promise<T> {
   try {
     return await read;
   } catch (error) {
@@ -405,6 +405,34 @@ export async function readVolumeAgentFiles(
 }
 
 /**
+ * The paths {@link agentReleaseFilesFrom} selects at `version` when it also
+ * held `extra` (path → bytes), as nothing but a list: no file ships. For the
+ * switch to one tree, which asks what a release would load before it adds files.
+ */
+export async function volumeFilesWith(project: ConfigStoreProject, version: string, input: AgentFileListInput, extra: ReadonlyMap<string, Uint8Array>, budget = new ListBudget()): Promise<Set<string>> {
+  const { cv, entries } = await budget.outside(() => listVersion(project, version));
+  const { view } = listedView(project, version, cv, entries);
+  const added = new Map([...extra].map(([path, bytes]) => [path, { key: `extra:${createHash('sha256').update(bytes).digest('hex')}`, bytes: Buffer.from(bytes) }]));
+  const bytesOf = new Map([...added.values()].map(({ key, bytes }) => [key, bytes]));
+  const overlaid: ReleaseTreeView = {
+    ...view,
+    // The selection reads a folder as one range of sorted paths.
+    files: async () => new Map([...(await view.files()), ...[...added].map(([path, { key }]): [string, ConfigReleaseFile] => [path, [path, '100644', key]])].sort(([one], [other]) => (one < other ? -1 : one > other ? 1 : 0))),
+    read: async (keys, maxBlobBytes, readBudget) => {
+      const out = await view.read(keys.filter((key) => !bytesOf.has(key)), maxBlobBytes, readBudget);
+      for (const key of new Set(keys)) {
+        const bytes = bytesOf.get(key);
+        if (!bytes || bytes.length > maxBlobBytes) continue;
+        readBudget.spend('readBytes', bytes.length);
+        out.set(key, bytes);
+      }
+      return out;
+    },
+  };
+  return new Set((await agentReleaseFilesFrom(overlaid, input, budget)).map(([path]) => path));
+}
+
+/**
  * Which files of a view's use-set selection ship (#14190): every path the
  * agent's config names (`namedByInput`: its skill folders, tool modules,
  * local packages, the root `AGENTS.md` / `CLAUDE.md`), whatever the view
@@ -539,6 +567,21 @@ const pad = (size: number) => Buffer.alloc((BLOCK - (size % BLOCK)) % BLOCK);
 /** zlib's gzip on the libuv thread pool: the same bytes as `gzipSync` with the same options. */
 const gzipAsync = promisify(gzip);
 
+/** One regular file as tar blocks. A path over 100 bytes or not ASCII rides in a pax `path` record before it. */
+export function tarEntry(path: string, mode: string, bytes: Buffer): Buffer[] {
+  const plain = /^[\x20-\x7e]*$/.test(path) && Buffer.byteLength(path) <= 100;
+  const parts: Buffer[] = [];
+  if (!plain) {
+    const record = paxPathRecord(path);
+    parts.push(ustarHeader('PaxHeader', 0o644, record.length, 'x'), record, pad(record.length));
+  }
+  parts.push(ustarHeader(plain ? path : path.replace(/[^\x20-\x7e]/g, '_').slice(0, 100), mode === '100755' ? 0o755 : 0o644, bytes.length, '0'), bytes, pad(bytes.length));
+  return parts;
+}
+
+/** The two zero blocks that end a tar. */
+export const TAR_END = Buffer.alloc(BLOCK * 2);
+
 /**
  * The release archive of `files`: a `tar.gz` that kortixd reads like a
  * `git archive` (regular files with their mode, paths at the repository
@@ -562,19 +605,9 @@ export async function buildVolumeArchive(
   };
   const sorted = [...files].sort((a, b) => Buffer.compare(Buffer.from(a.file[0]), Buffer.from(b.file[0])));
   for (const { file, bytes } of sorted) {
-    const [path, mode] = file;
-    const plain = /^[\x20-\x7e]*$/.test(path) && Buffer.byteLength(path) <= 100;
-    if (!plain) {
-      const record = paxPathRecord(path);
-      push(ustarHeader('PaxHeader', 0o644, record.length, 'x'));
-      push(record);
-      push(pad(record.length));
-    }
-    push(ustarHeader(plain ? path : path.replace(/[^\x20-\x7e]/g, '_').slice(0, 100), mode === '100755' ? 0o755 : 0o644, bytes.length, '0'));
-    push(bytes);
-    push(pad(bytes.length));
+    for (const part of tarEntry(file[0], file[1], bytes)) push(part);
   }
-  push(Buffer.alloc(BLOCK * 2));
+  push(TAR_END);
   const gz = await gzipAsync(Buffer.concat(parts), { level: 6 });
   // The gzip header's OS byte depends on the platform zlib was built for: fix it to "unknown".
   gz[9] = 0xff;

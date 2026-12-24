@@ -70,10 +70,24 @@ export async function sessionViewRelease(
   session: { agentName: string | null; createdBy: string | null },
   version: string,
 ): Promise<{ release: ConfigRelease; variant: `view:${string}`; view: ConfigView } | null> {
+  const own = await sessionViewAt(project, session, version);
+  if (own === 'mykortix' || own === 'none') return null;
+  return { release: await buildConfigRelease(project, version, own.variant, { view: own.view }), ...own };
+}
+
+/**
+ * The view of a view-mode session at config volume version `version`.
+ * `mykortix`: a My Kortix session. `none`: a session with no usable agent, or
+ * whose view did not load; it reads no file.
+ */
+export async function sessionViewAt(
+  project: GitBackedProject & { metadata?: unknown },
+  session: { agentName: string | null; createdBy: string | null },
+  version: string,
+): Promise<{ variant: `view:${string}`; view: ConfigView } | 'mykortix' | 'none'> {
   const roster = await loadAgentRosterAtCommit(project, version);
   const variant = viewVariantFor(viewSessionAgent(session.agentName, roster), roster);
-  if (!isViewVariant(variant)) return null;
-  const view = await loadConfigView(project, variant, session.createdBy);
-  if (!view) return null;
-  return { release: await buildConfigRelease(project, version, variant, { view }), variant, view };
+  if (variant === 'mykortix') return 'mykortix';
+  const view = isViewVariant(variant) ? await loadConfigView(project, variant, session.createdBy) : null;
+  return view && isViewVariant(variant) ? { variant, view } : 'none';
 }

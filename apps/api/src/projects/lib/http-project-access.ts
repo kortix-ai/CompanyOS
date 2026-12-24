@@ -19,6 +19,7 @@ import { MANIFEST_FILENAME } from '@kortix/manifest-schema';
 import { canonicalTreePath } from '../../shared/config-folders';
 import type { ProjectAccessAction } from '../access';
 import type { ConfigStoreProject } from '../config-source';
+import type { ConfigTreeCaller } from '../config-tree';
 import { authorizeProjectAccess, loadProjectRow, resolveRequestedProjectAccount } from './project-access';
 import { projectCreationDenial } from './project-quota';
 import { normalizeString } from './serializers';
@@ -316,6 +317,23 @@ export type ConfigVolumeRequest = () => Promise<boolean>;
 
 /** {@link ConfigVolumeRequest} of a route that serves only the config volume head (it answers 409 `config_volume_off` without one). */
 export const CONFIG_VOLUME_ROUTE: ConfigVolumeRequest = async () => true;
+
+/**
+ * The caller of the config tree (projects/config-tree.ts `loadConfigTree`):
+ * IAM's answers as the raw config routes ask them. An agent session's
+ * repository gate runs for the repository actions. The tree serves only the
+ * config volume head, at the caller's level: in view mode the gate does not
+ * refuse a session (M1 is git only; {@link ConfigVolumeRequest}).
+ */
+export function configTreeCallerOf(c: Context, row: { accountId: string; projectId: string; metadata: unknown }, actor: Actor, userId: string): ConfigTreeCaller {
+  const may = (action: string) => projectCapabilityAllowed(c, userId, row.accountId, row.projectId, action, CONFIG_VOLUME_ROUTE);
+  return {
+    actor,
+    fileRead: () => may(PROJECT_ACTIONS.PROJECT_FILE_READ),
+    may,
+    repository: () => agentSessionWorkspaceAllowsRepository(c, row.accountId, row.projectId, row, CONFIG_VOLUME_ROUTE),
+  };
+}
 
 /**
  * The requests whose agent session the repository gate let through for the config alone ({@link ConfigVolumeRequest}:

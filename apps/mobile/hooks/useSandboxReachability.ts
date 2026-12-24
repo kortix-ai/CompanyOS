@@ -26,18 +26,14 @@ import {
   type SessionConnection,
   type SettledConnection,
 } from '@kortix/sdk';
-import { useStreamHealthStore, type StreamHealth } from '@/lib/session/live-updates';
 import { recordRuntimeCapabilities } from '@/lib/session/runtime-capabilities';
+import { useRuntimeAnsweringStore } from '@/lib/session/runtime-stream';
 import { useRuntimeConnectionStore } from '@kortix/sdk/react';
 
 const POLL_INTERVAL_MS = 10_000;
 const INITIAL_GRACE_MS = 3_000;
 /** A box mid-turn answers slowly. 3s timed out on loaded boxes and read as a fault. */
 const PROBE_TIMEOUT_MS = 10_000;
-
-function runtimeAnswers(health: StreamHealth): boolean {
-  return health.phase === 'connected' && health.runtimeAnswered;
-}
 
 /**
  * One probe of the session's computer, read in the SDK's connection vocabulary
@@ -82,7 +78,7 @@ export function useSandboxReachability(sandboxUrl: string | undefined): SandboxR
   });
   const mountedRef = useRef(true);
   const settledRef = useRef<SettledConnection>(INITIAL_SETTLED_CONNECTION);
-  const runtimeAnswering = useStreamHealthStore((s) => runtimeAnswers(s.health));
+  const runtimeAnswering = useRuntimeAnsweringStore();
 
   useEffect(() => {
     mountedRef.current = true;
@@ -137,7 +133,7 @@ export function useSandboxReachability(sandboxUrl: string | undefined): SandboxR
         return;
       }
       const observed = await probeSandboxConnection(sandboxUrl);
-      apply(runtimeAnswers(useStreamHealthStore.getState().health) ? 'live' : observed);
+      apply(useRuntimeAnsweringStore.getState() ? 'live' : observed);
     };
 
     const startPolling = () => {

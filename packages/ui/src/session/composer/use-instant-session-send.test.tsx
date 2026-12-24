@@ -38,7 +38,11 @@ mock.module('@kortix/sdk/react', () => ({
     return { message_id: `synthetic-message-${started.length}` };
   },
 }));
-mock.module('../../primitives/toast', () => ({ errorToast: () => {}, infoToast: () => {} }));
+const toasts: string[] = [];
+mock.module('../../primitives/toast', () => ({
+  errorToast: (message: string) => toasts.push(message),
+  infoToast: () => {},
+}));
 mock.module('../../internal/lib/sounds', () => ({ playSound: () => {} }));
 
 const { IntlTestProvider } = await import('../../test-utils/intl');
@@ -62,9 +66,10 @@ function runningUpload() {
   const submission: AttachmentSubmission = {
     submittedIds: ['upload-1'],
     readyAtSend: false,
-    whenReady: () =>
+    whenReady: ({ signal } = {}) =>
       new Promise((resolve, reject) => {
         settle = { resolve, reject };
+        signal?.addEventListener('abort', () => reject(signal.reason));
       }),
     retry: () => {},
     resubmit: () => {},
@@ -117,6 +122,7 @@ const flush = () => act(async () => await new Promise((resolve) => setTimeout(re
 
 beforeEach(() => {
   started.length = 0;
+  toasts.length = 0;
   onSubmit.mockClear();
 });
 afterEach(() => {
@@ -167,4 +173,25 @@ test('a first send with a running upload paints nothing until the upload and the
   expect(current().submitted).toBe(TEXT);
   expect(current().firstSending).toBe(false);
   expect(onSubmit).toHaveBeenCalledTimes(1);
+});
+
+test('Cancel ends a first send that waits on its upload: nothing is painted, posted or reported', async () => {
+  const current = mount();
+  const upload = runningUpload();
+  let refused = false;
+  await act(async () => {
+    void current()
+      .handleSend(TEXT, FILES, {}, upload.submission)
+      .catch(() => (refused = true));
+  });
+  await flush();
+  expect(current().firstSending).toBe(true);
+
+  act(() => current().cancelSend?.());
+  await flush();
+  expect(refused).toBe(true);
+  expect(current().firstSending).toBe(false);
+  expect(current().submitted).toBeNull();
+  expect(started).toHaveLength(0);
+  expect(toasts).toEqual([]);
 });

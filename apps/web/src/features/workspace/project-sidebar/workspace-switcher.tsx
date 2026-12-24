@@ -203,7 +203,7 @@ export function WorkspaceSwitcher({ projectId }: { projectId: string }) {
   const sessionsHref = uiRoutes().sessions(projectId);
   const browse = [
     ...(sessionsHref ? [{ id: 'sessions', label: t('sessions'), icon: <ChatsIcon />, href: sessionsHref }] : []),
-    ...(['files', 'apps', 'artifacts', 'goals', 'memory'] as const).flatMap((id) => (pages[id] ? [{ id, ...pages[id] }] : [])),
+    ...(['files', 'apps', 'artifacts', 'goals'] as const).flatMap((id) => (pages[id] ? [{ id, ...pages[id] }] : [])),
   ];
 
   const menuGroups = workspaceMenuGroups({

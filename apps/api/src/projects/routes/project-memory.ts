@@ -56,6 +56,10 @@ import {
   WORKSPACE_MEMORY_LAYER_KEY,
 } from '../../memory';
 import type { ProjectFolderRight } from '../../drives/project-folder';
+import { resolveFeatureFlag } from '../../feature-flags/registry';
+import { storeAccess } from '../../memory/store-access';
+import { threadStoreUsage } from '../../memory/thread-loads';
+import { actorOf } from '../../middleware/actor';
 import { callerKortixSessionId } from '../../middleware/caller-session';
 import { getRequestOnBehalfOf } from '../../middleware/on-behalf-of';
 import { auth, boundedIssues, errors, json } from '../../openapi';
@@ -164,7 +168,7 @@ export function registerProjectMemoryRoutes(): void {
       tags: ['memory'],
       summary: 'Read a memory layer: its Drive folder and page counts',
       description:
-        '`layerKey` is `company` (workspace memory: the project folder’s `/Project/Memory`, flag `config_volume` on; 404 with it off), `mykortix`, ' +
+        '`layerKey` is `company` (workspace memory: the project folder’s `/Project/Memory`, or `/Memory` with `config_one_tree` on; flag `config_volume` on; 404 with it off), `mykortix`, ' +
         'or the space id of a channel or the caller’s DM. Another member’s DM is 404 `memory_not_found`.',
       ...auth,
       request: { params: layerParams },
@@ -406,9 +410,9 @@ export function registerProjectMemoryRoutes(): void {
       'x-kortix-action': 'project.session.start',
       'x-kortix-exposure': 'human',
       tags: ['memory'],
-      summary: 'List the memory files a thread’s agent was listed',
+      summary: 'List the memory used in a thread',
       description:
-        'The files listed to the agent at the thread’s first turn, by layer; files deleted since are left out. `loaded_at` is null before the first turn. ' +
+        'Memory v2 records pages the agent opened; legacy memory records pages listed at the first turn. Deleted files are left out. ' +
         'A thread the caller cannot open is 404 `session_not_found`.',
       ...auth,
       request: { params: projectParams.extend({ sessionId: z.string() }) },
@@ -418,6 +422,11 @@ export function registerProjectMemoryRoutes(): void {
       withMemoryCaller(c, async ({ project, viewer, canOpenSession }) => {
         const sessionId = c.req.valid('param').sessionId;
         if (!(await canOpenSession(sessionId))) throw new MemoryError(404, 'session_not_found', 'Thread not found.');
+        if (resolveFeatureFlag(project.metadata, 'memory_v2')) {
+          const actor = await actorOf(c, project.accountId);
+          const { resolve } = await storeAccess(project, { actor, agent: null, session: null, person: viewer.userId }, 'api');
+          return c.json(await threadStoreUsage(sessionId, viewer.userId, resolve), 200);
+        }
         const mayReadWorkspace = () => resolveLayer(project, WORKSPACE_MEMORY_LAYER_KEY, viewer).then(() => true, () => false);
         return c.json(await threadUsage(sessionId, viewer.userId, mayReadWorkspace), 200);
       }),

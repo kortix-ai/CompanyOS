@@ -19,6 +19,7 @@ interface Call {
 let tmp: string;
 let server: ReturnType<typeof Bun.serve> | null = null;
 let calls: Call[] = [];
+let staleRuns = 0;
 let eventStatus = 'needs_connection';
 let eventError: string | null = null;
 let currentEventConfig: Record<string, unknown> = { owner: 'acme', repo: 'app' };
@@ -124,6 +125,10 @@ function startServer(timezone = 'UTC'): string {
       const base = `/v1/workspaces/${PROJECT}/triggers`;
 
       if (url.pathname === `${base}/event-types`) return Response.json(EVENT_TYPES);
+      if (url.pathname === `${base}/session-readers/reconcile` && req.method === 'POST') {
+        const triggers = staleRuns ? [{ slug: 'digest', sessions: staleRuns }] : [];
+        return Response.json({ dry_run: (body as { dry_run: boolean }).dry_run, sessions: staleRuns, triggers });
+      }
       if (url.pathname === base && req.method === 'GET') {
         return Response.json(triggerList(eventRow('new-pr', currentEventConfig)));
       }
@@ -226,6 +231,28 @@ describe('kortix triggers — the live (--apply) path', () => {
     server = null;
     rmSync(tmp, { recursive: true, force: true });
     process.env = { ...ORIGINAL_ENV };
+  });
+
+  test('reconcile-readers previews by default and writes only with --apply', async () => {
+    const config = writeConfig(startServer());
+    const path = `/v1/workspaces/${PROJECT}/triggers/session-readers/reconcile`;
+    staleRuns = 2;
+    const preview = await runCli(['triggers', 'reconcile-readers', '--workspace', PROJECT], config);
+    expect(preview.code).toBe(0);
+    expect(calls).toEqual([{ method: 'POST', path, body: { dry_run: true } }]);
+    expect(preview.stdout).toContain('2 runs');
+    expect(preview.stdout).toContain('digest');
+    expect(preview.stdout).toContain('--apply');
+
+    calls = [];
+    const applied = await runCli(['triggers', 'reconcile-readers', '--apply', '--json', '--workspace', PROJECT], config);
+    expect(applied.code).toBe(0);
+    expect(calls).toEqual([{ method: 'POST', path, body: { dry_run: false } }]);
+    expect(JSON.parse(applied.stdout)).toEqual({ dry_run: false, sessions: 2, triggers: [{ slug: 'digest', sessions: 2 }] });
+
+    staleRuns = 0;
+    const none = await runCli(['triggers', 'reconcile-readers', '--workspace', PROJECT], config);
+    expect(none.stdout).toContain('Nothing to change');
   });
 
   test('--help documents --apply, set, and every live-only flag', async () => {

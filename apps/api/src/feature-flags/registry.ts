@@ -858,6 +858,18 @@ const FLAGS: readonly FeatureFlagDef[] = [
       'a read at a config volume version id still reaches Platinum, because git cannot serve that version.',
   },
   {
+    key: 'memory_v2',
+    name: 'Memory v2',
+    description: 'One workspace wiki, with per-agent and personal pages stored in Files.',
+    stability: 'experimental',
+    available: () => Boolean(config.PLATINUM_API_KEY),
+    platformDefault: () => false,
+    requires: 'config_volume',
+    catalogHidden: true,
+    enforcement: 'behavioral',
+    enforcementNote: 'BEHAVIORAL: enables the Drive-backed memory stores API, the Memory shortcut in Files, and turn indexes. ' + GENERIC_SURFACES_NOTE,
+  },
+  {
     key: 'change_request_automerge',
     name: 'Change request auto-merge',
     description:
@@ -968,10 +980,12 @@ const FLAGS: readonly FeatureFlagDef[] = [
     catalogHidden: true,
     enforcement: 'behavioral',
     enforcementNote:
-      'BEHAVIORAL (One Tree Plan P1, in progress): with the flag on, the path rules of the config volume ' +
+      'BEHAVIORAL (One Tree Plan P1, P3, P5, P6, P7): with the flag on, the path rules of the config volume ' +
       '(config-source/config-paths.ts, `ConfigPathRules.oneTree`) give every repository path but memory/ a place on the volume: ' +
       'a path no config reader reads has the class `tree`, and memory/ is the only content. A config release ships ' +
-      'only the paths a config reader reads (`isRuntimeConfigPath`). Off, the split stays: config on the volume, the rest in /Project. ' +
+      'only the paths a config reader reads (`isRuntimeConfigPath`). Turning it on moves the workspace first (projects/one-tree/move.ts, on every write path): ' +
+      'the files of /Project to the volume, /Project/Memory to /Memory, and the access on them; a refusal leaves the flag off. /Project then stays in storage as a hidden backup. ' +
+      'Once on, neither this flag nor one it needs goes off (`one_tree_off_refused`). Off, the split stays: config on the volume, the rest in /Project. ' +
       GENERIC_SURFACES_NOTE,
   },
   {

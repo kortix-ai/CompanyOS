@@ -46,10 +46,13 @@ test('a live link names its mode; view by default', async () => {
   expect(last().body).toBe(JSON.stringify({ mode: 'drive' }));
 });
 
-test('take control and release: the handoff id goes back on release', async () => {
+test('take control names a handoff only when asked to; the handoff id goes back on release', async () => {
   next.body = { live_url: 'https://live.example.test/#d', expires_at: '2026-12-05T13:00:00Z', handoff_id: 'hnd_1' };
   expect(await takeOverSessionBrowser('p1', 's1')).toMatchObject({ handoff_id: 'hnd_1' });
   expect(last().url).toContain('/browser/takeover');
+  expect(last().body).toBe('{}');
+  await takeOverSessionBrowser('p1', 's1', 'hnd_1');
+  expect(last()).toMatchObject({ method: 'POST', body: JSON.stringify({ handoff_id: 'hnd_1' }) });
   next.body = { released: true };
   await releaseSessionBrowser('p1', 's1', 'hnd_1');
   expect(last()).toMatchObject({ method: 'POST', body: JSON.stringify({ handoff_id: 'hnd_1' }) });

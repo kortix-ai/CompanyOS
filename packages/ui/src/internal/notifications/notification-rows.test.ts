@@ -215,6 +215,8 @@ describe('tags and types', () => {
 
   test('the open action names the page the row url opens', () => {
     expect(rowDestination(row({ session_id: 'ses-b' }))).toBe('session');
+    // An access request names the session asked for, and opens where the person decides it.
+    expect(rowDestination(row({ session_id: 'ses-b', url: '/projects/p1/review?notification=n1' }))).toBe('review');
     const alert = { kind: 'automation_failed', session_id: null } as const;
     expect(
       rowDestination(row({ ...alert, trigger_slug: 'reminder.0a1b2c3d4e5f', url: '/workspaces/p1/admin/loops?notification=n1' })),

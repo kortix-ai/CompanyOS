@@ -87,7 +87,7 @@ export function registerProjectFolderImportRoutes(): void {
         "Idempotent: a file the Drive holds with git's bytes is left, one with other bytes is kept and listed in `skipped`, nothing is deleted. " +
         '`dry_run=1` writes nothing and answers the census, the uncopyable paths and the proof. ' +
         'Refuses before any write, with a stable `code`: 404 `project_not_found`; 409 `config_import_no_repository`, `config_volume_missing` (no config volume version: import the config first), ' +
-        "`config_import_stale` (the tip's config files differ from the config volume head, with `paths`), `project_folder_taken` (`/Project` holds files or grants Kortix did not make), " +
+        "`config_import_stale` (the tip's config files differ from the config volume head, with `paths`), `project_folder_one_tree` (`config_one_tree` is on: no `/Project`), `project_folder_taken` (`/Project` holds files or grants Kortix did not make), " +
         '`project_folder_collision` (paths that would merge on the Drive, with `paths`), and the config import\'s refusals of the tip; ' +
         '413 `project_folder_import_use_script` over 500 files or 25 MB for the Drive (run the batch script); 502 `project_folder_fetch_failed`.',
       ...auth,

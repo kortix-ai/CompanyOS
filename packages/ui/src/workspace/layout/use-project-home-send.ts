@@ -1,6 +1,6 @@
 'use client';
 
-import { startReplyTiming, type ProjectSession } from '@kortix/sdk';
+import { isAbortError, startReplyTiming, type ProjectSession } from '@kortix/sdk';
 import {
   qk,
   removeCachedProjectSession,
@@ -19,6 +19,7 @@ import type { AttachmentSubmission } from '../../session/composer/attachment-sub
 import type { AttachedFile } from '../../session/composer/session-chat-input';
 import { useFirstPromptPreviewStore } from '../../session/composer/stores/session-composer-handoff-store';
 import { promptFileParts } from '../../session/composer/uploaded-file-refs';
+import { useUploadWait } from '../../session/composer/use-upload-wait';
 import { handoffHomeComposerFocus } from '../../session/composer/draft/home-composer-focus-handoff';
 import { buildNewSessionCreateInput } from './new-session-create';
 import type { ProjectHomeSendOptions } from './project-home';
@@ -58,6 +59,7 @@ export function useProjectHomeSend(projectId: string, { beforeSend, space, group
   // only on create failure (success navigates this page away).
   const [sending, setSending] = useState(false);
   const creatingRef = useRef(false);
+  const { whenReady, cancelSend } = useUploadWait();
   const draftHandoffScope = useRef<DraftScope | null>(null);
 
   const send = useCallback(
@@ -93,10 +95,10 @@ export function useProjectHomeSend(projectId: string, { beforeSend, space, group
       const sentAtMs = Date.now();
       let parts: ReturnType<typeof promptFileParts> = [];
       try {
-        const attachmentParts = attachments ? await attachments.whenReady() : [];
-        parts = promptFileParts(files, attachmentParts);
+        parts = promptFileParts(files, await whenReady(attachments));
       } catch (error) {
-        errorToast(error instanceof Error ? error.message : tI18nComplete.raw('texta9c0123d9962'));
+        // Cancel is the person's own act: the draft is back, nothing went wrong.
+        if (!isAbortError(error)) errorToast(error instanceof Error ? error.message : tI18nComplete.raw('texta9c0123d9962'));
         creatingRef.current = false;
         setSending(false);
         throw error;
@@ -181,10 +183,10 @@ export function useProjectHomeSend(projectId: string, { beforeSend, space, group
       }
       attachments?.release();
     },
-    [beforeSend, space, groupId, newSession, projectId, tI18nComplete, queryClient, viewer],
+    [beforeSend, space, groupId, newSession, projectId, tI18nComplete, queryClient, viewer, whenReady],
   );
 
-  return { send, sending, draftHandoffScope };
+  return { send, sending, cancelSend, draftHandoffScope };
 }
 
 /**

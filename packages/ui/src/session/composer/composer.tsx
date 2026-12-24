@@ -63,8 +63,8 @@ import { useModelConnectionGate } from '../models/use-model-connection-gate';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
 import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
-import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
-import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, sentDraftUpload } from './draft/draft-uploads';
+import type { DraftScope, StoredDraft } from './draft/composer-draft';
+import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads } from './draft/draft-uploads';
 import { useComposerDraft, type DraftDocInput } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
 import {
@@ -196,6 +196,8 @@ export interface SessionChatInputProps {
   /** See `SendStopControl`. Default true. */
   canStop?: boolean;
   isSending?: boolean;
+  /** See `SendStopControl`. */
+  onCancelSend?: () => void;
   /**
    * The session sits on a rewound path: sending commits it, restoring keeps
    * the removed messages and file changes. Renders a compact Restore control
@@ -260,8 +262,9 @@ export interface SessionChatInputProps {
    * `split` is where the chip sat in `args` — display only. Without it every
    * consumer rebuilds the sent message as `/name` + args, so a command typed
    * mid-sentence (`explain /webapp to me`) came back reordered to the front.
+   * A host that returns `false` did not take the command: its draft stays.
    */
-  onCommand?: (command: Command, args?: string, split?: { before: string; after: string }) => void;
+  onCommand?: (command: Command, args?: string, split?: { before: string; after: string }) => boolean | void;
   /**
    * Hold a command the session cannot run yet (a turn is running, or the box
    * is waking) and run it when it can — `held-commands.ts`. A host without it
@@ -824,6 +827,8 @@ function ComposerImpl(props: SessionChatInputProps) {
   const runnableCommands = runtimeSlashEnabled ? (runnableCommandsProp ?? runtimeCommands) : EMPTY_COMMANDS;
   const dragDepthRef = useRef(0);
   const savedDocBeforeQuestionRef = useRef<JSONContent | null>(null);
+  /** The lock the editor's text is in; `null` until the first editor. */
+  const questionLockAppliedRef = useRef<boolean | null>(null);
   // A host that owns the controller leaves this composer's own one idle: hooks
   // run unconditionally, and a controller without a project does nothing.
   const ownPromptAttachments = usePromptAttachments(hostPromptAttachments ? null : projectId);
@@ -862,17 +867,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     () => finishedDraftUploads(attachedFiles, promptAttachmentItems),
     [attachedFiles, promptAttachmentItems],
   );
-  /**
-   * Finished uploads a kept-on-screen send (`clearOnSend={false}`) holds until its host takes it.
-   * Submitting them hides them from the tray's list, but they are still the draft's: a reload
-   * while the host waits brings them back with the text.
-   */
-  const [sendingUploads, setSendingUploads] = useState<readonly StoredUpload[]>([]);
-  const draftUploads = useMemo(() => {
-    const listed = finishedUploads.map(({ upload }) => upload);
-    const ids = new Set(listed.map((upload) => upload.attachment_id));
-    return [...listed, ...sendingUploads.filter((upload) => !ids.has(upload.attachment_id))];
-  }, [finishedUploads, sendingUploads]);
+  const draftUploads = useMemo(() => finishedUploads.map(({ upload }) => upload), [finishedUploads]);
   const finishedUploadsRef = useRef(finishedUploads);
   useEffect(() => {
     finishedUploadsRef.current = finishedUploads;
@@ -903,7 +898,10 @@ function ComposerImpl(props: SessionChatInputProps) {
       if (draftScopedRef.current) {
         keepFilesForThisTab();
         const attachments = promptAttachmentsRef.current;
-        const ids = finishedUploadsRef.current.map(({ uploadId }) => uploadId);
+        // Not a send's: it still waits for them, and releases them itself.
+        const ids = finishedUploadsRef.current
+          .map(({ uploadId }) => uploadId)
+          .filter((id) => !activeSubmissionIdsRef.current.has(id));
         // Forget can notify a host that shares this controller. Do that outside insertion.
         if (ids.length > 0) queueMicrotask(() => attachments.forget(ids));
       }
@@ -1678,18 +1676,25 @@ function ComposerImpl(props: SessionChatInputProps) {
     restorePastes,
   ]);
 
+  // A question takes the draft out of the editor, its end puts it back. Hiding a
+  // kept chat destroys its editor, and the next one gets the stored draft back when
+  // `editorElement` reports it: until then the change waits, or the draft would
+  // land in the answer. The first editor keeps its restored text, also under a
+  // question that is already open: it can be a half-typed answer.
   useEffect(() => {
+    const editor = editorRef.current;
+    if (!editorElement || editor?.getElement() !== editorElement) return;
+    const applied = questionLockAppliedRef.current;
+    questionLockAppliedRef.current = lockForQuestion;
+    if (applied === null || applied === lockForQuestion) return;
     if (lockForQuestion) {
-      const wasEmpty = editorRef.current?.isEmpty() ?? true;
-      savedDocBeforeQuestionRef.current = wasEmpty
-        ? null
-        : (editorRef.current?.getDocument() ?? null);
-      editorRef.current?.clear();
+      savedDocBeforeQuestionRef.current = editor.isEmpty() ? null : editor.getDocument();
+      editor.clear();
     } else if (savedDocBeforeQuestionRef.current) {
-      setDocumentWithoutStealingFocus(editorRef.current, savedDocBeforeQuestionRef.current);
+      setDocumentWithoutStealingFocus(editor, savedDocBeforeQuestionRef.current);
       savedDocBeforeQuestionRef.current = null;
     }
-  }, [lockForQuestion]);
+  }, [lockForQuestion, editorElement]);
 
   // Each quote request appends to the list, at once — locked, disabled or
   // not, editor mounted or not. The list is not the editor document, so the
@@ -1964,7 +1969,7 @@ function ComposerImpl(props: SessionChatInputProps) {
           );
           return;
         } else {
-          onCommand?.(plan.command, plan.args, plan.split);
+          if (onCommand?.(plan.command, plan.args, plan.split) === false) return;
         }
         // The command is on its way; the draft that produced it is spent.
         // Deliberately NOT on either refusal path above (`guard.kind ===
@@ -2026,9 +2031,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       if ((!trimmed && filesNow.length === 0) || submitDisabled) return;
 
       // Send never waits for an upload: the selection is handed to this send
-      // now. Only a failed upload refuses, and the Send control says why.
+      // now. Only a failed upload refuses, and the Send control says why. A
+      // composer that keeps the sent text on screen keeps its files listed too:
+      // the tiles go on drawing their progress, and the saved draft keeps each
+      // finished file until the host takes the send.
       const attachmentSubmission =
-        stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments);
+        stash?.attachmentSubmission ??
+        captureAttachmentSubmission(filesNow, promptAttachments, undefined, clearOnSend === false);
       if (!attachmentSubmission) return;
 
       const filesToSend = filesNow.length > 0 ? [...filesNow] : undefined;
@@ -2065,35 +2074,6 @@ function ComposerImpl(props: SessionChatInputProps) {
           attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
         ]);
       const sentDraft = reset.clear ? null : draftSnapshot();
-      // The kept draft's files stay saved until the host takes or refuses the send: a ready
-      // one now, one still uploading once it finishes.
-      const heldUploads: StoredUpload[] = [];
-      const hold = (uploads: StoredUpload[]) => {
-        heldUploads.push(...uploads);
-        setSendingUploads((held) => [...held, ...uploads]);
-      };
-      const sendSettled = new AbortController();
-      if (!reset.clear) {
-        const ready = finishedDraftUploads(filesNow, promptAttachments.attachments);
-        if (ready.length > 0) hold(ready.map(({ upload }) => upload));
-        for (const file of filesNow) {
-          const uploadId = attachedFileUploadId(file);
-          if (!uploadId || ready.some((entry) => entry.uploadId === uploadId)) continue;
-          promptAttachments.whenReady([uploadId], { signal: sendSettled.signal }).then(
-            ([part]) => {
-              const upload = sentDraftUpload(file, part);
-              if (upload && !sendSettled.signal.aborted) hold([upload]);
-            },
-            // A failed upload refuses the send; its draft returns with the tray.
-            () => {},
-          );
-        }
-      }
-      const releaseHeldUploads = () => {
-        sendSettled.abort();
-        if (heldUploads.length > 0)
-          setSendingUploads((held) => held.filter((upload) => !heldUploads.includes(upload)));
-      };
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2106,14 +2086,12 @@ function ComposerImpl(props: SessionChatInputProps) {
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
           if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
-          releaseHeldUploads();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {
           // The host refused the send before anything durable happened. Its uploads
           // are back in the tray, and the draft returns: a failed file shows its
           // Retry; a ready one sends again without re-upload.
-          releaseHeldUploads();
           sendRefused();
           const currentDoc = editorRef.current?.getDocument() ?? null;
           const currentIsEmpty = editorRef.current?.isEmpty() ?? true;

@@ -171,6 +171,12 @@ export interface ProjectSession {
   /** The per-session secrets allowlist that was applied (identifiers); null = none. */
   secrets_allowlist?: string[] | null;
   sharing?: ConnectorSharing | null;
+  /**
+   * A trigger's run: who else may read it, on top of `sharing` (the trigger's
+   * `session_readers` when the run started). `humans: 'members'` is every
+   * workspace member. Null when nobody was added; absent on older servers.
+   */
+  trigger_readers?: { humans: 'none' | 'members'; agents: string[] } | null;
   is_owner?: boolean;
   /**
    * May the viewer change WHO CAN OPEN this session? The session owner's call —
@@ -2469,8 +2475,10 @@ export interface SessionAgentSwitchResult {
 /**
  * Switch a session's agent and keep the conversation. The next turns run the
  * new agent with its own prompt, tools, connectors and secrets. Refused with
- * `409 SESSION_BUSY` while a turn runs, `403` when the caller or the session's
- * owner may not run the agent, `400` when the workspace has no such agent.
+ * `409 SESSION_BUSY` while a turn runs, a message waits, or the session starts or
+ * does not answer, `409 AGENT_NOT_LOADED` when the running session keeps its
+ * config, `403` when the caller or the session's owner may not run the agent,
+ * `400` when the workspace has no such agent. A refusal changes nothing.
  */
 export async function switchWorkspaceSessionAgent(
   projectId: string,

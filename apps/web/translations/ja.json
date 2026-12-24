@@ -10,7 +10,8 @@
     "showDetails": "{title} の詳細を表示",
     "hideDetails": "{title} の詳細を隠す",
     "deletedBy": "（{name} による）",
-    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み"
+    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み",
+    "agentReaders": "閲覧できるエージェント"
   },
   "agentNavPrototype": {
     "variantRail": "左レール（現行）",
@@ -1415,6 +1416,10 @@
           "name": "設定ボリューム",
           "description": "このワークスペースの設定（kortix.yaml、agents/、skills/）は、git ではなくバージョン管理された 1 つの Platinum ボリュームに置かれます。Kortix がワークスペースごとにオンにします。"
         },
+        "memory_v2": {
+          "name": "メモリ v2",
+          "description": "メモリは Wiki、エージェントごとのメモリ、自分のみの 3 つに分かれます。エージェントは毎ターン各インデックスを見て、必要なページを開きます。設定ボリュームが必要です。Kortix がワークスペースごとにオンにします。"
+        },
         "change_request_automerge": {
           "name": "変更リクエストの自動マージ",
           "description": "権限 `project.config.automerge` を持つエージェントの変更リクエストは、レビューを待たずに自動でマージされます。Kortix がワークスペースごとにオンにします。"
@@ -2255,6 +2260,13 @@
     "missing": {
       "title": "セッションが見つかりません",
       "message": "このセッションは利用できなくなったか、アクセス権がありません。"
+    },
+    "private": {
+      "title": "このセッションは非公開です",
+      "message": "共有されている人だけが開けます。アクセスをリクエストすると、共有できる人が決定します。",
+      "waitingTitle": "承認待ち",
+      "waitingMessage": "このセッションを共有できる人が決定します。承認されると、ここで開きます。",
+      "denied": "リクエストは承認されませんでした。もう一度リクエストできます。"
     },
     "legacy": {
       "title": "レガシーセッション",
@@ -3929,6 +3941,7 @@
     "arrival": {
       "inProject": "{project} の{kind}",
       "openSession": "セッションを開く",
+      "openReview": "レビューを開く",
       "openReminders": "ループを開く",
       "openTriggers": "トリガーを開く",
       "openChannels": "チャネルを開く",
@@ -22041,7 +22054,7 @@
       "approved": "承認しました",
       "denied": "拒否しました",
       "failed": "決定を反映できませんでした",
-      "askedAgo": "{time} 前に質問",
+      "askedAgo": "質問: {time}",
       "fromWorker": "ワーカーセッションから",
       "inSession": "{title} 内",
       "permissionTitle": "{tool} を実行しますか？",
@@ -23258,7 +23271,10 @@
     "becomesShared": "共有アカウントになります。接続管理者も管理できます。",
     "onlyYouOpenDescription": "他の人は開けません。",
     "loadFailed": "アクセス権を読み込めませんでした",
-    "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。"
+    "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。",
+    "triggerReadersMembers": "トリガーの設定により、ワークスペースの全メンバーも閲覧できます。",
+    "triggerReadersAgents": "トリガーの設定により、次のエージェントも閲覧できます: {agents}。",
+    "triggerReadersSave": "ここで選択を保存すると、このアクセスは置き換えられます。"
   },
   "mfaStepUp": {
     "title": "本人確認",
@@ -23892,6 +23908,27 @@
     "calendarUpcomingSr": "予定",
     "onEvent": "イベント発生時"
   },
+  "approvalNotice": {
+    "state": {
+      "approved": "承認済み、未実行",
+      "denied": "却下",
+      "succeeded": "成功",
+      "failed": "失敗",
+      "unknown": "実行された可能性あり",
+      "not_run": "承認済み、実行されませんでした"
+    },
+    "reason": {
+      "permission": "接続中のアカウントには、この操作の権限がありません。",
+      "sign_in": "アプリが接続中のアカウントのサインインを受け付けませんでした。",
+      "rate_limited": "アプリの利用回数が制限されています。後でもう一度お試しください。",
+      "timeout": "アプリから時間内に応答がありませんでした。再実行する前にアプリを確認してください。",
+      "unavailable": "アプリは現在利用できません。後でもう一度お試しください。",
+      "app_error": "アプリがエラーを返しました。",
+      "content_changed": "承認後に内容が変わったため、新しい承認が必要です。",
+      "expired": "操作が始まる前に承認の期限が切れました。"
+    },
+    "checkFirst": "Kortix はこの操作の結果を確認できませんでした。再実行する前にアプリを確認してください。"
+  },
   "chrome": {
     "pill": "Chrome の Kortix",
     "connectTitle": "Kortix を Chrome に追加",
@@ -24497,6 +24534,14 @@
     "manageFolderAccess": "アクセスを管理",
     "viewFolderAccess": "アクセスを表示",
     "myDrive": "My drive",
+    "workspaceFolder": "ワークスペース",
+    "namedFolder": "{name} (フォルダー)",
+    "memory": {
+      "title": "メモリ",
+      "wiki": "Wiki",
+      "agents": "エージェント",
+      "onlyMe": "自分のみ"
+    },
     "allFiles": "All files",
     "users": "ユーザー",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24591,8 +24636,8 @@
       "key_scope_insufficient": "このアクセスキーでは、ここでのアクセス権を変更できません。",
       "grantee_not_in_workspace": "このユーザーはこのワークスペースにいません。先にワークスペースに追加してから共有してください。",
       "config_path_follows_agent": "このファイルへのアクセス権はエージェントの定義に従います。代わりに /Config/agents のエージェントのファイルを共有してください。",
-      "project_folder_not_shareable": "/Project はリポジトリのアクセス権に従うため、ここでは共有できません。",
-      "project_folder_follows_repository": "/Project はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
+      "project_folder_not_shareable": "ワークスペース はリポジトリのアクセス権に従うため、ここでは共有できません。",
+      "project_folder_follows_repository": "ワークスペース はリポジトリのアクセス権に従います。エージェントと共有するか、そのユーザーのリポジトリのアクセス権を変更してください。",
       "agent_view_follows_release": "このエージェントのビューは公開済みバージョンに従います。代わりにエージェントを変更してください。",
       "files_reserved_name_taken": "最上位のフォルダーがすでに予約名を使っています: {folders}。名前を変更してから、もう一度お試しください。",
       "files_move_crosses_config": "ファイルとワークスペース設定の間では移動できません。",
@@ -28191,12 +28236,6 @@
       "palette": {
         "heading": "メモリ"
       },
-      "company": {
-        "subtitle": "このワークスペースのすべてのエージェントが知っていること。",
-        "title": "ワークスペースのメモリ",
-        "place": "ワークスペース",
-        "unavailable": "このワークスペースではまだ利用できません。"
-      },
       "rememberThis": {
         "label": "これを覚える",
         "saved": "メモリに保存しました",
@@ -29008,10 +29047,9 @@
     "finished": "完了：Kortix に戻りました",
     "fallbackReason": "あなたにしかできない手順",
     "subtitleWaiting": "操作を引き継いでこの手順を行い、完了を押してください。",
-    "subtitleHolding": "あなたが操作中です。終わったらエージェントブラウザーのパネルで完了を押してください。",
     "subtitleDone": "Kortix は同じページで続けます。",
     "takeOver": "操作を引き継ぐ",
-    "preparing": "準備中…"
+    "open": "開く"
   },
   "browserDefaults": {
     "title": "エージェントブラウザー",
@@ -29573,7 +29611,11 @@
     "onlyOnHeader": "対象",
     "projectDefault": "ワークスペースの既定 · すべてのリクエスト",
     "kortixPicks": "Kortix が選択",
-    "useMyOwn": "自分で選ぶ"
+    "useMyOwn": "自分で選ぶ",
+    "agentTitle": "モデルが失敗したとき",
+    "agentInherits": "ワークスペースのルーティングに従います。",
+    "agentOwn": "このエージェント専用の設定です。",
+    "agentReset": "ワークスペースの設定を使う"
   },
   "sessionModelSwitch": {
     "agentSession": "エージェントセッション · {id}",
@@ -31497,7 +31539,8 @@
     "connectRowTitle": "既存のリポジトリを接続",
     "connectRowDescription": "このワークスペースを既存の GitHub リポジトリに接続します。ルートにマニフェストファイルが必要です。",
     "connectAction": "接続",
-    "managedByKortix": "Kortix が管理しています。"
+    "managedByKortix": "Kortix が管理しています。",
+    "configVolumeDescription": "このワークスペースに連携しているリポジトリです。設定は Kortix に保存されています。"
   },
   "configExport": {
     "title": "Git エクスポート",
@@ -31622,7 +31665,13 @@
       "link": "リンクとサブモジュールはコピーされません。",
       "name": "名前またはフォルダーが両側で使えません。"
     },
-    "more": "{count, plural, other {他 # 件のファイル}}"
+    "more": "{count, plural, other {他 # 件のファイル}}",
+    "oneTree": {
+      "warning": "オンの間は、リポジトリにプッシュできる人なら誰でも、Kortix のアクセス権がなくてもエージェントとそのプロンプトや権限を変更できます。ワークスペースのファイルを編集できる人は、リポジトリも変更できます。",
+      "onDescription": "Kortix での変更は <code>{branch}</code> へのコミットになります。<code>{branch}</code> へのプッシュはワークスペースのファイルとメモリを変更します。両側が同じ行を変更した場合は新しい変更が残り、もう一方は履歴に残ります。",
+      "folderTaken": "ファイルには既に Memory という名前のフォルダーがあります。中のファイルを移動してから、もう一度同期してください。",
+      "tooManyFiles": "ワークスペースのファイル数が同期の上限を超えています。いくつか削除してから、もう一度同期してください。"
+    }
   },
   "configVersions": {
     "title": "バージョン",
@@ -32110,7 +32159,8 @@
       "command": "コマンド",
       "extension": "拡張機能",
       "tool": "ツール",
-      "role": "ロール"
+      "role": "ロール",
+      "session": "セッション"
     },
     "levels": {
       "read": "読み取り",

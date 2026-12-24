@@ -81,7 +81,7 @@ export interface SessionConfigConvergenceDeps {
   sleep: (ms: number) => Promise<void>;
 }
 
-async function loadTarget(sessionId: string): Promise<SessionConfigConvergenceTarget | null> {
+export async function loadConvergenceTarget(sessionId: string): Promise<SessionConfigConvergenceTarget | null> {
   const [row] = await db
     .select({
       projectId: projectsView.projectId,
@@ -101,7 +101,7 @@ async function loadTarget(sessionId: string): Promise<SessionConfigConvergenceTa
 }
 
 const defaultDeps: SessionConfigConvergenceDeps = {
-  loadTarget,
+  loadTarget: loadConvergenceTarget,
   reload: (input) => reloadSessionConfig(input),
   sleep: Bun.sleep,
 };

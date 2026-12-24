@@ -138,6 +138,7 @@ import {
   maxFolderAccess,
   NO_PRIVATE_CHANNEL_FOLDERS,
   pathWithinFolder,
+  projectFolderGone,
   type FolderPrincipalType,
 } from '../drives/folders';
 import { type ConfigFolder, configFolderOf, configRelativePath } from '../shared/config-folders';
@@ -311,6 +312,7 @@ function configLevel(path: string, facts: ConfigPathFacts): PathLevel {
 }
 
 function filesLevel(path: string, { grants, subject }: FilesPathFacts): PathLevel {
+  if (projectFolderGone(path, subject)) return 'none';
   const channels = subject.privateChannelFolders ?? NO_PRIVATE_CHANNEL_FOLDERS;
   let best: PathLevel = subject.admin && adminReaches(path, channels, subject) ? 'manage' : 'none';
   for (const g of grants) {
@@ -1330,6 +1332,14 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
   return held.read ? 'read' : null;
 }
 
+type CuratedMemoryAction = typeof PROJECT_ACTIONS.PROJECT_FILE_READ | typeof PROJECT_ACTIONS.PROJECT_FILE_WRITE;
+
+/** The curated Memory API only writes that folder, never Git or other Files. */
+export async function curatedMemoryRights(may: (action: CuratedMemoryAction) => Promise<boolean>): Promise<{ read: boolean; write: boolean }> {
+  const [read, write] = await Promise.all([may(PROJECT_ACTIONS.PROJECT_FILE_READ), may(PROJECT_ACTIONS.PROJECT_FILE_WRITE)]);
+  return { read: read || write, write };
+}
+
 /**
  * A session credential's levels on the project folder while `path_access` is
  * on (decision AD98; drives/project-folder.ts `sessionProjectFolderLevels`),
@@ -1348,6 +1358,21 @@ export function sessionProjectFolderLevelsOf(
   if (kind === 'borrowed') return person ? { base: person, memory: person } : null;
   if (!held.read) return null;
   return { base: 'read', memory: person === 'write' ? 'write' : 'read' };
+}
+
+/** The project actions {@link projectFolderAudienceLevel} asks. */
+export const PROJECT_FOLDER_ACTIONS: readonly string[] = [PROJECT_ACTIONS.PROJECT_FILE_READ, PROJECT_ACTIONS.PROJECT_FILE_WRITE, PROJECT_ACTIONS.PROJECT_GITOPS_PUSH, PROJECT_ACTIONS.PROJECT_WRITE];
+
+/**
+ * What a person, a role or an agent has on `/Project` by the project actions
+ * it holds, no stored grant counted: the level the switch to one tree keeps
+ * (projects/one-tree/). A person with `project.write` manages every folder
+ * (the admin rule of Files); an agent takes no admin rule.
+ */
+export function projectFolderAudienceLevel(kind: 'person' | 'agent', may: (action: string) => boolean): 'read' | 'write' | 'manage' | null {
+  const held = { read: may(PROJECT_ACTIONS.PROJECT_FILE_READ), write: may(PROJECT_ACTIONS.PROJECT_FILE_WRITE), push: may(PROJECT_ACTIONS.PROJECT_GITOPS_PUSH) };
+  if (kind === 'agent') return sessionProjectFolderLevelsOf('agent', held)?.base ?? null;
+  return may(PROJECT_ACTIONS.PROJECT_WRITE) ? 'manage' : projectFolderLevelOf(held);
 }
 
 // ─── Config grants: the tree, the seed, the store (Drive-style Access Plan A2.3, A2.5) ───

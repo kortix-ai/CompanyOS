@@ -61,6 +61,7 @@ import { startSpaceWatcher, stopSpaceWatcher } from './space-watcher';
 import { startSpaceMemoryJob, stopSpaceMemoryJob } from './space-memory';
 import { startGoalReconciler, stopGoalReconciler } from './goal-reconciler';
 import { startConfigGitExport, stopConfigGitExport } from './config-git-export';
+import { startOneTreeSwitch, stopOneTreeSwitch } from './one-tree-switch';
 import { startRepoSync, stopRepoSync } from './repo-sync';
 import { startEvalRunner, stopEvalRunner } from './eval-runner';
 import { startWorkspaceCacheBuilder, stopWorkspaceCacheBuilder } from './workspace-cache-builder';
@@ -184,6 +185,9 @@ export const JOBS: readonly Job[] = [
   // GitHub sync (a workspace setting): both directions between a repository's default branch, the config and /Project. Every 20 s, 4 workspaces at once.
   // Stale limit: a first pass copies a whole repository: up to 90 s of writes after its reads, for each workspace in turn.
   { ticks: { 'repo-sync': 30 * MIN }, start: startRepoSync, stop: stopRepoSync },
+  // Switches to one tree (flag `config_one_tree`) whose process stopped: undone, or finished. Every minute, 5 per tick.
+  // Stale limit: a minute between ticks + 5 switches of a whole repository's files, with margin.
+  { ticks: { 'one-tree-switch': 60 * MIN }, start: startOneTreeSwitch, stop: stopOneTreeSwitch },
   // Workspace cache (flag `platinum_cache`): each project's daily rebuild by its recorded builder.
   { ticks: { 'workspace-cache-builder': 20 * MIN }, start: startWorkspaceCacheBuilder, stop: stopWorkspaceCacheBuilder },
   // Idle sessions off a fallback model once their own model serves again.

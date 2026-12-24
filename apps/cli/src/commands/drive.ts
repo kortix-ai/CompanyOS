@@ -59,7 +59,7 @@ Subcommands:
   access <path>                     Show who has access to a path: each share
                                     with its id, and on a config path its
                                     general access. Access Kortix gives has no
-                                    id and no share to stop: /Project follows
+                                    id and no share to stop: Workspace (/Project) follows
                                     the repository.
   share <path> --agent <name> | --user <email|id> | --team <name|id>
         [--level read|write|manage] Give an agent, a person or a team access

@@ -15,8 +15,9 @@ import { formatDistanceToNowStrict } from 'date-fns';
 import { useState, type ReactNode } from 'react';
 
 import { FeatureGateScreen } from '../../customize/shared/feature-gate-screen';
-import { useTranslations } from '../../i18n';
+import { useLocale, useTranslations } from '../../i18n';
 import { SidebarToggle } from '../../internal/layout/sidebar-toggle';
+import { agoLocale } from '../../internal/lib/relative-time';
 import { uiRoutes } from '../../lib/routes';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
@@ -202,7 +203,8 @@ function SpaceRow({ projectId, space, onEdit }: { projectId: string; space: Proj
   const t = useTranslations('sessionSpaces');
   const href = uiRoutes().sessionSpace?.(projectId, space.group_id);
   const audience = spaceAudience(space);
-  const when = relativeTime(space.last_activity_at ?? space.updated_at);
+  const locale = useLocale();
+  const when = relativeTime(space.last_activity_at ?? space.updated_at, locale);
   if (!href) return null;
   let access: { icon: ReactNode; label: string };
   if (audience.kind === 'everyone') access = { icon: <UsersThreeIcon className="size-3.5" />, label: t('everyone') };
@@ -260,8 +262,8 @@ function sortSpaces(spaces: ProjectSessionGroup[], sort: SpaceSort): ProjectSess
 }
 
 /** "3h ago" from an ISO time; empty when it does not parse. */
-function relativeTime(iso: string): string | null {
+function relativeTime(iso: string, locale: string): string | null {
   const at = new Date(iso);
   if (Number.isNaN(at.getTime())) return null;
-  return formatDistanceToNowStrict(at, { addSuffix: true });
+  return formatDistanceToNowStrict(at, { addSuffix: true, locale: agoLocale(locale) });
 }

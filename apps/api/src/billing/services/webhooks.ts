@@ -574,7 +574,7 @@ async function handleInvoicePaid(invoice: Stripe.Invoice) {
   }
 
   if (billingReason === 'subscription_update') {
-    const billed = trialConversionLines(invoice, subscription);
+    const billed = trialConversionLines(invoice, subscription) ?? await annualToMonthlyLines(invoice, subscription);
     if (!billed) await grantForPaidProrationInvoice(accountId, invoice);
     else await grantPaidPeriod(accountId, subscription, invoice, billed[0].period.start,
       billed.map((line) => ({ price: line.price, quantity: line.quantity ?? 1 })));
@@ -637,6 +637,20 @@ function trialConversionLines(invoice: Stripe.Invoice, subscription: Stripe.Subs
   if (!trialEnd) return null;
   const lines = (invoice.lines?.data ?? []).filter((line) => line.type === 'subscription' && !line.proration && line.period.start >= trialEnd);
   return lines.length > 0 ? lines : null;
+}
+
+/** A full new month is funded even when unused annual time makes the invoice net negative. */
+async function annualToMonthlyLines(invoice: Stripe.Invoice, subscription: Stripe.Subscription): Promise<Stripe.InvoiceLineItem[] | null> {
+  if (invoice.status !== 'paid' || subscription.status !== 'active') return null;
+  const lines = invoice.lines?.has_more
+    ? await getStripe().invoices.listLineItems(invoice.id, { limit: 100 }).autoPagingToArray({ limit: 1000 })
+    : invoice.lines?.data ?? [];
+  const annualCredit = lines.some((line) => line.type === 'subscription' && line.proration && line.amount < 0 && line.price?.recurring?.interval === 'year');
+  if (!annualCredit) return null;
+  const monthly = lines.filter((line) => line.type === 'subscription' && !line.proration && line.amount > 0 &&
+    line.price?.recurring?.interval === 'month' && (line.price.recurring.interval_count ?? 1) === 1 &&
+    line.period.start === subscription.current_period_start && line.period.end === subscription.current_period_end);
+  return monthly.length > 0 ? monthly : null;
 }
 
 async function activateOnFirstInvoicePaid(

@@ -8,7 +8,6 @@ import {
   agentSettingsFocusOf,
   agentSettingsHref,
   agentSettingsRowOf,
-  keptPageTabHref,
 } from './agent-sections';
 
 const P = 'p1';
@@ -41,7 +40,9 @@ describe('agent sections', () => {
   });
 
   test('a ?view= word whose row folds into another names that row\'s section', () => {
-    expect(agentSettingsFocusOf('commands')).toBe('commands');
+    // Commands is a row of its own.
+    expect(agentSettingsFocusOf('commands')).toBeUndefined();
+    expect(agentSettingsRowOf('commands')).toBe('commands');
     expect(agentSettingsFocusOf('workspace')).toBe('workspace');
     expect(agentSettingsFocusOf('rules')).toBe('actions');
     expect(agentSettingsFocusOf('agents')).toBe('agents');
@@ -50,19 +51,9 @@ describe('agent sections', () => {
   test('a ?settings= word names an editor row; unknown words name none', () => {
     expect(agentSettingsRowOf('skills')).toBe('skills');
     expect(agentSettingsRowOf('general')).toBe('general');
+    // Old links to Channels: Identity holds it.
+    expect(agentSettingsRowOf('channels')).toBe('identity');
     expect(agentSettingsRowOf('nope')).toBeNull();
     expect(agentSettingsRowOf(null)).toBeNull();
-  });
-});
-
-describe('keptPageTabHref', () => {
-  test("a kept Skills, Triggers or Connectors tab opens the Agent's own row", () => {
-    expect(keptPageTabHref(P, 'support', 'skills')).toBe(`/workspaces/${P}/agent/support?settings=skills`);
-    expect(keptPageTabHref(P, 'support', 'triggers')).toBe(`/workspaces/${P}/agent/support?settings=triggers`);
-    expect(keptPageTabHref(P, 'support', 'connectors')).toBe(`/workspaces/${P}/agent/support?settings=connections`);
-  });
-  test('any other kept page keeps its stored address', () => {
-    expect(keptPageTabHref(P, 'support', 'drive')).toBeNull();
-    expect(keptPageTabHref(P, 'support', 'toString')).toBeNull();
   });
 });

@@ -65,6 +65,7 @@ export { type MemoryLayerRef, useMemoryPageHref } from './memory/memory-href';
 export { CompanyMemoryPage } from './memory/company-memory-link';
 export { useWorkspaceMemory } from '../internal/lib/workspace-memory';
 export { ProjectSessionList } from './sidebar/project-session-list';
+export { WorkspaceChangeRequest } from './workspace-change-request';
 export { ProjectSidebar } from './sidebar/project-sidebar';
 export { ShareSessionModal } from './sidebar/modal/share-session-modal';
 export {

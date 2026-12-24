@@ -11,7 +11,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { requestClientKey } from '../middleware/client-ip';
 import { accountSecretResources, connectorConnections, connectors, projectSecrets, projectSessions } from '@kortix/db';
-import { and, eq, gt, isNull } from 'drizzle-orm';
+import { and, eq, gt, isNull, sql } from 'drizzle-orm';
 import { createRoute, z } from '@hono/zod-openapi';
 import { type Context, type Next } from 'hono';
 import { errors, json, lenientBody, makeOpenApiApp } from '../openapi';
@@ -382,37 +382,23 @@ setupLinksPublicApp.openapi(createRoute({
       if (!allowed.has(name) || !isValidSecretName(name)) continue;
       const value = typeof rawValue === 'string' ? rawValue : '';
       if (!value) continue;
-      const [login] = await db.select({ consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked }).from(projectSecrets)
+      const [existing] = await db.select({ consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked, spent: sql<boolean>`${projectSecrets.updatedAt} > ${mintedAt.toISOString()}::timestamptz` }).from(projectSecrets)
         .where(and(
           eq(projectSecrets.projectId, resolved.projectId),
           eq(projectSecrets.identifier, name),
           isNull(projectSecrets.ownerUserId),
         )).limit(1);
-      if (login?.consumer === 'connector' && login.strategy === 'runtime' && login.strategyLocked) {
+      if (existing?.consumer === 'connector' && existing.strategy === 'runtime' && existing.strategyLocked) {
         return c.json({ error: `${name} is an App-only credential and cannot be replaced through this link.` }, 409);
       }
-      if (login?.consumer === 'browser') {
+      if (existing?.consumer === 'browser') {
         return c.json({ error: `${name} is a website login. Ask the agent for a login link instead.` }, 409);
       }
-      const [written] = await db.select({ id: projectSecrets.secretId }).from(projectSecrets)
-        .where(and(
-          eq(projectSecrets.projectId, resolved.projectId),
-          eq(projectSecrets.identifier, name),
-          isNull(projectSecrets.ownerUserId),
-          gt(projectSecrets.updatedAt, mintedAt),
-        )).limit(1);
-      if (written) { spent++; continue; }
-      // A value for an existing provider key goes to its named account
-      // (Models → Providers), after this transaction commits.
-      const [shared] = await db.select({ consumer: projectSecrets.consumer }).from(projectSecrets)
-        .where(and(
-          eq(projectSecrets.projectId, resolved.projectId),
-          eq(projectSecrets.identifier, name),
-          isNull(projectSecrets.ownerUserId),
-        )).limit(1);
+      // Single use: a key written after the link was minted is spent.
+      if (existing?.spent) { spent++; continue; }
       // A `provider` link (minted only for provider key names) and a value for
       // an existing provider key both go to the named account.
-      if ((payload.scope === 'provider' || shared?.consumer === 'llm_gateway') && payload.uid) {
+      if ((payload.scope === 'provider' || existing?.consumer === 'llm_gateway') && payload.uid) {
         // Single use, as for every key: a provider key is spent once its
         // named account was written after the link was minted.
         const [writtenNamed] = await db.select({ id: accountSecretResources.secretId }).from(accountSecretResources)

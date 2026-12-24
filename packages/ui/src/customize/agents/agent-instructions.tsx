@@ -30,9 +30,10 @@ import { cn } from '../../internal/lib/utils';
 import { docExtensions } from '../../markdown/doc-editor/doc-extensions';
 import { DocMenus } from '../../markdown/doc-editor/doc-menus';
 import { htmlToMarkdown, markdownToHtml } from '../../markdown/doc-editor/markdown';
+import { SettingsSectionHeader } from '../../primitives/settings-section-header';
 import { Button } from '../../primitives/button';
 import Hint from '../../primitives/hint';
-import { Skeleton } from '../../primitives/skeleton';
+import { InstructionsSkeleton } from './agent-editor-skeleton';
 import { MarkdownFrontmatterCard, parseFrontmatter, splitFrontmatter } from '../../markdown/markdown-frontmatter';
 
 export function wordCount(text: string): number {
@@ -45,6 +46,7 @@ export function AgentInstructions({
   onChange,
   onAskMyKortix,
   autoFocus = false,
+  titled = false,
 }: {
   /** The instructions as Markdown; null while a reader's source file loads. */
   value: string | null;
@@ -54,6 +56,8 @@ export function AgentInstructions({
   onAskMyKortix?: () => void;
   /** Open unfolded with the cursor in it (the old `?tab=instructions` link). */
   autoFocus?: boolean;
+  /** The section names its page: the page title, and a card whose text starts on the title's edge. */
+  titled?: boolean;
 }) {
   const t = useI18nTranslations('agentEditor.page');
   const tTabs = useI18nTranslations('agentEditor.tabs');
@@ -138,7 +142,14 @@ export function AgentInstructions({
   const folded = long && !unfolded;
 
   return (
-    <section className="space-y-3">
+    <section className={titled ? 'space-y-6' : 'space-y-3'}>
+      {titled ? (
+        <SettingsSectionHeader
+          title={t('instructions')}
+          className="pb-1"
+          action={words > 0 ? <span className="text-muted-foreground text-xs tabular-nums">{t('words', { count: words })}</span> : undefined}
+        />
+      ) : (
       <div className="flex items-center justify-between gap-3">
         <h2 className="text-muted-foreground text-sm font-medium">
           {t('instructions')}
@@ -147,11 +158,14 @@ export function AgentInstructions({
           ) : null}
         </h2>
       </div>
+      )}
       <div
         className={cn(
           // The settings card: fill plus a hairline, so it reads on a surface of the same fill
           // (the agent dialog). Folded, it has no bottom inset: the fade meets the edge.
-          'bg-popover border-border/60 relative overflow-hidden rounded-xl border px-5 pt-4',
+          'bg-popover border-border/60 relative overflow-hidden rounded-xl border pt-4',
+          // The page's one text edge (`SETTINGS_ROW_GROUP_CLASS`): the card hangs by its own padding.
+          titled ? 'px-4 sm:-mx-4' : 'px-5',
           // Room for the pencil in the top-right corner.
           onAskMyKortix && 'pr-12',
           folded ? 'pb-0' : 'pb-4',
@@ -181,10 +195,7 @@ export function AgentInstructions({
           className={cn('kx-doc kx-doc-inline', !unfolded && 'max-h-80 overflow-hidden')}
         >
           {value === null || !editor ? (
-            <div className="space-y-2">
-              <Skeleton className="h-4 w-full" />
-              <Skeleton className="h-4 w-5/6" />
-            </div>
+            <InstructionsSkeleton />
           ) : (
             <>
               {editable ? <DocMenus editor={editor} /> : null}

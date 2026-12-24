@@ -14,7 +14,7 @@
  */
 
 import { type Bot, getProjectDetail } from '@kortix/sdk';
-import { contract, qk, useProjectAccountId } from '@kortix/sdk/react';
+import { contract, qk, useFeatureFlag, useProjectAccountId } from '@kortix/sdk/react';
 import { useQuery } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 
@@ -27,12 +27,21 @@ import { hasOpenFloatingLayer } from '../../lib/z-stack';
 import { Button } from '../../primitives/button';
 import { ConfirmDialog } from '../../primitives/confirm-dialog';
 import { ErrorState } from '../../primitives/error-state';
-import Loading from '../../primitives/loading';
 import { Modal, ModalContent, ModalTitle } from '../../primitives/modal';
 import { toArray } from '../shared/utils';
-import { AgentEditor, agentEditorMode } from './agent-editor';
+import { AgentEditor, AgentEditorNav, agentEditorMode } from './agent-editor';
 import { agentBlockFromScope } from './agent-editor-parts';
-import type { AgentEditorFocus, AgentEditorLocation, AgentEditorRow } from './agent-tabs';
+import { AgentPaneSkeleton } from './agent-editor-skeleton';
+import { useAvailableCapabilities } from './agent-identity';
+import {
+  AGENT_EDITOR_GROUPS,
+  AGENT_EDITOR_GROUPS_SIMPLE,
+  type AgentEditorFocus,
+  type AgentEditorLocation,
+  type AgentEditorRow,
+  agentEditorRows,
+  resolveAgentEditorRow,
+} from './agent-tabs';
 
 export type { AgentEditorRow } from './agent-tabs';
 
@@ -102,8 +111,13 @@ export function AgentEditorDialog({
               (active as HTMLElement).blur();
             }
           }}
+          // The dialog itself takes focus, not its first row: the row that is open is the one to read as current.
+          onOpenAutoFocus={(event) => {
+            event.preventDefault();
+            (event.currentTarget as HTMLElement).focus();
+          }}
           className={cn(
-            'flex flex-col space-y-0 overflow-hidden p-0',
+            'flex flex-col space-y-0 overflow-hidden p-0 outline-none!',
             'max-md:inset-0 max-md:h-dvh max-md:max-h-dvh max-md:rounded-none max-md:border-0',
             'md:max-lg:h-[92dvh] lg:h-[min(860px,92vh)] lg:max-w-[1180px]',
           )}
@@ -120,6 +134,10 @@ export function AgentEditorDialog({
               }}
               onDirtyChange={(next) => {
                 dirty.current = next;
+              }}
+              onDelete={() => {
+                dirty.current = false;
+                close();
               }}
               confirmLeave={confirmLeave}
             />
@@ -144,6 +162,58 @@ export function AgentEditorDialog({
   );
 }
 
+/** The dialog before the agent has loaded: its own nav, which already works, and the open row's shape. */
+function DialogSkeleton({
+  projectId,
+  bot,
+  canWrite,
+  location,
+  onLocationChange,
+}: {
+  projectId: string;
+  bot: Bot;
+  canWrite: boolean;
+  location: AgentEditorLocation;
+  onLocationChange: (next: AgentEditorLocation) => void;
+}) {
+  const t = useTranslations('agentSettings');
+  const simple = useFeatureFlag(projectId, 'kortix_v2_ux').enabled === true;
+  const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
+  const capabilities = useAvailableCapabilities(projectId);
+  const rows = agentEditorRows({
+    mode: agentEditorMode({ canWriteConfig: canWrite, bot }),
+    isBot: true,
+    builtin: bot.builtin === true,
+    drivesOn,
+    capabilities: capabilities.available.length > 0,
+    simple,
+    hasCommands: false,
+  });
+  const { row } = resolveAgentEditorRow({ tab: location.row, view: location.focus ?? null, section: null }, rows, { simple });
+  return (
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      <AgentEditorNav
+        host="dialog"
+        groups={simple ? AGENT_EDITOR_GROUPS_SIMPLE : AGENT_EDITOR_GROUPS}
+        rows={rows}
+        active={row}
+        dirty={[]}
+        meta={{}}
+        label={(entry) => t(`nav.rows.${entry}`)}
+        hrefOf={() => ''}
+        onSelect={(next) => onLocationChange({ row: next })}
+      />
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {/* The editor's own frame: room for the close button, then the pane. */}
+        <div aria-hidden className="h-12 shrink-0" />
+        <div className="min-h-0 flex-1 overflow-hidden px-4 pt-2 md:px-8">
+          <AgentPaneSkeleton row={row} bot={bot} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 /** The dialog's reads, then the editor. The agent is the Bot's slug. */
 function DialogBody({
   projectId,
@@ -151,6 +221,7 @@ function DialogBody({
   location,
   onLocationChange,
   onDirtyChange,
+  onDelete,
   confirmLeave,
 }: {
   projectId: string;
@@ -158,6 +229,7 @@ function DialogBody({
   location: AgentEditorLocation;
   onLocationChange: (next: AgentEditorLocation) => void;
   onDirtyChange: (dirty: boolean) => void;
+  onDelete: () => void;
   confirmLeave: (leave: () => void) => void;
 }) {
   const t = useTranslations('agentSettings.dialog');
@@ -176,9 +248,7 @@ function DialogBody({
 
   if (detail.isPending || configQuery.isPending) {
     return (
-      <div aria-busy className="flex flex-1 items-center justify-center">
-        <Loading className="size-5" />
-      </div>
+      <DialogSkeleton projectId={projectId} bot={bot} canWrite={agentWrite} location={location} onLocationChange={onLocationChange} />
     );
   }
   // A failed agent-config read still opens the editor from the Bot read: only
@@ -212,6 +282,7 @@ function DialogBody({
       location={location}
       onLocationChange={onLocationChange}
       onDirtyChange={onDirtyChange}
+      onDelete={onDelete}
       confirmLeave={confirmLeave}
     />
   );

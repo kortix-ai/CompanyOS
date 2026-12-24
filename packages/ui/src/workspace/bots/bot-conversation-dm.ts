@@ -99,6 +99,7 @@ export function dmItem(message: BotMessage): ConversationItem {
       at: messageTime(message.created_at),
       streaming: false,
       post: 'stored',
+      ...(message.origin ? { origin: message.origin } : {}),
       ...(message.files.length > 0 ? { files: message.files } : {}),
       ...(artifacts.length > 0 ? { artifacts } : {}),
     };
@@ -237,5 +238,7 @@ export function dmConversation(input: DmConversationInput): DmConversation {
     if (beforeDm(run.created_at, first)) return run.parent_session_id === sessionId && complete;
     return true;
   });
-  return { items: withTasks([...legacy, ...merged], shownRuns, parents, taskReports(thread)), cutoff, adopt };
+  // What the Agent says about its suggestions shows in the Tasks panel, beside them.
+  const drawn = merged.filter((item) => item.kind !== 'bot' || item.origin?.kind !== 'suggestions');
+  return { items: withTasks([...legacy, ...drawn], shownRuns, parents, taskReports(thread)), cutoff, adopt };
 }

@@ -21,12 +21,10 @@ export function FolderCrumbs({ path, className }: { path: string; className?: st
   );
 }
 
-/** The folder mark every folder row leads with: the Files folder glyph on a tile. */
+/** The folder mark every folder row leads with: the glyph alone, as tall as the row's two lines. */
 export function FolderTile() {
   return (
-    <span aria-hidden className="bg-secondary text-muted-foreground flex size-9 shrink-0 items-center justify-center rounded-lg">
-      <FolderSimpleIcon weight="fill" className="size-[18px]" />
-    </span>
+    <FolderSimpleIcon aria-hidden weight="fill" className="text-muted-foreground size-9 shrink-0" />
   );
 }
 

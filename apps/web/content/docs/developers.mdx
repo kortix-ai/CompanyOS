@@ -8640,9 +8640,9 @@ Every URL the components link to or navigate to comes from one route table. Call
 | `artifacts` | `projectId` | `/workspaces/<id>/artifacts` |
 | `space` | `projectId`, `slug` | `/workspaces/<id>/spaces/<slug>` |
 | `members` | `projectId` | `/workspaces/<id>/members` |
-| `sandboxSettings` | `projectId` | `/workspaces/<id>/admin/sandbox` |
+| `sandboxSettings` | `projectId` | `/workspaces/<id>/settings/sandbox` |
 | `customize` | `projectId`, `path?` | `/workspaces/<id>/customize/<path>` (agents, skills, connectors, triggers, reminders, models, secrets, review, settings) |
-| `admin` | `projectId`, `path?` | `/workspaces/<id>/admin/<path>` (Workspace admin sections) |
+| `admin` | `projectId`, `path?` | `/workspaces/<id>/settings/<page>` (the settings page that hosts the section `path` names) |
 | `channel` | `projectId`, `slug` | `/workspaces/<id>/c/<slug>` |
 | `dm` | `projectId`, `agentName` | `/workspaces/<id>/dm/<agentName>` |
 | `memory` | `projectId` | `/workspaces/<id>/memory` |

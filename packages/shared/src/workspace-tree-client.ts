@@ -4,6 +4,7 @@
  * credential through here. The credential goes to the API's origin only: the
  * archive may answer `302` to a signed store URL, which gets none.
  */
+import { stripTrailingSlashes } from './utils/string';
 import { parseSessionTreeAnswer, type SessionTreeAnswer, type SessionTreeRequest } from './workspace-tree';
 import type { SessionTreeSource } from './workspace-tree-fs';
 
@@ -52,7 +53,7 @@ async function refused(api: SessionTreeApi, res: Response, what: string): Promis
 
 export function sessionTreeSource(api: SessionTreeApi): SessionTreeSource {
   const send = api.fetchImpl ?? fetch;
-  const origin = api.apiUrl.trim().replace(/\/+$/, '').replace(/\/v1$/, '');
+  const origin = stripTrailingSlashes(api.apiUrl.trim()).replace(/\/v1$/, '');
   const auth = { Authorization: `Bearer ${api.token}` };
   return {
     async ask(request: SessionTreeRequest): Promise<SessionTreeAnswer | null> {

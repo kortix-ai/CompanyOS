@@ -41,7 +41,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { ErrorState } from '../../primitives/error-state';
 import { Label } from '../../primitives/label';
 import Loading from '../../primitives/loading';
-import { Skeleton } from '../../primitives/skeleton';
+import { SkeletonText } from '../../primitives/skeleton';
+import { SettingsListSkeleton, SkeletonButton } from '../shared/settings-list-skeleton';
 import { Switch } from '../../primitives/switch';
 import { errorToast, successToast } from '../../primitives/toast';
 import { UiLink as Link, useUiViewer } from '../../providers/ui-provider';
@@ -119,10 +120,7 @@ function SectionHead({ title, children }: { title: string; children?: ReactNode 
 }
 
 const ListSkeleton = () => (
-  <div className="space-y-2">
-    <Skeleton className="h-14 rounded-lg" />
-    <Skeleton className="h-14 rounded-lg" />
-  </div>
+  <SettingsListSkeleton rows={2} line control={<SkeletonButton />} className="sm:mx-0" />
 );
 
 export function AgentBrowser({
@@ -223,7 +221,7 @@ export function AgentBrowser({
   if (pending) {
     return (
       <div className="space-y-10">
-        <Skeleton className="h-4 w-80 max-w-full rounded-sm" />
+        <SkeletonText className="text-sm" barClassName="w-80 max-w-full" />
         <ListSkeleton />
         <ListSkeleton />
       </div>

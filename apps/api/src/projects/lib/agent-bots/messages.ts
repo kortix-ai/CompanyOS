@@ -50,6 +50,7 @@ import { readLastTurnAnswer } from '../session-last-answer';
 import type { SessionInvocationSource } from '../../session-lifecycle/types';
 import { stoppedByUserSql } from '../../session-lifecycle/delivery-state';
 import { storedSandboxTurns } from '../../session-turn-ledger';
+import { readMessageOrigins } from './message-origin';
 import { genuiPostProblem } from './post-genui';
 import { finishAgentChatRun } from './runs';
 import { botKindOf } from './task-events';
@@ -450,7 +451,10 @@ export async function listChatMessages(chatId: string, projectId: string, query:
     )
     .orderBy(desc(agentChatMessages.seq))
     .limit(limit + 1);
-  return { messages: rows.slice(0, limit).reverse().map((row) => serializeChatMessage(row, projectId)), has_more: rows.length > limit };
+  const page = rows.slice(0, limit).reverse();
+  const posts = page.filter((row) => row.author === 'agent' && row.source !== 'notice');
+  const origins = new Map((await readMessageOrigins(chatId, posts)).map((origin, index) => [posts[index]!.messageId, origin]));
+  return { messages: page.map((row) => ({ ...serializeChatMessage(row, projectId), origin: origins.get(row.messageId) ?? null })), has_more: rows.length > limit };
 }
 
 /**

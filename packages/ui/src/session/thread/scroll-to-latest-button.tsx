@@ -31,6 +31,8 @@ type ScrollToLatestButtonProps = {
   status: ScrollToLatestStatus;
   /** Questions in the pending asks; sets the plural of the pill label. */
   questionCount?: number;
+  /** What a click does while nothing waits ("New messages"). Default: "Scroll to bottom". */
+  idleLabel?: string;
   onClick: () => void;
 };
 
@@ -50,6 +52,7 @@ export function ScrollToLatestButton({
   visible,
   status,
   questionCount = 1,
+  idleLabel,
   onClick,
 }: ScrollToLatestButtonProps) {
   const t = useTranslations('threads');
@@ -62,7 +65,7 @@ export function ScrollToLatestButton({
         : status === 'access'
           ? t('scrollToLatestAccess')
           : null;
-  const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : t('scrollToBottom'));
+  const ariaLabel = label ?? (status === 'working' ? t('scrollToLatestWorking') : (idleLabel ?? t('scrollToBottom')));
   // The label column collapses over `duration-fast`; keep the last words in
   // it so the text slides out with the pill instead of vanishing at once.
   const [lastLabel, setLastLabel] = useState(label);

@@ -20,6 +20,9 @@ const client = {
   cancelQueries: async (opts: { queryKey: unknown[] }) => {
     cancelled.push(opts.queryKey);
   },
+  removeQueries: (opts: { queryKey: unknown[] }) => {
+    for (const e of [...store.values()].filter((entry) => under(entry.key, opts.queryKey))) store.delete(id(e.key));
+  },
   prefetchQuery: async (opts: { queryKey: readonly unknown[]; queryFn: () => unknown }) => {
     prefetched.push(opts);
   },
@@ -63,6 +66,7 @@ const {
   useBots,
   useCreateBot,
   useCreateBotImessagePairing,
+  useDeleteBot,
   useMarkBotRead,
   useNeedsYou,
   useRemoveBotChannel,
@@ -184,6 +188,60 @@ describe('bot mutations', () => {
     expect(read(qk.project.bot('P1', 'B1'))).toEqual(BOT);
     expect(read(qk.project.botList('P1', false))).toEqual([BOT, { bot_id: 'B0', name: 'Old' }]);
     expect(invalidated).toEqual([[...qk.project.botLists('P1')]]);
+  });
+
+  test('delete takes the Bot out of every list at once and DELETEs it', async () => {
+    seed(qk.project.botList('D1', false), [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }]);
+    seed(qk.project.bot('D1', 'b1'), { bot_id: 'b1' });
+    response = { bot_id: 'b1', removed_triggers: [] };
+    const del = useDeleteBot('D1') as any;
+    const context = await del.onMutate('b1');
+    expect(read(qk.project.botList('D1', false))).toEqual([{ bot_id: 'b0' }, { bot_id: 'b2' }]);
+    await del.mutationFn('b1');
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', url: 'http://test.local/workspaces/D1/bots/b1' });
+    del.onSuccess(undefined, 'b1', context);
+    del.onSettled(undefined, null, 'b1');
+    expect(read(qk.project.bot('D1', 'b1'))).toBeUndefined();
+    expect(invalidated).toContainEqual([...qk.project.botLists('D1')]);
+  });
+
+  test('several deletes in a row: a list read that lands in between never brings a deleted Bot back', async () => {
+    seed(qk.project.botList('D2', false), [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }]);
+    const del = useDeleteBot('D2') as any;
+    const first = await del.onMutate('b1');
+    await del.onMutate('b2');
+    del.onSuccess(undefined, 'b1', first);
+    del.onSettled(undefined, null, 'b1');
+    // b2 still runs: nothing reads the lists again yet.
+    expect(invalidated).toEqual([]);
+    // The server still lists b2 (its delete runs) and an old read still lists b1.
+    response = { bots: [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }] };
+    expect(await (useBots('D2') as any).queryFn()).toEqual([{ bot_id: 'b0' }]);
+    del.onSuccess(undefined, 'b2');
+    del.onSettled(undefined, null, 'b2');
+    expect(invalidated).toContainEqual([...qk.project.botLists('D2')]);
+  });
+
+  test('a refused delete puts back only its own Bot, in its place, while the others stay gone', async () => {
+    seed(qk.project.botList('D3', false), [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }, { bot_id: 'b3' }]);
+    const del = useDeleteBot('D3') as any;
+    const b1 = await del.onMutate('b1');
+    await del.onMutate('b2');
+    del.onError(new Error('refused'), 'b1', b1);
+    expect(read(qk.project.botList('D3', false))).toEqual([{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b3' }]);
+    response = { bots: [{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b2' }, { bot_id: 'b3' }] };
+    expect(await (useBots('D3') as any).queryFn()).toEqual([{ bot_id: 'b0' }, { bot_id: 'b1' }, { bot_id: 'b3' }]);
+  });
+
+  test('a Bot that is gone already (404) deletes as done; any other refusal rejects', async () => {
+    const del = useDeleteBot('D4') as any;
+    const answer = (status: number, code: string) => {
+      globalThis.fetch = mock(async () => new Response(JSON.stringify({ error: code, code }), { status, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+    };
+    answer(404, 'bot_not_found');
+    expect(await del.mutationFn('b1')).toEqual({ bot_id: 'b1', removed_triggers: [] });
+    answer(409, 'bot_is_default');
+    await expect(del.mutationFn('b1')).rejects.toMatchObject({ status: 409 });
   });
 
   test('update, archive and unarchive store the returned Bot, refresh the lists, and never re-read the Bot they just got', async () => {

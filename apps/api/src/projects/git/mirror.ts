@@ -1478,6 +1478,24 @@ async function mirrorHoldingCommit(project: GitBackedProject, commit: string): P
 }
 
 /**
+ * The mirror path when it holds `base`, `head` and their merge base, else null.
+ * Two commits never change, so a read between them needs no fetch then, and does
+ * not queue behind another reader's.
+ */
+export async function mirrorHoldingRange(project: GitBackedProject, base: string, head: string): Promise<string | null> {
+  const repoPath = repoCachePath(project);
+  if (!looksLikeBareMirror(repoPath) || existsSync(join(repoPath, 'shallow'))) return null;
+  // Fails when either commit, or one between them and the merge base, is not here.
+  const found = await runGitCapture(['merge-base', base, head], repoPath).catch(() => null);
+  if (found?.exitCode !== 0) return null;
+  // The diff may still fetch trees and file content of these commits (`ensureStoreObjects`).
+  recordStoreOwner(repoPath, project);
+  const now = new Date();
+  void utimes(repoPath, now, now).catch(() => {});
+  return repoPath;
+}
+
+/**
  * The mirror path when `ref` is proven at the remote's tip without a fetch:
  * this process proved it inside the interval, or another process did and
  * this mirror holds the same commit. Else null. The same checks

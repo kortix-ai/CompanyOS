@@ -8,7 +8,7 @@ import { useState } from 'react';
 import { SECTION_ICON, useLocalizedAgentConfigCatalog } from '../../../customize/sections/view/agent-config-sections';
 import { useTranslations } from '../../../i18n';
 import { AgentMark, agentDisplayName } from '../../../internal/components/agent-mark';
-import { isProjectAdminPath } from '../../../internal/layout/project-capability-nav';
+import { isWorkspaceSettingsPath } from '../../admin/simple-settings';
 import { agentHref } from '../../../internal/lib/capability-tab-routes';
 import { useComposerPrefillStore } from '../../../internal/stores/composer-prefill-store';
 import { newSessionHref } from '../../../lib/routes';
@@ -98,7 +98,7 @@ export function AgentPlacePanel({
   const hasPage = !isMyKortixAgentName(agentName) && !!config?.agents.some((a) => a.name === agentName && !a.platform);
   const page = agentHref(projectId, agentName);
   const routed = routePlace(pathname, projectId);
-  const onPage = !!routed && routed !== 'session' && routed.kind === 'agent' && routed.name === agentName && isProjectAdminPath(pathname);
+  const onPage = !!routed && routed !== 'session' && routed.kind === 'agent' && routed.name === agentName && isWorkspaceSettingsPath(pathname);
   const current: AgentSettingsKey | null = onPage ? currentAgentSettingsKey(search?.toString() ?? '') : null;
   const row = (key: AgentSettingsKey) => (
     <SettingsRow

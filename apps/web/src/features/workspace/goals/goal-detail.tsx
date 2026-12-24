@@ -57,6 +57,11 @@ export function GoalDetail({ projectId, goalId, legacy }: { projectId: string; g
   return <GoalPage projectId={projectId} goalId={goalId ?? ''} />;
 }
 
+/** The same goal in the panel beside an Agent's chat. */
+export function GoalViewer({ projectId, goalId, onClose }: { projectId: string; goalId: string; onClose: () => void }) {
+  return <GoalPage projectId={projectId} goalId={goalId} onClose={onClose} />;
+}
+
 /** The old `/goals/<scope>/<slug>` link: one goal with that slug opens at its id; several ask which one; none is not found. */
 function LegacyGoalLink({ projectId, scope, slug }: { projectId: string; scope: string; slug: string }) {
   const t = useTranslations('goals');
@@ -97,7 +102,7 @@ function LegacyGoalLink({ projectId, scope, slug }: { projectId: string; scope: 
   );
 }
 
-function GoalPage({ projectId, goalId }: { projectId: string; goalId: string }) {
+function GoalPage({ projectId, goalId, onClose }: { projectId: string; goalId: string; onClose?: () => void }) {
   const t = useTranslations('goals');
   const query = useProjectGoal(projectId, goalId);
   const goal = query.data ?? null;
@@ -110,6 +115,7 @@ function GoalPage({ projectId, goalId }: { projectId: string; goalId: string }) 
     <GoalFrame
       projectId={projectId}
       title={goal?.record.title ?? t('title')}
+      onClose={onClose}
       controls={goal ? <GoalControls projectId={projectId} goal={goal} actions={actions} onShare={() => setSharing(true)} /> : null}
     >
       {goal ? (

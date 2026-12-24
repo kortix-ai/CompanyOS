@@ -657,6 +657,13 @@ describe('classifyPaste', () => {
     const held = [{ id: 'aaaaaaaa', text: 'y'.repeat(60_000) }];
     expect(classifyPaste('x'.repeat(50_000), '', held)).toBe('file');
   });
+
+  test('a host with a shorter message limit sends a paste as a file earlier', () => {
+    expect(classifyPaste('x'.repeat(14_000), '', [], 15_000)).toBe('tile');
+    expect(classifyPaste('x'.repeat(15_001), '', [], 15_000)).toBe('file');
+    // What is typed already counts too.
+    expect(classifyPaste('x'.repeat(14_000), 'y'.repeat(2_000), [], 15_000)).toBe('file');
+  });
 });
 
 describe('nextPastedTextFileName', () => {

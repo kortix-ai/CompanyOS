@@ -656,7 +656,8 @@ async function untrackedFiles(dir: string): Promise<string[]> {
 
 function git(args: string[], env: Record<string, string>, cwd?: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn('git', args, { env, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Expo's types make NODE_ENV required in ProcessEnv; git needs none.
+    const child = spawn('git', args, { env: env as NodeJS.ProcessEnv, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     const out: Buffer[] = [];
     let err = '';
     child.stdout.on('data', (chunk: Buffer) => out.push(chunk));

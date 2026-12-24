@@ -3,11 +3,13 @@ import { describe, expect, test } from 'bun:test';
 import {
   foldedSectionAnchor,
   isSettingsPageKey,
+  isSimpleOnlySection,
   isWideSettingsPage,
   isWorkspaceSettingsPath,
   resolveSettingsTarget,
   SETTINGS_PAGES,
   settingsPageHref,
+  settingsHrefForAdminPath,
   settingsPageHrefForHubHref,
   settingsPageOf,
   settingsPageTabs,
@@ -20,6 +22,8 @@ import {
   simpleSettingsHrefForAdminHref,
   simpleSettingsHrefForAdminSection,
 } from './simple-settings';
+import { WORKSPACE_SETTINGS_SECTIONS, workspaceSettingsPath } from '@kortix/shared/workspace-settings';
+import { SETTINGS_PAGE_OF_SECTION } from '../../lib/routes';
 
 const PID = 'project-test-1';
 
@@ -137,6 +141,33 @@ describe('hrefs', () => {
   });
 });
 
+describe('settingsHrefForAdminPath: an old /admin address', () => {
+  test('a section opens its settings page, a page below it keeps its path, query and anchor', () => {
+    expect(settingsHrefForAdminPath(PID, ['members'], '?invite=1')).toBe(`/workspaces/${PID}/settings/people?invite=1`);
+    expect(settingsHrefForAdminPath(PID, ['agents', 'inbox triage'], '?tab=triggers', '#x')).toBe(`/workspaces/${PID}/settings/agents/inbox%20triage?tab=triggers#x`);
+    expect(settingsHrefForAdminPath(PID, ['eval-datasets', 'suite', 'smoke'])).toBe(`/workspaces/${PID}/settings/eval-datasets/suite/smoke`);
+    expect(settingsHrefForAdminPath(PID, [])).toBe(`/workspaces/${PID}/settings`);
+    expect(settingsHrefForAdminPath(PID, ['tools'])).toBe(`/workspaces/${PID}/settings/agents`);
+  });
+
+  test('the page names in lib/routes are the pages that open on those sections', () => {
+    const renamed = SETTINGS_PAGES.filter((page) => page.group === 'workspace' || page.key === 'keys')
+      .filter((page) => page.key !== page.tabs[0] && !isSimpleOnlySection(page.tabs[0]))
+      .map((page) => [page.tabs[0], page.key]);
+    expect(Object.fromEntries(renamed)).toEqual({ ...SETTINGS_PAGE_OF_SECTION });
+  });
+});
+
+describe('the links the API, the CLI and the apps print (workspaceSettingsPath)', () => {
+  test('every section opens the page this panel shows it on, without a second move', () => {
+    expect(workspaceSettingsPath(PID)).toBe(settingsSectionHref(PID));
+    for (const section of WORKSPACE_SETTINGS_SECTIONS) {
+      expect(workspaceSettingsPath(PID, section)).toBe(settingsSectionHref(PID, section));
+      expect(workspaceSettingsPath(PID, section, { q: '1' })).toBe(settingsSectionHref(PID, section, { q: '1' }));
+    }
+  });
+});
+
 describe('settingsPageHrefForHubHref', () => {
   const onPage = `/workspaces/${PID}/settings/security`;
 
@@ -174,9 +205,8 @@ describe('paths', () => {
 
   test('workspace tools have direct links and keep old Agents bookmarks', () => {
     const rows = SETTINGS_PAGES.filter((page) => page.group === 'agents').map((page) => page.key);
-    expect(rows).toEqual(['agents', 'connectors', 'triggers', 'events']);
-    expect(settingsSectionHref(PID, 'skills')).toBe(`/workspaces/${PID}/settings/agents?tab=skills`);
-    for (const key of ['connectors', 'triggers', 'events'] as const) {
+    expect(rows).toEqual(['agents', 'skills', 'connectors', 'triggers', 'events']);
+    for (const key of ['skills', 'connectors', 'triggers', 'events'] as const) {
       expect(settingsSectionHref(PID, key)).toBe(`/workspaces/${PID}/settings/${key}`);
       expect(resolveSettingsTarget('agents', key)).toEqual({ page: key });
     }
@@ -211,7 +241,7 @@ describe('the Drill Rail: pages and their tabs', () => {
     'feature-flags': ['feature-flags', 'feature-flags'],
     agents: ['agents', 'agents'],
     connectors: ['connectors', 'connectors'],
-    skills: ['agents', 'skills'],
+    skills: ['skills', 'skills'],
     triggers: ['triggers', 'triggers'],
     events: ['events', 'events'],
     models: ['models', 'models'],

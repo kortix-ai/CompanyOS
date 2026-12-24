@@ -3,6 +3,7 @@
 import type { Bot } from '@kortix/sdk';
 import { useBots, useFeatureFlag, useUnifiedTriggers, useUpdateBot } from '@kortix/sdk/react';
 import { useEffect, useState } from 'react';
+import { SettingRow } from '../../customize/sections/view/agent-editor-primitives';
 import { useTranslations } from '../../i18n';
 import { Button } from '../../primitives/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '../../primitives/dialog';
@@ -39,13 +40,13 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
   if (suggest && (!show || bot.review_policy || !bot.needs_you_count) && !open) return null;
   return (
     <>
-      <Item size="sm" variant={suggest ? 'muted' : 'default'} className={suggest ? 'mb-2' : 'px-0'}>
-        <ItemContent>
-          <ItemTitle>{suggest ? t('suggest') : t('title')}</ItemTitle>
-          <ItemDescription>{suggest ? t('explain') : bot.review_policy?.mode ? t(mode) : t('defaultMode')}</ItemDescription>
-        </ItemContent>
-        <ItemActions>
-          {suggest && (
+      {suggest ? (
+        <Item size="sm" variant="muted" className="mb-2">
+          <ItemContent>
+            <ItemTitle>{t('suggest')}</ItemTitle>
+            <ItemDescription>{t('explain')}</ItemDescription>
+          </ItemContent>
+          <ItemActions>
             <Button
               type="button"
               variant="ghost"
@@ -61,12 +62,18 @@ function AgentReviewSettings({ projectId, bot, suggest = false }: Props & { sugg
             >
               {t('dismiss')}
             </Button>
-          )}
-          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
-            {suggest ? t('setup') : t('edit')}
+            <Button type="button" variant="outline" size="sm" onClick={() => setOpen(true)}>
+              {t('setup')}
+            </Button>
+          </ItemActions>
+        </Item>
+      ) : (
+        <SettingRow label={t('title')} help={bot.review_policy?.mode ? t(mode) : t('defaultMode')} inline>
+          <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+            {t('edit')}
           </Button>
-        </ItemActions>
-      </Item>
+        </SettingRow>
+      )}
       <Dialog open={open} onOpenChange={setOpen}>
         {open && <ReviewForm projectId={projectId} bot={bot} close={() => setOpen(false)} />}
       </Dialog>

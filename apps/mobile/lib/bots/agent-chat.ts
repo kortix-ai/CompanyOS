@@ -54,6 +54,8 @@ const rootOf = (message: BotMessage) => message.thread_root_id || message.messag
 export function agentChatThreads(messages: readonly BotMessage[]): AgentChatThread[] {
   const byRoot = new Map<string, AgentChatThread>();
   for (const message of [...messages].sort((a, b) => a.seq - b.seq)) {
+    // What the agent says about its task suggestions belongs to the list of them, not to the chat.
+    if (message.origin?.kind === 'suggestions') continue;
     const rootId = rootOf(message);
     let thread = byRoot.get(rootId);
     if (!thread) byRoot.set(rootId, (thread = { rootId, root: null, replies: [] }));

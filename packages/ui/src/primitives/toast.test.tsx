@@ -399,5 +399,7 @@ describe("undoToast", () => {
       /<button[^>]*hover:bg-kortix-blue\/15[^>]*>Undo<\/button>/,
     );
     expect(html).toContain('aria-label="Close notification"');
+    // No icon of its own: the success disc, never an empty slot.
+    expect(html).toContain("text-kortix-green");
   });
 });

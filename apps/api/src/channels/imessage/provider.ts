@@ -6,13 +6,10 @@
  *   local  provider-local.ts  a dev-only fake: signed webhooks, recorded sends
  *
  * The rest of the channel (routes.ts, inbound.ts, outbound.ts) talks only to
- * this interface. `imessageProvider()` answers null while the line is not
- * configured (`imessageConfigured()` in config.ts).
+ * this interface. `imessageProvider()` (provider-config.ts) answers null while
+ * the line is not configured (`imessageConfigured()` in config.ts).
  */
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { config, imessageConfigured } from '../../config';
-import { createLinqImessageProvider } from './provider-linq';
-import { createLocalImessageProvider } from './provider-local';
 
 export interface InboundAttachment {
   /** The provider's reference: a URL (linq) or a data: URL (local). Never sent back out. */
@@ -51,20 +48,12 @@ export interface WebhookRequest {
   rawBody: string;
   nowMs: number;
 }
-export interface OutboundFile {
-  filename: string;
-  mime: string;
-  bytes: Uint8Array;
-}
-
 export interface ImessageProvider {
   readonly name: 'linq' | 'local';
   /** HMAC-SHA256 of `<timestamp>.<raw body>`, timestamp within ±5 min, compared in constant time. */
   verifyWebhook(req: WebhookRequest): boolean;
   parseWebhook(body: unknown): ParsedWebhook;
   sendText(to: string, text: string): Promise<SendResult>;
-  /** Unused by v1 replies; implemented so the adapter is complete. */
-  sendAttachment(to: string, file: OutboundFile): Promise<SendResult>;
   /** Best effort; never throws. */
   startTyping(to: string): Promise<void>;
   /** Best effort; never throws. */
@@ -126,29 +115,4 @@ export async function readCapped(body: ReadableStream<Uint8Array> | null, maxByt
     at += part.byteLength;
   }
   return out;
-}
-
-// replica-local: the configured adapter, built once from config.
-let memo: { provider: ImessageProvider | null } | null = null;
-
-/** The configured provider, or null when `imessageConfigured()` is false. Memoized per process. */
-export function imessageProvider(): ImessageProvider | null {
-  if (memo) return memo.provider;
-  let provider: ImessageProvider | null = null;
-  if (imessageConfigured()) {
-    provider =
-      config.IMESSAGE_PROVIDER === 'local'
-        ? createLocalImessageProvider({
-            secret: config.IMESSAGE_WEBHOOK_SECRET,
-            outboxFile: config.IMESSAGE_LOCAL_OUTBOX_FILE || null,
-          })
-        : createLinqImessageProvider({
-            apiUrl: config.IMESSAGE_API_URL,
-            apiKey: config.IMESSAGE_PROVIDER_API_KEY,
-            secret: config.IMESSAGE_WEBHOOK_SECRET,
-            lineHandle: config.IMESSAGE_LINE_HANDLE,
-          });
-  }
-  memo = { provider };
-  return provider;
 }

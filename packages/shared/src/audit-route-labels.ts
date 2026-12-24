@@ -962,6 +962,8 @@ export const AUDIT_ROUTE_LABELS: Readonly<Record<string, AuditRouteLabel | strin
   'POST /v1/projects/:workspaceId/dictation': { action: 'project.dictation.transcribe', title: 'Transcribed a dictated message' },
   'GET /v1/projects/:workspaceId/sessions': { action: 'session.list', title: 'Listed project sessions' },
   'POST /v1/projects/:workspaceId/sessions': { action: 'session.create', title: 'Created session' },
+  'POST /v1/projects/:workspaceId/session-create-commands/cancel': { action: 'session.create.cancel', title: 'Cancelled pending session create' },
+  'POST /v1/workspaces/:workspaceId/session-create-commands/cancel': 'POST /v1/projects/:workspaceId/session-create-commands/cancel',
   'DELETE /v1/projects/:workspaceId/sessions/:sessionId': { action: 'session.delete', title: 'Deleted session' },
   'GET /v1/projects/:workspaceId/sessions/:sessionId': { action: 'session.read', title: 'Viewed session' },
   'PATCH /v1/projects/:workspaceId/sessions/:sessionId': { action: 'session.update', title: 'Updated session' },

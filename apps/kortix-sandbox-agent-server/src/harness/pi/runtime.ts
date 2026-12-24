@@ -2509,17 +2509,10 @@ export class PiRuntime {
         const cloud = this.cloudTarget()
         const depth = cloud?.depth ?? this.subagentContext.depth
         const maxDepth = cloud?.maxDepth ?? this.cfg.piCloudSubagentsMaxDepth
-        const limits = {
-          maxParallel: Math.min(this.cfg.workflowMaxConcurrent, cloud?.maxLive ?? this.cfg.piCloudSubagentsMax),
-          maxAgents: this.cfg.workflowMaxAgents,
-          depth,
-          maxDepth,
-          controlPlane: cloud !== null,
-        }
+        const limits = { depth, maxDepth, controlPlane: cloud !== null }
         if (cloud && cloud.depth >= cloud.maxDepth) {
           return {
             ...limits,
-            maxParallel: 0,
             refusal: `Separate subagent sessions nest at most ${cloud.maxDepth} levels and this session is level ${cloud.depth}, so it cannot run a workflow. Do the work here, or use the agent tool with session: "same".`,
           }
         }
@@ -2548,7 +2541,7 @@ export class PiRuntime {
     }
   }
 
-  /** The separate-session target, built once per box: its live-child counter is the per-parent cap. Null without a control plane. */
+  /** The separate-session target, built once per box. Null without a control plane. */
   private cloudTarget(): CloudSubagentApi | null {
     this.cloudSubagents ??= cloudSubagentApiFrom({
       apiUrl: this.cfg.apiUrl,
@@ -2556,7 +2549,6 @@ export class PiRuntime {
       sandboxToken: this.cfg.sandboxToken,
       sessionId: this.env.KORTIX_SESSION_ID,
       context: this.subagentContext,
-      maxLive: this.cfg.piCloudSubagentsMax,
       maxDepth: this.cfg.piCloudSubagentsMaxDepth,
     })
     return this.cloudSubagents

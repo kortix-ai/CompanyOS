@@ -2416,6 +2416,8 @@ const catalog = {
       "jsonItems": "{count, plural, one {JSON · # item} other {JSON · # items}}",
       "failedSentence": "The workflow stopped before it finished.",
       "runningCount": "{count} running",
+      "workingCount": "{count} working",
+      "waitingCount": "{count} waiting",
       "spent": "Spent {credits} credits",
       "spentHint": "What Kortix billed for this run so far: model calls and computer time of the run and its agents.",
       "waitingForYou": "Waiting for you · not started",

@@ -357,15 +357,15 @@ describe('the person starts or dismisses a suggestion', () => {
     expect(res.body).toMatchObject({ title: 'Review pull request 12 today', state: 'suggested', status: 'suggested' });
   });
 
-  test('a session create the chat cap refuses answers 409 bot_task_limit with retry_at, and it stays a suggestion', async () => {
-    const capped: BotTaskDeps = {
+  test('a session create refusal passes through and it stays a suggestion', async () => {
+    const refused: BotTaskDeps = {
       chat: chatDeps,
-      createSession: (async () => ({ error: { status: 429, body: { error: 'cap', code: 'CHILD_SESSION_LIMIT' } } })) as never,
+      createSession: (async () => ({ error: { status: 429, body: { error: 'slow down', code: 'RATE_LIMITED' } } })) as never,
     };
-    const error = await updateBotTask(await projectRow(), actorOf(A), FIRST, { state: 'started' }, { person: true, deps: capped }).catch((e: unknown) => e);
+    const error = await updateBotTask(await projectRow(), actorOf(A), FIRST, { state: 'started' }, { person: true, deps: refused }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(AgentBotPassthroughError);
-    expect((error as InstanceType<typeof AgentBotPassthroughError>).status).toBe(409);
-    expect((error as InstanceType<typeof AgentBotPassthroughError>).body).toMatchObject({ code: 'bot_task_limit', retry_at: expect.any(String) });
+    expect((error as InstanceType<typeof AgentBotPassthroughError>).status).toBe(429);
+    expect((error as InstanceType<typeof AgentBotPassthroughError>).body).toEqual({ error: 'slow down', code: 'RATE_LIMITED' });
     expect(await rowOf(FIRST)).toMatchObject({ state: 'suggested', sessionId: null, startedAt: null, archivedAt: null });
   });
 
@@ -430,8 +430,8 @@ describe('the person starts or dismisses a suggestion', () => {
     const res2 = await suggest(taskSession, keys.task!, { suggestion_id: crypto.randomUUID(), title: 'Send the overdue reminders' });
     expect([res2.status, res2.body.created]).toEqual([201, true]);
     // A failed start of a dismissed suggestion leaves it dismissed.
-    const capped: BotTaskDeps = { chat: chatDeps, createSession: (async () => ({ error: { status: 429, body: { code: 'CHILD_SESSION_LIMIT' } } })) as never };
-    await updateBotTask(await projectRow(), actorOf(A), SECOND, { state: 'started' }, { person: true, deps: capped }).catch(() => {});
+    const refused: BotTaskDeps = { chat: chatDeps, createSession: (async () => ({ error: { status: 429, body: { code: 'RATE_LIMITED' } } })) as never };
+    await updateBotTask(await projectRow(), actorOf(A), SECOND, { state: 'started' }, { person: true, deps: refused }).catch(() => {});
     const row = await rowOf(SECOND);
     expect(row).toMatchObject({ state: 'archived', sessionId: null, startedAt: null });
     expect(row!.archivedAt).toBeInstanceOf(Date);

@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { canaryEvent } from '../../scripts/prompt-latency-bench';
+import { canaryEvent } from './prompt-latency-bench';
 
 // The contract is the real bench process, HTTP requests and SSE reader. No model or cloud calls.
 for (const mode of ['text', 'reasoning', 'snapshot', 'snapshot-only', 'untyped', 'no-answer', 'empty', 'unrelated', 'failed', 'three-turns', 'native-stop', 'native-aborted', 'native-aborted-three-turns', 'native-unrelated-aborted']) {
@@ -122,7 +122,7 @@ for (const mode of ['text', 'reasoning', 'snapshot', 'snapshot-only', 'untyped',
     });
     try {
       const output = join(dir, 'results.jsonl');
-      const proc = Bun.spawn([process.execPath, join(import.meta.dir, '../../scripts/prompt-latency-bench.ts')], {
+      const proc = Bun.spawn([process.execPath, join(import.meta.dir, 'prompt-latency-bench.ts')], {
         env: { ...process.env, BENCH_API: `http://127.0.0.1:${server.port}/v1`, BENCH_TOKEN: 'synthetic-token', BENCH_PROJECT: 'synthetic-project',
           BENCH_SESSIONS: '1', BENCH_TURNS: mode.endsWith('three-turns') ? '3' : '1', BENCH_TURN_GAP_MS: '0', BENCH_FLOW: 'api', BENCH_OUT: output,
           BENCH_MODEL: 'loopback-model', BENCH_KEEP: '0', BENCH_API_LOG: '', BENCH_DB_URL: '', BENCH_BETTERSTACK_TOKEN: '', BENCH_BETTERSTACK_HOST: '' },

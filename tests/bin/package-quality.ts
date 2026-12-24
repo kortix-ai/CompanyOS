@@ -231,6 +231,9 @@ if (repoChecks) {
     // Runs the workflow's git bootstrap in ubuntu:24.04; needs Docker and ~27 s.
     run(['bun', 'test', './tests/shell/git-bootstrap.test.ts']),
   ]);
+  // Spawns 14 concurrent bench processes with 40 ms wall-clock assertions.
+  // Run it alone: the parallel API unit suite makes those timings flaky.
+  await run(['bun', 'test', './apps/api/scripts/prompt-latency-bench.local.test.ts']);
   await rejectFocusedTests(root);
 }
 // apps/web's download-layout test launches Playwright Chromium. CI installs

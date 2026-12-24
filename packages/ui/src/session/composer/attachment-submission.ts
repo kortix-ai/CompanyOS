@@ -159,17 +159,6 @@ export function planAttachmentReplacement(
   return { idsToRemove, urlsToRevoke };
 }
 
-/** Every upload among `files` has finished, so a send of them waits for none. */
-export function uploadsReady(
-  files: readonly AttachedFile[],
-  items: readonly Pick<PromptAttachmentItem, 'id' | 'status'>[],
-): boolean {
-  return files.every((file) => {
-    const id = attachedFileUploadId(file);
-    return !id || items.find((item) => item.id === id)?.status === 'ready';
-  });
-}
-
 /** A failed upload refuses Send. Pending, uploading, and processing uploads never do. */
 export function attachmentsBlockSend(
   items: readonly Pick<PromptAttachmentItem, 'status'>[],
@@ -289,7 +278,9 @@ export function captureAttachmentSubmission(
   const selected = new Set(submittedIds);
   if (attachmentsBlockSend(controller.attachments.filter((item) => selected.has(item.id))))
     return null;
-  const readyAtSend = uploadsReady(files, controller.attachments);
+  const readyAtSend = submittedIds.every(
+    (id) => controller.attachments.find((item) => item.id === id)?.status === 'ready',
+  );
   controller.submit(submittedIds, { keepListed });
   // The sent message draws the composer's pictures from its first frame.
   adoptSentAttachmentPreviews(files);

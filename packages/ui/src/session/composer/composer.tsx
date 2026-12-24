@@ -90,7 +90,6 @@ import {
   splitComposerFiles,
   stageComposerFiles,
   takeNewBillingRefusals,
-  uploadsReady,
   type AttachmentSubmission,
 } from './attachment-submission';
 import { AttachmentTiles } from './attachment-tiles';
@@ -2032,20 +2031,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       if ((!trimmed && filesNow.length === 0) || submitDisabled) return;
 
       // Send never waits for an upload: the selection is handed to this send
-      // now. Only a failed upload refuses, and the Send control says why.
-      // A `'text-only'` host waits for its uploads locked: until they finish, the
-      // message stays on screen and leaves the box once the host takes it.
-      const emptiesOnceSent =
-        clearOnSend === 'text-only' &&
-        !stash &&
-        !uploadsReady(filesNow, promptAttachments.attachments);
-      const resetOnSend = emptiesOnceSent ? false : clearOnSend;
-      // A composer that keeps the sent text on screen keeps its files listed too:
+      // now. Only a failed upload refuses, and the Send control says why. A
+      // composer that keeps the sent text on screen keeps its files listed too:
       // the tiles go on drawing their progress, and the saved draft keeps each
       // finished file until the host takes the send.
       const attachmentSubmission =
         stash?.attachmentSubmission ??
-        captureAttachmentSubmission(filesNow, promptAttachments, undefined, resetOnSend === false);
+        captureAttachmentSubmission(filesNow, promptAttachments, undefined, clearOnSend === false);
       if (!attachmentSubmission) return;
 
       const filesToSend = filesNow.length > 0 ? [...filesNow] : undefined;
@@ -2053,15 +2045,14 @@ function ComposerImpl(props: SessionChatInputProps) {
       const submittedDoc = stash ? stash.doc : (editorRef.current?.getDocument() ?? null);
       const submittedIsEmpty = stash ? false : (editorRef.current?.isEmpty() ?? true);
 
-      const reset = resolveComposerResetOnSend(resetOnSend, filesNow);
-      const emptyBox = () => {
+      const reset = resolveComposerResetOnSend(clearOnSend, filesNow);
+      if (reset.clear && !stash) {
         editorRef.current?.clear();
         setQuoteList(() => []);
         setPasteList(() => []);
         attachedFilesRef.current = [];
         setAttachedFiles([]);
-      };
-      if (reset.clear && !stash) emptyBox();
+      }
 
       // A composer that emptied itself hands the draft off now, BEFORE the host
       // runs: a send with uploads posts later, and a reload in that window must
@@ -2094,10 +2085,7 @@ function ComposerImpl(props: SessionChatInputProps) {
         send: () =>
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
-          if (sentDraft !== null && draftSnapshot() === sentDraft) {
-            clearSavedDraft();
-            if (emptiesOnceSent) emptyBox();
-          }
+          if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {

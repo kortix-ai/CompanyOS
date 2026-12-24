@@ -974,7 +974,7 @@ function SpaceComposer({
         isSending={sending}
         onCancelSend={cancelSend}
         disabled={sending}
-        // The box empties at the keypress, or once a running upload is done; the thread on the right draws the attachments.
+        // The box empties at the keypress; the thread on the right draws the attachments.
         clearOnSend="text-only"
         boundAgentName={agent}
         // A DM is with one agent: its composer never switches to another.

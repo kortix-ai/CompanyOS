@@ -7,6 +7,7 @@ import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
 import { ArrowUpIcon as ArrowUp, SquareIcon, WaveformIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, m } from 'motion/react';
+import type { MouseEvent } from 'react';
 import { useTranslations } from '../../i18n';
 import { NO_MODEL_AVAILABLE_ACTION_MESSAGE } from '../models/model-availability';
 import type { ComposerCall } from '../voice/composer-call';
@@ -23,6 +24,14 @@ const ICON_SWAP = {
   exit: { scale: 0.25, opacity: 0, filter: 'blur(4px)' },
   transition: { type: 'spring', duration: 0.3, bounce: 0 },
 } as const;
+
+/**
+ * Send and Cancel swap in one place, so the second click of a double-click on
+ * one lands on the other. It is not a press of its own.
+ */
+const onFirstClick = (run?: () => void) => (event: MouseEvent) => {
+  if (event.detail < 2) run?.();
+};
 
 /**
  * Does the Send slot offer the host's voice call? Only on an empty composer
@@ -164,7 +173,7 @@ export function SendStopControl({
                 ? (!canSubmit && !questionCanAct) || disabled
                 : !canSubmit || submitDisabled
           }
-          onClick={callOffered ? () => call?.onCall() : onSubmit}
+          onClick={callOffered ? () => call?.onCall() : onFirstClick(onSubmit)}
           // The control's NAME stays "Send message" in every send state. The
           // refusal is a `aria-describedby`-style detail, not an identity —
           // swapping the name for it made a screen reader announce the button
@@ -199,13 +208,19 @@ export function SendStopControl({
         <Button
           size="icon"
           aria-label={label}
-          // Send was in this place a moment ago: the second click of a double-click is not a Cancel.
-          onClick={(event) => event.detail < 2 && onCancelSend?.()}
+          onClick={onFirstClick(onCancelSend)}
           disabled={!onCancelSend}
         >
           <AnimatePresence mode="popLayout" initial={false}>
             <m.span key={onCancelSend ? 'cancel' : 'pending'} className="flex items-center" {...ICON_SWAP}>
-              {onCancelSend ? <XIcon className="size-4" /> : <Loading className="size-4" />}
+              {onCancelSend ? (
+                <span className="relative flex items-center justify-center">
+                  <Loading className="absolute size-6" />
+                  <XIcon className="size-3" />
+                </span>
+              ) : (
+                <Loading className="size-4" />
+              )}
             </m.span>
           </AnimatePresence>
         </Button>

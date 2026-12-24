@@ -182,45 +182,6 @@ async function pressEnter() {
   });
 }
 
-/** Mounts the composer with one file attached whose upload runs until `finish`. */
-async function attachRunningUpload(overrides: Partial<SessionChatInputProps> = {}) {
-  // The upload transport, with the completion answering only when the test says so.
-  let complete: (() => void) | null = null;
-  configureKortix({
-    backendUrl: 'https://api.test',
-    getToken: async () => 'token',
-    fetch: async (url, init) => {
-      if (init?.method === 'PUT') return Response.json({ received_bytes: 3, size: 3 });
-      const answer = { ...UPLOAD, size: 3, upload: { kind: 'chunked', chunk_size: 65536 } };
-      if (String(url).endsWith('/complete'))
-        return new Promise<Response>((resolve) => {
-          complete = () => resolve(Response.json({ ...UPLOAD, size: 3 }));
-        });
-      return Response.json(answer);
-    },
-  });
-  await mount([], undefined, undefined, overrides);
-  const input = host?.querySelector<HTMLInputElement>('input[type="file"]');
-  if (!input) throw new Error('The composer has no file input');
-  Object.defineProperty(input, 'files', {
-    value: [new File(['abc'], UPLOAD.filename, { type: UPLOAD.mime })],
-  });
-  await act(async () => {
-    input.dispatchEvent(new window.Event('change', { bubbles: true }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-  });
-  for (let i = 0; i < 30 && !complete; i++) await tick();
-  expect(complete).not.toBeNull();
-  const finish = async () => {
-    await act(async () => {
-      complete?.();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await tick();
-  };
-  return { finish };
-}
-
 beforeEach(() => {
   onSend.mockClear();
   settle = null;
@@ -342,7 +303,33 @@ describe('a composer that keeps the sent text on screen', () => {
   });
 
   test('keeps a file that finishes uploading after Send in the saved draft while its host waits', async () => {
-    const { finish } = await attachRunningUpload();
+    // The upload transport, with the completion answering only when the test says so.
+    let complete: (() => void) | null = null;
+    configureKortix({
+      backendUrl: 'https://api.test',
+      getToken: async () => 'token',
+      fetch: async (url, init) => {
+        if (init?.method === 'PUT') return Response.json({ received_bytes: 3, size: 3 });
+        const answer = { ...UPLOAD, size: 3, upload: { kind: 'chunked', chunk_size: 65536 } };
+        if (String(url).endsWith('/complete'))
+          return new Promise<Response>((resolve) => {
+            complete = () => resolve(Response.json({ ...UPLOAD, size: 3 }));
+          });
+        return Response.json(answer);
+      },
+    });
+    await mount();
+    const input = host?.querySelector<HTMLInputElement>('input[type="file"]');
+    if (!input) throw new Error('The composer has no file input');
+    Object.defineProperty(input, 'files', {
+      value: [new File(['abc'], UPLOAD.filename, { type: UPLOAD.mime })],
+    });
+    await act(async () => {
+      input.dispatchEvent(new window.Event('change', { bubbles: true }));
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    for (let i = 0; i < 30 && !complete; i++) await tick();
+    expect(complete).not.toBeNull();
 
     await pressEnter();
     expect(onSend).toHaveBeenCalledTimes(1);
@@ -350,7 +337,11 @@ describe('a composer that keeps the sent text on screen', () => {
     expect(host?.querySelector('[aria-busy="true"]')).not.toBeNull();
     expect(host?.querySelector(`[aria-label="Remove ${UPLOAD.filename}"]`)).toBeNull();
     // The upload finishes while the host still waits: a reload now restores the text AND the file.
-    await finish();
+    await act(async () => {
+      complete?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    await tick();
     window.dispatchEvent(new window.Event('pagehide'));
     expect(stored()).toEqual(doc(DRAFT));
     expect(readDraft(SCOPE, VIEWER)?.uploads?.map((upload) => upload.attachment_id)).toEqual([
@@ -434,24 +425,6 @@ describe('a composer that keeps the sent text on screen', () => {
     ]);
   });
 
-  test('a chat box that empties on Send keeps the message while its file uploads, then empties', async () => {
-    const { finish } = await attachRunningUpload({ clearOnSend: 'text-only' });
-    await pressEnter();
-    expect(onSend).toHaveBeenCalledTimes(1);
-    expect(editor()?.textContent).toBe(DRAFT);
-    expect(host?.querySelector('[aria-busy="true"]')).not.toBeNull();
-
-    await finish();
-    await act(async () => {
-      settle?.resolve();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    });
-    await tick();
-    expect(editor()?.textContent).toBe('');
-    expect(host?.textContent).not.toContain(UPLOAD.filename);
-    expect(stored()).toBeNull();
-  });
-
   test('Cancel gives the draft back editable, with the caret in it', async () => {
     await mount([], 'locked');
     await pressEnter();
@@ -474,6 +447,13 @@ describe('a composer that keeps the sent text on screen', () => {
     expect(editor()?.textContent).toBe(DRAFT);
     expect(editor()?.getAttribute('contenteditable')).toBe('true');
     expect(document.activeElement === editor()).toBe(true);
+    // Nor does the second click of a double-click on Cancel send it again.
+    const send = host?.querySelector<HTMLButtonElement>('[aria-label="Send message"]');
+    expect(send?.disabled).toBe(false);
+    act(() => {
+      send?.dispatchEvent(new window.MouseEvent('click', { bubbles: true, detail: 2 }));
+    });
+    expect(onSend).toHaveBeenCalledTimes(1);
   });
 
   test('a send still waiting when the person leaves the page keeps its finished file', async () => {

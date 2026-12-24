@@ -28225,8 +28225,7 @@
           "secret": "Ово личи на тајну. Чувај тајне у одељку „Тајне“.",
           "readOnly": "Ова меморија је само за читање.",
           "failed": "Није сачувано. Покушај поново."
-        },
-        "open": "Запамти ово…"
+        }
       },
       "empty": {
         "title": "Још нема меморије у {place}",
@@ -30822,6 +30821,13 @@
     "trigger": "Окидач"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "Pretraži ovaj razgovor",
+      "placeholder": "Pretraži poruke sa {name}",
+      "you": "Ti",
+      "empty": "Nema pronađenih poruka",
+      "failed": "Pretraga nije uspela. Pokušaj ponovo."
+    },
     "reviewSettings": {
       "title": "Преглед",
       "edit": "Подешавања прегледа",
@@ -31363,8 +31369,7 @@
         "idle": "Neaktivan",
         "archived": "Arhivirani"
       },
-      "search": "Претражи агенте",
-      "allAgents": "Сви агенти и подагенти"
+      "search": "Претражи агенте"
     },
     "header": {
       "settings": "Podešavanja",

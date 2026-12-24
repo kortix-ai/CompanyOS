@@ -1,13 +1,14 @@
 'use client';
 
 /**
- * "Approve this change?", docked on the chat input: the change requests this
- * session opened that still wait on a person, one at a time.
+ * "Approve this change?": the change requests this session opened that still
+ * wait on a person, one at a time, as the last item of the transcript.
  *
- * It fills the composer's tray (`inputSlot`), so it stays in view wherever the
- * transcript is scrolled. The transcript keeps its own card as the record of
- * the turn; this one is the ask, and it leaves once the request is merged or
- * dismissed, here or anywhere else. The chat input under it stays free.
+ * It is a card of its own, drawn like the agent's question (`QuestionPrompt`):
+ * the "Needs your input" line, a header band, the body, then the decisions.
+ * It never shares a box with the chat input, which stays free under it. The
+ * transcript keeps the turn's own card as the record; this one is the ask, and
+ * it leaves once the request is merged or dismissed, here or anywhere else.
  *
  * Merge, Ask for changes (a note to this session's agent) and Dismiss show
  * only to a person the API lets use them. A high-risk change opens its diff
@@ -18,7 +19,6 @@ import {
   CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
-  GitPullRequestIcon,
 } from '@phosphor-icons/react';
 import type { ChangeRequest } from '@kortix/sdk';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
@@ -33,12 +33,12 @@ import { useRequestChangesOnChangeRequest } from '../../files/project/hooks/use-
 import { useUndoMerge, type MergeTarget } from '../../files/project/merge-feedback';
 import { riskReasonLines } from '../../files/project/risk-copy';
 import { useChangeRequestDecision } from '../outcomes/use-change-request-decision';
-import { NEEDS_INPUT_PRIMARY_BUTTON } from './needs-input-status';
+import { NEEDS_INPUT_PRIMARY_BUTTON, NeedsInputStatus } from './needs-input-status';
 
 const UndoMergeContext = createContext<((target: MergeTarget) => ToastAction) | null>(null);
 
 /**
- * Holds the Undo merge confirm above the docked card: the card unmounts when
+ * Holds the Undo merge confirm above the card: the card unmounts when
  * its request merges, and the toast's Undo opens the confirm after that.
  */
 export function UndoMergeHost({ children }: { children: ReactNode }) {
@@ -64,6 +64,7 @@ export function SessionChangeRequestPrompt({
 }) {
   const t = useTranslations('sessionUi.changeRequest');
   const tCommon = useTranslations('common');
+  const tQuestion = useTranslations('questionPrompt');
   const [currentId, setCurrentId] = useState(requests[0]?.cr_id);
   const [collapsed, setCollapsed] = useState(false);
   const panelId = useId();
@@ -77,66 +78,67 @@ export function SessionChangeRequestPrompt({
   const total = requests.length;
 
   return (
-    <section
-      aria-label={t('approveAsk')}
-      data-testid="session-change-request-prompt"
-      data-cr-id={current.cr_id}
-      className="w-full"
-    >
-      <div className="flex w-full items-center gap-2 px-3 py-1 pr-1.5">
-        <button
-          type="button"
-          onClick={() => setCollapsed((value) => !value)}
-          aria-expanded={!collapsed}
-          aria-controls={panelId}
-          className="text-muted-foreground hover:text-foreground flex min-h-6 min-w-0 flex-1 cursor-pointer items-center gap-1.5 text-left text-xs transition-colors"
-        >
-          <GitPullRequestIcon className="text-kortix-orange size-3.5 shrink-0" />
-          {total > 1 ? (
-            <span className="shrink-0 tabular-nums">
-              {index + 1} / {total} <span aria-hidden="true">·</span>
-            </span>
-          ) : null}
-          <span className={cn('min-w-0 truncate', collapsed && 'text-foreground')}>
-            {collapsed ? current.title : t('approveAsk')}
-          </span>
-          <CaretDownIcon
-            className={cn(
-              'duration-normal size-3 shrink-0 transition-transform ease-out motion-reduce:transition-none',
-              collapsed && '-rotate-90',
-            )}
-          />
-        </button>
-        {total > 1 && !collapsed ? (
-          <div className="flex shrink-0 items-center">
+    <section aria-label={t('approveAsk')} data-testid="session-change-request-prompt" data-cr-id={current.cr_id} className="w-full">
+      <NeedsInputStatus />
+      <div className="bg-background w-full overflow-hidden rounded-xl border wrap-anywhere">
+        <div className={cn('bg-muted/50 pt-1.5 pr-1.5 pb-3 pl-4', !collapsed && 'border-b')}>
+          <div className="text-muted-foreground flex items-center gap-2 text-xs">
+            {total > 1 ? (
+              <span className="-ml-1.5 flex items-center tabular-nums">
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={index === 0}
+                  aria-label={tCommon('back')}
+                  onClick={() => setCurrentId(requests[index - 1].cr_id)}
+                >
+                  <CaretLeftIcon />
+                </Button>
+                <span aria-live="polite" className="px-0.5">
+                  {tQuestion('position', { current: index + 1, total })}
+                </span>
+                <Button
+                  variant="ghost"
+                  size="icon-xs"
+                  disabled={index === total - 1}
+                  aria-label={tCommon('next')}
+                  onClick={() => setCurrentId(requests[index + 1].cr_id)}
+                >
+                  <CaretRightIcon />
+                </Button>
+              </span>
+            ) : null}
+            <span className="min-w-0 truncate">{t('approveAsk')}</span>
             <Button
               variant="ghost"
-              size="icon-xs"
-              disabled={index === 0}
-              aria-label={tCommon('back')}
-              onClick={() => setCurrentId(requests[index - 1].cr_id)}
+              size="icon"
+              className="ml-auto"
+              aria-label={collapsed ? tQuestion('expand') : tQuestion('minimize')}
+              aria-expanded={!collapsed}
+              aria-controls={panelId}
+              onClick={() => setCollapsed((value) => !value)}
             >
-              <CaretLeftIcon />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              disabled={index === total - 1}
-              aria-label={tCommon('next')}
-              onClick={() => setCurrentId(requests[index + 1].cr_id)}
-            >
-              <CaretRightIcon />
+              <CaretDownIcon
+                className={cn('duration-normal transition-transform ease-out motion-reduce:transition-none', collapsed && '-rotate-90')}
+              />
             </Button>
           </div>
-        ) : null}
-      </div>
-      <div id={panelId} hidden={collapsed}>
-        <ChangeRequestAsk
-          key={current.cr_id}
-          projectId={projectId}
-          request={current}
-          onOpen={() => onOpen(current.cr_id)}
-        />
+          <button
+            type="button"
+            onClick={() => onOpen(current.cr_id)}
+            className="text-foreground line-clamp-2 max-w-full cursor-pointer pr-2.5 text-left text-sm font-medium text-pretty hover:underline"
+          >
+            {current.title}
+          </button>
+        </div>
+        <div id={panelId} hidden={collapsed}>
+          <ChangeRequestAsk
+            key={current.cr_id}
+            projectId={projectId}
+            request={current}
+            onOpen={() => onOpen(current.cr_id)}
+          />
+        </div>
       </div>
     </section>
   );
@@ -200,18 +202,11 @@ function ChangeRequestAsk({
 
   return (
     <div aria-busy={locked || undefined} className="flex flex-col">
-      <div className="flex min-w-0 flex-col gap-0.5 px-3 pb-2">
-        <button
-          type="button"
-          onClick={onOpen}
-          className="text-foreground line-clamp-2 cursor-pointer text-left text-sm font-medium text-pretty hover:underline"
-        >
-          {shown.title}
-        </button>
+      <div className="flex min-w-0 flex-col gap-1 px-4 py-3">
         {summary && summary !== shown.title ? (
-          <p className="text-muted-foreground line-clamp-2 text-sm text-pretty">{summary}</p>
+          <p className="text-foreground line-clamp-3 text-sm text-pretty">{summary}</p>
         ) : null}
-        <div className="text-muted-foreground mt-1 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
+        <div className="text-muted-foreground flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs tabular-nums">
           <span>{facts.join(' · ')}</span>
           {diff ? (
             <span className="inline-flex gap-1.5">
@@ -230,7 +225,7 @@ function ChangeRequestAsk({
 
       {note !== null ? (
         <form
-          className="flex flex-col gap-2 px-3 pb-2"
+          className="flex flex-col gap-2 px-4 pb-3"
           onSubmit={(event) => {
             event.preventDefault();
             sendNote();
@@ -292,7 +287,7 @@ function ChangeRequestAsk({
           )}
         </div>
       ) : controls.known ? (
-        <p className="text-muted-foreground border-t px-3 py-2 text-xs">{t('waitingOnOthers')}</p>
+        <p className="text-muted-foreground border-t px-4 py-2.5 text-xs">{t('waitingOnOthers')}</p>
       ) : null}
     </div>
   );

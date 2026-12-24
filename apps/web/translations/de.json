@@ -28225,8 +28225,7 @@
           "secret": "Das sieht wie ein Geheimnis aus. Bewahre Geheimnisse unter „Secrets“ auf.",
           "readOnly": "Dieser Speicher ist schreibgeschützt.",
           "failed": "Speichern fehlgeschlagen. Versuche es erneut."
-        },
-        "open": "Merken…"
+        }
       },
       "empty": {
         "title": "Noch kein Speicher in {place}",
@@ -30822,6 +30821,13 @@
     "trigger": "Trigger"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "Diesen Chat durchsuchen",
+      "placeholder": "Nachrichten mit {name} suchen",
+      "you": "Du",
+      "empty": "Keine Nachrichten gefunden",
+      "failed": "Die Suche hat nicht funktioniert. Versuche es erneut."
+    },
     "reviewSettings": {
       "title": "Prüfung",
       "edit": "Prüfeinstellungen",
@@ -31363,8 +31369,7 @@
         "idle": "Bereit",
         "archived": "Archiviert"
       },
-      "search": "Agenten durchsuchen",
-      "allAgents": "Alle Agenten und Subagenten"
+      "search": "Agenten durchsuchen"
     },
     "header": {
       "settings": "Einstellungen",

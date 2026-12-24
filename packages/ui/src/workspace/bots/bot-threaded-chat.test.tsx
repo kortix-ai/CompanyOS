@@ -30,13 +30,15 @@ let stored: BotMessage[] = [];
 let activity = '';
 let live: BotChatDrafts = { drafts: [], adopted: new Map() };
 let read: readonly string[] = [];
+let older: BotMessage[][] = [];
+const loadOlder = mock(async () => {});
 const send = mock((draft: { message_id: string; text: string }): Promise<BotMessage> => new Promise(() => void draft));
 const refetch = mock(async () => {});
 const sdk = await import('@kortix/sdk/react');
 mock.module('@kortix/sdk/react', () => ({
   ...sdk,
   useFeatureFlag: (_id: string, key: string) => ({ enabled: key === 'kortix_v2_ux' ? v2 : key !== 'drives', isLoading: false }),
-  useBotMessages: () => ({ messages: stored, hasOlder: false, loadOlder: async () => {}, isLoadingOlder: false, isLoading: false, isError: false, error: null, refetch }),
+  useBotMessages: () => ({ messages: stored, hasOlder: older.length > 0, loadOlder, isLoadingOlder: false, isLoading: false, isError: false, error: null, refetch }),
   useBotRuns: () => ({ data: [], refetch }),
   useBotChatDrafts: (_p: string, sessions: readonly string[]) => ((read = sessions), live),
   useSendBotMessage: () => ({ mutateAsync: send }),
@@ -57,7 +59,7 @@ const { TooltipProvider } = await import('../../primitives/tooltip');
 const { BotThreadedChat } = await import('./bot-threaded-chat');
 
 let root: Root;
-const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean } = {}) =>
+const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean; found?: string; onFound?: () => void } = {}) =>
   act(async () =>
     root.render(
       createElement(IntlTestProvider, { messages } as never,
@@ -66,7 +68,7 @@ const draw = async (props: { chat?: BotChat; bot?: Bot; confirmed?: boolean } = 
             createElement(TooltipProvider, null,
               createElement(BotThreadedChat, {
                 projectId: 'p1', bot: props.bot ?? BOT, chat: props.chat ?? CHAT, confirmed: props.confirmed ?? true, refetchChat: refetch,
-                linkedThreadId: null, onThreadShown: () => {}, layout: (main) => main,
+                linkedThreadId: null, onThreadShown: () => {}, foundMessageId: props.found ?? null, onFoundShown: props.onFound ?? (() => {}), layout: (main) => main,
               }))))),
     ),
   );
@@ -82,6 +84,8 @@ const message = (over: Partial<BotMessage>): BotMessage => ({
 beforeEach(() => {
   v2 = true;
   stored = [];
+  older = [];
+  loadOlder.mockClear();
   asked = [];
   activity = '';
   live = { drafts: [], adopted: new Map() };
@@ -165,6 +169,41 @@ describe('a new chat', () => {
     expect(cards()).toHaveLength(0);
     expect(document.querySelector('[data-testid="agent-introduction"]')).toBeNull();
     expect(text()).toContain("Hi, I'm Ledger.");
+  });
+});
+
+describe('the time over the introduction', () => {
+  const lines = () => document.querySelectorAll('p > time').length;
+  test('one centred time: a first message soon after it adds none', async () => {
+    await draw();
+    expect(lines()).toBe(1);
+    await act(async () => root.render(null));
+    stored = [message({ message_id: 'a', text: 'Close the month' })];
+    await draw();
+    expect(lines()).toBe(1);
+  });
+
+  test('a first message a day later keeps its own time', async () => {
+    await draw();
+    await act(async () => root.render(null));
+    stored = [message({ message_id: 'a', text: 'Close the month', created_at: new Date(Date.now() + 86_400_000).toISOString() })];
+    await draw();
+    expect(lines()).toBe(2);
+  });
+});
+
+describe('a message the search found', () => {
+  test('older pages are read until it is here, then it is done once', async () => {
+    const found = mock(() => {});
+    stored = [message({ message_id: 'new', text: 'Newest', seq: 9 })];
+    older = [[message({ message_id: 'old', text: 'An old one' })]];
+    await draw({ found: 'old', onFound: found });
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    expect(found).not.toHaveBeenCalled();
+    stored = [...older.pop()!, ...stored];
+    await draw({ found: 'old', onFound: found });
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    expect(found).toHaveBeenCalledTimes(1);
   });
 });
 

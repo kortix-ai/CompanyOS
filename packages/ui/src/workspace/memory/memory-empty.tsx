@@ -2,7 +2,6 @@
 
 import { useProjectMemoryPages } from '@kortix/sdk/react';
 import { BuildingsIcon, SunDimIcon } from '@phosphor-icons/react';
-import type { ReactNode } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
@@ -14,15 +13,14 @@ import { UiLink } from '../../providers/ui-provider';
 
 /**
  * A layer with no pages: the empty-folder layout of Files, with what memory
- * is in one sentence. `action` is "Remember this…" for a writer; a channel or
- * DM adds "Open Company memory", the layer its agent also reads.
+ * is in one sentence. The note field stands above it for a writer; a
+ * channel or DM adds "Open Company memory", the layer its agent also reads.
  */
 export function MemoryEmpty({
   projectId,
   kind,
   place,
   inSettings = false,
-  action,
 }: {
   projectId: string;
   kind: 'company' | 'channel' | 'dm';
@@ -30,7 +28,6 @@ export function MemoryEmpty({
   place: string;
   /** An agent's settings: the agent has the memory, and nothing links away. */
   inSettings?: boolean;
-  action?: ReactNode;
 }) {
   const t = useTranslations('spaces.memory.empty');
   return (
@@ -39,7 +36,6 @@ export function MemoryEmpty({
       media={<EmptyArt icon={SunDimIcon} />}
       title={t(inSettings ? 'titleAgent' : kind === 'dm' ? 'titleDm' : kind === 'company' ? 'titleCompany' : 'title', { place })}
       description={t(inSettings ? 'descriptionAgent' : 'description')}
-      action={action}
       secondaryAction={inSettings || kind === 'company' ? undefined : <CompanyMemoryButton projectId={projectId} />}
     />
   );

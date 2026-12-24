@@ -28225,8 +28225,7 @@
           "secret": "Isso parece um segredo. Guarde segredos em Segredos.",
           "readOnly": "Esta memória é somente leitura.",
           "failed": "Não foi possível salvar. Tente novamente."
-        },
-        "open": "Lembrar isto…"
+        }
       },
       "empty": {
         "title": "Ainda não há memória em {place}",
@@ -30822,6 +30821,13 @@
     "trigger": "Gatilho"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "Pesquisar neste chat",
+      "placeholder": "Pesquisar mensagens com {name}",
+      "you": "Você",
+      "empty": "Nenhuma mensagem encontrada",
+      "failed": "A pesquisa não funcionou. Tente novamente."
+    },
     "reviewSettings": {
       "title": "Revisão",
       "edit": "Configurações de revisão",
@@ -31363,8 +31369,7 @@
         "idle": "Ocioso",
         "archived": "Arquivados"
       },
-      "search": "Pesquisar agentes",
-      "allAgents": "Todos os agentes e subagentes"
+      "search": "Pesquisar agentes"
     },
     "header": {
       "settings": "Configurações",

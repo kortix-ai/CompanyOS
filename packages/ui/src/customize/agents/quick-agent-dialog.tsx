@@ -12,7 +12,7 @@ import { PROJECT_ACTIONS } from '../../internal/lib/project-actions';
 import { useProjectCan } from '../../internal/lib/use-project-can';
 import { uiRoutes } from '../../lib/routes';
 import { Button } from '../../primitives/button';
-import Loading from '../../primitives/loading';
+import { SessionDotMatrix } from '../../primitives/dot-matrix/session-dot-matrix';
 import {
   Modal,
   ModalBody,
@@ -243,7 +243,7 @@ export function QuickAgentDialog({
           </ModalBody>
           <ModalFooter>
             <Button type="submit" className="w-full sm:w-auto" disabled={pending || !trimmed} aria-busy={pending || undefined}>
-              {pending ? <Loading className="size-4 shrink-0" /> : null}
+              {pending ? <SessionDotMatrix size={14} /> : null}
               {t('submit')}
             </Button>
           </ModalFooter>

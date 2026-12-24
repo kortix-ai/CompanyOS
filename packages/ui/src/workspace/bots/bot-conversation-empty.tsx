@@ -11,7 +11,7 @@ import { prefersReducedMotion } from '../../lib/reduced-motion';
 import { Bubble } from '../../primitives/bubble';
 import { MESSAGE_TEXT_CLASS } from '../../session/turn/message-row';
 import { bubbleCorners } from './bot-conversation-items';
-import { MessageClock, WorkingLine } from './bot-conversation-rows';
+import { TimeLine, WorkingLine } from './bot-conversation-rows';
 import { BotMessageActions } from './bot-message-actions';
 import { BotStarterCards } from './bot-starter-cards';
 import { botTemplateOf } from './bot-templates';
@@ -69,9 +69,10 @@ const FIRST_BEAT_MS = 650;
 const NEXT_BEAT_MS = 220;
 
 /** Where this browser keeps when a chat's introduction first arrived: later visits show it at once, with that time. */
-const greetedKey = (bot: Bot) => `kortix:agent-hello:${bot.project_id}:${bot.bot_id}`;
+const greetedKey = (bot: Pick<Bot, 'project_id' | 'bot_id'>) => `kortix:agent-hello:${bot.project_id}:${bot.bot_id}`;
 
-function readGreeted(bot: Bot): string | null {
+/** When this browser first showed the introduction; null: never. */
+export function readGreeted(bot: Pick<Bot, 'project_id' | 'bot_id'>): string | null {
   try {
     const at = window.localStorage.getItem(greetedKey(bot));
     return at && Number.isFinite(Date.parse(at)) ? at : null;
@@ -81,8 +82,9 @@ function readGreeted(bot: Bot): string | null {
 }
 
 /**
- * The agent's first messages: its name and the time (left out where this
- * browser never saw the chat empty: nothing says when it was), then who it is,
+ * The agent's first messages: the time, centred as over any other run (left
+ * out where this browser never saw the chat empty: nothing says when it was),
+ * then who it is,
  * what it does and a question, one bubble each. The first time a new chat
  * opens the orb stands first, then the messages are written out one after the
  * other, as a reply is (`useWrittenText`); any click, key or scroll shows the
@@ -110,14 +112,9 @@ function Introduction({ bot, empty = false, onStart, ready = false }: BotConvers
   const arriving = sent < lines.length;
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
+      {greeted.at ? <TimeLine at={greeted.at} /> : null}
       <div data-testid="agent-introduction" className="flex flex-col items-start gap-0.5">
-        {/* The name starts on the bubbles' text edge (their `px-3.5`). */}
-        <div className="text-muted-foreground flex max-w-full min-w-0 items-center gap-2 text-xs @4xl/botchat:pl-3.5">
-          <BotMarkTile bot={bot} className="@4xl/botchat:hidden" />
-          <span className="min-w-0 truncate">{bot.name}</span>
-          {greeted.at ? <MessageClock at={greeted.at} className="shrink-0 tabular-nums" /> : null}
-        </div>
         {lines.map((line, index) => (
           <IntroductionLine
             key={index}

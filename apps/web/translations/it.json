@@ -28225,8 +28225,7 @@
           "secret": "Sembra un segreto. Conserva i segreti in Segreti.",
           "readOnly": "Questa memoria è di sola lettura.",
           "failed": "Impossibile salvare. Riprova."
-        },
-        "open": "Ricorda questo…"
+        }
       },
       "empty": {
         "title": "Ancora nessuna memoria in {place}",
@@ -30822,6 +30821,13 @@
     "trigger": "Trigger"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "Cerca in questa chat",
+      "placeholder": "Cerca messaggi con {name}",
+      "you": "Tu",
+      "empty": "Nessun messaggio trovato",
+      "failed": "La ricerca non è riuscita. Riprova."
+    },
     "reviewSettings": {
       "title": "Revisione",
       "edit": "Impostazioni di revisione",
@@ -31363,8 +31369,7 @@
         "idle": "Inattivo",
         "archived": "Archiviati"
       },
-      "search": "Cerca agenti",
-      "allAgents": "Tutti gli agenti e i subagenti"
+      "search": "Cerca agenti"
     },
     "header": {
       "settings": "Impostazioni",

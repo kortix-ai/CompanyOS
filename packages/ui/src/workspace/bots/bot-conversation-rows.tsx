@@ -1071,17 +1071,6 @@ function FullTime({ at }: { at: string }) {
   return <>{getFullDateTimeFormat(locale).format(new Date(messageTime(at)))}</>;
 }
 
-/** The clock of a time ("2:09 AM"), after its day when that is not today ("Yesterday 2:09 AM"). */
-export function MessageClock({ at, className }: { at: string; className?: string }) {
-  const label = useDayTime(at);
-  const today = new Date(messageTime(at)).toDateString() === new Date().toDateString();
-  return (
-    <time dateTime={messageTime(at)} className={className}>
-      {today ? label.time : label.full}
-    </time>
-  );
-}
-
 /** The centred time over a run that starts the chat, a new day, or follows a quiet gap: "Today 2:09 AM", "Nov 28 12:47 PM". */
 export function TimeLine({ at }: { at: string }) {
   return (

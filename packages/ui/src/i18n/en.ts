@@ -11279,8 +11279,7 @@ const catalog = {
           "secret": "That looks like a secret. Keep secrets in Secrets.",
           "readOnly": "This memory is read-only.",
           "failed": "Could not save. Try again."
-        },
-        "open": "Remember this…"
+        }
       },
       "empty": {
         "title": "No memory in {place} yet",
@@ -13635,6 +13634,13 @@ const catalog = {
     "trigger": "Trigger"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "Search this chat",
+      "placeholder": "Search messages with {name}",
+      "you": "You",
+      "empty": "No messages found",
+      "failed": "The search did not work. Try again."
+    },
     "reviewSettings": {
       "title": "Review",
       "edit": "Review settings",
@@ -14176,8 +14182,7 @@ const catalog = {
         "idle": "Idle",
         "archived": "Archived"
       },
-      "search": "Search agents",
-      "allAgents": "All agents and subagents"
+      "search": "Search agents"
     },
     "header": {
       "settings": "Settings",

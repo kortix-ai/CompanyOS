@@ -97,11 +97,12 @@ describe('SessionChangeRequestPrompt', () => {
     expect(markup).toContain('2 files');
     const labels = buttons(markup);
     for (const label of ['Add notes file', 'Ask for changes', 'Merge']) expect(labels).toContain(label);
-    expect(markup).not.toContain('1 / ');
+    expect(markup).not.toContain('1 of ');
+    expect(markup).toContain('Needs your input');
   });
 
   test('several requests step one at a time', () => {
-    expect(render([request(), request({ cr_id: 'cr-2' })])).toContain('1 / 2');
+    expect(render([request(), request({ cr_id: 'cr-2' })])).toContain('1 of 2');
   });
 
   test('conflicts offer to resolve them instead of Merge', () => {

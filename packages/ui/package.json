@@ -261,6 +261,7 @@
     "./internal/chrome/extension": "./src/internal/chrome/extension.ts",
     "./internal/chrome/use-chrome-offered": "./src/internal/chrome/use-chrome-offered.ts",
     "./internal/components/agent-mark": "./src/internal/components/agent-mark.tsx",
+    "./internal/components/bot-mark": "./src/internal/components/bot-mark.tsx",
     "./internal/components/hover-prefetch-link": "./src/internal/components/hover-prefetch-link.tsx",
     "./internal/components/mobile-store-qr": "./src/internal/components/mobile-store-qr.tsx",
     "./internal/components/nav-rail": "./src/internal/components/nav-rail.tsx",
@@ -592,10 +593,9 @@
     "./workspace/setup/workspace-setup-modal": "./src/workspace/setup/workspace-setup-modal.tsx",
     "./workspace/sidebar/footer/project-apps-nav": "./src/workspace/sidebar/footer/project-apps-nav.tsx",
     "./workspace/sidebar/footer/project-balance-warning": "./src/workspace/sidebar/footer/project-balance-warning.tsx",
-    "./workspace/sidebar/footer/project-manifest-issues-alert": "./src/workspace/sidebar/footer/project-manifest-issues-alert.tsx",
     "./workspace/sidebar/footer/project-promo-cards": "./src/workspace/sidebar/footer/project-promo-cards.tsx",
-    "./workspace/sidebar/footer/project-sandbox-alert": "./src/workspace/sidebar/footer/project-sandbox-alert.tsx",
     "./workspace/sidebar/footer/project-upgrade-button": "./src/workspace/sidebar/footer/project-upgrade-button.tsx",
+    "./workspace/sidebar/footer/workspace-alerts": "./src/workspace/sidebar/footer/workspace-alerts.tsx",
     "./workspace/sidebar/modal/share-session-modal": "./src/workspace/sidebar/modal/share-session-modal.tsx",
     "./workspace/sidebar/nav-row-meta": "./src/workspace/sidebar/nav-row-meta.tsx",
     "./workspace/sidebar/project-session-list": "./src/workspace/sidebar/project-session-list.tsx",
@@ -1554,6 +1554,10 @@
       "./internal/components/agent-mark": {
         "types": "./dist/internal/components/agent-mark.d.ts",
         "import": "./dist/internal/components/agent-mark.js"
+      },
+      "./internal/components/bot-mark": {
+        "types": "./dist/internal/components/bot-mark.d.ts",
+        "import": "./dist/internal/components/bot-mark.js"
       },
       "./internal/components/hover-prefetch-link": {
         "types": "./dist/internal/components/hover-prefetch-link.d.ts",
@@ -2861,21 +2865,17 @@
         "types": "./dist/workspace/sidebar/footer/project-balance-warning.d.ts",
         "import": "./dist/workspace/sidebar/footer/project-balance-warning.js"
       },
-      "./workspace/sidebar/footer/project-manifest-issues-alert": {
-        "types": "./dist/workspace/sidebar/footer/project-manifest-issues-alert.d.ts",
-        "import": "./dist/workspace/sidebar/footer/project-manifest-issues-alert.js"
-      },
       "./workspace/sidebar/footer/project-promo-cards": {
         "types": "./dist/workspace/sidebar/footer/project-promo-cards.d.ts",
         "import": "./dist/workspace/sidebar/footer/project-promo-cards.js"
       },
-      "./workspace/sidebar/footer/project-sandbox-alert": {
-        "types": "./dist/workspace/sidebar/footer/project-sandbox-alert.d.ts",
-        "import": "./dist/workspace/sidebar/footer/project-sandbox-alert.js"
-      },
       "./workspace/sidebar/footer/project-upgrade-button": {
         "types": "./dist/workspace/sidebar/footer/project-upgrade-button.d.ts",
         "import": "./dist/workspace/sidebar/footer/project-upgrade-button.js"
+      },
+      "./workspace/sidebar/footer/workspace-alerts": {
+        "types": "./dist/workspace/sidebar/footer/workspace-alerts.d.ts",
+        "import": "./dist/workspace/sidebar/footer/workspace-alerts.js"
       },
       "./workspace/sidebar/modal/share-session-modal": {
         "types": "./dist/workspace/sidebar/modal/share-session-modal.d.ts",

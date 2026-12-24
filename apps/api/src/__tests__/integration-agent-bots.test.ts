@@ -25,7 +25,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { accountMembers, accounts, projectMembers, roleAssignments, projectSessionRuntimeContexts, projectSessions, projects, sessionLifecycleCommands, sessionPendingQuestions } from '@kortix/db';
 import { agentChatRuns, agentChats, agentProfiles } from '@kortix/db/schema';
@@ -44,6 +44,7 @@ import { actorForUser } from '../iam/actor';
 import { deleteResourceGrant, listResourceGrants } from '../iam/resource-grants';
 import { recordAgentChatChildRun } from '../projects/lib/agent-bots/runs';
 import { AGENT_CHAT_VERSION_CONTEXT_KEY } from '../projects/lib/agent-bots/session-hooks';
+import { invalidateProjectMirror } from '../projects/git/mirror';
 import { createAccountToken } from '../repositories/account-tokens';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
@@ -171,6 +172,20 @@ describe('the roster and access', () => {
   test('a non-primary agent is no Bot, also when it is the default agent', async () => {
     expect((await req('GET', '/bots/helper', OWNER)).body).toMatchObject({ code: 'bot_not_found' });
   });
+
+  test('a config that cannot be read now is 503, never "gone" or the starter agent; the next read works', async () => {
+    const away = `${upstream.repoUrl}.away`;
+    renameSync(upstream.repoUrl, away);
+    invalidateProjectMirror(PROJECT);
+    try {
+      for (const [method, path] of [['GET', '/bots/ledger'], ['GET', '/bots'], ['POST', '/bots/ledger/chat?threads=1']] as const) {
+        expect(await req(method, path, A)).toMatchObject({ status: 503, body: { code: 'manifest_read' } });
+      }
+    } finally {
+      renameSync(away, upstream.repoUrl);
+    }
+    expect((await req('GET', '/bots', A)).body.bots.map((bot: { bot_id: string }) => bot.bot_id)).toEqual(['ledger']);
+  }, 60_000);
 
   test('a person without a grant on the agent gets bot_not_found', async () => {
     const res = await req('GET', '/bots/ledger', OUTSIDER);

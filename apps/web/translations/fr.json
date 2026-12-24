@@ -28225,8 +28225,7 @@
           "secret": "Cela ressemble à un secret. Gardez les secrets dans Secrets.",
           "readOnly": "Cette mémoire est en lecture seule.",
           "failed": "Échec de l’enregistrement. Réessayez."
-        },
-        "open": "Mémoriser…"
+        }
       },
       "empty": {
         "title": "Pas encore de mémoire dans {place}",
@@ -30822,6 +30821,13 @@
     "trigger": "Déclencheur"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "Rechercher dans ce chat",
+      "placeholder": "Rechercher des messages avec {name}",
+      "you": "Vous",
+      "empty": "Aucun message trouvé",
+      "failed": "La recherche a échoué. Réessayez."
+    },
     "reviewSettings": {
       "title": "Examen",
       "edit": "Paramètres d’examen",
@@ -31363,8 +31369,7 @@
         "idle": "Inactif",
         "archived": "Archivés"
       },
-      "search": "Rechercher des agents",
-      "allAgents": "Tous les agents et sous-agents"
+      "search": "Rechercher des agents"
     },
     "header": {
       "settings": "Paramètres",

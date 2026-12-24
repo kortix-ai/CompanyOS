@@ -2456,6 +2456,11 @@ export function SessionChat({
   // end comes into view once when one arrives.
   const [approvalShown, setApprovalShown] = useState(false);
   const [accessShown, setAccessShown] = useState(false);
+  // The change requests that wait on a person, in their own card at the
+  // transcript's end. The read lives in `SessionOutcomesProvider`; a session switch clears it.
+  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
+    { sessionId: undefined, requests: [] },
+  );
   const decisionShown = approvalShown || accessShown || pendingPermissions.length > 0;
   useEffect(() => {
     if (decisionShown) smoothScrollToAbsoluteBottom();
@@ -2992,7 +2997,7 @@ export function SessionChat({
           ? 'working'
           : scrollToLatestQuestion
             ? 'question'
-            : pendingPermissions.length || approvalShown
+            : pendingPermissions.length || approvalShown || (awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length)
               ? 'permission'
               : accessShown
                 ? 'access'
@@ -5365,11 +5370,6 @@ export function SessionChat({
     },
     [readOnly, pathname, searchParams, shallowNavigate],
   );
-  // The change requests that wait on a person, docked on the chat input. The
-  // read lives in `SessionOutcomesProvider`; a session switch clears it.
-  const [awaitingCrs, setAwaitingCrs] = useState<{ sessionId: string | undefined; requests: ChangeRequest[] }>(
-    { sessionId: undefined, requests: [] },
-  );
   const handleAwaitingCrs = useCallback(
     (requests: ChangeRequest[]) =>
       setAwaitingCrs((prev) =>
@@ -5377,9 +5377,9 @@ export function SessionChat({
       ),
     [projectSessionId],
   );
-  const changeRequestDock = useMemo(
+  const changeRequestCard = useMemo(
     () =>
-      projectId && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
+      projectId && !readOnly && awaitingCrs.sessionId === projectSessionId && awaitingCrs.requests.length > 0 ? (
         <SessionChangeRequestPrompt
           key={projectSessionId}
           projectId={projectId}
@@ -5387,7 +5387,7 @@ export function SessionChat({
           onOpen={setOpenCrId}
         />
       ) : undefined,
-    [projectId, projectSessionId, awaitingCrs, setOpenCrId],
+    [projectId, projectSessionId, awaitingCrs, setOpenCrId, readOnly],
   );
   // A session tab stays mounted, so a later `?cr=` (the turn-done toast's
   // Review) must open the dialog too, not only the one read at mount.
@@ -6005,6 +6005,10 @@ export function SessionChat({
                             onReply={handlePermissionReply}
                           />
                         </div>
+                        {/* The host stays mounted: the Undo of a merge opens its confirm after the card left. */}
+                        <div className="mt-6 w-full empty:hidden">
+                          <UndoMergeHost>{changeRequestCard}</UndoMergeHost>
+                        </div>
                       </ToolActivateContext.Provider>
                     </SessionOutcomesProvider>
 
@@ -6138,7 +6142,7 @@ export function SessionChat({
 
           {/* Input — hidden in read-only mode (sub-session modal) */}
           {!readOnly && (
-            <UndoMergeHost>
+            <>
               {/* The browser has no network: a send waits for it, and the work
                   timer is not live. One quiet line says so (finding 07). */}
               {!networkOnline && (
@@ -6235,8 +6239,6 @@ export function SessionChat({
                 questionCanAct={questionAction.canAct}
                 onQuestionAction={handleQuestionAction}
                 aboveSlot={chatAboveSlot}
-                inputSlot={changeRequestDock}
-                questionActive={Boolean(changeRequestDock)}
                 cardTab={composerTop}
                 toolbarSlot={chatToolbarSlot}
                 underbarSlot={chatUnderbarSlot}
@@ -6265,7 +6267,7 @@ export function SessionChat({
               <div className={cn(COMPOSER_SHELL_CLASS, 'pb-3 empty:hidden', transcriptRows && 'max-w-none px-5')}>
                 <HeldMessages projectId={projectId} sessionId={projectSessionId} live={isServerBusy} />
               </div>
-            </UndoMergeHost>
+            </>
           )}
         </SessionBodyRow>
       </ComposerDropZone>

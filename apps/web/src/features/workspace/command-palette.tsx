@@ -26,6 +26,7 @@ import {
 } from '@kortix/ui/command';
 import { EntityAvatar } from '@kortix/ui/entity-avatar';
 import { AgentMark } from '@kortix/ui/internal/components/agent-mark';
+import { BotMarkTile } from '@kortix/ui/internal/components/bot-mark';
 import { FadedScrollArea } from '@kortix/ui/faded-scroll-area';
 import { Kbd, KbdGroup } from '@kortix/ui/kbd';
 import { keyLabel, toAriaKeyshortcuts } from '@kortix/ui/action-bar';
@@ -85,6 +86,7 @@ import {
   type SettingsTab,
   resolveSettingsOverlayHref,
 } from '@kortix/ui/customize/settings/settings-tabs';
+import { agentChatResults, agentChatText } from '@/features/workspace/palette-match';
 import {
   type WorkspacePaletteRow,
   buildWorkspacePaletteRows,
@@ -151,6 +153,7 @@ import {
   invalidateProject,
   modelProviderMode,
   qk,
+  useBots,
   useCreatePty,
   useCreateRuntimeSession,
   useModelStore,
@@ -1958,6 +1961,17 @@ export function CommandPalette({
     const dms: typeof agents = [];
     return { channels, dms };
   }, [query, projectId, channelsOn, projectSpaces.data]);
+  // Agents (`kortix_v2_ux`): each one's chat, by name or by what it is for. "agents" lists them.
+  const agentsOn = projectFlags.kortix_v2_ux === true;
+  const projectBots = useBots(projectId, { enabled: open && agentsOn });
+  const agentsHeading = tSidebar('agents.title');
+  const rootAgentResults = useMemo(
+    () =>
+      hasQuery && projectId && agentsOn
+        ? agentChatResults(projectBots.data ?? [], query, agentsHeading).filter((bot) => uiRoutes().bots?.(projectId, bot.bot_id))
+        : [],
+    [hasQuery, projectId, agentsOn, projectBots.data, query, agentsHeading],
+  );
   const sessionsHeading = channelsOn ? tPalette('threads') : 'Sessions';
 
   const tFirstChat = useTranslations('firstChat');
@@ -2185,6 +2199,7 @@ export function CommandPalette({
     hasNavResults ||
     hasSessionResults ||
     hasSpaceResults ||
+    rootAgentResults.length > 0 ||
     hasMemoryResults ||
     hasWorkspaceResults ||
     hasSessionActionResults ||
@@ -2694,6 +2709,7 @@ export function CommandPalette({
       (firstChatResult ? 1 : 0) +
       rootSpaceResults.channels.length +
       rootSpaceResults.dms.length +
+      rootAgentResults.length +
       rootMemoryResults.length +
       rootWorkspaceRows.length +
       sessionActionItems.length +
@@ -2708,6 +2724,7 @@ export function CommandPalette({
     rootSessionResults,
     firstChatResult,
     rootSpaceResults,
+    rootAgentResults,
     rootMemoryResults,
     rootWorkspaceRows,
     sessionActionItems,
@@ -3198,6 +3215,23 @@ export function CommandPalette({
                 {hasQuery && (
                   <>
                     {namedChoicesFirst && namedChoicesBlock}
+                    {rootAgentResults.length > 0 && projectId && (
+                      <CommandGroup heading={agentsHeading} forceMount>
+                        {rootAgentResults.map((bot) => (
+                          <CommandItem
+                            key={bot.bot_id}
+                            value={sanitizeCmdkValue(agentChatText(bot, agentsHeading))}
+                            onSelect={() => {
+                              router.push(uiRoutes().bots!(projectId, bot.bot_id)!);
+                              close();
+                            }}
+                          >
+                            <BotMarkTile bot={bot} size={14} tile={20} animated={false} />
+                            <span className="flex-1 truncate">{bot.name}</span>
+                          </CommandItem>
+                        ))}
+                      </CommandGroup>
+                    )}
                     {/* Channels and DMs lead: with Channels on they are where work lives. */}
                     {rootSpaceResults.channels.length > 0 && projectId && (
                       <CommandGroup heading={tSidebar('spaces.channels')} forceMount>

@@ -64,8 +64,8 @@ import {
   useUnreadMarker,
 } from './bot-conversation';
 import { dmKey } from './bot-conversation-dm';
-import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
-import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
+import { BotConversationEmpty, readGreeted, type BotConversationEmptyProps } from './bot-conversation-empty';
+import { conversationRows, GROUP_GAP_MS, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
 import { RowView, UnreadLine } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
@@ -401,6 +401,8 @@ export function BotThreadedChat({
   refetchChat,
   linkedThreadId,
   onThreadShown,
+  foundMessageId,
+  onFoundShown,
   layout,
 }: {
   projectId: string;
@@ -413,6 +415,10 @@ export function BotThreadedChat({
   linkedThreadId: string | null;
   /** The linked thread is on screen (or is not in this chat): the link is done. */
   onThreadShown: () => void;
+  /** The message the chat's search picked: the chat scrolls to it once. */
+  foundMessageId: string | null;
+  /** The found message is on screen: called with null. */
+  onFoundShown: (messageId: null) => void;
   /** The page around the chat. */
   layout: (main: ReactNode) => ReactNode;
 }) {
@@ -536,6 +542,8 @@ export function BotThreadedChat({
       confirmed={confirmed}
       linkedThreadId={linkedThreadId}
       onThreadShown={onThreadShown}
+      foundMessageId={foundMessageId}
+      onFoundShown={onFoundShown}
       now={now}
       asks={asks}
     />
@@ -572,6 +580,8 @@ function ThreadedConversation({
   confirmed,
   linkedThreadId,
   onThreadShown,
+  foundMessageId,
+  onFoundShown,
   now,
   asks,
 }: {
@@ -584,6 +594,10 @@ function ThreadedConversation({
   confirmed: boolean;
   linkedThreadId: string | null;
   onThreadShown: () => void;
+  /** The message the chat's search picked: the chat scrolls to it once. */
+  foundMessageId: string | null;
+  /** The found message is on screen: called with null. */
+  onFoundShown: (messageId: null) => void;
   /** The chat's clock (`useNow`): it moves while something works or waits. */
   now: number;
   /** What waits on the person (`useBotAskPlan`). */
@@ -615,7 +629,15 @@ function ThreadedConversation({
   }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, decided, asks, suggestionsAt]);
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
-  const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);
+  const introduced = !dm.hasOlder && source.history.length === 0;
+  const rows = useMemo(() => {
+    const list = conversationRows(shown, viewerId, shared);
+    // The introduction opens the chat with its own time: a first message soon after it needs no second one.
+    const greeted = introduced ? readGreeted({ project_id: projectId, bot_id: source.botId }) : null;
+    const first = list[0];
+    const soon = greeted && first?.type === 'time' && Math.abs(Date.parse(first.at) - Date.parse(greeted)) < GROUP_GAP_MS;
+    return soon ? list.slice(1) : list;
+  }, [shown, viewerId, shared, introduced, projectId, source.botId]);
 
   const { scrollRef, contentRef, onScroll, unseen, far, away, atEnd, follow, jump, keepPlace, reveal } = useConversationScroll(posted, posted.length !== shown.length);
   const loaded = !dm.isLoading;
@@ -700,6 +722,22 @@ function ThreadedConversation({
     if (newest && !showMessage(newest.message_id)) showMessage(linkedThreadId);
     onThreadShown();
   }, [linkedThreadId, loaded, messages, hasOlder, isLoadingOlder, loadOlder, showMessage, onThreadShown]);
+
+  // The search found it in the whole chat, so it can stand on any older page: those are read until it is here.
+  const findReads = useRef({ message: '', pages: 0 });
+  useEffect(() => {
+    if (!foundMessageId || !loaded) return;
+    if (findReads.current.message !== foundMessageId) findReads.current = { message: foundMessageId, pages: 0 };
+    if (!messages.some((message) => message.message_id === foundMessageId) && hasOlder && findReads.current.pages < FIND_PAGES_MAX) {
+      if (!isLoadingOlder) {
+        findReads.current.pages += 1;
+        void loadOlder();
+      }
+      return;
+    }
+    showMessage(foundMessageId);
+    onFoundShown(null);
+  }, [foundMessageId, loaded, messages, hasOlder, isLoadingOlder, loadOlder, showMessage, onFoundShown]);
 
   // The button that names an ask goes to its card, and takes the keyboard there.
   const openAsk = useCallback(() => {
@@ -795,8 +833,8 @@ function ThreadedConversation({
         )}
       </div>
       <div className="absolute inset-x-0 bottom-0">
-        {/* The fade, as on dev's Bot chat: the page colour at the bottom, clear a little above the composer. */}
-        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t to-transparent" />
+        {/* The page colour behind the whole dock, whatever stands in it, then a short fade: no message shows through it. */}
+        <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 -top-5 bottom-0 bg-linear-to-t from-[calc(100%-1.25rem)] to-transparent" />
         <div ref={dockRef} className={cn(COLUMN, 'relative pb-4')}>
           <ScrollButton unseen={unseen} far={far} away={away} status={scrollStatus} questionCount={questions} onClick={ask || access ? openAsk : jump} />
           {canChat ? (
@@ -841,6 +879,8 @@ function newestAgentKey(messages: readonly BotMessage[]): string | null {
 const PASTE_INLINE_MAX_BYTES = 15_000;
 /** Older pages read to find a linked thread, at most. */
 const LINK_PAGES_MAX = 10;
+/** Older pages read to reach a message the search found, at most: the message exists, so this only ends a read that keeps failing. */
+const FIND_PAGES_MAX = 200;
 
 /**
  * The composer of a threaded chat: the session composer's card (editor,

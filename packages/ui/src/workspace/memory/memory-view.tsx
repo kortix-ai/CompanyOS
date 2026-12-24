@@ -1,8 +1,7 @@
 'use client';
 
 import { useProjectMemoryLayer, useProjectMemoryPage, useProjectMemoryPages } from '@kortix/sdk/react';
-import { SunDimIcon } from '@phosphor-icons/react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import { useTranslations } from '../../i18n';
 import { cn } from '../../lib/utils';
@@ -15,7 +14,7 @@ import { MemoryEmpty } from './memory-empty';
 import { MemoryAll, MemoryAllSkeleton } from './memory-all';
 import { MemoryPageList, sortMemoryPages } from './memory-page-list';
 import { MemoryReader, MemoryReaderSkeleton } from './memory-reader';
-import { RememberPopover } from './remember-popover';
+import { MemoryNoteField } from './memory-note-field';
 
 const MemoryHistory = lazy(() =>
   import('./memory-history').then((m) => ({ default: m.MemoryHistory })),
@@ -27,7 +26,7 @@ const SKELETON_PAGE_WIDTHS = ['w-3/5', 'w-4/5', 'w-1/2', 'w-2/3', 'w-2/5', 'w-3/
 export const MEMORY_PAGE_PARAM = 'page';
 /** Set with `page`: the page opens with its History beside it. */
 export const MEMORY_HISTORY_PARAM = 'history';
-/** `1`: "Remember this…" opens on arrival (#general's "Get started"); the view then drops it. */
+/** `1`: the note field has the keyboard on arrival; the view then drops it. */
 export const MEMORY_REMEMBER_PARAM = 'remember';
 
 type HistoryState = { versionId: string | null; mode: 'sheet' | 'preview' | 'closed' };
@@ -44,7 +43,7 @@ export interface MemoryViewProps {
    * nothing links away to Workspace memory.
    */
   variant?: 'page' | 'settings';
-  /** Whether an open page holds an edit that is not saved. */
+  /** Whether a note or an open page holds words that are not saved. */
   onDraftChange?: (hasDraft: boolean) => void;
 }
 
@@ -52,7 +51,7 @@ export interface MemoryViewProps {
  * A layer's memory: the flat page list
  * on the left, the open page on the right (its History in a sheet beside
  * it; its body edited in place). A layer with no pages says what memory is
- * and offers "Remember this…". The same view serves a channel, a DM and the
+ * under the note field (`MemoryNoteField`). The same view serves a channel, a DM and the
  * Company page.
  */
 export function MemoryView({ projectId, layerKey, place, variant = 'page', onDraftChange }: MemoryViewProps) {
@@ -62,9 +61,18 @@ export function MemoryView({ projectId, layerKey, place, variant = 'page', onDra
   const searchParams = useUiSearchParams();
   const layer = useProjectMemoryLayer(projectId, layerKey);
   const list = useProjectMemoryPages(projectId, layerKey);
-  // `?remember=1` opens "Remember this…" once its trigger mounts.
-  const [remembering, setRemembering] = useState(() => searchParams.get(MEMORY_REMEMBER_PARAM) === '1');
+  const [remembering] = useState(() => searchParams.get(MEMORY_REMEMBER_PARAM) === '1');
   const [editing, setEditing] = useState(false);
+  // A note being typed and an open page's edit are one answer to the host.
+  const drafts = useRef({ note: false, page: false });
+  const onNoteDraft = useCallback((has: boolean) => {
+    drafts.current.note = has;
+    onDraftChange?.(has || drafts.current.page);
+  }, [onDraftChange]);
+  const onPageDraft = useCallback((has: boolean) => {
+    drafts.current.page = has;
+    onDraftChange?.(has || drafts.current.note);
+  }, [onDraftChange]);
   // Bumped by the editor's Reload: a fresh form on the newest version. Not the
   // version itself: a save bumps it too, and a remount would drop the save's
   // own onSuccess (TanStack skips call-time callbacks of an unmounted caller).
@@ -206,38 +214,27 @@ export function MemoryView({ projectId, layerKey, place, variant = 'page', onDra
 
   const canWrite = layer.data.can_write && !layer.data.read_only;
   const kind = layer.data.scope;
-  const rememberProps = {
-    projectId,
-    layerKey,
-    place,
-    open: remembering,
-    onOpenChange: setRemembering,
-  };
-
-  if (pages.length === 0) {
-    return (
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        <MemoryEmpty
-          projectId={projectId}
-          kind={kind}
-          place={place}
-          inSettings={inSettings}
-          action={
-            canWrite ? (
-              <RememberPopover {...rememberProps}>
-                <Button variant="outline" className="gap-1.5">
-                  <SunDimIcon className="size-3.5 shrink-0" />
-                  {t('remember.open')}
-                </Button>
-              </RememberPopover>
-            ) : undefined
-          }
-        />
-      </div>
-    );
-  }
+  // One field, in one place: above the empty memory and above the pages alike.
+  const noteField = canWrite ? (
+    <MemoryNoteField
+      key="note"
+      projectId={projectId}
+      layerKey={layerKey}
+      place={place}
+      autoFocus={remembering}
+      onDraftChange={onNoteDraft}
+      className={cn('shrink-0 border-b py-3', inSettings ? 'px-4 md:px-8' : 'px-5')}
+    />
+  ) : null;
 
   return (
+    <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
+      {noteField}
+      {pages.length === 0 ? (
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <MemoryEmpty projectId={projectId} kind={kind} place={place} inSettings={inSettings} />
+        </div>
+      ) : (
     <div className="@container/memory flex min-h-0 w-full min-w-0 flex-1">
       {/* Too narrow for both: the list, until a page is opened; then the page, with a way back. */}
       <MemoryPageList
@@ -247,16 +244,6 @@ export function MemoryView({ projectId, layerKey, place, variant = 'page', onDra
         selectedId={selected?.page_id ?? null}
         onSelect={setPage}
         companyLink={!inSettings && layerKey !== 'company'}
-        // `?remember=1` (#general's "Get started"): "Remember this…" opens under the header.
-        anchor={
-          canWrite && remembering
-            ? (header) => (
-                <RememberPopover {...rememberProps} anchor>
-                  {header}
-                </RememberPopover>
-              )
-            : undefined
-        }
         className={cn('@max-md/memory:w-full', explicit && '@max-md/memory:hidden')}
       />
       {selected ? (
@@ -281,7 +268,7 @@ export function MemoryView({ projectId, layerKey, place, variant = 'page', onDra
               onEdit={handleEdit}
               onHistory={handleHistoryOpen}
               onEditDone={handleEditDone}
-              onDraftChange={onDraftChange}
+              onDraftChange={onPageDraft}
               onReload={() => void page.refetch().then(() => setEditorRun((run) => run + 1))}
               onRemoved={() => {
                 setGone({ pageId: selected.page_id, list: list.data });
@@ -306,6 +293,8 @@ export function MemoryView({ projectId, layerKey, place, variant = 'page', onDra
         </SplitSheet>
       ) : (
         <MemoryAll kind={kind} place={place} explained={!inSettings} pages={pages} onSelect={setPage} className="@max-md/memory:hidden" />
+      )}
+    </div>
       )}
     </div>
   );

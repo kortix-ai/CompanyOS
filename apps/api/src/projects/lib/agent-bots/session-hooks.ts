@@ -87,6 +87,8 @@ export async function agentChatSessionContext(
   const chat = { chatId: row.chatId, agentName: row.agentName, userId: row.userId };
   try {
     const roster = await loadBotRoster(project);
+    // No stamp: one of an unread config would read as a changed agent and replace the session.
+    if (roster.readFailed === 'unavailable') throw new Error('The workspace config could not be read');
     const bot = roster.bots.find((entry) => entry.slug === chat.agentName);
     const profile = profileOf(await loadAgentProfiles(project.projectId, [chat.agentName]), chat.agentName);
     // The agent left the roster between the open and the create: the session still runs it, with the note of a Bot named as its slug.

@@ -29,6 +29,7 @@ import { SessionPanelProvider, useOptionalSessionPanel } from '../../session/pan
 import { useSessionPanelSessionSync } from '../../session/panel/use-session-panel-state';
 import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
 import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
+import { BotChatSearch } from './bot-chat-search';
 import { BotChatSkeleton } from './bot-chat-skeleton';
 import { AGENT_TINT_CLASS, agentBubbleStyle, agentMessageColor } from '../../internal/lib/agent-bubble';
 import { BotConversation } from './bot-conversation';
@@ -142,7 +143,8 @@ function ChatLoading() {
  *
  * A cached chat paints at once, but sends only once this mount's read has
  * confirmed its session: a settings save can replace it. A refusal (403, 404)
- * or a failed read wins over the cached chat.
+ * wins over the cached chat. So does a failed read, except for a chat with
+ * threads: it holds no session that could have been replaced.
  */
 function BotChat({
   projectId,
@@ -158,7 +160,8 @@ function BotChat({
   const t = useTranslations('botPage');
   const status = chat.error instanceof ApiError ? chat.error.status : null;
   const failed = chat.isError && !chat.isFetching;
-  if (chat.data && !failed) {
+  const refused = status === 403 || status === 404;
+  if (chat.data && (!failed || (chat.data.workers && !refused))) {
     const confirmed = chat.isFetchedAfterMount && !chat.isFetching;
     // A chat with threads (`workers`) is its stored messages: no session is mounted for it.
     if (chat.data.workers)
@@ -172,12 +175,15 @@ function BotChat({
           refetchChat={chat.refetch}
           linkedThreadId={layout.linkedThreadId}
           onThreadShown={layout.dropThreadLink}
+          foundMessageId={layout.foundMessageId}
+          onFoundShown={layout.findMessage}
           layout={(main) => (
             <BotLayout
               projectId={projectId}
               bot={bot}
               layout={layout}
               sessions={chat.data?.workers}
+              onFindMessage={layout.findMessage}
             >
               {main}
             </BotLayout>
@@ -190,7 +196,7 @@ function BotChat({
   let body: ReactNode;
   if (!failed) {
     body = <ChatLoading />;
-  } else if (status === 403 || status === 404) {
+  } else if (refused) {
     // Final: the viewer may not use this Bot (`bot_forbidden`) or it is gone. A retry cannot change it.
     const botsHref = uiRoutes().bots?.(projectId);
     body = (
@@ -325,6 +331,9 @@ interface BotLayoutState {
   linkedThreadId: string | null;
   /** Drop `?thread=` from the URL: the chat showed it. */
   dropThreadLink: () => void;
+  /** The message the search picked, until the chat shows it. */
+  foundMessageId: string | null;
+  findMessage: (messageId: string | null) => void;
 }
 
 function useBotLayoutState(botId: string): BotLayoutState {
@@ -338,6 +347,8 @@ function useBotLayoutState(botId: string): BotLayoutState {
     (pane: AgentEditorRow | null, focus?: AgentEditorFocus) => setSettings({ botId, pane, focus }),
     [botId],
   );
+  const [found, setFound] = useState<{ botId: string; id: string | null }>({ botId, id: null });
+  const findMessage = useCallback((id: string | null) => setFound({ botId, id }), [botId]);
   // A link or a notification names a thread (`?thread=<root>`): the chat scrolls to it, then the URL is the chat's own again.
   const params = useUiSearchParams();
   const pathname = useUiPathname();
@@ -370,6 +381,8 @@ function useBotLayoutState(botId: string): BotLayoutState {
     setSettingsPane,
     linkedThreadId,
     dropThreadLink,
+    foundMessageId: found.botId === botId ? found.id : null,
+    findMessage,
   };
 }
 
@@ -391,6 +404,7 @@ function BotLayout({
   bot,
   layout,
   sessions = NO_SESSIONS,
+  onFindMessage,
   children,
 }: {
   projectId: string;
@@ -398,6 +412,8 @@ function BotLayout({
   layout: BotLayoutState;
   /** The sessions that work for this chat: one of them may run a browser. */
   sessions?: readonly BotChatSessionRef[];
+  /** Scrolls the chat to a message its search found; absent: the chat has no search. */
+  onFindMessage?: (messageId: string) => void;
   children: ReactNode;
 }) {
   const sessionPanel = useOptionalSessionPanel();
@@ -583,6 +599,7 @@ function BotLayout({
           panelOpen={mode !== null}
           onToggleDetails={hasDetails ? toggleDetails : undefined}
           onOpenSettings={openSettings}
+          onFindMessage={onFindMessage}
           pins={pins}
           panelTab={panelTab}
           onTogglePanelTab={togglePanelTab}
@@ -654,7 +671,7 @@ function BotLayout({
 /**
  * The Bot's mark and name at the leading edge, and what the Bot does now (only while it works).
  * A DM is one person and the Bot, so there are no faces, no lock and no
- * Share. At the right, in this order: the
+ * Share. At the right, in this order: search in this chat (⌘F), the
  * tasks (flag `kortix_v2_ux`), the gear and the details panel button
  * (⌘I, only when the Bot has a details panel). What waits on the viewer is in
  * the Agents panel's Needs you list, not here.
@@ -665,6 +682,7 @@ function BotHeader({
   panelOpen,
   onToggleDetails,
   onOpenSettings,
+  onFindMessage,
   pins,
   panelTab,
   onTogglePanelTab,
@@ -681,6 +699,8 @@ function BotHeader({
   onToggleDetails?: () => void;
   /** Opens the agent editor dialog; absent: the viewer cannot configure the Bot. */
   onOpenSettings?: () => void;
+  /** Scrolls the chat to a message its search found; absent: this chat has no stored messages to search. */
+  onFindMessage?: (messageId: string) => void;
 }) {
   const t = useTranslations('botPage');
   const tTasks = useTranslations('botTasks');
@@ -777,6 +797,7 @@ function BotHeader({
         </>
       )}
       <div className="flex shrink-0 items-center gap-px">
+        {onFindMessage ? <BotChatSearch key={bot.bot_id} projectId={projectId} bot={bot} onFind={onFindMessage} /> : null}
         {v2 ? (
           <Hint side="bottom" label={tTasks('title')}>
             <Button variant="ghost" size="icon" aria-label={tTasks('title')} aria-pressed={panelTab === 'tasks'} className={cn(panelTab === 'tasks' && 'bg-active')} onClick={() => onTogglePanelTab({ key: 'tasks' })}>

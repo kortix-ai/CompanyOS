@@ -305,6 +305,15 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
   };
 }
 
+const rosterUnread = () => new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });
+
+/** The roster, or 503 when its read failed: a Bot that could not be read is never answered as gone. */
+async function knownRoster(project: ProjectRow): Promise<BotRoster> {
+  const roster = await loadBotRoster(project);
+  if (roster.readFailed === 'unavailable') throw rosterUnread();
+  return roster;
+}
+
 /**
  * The Bots the caller sees: an enabled Bot only when the caller may use it
  * (a Bot the caller may only configure opens no chat, so it is not listed).
@@ -313,7 +322,7 @@ function serializeBot(project: ProjectRow, bot: BotAgent, actor: BotActor, facts
  * caller may configure, for its settings.
  */
 export async function listAgentBots(project: ProjectRow, actor: BotActor, opts: { archived: boolean }): Promise<Bot[]> {
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   const facts = await loadBotFacts(project, actor, roster);
   return roster.bots
     .filter((bot) => {
@@ -326,7 +335,7 @@ export async function listAgentBots(project: ProjectRow, actor: BotActor, opts: 
 
 /** One Bot and its access facts; `bot_not_found` when the caller may neither use nor configure it. */
 async function visibleAgentBot(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot: BotAgent; facts: BotAccessFactSet }> {
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   const bot = roster.bots.find((entry) => entry.slug === botId);
   if (!bot) throw botNotFound();
   const facts = await loadBotAccessFacts(project, actor, { ...roster, bots: [bot] });
@@ -402,9 +411,9 @@ export async function createAgentBot(project: ProjectRow, actor: BotActor, input
   if (actor.sessionBound) throw botForbidden('A session credential cannot create an agent.');
   const visibility = input.visibility ?? 'private';
   if (visibility === 'workspace' && !actor.mayWriteAgents) throw botForbidden('Only a person who may edit agents creates a Team agent.');
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   // An unknown roster could hide the agent this slug names: never pick a slug, or touch a profile, blind.
-  if (roster.readFailed) throw new AgentBotPassthroughError(503, { error: 'The workspace config could not be read. Try again.', code: 'manifest_read' });
+  if (roster.readFailed) throw rosterUnread();
   const ownerUserId = visibility === 'private' ? actor.userId : null;
   const [state, folders] = await Promise.all([agentSlugState(project.projectId, actor.userId), agentFolderNamesOnDrive(project.projectId).catch(driveUnread)]);
   const instructions = input.instructions?.trim() ? input.instructions : DEFAULT_INSTRUCTIONS;
@@ -497,7 +506,7 @@ export async function updateAgentBot(project: ProjectRow, actor: BotActor, botId
     const reviewers = new Set(rules.flatMap(rule => rule.mode === 'agent' && rule.reviewer ? [rule.reviewer] : []));
     if (reviewers.size) {
       if (reviewers.has(bot.slug)) throw botInvalid('Choose a different reviewer.');
-      const roster = await loadBotRoster(project);
+      const roster = await knownRoster(project);
       const bots = roster.bots.filter(candidate => candidate.enabled && reviewers.has(candidate.slug));
       const access = await loadBotAccessFacts(project, actor, { ...roster, bots });
       if (bots.length !== reviewers.size || bots.some(candidate => !accessOf(candidate, actor, access).use)) {
@@ -592,7 +601,7 @@ async function sessionAgentSlug(projectId: string, sessionId: string): Promise<s
  */
 async function botTabsAccess(project: ProjectRow, actor: BotActor, botId: string): Promise<{ bot: BotAgent; profile: AgentProfile; canEdit: boolean }> {
   if (actor.sessionId) {
-    const roster = await loadBotRoster(project);
+    const roster = await knownRoster(project);
     const bot = roster.bots.find((entry) => entry.slug === botId);
     if (bot && (await sessionAgentSlug(project.projectId, actor.sessionId)) === bot.slug) {
       const profiles = await loadAgentProfiles(project.projectId, [bot.slug]);
@@ -649,7 +658,7 @@ async function instructionsToWrite(project: ProjectRow, actor: BotActor, roster:
  * grant was taken away, or that left the roster, lists no task.
  */
 export async function usableAgentBotSlugs(project: ProjectRow, actor: BotActor): Promise<Set<string>> {
-  const roster = await loadBotRoster(project);
+  const roster = await knownRoster(project);
   const facts = await loadBotAccessFacts(project, actor, roster);
   return new Set(roster.bots.filter((bot) => accessOf(bot, actor, facts).use).map((bot) => bot.slug));
 }
@@ -725,7 +734,7 @@ export async function listAgentBotRuns(project: ProjectRow, actor: BotActor, bot
  * lists no run.
  */
 export async function listAllAgentBotRuns(project: ProjectRow, actor: BotActor): Promise<BotRun[]> {
-  const [chats, roster] = await Promise.all([loadChats(project.projectId, actor.userId), loadBotRoster(project)]);
+  const [chats, roster] = await Promise.all([loadChats(project.projectId, actor.userId), knownRoster(project)]);
   if (chats.size === 0) return [];
   const facts = await loadBotAccessFacts(project, actor, roster);
   const usable = new Set(roster.bots.filter((bot) => accessOf(bot, actor, facts).use).map((bot) => bot.slug));

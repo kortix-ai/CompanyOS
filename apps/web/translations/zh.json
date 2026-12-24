@@ -28225,8 +28225,7 @@
           "secret": "这看起来像密钥。请将密钥保存在“密钥”中。",
           "readOnly": "此记忆为只读。",
           "failed": "无法保存，请重试。"
-        },
-        "open": "记住这个…"
+        }
       },
       "empty": {
         "title": "{place} 中还没有记忆",
@@ -30822,6 +30821,13 @@
     "trigger": "触发器"
   },
   "botPage": {
+    "chatSearch": {
+      "open": "搜索此聊天",
+      "placeholder": "搜索与 {name} 的消息",
+      "you": "你",
+      "empty": "未找到消息",
+      "failed": "搜索失败，请重试。"
+    },
     "reviewSettings": {
       "title": "审查",
       "edit": "审查设置",
@@ -31363,8 +31369,7 @@
         "idle": "空闲",
         "archived": "已归档"
       },
-      "search": "搜索智能体",
-      "allAgents": "所有智能体和子智能体"
+      "search": "搜索智能体"
     },
     "header": {
       "settings": "设置",

@@ -13009,6 +13009,30 @@
   },
   {
     "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/onboarding/draft",
+    "typed": true,
+    "operation_id": "onboarding.draft",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Write part one of the first document (streamed)",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
+    "path": "/v1/workspaces/:workspaceId/onboarding/suggest",
+    "typed": true,
+    "operation_id": "onboarding.suggest",
+    "action": "project.settings.write",
+    "exposure": "human",
+    "summary": "Read the company website and suggest three first jobs",
+    "tags": [
+      "workspaces"
+    ]
+  },
+  {
+    "method": "POST",
     "path": "/v1/workspaces/:workspaceId/resource-grants",
     "typed": true,
     "operation_id": "resource_grants.create",

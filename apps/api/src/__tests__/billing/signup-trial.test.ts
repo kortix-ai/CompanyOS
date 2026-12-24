@@ -435,18 +435,25 @@ describe('startSignupTrial', () => {
   /** A fake Checkout that keeps its sessions, so a list sees what a create made. */
   function recordCheckouts() {
     const calls: Array<{ params: any; options: any }> = [];
-    const open: Array<{ id: string; url: string; customer: string; status: string; metadata: Record<string, string> }> = [];
+    const open: Array<{ id: string; url: string | null; client_secret: string | null; customer: string; status: string; metadata: Record<string, string> }> = [];
     mockRegistry.stripeClient.checkout = {
       sessions: {
         create: async (params: any, options: unknown) => {
           calls.push({ params, options });
-          const session = { id: `cs_${calls.length}`, url: `https://checkout.example.test/trial/${calls.length}`, customer: params.customer, status: 'open', metadata: params.metadata };
+          // As Stripe answers: an address for a hosted session, a secret for one shown in our page.
+          const embedded = params.ui_mode === 'custom';
+          const session = { id: `cs_${calls.length}`, url: embedded ? null : `https://checkout.example.test/trial/${calls.length}`, client_secret: embedded ? `cs_${calls.length}_secret` : null, customer: params.customer, status: 'open', metadata: params.metadata };
           open.push(session);
           return session;
         },
         list: async (query: { customer: string; status: string }) => ({
           data: open.filter((s) => s.customer === query.customer && s.status === query.status),
         }),
+        expire: async (id: string) => {
+          const session = open.find((s) => s.id === id)!;
+          session.status = 'expired';
+          return session;
+        },
       },
     };
     return calls;
@@ -482,6 +489,36 @@ describe('startSignupTrial', () => {
     expect(calls).toHaveLength(1);
     expect(again).toEqual(first);
     expect(otherLocale).toEqual(first);
+  });
+
+  test('embedded: the same trial, opened with a secret inside our page', async () => {
+    const calls = recordCheckouts();
+    const result = await startSignupTrial({ ...input, embedded: true });
+
+    expect(result).toEqual({ status: 'checkout_created', client_secret: 'cs_1_secret' });
+    const { params } = calls[0];
+    expect(params).toMatchObject({ ui_mode: 'custom', return_url: input.successUrl, payment_method_collection: 'always' });
+    expect(params.subscription_data.trial_period_days).toBe(7);
+    // Stripe refuses these three on a session of our own page.
+    for (const hostedOnly of ['success_url', 'cancel_url', 'custom_text']) expect(params).not.toHaveProperty(hostedOnly);
+    expect(await startSignupTrial({ ...input, embedded: true })).toEqual(result);
+    expect(calls).toHaveLength(1);
+  });
+
+  test('a change between the hosted page and our page keeps one pending trial, and never returns an expired one', async () => {
+    const calls = recordCheckouts();
+    await startSignupTrial({ ...input, embedded: true });
+    const hosted = await startSignupTrial(input);
+    const embedded = await startSignupTrial({ ...input, embedded: true });
+    const hostedAgain = await startSignupTrial(input);
+
+    expect(hosted).toEqual({ status: 'checkout_created', checkout_url: 'https://checkout.example.test/trial/2' });
+    expect(embedded).toEqual({ status: 'checkout_created', client_secret: 'cs_3_secret' });
+    expect(hostedAgain).toEqual({ status: 'checkout_created', checkout_url: 'https://checkout.example.test/trial/4' });
+    const list = mockRegistry.stripeClient.checkout.sessions.list;
+    expect((await list({ customer: calls[0].params.customer, status: 'open' })).data).toHaveLength(1);
+    // Stripe replays a key for 24 h: a repeated key would hand back an expired session.
+    expect(new Set(calls.map((call) => call.options.idempotencyKey)).size).toBe(4);
   });
 
   test('concurrent first requests in different locales open one trial Checkout', async () => {

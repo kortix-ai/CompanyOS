@@ -10,6 +10,7 @@ import {
   isPushRefusal,
   isRemotePushPolicyRejection,
   isTransientGitMirrorError,
+  mirrorHoldingRange,
   refreshMirror,
   runGit,
   runGitBuffer,
@@ -198,8 +199,10 @@ async function computeDiffByRange(
   baseRevish: string,
   headRevish: string,
   hideAt?: DiffHideAt,
+  /** The store, when it is known to hold both revisions. Absent: fetched first. */
+  held: string | null = null,
 ): Promise<BranchDiffSummary> {
-  const repoPath = await refreshMirror(project, true);
+  const repoPath = held ?? (await refreshMirror(project, true));
 
   // Resolve the input revs so we can also surface the SHAs and merge base.
   // For branch names we still hit refs/heads/<name> to disambiguate from any
@@ -322,7 +325,7 @@ export async function getDiffBetweenShas(
 ): Promise<BranchDiffSummary> {
   validateSha(baseSha);
   validateSha(headSha);
-  return computeDiffByRange(project, baseSha, headSha, hideAt);
+  return computeDiffByRange(project, baseSha, headSha, hideAt, await mirrorHoldingRange(project, baseSha, headSha));
 }
 
 /**

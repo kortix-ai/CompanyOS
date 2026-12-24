@@ -26,7 +26,7 @@ mock.module('@/lib/public-env-server', () => ({
   getServerPublicEnv: () => ({ APP_URL: 'http://localhost:13000', BACKEND_URL: 'http://localhost:8008/v1' }),
 }));
 mock.module('@/lib/auth/sign-out-actions', () => ({ clearAuthBounceCookie: async () => {} }));
-mock.module('@kortix/sdk', () => ({ checkAccessEmail: async () => ({ mode }), submitAccessRequest: async () => ({}) }));
+mock.module('@kortix/sdk', () => ({ checkAccessEmail: async () => ({ mode }), submitAccessRequest: async () => ({}), issueMobileHandoffCode: async () => ({ code: 'synthetic-handoff-code' }) }));
 mock.module('@/i18n/get-translations', () => ({ getTranslations: async () => ({
   raw: (key: Parameters<typeof translator.raw>[0]) => {
     if (delivered && translationFailureAfterDelivery) throw new Error('translation unavailable');

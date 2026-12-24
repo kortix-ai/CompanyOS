@@ -190,6 +190,27 @@ export function recordPlatformLogout(options: HostRequestOptions): Promise<unkno
   return requestJson('/auth/logout', options, { method: 'POST', body: {} });
 }
 
+export interface MobileHandoffIssueInput {
+  refreshToken: string;
+  state: string;
+  /** The visitor's forwarded address, so the API rate limit keys per visitor. */
+  forwardedFor?: string | null;
+}
+
+export function issueMobileHandoffCode(
+  input: MobileHandoffIssueInput,
+  options: HostRequestOptions,
+): Promise<{ code: string }> {
+  const forwardedFor = input.forwardedFor?.trim();
+  const headers = new Headers(options.headers);
+  if (forwardedFor) headers.set('x-forwarded-for', forwardedFor);
+  return requestJson<{ code: string }>(
+    '/auth/mobile-handoff/issue',
+    { ...options, headers },
+    { method: 'POST', body: { refresh_token: input.refreshToken, state: input.state } },
+  );
+}
+
 export interface OAuthConsentRequest {
   client_id?: string;
   client_name?: string;

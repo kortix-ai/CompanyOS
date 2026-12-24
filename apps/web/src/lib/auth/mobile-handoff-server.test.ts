@@ -33,7 +33,7 @@ test('issue sends the refresh token server-to-server and returns the API code', 
   });
   expect(code).toBe('sealed-handoff-code');
   expect(calls[0].url).toBe('https://api.example.test/v1/auth/mobile-handoff/issue');
-  expect(calls[0].init?.headers).toMatchObject({ authorization: 'Bearer synthetic-access' });
+  expect(new Headers(calls[0].init?.headers).get('authorization')).toBe('Bearer synthetic-access');
   expect(JSON.parse(String(calls[0].init?.body))).toEqual({
     refresh_token: 'synthetic-refresh',
     state: STATE,
@@ -47,7 +47,7 @@ test('the visitor IP is forwarded to the API issue call when known', async () =>
     refreshToken: 'synthetic-refresh',
     forwardedFor: '203.0.113.7, 10.0.0.1',
   });
-  expect(calls[0].init?.headers).toMatchObject({ 'x-forwarded-for': '203.0.113.7, 10.0.0.1' });
+  expect(new Headers(calls[0].init?.headers).get('x-forwarded-for')).toBe('203.0.113.7, 10.0.0.1');
 });
 
 test('no x-forwarded-for header is sent when the caller has no visitor IP', async () => {
@@ -56,7 +56,7 @@ test('no x-forwarded-for header is sent when the caller has no visitor IP', asyn
     accessToken: 'synthetic-access',
     refreshToken: 'synthetic-refresh',
   });
-  expect(calls[0].init?.headers).not.toHaveProperty('x-forwarded-for');
+  expect(new Headers(calls[0].init?.headers).has('x-forwarded-for')).toBe(false);
 });
 
 test('the public handoff URL carries only the one-time code and state, never session tokens', async () => {

@@ -66,9 +66,8 @@ import {
 import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
-import { type AgentFace, LineAvatar, RowView, UnreadLine } from './bot-conversation-rows';
+import { RowView, UnreadLine } from './bot-conversation-rows';
 import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
-import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { type BotAskPlan, workWaitsOnAsk } from './bot-ask-plan';
 import type { ScrollToLatestStatus } from '../../session/thread/scroll-to-latest-button';
@@ -355,8 +354,6 @@ interface ThreadedSource {
   botId: string;
   /** The Agent whose read state the chat marks once its newest answer is on screen. */
   readBot: Pick<Bot, 'bot_id' | 'unread'>;
-  /** The Agent whose avatar stands before the orb while it works. */
-  agent: AgentFace;
   /** The sessions the Agent started that run now, newest first. The newest is the working row when no thread works. */
   background?: readonly BotRun[];
   /** Open a session the Agent started in the right panel: My Kortix only (`bot.builtin`). Absent: the started line is plain text. */
@@ -507,7 +504,6 @@ export function BotThreadedChat({
       agentName: bot.name,
       botId: bot.bot_id,
       readBot: bot,
-      agent: bot,
       intro: (props) => <BotConversationEmpty bot={bot} {...props} />,
       background,
       // My Kortix runs other agents for you: its started line opens that work. Any other agent's line stays text.
@@ -674,19 +670,16 @@ function ThreadedConversation({
       sessionId: '',
       botId: source.botId,
       agentName,
-      agent: source.agent,
       onReply: canChat ? startReply : undefined,
       senderName,
       onShowMessage: showMessage,
       onOpenWork: source.onOpenWork,
     }),
-    [enter, source.botId, source.agent, agentName, canChat, startReply, senderName, showMessage, source.onOpenWork],
+    [enter, source.botId, agentName, canChat, startReply, senderName, showMessage, source.onOpenWork],
   );
   const resendIfAllowed = canChat && confirmed ? resend : undefined;
 
   const history = source.history;
-  // The Agent stays beside what it asks, where its avatar stood while it worked.
-  const askLead = useMemo(() => (source.agent ? <LineAvatar agent={source.agent} /> : null), [source.agent]);
 
   // A link to a thread (a notification): its newest message, read from the older pages when it is not here yet.
   const { hasOlder, isLoadingOlder, loadOlder } = dm;
@@ -763,8 +756,6 @@ function ThreadedConversation({
     askKind === 'question' ? 'question' : askKind ? 'permission' : access ? 'access' : posted.length !== shown.length || live.drafts.length > 0 ? 'working' : 'idle';
   return (
     <div ref={mainRef} data-composer-chat="" className={cn('@container/botchat relative flex min-h-0 flex-1 flex-col', loadReveal)}>
-      {/* The top fade, as on dev's Bot chat: the bottom fade mirrored, the page colour at the top. */}
-      <div aria-hidden className="from-background pointer-events-none absolute inset-x-0 top-0 z-10 h-20 bg-linear-to-b to-transparent" />
       <div
         ref={scrollRef}
         onScroll={onScrollAndSee}
@@ -797,9 +788,7 @@ function ThreadedConversation({
                 </Fragment>
               ))}
               <div data-worker-ask="" className="contents">
-                <NeedsInputLeadContext.Provider value={askLead}>
-                  <BotAskCards projectId={projectId} plan={asks} />
-                </NeedsInputLeadContext.Provider>
+                <BotAskCards projectId={projectId} plan={asks} />
               </div>
             </>
           </div>

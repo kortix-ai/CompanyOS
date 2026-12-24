@@ -182,7 +182,7 @@ export function SessionPeek({
             tabIndex={away ? undefined : -1}
             data-testid="session-peek-to-bottom"
             className={cn(
-              'hit-area-2 bg-popover hover:bg-muted rounded-full',
+              'hit-area-2 bg-background hover:bg-background dark:bg-background dark:hover:bg-background rounded-full',
               'transition-[opacity,scale] ease-[cubic-bezier(0.23,1,0.32,1)] active:scale-[0.96] motion-reduce:scale-100 motion-reduce:transition-opacity',
               away ? 'duration-normal scale-100 opacity-100' : 'duration-fast scale-[0.97] opacity-0',
             )}

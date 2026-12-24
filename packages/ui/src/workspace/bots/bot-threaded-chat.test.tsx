@@ -178,8 +178,8 @@ describe('the working state', () => {
     await draw({ chat: working });
     expect(dots()).toBe(1);
     expect(document.querySelector('[data-testid="working-step"]')?.textContent).toBe('Reading files');
-    // The agent's avatar stands right before the orb.
-    expect(document.querySelector('[data-testid="typing-indicator"]')?.previousElementSibling?.getAttribute('data-slot')).toBe('agent-mark');
+    // The agent's face stands on its introduction only, never beside its work.
+    expect(document.querySelector('[data-testid="typing-indicator"]')?.parentElement?.querySelector('[data-slot="agent-mark"]')).toBeNull();
     activity = 'Working on it...';
     await draw({ chat: { ...working } });
     expect(dots()).toBe(1);

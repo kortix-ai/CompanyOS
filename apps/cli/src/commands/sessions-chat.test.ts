@@ -111,7 +111,8 @@ describe('readStoredSessionLog — every thread of the stored log, newest `limit
     asked.length = 0;
     const rootOnly = await readStoredSessionLog(log, 5, { pageMax: 3, rootOnly: true });
     expect(asked).toEqual([{ limit: 3 }, { limit: 2, before_seq: 4 }]);
-    expect(rootOnly).toEqual({ ...stored!, threads: [stored!.threads[0]!] });
+    if (!stored) throw new Error('expected the full log');
+    expect(rootOnly).toEqual({ ...stored, threads: [stored.threads[0]] });
   });
 
   test('a session without a stored log is null', async () => {

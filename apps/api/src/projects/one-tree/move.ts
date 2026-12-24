@@ -33,9 +33,9 @@ import { PROJECT_FOLDER_DIR, projectFolderMade } from '../../drives/project-fold
 import { FOLDER_MARKER } from '../../drives/folders';
 import { FilesReservedNameError, memoryFolderName } from '../../drives/reserved-names';
 import { type DriveRow, ensureProjectDrive, findProjectDrive, listFolderGrants, listFolderListRows, readDriveVolume, setFolderGrant, setFolderListRow } from '../../drives/service';
-import { listVolumeFiles } from '../../drives/volumes';
+import { DriveStorageError, listVolumeFiles } from '../../drives/volumes';
 import { noteDriveWrite } from '../../drives/conflicts';
-import { forgetDriveUsage } from '../../drives/limits';
+import { assertDriveWriteFits, forgetDriveUsage } from '../../drives/limits';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
 import { generalAccessOn, withConfigGrantLock } from '../../iam/path-access';
 import { logger } from '../../lib/logger';
@@ -107,7 +107,7 @@ export interface OneTreeReport {
 
 // ─── The plan ───────────────────────────────────────────────────────────────
 
-interface Loaded {
+export interface Loaded {
   path: string;
   sources: FolderFile[];
   bytes: Uint8Array<ArrayBuffer>;
@@ -159,7 +159,7 @@ async function plan(projectId: string, opts: OneTreeOptions, apply: boolean): Pr
   const refusals: Plan['refusals'] = [];
   const drive = await findProjectDrive(projectId);
   const taken = await memoryNames(drive);
-  if (taken.length) refusals.push(new FilesReservedNameError(taken, memoryNameMessage(taken)));
+  if (taken.length) refusals.push(memoryNameRefusal(taken));
 
   const folder = await listProjectFolder(drive);
   const size = sum([...folder.files.values()]);
@@ -179,24 +179,20 @@ async function plan(projectId: string, opts: OneTreeOptions, apply: boolean): Pr
     throw refused('one_tree_not_ready', 'The config of this workspace cannot be read whole, so the switch cannot tell config from other files. Fix the config, then switch again. Nothing was changed.');
   };
   const isConfig = await servedConfigTest(project).catch(unreadable);
-  const moves = planMoves(folder.files.values(), folder.links, new Set(held.keys()), { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig, exportable: isExportablePath });
-
-  const { add: all, same, collisions } = await compare(moves, drive, cv, head, (path) => held.get(path)?.executable ?? null);
-  // A file an agent's release would load is config: a person saves it there, the switch does not.
-  const loaded = await loadedByAgents(project, head, all).catch(unreadable);
-  const add = all.filter((file) => !loaded.has(file.path));
-  for (const file of all) if (loaded.has(file.path)) moves.leftOut.push(...file.sources.map((source) => ({ drivePath: source.drivePath, reason: 'config_path' as const })));
-  const clashes = [...new Set([...collisions, ...moves.clashes])].sort();
-  if (clashes.length) refusals.push(refused('one_tree_path_collision', 'Two different files claim one path of the repository. Rename or remove one of each, then switch again. Nothing was changed.', { paths: clashes }));
-  if (moves.leftOut.length && !opts.acceptLeftOut) {
-    const reasons: Record<string, number> = {};
-    for (const { reason } of moves.leftOut) reasons[reason] = (reasons[reason] ?? 0) + 1;
-    refusals.push(refused('one_tree_files_left_out', `The config volume cannot hold ${moves.leftOut.length} file(s) of ${PROJECT_FOLDER_DIR}. Move or remove them, or accept that only the backup keeps them. Nothing was changed.`, { paths: moves.leftOut.map((f) => f.drivePath), reasons }));
-  }
-  const after = { files: held.size + add.length, bytes: [...held.values()].reduce((n, f) => n + f.size, 0) + add.reduce((n, f) => n + f.bytes.byteLength, 0) };
-  if (after.files > CONFIG_EXPORT_TREE_MAX_FILES || after.bytes > CONFIG_EXPORT_MAX_BYTES) {
-    refusals.push(refused('one_tree_too_large', `The whole tree would hold ${after.files} files (${after.bytes} bytes), more than one version may. Nothing was changed.`, { limits: { files: CONFIG_EXPORT_TREE_MAX_FILES, bytes: CONFIG_EXPORT_MAX_BYTES } }));
-  }
+  const decided = await decideMoves({
+    files: folder.files.values(),
+    links: folder.links,
+    held,
+    read: (source) => readFolderFile(drive!, source),
+    readHeld: async (path) => new Uint8Array(await readConfigFileBytes(cv, path, { at: head })),
+    isConfig,
+    loaded: (files) => loadedByAgents(project, head, files).catch(unreadable),
+    acceptLeftOut: opts.acceptLeftOut === true,
+  });
+  const { moves, add, same, clashes } = decided;
+  refusals.push(...decided.refusals);
+  const full = await refuseNoRoom(project.accountId, drive, moves.memory.map(({ source }) => source.size));
+  if (full) refusals.push(full);
 
   const world = await readAccessAt(project, drive, head, held.keys(), apply);
   const input = accessInput(world, add.map((f) => ({ path: f.path, from: f.sources.map((s) => s.drivePath) })), [...held.keys()]);
@@ -214,8 +210,62 @@ async function plan(projectId: string, opts: OneTreeOptions, apply: boolean): Pr
   return { project, drive, cv, head, folder, moves, add, same, collisions: clashes, world, rows, emptyShares: [...new Set(access.empty.map((s) => s.path))].sort(), refusals };
 }
 
+/** What the plan decides from: `/Project` and the config version, wherever they are (a dry run of the whole switch reads both before any store holds them). */
+export interface MoveInput {
+  files: Iterable<FolderFile>;
+  links: readonly string[];
+  held: ReadonlyMap<string, { executable: boolean | null; size: number }>;
+  read(source: FolderFile): Promise<Uint8Array<ArrayBuffer> | null>;
+  readHeld(path: string): Promise<Uint8Array<ArrayBuffer>>;
+  isConfig(path: string): boolean;
+  /** The paths of `files` an agent's release would load ({@link loadedByAgents}). */
+  loaded(files: Loaded[]): Promise<ReadonlySet<string>>;
+  acceptLeftOut: boolean;
+}
+
+/** Where each file goes, and why the switch cannot take them. */
+export async function decideMoves(input: MoveInput): Promise<{ moves: MovePlan<FolderFile>; add: Loaded[]; same: number; clashes: string[]; refusals: OneTreeRefusedError[] }> {
+  const refusals: OneTreeRefusedError[] = [];
+  const { held } = input;
+  const moves = planMoves(input.files, input.links, new Set(held.keys()), { maxBytes: CONFIG_FILE_MAX_BYTES, isConfig: input.isConfig, exportable: isExportablePath });
+  const { add: all, same, collisions } = await compare(moves, input);
+  // A file an agent's release would load is config: a person saves it there, the switch does not.
+  const loaded = await input.loaded(all);
+  const add = all.filter((file) => !loaded.has(file.path));
+  for (const file of all) if (loaded.has(file.path)) moves.leftOut.push(...file.sources.map((source) => ({ drivePath: source.drivePath, reason: 'config_path' as const })));
+  const clashes = [...new Set([...collisions, ...moves.clashes])].sort();
+  if (clashes.length) refusals.push(refused('one_tree_path_collision', 'Two different files claim one path of the repository. Rename or remove one of each, then switch again. Nothing was changed.', { paths: clashes }));
+  if (moves.leftOut.length && !input.acceptLeftOut) {
+    const reasons: Record<string, number> = {};
+    for (const { reason } of moves.leftOut) reasons[reason] = (reasons[reason] ?? 0) + 1;
+    refusals.push(refused('one_tree_files_left_out', `The config volume cannot hold ${moves.leftOut.length} file(s) of ${PROJECT_FOLDER_DIR}. Move or remove them, or accept that only the backup keeps them. Nothing was changed.`, { paths: moves.leftOut.map((f) => f.drivePath), reasons }));
+  }
+  const after = { files: held.size + add.length, bytes: [...held.values()].reduce((n, f) => n + f.size, 0) + add.reduce((n, f) => n + f.bytes.byteLength, 0) };
+  if (after.files > CONFIG_EXPORT_TREE_MAX_FILES || after.bytes > CONFIG_EXPORT_MAX_BYTES) {
+    refusals.push(refused('one_tree_too_large', `The whole tree would hold ${after.files} files (${after.bytes} bytes), more than one version may. Nothing was changed.`, { limits: { files: CONFIG_EXPORT_TREE_MAX_FILES, bytes: CONFIG_EXPORT_MAX_BYTES } }));
+  }
+  return { moves, add, same, clashes, refusals };
+}
+
+const storageFull = () => refused('one_tree_storage_full', `Files has no room for a copy of ${memoryFolder.from}. Free up space, then switch again. Nothing was changed.`);
+
+/** Whether Files has no room for new files of `sizes`: `/Memory` is a copy beside `/Project/Memory`. */
+export async function refuseNoRoom(accountId: string, drive: DriveRow | null, sizes: number[]): Promise<OneTreeRefusedError | null> {
+  if (!sizes.length) return null;
+  try {
+    await assertDriveWriteFits(
+      { accountId, platinumVolumeName: drive?.platinumVolumeName ?? '', platinumVolumeRegion: drive?.platinumVolumeRegion ?? null, platinumVolumeId: drive?.platinumVolumeId ?? null },
+      { sizes, replaces: async () => 0 },
+    );
+    return null;
+  } catch (err) {
+    if (err instanceof DriveStorageError && err.code === 'storage_limit_exceeded') return storageFull();
+    throw err;
+  }
+}
+
 /** The names a person could take for `/Memory`, on the volume or in a share. */
-async function memoryNames(drive: DriveRow | null): Promise<string[]> {
+export async function memoryNames(drive: DriveRow | null): Promise<string[]> {
   if (!drive) return [];
   // With a signal the listing is read now: a kept one could miss a folder made a moment ago.
   const now = AbortSignal.timeout(60_000);
@@ -223,19 +273,22 @@ async function memoryNames(drive: DriveRow | null): Promise<string[]> {
   return [...new Set([...entries, ...grants, ...lists].flatMap(({ path }) => memoryFolderName(path) ?? []))].sort();
 }
 
-const memoryNameMessage = (folders: readonly string[]) =>
-  `Files holds ${folders.join(', ')} at its top level. With one tree, ${memoryFolder.to} is the workspace's memory, and names that look like it are taken. Rename or move those folders first, then switch again. Nothing was changed.`;
+export const memoryNameRefusal = (folders: string[]) =>
+  new FilesReservedNameError(
+    folders,
+    `Files holds ${folders.join(', ')} at its top level. With one tree, ${memoryFolder.to} is the workspace's memory, and names that look like it are taken. Rename or move those folders first, then switch again. Nothing was changed.`,
+  );
 
 /** Read every file that goes to the volume, and compare the ones that claim one path. */
-async function compare(moves: MovePlan<FolderFile>, drive: DriveRow | null, cv: ConfigVolume, head: string, heldMode: (path: string) => boolean | null): Promise<{ add: Loaded[]; same: number; collisions: string[] }> {
+async function compare(moves: MovePlan<FolderFile>, { read, readHeld, held: onVolume }: MoveInput): Promise<{ add: Loaded[]; same: number; collisions: string[] }> {
   const add: Loaded[] = [];
   const collisions: string[] = [];
   let same = 0;
   await mapWithConcurrency(moves.config, READ_CONCURRENCY, async ({ path, sources, held }) => {
-    const copies = await Promise.all(sources.map(async (source) => ({ bytes: await readFolderFile(drive!, source), executable: source.executable })));
+    const copies = await Promise.all(sources.map(async (source) => ({ bytes: await read(source), executable: source.executable })));
     // Gone since the listing: the next listing says so, and the round starts again.
     if (copies.some((copy) => !copy.bytes)) return;
-    if (held) copies.push({ bytes: new Uint8Array(await readConfigFileBytes(cv, path, { at: head })), executable: heldMode(path) });
+    if (held) copies.push({ bytes: await readHeld(path), executable: onVolume.get(path)?.executable ?? null });
     const [one] = copies as Array<{ bytes: Uint8Array<ArrayBuffer>; executable: boolean | null }>;
     const equal = copies.every((copy) => Buffer.compare(copy.bytes!, one!.bytes) === 0 && (copy.executable === null || one!.executable === null || copy.executable === one!.executable));
     if (!equal) collisions.push(path);
@@ -483,7 +536,7 @@ async function copyMemory(drive: DriveRow, p: Plan, oids: Readonly<Record<string
     Infinity,
   );
   const failed = p.moves.memory.map(({ path }) => copied.get(path)?.result).filter((result) => result !== 'done');
-  if (failed.includes('full')) throw refused('one_tree_storage_full', `Files has no room for a copy of ${memoryFolder.from}. Free up space, then switch again. Nothing was changed.`);
+  if (failed.includes('full')) throw storageFull();
   if (failed.length) throw new MovedError();
   noteDriveWrite(drive.driveId);
   forgetDriveUsage(drive.platinumVolumeName);

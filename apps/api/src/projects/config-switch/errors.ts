@@ -22,6 +22,8 @@ export type ConfigSwitchRefusal =
   | 'config_switch_folder_conflict'
   /** Somebody wrote into `/Project` while the switch copied. */
   | 'config_switch_folder_changed'
+  /** A connector or a trigger would not be read from its own file. */
+  | 'config_switch_stops_syncing'
   /** The default branch kept moving. */
   | 'config_switch_git_moving'
   /** Changes made while the flag was on that the repository does not have. */

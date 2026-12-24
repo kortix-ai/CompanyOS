@@ -527,8 +527,9 @@ adminApp.openapi(
     tags: ['admin'],
     summary: "Set or clear a project's feature flag (operator)",
     description:
-      '`config_volume` to on imports the default-branch tip into the config volume first, and again when git moved during the switch: ' +
-      'a refusal of that import answers as `POST /config-volume/import` does (409, 413, 500, 502, 503 with its `code`), and the flag stays as it was. ' +
+      '`config_volume` to on copies the repository first: its config to the config volume and every other file to `/Project`, both at one commit, and again when git moved during the switch. ' +
+      'A refusal answers 409 or 413 with its `code` (`config_import_*`, `project_folder_*`, `config_switch_*`, `storage_limit_exceeded`; `paths` where it names files, `script` when the workspace needs the operator script), and the flag stays as it was. ' +
+      'To off sends git every change made while it was on first: 409 `config_off_not_in_git` when git cannot take one. ' +
       '`path_access` to on first refuses 409 `files_reserved_name_taken` (`folders`) while Files holds a top-level `Agents`, `Skills` or `Config` folder in any case (those names show the config while it is on), ' +
       'then moves every agent into its own file `agents/<name>.yaml` (prompt inline) in one config volume version authored by Kortix: ' +
       'a refusal answers 409 (`agent_split_no_volume_head`, `agent_name_not_file_stem`, `agent_split_path_taken`, `agent_split_legacy_manifest`, ' +

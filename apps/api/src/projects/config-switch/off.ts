@@ -25,6 +25,7 @@ import type { ProjectRow } from '../lib/serializers';
 import { RepoSyncError } from '../repo-sync/errors';
 import type { PassReport } from '../repo-sync/pass';
 import { syncOnce } from '../repo-sync/once';
+import { clearChangeRequestNotes } from './change-requests';
 import { ConfigSwitchRefusedError } from './errors';
 import { CONFIG_SWITCH_AUDIT_ACTION } from './switch';
 
@@ -94,6 +95,7 @@ export async function refuseMovedHead(projectId: string, version: string, execut
 
 /** Step 3, once no box mounts `/Project` any more. `project`: the row while the flag was on. Never throws. */
 export async function settleConfigOff(project: ProjectRow): Promise<void> {
+  await clearChangeRequestNotes(project.projectId);
   try {
     const { unsent } = await syncOnce(project, 'outbound');
     if (unsent.length) logger.error(`[config-switch] project ${project.projectId}: ${unsent.length} file(s) of /Project written while config_volume went off are not in git`);

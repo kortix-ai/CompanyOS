@@ -300,6 +300,11 @@ async function splitBeforePathAccessOn(projectId: string, writes: FlagWrites, { 
  */
 const MIRRORED_EARLIER: Partial<Record<FeatureFlagKey, readonly string[]>> = { kortix_v2_ux: ['kortix_bot'] };
 
+/** The metadata a write of `config_volume` to on leaves, the fold included: what a dry run of the switch plans for. */
+export async function metadataWithConfigVolume(project: { projectId: string; metadata: unknown }): Promise<Record<string, unknown>> {
+  return metadataAfterWrite(project.metadata, { config_volume: true, ...((await pathAccessFoldsWith(project.projectId, true)) ? { path_access: true } : {}) });
+}
+
 /** The flags one write stores: the one asked for and, by the fold, `path_access` with `config_volume`. */
 type FlagWrites = Partial<Record<FeatureFlagKey, boolean | null>>;
 

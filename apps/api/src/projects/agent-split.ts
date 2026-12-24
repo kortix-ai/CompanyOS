@@ -77,6 +77,14 @@ export class AgentSplitRefusedError extends Error {
   }
 }
 
+/** Drive-style access needs a version to split. */
+export const noVolumeHead = (): AgentSplitRefusedError =>
+  new AgentSplitRefusedError(
+    'agent_split_no_volume_head',
+    409,
+    'The config volume of this workspace holds no version yet, so there is no agent to move. Import the config first (turn config_volume on, or run the config import), then turn path_access on.',
+  );
+
 /** The answer of the two `features` routes for an error the split threw; null for any other error (the caller rethrows it). */
 export function agentSplitHttpAnswer(err: unknown): { status: AgentSplitRefusedError['status']; body: Record<string, unknown> } | null {
   if (!(err instanceof AgentSplitRefusedError)) return null;
@@ -239,11 +247,7 @@ export async function splitAgentsForPathAccess(project: ProjectRow, opts: { rows
   for (let attempt = 1; ; attempt++) {
     const head = await servedConfigVolumeHead(project);
     if (!head) {
-      throw new AgentSplitRefusedError(
-        'agent_split_no_volume_head',
-        409,
-        'The config volume of this workspace holds no version yet, so there is no agent to move. Import the config first (turn config_volume on, or run the config import), then turn path_access on.',
-      );
+      throw noVolumeHead();
     }
     const reader = await configReaderAt(project, head, { gitAuth: 'none' });
     await refuseContentDeclarations(reader);

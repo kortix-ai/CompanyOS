@@ -62,6 +62,8 @@ export interface FolderCopyPlan {
   /** Heal only: files that differ from git's and stay. */
   kept: string[];
   leftOut: Array<{ path: string; reason: UncopyableReason }>;
+  /** `/Project` as the plan found it. */
+  listing: FolderListing;
   sizeOf(file: Placed): number;
 }
 
@@ -102,7 +104,7 @@ export async function planFolderCopy(input: FolderCopyInput): Promise<{ plan: Fo
   for (const file of placed) if (sizeOf(file) > fileBytes) uncopyable.set(file.path, { reason: 'file_too_large', bytes: sizeOf(file) });
 
   const older = await olderCopies(project, repoPath, copy ? [copy.copied, ...copy.copying] : []);
-  const plan: FolderCopyPlan = { sha, repoPath, absent: [], replace: [], remove: [], same: 0, copied: [], kept: [], leftOut: [...uncopyable].map(([path, { reason }]) => ({ path, reason })), sizeOf };
+  const plan: FolderCopyPlan = { sha, repoPath, absent: [], replace: [], remove: [], same: 0, copied: [], kept: [], leftOut: [...uncopyable].map(([path, { reason }]) => ({ path, reason })), listing: folder, sizeOf };
   const there: Array<{ file: Placed; old: FolderFile }> = [];
   const conflicts: string[] = [];
   for (const file of placed) {

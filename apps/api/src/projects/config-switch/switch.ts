@@ -15,9 +15,12 @@
  * on the volume and in `/Project` serves nobody yet, and the next try makes
  * both equal to git again (`keptVolumeHead`, ./folder.ts).
  */
+import { sessionSandboxes } from '@kortix/db';
+import { and, eq, inArray } from 'drizzle-orm';
 import { logger } from '../../lib/logger';
 import { recordAuditEvent } from '../../shared/audit';
 import { startProjectFolderCopy } from '../../drives/project-folder';
+import { db } from '../../shared/db';
 import { findConfigVolume, reconcileConfigHead } from '../config-volume';
 import { importTipForSwitch } from '../config-volume/import';
 import { withProjectGitAuth } from '../lib/git';
@@ -26,7 +29,8 @@ import type { ProjectRow } from '../lib/serializers';
 import { remoteTip } from '../repo-sync/git';
 import { syncOnce } from '../repo-sync/once';
 import { remoteKeyOf } from '../repo-sync/pass';
-import { type FileRecord, recordSwitchedState } from '../repo-sync/store';
+import { type FileRecord, recordSwitchedState, repoSyncEnabled } from '../repo-sync/store';
+import { noteOpenChangeRequests } from './change-requests';
 import { ConfigSwitchRefusedError, switchRefusalOf, type SwitchRefusal } from './errors';
 import { applyFolderCopy } from './folder';
 import { type ConfigSwitchOptions, type ConfigSwitchPlan, planConfigSwitch } from './plan';
@@ -59,6 +63,27 @@ export interface PreparedSwitch {
   report: ConfigSwitchReport;
 }
 
+export { planConfigSwitch } from './plan';
+export { openChangeRequests } from './change-requests';
+
+/**
+ * The sessions that run now. Each keeps its clone in `/workspace` with
+ * everything in it, but can push no branch from the switch on (403
+ * `git_needs_manage`): it saves with `kortix config push` or in Files.
+ */
+export const runningSessions = (projectId: string): Promise<number> =>
+  db.$count(sessionSandboxes, and(eq(sessionSandboxes.projectId, projectId), inArray(sessionSandboxes.status, ['provisioning', 'active'])));
+
+/** What happens to a push of a person from now on: GitHub sync brings it in (`on`), or nothing does (`off`). */
+export async function githubSyncOf(project: ProjectRow): Promise<'on' | 'off' | 'no_repository'> {
+  if (!project.repoUrl) return 'no_repository';
+  return (await repoSyncEnabled(project.projectId)) ? 'on' : 'off';
+}
+
+/** What the switch did once `plan` ran; a dry run says the same with `would_`. */
+export const doneStatus = (plan: ConfigSwitchPlan): 'switched' | 'healed' | 'already_switched' =>
+  plan.heal && plan.folder ? 'healed' : plan.heal && !plan.split ? 'already_switched' : 'switched';
+
 export function reportOf(plan: ConfigSwitchPlan | null, projectId: string, status: ConfigSwitchReport['status']): ConfigSwitchReport {
   const folder = plan?.folder ?? null;
   const written = folder ? [...folder.absent, ...folder.replace.map(({ file }) => file)] : [];
@@ -81,11 +106,11 @@ export function reportOf(plan: ConfigSwitchPlan | null, projectId: string, statu
   };
 }
 
-/** Step 1; null when there is nothing to bring. `after`: the project's metadata once the flag is written. */
+/** Step 1; null when there is no project. `after`: the project's metadata once the flag is written. */
 export async function prepareConfigSwitch(projectId: string, after: Record<string, unknown>, opts: ConfigSwitchOptions & { actorUserId: string | null }): Promise<PreparedSwitch | null> {
   const project = await loadProjectRow(projectId);
-  const plan = project && (await planConfigSwitch(project, after, opts));
-  if (!plan) return null;
+  if (!project) return null;
+  const plan = await planConfigSwitch(project, after, opts);
   if (plan.refusals.length) throw plan.refusals[0]!;
   if (plan.config === 'keep') {
     logger.warn(`[config-switch] project ${projectId}: the config volume holds a version git does not have; the switch keeps it, and brings git's changes since into it`);
@@ -99,7 +124,7 @@ export async function prepareConfigSwitch(projectId: string, after: Record<strin
     await applyFolderCopy(plan.project, plan.folder, { heal: plan.heal });
     await recordSwitchedState(projectId, remoteKeyOf(plan.project), switchedFiles(plan, imported !== null), imported && { commit: plan.tip!.sha, version: imported.version_id! });
   }
-  return { sha: plan.tip?.sha ?? null, config: plan.config, adopts: plan.adopts && plan.folder !== null, report: reportOf(plan, projectId, plan.heal ? (plan.folder ? 'healed' : 'already_switched') : 'switched') };
+  return { sha: plan.tip?.sha ?? null, config: plan.config, adopts: plan.adopts && plan.folder !== null, report: reportOf(plan, projectId, doneStatus(plan)) };
 }
 
 /** What both sides hold now, as GitHub sync records it: the split and every change from here on is a change to these. */
@@ -126,8 +151,10 @@ export const gitKeepsMoving = () =>
  * After the flag: bring in what reached git between the last look and the
  * write. Never throws: the switch happened. What does not come in is logged
  * and audited with its paths, and stays in git's history.
+ * Each open change request says what the switch means for it.
  */
 export async function settleConfigSwitch(projectId: string, prepared: PreparedSwitch): Promise<void> {
+  await noteOpenChangeRequests(projectId);
   if (!prepared.sha || prepared.config === 'served') return;
   try {
     if (prepared.config === 'import' && !(await gitMovedSince(projectId, prepared.sha))) return;

@@ -66,9 +66,10 @@ function runningUpload() {
   const submission: AttachmentSubmission = {
     submittedIds: ['upload-1'],
     readyAtSend: false,
-    whenReady: () =>
+    whenReady: ({ signal } = {}) =>
       new Promise((resolve, reject) => {
         settle = { resolve, reject };
+        signal?.addEventListener('abort', () => reject(signal.reason));
       }),
     retry: () => {},
     resubmit: () => {},
@@ -138,6 +139,48 @@ test('a failed upload refuses the send before any session exists, so the compose
   expect(upload.released).not.toHaveBeenCalled();
   expect(toasts).toEqual(['Network error during attachment upload']);
   expect(current().sending).toBe(false);
+});
+
+test('Cancel ends the wait for a running upload: the draft comes back, no session and no error', async () => {
+  const current = mount();
+  expect(current().cancelSend).toBeUndefined();
+  const upload = runningUpload();
+  let refused = false;
+  void current()
+    .send(TEXT, FILES, {}, upload.submission)
+    .catch(() => (refused = true));
+  await flush();
+  expect(current().sending).toBe(true);
+
+  act(() => current().cancelSend?.());
+  await flush();
+  // The rejection is what makes the composer unlock its text and files.
+  expect(refused).toBe(true);
+  expect(current().sending).toBe(false);
+  expect(current().cancelSend).toBeUndefined();
+  expect(created).toHaveLength(0);
+  expect(toasts).toEqual([]);
+
+  // The same draft still sends.
+  const again = runningUpload();
+  const sent = current().send(TEXT, FILES, {}, again.submission);
+  await flush();
+  again.finish();
+  await flush();
+  await sent;
+  expect(created).toHaveLength(1);
+});
+
+test('nothing to cancel once the uploads are ready: the create is on its way', async () => {
+  const current = mount();
+  const upload = runningUpload();
+  void current().send(TEXT, FILES, {}, upload.submission);
+  await flush();
+  expect(current().cancelSend).toBeDefined();
+  upload.finish();
+  await flush();
+  expect(created).toHaveLength(1);
+  expect(current().cancelSend).toBeUndefined();
 });
 
 test('a retried send creates one session whose first prompt carries the text and the file', async () => {

@@ -209,7 +209,9 @@ when one fails, is aborted or removed, or `signal` aborts. A rejected wait does
 not stop the upload.
 
 Ownership: `submit(ids)` hands entries to one send. They leave `attachments` and
-stop counting toward the limits. `dispose()` aborts and deletes only listed
+stop counting toward the limits. A composer that keeps the draft on screen until
+its send is accepted passes `submit(ids, { keepListed: true })`: the entries stay
+in `attachments`, marked `submitted`, with their progress. `dispose()` aborts and deletes only listed
 work, so a composer that unmounts after Send (a navigation, a remount) does not
 cancel its held uploads. The controller object lives as long as the send's `whenReady`
 promise references it. Call `forget(ids)` after the prompt POST succeeds, or

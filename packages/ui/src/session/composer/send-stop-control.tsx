@@ -5,7 +5,7 @@ import Hint from '../../primitives/hint';
 import { Kbd } from '../../primitives/kbd';
 import Loading from '../../primitives/loading';
 import { cn } from '../../lib/utils';
-import { ArrowUpIcon as ArrowUp, SquareIcon, WaveformIcon } from '@phosphor-icons/react';
+import { ArrowUpIcon as ArrowUp, SquareIcon, WaveformIcon, XIcon } from '@phosphor-icons/react';
 import { AnimatePresence, m } from 'motion/react';
 import { useTranslations } from '../../i18n';
 import { NO_MODEL_AVAILABLE_ACTION_MESSAGE } from '../models/model-availability';
@@ -43,6 +43,8 @@ export function offersComposerCall({
 
 export interface SendStopControlProps {
   isSending: boolean;
+  /** Take the send in flight back. Set only while the host still can: the spinner becomes Cancel. */
+  onCancelSend?: () => void;
   isBusy: boolean;
   onStop?: () => void;
   stopDisabled: boolean;
@@ -94,6 +96,7 @@ export interface SendStopControlProps {
 
 export function SendStopControl({
   isSending,
+  onCancelSend,
   isBusy,
   onStop,
   stopDisabled,
@@ -120,6 +123,7 @@ export function SendStopControl({
   const tCall = useTranslations('voiceCall');
   const tDesktop = useTranslations('sessionDesktop');
   const tAttachments = useTranslations('hardcodedUi.composerAttachments');
+  const tCommon = useTranslations('common');
   // One line, the same one the agent picker's tooltip carries — the two
   // controls are refusing for one reason and must not word it two ways.
   const refusal = agentUnavailable
@@ -189,14 +193,17 @@ export function SendStopControl({
   if (stopOnly && !canShowStop) return null;
 
   if (isSending && !lockForQuestion) {
+    const label = onCancelSend ? tCommon('cancel') : t('sending');
     return (
-      <Button size="icon" aria-label={t('sending')} disabled>
-        <AnimatePresence mode="popLayout" initial={false}>
-          <m.span key="pending" className="flex items-center" {...ICON_SWAP}>
-            <Loading className="size-4" />
-          </m.span>
-        </AnimatePresence>
-      </Button>
+      <Hint side="top" label={label}>
+        <Button size="icon" aria-label={label} onClick={onCancelSend} disabled={!onCancelSend}>
+          <AnimatePresence mode="popLayout" initial={false}>
+            <m.span key={onCancelSend ? 'cancel' : 'pending'} className="flex items-center" {...ICON_SWAP}>
+              {onCancelSend ? <XIcon className="size-4" /> : <Loading className="size-4" />}
+            </m.span>
+          </AnimatePresence>
+        </Button>
+      </Hint>
     );
   }
 

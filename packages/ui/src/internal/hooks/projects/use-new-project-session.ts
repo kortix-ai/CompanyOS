@@ -14,6 +14,7 @@ import {
   errorCode,
   getRequiredConnectorConnections,
   isAmbiguousCreateFailure,
+  isRefusedCreate,
   resolveCreateFailure,
 } from './new-session-failure';
 import {
@@ -47,8 +48,9 @@ import { randomUUID } from '../../lib/utils/random-uuid';
  * and `/start` are prefetched before navigation.
  *
  * The session id is minted client-side, so a create that times out can ask the
- * server whether it committed instead of creating a second session. The create
- * path is the authority on billing and connector requirements.
+ * server whether it committed, and the same create sent again after a lost
+ * answer reuses its id, instead of creating a second session. The create path
+ * is the authority on billing and connector requirements.
  *
  * `onNavigate(sessionId)` runs synchronously right before the push — use it
  * for entry-point-specific side effects (open a tab, close a drawer, timing
@@ -107,17 +109,35 @@ export type NewProjectSessionOpts = {
   };
 };
 
+/**
+ * Each project's last create that got no answer: the server may hold its session
+ * and first prompt. The same create sent again takes its id; an edited one is
+ * another message and mints its own.
+ */
+// replica-local: one browser tab's memory, never shared.
+const unansweredCreates = new Map<string, { create: string; sessionId: string }>();
+
 function makeCreateSession(
   projectId: string,
   opts: NewProjectSessionOpts,
   router: UiRouter,
   queryClient: ReturnType<typeof useQueryClient>,
 ) {
-  return async function createSessionRow() {
-    const sessionId = randomUUID();
+  const createKey = JSON.stringify(opts.create ?? {});
+  return async function createSessionRow(): Promise<string> {
+    const unanswered = unansweredCreates.get(projectId);
+    const retried = unanswered?.create === createKey;
+    const sessionId = retried ? unanswered.sessionId : randomUUID();
+    const isCommitted = (attempts?: number) =>
+      confirmCommitted(
+        async () => Boolean(await getProjectSession(projectId, sessionId, { showErrors: false })),
+        { attempts },
+      );
     markSessionFresh(sessionId);
     opts.onCreating?.(sessionId);
     if (!opts.create?.space_id) router.prefetch(uiRoutes().session(projectId, sessionId));
+    if (retried && (await isCommitted(1))) return sessionId;
+    unansweredCreates.set(projectId, { create: createKey, sessionId });
     let created: ProjectSession | undefined;
     try {
       created = await createProjectSession(projectId, {
@@ -125,16 +145,27 @@ function makeCreateSession(
         ...opts?.create,
       });
     } catch (error) {
+      const code = errorCode(error);
+      if (code === 'session_already_exists') {
+        // The first create landed after the read above: open its session. Only a
+        // 404 says that session was deleted since, and this prompt needs a new one.
+        try {
+          await getProjectSession(projectId, sessionId);
+          return sessionId;
+        } catch (readError) {
+          if (!(readError instanceof ApiError && readError.status === 404)) throw readError;
+        }
+        unansweredCreates.delete(projectId);
+        return createSessionRow();
+      }
       // A timeout is not a refusal: the server keeps running the create and
       // commits the session WITH its first prompt. Rejecting here left the
       // user on the page they sent from, composer unlocked with a prompt the
       // agent was already answering. The id is ours, so ask for it.
-      const committed =
-        isAmbiguousCreateFailure(errorCode(error)) &&
-        (await confirmCommitted(async () =>
-          Boolean(await getProjectSession(projectId, sessionId, { showErrors: false })),
-        ));
-      if (!committed) throw error;
+      if (!isAmbiguousCreateFailure(code) || !(await isCommitted())) {
+        if (isRefusedCreate(error)) unansweredCreates.delete(projectId);
+        throw error;
+      }
     }
     // Into every cached list the moment the server has the row, so the
     // sidebar shows it before the navigation and the reconciling refetch.
@@ -265,6 +296,7 @@ export function useNewProjectSession(projectId: string | undefined) {
         replaceScope: (sessionId, replacement) =>
           setProjectSessionScope(projectId, sessionId, replacement),
         onReady: (sessionId) => {
+          unansweredCreates.delete(projectId);
           // Keep the claim engaged through the navigation: the effect above
           // releases it once the browser is actually showing this session.
           useNewSessionGuardStore.getState().target(projectId, sessionId);

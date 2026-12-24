@@ -136,7 +136,7 @@ export function InstantSessionShell({
     onSubmit,
     promptInbox,
   });
-  const { submitted, firstSending, effectiveSubmission, extraSends, handleSend, forgetExtraSend } =
+  const { submitted, firstSending, cancelSend, effectiveSubmission, extraSends, handleSend, forgetExtraSend } =
     send;
   // A queued prompt runs as its author: only they edit or send it, and the
   // session's managers may remove it.
@@ -264,6 +264,7 @@ export function InstantSessionShell({
       // failed upload leaves the draft, and a reload meanwhile finds it saved.
       clearOnSend={!!submitted}
       isSending={firstSending}
+      onCancelSend={cancelSend}
       disabled={firstSending}
       // What was typed while the box boots — see `shellQueueRows`.
       aboveSlot={

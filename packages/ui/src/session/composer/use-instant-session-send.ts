@@ -10,6 +10,7 @@ import type { AttachedFile } from './session-chat-input';
 import { isFirstPromptRow } from './queue-projection';
 import type { AttachmentUploadStatus } from '../turn/user-message';
 import { promptFileParts, sentAttachmentsOf } from './uploaded-file-refs';
+import { useUploadWait } from './use-upload-wait';
 import {
   firstPromptAttachments,
   type SentAttachment,
@@ -27,7 +28,7 @@ import {
   usePendingFilesStore,
 } from './stores/session-composer-handoff-store';
 import { useTranslations } from '../../i18n';
-import { startReplyTiming, type SessionPromptOverrides, type SessionPromptPart } from '@kortix/sdk';
+import { isAbortError, startReplyTiming, type SessionPromptOverrides, type SessionPromptPart } from '@kortix/sdk';
 import {
   mintSessionWireMessageId,
   readStartStash,
@@ -149,6 +150,7 @@ interface SendEnv {
   firstSendInFlight: RefObject<boolean>;
   setFirstSending: Dispatch<SetStateAction<boolean>>;
   mountedRef: RefObject<boolean>;
+  whenReady: ReturnType<typeof useUploadWait>['whenReady'];
 }
 
 function paintSend(send: SendRequest, env: SendEnv): void {
@@ -267,10 +269,17 @@ async function deliverInChain(
   post: (attachmentParts: SessionPromptPart[]) => Promise<void>,
 ): Promise<void> {
   const { sessionId, text, files, first, clientMessageId, attachments } = send;
-  const { onSubmit, setSubmission, setExtraSends, firstSendInFlight, setFirstSending, tI18nHardcoded } =
-    env;
+  const {
+    onSubmit,
+    setSubmission,
+    setExtraSends,
+    firstSendInFlight,
+    setFirstSending,
+    tI18nHardcoded,
+    whenReady,
+  } = env;
   try {
-    await deliverInOrder(sessionId, async () => post(attachments ? await attachments.whenReady() : []));
+    await deliverInOrder(sessionId, async () => post(await whenReady(attachments)));
   } catch (error) {
     // The server never got it. The composer that sent it is still mounted
     // and restores its own draft: the hero composer for a first send, which
@@ -280,11 +289,13 @@ async function deliverInChain(
       firstSendInFlight.current = false;
       setFirstSending(false);
     } else setExtraSends((prev) => prev.filter((extra) => extra.id !== clientMessageId));
-    errorToast(
-      error instanceof Error
-        ? error.message
-        : tI18nHardcoded.raw('i18nComplete.text8cea8af247c2'),
-    );
+    // Cancel is the person's own act: the draft is back, nothing went wrong.
+    if (!isAbortError(error))
+      errorToast(
+        error instanceof Error
+          ? error.message
+          : tI18nHardcoded.raw('i18nComplete.text8cea8af247c2'),
+      );
     throw error;
   }
   attachments?.release();
@@ -526,6 +537,8 @@ interface UseInstantSessionSendResult {
   submitted: string | null;
   /** The first send waits for its uploads and its POST: its composer holds the draft, locked. */
   firstSending: boolean;
+  /** Set while the first send waits for its uploads: gives the draft back to the composer. */
+  cancelSend: (() => void) | undefined;
   effectiveSubmission: FirstPromptSubmission | null;
   extraSends: ExtraSend[];
   handleSend: (
@@ -566,6 +579,7 @@ export function useInstantSessionSend(
     setFirstSending,
     mountedRef,
   } = useSendMemory();
+  const { whenReady, cancelSend } = useUploadWait();
   const { submitted, effectiveSubmission } = useFirstPromptSources({
     sessionId,
     hydrated,
@@ -601,6 +615,7 @@ export function useInstantSessionSend(
         firstSendInFlight,
         setFirstSending,
         mountedRef,
+        whenReady,
       };
       // A new session's first prompt has no row on screen to say it waits: say it once.
       if (send.first && !onlineManager.isOnline()) infoToast(tThreads('notSentYet'));
@@ -631,6 +646,7 @@ export function useInstantSessionSend(
       firstSendInFlight,
       setFirstSending,
       mountedRef,
+      whenReady,
     ],
   );
 
@@ -642,5 +658,5 @@ export function useInstantSessionSend(
     [setExtraSends],
   );
 
-  return { submitted, firstSending, effectiveSubmission, extraSends, handleSend, forgetExtraSend };
+  return { submitted, firstSending, cancelSend, effectiveSubmission, extraSends, handleSend, forgetExtraSend };
 }

@@ -602,7 +602,7 @@ function SpaceRecentFiles({ projectId, space, onOpenFiles }: { projectId: string
  */
 function SpaceComposer({ projectId, space }: { projectId: string; space: ProjectSessionGroup }) {
   const t = useTranslations('sessionSpaces');
-  const { send, sending, draftHandoffScope } = useProjectHomeSend(projectId, { groupId: space.group_id });
+  const { send, sending, cancelSend, draftHandoffScope } = useProjectHomeSend(projectId, { groupId: space.group_id });
   const [selectedAgent, setSelectedAgent] = useState<string | null>(null);
   const metaSelected = isMyKortixAgentName(selectedAgent);
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'space', spaceId: space.group_id }), [space.group_id]);
@@ -618,6 +618,7 @@ function SpaceComposer({ projectId, space }: { projectId: string; space: Project
       draftScope={draftScope}
       draftHandoffScope={draftHandoffScope}
       isSending={sending}
+      onCancelSend={cancelSend}
       disabled={sending}
       clearOnSend={false}
       autoFocus

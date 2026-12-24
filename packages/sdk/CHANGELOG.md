@@ -5,6 +5,13 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Added (upload progress while a send holds the files)
+- `submit(ids, { keepListed: true })` on the prompt attachment controller and `usePromptAttachments`: the
+  handed-off entries stay in `attachments`, marked `submitted`, so a composer that keeps its draft on screen
+  still draws their progress. Without the option nothing changes.
+- A `409 session_already_exists` answer to a session create no longer reaches `onError`; the call still
+  rejects with the `ApiError`. A caller that sends a create again under the id it minted opens that session.
+
 ### Changed (an agent pick switches the session for every client)
 - `useSessionModelSelection` with `projectSessionId`: `agent.set` calls `PUT /workspaces/:id/sessions/:sid/agent`,
   and `agent.current` is the agent the session saves. A refused switch changes nothing and goes to `onToast`.

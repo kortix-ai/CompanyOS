@@ -60,6 +60,7 @@ export function ComposerChatInput({
   runtimeReady,
   stopDisabled,
   isSending,
+  onCancelSend,
   disabled,
   autoFocus,
   placeholder,
@@ -110,6 +111,8 @@ export function ComposerChatInput({
   stopDisabled?: boolean;
   /** Send in flight, not yet settled — spinner in the send slot (see SessionChatInput.isSending). */
   isSending?: boolean;
+  /** Take the send in flight back. See `SendStopControl`. */
+  onCancelSend?: () => void;
   disabled?: boolean;
   /**
    * What send does to this composer: clear and revoke (`true`, every in-thread
@@ -396,6 +399,7 @@ export function ComposerChatInput({
       runtimeReady={runtimeReady}
       stopDisabled={stopDisabled}
       isSending={isSending}
+      onCancelSend={onCancelSend}
       disabled={disabled}
       // A thread a space's chat opened by itself does not take the focus (`ComposerAutoFocusContext`).
       autoFocus={autoFocus ?? (contextAutoFocus ? undefined : false)}

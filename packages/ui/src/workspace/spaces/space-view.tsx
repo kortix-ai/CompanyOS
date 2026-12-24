@@ -924,7 +924,7 @@ function SpaceComposer({
         : { spaceId: space.space_id, onOpen: onOpenThread },
     [space.space_id, onOpenThread, onAutoOpenThread, oneChat],
   );
-  const { send, sending } = useProjectHomeSend(projectId, { beforeSend, space: spaceSend });
+  const { send, sending, cancelSend } = useProjectHomeSend(projectId, { beforeSend, space: spaceSend });
   const draftScope = useMemo<DraftScope>(() => ({ kind: 'space', spaceId: space.space_id }), [space.space_id]);
 
   // A prompt handed to project home (`?q=`, "start in chat") lands here, since home opens the default channel.
@@ -972,6 +972,7 @@ function SpaceComposer({
         projectId={projectId}
         draftScope={draftScope}
         isSending={sending}
+        onCancelSend={cancelSend}
         disabled={sending}
         // The box empties at the keypress; the thread on the right draws the attachments.
         clearOnSend="text-only"

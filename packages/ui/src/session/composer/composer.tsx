@@ -63,8 +63,8 @@ import { useModelConnectionGate } from '../models/use-model-connection-gate';
 import { NO_AGENT_ACCESS_HINT, NO_AGENT_ACCESS_LABEL } from './composer-agent-access';
 import { resolveProgramAgent } from './agent-selector';
 import { useComposerDropZone } from './composer-drop-zone';
-import type { DraftScope, StoredDraft, StoredUpload } from './draft/composer-draft';
-import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads, sentDraftUpload } from './draft/draft-uploads';
+import type { DraftScope, StoredDraft } from './draft/composer-draft';
+import { finishedDraftUploads, keepUnsentUploadFile, restoreDraftUploads } from './draft/draft-uploads';
 import { useComposerDraft, type DraftDocInput } from './draft/use-composer-draft';
 import { commandBlocker, sendBlocker, sendBlockerMessage } from './send-blockers';
 import {
@@ -196,6 +196,8 @@ export interface SessionChatInputProps {
   /** See `SendStopControl`. Default true. */
   canStop?: boolean;
   isSending?: boolean;
+  /** See `SendStopControl`. */
+  onCancelSend?: () => void;
   /**
    * The session sits on a rewound path: sending commits it, restoring keeps
    * the removed messages and file changes. Renders a compact Restore control
@@ -865,17 +867,7 @@ function ComposerImpl(props: SessionChatInputProps) {
     () => finishedDraftUploads(attachedFiles, promptAttachmentItems),
     [attachedFiles, promptAttachmentItems],
   );
-  /**
-   * Finished uploads a kept-on-screen send (`clearOnSend={false}`) holds until its host takes it.
-   * Submitting them hides them from the tray's list, but they are still the draft's: a reload
-   * while the host waits brings them back with the text.
-   */
-  const [sendingUploads, setSendingUploads] = useState<readonly StoredUpload[]>([]);
-  const draftUploads = useMemo(() => {
-    const listed = finishedUploads.map(({ upload }) => upload);
-    const ids = new Set(listed.map((upload) => upload.attachment_id));
-    return [...listed, ...sendingUploads.filter((upload) => !ids.has(upload.attachment_id))];
-  }, [finishedUploads, sendingUploads]);
+  const draftUploads = useMemo(() => finishedUploads.map(({ upload }) => upload), [finishedUploads]);
   const finishedUploadsRef = useRef(finishedUploads);
   useEffect(() => {
     finishedUploadsRef.current = finishedUploads;
@@ -906,7 +898,10 @@ function ComposerImpl(props: SessionChatInputProps) {
       if (draftScopedRef.current) {
         keepFilesForThisTab();
         const attachments = promptAttachmentsRef.current;
-        const ids = finishedUploadsRef.current.map(({ uploadId }) => uploadId);
+        // Not a send's: it still waits for them, and releases them itself.
+        const ids = finishedUploadsRef.current
+          .map(({ uploadId }) => uploadId)
+          .filter((id) => !activeSubmissionIdsRef.current.has(id));
         // Forget can notify a host that shares this controller. Do that outside insertion.
         if (ids.length > 0) queueMicrotask(() => attachments.forget(ids));
       }
@@ -2036,9 +2031,13 @@ function ComposerImpl(props: SessionChatInputProps) {
       if ((!trimmed && filesNow.length === 0) || submitDisabled) return;
 
       // Send never waits for an upload: the selection is handed to this send
-      // now. Only a failed upload refuses, and the Send control says why.
+      // now. Only a failed upload refuses, and the Send control says why. A
+      // composer that keeps the sent text on screen keeps its files listed too:
+      // the tiles go on drawing their progress, and the saved draft keeps each
+      // finished file until the host takes the send.
       const attachmentSubmission =
-        stash?.attachmentSubmission ?? captureAttachmentSubmission(filesNow, promptAttachments);
+        stash?.attachmentSubmission ??
+        captureAttachmentSubmission(filesNow, promptAttachments, undefined, clearOnSend === false);
       if (!attachmentSubmission) return;
 
       const filesToSend = filesNow.length > 0 ? [...filesNow] : undefined;
@@ -2075,35 +2074,6 @@ function ComposerImpl(props: SessionChatInputProps) {
           attachedFilesRef.current.map((file) => (file.kind === 'remote' ? file.url : file.uploadId)),
         ]);
       const sentDraft = reset.clear ? null : draftSnapshot();
-      // The kept draft's files stay saved until the host takes or refuses the send: a ready
-      // one now, one still uploading once it finishes.
-      const heldUploads: StoredUpload[] = [];
-      const hold = (uploads: StoredUpload[]) => {
-        heldUploads.push(...uploads);
-        setSendingUploads((held) => [...held, ...uploads]);
-      };
-      const sendSettled = new AbortController();
-      if (!reset.clear) {
-        const ready = finishedDraftUploads(filesNow, promptAttachments.attachments);
-        if (ready.length > 0) hold(ready.map(({ upload }) => upload));
-        for (const file of filesNow) {
-          const uploadId = attachedFileUploadId(file);
-          if (!uploadId || ready.some((entry) => entry.uploadId === uploadId)) continue;
-          promptAttachments.whenReady([uploadId], { signal: sendSettled.signal }).then(
-            ([part]) => {
-              const upload = sentDraftUpload(file, part);
-              if (upload && !sendSettled.signal.aborted) hold([upload]);
-            },
-            // A failed upload refuses the send; its draft returns with the tray.
-            () => {},
-          );
-        }
-      }
-      const releaseHeldUploads = () => {
-        sendSettled.abort();
-        if (heldUploads.length > 0)
-          setSendingUploads((held) => held.filter((upload) => !heldUploads.includes(upload)));
-      };
       // The host paints the message, then returns. A send with uploads returns
       // right after the paint (`deliverAfterPaint`), so the next Send never waits
       // behind them. The host releases the uploads after its POST; a send it keeps
@@ -2116,14 +2086,12 @@ function ComposerImpl(props: SessionChatInputProps) {
           onSend(trimmed, filesToSend, mentionsToSend, attachmentSubmission, placement),
         onSent: () => {
           if (sentDraft !== null && draftSnapshot() === sentDraft) clearSavedDraft();
-          releaseHeldUploads();
           for (const url of reset.urlsToRevoke) revokeUnsentPreview(url);
         },
         onFailed: () => {
           // The host refused the send before anything durable happened. Its uploads
           // are back in the tray, and the draft returns: a failed file shows its
           // Retry; a ready one sends again without re-upload.
-          releaseHeldUploads();
           sendRefused();
           const currentDoc = editorRef.current?.getDocument() ?? null;
           const currentIsEmpty = editorRef.current?.isEmpty() ?? true;

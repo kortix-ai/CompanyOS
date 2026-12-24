@@ -1,6 +1,10 @@
 'use client';
 
-import { useWorkingSessionCopy, useWorkingSessionHref } from '@/features/contact/working-session-copy';
+import {
+  isWorkingSessionPath,
+  useWorkingSessionCopy,
+  useWorkingSessionHref,
+} from '@/features/contact/working-session-copy';
 import { DitherField } from '@/features/marketing/kit/dither-field';
 import { cn } from '@kortix/ui';
 import { MarketingButton } from '@/features/marketing/kit/marketing-button';
@@ -55,7 +59,7 @@ export function CtaSection({ content }: { content?: CtaContent } = {}) {
     setLaunchHref((prev) => (prev === href ? prev : href));
   });
 
-  if (!content && pathname === workingSessionHref) return null;
+  if (!content && isWorkingSessionPath(pathname)) return null;
 
   const title = content?.title ?? override?.title ?? cta.title;
   const subtitle = content?.subtitle ?? override?.subtitle ?? cta.subtitle;

@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2180,
-  "aliases": 875,
+  "count": 2182,
+  "aliases": 876,
   "routes": [
     {
       "method": "GET",
@@ -4998,6 +4998,11 @@
       "aliasOf": "/v1/workspaces/:workspaceId/session-browser/launch"
     },
     {
+      "method": "POST",
+      "path": "/v1/projects/:workspaceId/session-create-commands/cancel",
+      "aliasOf": "/v1/workspaces/:workspaceId/session-create-commands/cancel"
+    },
+    {
       "method": "GET",
       "path": "/v1/projects/:workspaceId/session-groups",
       "aliasOf": "/v1/workspaces/:workspaceId/session-groups"
@@ -8785,6 +8790,10 @@
     {
       "method": "POST",
       "path": "/v1/workspaces/:workspaceId/session-browser/launch"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/session-create-commands/cancel"
     },
     {
       "method": "GET",

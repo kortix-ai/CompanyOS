@@ -547,7 +547,7 @@ jobs:
           dir="infra/cloudflare/workers/${WORKER}"
           [ -f "${dir}/wrangler.toml" ] || { echo "::error::${dir}/wrangler.toml does not exist"; exit 1; }
           echo "pointing ${{ needs.authorize.outputs.public_origin }} -> ${target}"
-          (cd "$dir" && npx --yes wrangler@4 deploy --var "TARGET_ORIGIN:${target}")
+          (cd "$dir" && npx --yes wrangler@4.34.0 deploy --var "TARGET_ORIGIN:${target}")
       - name: Publish GitHub deployment result
         # Describes the DEPLOY only, and is posted before the suite runs: the
         # pull request shows "View deployment" as soon as the stack serves.

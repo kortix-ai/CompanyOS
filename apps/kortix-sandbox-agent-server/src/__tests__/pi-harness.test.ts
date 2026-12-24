@@ -3020,9 +3020,8 @@ describe('pi subagents extension', () => {
       await promptAndSettle(r, 'start it in the background')
       expect(creates).toHaveLength(1)
       expect(creates[0]!.metadata).toEqual({ notify_parent: true })
-      // The live cap read the child list; nothing polled or read back the child.
-      expect(reads).toContain('list sess-pi-test')
-      expect(reads.filter((read) => read.includes('bg-child-1'))).toEqual([])
+      // No child list is read (no count cap); nothing polled or read back the child.
+      expect(reads.filter((read) => read.startsWith('list ') || read.includes('bg-child-1'))).toEqual([])
       const page = (await r.bearer(`/kortix/runtime/messages/${r.service.runtime()!.rootId}`).then((res) => res.json())) as WirePage
       const part = toolParts(page, 'agent')[0]!
       expect(part.state.status).toBe('completed')

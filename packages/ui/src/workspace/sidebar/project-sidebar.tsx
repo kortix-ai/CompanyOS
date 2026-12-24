@@ -512,7 +512,7 @@ function StandardProjectSidebar({
                   className="focus-visible:ring-ring hit-area-2 ml-2 flex shrink-0 rounded-md outline-none focus-visible:ring-2"
                   aria-label={tBot('sidebar.allBots')}
                 >
-                  <KortixLogo size={18} />
+                  <KortixLogo size={14} />
                 </Link>
               ) : menu ? (
                 <div className="min-w-0">{menu}</div>

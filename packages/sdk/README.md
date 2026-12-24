@@ -543,11 +543,14 @@ A refusal is an `ApiError` with `code` `app_domain_invalid`, `app_domain_reserve
 
 `@kortix/sdk/react` adds `useAppMachines`, `useAppVolumes`, `useAppVolumeSnapshots`, and `useAppDomains`.
 
-`send()` reads the persisted session model and
-agent before the first prompt on a handle. This prevents a snapshot-inherited
-runtime session from reusing stale snapshot defaults. A per-call choice
-overrides a `setModel()` or `setAgent()` choice. A handle choice overrides the
-persisted session default.
+`send()` reads the persisted session model before the first prompt on a
+handle. This prevents a snapshot-inherited
+runtime session from reusing stale snapshot defaults. A per-call model
+overrides a `setModel()` choice. A handle choice overrides the persisted
+session default. An agent other than the session's, from `send()` or
+`setAgent()`, switches the session to it, as `switchAgent()` does: the session
+saves it for every later prompt, and a refused switch (`409 SESSION_BUSY`)
+sends nothing.
 
 ### Saved session attachments
 

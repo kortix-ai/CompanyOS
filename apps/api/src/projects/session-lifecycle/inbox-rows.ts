@@ -6,6 +6,7 @@ import { logger } from '../../lib/logger';
 import { db } from '../../shared/db';
 import { isPgBroadcastListening, waitForLifecycleCommandSettle } from '../../shared/pg-broadcast';
 import { qualifiedColumn } from '../../shared/sql-qualified-column';
+import { SWITCH_IN_PROGRESS, withSessionAgent } from '../lib/session-agent-lock';
 import { LIFECYCLE_CLAIM_LOCK_MS } from './command-lease';
 import { compareInboxSendOrder, inboxOrderBy } from './inbox-order';
 import { type EnqueuedContinueSessionCommand, type SessionLifecycleCommandRow, promoteNextInboxRow, withNextDeliveryAttempt } from './store';
@@ -419,53 +420,58 @@ async function retryInboxPromptOnce(
     payload: sql`${sessionLifecycleCommands.payload} || '{"remintOnDelivery": true}'::jsonb`,
     updatedAt: new Date(),
   };
-  const [row] = await db
-    .update(sessionLifecycleCommands)
-    .set(promote)
-    .where(
-      and(
-        eq(sessionLifecycleCommands.commandId, promptId),
-        inboxScope(sessionId),
-        authoredBy(actor),
-        // `running` is excluded: it is already on the wire.
-        inArray(sessionLifecycleCommands.status, ['queued', 'failed', 'dead_lettered']),
-      ),
-    )
-    .returning();
-  // A STOP-PAUSED row takes the same promotion, from a `succeeded` status the
-  // list above cannot name. It is the row the hold is RENDERED on — "send now"
-  // is the hold's advertised way out — and refusing it answered 404 under a
-  // paper plane the strip only shows because the queue is paused. Worse, the
-  // 404 short-circuits `handleQueueSendNow` before its release, so the whole
-  // queue stayed held. Same statement, so the row still leaves as `promoted`
-  // and re-minted.
-  const stopPaused = row
-    ? []
-    : await db
-        .update(sessionLifecycleCommands)
-        .set({
-          ...promote,
-          // This row HAS been POSTed — that is what `stop_paused` means — so
-          // the re-POST needs a key the proxy's 10-minute dedupe claim cannot
-          // swallow. Without it "send now" is answered `duplicate`, marked
-          // forwarded, and force-closed ten minutes later, never having run.
-          // The arm above does not need it: those statuses never reached the
-          // wire under this row's key.
-          payload: withNextDeliveryAttempt(
-            sql`${sessionLifecycleCommands.payload} || '{"remintOnDelivery": true}'::jsonb`,
-          ),
-        })
-        .where(
-          and(
-            eq(sessionLifecycleCommands.commandId, promptId),
-            inboxScope(sessionId),
-            authoredBy(actor),
-            eq(sessionLifecycleCommands.status, 'succeeded'),
-            stopPausedSql,
-          ),
-        )
-        .returning();
-  const sent = row ?? stopPaused[0];
+  // A re-queued prompt is accepted again, so it takes the order every prompt
+  // takes against an agent switch (session-agent-lock.ts).
+  const sent = await withSessionAgent(sessionId, 'key share', async (tx, session) => {
+    if (session.switching) return SWITCH_IN_PROGRESS;
+    const [row] = await tx
+      .update(sessionLifecycleCommands)
+      .set(promote)
+      .where(
+        and(
+          eq(sessionLifecycleCommands.commandId, promptId),
+          inboxScope(sessionId),
+          authoredBy(actor),
+          // `running` is excluded: it is already on the wire.
+          inArray(sessionLifecycleCommands.status, ['queued', 'failed', 'dead_lettered']),
+        ),
+      )
+      .returning();
+    // A STOP-PAUSED row takes the same promotion, from a `succeeded` status the
+    // list above cannot name. It is the row the hold is RENDERED on — "send now"
+    // is the hold's advertised way out — and refusing it answered 404 under a
+    // paper plane the strip only shows because the queue is paused. Worse, the
+    // 404 short-circuits `handleQueueSendNow` before its release, so the whole
+    // queue stayed held. Same statement, so the row still leaves as `promoted`
+    // and re-minted.
+    const stopPaused = row
+      ? []
+      : await tx
+          .update(sessionLifecycleCommands)
+          .set({
+            ...promote,
+            // This row HAS been POSTed — that is what `stop_paused` means — so
+            // the re-POST needs a key the proxy's 10-minute dedupe claim cannot
+            // swallow. Without it "send now" is answered `duplicate`, marked
+            // forwarded, and force-closed ten minutes later, never having run.
+            // The arm above does not need it: those statuses never reached the
+            // wire under this row's key.
+            payload: withNextDeliveryAttempt(
+              sql`${sessionLifecycleCommands.payload} || '{"remintOnDelivery": true}'::jsonb`,
+            ),
+          })
+          .where(
+            and(
+              eq(sessionLifecycleCommands.commandId, promptId),
+              inboxScope(sessionId),
+              authoredBy(actor),
+              eq(sessionLifecycleCommands.status, 'succeeded'),
+              stopPausedSql,
+            ),
+          )
+          .returning();
+    return row ?? stopPaused[0];
+  });
   if (!sent) {
     if (!releasesBatch) return null;
     // Released and made due above, then claimed by a drain before the write:
@@ -874,6 +880,24 @@ export async function inboxSendState(sessionId: string): Promise<{ held: boolean
     .from(sessionLifecycleCommands)
     .where(inboxScope(sessionId));
   return { held: row?.held === true, pending: row?.pending === true };
+}
+
+/**
+ * Does any message of this session still have to run: a person's prompt, a
+ * Slack follow-up, a trigger, or a prompt a Stop took back (its hold's release
+ * sends it again)? `reader`: the transaction that holds the session's row.
+ */
+export async function sessionHasWaitingMessage(sessionId: string, reader: Pick<typeof db, 'select'>): Promise<boolean> {
+  const [waiting] = await reader
+    .select({ commandId: sessionLifecycleCommands.commandId })
+    .from(sessionLifecycleCommands)
+    .where(and(
+      eq(sessionLifecycleCommands.sessionId, sessionId),
+      eq(sessionLifecycleCommands.commandType, 'continue_session'),
+      or(inArray(sessionLifecycleCommands.status, ['queued', 'running']), and(inboxScope(sessionId), holdMarked())),
+    ))
+    .limit(1);
+  return !!waiting;
 }
 
 /**

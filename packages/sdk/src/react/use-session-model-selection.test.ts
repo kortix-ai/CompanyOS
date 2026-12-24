@@ -143,7 +143,8 @@ test('a pick made while an older one settles is not overwritten, and still count
 test('switching to an agent that has its own model keeps the pick', async () => {
   mockApi();
   const agent = (name: string, own: typeof A) => ({ name, mode: 'primary' as const, permission: [], options: {}, model: own });
-  await render({ ...THREAD, agents: [agent('first', A), agent('second', C)] });
+  // A composer with no durable session; `use-session-agent-switch.test.ts` covers one that has it.
+  await render({ sessionId: THREAD.sessionId, projectSessionId: undefined, agents: [agent('first', A), agent('second', C)] });
   pick(B);
   act(() => { selection?.agent.set('second'); });
   expect(selection?.agent.current?.name).toBe('second');

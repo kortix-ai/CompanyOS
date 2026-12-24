@@ -24,6 +24,7 @@ import {
   requestedPromptManagedModelId,
   runPrePromptEnvSync,
 } from '../pre-prompt-env-sync';
+import { withPromptAgent } from '../prompt-body';
 import {
   PROMPT_TRANSCRIPT_READ_LIMIT,
   WIRE_ID_PLACED_HEADER,
@@ -45,7 +46,7 @@ import { botMemoryOn, channelsFlagOn, isMemoryTurnRoute, memoryChannelsOn, memor
 import { isMyKortixAgentName } from '@kortix/shared';
 import { logger } from '../../lib/logger';
 import { isPlatinumConfigured } from '../../shared/platinum';
-import { chatThreadBoardTurn, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
+import { chatThreadBoardTurn, loadSwitchedAgent, messageAddressesOnlyPeople, missingClaudeSubscription, notifyMessageMentions, reactionsTurnContext, sessionModelPin, sessionSpaceAgents, sessionWhereTurn } from '../../projects/surface';
 import type { StartedListings } from '../../memory/store-turn';
 import type { ForwardRequest, ForwardState } from './context';
 
@@ -323,6 +324,11 @@ export async function syncEnvBeforeTurnStart(
   providerHeaders: Record<string, string>,
 ): Promise<Response | null> {
   const { record, sandboxId, port, userId, origin, serviceKey, access, incomingHeaders, promptDedupeKey } = req;
+  const notLoaded = await runSwitchedAgent(req, state);
+  if (notLoaded) {
+    if (promptDedupeKey && !state.promptDeliveryMayHaveReachedUpstream) releasePromptDelivery(promptDedupeKey);
+    return notLoaded;
+  }
   const requestedAgent = requestedPromptAgent(state.requestBody);
   // Authorization runs before the dedupe claim. Drop only the legacy
   // 'default' sentinel so the runtime resolves the manifest's `default_agent` (the
@@ -381,6 +387,22 @@ export async function syncEnvBeforeTurnStart(
     return refusal;
   }
   await addMemoryTurnLayers(req, state, memoryListings);
+  return null;
+}
+
+/**
+ * The turn of a session that switched its agent on this box (KRTX-5912). The box loads the agent first. Its own default
+ * stays the agent it was created with, so a turn that names none names the session's. Returns the refusal, or null.
+ * A Managed PI session has no daemon that loads a config, as for the env push.
+ */
+async function runSwitchedAgent({ record, origin }: ForwardRequest, state: ForwardState): Promise<Response | null> {
+  if (typeof record.switchedAgentLoaded !== 'boolean' || record.provider === 'managed_pi') return null;
+  if (!record.switchedAgentLoaded) {
+    const failed = await loadSwitchedAgent(record.sessionId, record.agentName);
+    if (failed) return jsonProxyError({ ...failed, code: 'AGENT_NOT_LOADED' }, failed.retry ? 503 : 409, origin);
+  }
+  const named = requestedPromptAgent(state.requestBody);
+  if (record.agentName && (!named || named === DEFAULT_AGENT_SENTINEL)) state.requestBody = withPromptAgent(state.requestBody, record.agentName);
   return null;
 }
 

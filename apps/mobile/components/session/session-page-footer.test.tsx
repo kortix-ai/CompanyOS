@@ -77,13 +77,25 @@ let busy = false;
 /** Overrides the busy/idle status the session store reports. */
 let statusOverride: Record<string, unknown> | null = null;
 let thread: unknown = null;
+type ComposerProps = { onSend: (text: string, options: { agent?: string; model?: unknown; variant?: string }) => Promise<void>; onAgentChange: (name: string) => void; onCommand?: (command: { name: string }) => unknown; onEnqueue?: (text: string, options: { model?: unknown }) => Promise<void> };
+let composer: ComposerProps | undefined;
+const posted: unknown[] = [];
+const picks: string[] = [];
+const errors: string[] = [];
+let pendingQuestions: unknown[] = [];
+let pendingSwitch: Promise<boolean> | null = null;
+let resolvedModel: { providerID: string; modelID: string } | null = null;
+let resolvedAgent: { name: string } | null = null;
+let sessionModels: { providerID: string; modelID: string }[] = [];
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
-  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }) },
+  'expo-crypto': { randomUUID: () => crypto.randomUUID() },
+  '@/lib/session/wire-message-id': { mintWireMessageId: () => 'msg_test' },
+  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { posted.push(input.overrides); return { state: 'queued' }; } },
   '@/components/ui/button': { Button: host('queue-button') },
   '@/components/ui/text': { Text: host('text') },
-  '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot }: { inputSlot?: React.ReactNode }) => React.createElement('composer', null, inputSlot) },
+  '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot, ...props }: ComposerProps & { inputSlot?: React.ReactNode }) => { composer = props; return React.createElement('composer', null, inputSlot); } },
   'react-native': {
     View: host('view'),
     ScrollView: host('scroll-view'),
@@ -104,6 +116,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     // The pre-fix page subscribed to keyboard motion; kept so this file runs against it.
     KeyboardEvents: { addListener: () => ({ remove: noop }) },
     KeyboardGestureArea: Pass,
+    KeyboardController: { isVisible: () => false, dismiss: noop },
     useKeyboardHandler: noop,
     useReanimatedKeyboardAnimation: () => ({ progress: { value: 0 }, height: { value: 0 } }),
   },
@@ -117,10 +130,14 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
-  '@/components/kortix/toast-provider': { useToast: () => ({ error: noop, info: noop }) },
+  '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
   '@/hooks/useLiveUpdates': { useLiveUpdates: () => ({ paused: false, statusLabel: null }) },
   '@/lib/session/first-prompt-seed': { useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
-  '@/lib/session/failed-sends': { useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored },
+  '@/lib/session/failed-sends': {
+    useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored,
+    sendIdsFor: () => ({ clientMessageId: 'client_test', messageId: 'msg_test' }),
+    useFailedSendStore: { getState: () => ({ markFailed: (_session: string, id: string) => { calls.push(`failed ${id}`); } }) },
+  },
   '@/lib/projects/hooks': {
     useProjectDetail: () => query(),
     useComposerModels: () => ({ providers: [], models: [], modelDefaults: undefined, isLoading: false, refetchModelCount: noop }),
@@ -132,7 +149,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useMessageQueueStore: { getState: () => ({ hydrate: async () => {}, getSessionMessages: () => [], remove: noop }) },
   },
   '@/lib/session/local-config': {
-    useResolvedConfig: () => ({ agent: null, agents: [], model: null, modelKey: null, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
+    useResolvedConfig: () => ({ agent: resolvedAgent, agents: [], model: null, modelKey: resolvedModel, sessionModels, variant: null, variants: [], setAgent: noop, setModel: noop, setVariant: noop }),
   },
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
@@ -149,7 +166,7 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/lib/session/session-store': {
     useSessionStatus: () => statusOverride ?? (busy ? BUSY : IDLE),
     isOptimisticMessage: () => optimistic,
-    usePendingQuestions: () => [],
+    usePendingQuestions: () => pendingQuestions,
     usePendingPermissions: () => [],
   },
   '@kortix/sdk/react': {
@@ -174,9 +191,11 @@ const fakes: Record<string, Record<string, unknown>> = {
       retry: async (id: string) => { calls.push(`retry ${id}`); },
       remove: async (id: string) => { calls.push(`remove ${id}`); return { prompt_id: id, client_message_id: `client_${id}`, message_id: `msg_${id}`, parts: [], overrides: null }; },
     }),
+    useSessionAgentSwitch: () => ({ switchAgent: (name: string) => { picks.push(name); }, pendingSwitch: () => pendingSwitch }),
+    useSessionWorkingStore: { getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }) },
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
-      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useSessionWorkingStore'].map((name) => [name, noop]),
+      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal'].map((name) => [name, noop]),
     ),
   },
 };
@@ -430,4 +449,129 @@ test('a queue row naming a real message id never hides that message', async () =
   expect(await renderQueue(rowsOf(1, false))).toEqual([]);
   const [turn] = allOf('session-turn');
   expect(turn.props.turn.assistant.map((message: { message_id: string }) => message.message_id)).toEqual(['msg_a0']);
+});
+
+test("a message sent right after an agent pick waits for the switch: it carries the picked agent's model, and a refusal sends nothing (KRTX-5912)", async () => {
+  busy = false;
+  thread = threadOf(rowsOf(1, false));
+  const page = () => <SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={() => {}} onOpenDrawer={noop} />;
+  resolvedModel = { providerID: 'kortix', modelID: 'model-a' };
+  await act(async () => { tree = create(page()); });
+  const settled = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+
+  const pick = Promise.withResolvers<boolean>();
+  pendingSwitch = pick.promise;
+  await act(async () => {
+    composer?.onAgentChange('reviewer');
+    void composer?.onSend('for the picked agent', { model: resolvedModel });
+    await settled();
+  });
+  expect(picks).toEqual(['reviewer']);
+  expect(posted).toEqual([]);
+  resolvedModel = { providerID: 'kortix', modelID: 'model-b' };
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { pick.resolve(true); await settled(); });
+  expect(posted).toEqual([{ agent: null, model: { providerID: 'kortix', modelID: 'model-b' }, variant: null }]);
+
+  // A pick that settled after Send (its uploads ran): the message carries the picked agent's model too.
+  pendingSwitch = null;
+  resolvedAgent = { name: 'reviewer' };
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { void composer?.onSend('sent before the pick', { agent: 'generic', model: { providerID: 'kortix', modelID: 'model-a' } }); await settled(); });
+  expect(posted.at(-1)).toEqual({ agent: null, model: { providerID: 'kortix', modelID: 'model-b' }, variant: null });
+  resolvedAgent = null;
+
+  pendingSwitch = Promise.resolve(false);
+  await act(async () => { void composer?.onSend('not for the old agent', { model: resolvedModel }); await settled(); });
+  expect(posted).toHaveLength(2);
+  // Kept in the thread as "Not sent · Try again".
+  expect(calls).toEqual(['failed msg_test']);
+  // Into a running turn: the composer keeps the draft, and the refusal's own toast is the only one.
+  let refusal = '';
+  await act(async () => { await composer?.onEnqueue?.('not for the old agent either', { model: resolvedModel }).catch((error: Error) => { refusal = error.message; }); });
+  expect(refusal).toContain('switch was refused');
+  expect(errors).toEqual([]);
+  // A clarification of an open question has no draft to go back to: it stays in the thread as "Not sent · Try again".
+  calls.length = 0;
+  pendingQuestions = [{ id: 'question_test', sessionID: 'ses_test', questions: [{ question: 'Which one?', header: 'Pick', options: [] }] }];
+  await act(async () => { tree?.update(page()); });
+  await act(async () => { void composer?.onSend('what do you mean?', { model: resolvedModel }); await settled(); });
+  expect(calls).toEqual(['failed msg_test']);
+  expect(posted).toHaveLength(2);
+  pendingQuestions = [];
+  await act(async () => { tree?.update(page()); });
+  // A `/` command stays in the composer while a pick switches the session.
+  expect(composer?.onCommand?.({ name: 'review' })).toBe(false);
+
+  // The person opens another thread while the switch runs: its model is never sent to this session.
+  const moved = Promise.withResolvers<boolean>();
+  pendingSwitch = moved.promise;
+  await act(async () => { void composer?.onSend('still for this session', { model: resolvedModel }); await settled(); });
+  resolvedModel = { providerID: 'kortix', modelID: 'model-of-the-other-thread' };
+  await act(async () => { tree?.update(<SessionPage sessionId="ses_other" projectId="project" projectSessionId="other-session" onBack={noop} onOpenDrawer={noop} />); });
+  await act(async () => { moved.resolve(true); await settled(); });
+  expect(posted.at(-1)).toEqual({ agent: null, model: null, variant: null });
+  tree = undefined;
+  pendingSwitch = null;
+  resolvedModel = null;
+});
+
+test("a message whose thread is left before it is posted names no default of an agent the session left, and keeps every other model (KRTX-5912)", async () => {
+  busy = false;
+  thread = threadOf(rowsOf(1, false));
+  const chosen = { providerID: 'kortix', modelID: 'model-c' };
+  const options = { agent: 'generic', model: chosen, variant: 'high' };
+  const none = { agent: null, model: null, variant: null };
+  const kept = { agent: null, model: chosen, variant: 'high' };
+  resolvedAgent = { name: 'generic' };
+  const settled = async () => { await new Promise((resolve) => setTimeout(resolve, 5)); };
+  /** Send on a new page and leave it: before the switch settles, or before the upload ends. */
+  // A new `onBack` renders the memoized page again.
+  const page = () => <SessionPage sessionId="ses_test" projectId="project" projectSessionId="project-session" onBack={() => {}} onOpenDrawer={noop} />;
+  const sendAndLeave = async (waitsFor: 'switch' | 'upload', ...pick: string[]) => {
+    posted.length = 0;
+    const switching = Promise.withResolvers<boolean>();
+    pendingSwitch = pick.length ? switching.promise : null;
+    await act(async () => { tree = create(page()); });
+    const send = composer?.onSend;
+    // The first of two quick picks hears of the switch last.
+    for (const [i, name] of pick.entries()) {
+      if (i < pick.length - 1) pendingSwitch = switching.promise.then(async (ran) => { await settled(); return ran; });
+      composer?.onAgentChange(name);
+      pendingSwitch = switching.promise;
+    }
+    if (waitsFor === 'switch') void send?.('sent before leaving', options);
+    await act(async () => { tree?.unmount(); });
+    switching.resolve(true);
+    await settled();
+    await settled();
+    if (waitsFor === 'upload') { pendingSwitch = null; await send?.('with a file', options); }
+    return posted;
+  };
+  expect(await sendAndLeave('switch', 'reviewer')).toEqual([none]);
+  expect(await sendAndLeave('upload', 'reviewer')).toEqual([none]);
+  // No switch: nothing to drop.
+  expect(await sendAndLeave('upload')).toEqual([kept]);
+  expect(await sendAndLeave('upload', 'reviewer', 'generic')).toEqual([kept]);
+  // Another client switched the session back after a pick here.
+  posted.length = 0;
+  pendingSwitch = Promise.resolve(true);
+  await act(async () => { tree = create(page()); });
+  await act(async () => { composer?.onAgentChange('reviewer'); await settled(); });
+  resolvedAgent = { name: 'reviewer' };
+  await act(async () => { tree?.update(page()); });
+  resolvedAgent = { name: 'generic' };
+  await act(async () => { tree?.update(page()); });
+  const send = composer?.onSend;
+  await act(async () => { tree?.unmount(); });
+  pendingSwitch = null;
+  await send?.('with a file', options);
+  expect(posted).toEqual([kept]);
+  // The session's own model (picked for it, or the one it runs on) stays across a switch.
+  sessionModels = [{ ...chosen }];
+  expect(await sendAndLeave('switch', 'reviewer')).toEqual([kept]);
+  sessionModels = [];
+  tree = undefined;
+  pendingSwitch = null;
+  resolvedAgent = null;
 });

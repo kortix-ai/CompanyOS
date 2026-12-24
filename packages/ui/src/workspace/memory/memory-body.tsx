@@ -130,8 +130,10 @@ export function MemoryBody({
   });
 
   // Edit turns the same document editable; Cancel puts the page back as it was.
+  // `useEditor` can hand the first effects an editor it already destroyed; its
+  // replacement renders next and runs this again.
   useEffect(() => {
-    if (!editor) return;
+    if (!editor || editor.isDestroyed) return;
     editor.setEditable(editing);
     if (editing) editor.commands.focus('end', { scrollIntoView: false });
     else editor.commands.setContent(initial, { emitUpdate: false });

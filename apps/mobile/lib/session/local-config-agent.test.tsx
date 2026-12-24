@@ -73,3 +73,21 @@ test('model choices remain distinct when two sessions use the same agent', async
   expect(config().modelKey?.modelID).toBe('first');
   await act(async () => tree.unmount());
 });
+
+test("a project session's saved agent outranks this phone's pick (KRTX-5912)", async () => {
+  // The phone picked reviewer for this session; another client switched the session to writer.
+  useLocalConfigStore.setState({ sessionAgents: { 'session-saved': 'reviewer' } });
+  function SavedComposer({ boundAgent }: { boundAgent: string | null }) {
+    current = useResolvedConfig({ agents, models: [], sessionKey: 'session-saved', boundAgent, latestAgent: 'reviewer' });
+    return null;
+  }
+  const rendered: { tree?: ReactTestRenderer } = {};
+  await act(async () => {
+    rendered.tree = create(<SavedComposer boundAgent="writer" />);
+  });
+  expect(config().agent?.name).toBe('writer');
+  // A thread with no saved agent keeps the phone's pick.
+  await act(async () => rendered.tree?.update(<SavedComposer boundAgent={null} />));
+  expect(config().agent?.name).toBe('reviewer');
+  await act(async () => rendered.tree?.unmount());
+});

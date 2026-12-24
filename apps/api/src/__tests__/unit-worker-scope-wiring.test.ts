@@ -142,6 +142,7 @@ const NOT_WORKERS: Record<string, string> = {
   'drives/path-leases.ts': 'renews the path lease of one move or delete while its storage call runs; cleared when it settles',
   'projects/session-lifecycle/command-lease.ts':
     'renews the lock of one claimed command while its drain lane or inline create runs',
+  'projects/lib/session-agent-lock.ts': 'renews the lease of one running agent switch; cleared when it settles',
   'router/config/model-pricing.ts': 'refreshes the in-memory model pricing',
   'sandbox-proxy/ws-proxy.ts': 'keepalive ping on one open preview WebSocket',
   'sandbox-proxy/preview-bridge.ts':

@@ -50,6 +50,7 @@ const { configureKortix } = await import('@kortix/sdk');
 const { usePromptAttachments } = await import('@kortix/sdk/react');
 type DraftScope = import('./draft/composer-draft').DraftScope;
 type Editor = import('@tiptap/core').Editor;
+type JSONContent = import('@tiptap/core').JSONContent;
 
 const VIEWER = 'synthetic-viewer';
 const PROJECT = 'synthetic-project';
@@ -85,9 +86,14 @@ const UPLOAD = {
   isImage: false,
 };
 
-async function mount(uploads: (typeof UPLOAD)[] = [], mode?: 'kept' | 'shared') {
+async function mount(
+  uploads: (typeof UPLOAD)[] = [],
+  mode?: 'kept' | 'shared',
+  draft: JSONContent = doc(DRAFT),
+  overrides: Partial<SessionChatInputProps> = {},
+) {
   // The draft a person typed earlier on this page, as the store keeps it.
-  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: doc(DRAFT), files: [], uploads });
+  writeDraft(SCOPE, { v: 1, u: VIEWER, doc: draft, files: [], uploads });
   const container = document.createElement('div');
   document.body.appendChild(container);
   const created = createRoot(container);
@@ -101,6 +107,7 @@ async function mount(uploads: (typeof UPLOAD)[] = [], mode?: 'kept' | 'shared') 
     projectId: PROJECT,
     draftScope: SCOPE,
     clearOnSend: false,
+    ...overrides,
   };
   function SharedComposer() {
     const promptAttachments = usePromptAttachments(PROJECT);
@@ -123,7 +130,7 @@ async function mount(uploads: (typeof UPLOAD)[] = [], mode?: 'kept' | 'shared') 
     });
   render('visible');
   // TipTap mounts its editor in an effect (`immediatelyRender: false`), then the draft restores.
-  for (let i = 0; i < 30 && editor()?.textContent !== DRAFT; i++) await tick();
+  for (let i = 0; i < 30 && !editor()?.textContent?.includes(DRAFT); i++) await tick();
   return render;
 }
 
@@ -171,6 +178,38 @@ afterEach(() => {
   act(() => root?.unmount());
   host?.remove();
   root = null;
+});
+
+// KRTX-5912: a host that is still switching the session's agent does not take a `/` command.
+test('a `/` command its host does not take stays in the composer, and the next Enter sends it', async () => {
+  let takes = false;
+  const onCommand = mock(() => takes);
+  const draft = doc(DRAFT);
+  const command = { type: 'mention', attrs: { kind: 'command', label: 'review', value: 'review' } };
+  await mount(
+    [],
+    undefined,
+    {
+      ...draft,
+      content: [{ type: 'paragraph', content: [command, { type: 'text', text: ` ${DRAFT}` }] }],
+    },
+    {
+      onCommand,
+      commands: [{ name: 'review', template: '', hints: [] }],
+      clearOnSend: true,
+    },
+  );
+  await pressEnter();
+  expect(onCommand).toHaveBeenCalledTimes(1);
+  expect(editor()?.textContent).toContain(DRAFT);
+  expect(JSON.stringify(stored())).toContain(DRAFT);
+
+  takes = true;
+  await tick();
+  await pressEnter();
+  expect(onCommand).toHaveBeenCalledTimes(2);
+  expect(editor()?.textContent).not.toContain(DRAFT);
+  expect(onSend).not.toHaveBeenCalled();
 });
 
 describe('a composer that keeps the sent text on screen', () => {

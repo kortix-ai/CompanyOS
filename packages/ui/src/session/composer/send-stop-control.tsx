@@ -215,7 +215,7 @@ export function SendStopControl({
             <m.span key={onCancelSend ? 'cancel' : 'pending'} className="flex items-center" {...ICON_SWAP}>
               {onCancelSend ? (
                 <span className="relative flex items-center justify-center">
-                  <Loading className="absolute size-6" />
+                  <Loading className="absolute size-6 [&_circle]:stroke-2" />
                   <XIcon className="size-3" />
                 </span>
               ) : (

@@ -439,6 +439,28 @@ describe('desktop tabs: open and close', () => {
     expect(closeTab(s, s.activeId!).navigateTo).toBe(models);
   });
 
+  test('Close others and Close to the right on an unrelated tab clear the old link opener', () => {
+    const tab = (id: string, openerId?: string, pinned?: boolean) =>
+      ({ id, path: s1Path(Number(id)), openerId, pinned });
+    // Tab 1 opened tab 3; the menu acts on tab 4, or on tab 9 below.
+    let s: ProjectTabs = {
+      ...empty,
+      tabs: [tab('1', undefined, true), tab('2', undefined, true), tab('3', '1', true), tab('4'), tab('5')],
+      activeId: '1',
+    };
+    s = via(s, closeOthers(s, '4'));
+    s = via(s, closeTab(s, '4').state);
+    expect(s.activeId).toBe('3');
+    expect(closeTab(s, '3').state.activeId).toBe('2');
+
+    s = { ...empty, tabs: [tab('1'), tab('2'), tab('3', '1'), tab('9'), tab('5', '1')], activeId: '5' };
+    s = via(s, closeToRight(s, '9'));
+    expect(s.activeId).toBe('9');
+    s = via(s, closeTab(s, '9').state);
+    expect(s.activeId).toBe('3');
+    expect(closeTab(s, '3').state.activeId).toBe('2');
+  });
+
   test('a reopened link tab has no opener: closing it again selects the right neighbour', () => {
     let s = nav(empty, s1);
     s = via(s, openTab(s, models));

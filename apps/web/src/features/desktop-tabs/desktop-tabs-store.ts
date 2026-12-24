@@ -313,8 +313,9 @@ export function closeTab(
 
 /** Keep only `id` (and every pinned tab). */
 export function closeOthers(state: ProjectTabs, id: string): ProjectTabs {
-  const keep = state.tabs.filter((t) => t.id === id || t.pinned);
-  const gone = state.tabs
+  const { tabs } = activateTab(state, id);
+  const keep = tabs.filter((t) => t.id === id || t.pinned);
+  const gone = tabs
     .map((t, index) => ({ ...t, index }))
     .filter((t) => !keep.some((k) => k.id === t.id));
   return {
@@ -333,9 +334,15 @@ export function closeToRight(state: ProjectTabs, id: string): ProjectTabs {
     .slice(idx + 1)
     .filter((t) => !t.pinned);
   if (gone.length === 0) return state;
-  const tabs = state.tabs.filter((t) => !gone.some((g) => g.id === t.id));
-  const activeId = tabs.some((t) => t.id === state.activeId) ? state.activeId : id;
-  return { tabs, activeId, closed: [...state.closed, ...gone].slice(-MAX_CLOSED) };
+  const kept = (t: DesktopTab) => !gone.some((g) => g.id === t.id);
+  const next = state.tabs.some((t) => t.id === state.activeId && kept(t))
+    ? state
+    : activateTab(state, id);
+  return {
+    tabs: next.tabs.filter(kept),
+    activeId: next.activeId,
+    closed: [...state.closed, ...gone].slice(-MAX_CLOSED),
+  };
 }
 
 export function reopenClosed(state: ProjectTabs): ProjectTabs {

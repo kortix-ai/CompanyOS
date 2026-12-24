@@ -19,6 +19,7 @@ import { keepsWireIdOnStableRuntime } from './forwarded-placement';
 import { recordSteerFallback } from './command-transitions';
 import { MAX_LIVE_PLACEMENT_REPAIRS, hasLaterForwardedSibling, recordRepairedForward, remintForRepair, remintWireMessageId, verifyLivePlacement } from './inbox-placement';
 import { MAX_RUNTIME_UNREACHABLE_RETRIES, markCommandFailed, parkPromptForUnreachableRuntime, markCommandForwarded, requeueForAdmission, requeueUnlandedPrompt, markCommandSucceeded, type SessionLifecycleCommandRow, type QueuedContinueSessionPayload } from './store';
+import { firstPromptPersonId } from './pending-prompt';
 import type { PromptOverridesWire, PromptPartWire } from './prompt-payload';
 import { DELIVERY_FAILURE_COPY, type SessionDeliveryOutcome, type SessionInvocationSource } from './types';
 import { inboxPromptPersonId, promptAuthorName } from '../lib/prompt-author';
@@ -171,6 +172,7 @@ export async function deliverQueuedContinue(row: SessionLifecycleCommandRow, pay
         ...(payload.bindTurnIdentity ? { bindTurnIdentity: true } : {}),
         // A Bot chat prompt names its sender in its own first line (`senderStamped`).
         authorUserId: payload.senderStamped ? null : inboxPromptPersonId({ actorUserId: row.actorUserId, payload }),
+        firstPromptPersonId: firstPromptPersonId(row),
         ...(payload.authorSessionId ? { authorSessionId: payload.authorSessionId } : {}),
         ...(payload.noticeAuthorSessionIds?.length ? { noticeAuthorSessionIds: payload.noticeAuthorSessionIds } : {}),
         ...(payload.clientMessageId ? {} : { queuedAt: row.createdAt }),

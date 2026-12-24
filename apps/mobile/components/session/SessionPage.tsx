@@ -219,8 +219,6 @@ import {
   type TrackedMention,
 } from './SessionChatInput';
 import { SandboxHealthPill } from './SandboxHealthPill';
-import { LiveUpdatesPausedPill } from './LiveUpdatesPausedPill';
-import { useLiveUpdates } from '@/hooks/useLiveUpdates';
 import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
 import { SessionTurn } from './SessionTurn';
@@ -512,10 +510,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   const { retryTranscript } = sync;
   const loadOlderRef = useRef(loadOlder);
   loadOlderRef.current = loadOlder;
-
-  // Live stream health (COR-144): "Last update … ago" in the header and the
-  // "Live updates paused · Reconnect" pill above the composer.
-  const liveUpdates = useLiveUpdates();
 
   // Pull to refresh (Jay, 2026-09-23): re-reads this session's transcript
   // (the SDK's tail reconcile) — the chat refreshes, the page does not
@@ -2471,7 +2465,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
             title={title}
             leading={sessionTitleLeading}
             onPress={onRenamePress}
-            status={liveUpdates.paused ? liveUpdates.statusLabel : null}
           />
         }
       >
@@ -2593,13 +2586,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       {/* Sandbox health pill — full-width row immediately above the chat
           input. Self-hides (returns null) when the sandbox is reachable,
           so it takes no layout space the rest of the time. */}
-      {!hasQuestion && (
-        <SandboxHealthPill
-          whenReachable={
-            liveUpdates.paused ? <LiveUpdatesPausedPill onReconnect={liveUpdates.reconnect} /> : null
-          }
-        />
-      )}
+      {!hasQuestion && <SandboxHealthPill />}
 
       {/* Bottom area — question prompt OR chat input, above the safe area. */}
         <View onLayout={handleBottomAreaLayout}>

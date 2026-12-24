@@ -1416,6 +1416,10 @@
           "name": "Volumen konfiguracije",
           "description": "Konfiguracija ovog radnog prostora (kortix.yaml, agents/, skills/) nalazi se na jednom Platinum volumenu sa verzijama umesto u gitu. Kortix ga uključuje, jedan radni prostor po jedan."
         },
+        "memory_v2": {
+          "name": "Memorija v2",
+          "description": "Memorija ima tri dela: viki, memoriju svakog agenta i Samo ja. Agenti vide svaki indeks u svakom koraku i otvaraju stranice koje su im potrebne. Potreban je konfiguracioni volumen. Kortix ga uključuje, jedan radni prostor po jedan."
+        },
         "change_request_automerge": {
           "name": "Automatsko spajanje zahteva za izmenu",
           "description": "Zahtev za izmenu agenta koji ima dozvolu `project.config.automerge` spaja se sam umesto da čeka pregled. Kortix ga uključuje, jedan radni prostor po jedan."
@@ -24525,6 +24529,14 @@
     "manageFolderAccess": "Управљај приступом",
     "viewFolderAccess": "Прикажи приступ",
     "myDrive": "My drive",
+    "workspaceFolder": "Radni prostor",
+    "namedFolder": "{name} (fascikla)",
+    "memory": {
+      "title": "Memorija",
+      "wiki": "Viki",
+      "agents": "Agenti",
+      "onlyMe": "Samo ja"
+    },
     "allFiles": "All files",
     "users": "Корисници",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24619,8 +24631,8 @@
       "key_scope_insufficient": "Ваш приступни кључ не дозвољава да се овде мења ко има приступ.",
       "grantee_not_in_workspace": "Та особа није у овом радном простору. Прво је додајте у радни простор, па поделите.",
       "config_path_follows_agent": "Приступ овој датотеци прати дефиницију њеног агента. Уместо тога поделите датотеку агента у /Config/agents.",
-      "project_folder_not_shareable": "/Project прати приступ репозиторијуму и овде не може да се дели.",
-      "project_folder_follows_repository": "/Project прати приступ репозиторијуму. Поделите га са агентом или промените приступ особе репозиторијуму.",
+      "project_folder_not_shareable": "Radni prostor прати приступ репозиторијуму и овде не може да се дели.",
+      "project_folder_follows_repository": "Radni prostor прати приступ репозиторијуму. Поделите га са агентом или промените приступ особе репозиторијуму.",
       "agent_view_follows_release": "Приказ овог агента прати његову објављену верзију. Уместо тога промените агента.",
       "files_reserved_name_taken": "Фасцикла на врху већ користи резервисано име: {folders}. Преименујте је, па покушајте поново.",
       "files_move_crosses_config": "Ништа се не премешта између Датотека и подешавања радног простора.",
@@ -28212,12 +28224,6 @@
       "searchResults": "Резултати претраге",
       "palette": {
         "heading": "Меморија"
-      },
-      "company": {
-        "subtitle": "Оно што зна сваки агент у овом радном простору.",
-        "title": "Меморија радног простора",
-        "place": "Радни простор",
-        "unavailable": "Још није доступна у овом радном простору."
       },
       "rememberThis": {
         "label": "Запамти ово",

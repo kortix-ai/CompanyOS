@@ -8,7 +8,8 @@ import { type ReactElement, type ReactNode, useEffect, useMemo, useState } from 
 
 import { useTranslations } from '../../i18n';
 import { useDebounce } from '../../internal/hooks/use-debounced-value';
-import { uiRoutes } from '../../lib/routes';
+import { PROJECT_FOLDER_DIR, PROJECT_FOLDER_MEMORY_DIR } from '@kortix/shared';
+import { driveFolderHref } from '../../files/drives/drive-path-param';
 import { cn } from '../../lib/utils';
 import { Button } from '../../primitives/button';
 import { Disclosure, DisclosureContent, DisclosureTrigger } from '../../primitives/disclosure';
@@ -297,7 +298,7 @@ function MemoryPageGroup({
 export function CompanyMemoryLink({ projectId }: { projectId: string }) {
   const t = useTranslations('spaces.memory');
   const company = useProjectMemoryPages(projectId, 'company');
-  const href = uiRoutes().memory(projectId);
+  const href = driveFolderHref(projectId, `${PROJECT_FOLDER_DIR}/${PROJECT_FOLDER_MEMORY_DIR}`);
   if (!href || !company.data) return null;
   return (
     <UiLink

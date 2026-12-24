@@ -285,6 +285,9 @@ export interface ContinueSessionCommand {
    * KRTX-5121). Absent for a trigger, a channel relay or another session.
    */
   authorUserId?: string | null;
+  /** The person whose first prompt of a new session this is (`firstPromptPersonId`):
+   *  the turn may read their personal memory with no bind. */
+  firstPromptPersonId?: string | null;
   /** The agent session that sent this prompt (`payload.authorSessionId`). It
    *  decides the delivery's credential binding (`deliveryCredentialBinding`). */
   authorSessionId?: string | null;

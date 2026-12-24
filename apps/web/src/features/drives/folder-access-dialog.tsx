@@ -94,7 +94,7 @@ export function FolderAccessDialog({
       {/* `path_access` off keeps the dialog as it was; on, it takes the Modal defaults (kortix-design-system overlays.md). */}
       <ModalContent className={pathAccess ? undefined : 'sm:max-w-lg'}>
         <ModalHeader>
-          <ModalTitle>{t('shareTitle', { name: folderName(path, t('files')) })}</ModalTitle>
+          <ModalTitle>{t('shareTitle', { name: folderName(path, t) })}</ModalTitle>
           <ModalDescription>
             {config ? t('folderShare.configDescription') : people ? t('folderShare.description') : t('folderAccessDescription')}
           </ModalDescription>

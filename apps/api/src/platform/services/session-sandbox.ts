@@ -769,6 +769,15 @@ export async function provisionSessionSandbox(opts: {
   }
   const sandboxRows = rowResult.value;
   const sessionToken = tokenResult.value;
+  // Fetch cold memory indexes while the box boots, not on the first prompt's deadline.
+  void import('../../memory/turn-body').then(async ({ memoryV2Metadata }) => {
+    const metadata = await memoryV2Metadata(projectId);
+    if (metadata !== undefined) {
+      const { prewarmMemoryTurn } = await import('../../memory/store-turn');
+      await prewarmMemoryTurn({ projectId, accountId, metadata }, opts.agentName, userId);
+    }
+  }).catch((error: unknown) => logger.warn('[memory] prewarm failed', { error: String(error) }));
+
   const [sandbox] = sandboxRows;
   if (!sandbox) throw new RuntimeIdentityConflictError(sandboxId);
   tl.mark('row+tokens');

@@ -87,6 +87,7 @@ export function ListingSkeleton({
 /** The props `DriveGridView` and `DriveListView` share. */
 export interface DriveListingProps {
   dirs: FileNode[];
+  pathLabel?: (path: string) => string | undefined;
   files: FileNode[];
   onNavigateToDir: (node: FileNode) => void;
   onOpenFile: (node: FileNode) => void;

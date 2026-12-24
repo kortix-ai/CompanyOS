@@ -1332,6 +1332,14 @@ export function projectFolderLevelOf(held: { read: boolean; write: boolean; push
   return held.read ? 'read' : null;
 }
 
+type CuratedMemoryAction = typeof PROJECT_ACTIONS.PROJECT_FILE_READ | typeof PROJECT_ACTIONS.PROJECT_FILE_WRITE;
+
+/** The curated Memory API only writes that folder, never Git or other Files. */
+export async function curatedMemoryRights(may: (action: CuratedMemoryAction) => Promise<boolean>): Promise<{ read: boolean; write: boolean }> {
+  const [read, write] = await Promise.all([may(PROJECT_ACTIONS.PROJECT_FILE_READ), may(PROJECT_ACTIONS.PROJECT_FILE_WRITE)]);
+  return { read: read || write, write };
+}
+
 /**
  * A session credential's levels on the project folder while `path_access` is
  * on (decision AD98; drives/project-folder.ts `sessionProjectFolderLevels`),

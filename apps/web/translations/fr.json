@@ -1416,6 +1416,10 @@
           "name": "Volume de configuration",
           "description": "La configuration de cet espace de travail (kortix.yaml, agents/, skills/) vit sur un volume Platinum versionné au lieu de git. Kortix l'active, un espace de travail à la fois."
         },
+        "memory_v2": {
+          "name": "Mémoire v2",
+          "description": "La mémoire compte trois espaces : le wiki, une mémoire par agent et Moi seul. Les agents voient chaque index à chaque tour et ouvrent les pages dont ils ont besoin. Nécessite le volume de configuration. Kortix l’active, un espace de travail à la fois."
+        },
         "change_request_automerge": {
           "name": "Fusion automatique des demandes de modification",
           "description": "Une demande de modification d'un agent qui détient la permission `project.config.automerge` fusionne d'elle-même au lieu d'attendre une revue. Kortix l'active, un espace de travail à la fois."
@@ -24525,6 +24529,14 @@
     "manageFolderAccess": "Gérer l’accès",
     "viewFolderAccess": "Voir l’accès",
     "myDrive": "My drive",
+    "workspaceFolder": "Espace de travail",
+    "namedFolder": "{name} (dossier)",
+    "memory": {
+      "title": "Mémoire",
+      "wiki": "Wiki",
+      "agents": "Agents",
+      "onlyMe": "Moi uniquement"
+    },
     "allFiles": "All files",
     "users": "Utilisateurs",
     "volumeHint": "A separate volume. Sessions mount each one on its own under /drives.",
@@ -24619,8 +24631,8 @@
       "key_scope_insufficient": "Votre clé d’accès ne permet pas de modifier les accès ici.",
       "grantee_not_in_workspace": "Cette personne n’est pas dans cet espace de travail. Ajoutez-la d’abord à l’espace de travail, puis partagez.",
       "config_path_follows_agent": "L’accès à ce fichier suit la définition de son agent. Partagez plutôt le fichier de l’agent dans /Config/agents.",
-      "project_folder_not_shareable": "/Project suit l’accès au dépôt et ne peut pas être partagé ici.",
-      "project_folder_follows_repository": "/Project suit l’accès au dépôt. Partagez-le avec un agent ou modifiez l’accès au dépôt de la personne.",
+      "project_folder_not_shareable": "Espace de travail suit l’accès au dépôt et ne peut pas être partagé ici.",
+      "project_folder_follows_repository": "Espace de travail suit l’accès au dépôt. Partagez-le avec un agent ou modifiez l’accès au dépôt de la personne.",
       "agent_view_follows_release": "La vue de cet agent suit sa version publiée. Modifiez plutôt l’agent.",
       "files_reserved_name_taken": "Un dossier de premier niveau utilise déjà un nom réservé : {folders}. Renommez-le, puis réessayez.",
       "files_move_crosses_config": "Rien ne se déplace entre Fichiers et la configuration de l’espace de travail.",
@@ -28212,12 +28224,6 @@
       "searchResults": "Résultats de recherche",
       "palette": {
         "heading": "Mémoire"
-      },
-      "company": {
-        "subtitle": "Ce que sait chaque agent de cet espace de travail.",
-        "title": "Mémoire de l’espace de travail",
-        "place": "Espace de travail",
-        "unavailable": "Pas encore disponible dans cet espace de travail."
       },
       "rememberThis": {
         "label": "Mémoriser",

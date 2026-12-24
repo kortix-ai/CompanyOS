@@ -69,6 +69,11 @@ deploy over a newer version is refused: run `kortix config pull`, build again.
 </apps>
 
 <memory>
+With `memory_v2` on, read and save workspace memory with `kortix memory` (the
+`kortix-memory` skill, "Memory v2"), never by editing `memory/`. The command
+decides your access, also where no `memory/` is mounted. The rest of this
+section is for a workspace without it.
+
 Workspace memory is `/workspace/memory/`, a shared Drive folder. A save there
 is live at once; `kortix config push` leaves it out. No `memory/` there means
 your agent has no access to it: tell the user, and save the fact nowhere else.

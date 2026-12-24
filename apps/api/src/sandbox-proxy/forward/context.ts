@@ -36,6 +36,7 @@ export interface ForwardRequest {
   turnIdentity: SandboxTurnIdentity | null;
   /** The person who wrote the prompt the API forwards (`postPrompt`), else null. Only the API sets it. */
   promptAuthor?: string | null;
+  memoryPrompter?: string | null;
   turn: TurnLifecycle;
 }
 

@@ -7,7 +7,7 @@
  * no spacer below the newest turn, so a short chat stays at the top and a
  * long one rests with its last answer right above the composer.
  */
-import { afterEach, beforeAll, expect, test } from 'bun:test';
+import { afterEach, beforeAll, expect, jest, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { mockGraph } from '@/lib/testing/mock-graph';
@@ -87,12 +87,17 @@ let pendingSwitch: Promise<boolean> | null = null;
 let resolvedModel: { providerID: string; modelID: string } | null = null;
 let resolvedAgent: { name: string } | null = null;
 let sessionModels: { providerID: string; modelID: string }[] = [];
+// The live stream as `SandboxProvider` hears it, and what the app reports back to the SDK.
+let streamSignal: (signal: { type: string }) => void = noop;
+let appState: (next: string) => void = noop;
+let onlineStatus: (online: boolean) => void = noop;
+const hostSignals: string[] = [];
 const query = (data?: unknown) => ({ data, refetch: async () => ({ data }), isLoading: false });
 
 const fakes: Record<string, Record<string, unknown>> = {
   'expo-crypto': { randomUUID: () => crypto.randomUUID() },
   '@/lib/session/wire-message-id': { mintWireMessageId: () => 'msg_test' },
-  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { posted.push(input.overrides); return { state: 'queued' }; } },
+  "@kortix/sdk": { ...await import("@kortix/sdk"), listSessionPrompts: async () => ({ prompts, sent }), notifyHostSignal: (signal: string) => { hostSignals.push(signal); }, createSessionPrompt: async (_project: string, _session: string, input: { overrides?: unknown }) => { posted.push(input.overrides); return { state: 'queued' }; } },
   '@/components/ui/button': { Button: host('queue-button') },
   '@/components/ui/text': { Text: host('text') },
   '@/components/session/SessionChatInput': { SessionChatInput: ({ inputSlot, ...props }: ComposerProps & { inputSlot?: React.ReactNode }) => { composer = props; return React.createElement('composer', null, inputSlot); } },
@@ -103,6 +108,13 @@ const fakes: Record<string, Record<string, unknown>> = {
     FlatList,
     Platform: { OS: 'ios' },
     Animated: { Value: class {}, timing: () => ({ start: noop }) },
+    AppState: {
+      currentState: 'active',
+      addEventListener: (_type: string, listener: typeof appState) => {
+        appState = listener;
+        return { remove: noop };
+      },
+    },
   },
   'react-native-reanimated': {
     default: { View: host('reanimated-view') },
@@ -124,14 +136,21 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSafeAreaInsets: () => ({ top: 47, bottom: BOTTOM_INSET, left: 0, right: 0 }),
   },
   nativewind: { useColorScheme: () => ({ colorScheme: 'light' }) },
-  '@/lib/utils/theme': { THEME: { light: {}, dark: {} }, MOTION: { duration: { normal: 150, fast: 100 } }, withAlpha: (color: string) => color },
+  '@/lib/utils/tone': { useTone: () => 'light' },
+  '@/lib/network/use-online-status': {
+    useOnlineStatus: () => true,
+    subscribeOnlineStatus: (listener: typeof onlineStatus) => {
+      onlineStatus = listener;
+      return noop;
+    },
+  },
+  '@/lib/utils/theme': { THEME: { light: {}, dark: {}, accent: { light: {} } }, MOTION: { duration: { normal: 150, fast: 100 } }, withAlpha: (color: string) => color },
   'expo-router': { useRouter: () => ({}) },
   'react-i18next': { useTranslation: () => ({ t: (key: string) => key }) },
   '@/components/session/SessionRuntime': { useSessionRuntime: () => null },
   '@/contexts/SandboxContext': { useSandboxContext: () => ({ sandboxUrl: null }) },
   '@/contexts/AuthContext': { useAuthContext: () => ({}) },
   '@/components/kortix/toast-provider': { useToast: () => ({ error: (message: string) => { errors.push(message); }, info: noop }) },
-  '@/hooks/useLiveUpdates': { useLiveUpdates: () => ({ paused: false, statusLabel: null }) },
   '@/lib/session/first-prompt-seed': { useThreadWithoutEchoedSeed: (_id: string, value: unknown) => value },
   '@/lib/session/failed-sends': {
     useFailedSends: () => ({}), unsentFailedSends: (stored: unknown) => stored,
@@ -154,7 +173,12 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/tool/shared/connector-handoff-context': { ConnectorHandoffContext: React.createContext(null) },
   '@/lib/logger': { log: { log: noop, error: noop } },
   '@/components/markdown/inline-code': { MarkdownActionsProvider: Pass },
-  '@/components/session/FloatingMenuButton': { FLOATING_MENU_CLEARANCE: 72 },
+  '@/components/session/FloatingMenuButton': {
+    FLOATING_MENU_CLEARANCE: 72,
+    FloatingMenuButton: ({ title }: { title?: React.ReactNode }) => <>{title}</>,
+  },
+  '@/components/kortix/pressable-surface': { PressableSurface: host('pressable') },
+  '@/components/kortix/composer-card': { ComposerCard: host('composer-card') },
   '@/components/session/SessionTurn': { SessionTurn: host('session-turn') },
   // A wrapper around the list: the generated empty stub renders nothing, so the transcript needs a pass-through.
   '@/components/session/SessionChangeRequestsProvider': { SessionChangeRequestsProvider: Pass },
@@ -174,6 +198,10 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionLogThread: (_source: unknown, _thread: unknown, options?: LogOptions) => {
       logOptions = options;
       return options?.prompts ? sessionLogThreadWithPrompts('ses_test', thread as SessionLogThread, options.prompts.prompts, options.prompts.sent) : thread;
+    },
+    subscribeRuntimeStream: (listener: typeof streamSignal) => {
+      streamSignal = listener;
+      return noop;
     },
     useSessionLogRecord: () => null,
     useSessionStreamConnected: () => true,
@@ -195,7 +223,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionWorkingStore: { getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }) },
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
-      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal'].map((name) => [name, noop]),
+      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
     ),
   },
 };
@@ -203,10 +231,11 @@ const fakes: Record<string, Record<string, unknown>> = {
 // Everything the page imports is stubbed but the scroll rules, the turns and
 // the pure transcript helpers they read.
 await mockGraph(
-  ['components/session/SessionPage.tsx'],
+  ['components/session/SessionPage.tsx', 'hooks/useRuntimeStream.ts'],
   [
     '@kortix/sdk',
     '@kortix/shared',
+    'zustand',
     'lib/session/auto-scroll',
     'lib/session/stable-turns',
     'lib/session/turn-meta',
@@ -226,14 +255,29 @@ await mockGraph(
     'lib/session/queue-undo',
     'components/session/QueuePanel',
     'components/session/SessionFileScope',
+    // What the page draws around a lost stream.
+    'components/session/SandboxHealthPill',
+    'components/session/ComposerStatusPill',
+    'components/session/SessionThreadTitle',
+    'hooks/useSandboxReachability',
+    'hooks/useRuntimeStream',
+    'lib/session/runtime-stream',
+    'lib/session/resume-signal',
+    'lib/session/event-cues',
+    // The deleted paused status: real wherever it still exists, so this file fails there on what it draws.
+    'hooks/useLiveUpdates',
+    'lib/session/live-updates',
+    'components/session/LiveUpdatesPausedPill',
   ],
   fakes,
 );
 
 let SessionPage: typeof import('./SessionPage').SessionPage;
+let useRuntimeStream: typeof import('@/hooks/useRuntimeStream').useRuntimeStream;
 let tree: ReactTestRenderer | undefined;
 beforeAll(async () => {
   ({ SessionPage } = await import('./SessionPage'));
+  ({ useRuntimeStream } = await import('@/hooks/useRuntimeStream'));
 });
 afterEach(async () => {
   if (tree) await act(async () => tree?.unmount());
@@ -353,6 +397,44 @@ test('a status change reaches the working turn without a new renderItem', async 
   const turns = allOf('session-turn');
   expect(turns.at(-1)!.props.sessionStatus).toEqual(statusOverride);
   expect(turns.slice(0, -1).map((turn) => turn.props.sessionStatus)).toEqual([undefined, undefined]);
+});
+
+/** Every text the page draws outside the turns and the composer. */
+const drawnText = () => allOf('text').map((node) => node.children.filter((child) => typeof child === 'string').join(''));
+
+test('a lost stream shows nothing: the page looks the same connected, reconnecting and parked, and the app still asks the SDK to reconnect (KRTX-5997)', async () => {
+  jest.useFakeTimers();
+  try {
+    busy = false;
+    thread = threadOf(rowsOf(1, false));
+    function Mounted() {
+      useRuntimeStream();
+      return <SessionPage sessionId="ses_test" onBack={noop} onOpenDrawer={noop} />;
+    }
+    await act(async () => { tree = create(<Mounted />); });
+    const after = async (type: string, ms: number) => {
+      await act(async () => { streamSignal({ type }); });
+      await act(async () => { jest.advanceTimersByTime(ms); });
+      return { text: drawnText(), cards: allOf('composer-card').length };
+    };
+    await after('connecting', 0);
+    const connected = await after('open', 0);
+    expect(connected.cards).toBe(0);
+    expect(connected.text.length).toBeGreaterThan(0);
+    expect(await after('lost', 10 * 60_000)).toEqual(connected);
+    expect(await after('parked', 10 * 60_000)).toEqual(connected);
+
+    // Recovery stays implicit: the network back, and the app back after a while in the background.
+    hostSignals.length = 0;
+    onlineStatus(true);
+    appState('background');
+    jest.advanceTimersByTime(60_000);
+    appState('active');
+    expect(hostSignals).toEqual(['online', 'visible', 'retry']);
+    expect(await after('open', 0)).toEqual(connected);
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 const queued = (id: string, extra: Partial<SessionPrompt> = {}): SessionPrompt => ({

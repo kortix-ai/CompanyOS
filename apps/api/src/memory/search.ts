@@ -13,7 +13,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { pathWithinFolder } from '../drives/folders';
 import { db } from '../shared/db';
 import { mapWithConcurrency } from '../shared/map-with-concurrency';
-import { layerFiles, type PageFile, pageIdOf, parsePage, volumeOps } from './files';
+import { isDeletedMemoryPage, layerFiles, type PageFile, pageIdOf, parsePage, volumeOps } from './files';
 import { type Layer, newestDmKey, type Project, resolveLayer, type Viewer, WORKSPACE_MEMORY_LAYER_KEY } from './layers';
 
 const SNIPPET_CHARS = 160;
@@ -34,16 +34,19 @@ export function snippetOf(body: string, q: string): string {
   return `${start > 0 ? '…' : ''}${text.slice(start, end).trim()}${end < text.length ? '…' : ''}`;
 }
 
-// replica-local: file texts by (drive, path, mtime, size); a changed file has a new key.
+// replica-local: texts are immutable per storage version; legacy callers may fall back to mtime and size.
 const texts = new Map<string, string>();
 
-async function textOf(layer: Layer, file: PageFile): Promise<string> {
-  const key = `${layer.drive.driveId}\n${file.path}\n${file.mtime}\n${file.size}`;
-  const hit = texts.get(key);
+export async function textOf(layer: Layer, file: PageFile, cacheWithoutVersion = true): Promise<string> {
+  const key = file.version || cacheWithoutVersion
+    ? JSON.stringify([layer.drive.driveId, file.path, file.version ?? [file.mtime, file.size]]) : null;
+  const hit = key ? texts.get(key) : undefined;
   if (hit !== undefined) return hit;
   const text = (await volumeOps().read(layer.drive, file.path))?.text ?? '';
-  texts.set(key, text);
-  if (texts.size > CACHE_MAX) texts.delete(texts.keys().next().value!);
+  if (key) {
+    texts.set(key, text);
+    if (texts.size > CACHE_MAX) texts.delete(texts.keys().next().value!);
+  }
   return text;
 }
 
@@ -82,7 +85,7 @@ export async function searchMemory(
       const key = agentLayer?.key ?? layer.key;
       const rel = file.path.slice(layer.root.length + 1);
       const page = parsePage(await textOf(layer, file), rel, agentLayer ? agentLayer.folder.slice(layer.root.length + 1) : null);
-      if (input.type && page.type !== input.type) return null;
+      if (isDeletedMemoryPage(page) || (input.type && page.type !== input.type)) return null;
       const inTitle = page.title.toLowerCase().includes(q);
       if (!inTitle && !page.body.toLowerCase().includes(q)) return null;
       const hit: MemorySearchHit = {

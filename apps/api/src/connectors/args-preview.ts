@@ -164,8 +164,19 @@ function isOpaqueBlob(value: string): boolean {
  */
 const BASE64_RUN = /[A-Za-z0-9+/_-]{64,}={0,2}/g;
 
+/** How deep and how wide a preview goes before it collapses a value. */
+export interface PreviewLimits {
+  depth: number;
+  items: number;
+  keys: number;
+}
+
+/** What a person reviews. */
+const REVIEW_LIMITS: PreviewLimits = { depth: MAX_DEPTH, items: MAX_ARRAY_ITEMS, keys: MAX_OBJECT_KEYS };
+
 interface PreviewState {
   complete: boolean;
+  limits: PreviewLimits;
 }
 
 /** A two-factor key URI carries its secret in the query: never show any of it. */
@@ -215,18 +226,18 @@ function previewValue(value: unknown, depth: number, state: PreviewState): unkno
       break;
   }
 
-  if (depth >= MAX_DEPTH) {
+  if (depth >= state.limits.depth) {
     state.complete = false;
     return Array.isArray(value) ? '[array]' : '[object]';
   }
 
   if (Array.isArray(value)) {
     const items = value
-      .slice(0, MAX_ARRAY_ITEMS)
+      .slice(0, state.limits.items)
       .map((item) => previewValue(item, depth + 1, state));
-    if (value.length > MAX_ARRAY_ITEMS) {
+    if (value.length > state.limits.items) {
       state.complete = false;
-      items.push(`… [+${value.length - MAX_ARRAY_ITEMS} more]`);
+      items.push(`… [+${value.length - state.limits.items} more]`);
     }
     return items;
   }
@@ -248,7 +259,7 @@ function previewRecord(
 ): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   const keys = Object.keys(input);
-  for (const key of keys.slice(0, MAX_OBJECT_KEYS)) {
+  for (const key of keys.slice(0, state.limits.keys)) {
     if (isSecretKey(key)) {
       out[key] = REDACTED;
       continue;
@@ -257,9 +268,9 @@ function previewRecord(
     if (previewed === undefined) continue;
     out[key] = previewed;
   }
-  if (keys.length > MAX_OBJECT_KEYS) {
+  if (keys.length > state.limits.keys) {
     state.complete = false;
-    out['…'] = `[+${keys.length - MAX_OBJECT_KEYS} more fields]`;
+    out['…'] = `[+${keys.length - state.limits.keys} more fields]`;
   }
   return out;
 }
@@ -276,13 +287,13 @@ export interface ArgsPreviewDetails {
   complete: boolean;
 }
 
-export function buildArgsPreviewDetails(args: unknown): ArgsPreviewDetails {
+export function buildArgsPreviewDetails(args: unknown, limits: PreviewLimits = REVIEW_LIMITS): ArgsPreviewDetails {
   // A call with NO arguments hides nothing, so it is complete by definition.
   // Reporting it as incomplete used to mark every no-arg gated call as
   // "parameters withheld", which is the one thing that blocks approval.
   if (args === null || args === undefined) return { preview: null, complete: true };
   if (!isPlainRecord(args)) return { preview: null, complete: false };
-  const state: PreviewState = { complete: true };
+  const state: PreviewState = { complete: true, limits };
   let preview = previewRecord(args, 1, state);
   if (Object.keys(preview).length === 0) return { preview: null, complete: true };
 

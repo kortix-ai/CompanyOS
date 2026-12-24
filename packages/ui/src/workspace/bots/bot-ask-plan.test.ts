@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { NeedsYouItem, SessionAsk } from '@kortix/sdk';
 
-import { botAskPlan, workWaitsOnAsk } from './bot-ask-plan';
+import { auditMissesApproval, botAskPlan, workWaitsOnAsk } from './bot-ask-plan';
 
 const item = (id: string, kind: NeedsYouItem['kind'], over: Partial<NeedsYouItem> = {}): NeedsYouItem => ({
   id,
@@ -62,6 +62,17 @@ describe('botAskPlan', () => {
     });
     expect(plan.sessions).toEqual([]);
     expect(plan.access.map((a) => a.id)).toEqual(['grant:2']);
+  });
+});
+
+describe('auditMissesApproval', () => {
+  test('an audit read for the last approval does not hold the next one', () => {
+    const second = item('call:2', 'approval');
+    expect(auditMissesApproval(second, [{ execution_id: '1' }])).toBe(true);
+    expect(auditMissesApproval(second, [{ execution_id: '2' }, { execution_id: '1' }])).toBe(false);
+    // Not read yet: that read holds it. A question is not in the audit.
+    expect(auditMissesApproval(second, undefined)).toBe(false);
+    expect(auditMissesApproval(item('ask:question:2', 'question'), [])).toBe(false);
   });
 });
 

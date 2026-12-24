@@ -49,8 +49,8 @@ let previewAccessAllowed = true;
 let sessionAccessAllowed = true;
 let authorizeCalls = 0;
 let ingress: Record<string, unknown> = { url: 'http://sandbox.local', headers: {} };
-/** Errors the next ingress resolutions throw, in order (the provider's expose call). */
-let ingressFailures: Error[] = [];
+/** Errors the next ingress resolutions throw, in order (the provider's expose call); null resolves. */
+let ingressFailures: (Error | null)[] = [];
 let upstreamAuthHeaders: Record<string, string> = {};
 let shareRow: Record<string, unknown> | null = null;
 const counts = {
@@ -971,6 +971,32 @@ describe('forwardToSandbox authentication failures', () => {
     const retry = await forward(args);
     expect(await retry.json()).toEqual({ status: 'duplicate', deduplicated: true });
   });
+
+  // The first attempt proves the box never saw the prompt; the second fails before it dials (the provider's expose timed out).
+  for (const [name, first] of [
+    ['the edge refused the port', () => new Response('port not ready', { status: 503, headers: { 'x-pt-edge-verdict': 'upstream-unreachable' } })],
+    ['the edge had no route yet', () => new Response('no route', { status: 404, headers: { 'x-pt-edge-verdict': 'port-not-exposed' } })],
+    ['the box refused the connection', () => refused()],
+  ] as const) {
+    test(`a prompt is sent again when ${name} and the provider then timed out`, async () => {
+      const args = {
+        method: 'POST',
+        path: '/session/sess-1/message',
+        port: 8000,
+        body: bodyOf({ parts: [{ type: 'text', text: 'hi' }] }),
+        headers: jsonHeaders({ 'idempotency-key': `edge-${name}` }),
+      } as const;
+      const exposeTimedOut = () => new Error('platinum POST /v1/sandboxes/ext-1/expose timed out after 20000ms (default)');
+      ingressFailures = [null, exposeTimedOut(), exposeTimedOut(), exposeTimedOut()];
+      queueFetch(first());
+      expect((await forward(args)).status).toBe(502);
+      expect(fetchCalls).toBe(1);
+
+      queueFetch(new Response('{"info":{},"parts":[]}', { status: 200 }));
+      const retry = await forward(args);
+      expect(await retry.json()).toEqual({ info: {}, parts: [] });
+    });
+  }
 });
 
 // ── redirects, CORS, cookies — originMode vs the path form ───────────────────

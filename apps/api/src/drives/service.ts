@@ -1011,11 +1011,12 @@ export async function driveSubjectFor(
    */
   projectRights?: (action: ProjectFolderRight) => Promise<boolean>,
   /**
-   * The person holds `project.agent.write` (the request's own credential);
-   * absent: no. With `kortix_v2_ux` on it gives write on every primary agent's
-   * own folder (`agentFolderGrantsFor`).
+   * Of these agents, the ones the person may write (the request's own
+   * credential, drives/agent-drives.ts `writableDriveAgents`); absent: none.
+   * With `kortix_v2_ux` on it gives write on their own folders
+   * (`agentFolderGrantsFor`).
    */
-  mayWriteAgents: () => Promise<boolean> = async () => false,
+  writableAgents: (agents: readonly string[]) => Promise<readonly string[]> = async () => [],
   /** What this request read already: the project row's drive state, and the session `bound` names. Absent: read here. */
   known: { state?: ProjectDriveState; session?: SessionFacts } = {},
 ): Promise<DriveCaller> {
@@ -1081,7 +1082,7 @@ export async function driveSubjectFor(
     } else if (!admin) {
       // As AD83 reads them with `path_access` on (`agents`, `shared_drives` on or off); else, without it, as before.
       const usable = shared || state.pathAccess ? async () => agents : usableAgents;
-      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, mayWriteAgents })) grants = [...grants, own(g.path, g.level)];
+      for (const g of await agentFolderGrantsFor({ projectId: drive.projectId, userId, usable, writable: writableAgents })) grants = [...grants, own(g.path, g.level)];
     }
   }
   const privateChannelFolders = folders.all;

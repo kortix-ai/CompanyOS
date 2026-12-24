@@ -674,8 +674,11 @@ function defineSessionParity(desktop: boolean): void {
             changeLabel: "Change Kortix Instance…",
             hasDevPresets: false,
           });
+          // Settings reopens on the section opened last: Language, on Appearance.
+          await page.goto(`${baseURL}/workspaces/${project.id}`);
+          await expect(page.getByRole("textbox", { name: "Message input" })).toBeVisible({ timeout: 60_000 });
           await clickNativeMenu("kx-app-settings");
-          await expect(page).toHaveURL(/\/settings\/account$/);
+          await expect(page).toHaveURL(/\/settings\/(account|appearance)(?:#.*)?$/);
           await expect(page.getByRole("dialog")).toHaveCount(0);
           await page
             .getByRole("button", { name: "Open sidebar", exact: true })

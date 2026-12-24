@@ -129,21 +129,22 @@ export async function agentOwnFolder(projectId: string, agentName: string): Prom
 /**
  * A person's computed grants on agents' own folders (`agentFolderGrants`).
  * The caller checks `kortix_v2_ux` and leaves admins out (they manage every
- * folder). `usable` and `mayWriteAgents` are asked only when the project has
+ * folder). `usable` and `writable` are asked only when the project has
  * a primary agent.
  */
 export async function agentFolderGrantsFor(input: {
   projectId: string;
   userId: string;
   usable: () => Promise<readonly string[]>;
-  mayWriteAgents: () => Promise<boolean>;
+  /** Of `agents`, the ones the person may write ({@link writableDriveAgents}). */
+  writable: (agents: readonly string[]) => Promise<readonly string[]>;
 }): Promise<Array<{ path: string; level: 'read' | 'write' }>> {
   const primary = await projectPrimaryAgents(input.projectId);
   const eligible = [...primary].filter((name) => agentFolderEligible(name, primary));
   if (eligible.length === 0) return [];
-  const [usable, mayWriteAgents, rows] = await Promise.all([
+  const [usable, writable, rows] = await Promise.all([
     input.usable(),
-    input.mayWriteAgents(),
+    input.writable(eligible),
     db
       .select({ agentName: schema.agentProfiles.agentName, ownerUserId: schema.agentProfiles.ownerUserId })
       .from(schema.agentProfiles)
@@ -153,7 +154,7 @@ export async function agentFolderGrantsFor(input: {
     userId: input.userId,
     primary,
     usable: new Set(usable),
-    mayWriteAgents,
+    writable: new Set(writable),
     owners: new Map(rows.map((row) => [row.agentName, row.ownerUserId])),
   });
 }

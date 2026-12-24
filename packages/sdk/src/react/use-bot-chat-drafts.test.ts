@@ -21,6 +21,8 @@ interface Connection {
   session: string;
   open: boolean;
   draft: (state: string, text: string, id?: string) => void;
+  event: (type: string) => void;
+  audit: (pending: number) => void;
 }
 let connections: Connection[] = [];
 let seq = 0;
@@ -40,6 +42,14 @@ beforeEach(() => {
           pending.push({ data: JSON.stringify({ channel: 'runtime', epoch: 'e', seq: ++seq, type: 'kortix.chat.draft', payload: { draft_id: id, state, text } }) });
           wake();
         },
+        event: (type) => {
+          pending.push({ data: JSON.stringify({ channel: 'runtime', epoch: 'e', seq: ++seq, type, payload: {} }) });
+          wake();
+        },
+        audit: (pendingApprovals) => {
+          pending.push({ data: JSON.stringify({ channel: 'control', cepoch: 'c', cseq: ++seq, at: seq, type: 'kortix.control.audit', payload: { pending: pendingApprovals } }) });
+          wake();
+        },
       };
       connections.push(connection);
       request.signal.addEventListener('abort', () => {
@@ -57,8 +67,9 @@ beforeEach(() => {
 let renderer: ReactTestRenderer | null = null;
 let view: BotChatDrafts;
 let posted = 0;
+let asked = 0;
 function Probe({ sessions, messages }: { sessions: string[]; messages: BotMessage[] }) {
-  view = useBotChatDrafts('p1', sessions, { messages, onPosted: () => (posted += 1) });
+  view = useBotChatDrafts('p1', sessions, { messages, onPosted: () => (posted += 1), onAsked: () => (asked += 1) });
   return null;
 }
 const settle = () => act(async () => void (await new Promise((resolve) => setTimeout(resolve, 5))));
@@ -77,6 +88,7 @@ afterEach(async () => {
   await act(async () => renderer?.unmount());
   renderer = null;
   posted = 0;
+  asked = 0;
   __resetSessionControlStreamsForTests();
 });
 
@@ -110,6 +122,20 @@ test('one stream per session: a session that stays keeps its connection, one tha
   await act(async () => renderer?.unmount());
   renderer = null;
   expect(live()).toEqual([]);
+});
+
+test('a session that asks its person, and one whose ask is answered, says so at once', async () => {
+  await show(['s1']);
+  connections[0]!.event('session.status');
+  await settle();
+  expect(asked).toBe(0);
+  for (const type of ['permission.asked', 'permission.replied', 'question.asked', 'question.replied', 'question.rejected']) connections[0]!.event(type);
+  await settle();
+  expect(asked).toBe(5);
+  // A connector approval: only a count that moves is news.
+  for (const count of [0, 1, 1, 0]) connections[0]!.audit(count);
+  await settle();
+  expect(asked).toBe(7);
 });
 
 test('no session, no stream', async () => {

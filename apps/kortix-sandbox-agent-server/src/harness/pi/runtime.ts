@@ -45,6 +45,7 @@ import { CODEMODE_TOOL, type CodemodeMode } from './codemode'
 import { SUBAGENT_SPEC_REQUIRED, TASK_STOP_TOOL, type KortixHost, type SpawnSessionInput, type SpawnSessionResult } from './extensions/subagents'
 import { agentChatSection } from './agent-chat'
 import { CHAT_DRAFT_EVENT, ChatDrafts } from './chat-draft'
+import { isChatReply } from './chat-reply'
 import { FRONT_AGENTS_TTL_MS, FRONT_PROMPT, FRONT_TOOLS, FRONT_WORKER_NOTE, dispatchAgentsSection, fetchFrontAgents, frontAgentsSection, frontThreadFilesFrom, withDispatchNote, type FrontAgent, type FrontThreadFiles } from './front'
 import { WATCHER_PROMPT } from './watcher'
 import { frontSpaceAgentsFrom, frontSpaceRoster, frontSpaceRosterSection } from './front-space'
@@ -2020,9 +2021,17 @@ export class PiRuntime {
     if (this.subagentContext.chatNote && this.subagentContext.depth === 0) this.chatDrafts.handle(event)
   }
 
-  /** The root agent's rule for a call: its tool access, then the permission policy. */
+  /** The root agent's rule for a call: its tool access, then the permission policy. Its own chat reply never asks. */
   private rootRule(tool: string, args: unknown): PermissionRule {
-    return this.rootToolAllowed(tool) ? this.permissions.rule(tool, args) : 'deny'
+    if (!this.rootToolAllowed(tool)) return 'deny'
+    const rule = this.permissions.rule(tool, args)
+    return rule === 'ask' && this.repliesInChat(tool, args) ? 'allow' : rule
+  }
+
+  /** A bash call of a chat session that only posts to, or reads, that chat (`chat-reply.ts`). */
+  private repliesInChat(tool: string, args: unknown): boolean {
+    const line = (args as { command?: unknown } | null | undefined)?.command
+    return tool === 'bash' && !!this.subagentContext.chatNote && this.subagentContext.depth === 0 && typeof line === 'string' && isChatReply(line)
   }
 
   /** Permission policy first, then extension `tool_call` handlers (`next`). Root and child agents share it. */

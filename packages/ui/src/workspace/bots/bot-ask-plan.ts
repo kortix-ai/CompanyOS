@@ -55,6 +55,14 @@ export function botAskPlan(input: {
 }
 
 /**
+ * Whether a session's read audit is older than the connector approval that
+ * waits: it does not list the call, so its card would draw nothing. Pure.
+ */
+export function auditMissesApproval(item: Pick<NeedsYouItem, 'id' | 'kind'>, actions: readonly { execution_id: string }[] | undefined): boolean {
+  return item.kind === 'approval' && actions !== undefined && !actions.some((action) => `call:${action.execution_id}` === item.id);
+}
+
+/**
  * Whether the chat's working line gives way to the card that asks the person:
  * the Agent waits, it does not work. True for the line of the work that asked,
  * and for a line with nothing newer than the ask behind it. A message the

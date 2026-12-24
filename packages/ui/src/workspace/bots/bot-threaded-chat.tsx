@@ -67,7 +67,7 @@ import { dmKey } from './bot-conversation-dm';
 import { BotConversationEmpty, type BotConversationEmptyProps } from './bot-conversation-empty';
 import { conversationRows, parseReply, postWords, replyExcerpt, showSender, withReply, type ConversationItem } from './bot-conversation-items';
 import { type AgentFace, LineAvatar, RowView, UnreadLine } from './bot-conversation-rows';
-import { anyThreadWaits, chatTimeline, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
+import { anyThreadWaits, chatTimeline, type DecidedAsk, liveSessions, runningRoots, withSending } from './bot-conversation-threads';
 import { NeedsInputLeadContext } from '../../session/prompts/needs-input-status';
 import { askKindOf, BotAskCards, useBotAskPlan } from './bot-ask-cards';
 import { type BotAskPlan, workWaitsOnAsk } from './bot-ask-plan';
@@ -257,6 +257,33 @@ function useSettlingRoots(workers: readonly BotChatWorker[]): readonly string[] 
   return settling;
 }
 
+/** How long a decided ask keeps its thread waiting while its worker does not run yet (ms): the decision reaches it as a message. */
+const DECIDED_HOLD_MS = 10_000;
+
+/**
+ * The ask the person decided last, for the thread that asked: they wait for
+ * the Agent's next words as after a message of their own, though they wrote
+ * none. `held`: decided a moment ago, so the worker may not run yet.
+ */
+function useDecidedAsk(asks: BotAskPlan, messages: readonly BotMessage[]): { decided: DecidedAsk | null; held: boolean } {
+  const open = asks.sessions.flatMap((ask) => (ask.root ? [{ id: ask.item.id, root: ask.root }] : []));
+  const key = open.map((ask) => ask.id).join(',');
+  const [state, setState] = useState<{ key: string; open: typeof open; decided: DecidedAsk | null; held: boolean }>({ key, open, decided: null, held: false });
+  // During render, as React allows: the card and the line that follows it swap in one frame.
+  if (state.key !== key) {
+    const left = state.open.find((ask) => !open.some((now) => now.id === ask.id));
+    const seq = messages.reduce((max, message) => (message.author === 'agent' ? Math.max(max, message.seq) : max), 0);
+    setState({ key, open, ...(left ? { decided: { rootId: left.root, seq }, held: true } : { decided: state.decided, held: state.held }) });
+  }
+  const { decided, held } = state;
+  useEffect(() => {
+    if (!held) return;
+    const timer = setTimeout(() => setState((prev) => ({ ...prev, held: false })), DECIDED_HOLD_MS);
+    return () => clearTimeout(timer);
+  }, [decided, held]);
+  return { decided, held };
+}
+
 /** Re-run `refetch` every `ms` while `active`. The callback is held in a ref: a re-render never restarts the interval. */
 function usePoll(refetch: () => unknown, active: boolean, ms: number) {
   const latest = useRef(refetch);
@@ -314,6 +341,8 @@ interface ThreadedSource {
   workers: readonly BotChatWorker[] | undefined;
   /** The threads with no worker yet (`BotChat.waiting_thread_root_ids`). */
   waitingRoots?: readonly string[];
+  /** The ask the person decided last (`useDecidedAsk`). */
+  decided?: DecidedAsk | null;
   /** People who write here: more than one draws other people's runs on the left. */
   memberCount: number;
   /** The viewer may post. */
@@ -405,7 +434,12 @@ export function BotThreadedChat({
   const { sending } = send;
   const dm = useMemo<BotMessagesView>(() => ({ ...stored, messages: withSending(stored.messages, sending) }), [stored, sending]);
   const settling = useSettlingRoots(workers);
-  const waitingRoots = useMemo(() => [...(chat.waiting_thread_root_ids ?? []), ...settling], [chat.waiting_thread_root_ids, settling]);
+  const asks = useBotAskPlan(projectId, bot.bot_id, chat.workers);
+  const { decided, held } = useDecidedAsk(asks, stored.messages);
+  const waitingRoots = useMemo(
+    () => [...(chat.waiting_thread_root_ids ?? []), ...settling, ...(decided && held ? [decided.rootId] : [])],
+    [chat.waiting_thread_root_ids, settling, decided, held],
+  );
   // A person's message with no answer yet waits, after a reload too: keep reading until the Agent answers.
   const waiting = useMemo(() => anyThreadWaits(dm.messages, now), [dm.messages, now]);
   // A thread can wait longer than a message reads as waiting: the server's line keeps the chat reading.
@@ -419,19 +453,24 @@ export function BotThreadedChat({
   // The answer comes in while the Agent writes it; its stored message then takes its place.
   const expecting = waiting || waitingRoots.length > 0;
   const writers = useMemo(() => liveSessions(workers, expecting), [workers, expecting]);
-  const live = useBotChatDrafts(projectId, writers, { messages: stored.messages, onPosted: dm.refetch });
+  // What it asks shows as soon as it asks, not at the next poll of what waits on the person.
+  const queryClient = useQueryClient();
+  // The Agent's sidebar row reads the same fact ("Waiting for you") from the Agents list.
+  const readAsks = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: qk.project.needsYou(projectId) });
+    void queryClient.invalidateQueries({ queryKey: qk.project.botLists(projectId) });
+  }, [queryClient, projectId]);
+  const live = useBotChatDrafts(projectId, writers, { messages: stored.messages, onPosted: dm.refetch, onAsked: readAsks });
   // The chat and the messages poll apart: a worker that ends after the last message read gets one more read.
   useRefetchWhenDone(runningIds, dm.refetch);
   // And the other way: an answer that lands while its worker still reads as running re-reads the workers.
   useRefetchWhenAnswered(dm.messages, chat.workers, refetchChat);
   // The workers' sessions are this page's: their turn ends must not toast "Turn finished" over the chat.
   useWorkersOnScreen(workerIds);
-  const asks = useBotAskPlan(projectId, bot.bot_id, chat.workers);
   const mountSession = chat.session_id || workerIds[0] || null;
   // The Agent's folder is mounted only while its Drive folder is on.
   const agentFolder = bot.drive_enabled === false ? null : (bot.drive_path ?? null);
   const viewerId = useUiViewerId();
-  const queryClient = useQueryClient();
   // An answer can come with a change to the Agent's page ("Added it as a tab"): read the Agent with it, not at its next poll.
   const lastAnswerId = useMemo(() => dm.messages.findLast((message) => message.author === 'agent')?.message_id, [dm.messages]);
   const seenAnswerId = useRef(lastAnswerId);
@@ -461,6 +500,7 @@ export function BotThreadedChat({
       scope: `agent-chat:${bot.bot_id}`,
       workers: chat.workers ?? undefined,
       waitingRoots,
+      decided,
       memberCount: chat.member_count,
       canPost: bot.access.use,
       placeholder: t('chat.placeholder', { name: bot.name }),
@@ -487,7 +527,7 @@ export function BotThreadedChat({
         </>
       ),
     }),
-    [bot, chat.workers, waitingRoots, chat.member_count, t, history, projectId, agentFolder, background],
+    [bot, chat.workers, waitingRoots, decided, chat.member_count, t, history, projectId, agentFolder, background],
   );
 
   const main = (
@@ -565,18 +605,18 @@ function ThreadedConversation({
   const workers = source.workers;
   const { failures, post, resend } = send;
   const suggestionsAt = useBotSuggestionsRequestedAt(projectId, source.botId).data ?? null;
-  const { background, waitingRoots } = source;
+  const { background, waitingRoots, decided } = source;
   const shown = useMemo<ConversationItem[]>(() => {
     // While the Agent looks for suggestions, what it writes is for the Tasks panel, unless the person wrote since.
     const suggesting = suggestionsAt !== null && now - suggestionsAt < BOT_SUGGESTIONS_WAIT_MS && !dm.messages.some((message) => message.author === 'person' && Date.parse(message.created_at) > suggestionsAt);
-    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted });
+    const items = chatTimeline({ messages: dm.messages, workers, waitingRoots, decided, now, background, drafts: suggesting ? [] : live.drafts, adopted: live.adopted });
     const working = (item: ConversationItem) => item.kind === 'working';
     // What asks the person says that the Agent waits: no working line beside it.
     const sentAt = dm.messages.findLast((message) => message.author === 'person')?.created_at ?? null;
     const works = items.filter((item) => item.kind === 'working' && !workWaitsOnAsk(item, asks, sentAt));
     // What works now stays last, under a message that did not send.
     return [...items.filter((item) => !working(item)), ...failures.map((entry) => failedItem(entry, viewerId)), ...works];
-  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, asks, suggestionsAt]);
+  }, [dm.messages, live, workers, now, failures, viewerId, background, waitingRoots, decided, asks, suggestionsAt]);
   // What the reader can miss: a working row is no message.
   const posted = useMemo(() => shown.filter((item) => item.kind !== 'working'), [shown]);
   const rows = useMemo(() => conversationRows(shown, viewerId, shared), [shown, viewerId, shared]);

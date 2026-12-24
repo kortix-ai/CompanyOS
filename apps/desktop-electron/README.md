@@ -51,7 +51,8 @@ Reset). A **production build** hides the developer presets and shows one
 window as first launch, so a self-hoster still sets a custom URL. The choice is
 remembered across launches (stored in `userData/frontend_url`).
 `KORTIX_DESKTOP_USER_DATA=<dir>` runs against an isolated profile instead of
-the real one.
+the real one. Such a run never registers itself for `kortix://` links, so they keep
+opening the installed app.
 
 Launch and **Go ▸ Home** load the instance's site root (`homeUrl()` in
 `src/instance-store.js`), not the saved `/workspaces` URL. The web middleware

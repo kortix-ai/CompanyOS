@@ -9,11 +9,11 @@ import { useTranslations } from '../../i18n';
 import { ProjectScope } from '../../internal/project-scope';
 import { InlineMeta } from '../../primitives/inline-meta';
 import { UiLink as Link } from '../../providers/ui-provider';
-import { useSessionAudit } from '../../session/panel/session-audit-shared';
+import { sessionAuditKey, useSessionAudit } from '../../session/panel/session-audit-shared';
 import type { NeedsInputAsk } from '../../session/prompts/needs-input-status';
 import { SessionAccessPrompt } from '../../session/prompts/session-access-prompt';
 import { askLeft, followDecision } from './bot-ask-follow';
-import { botAskPlan, type BotAskPlan, type BotSessionAsk } from './bot-ask-plan';
+import { auditMissesApproval, botAskPlan, type BotAskPlan, type BotSessionAsk } from './bot-ask-plan';
 import { BotAsks, useBotAsk } from './bot-asks';
 import { needsYouHref } from './bot-needs-you-section';
 
@@ -102,7 +102,15 @@ function SessionAskCard({ projectId, ask }: { projectId: string; ask: BotSession
   const session = useSession(projectId, ask.sessionId, { enabled: ask.root !== null });
   const state = useBotAsk(session);
   // A reviewer may decide a connector approval without access to its session: the card has nothing to read, Review has.
-  const unreadable = useSessionAudit(projectId, ask.sessionId).isError && ask.item.kind === 'approval';
+  // `poll`: no other part of this page keeps the session's audit fresh.
+  const audit = useSessionAudit(projectId, ask.sessionId, { poll: true, silent: true });
+  const unreadable = audit.isError && ask.item.kind === 'approval';
+  // A session asks more than once: the audit read for its last approval does not hold the next one.
+  const queryClient = useQueryClient();
+  const missesApproval = auditMissesApproval(ask.item, audit.data?.actions);
+  useEffect(() => {
+    if (missesApproval) void queryClient.invalidateQueries({ queryKey: sessionAuditKey(projectId, ask.sessionId) });
+  }, [missesApproval, ask.item.id, ask.sessionId, projectId, queryClient]);
   if (unreadable) return <AsksOnPages projectId={projectId} items={[ask.item]} />;
   return <BotAsks session={session} ask={state} />;
 }

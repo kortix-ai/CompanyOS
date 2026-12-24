@@ -98,6 +98,9 @@ describe('mobile handoff code helpers', () => {
     const code = freshCode();
     expect(openMobileHandoff(code)?.refreshToken).toBe('synthetic-refresh');
     expect(openMobileHandoff(`${code.slice(0, -2)}xx`)).toBeNull();
+    expect(openMobileHandoff(`${code}.x`)).toBeNull();
+    expect(openMobileHandoff(`${code}==`)).toBeNull();
+    expect(openMobileHandoff(`x.${code}`)).toBeNull();
     expect(openMobileHandoff('not-a-code')).toBeNull();
   });
 
@@ -185,6 +188,18 @@ describe('POST /v1/auth/mobile-handoff/exchange', () => {
     const replay = await post('/mobile-handoff/exchange', { code, code_verifier: VERIFIER, state: STATE });
     expect(replay.status).toBe(400);
     expect(await replay.json()).toMatchObject({ error: 'invalid_grant' });
+    expect(seen).toHaveLength(1);
+  });
+
+  test('suffixed or padded variants of a valid code are refused without touching GoTrue', async () => {
+    const code = freshCode();
+    for (const variant of [`${code}.x`, `${code}==`, `x.${code}`]) {
+      const res = await post('/mobile-handoff/exchange', { code: variant, code_verifier: VERIFIER, state: STATE });
+      expect(res.status).toBe(400);
+    }
+    expect(seen).toHaveLength(0);
+    const valid = await post('/mobile-handoff/exchange', { code, code_verifier: VERIFIER, state: STATE });
+    expect(valid.status).toBe(200);
     expect(seen).toHaveLength(1);
   });
 

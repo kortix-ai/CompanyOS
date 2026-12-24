@@ -52,14 +52,26 @@ export function sealMobileHandoff(
 
 export function openMobileHandoff(code: string, now: number = Date.now()): MobileHandoffPayload | null {
   try {
-    const [version, ivText, tagText, ciphertextText] = code.split('.');
-    if (version !== ENVELOPE_VERSION || !ivText || !tagText || !ciphertextText) return null;
+    // The one-time ledger keys on the raw code string, so the envelope must
+    // be canonical: exactly four unpadded base64url parts. Otherwise a suffixed
+    // or padded variant decrypts to the same payload under a new digest and
+    // replays the code (KRTX-6025 review).
+    const parts = code.split('.');
+    if (parts.length !== 4 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) return null;
+    const [version, ivText, tagText, ciphertextText] = parts;
+    if (version !== ENVELOPE_VERSION) return null;
     const iv = Buffer.from(ivText, 'base64url');
     const tag = Buffer.from(tagText, 'base64url');
+    const ciphertext = Buffer.from(ciphertextText, 'base64url');
     if (iv.length !== 12 || tag.length !== 16) return null;
+    if (
+      iv.toString('base64url') !== ivText ||
+      tag.toString('base64url') !== tagText ||
+      ciphertext.toString('base64url') !== ciphertextText
+    ) return null;
     const decipher = createDecipheriv('aes-256-gcm', key(), iv);
     decipher.setAuthTag(tag);
-    const plaintext = Buffer.concat([decipher.update(Buffer.from(ciphertextText, 'base64url')), decipher.final()]).toString('utf8');
+    const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
     const raw = JSON.parse(plaintext) as Record<string, unknown>;
     if (
       typeof raw.refreshToken !== 'string' || !raw.refreshToken ||

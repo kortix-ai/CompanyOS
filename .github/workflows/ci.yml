@@ -409,6 +409,34 @@ jobs:
       - name: Smoke test binary
         run: /tmp/kortix-cli-smoke version
 
+  # The ECR cache login runs in its own job so a pull request job never carries
+  # id-token: write. The deploy role trusts only the deploying branches, so a PR
+  # build pulls from Docker Hub directly and reads only the runner cache.
+  ecr-cache-login:
+    name: Log in to the ECR layer cache
+    if: github.event_name != 'pull_request'
+    runs-on: ${{ vars.CI_RUNNER_S || 'ubuntu-24.04' }}
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write # OIDC -> the ECR layer cache (.github/actions/docker-hub-cache)
+    outputs:
+      build_cache: ${{ steps.values.outputs.build_cache }}
+    steps:
+      - name: Check out the aws-env action
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: .aws-env
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Log in to the ECR layer cache
+        id: login
+        uses: ./.aws-env/.github/actions/docker-hub-cache
+      - name: Export the layer cache coordinates
+        id: values
+        run: echo "build_cache=${BUILD_CACHE}" >> "$GITHUB_OUTPUT"
+
   # Always-on gate against the self-host schema-bootstrap regression class: a
   # fresh `kortix self-host` database must come up fully provisioned. Boots the
   # data plane (Postgres + Supabase + the kortix-migrate one-shot + the API) and
@@ -417,13 +445,19 @@ jobs:
   # behavior remains covered by the root test command.
   self-host-schema:
     name: Self-host schema bootstrap
-    needs: changes
-    if: needs.changes.outputs.self_host == 'true' || github.event_name != 'pull_request'
+    needs: [changes, ecr-cache-login]
+    # ecr-cache-login is skipped on a pull request, so always() keeps this job.
+    if: >-
+      always()
+      && needs.changes.result == 'success'
+      && (github.event_name == 'pull_request' || needs.ecr-cache-login.result == 'success')
+      && (needs.changes.outputs.self_host == 'true' || github.event_name != 'pull_request')
     runs-on: ${{ vars.CI_RUNNER_M || 'ubuntu-24.04' }}
     timeout-minutes: 30
     permissions:
       contents: read
-      id-token: write # OIDC -> the ECR layer cache (.github/actions/docker-hub-cache)
+    env:
+      BUILD_CACHE: ${{ needs.ecr-cache-login.outputs.build_cache }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -474,30 +508,16 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.path }}
           key: ${{ steps.pnpm-store-cache.outputs.cache-primary-key }}
 
-      - name: Check out the aws-env action
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.workflow_sha }}
-          path: .aws-env
-          sparse-checkout: .github/actions
-          persist-credentials: false
-      - name: Log in to the ECR layer cache
-        # Sets BUILD_CACHE, the ECR home of the dev API image's layer cache.
-        # A fork or Dependabot pull request gets no OIDC token: the step is
-        # skipped, BUILD_CACHE stays empty, and the build reads the runner
-        # cache only.
-        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
-        uses: ./.aws-env/.github/actions/docker-hub-cache
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       # load: the buildx builder is a separate buildkitd, so the result must be
       # exported into the local daemon for the compose stack below.
       # BuildKit reads the final image's layers from the runner cache (type=gha,
-      # mode=min) and the dev API image's layer cache in our ECR (every stage,
-      # read-only; deploy-dev.yml writes it). Only dev's scheduled and
-      # dispatched runs export to the runner cache (a cold mode=max export of
-      # this image's 141 layers took 910 s), so a pull request never waits on
-      # an export.
+      # mode=min) and, on a non-PR run, the dev API image's layer cache in our
+      # ECR (every stage, read-only; deploy-dev.yml writes it). Only dev's
+      # scheduled and dispatched runs export to the runner cache (a cold
+      # mode=max export of this image's 141 layers took 910 s), so a pull
+      # request never waits on an export. A PR has no ECR cache login.
       - name: Build API image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         env:

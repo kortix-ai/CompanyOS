@@ -299,7 +299,8 @@ type AudienceTarget = { objectType: 'connection' | 'secret'; objectId: string; n
  */
 export interface GrantLookups {
   readAppAccess: (appId: string) => Promise<{ mode: string; member_ids: string[]; group_ids: string[] } | null>;
-  readSessionSharing: (sessionId: string) => Promise<SharingIntent | null>;
+  /** `keep`: the decider, when they do not own the session. A share never removes its editor (`sharingChangeKeepsEditorAccess`). */
+  readSessionSharing: (sessionId: string) => Promise<{ sharing: SharingIntent; keep: string[] } | null>;
   audienceOf: (row: GrantRequestRow) => Promise<AudienceTarget | null>;
 }
 
@@ -340,14 +341,14 @@ export async function grantCallFor(row: GrantRequestRow, lookups: GrantLookups):
     case 'role':
       return [{ method: 'PUT', path: `${base}/access/${encodeURIComponent(person)}`, body: { role: row.resourceId } }];
     case 'session': {
-      const sharing = await lookups.readSessionSharing(row.resourceId);
-      if (!sharing) return { error: 'This session is gone, or you may not open it', code: 'grant_resource_not_found' };
-      if (sharing.mode === 'project') return { error: 'Everyone in the workspace may already open it', code: 'grant_already_held' };
-      const shared = sharing.mode === 'members' ? sharing : null;
+      const read = await lookups.readSessionSharing(row.resourceId);
+      if (!read) return { error: 'This session is gone, or you may not open it', code: 'grant_resource_not_found' };
+      if (read.sharing.mode === 'project') return { error: 'Everyone in the workspace may already open it', code: 'grant_already_held' };
+      const shared = read.sharing.mode === 'members' ? read.sharing : null;
       return [{
         method: 'PUT',
         path: `${base}/sessions/${row.resourceId}/sharing`,
-        body: { mode: 'members', memberIds: [...new Set([...(shared?.memberIds ?? []), person])], groupIds: shared?.groupIds ?? [] },
+        body: { mode: 'members', memberIds: [...new Set([...(shared?.memberIds ?? []), ...read.keep, person])], groupIds: shared?.groupIds ?? [] },
       }];
     }
     case 'connector':
@@ -474,7 +475,9 @@ export async function decideGrantRequest(input: {
       },
       readSessionSharing: async (sessionId) => {
         const read = await routeCall({ method: 'GET', path: `/v1/workspaces/${row.projectId}/sessions/${sessionId}` }, input.credentialHeaders);
-        return read.status === 200 ? (read.body as { sharing: SharingIntent }).sharing : null;
+        if (read.status !== 200) return null;
+        const session = read.body as { sharing: SharingIntent; is_owner: boolean };
+        return { sharing: session.sharing, keep: session.is_owner ? [] : [input.decidedBy] };
       },
       audienceOf,
     });

@@ -20,6 +20,7 @@ import { actorForUser, credentialAgentGrant, isAgentPrincipalActor, type Actor }
 import { PROJECT_ACTIONS } from '../../iam/actions';
 import { toWorkspaceAction } from '@kortix/shared/workspace-actions';
 import { agentListAllows as agentMayPerform } from '../../iam/kortix-rules';
+import { accountMembersAmong } from '../../iam/membership-read';
 import { hasAccountSessionOversight } from '../../iam/session-oversight';
 import { sessionSharedThroughGroup } from '../../shared/session-group-access';
 import { resolveFeatureFlag } from '../../feature-flags/registry';
@@ -815,9 +816,11 @@ export async function readableSession(
 /**
  * Whether a person whose read of `sessionId` was refused may ask for it
  * (`request_access`, ./grant-requests.ts). Never a grant. False for a machine
- * caller, for an unknown or deleted session, and for one no share can open to
- * them: another member's private channel or direct chat, or a private Space.
- * Those stay a plain 404, so the answer tells nothing about them.
+ * caller, for an unknown or deleted session, for one no share can open to
+ * them (another member's private channel or direct chat, or a private Space),
+ * and for one nobody could decide (its person left; a machine's session that
+ * managers cannot open). Those stay a plain 404, so the answer tells nothing
+ * about them.
  */
 export async function sessionAccessRequestable(
   loaded: VisibleSessionRequest,
@@ -827,11 +830,13 @@ export async function sessionAccessRequestable(
   if (!isHumanCaller({ credentialKind: loaded.actor?.credential.kind, boundSessionId: boundCredentialSessionId })) return false;
   const row = await loadProjectSessionRow(loaded, sessionId);
   if (!row || sessionIsTombstoned(row)) return false;
-  const [hidden, privateSpace] = await Promise.all([
+  const [hidden, privateSpace, owners] = await Promise.all([
     hiddenSpaceIds(loaded.row.projectId, loaded.userId, boundCredentialSessionId),
     privateSpaceOfSession(loaded.row.projectId, sessionId),
+    row.createdBy ? accountMembersAmong(loaded.row.accountId, [row.createdBy]) : [],
   ]);
-  return spaceVisibleFor(hidden, row.spaceId) && privateSpace === null;
+  if (!spaceVisibleFor(hidden, row.spaceId) || privateSpace !== null) return false;
+  return owners.length > 0 || (isTriggerRunSession(row) && (await sessionOwnerIsMachine(loaded.row.accountId, row.createdBy)));
 }
 
 /**

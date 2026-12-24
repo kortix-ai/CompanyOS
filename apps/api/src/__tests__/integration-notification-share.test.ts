@@ -249,8 +249,8 @@ describe('asks for access', () => {
   });
 
   test('a trigger run no person owns tells the managers who may open it', async () => {
-    const sessionId = await seedSession([], crypto.randomUUID());
-    await db.update(projectSessions).set({ initiatorType: 'trigger', metadata: { name: 'Nightly run', trigger_slug: 'nightly', trigger_kind: 'git' } }).where(eq(projectSessions.sessionId, sessionId));
+    const sessionId = await seedSession();
+    await db.update(projectSessions).set({ createdBy: null, initiatorType: 'trigger' }).where(eq(projectSessions.sessionId, sessionId));
     const told = await notifySessionAccessRequested(request(sessionId), send);
     expect(told).toContain(MANAGER);
     expect(told).not.toContain(NEW_MEMBER);

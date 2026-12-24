@@ -2222,9 +2222,10 @@ flow(
           .has('$.request_access.resource_type', 'session').has('$.request_access.resource_id', sessionId).has('$.request_access.level', 'read');
         if (refused.text().includes(TITLE) || refused.text().includes(sharer.userId!)) throw new Error(`the refusal leaks the session: ${refused.text()}`);
       });
-      await ctx.step('no request is offered for an unknown or a deleted session, by the id-only lookup, or to a person outside the workspace', async () => {
+      await ctx.step('no request is offered for an unknown or a deleted session, one whose person left, by the id-only lookup, or to a person outside the workspace', async () => {
         const deleted = await insertSession(world, sharer.userId!, 'private', { metadata: { deletedAt: new Date().toISOString() } });
-        for (const id of [crypto.randomUUID(), deleted]) {
+        const orphaned = await insertSession(world, crypto.randomUUID(), 'private');
+        for (const id of [crypto.randomUUID(), deleted, orphaned]) {
           noMarker('a session that is gone', (await read(asker, id)).status(404).text());
           (await ask(asker, id)).status(404).body().has('$.code', 'grant_resource_not_found');
         }
@@ -2289,6 +2290,14 @@ flow(
         (await as(sharer).put('/v1/workspaces/:projectId/sessions/:sessionId/sharing', { mode: 'project' }, { params: { ...params, sessionId: wide } })).status(200);
         (await decide(sharer, asked, 'allow')).status(200).body().has('$.outcome', 'granted');
         (await read(colleague, wide)).status(200).body().has('$.visibility', 'project');
+      });
+      await ctx.step('a trigger run no person owns: the workspace manager sees and allows the request', async () => {
+        const run = await insertSession(world, sharer.userId!, 'private', { metadata: { name: 'Synthetic nightly run', source: 'trigger:nightly', trigger_kind: 'git', trigger_slug: 'nightly' } });
+        await world.db.query('UPDATE kortix.project_sessions SET created_by = NULL WHERE session_id = $1', [run]);
+        const asked = (await ask(asker, run)).status(202).json<{ request_id: string }>().request_id;
+        if ((await requestsOf(colleague)).some((r) => r.request_id === asked)) throw new Error('a member sees the request for a trigger run');
+        (await decide(ctx.P.OWNER, asked, 'allow')).status(200).body().has('$.outcome', 'granted');
+        (await read(asker, run)).status(200).body().has('$.can_manage_sharing', false);
       });
       await ctx.step('an agent session may not ask for a session → 400 grant_request_unsupported', async () => {
         await world.fund();

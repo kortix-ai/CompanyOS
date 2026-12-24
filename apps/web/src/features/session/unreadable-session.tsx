@@ -57,18 +57,14 @@ function PrivateSession({
 }) {
   const t = useTranslations('sessionPage.private');
   const queryClient = useQueryClient();
-  const [waiting, setWaiting] = useState(false);
-  const [denied, setDenied] = useState(false);
-  const { data, dataUpdatedAt } = useGrantRequests(projectId, waiting ? { refetchInterval: DECISION_POLL_MS } : {});
+  const [phase, setPhase] = useState<'ask' | 'waiting' | 'denied'>('ask');
+  const { data, dataUpdatedAt } = useGrantRequests(projectId, phase === 'waiting' ? { refetchInterval: DECISION_POLL_MS } : {});
   // The list holds the viewer's own requests and the ones they may decide; nobody decides on a session they cannot open.
   const open = data?.requests.some((r) => r.resource_type === 'session' && r.resource_id === sessionId) ?? false;
-  if (open && !waiting) {
-    setWaiting(true);
-    setDenied(false);
-  }
+  if (open && phase !== 'waiting') setPhase('waiting');
 
   // The request left the open list: decided. The session itself says how.
-  const decided = waiting && !open;
+  const decided = phase === 'waiting' && !open;
   useEffect(() => {
     if (!decided) return;
     getWorkspaceSession(projectId, sessionId, { showErrors: false }).then(
@@ -80,19 +76,17 @@ function PrivateSession({
       },
       (error: unknown) => {
         // Any other failure waits for the next poll.
-        if (errorStatus(error) !== 404) return;
-        setWaiting(false);
-        setDenied(true);
+        if (errorStatus(error) === 404) setPhase('denied');
       },
     );
   }, [decided, dataUpdatedAt, projectId, sessionId, queryClient]);
 
-  if (waiting) return <EmptyState icon={LockIcon} title={t('waitingTitle')} description={t('waitingMessage')} action={back} />;
+  if (phase === 'waiting') return <EmptyState icon={LockIcon} title={t('waitingTitle')} description={t('waitingMessage')} action={back} />;
   return (
     <EmptyState
       icon={LockIcon}
       title={t('title')}
-      description={denied ? t('denied') : t('message')}
+      description={phase === 'denied' ? t('denied') : t('message')}
       action={
         <div className="flex w-full flex-col items-center gap-3">
           <RequestAccess workspaceId={projectId} request={request} />

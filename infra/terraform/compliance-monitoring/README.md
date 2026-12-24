@@ -63,6 +63,10 @@ It manages:
   itself created in the retired 2 s-threshold era, and the unmanaged
   `compliance-*` ALB alarms left by the 2026-07-27 evidence pass.
 - Least-privilege SNS topic policies for EventBridge and CloudWatch delivery.
+  The Drata role's `DrataSNSSubscriptionInspection` identity policy names every
+  regional `kortix-compliance-alerts` topic (us-east-2, eu-west-2,
+  eu-central-1); `../scripts/test_drata_sns_inspection_coverage.py` guards it
+  (Drata test 115).
 - AWS Backup and EBS snapshot failure EventBridge rules and SNS targets
   (Drata DCF-99).
 - VPC flow logs for the dev (us-east-2) and staging (eu-west-2) VPCs, which had

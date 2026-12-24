@@ -356,11 +356,12 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # Preview runtime credentials. The dedicated preview GitHub App and
-      # managed-Git values are CI-only (kortix-ci-env); the rest are read from
-      # the runtime blob that already holds them. MANAGED_GIT_GITHUB_TOKEN is
-      # optional and takes PRECEDENCE over the App when set: the App can only
-      # create repos if it is installed on the owner AND has administration:
-      # write; a PAT needs neither.
+      # managed-Git values are CI-only (kortix-ci-env); the Stripe test keys
+      # come from the preview blob (kortix-preview-env), never staging; the
+      # rest are read from the runtime blob that already holds them.
+      # MANAGED_GIT_GITHUB_TOKEN is optional and takes PRECEDENCE over the App
+      # when set: the App can only create repos if it is installed on the
+      # owner AND has administration: write; a PAT needs neither.
       - name: Check out the aws-env action
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -373,8 +374,8 @@ jobs:
         with:
           keys: |
             PLATINUM_API_KEY=kortix-dev-env:PLATINUM_API_KEY
-            KE2E_STRIPE_SECRET_KEY=kortix-staging-env:STRIPE_SECRET_KEY
-            KE2E_STRIPE_WEBHOOK_SECRET=kortix-staging-env:STRIPE_WEBHOOK_SECRET
+            KE2E_STRIPE_SECRET_KEY=kortix-preview-env:STRIPE_SECRET_KEY
+            KE2E_STRIPE_WEBHOOK_SECRET=kortix-preview-env:STRIPE_WEBHOOK_SECRET
             KORTIX_GITHUB_APP_ID=kortix-ci-env:PREVIEW_KORTIX_GITHUB_APP_ID
             KORTIX_GITHUB_APP_PRIVATE_KEY=kortix-ci-env:PREVIEW_KORTIX_GITHUB_APP_PRIVATE_KEY
             KORTIX_GITHUB_APP_SLUG=kortix-ci-env:PREVIEW_KORTIX_GITHUB_APP_SLUG

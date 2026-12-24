@@ -1,7 +1,20 @@
-import { defaultLocale } from '@/i18n/config';
+import { defaultLocale, locales } from '@/i18n/config';
 import { useLocale, useTranslations } from '@/i18n/use-translations';
 
 export const WORKING_SESSION_PATH = '/working-session';
+
+const WORKING_SESSION_PAGE = new RegExp(
+  `^(?:/(?:${locales.join('|')}))?${WORKING_SESSION_PATH}/?$`,
+);
+
+/**
+ * Whether `usePathname()` is the booking page. The prerendered HTML sees the
+ * internal `/en/working-session`, the browser the public `/working-session`.
+ * Comparing either with `useWorkingSessionHref()` breaks hydration.
+ */
+export function isWorkingSessionPage(pathname: string): boolean {
+  return WORKING_SESSION_PAGE.test(pathname);
+}
 
 export const workingSessionCopy = {
   cta: 'Book a working session',

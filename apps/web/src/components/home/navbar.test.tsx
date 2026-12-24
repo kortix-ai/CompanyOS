@@ -166,6 +166,20 @@ test('desktop and mobile booking links keep the German route', async () => {
   }
 });
 
+// `/en/working-session` is what `usePathname()` returns on the server for the
+// public `/working-session`: the middleware rewrites it onto `app/[locale]`.
+for (const path of ['/working-session', '/en/working-session', '/de/working-session', '/working-session/']) {
+  test(`the booking page hides its own booking button at ${path}`, async () => {
+    pathname = path;
+    const drawer = await openDrawer();
+    for (const surface of [header(), drawer]) {
+      const buttons = [...surface!.querySelectorAll('a[data-variant]')].map((a) => a.getAttribute('href'));
+      expect(buttons).toContain('/signup');
+      expect(buttons.filter((href) => href?.endsWith('/working-session'))).toEqual([]);
+    }
+  });
+}
+
 test('the mobile drawer locks body scroll while open and unlocks on close', async () => {
   (win as unknown as { innerWidth: number }).innerWidth = 480;
   await mountNavbar();

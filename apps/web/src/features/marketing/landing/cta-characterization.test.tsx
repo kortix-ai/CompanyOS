@@ -67,9 +67,15 @@ test('signed-out default is a /signup anchor: the explanation before the account
   expect(host.querySelector('a[href="/signup"]')).not.toBeNull();
 });
 
-test('booking links retain German, and the calendar page skips the repeat CTA', () => {
+test('booking links retain German', () => {
   pathname = '/de';
   expect(mount().querySelector('a[href="/de/working-session"]')).not.toBeNull();
-  pathname = '/de/working-session';
-  expect(renderToStaticMarkup(<CtaSection />)).toBe('');
 });
+// `/en/working-session` is what `usePathname()` returns on the server for the
+// public `/working-session`: the middleware rewrites it onto `app/[locale]`.
+for (const path of ['/working-session', '/en/working-session', '/de/working-session', '/working-session/']) {
+  test(`the calendar page skips the repeat CTA at ${path}`, () => {
+    pathname = path;
+    expect(renderToStaticMarkup(<CtaSection />)).toBe('');
+  });
+}

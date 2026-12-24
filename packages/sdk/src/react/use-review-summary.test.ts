@@ -46,3 +46,8 @@ describe('review pages', () => {
     expect(reviewItemsOf(undefined)).toEqual([]);
   });
 });
+
+test('a page that carries no items reads as empty, not as an undefined item', () => {
+  const pages = [{}, { review_items: [] }] as { review_items: [] }[];
+  expect(reviewItemsOf({ pages })).toEqual([]);
+});

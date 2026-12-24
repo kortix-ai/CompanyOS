@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'bun:test';
+import { ApiError } from '@kortix/sdk';
+import { afterEach, describe, expect, setSystemTime, test } from 'bun:test';
 
 import { createSessionCommitted } from './create-session';
 
@@ -24,7 +25,7 @@ function fakeDeps(opts: { create: () => Promise<unknown>; read?: () => Promise<u
 describe('createSessionCommitted', () => {
   test('success returns the client id and never reads', async () => {
     const { deps, calls } = fakeDeps({ create: async () => ({ session_id: 'ses_1' }) });
-    await expect(createSessionCommitted(deps, INPUT)).resolves.toBe('ses_1');
+    await expect(createSessionCommitted('project', deps, INPUT)).resolves.toBe('ses_1');
     expect(calls.create).toEqual([INPUT]);
     expect(calls.read).toHaveLength(0);
   });
@@ -36,7 +37,7 @@ describe('createSessionCommitted', () => {
       },
       read: async () => ({ session_id: 'ses_1' }),
     });
-    await expect(createSessionCommitted(deps, INPUT)).resolves.toBe('ses_1');
+    await expect(createSessionCommitted('project', deps, INPUT)).resolves.toBe('ses_1');
     expect(calls.read).toEqual(['ses_1']);
   });
 
@@ -48,19 +49,86 @@ describe('createSessionCommitted', () => {
       },
       read: async () => null,
     });
-    await expect(createSessionCommitted(deps, INPUT)).rejects.toBe(original);
+    await expect(createSessionCommitted('project', deps, INPUT)).rejects.toBe(original);
     expect(calls.read.length).toBeGreaterThan(0);
   });
 
   test('a refusal (402) rethrows without reading', async () => {
-    const refusal = { status: 402, code: 'subscription_required' };
+    const refusal = new ApiError('Subscription required', { status: 402, code: 'subscription_required' });
     const { deps, calls } = fakeDeps({
       create: async () => {
         throw refusal;
       },
       read: async () => ({ session_id: 'ses_1' }),
     });
-    await expect(createSessionCommitted(deps, INPUT)).rejects.toBe(refusal);
+    await expect(createSessionCommitted('no-subscription', deps, INPUT)).rejects.toBe(refusal);
     expect(calls.read).toHaveLength(0);
+  });
+});
+
+describe('the same create sent again', () => {
+  afterEach(() => setSystemTime());
+
+  const retry = (project: string, deps: ReturnType<typeof fakeDeps>['deps'], input = INPUT) =>
+    createSessionCommitted(project, deps, { ...input, session_id: 'ses_2' });
+  const dropped = () => new ApiError('Network request failed');
+  const notFound = () => new ApiError('Session not found', { status: 404 });
+
+  /** One send that fails with `error`, in a project of its own. */
+  async function failOnce(project: string, error: unknown) {
+    const { deps } = fakeDeps({ create: async () => { throw error; } });
+    await expect(createSessionCommitted(project, deps, INPUT)).rejects.toBe(error);
+  }
+
+  test('a dropped create that committed returns its session without a second create', async () => {
+    await failOnce('committed', dropped());
+    const { deps, calls } = fakeDeps({ create: async () => ({}), read: async () => ({ session_id: 'ses_1' }) });
+    await expect(retry('committed', deps)).resolves.toBe('ses_1');
+    expect(calls).toEqual({ create: [], read: ['ses_1'] });
+  });
+
+  test('a dropped create that never committed is created under its first id', async () => {
+    await failOnce('uncommitted', new ApiError('Bad gateway', { status: 502 }));
+    const { deps, calls } = fakeDeps({ create: async () => ({}), read: async () => { throw notFound(); } });
+    await expect(retry('uncommitted', deps)).resolves.toBe('ses_1');
+    expect(calls.create).toEqual([INPUT]);
+  });
+
+  test('a first create that commits after the read answers 409 and is used', async () => {
+    await failOnce('late-commit', dropped());
+    let reads = 0;
+    const { deps, calls } = fakeDeps({
+      create: async () => { throw new ApiError('exists', { status: 409, code: 'session_already_exists' }); },
+      read: async () => { reads += 1; if (reads === 1) throw notFound(); return { session_id: 'ses_1' }; },
+    });
+    await expect(retry('late-commit', deps)).resolves.toBe('ses_1');
+    expect(calls.create).toHaveLength(1);
+  });
+
+  test('a read that gets no answer creates nothing and keeps the id for the next send', async () => {
+    await failOnce('offline', dropped());
+    const offline = fakeDeps({ create: async () => ({}), read: async () => { throw new ApiError('Request timed out', { code: 'TIMEOUT' }); } });
+    await expect(retry('offline', offline.deps)).rejects.toThrow('Request timed out');
+    expect(offline.calls).toEqual({ create: [], read: ['ses_1'] });
+    const online = fakeDeps({ create: async () => ({}), read: async () => ({ session_id: 'ses_1' }) });
+    await expect(retry('offline', online.deps)).resolves.toBe('ses_1');
+  });
+
+  test('another project, a refused create and a create older than 10 minutes get a new id', async () => {
+    const { deps, calls } = fakeDeps({ create: async () => ({}), read: async () => ({ session_id: 'ses_1' }) });
+    await failOnce('here', dropped());
+    await expect(retry('elsewhere', deps)).resolves.toBe('ses_2');
+    await failOnce('refused', new ApiError('Subscription required', { status: 402 }));
+    await expect(retry('refused', deps)).resolves.toBe('ses_2');
+    await failOnce('old', dropped());
+    setSystemTime(Date.now() + 10 * 60_000);
+    await expect(retry('old', deps)).resolves.toBe('ses_2');
+    expect(calls.read).toHaveLength(0);
+  });
+
+  test('the same words after an answered create are a new session', async () => {
+    const { deps } = fakeDeps({ create: async () => ({}), read: async () => ({ session_id: 'ses_1' }) });
+    await expect(createSessionCommitted('repeat', deps, INPUT)).resolves.toBe('ses_1');
+    await expect(retry('repeat', deps)).resolves.toBe('ses_2');
   });
 });

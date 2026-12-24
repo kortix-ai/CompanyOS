@@ -80,9 +80,9 @@ export function useProjectHomeSend(
         // so a send with a level uses `pending_prompt` too
         // (`lib/session/new-session-input.ts`).
         const hasFiles = files.length > 0;
-        // The client mints the id (web parity, COR-185), so a timed-out create
-        // that committed is read back and used instead of letting a re-send
-        // create a second session. Created FIRST, then the connecting state
+        // The client mints the id (web parity, COR-185), so a create that
+        // committed without an answer is read back and used, now or on the
+        // re-send, instead of a second session. Created FIRST, then the connecting state
         // below: a failed create never shows a live-looking session. The
         // composer's send slot shows the spinner meanwhile.
         const mintedId = Crypto.randomUUID();
@@ -97,11 +97,12 @@ export function useProjectHomeSend(
           artifact,
         });
         const sessionId = await createSessionCommitted(
+          projectId,
           {
             create: (body) => createProjectSession.mutateAsync(body),
             read: async (id) => {
               const row = await getProjectSession(projectId, id, { showErrors: false });
-              // A create that timed out but committed: listed now, like
+              // A create that committed without an answer: listed now, like
               // one that answered (`useCreateProjectSession`).
               listCreatedSession(queryClient, projectId, row);
               return row;
@@ -110,7 +111,7 @@ export function useProjectHomeSend(
           { ...input, session_id: mintedId },
         );
         // The lists learn of the new session now, not at their next poll —
-        // also after a timed-out create that committed (`createSessionCommitted`).
+        // also after a create that committed without an answer (`createSessionCommitted`).
         refreshSessionLists();
         // The loading page's first message and file tiles, and "Back to
         // project"'s draft restore, all key off this. An image-only send

@@ -3,14 +3,17 @@
  * `session_id` (COR-185, web parity with
  * `packages/ui/src/internal/hooks/projects/use-new-project-session.ts`).
  *
- * The client owns the id, so an ambiguous failure (a client timeout or a
- * server deadline) can be resolved by reading that id back: a row means the
- * create committed and holds the first prompt. Answering "failed" then would
- * let the user send again — two sessions, two answers. Any other failure (a
- * 402 refusal, a validation error) rethrows at once, without a read.
+ * The client owns the id, so a create that got no answer is resolved by
+ * reading that id back: a row means the create committed and holds the first
+ * prompt. A timeout or a server deadline is read back at once. After any other
+ * lost answer (a dropped connection) the send fails, and the same create sent
+ * again reuses the id: it opens the session the lost answer created instead of
+ * creating a second one (KRTX-6003). A refusal (a 402, a validation error)
+ * rethrows at once, without a read.
  *
- * Framework-free and injectable, so it is unit-tested with plain fakes.
+ * Injectable, so it is unit-tested with plain fakes.
  */
+import { ApiError } from '@kortix/sdk';
 import { confirmCommitted, errorCode, isAmbiguousCreateFailure } from '@kortix/shared';
 import type { CreateProjectSessionInput } from '@/lib/projects/projects-client';
 
@@ -22,25 +25,70 @@ export interface CreateSessionDeps {
   sleep?: (ms: number) => Promise<void>;
 }
 
-/** Resolves the created session id (always `input.session_id`), or rethrows the create's error. */
+/** How long the same create sent again is a retry. After it, the same words are a new session. */
+const UNANSWERED_CREATE_MS = 10 * 60_000;
+
+/** The id of each create the server has not answered, by project and request body. */
+const unansweredCreates = new Map<string, { id: string; at: number }>();
+
+/** No response, or a gateway/server failure: the create may still have committed. */
+function gotNoAnswer(error: unknown): boolean {
+  return !(error instanceof ApiError) || error.status === undefined || error.status >= 500;
+}
+
+async function sessionExists(deps: CreateSessionDeps, id: string): Promise<boolean> {
+  try {
+    return Boolean(await deps.read(id));
+  } catch (error) {
+    if (gotNoAnswer(error)) throw error;
+    return false;
+  }
+}
+
+/**
+ * Resolves the created session id, or rethrows the create's error. The id is
+ * `input.session_id`, or the earlier one when this create repeats one that got
+ * no answer.
+ */
 export async function createSessionCommitted(
+  projectId: string,
   deps: CreateSessionDeps,
   input: CreateProjectSessionInput & { session_id: string },
 ): Promise<string> {
-  const id = input.session_id;
-  try {
-    await deps.create(input);
+  const { session_id: mintedId, ...body } = input;
+  const key = JSON.stringify([projectId, body]);
+  const earlier = unansweredCreates.get(key);
+  const isRetry = earlier !== undefined && Date.now() - earlier.at < UNANSWERED_CREATE_MS;
+  const id = isRetry ? earlier.id : mintedId;
+  unansweredCreates.set(key, { id, at: Date.now() });
+  if (isRetry && (await sessionExists(deps, id))) {
+    unansweredCreates.delete(key);
     return id;
-  } catch (error) {
-    if (
-      isAmbiguousCreateFailure(errorCode(error)) &&
-      (await confirmCommitted(
-        async () => Boolean(await deps.read(id)),
-        deps.sleep ? { sleep: deps.sleep } : {},
-      ))
-    ) {
-      return id;
-    }
-    throw error;
   }
+  try {
+    await deps.create({ ...body, session_id: id });
+  } catch (error) {
+    if (isRetry && errorCode(error) === 'session_already_exists') {
+      // The first request committed after the read above, or the person deleted
+      // its session: a deleted session keeps its id, so only a new id can hold
+      // the prompt.
+      if (!(await sessionExists(deps, id))) {
+        unansweredCreates.delete(key);
+        return createSessionCommitted(projectId, deps, input);
+      }
+    } else {
+      const committed =
+        isAmbiguousCreateFailure(errorCode(error)) &&
+        (await confirmCommitted(
+          async () => Boolean(await deps.read(id)),
+          deps.sleep ? { sleep: deps.sleep } : {},
+        ));
+      if (!committed) {
+        if (!gotNoAnswer(error)) unansweredCreates.delete(key);
+        throw error;
+      }
+    }
+  }
+  unansweredCreates.delete(key);
+  return id;
 }

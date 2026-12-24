@@ -109,8 +109,12 @@ describe('updateAgentConfig', () => {
 
   test('a refused save rejects, and reaches the host onError unless the caller shows it', async () => {
     const onError = mock(() => {});
-    configureKortix({ backendUrl: 'http://test.local', getToken: async () => 'token', onError });
-    globalThis.fetch = mock(async () => Response.json({ error: 'refused' }, { status: 403 })) as unknown as typeof fetch;
+    configureKortix({
+      backendUrl: 'http://test.local',
+      getToken: async () => 'token',
+      onError,
+      fetch: async () => Response.json({ error: 'refused' }, { status: 403 }),
+    });
     try {
       await expect(updateAgentConfig('project-1', 'support', {}, { showErrors: false })).rejects.toThrow('refused');
       expect(onError).not.toHaveBeenCalled();

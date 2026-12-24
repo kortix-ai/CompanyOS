@@ -175,6 +175,14 @@ test.each(SAVES)('a %s save that lost its connection shows the general message',
   expect(toasts).toEqual(['Could not change the model.']);
 });
 
+test('a refusal that gives no reason shows the general message', async () => {
+  answer = () => Response.json({ message: '' }, { status: 409 });
+  await draw(AGENT);
+  await open();
+  await pick('High');
+  expect(toasts).toEqual(['Could not change the model.']);
+});
+
 test('a Thinking save held for a person is a suggestion, not a failure', async () => {
   answer = () =>
     Response.json(

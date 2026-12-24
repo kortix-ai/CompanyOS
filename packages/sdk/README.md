@@ -462,7 +462,7 @@ const detail = await tasks.get(task.task_id); // + report, outputs, reminders, o
 await tasks.update(task.task_id, { state: 'done' }); // or 'archived', 'started' (re-open), or { title }
 ```
 
-The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_limit` (with `retry_at`), 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
+The REST functions are `listBotTasks`, `getBotTask`, `createBotTask` and `updateBotTask`. Refusals: 404 `bot_task_not_found`, 409 `bot_task_exists`, 400 `bot_invalid`. A task that is ready for review is also a `task_ready` item in Needs you.
 
 **Suggestions.** A Bot suggests tasks from what is open in its connected connectors (issues, pull requests, mail, calendar, tickets). A suggestion is a task with `state: 'suggested'`, `origin: 'suggestion'` and no session. Nothing runs until the caller starts it.
 
@@ -475,7 +475,7 @@ await tasks.update(suggested[1].task_id, { state: 'archived' }); // dismisses it
 await tasks.update(suggested[1].task_id, { state: 'suggested' }); // undoes the dismissal
 ```
 
-The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), 409 `bot_task_limit` with `retry_at` on a start (it stays a suggestion), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
+The REST function is `requestBotSuggestions(workspaceId, botId)`. A repeat within a minute is the same request. Refusals: 409 `bot_suggestion_limit` (the chat already holds 10 suggestions), and 400 `bot_invalid` for `{ state: 'done' }` on a suggestion. `{ state: 'suggested' }` undoes a dismissal: only a dismissed suggestion that was never started returns to the list (400 `bot_invalid` for any other task, 409 `bot_suggestion_limit` when the chat is full). `counts.suggested` is absent from an older server: read it as 0.
 
 React: `useBotTasks(workspaceId, { view, botId })` (re-reads every 5 s while a task works or needs you, else every 60 s; paused in a background tab), `useBotTaskCounts(workspaceId)` (the same cache, counts only), `useBotTask(workspaceId, taskId)` (never calls `/start`), `usePrefetchBotTask(workspaceId)` / `prefetchBotTask(queryClient, workspaceId, taskId)` (hover intent), `useCreateBotTask(workspaceId, botId)`, `useUpdateBotTask(workspaceId)`, `useBotTaskReply(workspaceId, taskId)` with `useBotTaskReplies(workspaceId, taskId)` (the reply bubbles), and `useCreateSessionReminder(workspaceId, sessionId)`. Every write is optimistic and rolls back on a refusal.
 

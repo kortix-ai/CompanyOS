@@ -53,9 +53,11 @@ It manages:
   covers dev; `tests/sqs_message_age.tftest.hcl` checks the evaluated eu-west-2
   alarm plan with mocked AWS reads. All six alarms belong to this global root;
   applying the environment roots alone does not create them.
-- Regional Lambda reconcilers triggered by EC2 running-state events, plus a
-  five-minute repair schedule, so replacement instances receive the same alarm
-  without waiting for another Terraform apply.
+- EC2 CPU Lambda reconcilers in eu-west-2 and eu-central-1, triggered by
+  running-state events and a five-minute repair schedule. Both use the same
+  alarm configuration and their regional SNS topic; neither deletes alarms.
+  Frankfurt reuses its existing topic and subscriptions. A Lambda Errors alarm
+  reports failure of its CPU reconciler to that topic.
 - Regional Lambda reconcilers on a five-minute schedule, so Kubernetes-managed
   ALB creation and replacement receives all four required alarms without
   waiting for another Terraform apply. The same run deletes the
@@ -63,6 +65,10 @@ It manages:
   itself created in the retired 2 s-threshold era, and the unmanaged
   `compliance-*` ALB alarms left by the 2026-07-27 evidence pass.
 - Least-privilege SNS topic policies for EventBridge and CloudWatch delivery.
+  The Drata role's `DrataSNSSubscriptionInspection` identity policy names every
+  regional `kortix-compliance-alerts` topic (us-east-2, eu-west-2,
+  eu-central-1); `../scripts/test_drata_sns_inspection_coverage.py` guards it
+  (Drata test 115).
 - AWS Backup and EBS snapshot failure EventBridge rules and SNS targets
   (Drata DCF-99).
 - VPC flow logs for the dev (us-east-2) and staging (eu-west-2) VPCs, which had
@@ -116,8 +122,11 @@ period, instance dimension, or SNS action has drifted. Invoke the function and
 compare every running instance ID with the alarm dimensions:
 
 ```bash
-aws lambda invoke --region eu-west-2 \
-  --function-name kortix-ec2-cpu-alarm-reconciler /tmp/euw2.json
+for region in eu-west-2 eu-central-1; do
+  aws lambda invoke --region "$region" \
+    --function-name kortix-ec2-cpu-alarm-reconciler \
+    "/tmp/${region}-cpu-reconciler.json"
+done
 ```
 
 The payload must report `covered_instances == running_instances` and an empty

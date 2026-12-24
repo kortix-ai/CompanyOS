@@ -52,7 +52,7 @@ function transcript(initial: { turnTop: number; scrollTop: number; connected?: b
     getBoundingClientRect: () => rect(0, 600),
     querySelectorAll: () => [turn],
   } as unknown as HTMLElement;
-  const content = {} as HTMLElement;
+  const content = { style: {} } as HTMLElement;
   return {
     container,
     content,

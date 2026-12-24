@@ -480,6 +480,17 @@ describe('SessionChat transcript rows', () => {
     expect(markup).not.toContain('data-testid="session-busy-indicator"');
   });
 
+  test('the browser anchors the scroll to the text, never to the empty space under it (KRTX-6049)', () => {
+    const markup = renderChat();
+    const optOut = '[overflow-anchor:none]';
+    const empty = markup.match(/<div[^>]*data-scroll-spacer[^>]*>/g) ?? [];
+    // The room and the floor.
+    expect(empty).toHaveLength(2);
+    for (const element of empty) expect(element).toContain(optOut);
+    // Nothing else opts out: a reader above the end keeps their place when a turn above changes height.
+    expect(markup.split(optOut)).toHaveLength(empty.length + 1);
+  });
+
   test('a working session whose answer has no words yet renders the busy row', () => {
     // The words arriving are the busy signal (no busy row under them,
     // #12547); a working turn with no open text block still shows it.

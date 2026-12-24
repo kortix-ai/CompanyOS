@@ -5,6 +5,8 @@ import { sessionLogTurns } from '@kortix/sdk';
 import { useSession, useSessionLogThread, useSessionStateStore } from '@kortix/sdk/react';
 import { Profiler, memo, useCallback, useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 
+// The real tool cards, not the generic fallback.
+import '@kortix/ui/session/tool/tools/register';
 import { SESSION_TRANSCRIPT_CLASS } from '@kortix/ui/session/thread/session-body';
 import { SessionChat, SessionTurn, TurnViewport } from '@kortix/ui/session';
 import type { SessionStatus } from '@/ui';
@@ -81,7 +83,28 @@ function assistant(id: string, parentID: string, created: number, completed: boo
   };
 }
 
-function seed(messageCount: number): { messageId: string; partId: string; userId: string } {
+/** A settled turn's work: a thought, a command and a two-file patch, each one a row that opens. */
+function workParts(messageID: string, turn: number) {
+  const start = turn * 10 + 2;
+  const base = { sessionID: SESSION_ID, messageID };
+  const tool = (name: string, input: object, output: string) => ({
+    ...base,
+    id: `prt_${messageID}_${name}`,
+    type: 'tool',
+    callID: `call_${messageID}_${name}`,
+    tool: name,
+    state: { status: 'completed', input, output, title: name, metadata: {}, time: { start, end: start + 2 } },
+  });
+  const patch = (file: string) => `*** Update File: ${file}\n@@\n-export const step = 0;\n+export const step = ${turn};`;
+  return [
+    { ...base, id: `prt_${messageID}_a`, type: 'reasoning', text: `Step ${turn} needs the file list first. `.repeat(8), time: { start, end: start + 3 } },
+    tool('bash', { command: `ls step-${turn}` }, Array.from({ length: 12 }, (_, i) => `file-${i}.ts`).join('\n')),
+    tool('apply_patch', { patchText: ['*** Begin Patch', patch('src/one.ts'), patch('src/two.ts'), '*** End Patch'].join('\n') }, 'ok'),
+  ];
+}
+
+/** `work` adds the rows that open to every settled turn. Without `live` the last turn is settled too. */
+function seed(messageCount: number, { work, live }: { work: boolean; live: boolean }): { messageId: string; partId: string; userId: string } {
   const turns = Math.max(1, Math.floor(messageCount / 2));
   const rows: Parameters<ReturnType<typeof useSessionStateStore.getState>['hydrate']>[1] = [];
   let last = { messageId: '', partId: '', userId: '' };
@@ -89,14 +112,14 @@ function seed(messageCount: number): { messageId: string; partId: string; userId
     const n = String(t).padStart(5, '0');
     const userId = `msg_bench_${n}_0`;
     const assistantId = `msg_bench_${n}_1`;
-    const streaming = t === turns - 1;
+    const streaming = live && t === turns - 1;
     rows.push({
       info: user(userId, t * 10),
       parts: [{ id: `prt_${userId}`, sessionID: SESSION_ID, messageID: userId, type: 'text', text: `Question ${t}: do the next step.` }],
     } as never);
     rows.push({
       info: assistant(assistantId, userId, t * 10 + 1, !streaming),
-      parts: [{ id: `prt_${assistantId}`, sessionID: SESSION_ID, messageID: assistantId, type: 'text', text: streaming ? '' : answerText(t) }],
+      parts: [...(work && !streaming ? workParts(assistantId, t) : []), { id: `prt_${assistantId}`, sessionID: SESSION_ID, messageID: assistantId, type: 'text', text: streaming ? '' : answerText(t) }],
     } as never);
     last = { messageId: assistantId, partId: `prt_${assistantId}`, userId };
   }
@@ -234,6 +257,9 @@ export function SessionFixtureBench() {
   // project session page's path, with `subscribeMessages: false`.
   const realChat = params.get('chat') === '1' || params.get('chat') === 'session';
   const withSession = params.get('chat') === 'session';
+  // `?work=1` gives every settled turn rows to open and close (KRTX-6049); `?live=0` settles the last turn.
+  const work = params.get('work') === '1';
+  const live = params.get('live') !== '0';
   const [queryClient] = useState(
     () => new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } }),
   );
@@ -245,7 +271,7 @@ export function SessionFixtureBench() {
   const stopReplay = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    setTarget(seed(messageCount));
+    setTarget(seed(messageCount, { work, live }));
     setPhase('settling');
     const timer = setTimeout(() => setPhase('ready'), SETTLE_MS);
     return () => {
@@ -253,7 +279,7 @@ export function SessionFixtureBench() {
       stopReplay.current?.();
       useSessionStateStore.getState().clearSession(SESSION_ID);
     };
-  }, [messageCount]);
+  }, [messageCount, work, live]);
 
   const onRender = useCallback((_id: string, _phase: string, actualDuration: number) => {
     if (!profile.current.active) return;
@@ -377,7 +403,8 @@ export function SessionFixtureBench() {
   return (
     <QueryClientProvider client={queryClient}>
       <div className="bg-background min-h-dvh">
-        <div className="border-border mx-auto flex min-h-dvh w-full max-w-[720px] flex-col border-x">
+        {/* The real chat scrolls inside its own box, so it needs a bounded one. */}
+        <div className={`border-border mx-auto flex w-full max-w-[720px] flex-col border-x ${realChat ? 'h-dvh' : 'min-h-dvh'}`}>
           <header className="border-border bg-background sticky top-0 z-10 flex flex-col gap-2 border-b px-4 py-3">
             <p className="text-sm font-medium">Session render bench</p>
             <button
@@ -393,7 +420,7 @@ export function SessionFixtureBench() {
               {result ? JSON.stringify(result, null, 2) : ''}
             </pre>
           </header>
-          <div className="min-w-0 flex-1 pb-12">
+          <div className={`min-w-0 flex-1 ${realChat ? 'min-h-0' : 'pb-12'}`}>
             <Profiler id="transcript" onRender={onRender}>
               {withSession ? (
                 <SessionBackedChat />

@@ -71,7 +71,8 @@ export function ApplyPatchTool({ call, defaultOpen, forceOpen, locked }: ToolPro
     return typeof text === 'string' ? patchFilesFromText(text) : [];
   }, [metadata.files, call.status, call.input]);
 
-  const [expanded, setExpanded] = useState<number | null>(files.length === 1 ? 0 : null);
+  // Each file opens on its own: closing another one above it would move the clicked row.
+  const [expanded, setExpanded] = useState<readonly number[]>(files.length === 1 ? [0] : []);
 
   const isStreaming = (status === 'pending' || status === 'running') && running;
 
@@ -160,7 +161,7 @@ export function ApplyPatchTool({ call, defaultOpen, forceOpen, locked }: ToolPro
             const dir = getDirectory(relPath);
             const typeKey = (file.type || 'update') as keyof typeof PATCH_TYPE_STYLE;
             const typeMeta = patchTypeStyle[typeKey] ?? patchTypeStyle.update;
-            const isOpen = expanded === i;
+            const isOpen = expanded.includes(i);
             const hasDiff =
               file.before != null || file.after != null || !!file.patch || !!file.diff;
 
@@ -174,7 +175,12 @@ export function ApplyPatchTool({ call, defaultOpen, forceOpen, locked }: ToolPro
                 <button
                   type="button"
                   className="hover:bg-muted flex w-full min-w-0 items-center gap-2.5 rounded-md px-2 py-2 text-left transition-colors duration-150"
-                  onClick={() => (hasDiff ? setExpanded(isOpen ? null : i) : undefined)}
+                  aria-expanded={hasDiff ? isOpen : undefined}
+                  onClick={() =>
+                    hasDiff
+                      ? setExpanded(isOpen ? expanded.filter((open) => open !== i) : [...expanded, i])
+                      : undefined
+                  }
                 >
                   {hasDiff ? (
                     <ChevronRight

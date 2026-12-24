@@ -65,6 +65,8 @@ import {
   useUiViewer,
   useUiViewerId,
 } from '../../providers/ui-provider';
+import { useStore } from 'zustand';
+import type { StoreApi } from 'zustand/vanilla';
 import { Fragment, memo, useCallback, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type RefObject } from 'react';
 import { TranscriptRowsContext, type TranscriptRows } from './transcript-rows';
 import { AgentBusyRow, PendingPromptRows } from './thread-boot-rows';
@@ -891,6 +893,14 @@ function firstPaintStart(
     else shown += 1;
   }
   return first;
+}
+
+/** The chevron over the transcript. It alone renders when the reader leaves or reaches the end. */
+function TranscriptScrollButton({
+  store,
+  ...props
+}: Omit<ComponentProps<typeof ScrollToLatestButton>, 'visible'> & { store: StoreApi<boolean> }) {
+  return <ScrollToLatestButton visible={useStore(store)} {...props} />;
 }
 
 interface SettledTurnsListProps extends TurnRowRenderContext {
@@ -2156,7 +2166,8 @@ export function SessionChat({
     scrollRef,
     contentRef,
     spacerElRef,
-    showScrollButton,
+    floorElRef,
+    scrollButtonStore,
     scrollToBottom,
     smoothScrollToAbsoluteBottom,
     anchorTurn,
@@ -5684,16 +5695,13 @@ export function SessionChat({
               <div
                 ref={scrollContainerCallbackRef}
                 className={cn(
-                  // overflow-anchor:none — this scroll area does ALL of its own
-                  // anchoring (useAutoScroll's follow at the end, and the
-                  // history-prepend content-space restore in
-                  // session-history-scroll.ts). The browser's native scroll
-                  // anchoring (default `overflow-anchor: auto`) tries to
-                  // compensate for the SAME prepends independently, and the two
-                  // corrections stacking is the other half of the scroll-up
-                  // teleport: ours restores the reader's position, then the
-                  // native one nudges it again.
-                  'scrollbar-hide relative z-10 h-full flex-1 overflow-y-auto [scroll-behavior:auto] [overflow-anchor:none]',
+                  // The browser's scroll anchoring stays on here: it keeps the
+                  // text a reader is on in place when a turn above it changes
+                  // height, in the same frame. A history pull holds its own
+                  // anchor and takes the turns out of the browser's
+                  // (`holdTurnScrollAnchor`): both correcting the SAME prepend
+                  // was the other half of the scroll-up teleport.
+                  'scrollbar-hide relative z-10 h-full flex-1 overflow-y-auto [scroll-behavior:auto]',
                   shouldShowWelcomeOverlay || transparent ? 'bg-transparent' : 'bg-background',
                 )}
                 onMouseUp={handleChatMouseUp}
@@ -5702,7 +5710,6 @@ export function SessionChat({
               >
                 <TurnScrollContainerContext.Provider value={scrollRef}>
                 <div
-                  ref={contentRef}
                   role="log"
                   // Width and gutters live in `SESSION_TRANSCRIPT_CLASS`: the
                   // instant shell draws this same column and the two crossfade
@@ -5716,7 +5723,9 @@ export function SessionChat({
                   // Rows run edge to edge: each row owns its gutters and its hover fill.
                   className={transcriptRows ? 'w-full min-w-0 pt-4' : SESSION_TRANSCRIPT_CLASS}
                 >
-                  <div className="flex min-w-0 flex-col">
+                  {/* The turns alone, without the room under them: useAutoScroll observes this
+                      box and writes that room. */}
+                  <div ref={contentRef} className="flex min-w-0 flex-col">
                     {/* Print only — `print.css` keeps this hidden on screen.
                         It lives inside the transcript column so a printed PDF
                         opens with the title of the conversation it contains
@@ -6084,9 +6093,17 @@ export function SessionChat({
                   {/* The room under the last turn (`roomUnderSent`, written by
                       use-auto-scroll.ts): one page under a message sent from here,
                       else the bottom gap. A turn start or end never changes it.
-                      `print.css` removes it by `data-scroll-spacer`. */}
-                  <div ref={spacerElRef} data-scroll-spacer />
+                      `print.css` removes it by `data-scroll-spacer`. Empty, so never what
+                      the browser anchors the scroll to. */}
+                  <div ref={spacerElRef} data-scroll-spacer className="[overflow-anchor:none]" />
                 </div>
+                {/* The floor under a held row (use-auto-scroll.ts). */}
+                <div
+                  ref={floorElRef}
+                  aria-hidden
+                  data-scroll-spacer
+                  className="pointer-events-none absolute top-0 left-0 size-px [overflow-anchor:none]"
+                />
                 </TurnScrollContainerContext.Provider>
               </div>
 
@@ -6122,8 +6139,8 @@ export function SessionChat({
               )}
 
               <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-center">
-                <ScrollToLatestButton
-                  visible={showScrollButton}
+                <TranscriptScrollButton
+                  store={scrollButtonStore}
                   status={scrollToLatestStatus}
                   questionCount={scrollToLatestQuestionCount}
                   onClick={smoothScrollToAbsoluteBottom}

@@ -97,6 +97,7 @@ export function ToolListRow({
       )}
       role={rowAction ? 'button' : undefined}
       tabIndex={rowAction ? 0 : undefined}
+      aria-expanded={rowAction && chevron ? chevron === 'expanded' : undefined}
       onClick={rowAction}
       onKeyDown={
         rowAction
@@ -202,13 +203,14 @@ export function InlineGrepResults({
   toDisplayPath: (p: string) => string;
   disabled?: boolean;
 }) {
-  const [expandedIndex, setExpandedIndex] = useState<number | null>(groups.length === 1 ? 0 : null);
+  // Each file opens on its own: closing another one above it would move the clicked row.
+  const [expanded, setExpanded] = useState<readonly number[]>(groups.length === 1 ? [0] : []);
 
   return (
     <div>
       {groups.map((group, i) => {
         const dp = toDisplayPath(group.filePath);
-        const isExpanded = expandedIndex === i;
+        const isExpanded = expanded.includes(i);
 
         return (
           <div key={group.filePath}>
@@ -219,7 +221,7 @@ export function InlineGrepResults({
               title={group.filePath}
               chevron={isExpanded ? 'expanded' : 'collapsed'}
               trailing={group.matches.length}
-              onClick={() => setExpandedIndex(isExpanded ? null : i)}
+              onClick={() => setExpanded(isExpanded ? expanded.filter((open) => open !== i) : [...expanded, i])}
               onNameClick={disabled ? undefined : () => onFileClick(group.filePath)}
               disabled={disabled}
             />

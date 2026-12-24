@@ -70,7 +70,10 @@ export function captureTurnScrollAnchor(container: HTMLElement): TurnScrollAncho
  * change inside or below the anchor measures zero and writes nothing. `release`
  * applies the last change first — call it in the commit that makes that change
  * (a layout effect runs before the ResizeObserver would) — then stops. It is
- * idempotent. An anchor that left the DOM is never written.
+ * idempotent. An anchor that left the DOM is never written. The browser's own scroll anchoring
+ * skips `content` for as long as the hold lasts: both would correct the same insertion. The style
+ * goes on `content`, never on `container`: a container that turns anchoring off and on again keeps
+ * the offset Chrome saved before, and the view jumps to it.
  */
 export function holdTurnScrollAnchor(
   container: HTMLElement,
@@ -79,6 +82,7 @@ export function holdTurnScrollAnchor(
 ) {
   if (!anchor) return { apply() {}, release() {} };
   let heldTop: number | null = anchor.contentTop;
+  content.style.overflowAnchor = 'none';
   const apply = () => {
     if (heldTop === null || !anchor.element.isConnected || !container.contains(anchor.element)) return;
     const top = contentSpaceTop(container, anchor.element);
@@ -97,6 +101,7 @@ export function holdTurnScrollAnchor(
     if (heldTop === null) return;
     apply();
     heldTop = null;
+    content.style.overflowAnchor = '';
     observer.disconnect();
   };
   return { apply, release };

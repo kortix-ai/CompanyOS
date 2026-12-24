@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createStore, type StoreApi } from 'zustand/vanilla';
 import {
   BOTTOM_GAP_PX,
   OWN_SCROLL_MS,
@@ -40,16 +41,29 @@ export type { ScrollKeyIntent } from './use-auto-scroll-physics';
  * and the chevron offers its end; reaching the end follows again. The room belongs to the sent
  * message, not to the agent being busy:
  * a turn start, a turn end, a folded row or a report from another agent never adds or removes
- * it (KRTX-5238), and it lasts until the next send. That is the only room: when content leaves,
- * the browser clamps the view, and the room never grows to hold a view in place. A turn above the
- * view changes height as it scrolls out (`turn-viewport.tsx` stands it in at its measured
- * height), and a room that held the view through that grew by each change: the text crept up and
- * blank space opened under it with every scroll. A session opened from the list has no sent
+ * it (KRTX-5238), and it lasts until the next send. A session opened from the list has no sent
  * message: its content ends with the bottom gap (`BOTTOM_GAP_PX`) and opens at the end.
+ *
+ * THE HELD ROW. A row the reader opens or closes, and a sent message once its glide lands, stays
+ * where it is on screen (`hold`, KRTX-6049). Two things would move it:
+ *   - The content gets shorter and the browser clamps `scrollTop`. The floor (`floorElRef`), an
+ *     absolutely positioned pixel, keeps the page under the row as long as it was, so there is
+ *     nothing to clamp. The floor hangs off the row, so it never adds to itself, and it only
+ *     comes up as the reader scrolls up: a floor that held a VIEW grew with every turn that
+ *     changed height above it, and blank space opened under the text (KRTX-5238).
+ *   - The row moves inside the content (a "Show less" under the text it closes), or the view
+ *     moves without the reader. `settle` puts the row back, until the reader scrolls.
+ * An opened row also ends follow, which would carry it up by the height of its body. Closing it
+ * brings the end back, and follow with it.
+ *
+ * THE READER ABOVE THE END. The browser's own scroll anchoring keeps the text in place when a
+ * turn above it changes height. It is off only for the length of a history pull
+ * (`holdTurnScrollAnchor`).
  *
  * THE RULE — follow. `follow` is true when the reader is at the end. While it is true, every
  * layout change (content grew, a row folded, the viewport resized) puts the viewport back at the
- * end in the same observer callback, so the newest line never leaves the screen. `follow`
+ * end in the same observer callback, which runs after layout and before paint: no frame shows the
+ * new content at the old offset. `follow`
  * becomes false on READER intent — a wheel, touch or keyboard scroll up — and true again when
  * the reader comes back to the end (wheel, touch, keys, the chevron) or sends. Keys are read on
  * `document`: the transcript is not focusable, so a key that scrolls it is never delivered to it.
@@ -67,14 +81,16 @@ export type { ScrollKeyIntent } from './use-auto-scroll-physics';
  * still, then the end of its window jumped the whole way in one frame.) A send's glide starts
  * when the sent message renders, not at the click.
  *
- * Direct DOM writes only (`el.scrollTop`) — never React state on the hot path. The one piece of
- * state is the chevron.
+ * Direct DOM writes only (`el.scrollTop`) — never React state. Whether the chevron shows is a store
+ * only the button reads, so scrolling and opening a row never render the chat.
  */
 
 /** How long a glide to the end takes (a send, the chevron). */
 const GLIDE_MS = 450;
 /** A sent message that never renders (a failed paint) does not hold its glide longer than this. */
 const SENT_WAIT_MS = 1000;
+/** What a reader clicks to open or close a row. A menu's trigger opens a layer, not a row. */
+const ROW_TRIGGER = '[aria-expanded]:not([aria-haspopup]), summary';
 
 interface UseAutoScrollOptions {
   /** True once the scroll area is mounted with content — the refs are null until then (the
@@ -87,7 +103,10 @@ interface UseAutoScrollReturn {
   contentRef: React.RefObject<HTMLDivElement | null>;
   /** The room under the last turn: one page under a sent message, else the bottom gap. */
   spacerElRef: React.RefObject<HTMLDivElement | null>;
-  showScrollButton: boolean;
+  /** The pixel that keeps the page under a held row as long as it was (THE HELD ROW). */
+  floorElRef: React.RefObject<HTMLDivElement | null>;
+  /** Is the chevron on offer? A store: the button reads it, the chat never renders for it. */
+  scrollButtonStore: StoreApi<boolean>;
   /** Go to the end now (instant) and follow from here. */
   scrollToBottom: () => void;
   /** The chevron: glide to the end and follow from here. */
@@ -104,14 +123,30 @@ function distanceFromEnd(el: HTMLElement): number {
   return el.scrollHeight - el.scrollTop - el.clientHeight;
 }
 
+/** Where the reader sees `row`: its top, from the top of the viewport. */
+function seenTop(el: HTMLElement, row: HTMLElement): number {
+  return row.getBoundingClientRect().top - el.getBoundingClientRect().top;
+}
+
+function isRowOpen(trigger: Element): boolean {
+  return trigger.getAttribute('aria-expanded') === 'true' || !!trigger.closest('details')?.open;
+}
+
 export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {}): UseAutoScrollReturn {
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const spacerElRef = useRef<HTMLDivElement>(null);
-  const [showScrollButton, setShowScrollButton] = useState(false);
+  const floorElRef = useRef<HTMLDivElement>(null);
+  const [scrollButtonStore] = useState(() => createStore<boolean>(() => false));
+  const setShowScrollButton = useCallback((show: boolean) => scrollButtonStore.setState(show, true), [scrollButtonStore]);
 
   /** THE RULE's one bit. Starts true: a session opens at its end. */
   const followRef = useRef(true);
+  /** THE HELD ROW: the page from its top down is at least `below` px long. `seen` is where it
+   *  stays on screen, null once the reader scrolled, and `top` the `scrollTop` that puts it there. */
+  const heldRef = useRef<{ row: HTMLElement; below: number; seen: number | null; top: number } | null>(null);
+  /** A row the reader opened took follow away: closing it gives follow back at the end. */
+  const openedRef = useRef<'open' | 'closing' | null>(null);
   /** The message sent from here: the room under the content keeps it at the top. Found by its
    *  `data-turn-id` once it renders, then held by element, so a re-minted id keeps it. */
   const sentIdRef = useRef<string | null>(null);
@@ -139,12 +174,27 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
    *  `data-follow-why`, so "why did it stop following?" is never a guess. */
   const setFollow = useCallback((next: boolean, why: string) => {
     followRef.current = next;
+    openedRef.current = null;
     const el = scrollRef.current;
     if (el) {
       el.dataset.follow = String(next);
       el.dataset.followWhy = why;
     }
   }, []);
+
+  /** Keep the scrollable page at least `bottom` px long. */
+  const placeFloor = useCallback((bottom: number) => {
+    if (floorElRef.current) floorElRef.current.style.top = `${bottom - 1}px`;
+  }, []);
+
+  /** Hold `row` where the reader sees it now, or (null) nothing. */
+  const hold = useCallback((row: HTMLElement | null) => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const seen = row ? seenTop(el, row) : 0;
+    heldRef.current = row && { row, seen, below: el.clientHeight - seen, top: el.scrollTop };
+    placeFloor(row ? el.scrollTop + el.clientHeight : 1);
+  }, [placeFloor]);
 
   /** The sent message's element, or null when none is on screen. */
   const sentElement = useCallback((): HTMLElement | null => {
@@ -187,6 +237,13 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     glideFrameRef.current = 0;
   }, []);
 
+  /** A send's glide landed: the view stops following, and the message stays where it is. */
+  const land = useCallback(() => {
+    setFollow(false, 'sent');
+    const sent = sentElement();
+    if (sent) hold(sent);
+  }, [setFollow, sentElement, hold]);
+
   /** Glide to the end over `GLIDE_MS`, re-aiming every frame; reduced motion goes at once. A
    *  send's glide (`pin`) leaves the sent message where it lands: the view stops following. */
   const glide = useCallback((pin = false) => {
@@ -196,7 +253,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (prefersReducedMotion()) {
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = el.scrollHeight - el.clientHeight;
-      if (pin) setFollow(false, 'sent');
+      if (pin) land();
       return;
     }
     const current = { from: el.scrollTop, start: null as number | null };
@@ -212,13 +269,13 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       if (progress < 1) glideFrameRef.current = requestAnimationFrame(step);
       else {
         glideRef.current = null;
-        if (pin) setFollow(false, 'sent');
+        if (pin) land();
       }
     };
     glideFrameRef.current = requestAnimationFrame(step);
-  }, [stopGlide, markOwnScroll, setFollow]);
+  }, [stopGlide, markOwnScroll, land]);
 
-  /** Size the room, then put a following viewport at the end (strict Read -> Write phase separation). */
+  /** Size the room and the floor, then put the viewport where it belongs (strict Read -> Write phase separation). */
   const settle = useCallback(() => {
     const el = scrollRef.current;
     // ── READ PHASE ────────────────────────────────────────────────────────
@@ -234,10 +291,28 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     const roomDelta = plan ? plan.room - plan.prevRoom : 0;
     const expectedScrollHeight = scrollHeight + roomDelta;
     const hasSentEl = sendWaitRef.current !== null ? Boolean(sentElement()) : false;
+    if (heldRef.current && !heldRef.current.row.isConnected) hold(null);
+    // Hidden (`display: none`): every box reads 0 and says nothing about the row.
+    const held = clientHeight > 0 ? heldRef.current : null;
+    const seen = held ? seenTop(el, held.row) : 0;
 
-    // ── WRITE PHASE (zero layout reads below) ─────────────────────────────
+    // ── WRITE PHASE (the offset last: both heights bound it) ──────────────
     applySpacerPlan(plan);
+    if (held) placeFloor(scrollTop + seen + held.below);
     if (!followRef.current) {
+      // During a history pull its own anchor moves the held row back (`holdTurnScrollAnchor`).
+      const pulling = contentRef.current?.style.overflowAnchor === 'none';
+      const moved = held && held.seen !== null && !pulling ? seen - held.seen : 0;
+      if (Math.abs(moved) >= 1) {
+        markOwnScroll(OWN_SCROLL_MS);
+        el.scrollTop = scrollTop + moved;
+      }
+      if (held) held.top = el.scrollTop;
+      if (openedRef.current === 'closing' && isAtEnd(distanceFromEnd(el))) {
+        setFollow(true, 'row-closed');
+        setShowScrollButton(false);
+        return;
+      }
       // A view that does not follow (a pinned send, a reader above the end) is offered the end.
       setShowScrollButton(chevronVisible(expectedScrollHeight - scrollTop - clientHeight - room));
       return;
@@ -250,17 +325,18 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     }
     // A glide in flight re-aims at the end on its next frame.
     if (glideRef.current) return;
-    const end = expectedScrollHeight - clientHeight;
-    if (Math.abs(scrollTop - end) <= 0.5) return;
+    const end = el.scrollHeight - clientHeight;
+    if (Math.abs(el.scrollTop - end) <= 0.5) return;
     markOwnScroll(OWN_SCROLL_MS);
     el.scrollTop = end;
-  }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll]);
+  }, [readSpacerPlan, applySpacerPlan, sentElement, glide, markOwnScroll, hold, placeFloor, setFollow, setShowScrollButton]);
 
   const goToEnd = useCallback(
     (behavior: ScrollBehavior, why: string) => {
       const el = scrollRef.current;
       setFollow(true, why);
       setShowScrollButton(false);
+      hold(null);
       if (!el) return;
       // Read before writing spacer height so we never force a synchronous reflow.
       const plan = readSpacerPlan(el);
@@ -276,7 +352,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = scrollHeight + roomDelta - clientHeight;
     },
-    [setFollow, markOwnScroll, readSpacerPlan, applySpacerPlan, glide, stopGlide],
+    [setFollow, setShowScrollButton, hold, markOwnScroll, readSpacerPlan, applySpacerPlan, glide, stopGlide],
   );
 
   const scrollToBottom = useCallback(() => goToEnd('auto', 'end'), [goToEnd]);
@@ -292,37 +368,32 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       // Already rendered (a retry of a bubble on screen): glide now.
       settle();
     },
-    [stopGlide, setFollow, settle],
+    [stopGlide, setFollow, setShowScrollButton, settle],
   );
   const startAtTop = useCallback(() => {
     const el = scrollRef.current;
     setFollow(false, 'start-at-top');
+    hold(null);
     if (el) {
       stopGlide();
       markOwnScroll(OWN_SCROLL_MS);
       el.scrollTop = 0;
     }
-  }, [setFollow, markOwnScroll, stopGlide]);
+  }, [setFollow, hold, markOwnScroll, stopGlide]);
 
   useEffect(() => stopGlide, [stopGlide]);
 
-  // ── Layout observers: content + viewport → settle (rAF-coalesced) ─────
+  // ── Layout observers: content + viewport → settle ─────────────────────
   useLayoutEffect(() => {
     const el = scrollRef.current;
     const content = contentRef.current;
     if (!el || !content) return;
-    let settleRaf = 0;
-    const scheduleSettle = () => {
-      if (settleRaf) return;
-      settleRaf = requestAnimationFrame(() => {
-        settleRaf = 0;
-        settle();
-      });
-    };
-    // ResizeObserver fires after layout for the content box (text streamed, a row appeared or
-    // folded, an image loaded) and the viewport (panel resized, composer grew). Coalescing
-    // into one rAF avoids repeated mid-frame forced reflows when both targets resize together.
-    const ro = new ResizeObserver(scheduleSettle);
+    // ResizeObserver runs after layout and before paint, once per frame for both targets: the
+    // content box (text streamed, a row appeared or folded, an image loaded) and the viewport
+    // (panel resized, composer grew). Settling here and not in the next animation frame is what
+    // keeps a frame with the new layout at the old offset off the screen. The room and the floor
+    // are outside `content`, so a settle never observes its own writes.
+    const ro = new ResizeObserver(settle);
     ro.observe(content);
     ro.observe(el);
     // Shown again after a hidden `<Activity>` (a kept session view): a reader above the end is put
@@ -332,10 +403,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       el.scrollTop = lastTopRef.current;
     }
     settle();
-    return () => {
-      if (settleRaf) cancelAnimationFrame(settleRaf);
-      ro.disconnect();
-    };
+    return () => ro.disconnect();
   }, [settle, hasContent, markOwnScroll]);
 
   // ── Reader intent ─────────────────────────────────────────────────────
@@ -344,9 +412,14 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     if (!el) return;
 
     const leaveEnd = (why: string) => {
+      openedRef.current = null;
       if (!followRef.current) return;
       stopGlide();
       setFollow(false, why);
+    };
+    /** The reader moves the view: the held row goes with the content from here. */
+    const letGo = () => {
+      if (heldRef.current) heldRef.current.seen = null;
     };
     const updateChevron = (dist?: number) => {
       if (followRef.current) {
@@ -365,6 +438,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
 
     // Wheel: up = intent to leave; down = intent, and resumes at the end.
     const onWheel = (e: WheelEvent) => {
+      letGo();
       if (e.deltaY < 0) leaveEnd('wheel-up');
       requestAnimationFrame(() => {
         if (e.deltaY > 0) maybeResume('wheel-down');
@@ -378,6 +452,7 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     };
     const onTouchMove = (e: TouchEvent) => {
       const dy = touchStartY - (e.touches[0]?.clientY ?? 0);
+      letGo();
       if (dy < -6) leaveEnd('touch-up');
       requestAnimationFrame(() => {
         if (dy > 6) maybeResume('touch-down');
@@ -398,11 +473,40 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
         goToEnd('auto', 'key-end');
         return;
       }
+      letGo();
       if (intent === 'up') leaveEnd('key-up');
       requestAnimationFrame(() => {
         if (intent === 'down') maybeResume('key-down');
         updateChevron();
       });
+    };
+    // A row toggle, read in the capture phase: before its handler changes any layout.
+    const onRowToggle = (e: Event) => {
+      const trigger = e.target instanceof Element ? e.target.closest<HTMLElement>(ROW_TRIGGER) : null;
+      if (!trigger) return;
+      // A glide would carry the row away from the pointer.
+      if (glideRef.current || sendWaitRef.current !== null) {
+        stopGlide();
+        setFollow(false, 'row-toggle');
+      }
+      if (isRowOpen(trigger)) {
+        if (openedRef.current) openedRef.current = 'closing';
+        hold(trigger);
+        return;
+      }
+      // A "Show more" sits under the text it opens and goes down with its end: hold that text.
+      hold(document.getElementById(trigger.getAttribute('aria-controls') ?? '') ?? trigger);
+      // Before the next layout, and only when the row did open: a click on a file name inside a
+      // closed row opens the file instead.
+      requestAnimationFrame(() => {
+        if (trigger.isConnected && !isRowOpen(trigger)) return;
+        const givesBack = followRef.current || openedRef.current !== null;
+        setFollow(false, 'row-opened');
+        openedRef.current = givesBack ? 'open' : null;
+      });
+    };
+    const onRowKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter' || e.key === ' ') onRowToggle(e);
     };
     // Scroll: NOT an intent signal. The transcript hides its scrollbar, so every reader scroll
     // arrives as wheel, touch or keys above; what reaches this listener is our own writes, the
@@ -438,9 +542,25 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       ) {
         setFollow(false, 'scroll-away');
       }
+      const held = heldRef.current;
+      if (held) {
+        const seen = seenTop(el, held.row);
+        // Something else scrolled the view off the held row (a jump, find-in-page). A layout change
+        // that waits for its settle moves the row too, but not the offset; a clamp ends at the end,
+        // and the browser's own anchoring keeps the row where it is.
+        const scrolled = Math.abs(top - held.top) >= 1 && (movedTowardEnd || !isAtEnd(dist));
+        if (scrolled && held.seen !== null && Math.abs(seen - held.seen) >= 1) letGo();
+        if (held.seen === null) {
+          // Blank page the reader scrolled off the screen is gone; with none on screen, so is the hold.
+          const contentEnd = (spacerElRef.current?.getBoundingClientRect().bottom ?? 0) - el.getBoundingClientRect().top;
+          held.below = Math.min(held.below, clientHeight - seen);
+          if (contentEnd >= clientHeight) hold(null);
+          else placeFloor(top + seen + held.below);
+        }
+      }
       // Re-arm only when the viewport ARRIVED at the end moving toward it: the first frame of a
-      // keyboard scroll up is 2-3px off the end, inside AT_END_PX.
-      if (!followRef.current && movedTowardEnd && isAtEnd(dist)) {
+      // keyboard scroll up is 2-3px off the end, inside AT_END_PX. A view held in place did not move.
+      if (!followRef.current && heldRef.current?.seen == null && movedTowardEnd && isAtEnd(dist)) {
         setFollow(true, 'scroll-to-end');
       }
       updateChevron(dist);
@@ -454,6 +574,8 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     el.addEventListener('wheel', onWheel, { passive: true });
     el.addEventListener('touchstart', onTouchStart, { passive: true });
     el.addEventListener('touchmove', onTouchMove, { passive: true });
+    el.addEventListener('click', onRowToggle, { capture: true });
+    el.addEventListener('keydown', onRowKey, { capture: true });
     document.addEventListener('keydown', onKeyDown, { capture: true, passive: true });
     el.addEventListener('scroll', onScroll, { passive: true });
     return () => {
@@ -461,16 +583,19 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       el.removeEventListener('wheel', onWheel);
       el.removeEventListener('touchstart', onTouchStart);
       el.removeEventListener('touchmove', onTouchMove);
+      el.removeEventListener('click', onRowToggle, { capture: true });
+      el.removeEventListener('keydown', onRowKey, { capture: true });
       document.removeEventListener('keydown', onKeyDown, { capture: true });
       el.removeEventListener('scroll', onScroll);
     };
-  }, [goToEnd, hasContent, setFollow, stopGlide]);
+  }, [goToEnd, hasContent, setFollow, setShowScrollButton, stopGlide, hold, placeFloor]);
 
   return {
     scrollRef,
     contentRef,
     spacerElRef,
-    showScrollButton,
+    floorElRef,
+    scrollButtonStore,
     scrollToBottom,
     smoothScrollToAbsoluteBottom,
     anchorTurn,

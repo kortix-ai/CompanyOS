@@ -16,6 +16,7 @@ import { COMPOSER_EDITOR_SELECTOR } from '../../session/composer/esc-to-stop';
 import { promptFileParts } from '../../session/composer/uploaded-file-refs';
 import type { BotAsk } from './bot-asks';
 import { withReply } from './bot-conversation-items';
+import { useAgentMentions } from './use-agent-mentions';
 import { Close } from '../../icons/close';
 
 /** A message the composer handed over: its text, with mention refs appended. */
@@ -133,6 +134,8 @@ export function BotComposer({
     defaultAgentName: agentName,
   });
 
+  const mentions = useAgentMentions(projectId, agentName);
+
   // The words and the files as one post: a text-only message the host sends itself.
   const post = useCallback(
     async (message: string, files?: AttachedFile[], attachments?: AttachmentSubmission) => {
@@ -209,8 +212,8 @@ export function BotComposer({
         hideContextMeter
         disabled={disabled}
         providers={providers}
+        {...mentions}
         agents={local.agent.list}
-        selectedAgent={agentName}
         models={local.model.list}
         selectedModel={local.model.currentKey ?? null}
         modelRequired

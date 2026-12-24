@@ -43,6 +43,7 @@ import type { AttachmentSubmission } from '../../session/composer/attachment-sub
 import { SessionChatInput, type AttachedFile, type TrackedMention } from '../../session/composer/session-chat-input';
 import { appendMentionRefs } from '../../internal/lib/project-preamble';
 import { markdownToPlainText } from '../spaces/space-timeline';
+import { useAgentMentions } from './use-agent-mentions';
 import { BOT_CARD_CLASS, focusBotComposer, ReplyComposer, type BotReplyTarget } from './bot-composer';
 import { BotChatSkeleton } from './bot-chat-skeleton';
 import { ReviewSettings } from './review-settings';
@@ -481,6 +482,7 @@ export function BotThreadedChat({
           <ReviewSettings suggest projectId={projectId} bot={bot} />
         <AgentMessageComposer
           projectId={projectId}
+          agentName={bot.bot_id}
           agentFolder={agentFolder}
           modelSwitcher={<BotModelSwitcher projectId={projectId} bot={bot} />}
           {...props}
@@ -819,6 +821,7 @@ const LINK_PAGES_MAX = 10;
  */
 function AgentMessageComposer({
   projectId,
+  agentName,
   agentFolder,
   scope,
   placeholder,
@@ -828,6 +831,7 @@ function AgentMessageComposer({
   modelSwitcher,
 }: ThreadComposerProps & {
   projectId: string;
+  agentName: string;
   /** The Agent's model control, drawn in the card before the voice button. */
   modelSwitcher?: ReactNode;
   /** The Agent's Drive folder its sessions mount at `/drives/agent`; null: none (off). */
@@ -835,6 +839,7 @@ function AgentMessageComposer({
 }) {
   const t = useTranslations('botPage.chat');
   const draftScope = useMemo(() => ({ kind: 'session' as const, sessionId: scope }), [scope]);
+  const mentions = useAgentMentions(projectId, agentName);
   const drivesOn = useFeatureFlag(projectId, 'drives').enabled;
   const viewerId = useUiViewerId();
   const queryClient = useQueryClient();
@@ -900,6 +905,7 @@ function AgentMessageComposer({
     <SessionChatInput
       inline
       cardClassName={BOT_CARD_CLASS}
+      {...mentions}
       projectId={projectId}
       draftScope={draftScope}
       hideAgentPicker

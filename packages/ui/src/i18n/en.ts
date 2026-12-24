@@ -1835,6 +1835,7 @@ const catalog = {
       "delete": "Delete"
     },
     "composerMenus": {
+      "thisAgent": "This agent",
       "noMatches": "No matches",
       "mentionSuggestions": "Mention suggestions",
       "searching": "Searching…",

@@ -2427,6 +2427,7 @@
       "privateDescription": "{count, plural, other {{connectors}一次授权一个账户，因此必须使用此会话运行所用的账户进行连接。}}"
     },
     "composerMenus": {
+      "thisAgent": "此智能体",
       "noMatches": "没有匹配项",
       "mentionSuggestions": "提及建议",
       "searching": "搜索中…",

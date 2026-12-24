@@ -2427,6 +2427,7 @@
       "privateDescription": "{count, plural, one {{connectors} autoriza uma conta por vez, então precisa ser conectado pela conta usada por esta sessão.} other {{connectors} autorizam uma conta por vez, então precisam ser conectados pela conta usada por esta sessão.}}"
     },
     "composerMenus": {
+      "thisAgent": "Este agente",
       "noMatches": "Nenhum resultado",
       "mentionSuggestions": "Sugestões de menções",
       "searching": "Pesquisando…",

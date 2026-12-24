@@ -2427,6 +2427,7 @@
       "privateDescription": "{count, plural, other {{connectors}は一度に1つのアカウントを認証するため、このセッションを実行するアカウントで接続する必要があります。}}"
     },
     "composerMenus": {
+      "thisAgent": "このエージェント",
       "noMatches": "一致する項目はありません",
       "mentionSuggestions": "メンション候補",
       "searching": "検索中…",

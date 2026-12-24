@@ -2427,6 +2427,7 @@
       "privateDescription": "{count, plural, one {{connectors} autorisiert jeweils ein Konto, daher muss es mit dem Konto verbunden werden, unter dem diese Sitzung ausgeführt wird.} other {{connectors} autorisieren jeweils ein Konto, daher müssen sie mit dem Konto verbunden werden, unter dem diese Sitzung ausgeführt wird.}}"
     },
     "composerMenus": {
+      "thisAgent": "Dieser Agent",
       "noMatches": "Keine Treffer",
       "mentionSuggestions": "Vorschläge für Erwähnungen",
       "searching": "Suche …",

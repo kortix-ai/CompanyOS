@@ -2427,6 +2427,7 @@
       "privateDescription": "{count, plural, one {{connectors} autoriza una cuenta a la vez, por lo que debe conectarse con la cuenta con la que se ejecuta esta sesión.} other {{connectors} autorizan una cuenta a la vez, por lo que deben conectarse con la cuenta con la que se ejecuta esta sesión.}}"
     },
     "composerMenus": {
+      "thisAgent": "Este agente",
       "noMatches": "No hay coincidencias",
       "mentionSuggestions": "Sugerencias de menciones",
       "searching": "Buscando…",

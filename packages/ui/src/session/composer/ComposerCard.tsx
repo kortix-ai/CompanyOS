@@ -627,6 +627,7 @@ export function ComposerCard({
                 spaceMentions={spaceMentions}
                 driveMentions={driveMentions}
                 mentionProjectId={mentionProjectId}
+                mentionAgent={selectedAgent}
                 commands={commands}
                 // The pickers are off screen during a take: no palette row may open one.
                 actions={recording ? slashActions.filter((action) => !controlToOpenFor(action.id)) : slashActions}

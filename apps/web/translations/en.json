@@ -2427,6 +2427,7 @@
       "privateDescription": "{count, plural, one {{connectors} authorizes one account at a time, so it has to be connected by the account this session runs as.} other {{connectors} authorize one account at a time, so they have to be connected by the account this session runs as.}}"
     },
     "composerMenus": {
+      "thisAgent": "This agent",
       "noMatches": "No matches",
       "mentionSuggestions": "Mention suggestions",
       "searching": "Searching…",

@@ -181,6 +181,6 @@ describe('broad deploy role trust is pinned to deploying subjects (KRTX-6027)', 
     expect(prScan.length).toBe(1);
     expect(prScan[0][1]).toContain('drata/compliance-as-code-action');
     expect(prScan[0][1]).not.toContain('id-token');
-    expect(prScan[0][1]).toContain('DRATA_API_TOKEN: ${{ secrets.DRATA_IAC_PIPELINE_KEY }}');
+    expect(prScan[0][1]).toContain('DRATA_API_TOKEN: ${{ env.DRATA_API_TOKEN || secrets.DRATA_IAC_PIPELINE_KEY }}');
   });
 });

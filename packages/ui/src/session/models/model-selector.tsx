@@ -1033,6 +1033,7 @@ export function ModelSelector({
           <Button
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
+            disabled={disabled}
             variant={triggerVariant}
             size={triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
@@ -1049,12 +1050,14 @@ export function ModelSelector({
                     {currentEffort ? effortLabel(currentEffort) : t('auto')}
                   </span>
                 )}
-                <ChevronDown
-                  className={cn(
-                    'duration-moderate size-3 transition-transform ease-out',
-                    open && 'rotate-180',
-                  )}
-                />
+                {disabled ? null : (
+                  <ChevronDown
+                    className={cn(
+                      'duration-moderate size-3 transition-transform ease-out',
+                      open && 'rotate-180',
+                    )}
+                  />
+                )}
               </>
             )}
           </Button>

@@ -98,3 +98,14 @@ test('a failed catalog offers a retry instead of "No models available"', () => {
 
   expect(render({ appearance: 'inline' })).toContain('No models available');
 });
+
+test('a disabled chip picker renders a disabled trigger without a caret', () => {
+  const html = render({
+    disabled: true,
+    models: [SYNTHETIC_MODEL],
+    selectedModel: { providerID: 'kortix', modelID: 'synthetic/model-one' },
+  });
+  expect(html).toMatch(/<button[^>]*disabled=""/);
+  expect(html).toContain('Synthetic Model One');
+  expect(html).not.toContain('rotate-180');
+});

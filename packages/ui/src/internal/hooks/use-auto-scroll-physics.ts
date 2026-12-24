@@ -41,10 +41,11 @@ export function roomFor(blank: number, baseRoom: number): number {
  * page of blank space: past that the reader would look at an empty screen, and the end of the
  * content is the better place to be. A viewport that changed size (the composer shrank, a panel
  * closed) took no content away: it opens no blank space. (A row the reader toggles is on screen,
- * so it always holds.)
+ * so it always holds.) One pixel of slack: a browser rounds `scrollHeight`, so a sent message lands
+ * up to half a pixel past its place, and that is not blank space the turn opened.
  */
 export function holdsLiveTurn(input: { blank: number; viewport: number; baseRoom: number; resized: boolean }): boolean {
-  return input.blank <= (input.resized ? input.baseRoom : Math.max(input.baseRoom, input.viewport / 2));
+  return input.blank - 1 <= (input.resized ? input.baseRoom : Math.max(input.baseRoom, input.viewport / 2));
 }
 
 /** Pure: is the reader at the end? */

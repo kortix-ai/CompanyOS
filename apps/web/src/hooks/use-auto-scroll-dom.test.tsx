@@ -156,10 +156,11 @@ function live(rows: { id: string; height: number }[], initialViewport = 600) {
   let top = 0;
   const contentEnd = () => [...heights.values()].reduce((sum, h) => sum + h, 0);
   const room = () => parseFloat(spacer.style.height || '0');
-  const max = () => Math.max(0, contentEnd() + room() - viewport);
+  // A browser rounds it, and never reports less than the viewport.
+  const scrollHeight = () => Math.max(viewport, Math.round(contentEnd() + room()));
+  const max = () => scrollHeight() - viewport;
   Object.defineProperty(el, 'clientHeight', { get: () => viewport, configurable: true });
-  // A browser never reports less than the viewport.
-  Object.defineProperty(el, 'scrollHeight', { get: () => Math.max(viewport, contentEnd() + room()), configurable: true });
+  Object.defineProperty(el, 'scrollHeight', { get: scrollHeight, configurable: true });
   Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = Math.min(Math.max(0, v), max())), configurable: true });
   const rowEls = Array.from(content.querySelectorAll('[data-turn-id]'));
   const docTop = (id: string) => {
@@ -564,6 +565,18 @@ describe('the view does not shake while the agent works (KRTX-6049)', () => {
     page.scrollEvent();
     expect(page.rowTop('u1')).toBe(16);
     expect(page.el.dataset.follow).toBe('false');
+  });
+
+  test('a sent message that lands between two pixels stays there too when its busy row leaves', () => {
+    const page = live([{ id: 'u0', height: 400.5 }, { id: 'u1', height: 40 }]);
+    act(() => autoRef?.anchorTurn('u1'));
+    runFrames(0, 225, 450);
+    // The browser rounds the end up: the message lands half a pixel past its 16.
+    expect(page.rowTop('u1')).toBe(15.5);
+    page.layout('u1', 164);
+    page.layout('u1', 140);
+    expect(page.rowTop('u1')).toBe(15.5);
+    expect(page.room()).toBeLessThanOrEqual(445);
   });
 });
 

@@ -53,6 +53,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
   const canSetThinking =
     !!block && canEdit && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
   // Only a server answer has a reason: a dropped connection or a timeout names the request.
+  // On the promise, not as a `mutate` callback: those do not run once the person left the chat.
   const onSaveError = (error: unknown) =>
     void heldToast.toastWriteFailure(error, saveErrorText(error instanceof ApiError && error.data ? error : null, t('chat.modelSaveFailed')));
 
@@ -75,9 +76,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
           ? (variant) => {
               if ((variant ?? null) === (block.behavior?.variant ?? null)) return;
               const savedHadBehavior = block.behavior !== undefined;
-              saveConfig.mutate(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior), {
-                onError: onSaveError,
-              });
+              void saveConfig.mutateAsync(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior)).catch(onSaveError);
             }
           : undefined,
       }}
@@ -85,13 +84,10 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       onSelect={(model) => {
         const next = model ? modelKeyToWire(model) : null;
         if (!canEdit || next === (bot.model ?? null)) return;
-        update.mutate(
-          { botId: bot.bot_id, input: { model: next } },
-          {
-            onError: onSaveError,
-            onSettled: () => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }),
-          },
-        );
+        void update
+          .mutateAsync({ botId: bot.bot_id, input: { model: next } })
+          .catch(onSaveError)
+          .finally(() => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }));
       }}
     />
   );

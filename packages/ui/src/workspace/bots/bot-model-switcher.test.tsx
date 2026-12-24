@@ -55,7 +55,7 @@ const REFUSAL = 'My Kortix is built in: "model" cannot be changed.';
 /** Every write the control sent, as `METHOD path body`. */
 const writes: string[] = [];
 /** The server's answer to a write. */
-let answer: () => Response;
+let answer: () => Response | Promise<Response>;
 let root: Root;
 
 beforeEach(() => {
@@ -171,6 +171,18 @@ test('a Thinking save the server holds for a person is a suggestion, not a failu
   await open();
   await pick('High');
   expect(toasts).toEqual(['Sent as a suggestion']);
+});
+
+test.each([['model', 'Synthetic Two'], ['Thinking', 'High']])('a %s save refused after the person left the chat still says why', async (_save, label) => {
+  const refusal = Promise.withResolvers<Response>();
+  answer = () => refusal.promise;
+  await draw(AGENT);
+  await open();
+  await pick(label);
+  await act(async () => root.render(null));
+  refusal.resolve(Response.json({ error: REFUSAL }, { status: 403 }));
+  await settle();
+  expect(toasts).toEqual([REFUSAL]);
 });
 
 test('a save the server never answered shows the general message', async () => {

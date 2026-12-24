@@ -119,6 +119,10 @@ export const platinum = {
   sharedDrives: false,
   /** Version ids have Platinum's full form, so a config volume's head is served; false: `vc_<n>`, which no switch serves. */
   servableIds: false,
+  /** A shared volume's points are Platinum's stamps (20 hex digits), and a read `at` any point answers what the file was then. */
+  stamps: false,
+  /** With `stamps`: the oldest point storage still reads. */
+  oldestPoint: '',
   /** The time storage gives a write (Unix ms); null: 0, as a test that reads no time expects. */
   now: null as (() => number) | null,
   /** When set, runs before a single-file write or a delete of `path` lands. */
@@ -143,6 +147,8 @@ export const platinum = {
     this.createsNeedTheirHead = false;
     this.sharedDrives = false;
     this.servableIds = false;
+    this.stamps = false;
+    this.oldestPoint = '';
     this.now = null;
     this.onWrite = null;
     this.loseCommitAnswer = null;
@@ -180,7 +186,7 @@ const lostAnswers = new Set<string>();
 const uploads = new Map<string, { vol: FakeVolume; plan: FakePlan }>();
 const blocks = new Map<string, Uint8Array>();
 let seq = 0;
-const versionId = () => `vc_${platinum.servableIds ? String(++seq).padStart(26, '0') : ++seq}`;
+const versionId = () => platinum.stamps ? `${(BigInt(++seq) * 100_003n).toString(16).padStart(16, '0')}0000` : `vc_${platinum.servableIds ? String(++seq).padStart(26, '0') : ++seq}`;
 
 const answer = (body: unknown, status = 200) => Response.json(body, { status });
 const isShared = (vol: FakeVolume) => platinum.sharedDrives && !vol.name.startsWith('kc-');
@@ -234,7 +240,8 @@ function serve(method: string, url: URL, body: Uint8Array | string | undefined, 
   }
   if (!vol) return refuse(404, 'volume_not_found');
   const at = url.searchParams.get('at');
-  const version = at ? vol.commits.find((c) => c.id === at) : headOf(vol);
+  if (at && platinum.stamps && isShared(vol) && at < platinum.oldestPoint) return refuse(409, 'read_point_gone');
+  const version = !at ? headOf(vol) : platinum.stamps && isShared(vol) ? vol.commits.filter((c) => c.id.startsWith('vc_') || c.id <= at).at(-1) : vol.commits.find((c) => c.id === at);
   if (method === 'GET' && parts.length === 1) return answer(infoOf(vol));
   if (method === 'PATCH' && parts.length === 1) {
     vol.retention = (JSON.parse(String(body)) as { retention?: unknown }).retention ?? null;

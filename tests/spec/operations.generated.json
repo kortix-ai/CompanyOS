@@ -2925,6 +2925,18 @@
   },
   {
     "method": "GET",
+    "path": "/v1/drives/:driveId/files/history",
+    "typed": true,
+    "operation_id": "drives.files.history.list",
+    "action": "project.read",
+    "exposure": "agent",
+    "summary": "List the versions of a file, newest first",
+    "tags": [
+      "drives"
+    ]
+  },
+  {
+    "method": "GET",
     "path": "/v1/drives/:driveId/mounts",
     "typed": true,
     "operation_id": "drives.mounts.list",

@@ -3601,6 +3601,8 @@ export function renderDriveNotes(
       ? [
           'These folders are live: a write here reaches the Kortix web app and every other session that mounts the folder within seconds.',
           'There is nothing to save, sync or commit. When two writers change the same file, the last write wins: write a file whole, and re-read a file another writer may change before you edit it.',
+          'The read, write and edit tools refuse to replace a change you have not read; a shell command (`>`, `sed -i`, a script) replaces it without a word. So change a shared file with those tools.',
+          'Earlier versions stay for about 7 days, a shell command’s too: `kortix drive history <Drive path>`, then `kortix drive cat <Drive path> --at <id>`.',
         ]
       : [
           'When two writers change the same file at the same time, both versions are kept: the other one is saved beside it as',

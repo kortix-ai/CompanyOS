@@ -31,7 +31,7 @@ import { recordAuditEvent } from '../shared/audit';
 import { db } from '../shared/db';
 import { registerJobHandler } from '../shared/job-queue';
 import { qualifiedColumn } from '../shared/sql-qualified-column';
-import { CALLER_ONLY_KEY, buildArgsPreviewDetails } from './args-preview';
+import { CALLER_ONLY_KEY, buildArgsPreviewDetails, capped, outputForAgent } from './args-preview';
 import { approvalRequestLine } from './approval-request-line';
 import { approvalRunAuditEvent } from './call-audit';
 import { rebuildHeldCallPrincipal } from './db-deps-principal';
@@ -48,9 +48,6 @@ import { kortixAgentServiceForUrl } from './kortix-agent/host';
 import type { ConnectorPrincipal } from './router-contract';
 
 const MAX_OUTPUT_PREVIEW = 4_096;
-/** What the agent reads of its own call's output. */
-const MAX_AGENT_OUTPUT = 16_384;
-const AGENT_LIMITS = { depth: 12, items: 200, keys: 200 };
 const MAX_MESSAGE = 500;
 
 type FinalState = 'ok' | 'error' | 'refused' | 'unknown';
@@ -195,7 +192,7 @@ export async function runHeldCall(
   const outcome = outcomeOf(result);
   const withheld = result.status === 'ok' && callerOnlyText(result.output) !== null && (await withholdsCallerOnly(row.connectorId));
   const callerOnly = result.status === 'ok' && !withheld ? callerOnlyText(result.output) : null;
-  const output = result.status === 'ok' ? agentOutput(withoutCallerOnly(result.output)) : null;
+  const output = result.status === 'ok' ? outputForAgent(withoutCallerOnly(result.output)) : null;
   await settleAfterDispatch(row, outcome, result.status === 'pending_approval' ? null : lastRecorded, { output, callerOnly, withheld });
 }
 
@@ -286,14 +283,6 @@ function outcomeOf(result: CallResult): HeldRunOutcome {
 function outputPreview(output: unknown): string {
   const preview = buildArgsPreviewDetails({ output }).preview?.output ?? null;
   return capped(JSON.stringify(preview) ?? 'null', MAX_OUTPUT_PREVIEW);
-}
-
-const capped = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… [truncated]` : text);
-
-/** The call output for the agent that made the call: as deep as it is, credentials redacted, at most 16 KB. */
-function agentOutput(output: unknown): string {
-  const preview = buildArgsPreviewDetails({ output }, AGENT_LIMITS).preview?.output ?? null;
-  return capped(JSON.stringify(preview) ?? 'null', MAX_AGENT_OUTPUT);
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>

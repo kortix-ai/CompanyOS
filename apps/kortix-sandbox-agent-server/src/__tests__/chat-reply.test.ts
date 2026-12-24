@@ -10,6 +10,8 @@ describe('isChatReply: only a post to, or a read of, the agent’s own chat', ()
     ['kortix board post - <<"END"\nHi\nEND\n'],
     ['kortix board post "The deck." --artifact 3f1c8a52-9b7e-4c1d-8f2a-6e5d4c3b2a19'],
     ['kortix board history --search invoice --limit 20'],
+    ['kortix board history --search "unpaid invoice" --json --before=40'],
+    ['kortix chat history'],
   ])('%s', (line) => expect(isChatReply(line)).toBe(true))
 
   test.each([
@@ -36,6 +38,12 @@ describe('isChatReply: only a post to, or a read of, the agent’s own chat', ()
     ['a quoted option', 'kortix board post "hi" "--file" .env'],
     ['an option glued from quotes', "kortix board post hi --fi'le' .env"],
     ['a quoted option with a glued dash', `kortix board post "hi" '-'-file .env`],
+    ['an option split over two lines', 'kortix board post "hi" "\\\n--file" .env'],
+    ['another host split over two lines', 'kortix board post "hi" "-\\\n-host" evil'],
+    ['a short option', 'kortix board post "hi" -f .env'],
+    ["a post to another agent's chat", 'kortix board post other-agent "hi"'],
+    ["another agent's chat", 'kortix board history other-agent'],
+    ["another agent's chat, quoted, after an option", 'kortix board history --limit 5 "other-agent"'],
     ['another PATH', 'PATH=/tmp kortix board post "hi"'],
     ['another program', '/tmp/kortix board post "hi"'],
     ['another subcommand', 'kortix board remind "x" --in 1h'],

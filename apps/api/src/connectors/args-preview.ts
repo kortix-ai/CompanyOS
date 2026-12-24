@@ -169,10 +169,12 @@ export interface PreviewLimits {
   depth: number;
   items: number;
   keys: number;
+  /** The serialised preview keeps whole fields up to this many characters. */
+  total: number;
 }
 
 /** What a person reviews. */
-const REVIEW_LIMITS: PreviewLimits = { depth: MAX_DEPTH, items: MAX_ARRAY_ITEMS, keys: MAX_OBJECT_KEYS };
+const REVIEW_LIMITS: PreviewLimits = { depth: MAX_DEPTH, items: MAX_ARRAY_ITEMS, keys: MAX_OBJECT_KEYS, total: MAX_TOTAL_CHARS };
 
 interface PreviewState {
   complete: boolean;
@@ -300,11 +302,11 @@ export function buildArgsPreviewDetails(args: unknown, limits: PreviewLimits = R
   // Total-size backstop: drop keys from the end until it fits. Done on the
   // finished preview (not per-field) so the cap holds regardless of shape.
   let serialised = safeStringify(preview);
-  if (serialised.length <= MAX_TOTAL_CHARS) return { preview, complete: state.complete };
+  if (serialised.length <= limits.total) return { preview, complete: state.complete };
 
   const entries = Object.entries(preview);
   state.complete = false;
-  while (entries.length > 0 && serialised.length > MAX_TOTAL_CHARS) {
+  while (entries.length > 0 && serialised.length > limits.total) {
     entries.pop();
     preview = Object.fromEntries(entries);
     preview['…'] = '[truncated]';
@@ -314,6 +316,33 @@ export function buildArgsPreviewDetails(args: unknown, limits: PreviewLimits = R
     preview: Object.keys(preview).length > 0 ? preview : null,
     complete: state.complete,
   };
+}
+
+/** What the agent reads of its own call's output: `MAX_AGENT_OUTPUT` alone bounds the size, so a large result is cut and never dropped. */
+const AGENT_LIMITS: PreviewLimits = { depth: 12, items: 200, keys: 200, total: Number.POSITIVE_INFINITY };
+const MAX_AGENT_OUTPUT = 16_384;
+
+/** The call output for the agent that made the call: as deep as it is, credentials redacted, at most 16 KB. */
+export function outputForAgent(output: unknown): string {
+  const preview = buildArgsPreviewDetails({ output: withParsedText(output) }, AGENT_LIMITS).preview?.output ?? null;
+  return capped(JSON.stringify(preview) ?? 'null', MAX_AGENT_OUTPUT);
+}
+
+export const capped = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}… [truncated]` : text);
+
+/**
+ * `value` with every text that is JSON parsed. An MCP tool answers with JSON in
+ * a text field: as a string it looks like a blob, and hides its credential keys.
+ */
+function withParsedText(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(withParsedText);
+  if (isPlainRecord(value)) return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withParsedText(item)]));
+  if (typeof value !== 'string' || !/^\s*[[{]/.test(value)) return value;
+  try {
+    return withParsedText(JSON.parse(value));
+  } catch {
+    return value;
+  }
 }
 
 /**

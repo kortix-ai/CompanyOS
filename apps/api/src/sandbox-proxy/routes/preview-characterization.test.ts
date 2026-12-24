@@ -972,6 +972,23 @@ describe('forwardToSandbox authentication failures', () => {
     expect(await retry.json()).toEqual({ status: 'duplicate', deduplicated: true });
   });
 
+  test('a prompt the edge refused on every attempt is sent again later', async () => {
+    const args = {
+      method: 'POST',
+      path: '/session/sess-1/message',
+      port: 8000,
+      body: bodyOf({ parts: [{ type: 'text', text: 'hi' }] }),
+      headers: jsonHeaders({ 'idempotency-key': 'edge-every-attempt' }),
+    } as const;
+    const refusedByEdge = () => new Response('port not ready', { status: 503, headers: { 'x-pt-edge-verdict': 'upstream-unreachable' } });
+    queueFetch(refusedByEdge(), refusedByEdge(), refusedByEdge(), refusedByEdge());
+    expect((await forward(args)).status).toBe(503);
+    expect(fetchCalls).toBe(4);
+
+    queueFetch(new Response('{"info":{},"parts":[]}', { status: 200 }));
+    expect(await (await forward(args)).json()).toEqual({ info: {}, parts: [] });
+  });
+
   // The first attempt proves the box never saw the prompt; the second fails before it dials (the provider's expose timed out).
   for (const [name, first] of [
     ['the edge refused the port', () => new Response('port not ready', { status: 503, headers: { 'x-pt-edge-verdict': 'upstream-unreachable' } })],

@@ -10,17 +10,18 @@
  * The whole line must be that one command with literal text. Anything the
  * shell fills in or runs (`$NAME`, a backtick, `;`, `|`, `>`, an unquoted
  * heredoc), a file (`--file`) and another place to send to (`--host`,
- * `--workspace`) make it an ordinary command, and the rules decide.
+ * `--workspace`, another agent's name) make it an ordinary command, and the
+ * rules decide.
  */
 
-const CHAT_COMMAND = /^kortix[ \t]+(?:board|chat)[ \t]+(?:post|send|history)(?=[ \t]|$)/
-/** One quoted word the shell takes as it is written. */
-const LITERAL = /'[^']*'|"(?:[^"\\$`]|\\["\\$`\n])*"/g
+const CHAT_COMMAND = /^kortix[ \t]+(?:board|chat)[ \t]+(post|send|history)(?=[ \t]|$)/
+/** One quoted word the shell takes as it is written. A backslash at a line's end is not: the shell joins the lines. */
+const LITERAL = /'[^']*'|"(?:[^"\\$`]|\\["\\$`])*"/g
 /** Words apart from each other: a plain one, or a quoted one (`\0`) alone or as an option's value. */
 const WORDS = /^(?:[ \t]+(?:(?:--[a-z]+=)?\0|[\w@%+=:,./-]+))*[ \t]*$/
 const LITERAL_HEREDOC = /[ \t]+<<[ \t]*(['"])(\w+)\1[ \t]*$/
-/** The options that keep the message in this chat. */
-const OPTIONS = new Set(['--artifact', '--json', '--limit', '--before', '--search', '--thread'])
+/** The options that keep the message in this chat; true: the next word is its value. */
+const OPTIONS = new Map([['--artifact', true], ['--json', false], ['--limit', true], ['--before', true], ['--search', true], ['--thread', true]])
 
 /** Whether a bash line only posts to, or reads, the agent's own chat. Pure. */
 export function isChatReply(line: string): boolean {
@@ -37,5 +38,18 @@ export function isChatReply(line: string): boolean {
   if (!head) return false
   const words = command.slice(head[0].length).replace(LITERAL, (quoted) => (quoted.startsWith('--', 1) ? '$' : '\0'))
   if (!WORDS.test(words)) return false
-  return words.split(/[ \t]+/).every((word) => !word.startsWith('--') || OPTIONS.has(word.split('=', 1)[0]!))
+  // `post` takes the message and `history` nothing: one word more names another agent.
+  let plain = 0
+  const list = words.trim().split(/[ \t]+/).filter(Boolean)
+  for (let i = 0; i < list.length; i++) {
+    const word = list[i]!
+    if (!word.startsWith('-') || word === '-') {
+      plain++
+      continue
+    }
+    const takesValue = OPTIONS.get(word.split('=', 1)[0]!)
+    if (takesValue === undefined) return false
+    if (takesValue && !word.includes('=')) i++
+  }
+  return plain <= (head[1] === 'history' ? 0 : 1)
 }

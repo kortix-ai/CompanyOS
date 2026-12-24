@@ -26,7 +26,7 @@ import {
 import { isValidSecretName, projectSecretsDeletedSince, writeSharedProjectSecret } from '../projects/secrets';
 import { browserLoginSavedPrompt, saveBrowserLoginsFromLink, secretValueWriteRefusalFor } from '../projects/surface';
 import { writeWorkspaceProviderKey } from '../secrets/llm-credential-move';
-import { clearSecretAudience, setSecretAudience } from '../projects/lib/secret-audience';
+import { clearSecretAudience, secretAudienceIs, setSecretAudience } from '../projects/lib/secret-audience';
 import { resolveUserIdentities } from '../projects/lib/user-identity';
 import { db, withDbTransaction } from '../shared/db';
 import { projectAccountMembershipRows } from '../iam/membership-read';
@@ -47,6 +47,16 @@ import { projectsView, accountKeyOfWorkspace } from '../workspaces/rows';
 // in-session Connect button's finalize can reuse it. Re-exported: this module is where
 // the prompt text has always been asserted from.
 export { connectorConnectedPrompt };
+
+/** A refusal thrown from inside the submit transaction so its earlier writes roll back. */
+class SecretLinkRefusal extends Error {
+  constructor(
+    readonly status: 409,
+    readonly body: { error: string },
+  ) {
+    super(body.error);
+  }
+}
 
 const setupLinksPublicApp = makeOpenApiApp();
 
@@ -296,7 +306,7 @@ setupLinksPublicApp.openapi(createRoute({
   const values = (body?.values ?? {}) as Record<string, unknown>;
   const allowed = new Set(resolved.payload.fields.map((f) => f.name));
   const payload = resolved.payload;
-  const result = await withDbTransaction(async () => {
+  const outcome = await withDbTransaction(async () => {
     // The archive UPDATE takes the same row lock: either all values commit
     // before deletion, or this submission sees archived and writes nothing.
     const [project] = await db.select({ status: projectsView.status }).from(projectsView)
@@ -372,9 +382,17 @@ setupLinksPublicApp.openapi(createRoute({
       });
       if (refusal) return c.json(refusal, 400);
     }
+    const requesterId = requester?.id ?? null;
     let spent = 0;
     const saved: string[] = [];
     const providerKeys: Array<{ name: string; value: string }> = [];
+    const planned: Array<{ name: string; value: string; existing: boolean }> = [];
+    const audienceMismatch = (name: string) =>
+      requesterId
+        ? `${name} is shared with everyone in the project. Save it for everyone, or ask the agent for a secret under another name.`
+        : `${name} is a secret kept to one person. Ask the agent for a secret under another name.`;
+    // Decide every value before writing any of them: a refusal leaves the
+    // transaction with no write to commit.
     for (const [rawName, rawValue] of Object.entries(values)) {
       const name = rawName.toUpperCase();
       // Value-only: silently ignore anything the token didn't ask for, and never
@@ -382,7 +400,7 @@ setupLinksPublicApp.openapi(createRoute({
       if (!allowed.has(name) || !isValidSecretName(name)) continue;
       const value = typeof rawValue === 'string' ? rawValue : '';
       if (!value) continue;
-      const [existing] = await db.select({ consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked, spent: sql<boolean>`${projectSecrets.updatedAt} > ${mintedAt.toISOString()}::timestamptz` }).from(projectSecrets)
+      const [existing] = await db.select({ secretId: projectSecrets.secretId, consumer: projectSecrets.consumer, strategy: projectSecrets.strategy, strategyLocked: projectSecrets.strategyLocked, spent: sql<boolean>`${projectSecrets.updatedAt} > ${mintedAt.toISOString()}::timestamptz` }).from(projectSecrets)
         .where(and(
           eq(projectSecrets.projectId, resolved.projectId),
           eq(projectSecrets.identifier, name),
@@ -415,8 +433,14 @@ setupLinksPublicApp.openapi(createRoute({
       }
       // A provider link with no minting member has no one to own the key.
       if (payload.scope === 'provider') continue;
+      if (existing && !(await secretAudienceIs(resolved.projectId, existing.secretId, requesterId))) {
+        return c.json({ error: audienceMismatch(name) }, 409);
+      }
+      planned.push({ name, value, existing: existing !== undefined });
+    }
+    for (const { name, value, existing } of planned) {
       const audience =
-        requester && accountId
+        !existing && requester && accountId
           ? { accountId, projectId: resolved.projectId, principals: [{ principal_type: 'user' as const, principal_id: requester.id }], grantedBy: requester.id }
           : null;
       // Audience first, under the id a NEW row will get (secret-audience.ts).
@@ -426,13 +450,15 @@ setupLinksPublicApp.openapi(createRoute({
         projectId: resolved.projectId,
         name,
         value,
-        scope: payload.scope,
+        scope: payload.scope === 'connector' ? 'connector' : 'runtime',
         createdBy: payload.uid,
         ...(pendingId ? { secretId: pendingId } : {}),
       });
       if (audience && pendingId && secretId !== pendingId) {
-        // The key already existed: drop the pending grants. A link never narrows an existing row's audience.
+        // A concurrent writer created a shared row after the check: a link
+        // never narrows an existing row's audience, and must not leak the value.
         await clearSecretAudience({ accountId: audience.accountId, projectId: audience.projectId, secretId: pendingId });
+        throw new SecretLinkRefusal(409, { error: audienceMismatch(name) });
       }
       saved.push(name);
     }
@@ -443,9 +469,13 @@ setupLinksPublicApp.openapi(createRoute({
     }
 
     return { saved, providerKeys, logins: false };
+  }).catch((error: unknown) => {
+    if (error instanceof SecretLinkRefusal) return { refused: error };
+    throw error;
   });
-  if (result instanceof Response) return result as never;
-  const { saved, providerKeys, logins } = result;
+  if (outcome instanceof Response) return outcome as never;
+  if ('refused' in outcome) return c.json(outcome.refused.body, outcome.refused.status);
+  const { saved, providerKeys, logins } = outcome;
   if (logins) {
     // A login never enters an env, so there is nothing to propagate.
     const sid = resolved.payload.sid ?? null;

@@ -55,6 +55,38 @@ interface AudienceGrant {
   principalId: string;
 }
 
+/**
+ * Whether a value's existing grants equal the audience a write asks for.
+ * `requesterId` null = everyone in the project; a non-null id = only that
+ * person. Pure: a link may replace a shared value only when it keeps the same
+ * people, so one person's value never reaches another person's sessions and a
+ * private value never turns shared.
+ */
+export function secretAudienceAllows(
+  grants: readonly AudienceGrant[] | undefined,
+  requesterId: string | null,
+): boolean {
+  const rows = grants ?? [];
+  const open = rows.length === 0 || rows.some((grant) => grant.principalType === 'project');
+  if (requesterId === null) return open;
+  if (open) return false;
+  return rows.every(
+    (grant) =>
+      (grant.principalType === 'user' || grant.principalType === 'member') &&
+      grant.principalId === requesterId,
+  );
+}
+
+/** {@link secretAudienceAllows} for the stored grants of one value of a project. */
+export async function secretAudienceIs(
+  projectId: string,
+  secretId: string,
+  requesterId: string | null,
+): Promise<boolean> {
+  const { loadObjectGrants } = await import('../../iam/authorize');
+  return secretAudienceAllows((await loadObjectGrants(projectId, 'secret')).get(secretId), requesterId);
+}
+
 /** One value's grants, resolved for one subject. Pure. */
 export function secretReachOf(
   grants: readonly AudienceGrant[] | undefined,

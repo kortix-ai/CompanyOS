@@ -26,7 +26,7 @@ import {
 import { isValidSecretName, projectSecretsDeletedSince, writeSharedProjectSecret } from '../projects/secrets';
 import { browserLoginSavedPrompt, saveBrowserLoginsFromLink, secretValueWriteRefusalFor } from '../projects/surface';
 import { writeWorkspaceProviderKey } from '../secrets/llm-credential-move';
-import { clearSecretAudience, secretAudienceIs, setSecretAudience } from '../projects/lib/secret-audience';
+import { clearSecretAudience, secretAudienceRelationOf, setSecretAudience, type SecretAudienceRelation } from '../projects/lib/secret-audience';
 import { resolveUserIdentities } from '../projects/lib/user-identity';
 import { db, withDbTransaction } from '../shared/db';
 import { projectAccountMembershipRows } from '../iam/membership-read';
@@ -387,10 +387,14 @@ setupLinksPublicApp.openapi(createRoute({
     const saved: string[] = [];
     const providerKeys: Array<{ name: string; value: string }> = [];
     const planned: Array<{ name: string; value: string; existing: boolean }> = [];
-    const audienceMismatch = (name: string) =>
-      requesterId
+    const audienceMismatch = (name: string, relation: SecretAudienceRelation) => {
+      if (requesterId === null) {
+        return `${name} is a secret kept to one person. Ask the agent for a secret under another name.`;
+      }
+      return relation === 'open'
         ? `${name} is shared with everyone in the project. Save it for everyone, or ask the agent for a secret under another name.`
-        : `${name} is a secret kept to one person. Ask the agent for a secret under another name.`;
+        : `${name} is kept to someone else in the project. Ask the agent for a secret under another name.`;
+    };
     // Decide every value before writing any of them: a refusal leaves the
     // transaction with no write to commit.
     for (const [rawName, rawValue] of Object.entries(values)) {
@@ -433,8 +437,9 @@ setupLinksPublicApp.openapi(createRoute({
       }
       // A provider link with no minting member has no one to own the key.
       if (payload.scope === 'provider') continue;
-      if (existing && !(await secretAudienceIs(resolved.projectId, existing.secretId, requesterId))) {
-        return c.json({ error: audienceMismatch(name) }, 409);
+      if (existing) {
+        const relation = await secretAudienceRelationOf(resolved.projectId, existing.secretId, requesterId);
+        if (relation !== 'same') return c.json({ error: audienceMismatch(name, relation) }, 409);
       }
       planned.push({ name, value, existing: existing !== undefined });
     }
@@ -458,7 +463,7 @@ setupLinksPublicApp.openapi(createRoute({
         // A concurrent writer created a shared row after the check: a link
         // never narrows an existing row's audience, and must not leak the value.
         await clearSecretAudience({ accountId: audience.accountId, projectId: audience.projectId, secretId: pendingId });
-        throw new SecretLinkRefusal(409, { error: audienceMismatch(name) });
+        throw new SecretLinkRefusal(409, { error: audienceMismatch(name, 'open') });
       }
       saved.push(name);
     }

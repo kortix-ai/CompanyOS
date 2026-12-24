@@ -55,26 +55,55 @@ interface AudienceGrant {
   principalId: string;
 }
 
+/** What a value's existing grants are, for the audience one write asks for. */
+export type SecretAudienceRelation =
+  /** The existing grants are exactly the audience asked for. */
+  | 'same'
+  /** Anyone in the project may use it (no grant, or a project grant). */
+  | 'open'
+  /** It is kept to someone other than the person asking. */
+  | 'narrowed';
+
 /**
- * Whether a value's existing grants equal the audience a write asks for.
+ * Compare a value's existing grants with the audience a write asks for.
  * `requesterId` null = everyone in the project; a non-null id = only that
  * person. Pure: a link may replace a shared value only when it keeps the same
  * people, so one person's value never reaches another person's sessions and a
  * private value never turns shared.
  */
-export function secretAudienceAllows(
+export function secretAudienceRelation(
   grants: readonly AudienceGrant[] | undefined,
   requesterId: string | null,
-): boolean {
+): SecretAudienceRelation {
   const rows = grants ?? [];
   const open = rows.length === 0 || rows.some((grant) => grant.principalType === 'project');
-  if (requesterId === null) return open;
-  if (open) return false;
+  if (requesterId === null) return open ? 'same' : 'narrowed';
+  if (open) return 'open';
   return rows.every(
     (grant) =>
       (grant.principalType === 'user' || grant.principalType === 'member') &&
       grant.principalId === requesterId,
-  );
+  )
+    ? 'same'
+    : 'narrowed';
+}
+
+/** Whether a value's existing grants equal the audience a write asks for. */
+export function secretAudienceAllows(
+  grants: readonly AudienceGrant[] | undefined,
+  requesterId: string | null,
+): boolean {
+  return secretAudienceRelation(grants, requesterId) === 'same';
+}
+
+/** {@link secretAudienceRelation} for the stored grants of one value of a project. */
+export async function secretAudienceRelationOf(
+  projectId: string,
+  secretId: string,
+  requesterId: string | null,
+): Promise<SecretAudienceRelation> {
+  const { loadObjectGrants } = await import('../../iam/authorize');
+  return secretAudienceRelation((await loadObjectGrants(projectId, 'secret')).get(secretId), requesterId);
 }
 
 /** {@link secretAudienceAllows} for the stored grants of one value of a project. */
@@ -83,8 +112,7 @@ export async function secretAudienceIs(
   secretId: string,
   requesterId: string | null,
 ): Promise<boolean> {
-  const { loadObjectGrants } = await import('../../iam/authorize');
-  return secretAudienceAllows((await loadObjectGrants(projectId, 'secret')).get(secretId), requesterId);
+  return (await secretAudienceRelationOf(projectId, secretId, requesterId)) === 'same';
 }
 
 /** One value's grants, resolved for one subject. Pure. */

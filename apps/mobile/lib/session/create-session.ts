@@ -5,11 +5,11 @@
  *
  * The client owns the id, so a create that got no answer is resolved by
  * reading that id back: a row means the create committed and holds the first
- * prompt. A timeout or a server deadline is read back at once. After any other
- * lost answer (a dropped connection) the send fails, and the same create sent
- * again reuses the id: it opens the session the lost answer created instead of
- * creating a second one (KRTX-6003). A refusal (a 402, a validation error)
- * rethrows at once, without a read.
+ * prompt. A timeout, a server deadline or a taken id is read back at once.
+ * After any other lost answer (a dropped connection) the send fails, and the
+ * same create sent again reuses the id: it opens the session the lost answer
+ * created instead of creating a second one (KRTX-6003). A refusal (a 402, a
+ * validation error) rethrows at once, without a read.
  *
  * Injectable, so it is unit-tested with plain fakes.
  */
@@ -68,25 +68,22 @@ export async function createSessionCommitted(
   try {
     await deps.create({ ...body, session_id: id });
   } catch (error) {
-    if (isRetry && errorCode(error) === 'session_already_exists') {
-      // The first request committed after the read above, or the person deleted
-      // its session: a deleted session keeps its id, so only a new id can hold
-      // the prompt.
-      if (!(await sessionExists(deps, id))) {
-        unansweredCreates.delete(key);
-        return createSessionCommitted(projectId, deps, input);
-      }
-    } else {
-      const committed =
-        isAmbiguousCreateFailure(errorCode(error)) &&
+    // The id is this create's own, so a taken id means an earlier request of it
+    // committed: the phone's HTTP client replayed the POST after a cut
+    // connection, or the first send landed after the read above.
+    const isTaken = errorCode(error) === 'session_already_exists';
+    const committed = isTaken
+      ? await sessionExists(deps, id)
+      : isAmbiguousCreateFailure(errorCode(error)) &&
         (await confirmCommitted(
           async () => Boolean(await deps.read(id)),
           deps.sleep ? { sleep: deps.sleep } : {},
         ));
-      if (!committed) {
-        if (!gotNoAnswer(error)) unansweredCreates.delete(key);
-        throw error;
-      }
+    if (!committed) {
+      if (!gotNoAnswer(error)) unansweredCreates.delete(key);
+      // The person deleted that session. It keeps its id, so the prompt needs a new one.
+      if (isTaken && isRetry) return createSessionCommitted(projectId, deps, input);
+      throw error;
     }
   }
   unansweredCreates.delete(key);

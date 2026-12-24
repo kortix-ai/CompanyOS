@@ -66,6 +66,16 @@ describe('createSessionCommitted', () => {
   });
 });
 
+test('a create the phone sent twice answers 409 and its session is used', async () => {
+  // Android's HTTP client replays a POST whose reused connection was cut.
+  const { deps, calls } = fakeDeps({
+    create: async () => { throw new ApiError('exists', { status: 409, code: 'session_already_exists' }); },
+    read: async () => ({ session_id: 'ses_1' }),
+  });
+  await expect(createSessionCommitted('replayed', deps, INPUT)).resolves.toBe('ses_1');
+  expect(calls).toEqual({ create: [INPUT], read: ['ses_1'] });
+});
+
 describe('the same create sent again', () => {
   afterEach(() => setSystemTime());
 

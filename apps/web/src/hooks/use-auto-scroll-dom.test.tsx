@@ -161,7 +161,21 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
   stubLive(el, () => 0, () => viewport);
   Object.defineProperty(el, 'clientHeight', { value: viewport, configurable: true });
   Object.defineProperty(el, 'scrollHeight', { get: () => contentEnd() + room(), configurable: true });
-  Object.defineProperty(el, 'scrollTop', { get: () => top, set: (v: number) => (top = Math.min(Math.max(0, v), max())), configurable: true });
+  const fireScroll = () => {
+    act(() => {
+      el.dispatchEvent(new win.Event('scroll') as unknown as Event);
+    });
+  };
+  Object.defineProperty(el, 'scrollTop', {
+    get: () => top,
+    set: (v: number) => {
+      const next = Math.min(Math.max(0, v), max());
+      if (next === top) return;
+      top = next;
+      fireScroll();
+    },
+    configurable: true,
+  });
   const rowEls = Array.from(content.querySelectorAll('[data-turn-id]'));
   const docTop = (id: string) => {
     let y = 0;
@@ -186,7 +200,11 @@ function live(rows: { id: string; height: number }[], viewport = 600) {
     /** A row changes height: the browser clamps first, then the observer settles on the next frame. */
     resize: (id: string, height: number) => {
       heights.set(id, height);
-      top = Math.min(top, max());
+      const clamped = Math.min(top, max());
+      if (clamped !== top) {
+        top = clamped;
+        fireScroll();
+      }
       act(() => observers.forEach((observer) => observer.fire()));
       runFrames(1000);
     },
@@ -543,9 +561,6 @@ describe('a reader disclosure keeps the viewport still (KRTX-6049)', () => {
     expect(page.seenAt('u2')).toBe(beforeSeen);
     // The browser delivers our restoration as a scroll event on the next frame; it must not
     // re-arm follow and end the interaction mid-collapse.
-    act(() => {
-      page.el.dispatchEvent(new win.Event('scroll') as unknown as Event);
-    });
     page.frame(1016);
     expect(page.el.dataset.follow).toBe('false');
     expect(page.el.scrollTop).toBe(beforeTop);

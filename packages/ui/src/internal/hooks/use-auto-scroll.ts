@@ -182,7 +182,6 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
     dirty: boolean;
     quiet: number;
     frame: number;
-    trigger: HTMLElement | null;
   } | null>(null);
   /** An older-history pull owns the scroll position through its own hold. */
   const historyHoldRef = useRef(false);
@@ -295,17 +294,13 @@ export function useAutoScroll({ hasContent = false }: UseAutoScrollOptions = {})
       existing.dirty = true;
       if (existing.frame) cancelAnimationFrame(existing.frame);
       existing.frame = requestAnimationFrame(pumpInteraction);
-      if (!existing.trigger && trigger && el && el.contains(trigger)) {
-        existing.trigger = trigger;
-        readerAnchorRef.current = captureReaderAnchor(el, trigger);
-      }
       return;
     }
     const wasFollowing = followRef.current || followResumeRef.current;
     if (followRef.current) followResumeRef.current = true;
     if (followRef.current) setFollow(false, 'interaction');
     if (el) readerAnchorRef.current = captureReaderAnchor(el, trigger);
-    const current = { wasFollowing, dirty: true, quiet: 0, frame: 0, trigger: trigger ?? null };
+    const current = { wasFollowing, dirty: true, quiet: 0, frame: 0 };
     interactionRef.current = current;
     current.frame = requestAnimationFrame(pumpInteraction);
   }, [pumpInteraction, setFollow, captureReaderAnchor, stopGlide]);

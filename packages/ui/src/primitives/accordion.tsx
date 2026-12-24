@@ -5,7 +5,7 @@ import { CaretDownIcon as ChevronDownIcon } from '@phosphor-icons/react';
 import * as React from 'react';
 
 import { asChildRender, openState, stateRender } from '../lib/base-ui-compat';
-import { DisclosureInPlaceContext } from '../internal/disclosure-in-place';
+import { DisclosureInPlaceContext } from '../lib/disclosure-in-place';
 import { cn } from '../lib/utils';
 
 type AccordionBaseProps = Omit<

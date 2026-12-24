@@ -1,6 +1,6 @@
 'use client';
 
-import { DisclosureInPlaceContext } from '../internal/disclosure-in-place';
+import { DisclosureInPlaceContext } from '../lib/disclosure-in-place';
 import { cn } from '../lib/utils';
 import { AnimatePresence, m, MotionConfig, Transition, Variant, Variants } from 'motion/react';
 import * as React from 'react';

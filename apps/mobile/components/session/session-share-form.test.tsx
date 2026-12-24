@@ -126,6 +126,11 @@ describe('SessionShareForm', () => {
     expect(tree.root.findByType('Button').props.disabled).toBe(true);
   });
 
+  test('a trigger run every member can read says so beside the options', () => {
+    const { labels } = render({ is_owner: false, trigger_readers: { humans: 'members', agents: [] } });
+    expect(labels).toContain('Its trigger also lets every workspace member read it. Saving here ends that.');
+  });
+
   test('a member it was shared with reads who has access, with no options and no Save', () => {
     const { tree, labels } = render({ is_owner: false, can_manage_sharing: false });
     expect(labels).toEqual(['Copy link', 'Share…', 'Only Ada can open it.']);

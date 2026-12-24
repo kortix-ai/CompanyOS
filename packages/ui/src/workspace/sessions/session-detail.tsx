@@ -174,6 +174,11 @@ export function SessionDetail({
             <AccessIcon className="text-muted-foreground size-3.5 shrink-0" />
             <span className="truncate">{accessLabel}</span>
           </DetailItem>
+          {session.trigger_readers?.agents.length ? (
+            <DetailItem label={tSessions('agentReaders')}>
+              <span className="truncate">{session.trigger_readers.agents.map((agent) => agentDisplayName(agent)).join(', ')}</span>
+            </DetailItem>
+          ) : null}
           <DetailItem label={tI18nComplete.raw('textd70b9e24bca2')}>
             <span className="truncate tabular-nums">{formatted.created}</span>
           </DetailItem>

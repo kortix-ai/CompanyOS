@@ -10,7 +10,8 @@
     "showDetails": "Details zu {title} anzeigen",
     "hideDetails": "Details zu {title} ausblenden",
     "deletedBy": "von {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archiviert"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archiviert",
+    "agentReaders": "Agenten mit Lesezugriff"
   },
   "agentNavPrototype": {
     "variantRail": "Linke Leiste (heute)",
@@ -23261,7 +23262,10 @@
     "becomesShared": "Es wird ein geteiltes Konto. Auch Verbindungsverwalter können es verwalten.",
     "onlyYouOpenDescription": "Niemand sonst kann darauf zugreifen.",
     "loadFailed": "Zugriffe konnten nicht geladen werden",
-    "roleKept": "Personen und Gruppen, die schon im Workspace sind, behalten ihre Rolle."
+    "roleKept": "Personen und Gruppen, die schon im Workspace sind, behalten ihre Rolle.",
+    "triggerReadersMembers": "Jedes Workspace-Mitglied hat über den Trigger ebenfalls Lesezugriff.",
+    "triggerReadersAgents": "Diese Agenten haben über den Trigger ebenfalls Lesezugriff: {agents}.",
+    "triggerReadersSave": "Wenn du hier eine Auswahl speicherst, entfällt dieser Zugriff."
   },
   "mfaStepUp": {
     "title": "Bestätige, dass du es bist",

@@ -35,7 +35,7 @@ import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
 import { sessionWebUrl } from '@/lib/kortix-web';
 import { sessionDisplayTitle } from '@/lib/session/session-list';
-import { sessionAccessSummary, sessionAccessView } from '@kortix/shared/session-access';
+import { sessionAccessSummary, sessionAccessView, triggerReadersPhrase } from '@kortix/shared/session-access';
 import { GlobeIcon, LockIcon, UsersIcon, type AppIcon } from '@/lib/icons';
 import { projectKeys, useProjectAccess } from '@/lib/projects/hooks';
 import {
@@ -80,6 +80,7 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
   });
   const [mode, setMode] = React.useState<ShareMode>(seed.mode);
   const view = sessionAccessView(session);
+  const triggerReaders = triggerReadersPhrase(session.trigger_readers);
   const [memberIds, setMemberIds] = React.useState<string[]>(seed.memberIds);
 
   const access = useProjectAccess(projectId);
@@ -151,6 +152,9 @@ export function SessionShareForm({ projectId, session, onDone }: SessionShareFor
               }}
             />
           ))}
+          {triggerReaders ? (
+            <SettingsRow label={`Its trigger also lets ${triggerReaders} read it. Saving here ends that.`} multiline right={null} />
+          ) : null}
         </SettingsGroup>
       )}
 

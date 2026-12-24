@@ -1,7 +1,7 @@
 {
   "generatedAt": "static",
-  "count": 2158,
-  "aliases": 864,
+  "count": 2160,
+  "aliases": 865,
   "routes": [
     {
       "method": "GET",
@@ -5822,6 +5822,11 @@
     },
     {
       "method": "POST",
+      "path": "/v1/projects/:workspaceId/triggers/session-readers/reconcile",
+      "aliasOf": "/v1/workspaces/:workspaceId/triggers/session-readers/reconcile"
+    },
+    {
+      "method": "POST",
       "path": "/v1/projects/:workspaceId/turn-permission",
       "aliasOf": "/v1/workspaces/:workspaceId/turn-permission"
     },
@@ -9406,6 +9411,10 @@
     {
       "method": "GET",
       "path": "/v1/workspaces/:workspaceId/triggers/scheduling-state"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/workspaces/:workspaceId/triggers/session-readers/reconcile"
     },
     {
       "method": "POST",

@@ -10,7 +10,8 @@
     "showDetails": "Прикажи детаље за {title}",
     "hideDetails": "Сакриј детаље за {title}",
     "deletedBy": "од стране корисника {name}",
-    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}"
+    "conversationCountWithArchived": "{count, number} · Архивирано: {archived, number}",
+    "agentReaders": "Агенти са читањем"
   },
   "agentNavPrototype": {
     "variantRail": "Leva traka (trenutno)",
@@ -23261,7 +23262,10 @@
     "becomesShared": "Постаје дељени налог. Могу да га уређују и управљачи веза.",
     "onlyYouOpenDescription": "Нико други не може да га отвори.",
     "loadFailed": "Није могуће учитати ко има приступ",
-    "roleKept": "Људи и групе који су већ у радном простору задржавају своју улогу."
+    "roleKept": "Људи и групе који су већ у радном простору задржавају своју улогу.",
+    "triggerReadersMembers": "Сваки члан радног простора такође има приступ за читање преко окидача.",
+    "triggerReadersAgents": "Ови агенти такође имају приступ за читање преко окидача: {agents}.",
+    "triggerReadersSave": "Чување избора овде уклања тај приступ."
   },
   "mfaStepUp": {
     "title": "Potvrdite da ste vi",

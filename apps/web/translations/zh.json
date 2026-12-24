@@ -10,7 +10,8 @@
     "showDetails": "显示“{title}”的详细信息",
     "hideDetails": "隐藏“{title}”的详细信息",
     "deletedBy": "（操作者：{name}）",
-    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个"
+    "conversationCountWithArchived": "{count, number} 个 · 已归档 {archived, number} 个",
+    "agentReaders": "可读取的智能体"
   },
   "agentNavPrototype": {
     "variantRail": "左侧栏（当前）",
@@ -23261,7 +23262,10 @@
     "becomesShared": "它会变为共享账户。连接管理员也可以管理它。",
     "onlyYouOpenDescription": "其他人无法打开。",
     "loadFailed": "无法加载访问权限",
-    "roleKept": "已在工作区中的人员和群组会保留其角色。"
+    "roleKept": "已在工作区中的人员和群组会保留其角色。",
+    "triggerReadersMembers": "工作区的所有成员也可通过触发器读取。",
+    "triggerReadersAgents": "以下智能体也可通过触发器读取：{agents}。",
+    "triggerReadersSave": "在此保存选择会移除该访问权限。"
   },
   "mfaStepUp": {
     "title": "验证你的身份",

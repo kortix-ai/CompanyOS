@@ -10,7 +10,8 @@
     "showDetails": "{title} の詳細を表示",
     "hideDetails": "{title} の詳細を隠す",
     "deletedBy": "（{name} による）",
-    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み"
+    "conversationCountWithArchived": "{count, number} 件中 {archived, number} 件をアーカイブ済み",
+    "agentReaders": "閲覧できるエージェント"
   },
   "agentNavPrototype": {
     "variantRail": "左レール（現行）",
@@ -23261,7 +23262,10 @@
     "becomesShared": "共有アカウントになります。接続管理者も管理できます。",
     "onlyYouOpenDescription": "他の人は開けません。",
     "loadFailed": "アクセス権を読み込めませんでした",
-    "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。"
+    "roleKept": "すでにワークスペースにいる人とグループのロールは変わりません。",
+    "triggerReadersMembers": "トリガーの設定により、ワークスペースの全メンバーも閲覧できます。",
+    "triggerReadersAgents": "トリガーの設定により、次のエージェントも閲覧できます: {agents}。",
+    "triggerReadersSave": "ここで選択を保存すると、このアクセスは解除されます。"
   },
   "mfaStepUp": {
     "title": "本人確認",

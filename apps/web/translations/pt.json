@@ -10,7 +10,8 @@
     "showDetails": "Mostrar os detalhes de {title}",
     "hideDetails": "Ocultar os detalhes de {title}",
     "deletedBy": "por {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} arquivadas"
+    "conversationCountWithArchived": "{count, number} · {archived, number} arquivadas",
+    "agentReaders": "Agentes com leitura"
   },
   "agentNavPrototype": {
     "variantRail": "Barra esquerda (atual)",
@@ -23261,7 +23262,10 @@
     "becomesShared": "Ela passa a ser uma conta compartilhada. Quem gerencia as conexões também pode gerenciá-la.",
     "onlyYouOpenDescription": "Ninguém mais pode abrir.",
     "loadFailed": "Não foi possível carregar quem tem acesso",
-    "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função."
+    "roleKept": "Pessoas e grupos que já estão no espaço de trabalho mantêm a função.",
+    "triggerReadersMembers": "Todos os membros do espaço de trabalho também têm acesso de leitura através do gatilho.",
+    "triggerReadersAgents": "Estes agentes também têm acesso de leitura através do gatilho: {agents}.",
+    "triggerReadersSave": "Salvar uma opção aqui remove esse acesso."
   },
   "mfaStepUp": {
     "title": "Confirme que é você",

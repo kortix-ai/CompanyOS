@@ -213,6 +213,9 @@ export const SharingIntentSchema = z.discriminatedUnion('mode', [
 ]);
 export type SharingIntent = z.infer<typeof SharingIntentSchema>;
 
+/** The additive read-only policy of a trigger's runs (`session_readers` in kortix.yaml). */
+export const TriggerReadersSchema = z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) });
+
 /** A project as serialized by `serializeProject`. */
 export const ProjectSchema = z.object({
   project_id: z.string(),
@@ -1421,6 +1424,11 @@ export const ProjectSessionSchema = z.object({
   /** Backend-set per-session secrets allowlist (identifiers); null = no narrowing. */
   secrets_allowlist: SessionSecretsAllowlistSchema.nullable(),
   sharing: SharingIntentSchema,
+  /**
+   * A trigger's run: who else may read it, on top of `sharing` (`session_readers` of its trigger when
+   * the run started). `humans: members` is every workspace member. Null when the run has no such policy.
+   */
+  trigger_readers: TriggerReadersSchema.nullable().optional(),
   is_owner: z.boolean(),
   /** May change WHO CAN OPEN this session — the owner's call, not a manager's. */
   can_manage_sharing: z.boolean(),
@@ -2340,7 +2348,7 @@ export const TriggerFilterValueSchema = z.union([z.string(), TriggerFilterCondit
 export type TriggerFilterValue = z.infer<typeof TriggerFilterValueSchema>;
 
 export const TriggerSchema = z.object({
-  session_readers: z.object({ humans: z.enum(['none', 'members']), agents: z.array(z.string()) }).optional(),
+  session_readers: TriggerReadersSchema.optional(),
   slug: z.string(),
   path: z.string(),
   name: z.string(),

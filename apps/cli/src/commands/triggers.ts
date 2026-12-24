@@ -4,6 +4,7 @@ import {
   WEBHOOK_SIGNATURE_HEADER,
   buildWebhookSampleRequest,
 } from '@kortix/shared';
+import { triggerReadersPhrase } from '@kortix/shared/session-access';
 import { ApiError, createApiClient } from '../api/client.ts';
 import type { Auth } from '../api/auth.ts';
 import type {
@@ -121,6 +122,12 @@ Subcommands:
                            account.write. Manual \`fire\` still works.
   resume --account-wide    Resume them. A schedule slot missed while paused
                            fires once.
+  reconcile-readers [--apply] [--json]
+                           List the runs every member can still read although
+                           their trigger no longer allows it (session_readers;
+                           a run keeps the setting it started with). --apply
+                           ends that access. The agents named on a run and its
+                           own sharing stay. It cannot be undone in bulk.
   info <slug> [--json]     Show one trigger in full.
   events --apps [--json]   List apps that can trigger events: each app's
                            connectors (profiles) and their shared accounts
@@ -398,6 +405,8 @@ export async function runTriggers(argv: string[]): Promise<number> {
       return accountWide ? accountTriggersPause(true, hostFlag, projectFlag) : triggersActivation(ctxOpts, true);
     case 'resume':
       return accountWide ? accountTriggersPause(false, hostFlag, projectFlag) : triggersActivation(ctxOpts, false);
+    case 'reconcile-readers':
+      return triggersReconcileReaders(applyRemote, ctxOpts, json);
     case 'events':
       return triggersEvents({ apps, app: eventsApp, source: tf.source, connector: tf.connector, event: tf.event }, ctxOpts, json);
     case 'info':
@@ -734,6 +743,36 @@ async function accountTriggersPause(paused: boolean, hostArg: string | undefined
   return 0;
 }
 
+/** End members' read of runs whose trigger no longer grants it. Previews unless `apply`. */
+async function triggersReconcileReaders(apply: boolean, opts: CtxOpts, json: boolean): Promise<number> {
+  const ctx = await resolveProjectContext(opts);
+  if (!ctx) return 1;
+  let result: { dry_run: boolean; sessions: number; triggers: Array<{ slug: string; sessions: number }> };
+  try {
+    result = await ctx.client.post(`/workspaces/${ctx.projectId}/triggers/session-readers/reconcile`, { dry_run: !apply });
+  } catch (err) {
+    return surfaceApiError(err);
+  }
+  if (json) {
+    emitJson(result);
+    return 0;
+  }
+  if (result.sessions === 0) {
+    process.stdout.write(`${status.ok('Nothing to change')} ${C.dim}— every run members can read belongs to a trigger that allows it.${C.reset}\n`);
+    return 0;
+  }
+  const runs = `${result.sessions} run${result.sessions === 1 ? '' : 's'}`;
+  process.stdout.write(
+    apply
+      ? `${status.ok(`Members can no longer read ${runs} through a trigger`)}\n`
+      : `${status.warn(`Every member can still read ${runs} whose trigger no longer allows it`)}\n`,
+  );
+  const width = Math.max(...result.triggers.map((trigger) => trigger.slug.length));
+  for (const trigger of result.triggers) process.stdout.write(`  ${pad(trigger.slug, width)}  ${trigger.sessions}\n`);
+  if (!apply) process.stdout.write(`  ${C.dim}Nothing changed yet. End that access: kortix triggers reconcile-readers --apply${C.reset}\n`);
+  return 0;
+}
+
 async function triggersInfo(
   slug: string | undefined,
   opts: CtxOpts,
@@ -822,6 +861,8 @@ async function triggersInfo(
         : `kortix triggers enable ${t.slug} --apply`,
     ]);
   }
+  const readers = triggerReadersPhrase(t.session_readers);
+  if (readers) rows.push(['also_readable_by', readers]);
   rows.push(['last_fired', t.last_fired_at ?? 'never']);
   if (t.last_status)
     rows.push([

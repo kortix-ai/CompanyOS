@@ -11,7 +11,8 @@ const catalog = {
     "showDetails": "Show details for {title}",
     "hideDetails": "Hide details for {title}",
     "deletedBy": "by {name}",
-    "conversationCountWithArchived": "{count, number} · {archived, number} archived"
+    "conversationCountWithArchived": "{count, number} · {archived, number} archived",
+    "agentReaders": "Agent readers"
   },
   "repositoryDisconnected": {
     "title": "GitHub disconnected",
@@ -7900,7 +7901,10 @@ const catalog = {
     "becomesShared": "It becomes a shared account. Connection managers can manage it too.",
     "onlyYouOpenDescription": "Nobody else can open it.",
     "loadFailed": "Could not load who has access",
-    "roleKept": "People and groups already in the workspace keep their role."
+    "roleKept": "People and groups already in the workspace keep their role.",
+    "triggerReadersMembers": "Every workspace member also has read access through the trigger.",
+    "triggerReadersAgents": "These agents also have read access through the trigger: {agents}.",
+    "triggerReadersSave": "Saving a choice here removes that access."
   },
   "connectorPages": {
     "addMcpMenu": "MCP server",

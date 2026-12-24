@@ -1,0 +1,26 @@
+'use client';
+
+import { useTranslations } from '../i18n';
+import { agentDisplayName } from '../internal/components/agent-mark';
+
+/** Who else reads a trigger's runs, on top of the sharing picked beside it. Nothing when the trigger adds nobody. */
+export function TriggerReadersNote({
+  readers,
+  saveRemoves = false,
+}: {
+  readers: { humans: 'none' | 'members'; agents: string[] } | null | undefined;
+  /** One run: a sharing choice clears its readers. A trigger's own setting stays. */
+  saveRemoves?: boolean;
+}) {
+  const t = useTranslations('accessSharing');
+  const lines = [
+    readers?.humans === 'members' ? t('triggerReadersMembers') : null,
+    readers?.agents.length ? t('triggerReadersAgents', { agents: readers.agents.map((agent) => agentDisplayName(agent)).join(', ') }) : null,
+  ].filter((line) => line !== null);
+  if (lines.length === 0) return null;
+  return (
+    <p className="text-foreground text-sm text-pretty" data-testid="trigger-readers-note">
+      {[...lines, ...(saveRemoves ? [t('triggerReadersSave')] : [])].join(' ')}
+    </p>
+  );
+}

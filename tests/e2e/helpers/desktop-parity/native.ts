@@ -551,14 +551,15 @@ nativeBrowserTest?.(
         databaseUrl,
       );
       adminRoleGranted = true;
+      // The admin pages ask for a two-factor session.
+      const stepUp = await totpStepUpSession(loadEnv(), session.access_token);
+      await installBrowserSessionDirect(main, { ...session, access_token: stepUp.accessToken, refresh_token: stepUp.refreshToken ?? session.refresh_token }, `${baseURL}/admin`, authOptions);
       await main
         .context()
         .addCookies([
           { name: "admin_sidebar_state", value: "false", url: baseURL! },
         ]);
-      // The admin pages ask for a two-factor session.
-      const stepUp = await totpStepUpSession(loadEnv(), session.access_token);
-      await installBrowserSessionDirect(main, { ...session, access_token: stepUp.accessToken, refresh_token: stepUp.refreshToken ?? session.refresh_token }, `${baseURL}/admin`, authOptions);
+      await main.goto(`${baseURL}/admin`);
       await expect(
         main.getByRole("heading", { name: "Overview" }).first(),
       ).toBeVisible({

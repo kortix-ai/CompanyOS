@@ -1033,13 +1033,14 @@ export function ModelSelector({
           <Button
             type="button"
             aria-label={triggerLoading ? tModel('loading') : undefined}
+            aria-disabled={disabled || undefined}
             variant={triggerVariant}
             size={triggerSize === 'md' ? 'lg' : 'default'}
             // `min-w-0 shrink`: in a narrow toolbar (a channel's thread panel) the
             // model name truncates; the controls beside it keep their width.
             // While models load, the button itself is the skeleton: the same
             // height and full rounding as the controls beside it, no caret.
-            className={cn('min-w-0 shrink', triggerClassName, triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
+            className={cn('min-w-0 shrink', triggerClassName, disabled && 'pointer-events-none', triggerLoading && 'bg-primary/10 w-24 animate-pulse')}
           >
             {triggerLoading ? null : (
               <>
@@ -1053,6 +1054,7 @@ export function ModelSelector({
                   className={cn(
                     'duration-moderate size-3 transition-transform ease-out',
                     open && 'rotate-180',
+                    disabled && 'invisible',
                   )}
                 />
               </>

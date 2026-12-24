@@ -94,7 +94,7 @@ import { agentDisplayName } from '../../internal/components/agent-mark';
 import { SETTINGS_SIDEBAR_WIDTH_PX } from '../../internal/components/nav-rail';
 import { useSaveShortcut } from '../../internal/hooks/use-save-shortcut';
 import { useSpacesEnabled } from '../../internal/lib/space-scope';
-import { agentConfigQueryKey, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import { agentConfigQueryKey, saveErrorText, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { agentHref, capabilityTabHref } from '../../internal/lib/capability-tab-routes';
 import { cn } from '../../internal/lib/utils';
 import { Alert, AlertActions, AlertDescription, AlertMedia, AlertTitle } from '../../primitives/alert';
@@ -335,11 +335,6 @@ function grantWord(value: Parameters<typeof grantCount>[0], t: (key: 'all' | 'no
 
 /** A screen stacked under a heading in a row: no bottom room of its own. The gutter is the room `hang` adds, for the cards that hang. */
 const STACKED_EMBED = 'px-0 pt-0 pb-0 sm:px-4 md:px-4';
-/** What a failed save says: the server's reason, or a plain line where that names only the file that changed meanwhile. */
-function saveErrorText(error: unknown, fallback: string): string {
-  const message = (error as Error)?.message;
-  return !message || message.includes('changed since it was read') ? fallback : message;
-}
 
 /** Picks within this window write once, as the last pick. */
 const AVATAR_SAVE_DEBOUNCE_MS = 1000;

@@ -1,13 +1,13 @@
 'use client';
 
-import { type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
+import { ApiError, type Bot, modelRefToKey, resolveComposerModel } from '@kortix/sdk';
 import { flattenModels, modelKeyToWire, modelProviderMode, useModelDefaults, useRuntimeProviders, useUpdateBot } from '@kortix/sdk/react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
 import { behaviorBlock, withBehaviorKey } from '../../customize/sections/view/agent-editor';
 import { useTranslations } from '../../i18n';
-import { agentConfigQueryKey, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
+import { agentConfigQueryKey, saveErrorText, useAgentConfig, useUpdateAgentConfig } from '../../internal/hooks/projects/use-agent-config';
 import { errorToast } from '../../primitives/toast';
 import { ModelSelector } from '../../session/models/model-selector';
 
@@ -24,9 +24,11 @@ import { ModelSelector } from '../../session/models/model-selector';
  * when the model publishes levels. Auto clears it.
  *
  * A person who may not configure the Agent sees the model and cannot open it.
+ * So does everyone for My Kortix: Kortix sets its model, and the server refuses a change.
  */
-export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: Pick<Bot, 'bot_id' | 'model' | 'access'> }) {
+export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: Pick<Bot, 'bot_id' | 'model' | 'access' | 'builtin'> }) {
   const t = useTranslations('botPage');
+  const canEdit = bot.access.configure && !bot.builtin;
   const update = useUpdateBot(projectId);
   const queryClient = useQueryClient();
   const defaults = useModelDefaults(projectId);
@@ -48,7 +50,10 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
   const variants = picked?.variants ? Object.keys(picked.variants) : undefined;
   // The save writes the whole block back: only from a block read after the last model change, or it would undo it.
   const canSetThinking =
-    !!block && bot.access.configure && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
+    !!block && canEdit && config.data?.editable !== false && !config.isFetching && !update.isPending && !saveConfig.isPending;
+  // Only a server answer has a reason: a dropped connection or a timeout names the request.
+  const onSaveError = (error: unknown) =>
+    errorToast(saveErrorText(error instanceof ApiError && error.data ? error : null, t('chat.modelSaveFailed')));
 
   return (
     <ModelSelector
@@ -61,7 +66,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       triggerVariant="ghost"
       triggerClassName="text-muted-foreground hover:text-foreground rounded-full"
       triggerLabelClassName="max-w-32"
-      disabled={!bot.access.configure}
+      disabled={!canEdit}
       reasoning={{
         variants,
         selectedVariant: block?.behavior?.variant ?? null,
@@ -70,7 +75,7 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
               if ((variant ?? null) === (block.behavior?.variant ?? null)) return;
               const savedHadBehavior = block.behavior !== undefined;
               saveConfig.mutate(withBehaviorKey(block, 'variant', variant ?? undefined, savedHadBehavior), {
-                onError: () => errorToast(t('chat.modelSaveFailed')),
+                onError: onSaveError,
               });
             }
           : undefined,
@@ -78,11 +83,11 @@ export function BotModelSwitcher({ projectId, bot }: { projectId: string; bot: P
       defaultControls={{ accountDefault: defaults.accountDefault ?? null, onSetAccountDefault: (model) => void defaults.setAccountDefault(model) }}
       onSelect={(model) => {
         const next = model ? modelKeyToWire(model) : null;
-        if (next === (bot.model ?? null)) return;
+        if (!canEdit || next === (bot.model ?? null)) return;
         update.mutate(
           { botId: bot.bot_id, input: { model: next } },
           {
-            onError: () => errorToast(t('chat.modelSaveFailed')),
+            onError: onSaveError,
             onSettled: () => void queryClient.invalidateQueries({ queryKey: agentConfigQueryKey(projectId, bot.bot_id) }),
           },
         );

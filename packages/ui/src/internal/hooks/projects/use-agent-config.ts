@@ -99,6 +99,12 @@ export function agentConfigSaveOptions(projectId: string) {
   return { scope: { id: `agent-config:${projectId}` }, onError: () => {} };
 }
 
+/** What a failed save says: the server's reason, or a plain line where that names only the file that changed meanwhile. */
+export function saveErrorText(error: unknown, fallback: string): string {
+  const message = (error as Error)?.message;
+  return !message || message.includes('changed since it was read') ? fallback : message;
+}
+
 export function useUpdateAgentConfig(projectId: string, agentName: string) {
   const qc = useQueryClient();
   return useMutation({

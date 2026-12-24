@@ -33,12 +33,12 @@ overrides:
   '@astrojs/node@<11.1.12': 11.1.12
   '@opentelemetry/instrumentation-http@>=0.204.0 <0.222.0': 0.222.0
   ip-address@<10.7.4: 10.7.4
-  hono@>=4.0.0 <4.13.18: 4.13.18
+  hono@>=4.0.0 <4.13.26: 4.13.26
   next-intl@>=4.0.0 <4.13.4: 4.13.4
   icu-minify@>=4.0.0 <4.9.2: 4.9.2
   zod@>=4.0.0 <4.6.6: 4.6.7
   nodemailer@>=10.0.0 <10.1.4: 10.2.1
-  node-forge@<1.4.3: 1.4.3
+  node-forge@<1.4.4: 1.4.4
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   qs@>=6.7.0 <6.16.1: 6.16.1
   uuid@>=7.0.0 <11.1.1: 11.1.1
@@ -283,7 +283,7 @@ importers:
         version: 0.17.0(@aws-sdk/credential-provider-node@3.972.62)(@smithy/signature-v4@5.6.2)(zod@4.6.7)
       '@hono/zod-openapi':
         specifier: 1.6.2
-        version: 1.6.2(hono@4.13.18)(zod@4.6.7)
+        version: 1.6.2(hono@4.13.26)(zod@4.6.7)
       '@kortix/api-contract':
         specifier: workspace:*
         version: link:../../packages/api-contract
@@ -319,7 +319,7 @@ importers:
         version: 1.0.12(react-dom@19.2.0)(react@19.2.0)
       '@scalar/hono-api-reference':
         specifier: ^0.10.20
-        version: 0.10.20(hono@4.13.18)
+        version: 0.10.20(hono@4.13.26)
       '@sentry/bun':
         specifier: ^10.47.0
         version: 10.74.0(@opentelemetry/core@2.8.0)
@@ -339,8 +339,8 @@ importers:
         specifier: ^0.45.2
         version: 0.45.2(@opentelemetry/api@1.9.0)(@types/pg@8.23.1)(bun-types@1.4.2)(pg@8.23.0)(postgres@3.4.9)
       hono:
-        specifier: ^4.13.18
-        version: 4.13.18
+        specifier: 4.13.26
+        version: 4.13.26
       ignore:
         specifier: ^7.0.5
         version: 7.0.5
@@ -545,8 +545,8 @@ importers:
         specifier: 0.3.4
         version: 0.3.4
       hono:
-        specifier: ^4.13.18
-        version: 4.13.18
+        specifier: 4.13.26
+        version: 4.13.26
       node-forge:
         specifier: ^1.4.4
         version: 1.4.4
@@ -597,8 +597,8 @@ importers:
         specifier: workspace:*
         version: link:../../packages/shared
       hono:
-        specifier: ^4.13.18
-        version: 4.13.18
+        specifier: 4.13.26
+        version: 4.13.26
       langfuse:
         specifier: ^3.38.20
         version: 3.39.2
@@ -1717,8 +1717,8 @@ importers:
   packages/agent-tunnel:
     dependencies:
       hono:
-        specifier: ^4.13.18
-        version: 4.13.18
+        specifier: 4.13.26
+        version: 4.13.26
       ws:
         specifier: 8.23.1
         version: 8.23.1
@@ -7372,7 +7372,7 @@ packages:
       glob: 14.0.6
       lan-network: 0.2.1
       multitars: 1.0.2
-      node-forge: 1.4.3
+      node-forge: 1.4.4
       npm-package-arg: 11.0.3
       ora: 3.4.0
       picomatch: 4.0.7
@@ -7408,7 +7408,7 @@ packages:
     resolution: {integrity: sha512-zP0tnfqrFFRL8INtOaQ6XwEYfdIpIH9vrEo7y0bHQGQa50z4/QWXE5CI4nRUHxqFW4MVWOwXFg1hom1aAZHNkQ==}
     engines: {node: '>=22.13.0'}
     dependencies:
-      node-forge: 1.4.3
+      node-forge: 1.4.4
 
   /@expo/config-plugins@58.0.12(typescript@6.0.3):
     resolution: {integrity: sha512-nqnoPBARpKdKLY8+c+N2mizJgiWjlQGWeDhEOqMOZnQcpMmU79H1Svc9QOzcE1yX7obzw0Hf2YVlfW67g58Ucg==}
@@ -8055,36 +8055,36 @@ packages:
       react-native: 0.88.1(@babel/core@7.29.7)(@react-native/metro-config@0.89.0)(@types/react@19.2.18)(react@19.3.0)
     dev: false
 
-  /@hono/node-server@2.1.6(hono@4.13.18):
+  /@hono/node-server@2.1.6(hono@4.13.26):
     resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: 4.13.18
+      hono: 4.13.26
     dependencies:
-      hono: 4.13.18
+      hono: 4.13.26
     dev: false
 
-  /@hono/zod-openapi@1.6.2(hono@4.13.18)(zod@4.6.7):
+  /@hono/zod-openapi@1.6.2(hono@4.13.26)(zod@4.6.7):
     resolution: {integrity: sha512-ktnBqVgvIlopiiB9ab6hqoYefhcb0DUZU5QJ1F5UtDu8w6+cIORENz93sTZT6G0mQNes0/TbbadfrOpdehioPA==}
     engines: {node: '>=16.0.0'}
     peerDependencies:
-      hono: 4.13.18
+      hono: 4.13.26
       zod: 4.6.7
     dependencies:
       '@asteasolutions/zod-to-openapi': 9.1.0(zod@4.6.7)
-      '@hono/zod-validator': 0.9.1(hono@4.13.18)(zod@4.6.7)
-      hono: 4.13.18
+      '@hono/zod-validator': 0.9.1(hono@4.13.26)(zod@4.6.7)
+      hono: 4.13.26
       openapi3-ts: 4.6.1
       zod: 4.6.7
     dev: false
 
-  /@hono/zod-validator@0.9.1(hono@4.13.18)(zod@4.6.7):
+  /@hono/zod-validator@0.9.1(hono@4.13.26)(zod@4.6.7):
     resolution: {integrity: sha512-iiv6w0qrIc0arfvCtUqBWsvl4fXjzaTcQcCJTTtCnkawF9HHGE+KjEl0ox3gQJ6rKZEgE3mLExlQCF72M+mNuw==}
     peerDependencies:
-      hono: 4.13.18
+      hono: 4.13.26
       zod: 4.6.7
     dependencies:
-      hono: 4.13.18
+      hono: 4.13.26
       zod: 4.6.7
     dev: false
 
@@ -8860,7 +8860,7 @@ packages:
       '@cfworker/json-schema':
         optional: true
     dependencies:
-      '@hono/node-server': 2.1.6(hono@4.13.18)
+      '@hono/node-server': 2.1.6(hono@4.13.26)
       ajv: 8.18.0
       ajv-formats: 3.0.1(ajv@8.18.0)
       content-type: 1.0.5
@@ -8870,7 +8870,7 @@ packages:
       eventsource-parser: 3.1.1
       express: 5.2.1
       express-rate-limit: 8.7.0(express@5.2.1)
-      hono: 4.13.18
+      hono: 4.13.26
       jose: 6.2.12
       json-schema-typed: 8.0.2
       pkce-challenge: 5.0.1
@@ -12491,14 +12491,14 @@ packages:
     engines: {node: '>=22'}
     dev: false
 
-  /@scalar/hono-api-reference@0.10.20(hono@4.13.18):
+  /@scalar/hono-api-reference@0.10.20(hono@4.13.26):
     resolution: {integrity: sha512-/Ae0M9rOpsJJb5b121G8LX4vvBo1t2qFX1ffRKkTgCS9VWfpsfq11r0yBcYy1fmAn1x8YLO21Ls1/9h8LzHuDw==}
     engines: {node: '>=22'}
     peerDependencies:
-      hono: 4.13.18
+      hono: 4.13.26
     dependencies:
       '@scalar/client-side-rendering': 0.1.13
-      hono: 4.13.18
+      hono: 4.13.26
     dev: false
 
   /@scalar/json-magic@0.13.2:
@@ -18896,7 +18896,7 @@ packages:
     peerDependencies:
       '@standard-schema/spec': ^1.0.0
       convex: ^1.46.0
-      hono: 4.13.18
+      hono: 4.13.26
       react: ^17.0.2 || ^18.0.0 || ^19.0.0
       typescript: ^5.5 || ^6.0.0 || ^7.0.0
       zod: 4.6.7
@@ -22968,8 +22968,8 @@ packages:
     resolution: {integrity: sha512-tzcUFauisWKNHaRkN4Wjl/ZA07gENAjFl3J/c480dprkGTg5EQstgaNFqBfUqCq54kZRIEcreTsAgF/m2quD7A==}
     dev: false
 
-  /hono@4.13.18:
-    resolution: {integrity: sha512-H9q/E1XizaWstJxUW881dmLxEj+t/TrGGnyxINkm4+sK0qUwsMtFdo2BWI9Vs3cIS19MU6b6iCijoUoEf4f3DA==}
+  /hono@4.13.26:
+    resolution: {integrity: sha512-VHFrQfA69ha3J0bpxZ0P0GgoKVv6vMH6kmhYC5jmWfRrDt3z5GspR7UrCSyDAc63reI9VvsfdWvPUXjzNU3xYQ==}
     engines: {node: '>=16.9.0'}
     dev: false
 
@@ -26416,14 +26416,9 @@ packages:
       formdata-polyfill: 4.0.10
     dev: false
 
-  /node-forge@1.4.3:
-    resolution: {integrity: sha512-P6wzfh6t70avmV8FrVEAd/36sOPJQ+hkaJVX1Laap9J/77m7M0eyozDvc8SwnDf4P7MP94gwbAAo0rg3YVXT+g==}
-    engines: {node: '>= 6.13.0'}
-
   /node-forge@1.4.4:
     resolution: {integrity: sha512-T6VRRpF3+czIGcXW/LOeoD7Ej28d8CF1UMEAbJyJRUtYMvyXAgxUPW2kbUibumvV9LiUQAznJOFyeYclzSJMMg==}
     engines: {node: '>= 6.13.0'}
-    dev: false
 
   /node-gyp-build@4.8.4:
     resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}

@@ -30,7 +30,7 @@ import { useSessionPanelSessionSync } from '../../session/panel/use-session-pane
 import { AgentPinBar, useAgentPins, useMoveBrowserTabs, type AgentPins } from './agent-pins';
 import { AGENT_SETTINGS_PARAM, agentSettingsFocusOf, agentSettingsRowOf } from './agent-sections';
 import { BotChatSkeleton } from './bot-chat-skeleton';
-import { AGENT_TINT_CLASS, agentBubbleStyle, agentMessageColor } from './agent-bubble';
+import { AGENT_TINT_CLASS, agentBubbleStyle, agentMessageColor } from '../../internal/lib/agent-bubble';
 import { BotConversation } from './bot-conversation';
 import { BotThreadedChat } from './bot-threaded-chat';
 import type { AgentEditorRow } from '../../customize/agents/agent-editor-dialog';

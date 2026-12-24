@@ -3,10 +3,10 @@
 import type { ChangeRequest } from '@kortix/sdk';
 import { ArrowUUpLeftIcon, GitMergeIcon, GitPullRequestIcon, type Icon } from '@phosphor-icons/react';
 
-import { useTranslations } from '../../../i18n';
-import { cn } from '../../../internal/lib/utils';
-import { STATUS_TEXT, type StatusTone } from '../../../primitives/status';
-import { changeRequestOutcome, type ChangeRequestOutcome } from '../change-request-outcome';
+import { useTranslations } from '../../i18n';
+import { cn } from '../lib/utils';
+import { STATUS_TEXT, type StatusTone } from '../../primitives/status';
+import { changeRequestOutcome, type ChangeRequestOutcome } from '../lib/change-request-outcome';
 
 /** A held request is open: it waits for a person. */
 const STATE: Record<ChangeRequestOutcome['kind'], { label: 'open' | 'checking' | 'merged' | 'reverted' | 'closed'; icon: Icon; tone: StatusTone }> = {

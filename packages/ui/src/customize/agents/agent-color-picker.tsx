@@ -8,7 +8,7 @@ import { Button } from '../../primitives/button';
 import { ColorPickerPanel } from '../../primitives/color-picker';
 import Hint from '../../primitives/hint';
 import { Popover, PopoverContent, PopoverTrigger } from '../../primitives/popover';
-import { AGENT_TINT_CLASS, agentBubbleStyle } from '../../workspace/bots/agent-bubble';
+import { AGENT_TINT_CLASS, agentBubbleStyle } from '../../internal/lib/agent-bubble';
 import { AGENT_COLORS } from './agent-overview';
 
 const PRESETS = AGENT_COLORS.map((color) => color.hex);

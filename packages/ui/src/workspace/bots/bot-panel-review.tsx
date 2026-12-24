@@ -6,7 +6,7 @@ import { useMemo, useState } from 'react';
 
 import { useLoadReveal } from '../../customize/shared/capability-skeleton';
 import { fetchChangeRequests } from '../../files/project/api/change-requests';
-import { ChangeRequestGlyph, useChangeRequestState } from '../../files/project/components/change-request-glyph';
+import { ChangeRequestGlyph, useChangeRequestState } from '../../internal/components/change-request-glyph';
 import { changeRequestKeys } from '../../files/project/hooks/use-change-requests';
 import { useLocale, useTranslations } from '../../i18n';
 import { relativeTime } from '../../internal/lib/relative-time';

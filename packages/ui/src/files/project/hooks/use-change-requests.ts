@@ -34,7 +34,7 @@ import {
   type ChangeRequestStatus,
   type VersionDiffPreview,
 } from '../api/change-requests';
-import { changeRequestKeys } from '../change-request-keys';
+import { changeRequestKeys } from '../../../internal/lib/change-request-keys';
 import { useProjectContext } from '../context';
 import { branchKeys } from './use-branches';
 import { commitKeys } from './use-commits';

@@ -37,7 +37,7 @@ import {
 } from '@phosphor-icons/react';
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { splitPath } from '../../changes';
-import { canRevertChangeRequest, changeRequestOutcome } from '../../files/project/change-request-outcome';
+import { canRevertChangeRequest, changeRequestOutcome } from '../../internal/lib/change-request-outcome';
 import { ChangeFiles, type ChangeFileFocus } from '../../files/project/components/change-files';
 import { ChangeRequestOutcomeNote } from '../../files/project/components/change-request-outcome-note';
 import { ChangeRequestRevertButton } from '../../files/project/components/change-request-revert-button';

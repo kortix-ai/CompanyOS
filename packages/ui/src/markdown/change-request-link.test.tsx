@@ -4,7 +4,7 @@ import { changeRequestReviewPath, changeRequestSessionPath } from '@kortix/share
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
 
-import { changeRequestKeys } from '../files/project/change-request-keys';
+import { changeRequestKeys } from '../internal/lib/change-request-keys';
 import { SessionIdsProvider } from '../providers/session-ids';
 import { IntlTestProvider } from '../test-utils/intl';
 import { isChangeRequestLink, parseChangeRequestLink } from './change-request-link';

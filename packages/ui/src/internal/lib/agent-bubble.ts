@@ -1,7 +1,7 @@
 import type { BotAvatar } from '@kortix/sdk';
 import type { CSSProperties } from 'react';
 
-import { resolvePixelBotConfig } from '../../internal/components/pixel-bot';
+import { resolvePixelBotConfig } from '../components/pixel-bot';
 
 const HEX = /^#[0-9a-f]{6}$/i;
 

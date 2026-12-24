@@ -13,8 +13,8 @@ import { GitPullRequestIcon } from '@phosphor-icons/react';
 import { QueryClientContext, useQuery } from '@tanstack/react-query';
 import { useContext, type ReactElement, type ReactNode } from 'react';
 
-import { changeRequestKeys } from '../files/project/change-request-keys';
-import { ChangeRequestGlyph, useChangeRequestState } from '../files/project/components/change-request-glyph';
+import { changeRequestKeys } from '../internal/lib/change-request-keys';
+import { ChangeRequestGlyph, useChangeRequestState } from '../internal/components/change-request-glyph';
 import { useNearViewport } from '../hooks/use-near-viewport';
 import { useLocale, useTranslations } from '../i18n';
 import { relativeTime } from '../internal/lib/relative-time';

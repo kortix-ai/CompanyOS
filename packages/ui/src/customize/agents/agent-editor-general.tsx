@@ -34,7 +34,7 @@ import { BotMarkTile } from '../../internal/components/bot-mark';
 import { PixelBotPicker } from '../../internal/components/pixel-bot';
 import { EditorSectionStyleProvider, SettingRow } from '../sections/view/agent-editor-primitives';
 import type { AgentDraft } from '../sections/view/agent-editor';
-import { type AgentLook, agentMessageColor, withAvatar, withMessageColor } from '../../workspace/bots/agent-bubble';
+import { type AgentLook, agentMessageColor, withAvatar, withMessageColor } from '../../internal/lib/agent-bubble';
 import { AgentColorPicker } from './agent-color-picker';
 import { AgentColorField, OverviewSettings } from './agent-overview';
 import { AgentFileScopeSection } from './agent-file-scope-section';

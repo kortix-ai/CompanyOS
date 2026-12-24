@@ -454,6 +454,20 @@ describe('connection owner authorization over HTTP', () => {
     expect(response.status).toBe(403);
   });
 
+  test('a session-bound credential cannot enumerate the roster (/all) — 403, even as a manager', async () => {
+    const token = await createAccountToken({
+      accountId: ACCOUNT,
+      projectId: PROJECT,
+      userId: MANAGER,
+      sessionId: SESSION,
+      name: 'connection-roster-session',
+    });
+    minted.push(token.tokenId);
+    const response = await request('GET', `/v1/projects/${PROJECT}/connections/all`, token.secretKey);
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ code: 'session_bound_caller' });
+  });
+
   test('member reconciliation forces ownership to the bearer-token user', async () => {
     const response = await request(
       'POST',

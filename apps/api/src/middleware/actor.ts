@@ -1,11 +1,13 @@
 /**
  * The bridge from a Hono request to an IAM `Actor`: what the auth middleware
  * put on the context, folded into the plain values `iam/` authorizes. The
- * Actor type and the out-of-band builders (`actorForUser`, `actorForToken`, …)
- * live in `iam/actor.ts`, which re-exports these three.
+ * Actor type and token classification live in the leaf `iam/token-credential.ts`;
+ * the out-of-band builders (`actorForUser`, `actorForToken`, …) live in
+ * `iam/actor.ts`, which re-exports these three.
  */
 import type { Context } from 'hono';
-import { tokenCredential, type Actor, type TokenBinding } from '../iam/actor';
+import type { TokenBinding } from '../types';
+import { tokenCredential, type Actor } from '../iam/token-credential';
 import { callerKortixSessionId } from './caller-session';
 import { requestClientIp } from './client-ip';
 import { enforceSessionPolicy } from './session-gate';

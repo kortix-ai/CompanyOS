@@ -987,11 +987,6 @@
       "count": 1
     }
   },
-  "src/iam/actor.ts": {
-    "no-restricted-properties": {
-      "count": 1
-    }
-  },
   "src/iam/assignments.ts": {
     "no-console": {
       "count": 2
@@ -2939,6 +2934,11 @@
   "src/worker/jobs/trigger-scheduler.ts": {
     "kortix-api/projects-surface": {
       "count": 2
+    }
+  },
+  "src/iam/token-credential.ts": {
+    "no-restricted-properties": {
+      "count": 1
     }
   }
 }

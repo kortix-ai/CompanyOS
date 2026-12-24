@@ -93,6 +93,8 @@ export async function cancelCreateSessionCommand(input: {
   accountId: string;
   projectId: string;
   idempotencyKey: string;
+  userId: string;
+  allowForeign?: boolean;
 }): Promise<{ cancelled: boolean; sessionId: string | null }> {
   const [row] = await db
     .select()
@@ -107,6 +109,7 @@ export async function cancelCreateSessionCommand(input: {
     )
     .limit(1);
   if (!row) return { cancelled: false, sessionId: null };
+  if (!input.allowForeign && row.actorUserId !== input.userId) return { cancelled: false, sessionId: null };
   if (row.sessionId) return { cancelled: false, sessionId: row.sessionId };
   if (row.status === 'queued' || row.status === 'running') {
     const [updated] = await db
@@ -439,6 +442,24 @@ async function createThenFinalize(
         retryable: row !== null,
         ...(row ? { requeued: postCreate.requeued } : {}),
         error: { status: 500, body: { error: postCreate.error } },
+      });
+    }
+    if (row && !postCreate.applied && (await createCommandCancelled(row.commandId))) {
+      await deleteSession({
+        projectId: command.project.projectId,
+        sessionId: result.sessionId,
+        accountId: command.project.accountId,
+        userId: command.userId,
+      }).catch((err) =>
+        logger.warn('[session-lifecycle] failed to delete a create session cancelled during post-create', {
+          commandId: row.commandId,
+          sessionId: result.sessionId,
+          error: err instanceof Error ? err.message : String(err),
+        }));
+      return failedCreate({
+        commandId: row.commandId,
+        retryable: false,
+        error: { status: 409, body: { error: 'Session create was cancelled', code: 'CREATE_CANCELLED' } },
       });
     }
     return row ? { ...result, commandId: row.commandId } : result;

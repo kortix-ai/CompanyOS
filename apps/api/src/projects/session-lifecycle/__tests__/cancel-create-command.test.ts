@@ -45,22 +45,29 @@ beforeEach(() => {
 });
 
 test('a queued keyed create is dead-lettered with the cancellation marker', async () => {
-  rows = [{ commandId: COMMAND_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, commandType: 'create_session', status: 'queued', sessionId: null, payload: {} }];
+  rows = [{ commandId: COMMAND_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, commandType: 'create_session', status: 'queued', sessionId: null, actorUserId: 'user-1', payload: {} }];
   updatedRows = [{ sessionId: null }];
-  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY });
+  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, userId: 'user-1' });
   expect(result).toEqual({ cancelled: true, sessionId: null });
   expect(updates[0]).toMatchObject({ status: 'dead_lettered', lastError: CANCELLED_CREATE_ERROR, result: { status: 'cancelled' } });
 });
 
 test('a keyed create that already has its session returns the session id instead of updating', async () => {
-  rows = [{ commandId: COMMAND_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, commandType: 'create_session', status: 'running', sessionId: SESSION_ID, payload: {} }];
-  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY });
+  rows = [{ commandId: COMMAND_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, commandType: 'create_session', status: 'running', sessionId: SESSION_ID, actorUserId: 'user-1', payload: {} }];
+  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, userId: 'user-1' });
   expect(result).toEqual({ cancelled: false, sessionId: SESSION_ID });
   expect(updates).toHaveLength(0);
 });
 
+test('a member who does not own the create cannot cancel another actor\'s row', async () => {
+  rows = [{ commandId: COMMAND_ID, accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, commandType: 'create_session', status: 'queued', sessionId: null, actorUserId: 'user-1', payload: {} }];
+  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, userId: 'user-2' });
+  expect(result).toEqual({ cancelled: false, sessionId: null });
+  expect(updates).toHaveLength(0);
+});
+
 test('an unknown key cancels nothing', async () => {
-  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY });
+  const result = await cancelCreateSessionCommand({ accountId: ACCOUNT_ID, projectId: PROJECT_ID, idempotencyKey: KEY, userId: 'user-1' });
   expect(result).toEqual({ cancelled: false, sessionId: null });
   expect(updates).toHaveLength(0);
 });

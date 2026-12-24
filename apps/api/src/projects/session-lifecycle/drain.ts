@@ -244,6 +244,24 @@ async function drainSessionLifecycleQueueTick(
         out.queued += 1;
         return;
       }
+      if (!postCreate.applied && (await createCommandCancelled(row.commandId))) {
+        const userId = row.actorUserId ?? (await resolveProjectAutomationActor(row.accountId).catch(() => null));
+        if (userId) {
+          await deleteSession({
+            projectId: row.projectId,
+            sessionId: result.sessionId,
+            accountId: row.accountId,
+            userId,
+          }).catch((err) =>
+            logger.warn('[session-lifecycle] failed to delete a queued create cancelled during post-create', {
+              commandId: row.commandId,
+              sessionId: result.sessionId,
+              error: err instanceof Error ? err.message : String(err),
+            }));
+        }
+        out.failed += 1;
+        return;
+      }
       // A queued trigger create reached its session: that ends a fire failure
       // streak, as markTriggerRuntimeDelivered does for a queued prompt
       // (KRTX-1742). clearTriggerAlert never throws.

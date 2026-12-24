@@ -513,10 +513,13 @@ export function registerProjectSessionsRoutes(): void {
       if (idempotencyKey === null || !/^[\w.:+/=-]{1,255}$/.test(idempotencyKey)) {
         return c.json({ error: 'idempotency-key header is required', code: 'INVALID_IDEMPOTENCY_KEY' }, 400);
       }
+      const allowForeign = await callerHasManagerStanding(loaded, callerKortixSessionId(c));
       const result = await cancelCreateSessionCommand({
         accountId: loaded.row.accountId,
         projectId,
         idempotencyKey,
+        userId: loaded.userId,
+        allowForeign,
       });
       return c.json({ cancelled: result.cancelled, session_id: result.sessionId });
     },

@@ -783,6 +783,9 @@ importers:
       expo-router:
         specifier: 58.0.29
         version: 58.0.29(@expo/log-box@58.0.16)(@expo/metro-runtime@58.0.19)(@expo/ui@58.0.26)(@types/react@19.2.18)(expo-constants@58.0.14)(expo-linking@58.0.15)(expo@58.0.22)(react-dom@19.3.0)(react-native-gesture-handler@3.3.0)(react-native-reanimated@4.7.1)(react-native-safe-area-context@5.11.0)(react-native-screens@4.30.1)(react-native-web@0.21.4)(react-native-worklets@0.13.0)(react-native@0.88.1)(react@19.3.0)
+      expo-secure-store:
+        specifier: ~58.0.4
+        version: 58.0.4(expo@58.0.22)
       expo-share-intent:
         specifier: 9.0.0
         version: 9.0.0(expo-constants@58.0.14)(expo-linking@58.0.15)(expo@58.0.22)(react-native@0.88.1)(react@19.3.0)(typescript@6.0.3)
@@ -21489,6 +21492,14 @@ packages:
     transitivePeerDependencies:
       - '@types/react'
       - '@types/react-dom'
+
+  /expo-secure-store@58.0.4(expo@58.0.22):
+    resolution: {integrity: sha512-NOsccElIP6A/uVli0qLKgM4LJfvJgrz7fFgV72F1dAPgKnYDpiG5ppNK88k1MZxwb1DCDSKYKA+qMI4kxPPzMg==}
+    peerDependencies:
+      expo: '*'
+    dependencies:
+      expo: 58.0.22(@babel/core@7.29.7)(@expo/dom-webview@58.0.2)(@expo/metro-runtime@58.0.19)(expo-router@58.0.29)(react-dom@19.3.0)(react-native-web@0.21.4)(react-native-webview@14.0.1)(react-native-worklets@0.13.0)(react-native@0.88.1)(react@19.3.0)(typescript@6.0.3)
+    dev: false
 
   /expo-server@58.0.6:
     resolution: {integrity: sha512-6DBlSZwxk3J0y1j2s4XebAWNiwGaMp32NcWX7b2kJC2+EFf1g+pCcVmx8ylawt2tyLmbDHswm4MHOfrd4bqfvA==}

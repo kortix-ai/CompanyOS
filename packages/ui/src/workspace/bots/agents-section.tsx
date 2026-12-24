@@ -524,9 +524,30 @@ function PendingRows({ count, compact }: { count: number; compact: boolean }) {
   ));
 }
 
+/** New agent as a plus, in the sidebar's header or beside the Agents label. */
+export function NewAgentButton({ projectId }: { projectId: string }) {
+  const t = useTranslations('botPage');
+  const [creating, setCreating] = useState(false);
+  const createMounted = useMountAfterOpen(creating);
+  return (
+    <>
+      <Hint side="bottom" label={t('newBot')}>
+        <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label={t('newBot')} onClick={() => setCreating(true)}>
+          <PlusIcon />
+        </Button>
+      </Hint>
+      {createMounted ? (
+        <Suspense fallback={null}>
+          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
+        </Suspense>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * The Agents, where they are the whole sidebar (`kortix_v2_ux` without the icon
- * rail): New agent and the view options, then My Kortix and the pinned Agents,
+ * rail): their label with the view options, then My Kortix and the pinned Agents,
  * the person's own sections (`agent-groups.ts`), and the Agents in none. Inside
  * a section the order is still the chosen Sort.
  */
@@ -540,6 +561,7 @@ export function AgentsSection({
   failed,
   onRetry,
   empty,
+  add,
 }: {
   projectId: string;
   /** The Agents to list, already filtered and sorted. */
@@ -554,13 +576,13 @@ export function AgentsSection({
   onRetry: () => void;
   /** The filter leaves no Agent. */
   empty: boolean;
+  /** New agent stands beside the label: the sidebar's header has no room for it (the desktop title bar). */
+  add: boolean;
 }) {
   const t = useTranslations('botPage');
   const { compact, status } = useBotRailView();
   const saved = useAgentGroups(projectId);
   const [restFolded, setRestFolded] = useRestFolded(projectId);
-  const [creating, setCreating] = useState(false);
-  const createMounted = useMountAfterOpen(creating);
   /** The section being renamed. */
   const [renaming, setRenaming] = useState<string | null>(null);
   /** A new section while its name is typed, with the Agent it was made for. It is saved once it has a name. */
@@ -681,10 +703,8 @@ export function AgentsSection({
   return (
     <>
       <li className="flex items-center gap-1 pr-1 pb-1">
-        <Button type="button" variant="secondary" className="min-w-0 flex-1" onClick={() => setCreating(true)}>
-          <PlusIcon />
-          {t('newBot')}
-        </Button>
+        <span className="text-foreground min-w-0 flex-1 truncate pl-2 text-sm font-medium">{t('title')}</span>
+        {add ? <NewAgentButton projectId={projectId} /> : null}
         {pendingRows > 0 ? (
           <span className="size-8 shrink-0" />
         ) : (
@@ -709,11 +729,6 @@ export function AgentsSection({
         )}
       </li>
       {body}
-      {createMounted ? (
-        <Suspense fallback={null}>
-          <QuickAgentDialog projectId={projectId} open={creating} onOpenChange={setCreating} />
-        </Suspense>
-      ) : null}
     </>
   );
 }

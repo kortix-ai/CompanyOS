@@ -24,6 +24,8 @@ import { WorkspaceAlerts } from './footer/workspace-alerts';
 import { ProjectRepositoryDisconnectedAlert } from '../repository-disconnected';
 import { NewAgentModalProvider } from './new-agent-modal-provider';
 import { ProjectBotNavItems, ProjectNavItems } from './project-nav-items';
+import { NewAgentButton } from '../bots/agents-section';
+import { KortixLogo } from '../../primitives/kortix-logo';
 import { ALL_SIDEBAR_BOTS, ProjectBotsNavItem } from './footer/project-bots-nav';
 import { botIdForAgentChat, chatSidebarLayout } from '../bots/bot-nav-model';
 import { CustomizeSidebarModal } from './customize-sidebar-modal';
@@ -331,6 +333,7 @@ function StandardProjectSidebar({
 }: ProjectSidebarShellProps) {
   const t = useTranslations('sidebar');
   const tCommon = useTranslations('common');
+  const tBot = useTranslations('botPage');
   const { state, setOpenMobile, toggleSidebar, peek } = useSidebar();
   const isExpanded = state === 'expanded';
   const isMobile = useIsMobile();
@@ -350,10 +353,13 @@ function StandardProjectSidebar({
   const variantsOn = kortixBot && !(desktopToolbar && !isMobile);
   const spaces = variantsOn && spacesParam;
   const agentSwitcher = variantsOn && agentSwitcherParam && !spaces;
-  const menuInFooter = (spaces || agentSwitcher) && !!menu;
   // Agent-centric: the sidebar is the Agents. The workspace's pages and its sessions are in the
   // workspace menu (⌘J still opens a new session), so a host with no menu keeps the rows here.
   const agentsOnly = kortixBot && !spaces && !!menu;
+  // Then the header is the logo and New agent; the workspace switcher and search are in the footer.
+  const agentsHeader = agentsOnly && !(desktopToolbar && !isMobile);
+  const menuInFooter = (spaces || agentSwitcher || agentsHeader) && !!menu;
+  const homeHref = uiRoutes().bots?.(projectId) ?? null;
 
   const handleDrilledNavigate = useCallback(() => {
     if (isMobile) setOpenMobile(false);
@@ -361,6 +367,29 @@ function StandardProjectSidebar({
   // One settings page: the gear, last in the footer, opens it, and
   // the Customize row is gone.
   const gear = <SidebarSettingsButton projectId={projectId} onNavigate={handleDrilledNavigate} />;
+
+  const handleOpenSearch = useCallback(() => {
+    if (isMobile) setOpenMobile(false);
+    onOpenSearch?.();
+  }, [isMobile, setOpenMobile, onOpenSearch]);
+  const search = onOpenSearch ? (
+    <Hint
+      side="top"
+      label={
+        <span className="flex items-center gap-1.5">
+          {t('search')}
+          <KbdGroup>
+            <Kbd>{modSymbol}</Kbd>
+            <Kbd>K</Kbd>
+          </KbdGroup>
+        </span>
+      }
+    >
+      <Button type="button" aria-label={t('search')} variant="ghost" size="icon" onClick={handleOpenSearch} className="text-muted-foreground hover:text-foreground shrink-0">
+        <MagnifyingGlassIcon className="size-4" />
+      </Button>
+    </Hint>
+  ) : null;
 
   // What needs a fix: one icon before the gear.
   const alerts = <WorkspaceAlerts projectId={projectId} />;
@@ -374,11 +403,6 @@ function StandardProjectSidebar({
   const handleNewSessionClick = useCallback(() => {
     if (isMobile) setOpenMobile(false);
   }, [isMobile, setOpenMobile]);
-
-  const handleOpenSearch = useCallback(() => {
-    if (isMobile) setOpenMobile(false);
-    onOpenSearch?.();
-  }, [isMobile, setOpenMobile, onOpenSearch]);
 
   useEffect(() => {
     const handler = (event: KeyboardEvent) => {
@@ -422,7 +446,7 @@ function StandardProjectSidebar({
           'kx-project-sidebar-header space-y-2 pr-3',
           desktopToolbar && !isMobile && 'pb-0',
           // The page header's height, with the detail panel's border, so the bars across the window share one line.
-          agentsOnly && !(desktopToolbar && !isMobile) && 'min-h-11 justify-center border-b py-0',
+          agentsHeader && 'min-h-11 justify-center border-b py-0',
         )}
         data-peek={peek ? '' : undefined}
       >
@@ -479,13 +503,24 @@ function StandardProjectSidebar({
                 <div className="min-w-0">
                   <AgentSwitcher projectId={projectId} />
                 </div>
+              ) : agentsHeader && homeHref ? (
+                <Link
+                  href={homeHref}
+                  prefetch
+                  onClick={handleDrilledNavigate}
+                  // The rows' inset, so the logo stands on the avatars' line.
+                  className="focus-visible:ring-ring hit-area-2 ml-2 flex shrink-0 rounded-md outline-none focus-visible:ring-2"
+                  aria-label={tBot('sidebar.allBots')}
+                >
+                  <KortixLogo variant="icon" size={20} />
+                </Link>
               ) : menu ? (
                 <div className="min-w-0">{menu}</div>
               ) : null}
             </SidebarHeaderStart>
             <div className="relative ml-auto flex shrink-0 items-center gap-0.5">
               <HiddenInSettings>
-                {onOpenSearch && !spaces && (
+                {agentsHeader ? <NewAgentButton projectId={projectId} /> : onOpenSearch && !spaces && (
                   <Hint
                     side="bottom"
                     label={
@@ -602,7 +637,7 @@ function StandardProjectSidebar({
               )}
             >
               <SidebarMenu className="gap-0.5">
-                <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} />
+                <ProjectBotsNavItem projectId={projectId} limit={agentsOnly ? ALL_SIDEBAR_BOTS : undefined} filter={agentsOnly} add={agentsOnly && !agentsHeader} />
               </SidebarMenu>
             </SidebarGroup>
           ) : null}
@@ -657,42 +692,19 @@ function StandardProjectSidebar({
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           {menu ? <div className="min-w-0">{menu}</div> : null}
           <div className="ml-auto flex shrink-0 items-center gap-0.5">
-            {onOpenSearch ? (
-              <Hint
-                side="top"
-                label={
-                  <span className="flex items-center gap-1.5">
-                    {t('search')}
-                    <KbdGroup>
-                      <Kbd>{modSymbol}</Kbd>
-                      <Kbd>K</Kbd>
-                    </KbdGroup>
-                  </span>
-                }
-              >
-                <Button
-                  type="button"
-                  aria-label={t('search')}
-                  variant="ghost"
-                  size="icon"
-                  onClick={handleOpenSearch}
-                  className="text-muted-foreground hover:text-foreground shrink-0"
-                >
-                  <MagnifyingGlassIcon className="size-4" />
-                </Button>
-              </Hint>
-            ) : null}
+            {search}
             {help}
             {alerts}
             {gear}
           </div>
         </SidebarFooter>
       ) : menuInFooter ? (
-        // The agent switcher or Spaces: the workspace switcher moves here, then Help, then the gear.
+        // The agent switcher, Spaces or the Agents: the workspace switcher is here, then search, Help and the gear.
         <SidebarFooter className="flex-row items-center gap-1 pt-0">
           <div className="min-w-0">{menu}</div>
           {help || gear ? (
             <div className="ml-auto flex shrink-0 items-center gap-0.5">
+              {agentsHeader ? search : null}
               {help}
               {alerts}
               {gear}

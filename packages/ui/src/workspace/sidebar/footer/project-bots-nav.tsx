@@ -102,14 +102,17 @@ export function ProjectBotsNavItem({
   headless = false,
   limit = SIDEBAR_BOTS,
   filter = false,
+  add = false,
 }: {
   projectId: string;
   /** No "Agents" heading row (a host that already names the block, the Spaces tab): New agent is the last row instead. */
   headless?: boolean;
   /** At most this many Agents, then an "All agents" row. */
   limit?: number;
-  /** The Agents are the whole sidebar: New agent and the view options on top, then the Agents in the person's sections (`AgentsSection`). */
+  /** The Agents are the whole sidebar: their label and the view options on top, then the Agents in the person's sections (`AgentsSection`). */
   filter?: boolean;
+  /** With `filter`: New agent beside the label, where the sidebar's header cannot hold it. */
+  add?: boolean;
 }) {
   const t = useTranslations('sidebar.iconRail');
   const tBot = useTranslations('botPage');
@@ -169,6 +172,7 @@ export function ProjectBotsNavItem({
         failed={bots.isError}
         onRetry={() => void bots.refetch()}
         empty={rows.length === 0 && all.length > 0}
+        add={add}
       />
     );
   }

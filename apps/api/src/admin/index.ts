@@ -586,12 +586,10 @@ adminApp.openapi(
       if (err instanceof FeatureFlagRequiresError) {
         return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
       }
-      // `config_volume` to on imports first, `path_access` to on refuses a Drive that holds a reserved top-level name
-      // and splits the agents first: a refusal is the answer, and the flag stays as it was.
-      const { loadAgentSplit, loadConfigImport, oneTreeHttpAnswer } = await import('../projects/surface');
-      const { filesReservedNameHttpAnswer } = await import('../drives/reserved-names');
-      const answer =
-        filesReservedNameHttpAnswer(err) ?? oneTreeHttpAnswer(err) ?? (await loadAgentSplit()).agentSplitHttpAnswer(err) ?? (await loadConfigImport()).configImportHttpAnswer(err, projectId);
+      // `config_volume` to on copies the repository first and to off sends git every change; `path_access` to on splits
+      // the agents first: a refusal is the answer, and the flag stays as it was.
+      const { loadConfigSwitchErrors } = await import('../projects/surface');
+      const answer = (await loadConfigSwitchErrors()).configSwitchHttpAnswer(err, projectId);
       if (!answer) throw err;
       return c.json(answer.body, answer.status);
     }

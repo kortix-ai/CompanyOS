@@ -98,6 +98,8 @@ export interface Snapshot {
   hint: ConfigHint | null;
   /** The `/Project` files that became config: their copies go once the volume holds them. */
   leftovers: FolderFile[];
+  /** Kortix's own files that the repository's `.gitignore` keeps out: they stay in Kortix alone. */
+  ignored: string[];
 }
 
 export interface ConfigHint {
@@ -287,7 +289,8 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
   const ignored = untracked.length || treeOnly.length ? ignoredBy(await ignoreFiles(input, tree, oneTree ? config : null)) : () => false;
   const skipped = new Set(untracked.filter(({ path }) => ignored(path)).map(({ path }) => path));
   for (const { path } of own) if (!skipped.has(path)) item(path, 'folder', null);
-  for (const path of treeOnly) if (!ignored(path)) item(path, 'config', null);
+  for (const path of treeOnly) if (ignored(path)) skipped.add(path);
+    else item(path, 'config', null);
   // Paths only the record knows: gone on both sides, or deleted on one.
   for (const record of records.values()) if (record.copy && !items.has(record.path) && !record.path.startsWith('/') && !tree.has(record.path)) item(record.path, record.side, null);
 
@@ -301,7 +304,7 @@ export async function takeSnapshot(input: SnapshotInput): Promise<Snapshot> {
     if (it.kortix) kortixContents.add(it.kortix.oid);
     it.key = `${copyKey(it.git)}|${it.side === 'folder' ? (it.file?.stamp ?? '-') : copyKey(it.kortix)}`;
   }
-  return { commit, head, items: [...items.values()], held, gitContents, kortixContents, configPaths: new Set(config.keys()), tipRefusal: tip?.refusal ?? null, hint, leftovers };
+  return { commit, head, items: [...items.values()], held, gitContents, kortixContents, configPaths: new Set(config.keys()), tipRefusal: tip?.refusal ?? null, hint, leftovers, ignored: [...skipped].sort() };
 }
 
 /** The text of every `.gitignore`: Kortix's copy where it has one, else git's. */

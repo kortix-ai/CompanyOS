@@ -82,7 +82,50 @@ export async function claimSyncLink(linkId: string, as?: Pick<ProjectRow, 'metad
   return claimed ?? null;
 }
 
-const held = (link: SyncLink) => and(eq(repoSyncLinks.linkId, link.linkId), eq(repoSyncLinks.leaseId, link.leaseId!), repoSyncLinks.enabled);
+/** The link as it was claimed: a person who turns the sync on or off meanwhile takes it from the pass. */
+const held = (link: SyncLink) => and(eq(repoSyncLinks.linkId, link.linkId), eq(repoSyncLinks.leaseId, link.leaseId!), link.enabled ? repoSyncLinks.enabled : not(repoSyncLinks.enabled));
+
+/**
+ * Take the workspace's link for one pass a switch of `config_volume` runs
+ * itself (./once.ts), whether the sync is on or off; it stays as it is. Made
+ * when there is none, and emptied when it followed another repository. Null:
+ * a pass holds it.
+ */
+export async function claimLinkOnce(projectId: string, remoteKey: string): Promise<SyncLink | null> {
+  await db.insert(repoSyncLinks).values({ projectId, remoteKey, enabled: false }).onConflictDoNothing({ target: [repoSyncLinks.projectId, repoSyncLinks.target] });
+  const [link] = await db
+    .update(repoSyncLinks)
+    .set({ leaseId: crypto.randomUUID(), leaseUntil: leaseEnd() })
+    .where(and(ofProject(projectId), or(isNull(repoSyncLinks.leaseUntil), lte(repoSyncLinks.leaseUntil, sql`now()`))))
+    .returning();
+  if (!link || link.remoteKey === remoteKey) return link ?? null;
+  // An enabled link of another repository is the owner's to change (`repository_changed`).
+  if (link.enabled) return link;
+  await db.delete(repoSyncFiles).where(eq(repoSyncFiles.linkId, link.linkId));
+  const [emptied] = await db.update(repoSyncLinks).set({ remoteKey, ...NO_STATE }).where(held(link)).returning();
+  return emptied ?? null;
+}
+
+const NO_STATE = { commitSha: null, configVersionId: null, seenCommitSha: null, seenVersionId: null, seenFolderToken: null } as const;
+
+/**
+ * The switch to the config volume (projects/config-switch) made Kortix equal
+ * to the branch at `at.commit` without a pass: `records` are the last state
+ * both sides held, so the next pass, whenever it runs, tells a file deleted
+ * in Kortix from one that is new in git. `at` null: only `/Project` was made
+ * equal, and what is on record of the config stays.
+ */
+export async function recordSwitchedState(projectId: string, remoteKey: string, records: readonly FileRecord[], at: { commit: string; version: string } | null): Promise<void> {
+  await db.insert(repoSyncLinks).values({ projectId, remoteKey, enabled: false }).onConflictDoNothing({ target: [repoSyncLinks.projectId, repoSyncLinks.target] });
+  const link = (await findSyncLink(projectId))!;
+  await db.delete(repoSyncFiles).where(and(eq(repoSyncFiles.linkId, link.linkId), at ? undefined : eq(repoSyncFiles.side, 'folder')));
+  await writeSyncFiles(link.linkId, records);
+  if (!at) return;
+  await db
+    .update(repoSyncLinks)
+    .set({ ...NO_STATE, ...(link.enabled ? {} : { remoteKey }), commitSha: at.commit, configVersionId: at.version, seenCommitSha: at.commit, updatedAt: sql`now()` })
+    .where(eq(repoSyncLinks.linkId, link.linkId));
+}
 
 /** Keep the lease. Throws {@link SyncLeaseLostError} when it is gone, or a person turned the sync off. */
 export async function renewSyncLease(link: SyncLink): Promise<void> {
@@ -148,7 +191,7 @@ export async function enableSyncLink(projectId: string, userId: string, remoteKe
     if (moved) await tx.delete(repoSyncFiles).where(eq(repoSyncFiles.linkId, link.linkId));
     await tx
       .update(repoSyncLinks)
-      .set({ ...on, ...(moved ? { commitSha: null, configVersionId: null, seenCommitSha: null, seenVersionId: null, seenFolderToken: null } : {}) })
+      .set({ ...on, ...(moved ? NO_STATE : {}) })
       .where(eq(repoSyncLinks.linkId, link.linkId));
   });
 }

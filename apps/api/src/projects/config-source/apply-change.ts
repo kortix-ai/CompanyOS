@@ -970,6 +970,33 @@ function listingRefusal(err: unknown): ConfigChangeRefused | null {
   return refused(400, 'config_change_too_large', `${err.message}: more than the checks of one change read. Nothing was saved.`);
 }
 
+/**
+ * What {@link applyConfigChange} would refuse `change` for on version `on`,
+ * with `path_access` on: the same checks, and nothing saved. Null: it saves.
+ * `on` may be a version no store holds yet (./memory.ts).
+ */
+export async function checkConfigChange(
+  actor: Actor,
+  project: ConfigStoreProject,
+  change: Omit<ConfigChange, 'base'>,
+  on: VersionView,
+  opts: ApplyConfigChangeOptions,
+): Promise<ConfigChangeRefused | null> {
+  const planned = planChange({ ...change, base: on.id });
+  if ('status' in planned) return planned;
+  const atBase = await statesAt(on, changedPaths(planned));
+  const missing = missingRemoves(planned, atBase, on.id);
+  if (missing) return missing;
+  const principal = async () => ({ ...(await loadConfigPrincipal(actor, project.projectId, {})), seeded: false });
+  try {
+    return (await checkAt(actor, project, { ...change, base: on.id }, planned, atBase, on, { ...opts, hold: undefined }, true, principal)).denied;
+  } catch (err) {
+    const tooLarge = listingRefusal(err);
+    if (tooLarge) return tooLarge;
+    throw err;
+  }
+}
+
 /** The volume path: the checks on each attempt's head, the save loop, the after-save steps. */
 async function applyToVolume(
   actor: Actor,

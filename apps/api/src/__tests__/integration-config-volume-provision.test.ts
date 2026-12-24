@@ -813,6 +813,9 @@ describe('fresh eval trial workspace (KRTX-5923)', () => {
       const { EvalJobConfigSchema } = await import('@kortix/api-contract');
       const { evalJobs, evalTrials } = await import('@kortix/db');
       backendConfigured = true;
+      // The switch copies the repository's other files to `/Project`.
+      fake.opensDrives = true;
+      fake.storesDriveWrites = true;
       config.KORTIX_CONFIG_VOLUMES = '';
       const bare = join(root, `trial-${++seq}.git`);
       execFileSync('git', ['init', '-q', '--bare', '--initial-branch=main', bare]);

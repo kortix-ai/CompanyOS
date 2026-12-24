@@ -66,6 +66,32 @@ export interface PassOptions {
   now?: () => Date;
   /** Tests shorten it. */
   quiet?: { quietMs: number; maxMs: number };
+  /**
+   * One direction only (./once.ts), at once: no wait for a quiet folder, and no delete waits for a person.
+   * `inbound`: GitHub's changes, nothing is pushed. `outbound`: Kortix's changes, the config is not saved.
+   */
+  only?: 'inbound' | 'outbound';
+  onReport?: (report: PassReport) => void;
+}
+
+/** What a pass in one direction left undone. */
+export interface PassReport {
+  /** The branch's commit after the pass. */
+  commit: string;
+  /** The config version it read. */
+  version: string;
+  folderToken: string | null;
+  /** Kortix's changes git does not have: repository paths, or Files paths that name no repository path. `key`: `<mode>:<oid>` of git's copy, then `|` and the file's stamp. */
+  unsent: HeldPath[];
+  /** Kortix files the repository ignores. */
+  ignored: string[];
+  /** GitHub's changes Kortix did not take. */
+  unread: string[];
+  /** Files both sides changed where one copy won. */
+  conflicts: ConflictRecord[];
+  problems: SyncProblem[];
+  /** Another pass may finish what is open. */
+  again: boolean;
 }
 
 /** The repository as a person sees it: no credential, no `.git`. */
@@ -115,7 +141,7 @@ export async function runPass(link: SyncLink, project: ProjectRow, opts: PassOpt
     alive,
     agreed: (same) => writeSyncFiles(link.linkId, same),
   });
-  return new Pass(link, project, authed, target, blobs, cv, snapshot, records, folder.token, now, opts.quiet ?? { quietMs: QUIET_MS, maxMs: QUIET_MAX_MS }).run();
+  return new Pass(link, project, authed, target, blobs, cv, snapshot, records, folder.token, now, opts.quiet ?? { quietMs: QUIET_MS, maxMs: QUIET_MAX_MS }, opts.only ?? null, opts.onReport).run();
 }
 
 async function openTarget(authed: AuthedProject, branch: string): Promise<ExportTarget> {
@@ -151,6 +177,8 @@ class Pass {
   private readonly removed = new Set<string>();
   private readonly items = new Map<string, SyncItem>();
   private changes: Change[] = [];
+  /** The paths a pass in one direction set out to bring over. */
+  private readonly oneWayPaths = new Set<string>();
   private landings: Promise<Map<string, Landing>> | null = null;
   private tipLanding: Promise<Landing> | null = null;
   /** The config change that passed the checks, and the files it holds. */
@@ -175,6 +203,8 @@ class Pass {
     private readonly folderToken: string | null,
     private readonly now: () => Date,
     private readonly window: { quietMs: number; maxMs: number },
+    private readonly only: PassOptions['only'] | null,
+    private readonly onReport: PassOptions['onReport'],
   ) {
     this.held = [...snapshot.held];
     this.commit = snapshot.commit;
@@ -184,7 +214,8 @@ class Pass {
 
   async run(): Promise<SyncLinkWrite> {
     const { link } = this;
-    await this.settle(this.withoutLargeDeletes(this.withoutBusyFolder(this.openItems())));
+    const open = this.openItems();
+    await this.settle(this.only ? this.oneWay(open) : this.withoutLargeDeletes(this.withoutBusyFolder(open)));
     await this.dropUnsendable();
     await this.dropUnwritable();
     await this.dropValidator();
@@ -192,14 +223,17 @@ class Pass {
     // Settling a conflict the other way may have added a config file to the push.
     await this.dropValidator();
     await this.rememberStart();
-    await this.push();
-    await this.saveConfig();
+    if (this.only !== 'inbound') await this.push();
+    if (this.only !== 'outbound') await this.saveConfig();
     await this.writeFolder();
     await this.writeRecords();
-    await recordConflicts(link.linkId, await this.conflicts());
+    const conflicts = await this.conflicts();
+    await recordConflicts(link.linkId, conflicts);
+    const report = this.only ? this.report(conflicts) : null;
+    if (report) this.onReport?.(report);
 
     const unresolved = (side?: SyncSide) => [...this.waiting.keys()].some((path) => !side || this.items.get(path)?.side === side);
-    const inGit = !unresolved('config');
+    const inGit = this.only === 'outbound' ? !report!.unsent.some(({ side }) => side === 'config') : !unresolved('config');
     if (inGit) await noteConfigInGit(this.project.projectId, this.version, this.commit);
     const person = this.problems.length > 0;
     return {
@@ -242,6 +276,43 @@ class Pass {
       else open.push({ item, kind: decision.kind, editKept: 'editKept' in decision });
     }
     return open;
+  }
+
+  /** The changes of the one direction; the others stay as they are, for a pass in both. */
+  private oneWay(open: ReturnType<Pass['openItems']>): ReturnType<Pass['openItems']> {
+    const away = this.only === 'inbound' ? 'to_git' : 'to_kortix';
+    for (const { item, kind } of open) {
+      if (kind === away) this.waiting.set(item.path, 'later');
+      else this.oneWayPaths.add(item.path);
+    }
+    return open.filter(({ kind }) => kind !== away);
+  }
+
+  private report(conflicts: ConflictRecord[]): PassReport {
+    const held = new Map(this.held.map((h) => [h.path, h]));
+    const outbound = this.only === 'outbound';
+    const open = [...this.oneWayPaths].filter((path) => this.waiting.has(path) || held.has(path));
+    const own = outbound ? [...held.values()].filter(({ path, reason }) => !this.oneWayPaths.has(path) && this.onlyInKortix(path, reason)) : [];
+    const asHeld = (path: string): HeldPath => held.get(path) ?? { path, side: this.items.get(path)!.side, reason: 'path_rejected', key: this.items.get(path)!.key };
+    return {
+      commit: this.commit,
+      version: this.snapshot.head,
+      folderToken: this.folderToken,
+      unsent: outbound ? [...open.map(asHeld), ...own] : [],
+      ignored: this.snapshot.ignored,
+      unread: outbound ? [] : open,
+      conflicts,
+      problems: this.problems,
+      again: this.snapshot.items.some((item) => item.unread) || [...this.oneWayPaths].some((path) => this.waiting.get(path) === 'later'),
+    };
+  }
+
+  /** A file left out that Kortix changed: git lacks that change. */
+  private onlyInKortix(path: string, reason: HoldReason): boolean {
+    const item = this.items.get(path);
+    if (item) return !['same', 'to_kortix'].includes(decide(item).kind);
+    // Not compared: the reason says on which side the file is.
+    return reason === 'no_repo_path' || reason === 'config_path' || reason === 'path_rejected' || reason === 'too_large';
   }
 
   /** `/Project` changes wait until nothing changed for a minute: an agent's half-written work is no commit. */

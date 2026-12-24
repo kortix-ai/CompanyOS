@@ -202,6 +202,8 @@ export interface FakePlatinum {
    * its volume this way before its first write.
    */
   opensHeldVolumes: boolean;
+  /** True: `PUT /v1/volumes/<name>` of any other name opens a Drive's volume, created empty on first use; its id is its name. */
+  opensDrives: boolean;
   /** One request as Platinum answers it; null when it is not about a volume this fake holds (or opens by name). */
   respond(request: Request): Promise<Response | null>;
   /** The most calls in flight at once since `resetInFlight()`. */
@@ -303,6 +305,7 @@ export function fakePlatinum(): FakePlatinum {
     diffsFolders: false,
     storesDriveWrites: false,
     opensHeldVolumes: false,
+    opensDrives: false,
   };
   const DIFF_PAGE_MAX = 10_000;
   const LIST_PAGE_MAX = 10_000;
@@ -625,6 +628,10 @@ export function fakePlatinum(): FakePlatinum {
       return refuse(fault.status, fault.code);
     }
     if (knobs.opensByName && method === 'PUT' && rest.length === 0 && volumeId?.startsWith('kc-')) return openByName(volumeId);
+    if (knobs.opensDrives && method === 'PUT' && rest.length === 0 && volumeId && !volumeId.startsWith('kc-')) {
+      if (!volumes.has(volumeId)) volumes.set(volumeId, new Map([[`vc_8${String(++createdSeq).padStart(25, '0')}`, new Map()]]));
+      return Response.json({ id: volumeId, type: 'block', head_commit_id: headOf(volumes.get(volumeId)!), logical_bytes: 0, file_count: 0, last_commit_at: null, retention: null });
+    }
     if (method === 'DELETE' && rest.length === 0) return deleteVolume(volumeId ?? '', url.searchParams.get('missing_ok') === 'true');
     if (method === 'PATCH' && rest.length === 0) return patchVolume(volumeId ?? '', body);
     const versions = volumes.get(volumeId ?? '');
@@ -815,6 +822,12 @@ export function fakePlatinum(): FakePlatinum {
     },
     set pagesListings(value: boolean) {
       knobs.pagesListings = value;
+    },
+    get opensDrives() {
+      return knobs.opensDrives;
+    },
+    set opensDrives(value: boolean) {
+      knobs.opensDrives = value;
     },
     get opensHeldVolumes() {
       return knobs.opensHeldVolumes;

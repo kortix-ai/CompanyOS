@@ -50,9 +50,8 @@ import {
 import { FEATURE_OPERATOR_ONLY_CODE } from '../../feature-flags/gate';
 import type { AppEnv } from '../../types';
 import { FeatureFlagRequiresError, writeProjectFeatureFlag } from '../../feature-flags/write';
-import { agentSplitHttpAnswer } from '../agent-split';
-import { ONE_TREE_ROUTE_LIMITS, oneTreeHttpAnswer } from '../one-tree/errors';
-import { filesReservedNameHttpAnswer } from '../../drives/reserved-names';
+import { configSwitchHttpAnswer } from '../config-switch/errors';
+import { ONE_TREE_ROUTE_LIMITS } from '../one-tree/errors';
 import { adminMfaRequiredError, platformAdminStanding } from '../../middleware/require-admin';
 import { deleteManagedProjectRepo, purgeProjectConnectors } from '../lib/project-deletion';
 import { assertGitHostingSourceDeletable } from '../../shared/git-hosting-dependency';
@@ -236,11 +235,10 @@ const patchFeatureFlagHandler = async (c: Context<AppEnv>) => {
   } catch (err) {
     // A flag that builds on another is refused while that one is off (registry `requires`).
     if (err instanceof FeatureFlagRequiresError) return c.json({ error: err.message, code: err.code, feature: err.feature, requires: err.requires }, 409);
-    // `path_access` to on first refuses a Drive that holds a reserved top-level name, then moves every agent into its
-    // own file: either refusal is the answer, and the flag stays as it was.
-    const split = filesReservedNameHttpAnswer(err) ?? agentSplitHttpAnswer(err) ?? oneTreeHttpAnswer(err);
-    if (!split) throw err;
-    return c.json(split.body, split.status);
+    // What a switch of `config_volume` or `path_access` refuses is the answer, and the flag stays as it was.
+    const answer = configSwitchHttpAnswer(err, projectId);
+    if (!answer) throw err;
+    return c.json(answer.body, answer.status);
   }
   if (!row) return c.json({ error: 'Not found' }, 404);
   // Kortix Vault needs no install step: turning its flag on adds it for every agent.
@@ -778,7 +776,8 @@ export function registerProjectSettingsRoutes(): void {
           // 409: `us_region` writes the workspace region, which is fixed once the workspace has Files or sessions.
           // 409 `files_reserved_name_taken`: `path_access` to on while Files holds a top-level `Agents`, `Skills` or `Config` (any case).
           // 409, 413, 422, 500, 503: `path_access` to on first moves every agent into its own file; its refusal (`agent_split_*`, a save refusal).
-          ...errors(400, 401, 403, 404, 409, 413, 422, 500, 503),
+          // Those and 502: `config_volume` (operators only) to on first copies the repository, to off first sends git every change; its refusal (projects/config-switch/errors.ts).
+          ...errors(400, 401, 403, 404, 409, 413, 422, 500, 502, 503),
         },
       }),
       patchFeatureFlagHandler,

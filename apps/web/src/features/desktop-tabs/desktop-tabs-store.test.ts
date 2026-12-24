@@ -408,6 +408,37 @@ describe('desktop tabs: open and close', () => {
     expect(closeTab(s, child).navigateTo).toBe(models);
   });
 
+  test('switching between two ordinary tabs clears the old link opener', () => {
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = via(s, openTab(s, `${home}/goals`));
+    s = focus(s, s1);
+    s = via(s, openTab(s, s2, null, true));
+    const [opener, child, ordinary, last] = s.tabs.map((t) => t.id);
+    s = via(s, reorder(s, [opener, ordinary, child, last]));
+    // Neither the opener nor the last tab was itself opened from a link.
+    s = via(s, activateTab(s, last));
+    s = via(s, closeTab(s, last).state);
+    expect(activePath(s)).toBe(s2);
+    expect(closeTab(s, child).navigateTo).toBe(models);
+  });
+
+  test('reopening a closed tab clears the old link opener', () => {
+    const goals = `${home}/goals`;
+    let s = nav(empty, s1);
+    s = via(s, openTab(s, models));
+    s = focus(s, s1);
+    s = via(s, openTab(s, goals));
+    s = via(s, closeTab(s, s.activeId!).state);
+    s = focus(s, s1);
+    s = via(s, openTab(s, s2, null, true));
+    s = via(s, reopenClosed(s));
+    expect(paths(s)).toEqual([s1, goals, s2, models]);
+    s = via(s, closeTab(s, s.activeId!).state);
+    expect(activePath(s)).toBe(s2);
+    expect(closeTab(s, s.activeId!).navigateTo).toBe(models);
+  });
+
   test('a reopened link tab has no opener: closing it again selects the right neighbour', () => {
     let s = nav(empty, s1);
     s = via(s, openTab(s, models));

@@ -207,7 +207,10 @@ export function activateTab(state: ProjectTabs, id: string): ProjectTabs {
   const from = state.tabs.find((tab) => tab.id === state.activeId);
   const to = state.tabs.find((tab) => tab.id === id);
   if (!to) return state;
-  const related = from?.openerId === to.openerId || from?.openerId === id || to.openerId === from?.id;
+  // Two tabs without an opener are not related: only a shared link counts.
+  const related =
+    from?.openerId === id ||
+    (!!to.openerId && (to.openerId === from?.id || to.openerId === from?.openerId));
   return { ...state, activeId: id, tabs: related ? state.tabs : forgetOpeners(state.tabs) };
 }
 
@@ -340,12 +343,12 @@ export function reopenClosed(state: ProjectTabs): ProjectTabs {
   if (!last) return state;
   const closed = state.closed.slice(0, -1);
   // Back where it stood (clamped to the current list), pinned state included.
-  // Its opener is not restored: closing it again goes to the neighbour.
-  const {
-    index = state.tabs.length, preview: _preview, openerId: _opener, forgetOpenerOnBlur: _forget, ...tab
-  } = last;
+  const { index = state.tabs.length, preview: _preview, ...tab } = last;
   const at = Math.min(index, state.tabs.length);
-  const tabs = pinnedFirst([...state.tabs.slice(0, at), tab, ...state.tabs.slice(at)]);
+  // A tab reopened in front ends the current set of related tabs, its own included.
+  const tabs = forgetOpeners(
+    pinnedFirst([...state.tabs.slice(0, at), tab, ...state.tabs.slice(at)]),
+  );
   return withCap(tabs, tab.id, closed);
 }
 

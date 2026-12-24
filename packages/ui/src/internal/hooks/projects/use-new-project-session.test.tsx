@@ -55,9 +55,11 @@ interface StoredSession {
 const sessions = new Map<string, StoredSession>();
 const live = () => [...sessions.values()].filter((session) => !session.deleted).map((s) => s.prompt);
 /** What happens to the next create's answer, once. */
-let nextAnswer: 'drop' | 'refuse' | null = null;
+let nextAnswer: 'drop' | 'refuse' | 'conflict' | null = null;
 /** What the next reads of a session answer: 404 (the first create had not committed yet) or 403. */
 let nextReads: number[] = [];
+/** The next write of a session's scope fails, once. */
+let failScopeWrite = false;
 const reported: string[] = [];
 const opened: string[] = [];
 let renderer: ReactTestRenderer | undefined;
@@ -68,6 +70,7 @@ beforeEach(() => {
   opened.length = 0;
   nextAnswer = null;
   nextReads = [];
+  failScopeWrite = false;
   configureKortix({
     backendUrl: 'https://api.test',
     getToken: async () => 'token',
@@ -80,6 +83,9 @@ beforeEach(() => {
         nextAnswer = null;
         if (answer === 'refuse')
           return Response.json({ error: 'No agents available to you' }, { status: 403 });
+        // A create that rolled back on another unique key answers the same 409 and leaves no session.
+        if (answer === 'conflict')
+          return Response.json({ error: 'Taken', code: 'session_already_exists' }, { status: 409 });
         const body = JSON.parse(String(init.body)) as {
           session_id: string;
           pending_prompt?: { text: string };
@@ -100,6 +106,10 @@ beforeEach(() => {
           status === 200 ? { session_id: id, project_id: PROJECT } : { error: 'Unreadable' },
           { status },
         );
+      }
+      if (init?.method === 'PUT' && target.pathname.endsWith('/scope') && failScopeWrite) {
+        failScopeWrite = false;
+        return Response.json({ error: 'Scope not saved' }, { status: 500 });
       }
       return Response.json({});
     },
@@ -270,5 +280,57 @@ test('a create with no overrides mints an id and opens its session', async () =>
     );
   });
   expect(live()).toEqual(['']);
+  expect(opened).toHaveLength(1);
+});
+
+test('a session whose scope was not saved is the one the same create sent again opens', async () => {
+  let start: ReturnType<typeof useNewProjectSession> | undefined;
+  render(() => {
+    start = useNewProjectSession(PROJECT);
+    return null;
+  });
+  const send = async () => {
+    let outcome = 'sent';
+    await act(async () => {
+      await new Promise<void>((resolve) =>
+        start?.({
+          create: { pending_prompt: { text: TEXT } },
+          scope: {
+            draft: { secrets: ['SYNTHETIC_KEY'] },
+            availability: { secrets: true, connector_bindings: true },
+          },
+          onNavigate: () => resolve(),
+          onError: () => {
+            outcome = 'refused';
+            resolve();
+          },
+        }),
+      );
+    });
+    return outcome;
+  };
+  failScopeWrite = true;
+  expect(await send()).toBe('refused');
+  expect(live()).toEqual([TEXT]);
+  expect(await send()).toBe('sent');
+  expect(live()).toEqual([TEXT]);
+});
+
+test('the read that settles a 409 reports its failure, so the refused Send is not silent', async () => {
+  const send = mount();
+  nextAnswer = 'drop';
+  await send(TEXT);
+  reported.length = 0;
+  nextReads = [404, 403];
+  expect(await send(TEXT)).toBe('refused');
+  expect(reported).toEqual(['Unreadable']);
+  expect(await send(TEXT)).toBe('sent');
+});
+
+test('a first create answered 409 with no session under its id is created under another one', async () => {
+  const send = mount();
+  nextAnswer = 'conflict';
+  expect(await send(TEXT)).toBe('sent');
+  expect(live()).toEqual([TEXT]);
   expect(opened).toHaveLength(1);
 });

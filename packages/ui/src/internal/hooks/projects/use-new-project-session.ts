@@ -9,14 +9,7 @@ import { useCallback, useEffect, useRef } from 'react';
 import { errorToast, loadingToast } from '../../../primitives/toast';
 import { createScopedSession } from '../../../session/scope/create-scoped-session';
 import type { SessionScopeCommit } from '../../../session/scope/session-scope-model';
-import {
-  confirmCommitted,
-  errorCode,
-  getRequiredConnectorConnections,
-  isAmbiguousCreateFailure,
-  isRefusedCreate,
-  resolveCreateFailure,
-} from './new-session-failure';
+import { getRequiredConnectorConnections, resolveCreateFailure } from './new-session-failure';
 import {
   NEW_SESSION_GUARD_MAX_MS,
   hasLandedOnNewSession,
@@ -33,10 +26,10 @@ import {
   markSessionFresh,
   setProjectSessionScope,
   type PendingSessionPrompt,
-  type ProjectSession,
   type SessionConnectorBindingsInput,
   platformConfig,
 } from '@kortix/sdk';
+import { createSessionCommitted, forgetSessionCreate } from '@kortix/shared';
 import { prefetchSessionStart, qk, upsertCachedProjectSession } from '@kortix/sdk/react';
 import { randomUUID } from '../../lib/utils/random-uuid';
 
@@ -109,76 +102,38 @@ export type NewProjectSessionOpts = {
   };
 };
 
-/**
- * Each project's last create that got no answer: the server may hold its session
- * and first prompt. The same create sent again soon takes its id. An edited one,
- * or the same words later, is another message and mints its own.
- */
-// replica-local: one browser tab's memory, never shared.
-const unansweredCreates = new Map<string, { create: string; sessionId: string; at: number }>();
-const CREATE_RETRY_WINDOW_MS = 10 * 60_000;
-
 function makeCreateSession(
   projectId: string,
   opts: NewProjectSessionOpts,
   router: UiRouter,
   queryClient: ReturnType<typeof useQueryClient>,
 ) {
-  const createKey = JSON.stringify(opts.create ?? {});
-  return async function createSessionRow(): Promise<string> {
-    const unanswered = unansweredCreates.get(projectId);
-    const retried =
-      unanswered?.create === createKey && Date.now() - unanswered.at < CREATE_RETRY_WINDOW_MS;
-    const sessionId = retried ? unanswered.sessionId : randomUUID();
-    const isCommitted = (attempts?: number) =>
-      confirmCommitted(
-        async () => Boolean(await getProjectSession(projectId, sessionId, { showErrors: false })),
-        { attempts },
-      );
-    markSessionFresh(sessionId);
-    opts.onCreating?.(sessionId);
-    if (!opts.create?.space_id) router.prefetch(uiRoutes().session(projectId, sessionId));
-    if (retried && (await isCommitted(1))) return sessionId;
-    unansweredCreates.set(projectId, { create: createKey, sessionId, at: Date.now() });
-    let created: ProjectSession | undefined;
-    try {
-      created = await createProjectSession(projectId, {
-        session_id: sessionId,
-        ...opts?.create,
-      });
-    } catch (error) {
-      const code = errorCode(error);
-      if (code === 'session_already_exists') {
-        // The first create landed after the read above: open its session. Only a
-        // 404 says that session was deleted since, and this prompt needs a new one.
-        try {
-          await getProjectSession(projectId, sessionId);
-          return sessionId;
-        } catch (readError) {
-          if (!(readError instanceof ApiError && readError.status === 404)) throw readError;
-        }
-        unansweredCreates.delete(projectId);
-        return createSessionRow();
-      }
-      // A timeout is not a refusal: the server keeps running the create and
-      // commits the session WITH its first prompt. Rejecting here left the
-      // user on the page they sent from, composer unlocked with a prompt the
-      // agent was already answering. The id is ours, so ask for it.
-      if (!isAmbiguousCreateFailure(code) || !(await isCommitted())) {
-        // A refused retry says nothing about the create before it.
-        if (!retried && isRefusedCreate(error)) unansweredCreates.delete(projectId);
-        throw error;
-      }
-    }
-    // Into every cached list the moment the server has the row, so the
-    // sidebar shows it before the navigation and the reconciling refetch.
-    // A 202 ("accepted, poll the session") carries no row and inserts
-    // nothing; neither does the timeout path above.
-    if (created?.project_id === projectId) {
-      upsertCachedProjectSession(queryClient, projectId, created);
-    }
-    return sessionId;
-  };
+  return () =>
+    createSessionCommitted(
+      projectId,
+      {
+        create: async (input) => {
+          const created = await createProjectSession(projectId, input);
+          // Into every cached list the moment the server has the row, so the
+          // sidebar shows it before the navigation and the reconciling refetch.
+          // A 202 ("accepted, poll the session") carries no row and inserts
+          // nothing; neither does a create that is only read back.
+          if (created?.project_id === projectId) {
+            upsertCachedProjectSession(queryClient, projectId, created);
+          }
+        },
+        read: (id, options) => getProjectSession(projectId, id, options),
+        onId: (id) => {
+          markSessionFresh(id);
+          opts.onCreating?.(id);
+          if (!opts.create?.space_id) router.prefetch(uiRoutes().session(projectId, id));
+        },
+        mintId: randomUUID,
+        // The session's scope is written after the create; `onReady` forgets the id.
+        keepId: true,
+      },
+      { session_id: randomUUID(), ...opts.create },
+    );
 }
 
 export function useNewProjectSession(projectId: string | undefined) {
@@ -299,7 +254,7 @@ export function useNewProjectSession(projectId: string | undefined) {
         replaceScope: (sessionId, replacement) =>
           setProjectSessionScope(projectId, sessionId, replacement),
         onReady: (sessionId) => {
-          unansweredCreates.delete(projectId);
+          forgetSessionCreate(projectId);
           // Keep the claim engaged through the navigation: the effect above
           // releases it once the browser is actually showing this session.
           useNewSessionGuardStore.getState().target(projectId, sessionId);

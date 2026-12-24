@@ -12,17 +12,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { type ComponentProps, type ReactNode, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { AppErrorCard, ClientErrorBoundary } from '@/components/common/error-boundary';
+import { isLegacyMigratedSession, sessionDisplayLabel } from '@kortix/ui/session/actions/session-label';
+import { ProviderFailureRecovery } from '@kortix/ui/session/models/provider-failure-recovery';
+import { SandboxLoadingBoundary } from '@kortix/ui/session/status/sandbox-loading-boundary';
 import {
-  isLegacyMigratedSession,
-  sessionDisplayLabel,
-  ProviderFailureRecovery,
-  SandboxLoadingBoundary,
-  SessionChat,
   SessionConnectingBanner,
   SessionStartingLoader,
-  SessionNoticeBanner,
-  SessionDeleteModal,
-} from '@kortix/ui/session';
+} from '@kortix/ui/session/status/session-starting-loader';
+import { SessionNoticeBanner } from '@kortix/ui/session/status/session-notice-banner';
+import { SessionDeleteModal } from '@kortix/ui/session/actions/session-delete-modal';
 import { Button } from '@kortix/ui/button';
 import Loading from '@kortix/ui/loading';
 import { errorToast, successToast } from '@kortix/ui/toast';
@@ -37,12 +35,10 @@ import {
   SessionImageStatus,
   type SessionImageStep,
 } from '@/features/session/session-image-status';
-import {
-  InstantSessionShell,
-  SavedSessionSkeleton,
-  SessionLayout,
-  SidebarToggle,
-} from '@kortix/ui/workspace';
+import { InstantSessionShell } from '@kortix/ui/workspace/instant-session-shell';
+import { SavedSessionSkeleton } from '@kortix/ui/workspace/saved-session-skeleton';
+import { SessionLayout } from '@kortix/ui/workspace/session-workspace';
+import { SidebarToggle } from '@kortix/ui/internal/layout/sidebar-toggle';
 import { resolvePinnedRootSessionId } from '@kortix/ui/session/thread/pinned-root-session';
 import {
   PreviousRepositoryNoticeProvider,
@@ -59,8 +55,7 @@ import {
   deleteRuntimeSessionParam,
   readRuntimeSessionParam,
 } from '@kortix/ui/session/tool/tools/session-spawn-urls';
-import { useSessionAudit } from '@kortix/ui/session-panel';
-import '@kortix/ui/session/tool/tools/register';
+import { useSessionAudit } from '@kortix/ui/session/panel/session-audit-shared';
 import {
   canMountSessionChat,
   findInitialSessionPin,
@@ -99,7 +94,7 @@ import {
 import {
   shouldPaintFatalCard,
   shouldPaintTerminalCard,
-} from '@kortix/ui/terminal';
+} from '@kortix/ui/terminal/terminal-card-gate';
 import { useAccountState, useFreeGrantUnspent } from '@kortix/ui/internal/billing/index';
 import { ReconnectGitHubButton, useRepositoryDisconnect } from '@kortix/ui/workspace/repository-disconnected';
 import { useSandboxConnection } from '@/hooks/platform/use-sandbox-connection';
@@ -116,7 +111,8 @@ import {
 import { isBillingEnabled } from '@/lib/config';
 import { finishSessionTiming, sessionMark } from '@/lib/session-timing';
 import { cn } from '@kortix/ui';
-import { useFirstPromptPreviewStore, useSessionComposerPrefillStore } from '@kortix/ui/composer';
+import { useFirstPromptPreviewStore } from '@kortix/ui/session/composer/stores/session-composer-handoff-store';
+import { useSessionComposerPrefillStore } from '@kortix/ui/session/composer/stores/session-composer-prefill-store';
 import {
   shouldShowSessionSwitchLoading,
   useSessionSwitchStore,
@@ -1583,6 +1579,23 @@ function InlineSessionError({
 }
 
 /**
+ * SessionChat (the thread, transcript renderers and composer) is the heavy half
+ * of this route: its own graph pulls the markdown/math/diagram renderers, the
+ * editor and every tool row. The route shell paints first and the chat mounts
+ * as it arrives; the boot overlay already covers this layer until it reports
+ * content ready. Built-in tool rows register in the same async graph so they
+ * are in place before the first transcript row renders.
+ */
+const LazySessionChat = dynamic(
+  () =>
+    Promise.all([
+      import('@kortix/ui/session/tool/tools/register'),
+      import('@kortix/ui/session/thread/session-chat'),
+    ]).then(([, chat]) => chat.SessionChat),
+  { ssr: false },
+);
+
+/**
  * Renders SessionLayout + SessionChat against this project session's sandbox.
  * `useSession` owns the canonical runtime session and the optional REST session
  * list used by child-session deep links (`?rs`; pre-W4 links say `?oc`).
@@ -1822,7 +1835,7 @@ function ActiveSessionChat({
           <SessionChatCrashCard error={error} reset={reset} onSettled={onChatReady} />
         )}
       >
-        <SessionChat
+        <LazySessionChat
           key={chatSessionId}
           sessionId={chatSessionId}
           projectSessionId={sessionId}

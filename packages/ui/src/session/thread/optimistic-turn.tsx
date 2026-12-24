@@ -26,7 +26,7 @@ import {
   pastedAttachment,
   type AttachmentUploadStatus,
   type NormalizedAttachment,
-} from '../turn/user-message';
+} from '../turn/user-message-bubble';
 import { useProjectSessionHref } from '../../internal/lib/navigation/session-href';
 import { cn } from '../../lib/utils';
 import { getFilename } from '../../internal/lib/utils/file-utils';

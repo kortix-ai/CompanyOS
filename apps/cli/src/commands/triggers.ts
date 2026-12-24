@@ -128,7 +128,8 @@ Subcommands:
                            a run keeps the setting it started with). --apply
                            ends that access. The agents named on a run and its
                            own sharing stay. It cannot be undone in bulk, so
-                           only a person may --apply; an agent may preview.
+                           only a person may --apply; an agent or a service
+                           account may preview.
   info <slug> [--json]     Show one trigger in full.
   events --apps [--json]   List apps that can trigger events: each app's
                            connectors (profiles) and their shared accounts

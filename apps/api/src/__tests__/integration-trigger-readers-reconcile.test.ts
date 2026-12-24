@@ -8,8 +8,10 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { accountMembers, projectSessionGrants, projectSessions, projectTriggerRuntime, serviceAccounts, sessionSandboxes } from '@kortix/db';
 import { eq } from 'drizzle-orm';
+import { SYSTEM_ACTOR, assignRole } from '../iam/assignments';
 import { app } from '../index';
 import { createAccountToken } from '../repositories/account-tokens';
+import { createServiceAccount } from '../repositories/service-accounts';
 import { db } from '../shared/db';
 import { insertIntoView } from './helpers/compat-views';
 import { removeSeeded, seedProject, type SeededProject } from './helpers/integration-fixtures';
@@ -36,6 +38,7 @@ let other: SeededProject;
 let owner = '';
 let member = '';
 let observer = '';
+let automation = '';
 
 beforeAll(async () => {
   project = await seedProject('trigger-readers-reconcile');
@@ -67,6 +70,9 @@ beforeAll(async () => {
   owner = (await createAccountToken({ accountId: project.account_id, userId: ownerId, name: 'Owner' })).secretKey;
   member = (await createAccountToken({ accountId: project.account_id, userId: memberId, name: 'Member' })).secretKey;
   observer = (await createAccountToken({ accountId: project.account_id, userId: ownerId, projectId: project.project_id, sessionId: ids.observer, name: 'Observer session', agentGrant: { agent: 'observer', permissions: 'all', connectors: 'all', env: 'all' }, serviceAccountId: observerSa })).secretKey;
+  const key = await createServiceAccount({ accountId: project.account_id, name: 'Automation key', createdBy: ownerId });
+  automation = key.secret;
+  await assignRole(SYSTEM_ACTOR, project.account_id, { principal: { type: 'service_account', id: key.serviceAccountId }, roleKey: 'manager', scope: { type: 'project', id: project.project_id }, source: 'seed' });
 }, 30_000);
 
 afterAll(async () => { await removeSeeded([project, other].filter(Boolean)); });
@@ -113,11 +119,13 @@ describe('reconcile the reader policy of existing trigger runs', () => {
     expect(await status(member, ids.stale)).toBe(200);
   });
 
-  test('an agent may preview, and only a person applies: it cannot be undone', async () => {
-    expect((await reconcile(observer, { dry_run: true })).status).toBe(200);
-    const refused = await reconcile(observer, { dry_run: false });
-    expect(refused.status).toBe(403);
-    expect((await refused.json()).code).toBe('session_readers_person_only');
+  test('an agent or a service account may preview, and only a person applies: it cannot be undone', async () => {
+    for (const machine of [observer, automation]) {
+      expect((await reconcile(machine, { dry_run: true })).status).toBe(200);
+      const refused = await reconcile(machine, { dry_run: false });
+      expect(refused.status).toBe(403);
+      expect((await refused.json()).code).toBe('session_readers_person_only');
+    }
     expect(await readers(ids.stale)).toEqual(stamp);
   });
 

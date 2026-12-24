@@ -5,6 +5,7 @@ import { projectTriggerRuntime } from '@kortix/db';
 import { and, eq } from 'drizzle-orm';
 import { mutateManifestWithRetry } from '../../connectors/manifest-mutation';
 import { requestConfigWriter } from '../../middleware/config-writer';
+import { isHumanCaller } from '../../connectors/share';
 import { heldOnDenial } from '../lib/config-save';
 import { HELD_CHANGE_RESPONSE } from '../lib/held-change-response';
 import { addedManifestErrors, manifestIssueSummary } from '../manifest-io';
@@ -630,7 +631,7 @@ export function registerTriggersRoutes(): void {
       summary: "End members' read of existing runs whose trigger no longer grants it",
       description:
         'A run keeps the `session_readers` its trigger had when it started. This sets `humans: none` on every run stamped `humans: members` whose trigger now grants members nothing, or no longer exists. ' +
-        'It never grants access, and it keeps the agent readers and the sharing of each run. Running it again changes nothing. It cannot be undone in bulk, so an agent\'s session credential may only preview: 403 `session_readers_person_only`.',
+        'It never grants access, and it keeps the agent readers and the sharing of each run. Running it again changes nothing. It cannot be undone in bulk, so an agent session or a service account may only preview: 403 `session_readers_person_only`.',
       ...auth,
       request: {
         params: z.object({ workspaceId: z.string() }),
@@ -665,8 +666,8 @@ export function registerTriggersRoutes(): void {
       // Required: an unreadable body parses to `{}`, and that must never apply the change.
       const dryRun = body.dry_run;
       if (typeof dryRun !== 'boolean') return c.json({ error: 'dry_run must be true or false' }, 400);
-      // No bulk undo, so an agent's session credential previews and a person applies.
-      if (!dryRun && isProjectSessionPrincipal(c)) {
+      // No bulk undo, so an agent session or a service account previews and a person applies.
+      if (!dryRun && !isHumanCaller({ credentialKind: loaded.actor?.credential.kind, boundSessionId: callerKortixSessionId(c) })) {
         return c.json(
           {
             error: 'Only a person can end this access. Tell the person to run: kortix triggers reconcile-readers --apply',

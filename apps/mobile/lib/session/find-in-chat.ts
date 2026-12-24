@@ -16,6 +16,7 @@ import type { SessionLogTurn } from '@kortix/sdk';
 import { parseChannelMessage, parsePeerMessagePrompt, parseReminderPrompt, parseTriggerEvent } from '@kortix/shared';
 
 import { assistantSegments } from '@/lib/markdown/setup-links';
+import { countFolded, foldForFind } from '@/lib/markdown/text-marks';
 import type { Command } from '@/lib/session/runtime-data';
 import { agentNoticeOf } from './agent-notice';
 import { detectCommandFromText } from './detect-command';
@@ -101,25 +102,27 @@ function answerUnits(turn: SessionLogTurn, commands: readonly Command[] | undefi
 type Cached = { commands: unknown; fold: boolean; units: FindUnit[] };
 const unitCache = new WeakMap<SessionLogTurn, Cached>();
 
+/** One turn's searchable texts, kept until the turn changes. */
+function turnFindUnits(turn: SessionLogTurn, commands: readonly Command[] | undefined, fold: boolean): FindUnit[] {
+  if (turn.compaction) return [];
+  const cached = unitCache.get(turn);
+  if (cached && cached.commands === commands && cached.fold === fold) return cached.units;
+  const prompt = promptFindText(turn.user, commands);
+  const units: FindUnit[] = [
+    ...(prompt ? [{ turnId: turn.id, key: promptFindKey(turn.id), kind: 'prompt' as const, text: prompt }] : []),
+    ...answerUnits(turn, commands, fold),
+  ];
+  unitCache.set(turn, { commands, fold, units });
+  return units;
+}
+
 /** Every searchable text of the session, in reading order. A turn's units are kept until the turn changes. */
 export function findUnits(
   turns: readonly SessionLogTurn[],
   commands: readonly Command[] | undefined,
   foldsStartedWork: (turnId: string) => boolean = () => false,
 ): FindUnit[] {
-  return turns.flatMap((turn) => {
-    if (turn.compaction) return [];
-    const fold = foldsStartedWork(turn.id);
-    const cached = unitCache.get(turn);
-    if (cached && cached.commands === commands && cached.fold === fold) return cached.units;
-    const prompt = promptFindText(turn.user, commands);
-    const units: FindUnit[] = [
-      ...(prompt ? [{ turnId: turn.id, key: promptFindKey(turn.id), kind: 'prompt' as const, text: prompt }] : []),
-      ...answerUnits(turn, commands, fold),
-    ];
-    unitCache.set(turn, { commands, fold, units });
-    return units;
-  });
+  return turns.flatMap((turn) => turnFindUnits(turn, commands, foldsStartedWork(turn.id)));
 }
 
 // ─── Matches ─────────────────────────────────────────────────────────────────
@@ -191,6 +194,91 @@ export function countMatches(
   slice();
   return () => {
     if (timer) clearTimeout(timer);
+  };
+}
+
+/**
+ * What a unit is searched in, folded (`foldForFind`), once its texts were read
+ * whole. A unit is kept while its turn is unchanged, so a second query, and a
+ * recount while the newest reply streams, read strings instead of markdown.
+ */
+const unitTexts = new WeakMap<FindUnit, (string | null)[]>();
+/** The last query counted in a unit, and its count. */
+const unitCounts = new WeakMap<FindUnit, { query: string; count: number }>();
+
+function* searchSteps(
+  turns: readonly SessionLogTurn[],
+  commands: readonly Command[] | undefined,
+  foldsStartedWork: (turnId: string) => boolean,
+  query: string,
+  textsOf: (unit: FindUnit) => Iterable<string>,
+  groups: FindGroup[],
+): Generator<void, void, void> {
+  const needle = foldForFind(query);
+  for (const turn of turns) {
+    for (const unit of turnFindUnits(turn, commands, foldsStartedWork(turn.id))) {
+      const known = unitCounts.get(unit);
+      let count = 0;
+      if (known && known.query === query) {
+        count = known.count;
+      } else {
+        const kept = unitTexts.get(unit);
+        if (kept) {
+          for (const text of kept) count += countFolded(text, needle);
+        } else {
+          const read: (string | null)[] = [];
+          for (const text of textsOf(unit)) {
+            const folded = foldForFind(text);
+            read.push(folded);
+            count += countFolded(folded, needle);
+            // A 1 MB message gives the frame back between its blocks.
+            yield;
+          }
+          unitTexts.set(unit, read);
+        }
+        unitCounts.set(unit, { query, count });
+      }
+      if (count > 0) groups.push({ turnId: unit.turnId, key: unit.key, count });
+    }
+    yield;
+  }
+}
+
+/**
+ * Counts `query` over the whole session, a slice per frame: building each
+ * turn's units, reading each message's texts (`textsOf`, one block at a time)
+ * and counting all yield to the frame. Returns its cancel.
+ */
+export function countSessionMatches(
+  turns: readonly SessionLogTurn[],
+  commands: readonly Command[] | undefined,
+  foldsStartedWork: ((turnId: string) => boolean) | undefined,
+  query: string,
+  textsOf: (unit: FindUnit) => Iterable<string>,
+  done: (groups: FindGroup[]) => void,
+): () => void {
+  const groups: FindGroup[] = [];
+  const steps = searchSteps(turns, commands, foldsStartedWork ?? (() => false), query, textsOf, groups);
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const slice = () => {
+    timer = null;
+    const until = Date.now() + SLICE_MS;
+    for (;;) {
+      if (steps.next().done) {
+        done(groups);
+        return;
+      }
+      if (Date.now() >= until) {
+        timer = setTimeout(slice, 0);
+        return;
+      }
+    }
+  };
+  slice();
+  return () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    steps.return();
   };
 }
 

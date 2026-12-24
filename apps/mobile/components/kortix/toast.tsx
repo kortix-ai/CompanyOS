@@ -18,26 +18,16 @@ import { useColorScheme } from 'nativewind';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { KortixLoader } from '@/components/kortix/kortix-loader';
-import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
+import { LiquidGlass } from '@/components/kortix/liquid-glass';
 import { Icon } from '@/components/ui/icon';
 import { CheckCircleIcon, InfoIcon, WarningCircleIcon, XCircleIcon, type AppIcon } from '@/lib/icons';
+import { loadMaskedView } from '@/lib/ui/masked-view';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import type { ToastType } from '@/lib/ui/toast-model';
 
-type MaskedViewComponent = React.ComponentType<
-  React.ComponentProps<typeof View> & { maskElement: React.ReactElement }
->;
-
 // Android drops `RNCMaskedView` from `ToastEntityIcon` (plain icon + badge),
-// so only require it on iOS.
-const MaskedView: MaskedViewComponent | null = (() => {
-  if (Platform.OS !== 'ios') return null;
-  try {
-    return (require('@react-native-masked-view/masked-view') as { default: unknown }).default as MaskedViewComponent;
-  } catch {
-    return null;
-  }
-})();
+// and iOS checks native component availability before requiring it.
+const MaskedView = loadMaskedView();
 
 const TOAST_GLASS_RADIUS = 16;
 
@@ -225,42 +215,35 @@ interface ToastSkin {
 }
 
 /**
- * The toast card surface:
- * - iOS 26 Liquid Glass: `radius={16}`, continuous corners, Liquid Glass
- *   `backgroundComponent` (drops the 6-layer `SMOOTH_SHADOW`).
+ * The toast card surface stays opaque on every platform (AGENTS.md:
+ * `sonner-native` renders toasts inside `FullWindowOverlay` and forces a
+ * transparent card under any `backgroundComponent`, making Liquid Glass
+ * invisible on iOS 26).
  * - Android: crisp `1px` `border` + `elevation: 4` (no 6-layer `boxShadow`).
- * - Pre-iOS 26 / Reduce Transparency: light smooth shadow, dark hairline.
+ * - iOS: light smooth shadow, dark hairline.
  */
 export function useToastSkin(): ToastSkin {
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
   const theme = isDark ? THEME.dark : THEME.light;
-  const glassy = useLiquidGlassAvailable();
   const isAndroid = Platform.OS === 'android';
 
   return React.useMemo<ToastSkin>(
     () => ({
       toast: {
-        // On iOS 26 Liquid Glass the card must stay transparent so
-        // `backgroundComponent: <LiquidGlass />` is visible instead of covered.
-        backgroundColor: glassy ? 'transparent' : isDark ? theme.card : theme.background,
-        borderRadius: glassy ? TOAST_GLASS_RADIUS : 12,
+        backgroundColor: isDark ? theme.card : theme.background,
+        borderRadius: 12,
         ...(Platform.OS === 'ios' ? { borderCurve: 'continuous' as const } : null),
-        borderWidth: isAndroid ? 1 : isDark && !glassy ? StyleSheet.hairlineWidth : 0,
+        borderWidth: isAndroid ? 1 : isDark ? StyleSheet.hairlineWidth : 0,
         borderColor: theme.border,
         paddingHorizontal: 16,
         paddingVertical: 12,
         ...(isAndroid
           ? { elevation: 4 }
-          : !isDark && !glassy
+          : !isDark
             ? { boxShadow: SMOOTH_SHADOW }
             : null),
       },
-      backgroundComponent: glassy ? (
-        <LiquidGlass radius={TOAST_GLASS_RADIUS} interactive={false} style={StyleSheet.absoluteFill}>
-          {null}
-        </LiquidGlass>
-      ) : undefined,
       // Top-aligned, so a description or an action never drags the icon and
       // the close button to the middle of the card.
       toastContent: { alignItems: 'flex-start', gap: 12 },
@@ -300,7 +283,7 @@ export function useToastSkin(): ToastSkin {
         marginTop: ICON_NUDGE.marginTop,
       },
     }),
-    [glassy, isAndroid, isDark, theme],
+    [isAndroid, isDark, theme],
   );
 }
 

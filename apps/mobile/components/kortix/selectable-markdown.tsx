@@ -70,7 +70,7 @@ import { CodeBlock } from '@/components/markdown/code-block';
 import { InlineCode, useMarkdownActions } from '@/components/markdown/inline-code';
 import { BlockMath, InlineMath } from '@/components/markdown/math';
 import { OpenFenceContext, StreamingBlockContext } from '@/components/markdown/markdown-streaming-context';
-import { annotateBlock, blockText, countBlockMatches, MARKDOWN_IT } from '@/components/markdown/markdown-parse';
+import { annotateBlock, blockText, countBlockMatches, MARKDOWN_IT, MAX_DETAILS_DEPTH } from '@/components/markdown/markdown-parse';
 import {
   FindScopeContext,
   MarkedText,
@@ -94,6 +94,7 @@ import { markdownPalette, type MarkdownPalette } from '@/components/markdown/mar
 import { isMarkdownSeparatorBlock, splitMarkdown } from '@/lib/markdown/split-blocks';
 import {
   compileProseBlock,
+  joinsProseView,
   mergeCompiledProseBlocks,
   type CompiledProseBlock,
   type MarkdownItLike,
@@ -243,6 +244,8 @@ function hasParent(parents: AstNode[], type: string): boolean {
  * no second iOS selection Pressable inside the message's own.
  */
 const GenuiRoutingContext = createContext(true);
+/** How many `<details>` sections this text sits in (`MAX_DETAILS_DEPTH`). */
+const DetailsDepthContext = createContext(0);
 
 /**
  * A generative-UI block's markdown fallback, under the message's remote-image
@@ -863,6 +866,7 @@ const DISPLAY_MATH = /(?:^|\n)[ \t]*(?:\$\$|\\\[)/;
 function DetailsSection({ text, isDark, streaming, marginTop }: { text: string; isDark: boolean; streaming: boolean; marginTop: number }) {
   const palette = markdownPalette(isDark);
   const scope = useContext(FindScopeContext);
+  const depth = useContext(DetailsDepthContext);
   const { summary, body, open: startsOpen, closed } = useMemo(
     () => parseDetails(text) ?? { summary: 'Details', body: text, open: false, closed: true },
     [text],
@@ -909,7 +913,9 @@ function DetailsSection({ text, isDark, streaming, marginTop }: { text: string; 
         <Animated.View entering={DETAILS_ENTERING} style={{ marginTop: 8, paddingLeft: 22 }}>
           <FindScopeContext.Provider value={inner}>
             <TableBleedContext.Provider value={0}>
-              <MarkdownBlocks text={body} isDark={isDark} isStreaming={streaming && !closed} />
+              <DetailsDepthContext.Provider value={depth + 1}>
+                <MarkdownBlocks text={body} isDark={isDark} isStreaming={streaming && !closed} />
+              </DetailsDepthContext.Provider>
             </TableBleedContext.Provider>
           </FindScopeContext.Provider>
         </Animated.View>
@@ -1080,8 +1086,15 @@ const UnifiedProseBlock = memo(function UnifiedProseBlock({
   );
 });
 
-const COMPILED_PROSE_CACHE_MAX = 128;
+const COMPILED_PROSE_CACHE_MAX = 4096;
+/**
+ * The cache is bounded by the text it holds too. A count of 128 held a
+ * fraction of a 1 MB reply's ~2,000 blocks, so its settle re-parsed nearly
+ * all of them at once.
+ */
+const COMPILED_PROSE_CACHE_MAX_CHARS = 2_000_000;
 const compiledProseCache = new Map<string, CompiledProseBlock | null>();
+let compiledProseCacheChars = 0;
 
 /**
  * Bounded LRU cache around `compileProseBlock` so stream settle
@@ -1101,11 +1114,17 @@ function cachedCompileProseBlock(
     return hit;
   }
   const compiled = compileProseBlock(prepared, md, { allowInteractiveSpans });
-  if (compiledProseCache.size >= COMPILED_PROSE_CACHE_MAX) {
-    const oldest = compiledProseCache.keys().next().value;
-    if (oldest !== undefined) compiledProseCache.delete(oldest);
+  while (
+    compiledProseCache.size > 0 &&
+    (compiledProseCache.size >= COMPILED_PROSE_CACHE_MAX ||
+      compiledProseCacheChars + key.length > COMPILED_PROSE_CACHE_MAX_CHARS)
+  ) {
+    const oldest = compiledProseCache.keys().next().value as string;
+    compiledProseCache.delete(oldest);
+    compiledProseCacheChars -= oldest.length;
   }
   compiledProseCache.set(key, compiled);
+  compiledProseCacheChars += key.length;
   return compiled;
 }
 
@@ -1146,14 +1165,27 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
     return after;
   }, [ramp, text, blocks]);
   const scope = useContext(FindScopeContext);
+  const depth = useContext(DetailsDepthContext);
   const query = scope?.query || null;
-  const matchCounts = useMemo(() => (query ? blocks.map((block) => countBlockMatches(block, query)) : null), [blocks, query]);
+  const matchCounts = useMemo(
+    () => (query ? blocks.map((block) => countBlockMatches(block, query, depth)) : null),
+    [blocks, query, depth],
+  );
+  // Matches before each block, summed once: summing per block was O(blocks²).
+  const matchesBefore = useMemo(() => {
+    if (!matchCounts) return null;
+    const before = new Array<number>(matchCounts.length);
+    let sum = 0;
+    for (let i = 0; i < matchCounts.length; i++) {
+      before[i] = sum;
+      sum += matchCounts[i];
+    }
+    return before;
+  }, [matchCounts]);
   /** The ordinal, counted from block `index`, of the match the reader is on. */
   const activeFrom = (index: number): number | null => {
-    if (!matchCounts || scope?.active == null) return null;
-    let before = 0;
-    for (let i = 0; i < index; i++) before += matchCounts[i];
-    return scope.active - before;
+    if (!matchesBefore || scope?.active == null) return null;
+    return scope.active - matchesBefore[index];
   };
   const fenceGrowing = useFenceStillGrowing(text, endsInOpenFence, isStreaming);
 
@@ -1198,7 +1230,7 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
     if (typeof md?.parse !== 'function') return grouped;
 
     const merged: RenderItem[] = [];
-    let pending: { index: number; last: number; compiled: CompiledProseBlock[] } | null = null;
+    let pending: { index: number; last: number; compiled: CompiledProseBlock[]; chars: number } | null = null;
     const flushPending = () => {
       if (!pending) return;
       merged.push({
@@ -1216,11 +1248,13 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
       if (item.kind === 'markdown' && !isMarkdownSeparatorBlock(item.text) && !parseDetails(item.text)) {
         const compiled = cachedCompileProseBlock(prepareMarkdownForMath(item.text), md, allowInteractiveSpans);
         if (compiled) {
+          if (pending && !joinsProseView(pending.chars, item.text.length)) flushPending();
           if (!pending) {
-            pending = { index: item.index, last: item.index, compiled: [compiled] };
+            pending = { index: item.index, last: item.index, compiled: [compiled], chars: item.text.length };
           } else {
             pending.last = item.index;
             pending.compiled.push(compiled);
+            pending.chars += item.text.length;
           }
           continue;
         }
@@ -1266,7 +1300,7 @@ function MarkdownBlocks({ text, isDark, isStreaming }: { text: string; isDark: b
           );
         }
         const isTail = index === blocks.length - 1;
-        if (kinds[index].first === 'details') {
+        if (kinds[index].first === 'details' && depth < MAX_DETAILS_DEPTH) {
           return (
             <FindScopeContext.Provider key={index} value={query ? { query, active: activeFrom(index) } : null}>
               <DetailsSection text={item.text} isDark={isDark} streaming={Boolean(isStreaming) && isTail} marginTop={marginTop} />

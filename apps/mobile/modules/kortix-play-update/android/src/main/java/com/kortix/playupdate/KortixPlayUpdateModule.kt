@@ -18,6 +18,9 @@ import expo.modules.kotlin.modules.ModuleDefinition
 private class PlayUpdateException(cause: Throwable) :
   CodedException("Google Play could not check for or install an update: ${cause.message}", cause)
 
+private class PlayUpdateUnavailableException(message: String) :
+  CodedException("ERR_PLAY_UPDATE_UNAVAILABLE", message, null)
+
 /**
  * Google Play in-app updates (Play Core `AppUpdateManager`), flexible flow:
  * Play draws its own "Update available" dialog over the app and downloads in
@@ -30,11 +33,18 @@ class KortixPlayUpdateModule : Module() {
     if (state.installStatus() == InstallStatus.DOWNLOADED) sendEvent("onDownloaded")
   }
 
+  @Synchronized
   private fun requireManager(): AppUpdateManager =
     manager ?: AppUpdateManagerFactory.create(context.applicationContext).also {
       it.registerListener(listener)
       manager = it
     }
+
+  @Synchronized
+  private fun releaseManager() {
+    manager?.unregisterListener(listener)
+    manager = null
+  }
 
   private val context: Context
     get() = appContext.reactContext ?: throw Exceptions.ReactContextLost()
@@ -59,28 +69,34 @@ class KortixPlayUpdateModule : Module() {
           )
         }
         .addOnFailureListener { promise.reject(PlayUpdateException(it)) }
-    }
+    }.runOnQueue(Queues.MAIN)
 
     // Shows Play's dialog. An `AppUpdateInfo` starts one flow only, so this
-    // reads a fresh one. Resolves true when the user accepted.
+    // reads a fresh one. Resolves true when the user accepted, false when the
+    // user dismissed the dialog, and rejects if the dialog could not be opened.
     AsyncFunction("prompt") { promise: Promise ->
-      val activity = appContext.currentActivity
-      if (activity == null) {
-        promise.resolve(false)
+      val initialActivity = appContext.currentActivity
+      if (initialActivity == null || initialActivity.isFinishing || initialActivity.isDestroyed) {
+        promise.reject(PlayUpdateUnavailableException("Activity is not available to show Play update dialog"))
         return@AsyncFunction
       }
       val updates = requireManager()
       updates.appUpdateInfo
         .addOnSuccessListener { info ->
+          val current = appContext.currentActivity
+          if (current == null || current.isFinishing || current.isDestroyed) {
+            promise.reject(PlayUpdateUnavailableException("Activity is no longer valid to show Play update dialog"))
+            return@addOnSuccessListener
+          }
           val options = AppUpdateOptions.defaultOptions(AppUpdateType.FLEXIBLE)
           if (
             info.updateAvailability() != UpdateAvailability.UPDATE_AVAILABLE ||
             !info.isUpdateTypeAllowed(options)
           ) {
-            promise.resolve(false)
+            promise.reject(PlayUpdateUnavailableException("Flexible Play update is no longer available"))
             return@addOnSuccessListener
           }
-          updates.startUpdateFlow(info, activity, options)
+          updates.startUpdateFlow(info, current, options)
             .addOnSuccessListener { result -> promise.resolve(result == android.app.Activity.RESULT_OK) }
             .addOnFailureListener { promise.reject(PlayUpdateException(it)) }
         }
@@ -92,11 +108,10 @@ class KortixPlayUpdateModule : Module() {
       requireManager().completeUpdate()
         .addOnSuccessListener { promise.resolve(null) }
         .addOnFailureListener { promise.reject(PlayUpdateException(it)) }
-    }
+    }.runOnQueue(Queues.MAIN)
 
     OnDestroy {
-      manager?.unregisterListener(listener)
-      manager = null
+      releaseManager()
     }
   }
 }

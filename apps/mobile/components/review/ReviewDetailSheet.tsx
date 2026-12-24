@@ -804,8 +804,7 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
         }
         if (!canAskChanges) return;
         if (replyAvailable) {
-          void sendReply('changes', choice.label).catch(() => undefined);
-          return;
+          return sendReply('changes', choice.label).catch(() => undefined);
         }
         // No session to reply to: the old Ask for changes carries the choice.
         send(item, 'changes', choice.label);
@@ -1037,7 +1036,11 @@ ReviewDetailSheetRef, ReviewDetailSheetProps>(
                         icon={GlobeIcon}
                         label="Open on web"
                         external
-                        onPress={() => void openLink(changeRequestWebUrl(projectId, item)).catch(() => {})}
+                        onPress={() =>
+                          void openLink(changeRequestWebUrl(projectId, item)).catch(() => {
+                            toast.error('Could not open the link');
+                          })
+                        }
                       />
                     ) : null}
                   </SettingsGroup>

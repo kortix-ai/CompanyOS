@@ -31,32 +31,28 @@ import { withAlpha } from '@/lib/utils/theme';
 import { cn } from '@/lib/utils/utils';
 import * as liquidGlass from '@/components/kortix/liquid-glass';
 import { useNativeSheet } from '@/components/kortix/native-sheet-context';
+import { loadMaskedView, type MaskedViewComponent } from '@/lib/ui/masked-view';
 
 const useGlass = () =>
   typeof liquidGlass.useLiquidGlassAvailable === 'function'
     ? liquidGlass.useLiquidGlassAvailable()
     : liquidGlass.LIQUID_GLASS_AVAILABLE;
 
-type MaskedViewType = React.ComponentType<{
-  maskElement: React.ReactElement;
-  pointerEvents?: 'none';
-  style?: ViewStyle;
-  children: React.ReactNode;
-}>;
-
 /**
  * The system blur and its mask, only on iOS where the binary has `ExpoBlur`
- * (an OTA can reach an older build). Required here, not imported: the
- * Android path and bun tests never load them.
+ * and `RNCMaskedView` (an OTA can reach an older build). Required here, not
+ * imported: the Android path and bun tests never load them.
  */
-const BLUR: { BlurView: typeof import('expo-blur').BlurView; MaskedView: MaskedViewType } | null = (() => {
+const BLUR: { BlurView: typeof import('expo-blur').BlurView; MaskedView: MaskedViewComponent } | null = (() => {
   if (Platform?.OS !== 'ios') return null;
   try {
     const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
     if (requireOptionalNativeModule('ExpoBlur') == null) return null;
+    const MaskedView = loadMaskedView();
+    if (!MaskedView) return null;
     return {
       BlurView: (require('expo-blur') as typeof import('expo-blur')).BlurView,
-      MaskedView: (require('@react-native-masked-view/masked-view') as { default: unknown }).default as MaskedViewType,
+      MaskedView,
     };
   } catch {
     return null;

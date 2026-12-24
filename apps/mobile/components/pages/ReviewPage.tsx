@@ -26,10 +26,11 @@
  */
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
 import * as React from 'react';
-import { ScrollView, View, useWindowDimensions } from 'react-native';
-import { createAnimatedComponent, type AnimatedScrollViewProps } from 'react-native-reanimated';
+import { FlatList, View, type FlatListProps, type ListRenderItem } from 'react-native';
+import { useIsFocused } from 'expo-router/react-navigation';
+import { createAnimatedComponent } from 'react-native-reanimated';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
-import { SheetScrollView } from '@/components/kortix/sheet-parts';
+import { SheetFlatList } from '@/components/kortix/sheet-parts';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { useCans, useFeatureFlag } from '@kortix/sdk/react';
@@ -55,11 +56,8 @@ import {
 import { FloatingTabCapsule, type FloatingTabItem } from '@/components/navigation/FloatingTabBar';
 import { FLOATING_BAR_HEIGHT } from '@/components/navigation/tab-bar-layout';
 import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
-import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
-import {
-  type SheetRef,
-  KortixBottomSheetModal,
-} from '@/components/kortix/sheet';
+import { SettingsGroupItem, SettingsRow } from '@/components/kortix/settings-list';
+import { KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { useToast } from '@/components/kortix/toast-provider';
 import { OpenCRSheet } from '@/components/review/OpenCRSheet';
 import { shortRef } from '@/lib/review/review-detail';
@@ -81,6 +79,7 @@ import {
   ListIcon,
 } from '@/lib/icons';
 import { useProjectBranches, useProjectSessions } from '@/lib/projects/hooks';
+import type { ProjectBranch } from '@/lib/projects/projects-client';
 import { relativeTime } from '@/lib/projects/triggers-format';
 import {
   REVIEW_SEGMENTS,
@@ -125,12 +124,49 @@ const EMPTY_TITLE: Record<ReviewSegment, string> = {
 };
 
 const SEGMENTS_LAYER = { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0, zIndex: 10, elevation: 10 } as const;
+const VERSIONS_SNAP_POINTS = ['65%'];
+const EMPTY_REVIEW_ITEMS: ReviewItem[] = [];
+const EMPTY_BRANCHES: ProjectBranch[] = [];
+const reviewItemKey = (item: ReviewItem) => item.id;
+const branchKey = (branch: ProjectBranch) => branch.name;
 
-const AnimatedReviewScrollView = (
+const AnimatedReviewFlatList = (
   typeof createAnimatedComponent === 'function'
-    ? createAnimatedComponent(ScrollView) ?? ScrollView
-    : ScrollView
-) as unknown as React.ComponentType<AnimatedScrollViewProps>;
+    ? createAnimatedComponent(FlatList) ?? FlatList
+    : FlatList
+) as unknown as React.ComponentType<FlatListProps<ReviewItem>>;
+
+const VersionBranchRow = React.memo(function VersionBranchRow({
+  branch,
+  index,
+  count,
+}: {
+  branch: ProjectBranch;
+  index: number;
+  count: number;
+}) {
+  const delta = branch.is_default
+    ? ''
+    : [branch.ahead ? `↑${branch.ahead}` : '', branch.behind ? `↓${branch.behind}` : '']
+        .filter(Boolean)
+        .join(' ');
+  return (
+    <View className="px-4">
+      <SettingsGroupItem index={index} count={count}>
+        <SettingsRow
+          label={shortRef(branch.name)}
+          labelClassName="font-semibold"
+          description={
+            (branch.subject || 'No commits') +
+            (branch.committed_at ? ` · ${relativeTime(branch.committed_at)}` : '')
+          }
+          value={delta || undefined}
+          checked={branch.is_default}
+        />
+      </SettingsGroupItem>
+    </View>
+  );
+});
 
 const ReviewListRow = React.memo(function ReviewListRow({
   item,
@@ -184,8 +220,8 @@ export function ReviewPage({
   const toast = useToast();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
+  const isFocused = useIsFocused();
   const versionsSheetRef = React.useRef<BottomSheetModal>(null);
-  const { height } = useWindowDimensions();
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
   const contentInset = usePinnedBarInset(FLOATING_BAR_HEIGHT);
   const [segment, setSegment] = React.useState<ReviewSegment>('needs_you');
@@ -249,17 +285,19 @@ export function ReviewPage({
   }, [sessionsQuery.data]);
 
   // One segment, a page at a time: the server filters it (KRTX-2316).
+  // Pause only the 8 s interval while blurred so cached items stay on screen.
   const reviewQuery = React.useMemo(() => ({ segment }), [segment]);
   const {
     data,
-    isLoading,
+    isPending,
     isError,
     error,
     refetch,
     hasNextPage,
     fetchNextPage,
     isFetchingNextPage,
-  } = useReviewItems(projectId, { sessionLabels, query: reviewQuery });
+  } = useReviewItems(projectId, { sessionLabels, query: reviewQuery, poll: isFocused });
+  const pending = Boolean(projectId) && isPending;
   // Only a pull shows the refresh spinner. The 8 s poll refetches silently:
   // `isRefetching` would show the spinner and push the list down on every poll.
   const [pulling, setPulling] = React.useState(false);
@@ -379,7 +417,20 @@ export function ReviewPage({
     </>
   );
 
-  const listBody = isLoading ? (
+  const showListRows = !pending && !(isError && !data) && visible.length > 0;
+  const listData = showListRows ? visible : EMPTY_REVIEW_ITEMS;
+  const renderReviewItem = React.useCallback<ListRenderItem<ReviewItem>>(
+    ({ item, index }) => (
+      <View className="px-4">
+        <SettingsGroupItem index={index} count={visible.length}>
+          <ReviewListRow item={item} toneColor={toneColor} onOpen={openItem} />
+        </SettingsGroupItem>
+      </View>
+    ),
+    [visible.length, toneColor, openItem],
+  );
+
+  const listStateBody = pending ? (
     <View className="gap-3 px-4 pt-3">
       <Skeleton className="h-14 w-full rounded-2xl" />
       <Skeleton className="h-14 w-full rounded-2xl" />
@@ -398,18 +449,11 @@ export function ReviewPage({
     <View className="items-center px-6 pt-16">
       <Text variant="muted">{EMPTY_TITLE[segment]}</Text>
     </View>
-  ) : (
-    // Settings rows in a group (Jay, 2026-09-23): the app's list, as on
-    // Agents, Skills and Schedules — not `ListRow`.
-    <View className="px-4 pt-1">
-      {visible.length > 0 ? (
-        <SettingsGroup>
-          {visible.map((item) => (
-            <ReviewListRow key={item.id} item={item} toneColor={toneColor} onOpen={openItem} />
-          ))}
-        </SettingsGroup>
-      ) : null}
-      {hasNextPage ? (
+  ) : undefined;
+
+  const listFooter =
+    !pending && !(isError && !data) && hasNextPage ? (
+      <View className="px-4">
         <Button
           variant="secondary"
           size="sm"
@@ -418,8 +462,41 @@ export function ReviewPage({
           onPress={() => void fetchNextPage()}>
           <Text>{t('common.loadMore')}</Text>
         </Button>
-      ) : null}
+      </View>
+    ) : undefined;
+
+  const branches = branchesQuery.data?.branches ?? EMPTY_BRANCHES;
+  const branchesPending = versionsOpened && branchesQuery.isPending;
+  const showBranches = !branchesPending && !(branchesQuery.isError && !branchesQuery.data) && branches.length > 0;
+  const renderBranchItem = React.useCallback<ListRenderItem<ProjectBranch>>(
+    ({ item, index }) => <VersionBranchRow branch={item} index={index} count={branches.length} />,
+    [branches.length],
+  );
+  const versionsEmpty = branchesPending ? (
+    <View className="gap-3 px-4 pt-2">
+      <Skeleton className="h-12 w-full rounded-2xl" />
+      <Skeleton className="h-12 w-full rounded-2xl" />
     </View>
+  ) : branchesQuery.isError && !branchesQuery.data ? (
+    <View className="items-center gap-3 px-6 py-8">
+      <Text variant="muted" className="text-center">
+        The versions did not load.
+      </Text>
+      <Button
+        variant="secondary"
+        size="sm"
+        className="rounded-full"
+        onPress={() => {
+          haptics.tap();
+          void branchesQuery.refetch();
+        }}>
+        <Text>Try again</Text>
+      </Button>
+    </View>
+  ) : (
+    <Text variant="muted" className="px-6 py-6">
+      No versions yet
+    </Text>
   );
 
   const deckView = (
@@ -478,23 +555,35 @@ export function ReviewPage({
             rightActions={headerRightActions}
           />
           <View className="flex-1">
-            {cards && !isLoading && !(isError && !data) ? (
+            {cards && !pending && !(isError && !data) ? (
               <View className="flex-1" style={{ paddingTop: headerInset }}>
                 <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
                 {deckView}
               </View>
             ) : (
-              <AnimatedReviewScrollView
-                className="flex-1"
+              <AnimatedReviewFlatList
+                style={{ flex: 1 }}
+                data={listData}
+                keyExtractor={reviewItemKey}
+                renderItem={renderReviewItem}
+                ListHeaderComponent={
+                  <>
+                    <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
+                    {showListRows ? <View className="h-1" /> : null}
+                  </>
+                }
+                ListEmptyComponent={listStateBody}
+                ListFooterComponent={listFooter}
                 onScroll={headerOnScroll}
                 scrollEventThrottle={16}
                 contentContainerStyle={scrollContentStyle}
                 showsVerticalScrollIndicator={false}
-                refreshControl={refreshControl}>
-                <CollapsibleLargeTitle title={pageTitle} scrollY={scrollY} />
-                {/* A failed background refetch keeps the list: the error shows only with no data. */}
-                {listBody}
-              </AnimatedReviewScrollView>
+                windowSize={5}
+                maxToRenderPerBatch={6}
+                initialNumToRender={10}
+                updateCellsBatchingPeriod={50}
+                refreshControl={refreshControl}
+              />
             )}
             {pinnedSegments}
           </View>
@@ -513,17 +602,25 @@ export function ReviewPage({
               tilted draws over it instead of being cut by it. */}
           <PageContent style={cards ? { zIndex: 2 } : undefined}>
             <View className="flex-1">
-              {cards && !isLoading && !(isError && !data) ? (
+              {cards && !pending && !(isError && !data) ? (
                 deckView
               ) : (
-                <ScrollView
-                  className="flex-1"
+                <FlatList
+                  style={{ flex: 1 }}
+                  data={listData}
+                  keyExtractor={reviewItemKey}
+                  renderItem={renderReviewItem}
+                  ListHeaderComponent={showListRows ? <View className="h-1" /> : undefined}
+                  ListEmptyComponent={listStateBody}
+                  ListFooterComponent={listFooter}
                   contentContainerStyle={scrollContentStyle}
                   showsVerticalScrollIndicator={false}
-                  refreshControl={refreshControl}>
-                  {/* A failed background refetch keeps the list: the error shows only with no data. */}
-                  {listBody}
-                </ScrollView>
+                  windowSize={5}
+                  maxToRenderPerBatch={6}
+                  initialNumToRender={10}
+                  updateCellsBatchingPeriod={50}
+                  refreshControl={refreshControl}
+                />
               )}
               {pinnedSegments}
             </View>
@@ -558,53 +655,22 @@ export function ReviewPage({
       <KortixBottomSheetModal
         ref={versionsSheetRef}
         title="Versions"
-        enableDynamicSizing
-        maxDynamicContentSize={Math.floor(height * 0.8)}
-        enablePanDownToClose
->
-        <SheetScrollView
+        snapPoints={VERSIONS_SNAP_POINTS}
+        enableDynamicSizing={false}
+        enablePanDownToClose>
+        <SheetFlatList
+          style={{ flex: 1 }}
+          data={showBranches ? branches : EMPTY_BRANCHES}
+          keyExtractor={branchKey}
+          renderItem={renderBranchItem}
+          ListEmptyComponent={versionsEmpty}
           showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ paddingTop: 4, paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
-          {branchesQuery.isLoading ? (
-            <View className="gap-3 px-4 pt-2">
-              <Skeleton className="h-12 w-full rounded-2xl" />
-              <Skeleton className="h-12 w-full rounded-2xl" />
-            </View>
-          ) : branchesQuery.isError ? (
-            <Text variant="muted" className="px-6 py-6">
-              The versions did not load.
-            </Text>
-          ) : (branchesQuery.data?.branches ?? []).length === 0 ? (
-            <Text variant="muted" className="px-6 py-6">
-              No versions yet
-            </Text>
-          ) : (
-            <View className="px-4">
-              <SettingsGroup>
-                {(branchesQuery.data?.branches ?? []).map((branch) => {
-                  const delta = branch.is_default
-                    ? ''
-                    : [branch.ahead ? `↑${branch.ahead}` : '', branch.behind ? `↓${branch.behind}` : '']
-                        .filter(Boolean)
-                        .join(' ');
-                  return (
-                    <SettingsRow
-                      key={branch.name}
-                      label={shortRef(branch.name)}
-                      labelClassName="font-semibold"
-                      description={
-                        (branch.subject || 'No commits') +
-                        (branch.committed_at ? ` · ${relativeTime(branch.committed_at)}` : '')
-                      }
-                      value={delta || undefined}
-                      checked={branch.is_default}
-                    />
-                  );
-                })}
-              </SettingsGroup>
-            </View>
-          )}
-        </SheetScrollView>
+          contentContainerStyle={{ paddingTop: 4, paddingBottom: Math.max(insets.bottom, 16) + 8 }}
+          windowSize={5}
+          maxToRenderPerBatch={8}
+          initialNumToRender={12}
+          updateCellsBatchingPeriod={50}
+        />
       </KortixBottomSheetModal>
 
       <ReviewDetailSheet

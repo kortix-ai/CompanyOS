@@ -268,6 +268,7 @@ export function AccountPage({
         saving={profile.isSavingName}
         onSave={profile.saveName}
         avatarUrl={profile.avatarUrl}
+        email={profile.email}
         uploading={profile.isUploadingPhoto}
         onChangePhoto={profile.changePhoto}
       />

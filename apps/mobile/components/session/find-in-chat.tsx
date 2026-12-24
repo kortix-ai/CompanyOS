@@ -12,14 +12,13 @@ import type { SessionLogTurn } from '@kortix/sdk';
 
 import { LiquidGlass, useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { FindReporterContext, FindScopeContext } from '@/components/markdown/marked-text';
-import { countMarkdownMatches } from '@/components/markdown/markdown-parse';
+import { eachMarkdownText } from '@/components/markdown/markdown-parse';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
 import { haptics } from '@/lib/haptics';
 import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, XIcon, type AppIcon } from '@/lib/icons';
-import { findMatches } from '@/lib/markdown/text-marks';
-import { countMatches, findUnits, totalMatches, useFindInChat, useFindScope, type FindUnit as Unit } from '@/lib/session/find-in-chat';
+import { countSessionMatches, totalMatches, useFindInChat, useFindScope, type FindUnit as Unit } from '@/lib/session/find-in-chat';
 import type { Command } from '@/lib/session/runtime-data';
 
 /** Highlights the query in one piece of the transcript. `id` is its `FindUnit.key`. */
@@ -27,11 +26,13 @@ export function FindUnit({ id, children }: { id: string | null; children: React.
   return <FindScopeContext.Provider value={useFindScope(id)}>{children}</FindScopeContext.Provider>;
 }
 
-const count = (unit: Unit, query: string) =>
-  unit.kind === 'prompt' ? findMatches(unit.text, query).length : countMarkdownMatches(unit.text, query);
+/** What a unit is searched in: a prompt's words, an answer's blocks as a reader sees them. */
+const textsOf = (unit: Unit): Iterable<string> => (unit.kind === 'prompt' ? [unit.text] : eachMarkdownText(unit.text));
 
 /** Typing rests this long before the session is searched. */
 const TYPING_REST_MS = 90;
+/** The session changed under a finished count (a reply streams): count again after this. */
+const RECOUNT_MS = 250;
 /** The menu that opened the bar gives the keyboard back only once it has closed. */
 const FOCUS_AFTER_MENU_MS = 380;
 const BAR_RADIUS = 24;
@@ -57,20 +58,55 @@ export function FindInChatBar({
   const index = useFindInChat((state) => state.index);
   const answered = useFindInChat((state) => state.query === query);
 
+  // A streaming reply changes `turns` every ~64 ms, faster than typing rests:
+  // the session data is read through a ref, and a change never cancels a count
+  // under way. It counts again once that one is done; unchanged messages keep
+  // their counts, so only the growing reply is read again.
+  const data = React.useRef({ turns, commands, foldsStartedWork });
+  data.current = { turns, commands, foldsStartedWork };
+  const dataChanged = React.useRef<(() => void) | null>(null);
   React.useEffect(() => {
     if (!query) {
       setResults('', []);
       return;
     }
     let cancel: (() => void) | null = null;
-    const timer = setTimeout(() => {
-      cancel = countMatches(findUnits(turns, commands, foldsStartedWork), query, count, (groups) => setResults(query, groups));
-    }, TYPING_REST_MS);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let counted: typeof data.current | null = null;
+    const changedSince = (then: typeof data.current | null) =>
+      !then ||
+      then.turns !== data.current.turns ||
+      then.commands !== data.current.commands ||
+      then.foldsStartedWork !== data.current.foldsStartedWork;
+    const later = (ms: number) => {
+      if (timer === null && cancel === null) timer = setTimeout(count, ms);
+    };
+    const count = () => {
+      timer = null;
+      const snapshot = data.current;
+      counted = snapshot;
+      let finished = false;
+      const stop = countSessionMatches(snapshot.turns, snapshot.commands, snapshot.foldsStartedWork, query, textsOf, (groups) => {
+        finished = true;
+        cancel = null;
+        setResults(query, groups);
+        if (changedSince(counted)) later(RECOUNT_MS);
+      });
+      if (!finished) cancel = stop;
+    };
+    timer = setTimeout(count, TYPING_REST_MS);
+    dataChanged.current = () => {
+      if (counted !== null && changedSince(counted)) later(RECOUNT_MS);
+    };
     return () => {
-      clearTimeout(timer);
+      dataChanged.current = null;
+      if (timer) clearTimeout(timer);
       cancel?.();
     };
-  }, [query, turns, commands, foldsStartedWork, setResults]);
+  }, [query, setResults]);
+  React.useEffect(() => {
+    dataChanged.current?.();
+  }, [turns, commands, foldsStartedWork]);
 
   const inputRef = React.useRef<React.ComponentRef<typeof Input>>(null);
   React.useEffect(() => {

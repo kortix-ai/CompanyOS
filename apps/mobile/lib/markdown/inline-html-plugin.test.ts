@@ -58,3 +58,23 @@ test('shiftedText maps what Unicode has, or nothing', () => {
   expect(shiftedText('2', 'sub')).toBe('₂');
   expect(shiftedText('Q', 'sub')).toBeNull();
 });
+
+describe('a 1 MB paragraph', () => {
+  const MB = 1_000_000;
+  const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+  const timed = (text: string) => {
+    const started = performance.now();
+    md.parse(text, {});
+    return performance.now() - started;
+  };
+  test('200,000 tags that never close parse in seconds, not minutes', () => {
+    expect(timed(fill('<b>a '))).toBeLessThan(3000);
+  });
+  test('20,000 nested tags parse without overflowing the stack (markdown-it caps nesting at 100)', () => {
+    expect(() => md.parse(`${'<b>'.repeat(20000)}x${'</b>'.repeat(20000)}`, {})).not.toThrow();
+  });
+  test('a close tag in another case still closes, and one past the paragraph does not', () => {
+    expect(inline('<b>a</B> <u>b')).toEqual(['strong', 'text:a', '/strong', 'text: <u>b']);
+    expect(inline('<b>a <b>b</b>')).toEqual(['strong', 'text:a <b>b', '/strong']);
+  });
+});

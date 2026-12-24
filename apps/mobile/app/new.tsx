@@ -89,7 +89,8 @@ export default function NewProjectScreen() {
     () => newestProject(workspaces.rows.filter(isOpenableWorkspaceRow).map((row) => row.project)),
     [workspaces.rows]
   );
-  const invites = useMyInvites(true).data ?? [];
+  const invitesQuery = useMyInvites(true);
+  const invites = invitesQuery.data ?? [];
   const openInvite = React.useCallback(
     (inviteId: string) => {
       haptics.tap();
@@ -109,17 +110,22 @@ export default function NewProjectScreen() {
   // account again, quietly, and open the newest workspace if one exists. The
   // in-app browser round trip does its own check (`handleContinue`).
   React.useEffect(() => {
+    let cancelled = false;
     const sub = AppState.addEventListener('change', (state) => {
       if (state !== 'active' || webCreate.pending) return;
       void webCreate
         .refresh()
         .then((snapshot) => {
+          if (cancelled) return;
           const project = newestProject(snapshot.projects);
           if (project) openProject(project);
         })
         .catch(() => {});
     });
-    return () => sub.remove();
+    return () => {
+      cancelled = true;
+      sub.remove();
+    };
   }, [webCreate, openProject]);
   const busy = webCreate.pending;
 
@@ -146,7 +152,12 @@ export default function NewProjectScreen() {
     </View>
   );
 
-  if (asksHeardFrom({ userId, askedByUser, hasWorkspace: !!existingProject, inviteCount: invites.length })) {
+  const queriesSettled = !workspaces.isPending && !invitesQuery.isPending;
+
+  if (
+    queriesSettled &&
+    asksHeardFrom({ userId, askedByUser, hasWorkspace: !!existingProject, inviteCount: invites.length })
+  ) {
     return (
       <>
         <Stack.Screen options={{ headerShown: false }} />

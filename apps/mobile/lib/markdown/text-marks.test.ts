@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { fadeColor, rampAlpha, revealRamp, REVEAL_FADE_MS } from './reveal-fade';
-import { annotateText, findMatches, findRanges, markSpans } from './text-marks';
+import { annotateText, findMatches, findRanges, lastCodePoint, markSpans, MAX_DRAWN_MATCHES } from './text-marks';
 
 const node = (type: string, content = '', children: any[] = []) => ({ type, content, children });
 
@@ -63,5 +63,49 @@ describe('fade', () => {
     expect(fadeColor('hsl(210 5% 12%)', 0.5)).toBe('hsla(210, 5%, 12%, 0.5)');
     expect(fadeColor('#112233', 0.5)).toBe('#11223380');
     expect(fadeColor('#112233', 1)).toBe('#112233');
+  });
+});
+
+describe('1 MB of text', () => {
+  const MB = 1_000_000;
+  const text = 'e '.repeat(MB / 2);
+
+  test('500,000 matches in one span cut in well under a second, into a bounded number of spans', () => {
+    const ranges = findRanges(text, 'e', 1000)!;
+    expect(ranges).toHaveLength(MB / 2);
+    const started = performance.now();
+    const spans = markSpans(text, 0, text.length, { ranges });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(spans.length).toBeLessThanOrEqual(2 * MAX_DRAWN_MATCHES + 1);
+    expect(spans.map((span) => span.text).join('')).toBe(text);
+    // The match the reader is on is always drawn.
+    expect(spans.find((span) => span.match === 'active')?.text).toBe('e');
+  });
+
+  test('10,000 spans of one block each read only their own matches', () => {
+    const ranges = findRanges(text, 'e', null)!;
+    const started = performance.now();
+    for (let at = 0; at < MB; at += 100) markSpans(text.slice(at, at + 100), at, MB - at, { ranges });
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test('a span cut by matches that start before it and end inside it', () => {
+    const ranges = [{ start: 2, end: 6, active: false }, { start: 8, end: 9, active: true }];
+    expect(markSpans('abcdefgh', 4, 4, { ranges }).map((span) => [span.text, span.match])).toEqual([
+      ['ab', 'match'],
+      ['cd', 'none'],
+      ['e', 'active'],
+      ['fgh', 'none'],
+    ]);
+  });
+
+  test('lastCodePoint reads one character, a surrogate pair whole', () => {
+    expect(lastCodePoint('ab')).toBe('b');
+    expect(lastCodePoint('a😀')).toBe('😀');
+    expect(lastCodePoint('a\uDE00')).toBe('\uDE00');
+    expect(lastCodePoint('\uD83D')).toBe('\uD83D');
+    const started = performance.now();
+    expect(lastCodePoint('a😀'.repeat(MB / 3))).toBe('😀');
+    expect(performance.now() - started).toBeLessThan(5);
   });
 });

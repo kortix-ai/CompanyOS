@@ -206,6 +206,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     },
     useSessionLogRecord: () => null,
     useSessionStreamConnected: () => true,
+    useSessionLogOlder: () => ({ hasOlder: false, olderFailed: false, isLoadingOlder: false, loadOlder: noop, trim: noop }),
     useSessionSync: () => ({ hasOlder: false, isLoadingOlder: false, loadOlder: noop, retryTranscript: noop }),
     useRuntimeSession: () => query(),
     useRuntimeSessions: () => query(),
@@ -224,7 +225,7 @@ const fakes: Record<string, Record<string, unknown>> = {
     useSessionWorkingStore: { getState: () => ({ noteSendReceipt: noop, acceptSendReceipt: noop, clearSendReceipt: noop }) },
     // Registered before the graph walk: every name the page imports must be here.
     ...Object.fromEntries(
-      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'useSessionLogOlder', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
+      ['abortRuntimeSession', 'answerPermission', 'answerQuestion', 'executeRuntimeCommand', 'extractSendErrorMessage', 'promptRuntimeMessage', 'rejectQuestion', 'usePermissionSelfHeal', 'useQuestionSelfHeal', 'useRuntimeConnectionStore'].map((name) => [name, noop]),
     ),
   },
 };

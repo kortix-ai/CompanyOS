@@ -36,6 +36,10 @@ let viewable: ((info: { viewableItems: Array<{ key: string }> }) => void) | unde
 let listRefresh: (() => Promise<unknown>) | undefined;
 let listEmptyLabel: string | null | undefined;
 let folders: Array<{ folder_id: string; name: string }> = [];
+let focusedState = true;
+let drawerOpenState = false;
+const artifactsPollCalls: Array<{ projectId: string | null; options?: { poll?: boolean } }> = [];
+const backHandlers: Array<() => boolean> = [];
 
 const platform = { OS: 'ios' };
 mock.module('react-native', () => ({
@@ -44,7 +48,17 @@ mock.module('react-native', () => ({
   Pressable: host('pressable'),
   Share: { share: async () => ({ action: 'sharedAction' }) },
   Platform: platform,
-  BackHandler: { addEventListener: () => ({ remove: noop }) },
+  BackHandler: {
+    addEventListener: (_event: string, fn: () => boolean) => {
+      backHandlers.push(fn);
+      return {
+        remove: () => {
+          const i = backHandlers.indexOf(fn);
+          if (i >= 0) backHandlers.splice(i, 1);
+        },
+      };
+    },
+  },
   StyleSheet: {
     absoluteFill: { position: 'absolute' },
     hairlineWidth: 0.5,
@@ -105,7 +119,10 @@ mock.module('@shopify/react-native-skia', () => ({
   }),
 }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-mock.module('expo-router', () => ({ useIsFocused: () => true }));
+mock.module('expo-router', () => ({ useIsFocused: () => focusedState }));
+mock.module('@/components/session/ProjectRoutes', () => ({
+  useProjectDrawerOpen: () => drawerOpenState,
+}));
 mock.module('@tanstack/react-query', () => ({
   useQuery: () => ({
     data: apps,
@@ -117,18 +134,21 @@ mock.module('@tanstack/react-query', () => ({
 }));
 mock.module('@kortix/sdk/react', () => ({
   useFeatureFlag: () => ({ enabled: true, isLoading: false }),
-  useArtifactFolders: () => ({ data: [], isSuccess: true }),
+  useArtifactFolders: () => ({ data: folders, isSuccess: true }),
   useArtifactMutations: () => ({
     updateArtifact: { mutateAsync: async () => {} },
     unshareArtifact: { mutateAsync: async () => {} },
   }),
-  useArtifacts: () => ({
-    data: artifacts,
-    isPending: false,
-    isFetching: false,
-    isError: false,
-    refetch: async () => {},
-  }),
+  useArtifacts: (projectId: string | null, _filter?: unknown, options?: { poll?: boolean }) => {
+    artifactsPollCalls.push({ projectId, options });
+    return {
+      data: artifacts,
+      isPending: false,
+      isFetching: false,
+      isError: false,
+      refetch: async () => {},
+    };
+  },
   useAppAccess: (_project: string, appId: string, options: { session: boolean }) => ({
     session: options.session
       ? { data: { url: `https://${appId}.apps.example.test/` }, isError: false }
@@ -150,8 +170,10 @@ mock.module('@/components/kortix/page-list', () => ({
     onViewableItemsChanged,
     onRefresh,
     emptyLabel,
+    header,
   }: {
     emptyLabel?: string | null;
+    header?: React.ReactNode;
     data: readonly T[];
     renderItem: (item: T, index: number) => React.ReactNode;
     keyExtractor: (item: T) => string;
@@ -163,6 +185,7 @@ mock.module('@/components/kortix/page-list', () => ({
     listEmptyLabel = emptyLabel;
     return (
       <>
+        {header}
         {data.map((item, index) => (
           <React.Fragment key={keyExtractor(item)}>{renderItem(item, index)}</React.Fragment>
         ))}
@@ -545,4 +568,40 @@ test('an App card says when it cannot open, and opens in a browser', async () =>
   expect(
     row('Synthetic app').findAll((n) => n.props.glyph === 'external').length
   ).toBe(1);
+});
+
+test('blurred ArtifactsPage pauses polling without clearing projectId (L5)', async () => {
+  focusedState = false;
+  artifactsPollCalls.length = 0;
+  try {
+    await mount();
+    expect(artifactsPollCalls.at(-1)).toEqual({ projectId: 'project-1', options: { poll: false } });
+  } finally {
+    focusedState = true;
+  }
+});
+
+test('Android BackHandler inside a folder does not attach while blurred or drawer is open (B8)', async () => {
+  platform.OS = 'android';
+  folders = [{ folder_id: 'folder-1', name: 'Reports' }];
+  backHandlers.length = 0;
+  try {
+    await mount();
+    const chip = tree.root.find((node) => node.props.accessibilityLabel === 'Reports');
+    await act(async () => chip.props.onPress());
+    expect(backHandlers).toHaveLength(1);
+
+    drawerOpenState = true;
+    await act(async () => tree.update(<ArtifactsPage projectId="project-1" onNewChat={noop} />));
+    expect(backHandlers).toHaveLength(0);
+
+    drawerOpenState = false;
+    focusedState = false;
+    await act(async () => tree.update(<ArtifactsPage projectId="project-1" onNewChat={noop} />));
+    expect(backHandlers).toHaveLength(0);
+  } finally {
+    platform.OS = 'ios';
+    drawerOpenState = false;
+    focusedState = true;
+  }
 });

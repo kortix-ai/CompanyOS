@@ -467,3 +467,16 @@ export function mergeCompiledProseBlocks(blocks: readonly CompiledProseBlock[]):
   }
   return merged;
 }
+
+/**
+ * The most prose one merged selectable view holds. Below it, neighbouring
+ * paragraphs merge so a selection crosses them; a normal reply stays one
+ * view. Above it a new view starts: a 1 MB reply merged whole was one native
+ * text of 1 MB, laid out at once.
+ */
+export const MAX_MERGED_PROSE_CHARS = 32_000;
+
+/** Whether a prose block of `chars` joins the view that already holds `held` characters. */
+export function joinsProseView(held: number, chars: number): boolean {
+  return held === 0 || held + chars <= MAX_MERGED_PROSE_CHARS;
+}

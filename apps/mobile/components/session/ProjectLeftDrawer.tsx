@@ -305,11 +305,12 @@ export function useOpenAfterFrame(open: boolean): boolean {
       return;
     }
     let live = true;
-    requestAnimationFrame(() => {
+    const frame = requestAnimationFrame(() => {
       if (live) setDeferred(true);
     });
     return () => {
       live = false;
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
     };
   }, [open]);
   return open && deferred;
@@ -802,10 +803,35 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
    * cold page. One frame later the close already runs on the UI thread,
    * and the page renders while the drawer slides away.
    */
+  const mountedRef = useRef(true);
+  const closeThenRafRef = useRef<number | null>(null);
+  const layoutRafRef = useRef<number | null>(null);
+  const scrollRetryRafRef = useRef<number | null>(null);
+  useEffect(
+    () => () => {
+      mountedRef.current = false;
+      if (typeof cancelAnimationFrame === 'function') {
+        if (closeThenRafRef.current !== null) cancelAnimationFrame(closeThenRafRef.current);
+        if (layoutRafRef.current !== null) cancelAnimationFrame(layoutRafRef.current);
+        if (scrollRetryRafRef.current !== null) cancelAnimationFrame(scrollRetryRafRef.current);
+      }
+      closeThenRafRef.current = null;
+      layoutRafRef.current = null;
+      scrollRetryRafRef.current = null;
+    },
+    []
+  );
+
   const closeThen = useCallback(
     (navigate: () => void) => {
       onClose();
-      requestAnimationFrame(navigate);
+      if (typeof cancelAnimationFrame === 'function' && closeThenRafRef.current !== null) {
+        cancelAnimationFrame(closeThenRafRef.current);
+      }
+      closeThenRafRef.current = requestAnimationFrame(() => {
+        closeThenRafRef.current = null;
+        if (mountedRef.current) navigate();
+      });
     },
     [onClose]
   );
@@ -1118,7 +1144,12 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
     listHeightRef.current = event.nativeEvent.layout.height;
     // No viewability report a frame after layout: no list row shows (the
     // header fills the screen), which the reveal reads as "none visible".
-    requestAnimationFrame(() => {
+    if (typeof cancelAnimationFrame === 'function' && layoutRafRef.current !== null) {
+      cancelAnimationFrame(layoutRafRef.current);
+    }
+    layoutRafRef.current = requestAnimationFrame(() => {
+      layoutRafRef.current = null;
+      if (!mountedRef.current) return;
       if (visibleKeysRef.current === null) visibleKeysRef.current = new Set();
       revealOnLayoutRef.current();
     });
@@ -1187,9 +1218,14 @@ export const ProjectLeftDrawer = React.memo(function ProjectLeftDrawer({
       listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
       if (revealRetriedRef.current) return;
       revealRetriedRef.current = true;
-      requestAnimationFrame(() =>
-        listRef.current?.scrollToIndex({ index: info.index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false })
-      );
+      if (typeof cancelAnimationFrame === 'function' && scrollRetryRafRef.current !== null) {
+        cancelAnimationFrame(scrollRetryRafRef.current);
+      }
+      scrollRetryRafRef.current = requestAnimationFrame(() => {
+        scrollRetryRafRef.current = null;
+        if (!mountedRef.current) return;
+        listRef.current?.scrollToIndex({ index: info.index, viewPosition: ACTIVE_ROW_VIEW_POSITION, animated: false });
+      });
     },
     []
   );

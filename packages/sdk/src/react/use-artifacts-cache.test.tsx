@@ -190,3 +190,19 @@ test('create resolves once the artifact exists, without waiting for the lists to
   await flush();
   expect(mutations.create.isPending).toBe(false);
 });
+
+test('poll: false pauses the interval without dropping cached artifacts or changing the query key', async () => {
+  let poll = true;
+  let result!: ReturnType<typeof useArtifacts>;
+  installFetch(async () => Response.json({ artifacts: [detail] }));
+  await mount(() => { result = useArtifacts('p', {}, { poll }); });
+  await flush();
+  expect(result.data).toEqual([detail]);
+  const key = qk.project.artifactList('p', '{}');
+  expect(qc.getQueryCache().find({ queryKey: key })?.observers[0]?.options.refetchInterval).toBe(10_000);
+
+  poll = false;
+  await act(async () => rerender());
+  expect(result.data).toEqual([detail]);
+  expect(qc.getQueryCache().find({ queryKey: key })?.observers[0]?.options.refetchInterval).toBe(false);
+});

@@ -200,27 +200,34 @@ export function recordDotMatrixPicture(
 ): SkPicture {
   'worklet';
   const recorder = skia.PictureRecorder();
-  const canvas = recorder.beginRecording(skia.XYWHRect(0, 0, geometry.span, geometry.span));
-  const { data, cells } = track;
-  // The table lags one frame behind a glyph change; skip rather than misindex.
-  if (cells === geometry.expectedCells) {
-    const paint = skia.Paint();
-    paint.setAntiAlias(true);
-    paint.setColor(skia.Color(skiaColor));
-    const baseAlpha = paint.getAlphaf();
-    const offset = sampleIndex * cells;
-    const { indices, cx, cy, radius } = geometry;
-    for (let i = 0; i < indices.length; i += 1) {
-      const opacity = data[offset + indices[i]!] ?? 0;
-      if (opacity <= 0) continue;
-      paint.setAlphaf(baseAlpha * opacity);
-      canvas.drawCircle(cx[i]!, cy[i]!, radius, paint);
+  const bounds = skia.XYWHRect(0, 0, geometry.span, geometry.span);
+  try {
+    const canvas = recorder.beginRecording(bounds);
+    const { data, cells } = track;
+    // The table lags one frame behind a glyph change; skip rather than misindex.
+    if (cells === geometry.expectedCells) {
+      const paint = skia.Paint();
+      try {
+        paint.setAntiAlias(true);
+        paint.setColor(skia.Color(skiaColor));
+        const baseAlpha = paint.getAlphaf();
+        const offset = sampleIndex * cells;
+        const { indices, cx, cy, radius } = geometry;
+        for (let i = 0; i < indices.length; i += 1) {
+          const opacity = data[offset + indices[i]!] ?? 0;
+          if (opacity <= 0) continue;
+          paint.setAlphaf(baseAlpha * opacity);
+          canvas.drawCircle(cx[i]!, cy[i]!, radius, paint);
+        }
+      } finally {
+        paint.dispose?.();
+      }
     }
-    paint.dispose?.();
+    return recorder.finishRecordingAsPicture();
+  } finally {
+    bounds.dispose?.();
+    recorder.dispose?.();
   }
-  const picture = recorder.finishRecordingAsPicture();
-  recorder.dispose?.();
-  return picture;
 }
 
 function SkiaDotMatrix({

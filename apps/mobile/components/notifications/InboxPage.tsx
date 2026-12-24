@@ -14,18 +14,17 @@
  */
 
 import * as React from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import type { InboxNotification } from '@kortix/sdk';
 import { useNotificationInbox } from '@kortix/sdk/react';
 
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
-import { Text } from '@/components/ui/text';
 import { HEADER_BUTTON_SIZE, HEADER_ICON_SIZE } from '@/components/kortix/header-button';
-import { KortixLoader } from '@/components/kortix/kortix-loader';
 import { PageHeader } from '@/components/kortix/page-header';
-import { AppRefreshControl } from '@/components/kortix/refresh-control';
-import { SettingsGroup, SettingsPage, SettingsRow } from '@/components/kortix/settings-list';
+import { PageList } from '@/components/kortix/page-list';
+import { SettingsGroupItem, SettingsRow } from '@/components/kortix/settings-list';
 import { useToast } from '@/components/kortix/toast-provider';
 import { useCoveringRoute, useProjectDrawerOpen, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { useAuthContext } from '@/contexts';
@@ -43,6 +42,7 @@ import { cn } from '@/lib/utils/index';
 import { usePushStore } from '@/stores/push-store';
 
 const EMPTY_INBOX_ROWS: InboxNotification[] = [];
+const inboxKeyExtractor = (row: InboxNotification) => row.id;
 
 /** The unread marker, the "needs-you" blue (`SessionStatusMark`). A read row keeps the slot, so titles align. */
 function UnreadDot({ unread }: { unread: boolean }) {
@@ -65,7 +65,7 @@ const InboxRow = React.memo(function InboxRow({
       leading={leading}
       label={inboxRowTitle(row)}
       description={inboxRowDetail(row)}
-      value={shortRelative(Date.parse(row.created_at), now)}
+      value={shortRelative(Date.parse(row.created_at), now) || undefined}
       right={null}
       onPress={handlePress}
       accessibilityLabel={inboxRowLabel(row, now)}
@@ -77,30 +77,32 @@ const InboxRow = React.memo(function InboxRow({
 export function InboxPage() {
   const { openDrawer } = useProjectRoute();
   const isDrawerOpen = useProjectDrawerOpen();
+  const isFocused = useIsFocused();
   // A session opened from the drawer or from a row replaces this page with the view.
   useCoveringRoute();
   const { user } = useAuthContext();
-  const inbox = useNotificationInbox({ userId: user?.id, limit: NOTIFICATION_INBOX_LIMIT });
+  const inbox = useNotificationInbox({ userId: user?.id, limit: NOTIFICATION_INBOX_LIMIT, poll: isFocused });
   const toast = useToast();
 
-  const [refreshing, setRefreshing] = React.useState(false);
   // `refetch` is stable; the query object is new on every render.
   const refetch = inbox.refetch;
-  const onRefresh = React.useCallback(async () => {
-    setRefreshing(true);
-    try {
-      await refetch();
-    } finally {
-      setRefreshing(false);
-    }
-  }, [refetch]);
-
   const inboxRef = React.useRef(inbox);
   inboxRef.current = inbox;
 
+  const [markingAll, setMarkingAll] = React.useState(false);
+  const markingAllRef = React.useRef(false);
   const markAllRead = React.useCallback(() => {
+    if (markingAllRef.current) return;
+    markingAllRef.current = true;
+    setMarkingAll(true);
     haptics.tap();
-    inboxRef.current.markAllRead().catch(() => toast.error('Unable to mark notifications as read. Try again.'));
+    inboxRef.current
+      .markAllRead()
+      .catch(() => toast.error('Unable to mark notifications as read. Try again.'))
+      .finally(() => {
+        markingAllRef.current = false;
+        setMarkingAll(false);
+      });
   }, [toast]);
 
   const open = React.useCallback((row: InboxNotification) => {
@@ -115,9 +117,15 @@ export function InboxPage() {
   // Re-computed when the inbox data updates (each 60 s poll keeps relative times current).
   const now = React.useMemo(() => Date.now(), [inbox.data]);
 
-  const refreshControl = React.useMemo(
-    () => <AppRefreshControl refreshing={refreshing} onRefresh={onRefresh} />,
-    [refreshing, onRefresh],
+  const renderInboxItem = React.useCallback(
+    (row: InboxNotification, index: number) => (
+      <View className="px-4">
+        <SettingsGroupItem index={index} count={rows.length}>
+          <InboxRow row={row} now={now} onOpen={open} />
+        </SettingsGroupItem>
+      </View>
+    ),
+    [now, open, rows.length],
   );
 
   return (
@@ -131,6 +139,7 @@ export function InboxPage() {
               variant="ghost"
               size={HEADER_BUTTON_SIZE}
               className="rounded-full"
+              disabled={markingAll}
               onPress={markAllRead}
               accessibilityLabel="Mark all as read"
               hitSlop={{ top: 10, bottom: 10 }}>
@@ -139,40 +148,18 @@ export function InboxPage() {
           ) : undefined
         }
       />
-      {rows.length > 0 ? (
-        <SettingsPage refreshControl={refreshControl}>
-          <SettingsGroup>
-            {rows.map((row) => (
-              <InboxRow key={row.id} row={row} now={now} onOpen={open} />
-            ))}
-          </SettingsGroup>
-        </SettingsPage>
-      ) : (
-        // Empty or failed, a pull still reloads.
-        <ScrollView
-          className="flex-1"
-          contentContainerClassName="flex-grow items-center justify-center gap-3 px-8"
-          showsVerticalScrollIndicator={false}
-          refreshControl={refreshControl}>
-          {inbox.isPending ? (
-            // One loader at a time: none under the open drawer.
-            isDrawerOpen ? null : <KortixLoader />
-          ) : inbox.isError ? (
-            <>
-              <Text variant="muted" className="text-center">
-                Unable to load notifications.
-              </Text>
-              <Button variant="secondary" size="sm" className="rounded-full" onPress={() => void refetch()}>
-                <Text>Try again</Text>
-              </Button>
-            </>
-          ) : (
-            <Text variant="muted" className="text-center">
-              No notifications yet
-            </Text>
-          )}
-        </ScrollView>
-      )}
+      <PageList<InboxNotification>
+        // One loader at a time: none under the open drawer.
+        isLoading={inbox.isPending && rows.length === 0 && !isDrawerOpen}
+        errorMessage={inbox.isError && rows.length === 0 ? 'Unable to load notifications.' : null}
+        onRetry={() => void refetch()}
+        onRefresh={() => refetch()}
+        emptyLabel={!inbox.isPending && !inbox.isError && rows.length === 0 ? 'No notifications yet' : null}
+        header={<View className="h-1" />}
+        data={rows}
+        keyExtractor={inboxKeyExtractor}
+        renderItem={renderInboxItem}
+      />
     </View>
   );
 }

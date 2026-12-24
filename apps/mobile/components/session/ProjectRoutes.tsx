@@ -235,6 +235,21 @@ export function ProjectHomeRoute() {
   return <>{home}</>;
 }
 
+/**
+ * Pop the screen `navigation` belongs to, and only that screen. The navigator
+ * queues actions, and `getState()` does not show the ones still in the queue: a
+ * drawer row replaces this screen, and its leave effect runs before the
+ * replacement is visible. A plain `goBack` then pops the replacement. With a
+ * target, the router reads the source `dispatch` stamps and drops the pop when
+ * this screen is already gone.
+ */
+function popOwnScreen(navigation: {
+  getState: () => { key: string };
+  dispatch: (action: ReturnType<typeof StackActions.pop> & { target: string }) => void;
+}) {
+  navigation.dispatch({ ...StackActions.pop(), target: navigation.getState().key });
+}
+
 /** `/projects/[id]/view` — the open page, thread, or connecting session. */
 export function ProjectViewRoute() {
   const { view: legacyView, isHome, goHome, onViewCovered } = useProjectRoute();
@@ -277,7 +292,8 @@ export function ProjectViewRoute() {
   React.useEffect(() => {
     if (!isHome || !isFocused || removingRef.current) return;
     removingRef.current = true;
-    navigation.goBack();
+    if (navigation.getState().routes.length > 1) popOwnScreen(navigation);
+    else navigation.dispatch(StackActions.replace(PROJECT_HOME_ROUTE));
   }, [isHome, isFocused, navigation]);
 
   // Tool pages get the hamburger from their PageHeader (pageChrome).
@@ -349,12 +365,13 @@ export function useCoveringRoute(): (session: ProjectSession, focusRuntimeId?: s
  * call it.
  */
 export function backFromSubPage(navigation: {
-  getState: () => { routes: { name: string }[] };
-  goBack: () => void;
-  dispatch: (action: ReturnType<typeof StackActions.replace>) => void;
+  getState: () => { key: string; routes: { name: string }[] };
+  dispatch: (
+    action: ReturnType<typeof StackActions.replace> | (ReturnType<typeof StackActions.pop> & { target: string })
+  ) => void;
 }) {
   const stack = navigation.getState().routes.map((route) => route.name);
-  if (subPageBackMove(stack) === 'pop') navigation.goBack();
+  if (subPageBackMove(stack) === 'pop') popOwnScreen(navigation);
   else navigation.dispatch(StackActions.replace(PROJECT_HOME_ROUTE));
 }
 
@@ -366,12 +383,14 @@ export function backFromSubPage(navigation: {
 export function backInSettingsSheet(navigation: {
   getState: () => { routes: { name: string; state?: { key?: string; index?: number } }[] };
   goBack: () => void;
-  dispatch: (action: ReturnType<typeof StackActions.pop> & { target?: string }) => void;
+  dispatch: (action: ReturnType<typeof StackActions.pop> & { target?: string; source?: string }) => void;
 }) {
   const routes = navigation.getState().routes;
   const inner = routes[routes.length - 1]?.state;
   if (inner?.key && (inner.index ?? 0) > 0) {
-    navigation.dispatch({ ...StackActions.pop(), target: inner.key });
+    // `dispatch` stamps this screen as the source; the inner stack has no such
+    // route and would ignore the pop.
+    navigation.dispatch({ ...StackActions.pop(), target: inner.key, source: undefined });
     return;
   }
   navigation.goBack();
@@ -403,13 +422,21 @@ export function ProjectSubPageRoute() {
   const leavingRef = React.useRef(false);
   // The store's open target when this sub-page was pushed.
   const viewKeyAtMount = React.useRef(viewKey).current;
+  const validPageId = isSubPageId(pageId);
+
+  React.useEffect(() => {
+    if (validPageId || !isFocused || leavingRef.current) return;
+    leavingRef.current = true;
+    backFromSubPage(navigation);
+  }, [validPageId, isFocused, navigation]);
 
   React.useEffect(() => {
     if (!subPageShouldLeave({ viewKey, viewKeyAtMount }) || !isFocused || leavingRef.current) return;
     leavingRef.current = true;
     const state = navigation.getState();
     if (subPageLeaveMove(state.routes.map((route) => route.name)) === 'pop-to-view') {
-      navigation.dispatch(StackActions.popTo(PROJECT_VIEW_ROUTE));
+      // Named, like `popOwnScreen`: dropped when a drawer row replaced this route.
+      navigation.dispatch({ ...StackActions.popTo(PROJECT_VIEW_ROUTE), target: state.key });
       return;
     }
     navigation.dispatch(

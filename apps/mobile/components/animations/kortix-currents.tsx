@@ -69,8 +69,12 @@ type Palette = {
   glowAccent: string;
   /** The mark's secondary glow: white on dark, graphite on light. */
   glowNeutral: string;
-  /** Additive on dark (glow blooms); multiply on light (glow reads as ink). */
-  blendMode: 'plus' | 'multiply';
+  /**
+   * Additive on dark (glow blooms), source-over on light (glow reads as ink).
+   * Fixed-function modes only: `multiply` reads the destination, and inside one
+   * `drawAtlas` a GPU without framebuffer fetch erases the sprites underneath.
+   */
+  blendMode: 'plus' | 'srcOver';
 };
 
 const PALETTES: Record<CurrentsTone, Palette> = {
@@ -88,7 +92,7 @@ const PALETTES: Record<CurrentsTone, Palette> = {
     ambientAccent: withAlpha(THEME.light.ring, 0.70),
     glowAccent: withAlpha(THEME.light.ring, 0.62),
     glowNeutral: 'rgba(23,23,23,0.30)', // hex-allowlist: near-black rgb(23,23,23) glow at 30%
-    blendMode: 'multiply',
+    blendMode: 'srcOver',
   },
 };
 

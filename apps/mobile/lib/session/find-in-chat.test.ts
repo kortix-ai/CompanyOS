@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 
 import { turnsOf } from '@/lib/testing/session-log';
-import { countMatches, findUnits, indexOfPlace, placeAt, useFindInChat, type FindGroup } from './find-in-chat';
+import { findMatches } from '@/lib/markdown/text-marks';
+import { countMatches, countSessionMatches, findUnits, indexOfPlace, placeAt, totalMatches, useFindInChat, type FindGroup, type FindUnit } from './find-in-chat';
 
 const GROUPS: FindGroup[] = [
   { turnId: 't1', key: 't1:prompt', count: 2 },
@@ -85,5 +86,69 @@ describe('moving through the results', () => {
     state().close();
     state().setResults('budget', GROUPS);
     expect(state()).toMatchObject({ sessionId: null, query: '', place: null });
+  });
+});
+
+describe('searching a long session', () => {
+  const many = (count: number) =>
+    turnsOf(
+      Array.from({ length: count }, (_, i) => [
+        { info: { id: `u${i}`, role: 'user', sessionID: 's', time: { created: 2 * i } }, parts: [{ id: `p${i}`, type: 'text', text: `Question ${i} about the budget` }] },
+        {
+          info: { id: `a${i}`, role: 'assistant', parentID: `u${i}`, sessionID: 's', time: { created: 2 * i + 1, completed: 2 * i + 1 } },
+          parts: [{ id: `q${i}`, type: 'text', text: `Answer ${i}: the **budget** is fine.\n\nSecond paragraph.` }],
+        },
+      ]).flat(),
+    );
+  const run = (turns: ReturnType<typeof many>, query: string, textsOf: (unit: FindUnit) => Iterable<string>) =>
+    new Promise<{ groups: FindGroup[]; sync: boolean }>((resolve) => {
+      let sync = true;
+      countSessionMatches(turns, undefined, undefined, query, textsOf, (groups) => resolve({ groups, sync }));
+      sync = false;
+    });
+  const plain = (unit: FindUnit) => [unit.text];
+
+  test('counts what countMatches over findUnits counts, in reading order', async () => {
+    const turns = many(3);
+    let expected: FindGroup[] = [];
+    countMatches(findUnits(turns, undefined), 'budget', (unit, query) => findMatches(unit.text, query).length, (groups) => {
+      expected = groups;
+    });
+    expect((await run(turns, 'budget', plain)).groups).toEqual(expected);
+  });
+
+  test('building the units of 3,000 turns is sliced too: the call returns before it is done', async () => {
+    const turns = many(3000);
+    const result = await run(turns, 'budget', plain);
+    expect(result.sync).toBe(false);
+    expect(totalMatches(result.groups)).toBe(6000);
+  });
+
+  test('a second query reads the kept texts instead of parsing each message again', async () => {
+    const turns = many(500);
+    let parsed = 0;
+    const textsOf = (unit: FindUnit) => {
+      parsed += 1;
+      return [unit.text];
+    };
+    await run(turns, 'budget', textsOf);
+    const first = parsed;
+    await run(turns, 'question', textsOf);
+    expect(first).toBe(1000);
+    expect(parsed).toBe(first);
+  });
+
+  test('one huge message yields between its blocks', async () => {
+    const turns = many(1);
+    const slow = function* (unit: FindUnit) {
+      for (let i = 0; i < 400; i++) {
+        const until = performance.now() + 0.1;
+        while (performance.now() < until);
+        yield `${unit.text} ${i}`;
+      }
+    };
+    const result = await run(turns, 'budget', slow);
+    expect(result.sync).toBe(false);
+    expect(totalMatches(result.groups)).toBe(800);
   });
 });

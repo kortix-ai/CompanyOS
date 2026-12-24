@@ -9,6 +9,7 @@
 
 import * as React from 'react';
 import { View, useWindowDimensions } from 'react-native';
+import { useIsFocused } from 'expo-router';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -29,7 +30,7 @@ import {
   useCollapsibleHeaderScroll,
 } from '@/components/kortix/collapsible-large-header';
 import { PageList } from '@/components/kortix/page-list';
-import { SettingsGroup, SettingsRow } from '@/components/kortix/settings-list';
+import { SettingsGroup, SettingsGroupItem, SettingsRow } from '@/components/kortix/settings-list';
 import { KortixBottomSheetModal } from '@/components/kortix/sheet';
 import { SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useToast } from '@/components/kortix/toast-provider';
@@ -154,6 +155,13 @@ const GoalRow = React.memo(function GoalRow({
   );
 });
 
+type GoalListItem =
+  | { kind: 'header'; key: string; title: string; gap: boolean }
+  | { kind: 'goal'; key: string; goal: WorkspaceGoal; index: number; count: number };
+
+const GROUP_TITLE_STYLE = { fontSize: 13, lineHeight: 18 } as const;
+const goalListKey = (item: GoalListItem) => item.key;
+
 export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -162,9 +170,10 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
   const headerScroll = useCollapsibleHeaderScroll();
   const scrollY = headerScroll?.scrollY;
   const headerInset = headerScroll?.headerInset;
+  const isFocused = useIsFocused();
 
   const goalsFlag = useFeatureFlag(projectId, 'goals');
-  const goalsQuery = useWorkspaceGoals(goalsFlag.enabled ? projectId : null);
+  const goalsQuery = useWorkspaceGoals(goalsFlag.enabled ? projectId : null, { poll: isFocused });
   const control = useWorkspaceGoalControl(projectId);
 
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -172,12 +181,35 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
 
   const goals = goalsQuery.data ?? [];
   const { activeGoals, closedGoals } = React.useMemo(() => {
-    const sorted = [...goals].sort((a, b) => b.record.updated_at.localeCompare(a.record.updated_at));
+    const sorted = [...goals].sort((a, b) =>
+      (b.record.updated_at ?? '').localeCompare(a.record.updated_at ?? ''),
+    );
     return {
       activeGoals: sorted.filter((g) => !isClosedGoal(g)),
       closedGoals: sorted.filter(isClosedGoal),
     };
   }, [goals]);
+
+  const listItems = React.useMemo<GoalListItem[]>(() => {
+    const items: GoalListItem[] = [];
+    if (activeGoals.length > 0) {
+      if (closedGoals.length > 0) {
+        items.push({ kind: 'header', key: 'header:active', title: 'Active', gap: false });
+      }
+      activeGoals.forEach((goal, index) => {
+        items.push({ kind: 'goal', key: goal.goalId, goal, index, count: activeGoals.length });
+      });
+    }
+    if (closedGoals.length > 0) {
+      if (activeGoals.length > 0) {
+        items.push({ kind: 'header', key: 'header:completed', title: 'Completed', gap: true });
+      }
+      closedGoals.forEach((goal, index) => {
+        items.push({ kind: 'goal', key: goal.goalId, goal, index, count: closedGoals.length });
+      });
+    }
+    return items;
+  }, [activeGoals, closedGoals]);
 
   const selectedGoal = React.useMemo(
     () => goals.find((g) => g.goalId === selectedId) ?? null,
@@ -262,7 +294,33 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
     [confirm, control, handleControlError, toast],
   );
 
-  const isLoading = goalsFlag.isLoading || (goalsFlag.enabled && goalsQuery.isLoading);
+  const renderGoalItem = React.useCallback(
+    (item: GoalListItem) => {
+      if (item.kind === 'header') {
+        return (
+          <View className={item.gap ? 'mt-6 px-4' : 'px-4'}>
+            <Text
+              variant="muted"
+              className="mb-2 px-4 font-roobert-medium text-muted-foreground"
+              style={GROUP_TITLE_STYLE}>
+              {item.title}
+            </Text>
+          </View>
+        );
+      }
+      return (
+        <View className="px-4">
+          <SettingsGroupItem index={item.index} count={item.count}>
+            <GoalRow goal={item.goal} onPress={openGoal} />
+          </SettingsGroupItem>
+        </View>
+      );
+    },
+    [openGoal],
+  );
+
+  // `isPending`, not `isLoading`: an offline paused first read is not an empty list.
+  const isLoading = goalsFlag.isLoading || (goalsFlag.enabled && goalsQuery.isPending);
   const errorMessage =
     goalsFlag.enabled && goalsQuery.isError && goals.length === 0
       ? ((goalsQuery.error as Error)?.message || 'Could not load goals.')
@@ -287,7 +345,7 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
         onOpenDrawer={onBack ? undefined : onOpenMenu}
       />
 
-      <PageList
+      <PageList<GoalListItem>
         isLoading={isLoading}
         errorMessage={errorMessage}
         onRetry={() => void goalsQuery.refetch()}
@@ -295,25 +353,16 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
         emptyLabel={emptyLabel}
         scrollY={scrollY}
         topInset={headerInset}
-        header={<CollapsibleLargeTitle title="Goals" scrollY={scrollY} />}>
-        <View className="gap-6 px-4 pt-1">
-          {activeGoals.length > 0 ? (
-            <SettingsGroup title={closedGoals.length > 0 ? 'Active' : undefined}>
-              {activeGoals.map((goal) => (
-                <GoalRow key={goal.goalId} goal={goal} onPress={openGoal} />
-              ))}
-            </SettingsGroup>
-          ) : null}
-
-          {closedGoals.length > 0 ? (
-            <SettingsGroup title={activeGoals.length > 0 ? 'Completed' : undefined}>
-              {closedGoals.map((goal) => (
-                <GoalRow key={goal.goalId} goal={goal} onPress={openGoal} />
-              ))}
-            </SettingsGroup>
-          ) : null}
-        </View>
-      </PageList>
+        header={
+          <>
+            <CollapsibleLargeTitle title="Goals" scrollY={scrollY} />
+            <View className="h-1" />
+          </>
+        }
+        data={listItems}
+        keyExtractor={goalListKey}
+        renderItem={renderGoalItem}
+      />
 
       <KortixBottomSheetModal
         ref={detailSheetRef}
@@ -410,7 +459,7 @@ export function GoalsPage({ projectId, onOpenMenu, onBack }: GoalsPageProps) {
                     className="rounded-full"
                     disabled={control.isPending}
                     onPress={() => handleStop(selectedGoal)}>
-                    <Icon as={StopCircleIcon} size={18} className="text-primary-foreground" />
+                    <Icon as={StopCircleIcon} size={18} className="text-destructive-foreground" />
                     <Text>Stop goal</Text>
                   </Button>
                 ) : null}

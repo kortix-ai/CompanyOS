@@ -55,7 +55,24 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   // The sheet's content parts (`sheet-parts.tsx`): the gorhom part in a gorhom
   // sheet, the plain one in the iOS native sheet. A host stands in for both.
-  '@/components/kortix/sheet-parts': { SheetScrollView: host('Scroll') },
+  '@/components/kortix/sheet-parts': {
+    SheetScrollView: host('Scroll'),
+    SheetFlatList: ({ data = [], renderItem, keyExtractor, ListHeaderComponent, ListEmptyComponent }: any) =>
+      React.createElement(
+        'SheetFlatList',
+        null,
+        ListHeaderComponent,
+        data.length > 0
+          ? data.map((item: any, index: number) =>
+              React.createElement(
+                React.Fragment,
+                { key: keyExtractor ? keyExtractor(item, index) : index },
+                renderItem({ item, index }),
+              ),
+            )
+          : ListEmptyComponent,
+      ),
+  },
   'expo-router': { useRouter: () => ({ push: (href: string) => pushCalls.push(href), replace: () => {} }) },
   'react-native-safe-area-context': { useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) },
   'react-native-reanimated': { useDerivedValue: (v: unknown) => v },
@@ -88,7 +105,11 @@ const fakes: Record<string, Record<string, unknown>> = {
     useCloseThen: require('@/components/kortix/use-close-then').useCloseThen,
   },
   '@/components/kortix/kortix-loader': { KortixLoader: host('KortixLoader') },
-  '@/components/kortix/settings-list': { SettingsGroup: host('Group'), SettingsRow: host('Row') },
+  '@/components/kortix/settings-list': {
+    SettingsGroup: host('Group'),
+    SettingsGroupItem: host('GroupItem'),
+    SettingsRow: host('Row'),
+  },
   // The edge fade is a native mask: here it passes its children through.
   '@/components/kortix/liquid-glass': { GlassButtons: ({ children }: { children: React.ReactNode }) => children },
   '@/components/kortix/fade-edges': { FadeEdges: ({ children }: { children: React.ReactNode }) => children },
@@ -126,6 +147,7 @@ const fakes: Record<string, Record<string, unknown>> = {
       isError: workspacesFail,
       refetch: async () => {},
     }),
+    useWorkspaceStateAction: () => ({ isPending: false, variables: undefined, mutate() {} }),
   },
   '@/lib/invites/hooks': { useMyInvites: () => ({ data: invitesData }) },
   '@/lib/kortix-web': { KORTIX_WEB_URL: 'https://kortix.test' },

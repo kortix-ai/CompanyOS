@@ -36,7 +36,7 @@ index 2f76e86..a6e876b 100644
  @interface RNUITextViewPressGestureRecognizer : UIGestureRecognizer
  
  @property (nonatomic, assign) BOOL hasLongPressHandler;
-@@ -107,6 +125,65 @@ - (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)preventingGestu
+@@ -107,6 +125,74 @@ - (BOOL)canBePreventedByGestureRecognizer:(UIGestureRecognizer *)preventingGestu
  
  @end
  
@@ -56,17 +56,25 @@ index 2f76e86..a6e876b 100644
 +                          color:(UIColor *)color
 +{
 +  NSTextStorage *text = self.textStorage;
++  if (text == nil || charRange.length == 0 || NSMaxRange(charRange) > text.length) {
++    [super fillBackgroundRectArray:rectArray count:rectCount forCharacterRange:charRange color:color];
++    return;
++  }
 +  UIFont *font = [text attribute:NSFontAttributeName atIndex:charRange.location effectiveRange:nil];
 +  if (font == nil) {
 +    [super fillBackgroundRectArray:rectArray count:rectCount forCharacterRange:charRange color:color];
 +    return;
 +  }
 +  // TextKit may ask for one fill in pieces: only the run's true ends are round.
-+  NSRange run;
++  NSRange run = NSMakeRange(NSNotFound, 0);
 +  [text attribute:NSBackgroundColorAttributeName
 +                atIndex:charRange.location
 +      longestEffectiveRange:&run
 +                inRange:NSMakeRange(0, text.length)];
++  if (run.location == NSNotFound || run.length == 0 || NSMaxRange(run) > text.length) {
++    [super fillBackgroundRectArray:rectArray count:rectCount forCharacterRange:charRange color:color];
++    return;
++  }
 +  const CGFloat kern =
 +      [[text attribute:NSKernAttributeName atIndex:NSMaxRange(run) - 1 effectiveRange:nil] doubleValue];
 +  const BOOL isChip = kern > 0;
@@ -87,6 +95,7 @@ index 2f76e86..a6e876b 100644
 +    const CGFloat left = MAX(0, CGRectGetMinX(box) - (opens && isChip ? 3 : 0));
 +    const CGFloat right =
 +        MIN(container.size.width, CGRectGetMaxX(box) + (!closes || !isChip ? 0 : ends ? 3 - kern : 3));
++    if (right <= left) return;
 +    const CGFloat top = baseline - font.ascender - 1;
 +    const CGRect fill = CGRectMake(left, top, right - left, font.ascender - font.descender + 2);
 +    UIRectCorner corners = 0;
@@ -102,7 +111,7 @@ index 2f76e86..a6e876b 100644
  @interface RNUITextView () <RCTRNUITextViewViewProtocol, UIGestureRecognizerDelegate, UITextViewDelegate>
  
  @end
-@@ -152,14 +229,15 @@ - (instancetype)initWithFrame:(CGRect)frame
+@@ -152,14 +238,15 @@ - (instancetype)initWithFrame:(CGRect)frame
      self.contentView = _view;
      self.clipsToBounds = true;
  
@@ -126,7 +135,7 @@ index 2f76e86..a6e876b 100644
      _textView.scrollEnabled = false;
      _textView.editable = false;
      _textView.selectable = false;
-@@ -189,21 +267,69 @@ - (instancetype)initWithFrame:(CGRect)frame
+@@ -189,21 +276,69 @@ - (instancetype)initWithFrame:(CGRect)frame
    return self;
  }
  
@@ -199,7 +208,7 @@ index 2f76e86..a6e876b 100644
  }
  
  // See RCTParagraphComponentView
-@@ -212,8 +338,18 @@ - (void)prepareForRecycle
+@@ -212,8 +347,18 @@ - (void)prepareForRecycle
    [super prepareForRecycle];
    [self invalidateActivePress];
    [self clearPressHighlight];
@@ -218,7 +227,7 @@ index 2f76e86..a6e876b 100644
    // Reset the frame to zero so that when it properly lays out on the next use
    _textView.frame = CGRectZero;
    _textView.attributedText = nil;
-@@ -263,6 +399,11 @@ - (void)drawRect:(CGRect)rect
+@@ -263,6 +408,11 @@ - (void)drawRect:(CGRect)rect
        _textView.selectedRange = savedRange;
      }
      _suppressSelectionChange = NO;
@@ -230,7 +239,7 @@ index 2f76e86..a6e876b 100644
    }
    if (frameChanged) {
      _textView.frame = _view.frame;
-@@ -274,20 +415,29 @@ - (void)drawRect:(CGRect)rect
+@@ -274,20 +424,29 @@ - (void)drawRect:(CGRect)rect
  
    __block std::vector<std::string> lines;
    const int maxLines = props.numberOfLines;
@@ -274,7 +283,7 @@ index 2f76e86..a6e876b 100644
  
    if (_eventEmitter != nullptr) {
      std::dynamic_pointer_cast<const facebook::react::RNUITextViewEventEmitter>(_eventEmitter)
-@@ -299,26 +449,27 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -299,26 +458,27 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
  {
    const auto &oldViewProps = *std::static_pointer_cast<RNUITextViewProps const>(_props);
    const auto &newViewProps = *std::static_pointer_cast<RNUITextViewProps const>(props);
@@ -307,7 +316,7 @@ index 2f76e86..a6e876b 100644
      _textView.textContainer.lineBreakMode =
          RCTNSLineBreakModeFromEllipsizeMode(newViewProps.ellipsizeMode);
    }
-@@ -328,7 +479,7 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -328,7 +488,7 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
    // is in will have this background color applied. To apply it just to a particular part of a string, you'd need
    // to do <Text><Text style={{backgroundColor: 'blue'}}>Hello</Text></Text>.
    // This is how the base <Text> component works though, so we'll go with it for now. Can change later if we want.
@@ -316,7 +325,7 @@ index 2f76e86..a6e876b 100644
      _textView.backgroundColor = RCTUIColorFromSharedColor(newViewProps.backgroundColor);
    }
  
-@@ -363,12 +514,21 @@ - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecogni
+@@ -363,12 +523,21 @@ - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldRecogni
  - (BOOL)gestureRecognizer:(UIGestureRecognizer *)gestureRecognizer shouldReceiveTouch:(UITouch *)touch
  {
    if (gestureRecognizer == _outsideTapRecognizer) {
@@ -341,7 +350,7 @@ index 2f76e86..a6e876b 100644
    }
    if (gestureRecognizer == _pressGestureRecognizer) {
      const auto location = [touch locationInView:_textView];
-@@ -395,12 +555,17 @@ - (void)handleOutsideTap:(UITapGestureRecognizer *)sender
+@@ -395,12 +564,17 @@ - (void)handleOutsideTap:(UITapGestureRecognizer *)sender
  {
    // Defer past the current event loop turn so any in-flight edit-menu action
    // (Copy / Define / Look Up / …) reads the live selection before we clear it.
@@ -362,7 +371,7 @@ index 2f76e86..a6e876b 100644
    });
  }
  
-@@ -455,6 +620,10 @@ - (CGRect)textRectForHighlightGroup:(NSString *)highlightGroup
+@@ -455,6 +629,10 @@ - (CGRect)textRectForHighlightGroup:(NSString *)highlightGroup
  {
    __block CGRect textRect = CGRectNull;
    const auto fullRange = NSMakeRange(0, _textView.attributedText.length);
@@ -373,7 +382,7 @@ index 2f76e86..a6e876b 100644
    [_textView.attributedText enumerateAttribute:RCTAttributedStringEventEmitterKey
                                         inRange:fullRange
                                         options:0
-@@ -597,6 +766,7 @@ - (void)updatePressHighlight
+@@ -597,6 +775,7 @@ - (void)updatePressHighlight
  
    __block UIBezierPath *highlightPath = nil;
    const auto fullRange = NSMakeRange(0, _textView.attributedText.length);
@@ -381,7 +390,7 @@ index 2f76e86..a6e876b 100644
    [_textView.attributedText enumerateAttribute:RCTAttributedStringEventEmitterKey
                                         inRange:fullRange
                                         options:0
-@@ -750,13 +920,23 @@ - (CGPoint)getLocationOfPress:(UIGestureRecognizer*)sender
+@@ -750,13 +929,23 @@ - (CGPoint)getLocationOfPress:(UIGestureRecognizer*)sender
  
  - (std::shared_ptr<const RNUITextViewChildEventEmitter>)getTouchEventEmitter:(CGPoint)location
  {
@@ -407,7 +416,7 @@ index 2f76e86..a6e876b 100644
      return nullptr;
    }
  
-@@ -768,6 +948,10 @@ - (CGPoint)getLocationOfPress:(UIGestureRecognizer*)sender
+@@ -768,6 +957,10 @@ - (CGPoint)getLocationOfPress:(UIGestureRecognizer*)sender
    }
  
    const auto glyphIndex = [_textView.layoutManager glyphIndexForCharacterAtIndex:characterIndex];
@@ -418,7 +427,7 @@ index 2f76e86..a6e876b 100644
    const auto lineUsedRect = [_textView.layoutManager lineFragmentUsedRectForGlyphAtIndex:glyphIndex
                                                                             effectiveRange:nullptr];
    const auto textContainerLocation = CGPointMake(
-@@ -801,6 +985,7 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
+@@ -801,6 +994,7 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
        _suppressSelectionChange = YES;
        textView.selectedTextRange = nil;
        _suppressSelectionChange = NO;
@@ -426,7 +435,7 @@ index 2f76e86..a6e876b 100644
        return;
      }
  
-@@ -809,6 +994,13 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
+@@ -809,6 +1003,13 @@ - (void)textViewDidChangeSelection:(UITextView *)textView
      [self invalidateActivePress];
      [self clearPressHighlightAfterMinimumDuration];
    }

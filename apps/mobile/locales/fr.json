@@ -23,7 +23,8 @@
     "continue": "Continuer",
     "loadMore": "Charger plus",
     "previous": "Précédent",
-    "next": "Suivant"
+    "next": "Suivant",
+    "openLinkFailed": "Impossible d’ouvrir le lien"
   },
   "auth": {
     "signIn": "Se connecter",
@@ -139,6 +140,12 @@
     "signOutFailed": "Impossible de se déconnecter. Vérifiez votre connexion et réessayez.",
     "signingOut": "Déconnexion…",
     "ssoRequired": "Votre organisation exige l’authentification unique. Continuez plutôt avec le SSO.",
+    "newPassword": "Nouveau mot de passe",
+    "newPasswordPlaceholder": "Nouveau mot de passe (8 caractères min.)",
+    "updatePassword": "Mettre à jour le mot de passe",
+    "updatingPassword": "Mise à jour du mot de passe…",
+    "passwordUpdated": "Mot de passe mis à jour",
+    "passwordUpdateFailed": "Impossible de mettre à jour votre mot de passe. Réessayez.",
     "mfa": {
       "title": "Authentification à deux facteurs",
       "enterCode": "Saisissez le code à 6 chiffres de votre application d’authentification.",
@@ -1214,6 +1221,7 @@
     "currentPlan": "Offre actuelle",
     "includes": "{{plan}} comprend",
     "askOwner": "Demandez à un propriétaire ou un admin de l'espace de travail de passer à un plan supérieur",
+    "loadError": "Impossible de charger votre forfait.",
     "contactSales": "Contacter les ventes",
     "upgradeTo": "Passer à {{plan}}",
     "switchTo": "Basculer vers {{plan}}",
@@ -1371,6 +1379,7 @@
     "loadFailed": "Impossible de charger les espaces de travail",
     "loadFailedBody": "Vérifiez votre connexion et réessayez.",
     "loadOneFailed": "Impossible de charger cet espace de travail",
+    "notFound": "Espace de travail introuvable.",
     "emptyTitle": "Pas encore d'espace de travail",
     "noMatches": "Aucun résultat pour « {{query}} »",
     "noMatchesBody": "Essayez un autre terme de recherche",
@@ -1416,6 +1425,10 @@
       "serverBody": "Réessayez, ou ouvrez un autre espace de travail.",
       "signInAgain": "Se reconnecter"
     },
+    "deletingOn": "Suppression le {{date}}",
+    "setupRequired": "Payé, pas encore de dépôt",
+    "restore": "Restaurer",
+    "setUp": "Configurer",
     "restoreFailed": "Impossible de restaurer cet espace de travail",
     "setUpFailed": "Impossible de configurer cet espace de travail",
     "heardFrom": {
@@ -1480,7 +1493,9 @@
     "askAgentLoadError": "Impossible de joindre « {{title}} ». Touchez-le pour réessayer, ou retirez-le.",
     "askAgentLoading": "« {{title}} » est encore en cours d’ajout. Renvoyez dans un instant.",
     "download": "Télécharger",
-    "fileNoPreview": "Téléchargez le fichier pour l’ouvrir sur cet appareil."
+    "fileNoPreview": "Téléchargez le fichier pour l’ouvrir sur cet appareil.",
+    "open": "Ouvrir",
+    "close": "Fermer"
   },
   "library": {
     "title": "Bibliothèque",
@@ -1494,13 +1509,31 @@
       "sheet": "Feuilles",
       "page": "Pages",
       "canvas": "Canevas",
-      "app": "Apps"
+      "app": "Apps",
+      "appSingular": "App"
     },
     "empty": "Votre bibliothèque est encore vide",
     "emptyFiltered": "Aucun résultat",
     "loadError": "Impossible de charger la bibliothèque.",
     "openAppError": "Impossible d’ouvrir cette app",
-    "clearFilter": "Tout afficher à nouveau"
+    "clearFilter": "Tout afficher à nouveau",
+    "urlCopied": "URL copiée",
+    "copyUrl": "Copier l’URL",
+    "allTypes": "Tous les types",
+    "view": {
+      "grid": "Grille",
+      "list": "Liste"
+    },
+    "filter": "Filtrer",
+    "sortBy": "Trier par",
+    "sort": {
+      "updated": "Dernière mise à jour",
+      "name": "Nom",
+      "created": "Création"
+    },
+    "viewSection": "Affichage",
+    "sortSection": "Tri",
+    "options": "Options de la bibliothèque"
   },
   "review": {
     "risk": {

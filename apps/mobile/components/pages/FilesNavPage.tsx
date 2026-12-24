@@ -46,10 +46,10 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { BackHandler, Platform, Pressable, ScrollView, View, type FlatList, type ListRenderItem } from 'react-native';
+import { BackHandler, Platform, Pressable, ScrollView, useWindowDimensions, View, type FlatList, type ListRenderItem } from 'react-native';
 import { useFocusEffect } from 'expo-router/react-navigation';
 import type { BottomSheetModal } from '@gorhom/bottom-sheet';
-import { SheetScrollView } from '@/components/kortix/sheet-parts';
+import { SheetFlatList, SheetScrollView } from '@/components/kortix/sheet-parts';
 import { useColorScheme } from 'nativewind';
 import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -76,6 +76,7 @@ import { CopyContentButton, KortixBottomSheetModal, useContentSheetBottomInset }
 import { NATIVE_MENU_AVAILABLE, NativeMenuButton } from '@/components/kortix/native-menu-button';
 import { POP_IN, PUSH_IN, SheetBackButton } from '@/components/kortix/sheet-push';
 import { useToast } from '@/components/kortix/toast-provider';
+import { useProjectDrawerOpen } from '@/components/session/ProjectRoutes';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -97,6 +98,7 @@ import {
   ListIcon,
   SlidersHorizontalIcon,
   SquaresFourIcon,
+  CaretRightIcon as ChevronRight,
 } from '@/lib/icons';
 import {
   useProjectBranches,
@@ -188,6 +190,9 @@ function fileSizeLabel(size: number | undefined): string | undefined {
 
 // ─── Version sheet ────────────────────────────────────────────────────────────
 
+const branchKeyExtractor = (branch: ProjectBranch) => branch.name;
+const commitKeyExtractor = (commit: ProjectCommit) => commit.hash;
+
 function VersionSheet({
   branches,
   defaultBranch,
@@ -203,38 +208,49 @@ function VersionSheet({
 }) {
   const insets = useSafeAreaInsets();
   const sorted = useMemo(() => orderVersions(branches, defaultBranch), [branches, defaultBranch]);
+  const renderBranch = useCallback(
+    ({ item: b, index }: { item: ProjectBranch; index: number }) => (
+      <SettingsGroupItem index={index} count={sorted.length}>
+        <SettingsRow
+          icon={GitBranchIcon}
+          label={versionLabel(b.name, branches)}
+          value={b.name === defaultBranch ? 'Default' : b.committed_at ? relativeTime(b.committed_at) : undefined}
+          checked={b.name === value}
+          right={null}
+          onPress={() => {
+            haptics.selection();
+            onSelect(b.name);
+          }}
+        />
+      </SettingsGroupItem>
+    ),
+    [branches, defaultBranch, onSelect, sorted.length, value],
+  );
+
+  const emptyComponent =
+    isLoading && sorted.length === 0 ? (
+      <View className="gap-3">
+        <Skeleton className="h-12 w-full rounded-2xl" />
+        <Skeleton className="h-12 w-full rounded-2xl" />
+      </View>
+    ) : (
+      <Text variant="muted" className="px-2 py-6">
+        No versions yet
+      </Text>
+    );
+
   return (
-    <SheetScrollView
+    <SheetFlatList<ProjectBranch>
+      data={sorted}
+      keyExtractor={branchKeyExtractor}
+      renderItem={renderBranch}
+      ListEmptyComponent={emptyComponent}
+      initialNumToRender={12}
+      maxToRenderPerBatch={10}
+      windowSize={5}
       showsVerticalScrollIndicator={false}
-      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: Math.max(insets.bottom, 16) + 8 }}>
-      {isLoading && sorted.length === 0 ? (
-        <View className="gap-3">
-          <Skeleton className="h-12 w-full rounded-2xl" />
-          <Skeleton className="h-12 w-full rounded-2xl" />
-        </View>
-      ) : sorted.length === 0 ? (
-        <Text variant="muted" className="px-2 py-6">
-          No versions yet
-        </Text>
-      ) : (
-        <SettingsGroup>
-          {sorted.map((b) => (
-            <SettingsRow
-              key={b.name}
-              icon={GitBranchIcon}
-              label={versionLabel(b.name, branches)}
-              value={b.name === defaultBranch ? 'Default' : b.committed_at ? relativeTime(b.committed_at) : undefined}
-              checked={b.name === value}
-              right={null}
-              onPress={() => {
-                haptics.selection();
-                onSelect(b.name);
-              }}
-            />
-          ))}
-        </SettingsGroup>
-      )}
-    </SheetScrollView>
+      contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: Math.max(insets.bottom, 16) + 8 }}
+    />
   );
 }
 
@@ -317,51 +333,67 @@ export function FileSheetBody({
 
   if (view.kind === 'history') {
     const commits = history.data?.commits ?? [];
+    const historyLoading = Boolean(projectId && file.path && ref_) && history.isPending;
+    const historyEmpty = historyLoading ? (
+      <View className="gap-3">
+        <Skeleton className="h-12 w-full rounded-2xl" />
+        <Skeleton className="h-12 w-full rounded-2xl" />
+        <Skeleton className="h-12 w-full rounded-2xl" />
+      </View>
+    ) : history.isError ? (
+      <Text variant="muted" className="px-2 py-6 text-center">
+        Unable to load the history
+      </Text>
+    ) : (
+      <Text variant="muted" className="px-2 py-6 text-center">
+        No checkpoints for this file yet
+      </Text>
+    );
+
     return (
       <Animated.View key="history" entering={returning ? POP_IN : PUSH_IN} style={{ flex: 1 }}>
-        <SheetScrollView
+        <SheetFlatList<ProjectCommit>
           style={{ flex: 1 }}
-          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: contentInset }}
-          showsVerticalScrollIndicator={false}>
-          {history.isLoading ? (
-            <View className="gap-3">
-              <Skeleton className="h-12 w-full rounded-2xl" />
-              <Skeleton className="h-12 w-full rounded-2xl" />
-              <Skeleton className="h-12 w-full rounded-2xl" />
-            </View>
-          ) : history.isError ? (
-            <Text variant="muted" className="px-2 py-6 text-center">
-              Unable to load the history
-            </Text>
-          ) : commits.length === 0 ? (
-            <Text variant="muted" className="px-2 py-6 text-center">
-              No checkpoints for this file yet
-            </Text>
-          ) : (
-            <SettingsGroup>
-              {commits.map((c) => (
-                <SettingsRow
-                  key={c.hash}
-                  icon={GitCommitIcon}
-                  label={c.subject || '(no message)'}
-                  value={relativeTime(c.committed_at || c.authored_at)}
-                  onPress={() => onNavigate({ kind: 'commit', commit: c }, false)}
-                />
-              ))}
-            </SettingsGroup>
+          data={historyLoading || history.isError ? [] : commits}
+          keyExtractor={commitKeyExtractor}
+          renderItem={({ item: c, index }) => (
+            <SettingsGroupItem index={index} count={commits.length}>
+              <SettingsRow
+                icon={GitCommitIcon}
+                label={c.subject || '(no message)'}
+                accessibilityLabel={`${c.subject || '(no message)'}, ${relativeTime(c.committed_at || c.authored_at)}`}
+                // A long message truncates; the date never does (a row's `value` would).
+                right={
+                  <View className="flex-row items-center gap-3">
+                    <Text variant="muted" className="text-base tabular-nums">
+                      {relativeTime(c.committed_at || c.authored_at)}
+                    </Text>
+                    <Icon as={ChevronRight} size={16} className="text-muted-foreground" />
+                  </View>
+                }
+                onPress={() => onNavigate({ kind: 'commit', commit: c }, false)}
+              />
+            </SettingsGroupItem>
           )}
-        </SheetScrollView>
+          ListEmptyComponent={historyEmpty}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
+          contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: contentInset }}
+          showsVerticalScrollIndicator={false}
+        />
       </Animated.View>
     );
   }
 
   const previewType = getFilePreviewType(file.name);
+  const contentLoading = Boolean(projectId && file.path && ref_) && content.isPending;
   return (
     <Animated.View key="preview" entering={returning ? POP_IN : undefined} style={{ flex: 1 }}>
       {/* The document fills the sheet and scrolls under the pinned bar; the
           renderers end their content `contentInset` above the edge. */}
       <FilePreviewBottomInsetContext.Provider value={contentInset}>
-        {content.isLoading ? (
+        {contentLoading ? (
           <View className="flex-1 items-center justify-center" style={{ paddingBottom: contentInset }}>
             <KortixLoader size="small" />
           </View>
@@ -424,11 +456,15 @@ function FileTile({
   onPress: (file: SandboxFile) => void;
 }) {
   const second = detail ?? (file.type === 'file' ? fileSizeLabel(file.size) : undefined);
+  const accessibilityLabel =
+    file.type === 'directory'
+      ? [file.name, 'folder', detail].filter(Boolean).join(', ')
+      : [file.name, second].filter(Boolean).join(', ');
   return (
     <Pressable
       onPress={() => onPress(file)}
       accessibilityRole="button"
-      accessibilityLabel={file.name}
+      accessibilityLabel={accessibilityLabel}
       className="gap-3 overflow-hidden rounded-2xl bg-card p-4 active:bg-accent">
       {/* The glyph's visible left edge sits ~3pt inside its box: pull it back so it
           lines up with the name below. */}
@@ -463,7 +499,8 @@ export function FilesNavPage({
   const isDark = colorScheme === 'dark';
   const glassy = useLiquidGlassAvailable();
   const pageBackground = THEME[isDark ? 'dark' : 'light'].background;
-  const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
+  const isDrawerOpen = useProjectDrawerOpen();
   const sheetBottomInset = useContentSheetBottomInset();
   const toast = useToast();
   const { scrollY, onScroll: headerOnScroll, headerInset } = useCollapsibleHeaderScroll();
@@ -577,15 +614,17 @@ export function FilesNavPage({
 
   // The list on screen: a folder level, or the search results.
   const listQuery = searching ? searchQuery : dirQuery;
-  const listLoading = listQuery.isLoading || (!ref_ && branchesQuery.isLoading);
+  const listEnabled = Boolean(projectId && ref_ && (!searching || query.trim()));
+  const listLoading =
+    (listEnabled && listQuery.isPending) || (!ref_ && Boolean(projectId) && branchesQuery.isPending);
   // A folder over one page (500 entries) loads the rest on "Load more items".
   const moreEntries = !searching && dirQuery.hasNextPage;
   // A failed "Load more" keeps the rows on screen; the footer reports it.
   const nextPageFailed = !searching && dirQuery.isFetchNextPageError;
 
   // Back inside a folder goes up one folder, not to project home (Jay,
-  // 2026-09-22). Active only while this screen is focused and no file preview
-  // sheet is open, so the sheet closes before the folder navigates up.
+  // 2026-09-22). Active only while this screen is focused, the drawer is
+  // closed, and no file preview sheet is open, so the drawer or sheet closes first.
   const goUp = useCallback(() => {
     haptics.tap();
     setPath((current) => current.split('/').filter(Boolean).slice(0, -1).join('/'));
@@ -593,13 +632,13 @@ export function FilesNavPage({
   }, []);
   useFocusEffect(
     useCallback(() => {
-      if (Platform.OS !== 'android' || !path || openFile != null) return undefined;
+      if (Platform.OS !== 'android' || !path || openFile != null || isDrawerOpen) return undefined;
       const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
         goUp();
         return true;
       });
       return () => subscription.remove();
-    }, [path, openFile, goUp]),
+    }, [path, openFile, isDrawerOpen, goUp]),
   );
 
   const onRowPress = useCallback((file: SandboxFile) => {
@@ -1018,12 +1057,17 @@ export function FilesNavPage({
       </KortixBottomSheetModal>
 
       {/* Version picker */}
-      <KortixBottomSheetModal ref={versionSheetRef} title="Version" enableDynamicSizing maxDynamicContentSize={Math.floor(insets.top + 600)} enablePanDownToClose>
+      <KortixBottomSheetModal
+        ref={versionSheetRef}
+        title="Version"
+        enableDynamicSizing
+        maxDynamicContentSize={Math.floor(windowHeight * 0.85)}
+        enablePanDownToClose>
         <VersionSheet
           branches={branchesQuery.data?.branches ?? []}
           defaultBranch={defaultBranch}
           value={ref_}
-          isLoading={branchesQuery.isLoading || branchesQuery.isFetching}
+          isLoading={branchesQuery.isPending || branchesQuery.isFetching}
           onSelect={(r) => {
             setRef(r);
             setPath('');

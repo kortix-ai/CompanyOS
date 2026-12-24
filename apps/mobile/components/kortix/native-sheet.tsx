@@ -258,13 +258,13 @@ function NativeSheetPresented({
   // an `isOpen` left true here would never present again.
   const finish = React.useCallback(
     (native: boolean) => {
+      // Idempotency guard: ignore duplicate dismiss events after already closed.
+      if (phaseRef.current === 'closed') return;
       // `present()` during a close from code: the native side presents again on
-      // its own (its `onWillAppear` arrives before this `onDismiss`), so the body
-      // and the appeared flag stay. The close still counts for the call site.
-      if (native || phaseRef.current !== 'open') {
-        appearedRef.current = false;
-        setPhaseBoth('closed');
-      }
+      // its own, so ignore the stale `onDismiss` from the prior dismissal.
+      if (!native && phaseRef.current === 'open') return;
+      appearedRef.current = false;
+      setPhaseBoth('closed');
       onChangeRef.current?.(-1, 0, 0 as never);
       onDismissRef.current?.();
     },

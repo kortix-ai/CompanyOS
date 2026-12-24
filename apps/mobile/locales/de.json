@@ -23,7 +23,8 @@
     "continue": "Weiter",
     "loadMore": "Mehr laden",
     "previous": "Vorherige",
-    "next": "Nächste"
+    "next": "Nächste",
+    "openLinkFailed": "Link konnte nicht geöffnet werden"
   },
   "auth": {
     "signIn": "Anmelden",
@@ -139,6 +140,12 @@
     "signOutFailed": "Abmelden fehlgeschlagen. Prüfe deine Verbindung und versuche es erneut.",
     "signingOut": "Wird abgemeldet…",
     "ssoRequired": "Deine Organisation verlangt Single Sign-on. Fahre stattdessen mit SSO fort.",
+    "newPassword": "Neues Passwort",
+    "newPasswordPlaceholder": "Neues Passwort (mind. 8 Zeichen)",
+    "updatePassword": "Passwort aktualisieren",
+    "updatingPassword": "Passwort wird aktualisiert…",
+    "passwordUpdated": "Passwort aktualisiert",
+    "passwordUpdateFailed": "Passwort konnte nicht aktualisiert werden. Versuche es erneut.",
     "mfa": {
       "title": "Zwei-Faktor-Authentifizierung",
       "enterCode": "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
@@ -1214,6 +1221,7 @@
     "currentPlan": "Aktueller Tarif",
     "includes": "{{plan}} enthält",
     "askOwner": "Bitte einen Inhaber oder Admin des Workspace um ein Upgrade",
+    "loadError": "Dein Plan konnte nicht geladen werden.",
     "contactSales": "Vertrieb kontaktieren",
     "upgradeTo": "Upgrade auf {{plan}}",
     "switchTo": "Zu {{plan}} wechseln",
@@ -1371,6 +1379,7 @@
     "loadFailed": "Workspaces konnten nicht geladen werden",
     "loadFailedBody": "Prüfe deine Verbindung und versuche es erneut.",
     "loadOneFailed": "Dieser Workspace konnte nicht geladen werden",
+    "notFound": "Workspace nicht gefunden.",
     "emptyTitle": "Noch keine Workspaces",
     "noMatches": "Keine Treffer für „{{query}}“",
     "noMatchesBody": "Versuche einen anderen Suchbegriff",
@@ -1416,6 +1425,10 @@
       "serverBody": "Versuche es erneut, oder öffne einen anderen Workspace.",
       "signInAgain": "Erneut anmelden"
     },
+    "deletingOn": "Wird am {{date}} gelöscht",
+    "setupRequired": "Bezahlt, noch kein Repository",
+    "restore": "Wiederherstellen",
+    "setUp": "Einrichten",
     "restoreFailed": "Arbeitsbereich konnte nicht wiederhergestellt werden",
     "setUpFailed": "Arbeitsbereich konnte nicht eingerichtet werden",
     "heardFrom": {
@@ -1480,7 +1493,9 @@
     "askAgentLoadError": "„{{title}}“ konnte nicht angehängt werden. Tippe darauf, um es erneut zu versuchen, oder entferne es.",
     "askAgentLoading": "„{{title}}“ wird noch angehängt. Sende gleich noch einmal.",
     "download": "Herunterladen",
-    "fileNoPreview": "Laden Sie die Datei herunter, um sie auf diesem Gerät zu öffnen."
+    "fileNoPreview": "Laden Sie die Datei herunter, um sie auf diesem Gerät zu öffnen.",
+    "open": "Öffnen",
+    "close": "Schließen"
   },
   "library": {
     "title": "Bibliothek",
@@ -1494,13 +1509,31 @@
       "sheet": "Tabellen",
       "page": "Seiten",
       "canvas": "Leinwände",
-      "app": "Apps"
+      "app": "Apps",
+      "appSingular": "App"
     },
     "empty": "Deine Bibliothek ist noch leer",
     "emptyFiltered": "Keine Treffer",
     "loadError": "Bibliothek konnte nicht geladen werden.",
     "openAppError": "App konnte nicht geöffnet werden",
-    "clearFilter": "Zeigt wieder alles"
+    "clearFilter": "Zeigt wieder alles",
+    "urlCopied": "URL kopiert",
+    "copyUrl": "URL kopieren",
+    "allTypes": "Alle Arten",
+    "view": {
+      "grid": "Raster",
+      "list": "Liste"
+    },
+    "filter": "Filtern",
+    "sortBy": "Sortieren nach",
+    "sort": {
+      "updated": "Zuletzt aktualisiert",
+      "name": "Name",
+      "created": "Erstellt"
+    },
+    "viewSection": "Ansicht",
+    "sortSection": "Sortierung",
+    "options": "Bibliotheksoptionen"
   },
   "review": {
     "risk": {

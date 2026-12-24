@@ -41,22 +41,28 @@ export function CodeDots({
   const colors = useThemePalette();
   return (
     <View style={styles.row}>
-      {SLOTS.map((i) => (
-        <View key={i} style={styles.slot}>
-          {value[i] ? (
-            <Text className="font-roobert-semibold" style={styles.digit} maxFontSizeMultiplier={1.3}>
-              {value[i]}
-            </Text>
-          ) : (
-            <View
-              style={[
-                styles.ring,
-                { borderColor: invalid ? colors.destructive : colors.mutedForeground },
-              ]}
-            />
-          )}
-        </View>
-      ))}
+      <View
+        style={styles.slots}
+        accessible={false}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants">
+        {SLOTS.map((i) => (
+          <View key={i} style={styles.slot}>
+            {value[i] ? (
+              <Text className="font-roobert-semibold" style={styles.digit} maxFontSizeMultiplier={1.3}>
+                {value[i]}
+              </Text>
+            ) : (
+              <View
+                style={[
+                  styles.ring,
+                  { borderColor: invalid ? colors.destructive : colors.mutedForeground },
+                ]}
+              />
+            )}
+          </View>
+        ))}
+      </View>
       <TextInput
         value={value}
         onChangeText={(text) => onChangeText(codeDigits(text))}
@@ -80,6 +86,7 @@ export function CodeDots({
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignSelf: 'center' },
+  slots: { flexDirection: 'row' },
   slot: { width: 32, height: 44, alignItems: 'center', justifyContent: 'center' },
   ring: { width: 13, height: 13, borderRadius: 6.5, borderWidth: 1.5 },
   digit: { fontSize: 26, lineHeight: 32, fontVariant: ['tabular-nums'] },

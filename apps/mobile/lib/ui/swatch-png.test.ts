@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { inflateSync } from 'node:zlib';
 
-import { circleSwatchPng, parseHexColor } from './swatch-png';
+import { circleSwatchPng, MAX_SWATCH_CACHE_ENTRIES, parseHexColor, swatchCacheSize } from './swatch-png';
 
 function decode(url: string) {
   expect(url.startsWith('data:image/png;base64,')).toBe(true);
@@ -42,5 +42,13 @@ describe('circleSwatchPng', () => {
     expect(circleSwatchPng('rgb(1,2,3)')).toBeNull();
     expect(parseHexColor('#abc')).toEqual([0xaa, 0xbb, 0xcc, 255]);
     expect(parseHexColor('#11223380')).toEqual([0x11, 0x22, 0x33, 0x80]);
+  });
+
+  test('cache size stays bounded when many unique colours are generated', () => {
+    for (let i = 0; i < MAX_SWATCH_CACHE_ENTRIES + 25; i++) {
+      const hex = `#${i.toString(16).padStart(6, '0')}`;
+      expect(circleSwatchPng(hex, 8)).toBeTruthy();
+    }
+    expect(swatchCacheSize()).toBeLessThanOrEqual(MAX_SWATCH_CACHE_ENTRIES);
   });
 });

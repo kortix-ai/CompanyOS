@@ -19,22 +19,9 @@ import { LinearGradient } from 'expo-linear-gradient';
 
 import { useSheetBackground } from '@/components/kortix/sheet';
 import { SurfaceContext } from '@/components/kortix/surface-context';
+import { loadMaskedView } from '@/lib/ui/masked-view';
 import { withAlpha } from '@/lib/utils/theme';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
-
-type MaskedViewType = React.ComponentType<{ maskElement: React.ReactElement; style?: ViewStyle; children: React.ReactNode }>;
-
-let maskedView: MaskedViewType | null | undefined;
-function loadMaskedView(): MaskedViewType | null {
-  if (Platform.OS !== 'ios') return null;
-  if (maskedView !== undefined) return maskedView;
-  try {
-    maskedView = (require('@react-native-masked-view/masked-view') as { default: MaskedViewType }).default;
-  } catch {
-    maskedView = null;
-  }
-  return maskedView;
-}
 
 /** Only the mask's alpha counts: opaque shows the content, clear hides it. */
 const OPAQUE = 'black';

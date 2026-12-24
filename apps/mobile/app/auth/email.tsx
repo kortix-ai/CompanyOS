@@ -43,6 +43,7 @@ import { Text } from '@/components/ui/text';
 import { API_URL } from '@/api/config';
 import { useAuthContext, useLanguage } from '@/contexts';
 import { magicLinkEnabled, passwordEnabled, type AuthMethod } from '@/lib/auth/auth-config';
+import { mfaChallengeRequired } from '@/lib/auth/mfa';
 import { emailRequiresSso } from '@/lib/auth/sso-required';
 import { log } from '@/lib/logger';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
@@ -120,6 +121,8 @@ export default function EmailAuthScreen() {
   const [sentEmail, setSentEmail] = React.useState<string | null>(null);
 
   const passwordRef = React.useRef<TextInputInstance>(null);
+  // Synchronous guard against double-taps before React renders `disabled={busy}`.
+  const submittingRef = React.useRef(false);
   // Set when the user switches to a password, so the new field takes focus.
   const focusPasswordOnMount = React.useRef(false);
 
@@ -160,10 +163,12 @@ export default function EmailAuthScreen() {
   // whether the domain requires single sign-on first (every door but SSO's).
   const submitEmail = React.useCallback(
     async (invalid: string | null, run: (trimmedEmail: string) => Promise<void>, checkSso = true) => {
+      if (submittingRef.current) return;
       if (invalid) {
         setErrorMessage(invalid);
         return;
       }
+      submittingRef.current = true;
       setLoading(true);
       clearMessages();
       try {
@@ -173,7 +178,11 @@ export default function EmailAuthScreen() {
           return;
         }
         await run(trimmedEmail);
+      } catch (err: any) {
+        log.error('Email auth exception:', err);
+        setErrorMessage(err?.message || 'Could not complete your request. Try again.');
       } finally {
+        submittingRef.current = false;
         setLoading(false);
       }
     },
@@ -200,7 +209,7 @@ export default function EmailAuthScreen() {
           setErrorMessage(friendlySignInError(res?.error?.message));
           return;
         }
-        router.replace('/');
+        router.replace(mfaChallengeRequired(res.data?.session ?? null) ? '/auth/mfa' : '/');
       } catch (err: any) {
         log.error('Email sign-in exception:', err);
         setErrorMessage(err?.message || 'Could not sign in.');
@@ -226,7 +235,7 @@ export default function EmailAuthScreen() {
           setInfo('Check your email to confirm your account, then sign in.');
           return;
         }
-        router.replace('/');
+        router.replace(mfaChallengeRequired(res.data?.session ?? null) ? '/auth/mfa' : '/');
       } catch (err: any) {
         log.error('Sign-up exception:', err);
         setErrorMessage(err?.message || 'Could not create your account.');
@@ -487,7 +496,7 @@ export default function EmailAuthScreen() {
                   <View className="mt-2 flex-row items-center justify-center">
                     {methodSwitch}
                     {method === 'password' && (
-                      <Button variant="ghost" size="sm" disabled={busy} onPress={handleForgotPassword}>
+                      <Button variant="ghost" size="sm" disabled={busy} onPress={() => void handleForgotPassword()}>
                         <Text className="text-muted-foreground">Forgot password?</Text>
                       </Button>
                     )}

@@ -17,8 +17,11 @@ const none = () => null;
 let url = 'https://api.example.test/v1/artifacts/s/first/';
 let error: ApiError | null = null;
 let mounts = 0;
+let refetchCalls = 0;
+let windowDims = { width: 393, height: 852 };
 let finishRefetch: (() => void) | undefined;
 const refetch = async () => {
+  refetchCalls += 1;
   if (finishRefetch)
     await new Promise<void>((resolve) => {
       finishRefetch = resolve;
@@ -44,7 +47,7 @@ mock.module('react-native', () => ({
     absoluteFill: { position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 },
     create: <T,>(styles: T) => styles,
   },
-  useWindowDimensions: () => ({ width: 393, height: 852 }),
+  useWindowDimensions: () => windowDims,
 }));
 mock.module('@rn-primitives/portal', () => ({
   Portal: (props: Props) => React.createElement('portal', props, props.children),
@@ -131,13 +134,16 @@ mock.module('@/components/kortix/toast-provider', () => ({
   useToast: () => ({ error: none, success: none }),
 }));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
-mock.module('@/components/ui/icon', () => ({ Icon: none }));
+mock.module('@/components/ui/icon', () => ({
+  Icon: (props: Props) => React.createElement('icon', { name: (props.as as { displayName?: string })?.displayName }),
+}));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
+const namedIcon = (displayName: string) => Object.assign(() => null, { displayName });
 mock.module('@/lib/icons', () => ({
-  CaretLeftIcon: none,
-  DotsThreeIcon: none,
-  ExportIcon: none,
-  XIcon: none,
+  CaretLeftIcon: namedIcon('CaretLeftIcon'),
+  DotsThreeIcon: namedIcon('DotsThreeIcon'),
+  ExportIcon: namedIcon('ExportIcon'),
+  XIcon: namedIcon('XIcon'),
 }));
 mock.module('@/lib/haptics', () => ({
   haptics: { tap: none, warning: none, success: none },
@@ -170,6 +176,8 @@ afterEach(async () => {
     snapshotUri: null,
   });
   error = null;
+  refetchCalls = 0;
+  windowDims = { width: 393, height: 852 };
   finishRefetch = undefined;
   url = 'https://api.example.test/v1/artifacts/s/first/';
 });
@@ -288,4 +296,47 @@ test('renders via root Portal on iOS (never FullWindowOverlay) with empty transf
   const styles = Array.isArray(surface?.props.style) ? surface.props.style : [surface?.props.style];
   const animated = styles.find((s: Record<string, unknown> | null) => s && Array.isArray(s.transform));
   expect(animated?.transform).toEqual([]);
+});
+
+test('rapid double reload fires only one refetch and one WebView remount (M1)', async () => {
+  mounts = 0;
+  store.setState({ userId: 'user-a' });
+  store.getState().setProjectId('project-a');
+  store.getState().open({ projectId: 'project-a', artifactId: 'artifact-a' });
+  await act(async () => {
+    tree = create(screen());
+  });
+  finishRefetch = none;
+  await act(async () => {
+    const onReload = tree?.root.findByProps({ 'data-artifact-actions': true }).props.onReload;
+    void onReload();
+    void onReload();
+  });
+  expect(refetchCalls).toBe(1);
+  await act(async () => {
+    finishRefetch?.();
+  });
+  expect(mounts).toBe(2);
+});
+
+test('rotating orientation invalidates pre-rotation sourceRect for fold-back (F3)', async () => {
+  store.setState({ userId: 'user-a' });
+  store.getState().setProjectId('project-a');
+  store.getState().open(
+    { projectId: 'project-a', artifactId: 'artifact-a' },
+    { sourceRect: { x: 16, y: 120, width: 361, height: 220 }, sourceRadius: 24 },
+  );
+  await act(async () => {
+    tree = create(screen());
+  });
+  const closeIcon = () =>
+    tree?.root
+      .findByProps({ accessibilityLabel: 'artifacts.close' })
+      .findByType('icon' as never).props.name;
+  expect(closeIcon()).toBe('CaretLeftIcon');
+
+  // Rotate from portrait to landscape: stale portrait sourceRect is dropped.
+  windowDims = { width: 852, height: 393 };
+  await act(async () => tree?.update(screen()));
+  expect(closeIcon()).toBe('XIcon');
 });

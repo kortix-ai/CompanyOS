@@ -59,6 +59,7 @@ import {
   syncPushRegistration,
 } from '@/lib/notifications/registration';
 import { projectHref } from '@/lib/projects/switcher';
+import { markLaunchedFromNotification } from '@/lib/updates/launch-update';
 import { addResumeListener } from '@/lib/utils/app-resume';
 import { useNotificationStore } from '@/stores/notification-store';
 import { usePushStore } from '@/stores/push-store';
@@ -67,7 +68,16 @@ import { usePushStore } from '@/stores/push-store';
 const PUSH_RESUME_DELAY_MS = 600;
 
 /** Tapped notification ids already handled (the listener and the cold-start read can both see one). */
+const MAX_HANDLED_RESPONSES = 200;
 const handledResponses = new Set<string>();
+
+function rememberHandledResponse(id: string) {
+  handledResponses.add(id);
+  if (handledResponses.size > MAX_HANDLED_RESPONSES) {
+    const oldest = handledResponses.values().next().value;
+    if (oldest !== undefined) handledResponses.delete(oldest);
+  }
+}
 
 /** Mark inbox rows read, then refetch the inbox. Fire and forget: a failure leaves the rows unread. */
 function markRead(ids: string[], queryClient: QueryClient) {
@@ -110,7 +120,7 @@ function handleResponse(
   if (!answer && response.actionIdentifier !== Notifications.DEFAULT_ACTION_IDENTIFIER) return;
   const id = response.notification.request.identifier;
   if (handledResponses.has(id)) return;
-  handledResponses.add(id);
+  rememberHandledResponse(id);
   // A release build ignores a push from another backend (KRTX-2938). A local
   // build's API_URL is a LAN host, never the stack's public KORTIX_URL.
   if (pushFromOtherBackend(raw, API_URL) && !__DEV__) return;
@@ -180,9 +190,9 @@ function setUpNotifications() {
 }
 
 export function PushNotificationsBridge() {
-  const { isAuthenticated, isLoading, mfaRequired } = useAuthContext();
-  // A session that owes the TOTP code gets no pushes and opens no session.
-  const signedIn = isAuthenticated && !mfaRequired;
+  const { isAuthenticated, isLoading, mfaRequired, passwordRecoveryRequired } = useAuthContext();
+  // A session that owes the TOTP code or password recovery gets no pushes and opens no session.
+  const signedIn = isAuthenticated && !mfaRequired && !passwordRecoveryRequired;
   // Auth resolved with no session. While auth loads (a cold-start tap), a tap waits.
   const signedOut = !isLoading && !isAuthenticated;
   const router = useRouter();
@@ -237,7 +247,9 @@ export function PushNotificationsBridge() {
           void queryClient.invalidateQueries({ queryKey: qk.notifications.scope() });
         })
       );
-      handleResponse(Notifications.getLastNotificationResponse(), queryClient, signedOutRef, signedInRef);
+      const lastResponse = Notifications.getLastNotificationResponse();
+      if (lastResponse) markLaunchedFromNotification();
+      handleResponse(lastResponse, queryClient, signedOutRef, signedInRef);
       Notifications.clearLastNotificationResponse();
     } catch (error) {
       log.warn('[PUSH] Notification listeners not set:', error);

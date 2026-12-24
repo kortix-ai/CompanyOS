@@ -13,6 +13,8 @@ import {
 import { LinearGradient } from 'expo-linear-gradient';
 import { ScrollView as GHScrollView } from 'react-native-gesture-handler';
 
+import { Button } from '@/components/ui/button';
+import { Text } from '@/components/ui/text';
 import { InlineCode } from '@/components/markdown/inline-code';
 import { InlineMath } from '@/components/markdown/math';
 import { MarkdownText } from '@/components/markdown/markdown-text';
@@ -28,6 +30,7 @@ import {
   TABLE_COLUMN_GAP,
   computeMobileTableLayout,
   nodeText,
+  tableColumnCount,
   tableColumnMeta,
   tableSections,
 } from '@/lib/markdown/table-layout';
@@ -76,6 +79,13 @@ const BODY_TEXT_STYLE: TextStyle = {
   ...(Platform.OS === 'ios' ? { fontWeight: '400' } : null),
 };
 
+/**
+ * Body rows drawn at first, and added by each Show more rows. Every row is a
+ * native view per cell: a 1 MB table has hundreds of thousands of them.
+ */
+const FIRST_ROWS = 100;
+const MORE_ROWS = 200;
+
 const HEADER_PAD_TOP = 4;
 const HEADER_PAD_BOTTOM = 11;
 const ROW_PAD_VERTICAL = 13;
@@ -117,7 +127,7 @@ function inlineMark(type: string, palette: MarkdownPalette): TextStyle | null {
 }
 
 /** Inline content of a table cell, in the cell's own type. */
-function renderInline(node: AstNode, style: TextStyle, isDark: boolean, palette: MarkdownPalette, href?: unknown): React.ReactNode {
+function renderInline(node: AstNode, style: TextStyle, isDark: boolean, palette: MarkdownPalette, width: number, href?: unknown): React.ReactNode {
   return node.children.map((child, i) => {
     switch (child.type) {
       case 'text':
@@ -136,7 +146,7 @@ function renderInline(node: AstNode, style: TextStyle, isDark: boolean, palette:
       case 'code_inline':
       case 'kbd':
         return (
-          <InlineCode key={i} code={child.content ?? ''} keycap={child.type === 'kbd'} isDark={isDark} line={TYPE.table} place={child} />
+          <InlineCode key={i} code={child.content ?? ''} keycap={child.type === 'kbd'} isDark={isDark} line={TYPE.table} place={child} maxWidth={width} />
         );
       case 'math_inline':
         return (
@@ -158,7 +168,7 @@ function renderInline(node: AstNode, style: TextStyle, isDark: boolean, palette:
         const mark = inlineMark(child.type, palette);
         return (
           <React.Fragment key={i}>
-            {renderInline(child, mark ? { ...style, ...mark } : style, isDark, palette, child.type === 'link' ? child.attributes?.href : href)}
+            {renderInline(child, mark ? { ...style, ...mark } : style, isDark, palette, width, child.type === 'link' ? child.attributes?.href : href)}
           </React.Fragment>
         );
       }
@@ -214,12 +224,10 @@ export function MarkdownTable({
   const bleed = useContext(TableBleedContext);
   const [viewport, setViewport] = useState(0);
   const [atScrollEnd, setAtScrollEnd] = useState(false);
+  const [bodyLimit, setBodyLimit] = useState(FIRST_ROWS);
 
   const sections = useMemo(() => tableSections(node), [node]);
-  const colCount = useMemo(
-    () => Math.max(0, ...sections.flatMap((s) => s.rows.map((r) => r.length))),
-    [sections],
-  );
+  const colCount = useMemo(() => tableColumnCount(sections), [sections]);
   const columnMeta = useMemo(() => tableColumnMeta(sections, colCount), [sections, colCount]);
 
   // Seed with typical transcript width (`windowWidth - 32`) before onLayout
@@ -255,9 +263,15 @@ export function MarkdownTable({
   if (colCount === 0) return <View />;
 
   const flatRows: Array<{ isHeader: boolean; row: AstNode[]; key: string }> = [];
+  let bodyRows = 0;
+  let hiddenRows = 0;
   for (let sIdx = 0; sIdx < sections.length; sIdx++) {
     const section = sections[sIdx];
     for (let rIdx = 0; rIdx < section.rows.length; rIdx++) {
+      if (!section.isHeader && bodyRows++ >= bodyLimit) {
+        hiddenRows += 1;
+        continue;
+      }
       flatRows.push({
         isHeader: section.isHeader,
         row: section.rows[rIdx],
@@ -321,7 +335,7 @@ export function MarkdownTable({
                     }
                     style={cellStyle}
                   >
-                    {cell && raw ? renderInline(cell, cellStyle, isDark, palette) : '—'}
+                    {cell && raw ? renderInline(cell, cellStyle, isDark, palette, layout.colWidths[col]) : '—'}
                   </MarkdownText>
                 </View>
               );
@@ -365,6 +379,18 @@ export function MarkdownTable({
       ) : (
         tableContent
       )}
+      {hiddenRows > 0 ? (
+        <Button
+          testID="markdown-table-more"
+          variant="ghost"
+          size="sm"
+          className="self-start"
+          accessibilityLabel={`Show more rows, ${hiddenRows} not shown`}
+          onPress={() => setBodyLimit((limit) => limit + MORE_ROWS)}
+        >
+          <Text>Show more rows</Text>
+        </Button>
+      ) : null}
     </View>
   );
 }

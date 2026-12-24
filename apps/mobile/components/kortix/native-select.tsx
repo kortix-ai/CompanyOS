@@ -486,6 +486,7 @@ function AndroidSelect<T extends string>({
 /** No `ExpoUI` in this binary: each press steps to the next value. */
 function FallbackSelect<T extends string>({ value, options, onChange, renderTrigger }: NativeSelectProps<T>) {
   const next = () => {
+    if (options.length === 0) return;
     const index = options.findIndex((option) => option.value === value);
     onChange(options[(index + 1) % options.length].value);
   };

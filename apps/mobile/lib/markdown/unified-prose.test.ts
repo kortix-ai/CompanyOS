@@ -3,7 +3,7 @@ import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 
-import { compileProseBlock, mergeCompiledProseBlocks, type MarkdownItLike } from './unified-prose';
+import { compileProseBlock, joinsProseView, MAX_MERGED_PROSE_CHARS, mergeCompiledProseBlocks, type MarkdownItLike } from './unified-prose';
 
 const appRequire = createRequire(import.meta.url);
 const libraryRoot = realpathSync(join(appRequire.resolve('react-native-markdown-display/package.json'), '..'));
@@ -59,5 +59,31 @@ describe('unified-prose compiler', () => {
     for (const src of ['- **First:** alpha\n- **Second:** beta', '1. First step\n2. Second step', '- [Docs](https://kortix.ai)\n- plain']) {
       expect(compileProseBlock(src, md, { allowInteractiveSpans: true })).toBeNull();
     }
+  });
+});
+
+describe('how much prose one selectable view holds', () => {
+  /** How many views a reply's prose blocks become. */
+  const views = (sizes: number[]) => {
+    let held = 0;
+    let count = 0;
+    for (const size of sizes) {
+      if (!joinsProseView(held, size)) {
+        count += 1;
+        held = 0;
+      }
+      held += size;
+    }
+    return count + (held > 0 ? 1 : 0);
+  };
+
+  test('a normal reply is one view, so selection crosses every paragraph', () => {
+    expect(views(Array(40).fill(500))).toBe(1);
+  });
+  test('a 1 MB reply is many views, never one native text of 1 MB', () => {
+    expect(views(Array(2000).fill(500))).toBeGreaterThanOrEqual(1_000_000 / MAX_MERGED_PROSE_CHARS);
+  });
+  test('one block bigger than the cap is still one view of its own', () => {
+    expect(views([10, MAX_MERGED_PROSE_CHARS * 2, 10])).toBe(3);
   });
 });

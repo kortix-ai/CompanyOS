@@ -233,7 +233,7 @@ describe('NativeSheet', () => {
     expect(dismisses).toBe(1);
   });
 
-  test('present() during the close keeps the body; the close still reaches the call site', () => {
+  test('present() during the close keeps the body and ignores the stale onDismiss', () => {
     mount();
     call((r) => r.present());
     layout(280);
@@ -243,7 +243,21 @@ describe('NativeSheet', () => {
     expect(sheet().props.isOpen).toBe(true);
     fire('onDismiss');
     expect(sheet().props.isOpen).toBe(true);
+    expect(dismisses).toBe(0);
+    expect(changes).toEqual([]);
+  });
+
+  test('dual onNativeDismiss and onDismiss only invokes onDismiss and onChange(-1) once', () => {
+    mount();
+    call((r) => r.present());
+    fire('onWillAppear');
+    const current = sheet();
+    act(() => {
+      current.props.onNativeDismiss({ nativeEvent: {} });
+      current.props.onDismiss({ nativeEvent: {} });
+    });
     expect(dismisses).toBe(1);
+    expect(changes).toEqual([-1]);
   });
 
   test('enablePanDownToClose={false} prevents the native dismiss', () => {

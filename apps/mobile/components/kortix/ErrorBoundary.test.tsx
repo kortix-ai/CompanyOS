@@ -37,7 +37,7 @@ await mockGraph(['@/components/kortix/ErrorBoundary'], [], {
     Text: host('text'),
   },
   'lib/logger': {
-    log: { error: logErrorMock },
+    log: { error: logErrorMock, warn: () => {} },
   },
 });
 
@@ -152,11 +152,10 @@ test('"Go home" still calls retry() if router.replace throws', () => {
   });
 
   const goHome = findButtonByLabel(tree!.root, 'Go home');
-  expect(() => {
-    act(() => {
-      goHome.props.onPress();
-    });
-  }).toThrow('navigation not ready');
+  // The crash screen must not crash in turn.
+  act(() => {
+    goHome.props.onPress();
+  });
 
   expect(replaceMock).toHaveBeenCalledWith('/');
   expect(retry).toHaveBeenCalledTimes(1);

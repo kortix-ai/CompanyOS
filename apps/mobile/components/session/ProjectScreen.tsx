@@ -27,11 +27,14 @@
 import { useState, useCallback, useMemo, useRef, useEffect, useLayoutEffect } from 'react';
 import { useProjectSessionConnect } from '@/lib/session/project-connect';
 import { markComposerFocus } from '@/lib/onboarding/composer-handoff';
+import { useToast } from '@/components/kortix/toast-provider';
+import { useLeaveMissingProject } from '@/lib/projects/confirm-project';
 import { useProjectHomeSend } from '@/components/session/use-project-home-send';
 import { useProjectStack } from '@/components/session/use-project-stack';
 import { useLastViewedThread } from '@/components/session/use-last-viewed-thread';
 import { Keyboard, View, useWindowDimensions } from 'react-native';
 import { Stack, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useTranslation } from 'react-i18next';
 
 import { useSandboxContext } from '@/contexts/SandboxContext';
 import { SessionConnecting } from '@/components/session/SessionConnecting';
@@ -58,6 +61,7 @@ import {
   type ProjectRouteValue,
 } from '@/components/session/ProjectRoutes';
 import { FloatingMenuButton } from '@/components/session/FloatingMenuButton';
+import { KortixLoader } from '@/components/kortix/kortix-loader';
 import {
   DRAWER_SWAP_PARAMS,
   drawerPageViewKey,
@@ -306,7 +310,16 @@ export function ProjectScreen() {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const openSwitcher = useCallback(() => setSwitcherOpen(true), []);
   const closeSwitcher = useCallback(() => setSwitcherOpen(false), []);
-  const { data: project } = useProject(projectId);
+  const { data: project, error: projectError } = useProject(projectId);
+  // A link to a deleted workspace, or the user was removed from this one.
+  const toast = useToast();
+  const { t: tWorkspace } = useTranslation();
+  useLeaveMissingProject({
+    userId,
+    projectId,
+    error: projectError,
+    onLeave: () => toast.error(tWorkspace('workspace.notFound', 'Workspace not found.')),
+  });
 
   // This phone's opt-outs reach the user's record once (KRTX-1742). A no-op
   // after the first success (`legacyKindsMigrated`).
@@ -371,7 +384,8 @@ export function ProjectScreen() {
   const v2UxFlag = useFeatureFlag(projectId, 'kortix_v2_ux');
   const legacyBotsFlag = useFeatureFlag(projectId, 'kortix_bot');
   const botsOn = v2UxFlag.enabled || legacyBotsFlag.enabled;
-  const botsQuery = useBots(botsOn ? projectId : null);
+  const botsFlagLoading = !botsOn && (v2UxFlag.isLoading || legacyBotsFlag.isLoading);
+  const botsQuery = useBots(botsOn ? projectId : null, { poll: isFocused });
   const botsLoaded = botsQuery.isSuccess;
   const botList = botsQuery.data;
   // Project session id → Bot id, for the chats this screen opened: the header
@@ -632,10 +646,24 @@ export function ProjectScreen() {
       navigateProjectRoute(route, { ...routeParams, ...DRAWER_SWAP_PARAMS }),
     [navigateProjectRoute]
   );
-  const openDrawerPage = useCallback((pageId: DrawerPageId) => {
-    drawerSwapRef.current = drawerPageViewKey(pageId);
-    useTabStore.getState().navigateToPage(pageId);
-  }, []);
+  const openDrawerPage = useCallback(
+    (pageId: DrawerPageId) => {
+      if (pageId === 'page:apps') {
+        navigateDrawerRoute(PROJECT_ARTIFACTS_ROUTE);
+        return;
+      }
+      drawerSwapRef.current = drawerPageViewKey(pageId);
+      useTabStore.getState().navigateToPage(pageId);
+    },
+    [navigateDrawerRoute]
+  );
+
+  // Apps moved into Library (`artifacts`): redirect any `page:apps` state there.
+  useLayoutEffect(() => {
+    if (!scopeReady || activePageId !== 'page:apps') return;
+    goHome();
+    navigateDrawerRoute(PROJECT_ARTIFACTS_ROUTE);
+  }, [scopeReady, activePageId, goHome, navigateDrawerRoute]);
 
   // The switcher's "Workspace settings": the settings page, pushed as a
   // sub-page (back returns to where the user was).
@@ -663,7 +691,20 @@ export function ProjectScreen() {
   const botLookupId =
     shownSessionId ?? (activeSessionId && !activePageId ? (openedProjectSessionIdsRef.current[activeSessionId] ?? null) : null);
   // The Agent whose chat page is open (`page:agent:<botId>`).
-  const agentPageBotId = botsOn ? agentChatBotId(activePageId) : null;
+  const requestedAgentBotId = agentChatBotId(activePageId);
+  const agentPageBotId = botsOn ? requestedAgentBotId : null;
+  const agentFlagPending = Boolean(requestedAgentBotId) && botsFlagLoading;
+  const unresolvedActivePage =
+    scopeReady &&
+    Boolean(activePageId) &&
+    activePageId !== 'page:apps' &&
+    !(activePageId === 'page:review' && PAGE_TABS[activePageId]) &&
+    !(activePageId === 'page:browser' && PAGE_TABS[activePageId]) &&
+    !(activePageId === 'page:goals' && PAGE_TABS[activePageId]) &&
+    !(requestedAgentBotId && (botsOn || agentFlagPending));
+  useEffect(() => {
+    if (unresolvedActivePage) goHome();
+  }, [unresolvedActivePage, goHome]);
   const agentPageBot = useMemo(
     () => (agentPageBotId ? (botList?.find((bot) => bot.bot_id === agentPageBotId) ?? null) : null),
     [agentPageBotId, botList]
@@ -1045,8 +1086,6 @@ export function ProjectScreen() {
             />
           ) : activePageId === 'page:browser' && PAGE_TABS[activePageId] ? (
             <Pages.BrowserPage page={PAGE_TABS[activePageId]} onBack={handlePageBack} {...pageChrome} />
-          ) : activePageId === 'page:apps' && PAGE_TABS[activePageId] ? (
-            <Pages.AppsPage page={PAGE_TABS[activePageId]} projectId={projectId} {...pageChrome} />
           ) : activePageId === 'page:goals' && PAGE_TABS[activePageId] ? (
             <Pages.GoalsPage projectId={projectId} onOpenMenu={openDrawer} />
           ) : agentPageBotId ? (
@@ -1058,6 +1097,13 @@ export function ProjectScreen() {
               onOpenDrawer={openDrawer}
               onOpenSession={handleBotChatOpen}
             />
+          ) : agentFlagPending ? (
+            <View className="flex-1 bg-background">
+              <FloatingMenuButton onPress={openDrawer} fade />
+              <View className="flex-1 items-center justify-center">
+                <KortixLoader />
+              </View>
+            </View>
           ) : null
         ) : activeSessionId && threadReady ? (
           /* Thread — the existing SessionPage, reused verbatim. Its own header
@@ -1158,6 +1204,7 @@ export function ProjectScreen() {
     connectingViewProjectSessionId,
     agentPageBotId,
     agentPageBot,
+    agentFlagPending,
     botsLoaded,
     handleBotChatOpen,
   ]);

@@ -53,7 +53,7 @@ export default function AuthScreen() {
   const { colorScheme } = useColorScheme();
   const scheme = colorScheme === 'dark' ? 'dark' : 'light';
   const colors = THEME[scheme];
-  const { isAuthenticated } = useAuthContext();
+  const { isAuthenticated, mfaRequired, passwordRecoveryRequired } = useAuthContext();
   const { pending: oauthPending, error: oauthError, signInWith } = useOAuthSignIn();
   const deploymentSheetRef = React.useRef<SheetRef>(null);
   // Kortix Cloud always offers SSO. A private deployment offers it when its
@@ -70,10 +70,11 @@ export default function AuthScreen() {
     };
   }, []);
 
-  // Already-signed-in users never see auth.
+  // Already-signed-in users never see auth; sessions awaiting MFA or password
+  // recovery stay on their auth step via AuthLayout/AuthProtection.
   React.useEffect(() => {
-    if (isAuthenticated) router.replace('/');
-  }, [isAuthenticated, router]);
+    if (isAuthenticated && !mfaRequired && !passwordRecoveryRequired) router.replace('/');
+  }, [isAuthenticated, mfaRequired, passwordRecoveryRequired, router]);
 
   // The auth stack keeps this screen mounted under the email screen; the
   // currents stop while it is covered.

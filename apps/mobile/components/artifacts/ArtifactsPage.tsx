@@ -93,6 +93,7 @@ import { PinnedBar, usePinnedBarInset } from '@/components/kortix/pinned-bar';
 import { PressableSurface } from '@/components/kortix/pressable-surface';
 import { SearchListHeader } from '@/components/kortix/search-list-header';
 import { useToast } from '@/components/kortix/toast-provider';
+import { useProjectDrawerOpen } from '@/components/session/ProjectRoutes';
 import type { TriggerRef } from '@rn-primitives/context-menu';
 import { Button } from '@/components/ui/button';
 import {
@@ -380,12 +381,18 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   // Browsing (no search, Show All) lists one level; a filter lists across folders.
   const browsing = !debouncedQuery && scope === 'all';
 
+  const focused = useIsFocused();
+  const isDrawerOpen = useProjectDrawerOpen();
   const wantsArtifacts = available && kind !== 'app';
-  const artifacts = useArtifacts(wantsArtifacts ? projectId : null, {
-    scope,
-    ...(debouncedQuery ? { q: debouncedQuery } : {}),
-    ...(folderId ? { folder_id: folderId } : browsing ? { folder_id: 'root' } : {}),
-  });
+  const artifacts = useArtifacts(
+    wantsArtifacts ? projectId : null,
+    {
+      scope,
+      ...(debouncedQuery ? { q: debouncedQuery } : {}),
+      ...(folderId ? { folder_id: folderId } : browsing ? { folder_id: 'root' } : {}),
+    },
+    { poll: focused },
+  );
   // Apps are no artifact scope: they list under Show All only.
   const wantsApps = scope === 'all' && (kind === 'all' || kind === 'app');
   const apps = useQuery({
@@ -439,15 +446,15 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
     setFolderId(currentFolder?.parent_folder_id ?? null);
   }, [currentFolder]);
 
-  // Android back inside a folder goes up one level, before the project stack's handler.
+  // Android back inside a folder goes up one level only while focused and the drawer is closed.
   React.useEffect(() => {
-    if (Platform.OS !== 'android' || !folderId) return undefined;
+    if (Platform.OS !== 'android' || !folderId || !focused || isDrawerOpen) return undefined;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
       goUp();
       return true;
     });
     return () => subscription.remove();
-  }, [folderId, goUp]);
+  }, [folderId, focused, goUp, isDrawerOpen]);
 
   const openArtifact = React.useCallback(
     (artifact: Artifact, viewerTransition?: ArtifactViewerTransition) => {
@@ -523,7 +530,8 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   );
 
   const openActions = React.useCallback(
-    (artifact: Artifact) => actionsRef.current?.present(artifact),
+    (artifact: Artifact, initialView?: 'options' | 'rename' | 'move') =>
+      actionsRef.current?.present(artifact, initialView),
     []
   );
   const askAi = React.useCallback(
@@ -569,8 +577,10 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
           return;
         }
         case 'rename':
+          openActions(artifact, 'rename');
+          return;
         case 'move':
-          openActions(artifact);
+          openActions(artifact, 'move');
           return;
         case 'remove': {
           haptics.warning();
@@ -616,7 +626,6 @@ export function ArtifactsPage({ projectId, onOpenDrawer, onNewChat }: ArtifactsP
   }, [apps, artifacts, wantsApps, wantsArtifacts]);
 
   // Previews run only for rows on screen, while this page is in front.
-  const focused = useIsFocused();
   const [slots] = React.useState(() => createPreviewSlots(libraryPreviewConcurrency()));
   const visibilityTracker = React.useMemo(() => new KeySetTracker(), []);
   const failedPreviewsTracker = React.useMemo(() => new KeySetTracker(), []);

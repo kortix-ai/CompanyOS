@@ -354,6 +354,17 @@ describe('Sessions page past page one', () => {
     expect(byLabel('No sessions yet')).toHaveLength(1);
     expect(buttons('Show older sessions')).toHaveLength(0);
   });
+
+  test('Show older sessions disables and ignores taps while the next page is fetching', async () => {
+    let fetched = 0;
+    paged = { ...pagedOf([]), hasNextPage: true, isFetchingNextPage: true, fetchNextPage: async () => void fetched++ };
+    await render(React.createElement(Page.ProjectSessionsPage));
+    const showOlder = buttons('Show older sessions');
+    expect(showOlder).toHaveLength(1);
+    expect(showOlder[0].props.disabled).toBe(true);
+    await act(async () => showOlder[0].props.onPress());
+    expect(fetched).toBe(0);
+  });
 });
 
 describe('SubsessionTree', () => {

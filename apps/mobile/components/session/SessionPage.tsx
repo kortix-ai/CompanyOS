@@ -17,6 +17,7 @@ import { SessionPendingApprovals } from './SessionPendingApprovals';
 import { SessionPendingChangeRequests } from './SessionPendingChangeRequests';
 import React, { useMemo, useCallback, useRef, useEffect, useLayoutEffect, useState } from 'react';
 import {
+  AppState,
   View,
   FlatList,
   Animated,
@@ -109,7 +110,8 @@ import {
   usePendingQuestions,
   useSessionStatus,
 } from '@/lib/session/session-store';
-import { useSessionRuntime, useSessionStreamEnd } from '@/components/session/SessionRuntime';
+import { useToday } from '@/hooks/useToday';
+import { useReopenSessionRuntime, useSessionRuntime, useSessionStreamEnd } from '@/components/session/SessionRuntime';
 import {
   abortRuntimeSession,
   answerPermission,
@@ -239,10 +241,11 @@ import {
   type TrackedMention,
 } from './SessionChatInput';
 import { SandboxHealthPill } from './SandboxHealthPill';
+import { OlderMessagesButton } from '@/components/session/older-messages-button';
 import { SessionIssueCard } from './SessionIssueCard';
 import { TranscriptPlaceholder } from './TranscriptPlaceholder';
 import { plainMessage, type SessionIssue } from '@/lib/session/session-issue';
-import { OLDER_HOLD_POSITION_MS, olderHistoryControl } from '@/lib/session/older-history';
+import { OLDER_HOLD_POSITION_MS, THREAD_KEEP_MESSAGES, THREAD_TRIM_MESSAGES } from '@/lib/session/older-history';
 import { useRouter } from 'expo-router';
 import type { UserMessageUploadStatus } from './turn/user-message';
 import { SessionTurn } from './SessionTurn';
@@ -322,6 +325,7 @@ const EMPTY_MESSAGES = frozenEmpty<SessionLogThread['messages'][number]>();
 const EMPTY_SESSIONS = frozenEmpty<Session>();
 const EMPTY_COMMANDS = frozenEmpty<Command>();
 const EMPTY_IDS = frozenEmpty<string>();
+const NO_TURN_CHANGES: ReturnType<typeof anchorChangeRequests> = new Map();
 const EMPTY_PROMPTS = frozenEmpty<SessionPrompt>();
 const EMPTY_UPLOAD_STATUS_MAP: ReadonlyMap<string, UserMessageUploadStatus> = new Map();
 /** No failed send to check: nothing to look up. */
@@ -594,6 +598,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // preview renders nothing here.
   const canManageLifecycle = projectSession?.can_manage_lifecycle !== false;
   const [recoveringRuntime, setRecoveringRuntime] = useState(false);
+  useEffect(() => setRecoveringRuntime(false), [projectSessionId]);
+  const openSessionRef = useRef(projectSessionId);
+  openSessionRef.current = projectSessionId;
+  const reopenRuntime = useReopenSessionRuntime();
   const midSessionIssue = useMemo<SessionIssue | null>(() => {
     if (isSubThread || !projectId || !projectSessionId) return null;
     const ended = streamEnded?.reason;
@@ -602,15 +610,9 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     if (!runtime) return null;
     if (runtime.reason === 'runtime_identity_unavailable') return 'lost';
     if (runtime.stage === 'stopped') return 'stopped';
-    if (
-      runtime.stage === 'failed' ||
-      runtime.phase === 'error' ||
-      runtime.isError ||
-      Boolean(runtime.failure) ||
-      Boolean(runtime.startError)
-    ) {
-      return 'dropped';
-    }
+    // Not `runtime.isError`: it also counts one failed background read, which a
+    // lost connection causes. The offline banner and the health pill say that.
+    if (runtime.stage === 'failed' || Boolean(runtime.failure) || Boolean(runtime.startError)) return 'dropped';
     return null;
   }, [
     isSubThread,
@@ -619,8 +621,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     streamEnded,
     runtime?.reason,
     runtime?.stage,
-    runtime?.phase,
-    runtime?.isError,
     runtime?.failure,
     runtime?.startError,
   ]);
@@ -631,6 +631,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     setRecoveringRuntime(true);
     try {
       await startProjectSession(projectId, projectSessionId);
+      // Another session took this page while the request ran.
+      if (openSessionRef.current !== projectSessionId) return;
+      if (midSessionIssue === 'signedOut') {
+        reopenRuntime();
+        return;
+      }
       runtimeRef.current?.retry();
       notifyHostSignal('retry');
     } catch (err) {
@@ -644,7 +650,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     } finally {
       setRecoveringRuntime(false);
     }
-  }, [projectId, projectSessionId, recoveringRuntime, toast]);
+  }, [projectId, projectSessionId, recoveringRuntime, midSessionIssue, reopenRuntime, toast]);
 
   const handleMidSessionRestart = useCallback(async () => {
     if (!projectId || !projectSessionId || recoveringRuntime || !canManageLifecycle) return;
@@ -653,6 +659,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     const lost = midSessionIssue === 'lost';
     try {
       await (lost ? recoverProjectSession : restartProjectSession)(projectId, projectSessionId);
+      if (openSessionRef.current !== projectSessionId) return;
       runtimeRef.current?.retry();
       notifyHostSignal('retry');
     } catch (err) {
@@ -665,6 +672,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       setRecoveringRuntime(false);
     }
   }, [projectId, projectSessionId, recoveringRuntime, canManageLifecycle, midSessionIssue, toast]);
+  // The card hides the composer: a keyboard left open would type into nothing.
+  useEffect(() => {
+    if (midSessionIssue) KeyboardController?.dismiss?.();
+  }, [midSessionIssue]);
 
   const handleHealthPress = useCallback(() => {
     haptics.tap();
@@ -701,6 +712,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     { enabled: onLog },
   );
   const { hasOlder, isLoadingOlder, loadOlder } = onLog ? logOlder : sync;
+  const olderFailed = onLog && logOlder.olderFailed;
   const { retryTranscript } = sync;
   const loadOlderRef = useRef(loadOlder);
   loadOlderRef.current = loadOlder;
@@ -890,9 +902,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     // inbox row) is hidden; any member can pick a row's ids, so a real
     // message is never dropped by one.
     let shown = storeThread;
-    const queuedIds = new Set(queuedMessages.flatMap((row) => [row.message_id, row.wire_message_id]));
-    const kept = shown?.messages.filter((message) => !(queuedIds.has(message.message_id) && isPaintedPrompt(sessionId, message)));
-    if (shown && kept && kept.length < shown.messages.length) shown = { ...shown, messages: kept };
+    // Nothing queued (most of the time): a streamed update does not walk the thread.
+    if (shown && queuedMessages.length > 0) {
+      const queuedIds = new Set(queuedMessages.flatMap((row) => [row.message_id, row.wire_message_id]));
+      const kept = shown.messages.filter((message) => !(queuedIds.has(message.message_id) && isPaintedPrompt(sessionId, message)));
+      if (kept.length < shown.messages.length) shown = { ...shown, messages: kept };
+    }
     if (Object.keys(failedSends).length === 0) return shown;
     return threadWithFailedSends(shown ?? emptyThread(sessionId), failedSends);
   }, [sessionId, storeThread, failedSends, queuedMessages]);
@@ -997,16 +1012,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // render, before the old field unmounts. False at the first mount.
   const bottomFieldId = activeQuestion?.id ?? null;
   const [bottomSwap, setBottomSwap] = useState({ id: bottomFieldId, keepKeyboard: false });
-  useLayoutEffect(() => {
-    setBottomSwap((current) =>
-      current.id === bottomFieldId
-        ? current
-        : {
-            id: bottomFieldId,
-            keepKeyboard: typeof KeyboardController?.isVisible === 'function' ? KeyboardController.isVisible() : false,
-          },
-    );
-  }, [bottomFieldId]);
+  if (bottomSwap.id !== bottomFieldId) {
+    setBottomSwap({
+      id: bottomFieldId,
+      keepKeyboard: typeof KeyboardController?.isVisible === 'function' ? KeyboardController.isVisible() : false,
+    });
+  }
 
   // Save input text when question appears, clear after it's restored
   useEffect(() => {
@@ -1082,21 +1093,15 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       }
       void playSound('send');
 
-      // Drop optimistic state without storing as a retryable offline failure
-      // (used for terminal/actionable rejections: 402 billing, missing connector,
-      // 403/404).
-      const clearOptimistic = () => {
+      // The prompt never reached the runtime: the message leaves the
+      // transcript and stays in the thread from the failed-send store, dimmed,
+      // with "Not sent · Try again" (COR-143). A refusal (billing, a missing
+      // connector, no access) keeps it too: the composer is already empty.
+      const markFailed = () => {
         userSentRef.current = false;
         setLocalSessionStatus(sessionId, { type: 'idle' });
         if (receiptSessionId) useSessionWorkingStore.getState().clearSendReceipt(receiptSessionId, messageId);
         removeOptimisticMessage(sessionId, messageId);
-      };
-
-      // The prompt never reached the runtime: the message leaves the
-      // transcript and stays in the thread from the failed-send store, dimmed,
-      // with "Not sent · Try again" (COR-143).
-      const markFailed = () => {
-        clearOptimistic();
         useFailedSendStore.getState().markFailed(sessionId, messageId, {
           text,
           options,
@@ -1169,15 +1174,14 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         void requestPushPermissionOnce();
       } catch (err: any) {
         log.error('[SessionPage] Prompt failed:', err?.message || err);
+        markFailed();
         const upgradeGate = getUpgradeGate(err);
         if (upgradeGate) {
-          clearOptimistic();
           useUpgradeSheetStore.getState().openUpgradeSheet(upgradeGate);
           return;
         }
         const connectorRefusal = connectorRefusalFromError(err);
         if (connectorRefusal) {
-          clearOptimistic();
           const connector = connectorRefusal.connector;
           if (connector && projectId) {
             requestConnectorConnectRef.current({
@@ -1193,7 +1197,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         }
         const status = typeof err?.status === 'number' ? err.status : undefined;
         if (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 429) {
-          clearOptimistic();
           toast.error(
             extractSendErrorMessage(err) ||
               (status === 403
@@ -1202,9 +1205,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
                   ? 'This session is no longer available.'
                   : "Couldn't send the message."),
           );
-          return;
         }
-        markFailed();
       }
     },
     [sessionId, projectId, projectSessionId, isSubThread, toast, promptOverrides],
@@ -1253,6 +1254,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     };
   }, [sessionId, handleRetrySend]);
 
+  const stopWhenReadyRef = useRef<string | null>(null);
   const handleStop = useCallback(async () => {
     const failed = (reason: unknown, rollbackSubStatus?: SessionStatus) => {
       log.error('[SessionPage] Abort failed:', reason instanceof Error ? reason.message : reason);
@@ -1284,6 +1286,8 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           workingStore.noteAbortReceipt(projectSessionId, Date.now());
           await holdSessionPrompts(projectId, projectSessionId, true);
           workingStore.settleAbortReceipt(projectSessionId, Date.now(), 'aborted');
+          // The turn itself stops once the runtime is bound (the effect below).
+          stopWhenReadyRef.current = projectSessionId;
           void refreshQueue();
         }
         return;
@@ -1292,9 +1296,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       // prompt does not start the next turn, then aborts the run.
       const settlement = await current.cancel();
       if (stopSettlementFailed(settlement)) {
-        if (settlement.status === 'timed-out' && projectSessionId) {
-          useSessionWorkingStore.getState().settleAbortReceipt(projectSessionId, Date.now(), 'timed-out');
-        }
         failed(
           settlement.status === 'failed'
             ? settlement.error
@@ -1305,6 +1306,13 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       failed(err);
     }
   }, [runtimeReady, isSubThread, sessionId, projectId, projectSessionId, refreshQueue, toast, t]);
+  // A Stop pressed before the runtime was bound: stop the turn it finds running.
+  useEffect(() => {
+    if (!runtimeReady || !stopWhenReadyRef.current) return;
+    const wanted = stopWhenReadyRef.current === projectSessionId;
+    stopWhenReadyRef.current = null;
+    if (wanted && !isSubThread) void handleStop();
+  }, [runtimeReady, projectSessionId, isSubThread, handleStop]);
 
   const handleQueueSendNow = useCallback(async (promptId: string) => {
     if (!projectId || !projectSessionId) return;
@@ -1610,23 +1618,18 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     () => sessionChangeRequests(reviewItems, projectSessionId),
     [reviewItems, projectSessionId],
   );
-  // Keyed by content: `turns` changes on every stream delta, the starts only
-  // when a turn is added, so each turn keeps one change request array.
-  const turnStartsKey = useMemo(
-    () => turns.map((turn) => `${turn.id}@${recordTimeMs(turn.user.created_at) ?? ''}`).join(' '),
-    [turns],
-  );
+  // `turns` changes on every stream delta, its prompts only when a turn is
+  // added: what reads the prompts alone stays still while a reply streams.
+  const prompts = useShallowStableArray(useMemo(() => turns.map((turn) => turn.user), [turns]));
   const changesByTurn = useMemo(() => {
-    const starts = turnStartsKey
-      ? turnStartsKey.split(' ').map((entry) => {
-          const at = entry.lastIndexOf('@');
-          const created = Number(entry.slice(at + 1));
-          // A message with no `time.created` reads 0: no start, skipped.
-          return { key: entry.slice(0, at), startedAt: created > 0 ? created : null };
-        })
-      : [];
+    if (sessionChanges.length === 0) return NO_TURN_CHANGES;
+    const starts = prompts.map((prompt) => {
+      const created = recordTimeMs(prompt.created_at) ?? 0;
+      // A message with no `time.created` reads 0: no start, skipped.
+      return { key: prompt.message_id, startedAt: created > 0 ? created : null };
+    });
     return anchorChangeRequests(sessionChanges, starts);
-  }, [sessionChanges, turnStartsKey]);
+  }, [sessionChanges, prompts]);
   const changeSheetRef = useRef<ReviewDetailSheetRef>(null);
   const [selectedChangeId, setSelectedChangeId] = useState<string | null>(null);
   // Read from the live list, so a merge made elsewhere updates the open sheet.
@@ -1643,13 +1646,11 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // Who can open this session, and who wrote each prompt. A new prompt with
   // no recorded author yet makes the authors hook ask once more.
   const participants = useSessionParticipants(projectId, projectSessionId).data;
-  // Keyed by the ids, not by `turns`: a stream delta makes a new `turns` array
-  // with the same ids, and a new array here would re-sort wanted author ids
-  // every 64 ms and remake `renderItem` per delta.
-  const userMessageIdsKey = turns.map((turn) => turn.id).join('\n');
+  // From `prompts`, not `turns`: a new array here would re-sort wanted author
+  // ids every 64 ms and remake `renderItem` per delta.
   const userMessageIds = useMemo(
-    () => (userMessageIdsKey ? userMessageIdsKey.split('\n') : EMPTY_IDS),
-    [userMessageIdsKey],
+    () => (prompts.length ? prompts.map((prompt) => prompt.message_id) : EMPTY_IDS),
+    [prompts],
   );
   const queuedAuthorIdsKey = queuedMessages
     .map((prompt) => (prompt.wire_message_id ? `${prompt.message_id}\n${prompt.wire_message_id}` : prompt.message_id))
@@ -1686,7 +1687,10 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
   // A solo session draws no faces (Jay, 2026-12-21): an avatar above every
   // prompt only tells people apart once the session is shared AND two or more
   // different people have written in it. A private session never shows one.
-  const sharedSession = participantStack(participants, 1) != null && hasMultipleMemberAuthors(messageAuthors);
+  const sharedSession = useMemo(
+    () => participantStack(participants, 1) != null && hasMultipleMemberAuthors(messageAuthors),
+    [participants, messageAuthors],
+  );
   const senderOf = useMemo(() => {
     const cache = new Map<string, AvatarPerson | null>();
     return (messageId: string) => {
@@ -2106,6 +2110,28 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
 
   // Find in chat (`components/session/find-in-chat.tsx`).
   const finding = useFindInChat((state) => state.sessionId === sessionId);
+
+  // A thread left open for days, or read far back, holds every message it
+  // showed. Once the reader is back at the end, the old ones leave memory;
+  // "Show earlier messages" reads them again. In the background no one sees
+  // the list shrink, so it shrinks further there.
+  const { trim } = logOlder;
+  const messageCount = thread?.messages.length ?? 0;
+  const trimThread = useCallback(
+    (limit: number) => {
+      if (!onLog || finding || messageCount <= limit) return;
+      if (!followRef.current || touchingRef.current || draggingRef.current || glideRef.current) return;
+      trim(THREAD_KEEP_MESSAGES);
+    },
+    [onLog, finding, messageCount, trim],
+  );
+  useEffect(() => trimThread(THREAD_TRIM_MESSAGES), [trimThread]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'background') trimThread(THREAD_KEEP_MESSAGES * 2);
+    });
+    return () => subscription.remove();
+  }, [trimThread]);
   const findFailureRef = useRef<((failure: ScrollToIndexFailure) => boolean) | null>(null);
   const handleScrollToIndexFailed = useCallback((failure: ScrollToIndexFailure) => {
     if (!findFailureRef.current?.(failure)) stickToEnd();
@@ -2581,12 +2607,12 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
     return map;
   }, [failedSends, handleRetrySend]);
 
-  // Keyed by content so streaming deltas never rebuild the timestamp map or
-  // invalidate `renderTurnBody` / `renderTurn`.
-  const turnTimestampsKey = useMemo(
-    () =>
-      turns
-        .map((turn, index) => {
+  // The prompts that can carry a time. Stable while a reply streams, so the
+  // timestamp map and `renderTurn` are not rebuilt.
+  const timedTurns = useShallowStableArray(
+    useMemo(
+      () =>
+        turns.map((turn, index) => {
           const suppressed =
             lastCompactionTurnIndex > index &&
             isSuppressedFailedCompaction({
@@ -2595,29 +2621,25 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               turnIndex: index,
               lastCompactionTurnIndex,
             });
-          if (suppressed || agentRunLayout.absorbed.has(turn.id) || turn.compaction || turn.internal) {
-            return '';
-          }
-          const ms = turnTimestampMs(turn);
-          return `${turn.id}@${ms ?? ''}`;
-        })
-        .join('\n'),
-    [turns, lastCompactionTurnIndex, agentRunLayout.absorbed],
+          if (suppressed || agentRunLayout.absorbed.has(turn.id) || turn.compaction || turn.internal) return null;
+          // The prompt carries the time. One without a time falls back to its first reply.
+          return turn.user.created_at ? turn.user : turn;
+        }),
+      [turns, lastCompactionTurnIndex, agentRunLayout.absorbed],
+    ),
   );
   const timestampLocale = resolveTurnTimestampLocale(i18n?.language) ?? undefined;
+  // "Today" is read again when the day changes under an open session.
+  const today = useToday();
   const timestampsByTurn = useMemo(() => {
     const map = new Map<string, { display: string; accessibilityLabel: string }>();
-    if (!turnTimestampsKey) return map;
     const nowMs = Date.now();
     let previousMs: number | null = null;
-    for (const entry of turnTimestampsKey.split('\n')) {
-      if (!entry) continue;
-      const at = entry.lastIndexOf('@');
-      if (at < 0) continue;
-      const id = entry.slice(0, at);
-      const raw = entry.slice(at + 1);
-      const currentMs = raw ? Number(raw) : null;
-      if (currentMs !== null && Number.isFinite(currentMs) && currentMs > 0) {
+    for (const timed of timedTurns) {
+      if (!timed) continue;
+      const id = 'message_id' in timed ? timed.message_id : timed.id;
+      const currentMs = 'message_id' in timed ? recordTimeMs(timed.created_at) : turnTimestampMs(timed);
+      if (currentMs != null && Number.isFinite(currentMs) && currentMs > 0) {
         if (shouldShowTurnTimestamp(currentMs, previousMs)) {
           const formatted = formatTurnTimestamp(currentMs, { nowMs, locale: timestampLocale });
           if (formatted?.display) {
@@ -2628,7 +2650,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       }
     }
     return map;
-  }, [turnTimestampsKey, timestampLocale]);
+  }, [timedTurns, timestampLocale, today]);
 
   const renderTurnBody = useCallback<TurnBodyRender>(
     (item, index, runProps, absorbed, isWorkingTurn, status, onScreen) => {
@@ -2778,27 +2800,17 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
         }, OLDER_HOLD_POSITION_MS);
       });
   }, [markOwnScroll, toast]);
-  const olderControl = olderHistoryControl({ hasOlder, isLoadingOlder, turnCount: turns.length });
+  const hasTurns = turns.length > 0;
   const olderHistoryHeader = useMemo(
     () =>
-      olderControl ? (
-        <View className="items-center px-4 pb-6">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="rounded-full"
-            disabled={olderControl.disabled}
-            onPress={handleLoadOlder}>
-            <Text>{olderControl.label}</Text>
-          </Button>
-        </View>
+      hasOlder || olderFailed ? (
+        <OlderMessagesButton hasOlder={hasOlder} olderFailed={olderFailed} isLoadingOlder={isLoadingOlder} turnCount={hasTurns ? 1 : 0} onPress={handleLoadOlder} />
       ) : null,
-    [olderControl?.label, olderControl?.disabled, handleLoadOlder],
+    [hasOlder, olderFailed, isLoadingOlder, hasTurns, handleLoadOlder],
   );
 
   // The list's footer, memoized: an inline element is a new footer on every
   // page render (each stream tick), and the list re-renders it each time.
-  const hasTurns = turns.length > 0;
   const listFooter = useMemo(
     () => (
       <View>
@@ -3060,6 +3072,7 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
           />
           {projectId ? (
             <SessionAccessPrompt
+              key={`access-${projectSessionId}`}
               containerClassName="px-4 pb-2"
               projectId={projectId}
               asks={accessAsks}
@@ -3069,21 +3082,6 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
       ) : null}
       {/* Searching: the keyboard is the search field's. The composer waits, its draft kept. */}
       <View style={finding ? HIDDEN_COMPOSER : undefined}>
-      {/* The session stopped mid-way: the card takes the composer's place. */}
-      {midSessionIssue ? (
-        <View className="px-4 pb-3 pt-1">
-          <SessionIssueCard
-            issue={midSessionIssue}
-            layout="card"
-            onRetry={handleMidSessionResume}
-            onRestart={handleMidSessionRestart}
-            onBack={midSessionIssue === 'missing' || midSessionIssue === 'lost' ? onBack : undefined}
-            busy={recoveringRuntime}
-            canManage={canManageLifecycle}
-            sessionId={sessionId}
-          />
-        </View>
-      ) : null}
       {/* Sandbox health pill — full-width row immediately above the chat
           input. Self-hides (returns null) when the sandbox is reachable,
           so it takes no layout space the rest of the time. */}
@@ -3106,6 +3104,21 @@ function SessionPageImpl({ sessionId, projectId, projectSessionId, onBack, onOpe
               items={sessionChanges}
               onOpen={openChangeRequest}
             />
+          ) : null}
+          {/* The session stopped mid-way: the card takes the composer's place. */}
+          {midSessionIssue ? (
+            <View className="px-4 pb-3 pt-1">
+              <SessionIssueCard
+                issue={midSessionIssue}
+                layout="card"
+                onRetry={handleMidSessionResume}
+                onRestart={handleMidSessionRestart}
+                onBack={midSessionIssue === 'missing' || midSessionIssue === 'lost' ? onBack : undefined}
+                busy={recoveringRuntime}
+                canManage={canManageLifecycle}
+                sessionId={sessionId}
+              />
+            </View>
           ) : null}
           {/* Hidden, not unmounted, under the card: the draft and its files stay. */}
           <View style={midSessionIssue ? HIDDEN_COMPOSER : undefined}>

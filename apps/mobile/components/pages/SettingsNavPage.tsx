@@ -395,7 +395,7 @@ export function SettingsNavPage({
   const toast = useToast();
   const { t } = useLanguage();
 
-  const { data: project, isLoading, isError, error, refetch } = useProject(projectId);
+  const { data: project, isPending, isError, error, refetch } = useProject(projectId);
   const cans = useCans({ projectId, accountId: project?.account_id }, SETTINGS_ACTIONS);
   const allowed = (...actions: string[]) => actions.every((action) => cans[action]?.allowed === true);
   const canEdit = allowed(PROJECT_WRITE, PROJECT_SETTINGS_WRITE);
@@ -490,6 +490,7 @@ export function SettingsNavPage({
     haptics.tap();
     openLink(projectCustomizeWebUrl(KORTIX_WEB_URL, projectId)).catch((error) => {
       log.error('Error opening project customize page:', error);
+      toast.error(t('common.openLinkFailed', 'Could not open the link'));
     });
   };
 
@@ -525,7 +526,7 @@ export function SettingsNavPage({
 
       <PageContent>
         <PageList
-          isLoading={isLoading}
+          isLoading={!!projectId && isPending}
           errorMessage={isError ? ((error as Error)?.message ?? t('workspace.loadOneFailed', "Couldn't load this workspace")) : null}
           onRetry={() => void refetch()}>
           {project?.project_id === projectId ? (
@@ -580,7 +581,16 @@ export function SettingsNavPage({
                   label="Repository"
                   value={repoLabel ?? '—'}
                   external={!!githubUrl}
-                  onPress={githubUrl ? () => { haptics.tap(); void openLink(githubUrl).catch(() => {}); } : undefined}
+                  onPress={
+                    githubUrl
+                      ? () => {
+                          haptics.tap();
+                          void openLink(githubUrl).catch(() =>
+                            toast.error(t('common.openLinkFailed', 'Could not open the link')),
+                          );
+                        }
+                      : undefined
+                  }
                 />
                 {canReadVersions ? (
                   <SettingsRow

@@ -18,7 +18,7 @@
  */
 
 import * as React from 'react';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useColorScheme } from 'nativewind';
@@ -28,6 +28,7 @@ import * as Clipboard from 'expo-clipboard';
 
 import { CODE_LENGTH, CodeDots, codeDigits } from '@/components/kortix/code-dots';
 import { NumberPad } from '@/components/kortix/number-pad';
+import { useToast } from '@/components/kortix/toast-provider';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
 import { useAuthContext } from '@/contexts';
@@ -46,6 +47,7 @@ export function MfaScreen({ preview = false }: { preview?: boolean }) {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const { t } = useTranslation();
+  const toast = useToast();
   const auth = useAuthContext();
   const verifyTotp = preview ? previewVerify : auth.verifyTotp;
 
@@ -68,9 +70,15 @@ export function MfaScreen({ preview = false }: { preview?: boolean }) {
 
       checking.current = true;
       setVerifying(true);
-      const error = await verifyTotp(digits);
-      checking.current = false;
-      setVerifying(false);
+      let error: { code?: string } | null = null;
+      try {
+        error = await verifyTotp(digits);
+      } catch {
+        error = {};
+      } finally {
+        checking.current = false;
+        setVerifying(false);
+      }
       // Success: the routing gates leave this screen (preview: go back).
       if (!error) {
         if (preview) router.back();
@@ -92,10 +100,16 @@ export function MfaScreen({ preview = false }: { preview?: boolean }) {
     else haptics.error();
   }, [changeCode]);
 
-  const handleSignOut = React.useCallback(() => {
-    if (preview) router.back();
-    else void signOutAndRoute();
-  }, [signOutAndRoute, preview, router]);
+  const handleSignOut = React.useCallback(async () => {
+    if (preview) {
+      router.back();
+      return;
+    }
+    const ok = await signOutAndRoute();
+    if (!ok) {
+      toast.error(t('auth.signOutFailed'));
+    }
+  }, [signOutAndRoute, preview, router, t, toast]);
 
   const busy = verifying || signingOut;
 
@@ -104,24 +118,31 @@ export function MfaScreen({ preview = false }: { preview?: boolean }) {
       <Stack.Screen options={{ headerShown: false, gestureEnabled: false }} />
       <StatusBar style={colorScheme === 'dark' ? 'light' : 'dark'} />
 
-      <View
-        className="flex-1 bg-background px-6"
-        style={{ paddingTop: insets.top + 8, paddingBottom: insets.bottom + 16 }}>
-        <View className="h-10 justify-center">
-          <Text className="pr-24 font-roobert-medium" numberOfLines={1} accessibilityRole="header">
+      <ScrollView
+        className="flex-1 bg-background"
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: 24,
+          paddingTop: insets.top + 8,
+          paddingBottom: insets.bottom + 16,
+        }}>
+        <View className="min-h-10 flex-row items-center justify-between gap-2">
+          <Text className="flex-1 font-roobert-medium" numberOfLines={1} accessibilityRole="header">
             {t('auth.mfa.title')}
           </Text>
           <Button
             variant="ghost"
             size="sm"
-            className="absolute -right-3 self-end rounded-full"
+            className="-mr-3 rounded-full"
             disabled={busy}
-            onPress={handleSignOut}>
+            onPress={() => void handleSignOut()}>
             <Text className="text-muted-foreground">{t('auth.signOut')}</Text>
           </Button>
         </View>
 
-        <View className="flex-1 items-center justify-center">
+        <View className="flex-1 items-center justify-center py-4">
           <Text variant="h3" className="max-w-xs text-center">
             {t('auth.mfa.enterCode')}
           </Text>
@@ -134,8 +155,8 @@ export function MfaScreen({ preview = false }: { preview?: boolean }) {
               accessibilityLabel={t('auth.mfa.codeLabel')}
             />
           </View>
-          {/* Two lines are always reserved, so a message moves nothing. */}
-          <View className="mt-3 h-10 max-w-xs">
+          {/* Reserve at least two lines while allowing Large Text to expand cleanly. */}
+          <View className="mt-3 min-h-10 max-w-xs">
             <Text
               variant="muted"
               className={errorMessage ? 'text-center text-destructive' : 'text-center'}
@@ -156,7 +177,7 @@ export function MfaScreen({ preview = false }: { preview?: boolean }) {
           deleteLabel={t('common.delete')}
           pasteLabel={t('auth.mfa.paste')}
         />
-      </View>
+      </ScrollView>
     </>
   );
 }

@@ -69,9 +69,15 @@ export default function AccountDetailScreen() {
             <Text>{t('common.retry', 'Try again')}</Text>
           </Button>
         </View>
-      ) : accountQuery.isLoading || !account ? (
+      ) : !!accountId && accountQuery.isLoading ? (
         <View className="items-center py-16">
           <KortixLoader />
+        </View>
+      ) : !account ? (
+        <View className="flex-1 items-center justify-center gap-4 px-6">
+          <Text variant="muted" className="text-center">
+            {t('workspace.notFound', 'Workspace not found.')}
+          </Text>
         </View>
       ) : (
         <SettingsPage>

@@ -1,4 +1,4 @@
-import { web } from './markdown-layout';
+import { TYPE, web } from './markdown-layout';
 
 /** The part of a react-native-markdown-display AST node the table reads. */
 export type TableAstNode = {
@@ -9,9 +9,26 @@ export type TableAstNode = {
 };
 
 
-/** Roobert average advance at `text-sm`, for estimating table column widths. */
-const TABLE_CHAR_WIDTH = 7.8;
-const TABLE_HEADER_CHAR_WIDTH = 8.2;
+/**
+ * Roobert advances for ASCII 32-126 in 1/100 em, the wider of Regular and
+ * SemiBold. An average is wrong for short words: it gave `Change` 50 pt of the
+ * 56 it needs, and the last letter wrapped. Digits use their tabular width.
+ */
+const GLYPH_WIDTHS = [
+  24, 27, 40, 71, 59, 71, 67, 21, 31, 31, 45, 65, 23, 41, 24, 45, 64, 64, 64, 64, 64, 64, 64, 64, 64, 64, 24, 27, 65, 65,
+  65, 50, 91, 68, 63, 73, 70, 58, 56, 75, 72, 28, 36, 67, 54, 87, 72, 78, 61, 78, 65, 60, 58, 69, 66, 100, 59, 63, 60, 33,
+  45, 33, 65, 60, 24, 55, 61, 56, 61, 56, 39, 61, 59, 25, 25, 54, 25, 89, 59, 60, 61, 61, 39, 47, 40, 59, 51, 77, 50, 50,
+  49, 34, 26, 34, 65,
+];
+/** Accented letters, dashes, half of an emoji. */
+const GLYPH_OTHER = 66;
+/** CJK and fullwidth forms are one em wide. */
+const GLYPH_FULL = 100;
+/** Inline code is mono and one step smaller than the cell's text, in a chip with side padding. */
+const GLYPH_MONO = 58;
+const CODE_CHIP_PADDING = 12;
+/** Sub-point rounding differs per platform; without it an exact fit still wraps. */
+const TEXT_SLACK = 2;
 export const TABLE_CELL_PADDING_X = web(4);
 export const TABLE_CELL_PADDING_Y = web(2);
 /** Horizontal gutter between columns in the borderless native mobile table. */
@@ -46,6 +63,19 @@ export function tableSections<N extends TableAstNode>(table: N): TableSection<N>
     if (rows.length > 0) sections.push({ isHeader: section.type === 'thead', rows });
   }
   return sections;
+}
+
+/**
+ * The widest row's cell count. A loop, not `Math.max(...rows)`: spreading a
+ * row count past the engine's argument limit (~65k on Hermes, 1M on JSC)
+ * throws `RangeError`, and a 1 MB table has hundreds of thousands of rows.
+ */
+export function tableColumnCount(sections: readonly TableSection[]): number {
+  let count = 0;
+  for (const section of sections) {
+    for (const row of section.rows) if (row.length > count) count = row.length;
+  }
+  return count;
 }
 
 const NUMERIC_CELL_PATTERN =
@@ -113,20 +143,40 @@ export interface MobileTableLayout {
   totalWidth: number;
 }
 
-function longestWordLength(text: string): number {
-  let max = 0;
+/** Space, tab, newline, slash and hyphen break naturally on mobile. */
+function breaksAfter(ch: number): boolean {
+  return ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 47 || ch === 45;
+}
+
+function glyphWidth(ch: number, mono: boolean): number {
+  if (ch >= 32 && ch < 127) return mono ? GLYPH_MONO : GLYPH_WIDTHS[ch - 32];
+  return ch >= 0x2e80 && (ch < 0xd800 || ch > 0xdfff) ? GLYPH_FULL : GLYPH_OTHER;
+}
+
+/** The width of `text` on one line and of its longest unbreakable run, in points. */
+function measureCell(text: string, mono: boolean): { line: number; word: number } {
+  const em = TYPE.table.fontSize / 100;
+  let line = 0;
+  let word = 0;
   let run = 0;
   for (let i = 0; i < text.length; i++) {
     const ch = text.charCodeAt(i);
-    // Space, tab, newline, slash, hyphen break naturally on mobile.
-    if (ch === 32 || ch === 9 || ch === 10 || ch === 13 || ch === 47 || ch === 45) {
-      if (run > max) max = run;
+    const width = glyphWidth(ch, mono);
+    line += width;
+    run += width;
+    if (breaksAfter(ch)) {
+      if (ch === 47 || ch === 45) word = Math.max(word, run);
       run = 0;
-    } else {
-      run += 1;
+    } else if (run > word) {
+      word = run;
     }
   }
-  return run > max ? run : max;
+  const extra = TEXT_SLACK + (mono ? CODE_CHIP_PADDING : 0);
+  return { line: line * em + extra, word: word * em + extra };
+}
+
+function hasInlineCode(node: TableAstNode | undefined): boolean {
+  return (node?.children ?? []).some((child) => child.type === 'code_inline' || hasInlineCode(child));
 }
 
 /**
@@ -151,27 +201,25 @@ export function computeMobileTableLayout(
   const ideals: number[] = [];
 
   for (let col = 0; col < colCount; col++) {
-    let headerLen = 0;
-    let maxBodyLen = 0;
-    let maxWordLen = 0;
-    for (let s = 0; s < sections.length; s++) {
-      const section = sections[s];
-      for (let r = 0; r < section.rows.length; r++) {
-        const text = nodeText(section.rows[r][col]).trim();
+    let header = 0;
+    let body = 0;
+    let word = 0;
+    for (const section of sections) {
+      for (const row of section.rows) {
+        const cell = row[col];
+        const text = nodeText(cell).trim();
         if (!text) continue;
-        const word = longestWordLength(text);
-        if (word > maxWordLen) maxWordLen = word;
-        if (section.isHeader) {
-          if (text.length > headerLen) headerLen = text.length;
-        } else if (text.length > maxBodyLen) {
-          maxBodyLen = text.length;
-        }
+        const size = measureCell(text, hasInlineCode(cell));
+        // A value and its unit (`820 ms`) stay on one line.
+        word = Math.max(word, isNumericTableValue(text) ? size.line : size.word);
+        if (section.isHeader) header = Math.max(header, size.line);
+        else body = Math.max(body, size.line);
       }
     }
 
-    const headerW = Math.min(MOBILE_MAX_HEADER_MIN * scale, Math.ceil(headerLen * TABLE_HEADER_CHAR_WIDTH * scale));
-    const wordW = Math.min(MOBILE_MAX_WORD_MIN * scale, Math.ceil(maxWordLen * TABLE_CHAR_WIDTH * scale));
-    const bodyW = Math.min(MOBILE_MAX_COLUMN * scale, Math.ceil(maxBodyLen * TABLE_CHAR_WIDTH * scale));
+    const headerW = Math.ceil(Math.min(MOBILE_MAX_HEADER_MIN, header) * scale);
+    const wordW = Math.ceil(Math.min(MOBILE_MAX_WORD_MIN, word) * scale);
+    const bodyW = Math.ceil(Math.min(MOBILE_MAX_COLUMN, body) * scale);
 
     const minW = Math.max(Math.ceil(48 * scale), Math.min(Math.ceil(132 * scale), Math.max(headerW, wordW)));
     const idealW = Math.max(minW, Math.min(Math.ceil(MOBILE_MAX_COLUMN * scale), Math.max(headerW, bodyW)));

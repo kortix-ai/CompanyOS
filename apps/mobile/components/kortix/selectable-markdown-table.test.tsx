@@ -308,3 +308,22 @@ test('a list that reaches three digits gives its marker room at larger system te
   expect(flatten(props.style)).toMatchObject({ fontSize: 17, lineHeight: 26 });
   expect(Number(flatten(props.style).width)).toBeGreaterThanOrEqual(80);
 });
+
+test('a long table draws its first rows, and Show more rows draws the next ones', () => {
+  const body = Array.from({ length: 1000 }, (_, i) => `| row ${i} | x |`).join('\n');
+  const root = renderTable(`| Name | Value |\n|---|---|\n${body}`);
+  const shown = () => rows(root).length - 1;
+  expect(shown()).toBe(100);
+  const more = () => root.findAll((n) => n.props.testID === 'markdown-table-more');
+  expect(more().length).toBeGreaterThan(0);
+  act(() => more()[0].props.onPress());
+  expect(shown()).toBe(300);
+  for (let i = 0; i < 4; i++) act(() => more()[0].props.onPress());
+  expect(shown()).toBe(1000);
+  expect(more()).toHaveLength(0);
+});
+
+test('a short table has no Show more rows', () => {
+  const root = renderTable(COMPACT);
+  expect(root.findAll((n) => n.props.testID === 'markdown-table-more')).toHaveLength(0);
+});

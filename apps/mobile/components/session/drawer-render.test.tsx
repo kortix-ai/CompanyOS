@@ -676,6 +676,16 @@ describe('ProjectLeftDrawer closes before it navigates', () => {
     expect(calls).toEqual(['close', 'route:files']);
   });
 
+  test('unmounting before the queued navigation frame runs cancels navigation', async () => {
+    await mount();
+    await press('Files');
+    expect(calls).toEqual(['close']);
+    await act(async () => tree.unmount());
+    tree = undefined;
+    flushFrame();
+    expect(calls).toEqual(['close']);
+  });
+
   const sessionRow = (id: string) =>
     tree.root.find(
       (node: any) => node.type === 'Pressable' && String(node.props.accessibilityLabel).startsWith(`${id}, `)

@@ -24,6 +24,7 @@ const OPEN = 'member@open.example.test';
 let params: Record<string, string> = {};
 const goTrue: string[] = [];
 const checked: string[] = [];
+const replaced: string[] = [];
 /** Per-test GoTrue answers by method name; a method absent here succeeds. */
 let answers: Record<string, () => Promise<unknown>> = {};
 const ok = async (name: string, input: { email: string }) => {
@@ -40,7 +41,7 @@ mock.module('react-native', () => ({
 mock.module('expo-router', () => ({
   Stack: { Screen: none },
   useLocalSearchParams: () => params,
-  useRouter: () => ({ replace: none, back: none, canGoBack: () => true }),
+  useRouter: () => ({ replace: (href: string) => replaced.push(href), back: none, canGoBack: () => true }),
 }));
 mock.module('expo-status-bar', () => ({ StatusBar: none }));
 mock.module('expo-haptics', () => ({ selectionAsync: async () => {} }));
@@ -99,6 +100,7 @@ afterEach(() => {
   answers = {};
   goTrue.length = 0;
   checked.length = 0;
+  replaced.length = 0;
 });
 
 function render() {
@@ -467,5 +469,62 @@ describe('every email door: validate, one loading pass, fresh messages', () => {
     };
     await press('Continue with SSO');
     expect(message()).toBeNull();
+  });
+
+  test('rapid double-tap on email link only sends one request', async () => {
+    let finish: (value: unknown) => void = () => {};
+    answers = {
+      signInWithMagicLink: () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    };
+    render();
+    await press('Use email link');
+    type('Email address', OPEN);
+    const btn = buttons('Continue')[0];
+    await act(async () => {
+      btn.props.onPress();
+      btn.props.onPress();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(goTrue).toEqual([`signInWithMagicLink ${OPEN}`]);
+    await act(async () => {
+      finish({ success: true });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
+
+  test('thrown resetPassword or signInWithSSO surfaces an error instead of rejecting', async () => {
+    answers = {
+      resetPassword: async () => {
+        throw new Error('reset failed');
+      },
+    };
+    render();
+    type('Email address', OPEN);
+    await press('Forgot password?');
+    expect(message()).toBe('reset failed');
+  });
+
+  test('sign-in with verified TOTP factor routes to /auth/mfa instead of /', async () => {
+    const part = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
+    const aal1Token = `${part({ alg: 'HS256' })}.${part({ aal: 'aal1' })}.sig`;
+    answers = {
+      signIn: async () => ({
+        success: true,
+        data: {
+          session: {
+            access_token: aal1Token,
+            user: { id: 'u1', factors: [{ id: 'f1', factor_type: 'totp', status: 'verified' }] },
+          },
+        },
+      }),
+    };
+    render();
+    type('Email address', OPEN);
+    type('Password', 'synthetic-password');
+    await press('Sign in');
+    expect(replaced).toEqual(['/auth/mfa']);
   });
 });

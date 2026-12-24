@@ -48,12 +48,20 @@ final class KortixMenuButtonView: ExpoView {
     var groups: [[UIAction]] = []
     var lastSection: Int?
     for action in actions {
+      var attributes: UIMenuElement.Attributes = []
+      if action.destructive { attributes.insert(.destructive) }
+      if action.disabled { attributes.insert(.disabled) }
       let id = action.id
       let item = UIAction(
         title: action.title,
-        image: action.systemImage.flatMap { UIImage(systemName: $0) }
+        image: action.systemImage.flatMap { UIImage(systemName: $0) },
+        attributes: attributes,
+        state: action.checked ? .on : .off
       ) { [weak self] _ in
         self?.onPressAction(["id": id])
+      }
+      if let subtitle = action.subtitle, !subtitle.isEmpty {
+        item.subtitle = subtitle
       }
       if lastSection == action.section, !groups.isEmpty {
         groups[groups.count - 1].append(item)
@@ -107,7 +115,7 @@ final class KortixMenuButtonView: ExpoView {
 
     private func sourceAbove() -> UITargetedPreview? {
       guard window != nil else { return nil }
-      let strip = UIView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 2))
+      let strip = UIView(frame: CGRect(x: 0, y: 0, width: max(bounds.width, 1), height: 2))
       strip.backgroundColor = .clear
       let parameters = UIPreviewParameters()
       parameters.backgroundColor = .clear

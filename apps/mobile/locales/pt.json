@@ -23,7 +23,8 @@
     "continue": "Continuar",
     "loadMore": "Carregar mais",
     "previous": "Anterior",
-    "next": "Próximo"
+    "next": "Próximo",
+    "openLinkFailed": "Não foi possível abrir o link"
   },
   "auth": {
     "signIn": "Entrar",
@@ -139,6 +140,12 @@
     "signOutFailed": "Não foi possível sair. Verifique sua conexão e tente novamente.",
     "signingOut": "Saindo…",
     "ssoRequired": "Sua organização exige login único. Continue com SSO.",
+    "newPassword": "Nova senha",
+    "newPasswordPlaceholder": "Nova senha (8+ caracteres)",
+    "updatePassword": "Atualizar senha",
+    "updatingPassword": "Atualizando senha…",
+    "passwordUpdated": "Senha atualizada",
+    "passwordUpdateFailed": "Não foi possível atualizar sua senha. Tente novamente.",
     "mfa": {
       "title": "Autenticação em dois fatores",
       "enterCode": "Digite o código de 6 dígitos do seu app autenticador.",
@@ -1214,6 +1221,7 @@
     "currentPlan": "Plano atual",
     "includes": "{{plan}} inclui",
     "askOwner": "Peça a um proprietário ou administrador do espaço de trabalho para fazer o upgrade",
+    "loadError": "Não foi possível carregar seu plano.",
     "contactSales": "Falar com vendas",
     "upgradeTo": "Fazer upgrade para {{plan}}",
     "switchTo": "Mudar para {{plan}}",
@@ -1371,6 +1379,7 @@
     "loadFailed": "Não foi possível carregar os espaços de trabalho",
     "loadFailedBody": "Verifique sua conexão e tente novamente.",
     "loadOneFailed": "Não foi possível carregar este espaço de trabalho",
+    "notFound": "Espaço de trabalho não encontrado.",
     "emptyTitle": "Nenhum espaço de trabalho ainda",
     "noMatches": "Nenhum resultado para \"{{query}}\"",
     "noMatchesBody": "Tente outro termo de busca",
@@ -1416,6 +1425,10 @@
       "serverBody": "Tente novamente ou abra outro espaço de trabalho.",
       "signInAgain": "Entrar novamente"
     },
+    "deletingOn": "Exclusão em {{date}}",
+    "setupRequired": "Pago, ainda sem repositório",
+    "restore": "Restaurar",
+    "setUp": "Configurar",
     "restoreFailed": "Não foi possível restaurar este espaço de trabalho",
     "setUpFailed": "Não foi possível configurar este espaço de trabalho",
     "heardFrom": {
@@ -1480,7 +1493,9 @@
     "askAgentLoadError": "Não foi possível anexar “{{title}}”. Toque para tentar de novo ou remova.",
     "askAgentLoading": "“{{title}}” ainda está sendo anexado. Envie de novo em instantes.",
     "download": "Baixar",
-    "fileNoPreview": "Baixe o arquivo para abri-lo neste dispositivo."
+    "fileNoPreview": "Baixe o arquivo para abri-lo neste dispositivo.",
+    "open": "Abrir",
+    "close": "Fechar"
   },
   "library": {
     "title": "Biblioteca",
@@ -1494,13 +1509,31 @@
       "sheet": "Planilhas",
       "page": "Páginas",
       "canvas": "Telas",
-      "app": "Apps"
+      "app": "Apps",
+      "appSingular": "App"
     },
     "empty": "Sua biblioteca ainda está vazia",
     "emptyFiltered": "Nada corresponde",
     "loadError": "Não foi possível carregar a biblioteca.",
     "openAppError": "Não foi possível abrir este app",
-    "clearFilter": "Mostra tudo de novo"
+    "clearFilter": "Mostra tudo de novo",
+    "urlCopied": "URL copiado",
+    "copyUrl": "Copiar URL",
+    "allTypes": "Todos os tipos",
+    "view": {
+      "grid": "Grade",
+      "list": "Lista"
+    },
+    "filter": "Filtrar",
+    "sortBy": "Ordenar por",
+    "sort": {
+      "updated": "Última atualização",
+      "name": "Nome",
+      "created": "Criação"
+    },
+    "viewSection": "Visualização",
+    "sortSection": "Ordenação",
+    "options": "Opções da biblioteca"
   },
   "review": {
     "risk": {

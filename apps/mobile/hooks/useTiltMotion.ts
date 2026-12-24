@@ -45,7 +45,6 @@ const SWEEP_EPSILON = 0.01;
 /** Below this sweep the direction is noise, so the angle holds its last value. */
 const DIRECTION_MIN_SWEEP = 0.1;
 const SENSOR_ACTIVE_MS = 40;
-const SENSOR_IDLE_MS = 1000;
 
 /**
  * Render-nothing sensor driver subcomponent. Mount it ONLY while tilt motion
@@ -112,63 +111,4 @@ export function TiltSensorDriver({
   );
 
   return null;
-}
-
-export function useTiltMotion(running: boolean): { sweep: SharedValue<number>; angle: SharedValue<number> } {
-  const rotation = useAnimatedSensor(SensorType.ROTATION, {
-    interval: running ? SENSOR_ACTIVE_MS : SENSOR_IDLE_MS,
-  });
-
-  const sweep = useSharedValue(0);
-  const angle = useSharedValue(0);
-  const sweepTarget = useSharedValue(0);
-  const angleTarget = useSharedValue(0);
-  const baseline = useSharedValue({ pitch: 0, roll: 0, at: 0, seeded: false });
-
-  useAnimatedReaction(
-    () => rotation.sensor.value,
-    (v) => {
-      'worklet';
-      if (!running) return;
-      const now = Date.now();
-      const b = baseline.value;
-      if (!b.seeded) {
-        baseline.value = { pitch: v.pitch, roll: v.roll, at: now, seeded: true };
-        return;
-      }
-      const tilt = tiltToHeat(v.pitch - b.pitch, v.roll - b.roll);
-      const k = 1 - Math.exp(-((now - b.at) / 1000) / BASELINE_TAU);
-      baseline.value = {
-        pitch: b.pitch + (v.pitch - b.pitch) * k,
-        roll: b.roll + (v.roll - b.roll) * k,
-        at: now,
-        seeded: true,
-      };
-
-      if (Math.abs(tilt.sweep - sweepTarget.value) >= SWEEP_EPSILON) {
-        sweepTarget.value = tilt.sweep;
-        sweep.value = withSpring(tilt.sweep, SPRING);
-      }
-      if (tilt.sweep > DIRECTION_MIN_SWEEP) {
-        // Turn the short way round: the angle never spins across the 180 line.
-        const next = angleTarget.value + shortestAngleDelta(angleTarget.value, tilt.angleDeg);
-        if (Math.abs(next - angleTarget.value) >= 1) {
-          angleTarget.value = next;
-          angle.value = withSpring(next, SPRING);
-        }
-      }
-    },
-    [running],
-  );
-
-  // Not running: unregister the hardware sensor (0 Hz) and ease back to rest
-  // instead of freezing mid-move or polling at 1 Hz.
-  React.useEffect(() => {
-    if (running) return;
-    rotation.unregister();
-    sweepTarget.value = 0;
-    sweep.value = withSpring(0, SPRING);
-  }, [running, rotation, sweep, sweepTarget]);
-
-  return { sweep, angle };
 }

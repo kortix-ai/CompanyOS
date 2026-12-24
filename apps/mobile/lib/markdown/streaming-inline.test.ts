@@ -46,3 +46,41 @@ describe('closeStreamingInline', () => {
     expect(closeStreamingInline(line)).toBe(line);
   });
 });
+
+describe('closeStreamingInline on a 1 MB line', () => {
+  const MB = 1_000_000;
+  const fill = (unit: string) => unit.repeat(Math.ceil(MB / unit.length)).slice(0, MB);
+  const timed = (text: string) => {
+    const started = performance.now();
+    const out = closeStreamingInline(text);
+    return { out, ms: performance.now() - started };
+  };
+
+  test('a million unclosed `[` return in well under a second', () => {
+    const { out, ms } = timed(`see ${fill('[a ')}`);
+    expect(ms).toBeLessThan(1000);
+    expect(out.startsWith('see a a a ')).toBe(true);
+    expect(out).not.toContain('[');
+  });
+
+  test('a million `[` closed by one `]` return in well under a second', () => {
+    const { out, ms } = timed(`${fill('[')}]`);
+    expect(ms).toBeLessThan(1000);
+    expect(out.length).toBe(MB + 1);
+  });
+
+  test('a million `<` that open no tag return in well under a second', () => {
+    expect(timed(fill('<x ')).ms).toBeLessThan(1000);
+  });
+
+  test('dropped brackets read the same as the rebuilt line did', () => {
+    expect(closeStreamingInline('a[_b')).toBe('a_b');
+    expect(closeStreamingInline('x [[[ **y')).toBe('x  **y**');
+    expect(closeStreamingInline('see [a [b')).toBe('see a b');
+    expect(closeStreamingInline('see [a [x')).toBe('see a ');
+    expect(closeStreamingInline('see [a ![img')).toBe('see a ');
+    expect(closeStreamingInline('see [a](b [c](https://x')).toBe('see a');
+    expect(closeStreamingInline('[a] [b](c) [d')).toBe('[a] [b](c) d');
+    expect(closeStreamingInline('[a\\] b [c')).toBe('a\\] b c');
+  });
+});

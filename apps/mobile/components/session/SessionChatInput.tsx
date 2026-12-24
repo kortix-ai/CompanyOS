@@ -513,7 +513,6 @@ function SessionChatInputImpl({
       // are never wiped on resolve; restore the unsent draft on failure only
       // when the input is still empty.
       const savedText = text;
-      const savedDraft = pastes.length > 0 ? outgoing : savedText;
       inFlightTextRef.current = savedText;
       textRef.current = '';
       setText('');
@@ -527,7 +526,9 @@ function SessionChatInputImpl({
         // The queue handler reports the refusal.
         settleLeftSend(draftKey, false);
         if (textRef.current.length === 0) {
-          setText(savedDraft);
+          setText(savedText);
+          pasted.restore(pastes);
+          mention.restore(trackedMentions ?? []);
         }
       } finally {
         inFlightTextRef.current = null;

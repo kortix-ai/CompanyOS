@@ -23,7 +23,8 @@
     "continue": "Continua",
     "loadMore": "Carica altro",
     "previous": "Precedente",
-    "next": "Successivo"
+    "next": "Successivo",
+    "openLinkFailed": "Impossibile aprire il link"
   },
   "auth": {
     "signIn": "Accedi",
@@ -139,6 +140,12 @@
     "signOutFailed": "Impossibile uscire. Controlla la connessione e riprova.",
     "signingOut": "Uscita in corso…",
     "ssoRequired": "La tua organizzazione richiede il single sign-on. Continua invece con SSO.",
+    "newPassword": "Nuova password",
+    "newPasswordPlaceholder": "Nuova password (8+ caratteri)",
+    "updatePassword": "Aggiorna password",
+    "updatingPassword": "Aggiornamento password…",
+    "passwordUpdated": "Password aggiornata",
+    "passwordUpdateFailed": "Impossibile aggiornare la password. Riprova.",
     "mfa": {
       "title": "Autenticazione a due fattori",
       "enterCode": "Inserisci il codice a 6 cifre della tua app di autenticazione.",
@@ -1214,6 +1221,7 @@
     "currentPlan": "Piano attuale",
     "includes": "{{plan}} include",
     "askOwner": "Chiedi a un proprietario o a un amministratore del workspace di fare l'upgrade",
+    "loadError": "Impossibile caricare il tuo piano.",
     "contactSales": "Contatta le vendite",
     "upgradeTo": "Passa a {{plan}}",
     "switchTo": "Torna a {{plan}}",
@@ -1371,6 +1379,7 @@
     "loadFailed": "Impossibile caricare i workspace",
     "loadFailedBody": "Controlla la connessione e riprova.",
     "loadOneFailed": "Impossibile caricare questo workspace",
+    "notFound": "Workspace non trovato.",
     "emptyTitle": "Nessun workspace",
     "noMatches": "Nessun risultato per \"{{query}}\"",
     "noMatchesBody": "Prova un altro termine di ricerca",
@@ -1416,6 +1425,10 @@
       "serverBody": "Riprova, oppure apri un altro workspace.",
       "signInAgain": "Accedi di nuovo"
     },
+    "deletingOn": "Eliminazione il {{date}}",
+    "setupRequired": "Pagato, nessun repository ancora",
+    "restore": "Ripristina",
+    "setUp": "Configura",
     "restoreFailed": "Impossibile ripristinare questo spazio di lavoro",
     "setUpFailed": "Impossibile configurare questo spazio di lavoro",
     "heardFrom": {
@@ -1480,7 +1493,9 @@
     "askAgentLoadError": "Impossibile allegare «{{title}}». Toccalo per riprovare o rimuovilo.",
     "askAgentLoading": "«{{title}}» è ancora in allegato. Invia di nuovo tra un attimo.",
     "download": "Scarica",
-    "fileNoPreview": "Scarica il file per aprirlo su questo dispositivo."
+    "fileNoPreview": "Scarica il file per aprirlo su questo dispositivo.",
+    "open": "Apri",
+    "close": "Chiudi"
   },
   "library": {
     "title": "Libreria",
@@ -1494,13 +1509,31 @@
       "sheet": "Fogli",
       "page": "Pagine",
       "canvas": "Tele",
-      "app": "App"
+      "app": "App",
+      "appSingular": "App"
     },
     "empty": "La tua libreria è ancora vuota",
     "emptyFiltered": "Nessun risultato",
     "loadError": "Impossibile caricare la libreria.",
     "openAppError": "Impossibile aprire questa app",
-    "clearFilter": "Mostra di nuovo tutto"
+    "clearFilter": "Mostra di nuovo tutto",
+    "urlCopied": "URL copiato",
+    "copyUrl": "Copia URL",
+    "allTypes": "Tutti i tipi",
+    "view": {
+      "grid": "Griglia",
+      "list": "Elenco"
+    },
+    "filter": "Filtra",
+    "sortBy": "Ordina per",
+    "sort": {
+      "updated": "Ultimo aggiornamento",
+      "name": "Nome",
+      "created": "Creazione"
+    },
+    "viewSection": "Vista",
+    "sortSection": "Ordine",
+    "options": "Opzioni libreria"
   },
   "review": {
     "risk": {

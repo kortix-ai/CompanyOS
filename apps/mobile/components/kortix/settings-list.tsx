@@ -58,6 +58,7 @@ import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { MenuButton } from '@/components/kortix/menu-button';
+import { OVERLAY_PORTAL_HOST } from '@/lib/ui/portal-hosts';
 import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { BackButton, CloseButton } from '@/components/kortix/back-button';
 import {
@@ -581,7 +582,8 @@ export function SettingsRow({
         ) : null}
 
         <View
-          className={cn('flex-1', value && 'min-w-[96px]')}
+          // The label keeps its words; a long value is the part that truncates.
+          className={value ? 'max-w-[62%] shrink-0 grow' : 'flex-1'}
           onLayout={needsLabelMeasure ? onLabelLayout : undefined}>
           <View className="flex-row items-center">
             <Text
@@ -589,7 +591,7 @@ export function SettingsRow({
                 destructive ? 'text-destructive' : 'text-foreground',
                 !dense && ROW_TEXT,
                 multiline && 'flex-1',
-                labelAccessory != null && 'shrink',
+                (labelAccessory != null || value) && 'shrink',
                 labelClassName,
               )}
               style={!dense ? ROW_TEXT_STYLE : undefined}
@@ -613,7 +615,7 @@ export function SettingsRow({
         {value ? (
           <Text
             variant="muted"
-            className={cn('ml-3 max-w-[48%] shrink tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
+            className={cn('ml-3 shrink tabular-nums', !dense && ROW_TEXT, valueDestructive && 'text-destructive')}
             style={!dense ? VALUE_TEXT_STYLE : TABULAR_NUMS_STYLE}
             ellipsizeMode="tail"
             numberOfLines={1}>
@@ -833,7 +835,9 @@ function AppearanceDialogRow({
         }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent style={{ width: dialogWidth, borderRadius: 24, borderCurve: 'continuous' }}>
+        <DialogContent
+          portalHost={OVERLAY_PORTAL_HOST}
+          style={{ width: dialogWidth, borderRadius: 24, borderCurve: 'continuous' }}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
@@ -912,8 +916,9 @@ function AccentTintDialogRow({
   setTint: (tint: AccentTintId) => unknown;
 }) {
   const [open, setOpen] = React.useState(false);
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const dialogWidth = Math.min(windowWidth - 32, 420);
+  const maxListHeight = Math.round(windowHeight * 0.6);
   const current = options.find((o) => o.value === tint) ?? options[0];
 
   return (
@@ -936,26 +941,33 @@ function AccentTintDialogRow({
         }}
       />
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent style={{ width: dialogWidth, borderRadius: 24, borderCurve: 'continuous' }}>
+        <DialogContent
+          portalHost={OVERLAY_PORTAL_HOST}
+          style={{ width: dialogWidth, borderRadius: 24, borderCurve: 'continuous' }}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
           </DialogHeader>
-          <SettingsGroup className={SHEET_ROW_SURFACE}>
-            {options.map((option) => (
-              <SettingsRow
-                key={option.value}
-                leading={option.tint ? <TintSwatchDot color={option.tint} size={16} /> : undefined}
-                label={option.label}
-                checked={option.value === tint}
-                right={null}
-                onPress={() => {
-                  haptics.selection();
-                  void setTint(option.value);
-                  setOpen(false);
-                }}
-              />
-            ))}
-          </SettingsGroup>
+          <ScrollView
+            style={{ maxHeight: maxListHeight }}
+            bounces={false}
+            showsVerticalScrollIndicator={false}>
+            <SettingsGroup className={SHEET_ROW_SURFACE}>
+              {options.map((option) => (
+                <SettingsRow
+                  key={option.value}
+                  leading={option.tint ? <TintSwatchDot color={option.tint} size={16} /> : undefined}
+                  label={option.label}
+                  checked={option.value === tint}
+                  right={null}
+                  onPress={() => {
+                    haptics.selection();
+                    void setTint(option.value);
+                    setOpen(false);
+                  }}
+                />
+              ))}
+            </SettingsGroup>
+          </ScrollView>
         </DialogContent>
       </Dialog>
     </>

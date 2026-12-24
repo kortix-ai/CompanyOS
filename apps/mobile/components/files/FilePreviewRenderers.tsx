@@ -9,6 +9,7 @@
 import React, { useMemo } from 'react';
 import { View, ScrollView, Platform } from 'react-native';
 import { MermaidBlock } from '@/components/markdown/mermaid/MermaidBlock';
+import { MARKDOWN_IT } from '@/components/markdown/markdown-parse';
 import { MarkdownText } from '@/components/markdown/markdown-text';
 import { Text } from '@/components/ui/text';
 import { Icon } from '@/components/ui/icon';
@@ -21,6 +22,7 @@ import { autoLinkUrls } from '@kortix/shared';
 import { MONO_FONT_FAMILY } from '@/lib/utils/mono-font';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { CSV_MAX_COLUMNS, JSON_PRETTY_PRINT_MAX_CHARS, TEXT_TRUNCATE_DISPLAY_BYTES, previewDecision, truncateForPreview } from '@/lib/files/preview-limits';
+import { joinWrappedLines } from '@/lib/markdown/join-wrapped-lines';
 import { generateHighlightedCodeHtml } from './file-preview-html';
 import { FilePreviewType, getLanguageFromFilename, isMediaPreview, isScriptedPreview } from '@/lib/files/preview-type';
 import type { SharedImageSource } from '@/lib/files/shared-image';
@@ -48,7 +50,7 @@ function MarkdownPreview({ content }: { content: string }) {
       style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
     >
       <SelectableMarkdownText isDark={isDark} remoteImages="load">
-        {autoLinkUrls(content)}
+        {autoLinkUrls(joinWrappedLines(content, MARKDOWN_IT as unknown as Parameters<typeof joinWrappedLines>[1]))}
       </SelectableMarkdownText>
     </ScrollView>
   );
@@ -71,7 +73,7 @@ function CodePreview({ content, fileName }: { content: string; fileName: string 
   );
 
   return (
-    <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.card : THEME.light.card }}>
+    <View className="flex-1" style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}>
       {/* Highlighted code */}
       <PreviewWebView
         source={{ html }}
@@ -83,7 +85,7 @@ function CodePreview({ content, fileName }: { content: string; fileName: string 
         loading={
           <View
             className="absolute inset-0 items-center justify-center"
-            style={{ backgroundColor: isDark ? THEME.dark.card : THEME.light.card }}
+            style={{ backgroundColor: isDark ? THEME.dark.background : THEME.light.background }}
           >
             <KortixLoader size="small" />
           </View>

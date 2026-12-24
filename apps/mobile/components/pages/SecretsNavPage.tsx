@@ -371,17 +371,22 @@ function SecretDetailSheet({
   const mineActive = s?.effective_source === 'mine';
   const scope = sharingScopeLabel(s?.sharing);
 
+  const switchError = (e: any) => {
+    haptics.warning();
+    toast.error('Unable to switch secret', { description: e?.message || 'Try again.' });
+  };
   const chooseShared = () => {
-    if (!sharedSelectable) return;
-    if (s?.mine) {
+    if (!sharedSelectable || setPersonal.isPending) return;
+    if (s?.mine && s.effective_source !== 'shared') {
       haptics.selection();
-      setPersonal.mutate({ name: row.name, active: false });
+      setPersonal.mutate({ name: row.name, active: false }, { onError: switchError });
     }
   };
   const chooseMine = () => {
+    if (setPersonal.isPending) return;
     if (s?.mine) {
       haptics.selection();
-      if (!mineActive) setPersonal.mutate({ name: row.name, active: true });
+      if (!mineActive) setPersonal.mutate({ name: row.name, active: true }, { onError: switchError });
     } else {
       setView('personal');
     }
@@ -463,10 +468,18 @@ function SecretDetailSheet({
               icon={Users}
               label="Shared value"
               checked={s?.effective_source === 'shared'}
+              disabled={setPersonal.isPending}
               right={null}
               onPress={sharedSelectable ? chooseShared : undefined}
             />
-            <SettingsRow icon={User} label="My value" checked={mineActive} right={null} onPress={chooseMine} />
+            <SettingsRow
+              icon={User}
+              label="My value"
+              checked={mineActive}
+              disabled={setPersonal.isPending}
+              right={null}
+              onPress={chooseMine}
+            />
           </SettingsGroup>
         ) : null}
 
@@ -553,10 +566,11 @@ export function SecretsNavPage({
   const detailBackRef = React.useRef<(() => boolean) | null>(null);
   const handleDetailBackPress = useCallback(() => detailBackRef.current?.() ?? false, []);
 
-  const { data, isLoading, isError, error, refetch } = useProjectSecrets(projectId);
+  const { data, isPending, isError, error, refetch } = useProjectSecrets(projectId);
 
   const bgColor = isDark ? THEME.dark.background : THEME.light.background;
 
+  const canAdd = data !== undefined;
   const canManage = !!data?.can_manage;
   const rows = useMemo(
     () => buildRows(data?.items ?? [], data?.required ?? [], data?.optional ?? []),
@@ -592,7 +606,7 @@ export function SecretsNavPage({
         onBack={onBack}
         onOpenDrawer={onBack ? undefined : onOpenDrawer}
         onAdd={
-          bottomSearch
+          bottomSearch || !canAdd
             ? undefined
             : () => {
                 haptics.tap();
@@ -623,7 +637,7 @@ export function SecretsNavPage({
         )}
 
         <PageList<Row>
-          isLoading={isLoading}
+          isLoading={!!projectId && isPending}
           errorMessage={isError && rows.length === 0 ? ((error as Error)?.message ?? 'Unable to load secrets') : null}
           onRetry={() => void refetch()}
           onRefresh={() => refetch()}
@@ -648,7 +662,7 @@ export function SecretsNavPage({
         value={search}
         onChangeText={setSearch}
         placeholder="Search secrets"
-        action={{ label: 'New secret', icon: PlusIcon, onPress: () => addSheetRef.current?.present() }}
+        action={canAdd ? { label: 'New secret', icon: PlusIcon, onPress: () => addSheetRef.current?.present() } : undefined}
         background={bgColor}
       />
 

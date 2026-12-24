@@ -90,10 +90,13 @@ export default function InviteScreen() {
   const invite = inviteQuery.data;
 
   // Back where the user came from; with nothing under this screen, the door.
+  // Skip this invite for the current app run so an errored, expired, or
+  // unconfirmed boot invite does not bounce straight back here from `/`.
   const leave = React.useCallback(() => {
+    if (id) skippedInvites.add(id);
     if (router.canGoBack()) router.back();
     else router.replace('/');
-  }, [router]);
+  }, [id, router]);
 
   const land = React.useCallback(
     async (landing: AccountInviteLanding) => {
@@ -129,6 +132,9 @@ export default function InviteScreen() {
 
   // Accepted before (a re-opened link): land at once, as web does.
   const landedRef = React.useRef(false);
+  React.useEffect(() => {
+    landedRef.current = false;
+  }, [id]);
   React.useEffect(() => {
     if (!invite?.email_matches_caller || !invite.accepted_at || landedRef.current) return;
     landedRef.current = true;
@@ -177,10 +183,10 @@ export default function InviteScreen() {
   );
 
   let content: React.ReactNode;
-  if (!signedIn || inviteQuery.isPending || (invite?.email_matches_caller && invite.accepted_at)) {
+  if (!signedIn || (!!id && inviteQuery.isPending) || (invite?.email_matches_caller && invite.accepted_at)) {
     content = <KortixLoader />;
-  } else if (inviteQuery.isError || !invite) {
-    const notFound = (inviteQuery.error as { status?: unknown } | null)?.status === 404;
+  } else if (!id || inviteQuery.isError || !invite) {
+    const notFound = !id || (inviteQuery.error as { status?: unknown } | null)?.status === 404;
     content = notFound ? (
       <Message
         title={t('invites.notFoundTitle', 'Invite not found')}

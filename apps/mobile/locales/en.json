@@ -23,7 +23,8 @@
     "continue": "Continue",
     "loadMore": "Load More",
     "previous": "Previous",
-    "next": "Next"
+    "next": "Next",
+    "openLinkFailed": "Could not open the link"
   },
   "auth": {
     "signIn": "Sign in",
@@ -139,6 +140,12 @@
     "signOutFailed": "Unable to sign out. Check your connection and try again.",
     "signingOut": "Signing out…",
     "ssoRequired": "Your organization requires single sign-on. Continue with SSO instead.",
+    "newPassword": "New password",
+    "newPasswordPlaceholder": "New password (8+ characters)",
+    "updatePassword": "Update password",
+    "updatingPassword": "Updating password…",
+    "passwordUpdated": "Password updated",
+    "passwordUpdateFailed": "Could not update your password. Try again.",
     "mfa": {
       "title": "Two-factor authentication",
       "enterCode": "Enter the 6-digit code from your authenticator app.",
@@ -1215,6 +1222,7 @@
     "currentPlan": "Current plan",
     "includes": "{{plan}} includes",
     "askOwner": "Ask a workspace owner or admin to upgrade",
+    "loadError": "Could not load your plan.",
     "contactSales": "Contact sales",
     "upgradeTo": "Upgrade to {{plan}}",
     "switchTo": "Switch to {{plan}}",
@@ -1372,6 +1380,7 @@
     "loadFailed": "Couldn't load workspaces",
     "loadFailedBody": "Check your connection and try again.",
     "loadOneFailed": "Couldn't load this workspace",
+    "notFound": "Workspace not found.",
     "emptyTitle": "No workspaces yet",
     "noMatches": "No matches for \"{{query}}\"",
     "noMatchesBody": "Try a different search term",
@@ -1417,6 +1426,10 @@
       "serverBody": "Try again, or open another workspace.",
       "signInAgain": "Sign in again"
     },
+    "deletingOn": "Deleting on {{date}}",
+    "setupRequired": "Paid, no repository yet",
+    "restore": "Restore",
+    "setUp": "Set up",
     "restoreFailed": "Couldn't restore this workspace",
     "setUpFailed": "Couldn't set up this workspace",
     "heardFrom": {
@@ -1481,7 +1494,9 @@
     "askAgentLoadError": "Couldn't attach “{{title}}”. Tap it to try again, or remove it.",
     "askAgentLoading": "“{{title}}” is still attaching. Send again in a moment.",
     "download": "Download",
-    "fileNoPreview": "Download the file to open it on this device."
+    "fileNoPreview": "Download the file to open it on this device.",
+    "open": "Open",
+    "close": "Close"
   },
   "library": {
     "title": "Library",
@@ -1495,13 +1510,31 @@
       "sheet": "Sheets",
       "page": "Pages",
       "canvas": "Canvases",
-      "app": "Apps"
+      "app": "Apps",
+      "appSingular": "App"
     },
     "empty": "Nothing in your library yet",
     "emptyFiltered": "Nothing matches",
     "loadError": "Could not load your library.",
     "openAppError": "Could not open this app",
-    "clearFilter": "Shows everything again"
+    "clearFilter": "Shows everything again",
+    "urlCopied": "URL copied",
+    "copyUrl": "Copy URL",
+    "allTypes": "All types",
+    "view": {
+      "grid": "Grid",
+      "list": "List"
+    },
+    "filter": "Filter",
+    "sortBy": "Sort by",
+    "sort": {
+      "updated": "Last updated",
+      "name": "Name",
+      "created": "Created"
+    },
+    "viewSection": "View",
+    "sortSection": "Sort",
+    "options": "Library options"
   },
   "review": {
     "risk": {

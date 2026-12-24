@@ -18,6 +18,7 @@ const host =
 const none = () => null;
 const SANDBOX = 'https://sandbox.example/v1/p/synthetic/8000';
 
+mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { parse: () => [] } }));
 mock.module('react-native', () => ({
   Platform: { OS: 'ios' },
   View: host('view'),

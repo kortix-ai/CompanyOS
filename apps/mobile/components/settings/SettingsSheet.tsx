@@ -25,7 +25,7 @@
 import * as React from 'react';
 import { Platform } from 'react-native';
 import { Stack, useLocalSearchParams } from 'expo-router';
-import { useNavigation } from 'expo-router/react-navigation';
+import { StackActions, useNavigation } from 'expo-router/react-navigation';
 import { BottomSheetModalProvider } from '@gorhom/bottom-sheet';
 import { useColorScheme } from 'nativewind';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -33,7 +33,7 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 
 import { NativeSheetScreenInsets } from '@/components/kortix/native-sheet';
 import { SettingsHeader } from '@/components/kortix/settings-list';
-import { useProjectRoute } from '@/components/session/ProjectRoutes';
+import { PROJECT_HOME_ROUTE, useProjectRoute } from '@/components/session/ProjectRoutes';
 import { AccountPage } from '@/components/settings/AccountPage';
 import {
   SettingsSheetContext,
@@ -59,7 +59,9 @@ export function SettingsSheetLayout() {
   const close = React.useCallback(() => {
     if (closingRef.current) return;
     closingRef.current = true;
-    navigation.goBack();
+    const routes = navigation.getState?.()?.routes;
+    if (!routes || routes.length > 1) navigation.goBack();
+    else navigation.dispatch(StackActions.replace(PROJECT_HOME_ROUTE));
   }, [navigation]);
 
   // A session opened while the sheet is up (a notification): close the
@@ -176,6 +178,18 @@ export function SettingsSheetSubPage() {
   const { pageId } = useLocalSearchParams<{ pageId?: string }>();
   const navigation = useNavigation();
   const push = useSettingsSheetPush();
+  const sheet = React.useContext(SettingsSheetContext);
+  const validPageId = isSubPageId(pageId);
+  const leavingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    if (validPageId || leavingRef.current) return;
+    leavingRef.current = true;
+    const routes = navigation.getState?.()?.routes;
+    if (routes && routes.length > 1) navigation.goBack();
+    else if (sheet) sheet.close();
+    else if (navigation.canGoBack()) navigation.goBack();
+  }, [validPageId, navigation, sheet]);
 
   const goBack = React.useCallback(() => {
     haptics.tap();

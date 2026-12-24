@@ -667,3 +667,13 @@ popover, select) and progress/badge carry the deltas below. Re-apply after any
   `NullIndicator`. Rendering unchanged on all three platforms.
 - **badge.tsx — `badgeTextVariants` no longer exported** (dropped from the
   `export {}` list; zero importers, internal only). Variant palette unchanged.
+
+## 2026-12-24 — alert-dialog.tsx keyboard avoidance (A11)
+
+- **alert-dialog.tsx — `KeyboardAvoidingView` inside `AlertDialogOverlay`.**
+  On native platforms (`Platform.OS !== 'web'`), wraps the overlay's children in
+  `react-native-keyboard-controller`'s `KeyboardAvoidingView` (`behavior="padding"`)
+  so dialogs with text fields (account deletion's auto-focused `DELETE` input)
+  lift above the soft keyboard on iOS and Android edge-to-edge instead of having
+  the input and footer buttons covered. No visual change when the keyboard is
+  closed. Re-apply after any `add --all --overwrite`.

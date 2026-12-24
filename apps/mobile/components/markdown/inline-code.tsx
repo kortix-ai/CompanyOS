@@ -33,7 +33,7 @@
 import { createContext, useContext } from 'react';
 import { Platform, useWindowDimensions, View, type TextStyle } from 'react-native';
 
-import { classifyInlineCode, splitInlineCode } from '@/lib/markdown/inline-code';
+import { classifyInlineCode, inlineCodeChips } from '@/lib/markdown/inline-code';
 import { INLINE_CODE, inlineCodeAnchor, RADIUS, TYPE } from '@/lib/markdown/markdown-layout';
 
 import { FONT_FAMILY } from '@/lib/utils/fonts';
@@ -121,6 +121,7 @@ export function InlineCode({
   line = TYPE.body,
   keycap = false,
   place,
+  maxWidth,
 }: {
   code: string;
   isDark: boolean;
@@ -132,6 +133,8 @@ export function InlineCode({
   keycap?: boolean;
   /** Where the code stands in its block, for the streaming fade and Find in chat. */
   place?: TextPlace;
+  /** The width of the line, when it is narrower than a message (a table column). A chip never wraps. */
+  maxWidth?: number;
 }) {
   const palette = markdownPalette(isDark);
   const marks = useContext(TextMarksContext);
@@ -161,9 +164,14 @@ export function InlineCode({
         letterSpacing: INLINE_CODE.letterSpacing,
       };
 
-  if (IOS_TEXT_VIEW) {
+  const fits = maxWidth
+    ? Math.max(1, Math.floor((maxWidth - 2 * INLINE_CODE.paddingX) / (INLINE_CODE.charWidth * fontScale)))
+    : undefined;
+  const chips = IOS_TEXT_VIEW ? null : inlineCodeChips(code, kind, fits);
+  if (IOS_TEXT_VIEW || chips === null) {
     // A span of the paragraph, so it selects, copies and wraps with it. The
     // line height and the press of a surrounding link come from the parent span.
+    // Elsewhere only a span too long for chips (`INLINE_CODE_CHIP_MAX_CHARS`).
     return (
       <MarkedText
         text={code}
@@ -183,7 +191,7 @@ export function InlineCode({
   const match = marks?.ranges?.find((range) => range.start < start + code.length && range.end > start);
   const fill = match ? (match.active ? palette.findActive : palette.findMatch) : palette.inlineCodeBg;
 
-  const pieces = kind === 'hex' ? [code] : splitInlineCode(code);
+  const pieces = chips;
   const last = pieces.length - 1;
 
   return (

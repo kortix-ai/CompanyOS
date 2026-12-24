@@ -1,4 +1,4 @@
-import { expect, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import { foldDetails, parseDetails } from './details-block';
 import { splitMarkdown } from './split-blocks';
 
@@ -32,4 +32,30 @@ test('a comment draws no block; code that shows the tag stays code', () => {
   expect(fold('```html\n<details>\n```')).toEqual(['```html\n<details>\n```']);
   const plain = ['one', 'two'];
   expect(foldDetails(plain)).toBe(plain);
+});
+
+describe('foldDetails at scale', () => {
+  test('an unclosed section over 50,000 blocks folds in well under a second', () => {
+    const blocks = ['<details><summary>s</summary>'];
+    while (blocks.length < 50_000) blocks.push('a paragraph of text.');
+    const started = performance.now();
+    const out = foldDetails(blocks);
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(out).toHaveLength(1);
+    expect(out[0].length).toBe(blocks.join('\n\n').length);
+  });
+  test('250,000 blocks with one tag fold in well under a second', () => {
+    const blocks = ['a <b>'];
+    while (blocks.length < 250_000) blocks.push('abc');
+    const started = performance.now();
+    expect(foldDetails(blocks)).toEqual(blocks);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+  test('a nested section closes on its own closing tag, and text after it is its own block', () => {
+    expect(foldDetails(['<details>', '<details>', 'in', '</details>', 'mid', '</details> after', 'next'])).toEqual([
+      '<details>\n\n<details>\n\nin\n\n</details>\n\nmid\n\n</details>',
+      'after',
+      'next',
+    ]);
+  });
 });

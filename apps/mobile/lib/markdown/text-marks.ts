@@ -66,6 +66,23 @@ export interface FindRange {
 /** Curly quotes match straight ones, whatever the keyboard or the typographer wrote. */
 const fold = (text: string) => text.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
 
+/**
+ * `text` as `findMatches` searches it, or null when folding changed its length
+ * (`İ`): then nothing in it matches. Find in chat keeps this per message.
+ */
+export function foldForFind(text: string): string | null {
+  const folded = fold(text);
+  return folded.length === text.length ? folded : null;
+}
+
+/** `findMatches(text, query).length`, given `foldForFind(text)` and `foldForFind(query)`. */
+export function countFolded(haystack: string | null, needle: string | null): number {
+  if (haystack === null || needle === null || !needle.trim()) return 0;
+  let count = 0;
+  for (let at = haystack.indexOf(needle); at >= 0; at = haystack.indexOf(needle, at + needle.length)) count += 1;
+  return count;
+}
+
 /** Where `query` stands in `text`, ignoring case. Matches never overlap. */
 export function findMatches(text: string, query: string): { start: number; end: number }[] {
   const needle = fold(query);
@@ -99,18 +116,68 @@ export interface MarkSpan {
   match: 'none' | 'match' | 'active';
 }
 
+/**
+ * The most matches one span draws: more cut a 1 MB paragraph into a million
+ * native text nodes. The ones nearest the match the reader is on are drawn;
+ * Find in chat still counts and steps through every match.
+ */
+export const MAX_DRAWN_MATCHES = 500;
+
+const inOrder = new WeakMap<readonly FindRange[], boolean>();
+
+/** True when each range ends before the next starts. A block's spans share its array: checked once. */
+function rangesInOrder(ranges: readonly FindRange[]): boolean {
+  let sorted = inOrder.get(ranges);
+  if (sorted === undefined) {
+    sorted = true;
+    for (let i = 1; i < ranges.length && sorted; i++) sorted = ranges[i - 1].end <= ranges[i].start;
+    inOrder.set(ranges, sorted);
+  }
+  return sorted;
+}
+
+/** `ranges` that touch `[from, to)`, at most `MAX_DRAWN_MATCHES` around the active one. */
+function rangesIn(ranges: readonly FindRange[], from: number, to: number): readonly FindRange[] {
+  const sorted = rangesInOrder(ranges);
+  let inside: readonly FindRange[];
+  if (sorted) {
+    // `findMatches` hands them in order and apart: halve to the first that ends after `from`.
+    let low = 0;
+    let high = ranges.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (ranges[mid].end > from) high = mid;
+      else low = mid + 1;
+    }
+    let end = low;
+    while (end < ranges.length && ranges[end].start < to) end += 1;
+    inside = ranges.slice(low, end);
+  } else {
+    inside = ranges.filter((range) => range.end > from && range.start < to);
+  }
+  if (inside.length <= MAX_DRAWN_MATCHES) return inside;
+  const active = Math.max(0, inside.findIndex((range) => range.active));
+  const first = Math.min(Math.max(0, active - (MAX_DRAWN_MATCHES >> 1)), inside.length - MAX_DRAWN_MATCHES);
+  return inside.slice(first, first + MAX_DRAWN_MATCHES);
+}
+
 /** `text`, cut wherever its ink or its highlight changes. */
 export function markSpans(text: string, start: number, fromEnd: number, marks: TextMarks | null | undefined): MarkSpan[] {
   const whole: MarkSpan[] = [{ text, alpha: 1, match: 'none' }];
   if (!marks || !text) return whole;
   const last = fromEnd + (marks.after ?? 0);
+  const ranges = marks.ranges ? rangesIn(marks.ranges, start, start + text.length) : [];
   const cuts = new Set<number>([0, text.length]);
   for (const stop of marks.ramp ?? []) cuts.add(last - stop.upTo);
-  for (const range of marks.ranges ?? []) cuts.add(range.start - start).add(range.end - start);
+  for (const range of ranges) cuts.add(range.start - start).add(range.end - start);
   const edges = [...cuts].filter((cut) => cut >= 0 && cut <= text.length).sort((a, b) => a - b);
   const spans: MarkSpan[] = [];
+  // `ranges` are in order and apart, and so are the edges: one cursor finds each edge's match.
+  let next = 0;
   for (let i = 0; i + 1 < edges.length; i++) {
-    const range = marks.ranges?.find((item) => item.start <= start + edges[i] && item.end > start + edges[i]);
+    const at = start + edges[i];
+    while (next < ranges.length && ranges[next].end <= at) next += 1;
+    const range = next < ranges.length && ranges[next].start <= at ? ranges[next] : undefined;
     const span: MarkSpan = {
       text: text.slice(edges[i], edges[i + 1]),
       alpha: rampAlpha(marks.ramp, last - edges[i]),
@@ -121,4 +188,14 @@ export function markSpans(text: string, start: number, fromEnd: number, marks: T
     else spans.push(span);
   }
   return spans;
+}
+
+/** The last character of `text`, a surrogate pair whole: `Array.from(text).pop()` without the array. */
+export function lastCodePoint(text: string): string {
+  const low = text.charCodeAt(text.length - 1);
+  if (low >= 0xdc00 && low <= 0xdfff && text.length > 1) {
+    const high = text.charCodeAt(text.length - 2);
+    if (high >= 0xd800 && high <= 0xdbff) return text.slice(-2);
+  }
+  return text.slice(-1);
 }

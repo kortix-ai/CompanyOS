@@ -36,29 +36,25 @@ import { HEADER_BUTTON_PT } from '@/components/kortix/header-button';
 import { useLiquidGlassAvailable } from '@/components/kortix/liquid-glass';
 import { MenuButton } from '@/components/kortix/menu-button';
 import { Text, TextClassContext } from '@/components/ui/text';
+import { loadMaskedView, type MaskedViewComponent } from '@/lib/ui/masked-view';
 import { THEME, withAlpha } from '@/lib/utils/theme';
 import { useThemePalette } from '@/lib/utils/use-theme-palette';
 
-type MaskedViewType = React.ComponentType<{
-  maskElement: React.ReactElement;
-  pointerEvents?: 'none';
-  style?: ViewStyle;
-  children: React.ReactNode;
-}>;
-
 /**
  * The system blur and its mask, only on iOS where the binary has `ExpoBlur`
- * (an OTA can reach an older build). Required, not imported: Android and the
- * bun tests never load them (the same loader as `PinnedBar`).
+ * and `RNCMaskedView` (an OTA can reach an older build). Required, not
+ * imported: Android and the bun tests never load them (same loader as `PinnedBar`).
  */
-const BLUR: { BlurView: typeof import('expo-blur').BlurView; MaskedView: MaskedViewType } | null = (() => {
+const BLUR: { BlurView: typeof import('expo-blur').BlurView; MaskedView: MaskedViewComponent } | null = (() => {
   if (Platform?.OS !== 'ios') return null;
   try {
     const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
     if (requireOptionalNativeModule('ExpoBlur') == null) return null;
+    const MaskedView = loadMaskedView();
+    if (!MaskedView) return null;
     return {
       BlurView: (require('expo-blur') as typeof import('expo-blur')).BlurView,
-      MaskedView: (require('@react-native-masked-view/masked-view') as { default: unknown }).default as MaskedViewType,
+      MaskedView,
     };
   } catch {
     return null;

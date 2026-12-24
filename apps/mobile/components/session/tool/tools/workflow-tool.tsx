@@ -157,7 +157,7 @@ function WorkflowRunCard({
         style={[
           // One left edge for the header and the rows (web px-4); the ring sits in the rows' 16pt glyph lane.
           { flexDirection: 'row', alignItems: 'flex-start', gap: webSpace(2.5), paddingHorizontal: webSpace(4), paddingVertical: webSpace(3) },
-          { borderBottomWidth: 1, borderBottomColor: palette.border },
+          model.groups.length > 0 || showResult ? { borderBottomWidth: 1, borderBottomColor: palette.border } : null,
         ]}
       >
         {model.ring.total > 0 ? (
@@ -199,16 +199,18 @@ function WorkflowRunCard({
         ) : null}
       </View>
       {result && showResult ? (
-        <View style={{ paddingHorizontal: webSpace(4), paddingVertical: webSpace(3), borderBottomWidth: 1, borderBottomColor: palette.border }}>
+        <View style={{ paddingHorizontal: webSpace(4), paddingVertical: webSpace(3), borderBottomWidth: model.groups.length > 0 ? 1 : 0, borderBottomColor: palette.border }}>
           <OutputBlock text={result.text} markdown={result.kind === 'markdown'} />
         </View>
       ) : null}
       {/* Never a fold (web `WorkflowRunCard`): running or ended, the rows are the record of who did what. */}
-      <View style={{ padding: webSpace(1.5) }}>
-        {model.groups.map((group) => (
-          <GroupView key={group.kind === 'pending' ? `pending:${group.title}` : `phase:${group.title ?? ''}`} group={group} open={open} />
-        ))}
-      </View>
+      {model.groups.length > 0 ? (
+        <View style={{ padding: webSpace(1.5) }}>
+          {model.groups.map((group) => (
+            <GroupView key={group.kind === 'pending' ? `pending:${group.title}` : `phase:${group.title ?? ''}`} group={group} open={open} />
+          ))}
+        </View>
+      ) : null}
     </AgentCard>
   );
 }

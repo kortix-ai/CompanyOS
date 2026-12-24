@@ -93,6 +93,7 @@ mock.module('@/components/files/file-preview-documents', () => ({
   DocumentPreview: none,
   MediaPreview: none,
 }));
+mock.module('@/components/markdown/markdown-parse', () => ({ MARKDOWN_IT: { parse: () => [] } }));
 mock.module('@/components/files/file-preview-html', () => ({ generateHighlightedCodeHtml: () => '' }));
 
 /** Synthetic: punctuation, non-ASCII, an empty line, a long wrapped line. */

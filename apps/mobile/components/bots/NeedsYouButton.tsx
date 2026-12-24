@@ -29,9 +29,9 @@ import { TrayIcon } from '@/lib/icons';
 export function NeedsYouButton({ projectId, onPress }: { projectId: string; onPress: () => void }) {
   const { t } = useTranslation();
   const glassy = useLiquidGlassAvailable();
-  const feed = useNeedsYou(projectId);
-  const count = feed.data?.items.length ?? 0;
   const isFocused = useIsFocused();
+  const feed = useNeedsYou(projectId, { poll: isFocused });
+  const count = feed.data?.items.length ?? 0;
   const wasFocused = React.useRef(isFocused);
   const refetch = feed.refetch;
   React.useEffect(() => {

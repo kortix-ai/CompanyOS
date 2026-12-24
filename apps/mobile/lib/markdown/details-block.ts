@@ -12,20 +12,40 @@ const DETAILS = /^\s*<details(\s[^>]*)?>\s*(?:<summary(?:\s[^>]*)?>([\s\S]*?)(?:
 
 /** Index after the `</details>` that closes the first `<details>`, or -1. */
 function closingEnd(text: string): number {
-  let depth = 0;
+  return scanTags(text, 0).end;
+}
+
+/**
+ * The `<details>` tags of `text`, from an open depth of `depth`: where the
+ * depth first returns to 0 (`end`, -1: it does not), and the depth after the
+ * last tag. A tag never spans two blocks here, so a section that grows block
+ * by block scans each block once.
+ */
+function scanTags(text: string, depth: number): { end: number; depth: number } {
   for (const tag of text.matchAll(TAG)) {
     depth += tag[1] ? -1 : 1;
-    if (depth === 0) return tag.index + tag[0].length;
+    if (depth === 0) return { end: tag.index + tag[0].length, depth };
   }
-  return -1;
+  return { end: -1, depth };
 }
 
 export function foldDetails(blocks: string[]): string[] {
   // Most messages hold no HTML: hand the same array back.
   if (!blocks.some((block) => block.includes('<'))) return blocks;
   const out: string[] = [];
-  const rest = [...blocks];
-  for (let block = rest.shift(); block !== undefined; block = rest.shift()) {
+  // A cursor and a carried rest, not `shift`/`unshift` on a copy: those are
+  // O(blocks) each on Hermes, and a section re-scanned whole per added block.
+  let next = 0;
+  let carried: string | undefined;
+  const take = (): string | undefined => {
+    if (carried !== undefined) {
+      const block = carried;
+      carried = undefined;
+      return block;
+    }
+    return next < blocks.length ? blocks[next++] : undefined;
+  };
+  for (let block = take(); block !== undefined; block = take()) {
     if (COMMENT_BLOCK.test(block)) continue;
     const open = OPEN_LINE.exec(block);
     if (!open || block.slice(0, open.index).includes('```')) {
@@ -33,14 +53,22 @@ export function foldDetails(blocks: string[]): string[] {
       continue;
     }
     if (block.slice(0, open.index).trim()) out.push(block.slice(0, open.index));
-    let section = block.slice(open.index).trimStart();
-    let end = closingEnd(section);
-    while (end < 0 && rest.length > 0) {
-      section += `\n\n${rest.shift()}`;
-      end = closingEnd(section);
+    const first = block.slice(open.index).trimStart();
+    const parts = [first];
+    let scan = scanTags(first, 0);
+    let end = scan.end;
+    let offset = 0;
+    while (end < 0) {
+      const more = take();
+      if (more === undefined) break;
+      offset += parts[parts.length - 1].length + 2;
+      parts.push(more);
+      scan = scanTags(more, scan.depth);
+      if (scan.end >= 0) end = offset + scan.end;
     }
+    const section = parts.length === 1 ? first : parts.join('\n\n');
     out.push(end < 0 ? section : section.slice(0, end));
-    if (end >= 0 && section.slice(end).trim()) rest.unshift(section.slice(end).trimStart());
+    if (end >= 0 && section.slice(end).trim()) carried = section.slice(end).trimStart();
   }
   return out;
 }

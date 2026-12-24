@@ -18,8 +18,15 @@ public final class KortixFileExportModule: Module {
         promise.reject("ERR_EXPORT_IN_PROGRESS", "An export is already open.")
         return
       }
-      guard let presenter = self.appContext?.utilities?.currentViewController() else {
+      guard var presenter = self.appContext?.utilities?.currentViewController() else {
         promise.reject("ERR_EXPORT_NO_VIEW", "No view to present the export panel from.")
+        return
+      }
+      while let presented = presenter.presentedViewController, !presented.isBeingDismissed {
+        presenter = presented
+      }
+      guard presenter.presentedViewController == nil, !presenter.isBeingDismissed, !presenter.isBeingPresented else {
+        promise.reject("ERR_EXPORT_BUSY", "Another view is currently transitioning.")
         return
       }
       let request = ExportRequest(promise: promise) { [weak self] in self?.pending = nil }
@@ -27,7 +34,14 @@ public final class KortixFileExportModule: Module {
       panel.delegate = request
       panel.presentationController?.delegate = request
       self.pending = request
-      presenter.present(panel, animated: true)
+      presenter.present(panel, animated: true) { [weak panel] in
+        if panel?.presentingViewController == nil {
+          request.fail("ERR_EXPORT_PRESENT_FAILED", "Could not present the export panel.")
+        }
+      }
+      if panel.presentingViewController == nil {
+        request.fail("ERR_EXPORT_PRESENT_FAILED", "Could not present the export panel.")
+      }
     }.runOnQueue(.main)
   }
 }
@@ -54,6 +68,13 @@ private final class ExportRequest: NSObject, UIDocumentPickerDelegate, UIAdaptiv
 
   func presentationControllerDidDismiss(_ presentationController: UIPresentationController) {
     settle(nil)
+  }
+
+  func fail(_ code: String, _ message: String) {
+    guard let promise else { return }
+    self.promise = nil
+    onSettle()
+    promise.reject(code, message)
   }
 
   private func settle(_ saved: [String: String]?) {

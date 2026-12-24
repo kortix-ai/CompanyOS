@@ -149,7 +149,8 @@ export function OpenCRSheet({
     !!headRef &&
     !!baseRef &&
     headRef !== baseRef &&
-    !vdiff.isLoading &&
+    !vdiff.isPending &&
+    !vdiff.isError &&
     hasChanges &&
     !createMut.isPending;
 
@@ -184,9 +185,25 @@ export function OpenCRSheet({
         contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 4, paddingBottom: 16, gap: 16 }}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
-        {branchesQuery.isLoading ? (
+        {branchesQuery.isPending ? (
           <View className="items-center py-10">
             <KortixLoader size="small" />
+          </View>
+        ) : branchesQuery.isError && !branchesQuery.data ? (
+          <View className="items-center gap-3 py-8">
+            <Text variant="muted" className="text-center">
+              The versions did not load.
+            </Text>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="rounded-full"
+              onPress={() => {
+                haptics.tap();
+                void branchesQuery.refetch();
+              }}>
+              <Text>Try again</Text>
+            </Button>
           </View>
         ) : headOptions.length === 0 ? (
           <View className="items-center gap-2 py-8">
@@ -209,10 +226,20 @@ export function OpenCRSheet({
 
             {headRef && baseRef && headRef !== baseRef ? (
               <SettingsGroup>
-                {vdiff.isLoading ? (
+                {vdiff.isPending ? (
                   <SettingsRow
                     label="Comparing versions"
                     right={<KortixLoader customSize={16} />}
+                  />
+                ) : vdiff.isError && !vdiff.data ? (
+                  <SettingsRow
+                    label="Could not compare versions"
+                    value="Try again"
+                    right={null}
+                    onPress={() => {
+                      haptics.tap();
+                      void vdiff.refetch();
+                    }}
                   />
                 ) : !hasChanges ? (
                   <SettingsRow

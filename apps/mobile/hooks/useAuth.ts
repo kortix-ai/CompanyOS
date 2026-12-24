@@ -12,10 +12,11 @@ import {
   EMAIL_LINK_STATE_TTL_MS,
   grantWebRegistrationHandoff,
 } from '@/lib/auth/callback-state';
-import { readCallbackTokens } from '@/lib/auth/callback-tokens';
+import { readCallbackError, readCallbackTokens } from '@/lib/auth/callback-tokens';
 import { mfaChallengeRequired, verifiedTotpFactor } from '@/lib/auth/mfa';
 import { admitMobileOAuthSession } from '@/lib/auth/mobile-admission';
 import { armOAuthAdmission, disarmOAuthAdmission, takeOAuthAdmission } from '@/lib/auth/oauth-admission';
+import { isAuthCallbackExchanging, waitForAuthCallbackExchange } from '@/lib/auth/oauth-callback-sync';
 import { oauthQueryParams, prefersEphemeralAuthSession } from '@/lib/auth/oauth-browser';
 import { parsePersistedSession, sessionForNullAuthResult } from '@/lib/auth/persisted-session';
 import { sessionExpiry } from '@/lib/auth/session-expiry-monitor';
@@ -240,7 +241,10 @@ export function useAuth() {
 
   const [error, setError] = useState<AuthError | null>(null);
   const [oauthRejection, setOauthRejection] = useState<string | null>(null);
+  const [passwordRecoveryRequired, setPasswordRecoveryRequired] = useState(false);
   const [isSigningOut, setIsSigningOut] = useState(false);
+  const beginPasswordRecovery = useCallback(() => setPasswordRecoveryRequired(true), []);
+  const clearPasswordRecovery = useCallback(() => setPasswordRecoveryRequired(false), []);
   const oauthSessionActiveRef = useRef<boolean>(false);
   const androidOAuthCleanupRef = useRef<(() => void) | null>(null);
   // True once a real auth answer (restore or auth event) has set the state, so
@@ -373,6 +377,12 @@ export function useAuth() {
           // Update logger with user ID
           setLoggerUserId(session?.user?.id || null);
           analytics.setUser(session?.user ?? null, _event === 'SIGNED_IN');
+
+          if (_event === 'PASSWORD_RECOVERY' && session) {
+            setPasswordRecoveryRequired(true);
+          } else if (_event === 'SIGNED_OUT' || !session) {
+            setPasswordRecoveryRequired(false);
+          }
 
           authResolvedRef.current = true;
           setAuthState((prev) => nextAuthState(prev, session));
@@ -512,6 +522,16 @@ export function useAuth() {
    *   but in an ephemeral session
    */
   const signInWithOAuth = useCallback(async (provider: OAuthProvider | 'sso', ssoEmail?: string) => {
+    // Prevent multiple simultaneous OAuth sessions before minting a new callback state.
+    if (oauthSessionActiveRef.current) {
+      log.warn('⚠️ OAuth session already in progress');
+      return {
+        success: false,
+        error: { message: 'An authentication session is already in progress' },
+      };
+    }
+    oauthSessionActiveRef.current = true;
+
     try {
       log.log('🎯 OAuth sign in attempt:', provider);
       analytics.authStarted(provider);
@@ -529,6 +549,16 @@ export function useAuth() {
         try {
           const AppleAuthentication =
             require('expo-apple-authentication') as typeof import('expo-apple-authentication');
+          const available = await AppleAuthentication.isAvailableAsync();
+          if (!available) {
+            disarmOAuthAdmission();
+            oauthSessionActiveRef.current = false;
+            const unavailableError = { message: 'Sign in with Apple is not available on this device.' };
+            setError(unavailableError);
+            setAuthState((prev) => ({ ...prev, isLoading: false }));
+            return { success: false, error: unavailableError };
+          }
+
           const credential = await AppleAuthentication.signInAsync({
             requestedScopes: [
               AppleAuthentication.AppleAuthenticationScope.FULL_NAME,
@@ -538,14 +568,24 @@ export function useAuth() {
 
           log.log('✅ Apple credential received:', credential.user);
 
+          if (!credential.identityToken) {
+            disarmOAuthAdmission();
+            oauthSessionActiveRef.current = false;
+            const tokenError = { message: 'Apple did not return an identity token. Please try again.' };
+            setError(tokenError);
+            setAuthState((prev) => ({ ...prev, isLoading: false }));
+            return { success: false, error: tokenError };
+          }
+
           // Sign in to Supabase with Apple ID token
           const { data, error: appleError } = await supabase.auth.signInWithIdToken({
             provider: 'apple',
-            token: credential.identityToken!,
+            token: credential.identityToken,
           });
 
           if (appleError) {
             disarmOAuthAdmission();
+            oauthSessionActiveRef.current = false;
             log.error('❌ Apple sign in error:', appleError.message);
             setError({ message: appleError.message });
             setAuthState((prev) => ({ ...prev, isLoading: false }));
@@ -558,10 +598,12 @@ export function useAuth() {
           log.log('🔄 Invalidating cache to fetch fresh account state');
           queryClient.invalidateQueries({ queryKey: ['account-state'] });
 
+          oauthSessionActiveRef.current = false;
           setAuthState((prev) => ({ ...prev, isLoading: false }));
           return { success: true, data };
         } catch (appleErr: any) {
           disarmOAuthAdmission();
+          oauthSessionActiveRef.current = false;
           if (appleErr.code === 'ERR_REQUEST_CANCELED') {
             log.log('⚠️ Apple sign in cancelled by user');
             setAuthState((prev) => ({ ...prev, isLoading: false }));
@@ -602,6 +644,7 @@ export function useAuth() {
 
       if (oauthError) {
         log.error('❌ OAuth error:', oauthError.message);
+        oauthSessionActiveRef.current = false;
         setError({ message: oauthError.message });
         setAuthState((prev) => ({ ...prev, isLoading: false }));
         return { success: false, error: oauthError };
@@ -610,6 +653,7 @@ export function useAuth() {
       if (!data?.url) {
         log.error('❌ No OAuth URL returned');
         const error = { message: 'Failed to get authentication URL' };
+        oauthSessionActiveRef.current = false;
         setError(error);
         setAuthState((prev) => ({ ...prev, isLoading: false }));
         return { success: false, error };
@@ -633,18 +677,7 @@ export function useAuth() {
 
       log.log('🌐 Opening OAuth URL:', authUrl);
 
-      // Prevent multiple simultaneous OAuth sessions
-      if (oauthSessionActiveRef.current) {
-        log.warn('⚠️ OAuth session already in progress');
-        setAuthState((prev) => ({ ...prev, isLoading: false }));
-        return {
-          success: false,
-          error: { message: 'An authentication session is already in progress' },
-        };
-      }
-
       try {
-        oauthSessionActiveRef.current = true;
         armOAuthAdmission();
 
         // ========================================
@@ -666,11 +699,14 @@ export function useAuth() {
             let hasResolved = false;
             let checkingActive = false;
             let appStateSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
+            let focusSubscription: ReturnType<typeof AppState.addEventListener> | null = null;
 
             const cleanup = () => {
               clearTimeout(timeout);
               appStateSubscription?.remove();
               appStateSubscription = null;
+              focusSubscription?.remove();
+              focusSubscription = null;
               androidOAuthCleanupRef.current = null;
               oauthSessionActiveRef.current = false;
             };
@@ -723,15 +759,16 @@ export function useAuth() {
               }
             };
 
-            const handleAppStateChange = async (nextAppState: AppStateStatus) => {
-              log.log('📱 Android: AppState changed to:', nextAppState);
-
-              // When app comes back to foreground, guard against concurrent active transitions.
-              if (nextAppState !== 'active' || hasResolved || checkingActive) return;
+            const checkSessionOnReturn = async () => {
+              if (hasResolved || checkingActive) return;
               checkingActive = true;
               try {
-                // Give deep link handler time to process the callback
+                // Give deep link handler time to receive the intent, then wait
+                // for any in-flight code/token exchange so slow networks never
+                // race this check or disarm `oauth-admission`.
                 await new Promise((r) => setTimeout(r, 1500));
+                if (hasResolved) return;
+                await waitForAuthCallbackExchange();
                 if (hasResolved) return;
 
                 // Check if session was set by deep link handler in _layout.tsx
@@ -749,10 +786,13 @@ export function useAuth() {
                   return;
                 }
 
-                // User might have returned without completing auth
-                // Wait a bit more in case deep link is still processing
+                // Wait a bit more in case the deep link intent arrived late.
                 await new Promise((r) => setTimeout(r, 1000));
                 if (hasResolved) return;
+                while (isAuthCallbackExchanging()) {
+                  await waitForAuthCallbackExchange();
+                  if (hasResolved) return;
+                }
 
                 const retrySession = await readSessionSafe();
                 if (hasResolved) return;
@@ -778,7 +818,17 @@ export function useAuth() {
               }
             };
 
+            const handleAppStateChange = (nextAppState: AppStateStatus) => {
+              log.log('📱 Android: AppState changed to:', nextAppState);
+              if (nextAppState === 'active') void checkSessionOnReturn();
+            };
+
             appStateSubscription = AppState.addEventListener('change', handleAppStateChange);
+            // Also fires when Android's browser chooser dialog is dismissed
+            // without the activity ever leaving `active`.
+            focusSubscription = AppState.addEventListener('focus', () => {
+              void checkSessionOnReturn();
+            });
           });
         }
 
@@ -801,6 +851,24 @@ export function useAuth() {
         if (result.type === 'success' && result.url) {
           const url = result.url;
           log.log('✅ OAuth redirect received:', redactAuthUrl(url));
+
+          if (isExpectedAuthCallbackUrl(url)) {
+            const callbackError = readCallbackError(url);
+            if (callbackError) {
+              const errorMessage =
+                callbackError.errorDescription ??
+                (callbackError.error === 'access_denied'
+                  ? 'Authentication was denied. Please try again.'
+                  : 'Authentication failed. Please try again.');
+              log.warn('⚠️ OAuth callback returned error:', callbackError.error);
+              const errObj = { message: errorMessage };
+              setError(errObj);
+              setAuthState((prev) => ({ ...prev, isLoading: false }));
+              oauthSessionActiveRef.current = false;
+              disarmOAuthAdmission();
+              return { success: false, error: errObj };
+            }
+          }
 
           if (
             !isExpectedAuthCallbackUrl(url) ||
@@ -1043,6 +1111,7 @@ export function useAuth() {
       }
 
       log.log('✅ Password updated successfully');
+      setPasswordRecoveryRequired(false);
       return { success: true };
     } catch (err: any) {
       log.error('❌ Password update exception:', err);
@@ -1100,6 +1169,7 @@ export function useAuth() {
         isAuthenticated: false,
         mfaRequired: false,
       });
+      setPasswordRecoveryRequired(false);
       setError(null);
     };
 
@@ -1192,6 +1262,9 @@ export function useAuth() {
   return useMemo(
     () => ({
       ...authState,
+      passwordRecoveryRequired,
+      beginPasswordRecovery,
+      clearPasswordRecovery,
       error,
       oauthRejection,
       clearOauthRejection,
@@ -1208,6 +1281,9 @@ export function useAuth() {
     }),
     [
       authState,
+      passwordRecoveryRequired,
+      beginPasswordRecovery,
+      clearPasswordRecovery,
       error,
       oauthRejection,
       clearOauthRejection,

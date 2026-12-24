@@ -22,6 +22,10 @@ let cans: Record<string, Can> = {};
 let configVolume = false;
 /** The workspace's `goals` flag (Goals row under Customize). */
 let goalsEnabled = false;
+let projectPending = false;
+let pageListLoading: boolean | undefined;
+const toastErrors: string[] = [];
+let openLinkError: Error | null = null;
 const probes: Array<{ target: unknown; actions: readonly string[] }> = [];
 const openedPages: string[] = [];
 let rows: Array<{ label?: string; onPress?: () => void }> = [];
@@ -69,7 +73,12 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   '@/components/accounts/account-management': { AccountManagement: ({ accountId, projectId, children }: { accountId: string; projectId: string; children?: React.ReactNode }) => React.createElement('Management', { accountId, projectId }, children) },
   '@/components/kortix/page-content': { PageContent: host('PageContent') },
-  '@/components/kortix/page-list': { PageList: ({ children }: any) => children },
+  '@/components/kortix/page-list': {
+    PageList: ({ children, isLoading }: any) => {
+      pageListLoading = isLoading;
+      return children;
+    },
+  },
   '@/components/kortix/settings-list': {
     SettingsGroup: host('Group'),
     SettingsRow: (props: any) => {
@@ -77,7 +86,9 @@ const fakes: Record<string, Record<string, unknown>> = {
       return React.createElement('Row', { label: props.label }, props.right);
     },
   },
-  '@/components/kortix/toast-provider': { useToast: () => ({ error() {}, success() {} }) },
+  '@/components/kortix/toast-provider': {
+    useToast: () => ({ error: (message: string) => toastErrors.push(message), success() {} }),
+  },
   '@/lib/theme-colors': { useThemeColors: () => ({}) },
   '@/lib/utils/theme': {
     THEME: { light: { background: 'b', foreground: 'f' }, dark: { background: 'b', foreground: 'f' } },
@@ -85,7 +96,14 @@ const fakes: Record<string, Record<string, unknown>> = {
   },
   '@/lib/projects/hooks': {
     projectKeys: { connectors: () => ['connectors'] },
-    useProject: () => ({ data: project, isLoading: false, isError: false, error: null, refetch() {} }),
+    useProject: () => ({
+      data: projectPending ? undefined : project,
+      isLoading: false,
+      isPending: projectPending,
+      isError: false,
+      error: null,
+      refetch() {},
+    }),
     useUpdateProject: () => ({ mutateAsync: async () => {} }),
     useArchiveProject: () => ({ mutate() {} }),
   },
@@ -100,7 +118,11 @@ const fakes: Record<string, Record<string, unknown>> = {
   '@/components/session/dock-icons': { DOCK_ICONS: {} },
   '@/lib/haptics': { haptics: { tap() {}, success() {}, warning() {}, medium() {}, selection() {} } },
   '@/lib/logger': { log: { error() {} } },
-  '@/lib/utils/open-link': { openLink: async () => {} },
+  '@/lib/utils/open-link': {
+    openLink: async () => {
+      if (openLinkError) throw openLinkError;
+    },
+  },
   // English defaults with `{{name}}` interpolation, like the app's i18n.
   '@/contexts': {
     useLanguage: () => ({
@@ -146,6 +168,10 @@ afterEach(() => {
   confirms = [];
   configVolume = false;
   goalsEnabled = false;
+  projectPending = false;
+  pageListLoading = undefined;
+  toastErrors.length = 0;
+  openLinkError = null;
 });
 
 const row = (label: string) => rows.find((r) => r.label === label);
@@ -236,7 +262,7 @@ describe('project Settings controls', () => {
 });
 
 describe('Customize group follows the read leaf and a write leaf', () => {
-  const CUSTOMIZE = ['Trigger', 'Secrets', 'Members', 'Connectors', 'More on kortix.com'];
+  const CUSTOMIZE = ['Triggers', 'Secrets', 'Members', 'Connectors', 'More on kortix.com'];
   test('a plain member sees no Customize row and no hand-off', () => {
     renderAs({
       'project.trigger.read': can(true),
@@ -253,14 +279,14 @@ describe('Customize group follows the read leaf and a write leaf', () => {
   test('secret read + write shows Secrets only, with the web hand-off', () => {
     renderAs({ 'project.secret.read': can(true), 'project.secret.write': can(true) });
     expect(row('Secrets')).toBeTruthy();
-    expect(row('Trigger')).toBeUndefined();
+    expect(row('Triggers')).toBeUndefined();
     expect(row('More on kortix.com')).toBeTruthy();
   });
   test('goals flag on shows Goals under Customize and pushes page:goals without exposing write-gated rows', () => {
     goalsEnabled = true;
     renderAs({});
     expect(row('Goals')).toBeTruthy();
-    expect(row('Trigger')).toBeUndefined();
+    expect(row('Triggers')).toBeUndefined();
     expect(row('More on kortix.com')).toBeUndefined();
     row('Goals')?.onPress?.();
     expect(openedPages).toEqual(['page:goals']);
@@ -272,8 +298,8 @@ describe('Customize group follows the read leaf and a write leaf', () => {
       'project.trigger.update': can(false),
       'project.trigger.delete': can(false),
     });
-    expect(row('Trigger')).toBeTruthy();
-    row('Trigger')?.onPress?.();
+    expect(row('Triggers')).toBeTruthy();
+    row('Triggers')?.onPress?.();
     expect(openedPages).toEqual(['page:schedules']);
   });
 });
@@ -321,5 +347,21 @@ describe('Versions (Config Volume Plan P5.2)', () => {
     expect(row('Versions')).toBeUndefined();
     renderAs({});
     expect(row('Versions')).toBeUndefined();
+  });
+
+  test('offline paused first load shows loading state (B9) and Repository link failure shows a toast (M6)', async () => {
+    projectPending = true;
+    renderAs(MANAGER);
+    expect(pageListLoading).toBe(true);
+    act(() => tree?.unmount());
+
+    projectPending = false;
+    openLinkError = new Error('cannot open');
+    renderAs(MANAGER);
+    await act(async () => {
+      row('Repository')?.onPress?.();
+      await Promise.resolve();
+    });
+    expect(toastErrors).toEqual(['Could not open the link']);
   });
 });

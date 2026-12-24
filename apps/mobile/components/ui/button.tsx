@@ -2,6 +2,7 @@ import * as React from 'react';
 import { GlassButtonContext } from '@/components/kortix/glass-button-context';
 import { TextClassContext } from '@/components/ui/text';
 import { cn } from '@/lib/utils/index';
+import { CONTROL_LABEL_MAX_FONT_SCALE, LabelFontScaleContext } from '@/lib/ui/label-font-scale';
 import { defaultButtonHitSlop } from '@/lib/ui/hit-target';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { Platform, Pressable } from 'react-native';
@@ -143,23 +144,25 @@ function Button({ className, variant, size, hitSlop, android_ripple, children, .
   const glass = React.useContext(GlassButtonContext);
   const defaultRipple = useAndroidButtonRipple(variant, props.disabled);
   return (
-    <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
-      <Pressable
-        className={cn(
-          props.disabled && 'opacity-50',
-          buttonVariants({ variant: glass ? 'link' : variant, size }),
-          className,
-          glass && 'bg-transparent active:bg-transparent shadow-none'
-        )}
-        role="button"
-        android_ripple={android_ripple ?? defaultRipple}
-        // Kortix delta: sizes under 44pt grow their touch area to 44pt unless
-        // the caller passes its own `hitSlop` (lib/ui/hit-target.ts).
-        hitSlop={hitSlop ?? defaultButtonHitSlop(size)}
-        {...props}>
-        {glass && typeof children !== 'function' ? glass(children, size) : children}
-      </Pressable>
-    </TextClassContext.Provider>
+    <LabelFontScaleContext.Provider value={CONTROL_LABEL_MAX_FONT_SCALE}>
+      <TextClassContext.Provider value={buttonTextVariants({ variant, size })}>
+        <Pressable
+          className={cn(
+            props.disabled && 'opacity-50',
+            buttonVariants({ variant: glass ? 'link' : variant, size }),
+            className,
+            glass && 'bg-transparent active:bg-transparent shadow-none'
+          )}
+          role="button"
+          android_ripple={android_ripple ?? defaultRipple}
+          // Kortix delta: sizes under 44pt grow their touch area to 44pt unless
+          // the caller passes its own `hitSlop` (lib/ui/hit-target.ts).
+          hitSlop={hitSlop ?? defaultButtonHitSlop(size)}
+          {...props}>
+          {glass && typeof children !== 'function' ? glass(children, size) : children}
+        </Pressable>
+      </TextClassContext.Provider>
+    </LabelFontScaleContext.Provider>
   );
 }
 

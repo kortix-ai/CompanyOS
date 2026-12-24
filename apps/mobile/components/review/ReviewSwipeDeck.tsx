@@ -638,6 +638,29 @@ const SwipeCard = React.forwardRef<
   // The card's fill: `card` stands off `background` in both themes. Its
   // Details group draws on the sheet surface, a shade under the card.
   const cardColor = isDark ? THEME.dark.card : THEME.light.card;
+  const cardActions = React.useMemo(
+    () => [
+      ...(canRight ? [{ name: 'yes', label: yesLabel ?? '' }] : []),
+      ...(canLeft ? [{ name: 'no', label: noLabel ?? '' }] : []),
+    ],
+    [canRight, yesLabel, canLeft, noLabel],
+  );
+  const handleAccessibilityAction = React.useCallback(
+    (event: { nativeEvent: { actionName: string } }) => {
+      if (event.nativeEvent.actionName === 'yes' && confirmsRight) {
+        onConfirmRight();
+      } else if (event.nativeEvent.actionName === 'yes') {
+        onAccepted('right');
+        fling('right', () => onSwiped('right'));
+      } else if (event.nativeEvent.actionName === 'no' && sendsBack) {
+        onSendBack();
+      } else if (event.nativeEvent.actionName === 'no') {
+        onAccepted('left');
+        fling('left', () => onSwiped('left'));
+      }
+    },
+    [confirmsRight, onConfirmRight, onAccepted, fling, onSwiped, sendsBack, onSendBack],
+  );
 
   return (
     <GestureDetector gesture={pan}>
@@ -653,24 +676,7 @@ const SwipeCard = React.forwardRef<
             elevation: isDark ? 0 : 6,
           },
           cardStyle,
-        ]}
-        accessibilityActions={[
-          ...(canRight ? [{ name: 'yes', label: yesLabel ?? '' }] : []),
-          ...(canLeft ? [{ name: 'no', label: noLabel ?? '' }] : []),
-        ]}
-        onAccessibilityAction={(event) => {
-          if (event.nativeEvent.actionName === 'yes' && confirmsRight) {
-            onConfirmRight();
-          } else if (event.nativeEvent.actionName === 'yes') {
-            onAccepted('right');
-            fling('right', () => onSwiped('right'));
-          } else if (event.nativeEvent.actionName === 'no' && sendsBack) {
-            onSendBack();
-          } else if (event.nativeEvent.actionName === 'no') {
-            onAccepted('left');
-            fling('left', () => onSwiped('left'));
-          }
-        }}>
+        ]}>
         <SurfaceContext.Provider value="sheet">
           <ScrollView
             showsVerticalScrollIndicator={false}
@@ -682,6 +688,8 @@ const SwipeCard = React.forwardRef<
               canAnswer={canAnswer}
               onAnswer={onAnswer}
               onOpen={onOpen}
+              accessibilityActions={cardActions}
+              onAccessibilityAction={handleAccessibilityAction}
             />
           </ScrollView>
         </SurfaceContext.Provider>
@@ -727,6 +735,8 @@ function CardContent({
   canAnswer,
   onAnswer,
   onOpen,
+  accessibilityActions,
+  onAccessibilityAction,
 }: {
   projectId: string;
   item: ReviewItem;
@@ -734,6 +744,8 @@ function CardContent({
   canAnswer: boolean;
   onAnswer: (text: string | undefined) => void;
   onOpen: () => void;
+  accessibilityActions: Array<{ name: string; label: string }>;
+  onAccessibilityAction: (event: { nativeEvent: { actionName: string } }) => void;
 }) {
   const { t } = useTranslation();
   const accent = THEME.accent[isDark ? 'dark' : 'light'];
@@ -753,9 +765,16 @@ function CardContent({
     reviewKindLabel(item.kind) + (item.kind === 'change' && item.detail.number != null ? ` #${item.detail.number}` : '');
   const meta = [item.agent, formatReviewAge(item.createdAt)].filter(Boolean).join(' · ');
 
+  const cardLabel = [kind, item.title, meta].filter(Boolean).join(', ');
+
   return (
     <View className="gap-6 pt-5">
-      <View className="gap-4 px-5">
+      <View
+        className="gap-4 px-5"
+        accessible
+        accessibilityLabel={cardLabel}
+        accessibilityActions={accessibilityActions}
+        onAccessibilityAction={onAccessibilityAction}>
         <View className="flex-row items-center gap-3 pr-10">
           <View
             className="size-11 items-center justify-center rounded-2xl"

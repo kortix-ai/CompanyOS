@@ -943,7 +943,15 @@ export function ProjectSessionsPage({ autoFocusSearch = false }: ProjectSessions
                       </Text>
                     )}
                     {moreBehindStatusFilter ? (
-                      <Button variant="secondary" size="sm" className="rounded-full" onPress={() => void fetchNextPage()}>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="rounded-full"
+                        disabled={isFetchingNextPage}
+                        onPress={() => {
+                          if (isFetchingNextPage) return;
+                          void fetchNextPage();
+                        }}>
                         <Text>Show older sessions</Text>
                       </Button>
                     ) : null}

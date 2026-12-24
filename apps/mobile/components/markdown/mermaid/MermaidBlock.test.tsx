@@ -14,9 +14,8 @@ const host = (name: string) => ({ children, ...props }: React.PropsWithChildren<
 const none = () => null;
 
 const webviewSources: { uri?: string; html?: string }[] = [];
-const svgXmlProps: { xml?: string | null; width?: unknown; height?: unknown; onError?: (err: Error) => void }[] = [];
 let liquidGlassAvailable = false;
-let throwInSvg = false;
+let throwInPreview = false;
 
 mock.module('react-native', () => ({
   Pressable: host('pressable'),
@@ -31,15 +30,9 @@ mock.module('react-native-reanimated', () => ({
   useSharedValue: (v: number) => ({ value: v }),
   withSpring: (v: number) => v,
 }));
-mock.module('react-native-svg', () => ({
-  SvgXml: (props: { xml?: string | null; width?: unknown; height?: unknown; onError?: (err: Error) => void }) => {
-    if (throwInSvg) throw new Error('synthetic svg render crash');
-    svgXmlProps.push(props);
-    return React.createElement('svgxml', props);
-  },
-}));
 mock.module('react-native-webview', () => ({
   WebView: ({ source }: { source?: { uri?: string; html?: string } }) => {
+    if (throwInPreview) throw new Error('synthetic preview crash');
     webviewSources.push(source ?? {});
     return React.createElement('webview', { htmlLength: source?.html?.length ?? 0 });
   },
@@ -94,14 +87,11 @@ mock.module('../copy-button', () => ({ CopyButton: none }));
 mock.module('../markdown-theme', () => ({ markdownPalette: () => ({ border: '#ccc', strong: '#000' }) }));
 mock.module('./MermaidRendererHost', () => ({ MermaidRendererPortal: none }));
 
-const DIAGRAM_SVG = '<svg viewBox="0 0 100 50"><g></g></svg>';
-const FOREIGN_OBJECT_SVG =
-  '<svg viewBox="0 0 100 50"><g><foreignObject width="50" height="20"><div>A</div></foreignObject></g></svg>';
+const DIAGRAM_SVG = '<svg viewBox="0 0 100 50"><style>.messageText{fill:#f4f4f5}</style><g></g></svg>';
 // Distinct per test: the shared queue caches outcomes for the whole process.
 const DIRECTIVE_CHART = '%%{init: {"theme":"base"}}%%\ngraph TD;A-->B';
 const FRONT_MATTER_CHART = '---\ntitle: t\n---\ngraph TD;A-->B';
-const HTML_LABELS_CHART = 'flowchart LR;Start-->End';
-const SVG_ERROR_CHART = 'sequenceDiagram;Alice->>Bob: Hi';
+const SEQUENCE_CHART = 'sequenceDiagram;Alice->>Bob: Hi';
 const GARBAGE_CHART = 'hello world';
 
 let MermaidBlock: typeof import('./MermaidBlock').MermaidBlock;
@@ -115,13 +105,12 @@ beforeAll(async () => {
 let tree: ReactTestRenderer | undefined;
 beforeEach(() => {
   liquidGlassAvailable = false;
-  throwInSvg = false;
+  throwInPreview = false;
 });
 afterEach(() => {
   act(() => tree?.unmount());
   tree = undefined;
   webviewSources.length = 0;
-  svgXmlProps.length = 0;
 });
 
 const sent: { id: number; chart: string }[] = [];
@@ -134,7 +123,6 @@ const inject = (script: string) => {
 const isNode = (name: string) => (node: { type: unknown }) => node.type === name;
 const codeblocks = () => tree!.root.findAll((n) => isNode('codeblock')(n)).length;
 const webviews = () => tree!.root.findAll((n) => isNode('webview')(n)).length;
-const svgXmls = () => tree!.root.findAll((n) => isNode('svgxml')(n)).length;
 /** The diagram card mounts its WebView once its row has a width: fake the layout event. */
 const fireLayout = () =>
   act(() => {
@@ -171,14 +159,9 @@ describe('MermaidBlock', () => {
     fireLayout();
 
     expect(codeblocks()).toBe(0);
-    // Pure SVG diagrams render natively via SvgXml instead of mounting a WebView.
-    expect(svgXmls()).toBe(1);
-    expect(webviews()).toBe(0);
-    expect(svgXmlProps[0]).toMatchObject({
-      xml: DIAGRAM_SVG,
-      width: '100%',
-      height: 175,
-    });
+    expect(webviews()).toBe(1);
+    // The page gets Mermaid's own stylesheet: without it, dark labels are black.
+    expect(webviewSources[0].html).toContain(DIAGRAM_SVG);
   });
 
   test('a front-matter chart renders a diagram, not the code block', async () => {
@@ -189,39 +172,24 @@ describe('MermaidBlock', () => {
     fireLayout();
 
     expect(codeblocks()).toBe(0);
-    expect(svgXmls()).toBe(1);
-    expect(webviews()).toBe(0);
-  });
-
-  test('diagrams with <foreignObject> fall back to the static WebView', async () => {
-    renderBlock(HTML_LABELS_CHART);
-    mermaidRenderQueue.attach(inject);
-    await answer(FOREIGN_OBJECT_SVG);
-    fireLayout();
-
-    expect(codeblocks()).toBe(0);
-    expect(svgXmls()).toBe(0);
     expect(webviews()).toBe(1);
-    expect(webviewSources[0].html).toContain('mermaid-container');
-    expect(webviewSources[0].html).toContain(FOREIGN_OBJECT_SVG);
   });
 
-  test('SvgXml parse error falls back to WebView and tap opens zoomable fullscreen sheet with Code | Preview in titleCenter', async () => {
-    renderBlock(SVG_ERROR_CHART);
+  test('a tap opens zoomable fullscreen sheet with Code | Preview in titleCenter', async () => {
+    renderBlock(SEQUENCE_CHART);
     mermaidRenderQueue.attach(inject);
     await answer(DIAGRAM_SVG);
     fireLayout();
 
-    expect(svgXmls()).toBe(1);
-    expect(webviews()).toBe(0);
+    expect(webviews()).toBe(1);
 
     // Tap the diagram preview to open the fullscreen sheet.
     act(() => {
       const pressable = tree!.root.find((n) => isNode('pressable')(n) && n.props.accessibilityRole === 'imagebutton');
       (pressable.props as { onPress: () => void }).onPress();
     });
-    expect(webviews()).toBe(1);
-    expect(webviewSources[0].html).toContain('user-scalable=yes');
+    expect(webviews()).toBe(2);
+    expect(webviewSources.at(-1)!.html).toContain('user-scalable=yes');
 
     // Fullscreen sheet places the Code | Preview toggle inside titleCenter (no duplicate toggle in body).
     const sheet = tree!.root.find(isNode('sheet'));
@@ -229,15 +197,6 @@ describe('MermaidBlock', () => {
     const headerTabs = titleCenter.findAll((n) => isNode('pressable')(n) && n.props.accessibilityRole === 'tab');
     expect(headerTabs.map((n) => n.props.accessibilityLabel)).toEqual(['Code', 'Preview']);
     expect(sheet.findAll((n) => isNode('view')(n) && n.props.accessibilityRole === 'tablist')).toHaveLength(1);
-
-    // If SvgXml fails to parse, inline card falls back to static WebView too.
-    act(() => {
-      svgXmlProps[0].onError?.(new Error('invalid svg'));
-    });
-    expect(svgXmls()).toBe(0);
-    expect(webviews()).toBe(2);
-    expect(webviewSources[1].html).toContain('mermaid-container');
-    expect(webviewSources[1].html).toContain(DIAGRAM_SVG);
   });
 
   test('Code is placed on the left of Preview and switches between source and diagram', async () => {
@@ -257,11 +216,11 @@ describe('MermaidBlock', () => {
 
     pick('code');
     expect(codeblocks()).toBe(1);
-    expect(svgXmls()).toBe(0);
+    expect(webviews()).toBe(0);
     pick('preview');
     fireLayout();
     expect(codeblocks()).toBe(0);
-    expect(svgXmls()).toBe(1);
+    expect(webviews()).toBe(1);
   });
 
   test('toggle uses native Liquid Glass when available (iOS 26+) and default opaque track otherwise (Android)', async () => {
@@ -285,7 +244,7 @@ describe('MermaidBlock', () => {
       renderBlock('flowchart TD;Crash-->Fallback');
       mermaidRenderQueue.attach(inject);
       await answer(DIAGRAM_SVG);
-      throwInSvg = true;
+      throwInPreview = true;
       fireLayout();
       expect(codeblocks()).toBe(1);
     } finally {
@@ -303,20 +262,6 @@ describe('MermaidBlock', () => {
     await act(async () => {});
 
     expect(codeblocks()).toBe(1);
-    expect(svgXmls()).toBe(0);
     expect(webviews()).toBe(0);
-  });
-
-  test('normalizes SVG 2 orient="auto-start-reverse" for Android react-native-svg MarkerView safety', async () => {
-    const markerChart = 'flowchart TD;A<-->B';
-    const markerSvg = '<svg viewBox="0 0 100 50"><defs><marker orient="auto-start-reverse" id="m"/></defs></svg>';
-    renderBlock(markerChart);
-    mermaidRenderQueue.attach(inject);
-    await answer(markerSvg);
-    fireLayout();
-
-    expect(svgXmls()).toBe(1);
-    expect(svgXmlProps[0].xml).toContain('orient="auto"');
-    expect(svgXmlProps[0].xml).not.toContain('auto-start-reverse');
   });
 });

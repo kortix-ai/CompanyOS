@@ -32,10 +32,13 @@ import { PushNotificationsBridge } from '@/components/notifications/PushNotifica
 import { ShareIntentBridge } from '@/components/share/ShareIntentBridge';
 import { reportUnauthorized } from '@/lib/auth/session-expiry-monitor';
 import { reportAccessRemedy } from '@/lib/auth/sso-required';
-import { authRedirect } from '@/lib/auth/mfa';
+import { authRedirect, mfaChallengeRequired } from '@/lib/auth/mfa';
+import { authCallbackSettled, isRepeatedAuthCallback } from '@/lib/auth/callback-repeat';
+import { beginAuthCallbackExchange } from '@/lib/auth/oauth-callback-sync';
+import { isPasswordRecoveryUrl } from '@/lib/auth/password-recovery';
 import { LazyGlobalUpgradeSheet } from '@/components/billing/LazyGlobalUpgradeSheet';
 import { useFonts } from 'expo-font';
-import { SplashScreen, Stack, usePathname, useRouter, useSegments } from 'expo-router';
+import { SplashScreen, Stack, usePathname, useRouter, useSegments, type Href } from 'expo-router';
 import { StatusBar, setStatusBarStyle } from 'expo-status-bar';
 import { NavigationBar } from 'expo-navigation-bar';
 import { requireOptionalNativeModule } from 'expo';
@@ -147,6 +150,15 @@ SplashScreen.preventAutoHideAsync().catch(() => {});
 function hideSplash() {
   const boot = useBootStore.getState();
   if (!boot.splashHidden) boot.markSplashHidden();
+  SplashScreen.hideAsync().catch(() => {});
+}
+
+/**
+ * Hides the native splash view without marking `useBootStore.splashHidden`.
+ * Used by `LaunchUpdateScreen` so the launch OTA screen covers the app without
+ * prematurely triggering `PlayUpdatePrompt` or `UpdateRequiredGate` mid-OTA.
+ */
+function hideNativeSplashOnly() {
   SplashScreen.hideAsync().catch(() => {});
 }
 
@@ -443,7 +455,7 @@ export default function RootLayout() {
                   {/* Above every bottom sheet: dropdowns opened from inside a sheet. */}
                   <PortalHost name={OVERLAY_PORTAL_HOST} />
                   {/* Holds the launch only while an update found at boot installs. */}
-                  <LaunchUpdateScreen onReady={hideSplash} />
+                  <LaunchUpdateScreen onReady={hideNativeSplashOnly} />
                   {/* Last, outside the sheet provider: covers the navigator, every bottom sheet and the overlay portal when this build is below the API's minimum version. */}
                   <UpdateRequiredGate />
                 </ToastProvider>
@@ -465,10 +477,12 @@ function DeepLinkHandler() {
   const router = useRouter();
   const queryClient = useQueryClient();
   const toast = useToast();
+  const { beginPasswordRecovery, clearPasswordRecovery } = useAuthContext();
 
   useEffect(() => {
     const scope = createDeepLinkScope();
     let isHandlingDeepLink = false;
+    const queuedDeepLinks: Array<{ url: string }> = [];
     const replace = (href: Parameters<typeof router.replace>[0]) => {
       if (scope.active) router.replace(href);
     };
@@ -476,7 +490,8 @@ function DeepLinkHandler() {
     const handleDeepLink = async (event: { url: string }) => {
       if (!scope.active) return;
       if (isHandlingDeepLink) {
-        log.log('⏸️ Already handling deep link, skipping...');
+        log.log('⏸️ Already handling deep link, queueing follow-up...');
+        if (queuedDeepLinks.length < 5) queuedDeepLinks.push(event);
         return;
       }
       isHandlingDeepLink = true;
@@ -499,7 +514,9 @@ function DeepLinkHandler() {
 
         // Handle custom scheme callbacks and verified HTTPS universal links.
         if (isMobileAuthCallbackUrl(url) || isLegacyResetPasswordUrl(url)) {
+          if (isRepeatedAuthCallback(url)) return;
           log.log('📧 Auth callback received, processing...');
+          const isRecovery = isPasswordRecoveryUrl(url);
 
           try {
             // Extract hash fragment first to check for errors
@@ -541,11 +558,13 @@ function DeepLinkHandler() {
                     return;
                   }
 
-                  // Other errors - surface description when present and redirect to auth
+                  // Other errors - surface description or fallback and redirect to auth
                   log.error('❌ Auth callback error:', error);
-                  if (errorDescription) {
-                    toast.error(decodeAuthErrorDescription(errorDescription));
-                  }
+                  toast.error(
+                    errorDescription
+                      ? decodeAuthErrorDescription(errorDescription)
+                      : 'Authentication failed. Please try again.'
+                  );
                   replace('/auth');
                   return;
                 }
@@ -568,8 +587,8 @@ function DeepLinkHandler() {
               log.error('❌ Auth callback error in query params:', errorParam);
               if (errorCode === 'otp_expired' || errorParam === 'access_denied') {
                 toast.error(errorDescription ?? 'This email link has expired. Please request a new one.');
-              } else if (errorDescription) {
-                toast.error(errorDescription);
+              } else {
+                toast.error(errorDescription ?? 'Authentication failed. Please try again.');
               }
               replace('/auth');
               return;
@@ -629,91 +648,118 @@ function DeepLinkHandler() {
               hasAccessToken: !!access_token,
               hasRefreshToken: !!refresh_token,
               hasCode: !!code,
+              isRecovery,
               termsAccepted,
               returnUrl,
             });
 
             if ((access_token && refresh_token) || code) {
-              const stateOk = await consumeAuthCallbackState(callbackState);
-              if (!stateOk) {
-                log.warn('⚠️ Auth callback rejected: missing or invalid state');
-                replace('/auth');
-                return;
-              }
+              const endExchange = beginAuthCallbackExchange();
+              try {
+                const stateOk = await consumeAuthCallbackState(callbackState);
+                if (!stateOk) {
+                  log.warn('⚠️ Auth callback rejected: missing or invalid state');
+                  toast.error('This sign-in link has expired or is invalid. Please request a new one.');
+                  replace('/auth');
+                  return;
+                }
 
-              if (isMobileRegistrationHandoffUrl(url)) {
-                await grantWebRegistrationHandoff();
-              }
-              // A sign-in finishes in this launch: the person's provider names its method.
-              analytics.authStarted();
+                if (isMobileRegistrationHandoffUrl(url)) {
+                  await grantWebRegistrationHandoff();
+                }
+                if (isRecovery) {
+                  beginPasswordRecovery();
+                }
+                // A sign-in finishes in this launch: the person's provider names its method.
+                analytics.authStarted();
 
-              let callbackUser: {
-                email?: string | null;
-                user_metadata?: Record<string, unknown>;
-              } | null = null;
-              let sessionError: Error | null = null;
+                let callbackUser: {
+                  email?: string | null;
+                  user_metadata?: Record<string, unknown>;
+                } | null = null;
+                let callbackSession: Parameters<typeof mfaChallengeRequired>[0] = null;
+                let sessionError: Error | null = null;
 
-              if (access_token && refresh_token) {
-                log.log('✅ Setting session with tokens...');
-                const { data, error } = await supabase.auth.setSession({
-                  access_token,
-                  refresh_token,
-                });
-                callbackUser = data.user;
-                sessionError = error;
-              } else if (code) {
-                log.log('✅ Exchanging auth callback code...');
-                const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-                callbackUser = data.user;
-                sessionError = error;
-              }
+                if (access_token && refresh_token) {
+                  log.log('✅ Setting session with tokens...');
+                  const { data, error } = await supabase.auth.setSession({
+                    access_token,
+                    refresh_token,
+                  });
+                  callbackUser = data.user;
+                  callbackSession = data.session;
+                  sessionError = error;
+                } else if (code) {
+                  log.log('✅ Exchanging auth callback code...');
+                  const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+                  callbackUser = data.user;
+                  callbackSession = data.session;
+                  sessionError = error;
+                }
 
-              if (sessionError) {
-                await clearWebRegistrationHandoff();
-                log.error('❌ Failed to establish session:', sessionError);
-                replace('/auth');
-                return;
-              }
+                if (sessionError) {
+                  if (isRecovery) clearPasswordRecovery();
+                  await clearWebRegistrationHandoff();
+                  log.error('❌ Failed to establish session:', sessionError);
+                  toast.error(sessionError.message || 'Could not complete sign in. Please try again.');
+                  replace('/auth');
+                  return;
+                }
 
-              log.log('✅ Session set! User logged in:', callbackUser?.email);
+                log.log('✅ Session set! User logged in:', callbackUser?.email);
 
-              // Immediately invalidate React Query cache to fetch fresh account state
-              log.log('🔄 Invalidating cache to fetch fresh account state');
-              queryClient.invalidateQueries({ queryKey: ['account-state'] });
+                // Immediately invalidate React Query cache to fetch fresh account state
+                log.log('🔄 Invalidating cache to fetch fresh account state');
+                queryClient.invalidateQueries({ queryKey: ['account-state'] });
 
-              // Save terms acceptance date if terms were accepted and not already saved
-              if (termsAccepted && callbackUser) {
-                const currentMetadata = callbackUser.user_metadata || {};
-                if (!currentMetadata.terms_accepted_at) {
-                  try {
-                    await supabase.auth.updateUser({
-                      data: {
-                        ...currentMetadata,
-                        terms_accepted_at: new Date().toISOString(),
-                      },
-                    });
-                    log.log('✅ Terms acceptance date saved to metadata');
-                  } catch (updateError) {
-                    log.warn('⚠️ Failed to save terms acceptance:', updateError);
+                // Save terms acceptance date if terms were accepted and not already saved
+                if (termsAccepted && callbackUser) {
+                  const currentMetadata = callbackUser.user_metadata || {};
+                  if (!currentMetadata.terms_accepted_at) {
+                    try {
+                      await supabase.auth.updateUser({
+                        data: {
+                          ...currentMetadata,
+                          terms_accepted_at: new Date().toISOString(),
+                        },
+                      });
+                      log.log('✅ Terms acceptance date saved to metadata');
+                    } catch (updateError) {
+                      log.warn('⚠️ Failed to save terms acceptance:', updateError);
+                    }
                   }
                 }
+
+                // Small delay to ensure auth state propagates
+                if (!(await scope.pause(100))) return;
+
+                if (isRecovery) {
+                  const nextRoute = mfaChallengeRequired(callbackSession)
+                    ? '/auth/mfa'
+                    : ('/auth/reset-password' as Href);
+                  log.log(`🚀 Recovery session ready, navigating to ${String(nextRoute)}...`);
+                  replace(nextRoute);
+                  return;
+                }
+
+                // Always navigate to splash screen - it will determine the correct destination
+                // This ensures smooth transition with loader while checking account state
+                log.log('🚀 Navigating to splash screen to determine next step...');
+                replace('/');
+              } finally {
+                endExchange();
               }
-
-              // Small delay to ensure auth state propagates
-              if (!(await scope.pause(100))) return;
-
-              // Always navigate to splash screen - it will determine the correct destination
-              // This ensures smooth transition with loader while checking account state
-              log.log('🚀 Navigating to splash screen to determine next step...');
-              replace('/');
             } else {
               // No tokens found - could be an error we didn't catch or a malformed URL
               log.warn('⚠️ No tokens found in URL - redirecting to auth');
+              toast.error('Could not complete sign in. Please try again.');
               replace('/auth');
             }
           } catch (err) {
+            if (isRecovery) clearPasswordRecovery();
             await clearWebRegistrationHandoff();
             log.error('❌ Error handling auth callback:', err);
+            toast.error('Could not complete sign in. Please try again.');
             replace('/auth');
           }
         } else if (shareUrl) {
@@ -732,7 +778,12 @@ function DeepLinkHandler() {
       } catch (err) {
         log.error('❌ Unexpected deep-link error:', err);
       } finally {
+        authCallbackSettled(event.url);
         isHandlingDeepLink = false;
+        if (scope.active && queuedDeepLinks.length > 0) {
+          const next = queuedDeepLinks.shift()!;
+          void handleDeepLink(next);
+        }
       }
     };
 
@@ -755,7 +806,7 @@ function DeepLinkHandler() {
       scope.dispose();
       subscription.remove();
     };
-  }, [queryClient, router, toast]);
+  }, [beginPasswordRecovery, clearPasswordRecovery, queryClient, router, toast]);
 
   return null;
 }
@@ -818,7 +869,7 @@ function QueryCachePersistence() {
  * loader at boot — the splash — and the first screen is the destination.
  */
 function SplashGate({ fontsReady }: { fontsReady: boolean }) {
-  const { isLoading: authLoading, isAuthenticated, mfaRequired } = useAuthContext();
+  const { isLoading: authLoading, isAuthenticated, mfaRequired, passwordRecoveryRequired } = useAuthContext();
   const segment = (useSegments() as string[])[0];
   const landingSettled = useBootStore((s) => s.landingSettled);
   const timedOut = useBootStore((s) => s.timedOut);
@@ -833,8 +884,8 @@ function SplashGate({ fontsReady }: { fontsReady: boolean }) {
         fontsReady,
         themeLoaded,
         authLoading,
-        // A session that owes a TOTP code lands on /auth/mfa, like a signed-out one on /auth.
-        authenticated: isAuthenticated && !mfaRequired,
+        // A session that owes a TOTP code or password recovery lands under `/auth`.
+        authenticated: isAuthenticated && !mfaRequired && !passwordRecoveryRequired,
         segment,
         landingSettled,
       })
@@ -844,13 +895,13 @@ function SplashGate({ fontsReady }: { fontsReady: boolean }) {
       const frame = requestAnimationFrame(() => hideSplash());
       return () => cancelAnimationFrame(frame);
     }
-  }, [splashHidden, timedOut, fontsReady, themeLoaded, authLoading, isAuthenticated, mfaRequired, segment, landingSettled]);
+  }, [splashHidden, timedOut, fontsReady, themeLoaded, authLoading, isAuthenticated, mfaRequired, passwordRecoveryRequired, segment, landingSettled]);
 
   return null;
 }
 
 function AuthProtection({ children }: { children: React.ReactNode }) {
-  const { isAuthenticated, mfaRequired, isLoading: authLoading } = useAuthContext();
+  const { isAuthenticated, mfaRequired, passwordRecoveryRequired, isLoading: authLoading } = useAuthContext();
   const segments = useSegments();
   const router = useRouter();
 
@@ -859,14 +910,15 @@ function AuthProtection({ children }: { children: React.ReactNode }) {
     if (authLoading) return;
 
     // Signed out: only the auth screens. A session that owes a TOTP code: only
-    // /auth/mfa. Signed in: never the auth screens, so back navigation and
-    // gestures cannot show them (lib/auth/mfa authRedirect).
-    const to = authRedirect({ isAuthenticated, mfaRequired, segments });
+    // /auth/mfa. A password recovery session: only /auth/reset-password.
+    // Signed in: never the auth screens, so back navigation and gestures cannot
+    // show them (lib/auth/mfa authRedirect).
+    const to = authRedirect({ isAuthenticated, mfaRequired, passwordRecoveryRequired, segments });
     if (to) {
       log.log(`🚫 Route not allowed for this auth state, redirecting to ${to}`);
-      router.replace(to);
+      router.replace(to as Href);
     }
-  }, [isAuthenticated, mfaRequired, authLoading, segments, router]);
+  }, [isAuthenticated, mfaRequired, passwordRecoveryRequired, authLoading, segments, router]);
 
   return <>{children}</>;
 }

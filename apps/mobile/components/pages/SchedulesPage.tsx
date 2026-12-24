@@ -74,7 +74,7 @@ export function SchedulesPage({
 
   // Polls only while this page is on screen (and a trigger is active).
   const focused = useIsFocused();
-  const { data, isLoading, isError, error, refetch } = useProjectTriggers(projectId, { poll: focused });
+  const { data, isPending, isError, error, refetch } = useProjectTriggers(projectId, { poll: focused });
   // Back on this page after another screen: a run may have fired meanwhile.
   const wasFocused = React.useRef(focused);
   React.useEffect(() => {
@@ -127,7 +127,7 @@ export function SchedulesPage({
   const scrollY = headerScroll?.scrollY;
   const headerInset = headerScroll?.headerInset;
   const useCollapsible = Boolean(onOpenDrawer || onBack);
-  const collapsibleTitle = page.label === 'Trigger' ? 'Triggers' : page.label || 'Triggers';
+  const collapsibleTitle = page.label || 'Triggers';
 
   const parseErrorsBanner =
     errors.length > 0 ? (
@@ -148,7 +148,7 @@ export function SchedulesPage({
 
   const list = (
     <PageList<ProjectTrigger>
-      isLoading={isLoading}
+      isLoading={!!projectId && isPending}
       errorMessage={!forbidden && isError && all.length === 0 ? ((error as Error)?.message ?? 'Unable to load triggers') : null}
       onRetry={() => void refetch()}
       onRefresh={() => refetch()}

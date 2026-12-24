@@ -121,6 +121,8 @@ interface ActiveViewerSession {
   sourceRect: ArtifactSourceRect | null;
   sourceRadius: number;
   snapshotUri: unknown;
+  /** Orientation when `sourceRect` was captured: rotation invalidates it. */
+  sourceLandscape: boolean;
 }
 
 export function ArtifactViewerSheet({
@@ -154,6 +156,10 @@ export function ArtifactViewerSheet({
   const glassy = useLiquidGlassAvailable();
   const reducedMotion = useReducedMotion() ?? false;
 
+  const isLandscape = windowSize.width > windowSize.height;
+  const isLandscapeRef = React.useRef(isLandscape);
+  isLandscapeRef.current = isLandscape;
+
   // Keep the active session mounted while the reverse fold-back animation completes.
   const [session, setSession] = React.useState<ActiveViewerSession | null>(() =>
     target
@@ -162,6 +168,7 @@ export function ArtifactViewerSheet({
           sourceRect: storeSourceRect,
           sourceRadius: storeSourceRadius,
           snapshotUri: storeSnapshotUri,
+          sourceLandscape: isLandscape,
         }
       : null
   );
@@ -199,6 +206,7 @@ export function ArtifactViewerSheet({
           sourceRect: storeSourceRect,
           sourceRadius: storeSourceRadius,
           snapshotUri: storeSnapshotUri,
+          sourceLandscape: isLandscapeRef.current,
         };
       });
     } else if (!closingRef.current) {
@@ -211,8 +219,12 @@ export function ArtifactViewerSheet({
   const dragY = useSharedValue(0);
 
   const sessionKey = session ? `${session.target.projectId}:${session.target.artifactId}` : null;
-  const activeSourceRect = session?.sourceRect ?? null;
-  const activeSourceRadius = session?.sourceRadius ?? (activeSourceRect ? 24 : 0);
+  const sourceRectValid =
+    session?.sourceRect != null && session.sourceLandscape === isLandscape;
+  const activeSourceRect = sourceRectValid ? session.sourceRect : null;
+  const activeSourceRadius = sourceRectValid ? session.sourceRadius : 0;
+  const activeSourceRectRef = React.useRef(activeSourceRect);
+  activeSourceRectRef.current = activeSourceRect;
 
   // Trigger opening reveal whenever a new artifact session begins.
   React.useEffect(() => {
@@ -227,12 +239,12 @@ export function ArtifactViewerSheet({
       });
       return;
     }
-    if (activeSourceRect) {
+    if (activeSourceRectRef.current) {
       progress.value = withSpring(1, { duration: FLIP_OPEN_MS, dampingRatio: 0.92 });
     } else {
       progress.value = withSpring(1, { duration: FLIP_OPEN_MS, dampingRatio: 0.95 });
     }
-  }, [activeSourceRect, dragX, dragY, progress, reducedMotion, sessionKey]);
+  }, [dragX, dragY, progress, reducedMotion, sessionKey]);
 
   const finishClose = React.useCallback(() => {
     closingRef.current = false;
@@ -304,17 +316,27 @@ export function ArtifactViewerSheet({
   const hasFolders = (folders.data?.length ?? 0) > 0;
 
   const [reloadKey, setReloadKey] = React.useState(0);
+  const reloadingRef = React.useRef(false);
   const reload = React.useCallback(async () => {
-    // Keep the loaded page until the authorized read has updated the query.
-    await query.refetch();
-    setReloadKey((value) => value + 1);
+    if (reloadingRef.current) return;
+    reloadingRef.current = true;
+    try {
+      // Keep the loaded page until the authorized read has updated the query.
+      await query.refetch();
+      setReloadKey((value) => value + 1);
+    } finally {
+      reloadingRef.current = false;
+    }
   }, [query]);
 
-  const openActions = React.useCallback(() => {
-    if (!artifact) return;
-    haptics.tap();
-    actionsRef.current?.present(artifact);
-  }, [artifact]);
+  const openActions = React.useCallback(
+    (initialView?: 'options' | 'rename' | 'move') => {
+      if (!artifact) return;
+      haptics.tap();
+      actionsRef.current?.present(artifact, initialView);
+    },
+    [artifact]
+  );
 
   const askAi = React.useCallback(
     (picked: Artifact | ArtifactDetail) => {
@@ -433,14 +455,14 @@ export function ArtifactViewerSheet({
         type: 'action',
         title: t('artifacts.rename'),
         systemImage: 'pencil',
-        onPress: openActions,
+        onPress: () => openActions('rename'),
       });
       if (hasFolders) {
         primary.push({
           type: 'action',
           title: t('artifacts.moveToFolder'),
           systemImage: 'folder',
-          onPress: openActions,
+          onPress: () => openActions('move'),
         });
       }
     }
@@ -627,7 +649,7 @@ export function ArtifactViewerSheet({
             variant="ghost"
             size={HEADER_BUTTON_SIZE}
             className="rounded-full"
-            onPress={openActions}
+            onPress={() => openActions()}
             hitSlop={{ top: 10, bottom: 10 }}
             accessibilityLabel={t('artifacts.more')}>
             <Icon as={DotsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />
@@ -659,7 +681,7 @@ export function ArtifactViewerSheet({
             variant="secondary"
             size={HEADER_BUTTON_SIZE}
             className="rounded-full"
-            onPress={openActions}
+            onPress={() => openActions()}
             hitSlop={{ top: 10, bottom: 10 }}
             accessibilityLabel={t('artifacts.more')}>
             <Icon as={DotsThreeIcon} size={HEADER_ICON_SIZE} className="text-foreground" />

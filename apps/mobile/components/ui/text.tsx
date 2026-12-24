@@ -1,3 +1,4 @@
+import { LabelFontScaleContext } from '@/lib/ui/label-font-scale';
 import { cn } from '@/lib/utils/index';
 import { Slot } from '@rn-primitives/slot';
 import { cva, type VariantProps } from 'class-variance-authority';
@@ -180,7 +181,9 @@ function Text({
   const finalClass = Platform.OS === 'android' ? resolveAndroidTextClass(mergedClass) : mergedClass;
   const isMonoClass = Platform.OS === 'android' && finalClass.split(/\s+/).includes('font-mono');
   const finalStyle = Platform.OS === 'android' ? resolveAndroidTextStyle(style, isMonoClass) : style;
-  const resolvedMaxFontScale = maxFontSizeMultiplier ?? (variant ? DEFAULT_MAX_FONT_SCALE[variant] : undefined);
+  const labelMaxFontScale = React.useContext(LabelFontScaleContext);
+  const resolvedMaxFontScale =
+    maxFontSizeMultiplier ?? labelMaxFontScale ?? (variant ? DEFAULT_MAX_FONT_SCALE[variant] : undefined);
   return (
     <Component
       className={finalClass}

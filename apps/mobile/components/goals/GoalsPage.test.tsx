@@ -19,21 +19,24 @@ type ConfirmCall = {
 };
 
 let flagState = { enabled: true, isLoading: false };
+let focusedState = true;
 let goalsQueryState: {
   data: WorkspaceGoal[] | undefined;
   isLoading: boolean;
+  isPending: boolean;
   isError: boolean;
   error: Error | null;
   refetch: ReturnType<typeof mock>;
 } = {
   data: [],
   isLoading: false,
+  isPending: false,
   isError: false,
   error: null,
   refetch: mock(async () => {}),
 };
 let controlPending = false;
-const goalsQueryProjectIds: Array<string | null> = [];
+const goalsQueryCalls: Array<{ projectId: string | null; options?: { poll?: boolean } }> = [];
 const mutateMock = mock(
   (
     _vars: { goal: WorkspaceGoal; action: 'pause' | 'resume' | 'stop'; reason?: string },
@@ -62,13 +65,16 @@ await mockGraph(['@/components/goals/GoalsPage'], ['@kortix/sdk'], {
     View: host('view'),
     useWindowDimensions: () => ({ width: 390, height: 844 }),
   },
+  'expo-router': {
+    useIsFocused: () => focusedState,
+  },
   'react-native-safe-area-context': {
     useSafeAreaInsets: () => ({ top: 44, bottom: 34, left: 0, right: 0 }),
   },
   '@kortix/sdk/react': {
     useFeatureFlag: () => flagState,
-    useWorkspaceGoals: (projectId: string | null) => {
-      goalsQueryProjectIds.push(projectId);
+    useWorkspaceGoals: (projectId: string | null, options?: { poll?: boolean }) => {
+      goalsQueryCalls.push({ projectId, options });
       return goalsQueryState;
     },
     useWorkspaceGoalControl: () => ({
@@ -90,21 +96,37 @@ await mockGraph(['@/components/goals/GoalsPage'], ['@kortix/sdk'], {
       errorMessage,
       onRetry,
       emptyLabel,
+      data,
+      renderItem,
+      keyExtractor,
       children,
     }: React.PropsWithChildren<{
       isLoading?: boolean;
       errorMessage?: string | null;
       onRetry?: () => void;
       emptyLabel?: string | null;
+      data?: readonly unknown[];
+      renderItem?: (item: unknown, index: number) => React.ReactNode;
+      keyExtractor?: (item: unknown, index: number) => string;
     }>) => {
       if (isLoading) return React.createElement('page-loading');
       if (errorMessage) return React.createElement('page-error', { message: errorMessage, onRetry });
       if (emptyLabel) return React.createElement('page-empty', { label: emptyLabel });
+      if (data && renderItem) {
+        return React.createElement(
+          'page-list',
+          null,
+          data.map((item, index) =>
+            React.createElement(React.Fragment, { key: keyExtractor ? keyExtractor(item, index) : index }, renderItem(item, index)),
+          ),
+        );
+      }
       return React.createElement('page-list', null, children);
     },
   },
   'components/kortix/settings-list': {
     SettingsGroup: host('settings-group'),
+    SettingsGroupItem: host('settings-group-item'),
     SettingsRow: ({
       right,
       ...props
@@ -249,15 +271,17 @@ function renderPage() {
 
 beforeEach(() => {
   flagState = { enabled: true, isLoading: false };
+  focusedState = true;
   goalsQueryState = {
     data: [],
     isLoading: false,
+    isPending: false,
     isError: false,
     error: null,
     refetch: mock(async () => {}),
   };
   controlPending = false;
-  goalsQueryProjectIds.length = 0;
+  goalsQueryCalls.length = 0;
   mutateMock.mockReset();
   sheetPresentMock.mockReset();
   sheetDismissMock.mockReset();
@@ -299,22 +323,44 @@ test('renders active and completed goals grouped and sorted newest-first', () =>
 
   const root = renderPage();
   const list = root.findByType('page-list' as never);
-  const groups = list.findAllByType('settings-group' as never);
+  const headers = list
+    .findAllByType('text' as never)
+    .filter((el: ReactTestInstance) => el.props.variant === 'muted')
+    .map((el: ReactTestInstance) => String(el.props.children ?? ''));
 
-  expect(groups.map((g: ReactTestInstance) => g.props.title)).toEqual(['Active', 'Completed']);
+  expect(headers).toEqual(['Active', 'Completed']);
 
-  const activeRows = groups[0].findAllByType('settings-row' as never);
-  expect(activeRows.map((r: ReactTestInstance) => r.props.label)).toEqual([
+  const allRows = list.findAllByType('settings-row' as never);
+  expect(allRows.map((r: ReactTestInstance) => r.props.label)).toEqual([
     'Fix CI flakiness',
     'Ship release notes',
+    'Upgrade dependencies',
   ]);
-  expect(activeRows[1].props.description).toContain('1/2 criteria');
-  expect(activeRows[0].props.accessibilityLabel).toBe('Fix CI flakiness, Active');
-  expect(activeRows[1].props.accessibilityLabel).toBe('Ship release notes, Paused');
+  expect(allRows[1].props.description).toContain('1/2 criteria');
+  expect(allRows[0].props.accessibilityLabel).toBe('Fix CI flakiness, Active');
+  expect(allRows[1].props.accessibilityLabel).toBe('Ship release notes, Paused');
+  expect(allRows[2].props.accessibilityLabel).toBe('Upgrade dependencies, Done');
+});
 
-  const completedRows = groups[1].findAllByType('settings-row' as never);
-  expect(completedRows.map((r: ReactTestInstance) => r.props.label)).toEqual(['Upgrade dependencies']);
-  expect(completedRows[0].props.accessibilityLabel).toBe('Upgrade dependencies, Done');
+test('handles goals missing record.updated_at without crashing (C1)', () => {
+  const missingUpdated = makeGoal({
+    goalId: 'goal-null',
+    title: 'Goal without timestamp',
+    state: 'active',
+    updatedAt: '2026-12-01T10:00:00Z',
+  });
+  (missingUpdated.record as { updated_at: string | null }).updated_at = null;
+  const dated = makeGoal({
+    goalId: 'goal-dated',
+    title: 'Dated goal',
+    state: 'active',
+    updatedAt: '2026-12-10T10:00:00Z',
+  });
+  goalsQueryState.data = [missingUpdated, dated];
+
+  const root = renderPage();
+  const rows = root.findByType('page-list' as never).findAllByType('settings-row' as never);
+  expect(rows.map((r: ReactTestInstance) => r.props.label)).toEqual(['Dated goal', 'Goal without timestamp']);
 });
 
 test('opens detail sheet on row press and shows goal summary, blocked reason, and criteria', () => {
@@ -384,6 +430,8 @@ test('gates Pause, Resume, and Stop buttons on goal capabilities and wires contr
   act(() => rows[0].props.onPress());
   let actions = sheetActionButtons(root);
   expect(actions.map((a) => a.label)).toEqual(['Pause', 'Stop goal']);
+  // Stop goal icon uses destructive-foreground for contrast in dark mode (F1).
+  expect(actions[1].button.findByType('icon' as never).props.className).toBe('text-destructive-foreground');
 
   act(() => actions[0].button.props.onPress());
   expect(mutateMock).toHaveBeenCalledTimes(1);
@@ -432,11 +480,11 @@ test('gates Pause, Resume, and Stop buttons on goal capabilities and wires contr
   expect(sheetActionButtons(root)).toEqual([]);
 });
 
-test('handles empty, feature-flag-off, loading, and error states', () => {
+test('handles empty, feature-flag-off, loading, offline-paused, blur polling, and error states', () => {
   // Feature flag off: does not fetch goals and renders disabled empty state.
   flagState = { enabled: false, isLoading: false };
   let root = renderPage();
-  expect(goalsQueryProjectIds[goalsQueryProjectIds.length - 1]).toBeNull();
+  expect(goalsQueryCalls.at(-1)?.projectId).toBeNull();
   expect(root.findByType('page-empty' as never).props.label).toBe('Goals are not enabled for this workspace');
   act(() => tree?.unmount());
 
@@ -444,9 +492,16 @@ test('handles empty, feature-flag-off, loading, and error states', () => {
   flagState = { enabled: true, isLoading: false };
   goalsQueryState.data = [];
   root = renderPage();
-  expect(goalsQueryProjectIds[goalsQueryProjectIds.length - 1]).toBe('proj-1');
+  expect(goalsQueryCalls.at(-1)).toEqual({ projectId: 'proj-1', options: { poll: true } });
   expect(root.findByType('page-empty' as never).props.label).toBe('No goals yet');
   act(() => tree?.unmount());
+
+  // Blurred screen pauses polling only, keeping projectId so cached data stays mounted (L7).
+  focusedState = false;
+  root = renderPage();
+  expect(goalsQueryCalls.at(-1)).toEqual({ projectId: 'proj-1', options: { poll: false } });
+  act(() => tree?.unmount());
+  focusedState = true;
 
   // Error state with retry wiring.
   goalsQueryState.isError = true;
@@ -458,9 +513,10 @@ test('handles empty, feature-flag-off, loading, and error states', () => {
   expect(goalsQueryState.refetch).toHaveBeenCalledTimes(1);
   act(() => tree?.unmount());
 
-  // Loading state.
+  // Offline paused first load (isPending true, isLoading false) renders loading state (B9).
   goalsQueryState.isError = false;
-  goalsQueryState.isLoading = true;
+  goalsQueryState.isLoading = false;
+  goalsQueryState.isPending = true;
   root = renderPage();
   expect(root.findAllByType('page-loading' as never)).toHaveLength(1);
 });

@@ -33,6 +33,7 @@
  */
 
 import { useAuthContext } from '@/contexts/AuthContext';
+import { haptics } from '@/lib/haptics';
 import { SessionFileScope, useOpenSessionFile } from './SessionFileScope';
 import React from 'react';
 import { FlatList, Platform, ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
@@ -44,7 +45,7 @@ import {
   type SessionMessageAuthors,
   type SessionParticipants,
 } from '@kortix/sdk';
-import { useAnswerSessionAsk, useNow, useSessionNeedsYou } from '@kortix/sdk/react';
+import { useAnswerSessionAsk, useNow, useSessionLogOlder, useSessionNeedsYou } from '@kortix/sdk/react';
 import { useColorScheme } from 'nativewind';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Text } from '@/components/ui/text';
@@ -54,6 +55,7 @@ import { ComposerBottomFade, composerSafeAreaPadding } from '@/components/sessio
 import { AttachmentTile } from '@/components/session/attachment-tile';
 import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-message';
 import { SessionTurn } from '@/components/session/SessionTurn';
+import { OlderMessagesButton } from '@/components/session/older-messages-button';
 import { SessionIssueCard } from '@/components/session/SessionIssueCard';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
 import { SessionAccessPrompt } from '@/components/session/SessionAccessPrompt';
@@ -73,6 +75,7 @@ import { webSpace } from '@/lib/session/user-message';
 import { useSessionMessageAuthors, useSessionParticipants } from '@/lib/projects/hooks';
 import { hasMultipleMemberAuthors, messageAvatarPerson } from '@/lib/session/participants';
 import { turnStoppedBy } from '@/lib/session/turn-stop';
+import { OLDER_HOLD_POSITION_MS } from '@/lib/session/older-history';
 import type { SessionConnectError } from '@/lib/session/session-issue';
 import { formatImageElapsed, type SessionImageStep } from '@/lib/session/connect-step';
 
@@ -96,6 +99,7 @@ export function shouldShowImageStatus(step: SessionImageStep | null | undefined,
 /** The first prompt has no session mentions yet. */
 const NO_SESSIONS: { id: string; title: string }[] = [];
 const noop = () => {};
+const MAINTAIN_FIRST_VISIBLE = { minIndexForVisible: 0 };
 
 export function SessionConnecting({
   firstMessage,
@@ -445,15 +449,35 @@ function SavedThread({
   const handleTouchEnd = React.useCallback(() => {
     touchingRef.current = false;
   }, []);
-  const handleContentSizeChange = React.useCallback(() => {
+  const followToEnd = React.useCallback(() => {
     if (followRef.current && !touchingRef.current && !draggingRef.current) {
-      scrollRef.current?.scrollToEnd({ animated: false });
+      // Not the list's own `scrollToEnd`: that ends at the last row and leaves
+      // out the padding, so the last lines opened behind the card below.
+      scrollRef.current?.getScrollResponder()?.scrollToEnd({ animated: false });
     }
   }, []);
+  // Android clamps a scroll to the height it has laid out, which can trail this
+  // event: a long thread then opened part way up. The next frame goes again.
+  const followFrameRef = React.useRef<number | null>(null);
+  const handleContentSizeChange = React.useCallback(() => {
+    followToEnd();
+    if (followFrameRef.current !== null) cancelAnimationFrame(followFrameRef.current);
+    followFrameRef.current = requestAnimationFrame(() => {
+      followFrameRef.current = null;
+      followToEnd();
+    });
+  }, [followToEnd]);
+  React.useEffect(
+    () => () => {
+      if (followFrameRef.current !== null) cancelAnimationFrame(followFrameRef.current);
+    },
+    [],
+  );
   const listContentContainerStyle = React.useMemo(
     () => ({ paddingTop: insets.top + FLOATING_MENU_CLEARANCE, paddingBottom: bottomHeight + 12 }),
     [insets.top, bottomHeight],
   );
+  const sharedSession = React.useMemo(() => hasMultipleMemberAuthors(messageAuthors), [messageAuthors]);
   const renderTurn = React.useCallback(
     ({ item: turn, index }: { item: SessionLogTurn; index: number }) => {
       const gap = turnTopGap({ index, working: false, pending: false, previousPending: false });
@@ -464,13 +488,46 @@ function SavedThread({
             sessionId={sessionId}
             onFileMention={openFilePreview}
             rewindDisabled
-            sender={hasMultipleMemberAuthors(messageAuthors) ? messageAvatarPerson(messageAuthors, turn.id) : null}
+            sender={sharedSession ? messageAvatarPerson(messageAuthors, turn.id) : null}
             stoppedBy={turnStoppedBy(messageAuthors, viewerId, turn.id)}
           />
         </View>
       );
     },
-    [messageAuthors, sessionId, viewerId, openFilePreview],
+    [messageAuthors, sharedSession, sessionId, viewerId, openFilePreview],
+  );
+  // A paused session is still a conversation to read back: its older pages
+  // come from the server, no computer needed. As in `SessionPage`, the list
+  // holds the turn on screen in place only while a page lands above it.
+  const { hasOlder, olderFailed, isLoadingOlder, loadOlder } = useSessionLogOlder(
+    { projectId: projectId ?? '', sessionId: projectSessionId ?? '' },
+    sessionId,
+    { enabled: asksEnabled },
+  );
+  const [holdPosition, setHoldPosition] = React.useState(false);
+  const holdTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    },
+    [],
+  );
+  const handleLoadOlder = React.useCallback(() => {
+    haptics.tap();
+    followRef.current = false;
+    if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    setHoldPosition(true);
+    void loadOlder().finally(() => {
+      holdTimerRef.current = setTimeout(() => setHoldPosition(false), OLDER_HOLD_POSITION_MS);
+    });
+  }, [loadOlder]);
+  const hasTurns = turns.length > 0;
+  const olderHeader = React.useMemo(
+    () =>
+      hasOlder || olderFailed ? (
+        <OlderMessagesButton hasOlder={hasOlder} olderFailed={olderFailed} isLoadingOlder={isLoadingOlder} turnCount={hasTurns ? 1 : 0} onPress={handleLoadOlder} />
+      ) : undefined,
+    [hasOlder, olderFailed, isLoadingOlder, hasTurns, handleLoadOlder],
   );
   // Laid out exactly as `SessionPage`'s list: no list-level side padding (each
   // turn pads itself, `px-4` in `SessionTurn`), web's `mt-12` between turns
@@ -484,6 +541,8 @@ function SavedThread({
           data={turns}
           keyExtractor={savedTurnKey}
           renderItem={renderTurn}
+          ListHeaderComponent={olderHeader}
+          maintainVisibleContentPosition={holdPosition ? MAINTAIN_FIRST_VISIBLE : undefined}
           style={{ flex: 1 }}
           contentContainerStyle={listContentContainerStyle}
           windowSize={5}

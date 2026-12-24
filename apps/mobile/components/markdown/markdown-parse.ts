@@ -53,14 +53,54 @@ export function blockText(block: string): string {
   return text;
 }
 
+/**
+ * How deep `<details>` sections open as sections. A deeper one is drawn as
+ * the markdown it is (`MarkdownBlocks` stops at the same depth): each level
+ * re-reads its whole body, and thousands of levels recursed past the stack.
+ */
+export const MAX_DETAILS_DEPTH = 16;
+
+/** The section a block opens, when it may open as one at `depth`. */
+function detailsAt(block: string, depth: number) {
+  return depth < MAX_DETAILS_DEPTH ? parseDetails(block) : null;
+}
+
+function topBlocks(markdown: string): string[] {
+  return foldDetails(splitMarkdown(markdown.trimEnd()).blocks);
+}
+
 /** Matches in one block. A collapsible section counts its title, then its body. */
-export function countBlockMatches(block: string, query: string): number {
-  const details = parseDetails(block);
-  if (details) return findMatches(details.summary, query).length + countMarkdownMatches(details.body, query);
+export function countBlockMatches(block: string, query: string, depth = 0): number {
+  const details = detailsAt(block, depth);
+  if (details) return findMatches(details.summary, query).length + countMarkdownMatches(details.body, query, depth + 1);
   return findMatches(blockText(block), query).length;
 }
 
 /** Matches in a whole message, in reading order. */
-export function countMarkdownMatches(markdown: string, query: string): number {
-  return foldDetails(splitMarkdown(markdown.trimEnd()).blocks).reduce((sum, block) => sum + countBlockMatches(block, query), 0);
+export function countMarkdownMatches(markdown: string, query: string, depth = 0): number {
+  return topBlocks(markdown).reduce((sum, block) => sum + countBlockMatches(block, query, depth), 0);
+}
+
+/**
+ * The texts `countMarkdownMatches` searches, in reading order, one block at a
+ * time: a block's text, or a section's title and then its body's texts. A
+ * match never spans two of them. Find in chat keeps these per message, so a
+ * second query searches strings instead of parsing the markdown again, and
+ * reading a 1 MB message gives the frame back between blocks.
+ */
+export function* eachMarkdownText(markdown: string, depth = 0): Generator<string, void, void> {
+  for (const block of topBlocks(markdown)) {
+    const details = detailsAt(block, depth);
+    if (details) {
+      yield details.summary;
+      yield* eachMarkdownText(details.body, depth + 1);
+    } else {
+      yield blockText(block);
+    }
+  }
+}
+
+/** `eachMarkdownText`, all at once. */
+export function markdownTexts(markdown: string): string[] {
+  return Array.from(eachMarkdownText(markdown));
 }

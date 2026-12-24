@@ -1,6 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 
-import { shouldInstallAtLaunch, shouldPromptPlayUpdate } from './launch-update';
+import {
+  markLaunchedFromNotification,
+  reloadScreenImageOption,
+  resetLaunchedFromNotificationForTest,
+  shouldInstallAtLaunch,
+  shouldPromptPlayUpdate,
+  wasLaunchedFromNotification,
+} from './launch-update';
 
 describe('shouldInstallAtLaunch', () => {
   const found = {
@@ -23,6 +30,41 @@ describe('shouldInstallAtLaunch', () => {
     ['a link or notification opened the app', { openedFromOutside: true }],
   ])('leaves the launch alone when %s', (_name, change) => {
     expect(shouldInstallAtLaunch({ ...found, ...change })).toBe(false);
+  });
+});
+
+describe('cold-start notification launch tracking', () => {
+  test('remembers that the launch came from a notification tap', () => {
+    resetLaunchedFromNotificationForTest();
+    expect(wasLaunchedFromNotification()).toBe(false);
+    markLaunchedFromNotification();
+    expect(wasLaunchedFromNotification()).toBe(true);
+    resetLaunchedFromNotificationForTest();
+  });
+});
+
+describe('reloadScreenImageOption', () => {
+  test('omits scheme-less Android drawable names so expo-updates does not trigger spinner fallback', () => {
+    expect(reloadScreenImageOption('android', 'assets_images_splash', 80)).toBeUndefined();
+    expect(reloadScreenImageOption('android', undefined, 80)).toBeUndefined();
+    expect(reloadScreenImageOption('android', 'file:///splash.png', 80)).toEqual({
+      url: 'file:///splash.png',
+      width: 80,
+      height: 80,
+      scale: 1,
+    });
+    expect(reloadScreenImageOption('android', 'https://cdn.example.test/splash.png', 80)).toEqual({
+      url: 'https://cdn.example.test/splash.png',
+      width: 80,
+      height: 80,
+      scale: 1,
+    });
+    expect(reloadScreenImageOption('ios', 'assets_images_splash', 80)).toEqual({
+      url: 'assets_images_splash',
+      width: 80,
+      height: 80,
+      scale: 1,
+    });
   });
 });
 

@@ -6,6 +6,7 @@ import * as AlertDialogPrimitive from '@rn-primitives/alert-dialog';
 import * as React from 'react';
 import * as RN from 'react-native';
 import { Platform, View, type ViewProps } from 'react-native';
+import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { FullWindowOverlay } from '@/components/kortix/full-window-overlay';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 
@@ -48,7 +49,15 @@ function AlertDialogOverlay({
           entering={FadeIn.duration(200).reduceMotion(ReduceMotion.System)}
           exiting={FadeOut.duration(150).reduceMotion(ReduceMotion.System)}
           as="Pressable">
-          <>{children}</>
+          {Platform.OS === 'web' ? (
+            <>{children}</>
+          ) : (
+            <KeyboardAvoidingView
+              behavior="padding"
+              style={{ width: '100%', alignItems: 'center', justifyContent: 'center' }}>
+              {children}
+            </KeyboardAvoidingView>
+          )}
         </NativeOnlyAnimatedView>
       </AlertDialogPrimitive.Overlay>
     </FullWindowOverlay>

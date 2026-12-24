@@ -34,6 +34,8 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   const handleGoHome = React.useCallback(() => {
     try {
       router.replace('/');
+    } catch (err) {
+      log.warn('⚠️ [ErrorBoundary] router.replace failed:', err);
     } finally {
       void retry();
     }

@@ -10,7 +10,7 @@ import { StyleSheet, View, type StyleProp, type TextStyle, type ViewStyle } from
 import { useColorScheme } from 'nativewind';
 
 import { fadeColor, rampAlpha } from '@/lib/markdown/reveal-fade';
-import { markSpans, type FindRange, type TextMarks } from '@/lib/markdown/text-marks';
+import { lastCodePoint, markSpans, type FindRange, type TextMarks } from '@/lib/markdown/text-marks';
 
 import { FONT_FAMILY } from '@/lib/utils/fonts';
 
@@ -104,7 +104,9 @@ function withChipSpace(text: string, style: StyleProp<TextStyle>, chipNext: bool
   const bg = readStyleProp(style, 'backgroundColor');
   const space = bg !== NOT_FOUND && bg ? CHIP_TAIL : chipNext ? CHIP_LEAD : 0;
   if (!space) return text;
-  const last = Array.from(text).pop() as string;
+  // One character, a surrogate pair whole, read from the end: `Array.from`
+  // built an array of a 1 MB paragraph's every character to find it.
+  const last = lastCodePoint(text);
   return [
     text.slice(0, -last.length),
     <MarkdownText key="tail" style={[style, { letterSpacing: space }]}>

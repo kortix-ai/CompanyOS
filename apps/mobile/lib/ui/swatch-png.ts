@@ -82,7 +82,13 @@ export function parseHexColor(color: string): [number, number, number, number] |
   return [v(0), v(2), v(4), full.length === 8 ? v(6) : 255];
 }
 
+export const MAX_SWATCH_CACHE_ENTRIES = 64;
+
 const cache = new Map<string, string>();
+
+export function swatchCacheSize(): number {
+  return cache.size;
+}
 
 /**
  * A `size`×`size` pixel PNG of a filled, anti-aliased circle in `color`
@@ -125,6 +131,10 @@ export function circleSwatchPng(color: string, size = 48, fill = 1): string | nu
     ...chunk('IEND', new Uint8Array(0)),
   ]);
   const url = `data:image/png;base64,${toBase64(png)}`;
+  if (cache.size >= MAX_SWATCH_CACHE_ENTRIES) {
+    const oldest = cache.keys().next().value;
+    if (oldest !== undefined) cache.delete(oldest);
+  }
   cache.set(key, url);
   return url;
 }

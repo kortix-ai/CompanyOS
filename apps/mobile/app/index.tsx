@@ -13,7 +13,7 @@
  * The last project opens at once: no request runs first. This user's lists
  * from the last run are restored before it routes (lib/query/query-cache), so
  * the project renders them in its first frame and refetches them. The server's
- * lists confirm the project in the background (`confirmLastProject`); one no
+ * lists confirm the project in the background (`confirmProject`); one no
  * account lists any more is forgotten and this screen resolves again.
  *
  * Invites (KRTX-1731): an invite link opened before sign-in opens first
@@ -31,8 +31,9 @@
  */
 
 import * as React from 'react';
-import { View } from 'react-native';
-import { Stack, useRouter } from 'expo-router';
+import { ScrollView, View } from 'react-native';
+import { Stack, useRouter, type Href } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 
 import { KortixBrandLoader } from '@/components/kortix/kortix-loader';
@@ -48,8 +49,8 @@ import { inviteKeys } from '@/lib/invites/hooks';
 import { inviteHref, skippedInvites, takeInviteLink } from '@/lib/invites/invite-landing';
 import { probeEffectivePermission } from '@kortix/sdk';
 import { permissionProbeKey } from '@kortix/sdk/react';
+import { confirmProject, fetchAccounts, fetchProjects } from '@/lib/projects/confirm-project';
 import {
-  checkLastProject,
   freshOrCached,
   resolveLandingProject,
   type CreateVerdicts,
@@ -59,12 +60,7 @@ import {
   startFailureCopy,
   type StartFailure,
 } from '@/lib/projects/start-failure';
-import {
-  listAccounts,
-  listProjectsForAccount,
-  type KortixAccount,
-  type KortixProject,
-} from '@/lib/projects/projects-client';
+import type { KortixAccount, KortixProject } from '@/lib/projects/projects-client';
 import { onboardingAccountId, startDestination } from '@/lib/onboarding/onboarding';
 import { queryCachePersistence } from '@/lib/query/query-cache';
 import { withDeadline } from '@/lib/utils/with-deadline';
@@ -94,22 +90,6 @@ function whenHydrated(store: PersistedStore): Promise<void> {
       unsubscribe();
       resolve();
     });
-  });
-}
-
-function fetchAccounts(queryClient: QueryClient): Promise<KortixAccount[]> {
-  return queryClient.fetchQuery({
-    queryKey: projectKeys.accounts,
-    queryFn: () => listAccounts(),
-    retry: false,
-  });
-}
-
-function fetchProjects(queryClient: QueryClient, accountId: string): Promise<KortixProject[]> {
-  return queryClient.fetchQuery({
-    queryKey: projectKeys.projects(accountId),
-    queryFn: () => listProjectsForAccount(accountId),
-    retry: false,
   });
 }
 
@@ -143,51 +123,17 @@ function fetchMyInvites(queryClient: QueryClient): Promise<MyAccountInvite[]> {
     .catch(() => []);
 }
 
-/**
- * The background half of opening the last project at once: the server's lists
- * decide whether it still belongs to this user (`checkLastProject`). Listed:
- * its account becomes the selected one, as when the start screen resolved it.
- * Gone: it is forgotten and the start screen resolves again. A failed list
- * changes nothing (offline, the fetch waits for the network). Outlives the
- * start screen, which the project replaced; the verdict applies only while
- * that project is still the open one for this user — a switch or a sign-out
- * in the meantime wins.
- */
-async function confirmLastProject(input: {
-  queryClient: QueryClient;
-  router: Pick<ReturnType<typeof useRouter>, 'replace'>;
-  userId: string;
-  projectId: string;
-}): Promise<void> {
-  const { queryClient, router, userId, projectId } = input;
-  try {
-    const check = await checkLastProject({
-      accounts: await fetchAccounts(queryClient),
-      selectedAccountId: useCurrentAccountStore.getState().selectedAccountId,
-      lastProjectId: projectId,
-      listProjects: (accountId) => fetchProjects(queryClient, accountId),
-    });
-    // ProjectScreen remembers each project it opens; a sign-out forgets all.
-    if (useLastProjectStore.getState().byUser[userId] !== projectId) return;
-    if (check.kind === 'listed') {
-      useCurrentAccountStore.getState().setSelectedAccountId(check.accountId);
-    } else if (check.kind === 'gone') {
-      log.log(`🚀 → / (project ${projectId} is no longer listed)`);
-      useLastProjectStore.getState().forget(userId);
-      router.replace('/');
-    }
-  } catch (err) {
-    log.warn(
-      '⚠️ [start] could not confirm the last project:',
-      err instanceof Error ? err.message : err
-    );
-  }
-}
-
 export default function StartScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const queryClient = useQueryClient();
-  const { user, isAuthenticated, mfaRequired, isLoading: authLoading } = useAuthContext();
+  const {
+    user,
+    isAuthenticated,
+    mfaRequired,
+    passwordRecoveryRequired,
+    isLoading: authLoading,
+  } = useAuthContext();
   const userId = user?.id ?? null;
   const { t } = useLanguage();
   const [failure, setFailure] = React.useState<StartFailure | null>(null);
@@ -215,6 +161,12 @@ export default function StartScreen() {
     if (mfaRequired) {
       log.log('🚀 → /auth/mfa (TOTP code required)');
       router.replace('/auth/mfa');
+      return;
+    }
+    // A password recovery session sets a new password before entering the app.
+    if (passwordRecoveryRequired) {
+      log.log('🚀 → /auth/reset-password (password recovery required)');
+      router.replace('/auth/reset-password' as Href);
       return;
     }
     // The last project is stored per user: wait for the user id.
@@ -252,7 +204,7 @@ export default function StartScreen() {
         if (lastProjectId) {
           log.log(`🚀 → /projects/${lastProjectId} (last project, confirmed in the background)`);
           router.replace(`/projects/${lastProjectId}`);
-          void confirmLastProject({ queryClient, router, userId, projectId: lastProjectId });
+          void confirmProject({ queryClient, router, userId, projectId: lastProjectId });
           return;
         }
 
@@ -339,7 +291,7 @@ export default function StartScreen() {
       cancelled = true;
       clearTimeout(retryTimer);
     };
-  }, [authLoading, isAuthenticated, mfaRequired, userId, attempt, queryClient, router]);
+  }, [authLoading, isAuthenticated, mfaRequired, passwordRecoveryRequired, userId, attempt, queryClient, router]);
 
   const fallback = failure ? startFailureCopy(failure) : null;
   const copy =
@@ -354,8 +306,19 @@ export default function StartScreen() {
   return (
     <>
       <Stack.Screen options={{ headerShown: false }} />
-      <View className="flex-1 items-center justify-center bg-background px-8">
-        {copy ? (
+      {copy ? (
+        <ScrollView
+          className="flex-1 bg-background"
+          bounces={false}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={{
+            flexGrow: 1,
+            alignItems: 'center',
+            justifyContent: 'center',
+            paddingHorizontal: 32,
+            paddingTop: insets.top + 24,
+            paddingBottom: insets.bottom + 24,
+          }}>
           <View className="w-full max-w-xs items-center">
             <Text variant="large" className="text-center">
               {copy.title}
@@ -394,10 +357,12 @@ export default function StartScreen() {
               )}
             </View>
           </View>
-        ) : splashHidden ? (
-          <KortixBrandLoader />
-        ) : null}
-      </View>
+        </ScrollView>
+      ) : (
+        <View className="flex-1 items-center justify-center bg-background px-8">
+          {splashHidden ? <KortixBrandLoader /> : null}
+        </View>
+      )}
     </>
   );
 }

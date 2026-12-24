@@ -13,7 +13,7 @@
  * `chatEngine: false`: the thread reads its own transcript (`useSessionSync`),
  * for the root and for a sub-agent alike, so this hook does not also read it.
  */
-import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { SessionLogThread } from '@kortix/sdk';
 import {
   useSession,
@@ -30,6 +30,7 @@ export interface BoundSession {
 }
 
 const SessionRuntimeContext = createContext<UseSessionResult | null>(null);
+const SessionReopenContext = createContext<() => void>(() => {});
 
 function shallowEqualRecord(a: unknown, b: unknown): boolean {
   if (a === b) return true;
@@ -221,6 +222,9 @@ export function SessionRuntimeProvider({
   children: React.ReactNode;
 }) {
   const [runtime, setRuntime] = useState<UseSessionResult | null>(null);
+  // A stream that ended for good (signed out) opens again only with a new binder.
+  const [opening, setOpening] = useState(0);
+  const reopen = useCallback(() => setOpening((count) => count + 1), []);
   const exposed =
     session && runtime && runtime.projectId === session.projectId && runtime.sessionId === session.sessionId
       ? runtime
@@ -230,14 +234,16 @@ export function SessionRuntimeProvider({
     <>
       {session ? (
         <SessionRuntimeInner
-          key={`${session.projectId}/${session.sessionId}`}
+          key={`${session.projectId}/${session.sessionId}/${opening}`}
           projectId={session.projectId}
           sessionId={session.sessionId}
           onChange={setRuntime}
           onRuntimeUrlChange={onRuntimeUrlChange}
         />
       ) : null}
-      <SessionRuntimeContext.Provider value={exposed}>{children}</SessionRuntimeContext.Provider>
+      <SessionReopenContext.Provider value={reopen}>
+        <SessionRuntimeContext.Provider value={exposed}>{children}</SessionRuntimeContext.Provider>
+      </SessionReopenContext.Provider>
     </>
   );
 }
@@ -245,6 +251,11 @@ export function SessionRuntimeProvider({
 /** The bound session's runtime, or `null` when none is bound. */
 export function useSessionRuntime(): UseSessionResult | null {
   return useContext(SessionRuntimeContext);
+}
+
+/** Binds the session again from scratch: a new live stream, whatever ended the last one. */
+export function useReopenSessionRuntime(): () => void {
+  return useContext(SessionReopenContext);
 }
 
 /** Terminal stream-end reason for `(projectId, sessionId)`, or `null` while active. */

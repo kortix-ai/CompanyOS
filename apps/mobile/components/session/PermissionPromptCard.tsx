@@ -40,6 +40,8 @@ import { NEEDS_INPUT_PRIMARY_BUTTON, NEEDS_INPUT_PRIMARY_LABEL } from './needs-i
 
 /** Details longer than this threshold collapse to two lines with a tap-to-expand toggle. */
 const EXPANDABLE_DETAIL_LENGTH = 64;
+/** The waits before an auto-approve reply that failed goes out again. */
+export const AUTO_REPLY_RETRY_MS = [1_500, 6_000];
 const EMPTY_PERMISSIONS: readonly PermissionRequest[] = [];
 
 export interface PermissionPromptCardProps {
@@ -100,6 +102,8 @@ export function PermissionPromptCard({
 }: PermissionPromptCardProps) {
   const colors = THEME[useTone()];
   const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
 
   const list = useMemo(
     () => permissions ?? (permission ? [permission] : EMPTY_PERMISSIONS),
@@ -129,23 +133,49 @@ export function PermissionPromptCard({
 
   // Client-side backstop while "auto-approving for this session" is on: reply
   // `once` to any incoming permission request that the runtime still surfaces.
+  // A failed reply is sent again (`AUTO_REPLY_RETRY_MS`). Out of tries,
+  // auto-approve turns off, so the request shows its buttons: it used to wait
+  // under "auto-approving" with nothing said and nothing to tap.
   const autoRepliedRef = useRef<Set<string>>(new Set());
+  const autoTriesRef = useRef<Map<string, number>>(new Map());
+  const [autoRetry, setAutoRetry] = useState(0);
+  const autoTimersRef = useRef<Set<ReturnType<typeof setTimeout>>>(new Set());
   useEffect(() => {
+    const timers = autoTimersRef.current;
     autoRepliedRef.current.clear();
+    autoTriesRef.current.clear();
+    return () => {
+      timers.forEach(clearTimeout);
+      timers.clear();
+    };
   }, [sessionId]);
 
   useEffect(() => {
-    if (!autoApproveActive) return;
+    if (!autoApproveActive || !sessionId) return;
     for (const p of list) {
       if (autoRepliedRef.current.has(p.id)) continue;
       autoRepliedRef.current.add(p.id);
       void Promise.resolve()
         .then(() => onReply(p.id, 'once'))
         .catch(() => {
-          autoRepliedRef.current.delete(p.id);
+          const tries = autoTriesRef.current.get(p.id) ?? 0;
+          autoTriesRef.current.set(p.id, tries + 1);
+          if (tries >= AUTO_REPLY_RETRY_MS.length) {
+            autoTriesRef.current.delete(p.id);
+            autoRepliedRef.current.delete(p.id);
+            setAutoApproveAll(sessionId, false);
+            toastRef.current.error('Could not approve automatically. Choose below.');
+            return;
+          }
+          const timer = setTimeout(() => {
+            autoTimersRef.current.delete(timer);
+            autoRepliedRef.current.delete(p.id);
+            setAutoRetry((count) => count + 1);
+          }, AUTO_REPLY_RETRY_MS[tries]);
+          autoTimersRef.current.add(timer);
         });
     }
-  }, [autoApproveActive, list, onReply]);
+  }, [autoApproveActive, sessionId, list, onReply, autoRetry, setAutoApproveAll]);
 
   const reply = useCallback(
     async (requestId: string, kind: PermissionReply) => {

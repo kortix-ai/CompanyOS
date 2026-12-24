@@ -1,19 +1,27 @@
 import { afterEach, expect, mock, test } from 'bun:test';
 import React from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { threadOf } from '@/lib/testing/session-log';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const Pass = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
 const Empty = () => null;
+let endScrolls = 0;
+const List = React.forwardRef(function List(_: Record<string, unknown>, ref: React.Ref<unknown>) {
+  // `scrollToEnd` of the list itself stops short of the bottom padding: only the scroll view's own counts.
+  React.useImperativeHandle(ref, () => ({ scrollToEnd: () => {}, getScrollResponder: () => ({ scrollToEnd: () => { endScrolls += 1; } }) }));
+  return null;
+});
 mock.module('@/contexts/AuthContext', () => ({ useAuthContext: () => ({ user: null }) }));
-mock.module('react-native', () => ({ Platform: { OS: 'ios' }, View: Pass, ScrollView: Pass, FlatList: Pass }));
+mock.module('react-native', () => ({ Platform: { OS: 'ios' }, View: Pass, ScrollView: Pass, FlatList: List }));
 mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light' }) }));
 mock.module('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 mock.module('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 mock.module('@kortix/sdk/react', () => ({
   useNow: () => 0,
   useSessionNeedsYou: () => ({ asks: [] }),
+  useSessionLogOlder: () => ({ hasOlder: false, olderFailed: false, isLoadingOlder: false, loadOlder: async () => {} }),
   useAnswerSessionAsk: () => ({ mutateAsync: async () => {} }),
 }));
 mock.module('@/lib/icons', () => ({ ArrowCounterClockwiseIcon: Empty }));
@@ -30,11 +38,15 @@ mock.module('@/components/session/turn/user-message', () => ({ MessageBody: ({ t
 mock.module('@/components/session/SessionTurn', () => ({ SessionTurn: Empty }));
 mock.module('@/components/session/PermissionPromptCard', () => ({ PermissionPromptCard: Empty }));
 mock.module('@/components/session/SessionAccessPrompt', () => ({ SessionAccessPrompt: Empty }));
+mock.module('@/components/session/older-messages-button', () => ({ OlderMessagesButton: Empty }));
 mock.module('@/components/session/dot-matrix/session-dot-matrix', () => ({ SessionDotMatrix: Empty }));
 mock.module('@/components/session/tool/shared/navigation', () => ({ ToolFilePreviewHost: Empty, useToolFilePreviewStore: { getState: () => ({ openPreview() {} }) } }));
 mock.module('@/components/session/turn/activity-sheet', () => ({ ActivitySheetHost: Empty }));
 mock.module('@/lib/utils/theme', () => ({ THEME: { light: { background: 'white', primaryForeground: 'white' }, dark: { background: 'black' }, accent: { light: { yellow: 'yellow' }, dark: { yellow: 'yellow' } } } }));
 mock.module('@/lib/projects/hooks', () => ({ useSessionParticipants: () => ({}), useSessionMessageAuthors: () => ({}) }));
+
+mock.module('@/lib/haptics', () => ({ haptics: { tap() {} } }));
+mock.module('./SessionFileScope', () => ({ SessionFileScope: Pass, useOpenSessionFile: () => () => {} }));
 
 const { SessionConnecting, shouldShowImageStatus } = await import('./SessionConnecting');
 let tree: ReactTestRenderer | undefined;
@@ -88,4 +100,29 @@ test('shouldShowImageStatus suppresses brief normal boot states under 6s and sho
   expect(shouldShowImageStatus({ state: 'building', since, image: 'base' }, t0)).toBe(true);
   expect(shouldShowImageStatus({ state: 'waiting_for_build', since, image: 'base' }, t0)).toBe(true);
   expect(shouldShowImageStatus({ state: 'copying_to_region', since, image: 'base' }, t0)).toBe(true);
+});
+
+test('a saved thread goes to its end again on the next frame, and not after the reader drags', async () => {
+  // Android clamps a scroll sent before the new height is laid out: one scroll leaves the thread part way up.
+  const frames: Array<() => void> = [];
+  const { requestAnimationFrame: raf, cancelAnimationFrame: caf } = globalThis;
+  globalThis.requestAnimationFrame = ((run: () => void) => frames.push(run)) as unknown as typeof raf;
+  globalThis.cancelAnimationFrame = (() => {}) as typeof caf;
+  try {
+    const result = await render({ thread: threadOf([{ info: { id: 'msg_1', sessionID: 's1', role: 'user', time: { created: 1 } }, parts: [{ id: 'prt_1', type: 'text', text: 'Hello' }] }]), onCancel: cancel });
+    const list = result!.root.findByType(List);
+    endScrolls = 0;
+    list.props.onContentSizeChange(320, 900);
+    expect(endScrolls).toBe(1);
+    frames.splice(0).forEach((run) => run());
+    expect(endScrolls).toBe(2);
+
+    list.props.onContentSizeChange(320, 1200);
+    list.props.onScrollBeginDrag();
+    frames.splice(0).forEach((run) => run());
+    expect(endScrolls).toBe(3);
+  } finally {
+    globalThis.requestAnimationFrame = raf;
+    globalThis.cancelAnimationFrame = caf;
+  }
 });

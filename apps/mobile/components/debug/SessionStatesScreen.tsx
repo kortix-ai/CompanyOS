@@ -12,7 +12,6 @@ import { SESSION_FIXTURE } from '@kortix/shared/session-fixture';
 import type { SessionPrompt } from '@kortix/sdk';
 
 import { Composer } from '@/components/kortix/composer';
-import { ComposerStatusAction, ComposerStatusPill } from '@/components/session/ComposerStatusPill';
 import { PermissionPromptCard } from '@/components/session/PermissionPromptCard';
 import { SessionAccessPrompt } from '@/components/session/SessionAccessPrompt';
 import { QuestionPrompt } from '@/components/session/QuestionPrompt';
@@ -28,12 +27,9 @@ import { MessageBody, UserMessageBubble } from '@/components/session/turn/user-m
 import { TurnStoppedBy } from '@/components/session/turn/turn-stopped-by';
 import { Button } from '@/components/ui/button';
 import { Text } from '@/components/ui/text';
-import { ArrowClockwiseIcon } from '@/lib/icons';
 import type { SessionImageStep } from '@/lib/session/connect-step';
 import type { PermissionRequest, QuestionRequest } from '@/lib/session/types';
 import type { SessionIssue } from '@/lib/session/session-issue';
-import { THEME } from '@/lib/utils/theme';
-import { useTone } from '@/lib/utils/tone';
 import { useThemeStore } from '@/stores/theme-store';
 
 const noop = () => {};
@@ -134,7 +130,6 @@ export function SessionStatesScreen() {
   const router = useRouter();
   const { colorScheme } = useColorScheme();
   const isDark = colorScheme === 'dark';
-  const orange = THEME.accent[useTone()].orange;
   const [since] = useState(() => new Date(Date.now() - 42_000).toISOString());
   const image = (state: SessionImageStep['state']) => ({ state, since }) as unknown as SessionImageStep;
 
@@ -214,15 +209,6 @@ export function SessionStatesScreen() {
               />
             </State>
           ))}
-          <State name="Weak connection">
-            <View style={{ marginHorizontal: -16 }}>
-              <ComposerStatusPill
-                dotColor={orange}
-                label="Live updates paused"
-                actions={<ComposerStatusAction icon={ArrowClockwiseIcon} label="Reconnect" onPress={noop} />}
-              />
-            </View>
-          </State>
         </Group>
 
         <Group title="Working">

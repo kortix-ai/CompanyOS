@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { BackHandler, Image, Platform, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 import { getLinkingURL } from 'expo-linking';
 import * as Updates from 'expo-updates';
@@ -23,9 +23,15 @@ import { KortixLogo } from '@/components/kortix/KortixLogo';
 import { Text } from '@/components/ui/text';
 import { log } from '@/lib/logger';
 import { getNotifications } from '@/lib/notifications/registration';
-import { LAUNCH_INSTALL_TIMEOUT_MS, shouldInstallAtLaunch } from '@/lib/updates/launch-update';
+import {
+  LAUNCH_INSTALL_TIMEOUT_MS,
+  reloadScreenImageOption,
+  shouldInstallAtLaunch,
+  wasLaunchedFromNotification,
+} from '@/lib/updates/launch-update';
 import { THEME, toHexColor } from '@/lib/utils/theme';
 import { useBootStore } from '@/stores/boot-store';
+import { usePushStore } from '@/stores/push-store';
 
 /** `imageWidth` of the native splash (app.json). */
 const MARK_SIZE = 80;
@@ -59,7 +65,12 @@ export function LaunchUpdateView({ onLayout }: { onLayout?: () => void }) {
 }
 
 function openedFromOutside(): boolean {
-  return getLinkingURL() != null || getNotifications()?.getLastNotificationResponse() != null;
+  return (
+    getLinkingURL() != null ||
+    wasLaunchedFromNotification() ||
+    usePushStore.getState().pendingOpen != null ||
+    getNotifications()?.getLastNotificationResponse() != null
+  );
 }
 
 export function LaunchUpdateScreen({ onReady }: { onReady: () => void }) {
@@ -83,6 +94,21 @@ export function LaunchUpdateScreen({ onReady }: { onReady: () => void }) {
   }, [phase, updateFound, splashHidden, restartCount]);
 
   useEffect(() => {
+    const installing = phase === 'installing';
+    useBootStore.getState().setOtaInstalling(installing);
+    return () => {
+      if (installing) useBootStore.getState().setOtaInstalling(false);
+    };
+  }, [phase]);
+
+  // Trap Android hardware/gesture Back while an OTA update is installing at launch.
+  useEffect(() => {
+    if (phase !== 'installing' || Platform.OS !== 'android') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => true);
+    return () => subscription.remove();
+  }, [phase]);
+
+  useEffect(() => {
     if (phase !== 'installing') return;
     const timer = setTimeout(() => setPhase('done'), LAUNCH_INSTALL_TIMEOUT_MS);
     return () => clearTimeout(timer);
@@ -95,16 +121,16 @@ export function LaunchUpdateScreen({ onReady }: { onReady: () => void }) {
       return;
     }
     if (!isUpdatePending) return;
+    const image = reloadScreenImageOption(
+      Platform.OS,
+      Image.resolveAssetSource(SPLASH_IMAGE[scheme])?.uri,
+      MARK_SIZE,
+    );
     Updates.reloadAsync({
       // The same mark on the same background, so the restart does not flash.
       reloadScreenOptions: {
         backgroundColor: toHexColor(THEME[scheme].background),
-        image: {
-          url: Image.resolveAssetSource(SPLASH_IMAGE[scheme])?.uri,
-          width: MARK_SIZE,
-          height: MARK_SIZE,
-          scale: 1,
-        },
+        ...(image ? { image } : null),
         spinner: { enabled: false },
       },
     }).catch((error) => {

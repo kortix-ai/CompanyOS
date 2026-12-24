@@ -27,6 +27,8 @@ mock.module('nativewind', () => ({ useColorScheme: () => ({ colorScheme: 'light'
 mock.module('react-native-gesture-handler', () => ({ ScrollView: host('scroll') }));
 mock.module('expo-linear-gradient', () => ({ LinearGradient: host('gradient') }));
 mock.module('@/components/markdown/inline-code', () => ({ InlineCode: host('code') }));
+mock.module('@/components/ui/button', () => ({ Button: host('button') }));
+mock.module('@/components/ui/text', () => ({ Text: host('ui-text') }));
 mock.module('@/components/markdown/math', () => ({ InlineMath: host('math') }));
 mock.module('@/lib/utils/open-link', () => ({ openExternalLink: () => {} }));
 mock.module('@/lib/utils/fonts', () => ({

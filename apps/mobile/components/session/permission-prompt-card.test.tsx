@@ -360,6 +360,36 @@ describe('PermissionPromptCard', () => {
     expect(resetCalls).toEqual(['ses_1']);
   });
 
+  test('a failed auto reply goes out again, then auto-approve turns off and says so', async () => {
+    autoApproveMap = { ses_1: true };
+    const waits: Array<{ run: () => void; ms: number }> = [];
+    const realSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = ((run: () => void, ms: number) => waits.push({ run, ms })) as unknown as typeof setTimeout;
+    let sent = 0;
+    const permissions = [perm('p1')];
+    const onReply = async () => {
+      sent += 1;
+      throw new Error('offline');
+    };
+    let tree: ReactTestRenderer;
+    try {
+      await act(async () => {
+        tree = create(<PermissionPromptCard permissions={permissions} sessionId="ses_1" onReply={onReply} />);
+      });
+      for (const ms of [1_500, 6_000]) {
+        const wait = waits.find((item) => item.ms === ms);
+        expect(wait).toBeDefined();
+        await act(async () => wait!.run());
+      }
+      expect(sent).toBe(3);
+      expect(setAutoApproveCalls).toEqual([['ses_1', false]]);
+      expect(toastErrors).toEqual(['Could not approve automatically. Choose below.']);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+      await act(async () => tree!.unmount());
+    }
+  });
+
   test('long details (> 64 chars) expand and collapse on press', async () => {
     const longCmd = 'pnpm --filter kortix typecheck && echo ' + 'a'.repeat(60);
     let renderer!: ReactTestRenderer;

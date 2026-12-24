@@ -29,6 +29,7 @@ function resolveAsset(pack: SoundPack, event: SoundEvent): AudioSource | null {
 // ---------------------------------------------------------------------------
 
 let audioModeConfigured = false;
+let audioGeneration = 0;
 
 async function ensureAudioMode() {
   if (audioModeConfigured) return;
@@ -86,6 +87,7 @@ function scheduleIdleRelease(event: SoundEvent, entry: PooledPlayer) {
  * ends so the next sound sets the playback mode again and drops stale players.
  */
 export function resetAudioMode() {
+  audioGeneration += 1;
   audioModeConfigured = false;
   for (const event of Array.from(playerPool.keys())) {
     releasePooledPlayer(event);
@@ -93,7 +95,9 @@ export function resetAudioMode() {
 }
 
 async function play(event: SoundEvent, asset: AudioSource, volume: number) {
+  const generation = audioGeneration;
   await ensureAudioMode();
+  if (generation !== audioGeneration) return;
 
   let entry = playerPool.get(event);
   if (entry && entry.asset !== asset) {
@@ -105,14 +109,27 @@ async function play(event: SoundEvent, asset: AudioSource, volume: number) {
     try {
       entry.player.volume = volume;
       await entry.player.seekTo(0);
-      entry.player.play();
-      scheduleIdleRelease(event, entry);
-      return;
+      // Re-check after awaiting: `resetAudioMode()` or a concurrent `play()`
+      // may have removed or replaced this player while `seekTo(0)` ran.
+      if (generation !== audioGeneration) return;
+      if (playerPool.get(event) !== entry) {
+        entry = undefined;
+      } else {
+        entry.player.play();
+        scheduleIdleRelease(event, entry);
+        return;
+      }
     } catch {
-      releasePooledPlayer(event);
+      if (playerPool.get(event) === entry) {
+        releasePooledPlayer(event);
+      }
     }
   }
 
+  if (generation !== audioGeneration) return;
+
+  // Release any player inserted concurrently before replacing it in the pool.
+  releasePooledPlayer(event);
   const player = createAudioPlayer(asset);
   const fresh: PooledPlayer = { player, asset, releaseTimer: null };
   playerPool.set(event, fresh);
@@ -121,7 +138,15 @@ async function play(event: SoundEvent, asset: AudioSource, volume: number) {
     player.play();
     scheduleIdleRelease(event, fresh);
   } catch (err) {
-    releasePooledPlayer(event);
+    if (playerPool.get(event) === fresh) {
+      releasePooledPlayer(event);
+    } else {
+      try {
+        player.remove();
+      } catch {
+        // ignore
+      }
+    }
     throw err;
   }
 }

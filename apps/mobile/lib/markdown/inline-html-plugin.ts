@@ -9,6 +9,11 @@
  *
  * HTML stays off in markdown-it: only the tags above are read, never their
  * attributes, and a tag without its closing pair stays the text it is.
+ *
+ * Nesting needs no guard here: `wrap` opens with `state.push(…, 1)`, which
+ * raises `state.level`, and markdown-it stops running rules at `maxNesting`
+ * (100). The closing-tag search is remembered per paragraph, so 200,000 tags
+ * that never close cost one scan, not one scan each.
  */
 
 interface Token {
@@ -94,6 +99,37 @@ function match(pattern: RegExp, src: string, at: number): RegExpExecArray | null
   return pattern.exec(src);
 }
 
+interface ClosingSearch {
+  /** `src` in lower case, or null when that changed its length (`İ`): indices would not line up. */
+  lower: string | null;
+  /** Per closing tag: the first one at or after `from` is at `at` (-1: none). */
+  found: Map<string, { from: number; at: number }>;
+}
+const closingSearches = new WeakMap<InlineState, ClosingSearch>();
+
+/** Where `closing` first stands in `src[from, posMax)`, ignoring case; -1 if it does not. */
+function findClosing(state: InlineState, closing: string, from: number, posMax: number): number {
+  let search = closingSearches.get(state);
+  if (!search) {
+    const lower = state.src.toLowerCase();
+    search = { lower: lower.length === state.src.length ? lower : null, found: new Map() };
+    closingSearches.set(state, search);
+  }
+  if (search.lower === null) {
+    const to = state.src.slice(from, posMax).toLowerCase().indexOf(closing);
+    return to < 0 ? -1 : from + to;
+  }
+  const known = search.found.get(closing);
+  let at: number;
+  if (known && known.from <= from && (known.at < 0 || known.at >= from)) {
+    at = known.at;
+  } else {
+    at = search.lower.indexOf(closing, from);
+    search.found.set(closing, { from, at });
+  }
+  return at >= 0 && at + closing.length <= posMax ? at : -1;
+}
+
 /** Renders `src[from, to)` as inline markdown inside an open/close pair. */
 function wrap(state: InlineState, type: string, markup: string, from: number, to: number): void {
   const max = state.posMax;
@@ -131,9 +167,8 @@ function htmlTag(state: InlineState, silent: boolean): boolean {
   if (!rule) return false;
   const from = pos + open[0].length;
   const closing = `</${tag}>`;
-  const to = src.slice(from, posMax).toLowerCase().indexOf(closing);
-  if (to < 0) return false;
-  const end = from + to;
+  const end = findClosing(state, closing, from, posMax);
+  if (end < 0) return false;
   if (!silent) {
     if (rule.leaf) {
       const token = state.push(rule.type, rule.type, 0);

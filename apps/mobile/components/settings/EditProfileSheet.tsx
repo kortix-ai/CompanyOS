@@ -31,6 +31,8 @@ export interface EditProfileSheetProps {
   onSave: (name: string) => Promise<boolean>;
   /** The saved photo URL, empty when there is none. */
   avatarUrl: string;
+  /** Seeds the fallback colour, as on the Settings row: it must not change while the name is typed. */
+  email?: string | null;
   /** A photo upload is in flight. */
   uploading: boolean;
   /** Opens the system photo picker and uploads the chosen photo. */
@@ -38,7 +40,7 @@ export interface EditProfileSheetProps {
 }
 
 export const EditProfileSheet = React.forwardRef<SheetRef, EditProfileSheetProps>(
-  function EditProfileSheet({ name, saving, onSave, avatarUrl, uploading, onChangePhoto }, ref) {
+  function EditProfileSheet({ name, saving, onSave, avatarUrl, email, uploading, onChangePhoto }, ref) {
     const { t } = useLanguage();
     const insets = useSafeAreaInsets();
     const modalRef = React.useRef<BottomSheetModal>(null);
@@ -81,7 +83,7 @@ export const EditProfileSheet = React.forwardRef<SheetRef, EditProfileSheetProps
             paddingBottom: Math.max(insets.bottom, 16) + 8,
             gap: 16,
           }}>
-          <ProfilePhoto name={draft || name} avatarUrl={avatarUrl} uploading={uploading} onPress={onChangePhoto} />
+          <ProfilePhoto name={draft || name} avatarUrl={avatarUrl} email={email} uploading={uploading} onPress={onChangePhoto} />
           <SheetTextInput
             value={draft}
             onChangeText={setDraft}
@@ -91,10 +93,10 @@ export const EditProfileSheet = React.forwardRef<SheetRef, EditProfileSheetProps
             maxLength={PROFILE_NAME_MAX_LENGTH}
             editable={!saving}
             returnKeyType="done"
-            onSubmitEditing={save}
+            onSubmitEditing={() => void save()}
             accessibilityLabel={t('nameEdit.displayName', 'Display name')}
           />
-          <Button size="lg" className="rounded-full" disabled={!canSave} onPress={save}>
+          <Button size="lg" className="rounded-full" disabled={!canSave} onPress={() => void save()}>
             <Text>{saving ? t('nameEdit.saving', 'Saving…') : t('common.save', 'Save')}</Text>
           </Button>
         </SheetScrollView>
@@ -111,11 +113,13 @@ export const EditProfileSheet = React.forwardRef<SheetRef, EditProfileSheetProps
 function ProfilePhoto({
   name,
   avatarUrl,
+  email,
   uploading,
   onPress,
 }: {
   name: string;
   avatarUrl: string;
+  email?: string | null;
   uploading: boolean;
   onPress: () => void;
 }) {
@@ -134,7 +138,7 @@ function ProfilePhoto({
         accessibilityLabel={t('profile.changePhoto', 'Change profile photo')}
         hitSlop={8}
         className="active:opacity-80">
-        <ProfilePicture imageUrl={avatarUrl} size={20} fallbackText={name} />
+        <ProfilePicture imageUrl={avatarUrl} size={20} fallbackText={name} email={email} />
         {uploading ? (
           <View className="absolute inset-0 items-center justify-center rounded-full bg-background/60">
             <KortixLoader size="small" />

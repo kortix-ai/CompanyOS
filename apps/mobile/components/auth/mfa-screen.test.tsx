@@ -12,9 +12,12 @@ const none = () => null;
 
 const checked: string[] = [];
 let answer: (error: { code?: string } | null) => void = none;
+let rejectVerify: ((error: unknown) => void) | null = null;
+let signOutResult = true;
+const toastErrors: string[] = [];
 let clipboard = '';
 
-mock.module('react-native', () => ({ View: host('view') }));
+mock.module('react-native', () => ({ View: host('view'), ScrollView: host('scroll') }));
 mock.module('expo-router', () => ({ Stack: { Screen: none }, useRouter: () => ({ back: none }) }));
 mock.module('expo-status-bar', () => ({ StatusBar: none }));
 mock.module('expo-clipboard', () => ({ getStringAsync: async () => clipboard }));
@@ -28,16 +31,20 @@ mock.module('@/components/kortix/code-dots', () => ({
   CodeDots: host('dots'),
 }));
 mock.module('@/components/kortix/number-pad', () => ({ NumberPad: host('pad') }));
+mock.module('@/components/kortix/toast-provider', () => ({
+  useToast: () => ({ error: (message: string) => toastErrors.push(message) }),
+}));
 mock.module('@/components/ui/button', () => ({ Button: host('button') }));
 mock.module('@/components/ui/text', () => ({ Text: host('text') }));
 mock.module('@/lib/haptics', () => ({ haptics: { error: none } }));
 mock.module('@/hooks/useSignOutAndRoute', () => ({
-  useSignOutAndRoute: () => ({ signingOut: false, signOutAndRoute: none }),
+  useSignOutAndRoute: () => ({ signingOut: false, signOutAndRoute: async () => signOutResult }),
 }));
 const verifyTotp = (code: string) => {
   checked.push(code);
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     answer = resolve;
+    rejectVerify = reject;
   });
 };
 mock.module('@/contexts', () => ({ useAuthContext: () => ({ verifyTotp }) }));
@@ -51,6 +58,9 @@ beforeAll(async () => {
 afterEach(() => {
   act(() => tree.unmount());
   checked.length = 0;
+  toastErrors.length = 0;
+  rejectVerify = null;
+  signOutResult = true;
 });
 
 const render = () => act(() => void (tree = create(<MfaScreen />)));
@@ -86,4 +96,23 @@ test('a pasted code is cleaned and checked', async () => {
   render();
   await act(async () => pad().onPaste());
   expect(checked).toEqual(['123456']);
+});
+
+test('a thrown verifyTotp unlocks the pad and clears the code', async () => {
+  render();
+  act(() => {
+    for (const d of '222222') pad().onDigit(d);
+  });
+  expect(pad().disabled).toBe(true);
+  await act(async () => rejectVerify?.(new Error('network down')));
+  expect(pad().disabled).toBe(false);
+  expect({ value: dots().value, invalid: dots().invalid }).toEqual({ value: '', invalid: true });
+});
+
+test('a failed sign-out shows an error toast', async () => {
+  signOutResult = false;
+  render();
+  const signOutButton = tree.root.findByType('button' as never);
+  await act(async () => signOutButton.props.onPress());
+  expect(toastErrors).toEqual(['auth.signOutFailed']);
 });

@@ -3,11 +3,11 @@
  *
  * - While the fence streams, and until the diagram has rendered, the card holds
  *   the diagram's place with the loader.
- * - Pure SVG diagrams (without HTML `<foreignObject>` labels) draw natively
- *   with `SvgXml`, avoiding a WebView per diagram. Diagrams with
- *   `<foreignObject>` (or an `SvgXml` parse error) fall back to a static
- *   WebView (no script, no scrolling, no touches). The height comes from the
- *   SVG viewBox, so the card has its final height before the diagram paints.
+ * - The diagram draws in a static WebView (no script, no scrolling, no
+ *   touches). Not `SvgXml`: Mermaid keeps its colours in a `<style>` element,
+ *   which `react-native-svg` ignores, so labels were black on the dark card.
+ *   The height comes from the SVG viewBox, so the card has its final height
+ *   before the diagram paints.
  * - A tap on the diagram, or the full-screen button, opens it in the app's
  *   sheet with the `Code | Preview` toggle directly in the header center slot
  *   (no "Diagram" title label): pinch to zoom the diagram, or read the code.
@@ -28,7 +28,6 @@ import Reanimated, {
   withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { SvgXml } from 'react-native-svg';
 import { WebView } from 'react-native-webview';
 
 import { KortixLoader } from '@/components/kortix/kortix-loader';
@@ -47,7 +46,6 @@ import {
   allowInlineDocumentLoad,
   displayHtml,
   mermaidDisplayHeight,
-  type MermaidViewBox,
 } from './mermaid-html';
 import {
   mermaidRenderQueue,
@@ -62,27 +60,6 @@ const PREVIEW_MIN_HEIGHT = 200;
 const PREVIEW_MAX_HEIGHT = 420;
 const PREVIEW_PADDING = 16;
 const ORIGIN_WHITELIST = ['*'];
-const FOREIGN_OBJECT_TAG = /<foreignObject\b/i;
-/**
- * `react-native-svg`'s Android `MarkerView.renderMarker` calls
- * `Double.parseDouble(mOrient)` for any value other than `"auto"`, crashing
- * with `NumberFormatException: For input string: "auto-start-reverse"` on
- * Mermaid 11 bidirectional arrowheads. Normalize SVG 2 `auto-start-reverse` to
- * `"auto"` before passing XML to `SvgXml`.
- */
-const MARKER_AUTO_START_REVERSE = /\borient=(["'])auto-start-reverse\1/gi;
-
-export function sanitizeMermaidInlineSvg(svg: string): string {
-  return svg.replace(MARKER_AUTO_START_REVERSE, 'orient=$1auto$1');
-}
-
-/**
- * Pure SVG diagrams (no HTML `<foreignObject>` labels) with valid viewBox
- * dimensions render natively via `SvgXml` instead of mounting a full WebView.
- */
-export function canRenderMermaidInlineSvg(svg: string, viewBox: MermaidViewBox): boolean {
-  return viewBox.width > 0 && viewBox.height > 0 && !FOREIGN_OBJECT_TAG.test(svg);
-}
 
 interface MermaidErrorBoundaryProps {
   resetKey: string;
@@ -94,7 +71,7 @@ interface MermaidErrorBoundaryState {
   hasError: boolean;
 }
 
-/** Isolates SVG / WebView render errors so a broken diagram never crashes the chat screen. */
+/** Isolates render errors so a broken diagram never crashes the chat screen. */
 class MermaidErrorBoundary extends Component<MermaidErrorBoundaryProps, MermaidErrorBoundaryState> {
   state: MermaidErrorBoundaryState = { hasError: false };
 
@@ -384,21 +361,11 @@ async function copySource(chart: string): Promise<void> {
 
 function DiagramPreview({ chart, diagram, onOpen }: { chart: string; diagram: MermaidDiagram; onOpen: () => void }) {
   const [width, setWidth] = useState(0);
-  const [svgError, setSvgError] = useState(false);
-
-  useEffect(() => {
-    setSvgError(false);
-  }, [diagram.svg]);
-
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     setWidth(Math.round(event.nativeEvent.layout.width));
   }, []);
-  const onSvgError = useCallback(() => {
-    setSvgError(true);
-  }, []);
 
   const height = width > 0 ? Math.min(PREVIEW_MAX_HEIGHT, mermaidDisplayHeight(diagram.viewBox, width)) : 0;
-  const useInlineSvg = !svgError && canRenderMermaidInlineSvg(diagram.svg, diagram.viewBox);
 
   return (
     // Pressable, not Button: the whole diagram is the tap and long-press
@@ -418,28 +385,24 @@ function DiagramPreview({ chart, diagram, onOpen }: { chart: string; diagram: Me
       }}>
       <View onLayout={onLayout} pointerEvents="none" style={{ height }}>
         {width > 0 && height > 0 ? (
-          useInlineSvg ? (
-            <SvgXml xml={sanitizeMermaidInlineSvg(diagram.svg)} width="100%" height={height} onError={onSvgError} />
-          ) : (
-            <WebView
-              source={{ html: displayHtml(diagram.svg, { maxHeight: height }) }}
-              originWhitelist={ORIGIN_WHITELIST}
-              onShouldStartLoadWithRequest={allowInlineDocumentLoad}
-              javaScriptEnabled={false}
-              scrollEnabled={false}
-              bounces={false}
-              overScrollMode="never"
-              showsVerticalScrollIndicator={false}
-              showsHorizontalScrollIndicator={false}
-              automaticallyAdjustContentInsets={false}
-              contentInsetAdjustmentBehavior="never"
-              // Android scales page text with the system font size; the height
-              // above assumes the SVG's own metrics.
-              textZoom={100}
-              cacheEnabled={false}
-              style={{ backgroundColor: 'transparent' }}
-            />
-          )
+          <WebView
+            source={{ html: displayHtml(diagram.svg, { maxHeight: height }) }}
+            originWhitelist={ORIGIN_WHITELIST}
+            onShouldStartLoadWithRequest={allowInlineDocumentLoad}
+            javaScriptEnabled={false}
+            scrollEnabled={false}
+            bounces={false}
+            overScrollMode="never"
+            showsVerticalScrollIndicator={false}
+            showsHorizontalScrollIndicator={false}
+            automaticallyAdjustContentInsets={false}
+            contentInsetAdjustmentBehavior="never"
+            // Android scales page text with the system font size; the height
+            // above assumes the SVG's own metrics.
+            textZoom={100}
+            cacheEnabled={false}
+            style={{ backgroundColor: 'transparent' }}
+          />
         ) : null}
       </View>
     </Pressable>

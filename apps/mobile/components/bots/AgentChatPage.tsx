@@ -164,8 +164,10 @@ export function AgentChatPage({
   const chatData = chat.data;
   const threaded = !!chatData && chatHasThreads(chatData);
 
-  // An older server: the chat is a session. Open it once this mount's read confirmed it.
-  const legacySessionId = chatData && !threaded && chat.isFetchedAfterMount ? chatData.session_id : '';
+  // An older server: the chat is a session. Open it once this mount's read confirmed it,
+  // or immediately from cache when offline (`paused`) so it never spins forever.
+  const legacyConfirmed = chat.isFetchedAfterMount || chat.fetchStatus === 'paused';
+  const legacySessionId = chatData && !threaded && legacyConfirmed ? chatData.session_id : '';
   const openedLegacyRef = React.useRef(false);
   React.useEffect(() => {
     if (!bot || !legacySessionId || openedLegacyRef.current) return;
@@ -176,7 +178,7 @@ export function AgentChatPage({
   // "Working…" for a send with no reply yet expires on a timer, not only on new data.
   const [now, setNow] = React.useState(() => Date.now());
   const [working, setWorking] = React.useState(false);
-  const runsQuery = useBotRuns(projectId, botId, { enabled: threaded, live: working });
+  const runsQuery = useBotRuns(projectId, botId, { enabled: threaded, live: working && isFocused, poll: isFocused });
   const workerSessionIds = React.useMemo(() => {
     const ids = new Set<string>();
     for (const worker of chatData?.workers ?? []) {
@@ -190,7 +192,7 @@ export function AgentChatPage({
   const dm = useBotMessages(projectId, botId, {
     enabled: threaded,
     sessionIds: workerSessionIds,
-    live: working,
+    live: working && isFocused,
   });
   const threads = React.useMemo(() => agentChatThreads(dm.messages), [dm.messages]);
   const workingIds = React.useMemo(
@@ -201,7 +203,7 @@ export function AgentChatPage({
   React.useEffect(() => setWorking(anyWorking), [anyWorking]);
 
   // The project's open asks (one query per project, shared with the session pages).
-  const asksQuery = useSessionAsks(projectId, { enabled: threaded });
+  const asksQuery = useSessionAsks(projectId, { enabled: threaded, poll: isFocused });
   const refetchAsks = asksQuery.refetch;
   // Coming back to the chat reads the asks again.
   React.useEffect(() => {
@@ -316,9 +318,23 @@ export function AgentChatPage({
     [listRows, pickThread]
   );
   // A row not measured yet: jump near it, then scroll to it once it rendered.
+  const scrollRetryRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  React.useEffect(
+    () => () => {
+      if (scrollRetryRef.current !== null) {
+        clearTimeout(scrollRetryRef.current);
+        scrollRetryRef.current = null;
+      }
+    },
+    []
+  );
   const onScrollToIndexFailed = React.useCallback((info: { index: number; averageItemLength: number }) => {
     listRef.current?.scrollToOffset({ offset: info.averageItemLength * info.index, animated: false });
-    setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 100);
+    if (scrollRetryRef.current !== null) clearTimeout(scrollRetryRef.current);
+    scrollRetryRef.current = setTimeout(() => {
+      scrollRetryRef.current = null;
+      listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true });
+    }, 100);
   }, []);
 
   const handleSend = React.useCallback(
@@ -435,8 +451,11 @@ export function AgentChatPage({
     <EarlierConversationRow onPress={() => openSession(earlierSessionId)} />
   ) : null;
 
-  const failed = (chat.isError && !chatData) || (dm.isError && dm.messages.length === 0);
-  const loading = !bot || !chatData || !threaded || dm.isLoading;
+  const failed =
+    (chat.isError && !chatData) ||
+    (Boolean(chatData) && !threaded && legacyConfirmed && !legacySessionId) ||
+    (dm.isError && dm.messages.length === 0);
+  const loading = !bot || !chatData || !threaded || dm.isLoading || Boolean(dm.isPending);
   const { loadOlder, hasOlder, isLoadingOlder } = dm;
   const retry = React.useCallback(() => {
     haptics.tap();
@@ -668,7 +687,7 @@ function BotFilePreviewBody({
     onCopyTextChange(copyText);
   }, [copyText, onCopyTextChange]);
 
-  if (branches.isLoading || (refName && content.isLoading)) {
+  if (branches.isPending || (refName && content.isPending)) {
     return (
       <View className="flex-1 items-center justify-center">
         <KortixLoader size="small" />
@@ -938,21 +957,24 @@ function MessageFiles({
           </Pressable>
         );
       })}
-      {(artifacts ?? []).map((artifact) => (
-        <Pressable
-          key={artifact.artifact_id}
-          onPress={() => onOpenArtifact(artifact)}
-          hitSlop={4}
-          accessibilityRole="button"
-          accessibilityLabel={artifact.artifact_id}
-          className="flex-row items-center gap-2 self-start rounded-xl bg-secondary px-3 py-2 active:opacity-70">
-          <Icon as={FileTextIcon} size={16} className="text-muted-foreground" />
-          <Text variant="small" numberOfLines={1} className="shrink leading-5">
-            {artifact.url.split('/').pop() || artifact.artifact_id}
-          </Text>
-          <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
-        </Pressable>
-      ))}
+      {(artifacts ?? []).map((artifact) => {
+        const label = artifact.url.split('/').pop() || artifact.artifact_id;
+        return (
+          <Pressable
+            key={artifact.artifact_id}
+            onPress={() => onOpenArtifact(artifact)}
+            hitSlop={4}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            className="flex-row items-center gap-2 self-start rounded-xl bg-secondary px-3 py-2 active:opacity-70">
+            <Icon as={FileTextIcon} size={16} className="text-muted-foreground" />
+            <Text variant="small" numberOfLines={1} className="shrink leading-5">
+              {label}
+            </Text>
+            <Icon as={CaretRightIcon} size={14} className="text-muted-foreground" />
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

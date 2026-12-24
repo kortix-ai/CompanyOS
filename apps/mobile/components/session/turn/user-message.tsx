@@ -65,7 +65,7 @@ import { promptFindKey, promptFindText, useFindScope } from '@/lib/session/find-
 import { useReportActiveMatch } from '@/components/markdown/marked-text';
 import { markdownPalette } from '@/components/markdown/markdown-theme';
 import { findRanges, markSpans, type FindRange } from '@/lib/markdown/text-marks';
-import { buildMentionSegments } from '@/lib/session/mention-segments';
+import { bubblePreview, BUBBLE_PREVIEW_MAX_CHARS, buildMentionSegments } from '@/lib/session/mention-segments';
 import { participantName, type AvatarPerson } from '@/lib/session/participants';
 import {
   isPreviewableImage,
@@ -699,7 +699,7 @@ function UserMessageImpl({
     return platformMessage(
       <ChannelSourcePill info={channelMessageInfo} />,
       channelMessageInfo.messageText && !(channelAttachments.length > 0 && isChannelFileLabel(channelMessageInfo.messageText))
-        ? <ChannelMessageText text={channelMessageInfo.messageText} />
+        ? <ChannelMessageText text={bubblePreview(channelMessageInfo.messageText)} />
         : null,
       channelMessageInfo.messageText,
       channelAttachments,
@@ -718,7 +718,7 @@ function UserMessageImpl({
         subtitle={kind}
         rows={[{ label: 'ID', value: reminderInfo.id }]}
       />,
-      reminderInfo.prompt ? <BubblePlainText>{reminderInfo.prompt}</BubblePlainText> : null,
+      reminderInfo.prompt ? <BubblePlainText>{bubblePreview(reminderInfo.prompt)}</BubblePlainText> : null,
       reminderInfo.prompt,
     );
   }
@@ -736,7 +736,7 @@ function UserMessageImpl({
         subtitle="Trigger"
         rows={[{ label: 'Run', value: manual ? 'Manual' : null }]}
       />,
-      triggerEventInfo.prompt ? <BubblePlainText>{triggerEventInfo.prompt}</BubblePlainText> : null,
+      triggerEventInfo.prompt ? <BubblePlainText>{bubblePreview(triggerEventInfo.prompt)}</BubblePlainText> : null,
       triggerEventInfo.prompt,
     );
   }
@@ -782,7 +782,7 @@ function UserMessageImpl({
                     <SelectableMessageText text={promptText} isDark={isDark} />
                   ) : bodyText || commandInfo ? (
                     <MessageBody
-                      text={bodyText}
+                      text={bubblePreview(bodyText)}
                       command={commandInfo?.name}
                       sessions={content.sessions}
                       agentNames={agentNames}
@@ -1082,8 +1082,12 @@ export function UserMessageBubble({
   const matchRef = useReportActiveMatch(find?.ranges, find?.length ?? 0);
   const [contentHeight, setContentHeight] = useState(0);
   // Only a long message clamps: a short one with many lines shows whole.
-  // It opens whole while the match the reader is on stands in it.
-  const long = (fullText?.length ?? 0) > SHOW_MORE_MIN_CHARS && !find?.ranges?.some((range) => range.active);
+  // It opens whole while the match the reader is on stands in it, unless the
+  // bubble shows only its start (`bubblePreview`): then the sheet shows it all.
+  const fullLength = fullText?.length ?? 0;
+  const long =
+    fullLength > SHOW_MORE_MIN_CHARS &&
+    (fullLength > BUBBLE_PREVIEW_MAX_CHARS || !find?.ranges?.some((range) => range.active));
   const clamped = long && contentHeight > CLAMP_HEIGHT + 2;
   const sheetRef = useRef<BottomSheetModal>(null);
   const opensSheet = clamped && !!fullText;

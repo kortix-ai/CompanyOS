@@ -857,11 +857,15 @@ export function CopyContentButton({
       hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
       accessibilityLabel={copied ? 'Copied' : label}
       onPress={async () => {
-        await Clipboard.setStringAsync(text);
-        haptics.success();
-        setCopied(true);
-        if (timer.current) clearTimeout(timer.current);
-        timer.current = setTimeout(() => setCopied(false), 1500);
+        try {
+          await Clipboard.setStringAsync(text);
+          haptics.success();
+          setCopied(true);
+          if (timer.current) clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1500);
+        } catch {
+          // Ignore clipboard access failure cleanly instead of unhandled rejection.
+        }
       }}>
       <Icon as={copied ? CheckIcon : CopyIcon} size={20} className="text-foreground" />
     </Button>

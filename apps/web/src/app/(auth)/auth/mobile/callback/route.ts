@@ -104,6 +104,7 @@ async function completeMobileCallback(request: NextRequest, searchParams: URLSea
     state,
     accessToken: data.session.access_token,
     refreshToken: data.session.refresh_token,
+    forwardedFor: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
   });
   if (!handoffCode) return authError(request, 'invalid_mobile_callback');
 

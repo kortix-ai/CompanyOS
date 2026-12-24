@@ -44,6 +44,7 @@ export async function GET(request: NextRequest) {
         state,
         accessToken: data.session.access_token,
         refreshToken: data.session.refresh_token,
+        forwardedFor: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
       })
     : null;
   if (!handoffUrl) return authPage(request, data.session ? 'mobile_handoff_unavailable' : 'no_session');

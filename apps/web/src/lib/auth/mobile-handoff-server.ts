@@ -10,16 +10,19 @@ export async function issueMobileHandoffCode(input: {
   state: string;
   accessToken: string;
   refreshToken: string;
+  forwardedFor?: string | null;
 }): Promise<string | null> {
   if (!input.accessToken || !input.refreshToken || !parseMobileHandoffState(input.state)) return null;
   const backendUrl = process.env.BACKEND_URL || getServerPublicEnv().BACKEND_URL;
   if (!backendUrl) return null;
   try {
+    const forwardedFor = input.forwardedFor?.trim();
     const response = await fetch(`${backendUrl.replace(/\/+$/, '')}/auth/mobile-handoff/issue`, {
       method: 'POST',
       headers: {
         'content-type': 'application/json',
         authorization: `Bearer ${input.accessToken}`,
+        ...(forwardedFor ? { 'x-forwarded-for': forwardedFor } : {}),
       },
       body: JSON.stringify({ refresh_token: input.refreshToken, state: input.state }),
       cache: 'no-store',
@@ -38,6 +41,7 @@ export async function createMobileHandoffUrl(input: {
   state: string;
   accessToken: string;
   refreshToken: string;
+  forwardedFor?: string | null;
 }): Promise<string | null> {
   const code = await issueMobileHandoffCode(input);
   if (!code) return null;

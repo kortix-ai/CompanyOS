@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
         state: mobileCallbackState,
         accessToken: session.access_token,
         refreshToken: session.refresh_token,
+        forwardedFor: request.headers.get('x-forwarded-for') || request.headers.get('x-real-ip'),
       })
     : null;
   if (mobileCallbackState && !mobileHandoffUrl) {
